@@ -303,7 +303,18 @@ def get_grant(gid: str) -> Optional[Dict[str, Any]]:
     g = db["grants"].get(gid)
     if not g or g.get("revoked"):
         return None
+    if fixed_zone(g) and not g.get("walled_zone"):
+        pin_zone(gid)                   # a grant made before 0.87.0 keeps its walled zone from the first look at it (#735)
+        g = peek()["grants"].get(gid) or g
     return dict(g, id=gid)
+
+
+def pin_zone(gid: str) -> None:
+    """Write `walled_zone` for a grant whose fixed zone is known from the one entry it holds and whose key is empty."""
+    with txn() as db:
+        g = db["grants"].get(gid)
+        if g and not g.get("revoked") and not g.get("walled_zone") and fixed_zone(g):
+            g["walled_zone"] = fixed_zone(g)
 
 
 def listing() -> List[Dict[str, Any]]:
@@ -356,6 +367,8 @@ def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] 
             return False
         if (read or write) and g.get("kind") == READER and write:
             return False                                       # a reader never writes
+        if fixed_zone(g) and not g.get("walled_zone"):
+            g["walled_zone"] = fixed_zone(g)                   # pinned before anything else changes, so turning the zone off cannot free it
         if read or write:
             fixed = fixed_zone(g)
             if fixed and fixed.casefold() != zone.casefold():
@@ -380,6 +393,8 @@ def prune_zones(gid: str, known) -> None:
     with txn() as db:
         g = db["grants"].get(gid)
         if g:
+            if fixed_zone(g) and not g.get("walled_zone"):
+                g["walled_zone"] = fixed_zone(g)
             for zone in [z for z in g["zones"] if z not in names]:
                 del g["zones"][zone]
 

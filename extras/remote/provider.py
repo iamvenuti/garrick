@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -85,6 +86,27 @@ def with_iss(location: str, iss: str) -> str:
     parts = urlsplit(location)
     query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "iss"] + [("iss", iss)]
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
+SEPARATORS = {ord(c): " " for c in "/\\~"}
+
+
+def mark_form(text: Any) -> str:
+    """A name as a remote write's mark carries it (tools/marks.py clean_name, before the zone and party check): plain characters, thirty at
+    most, case ignored. Two names with one form read alike in a mark."""
+    return " ".join(re.sub(r"[^\w .'’-]", "", " ".join(str(text or "").translate(SEPARATORS).split())).split())[:30].casefold()
+
+
+def free_name(name: str, taken: List[str]) -> str:
+    """`name`, or `name 2`, `name 3` where a live grant already has the name in a mark's form (X5), so that two connections never read alike."""
+    held = {mark_form(t) for t in taken}
+    if mark_form(name) not in held:
+        return name
+    base = " ".join(re.sub(r"[^\w .'’-]", "", " ".join(name.split())).split())[:25].rstrip() or "An assistant"
+    n = 2
+    while mark_form("%s %d" % (base, n)) in held:
+        n += 1
+    return "%s %d" % (base, n)
 
 
 class GarrickClient(OAuthClientInformationFull):
@@ -231,11 +253,12 @@ class Provider:
         classes = [c for c in classes if c in SCOPES]
         if not row or not classes:
             return None
-        gid = self.store.create_grant(row["client"], row["name"], classes, self.clock(), kind)
+        name = free_name(row["name"], [g["name"] for g in self.store.listing()])
+        gid = self.store.create_grant(row["client"], name, classes, self.clock(), kind)
         code = self.store.put_authcode({"grant": gid, "client": row["client"], "scopes": classes, "challenge": row["challenge"],
                                         "redirect": row["redirect"], "explicit": row["explicit"], "resource": self.resource},
                                        self.clock())
-        return construct_redirect_uri(row["redirect"], code=code, state=row["state"] or None, iss=self.iss)
+        return with_iss(construct_redirect_uri(row["redirect"], code=code, state=row["state"] or None), self.iss)   # one iss: the server's
 
     async def load_authorization_code(self, client: OAuthClientInformationFull, authorization_code: str) -> Optional[GarrickCode]:
         row = self.store.load_authcode(authorization_code, self.clock())

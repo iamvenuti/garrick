@@ -244,7 +244,8 @@ class Reads:
         if offset is not None:
             args["offset"] = offset
         text, bad = self.conv_call(zone, "thread_state", args)
-        return self.answer(zone, text, bad)
+        got = self.answer(zone, text, bad)
+        return got if isinstance(got, common.Refused) else common.seen(got, zone)
 
     def kinds(self, kind):
         """The kinds a search may take, by what the grant may read: Knowledge and Garrick's docs only when the reach holds them."""
@@ -303,7 +304,7 @@ class Reads:
         for z, block in picked:
             lines += [self.tag_ids(z, block[0])] + block[1:]
         extra = " " + INDEX_DOWN if INDEX_DOWN in notes else ""
-        return {"text": head + extra + ("\n" + "\n".join(lines) if lines else "")}
+        return common.seen_in({"text": head + extra + ("\n" + "\n".join(lines) if lines else "")}, [(z, "") for z in zones])
 
     def read(self, id, offset=None):
         tag, _, rid = str(id or "").partition("~")
@@ -337,7 +338,8 @@ class Reads:
         if total == 0 and words:
             return common.said(words)
         lines = lines[:MOST_OWED]
-        return {"text": ("%d item%s." % (len(lines), "" if len(lines) == 1 else "s")) + ("\n" + "\n".join(lines) if lines else "")}
+        return common.seen_in({"text": ("%d item%s." % (len(lines), "" if len(lines) == 1 else "s")) + ("\n" + "\n".join(lines) if lines else "")},
+                              [(z, "") for z in self.reach_zones()])
 
     # ------------------------------------------------------------ small helpers
 

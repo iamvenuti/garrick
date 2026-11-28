@@ -150,8 +150,15 @@ class RealTools(ServiceCase):
         self.assertIn("TILEMARK", json.dumps(out["search"]) + out["state"]["text"])
         self.assertTrue(out["read_id"], out["search"])                                                       # #736: the read left a line
         log = [json.loads(l) for l in (self.state.home() / self.state.LOG_FILE).read_text().splitlines()]
-        lines = [l for l in log if l["tool"] == "read" and "zone" in l]
-        self.assertEqual(1, len(lines))
+        lines = [l for l in log if l["tool"] == "read"]
+        self.assertEqual(1, len(lines))                                                                    # C2: one line for the call
+        self.assertIn("zone", lines[0])
+        states = [l for l in log if l["tool"] == "thread_state"]                                           # X3
+        self.assertEqual(["Home"], [l["zone"] for l in states if "zone" in l])
+        self.assertEqual(2, len(states))                                                                   # and the refused one, with no zone
+        searches = [l for l in log if l["tool"] == "search" and "zone" in l]                               # (the bare call was refused, with no zone)
+        self.assertTrue(searches and all(l["zone"] in ("Home", "Garden") and l["record"] == "-" for l in searches), searches)
+        self.assertEqual(len(searches), len({l["zone"] for l in searches}))                                # one for each zone it asked
         self.assertEqual(out["read_id"], lines[0]["record"])
         self.assertIn(lines[0]["zone"], ("Home", "Garden"))                                                  # the zone the hit was in
         self.assertNotIn("TILEMARK", json.dumps(lines))

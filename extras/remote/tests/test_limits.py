@@ -61,10 +61,17 @@ class TheBudget(unittest.TestCase):
         self.assertIsNotNone(self.budget.call("g-a"))
         self.assertIsNone(self.budget.call("g-b"))
 
+    def test_a_reservation_is_taken_at_the_check_and_given_back_when_the_call_failed(self):                  # X2
+        for _ in range(20):
+            self.assertIsNone(self.budget.reading("g-a"))                       # nothing else counts: the check counts
+        self.assertIsNotNone(self.budget.reading("g-a"))
+        self.budget.give_back("g-a")
+        self.assertIsNone(self.budget.reading("g-a"))
+        self.assertIsNotNone(self.budget.reading("g-a"))
+
     def test_records_over_the_limit_are_refused_for_the_day_and_served_again_after_it(self):
         for _ in range(20):
             self.assertIsNone(self.budget.reading("g-a"))
-            self.budget.read_one("g-a")
         code, say, wait = self.budget.reading("g-a")
         self.assertEqual("daily_limit", code)
         self.assertEqual(self.limits.RECORDS_SAY, say)
@@ -146,6 +153,21 @@ class OnTheEndpoint(ServiceCase):
                 session_for(None)
                 return {"text": "RECORD TEXT SECRET"}
 
+            @server.tool(name="search", description="A stand-in search.")
+            def search(words: str = "") -> dict:
+                session_for(None)
+                return {"text": "0 records returned."}
+
+            @server.tool(name="owed", description="A stand-in owed.")
+            def owed() -> dict:
+                session_for(None)
+                return {"text": "0 items."}
+
+            @server.tool(name="thread_state", description="A stand-in thread that fails.")
+            def thread_state(place: str = "") -> dict:
+                session_for(None)
+                raise ValueError("no such thread")
+
     def setUp(self):
         super().setUp()
         self.clock = Clock(time.time())                          # the sign-in codes are made at the real time, so the clock starts there
@@ -181,6 +203,7 @@ class OnTheEndpoint(ServiceCase):
         lines = [json.loads(l) for l in (mod("state").home() / mod("state").LOG_FILE).read_text().splitlines()]
         self.assertEqual(1, sum(1 for l in lines if l["tool"] == "places" and l["outcome"] == "limited"))
         self.assertEqual(5, sum(1 for l in lines if l["tool"] == "places" and l["outcome"] == "ok"))
+        self.assertEqual(6, sum(1 for l in lines if l["tool"] == "places"))                                # C2: one line for each call, none doubled
 
     def test_many_small_requests_do_not_get_past_it(self):
         made = [self.call().get("isError", False) for _ in range(60)]
@@ -228,39 +251,99 @@ class OnTheEndpoint(ServiceCase):
         r = self.raw.http.post("/mcp", content=big, headers={"Content-Type": "application/json"})
         self.assertEqual(413, r.status_code)
 
+    def test_a_search_and_an_owed_call_count_as_records_too(self):                                         # X1
+        for name in ("search", "owed"):
+            self.assertIn(name, mod("limits").READ_TOOLS)
+        for _ in range(20):
+            self.clock.now += 20
+            self.assertFalse(self.call("search", words="x").get("isError"))
+        self.clock.now += 20
+        self.assertEqual("daily_limit", json.loads(self.call("owed")["content"][0]["text"])["error"])
+        self.assertEqual("daily_limit", json.loads(self.call("search", words="x")["content"][0]["text"])["error"])
+
+    def test_a_call_that_answers_with_an_error_gives_its_record_back(self):                                   # X2
+        mod("state").set_limits({"calls_per_minute": 600})
+        for _ in range(30):
+            self.clock.now += 1
+            self.assertTrue(self.call("thread_state", place="boom")["isError"])
+        for _ in range(20):
+            self.clock.now += 1
+            self.assertFalse(self.call("read", id="0123456789ab~r1-0001").get("isError"))
+
     def test_the_default_body_limit_is_large_enough_for_the_longest_wrap(self):
         lim = mod("limits")
         longest = 6000 + 6 * 2000 + 6000 + 300 + 20 * 200 + 200                       # the words wrap_verb lets through
         self.assertGreater(lim.BODY_KB * 1024, 2 * longest)
 
 
-class TheReadTrail(support.ToolsCase):
-    """A read, through the real tools, hands the service's log its zone and the id it was asked for, and nothing of the record."""
+class AtOnce(ServiceCase):
+    """X2: reads that arrive together cannot all pass a check that nothing has counted yet."""
 
-    def test_a_read_reports_its_zone_and_id_and_the_line_holds_no_text(self):
+    class Tools:
+        @staticmethod
+        def register(server, session_for):
+            import anyio
+
+            @server.tool(name="read", description="A slow stand-in read.")
+            async def read(id: str = "") -> dict:
+                session_for(None)
+                await anyio.sleep(0.4)
+                return {"text": "RECORD"}
+
+    def test_a_hundred_reads_at_once_get_no_more_than_the_days_records(self):
+        import asyncio
+        import httpx2
+        mod("state").set_limits({"calls_per_minute": 600, "records_per_day": 20, "body_kb": 16})
+        mod("service").Guard.SLOW_SECONDS = 0
+        self.addCleanup(lambda: setattr(mod("service").Guard, "SLOW_SECONDS", 1.5))
+        served = self.serve(self.Tools)
+        with served:
+            raw = Raw(served, self)
+            token = raw.sign_in()["access_token"]
+            body = {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "read", "arguments": {"id": "0123456789ab~r1-0001"}}}
+            h = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json", "Authorization": "Bearer " + token}
+
+            async def go():
+                async with httpx2.AsyncClient(base_url=served.url, timeout=60) as c:
+                    return await asyncio.gather(*[c.post("/mcp", json=body, headers=h) for _ in range(100)])
+            results = [r.json()["result"] for r in asyncio.run(go())]
+        answered = sum(1 for r in results if not r.get("isError"))
+        self.assertEqual(20, answered)
+        self.assertEqual(80, sum(1 for r in results if r.get("isError")))
+
+
+class TheReadTrail(support.ToolsCase):
+    """A read, through the real tools, hands the service's log its zone and the id it was asked for, and nothing of the record. A thread
+    state and a search hand it the zones they asked (X3)."""
+
+    def test_a_read_a_thread_state_and_a_search_report_their_zones_and_the_line_holds_no_text(self):
         import asyncio
         from mcp.server.mcpserver import MCPServer
         from tools import register
         got = []
         server = MCPServer("t")
         session = self.session(readable=("Work", "Knowledge", "docs"))
-        register(server, lambda ctx: session, on_read=lambda grant, zone, record, ms: got.append((grant, zone, record, ms)))
+        register(server, lambda ctx: session, on_read=lambda grant, tool, zone, record, ms: got.append((grant, tool, zone, record, ms)))
         call = lambda name, **a: json.loads(asyncio.run(server.call_tool(name, a)).content[0].text)
         handle = call("places")["handle"]
         found = call("search", words="pallet", handle=handle)
+        self.assertEqual([("grant-one", "search", "Work", "")], [g[:4] for g in got])
         tag = re.search(r"\[([0-9a-f]{12}~[^\]]+)\]", found["text"]).group(1)
         record = call("read", id=tag, handle=found["handle"])
         self.assertIn("forty a unit", record["text"] + found["text"])
-        self.assertEqual(1, len(got))
-        grant, zone, rid, ms = got[0]
-        self.assertEqual(("grant-one", "Work", tag), (grant, zone, rid))
-        line = json.loads(mod("logs").line("read", "g-0123456789ab", "ok", ms, zone=zone, record=rid))
+        self.assertEqual(("grant-one", "read", "Work", tag), got[1][:4])
+        line = json.loads(mod("logs").line("read", "g-0123456789ab", "ok", got[1][4], zone=got[1][2], record=got[1][3]))
         self.assertEqual(("Work", tag), (line["zone"], line["record"]))
         for text in ("forty a unit", "Dana", "pallet"):
             self.assertNotIn(text, json.dumps(line))
-        call("read", id="r1-abcd", handle=record["handle"])
+        call("read", id="r1-abcd", handle=record["handle"])                       # a refusal reads nothing
+        self.assertEqual(2, len(got))
         call("thread_state", place="Pricing", handle=record["handle"])
-        self.assertEqual(1, len(got))                                           # a refusal, and a thread, leave no read line
+        self.assertEqual(("grant-one", "thread_state", "Work", ""), got[2][:4])
+        self.assertEqual(3, len(got))
+        call("owed", handle=record["handle"])
+        self.assertEqual(("grant-one", "owed", "Work", ""), got[3][:4])
+        self.assertEqual("-", json.loads(mod("logs").line("thread_state", "g-0123456789ab", "ok", 1, zone="Work", record=""))["record"])
 
 
 class TheTrail(ServiceCase):

@@ -59,15 +59,18 @@ class Refused(dict):
 
 
 class Seen(dict):
-    """An answer that read one record: an ordinary dict, equal to the same dict, that says which zone and which id it was (#736). The runner
-    hands those two to the service's log. The record's text is in the dict and goes nowhere but to the client."""
-    zone = ""
-    record = ""
+    """An answer that read: an ordinary dict, equal to the same dict, that says which zones it asked and, for a read, which id (#736). The
+    runner hands each pair to the service's log. The record's text is in the dict and goes nowhere but to the client."""
+    reads: tuple = ()
 
 
-def seen(shown: dict, zone: str, record: str) -> "Seen":
+def seen(shown: dict, zone: str, record: str = "") -> "Seen":
+    return seen_in(shown, [(zone, record)])
+
+
+def seen_in(shown: dict, pairs) -> "Seen":
     out = Seen(shown)
-    out.zone, out.record = str(zone), str(record)
+    out.reads = tuple((str(z), str(r)) for z, r in pairs)
     return out
 
 

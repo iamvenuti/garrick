@@ -77,7 +77,7 @@ class TestARemoteNoteTodoLineAndWrapCarryTheMark(MarkCase):
         op, out = self.do_wrap()
         self.assertEqual("saved", out["state"], out)
         text = (self.root / base.TH).read_text()
-        block = text.split("### Resume here", 1)[1].split("\n### ", 1)[0]
+        block = text.split("### Resume here", 1)[1].split("\n### ", 1)[0].split("Sent the draft to Dana.")[0]      # the block, before the dated entry
         self.assertEqual(1, block.count(marks.WRITTEN))
         self.assertIn("%s Test phone on %s." % (marks.WRITTEN, TODAY), block)
         todo = (self.work / "Todo.md").read_text()
@@ -136,6 +136,58 @@ class TestTheSameActsAtTheMacCarryNoMark(MarkCase):
                              env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GARRICK_REMOTE_CONNECTION="Someone", GARRICK_REMOTE_MARK="x"))
         self.assertTrue(json.loads(got.stdout)["ok"], got.stdout)
         self.assertNotIn("Someone", self.note("ENVNOTE").read_text())
+
+
+class TestWhatElseAConnectionAuthorsCarriesTheMark(MarkCase):            # X9, X8, C1
+    def test_a_retire_reason_carries_it(self):
+        self.as_connection("Test phone")
+        out = self.go("todo-retire", line="Invoice for September", reason="the order moved to Birch")[1]
+        self.assertEqual("saved", out["state"], out)
+        expired = list((self.work / "archive").glob("Todo-expired-*.md"))[0].read_text()
+        self.assertIn("superseded by the order moved to Birch (remote: Test phone)", expired)
+
+    def test_a_wraps_dated_entry_ends_with_the_line_as_the_block_does(self):
+        self.as_connection("Test phone")
+        self.assertEqual("saved", self.do_wrap()[1]["state"])
+        text = (self.root / base.TH).read_text()
+        self.assertEqual(2, text.count("%s Test phone on %s." % (marks.WRITTEN, TODAY)))
+        entry = text.split("Sent the draft to Dana.", 1)[1]
+        self.assertTrue(entry.lstrip().startswith("%s Test phone" % marks.WRITTEN), entry[:200])
+
+    def test_a_record_with_no_origin_is_marked_as_written_by_an_assistant(self):
+        from tools import run_op
+        rec = {"id": "0123456789abcdef", "verb": "todo-add", "zone": "Work", "fields": {"text": "Call Dana OLDREC"}}
+        argv, stdin = run_op.command(str(self.root), rec)
+        self.assertEqual("Call Dana OLDREC (remote: An assistant)", json.loads(stdin)["text"])
+        edit = {"id": "0123456789abcdef", "verb": "todo-edit", "zone": "Work", "fields": {"line": "Invoice", "text": "Invoice OLDEDIT"}}
+        self.assertIn("--text=Invoice OLDEDIT (remote: An assistant)", run_op.command(str(self.root), edit)[0])
+
+    def test_a_line_that_the_mark_would_make_too_long_is_refused_at_prepare_and_one_that_fits_is_saved(self):
+        self.as_connection("Test phone", (("personal", "m1"),))                # the longest mark: a name of thirty characters and the walled words
+        for verb, fields in (("todo-add", {"text": "x" * 1000}), ("todo-add", {"text": "x" * 921}),
+                             ("todo-edit", {"line": "Invoice for September", "text": "y" * 1000})):
+            self.assertEqual("not_prepared", self.w.prepare(verb, "Work", **fields)["error"], (verb, len(fields["text"])))
+        self.as_connection("T" * 30, (("personal", "m1"),))
+        op, out = self.go("todo-add", text="z" * 920)
+        self.assertEqual("saved", out["state"], out)
+        self.assertIn("z" * 920 + " (remote: " + "T" * 30 + ", reaches a walled zone)", (self.work / "Todo.md").read_text())
+
+
+class TestTheHoldVariableIsBelievedForARemoteNoteOnly(MarkCase):          # X6, C5
+    def note_with(self, via, mark):
+        req = {"verb": "note-add", "zone": "Work", "project": PROJECT, "thread": THREAD, "text": "Dana confirmed. %s\nTodo: call Dana about %s\n" % (mark, mark)}
+        got = subprocess.run([sys.executable, str(self.root / "System" / "status" / "page_action.py"), "--workspace", str(self.root), "--via", via],
+                             input=json.dumps(req), capture_output=True, text=True, timeout=300,
+                             env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GARRICK_REMOTE_HOLD_ACTIONS="1"))
+        self.assertTrue(json.loads(got.stdout)["ok"], got.stdout)
+        return (self.work / "Todo.md").read_text()
+
+    def test_a_session_at_the_mac_that_has_it_set_keeps_the_notes_actions(self):
+        self.assertIn("call Dana about HOLDSESSION", self.note_with("session", "HOLDSESSION"))
+
+    def test_a_remote_note_that_has_it_set_leaves_them_in_the_note(self):
+        self.assertNotIn("call Dana about HOLDREMOTE", self.note_with("remote", "HOLDREMOTE"))
+        self.assertEqual(1, len([p for p in (self.work / PROJECT).rglob("*.md") if "HOLDREMOTE" in p.read_text()]))
 
 
 class TestAWalledConnectionWritingIntoAnOpenZone(MarkCase):
@@ -211,6 +263,12 @@ class TestTheNameInAMark(MarkCase):
 
     def test_a_name_that_holds_a_zone_a_party_or_a_path_is_not_carried(self):
         for name in ("Personal phone", "personal", "Work laptop", "Acme Corp phone", "Birch & Co", "birch", "Personal/Birch Entry", "..\\Personal"):
+            self.assertEqual("An assistant", marks.clean_name(name, self.root), name)
+
+    def test_a_zone_or_party_must_be_a_whole_word_of_the_name(self):                                          # C3
+        for name in ("Network phone", "Birchwood tablet", "Workstation", "Personally mine", "Acmeish"):
+            self.assertEqual(name, marks.clean_name(name, self.root), name)
+        for name in ("Personal assistant", "my Work phone", "Birch tablet", "birch", "Acme Corp", "The Personal/Birch Entry", "a~Work"):
             self.assertEqual("An assistant", marks.clean_name(name, self.root), name)
 
     def test_a_connection_named_after_a_walled_zone_leaves_no_trace_of_it_in_an_open_zone(self):

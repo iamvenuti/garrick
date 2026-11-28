@@ -41,8 +41,8 @@ def sent(result):
 class Runner:
     """What every tool does around its own work: the grant, the handle, the thread, the log line."""
 
-    def __init__(self, session_for):
-        self.session_for = session_for
+    def __init__(self, session_for, on_read=None):
+        self.session_for, self.on_read = session_for, on_read           # `on_read(grant, zone, record, ms)`: the service's log of a read (#736)
 
     async def run(self, ctx, name, handle, work, with_handle=True):
         started = time.monotonic()
@@ -65,6 +65,8 @@ class Runner:
                 return sent(common.refusal("failed", "That did not work."))
             if isinstance(result, dict) and not common.is_refusal(result):
                 outcome = "ok"
+                if self.on_read and isinstance(result, common.Seen):
+                    self.on_read(grant, result.zone, result.record, int((time.monotonic() - started) * 1000))
                 if with_handle:
                     result = dict(result, handle=session.new_handle())
             return sent(result)
@@ -72,11 +74,11 @@ class Runner:
             LOG.info("tool=%s grant=%s outcome=%s ms=%d", name, grant, outcome, int((time.monotonic() - started) * 1000))
 
 
-def register(server, session_for):
+def register(server, session_for, on_read=None):
     """Add the five read tools and the write tools to `server`; the tool list is the manifest's served rows."""
     data = manifest.load()
     served = set(manifest.served_tools(data))
-    run = Runner(session_for).run
+    run = Runner(session_for, on_read).run
     state = {"names": []}
 
     def add(name, annotations, description):

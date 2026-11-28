@@ -314,7 +314,8 @@ class Reads:
         if offset is not None:
             args["offset"] = offset
         text, bad = self.conv_call(zone, "read", args)
-        return self.answer(zone, text, bad)
+        got = self.answer(zone, text, bad)
+        return got if isinstance(got, common.Refused) else common.seen(got, zone, id)
 
     def owed(self, period=None, party=None, waiting=None):
         args = {}

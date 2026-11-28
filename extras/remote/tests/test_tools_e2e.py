@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -110,6 +111,9 @@ class RealTools(ServiceCase):
                     out["places"] = await call("places", {})
                     out["state"] = await call("thread_state", {"place": "Kitchen"})
                     out["search"] = await call("search", {"words": "tiles"})
+                    ids = re.findall(r"\[([0-9a-f]{12}~[^\]]+)\]", out["search"].get("text", ""))
+                    out["read"] = await call("read", {"id": ids[0]}) if ids else {}
+                    out["read_id"] = ids[0] if ids else ""
                     out["work_read"] = await call("places", {"zone": "Work"})
                     out["work_place"] = await call("thread_state", {"place": "Birch/Pricing"})
                     out["work_write"] = await call("prepare", {"verb": "note-add", "zone": "Work", "project": "Birch", "text": "x"})
@@ -144,6 +148,13 @@ class RealTools(ServiceCase):
         self.assertIn("Resume here", out["state"]["text"])
         self.assertIn("handle", out["places"])
         self.assertIn("TILEMARK", json.dumps(out["search"]) + out["state"]["text"])
+        self.assertTrue(out["read_id"], out["search"])                                                       # #736: the read left a line
+        log = [json.loads(l) for l in (self.state.home() / self.state.LOG_FILE).read_text().splitlines()]
+        lines = [l for l in log if l["tool"] == "read" and "zone" in l]
+        self.assertEqual(1, len(lines))
+        self.assertEqual(out["read_id"], lines[0]["record"])
+        self.assertIn(lines[0]["zone"], ("Home", "Garden"))                                                  # the zone the hit was in
+        self.assertNotIn("TILEMARK", json.dumps(lines))
         self.assertEqual("new_context_required", out["work_read"]["error"])
         self.assertEqual("new_context_required", out["work_write"]["error"])
         self.assertEqual("No such place. places() lists the projects and threads.", out["work_place"]["text"])

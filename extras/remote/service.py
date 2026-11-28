@@ -86,8 +86,9 @@ class Guard:
 
     SLOW_SECONDS = 1.5
 
-    def __init__(self, app, active: Callable[[], bool], trust_forwarded: Callable[[], bool], clock: Callable[[], float] = time.time):
-        self.app, self.active, self.trust, self.clock = app, active, trust_forwarded, clock
+    def __init__(self, app, active: Callable[[], bool], trust_forwarded: Callable[[], bool], clock: Callable[[], float] = time.time,
+                 mcp_body: Callable[[], int] = lambda: 128 * 1024):
+        self.app, self.active, self.trust, self.clock, self.mcp_body = app, active, trust_forwarded, clock, mcp_body
         self.limits = _sib("limits").routes()
         self.address = _sib("address")
 
@@ -97,6 +98,34 @@ class Guard:
         if not self.active():
             return await self._say(send, 503, b'{"error":"unavailable"}')
         path, method = scope.get("path", ""), scope.get("method", "GET")
+        if path == MCP_PATH and method in ("POST", "PUT", "PATCH"):
+            # The tool endpoint (#736): no request over the limit is read into a parser, whatever its Content-Length says, and none is
+            # asked who sent it before it is counted: the body is small, or the answer is 413.
+            limit = self.mcp_body()
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+            try:
+                size = int(headers.get("content-length") or 0)
+            except ValueError:
+                size = limit + 1
+            if size > limit:
+                return await self._say(send, 413, b'{"error":"too_large"}')
+            body, more = b"", True
+            while more:
+                msg = await receive()
+                if msg["type"] != "http.request":
+                    return await self._say(send, 400, b'{"error":"bad_request"}')
+                body += msg.get("body", b"")
+                more = msg.get("more_body", False)
+                if len(body) > limit:
+                    return await self._say(send, 413, b'{"error":"too_large"}')
+            sent = [False]
+
+            async def replay_mcp():
+                if not sent[0]:
+                    sent[0] = True
+                    return {"type": "http.request", "body": body, "more_body": False}
+                return await receive()
+            return await self.app(scope, replay_mcp, send)
         if path in SIGN_IN_PATHS and method != "OPTIONS":
             headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
             try:
@@ -279,6 +308,31 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
 
     server.middleware.append(reader_view)
 
+    budget = _sib("limits").Budget(st.limits, clock)
+
+    async def within_limits(call_ctx, call_next):
+        """Calls a minute and records a day for each connection (#736). A call over a limit is refused before the tool runs, with the sentence
+        an assistant can say aloud, and a tool that reads a record counts it once it has answered."""
+        if getattr(call_ctx, "method", "") != "tools/call":
+            return await call_next(call_ctx)
+        tok = get_access_token()
+        grant = tok.subject if tok else ""
+        name = (getattr(call_ctx, "params", None) or {}).get("name", "")
+        lim = _sib("limits")
+        over = budget.call(grant) if grant else None
+        if over is None and grant and name in lim.READ_TOOLS:
+            over = budget.reading(grant)
+        if over is not None:
+            logs.write(name, grant, "limited", 0)
+            say = json.dumps({"error": over[0], "say": over[1], "wait_seconds": over[2]}, indent=2)
+            return CallToolResult(content=[TextContent(type="text", text=say)], is_error=True)
+        result = await call_next(call_ctx)
+        if grant and name in lim.READ_TOOLS and not (getattr(result, "is_error", False) or (isinstance(result, dict) and result.get("isError"))):
+            budget.read_one(grant)
+        return result
+
+    server.middleware.append(within_limits)
+
     served = tools
     if served is None:
         path = HERE / "tools" / "__init__.py"
@@ -288,7 +342,15 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
             sys.modules["garrick_remote_tools"] = served
             spec.loader.exec_module(served)
     if served is not None and hasattr(served, "register"):
-        served.register(server, session_for)
+        import inspect
+        takes = inspect.signature(served.register).parameters
+
+        def on_read(grant, zone, record, ms):
+            logs.write("read", grant, "ok", ms, zone=zone, record=record)         # the zone and the id of the record, never its text (#736)
+        if "on_read" in takes:
+            served.register(server, session_for, on_read=on_read)
+        else:
+            served.register(server, session_for)
         tools_note = "tools"
     else:
         tools_note = "no-tools"
@@ -309,7 +371,8 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
                                       endpoint=cors_middleware(MetadataHandler(metadata).handle, ["GET", "OPTIONS"]),
                                       methods=["GET", "OPTIONS"]))
     app.add_middleware(IssuerOnErrors, iss=lambda: provider.iss)
-    app.add_middleware(Guard, active=active, trust_forwarded=lambda: st.address()["trust_forwarded"], clock=clock)
+    app.add_middleware(Guard, active=active, trust_forwarded=lambda: st.address()["trust_forwarded"], clock=clock,
+                       mcp_body=lambda: st.limits()["body_kb"] * 1024)
     return Built(app=app, server=server, provider=provider, session_for=session_for, issuer=issuer, resource=resource, active=active,
                  port=cfg["port"])
 

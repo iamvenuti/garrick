@@ -58,6 +58,19 @@ class Refused(dict):
     no `error` code (a place that is not there, an id never given) is made one by `said()`."""
 
 
+class Seen(dict):
+    """An answer that read one record: an ordinary dict, equal to the same dict, that says which zone and which id it was (#736). The runner
+    hands those two to the service's log. The record's text is in the dict and goes nowhere but to the client."""
+    zone = ""
+    record = ""
+
+
+def seen(shown: dict, zone: str, record: str) -> "Seen":
+    out = Seen(shown)
+    out.zone, out.record = str(zone), str(record)
+    return out
+
+
 def said(words: str) -> "Refused":
     return Refused({"text": words})
 

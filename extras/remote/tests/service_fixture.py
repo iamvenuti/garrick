@@ -56,8 +56,8 @@ class Memory:
 class Served:
     """Build the service for the fixture workspace and run it on a socket this test bound to port 0."""
 
-    def __init__(self, case: "ServiceCase", tools=None, fetch=None, port: int = 0):
-        self.case, self.tools, self.fetch = case, tools, fetch
+    def __init__(self, case: "ServiceCase", tools=None, fetch=None, port: int = 0, clock=None):
+        self.case, self.tools, self.fetch, self.clock = case, tools, fetch, clock
         self.sock = socket.socket()
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(("127.0.0.1", port))
@@ -71,7 +71,8 @@ class Served:
         case = self.case
         case.state.set_address(self.url, "own")
         case.state.set_status("on")
-        self.built = mod("service").build(case.ws, fetch=self.fetch, tools=self.tools)
+        more = {"clock": self.clock} if self.clock else {}
+        self.built = mod("service").build(case.ws, fetch=self.fetch, tools=self.tools, **more)
         config = uvicorn.Config(self.built.app, log_level="warning", access_log=False, proxy_headers=False, lifespan="on")
         self.server = uvicorn.Server(config)
         self.thread = threading.Thread(target=lambda: asyncio.run(self.server.serve(sockets=[self.sock])), daemon=True)
@@ -139,8 +140,8 @@ def sdk_client(served: "Served", ws, act, storage: Memory, writes=False, mode="l
 
 
 class ServiceCase(RemoteCase):
-    def serve(self, tools=None, fetch=None, port: int = 0) -> Served:
-        return Served(self, tools, fetch, port)
+    def serve(self, tools=None, fetch=None, port: int = 0, clock=None) -> Served:
+        return Served(self, tools, fetch, port, clock)
 
 
 class Raw:

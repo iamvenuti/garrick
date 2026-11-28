@@ -113,6 +113,28 @@ def isolated_env(home, jobs):
     return env
 
 
+def sandbox_profile(base, readable, writable):
+    """A macOS sandbox profile that keeps a session inside its arm. HOME is per arm already; this
+    stops reads too, so a session that searches the disk (`find /`) finds nothing of the machine's:
+    not the user's home, not other users', not mounted volumes, not the shared temporary folders
+    where other programs keep their work. File names may still be looked up (metadata), not read."""
+    q = lambda p: '"%s"' % str(p).replace("\\", "\\\\").replace('"', '\\"')
+    denied = [Path.home(), Path(os.environ.get("HOME", Path.home())), "/Users", "/Volumes",
+              "/private/tmp", "/private/var/folders"]
+    rules = ["(version 1)", "(allow default)",
+             "(deny file-read* file-write* %s)" % " ".join("(subpath %s)" % q(Path(d).resolve()) for d in denied),
+             "(allow file-read-metadata)"]
+    if readable:
+        rules.append("(allow file-read* %s)" % " ".join("(subpath %s)" % q(Path(d).resolve()) for d in readable))
+    rules.append("(allow file-read* file-write* %s)" % " ".join("(subpath %s)" % q(Path(d).resolve()) for d in [base] + list(writable)))
+    return "\n".join(rules)
+
+
+def confined(cmd, base, readable=(), writable=()):
+    """cmd, run under the arm's sandbox. A real run refuses to start where there is none."""
+    return ["sandbox-exec", "-p", sandbox_profile(base, readable, writable)] + list(cmd)
+
+
 def inside(path, folder):
     try:
         Path(path).resolve().relative_to(Path(folder).resolve())
@@ -352,7 +374,16 @@ def run(args):
     work.mkdir(parents=True, exist_ok=True)
     out = work / run_id
     out.mkdir()
-    claude = [sys.executable, str(HERE / "mock_claude.py")] if args.mock else ["claude"]
+    if args.mock:
+        claude = [sys.executable, str(HERE / "mock_claude.py")]
+        readable = [HERE, sys.prefix, sys.base_prefix]
+    else:
+        exe = Path(ACC.shutil_which("claude")).resolve()
+        claude, readable = [str(exe)], [exe.parent]
+    if not ACC.shutil_which("sandbox-exec"):
+        if not args.mock:
+            raise EvalError("a real run needs sandbox-exec (macOS), which keeps each session's reads inside its arm")
+    writable = [out] if args.mock else []     # the stand-in model's call log
     t_start = time.time()
 
     cand, label = (None, "")
@@ -395,11 +426,14 @@ def run(args):
                 copy_tree(pristine[arm], root)
             home.mkdir()
             env = isolated_env(home, base / "jobs")
+            (base / "tmp").mkdir()
+            env["TMPDIR"] = env["CLAUDE_CODE_TMPDIR"] = str(base / "tmp")   # Claude Code's own is /tmp/claude-<uid>
+            session = confined(claude, base, readable, writable) if ACC.shutil_which("sandbox-exec") else claude
             if arm not in MEMORY_ON:
                 env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
             if args.mock:
                 env.update({"MOCK_ARM": arm, "MOCK_ROOT": str(root), "MOCK_SEED": "%d" % t,
-                            "MOCK_LOG": str(out / "mock-calls.jsonl")})
+                            "MOCK_LOG": str(out / "mock-calls.jsonl"), "MOCK_PROBE": os.environ.get("MOCK_PROBE", "")})
             check_env(env, base, isolation, t, arm)
             for key in cfg["inputs"]:
                 dst = drop_path(arm, root, cfg, key)
@@ -409,7 +443,7 @@ def run(args):
             teach_cwd = project_path(arm, root, projects[cfg["teach_in"]])
             for s in cfg["teaching"]:
                 prompt = re.sub(r"\{INBOX:(\w+)\}", lambda m: str(drop_path(arm, root, cfg, m.group(1))), s["prompt"])
-                r = call(claude, prompt, teach_cwd, env, args.model, root, False, args.timeout)
+                r = call(session, prompt, teach_cwd, env, args.model, root, False, args.timeout)
                 rows.append({"trial": t, "arm": arm, "step": s["id"], "phase": "teach", **r})
                 print("t%d %-9s %-18s %s" % (t, arm, s["id"], "ERR" if r["is_error"] else "ok"), flush=True)
 
@@ -436,7 +470,7 @@ def run(args):
                         prints[live] = tree_print(live)
                 cwd = project_path(arm, root, projects[q["in"]])
                 prompt = cfg["wrapper"].replace("{QUESTION}", q["question"])
-                r = call(claude, prompt, cwd, env, args.model, root, True, args.timeout)
+                r = call(session, prompt, cwd, env, args.model, root, True, args.timeout)
                 g = "ERROR" if r["is_error"] else grade(r["result"], q, cfg)
                 rows.append({"trial": t, "arm": arm, "step": q["id"], "phase": "question", "grade": g,
                              "correct": g in q["expect"], **r})

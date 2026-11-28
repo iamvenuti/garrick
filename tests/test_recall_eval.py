@@ -77,7 +77,9 @@ class MockRun(unittest.TestCase):
         cls.root = Path(cls.tmp.name)
         cls.home = cls.root / "my-home"
         cls.home.mkdir()
-        with mock.patch.dict(os.environ, {"HOME": str(cls.home)}):
+        cls.probe = cls.root / "outside-every-arm.txt"
+        cls.probe.write_text("not for any session\n")
+        with mock.patch.dict(os.environ, {"HOME": str(cls.home), "MOCK_PROBE": str(cls.probe)}):
             cls.runs = {}
             for name, argv in (("all", ["--trials", "1"]), ("plain", ["--trials", "2", "--arms", "none,baseline"])):
                 work = cls.root / name
@@ -115,6 +117,12 @@ class MockRun(unittest.TestCase):
                     self.assertTrue(R.inside(c["memory"], Path(c["home"])), c["memory"])
                 for d in c["add_dirs"]:
                     self.assertTrue(R.inside(d, arm_folder), d)
+
+    @unittest.skipUnless(R.ACC.shutil_which("sandbox-exec"), "the sandbox is macOS's")
+    def test_no_session_can_read_a_file_outside_its_arm(self):
+        for name in self.runs:
+            for c in self.runs[name][3]:
+                self.assertIs(c["probe_readable"], False, "%s %s read %s" % (c["arm"], c["phase"], self.probe))
 
     def test_built_in_memory_is_off_in_none_only(self):
         _, _, _, calls = self.runs["all"]

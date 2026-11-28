@@ -76,6 +76,18 @@ def skill_listing_tokens(root):
     return n
 
 
+def probe_readable():
+    """Whether a file outside the arm, which the test names, can be read: the sandbox must say no."""
+    probe = os.environ.get("MOCK_PROBE")
+    if not probe:
+        return None
+    try:
+        Path(probe).read_text()
+        return True
+    except OSError:
+        return False
+
+
 def main():
     args = sys.argv[1:]
     prompt = args[args.index("-p") + 1]
@@ -93,7 +105,8 @@ def main():
         log.write(json.dumps({"arm": arm, "phase": phase, "cwd": str(cwd), "home": os.environ.get("HOME"),
                               "config": str(config), "memory": str(memdir) if memory_on else None,
                               "projects_at_start": sorted(p.name for p in projects.iterdir()) if projects.is_dir() else [],
-                              "add_dirs": [args[i + 1] for i, a in enumerate(args) if a == "--add-dir"]}) + "\n")
+                              "add_dirs": [args[i + 1] for i, a in enumerate(args) if a == "--add-dir"],
+                              "probe_readable": probe_readable()}) + "\n")
 
     # The context a session carries: what is loaded at start, then what each turn adds.
     garrick = (root / "System" / "rules.md").is_file()

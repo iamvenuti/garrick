@@ -196,6 +196,60 @@ class AClockSetBackDoesNotPassOverNewPages(unittest.TestCase):
         self.assertIn("return generationInRange(number)", page)
 
 
+class TheCasesNeverTakeTheKeys(unittest.TestCase):
+    """F1 (c): the cases send keys only to the scratch app's own web view. They never bring the app forward or make its
+    window the one that has the keys, so a Mac in use is left as it is. The real check is `app_check.py --front`."""
+
+    DRIVE = app_source.read(ROOT / "extras" / "status" / "app", only="AppDrive.swift")
+
+    def op(self, name):
+        start = self.DRIVE.index('case "%s":' % name)
+        return self.DRIVE[start:self.DRIVE.index("\t\tcase ", start + 10)]
+
+    def test_the_focus_step_gives_the_web_view_the_keys_inside_the_app_only(self):
+        focus = self.op("focus")
+        self.assertIn("window.makeFirstResponder(web)", focus)
+        for forbidden in ("NSApp.activate", "makeKeyAndOrderFront", "orderFront", "ignoringOtherApps"):
+            self.assertNotIn(forbidden, focus)
+
+    def test_no_step_of_the_drive_takes_the_front(self):
+        code = "\n".join(l.split("//")[0] for l in self.DRIVE.splitlines())
+        self.assertNotIn("NSApp.activate", code)
+        self.assertNotIn("makeKeyAndOrderFront", code)
+        self.assertNotIn("NSApp.unhide(nil)", code)
+        self.assertIn("unhideWithoutActivation", self.op("back"))
+
+    def test_the_search_case_does_not_ask_the_window_for_the_keys(self):
+        mod = load()
+        import inspect
+        body = inspect.getsource(mod.case_a_search_typed_and_cleared_or_left_does_not_hold_the_page)
+        self.assertNotIn('document.hasFocus()")', body)
+        self.assertIn("HAS_KEYS", body)
+        self.assertIn("NO_KEYS", body)
+
+    def test_a_run_with_another_app_in_front_is_offered_and_checks_it(self):
+        mod = load()
+        self.assertIn("--front", inspect_source(mod.main))
+        self.assertIn("applicationDidResignActive", mod.FRONT_SWIFT)
+        self.assertIn(".accessory", mod.FRONT_SWIFT)                    # no Dock icon, and nothing of a user's
+
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
+    def test_the_stand_in_app_compiles(self):
+        mod = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "front.swift").write_text(mod.FRONT_SWIFT, encoding="utf-8")
+            done = subprocess.run(["xcrun", "swiftc", "-typecheck", str(Path(tmp) / "front.swift")], capture_output=True, text=True)
+        self.assertEqual(0, done.returncode, done.stderr)
+
+    def test_there_are_seventeen_cases(self):
+        self.assertEqual(17, len(load().CASES))                          # 16 at 0.86.0, and the clock set back
+
+
+def inspect_source(fn):
+    import inspect
+    return inspect.getsource(fn)
+
+
 class TheComparisonOfTwoBuilds(unittest.TestCase):
     """tools/app_compare.py: two outputs of --check are the same byte for byte or the first differing line is named.
     The builds themselves need a compiler and are run by the gate (python3 tools/app_compare.py WORKSPACE ...)."""

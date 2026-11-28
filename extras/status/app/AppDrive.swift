@@ -67,12 +67,13 @@ extension StatusApp {
 			NSApp.hide(nil)                 // not orderOut: the last window out of sight ends this app
 			driveSay(["id": id, "ok": true])
 		case "focus":
-			// The window in front with the keys, for the case that needs a field to have them. Used by that case only.
-			NSApp.activate(ignoringOtherApps: true)
-			window.makeKeyAndOrderFront(nil)
+			// The page's own view given the keys inside this app, for the case that needs a field to have them. The app is
+			// never made active and the window is not brought forward, so whatever the person is working in keeps the keyboard.
+			window.makeKey()
+			window.makeFirstResponder(web)
 			driveSay(["id": id, "ok": true])
 		case "back":
-			NSApp.unhide(nil)
+			NSApp.unhideWithoutActivation()    // the app is back in its own windows' order; it never takes the keys from what is in front
 			window.orderFrontRegardless()
 			driveSay(["id": id, "ok": true])
 		case "size":

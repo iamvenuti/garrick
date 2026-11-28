@@ -485,6 +485,45 @@ class TheWalledZoneIsSetOnce(Case):
             db["grants"][gid].pop("walled_zone", None)
         self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
 
+    def pinned(self, gid):
+        return self.store.peek()["grants"][gid].get("walled_zone")
+
+    def test_the_new_grant_sequence_pins_the_zone_in_the_key_and_refuses_another_after_it_is_off(self):      # L2
+        gid = self.grant()
+        self.assertEqual("", self.pinned(gid))
+        self.zone(gid, "Work", read=True)
+        self.assertEqual("Work", self.pinned(gid))
+        self.assertTrue(self.zone(gid, "Work", read=False, ack=False)["ok"])
+        self.assertEqual("Work", self.pinned(gid))
+        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
+
+    def legacy(self):
+        gid = self.grant()
+        self.zone(gid, "Work", read=True)
+        with self.store.txn() as db:                          # a grant as 0.86.0 kept it: one entry, no key
+            db["grants"][gid].pop("walled_zone", None)
+        self.assertNotIn("walled_zone", self.store.peek()["grants"][gid])
+        return gid
+
+    def test_the_legacy_sequence_pins_the_zone_on_the_first_look_so_turning_it_off_does_not_free_it(self):  # L1, L2
+        gid = self.legacy()
+        self.assertEqual("Work", self.store.get_grant(gid)["walled_zone"])
+        self.assertEqual("Work", self.pinned(gid))
+        self.assertTrue(self.zone(gid, "Work", read=False, ack=False)["ok"])
+        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
+
+    def test_the_legacy_zone_is_pinned_when_set_zone_turns_it_off_with_no_look_before(self):               # L1
+        gid = self.legacy()
+        self.assertTrue(self.store.set_zone(gid, "Work", False, False))
+        self.assertEqual("Work", self.pinned(gid))
+        self.assertFalse(self.store.set_zone(gid, "Vault", True, False, marker=self.ctx.zone_marker(self.ws, "Vault")))
+
+    def test_the_legacy_zone_is_pinned_when_the_zone_leaves_the_workspace(self):                           # L1
+        gid = self.legacy()
+        self.store.prune_zones(gid, ["Vault", "Home", "Garden"])
+        self.assertEqual({}, self.store.peek()["grants"][gid]["zones"])
+        self.assertEqual("Work", self.pinned(gid))
+
     def test_a_new_sign_in_may_take_another_zone(self):
         first = self.grant()
         self.zone(first, "Work", read=True)

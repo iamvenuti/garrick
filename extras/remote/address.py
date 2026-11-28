@@ -4,7 +4,8 @@
 Two adapters. They differ in who carries the traffic, and nothing else downstream knows which one is in use.
 
 **The relay.** A relay is a service that gives this Mac a public address and carries the traffic to it while TLS ends on the Mac,
-so the relay cannot read a record. This adapter drives Tailscale Funnel through the client's own command line: the one inside the
+so by design the relay does not read a record. It controls the name of the address, though, so the protection rests on its conduct and on
+the public certificate logs. This adapter drives Tailscale Funnel through the client's own command line: the one inside the
 app (`/Applications/Tailscale.app/Contents/MacOS/Tailscale`), else `tailscale` on the PATH. It publishes the service's local
 port (`funnel --bg <port>`) and reads the address back from `status --json` (`Self.DNSName`). Tests drive a fake command line:
 nothing here opens a public address by itself.

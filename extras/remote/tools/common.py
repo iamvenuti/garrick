@@ -14,7 +14,8 @@ sys.dont_write_bytecode = True
 NEW_REACH = "new_context_required"
 NEW_CHAT = "start_new_chat"
 NOT_THERE = "No such place. places() lists the projects and threads."      # the words Ask uses for a place that is not there
-NOT_GIVEN = "That id was not given in this conversation."                  # and for an id that was never handed out
+NOT_GIVEN = "That id was not given to this connection."                    # and for an id that was never handed out; every chat of one connection shares its ids
+ASK_NOT_GIVEN = "That id was not given in this conversation."              # Ask's own words for it, which these tools say as NOT_GIVEN
 NO_ZONE = "No such zone."
 
 # The machine code and the spoken sentence are context.py's (NEW_CONTEXT_REQUIRED, NEW_CONTEXT_SAY). One copy is kept here, because this
@@ -52,8 +53,21 @@ def short(text: str, size: int = 12) -> str:
     return hashlib.sha256(str(text).encode("utf-8")).hexdigest()[:size]
 
 
+class Refused(dict):
+    """A refusal: an ordinary dict, equal to the same dict, that the tool runner answers with `isError: true` (#738). A refusal that has
+    no `error` code (a place that is not there, an id never given) is made one by `said()`."""
+
+
+def said(words: str) -> "Refused":
+    return Refused({"text": words})
+
+
+def is_refusal(result) -> bool:
+    return isinstance(result, Refused) or (isinstance(result, dict) and "error" in result)
+
+
 def refusal(code: str, say: str) -> dict:
-    return {"error": code, "say": say}
+    return Refused({"error": code, "say": say})
 
 
 def reach_refusal() -> dict:

@@ -74,9 +74,9 @@
   {
    "name": "new-project-party",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Adds a party, which decides which side of a wall a project is on."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Adds a party, which decides which side of a wall a project is on. It is added at the Mac."
   },
   {
    "name": "new-thread",
@@ -109,16 +109,16 @@
   {
    "name": "delete",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "next",
-   "reason": "Deletes a project or a thread for good. It waits for the owner's approval at the Mac."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Deletes a project or a thread for good. It is done at the Mac."
   },
   {
    "name": "layout",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Changes how a project is laid out."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Changes how a project is laid out. It is changed at the Mac."
   },
   {
    "name": "undo",
@@ -130,23 +130,23 @@
   {
    "name": "settings",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Changes the workspace settings, such as Ask's own level."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Changes the workspace settings. They are changed at the Mac."
   },
   {
    "name": "release-check",
    "kind": "verb",
-   "disposition": "not-yet",
-   "release": "later",
-   "reason": ""
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Looks for a new Garrick. It is run at the Mac."
   },
   {
    "name": "release-update",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Replaces the software that serves the request."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Replaces the software that serves the request. It is done at the Mac."
   },
   {
    "name": "memory-preview",
@@ -165,16 +165,16 @@
   {
    "name": "note-open",
    "kind": "verb",
-   "disposition": "not-yet",
-   "release": "later",
-   "reason": ""
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Opens a note on this computer. It opens at the Mac."
   },
   {
    "name": "session-url",
    "kind": "verb",
-   "disposition": "internal",
+   "disposition": "at-the-mac",
    "release": "none",
-   "reason": "Opens a session in an app on this computer. It has no meaning for a remote assistant."
+   "reason": "Opens a session in an app on this computer. It opens at the Mac."
   },
   {
    "name": "answer",
@@ -249,16 +249,16 @@
   {
    "name": "walls-look",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Shows the words a wall holds back, and only the owner may see them."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Shows the words a wall holds back. Only the owner sees them, at the Mac."
   },
   {
    "name": "walls-allow",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Changes what a wall lets through, and only the owner may decide that."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Changes what a wall lets through. Only the owner decides that, at the Mac."
   },
   {
    "name": "finding",
@@ -291,9 +291,9 @@
   {
    "name": "ask-desktop",
    "kind": "verb",
-   "disposition": "not-yet",
-   "release": "later",
-   "reason": ""
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Opens the desktop app with a question. It opens at the Mac."
   },
   {
    "name": "suggestion",
@@ -347,9 +347,9 @@
   {
    "name": "work-file",
    "kind": "verb",
-   "disposition": "not-yet",
-   "release": "later",
-   "reason": ""
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Opens a file of the work on this computer. It opens at the Mac."
   },
   {
    "name": "example",
@@ -368,23 +368,23 @@
   {
    "name": "run",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Starts a scheduled job on this computer."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Starts a scheduled job on this computer. It is started at the Mac."
   },
   {
    "name": "open",
    "kind": "verb",
-   "disposition": "not-yet",
-   "release": "later",
-   "reason": ""
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Opens a tab on this computer. It opens at the Mac."
   },
   {
    "name": "close",
    "kind": "verb",
-   "disposition": "not-yet",
-   "release": "later",
-   "reason": ""
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Closes a tab on this computer. It closes at the Mac."
   },
   {
    "name": "checkpoint",
@@ -396,9 +396,9 @@
   {
    "name": "commit-files",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Commits files that the owner has not reviewed."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Commits files that the owner has not reviewed. It is done at the Mac."
   },
   {
    "name": "chase",
@@ -424,30 +424,30 @@
   {
    "name": "machine-role",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Sets the role of this computer."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Sets the role of this computer. It is set at the Mac."
   },
   {
    "name": "read-guard",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Changes what an assistant may read."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Changes what an assistant may read. It is changed at the Mac."
   },
   {
    "name": "connected-service",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Turns a connected service on or off."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Turns a connected service on or off. It is changed at the Mac."
   },
   {
    "name": "channel-answers",
    "kind": "verb",
-   "disposition": "owner-approval",
-   "release": "later",
-   "reason": "Changes how a channel answers."
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Changes how a channel answers. It is changed at the Mac."
   },
   {
    "name": "wrap",

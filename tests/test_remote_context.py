@@ -148,7 +148,7 @@ class Walled(Case):
         text = (EXTRA / "notice.md").read_text().strip()
         self.assertEqual(text.count("{zone}"), 1)
         self.assertEqual(self.state.view(self.ws)["notice"], text)
-        for must in ("leaves this Mac", "relay carries it but cannot read it", "stays in the chat history after you revoke",
+        for must in ("leaves this Mac", "A relay does not read it by design", "controls the name of the address", "public certificate logs", "stays in the chat history after you revoke",
                      "Another connector in the same chat", "commit check does not see a chat"):
             self.assertIn(must, text)
 

@@ -75,6 +75,13 @@ class TestEveryVerbHasADisposition(unittest.TestCase):
         row = next(r for r in m["rows"] if r["disposition"] == "owner-approval")
         row["reason"] = ""
         self.assertTrue(manifest.check(m, self.declared, SKILLS))
+        m = copy.deepcopy(self.m)
+        row = next(r for r in m["rows"] if r["disposition"] == "at-the-mac")
+        row["reason"] = ""
+        self.assertTrue(manifest.check(m, self.declared, SKILLS))
+        m = copy.deepcopy(self.m)
+        next(r for r in m["rows"] if r["disposition"] == "at-the-mac")["release"] = "later"
+        self.assertTrue(manifest.check(m, self.declared, SKILLS))
 
     def test_a_served_row_must_be_now_and_nothing_else_is(self):
         m = copy.deepcopy(self.m)
@@ -93,7 +100,8 @@ class TestTheCounts(unittest.TestCase):
 
     def test_the_counts_are_the_ones_the_issue_gives_and_one_internal_more(self):
         # 0.85.0 serves the six lifecycle verbs (#724) and wrap (#723): check-name, new-project, new-thread, rename, move and undo
-        self.assertEqual({"served": 17, "owner-approval": 17, "internal": 7, "not-yet": 26}, manifest.counts(self.m))
+        # 0.87.0 (#738) moves the verbs that are never served remotely out of "owner-approval", "not-yet" and "internal" to "at-the-mac"
+        self.assertEqual({"served": 17, "owner-approval": 4, "at-the-mac": 20, "internal": 6, "not-yet": 20}, manifest.counts(self.m))
         self.assertEqual(len(operations.DECLARED), sum(manifest.counts(self.m).values()))
 
     def test_the_served_verbs(self):
@@ -105,15 +113,34 @@ class TestTheCounts(unittest.TestCase):
         self.assertEqual(["places", "thread_state", "search", "read", "owed"], sorted(
             manifest.served_tools(self.m), key=["places", "thread_state", "search", "read", "owed"].index))
 
-    def test_owner_approval_is_twelve_of_the_page_only_verbs_and_five_more(self):
+    AT_THE_MAC = {"walls-look", "walls-allow", "read-guard", "machine-role", "connected-service", "channel-answers",
+                  "settings", "release-check", "release-update", "run", "commit-files", "layout", "new-project-party", "delete",
+                  "note-open", "ask-desktop", "work-file", "open", "close", "session-url"}
+
+    def test_each_verb_that_is_never_served_remotely_is_at_the_mac(self):
+        """#738: wall looks and allowances, the read guard, the computer's role, connected services, channel answers, settings, updates,
+        starting a job, committing files, a project's layout, a new party, delete, and the verbs that open something on the Mac."""
+        got = {r["name"]: r for r in manifest.rows(self.m, "verb") if r["disposition"] == "at-the-mac"}
+        self.assertEqual(self.AT_THE_MAC, set(got))
+        for name, row in got.items():
+            self.assertEqual("none", row["release"], name)
+            self.assertIn("Mac", row["reason"], name)
+            self.assertNotIn(name, manifest.served_verbs(self.m))
+
+    def test_what_still_waits_for_approval_is_four_page_only_verbs(self):
         approval = {r["name"] for r in manifest.rows(self.m, "verb") if r["disposition"] == "owner-approval"}
-        page_only = set(PAGE_ONLY) - {"count-card", "session-url"}
-        self.assertEqual(12, len(page_only))
-        self.assertEqual(page_only | {"new-project-party", "delete", "settings", "release-update", "run"}, approval)
+        self.assertEqual({"inbox-run", "intake-answer", "chase", "outbox-drop"}, approval)
+        self.assertEqual(set(), approval & self.AT_THE_MAC)
+
+    def test_every_at_the_mac_verb_is_refused_by_the_core_to_a_remote_caller(self):
+        """The disposition is true: the page action refuses each of them to `--via remote` (page_action.remote_refusal)."""
+        pa = _load("garrick_page_action_for_manifest", REPO / "extras" / "status" / "page_action.py")
+        for verb in sorted(self.AT_THE_MAC):
+            self.assertIsNotNone(pa.remote_refusal({"verb": verb}, operations), verb)
 
     def test_internal_verbs_have_no_tool(self):
         internal = {r["name"] for r in manifest.rows(self.m, "verb") if r["disposition"] == "internal"}
-        self.assertEqual({"operations", "files-progress", "files-stop", "count-card", "session-url", "note-read", "remote"}, internal)
+        self.assertEqual({"operations", "files-progress", "files-stop", "count-card", "note-read", "remote"}, internal)
         self.assertEqual("changes only at the Mac", next(r for r in self.m["rows"] if r["name"] == "remote")["reason"])
 
     def test_note_read_is_never_served(self):
@@ -131,7 +158,13 @@ class TestAnAnswerForAVerbNotServed(unittest.TestCase):
         self.assertIn("in a later release", manifest.answer(self.m, "question-answer"))
 
     def test_an_owner_approval_verb_says_so(self):
-        self.assertIn("runs only after the owner approves it", manifest.answer(self.m, "delete"))
+        self.assertIn("runs only after the owner approves it", manifest.answer(self.m, "inbox-run"))
+
+    def test_an_at_the_mac_verb_says_it_is_done_there(self):
+        for verb in ("delete", "settings", "walls-allow", "open"):
+            said = manifest.answer(self.m, verb)
+            self.assertIn("is done at the Mac, never from a remote assistant", said, verb)
+            self.assertNotIn("planned", said, verb)
 
     def test_an_internal_verb_is_not_offered(self):
         self.assertIn("not offered", manifest.answer(self.m, "note-read"))

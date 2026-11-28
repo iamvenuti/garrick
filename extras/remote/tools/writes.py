@@ -285,7 +285,7 @@ class Writes:
             return say("not_available", manifest.answer(manifest.load(), verb))
         canonical = self.zone_named(zone)
         if canonical is None:
-            return {"text": common.NO_ZONE}
+            return common.said(common.NO_ZONE)
         if not self.may_write(canonical):
             return common.write_reach_refusal()
         fields, why = self.clean(verb, given)
@@ -431,7 +431,7 @@ class Writes:
             if rec["state"] != "prepared":
                 return self.view(self.settle(rec))        # the same id returns the first result: running, saved, refused
             if rec["verb"] in lifecycle.CONFIRMED:
-                stopped = lifecycle.confirmed(self, rec, confirmation, PREPARED_KEEP)       # the owner's yes, for this one preview
+                stopped = lifecycle.confirmed(self, rec, confirmation, PREPARED_KEEP)       # the check against a stale plan, for this one preview: not the owner's approval
                 if stopped is not None:
                     return stopped
             why = self.refusal_before(rec)
@@ -527,7 +527,7 @@ class Writes:
             if rec["verb"] in lifecycle.CONFIRMED and not lifecycle.may_show(self, rec):    # the count of notes is the zone's too
                 out["say"] = REACH_CHANGED_SAY
                 out.pop("would", None)
-            elif rec["verb"] in lifecycle.CONFIRMED:                                       # what the owner is asked about, and the token that says yes to this one
+            elif rec["verb"] in lifecycle.CONFIRMED:                                       # what the preview shows, and the value that checks this one plan is still the one shown
                 out["preview"] = (rec.get("fields") or {}).get("_preview", {})
                 out["confirmation"] = lifecycle.token(self, rec)
                 out["needs_confirmation"] = True

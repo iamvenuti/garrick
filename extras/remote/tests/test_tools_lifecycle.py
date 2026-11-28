@@ -237,7 +237,7 @@ class TestNewProjectAndThread(LifeCase):
             self.assertEqual("not_prepared", out["error"], field)
         out = self.w.prepare("new-project-party", "Work", name="Maple")
         self.assertEqual("not_available", out["error"])
-        self.assertIn("approves", out["say"])
+        self.assertIn("is done at the Mac, never from a remote assistant", out["say"])
 
     def test_a_name_that_must_be_asked_how_it_is_said_is_not_prepared(self):
         out = self.w.prepare("new-project", "Work", name="Q4 Planning")
@@ -962,16 +962,16 @@ class TestWhatIsSentAndKept(LifeCase):
         self.assertFalse(set(listed["prepare"].input_schema["properties"]) & {"confirm", "confirmation", "plan", "heading", "new_party"})
         self.assertFalse(set(listed["status"].input_schema["properties"]) & {"confirm", "confirmation"})
 
-    def test_the_manifest_serves_the_six_and_keeps_delete_for_the_owner(self):
+    def test_the_manifest_serves_the_six_and_leaves_delete_to_the_mac(self):
         data = manifest.load()
         served = manifest.served_verbs(data)
         for verb in lifecycle.VERBS:
             self.assertIn(verb, served)
         row = manifest.row_for(data, "delete")
-        self.assertEqual("owner-approval", row["disposition"])
-        self.assertIn("approval at the Mac", row["reason"])
+        self.assertEqual("at-the-mac", row["disposition"])
+        self.assertIn("done at the Mac", row["reason"])
         self.assertEqual("not_available", self.w.prepare("delete", "Work", project="Cedar")["error"])
-        self.assertIn("approves", self.w.prepare("delete", "Work", project="Cedar")["say"])
+        self.assertIn("done at the Mac, never from a remote assistant", self.w.prepare("delete", "Work", project="Cedar")["say"])
         self.assertEqual("not_available", self.w.prepare("layout", "Work", project="Cedar")["error"])
 
 

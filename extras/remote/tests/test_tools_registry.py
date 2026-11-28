@@ -133,6 +133,70 @@ class TestAnswersAndHandles(support.ToolsCase):
 
 
 
+def result(server, name, args):
+    return asyncio.run(server.call_tool(name, args))
+
+
+def said(made):
+    return json.loads(made.content[0].text)
+
+
+class TestARefusalIsAnError(support.ToolsCase):
+    """#738: a refusal from any tool is sent with `isError: true`; an answer is not."""
+
+    def setUp(self):
+        super().setUp()
+        self.s = self.session(writable=("Work",))
+        self.server, _ = build(lambda ctx: self.s)
+
+    ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {},
+            "prepare": {"verb": "todo-add", "zone": "Work", "text": "x"}, "execute": {"operation_id": "0" * 16},
+            "status": {"operation_id": "0" * 16}}
+
+    def test_every_tool_sends_a_refusal_as_an_error(self):
+        self.assertEqual(sorted(self.ARGS), sorted(READ_TOOLS + WRITE_TOOLS))
+        for name, args in self.ARGS.items():
+            made = result(self.server, name, dict(args, handle="made-up-0000"))
+            self.assertTrue(made.is_error, name)
+            self.assertEqual(common.NEW_CHAT, said(made)["error"], name)
+
+    def test_a_tool_that_is_not_signed_in_sends_an_error(self):
+        def none(ctx):
+            raise LookupError("no grant")
+        server, _ = build(none)
+        for name, args in self.ARGS.items():
+            self.assertTrue(result(server, name, args).is_error, name)
+
+    def test_a_refusal_in_the_tools_own_words_is_an_error_too(self):
+        cases = (("places", {"zone": "Personal"}), ("places", {"zone": "Nowhere"}), ("thread_state", {"place": "No such place"}),
+                 ("thread_state", {"place": ""}), ("read", {"id": "abc~r1-0000"}), ("read", {"id": "r1-abcd"}),
+                 ("prepare", {"verb": "todo-add", "zone": "Nowhere", "text": "x"}),
+                 ("prepare", {"verb": "todo-add", "zone": "Personal", "text": "x"}),
+                 ("prepare", {"verb": "park", "zone": "Work", "project": "../x"}),
+                 ("execute", {"operation_id": "0123456789abcdef"}), ("status", {"operation_id": "../x"}))
+        for name, args in cases:
+            made = result(self.server, name, args)
+            self.assertTrue(made.is_error, (name, args))
+
+    def test_an_answer_is_not_an_error(self):
+        for name, args in (("places", {}), ("search", {"words": "pallet"}), ("owed", {}),
+                           ("prepare", {"verb": "todo-add", "zone": "Work", "text": "Call Dana"})):
+            made = result(self.server, name, args)
+            self.assertFalse(made.is_error, (name, args))
+            self.assertIn("handle", said(made))
+
+    def test_an_id_that_was_not_given_says_to_this_connection(self):
+        made = result(self.server, "read", {"id": "r1-abcd"})
+        self.assertTrue(made.is_error)
+        self.assertEqual("That id was not given to this connection.", said(made)["text"])
+        self.assertNotIn("conversation", json.dumps(said(made)))
+        listed = said(result(self.server, "search", {"words": "pallet"}))["text"]
+        tag = [t for t in listed.split("[")[1:]][0].split("]")[0]
+        again = result(self.server, "read", {"id": tag + "9"})
+        self.assertTrue(again.is_error)
+        self.assertNotIn("in this conversation", json.dumps(said(again)))
+
+
 class TestTheConfirmationWordsClaimNoYes(unittest.TestCase):
     """C4: what the confirmation value proves is that it was issued with the preview, for that one change, once, for an hour. No text
     says the owner agreed, or that Garrick knows it. The hour is the code's own: writes.PREPARED_KEEP."""
@@ -165,6 +229,27 @@ class TestTheConfirmationWordsClaimNoYes(unittest.TestCase):
         for name, text in self.texts().items():
             for claim in self.CLAIMS:
                 self.assertNotIn(claim, text.lower(), "%s: %s" % (name, claim))
+
+    def test_the_tool_text_says_the_value_is_a_check_against_a_stale_plan_and_not_a_sign_that_anyone_looked(self):    # #738
+        texts = self.texts()
+        for name in ("prepare", "execute", "NEEDS_YES"):
+            self.assertIn("anyone looked at the preview", texts[name].lower(), name)
+        for name in ("prepare", "NEEDS_YES"):
+            self.assertIn("stale", texts[name].lower(), name)
+        self.assertIn("still the one that was previewed", texts["execute"].lower())
+
+    BANNED_IN_SOURCE = ("owner's yes", "owner's confirmation", "says yes to", "owner agreed", "owner confirmed")
+
+    def test_no_comment_and_no_doc_calls_the_confirmation_the_owners_yes(self):                                      # #738
+        files = sorted((support.REPO / "extras" / "remote" / "tools").glob("*.py")) + [support.REPO / "docs" / "extras" / "remote-access.md"]
+        for path in files:
+            low = path.read_text(encoding="utf-8").lower()
+            for phrase in self.BANNED_IN_SOURCE:
+                self.assertNotIn(phrase, low, "%s: %s" % (path.name, phrase))
+
+    def test_the_banned_list_holds_every_form_of_a_claim_of_a_yes(self):
+        for claim in ("said yes", "owner's yes"):
+            self.assertIn(claim, self.CLAIMS)
 
     def test_each_says_once_this_change_and_an_hour(self):
         from tools import writes

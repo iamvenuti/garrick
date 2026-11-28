@@ -8,7 +8,7 @@ It is separate from [phone access](phone-access.md), which uses your assistant p
 
 ## What it does now
 
-A connected assistant gets five read tools: `places`, `thread_state`, `search`, `read` and `owed`. For changes it gets three tools that work together: `prepare`, `execute` and `status`. They serve seventeen actions: a note, the six Todo actions, park, wake, checkpoint and wrap, and six that check a name, make a project or a thread, rename, move and undo. Everything else is listed below with the release that plans it, so a partial service is never mistaken for a complete one. Of the verbs, 17 work now, 17 wait for your approval (which does not exist yet, so they are refused), 7 are internal and 26 are planned for a later release.
+A connected assistant gets five read tools: `places`, `thread_state`, `search`, `read` and `owed`. For changes it gets three tools that work together: `prepare`, `execute` and `status`. They serve seventeen actions: a note, the six Todo actions, park, wake, checkpoint and wrap, and six that check a name, make a project or a thread, rename, move and undo. Everything else is listed below with the release that plans it, so a partial service is never mistaken for a complete one. Of the verbs, 17 work now, 20 are done at the Mac only and never from a remote assistant, 4 wait for your approval (which does not exist yet, so they are refused), 6 are internal and 20 are planned for a later release. *At the Mac* means what it says: wall looks and allowances, the read guard, the computer's role, connected services, channel answers, settings, updates, starting a job, committing files, a project's layout, a new party, delete, and the verbs that open something on the Mac. A remote assistant that asks for one is told it is done at the Mac. No release plans to serve them.
 
 <!-- manifest -->
 | What | Kind | Disposition | Planned | Why |
@@ -36,27 +36,32 @@ A connected assistant gets five read tools: `places`, `thread_state`, `search`, 
 | `read` | read tool | Served | now |  |
 | `search` | read tool | Served | now |  |
 | `thread_state` | read tool | Served | now |  |
-| `channel-answers` | verb | Owner approval | in a later release | Changes how a channel answers. |
 | `chase` | verb | Owner approval | in a later release | Drafts a message to a person who owes an answer. |
-| `commit-files` | verb | Owner approval | in a later release | Commits files that the owner has not reviewed. |
-| `connected-service` | verb | Owner approval | in a later release | Turns a connected service on or off. |
-| `delete` | verb | Owner approval | in the next release | Deletes a project or a thread for good. It waits for the owner's approval at the Mac. |
 | `inbox-run` | verb | Owner approval | in a later release | Files the contents of an inbox. |
 | `intake-answer` | verb | Owner approval | in a later release | Answers a question about where a filed item belongs. |
-| `layout` | verb | Owner approval | in a later release | Changes how a project is laid out. |
-| `machine-role` | verb | Owner approval | in a later release | Sets the role of this computer. |
-| `new-project-party` | verb | Owner approval | in a later release | Adds a party, which decides which side of a wall a project is on. |
 | `outbox-drop` | verb | Owner approval | in a later release | Drops a queued action for good. |
-| `read-guard` | verb | Owner approval | in a later release | Changes what an assistant may read. |
-| `release-update` | verb | Owner approval | in a later release | Replaces the software that serves the request. |
-| `run` | verb | Owner approval | in a later release | Starts a scheduled job on this computer. |
-| `settings` | verb | Owner approval | in a later release | Changes the workspace settings, such as Ask's own level. |
-| `walls-allow` | verb | Owner approval | in a later release | Changes what a wall lets through, and only the owner may decide that. |
-| `walls-look` | verb | Owner approval | in a later release | Shows the words a wall holds back, and only the owner may see them. |
+| `ask-desktop` | verb | At the Mac |  | Opens the desktop app with a question. It opens at the Mac. |
+| `channel-answers` | verb | At the Mac |  | Changes how a channel answers. It is changed at the Mac. |
+| `close` | verb | At the Mac |  | Closes a tab on this computer. It closes at the Mac. |
+| `commit-files` | verb | At the Mac |  | Commits files that the owner has not reviewed. It is done at the Mac. |
+| `connected-service` | verb | At the Mac |  | Turns a connected service on or off. It is changed at the Mac. |
+| `delete` | verb | At the Mac |  | Deletes a project or a thread for good. It is done at the Mac. |
+| `layout` | verb | At the Mac |  | Changes how a project is laid out. It is changed at the Mac. |
+| `machine-role` | verb | At the Mac |  | Sets the role of this computer. It is set at the Mac. |
+| `new-project-party` | verb | At the Mac |  | Adds a party, which decides which side of a wall a project is on. It is added at the Mac. |
+| `note-open` | verb | At the Mac |  | Opens a note on this computer. It opens at the Mac. |
+| `open` | verb | At the Mac |  | Opens a tab on this computer. It opens at the Mac. |
+| `read-guard` | verb | At the Mac |  | Changes what an assistant may read. It is changed at the Mac. |
+| `release-check` | verb | At the Mac |  | Looks for a new Garrick. It is run at the Mac. |
+| `release-update` | verb | At the Mac |  | Replaces the software that serves the request. It is done at the Mac. |
+| `run` | verb | At the Mac |  | Starts a scheduled job on this computer. It is started at the Mac. |
+| `session-url` | verb | At the Mac |  | Opens a session in an app on this computer. It opens at the Mac. |
+| `settings` | verb | At the Mac |  | Changes the workspace settings. They are changed at the Mac. |
+| `walls-allow` | verb | At the Mac |  | Changes what a wall lets through. Only the owner decides that, at the Mac. |
+| `walls-look` | verb | At the Mac |  | Shows the words a wall holds back. Only the owner sees them, at the Mac. |
+| `work-file` | verb | At the Mac |  | Opens a file of the work on this computer. It opens at the Mac. |
 | `answer` | verb | Not yet | in a later release |  |
-| `ask-desktop` | verb | Not yet | in a later release |  |
 | `bring-back` | verb | Not yet | in a later release |  |
-| `close` | verb | Not yet | in a later release |  |
 | `continue` | verb | Not yet | in a later release |  |
 | `example` | verb | Not yet | in a later release |  |
 | `files` | verb | Not yet | in a later release |  |
@@ -64,8 +69,6 @@ A connected assistant gets five read tools: `places`, `thread_state`, `search`, 
 | `fix` | verb | Not yet | in the next release |  |
 | `later` | verb | Not yet | in a later release |  |
 | `memory-preview` | verb | Not yet | in a later release |  |
-| `note-open` | verb | Not yet | in a later release |  |
-| `open` | verb | Not yet | in a later release |  |
 | `question-answer` | verb | Not yet | in a later release |  |
 | `question-close` | verb | Not yet | in a later release |  |
 | `question-decide` | verb | Not yet | in a later release |  |
@@ -73,12 +76,10 @@ A connected assistant gets five read tools: `places`, `thread_state`, `search`, 
 | `question-later` | verb | Not yet | in a later release |  |
 | `question-open-sections` | verb | Not yet | in a later release |  |
 | `question-work` | verb | Not yet | in a later release |  |
-| `release-check` | verb | Not yet | in a later release |  |
 | `start` | verb | Not yet | in a later release |  |
 | `stop-using` | verb | Not yet | in a later release |  |
 | `suggestion` | verb | Not yet | in a later release |  |
 | `walls-unallow` | verb | Not yet | in a later release |  |
-| `work-file` | verb | Not yet | in a later release |  |
 | `intake` | skill | Not yet | in a later release | Needs the job worker, which comes in a later release. |
 | `interview` | skill | Not yet | in a later release | Needs the job worker, which comes in a later release. |
 | `knowledge` | skill | Not yet | in a later release | Needs the job worker, which comes in a later release. |
@@ -94,12 +95,11 @@ A connected assistant gets five read tools: `places`, `thread_state`, `search`, 
 | `note-read` | verb | Internal |  | It reads a path without asking which zone the path is in. The read tools replace it. |
 | `operations` | verb | Internal |  | The service reads the record of operations itself, to answer a status call. |
 | `remote` | verb | Internal |  | changes only at the Mac |
-| `session-url` | verb | Internal |  | Opens a session in an app on this computer. It has no meaning for a remote assistant. |
 <!-- /manifest -->
 
 Reads go through the same readers the Ask window uses, with the same limits: 6,000 characters of a record in one call, a 300-character snippet for each search hit, 1,500 characters of a thread's *Resume here* block, and 40 Todo lines. Each result names its source and its date. The single-note reader is not offered, because it asks no zone question.
 
-A change takes three calls. `prepare` says what would change and gives an operation id. `execute` runs it once, as a click on the page runs it: the same checks, the same commit, the same wall check. It returns at once, because a commit can take longer than an assistant waits for one answer. `status` gives the receipt. A note lands as a dated note in the thread's notes, with its actions in the zone's `Todo.md`, in one commit. A Todo change names its line in words and touches only that zone's `Todo.md`. A checkpoint is written into the thread note, and the next wrap at the desk folds it into the *Resume here* block.
+A change takes three calls. `prepare` says what would change and gives an operation id. `execute` runs it once, as a click on the page runs it: the same checks, the same commit, the same wall check. It returns at once, because a commit can take longer than an assistant waits for one answer. `status` gives the receipt. A refusal from any tool comes back marked as an error (`isError`), so an assistant can tell a refusal from an answer without reading the words. A note lands as a dated note in the thread's notes, with its actions in the zone's `Todo.md`, in one commit. A Todo change names its line in words and touches only that zone's `Todo.md`. A checkpoint is written into the thread note, and the next wrap at the desk folds it into the *Resume here* block.
 
 Asking again with the same operation id gives the first result, so asking twice saves once. A changed request under the same id is refused. A change is refused when the file has edits that are not saved to history yet, or a wrap is running on the thread. A note is the one exception for the Todo list: a note is a new file and is always saved. When the zone's Todo list has edits that are not saved yet, the note's actions are not added to it. They stay in the note, and the receipt says so in one sentence. They are not added later by themselves, so add them at the Mac. Prepared changes wait an hour, and receipts are kept for seven days. A token whose scope was narrowed to read cannot write. A repeat that was already done gets the receipt "This was already done a few minutes ago. Nothing was saved again." If a change takes longer than seven minutes, the receipt says it may or may not have been saved, and asks you to check at the Mac. A note may hold up to 4,000 characters, and a Todo line up to 1,000. A note, a new action, park and wake leave a record in the zone's own history folder, written before the commit and closed after it, with the caller named as remote. If the service or its worker stops in the middle of one of these, the next status call reads the zone's history and says once whether the change was saved, was not saved, or cannot be told, and names the commit when it cannot. It never commits a second time. A change that has no such record, such as one begun before an update, says the save did not finish and asks you to check at the Mac. The five Todo line changes (tick, untick, new date, reword, retire) leave the same record, so a stop in the middle of one is settled the same way. A checkpoint makes no commit and has no record: a stop in the middle of one says the save did not finish.
 
@@ -118,7 +118,7 @@ Six more actions run through the same three tools, and each one runs the same co
 
 `delete` is not served. It waits for your approval at the Mac, which does not exist yet.
 
-A rename and a move need the connection to read and write the zone, because the preview shows lines of its notes. A grant that may only write a zone is refused for them, in one sentence that names nothing of the zone. A rename and a move show what would change before they run. The answer to `prepare` lists the paths that move, the notes that would be rewritten, and for each note a few of the lines that change, with a count of the rest. It also carries a `confirmation` value. Nothing runs until `execute` is called with that operation id and that value, and the assistant is told to show you the preview first and to run it only after you say yes. Garrick cannot check that. The value proves one thing: it was issued with that preview. It does not prove that you saw the preview or agreed, and Garrick does not know it. It is for that one prepared change and the plan it showed. It works once. It lasts an hour, and then the preview has expired and the change is prepared again. And it is refused when what would change is no longer what the preview showed, for example when a note that links to the thread was saved in the meantime: the check is made again at the moment of the confirmation, and once more inside the change itself, just before the first write, so that a note saved in the seconds between the two is not carried along. In both cases nothing is written, and the change is prepared again with a new preview. A rename or a move sent to `execute` with no value, or with the value of another change, writes nothing.
+A rename and a move need the connection to read and write the zone, because the preview shows lines of its notes. A grant that may only write a zone is refused for them, in one sentence that names nothing of the zone. A rename and a move show what would change before they run. The answer to `prepare` lists the paths that move, the notes that would be rewritten, and for each note a few of the lines that change, with a count of the rest. It also carries a `confirmation` value. The value is a check against a plan that has gone stale: it makes sure that the change is still the one that was previewed and that nothing has moved since. It is not a sign from you. The assistant sends it back, so it says nothing about who looked at the preview. Nothing runs until `execute` is called with that operation id and that value, and the assistant is told to show you the preview first and to run it only after you say yes. Garrick cannot check that. The value proves one thing: it was issued with that preview. It does not prove that you saw the preview or agreed, and Garrick does not know it. It is for that one prepared change and the plan it showed. It works once. It lasts an hour, and then the preview has expired and the change is prepared again. And it is refused when what would change is no longer what the preview showed, for example when a note that links to the thread was saved in the meantime: the check is made again at the moment of the confirmation, and once more inside the change itself, just before the first write, so that a note saved in the seconds between the two is not carried along. In both cases nothing is written, and the change is prepared again with a new preview. A rename or a move sent to `execute` with no value, or with the value of another change, writes nothing.
 
 A name here is one folder name and never a path: a name with a slash, a leading dot, `..` or a path to another place is refused. A project, a thread or a note that is a link is refused too, because a link may lead out of the zone. Every zone a request names is checked against the grant's write reach before anything is prepared, and again at `execute`. The refusal for a zone outside the reach is the one sentence given under Reach, and it names nothing in that zone. A refusal about a party does not list the parties of the workspace: it says that the party is not one this zone can use.
 
@@ -140,7 +140,7 @@ Each connected assistant has a grant, and each grant has a reach: the zones it m
 
 One connection reaches one walled zone. Turning on a second one is refused with "One connection reaches one walled zone. Use another connection for the second zone." If a connection somehow holds two, it reaches none of the walled zones, and Settings says so. Turn all but one off.
 
-Zone names are not secret. A request that names a walled zone outside the reach gets one answer, "new context required", spoken as "outside what this connection may reach", and nothing is released. A name that is no zone at all gets "No such zone." A project, a thread or a record in a walled zone outside the reach is answered as a place that is not there. No count, title or path changes.
+Zone names are not secret. A request that names a walled zone outside the reach gets one answer, "new context required", spoken as "outside what this connection may reach", and nothing is released. A name that is no zone at all gets "No such zone." A project, a thread or a record in a walled zone outside the reach is answered as a place that is not there. No count, title or path changes. An id that was never handed out to this connection is answered "That id was not given to this connection." All chats of one connection share its ids, so the sentence does not say "conversation".
 
 Each answer carries a handle. Handles last twelve hours. When you change a grant's reach at the Mac, its old handles stop working and the assistant is told to start a new chat.
 
@@ -148,7 +148,7 @@ Each answer carries a handle. Handles last twelve hours. When you change a grant
 
 On a read, the text of each result leaves: up to a few thousand characters of a record for each read, a short snippet for each search hit, the first part of a thread's resume block, titles, dates, and the paths that carry zone, project and thread names, and up to forty Todo lines. On a write, the words you dictate leave in the other direction. The preview of a rename or a move carries lines of the zone's notes, up to three for each of the first forty notes it would change.
 
-It goes to the relay, which carries it and, with the method this release uses, cannot read it. It then goes to the assistant provider. There it becomes part of the chat: kept in the chat history under that account's settings, shown on every device signed in to the account, and spoken aloud in voice mode. If you point the address at a server of your own, that server can read it.
+It goes to the relay. By design the relay does not read the traffic. But the relay controls the name of the address, so what protects the traffic is the relay's conduct and the public certificate logs, not a technical limit. It then goes to the assistant provider. There it becomes part of the chat: kept in the chat history under that account's settings, shown on every device signed in to the account, and spoken aloud in voice mode. If you point the address at a server of your own, that server can read it.
 
 Revoking access stops new calls. It removes nothing already returned.
 
@@ -163,7 +163,7 @@ Revoking access stops new calls. It removes nothing already returned.
 Settings shows this before it turns a walled zone on, once for each zone:
 
 <!-- notice -->
-> Turning on {zone} lets a connected assistant see what this zone holds. What it reads leaves this Mac. It goes through your address: the relay carries it but cannot read it, and a server of your own that forwards it can. Then it goes to the assistant's provider, where it becomes part of the chat. It stays in the chat history after you revoke access. Another connector in the same chat, such as mail, can carry it further. The commit check does not see a chat.
+> Turning on {zone} lets a connected assistant see what this zone holds. What it reads leaves this Mac. It goes through your address. A relay does not read it by design, but it controls the name of the address, so what protects it is the relay's conduct and the public certificate logs. A server of your own that forwards it can read it. Then it goes to the assistant's provider, where it becomes part of the chat. It stays in the chat history after you revoke access. Another connector in the same chat, such as mail, can carry it further. The commit check does not see a chat.
 <!-- /notice -->
 
 ## Set it up

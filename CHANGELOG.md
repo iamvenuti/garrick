@@ -4,6 +4,32 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.86.0] - 2026-11-28
+
+The Garrick window stops reloading the page while you are in the middle of something, and it shows the newest page once you are done. A tick you make in the app is confirmed on the page in a few seconds. This release also fixes the low findings the 0.85.0 review left.
+
+**Upgrading.**
+- The Garrick window no longer reloads while you type, have a dialog open or have ticks waiting. It holds the newer page, its title bar says "A newer page is waiting", and the newest page loads once when you are done.
+- A tick or any other action you take in the app that saves is now confirmed on the page in about three seconds, not after a ten second wait.
+
+### Added
+
+- **The window holds a reload while the page has something to lose.** It waits while there is text you typed in a field, an open dialog, a drag under way, or ticks not yet sent. Going to another app to copy a line keeps the hold, so your draft stays. However many pages were built meanwhile, the newest one loads once, when the page is idle again. With nothing to lose, the page loads as it always did, and View > Reload still loads at once.
+- **App cases.** A development tool builds a scratch copy of the app on a test workspace and checks, in the real web view, that a draft survives a page build and a trip to another app, that one click sends one request, and that an older page never covers a newer one. It never starts the installed app.
+
+### Changed
+
+- **Pages go in place in the order their builds started.** Each build takes a number when it starts and writes it into the page. A slow build that finishes after a newer one leaves the newer page where it is, and the window passes over a page that is not newer than the one it shows. A page from a build older than this release loads as before.
+- **The app's own saved actions build the page at once**, with the last check result. Ask, a session, a hook and remote access keep the ten second wait, which turns a burst of changes into one page.
+- **Remote access says what a confirmation proves.** The confirmation value of a rename or a move was issued with its preview, for that one change; it works once and lasts an hour. The docs and the tool descriptions no longer suggest that Garrick knows the owner agreed, and they still tell the assistant to run a change only after the owner says yes. Nothing about what a remote assistant may do has changed, and remote access is still a preview.
+
+### Fixed
+
+- **A note saved just before a rename or a move.** The plan is now checked again under the zone's lock, just before anything is written. If a note changed since the plan was made, the change is refused with "Not changed: a note was saved after the plan was made. Check it again." and nothing is written. Remote access sends the plan it showed, so a remote rename or move is held to it too.
+- **A git lock met while making a project or a thread, or during a wrap**, now gets the same plain sentence as a tick does, with no file path in it. A project or thread that a lock stopped halfway is taken back, and nothing is left staged.
+- **Receipts hold the whole commit id** for a rename, a move and a confirmed delete made in the app, so undo always finds the right commit.
+- **Remote access.** A wrap that failed for a reason other than the wall check keeps its own words, even when they contain the word "wall". An expired preview now says it has expired, instead of saying there is no such operation. A rename or a move refused because read access was taken away after the preview now says that.
+
 ## [0.85.0] - 2026-11-28
 
 A phone assistant connected through remote access can now wrap a thread, and make, rename, move and undo projects and threads. One fix comes from daily use: a tick that meets a busy git lock now waits and saves.

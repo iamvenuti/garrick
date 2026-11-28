@@ -1859,10 +1859,10 @@ class TestWhatExtrasNeedNext(ExtrasCase):
         self.older_app()
         self.built_app()
         (self.root / "System/status/app/AppPage.swift").unlink()            # an update that stopped halfway
-        steps = [w for w, fn in update.next_steps(self.root, self.plan()) if "Garrick.app" in w]
-        with mock.patch.object(update, "on_mac", lambda: True), mock.patch.object(update, "make_app") as make:
+        with mock.patch.object(update, "on_mac", lambda: True), \
+                mock.patch.object(update, "make_app", return_value=(0, "/Applications/Garrick.app")) as make:
             result = self.apply()
-        self.assertFalse(make.called and any("AppPage" in str(c) for c in make.call_args_list) and not steps)
+        self.assertFalse(make.called)                                       # no build from some of the files
         self.assertTrue(any("AppPage.swift is not in System/status/app" in w for w in result["then"]), result["then"])
 
     def test_a_changed_entry_file_is_kept_beside_the_new_one_and_the_app_is_not_rebuilt(self):

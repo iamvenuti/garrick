@@ -265,6 +265,12 @@ class TestTheNameInAMark(MarkCase):
         for name in ("Personal phone", "personal", "Work laptop", "Acme Corp phone", "Birch & Co", "birch", "Personal/Birch Entry", "..\\Personal"):
             self.assertEqual("An assistant", marks.clean_name(name, self.root), name)
 
+    def test_a_zone_or_party_must_be_a_whole_word_of_the_name(self):                                          # C3
+        for name in ("Network phone", "Birchwood tablet", "Workstation", "Personally mine", "Acmeish"):
+            self.assertEqual(name, marks.clean_name(name, self.root), name)
+        for name in ("Personal assistant", "my Work phone", "Birch tablet", "birch", "Acme Corp", "The Personal/Birch Entry", "a~Work"):
+            self.assertEqual("An assistant", marks.clean_name(name, self.root), name)
+
     def test_a_connection_named_after_a_walled_zone_leaves_no_trace_of_it_in_an_open_zone(self):
         self.as_connection("Personal Birch Entry", (("personal", "m1"),))
         self.go("note-add", project=PROJECT, thread=THREAD, text="Dana confirmed. NAMETRACE")

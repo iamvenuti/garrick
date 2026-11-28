@@ -31,6 +31,7 @@ MARK_ROOM = 80                                    # the most a short mark adds t
 FALLBACK = "An assistant"
 WRITTEN = "Written remotely by"                  # how a block, a note and the threads skill name it: one phrase
 WALLED_SAY = "This connection also reaches a walled zone. Check it at the Mac."
+SEPARATORS = {ord(c): " " for c in "/\\~"}           # a path is words, not one long word
 OPEN_NAME = re.compile(r"[^\w .'’-]", re.UNICODE)
 
 
@@ -72,11 +73,12 @@ def hidden_words(ws) -> list:
 
 def clean_name(name, ws) -> str:
     """The connection's name as a mark carries it, or "An assistant"."""
-    text = " ".join(OPEN_NAME.sub("", " ".join(str(name or "").split())).split())[:NAME_MOST].strip()
+    text = " ".join(OPEN_NAME.sub("", " ".join(str(name or "").translate(SEPARATORS).split())).split())[:NAME_MOST].strip()
     if not text:
         return FALLBACK
     low = text.casefold()
-    return FALLBACK if any(w in low for w in hidden_words(ws)) else text
+    # a zone, a party or a tag as a whole word (or words) of the name: "Network" holds no zone Work, "Personal phone" holds Personal
+    return FALLBACK if any(re.search(r"(?<!\w)%s(?!\w)" % re.escape(w), low) for w in hidden_words(ws)) else text
 
 
 def unknown(today=None) -> dict:

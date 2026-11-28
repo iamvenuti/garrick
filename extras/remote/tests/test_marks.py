@@ -138,6 +138,23 @@ class TestTheSameActsAtTheMacCarryNoMark(MarkCase):
         self.assertNotIn("Someone", self.note("ENVNOTE").read_text())
 
 
+class TestTheHoldVariableIsBelievedForARemoteNoteOnly(MarkCase):          # X6, C5
+    def note_with(self, via, mark):
+        req = {"verb": "note-add", "zone": "Work", "project": PROJECT, "thread": THREAD, "text": "Dana confirmed. %s\nTodo: call Dana about %s\n" % (mark, mark)}
+        got = subprocess.run([sys.executable, str(self.root / "System" / "status" / "page_action.py"), "--workspace", str(self.root), "--via", via],
+                             input=json.dumps(req), capture_output=True, text=True, timeout=300,
+                             env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GARRICK_REMOTE_HOLD_ACTIONS="1"))
+        self.assertTrue(json.loads(got.stdout)["ok"], got.stdout)
+        return (self.work / "Todo.md").read_text()
+
+    def test_a_session_at_the_mac_that_has_it_set_keeps_the_notes_actions(self):
+        self.assertIn("call Dana about HOLDSESSION", self.note_with("session", "HOLDSESSION"))
+
+    def test_a_remote_note_that_has_it_set_leaves_them_in_the_note(self):
+        self.assertNotIn("call Dana about HOLDREMOTE", self.note_with("remote", "HOLDREMOTE"))
+        self.assertEqual(1, len([p for p in (self.work / PROJECT).rglob("*.md") if "HOLDREMOTE" in p.read_text()]))
+
+
 class TestAWalledConnectionWritingIntoAnOpenZone(MarkCase):
     """The connection reaches a walled zone (its Session holds the marker of one, here "personal") and writes into Work, which is not that
     zone: so the write is one outside its wall, and says so."""

@@ -98,6 +98,38 @@ class TheRedirectAfterConsent(Case):
             self.assertNotEqual(first, got["iss"])
 
 
+class TwoConnectionsNeverReadAlike(Case):
+    """X5: a name a live grant holds already, in the form a mark carries, gets a number."""
+
+    def names(self):
+        return sorted(g["name"] for g in self.store.listing())
+
+    def test_a_second_and_third_sign_in_with_one_name_are_numbered(self):
+        self.raw.sign_in()
+        for port in (19996, 19995):
+            Raw(self.served, self, redirect="http://127.0.0.1:%d/callback" % port).sign_in()
+        self.assertEqual(["Test phone", "Test phone 2", "Test phone 3"], self.names())
+
+    def test_a_name_that_only_differs_in_case_or_after_thirty_characters_is_numbered_too(self):
+        long = "A very long name for a phone, one"
+        raw = Raw(self.served, self)
+        raw.register(client_name=long)
+        raw.consent(raw.authorize())
+        again = Raw(self.served, self, redirect="http://127.0.0.1:19996/callback")
+        again.register(client_name=long.upper()[:30] + " other end")
+        again.consent(again.authorize())
+        got = self.names()
+        self.assertEqual(2, len(got))
+        self.assertNotEqual(got[0][:30].casefold(), got[1][:30].casefold())
+        self.assertTrue(got[1].endswith(" 2") or got[0].endswith(" 2"), got)
+
+    def test_a_revoked_grants_name_is_free_again(self):
+        self.raw.sign_in()
+        self.store.revoke(self.store.listing()[0]["id"])
+        Raw(self.served, self, redirect="http://127.0.0.1:19996/callback").sign_in()
+        self.assertEqual(["Test phone"], self.names())
+
+
 class AnErrorAtTheClientsRedirect(Case):
     def test_a_scope_the_client_may_not_have_comes_back_with_the_issuer(self):
         self.raw.register()

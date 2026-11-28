@@ -570,6 +570,59 @@ class TestTheDeskIsSafe(WritesCase):
         self.assertEqual(before, todo.read_text())
         self.assertEqual(commits, self.commits())
 
+    def dirty_todo(self):
+        todo = self.work / "Todo.md"
+        todo.write_text(todo.read_text() + "- [ ] A line typed at the desk. DESKLINE\n")
+        return todo
+
+    def notes_with(self, mark):
+        return [p for p in (self.work / "Acme Review").rglob("*.md") if mark in p.read_text() and p.name != "Pricing.md"]
+
+    def test_a_note_with_no_actions_is_saved_while_the_todo_list_has_changes_not_committed(self):    # #737
+        todo = self.dirty_todo()
+        before, commits = todo.read_bytes(), self.commits()
+        op, out = self.go("note-add", project="Acme Review", thread="Pricing", text="Dana confirmed the pallet price. NOACTIONS")
+        self.assertEqual("saved", out["state"], out)
+        self.assertEqual(1, len(self.notes_with("NOACTIONS")))
+        self.assertEqual(commits + 1, self.commits())
+        self.assertEqual(before, todo.read_bytes())
+        self.assertEqual(" M Todo.md", git(self.work, "status", "--porcelain").rstrip("\n"))
+        self.assertIn("If the note holds actions", out["say"])            # said whether or not it holds any: the extra does not read the words
+
+    def test_a_note_with_actions_is_saved_without_them_while_the_todo_list_has_changes_and_the_receipt_says_so(self):    # #737
+        todo = self.dirty_todo()
+        before, commits = todo.read_bytes(), self.commits()
+        op, out = self.go("note-add", project="Acme Review", thread="Pricing",
+                          text="Dana confirmed the pallet price. WITHACTIONS\nTodo: call Dana about the pallets\n")
+        self.assertEqual("saved", out["state"], out)
+        self.assertEqual(1, len(self.notes_with("call Dana about the pallets")))
+        self.assertEqual(commits + 1, self.commits())
+        self.assertEqual(before, todo.read_bytes())
+        self.assertNotIn("call Dana about the pallets", todo.read_text())
+        self.assertEqual(" M Todo.md", git(self.work, "status", "--porcelain").rstrip("\n"))
+        self.assertIn("not on the Todo list", out["say"])
+        self.assertIn("stay in the note", out["say"])
+        self.assertNotIn("sweep", out["say"])               # the sweep does not read a note's folder: no promise it cannot keep
+
+    def test_a_note_with_actions_still_adds_them_when_the_todo_list_is_saved(self):
+        op, out = self.go("note-add", project="Acme Review", thread="Pricing", text="Dana confirmed. CLEANACTIONS\nTodo: call Dana about the pallets\n")
+        self.assertEqual("saved", out["state"], out)
+        self.assertIn("call Dana about the pallets", (self.work / "Todo.md").read_text())
+        self.assertNotIn("not on the Todo list", out["say"])
+        self.assertEqual("", git(self.work, "status", "--porcelain").strip())
+
+    def test_a_note_waits_for_a_wrap_that_is_running_on_its_thread_even_with_no_todo_target(self):
+        tool = self.root / "System" / "tools" / "wrap_lock.py"
+        saved = tool.read_text()
+        tool.write_text("import sys\nprint('locked')\n")
+        try:
+            out = self.go("note-add", project="Acme Review", thread="Pricing", text="Held. HELDNOTE")[1]
+        finally:
+            tool.write_text(saved)
+        self.assertEqual("refused", out["state"], out)
+        self.assertIn("wrap is running", out["say"])
+        self.assertEqual([], self.notes_with("HELDNOTE"))
+
     def test_a_note_open_with_unsaved_changes_is_not_overwritten(self):
         note = self.root / TH
         note.write_text(note.read_text() + "\nA sentence being typed. TYPEDMARK\n")
@@ -652,11 +705,13 @@ class TestWhatIsSentAndKept(WritesCase):
             from tools import register
             server = MCPServer("t")
             register(server, lambda ctx: self.s)
-            made = asyncio.run(server.call_tool("prepare", {"verb": "note-add", "zone": "Work", "project": "Acme Review", "text": "LOGSECRET words"}))
+            handle = self.s.new_handle()                                   # every tool but places needs the handle (#735)
+            made = asyncio.run(server.call_tool("prepare", {"verb": "note-add", "zone": "Work", "project": "Acme Review", "text": "LOGSECRET words",
+                                                            "handle": handle}))
             op = json.loads(made.content[0].text)["operation_id"]
-            asyncio.run(server.call_tool("execute", {"operation_id": op}))
+            asyncio.run(server.call_tool("execute", {"operation_id": op, "handle": handle}))
             self.wait(op)
-            asyncio.run(server.call_tool("status", {"operation_id": op}))
+            asyncio.run(server.call_tool("status", {"operation_id": op, "handle": handle}))
         text = "\n".join(logs.output)
         self.assertNotIn("LOGSECRET", text)
         self.assertIn("tool=prepare", text)

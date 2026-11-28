@@ -236,6 +236,74 @@ class States(Case):
         self.assertIn("data-rconfirm", out)
         self.assertRegex(work, r'data-rr="write"[^>]* disabled')                    # a read-only grant cannot be given writes
 
+    def test_a_connection_that_only_reads_says_so_and_shows_its_own_notice_before_a_walled_zone(self):    # #735, A16
+        self.install()
+        self.turn_on()
+        self.store.create_grant("c1", "Maple phone", ["read", "write"], None, "reader")
+        self.store.create_grant("c2", "Birch tablet", ["read"])
+        out = self.draw()
+        self.assertIn("reads in every zone you give it, and never writes", out)
+        rows = {re.search(r"<b>([^<]+)</b>", row).group(1): row for row in out.split('<li class="rgrant"')[1:]}
+        mine = rows["Maple phone"]
+        reader = (EXTRA / "notice-reader.md").read_text().strip().replace("{zone}", "Work")
+        shown = lambda text: text.replace("&", "&amp;").replace("'", "&#x27;")
+        self.assertIn(shown(reader), mine)
+        self.assertNotIn(shown((EXTRA / "notice.md").read_text().strip().replace("{zone}", "Work")), mine)
+        theirs = rows["Birch tablet"]
+        self.assertIn(shown((EXTRA / "notice.md").read_text().strip().replace("{zone}", "Work")), theirs)       # the ordinary one for a connection that may write
+        self.assertRegex(mine, r'data-rr="write"[^>]* disabled')                                                 # and no way to turn a write on
+
+    def seed_write(self, gid, verb, zone, state, finished, words="SECRETWORDS of the change"):
+        """A receipt as the service keeps it: one record in its operations folder, for a grant by the short hash of its id."""
+        import hashlib
+        folder = self.state.home() / "operations"
+        folder.mkdir(parents=True, exist_ok=True)
+        op = "%016x" % int(finished)
+        rec = {"id": op, "grant": hashlib.sha256(gid.encode("utf-8")).hexdigest()[:12], "verb": verb, "zone": zone, "state": state,
+               "created": finished - 2, "finished": finished, "receipt": {"ok": state == "saved", "say": words}}
+        (folder / (op + ".json")).write_text(json.dumps(rec), encoding="utf-8")
+
+    def test_each_connection_lists_its_last_changes_from_the_receipts_and_never_their_words(self):         # #736
+        import time
+        self.install()
+        self.turn_on()
+        gid = self.store.create_grant("c1", "Maple phone", ["read", "write"])
+        other = self.store.create_grant("c2", "Birch tablet", ["read", "write"])
+        now = time.time()
+        for i in range(7):
+            self.seed_write(gid, "todo-add", "Personal", "saved", now - 100 * (7 - i))
+        self.seed_write(gid, "park", "Personal", "refused", now - 5)
+        self.seed_write(other, "wrap", "Personal", "saved", now - 50)
+        rows = {g["name"]: g for g in self.state.view(self.root)["grants"]}
+        mine = rows["Maple phone"]["writes"]
+        self.assertEqual(5, len(mine))
+        self.assertEqual(["park", "todo-add", "todo-add", "todo-add", "todo-add"], [w["verb"] for w in mine])
+        self.assertEqual(["Not saved", "Saved"], [mine[0]["state"], mine[1]["state"]])
+        self.assertEqual([w["verb"] for w in rows["Birch tablet"]["writes"]], ["wrap"])
+        out = self.draw()
+        block = [r for r in out.split('<li class="rgrant"')[1:] if "<b>Maple phone</b>" in r][0]
+        self.assertIn('<details class="rwrites"><summary>Its last changes</summary>', block)
+        self.assertIn("park in Personal. <b>Not saved</b>", block)
+        self.assertNotIn("SECRETWORDS", out)
+        for word in ("wrap",):
+            self.assertNotIn(word, block)                                                                  # the other connection's change is not listed here
+
+    def test_a_connection_that_has_saved_nothing_says_so_in_one_sentence(self):                           # #736
+        self.install()
+        self.turn_on()
+        self.store.create_grant("c1", "Maple phone", ["read", "write"])
+        self.assertIn("It has not saved anything in the last seven days.", self.draw())
+
+    def test_the_limits_are_shown_in_details_and_say_they_are_settings_of_this_mac(self):                  # #736
+        self.install()
+        self.turn_on()
+        out = self.draw()
+        self.assertIn("Each connection may make 60 calls a minute and read 500 records a day. A request may be 128 KB.", out)
+        self.state.set_limits({"calls_per_minute": 30})
+        self.assertIn("may make 30 calls a minute", self.draw())
+        details = re.search(r'<details class="rdetails"><summary>Details</summary>.*?</details>', out, re.S).group(0)
+        self.assertIn("remote-limits", details)
+
     def test_nothing_secret_is_drawn(self):
         self.install()
         self.turn_on()

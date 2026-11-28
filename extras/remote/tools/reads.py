@@ -148,6 +148,7 @@ class Reads:
                         got = msg
                 result = got.get("result") or {}
                 text = str((result.get("content") or [{}])[0].get("text") or "")
+                text = common.NOT_GIVEN if text == common.ASK_NOT_GIVEN else text         # all chats of one connection share its ids
                 bad = bool(result.get("isError")) or "error" in got
             except (OSError, subprocess.SubprocessError, ValueError, IndexError, AttributeError):
                 return "That did not work.", True
@@ -183,9 +184,9 @@ class Reads:
         there, whatever the zone: only the zones of the reach are ever asked."""
         bits = [b.strip() for b in str(place or "").split("/") if b.strip()]
         if not bits:
-            return None, None, "Name a zone, a project or a thread, such as Work, Acme Review or Acme Review/Pricing."
+            return None, None, common.said("Name a zone, a project or a thread, such as Work, Acme Review or Acme Review/Pricing.")
         if len(bits) > 3:
-            return None, None, common.NOT_THERE
+            return None, None, common.said(common.NOT_THERE)
         low = lambda t: " ".join(str(t).split()).casefold()
         first = self.zone_named(bits[0])
         if first is not None and not self.session.zone_allowed(first, False):
@@ -208,11 +209,11 @@ class Reads:
                         found.add((z, p, None))
                     found |= {(z, p, t) for t in ts if low(t) == low(bits[0])}
         if not found:
-            return None, None, common.NOT_THERE
+            return None, None, common.said(common.NOT_THERE)
         found = sorted(found, key=lambda f: tuple(str(x) for x in f))
         if len(found) > 1:
-            return None, None, "More than one place has that name: %s. Say it as Zone/Project/Thread." % "; ".join(
-                "/".join(x for x in f if x) for f in found[:6])
+            return None, None, common.said("More than one place has that name: %s. Say it as Zone/Project/Thread." % "; ".join(
+                "/".join(x for x in f if x) for f in found[:6]))
         zone, project, thread = found[0]
         return zone, "/".join(x for x in (zone, project, thread) if x), ""
 
@@ -222,7 +223,7 @@ class Reads:
         if zone:
             z = self.zone_named(zone)
             if z is None:
-                return {"text": common.NO_ZONE}
+                return common.said(common.NO_ZONE)
             if z in NOT_ZONES or not self.session.zone_allowed(z, False):
                 return common.reach_refusal()
             zones = [z]
@@ -238,12 +239,12 @@ class Reads:
     def thread_state(self, place, offset=None):
         zone, full, why = self.find_place(place)
         if zone is None:
-            return why if isinstance(why, dict) else {"text": why}
+            return why
         args = {"place": full}
         if offset is not None:
             args["offset"] = offset
         text, bad = self.conv_call(zone, "thread_state", args)
-        return {"text": self.tag_ids(zone, text)}
+        return self.answer(zone, text, bad)
 
     def kinds(self, kind):
         """The kinds a search may take, by what the grant may read: Knowledge and Garrick's docs only when the reach holds them."""
@@ -266,7 +267,7 @@ class Reads:
         if place:
             zone, full, why = self.find_place(place)
             if zone is None:
-                return why if isinstance(why, dict) else {"text": why}
+                return why
             zones, args["place"] = [zone], full
         want = self.kinds(args.get("kind"))
         if want == []:
@@ -297,7 +298,7 @@ class Reads:
         if len(picked) == most:
             head += " There may be more: ask for a larger limit, or narrow the words."
         if not picked and notes:
-            return {"text": notes[0]}
+            return common.said(notes[0])
         lines = []
         for z, block in picked:
             lines += [self.tag_ids(z, block[0])] + block[1:]
@@ -308,12 +309,13 @@ class Reads:
         tag, _, rid = str(id or "").partition("~")
         zone = next((z for z in self.reach_zones() if zone_tag(z) == tag), None)
         if zone is None or not rid:
-            return {"text": common.NOT_GIVEN}
+            return common.said(common.NOT_GIVEN)
         args = {"id": rid}
         if offset is not None:
             args["offset"] = offset
-        text, _ = self.conv_call(zone, "read", args)
-        return {"text": self.tag_ids(zone, text)}
+        text, bad = self.conv_call(zone, "read", args)
+        got = self.answer(zone, text, bad)
+        return got if isinstance(got, common.Refused) else common.seen(got, zone, id)
 
     def owed(self, period=None, party=None, waiting=None):
         args = {}
@@ -333,11 +335,17 @@ class Reads:
             total += int(m.group(1))
             lines += [self.tag_ids(z, ln) for ln in text.splitlines()[1:]]
         if total == 0 and words:
-            return {"text": words}
+            return common.said(words)
         lines = lines[:MOST_OWED]
         return {"text": ("%d item%s." % (len(lines), "" if len(lines) == 1 else "s")) + ("\n" + "\n".join(lines) if lines else "")}
 
     # ------------------------------------------------------------ small helpers
+
+    def answer(self, zone, text, bad):
+        """An answer of Ask's server: the text with its ids tagged, and a refusal where Ask called it a failure or said an id was
+        never given (#738)."""
+        shown = {"text": self.tag_ids(zone, text)}
+        return common.Refused(shown) if bad or text == common.NOT_GIVEN else shown
 
     @staticmethod
     def blocks(text: str) -> list:

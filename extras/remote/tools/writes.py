@@ -37,7 +37,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import common, manifest, run_op, wrap_verb
+from . import common, manifest, marks, run_op, wrap_verb
 from . import lifecycle
 
 sys.dont_write_bytecode = True
@@ -182,7 +182,12 @@ class Writes:
         return next((z for z in zones if z.casefold() == want), None)
 
     def may_write(self, zone):
-        return "write" in self.session.classes and bool(self.session.zone_allowed(zone, True))
+        return "write" in self.session.classes and bool(self.session.zone_allowed(zone, True)) and not self.knowledge_from_behind_a_wall(zone)
+
+    def knowledge_from_behind_a_wall(self, zone):
+        """A connection that reaches a walled zone never writes to Knowledge, or to Garrick's docs: what it writes there every other
+        connection reads (#734). The refusal is the one of any zone outside the reach, and names nothing of the walled zone."""
+        return bool(getattr(self.session, "marks", ())) and common.clean_zone_name(zone).casefold() in ("knowledge", "docs")
 
     def clean(self, verb, given):
         """The fields of a request, checked: (fields, "") or (None, the words of the refusal). A field the verb does
@@ -246,7 +251,9 @@ class Writes:
         """The files an operation changes, from the zone, as the page action would change them."""
         if verb in lifecycle.VERBS:
             return lifecycle.targets(self, zone, verb, fields)
-        if verb in ("note-add", "todo-add") or verb in run_op.LINE_VERBS:
+        if verb == "note-add":
+            return []           # a note is a new file, and always saved; the page action leaves its actions out while the Todo list is dirty (#737)
+        if verb == "todo-add" or verb in run_op.LINE_VERBS:
             return ["Todo.md"]
         if verb == "wrap":
             return [wrap_verb.note_rel(fields), "Todo.md"]
@@ -282,8 +289,10 @@ class Writes:
         if verb not in self.verbs:
             return say("not_available", manifest.answer(manifest.load(), verb))
         canonical = self.zone_named(zone)
+        if canonical is None and self.knowledge_from_behind_a_wall(zone):
+            return common.write_reach_refusal()
         if canonical is None:
-            return {"text": common.NO_ZONE}
+            return common.said(common.NO_ZONE)
         if not self.may_write(canonical):
             return common.write_reach_refusal()
         fields, why = self.clean(verb, given)
@@ -321,7 +330,8 @@ class Writes:
         rec = {"id": op, "grant": self.grant, "workspace": str(self.ws), "verb": verb, "zone": canonical, "fields": fields,
                "hash": digest, "state": "prepared", "created": time.time(),
                "would": (extra or {}).get("would") or self.would(verb, canonical, fields),
-               "receipt": None, "finished": None, "reach": self.reach_now()}
+               "receipt": None, "finished": None, "reach": self.reach_now(),
+               "origin": marks.origin(self.session, canonical, self.ws)}
         rec["fields"] = dict(fields, **{k: v for k, v in (extra or {}).items() if k.startswith("_")})   # a preview lives with the fields
         with self.store.locked(op):
             self.store.write(op, rec)
@@ -354,6 +364,8 @@ class Writes:
         zdir = self.ws / "Zones" / zone
         if verb == "wrap" and not wrap_verb.inside(zdir, fields):
             return "That project or thread is not a folder of this zone. Nothing was changed."
+        if verb == "note-add" and self.wrapping(zone, "", verb, fields):
+            return "A wrap is running on that thread at the desk. Try again when it has finished."
         for rel in self.targets(verb, zone, fields):
             if self.wrapping(zone, rel, verb, fields):
                 return "A wrap is running on that thread at the desk. Try again when it has finished."
@@ -365,7 +377,7 @@ class Writes:
     def wrapping(self, zone, rel, verb, fields):
         """Whether a wrap holds the lock of the note this operation changes or sits under. Fails closed: a lock tool that
         cannot answer is a wrap that may be running."""
-        notes = ["Zones/%s/%s" % (zone, rel)] if rel != "Todo.md" else []
+        notes = ["Zones/%s/%s" % (zone, rel)] if rel not in ("Todo.md", "") else []
         if verb == "note-add" and fields.get("thread"):
             notes.append("Zones/%s/%s/Threads/%s/%s.md" % (zone, fields["project"], fields["thread"], fields["thread"]))
         tool = self.ws / "System" / "tools" / "wrap_lock.py"
@@ -427,7 +439,7 @@ class Writes:
             if rec["state"] != "prepared":
                 return self.view(self.settle(rec))        # the same id returns the first result: running, saved, refused
             if rec["verb"] in lifecycle.CONFIRMED:
-                stopped = lifecycle.confirmed(self, rec, confirmation, PREPARED_KEEP)       # the owner's yes, for this one preview
+                stopped = lifecycle.confirmed(self, rec, confirmation, PREPARED_KEEP)       # the check against a stale plan, for this one preview: not the owner's approval
                 if stopped is not None:
                     return stopped
             why = self.refusal_before(rec)
@@ -523,7 +535,7 @@ class Writes:
             if rec["verb"] in lifecycle.CONFIRMED and not lifecycle.may_show(self, rec):    # the count of notes is the zone's too
                 out["say"] = REACH_CHANGED_SAY
                 out.pop("would", None)
-            elif rec["verb"] in lifecycle.CONFIRMED:                                       # what the owner is asked about, and the token that says yes to this one
+            elif rec["verb"] in lifecycle.CONFIRMED:                                       # what the preview shows, and the value that checks this one plan is still the one shown
                 out["preview"] = (rec.get("fields") or {}).get("_preview", {})
                 out["confirmation"] = lifecycle.token(self, rec)
                 out["needs_confirmation"] = True

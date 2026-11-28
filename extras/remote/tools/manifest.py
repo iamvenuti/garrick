@@ -7,6 +7,8 @@ shipped skill, and the five read tools, each with one disposition:
     served          a remote assistant can use it now
     owner-approval  runs only after the owner approves that exact operation;
                     refused until that route exists
+    at-the-mac      never served remotely: the owner does it at the Mac, in
+                    Settings or on the page, and no release plans it
     not-yet         an ordinary remote verb, planned for a later release
     internal        no tool: the service uses it, or it has no remote meaning
 
@@ -30,7 +32,7 @@ sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent
 MANIFEST = HERE.parent / "manifest.json"
-DISPOSITIONS = ("served", "owner-approval", "not-yet", "internal")
+DISPOSITIONS = ("served", "owner-approval", "at-the-mac", "not-yet", "internal")
 KINDS = ("verb", "skill", "read-tool")
 RELEASES = ("now", "next", "later", "none")
 READ_TOOLS = ("places", "thread_state", "search", "read", "owed")
@@ -87,8 +89,10 @@ def check(manifest: dict, declared, skills=()) -> list:
             bad.append("%s has no disposition" % r.get("name"))
         if r.get("release") not in RELEASES:
             bad.append("%s has no release" % r.get("name"))
-        if r.get("disposition") in ("internal", "owner-approval") and not str(r.get("reason") or "").strip():
+        if r.get("disposition") in ("internal", "owner-approval", "at-the-mac") and not str(r.get("reason") or "").strip():
             bad.append("%s has no reason" % r.get("name"))
+        if r.get("disposition") == "at-the-mac" and r.get("release") != "none":
+            bad.append("%s is done at the Mac, so no release plans it" % r.get("name"))
         if r.get("disposition") == "served" and r.get("release") != "now":
             bad.append("%s is served, so its release is now" % r.get("name"))
         if r.get("disposition") != "served" and r.get("release") == "now":
@@ -120,6 +124,8 @@ def answer(manifest: dict, verb) -> str:
     if r["disposition"] == "owner-approval":
         return ("%s runs only after the owner approves it, and that route does not exist yet. %s"
                 % (name, r.get("reason", "")))
+    if r["disposition"] == "at-the-mac":
+        return "%s is done at the Mac, never from a remote assistant. %s" % (name, r.get("reason", ""))
     if r["disposition"] == "internal":
         return "%s is not offered to an assistant. %s" % (name, r.get("reason", ""))
     return "%s is not available from a remote assistant yet. It is planned %s." % (name, WHEN.get(r["release"], "for a later release"))
@@ -131,7 +137,7 @@ def table(manifest: dict) -> str:
     order = {d: i for i, d in enumerate(DISPOSITIONS)}
     kinds = {k: i for i, k in enumerate(KINDS)}
     listing = sorted(manifest["rows"], key=lambda r: (order[r["disposition"]], kinds[r["kind"]], r["name"]))
-    label = {"served": "Served", "owner-approval": "Owner approval", "not-yet": "Not yet", "internal": "Internal"}
+    label = {"served": "Served", "owner-approval": "Owner approval", "at-the-mac": "At the Mac", "not-yet": "Not yet", "internal": "Internal"}
     for r in listing:
         out.append("| `%s` | %s | %s | %s | %s |" % (
             r["name"], r["kind"].replace("-", " "), label[r["disposition"]],

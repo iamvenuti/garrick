@@ -1306,13 +1306,15 @@ def add_todo(zone: Path, label: str, text: str, source: Tuple[str, str]) -> bool
     return True
 
 
-def note_text(text: str, via: str, created: str, review: bool = False) -> str:
+def note_text(text: str, via: str, created: str, review: bool = False, mark: str = "") -> str:
     head = ["---", "kind: note"]
     if review:
         head.append("review: pending")        # the processor could not take it for a decision (#572): the owner decides
     if via:
         head.append("via: %s" % _yaml(via))
     head += ["created: %s" % _yaml(created), "---", ""]
+    if mark:                                   # a note written remotely, from a connection that reaches a walled zone: a visible line, ahead of the words (#734)
+        head += ["> " + " ".join(mark.split()), ""]
     return "\n".join(head) + text.strip("\n") + "\n"
 
 
@@ -1323,12 +1325,15 @@ def note_date(value: str, today: str) -> str:
 
 
 def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "", date: str = "",
-             today: Optional[str] = None, review: bool = False) -> dict:
+             today: Optional[str] = None, review: bool = False, actions: bool = True, mark: str = "") -> dict:
     """Write one note into the place `resolve_destination` settled, and the actions it holds into that zone's
     Todo.md. Returns {"note": Path, "todo": [lines added], "todo_file": Path or None, "before": the Todo.md's
-    bytes before}. It writes nothing else: the thread's note, its Resume here block and every rule stay as they
-    are. The text is a note's own and runs nothing."""
+    bytes before, "held": the actions it did not list}. With `actions=False` the Todo.md is not read or written: the
+    note's actions stay in the note, and "held" names them. It writes nothing else: the thread's note, its Resume here
+    block and every rule stay as they are. The text is a note's own and runs nothing."""
     today = today or datetime.date.today().isoformat()
+    if os.environ.get("GARRICK_REMOTE_HOLD_ACTIONS") == "1":
+        actions = False                          # a remote note while the zone's Todo list is unsaved: its actions stay in the note (#737)
     text = (text or "").strip()
     if not text:
         raise Refusal("There is nothing in the note.")
@@ -1346,19 +1351,20 @@ def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "",
         target = folder / ("%s - %s (%d).md" % (stamp, name, n))
     created = date if re.match(r"\d{4}-\d{2}-\d{2}T", date or "") else datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     todo_file = zone / "Todo.md"
-    before = todo_file.read_bytes() if todo_file.is_file() else None
-    lines = owed(text)
+    before = todo_file.read_bytes() if todo_file.is_file() and actions else None
+    held = [] if actions else owed(text)
+    lines = owed(text) if actions else []
     if lines and before is None:
         raise Refusal("%s has no Todo.md, so its actions cannot be listed." % place["zone"])
     landing(root, place["folder"], target)
     folder.mkdir(exist_ok=True)
-    write_new(root, place["folder"], target, note_text(text, via, created, review).encode("utf-8"))
+    write_new(root, place["folder"], target, note_text(text, via, created, review, mark).encode("utf-8"))
     added: List[str] = []
     label = _label_for(zone, place["project"], place["thread"]) if lines else ""
     for line in lines:
         if add_todo(zone, label, line, (target.stem, target.relative_to(zone).as_posix())):
             added.append(line)
-    return {"note": target, "todo": added, "todo_file": todo_file if added else None, "before": before}
+    return {"note": target, "todo": added, "todo_file": todo_file if added else None, "before": before, "held": held}
 
 
 def file_note(root: Path, path: Path, destination: str = "", title: str = "", today: Optional[str] = None) -> Tuple[dict, dict]:

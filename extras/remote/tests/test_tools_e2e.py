@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -93,8 +94,16 @@ class RealTools(ServiceCase):
         with served:
             client, _ = sdk_client(served, self.ws, act, storage, writes=True, mode=mode)
 
-            async def call(name, args):
-                return data_of(await client.call_tool(name, args))
+            kept = {"handle": None}
+
+            async def call(name, args, bare=False):
+                """A call as an assistant makes it: with the handle of the last answer (#735), unless a test sends it bare."""
+                if name != "places" and not bare and kept["handle"]:
+                    args = dict(args, handle=kept["handle"])
+                got = data_of(await client.call_tool(name, args))
+                if isinstance(got, dict) and got.get("handle"):
+                    kept["handle"] = got["handle"]
+                return got
 
             async def go():
                 async with client:
@@ -102,6 +111,9 @@ class RealTools(ServiceCase):
                     out["places"] = await call("places", {})
                     out["state"] = await call("thread_state", {"place": "Kitchen"})
                     out["search"] = await call("search", {"words": "tiles"})
+                    ids = re.findall(r"\[([0-9a-f]{12}~[^\]]+)\]", out["search"].get("text", ""))
+                    out["read"] = await call("read", {"id": ids[0]}) if ids else {}
+                    out["read_id"] = ids[0] if ids else ""
                     out["work_read"] = await call("places", {"zone": "Work"})
                     out["work_place"] = await call("thread_state", {"place": "Birch/Pricing"})
                     out["work_write"] = await call("prepare", {"verb": "note-add", "zone": "Work", "project": "Birch", "text": "x"})
@@ -119,6 +131,8 @@ class RealTools(ServiceCase):
                         await asyncio.sleep(0.3)
                     out["status"] = got
                     out["retry"] = await call("execute", {"operation_id": made["operation_id"]})
+                    out["bare"] = await call("search", {"words": "tiles"}, bare=True)
+                    out["bare_places"] = await call("places", {}, bare=True)
                     out["retry_prepare"] = await call("prepare", {"verb": "note-add", "zone": "Home", "project": "Cedar", "thread": "Kitchen",
                                                                   "text": "The plumber comes on Tuesday. E2EMARK", "operation_id": made["operation_id"]})
 
@@ -134,6 +148,13 @@ class RealTools(ServiceCase):
         self.assertIn("Resume here", out["state"]["text"])
         self.assertIn("handle", out["places"])
         self.assertIn("TILEMARK", json.dumps(out["search"]) + out["state"]["text"])
+        self.assertTrue(out["read_id"], out["search"])                                                       # #736: the read left a line
+        log = [json.loads(l) for l in (self.state.home() / self.state.LOG_FILE).read_text().splitlines()]
+        lines = [l for l in log if l["tool"] == "read" and "zone" in l]
+        self.assertEqual(1, len(lines))
+        self.assertEqual(out["read_id"], lines[0]["record"])
+        self.assertIn(lines[0]["zone"], ("Home", "Garden"))                                                  # the zone the hit was in
+        self.assertNotIn("TILEMARK", json.dumps(lines))
         self.assertEqual("new_context_required", out["work_read"]["error"])
         self.assertEqual("new_context_required", out["work_write"]["error"])
         self.assertEqual("No such place. places() lists the projects and threads.", out["work_place"]["text"])
@@ -143,6 +164,8 @@ class RealTools(ServiceCase):
         self.assertEqual(out["status"]["say"], out["retry"]["say"])           # the first receipt
         self.assertEqual("saved", out["retry"]["state"])
         self.assertEqual(out["made"]["operation_id"], out["retry_prepare"]["operation_id"])
+        self.assertEqual("start_new_chat", out["bare"]["error"])                       # #735: a call with no handle is refused, but for places
+        self.assertIn("handle", out["bare_places"])
         notes = [p for p in (self.ws / "Zones" / "Home" / "Cedar").rglob("*.md") if "E2EMARK" in p.read_text()]
         self.assertEqual(1, len(notes))
         self.assertEqual("", git(self.ws / "Zones" / "Home", "status", "--porcelain").strip())

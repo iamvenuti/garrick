@@ -1188,6 +1188,16 @@ def intake_lib(ws: Path):
     return _INTAKE[path]
 
 
+def remote_origin():
+    """(the `via` of a note, the line it carries in its body) for a note a remote connection saves (#734): from what the service's
+    worker puts in the environment, cleaned again here, and only for a request that came as remote. A note made at the Mac has `ask`."""
+    if VIA != "remote":
+        return "ask", ""
+    name = " ".join(re.sub(r"[^\w .'’-]", "", " ".join(os.environ.get("GARRICK_REMOTE_CONNECTION", "").split())).split())[:30] or "An assistant"
+    mark = " ".join(re.sub(r"[^\w .,'’:()-]", "", " ".join(os.environ.get("GARRICK_REMOTE_MARK", "").split())).split())[:300]
+    return "remote: " + name, mark
+
+
 def note_add(ws: Path, req: dict) -> str:
     """A note to yourself, filed under the thread or project it is about (#569): a dated file in its Notes/ folder,
     the actions it holds in that zone's Todo.md, and one commit in the zone's repository. The place is the request's
@@ -1213,7 +1223,8 @@ def note_add(ws: Path, req: dict) -> str:
     zone = zone_dir(ws, place["zone"])
     with zone_lock(zone):
         try:
-            done = it.add_note(ws, place, text, title, via="ask")
+            via, mark = remote_origin()
+            done = it.add_note(ws, place, text, title, via=via, mark=mark)
         except (it.Refusal, FileExistsError, OSError) as e:
             raise Refused(str(e) if isinstance(e, it.Refusal) else "the note could not be written")
         made = [(done["note"], None)]

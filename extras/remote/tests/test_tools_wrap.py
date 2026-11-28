@@ -25,7 +25,7 @@ sys.dont_write_bytecode = True
 
 import test_tools_writes as base  # noqa: E402
 import tools_support as support  # noqa: E402
-from tools import common, run_op, wrap_verb, writes  # noqa: E402
+from tools import common, marks, run_op, wrap_verb, writes  # noqa: E402
 
 git = base.git
 TH = base.TH
@@ -70,8 +70,14 @@ class TestAWrapIsAWrapAtTheMac(WrapCase):
         shutil.copytree(str(self.root), str(out), ignore=shutil.ignore_patterns("__pycache__"), symlinks=True)
         return out
 
-    def at_the_mac(self, root, **over):
-        req = {"verb": "wrap", "zone": "Work", "project": PROJECT, "thread": THREAD, "input": words(**over)}
+    def at_the_mac(self, root, marked=False, **over):
+        """The words at the Mac. `marked` puts on them the mark a remote connection's wrap carries (#734), which is all that the remote
+        wrap changes: the rest of the tree must then be the same."""
+        given = words(**over)
+        if marked:
+            sent = marks.words("wrap", dict(project=PROJECT, thread=THREAD, **given), marks.origin(self.s, "Work", self.root))
+            given = {k: sent[k] for k in given}
+        req = {"verb": "wrap", "zone": "Work", "project": PROJECT, "thread": THREAD, "input": given}
         got = subprocess.run([sys.executable, str(root / "System" / "status" / "page_action.py"), "--workspace", str(root), "--via", "session"],
                              input=json.dumps(req), capture_output=True, text=True, timeout=300,
                              env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull))
@@ -80,7 +86,7 @@ class TestAWrapIsAWrapAtTheMac(WrapCase):
     def test_the_block_the_entry_and_the_todo_lines_are_those_of_a_wrap_at_the_mac_and_it_is_one_commit(self):
         twin = self.twin()
         before = self.commits()
-        mac = self.at_the_mac(twin)
+        mac = self.at_the_mac(twin, marked=True)
         self.assertTrue(mac["ok"], mac)
         op, out = self.do_wrap()
         self.assertEqual("saved", out["state"], out)
@@ -162,7 +168,9 @@ class TestOnceOnly(WrapCase):
 
     def test_the_core_gives_the_first_receipt_to_the_same_id_and_runs_nothing(self):
         op, first = self.do_wrap()
-        req = {"verb": "wrap", "zone": "Work", "op": op, "project": PROJECT, "thread": THREAD, "input": words()}
+        sent = marks.words("wrap", dict(project=PROJECT, thread=THREAD, **words()), marks.origin(self.s, "Work", self.root))
+        req = {"verb": "wrap", "zone": "Work", "op": op, "project": PROJECT, "thread": THREAD,
+               "input": {k: sent[k] for k in ("resume", "entry", "message", "todo")}}              # the words as the worker sends them, marked
         before = self.commits()
         got = subprocess.run([sys.executable, str(self.root / "System" / "status" / "page_action.py"), "--workspace", str(self.root),
                               "--via", "remote"], input=json.dumps(req), capture_output=True, text=True, timeout=300,
@@ -454,14 +462,15 @@ class TestTheServiceHoldsNoWords(WrapCase):
         with self.assertLogs("garrick.remote.tools", level="INFO") as logs:
             server = MCPServer("t")
             register(server, lambda ctx: self.s)
-            args = dict(marked, verb="wrap", zone="Work", project=PROJECT, thread=THREAD)
+            handle = self.s.new_handle()                                   # every tool but places needs the handle (#735)
+            args = dict(marked, verb="wrap", zone="Work", project=PROJECT, thread=THREAD, handle=handle)
             made = asyncio.run(server.call_tool("prepare", args))
             data = json.loads(made.content[0].text)
             self.assertEqual("prepared", data["state"], data)
             op = data["operation_id"]
-            asyncio.run(server.call_tool("execute", {"operation_id": op}))
+            asyncio.run(server.call_tool("execute", {"operation_id": op, "handle": handle}))
             self.wait(op)
-            done = json.loads(asyncio.run(server.call_tool("status", {"operation_id": op})).content[0].text)
+            done = json.loads(asyncio.run(server.call_tool("status", {"operation_id": op, "handle": handle})).content[0].text)
         self.assertEqual("saved", done["state"], done)
         self.assertNotIn("WRAPSECRET", "\n".join(logs.output))
         self.assertNotIn("WRAPSECRET", json.dumps(self.w.store.read(op)))
@@ -473,7 +482,7 @@ class TestTheServiceHoldsNoWords(WrapCase):
         server = MCPServer("t")
         register(server, lambda ctx: self.s)
         for extra in ({"memory": {"path": "x.md"}}, {"lock": "held"}):
-            args = dict(words(), verb="wrap", zone="Work", project=PROJECT, thread=THREAD, **extra)
+            args = dict(words(), verb="wrap", zone="Work", project=PROJECT, thread=THREAD, handle=self.s.new_handle(), **extra)
             data = json.loads(asyncio.run(server.call_tool("prepare", args)).content[0].text)
             self.assertEqual("not_prepared", data.get("error"), data)
         self.assertEqual([], list(self.w.store.all()))

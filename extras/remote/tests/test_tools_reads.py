@@ -105,7 +105,8 @@ class TestReadsInsideOneReach(support.ToolsCase):
         self.assertEqual(tools.INDEX_DOWN, reads.INDEX_DOWN)
         self.assertEqual(tools.LIMIT, reads.LIMIT)
         self.assertEqual(tools.NO_PLACE, common.NOT_THERE)
-        self.assertEqual(tools.NOT_GIVEN, common.NOT_GIVEN)
+        self.assertEqual(tools.NOT_GIVEN, common.ASK_NOT_GIVEN)          # Ask's words, which these tools say as NOT_GIVEN: all chats of one connection share its ids
+        self.assertEqual("That id was not given to this connection.", common.NOT_GIVEN)
 
     def test_the_search_limit_is_asks(self):
         for n in range(15):
@@ -170,6 +171,7 @@ class TestTheWallsHoldThroughTheTools(support.ToolsCase):
         for bad in ("r1-abcd", "../../etc/passwd", "Zones/Personal/Birch Entry/Birch Entry.md", "", "abc~r1-0000",
                     "Wikis/Meetings/wiki/sources/260312-birch-kickoff.md"):
             self.assertEqual({"text": common.NOT_GIVEN}, self.r.read(bad), bad)
+            self.assertIsInstance(self.r.read(bad), common.Refused, bad)
 
     def test_the_read_tools_are_never_given_note_read_or_propose(self):
         self.assertFalse(hasattr(self.r, "note_read"))

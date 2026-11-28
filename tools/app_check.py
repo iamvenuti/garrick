@@ -488,6 +488,21 @@ def case_nothing_to_lose_loads_as_before(d, fx, base):
     assert d.loads() == before + 1, "%d loads for one page" % (d.loads() - before)
 
 
+def case_a_clock_set_back_does_not_pass_over_new_pages(d, fx, base):
+    """The window keeps the generation of the page on show. One more than a day past the clock (the clock was set back since)
+    is not one a build here made: the next page loads. One within the day still holds an older page back (V2)."""
+    now_ns = time.time_ns()
+    d.ask("shown", generation=str(now_ns + 3 * 86400 * 10 ** 9))
+    before = d.loads()
+    settle_page(d, fx, base, "b", now_ns)
+    d.wait(lambda: d.js(MARK) == "b", 8, "the next build's page, with the clock three days behind the window's generation")
+    assert d.loads() == before + 1, "%d loads for one page" % (d.loads() - before)
+    d.ask("shown", generation=str(now_ns + 3600 * 10 ** 9))
+    settle_page(d, fx, base, "c", now_ns - 10 ** 9)
+    time.sleep(SETTLE)
+    assert d.js(MARK) == "b" and d.loads() == before + 1, "an older page replaced a newer one within the day: %r" % d.js(MARK)
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -503,7 +518,8 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("nothing to lose loads as before", case_nothing_to_lose_loads_as_before),
          ("a saved action builds at once", case_a_saved_action_builds_at_once),
          ("a reply that is not saved builds with the check", case_a_reply_that_is_not_saved_builds_with_the_check),
-         ("an older action script still asks for the page", case_an_older_action_script_still_asks_for_the_page)]
+         ("an older action script still asks for the page", case_an_older_action_script_still_asks_for_the_page),
+         ("a clock set back does not pass over new pages", case_a_clock_set_back_does_not_pass_over_new_pages)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):

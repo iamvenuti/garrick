@@ -13,6 +13,9 @@ is shut in any other build, and that it opens no port and asks for no permission
 import importlib.util
 import plistlib
 import re
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -148,6 +151,49 @@ class TheShotsReachTheWaitingScreen(unittest.TestCase):
         self.assertNotIn("d.js(TYPE)", body)
         self.assertIn("waiting-%d-%s.png", body)                    # four pictures: two widths, light and dark
         self.assertIn("for width in (390, 1280)", body)
+
+
+@unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
+class AClockSetBackDoesNotPassOverNewPages(unittest.TestCase):
+    """F1 (b): the generation the window keeps of the page on show is read by the same rule as one a page carries.
+    The rule itself is compiled and run; the app case (tools/app_check.py, 'a clock set back') holds it in the window."""
+
+    @classmethod
+    def setUpClass(cls):
+        page = app_source.read(ROOT / "extras" / "status" / "app", only="AppPage.swift")
+        start = page.index("func generationInRange(")
+        rule = page[start:page.index("\n}\n", start) + 3]
+        cls.tmp = Path(tempfile.mkdtemp())
+        (cls.tmp / "main.swift").write_text(
+            "import Foundation\n" + rule + "\n"
+            "let now = Date(timeIntervalSince1970: 1_800_000_000)\n"
+            "for a in CommandLine.arguments.dropFirst() { print(generationInRange(Int64(a)!, now: now).map { String($0) } ?? \"nil\") }\n",
+            encoding="utf-8")
+        built = subprocess.run(["xcrun", "swiftc", "-o", str(cls.tmp / "run"), str(cls.tmp / "main.swift")], capture_output=True, text=True)
+        assert built.returncode == 0, built.stderr
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def rule(self, *numbers):
+        done = subprocess.run([str(self.tmp / "run")] + [str(n) for n in numbers], capture_output=True, text=True)
+        return done.stdout.split()
+
+    def test_a_generation_more_than_a_day_past_the_clock_is_unreadable(self):
+        ns = 10 ** 9
+        now = 1_800_000_000 * ns
+        self.assertEqual(["nil", "nil"], self.rule(now + 86400 * ns + 10 ** 6, now + 3 * 86400 * ns))
+
+    def test_a_generation_within_the_day_is_read_as_it_is(self):
+        ns = 10 ** 9
+        now = 1_800_000_000 * ns
+        self.assertEqual([str(now - 5), str(now + 3600 * ns), str(now + 86400 * ns)], self.rule(now - 5, now + 3600 * ns, now + 86400 * ns))
+
+    def test_the_window_reads_the_one_it_keeps_by_that_rule(self):
+        page = app_source.read(ROOT / "extras" / "status" / "app", only="AppPage.swift")
+        self.assertIn("shownGeneration.flatMap({ generationInRange($0) })", page)
+        self.assertIn("return generationInRange(number)", page)
 
 
 class TheComparisonOfTwoBuilds(unittest.TestCase):

@@ -18,8 +18,14 @@ func pageGeneration(_ url: URL) -> Int64? {
 	let head = String(decoding: handle.readData(ofLength: 16384), as: UTF8.self)
 	guard let found = head.range(of: #"<meta name="garrick-generation" content="[0-9]{1,30}">"#, options: .regularExpression) else { return nil }
 	guard let number = Int64(head[found].filter { $0.isNumber }) else { return nil }
-	// A number more than a day past the clock is not one a build here made (a clock set back, a page restored): unreadable.
-	return Double(number) > (Date().timeIntervalSince1970 + 86400) * 1e9 ? nil : number
+	return generationInRange(number)
+}
+
+// A number more than a day past the clock is not one a build here made (a clock set back, a page restored): unreadable.
+// The same rule holds for the generation the window keeps of the page on show, which the clock can pass in its turn:
+// set back more than a day, it must not pass over every new page until Reload.
+func generationInRange(_ number: Int64, now: Date = Date()) -> Int64? {
+	Double(number) > (now.timeIntervalSince1970 + 86400) * 1e9 ? nil : number
 }
 
 func modified(_ url: URL) -> Date? {
@@ -43,7 +49,7 @@ extension StatusApp {
 		guard modified(page) != nil else { return }
 		if web.url == nil { return load() }
 		let found = pageGeneration(page)
-		if !force, let found, let showing = shownGeneration, found <= showing {
+		if !force, let found, let showing = shownGeneration.flatMap({ generationInRange($0) }), found <= showing {
 			shown = modified(page)
 			clearHold()
 			return

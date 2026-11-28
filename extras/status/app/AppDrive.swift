@@ -56,6 +56,10 @@ extension StatusApp {
 		case "state":
 			driveSay(["id": id, "loads": loads, "subtitle": window.subtitle, "bridge": bridgeLog.count, "active": NSApp.isActive,
 			          "visible": window.isVisible, "key": window.isKeyWindow, "busy": busy, "held": newerWaiting])
+		case "shown":
+			// The generation of the page on show, as the window keeps it, for the case of a clock set back (a string, for 19 digits).
+			shownGeneration = (command["generation"] as? String).flatMap { Int64($0) }
+			driveSay(["id": id, "ok": true])
 		case "bridge":
 			driveSay(["id": id, "messages": bridgeLog])
 			if command["clear"] as? Bool == true { bridgeLog = [] }

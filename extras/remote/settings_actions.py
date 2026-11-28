@@ -191,6 +191,13 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     if known:
         store.prune_zones(gid, [z["zone"] for z in known])
         grant = store.get_grant(gid) or grant
+    if grant.get("kind") != "reader" and not grant.get("walled_zone") and grant.get("zones"):
+        live = ctx.live_zones(ws, grant)                         # a grant made before the zone was kept: pinned from what is live now (N1)
+        if len(live) == 1:
+            store.pin_zone(gid, live[0])
+        elif len(grant["zones"]) == 1:
+            store.pin_zone(gid, next(iter(grant["zones"])))
+        grant = store.get_grant(gid) or grant
     found = [z for z in known if z["zone"].casefold() == name.casefold()]
     if not found:
         return _no("That zone is not in this workspace.")
@@ -209,7 +216,8 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     if turning_on and reader and write:
         return _no(ctx.READS_ONLY % zone["zone"])
     fixed = store.fixed_zone(grant)
-    if turning_on and fixed and fixed.casefold() != zone["zone"].casefold():
+    unsure = not fixed and not reader and bool(grant.get("zones"))        # several entries and none live to pin: the owner revokes (fails closed)
+    if turning_on and (unsure or (fixed and fixed.casefold() != zone["zone"].casefold())):
         return _no(ctx.ZONE_FIXED)                                           # a writing connection's walled zone is set once, for its life
     others = [z for z in ctx.live_zones(ws, grant) if z != zone["zone"]]
     if turning_on and others and not reader:

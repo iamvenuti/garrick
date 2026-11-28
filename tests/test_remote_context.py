@@ -173,7 +173,7 @@ class OneWalledZone(Case):
         gid = self.grant()
         with self.store.txn() as db:
             db["grants"][gid]["zones"] = {z: {"read": "2026-11-26", "write": "", "marker": self.ctx.zone_marker(self.ws, z)} for z in ("Work", "Vault")}
-        self.assertEqual({"ok": False, "say": self.SAY}, self.zone(gid, "Work", read=True, write=True))
+        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Work", read=True, write=True))        # nothing to pin: it fails closed
 
     def test_one_walled_zone_may_have_its_reads_and_its_writes(self):
         gid = self.grant()
@@ -523,6 +523,44 @@ class TheWalledZoneIsSetOnce(Case):
         self.store.prune_zones(gid, ["Vault", "Home", "Garden"])
         self.assertEqual({}, self.store.peek()["grants"][gid]["zones"])
         self.assertEqual("Work", self.pinned(gid))
+
+    def two_entries(self, dead="Vault", live="Work"):
+        gid = self.grant()
+        with self.store.txn() as db:                          # a grant as 0.82.0 left it: an entry with no marker beside a live one
+            db["grants"][gid]["zones"] = {dead: {"read": "2026-01-01", "write": "", "marker": ""},
+                                          live: {"read": "2026-11-26", "write": "", "marker": self.ctx.zone_marker(self.ws, live)}}
+            db["grants"][gid].pop("walled_zone", None)
+        return gid
+
+    def test_two_entries_one_dead_pins_the_live_one_on_the_way_every_call_goes_through(self):                 # N1
+        gid = self.two_entries()
+        self.session(gid)
+        self.assertEqual("Work", self.pinned(gid))
+        self.assertTrue(self.zone(gid, "Work", read=False, ack=False)["ok"])
+        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
+
+    def test_two_entries_one_dead_pins_the_live_one_when_the_owner_turns_it_off_first(self):                  # N1
+        gid = self.two_entries()
+        self.assertTrue(self.zone(gid, "Work", read=False, ack=False)["ok"])
+        self.assertEqual("Work", self.pinned(gid))
+        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
+        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
+
+    def test_two_entries_none_live_are_not_given_a_new_zone(self):                                           # N1
+        gid = self.two_entries(dead="Vault", live="Work")
+        with self.store.txn() as db:
+            db["grants"][gid]["zones"]["Work"]["marker"] = "an old folder"
+        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Work", read=True))
+        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
+        self.assertFalse(self.pinned(gid))
+
+    def test_a_sole_entry_with_no_marker_may_be_turned_on_again_as_the_docs_say(self):                        # N1
+        gid = self.grant()
+        with self.store.txn() as db:
+            db["grants"][gid]["zones"] = {"Work": {"read": "2026-01-01", "write": "", "marker": ""}}
+            db["grants"][gid].pop("walled_zone", None)
+        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
+        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
 
     def test_a_new_sign_in_may_take_another_zone(self):
         first = self.grant()

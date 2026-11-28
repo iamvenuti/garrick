@@ -42,7 +42,7 @@ class Runner:
     """What every tool does around its own work: the grant, the handle, the thread, the log line."""
 
     def __init__(self, session_for, on_read=None):
-        self.session_for, self.on_read = session_for, on_read           # `on_read(grant, zone, record, ms)`: the service's log of a read (#736)
+        self.session_for, self.on_read = session_for, on_read           # `on_read(grant, tool, zone, record, ms)`: the service's log of a read (#736)
 
     async def run(self, ctx, name, handle, work, with_handle=True):
         started = time.monotonic()
@@ -66,7 +66,8 @@ class Runner:
             if isinstance(result, dict) and not common.is_refusal(result):
                 outcome = "ok"
                 if self.on_read and isinstance(result, common.Seen):
-                    self.on_read(grant, result.zone, result.record, int((time.monotonic() - started) * 1000))
+                    for zone, record in result.reads:        # one line for each zone asked (the id, for a read); never the text
+                        self.on_read(grant, name, zone, record, int((time.monotonic() - started) * 1000))
                 if with_handle:
                     result = dict(result, handle=session.new_handle())
             return sent(result)

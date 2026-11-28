@@ -85,7 +85,7 @@ MINUTE, DAY = 60.0, 86400.0
 CALLS_SAY = "That is more requests than this connection may make in a minute. Wait a minute, then ask again."
 RECORDS_SAY = ("This connection has read as many records as it may in one day. Ask again later, "
                "or ask the owner to raise the limit at the Mac.")
-READ_TOOLS = ("read", "thread_state")
+READ_TOOLS = ("read", "thread_state", "search", "owed")      # each call counts as one record (a search or an owed call may answer many: X1)
 
 
 def clean_limits(given: Any) -> Dict[str, int]:
@@ -132,13 +132,16 @@ class Budget:
         return None
 
     def reading(self, grant: str) -> Optional[Tuple[str, str, int]]:
-        """Whether this connection may read another record today. Nothing is counted yet: `read_one` counts what was read."""
+        """Count one record against the day, now, or refuse: reads that arrive together cannot all pass a check made before any is counted
+        (X2). `give_back` takes the entry back when the call did not answer."""
         now, most = self.clock(), clean_limits(self.limits())["records_per_day"]
         q = self._window(self.reads, grant, now, DAY)
         if len(q) >= most:
             return "daily_limit", RECORDS_SAY, max(1, int(q[0] + DAY - now) + 1)
+        q.append(now)
         return None
 
-    def read_one(self, grant: str) -> None:
-        now = self.clock()
-        self._window(self.reads, grant, now, DAY).append(now)
+    def give_back(self, grant: str) -> None:
+        q = self.reads.get(grant)
+        if q:
+            q.pop()

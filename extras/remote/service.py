@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextvars import ContextVar
 import importlib.util
 import json
 import sys
@@ -44,6 +45,16 @@ def _sib(name: str):
             sys.modules.pop(key, None)
             raise
     return mod
+
+
+LOGGED: ContextVar = ContextVar("garrick_remote_logged", default=None)       # the call's own flag: has a line been written for it
+
+
+def said_once() -> None:
+    """Say that the call in hand has its own log line, so the middleware that logs every call writes none."""
+    flag = LOGGED.get()
+    if flag is not None:
+        flag["done"] = True
 
 
 HOST = "127.0.0.1"                       # the only address this service listens on
@@ -279,12 +290,16 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         name = (getattr(call_ctx, "params", None) or {}).get("name", "")
         tok = get_access_token()
         outcome = "error"
+        flag = {"done": False}
+        token = LOGGED.set(flag)
         try:
             result = await call_next(call_ctx)
             outcome = "error" if getattr(result, "is_error", False) or (isinstance(result, dict) and result.get("isError")) else "ok"
             return result
         finally:
-            logs.write(name, tok.subject if tok else "-", outcome, int((time.monotonic() - began) * 1000))
+            LOGGED.reset(token)
+            if not flag["done"]:                         # one writer for each call (C2): a read or a limited call has written its own line
+                logs.write(name, tok.subject if tok else "-", outcome, int((time.monotonic() - began) * 1000))
 
     server.middleware.append(log_calls)
 
@@ -324,11 +339,12 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
             over = budget.reading(grant)
         if over is not None:
             logs.write(name, grant, "limited", 0)
+            said_once()
             say = json.dumps({"error": over[0], "say": over[1], "wait_seconds": over[2]}, indent=2)
             return CallToolResult(content=[TextContent(type="text", text=say)], is_error=True)
         result = await call_next(call_ctx)
-        if grant and name in lim.READ_TOOLS and not (getattr(result, "is_error", False) or (isinstance(result, dict) and result.get("isError"))):
-            budget.read_one(grant)
+        if grant and name in lim.READ_TOOLS and (getattr(result, "is_error", False) or (isinstance(result, dict) and result.get("isError"))):
+            budget.give_back(grant)                      # a call that answered with an error read no record
         return result
 
     server.middleware.append(within_limits)
@@ -345,8 +361,9 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         import inspect
         takes = inspect.signature(served.register).parameters
 
-        def on_read(grant, zone, record, ms):
-            logs.write("read", grant, "ok", ms, zone=zone, record=record)         # the zone and the id of the record, never its text (#736)
+        def on_read(grant, tool, zone, record, ms):
+            logs.write(tool, grant, "ok", ms, zone=zone, record=record)           # the zone and the id of the record, never its text (#736)
+            said_once()
         if "on_read" in takes:
             served.register(server, session_for, on_read=on_read)
         else:

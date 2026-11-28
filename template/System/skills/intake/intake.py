@@ -1323,11 +1323,12 @@ def note_date(value: str, today: str) -> str:
 
 
 def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "", date: str = "",
-             today: Optional[str] = None, review: bool = False) -> dict:
+             today: Optional[str] = None, review: bool = False, actions: bool = True) -> dict:
     """Write one note into the place `resolve_destination` settled, and the actions it holds into that zone's
     Todo.md. Returns {"note": Path, "todo": [lines added], "todo_file": Path or None, "before": the Todo.md's
-    bytes before}. It writes nothing else: the thread's note, its Resume here block and every rule stay as they
-    are. The text is a note's own and runs nothing."""
+    bytes before, "held": the actions it did not list}. With `actions=False` the Todo.md is not read or written: the
+    note's actions stay in the note, and "held" names them. It writes nothing else: the thread's note, its Resume here
+    block and every rule stay as they are. The text is a note's own and runs nothing."""
     today = today or datetime.date.today().isoformat()
     text = (text or "").strip()
     if not text:
@@ -1346,8 +1347,9 @@ def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "",
         target = folder / ("%s - %s (%d).md" % (stamp, name, n))
     created = date if re.match(r"\d{4}-\d{2}-\d{2}T", date or "") else datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     todo_file = zone / "Todo.md"
-    before = todo_file.read_bytes() if todo_file.is_file() else None
-    lines = owed(text)
+    before = todo_file.read_bytes() if todo_file.is_file() and actions else None
+    held = [] if actions else owed(text)
+    lines = owed(text) if actions else []
     if lines and before is None:
         raise Refusal("%s has no Todo.md, so its actions cannot be listed." % place["zone"])
     landing(root, place["folder"], target)
@@ -1358,7 +1360,7 @@ def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "",
     for line in lines:
         if add_todo(zone, label, line, (target.stem, target.relative_to(zone).as_posix())):
             added.append(line)
-    return {"note": target, "todo": added, "todo_file": todo_file if added else None, "before": before}
+    return {"note": target, "todo": added, "todo_file": todo_file if added else None, "before": before, "held": held}
 
 
 def file_note(root: Path, path: Path, destination: str = "", title: str = "", today: Optional[str] = None) -> Tuple[dict, dict]:

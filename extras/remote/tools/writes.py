@@ -246,7 +246,9 @@ class Writes:
         """The files an operation changes, from the zone, as the page action would change them."""
         if verb in lifecycle.VERBS:
             return lifecycle.targets(self, zone, verb, fields)
-        if verb in ("note-add", "todo-add") or verb in run_op.LINE_VERBS:
+        if verb == "note-add":
+            return []           # a note is a new file, and always saved; the page action leaves its actions out while the Todo list is dirty (#737)
+        if verb == "todo-add" or verb in run_op.LINE_VERBS:
             return ["Todo.md"]
         if verb == "wrap":
             return [wrap_verb.note_rel(fields), "Todo.md"]
@@ -354,6 +356,8 @@ class Writes:
         zdir = self.ws / "Zones" / zone
         if verb == "wrap" and not wrap_verb.inside(zdir, fields):
             return "That project or thread is not a folder of this zone. Nothing was changed."
+        if verb == "note-add" and self.wrapping(zone, "", verb, fields):
+            return "A wrap is running on that thread at the desk. Try again when it has finished."
         for rel in self.targets(verb, zone, fields):
             if self.wrapping(zone, rel, verb, fields):
                 return "A wrap is running on that thread at the desk. Try again when it has finished."
@@ -365,7 +369,7 @@ class Writes:
     def wrapping(self, zone, rel, verb, fields):
         """Whether a wrap holds the lock of the note this operation changes or sits under. Fails closed: a lock tool that
         cannot answer is a wrap that may be running."""
-        notes = ["Zones/%s/%s" % (zone, rel)] if rel != "Todo.md" else []
+        notes = ["Zones/%s/%s" % (zone, rel)] if rel not in ("Todo.md", "") else []
         if verb == "note-add" and fields.get("thread"):
             notes.append("Zones/%s/%s/Threads/%s/%s.md" % (zone, fields["project"], fields["thread"], fields["thread"]))
         tool = self.ws / "System" / "tools" / "wrap_lock.py"

@@ -21,13 +21,14 @@ import app_source
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "tools" / "app_check.py"
+COMPARE = ROOT / "tools" / "app_compare.py"
 SWIFT = app_source.read(ROOT / "extras" / "status" / "app")
 APP_FILES = [n for n in app_source.names() if n != "GarrickShared.swift"]    # the app's own concerns, which hold the switch
 MAKE_APP = (ROOT / "extras" / "status" / "app" / "make-app.sh").read_text(encoding="utf-8")
 
 
-def load():
-    spec = importlib.util.spec_from_file_location("app_check", TOOL)
+def load(path=TOOL, name="app_check"):
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -134,6 +135,59 @@ class TheTestSwitchIsShutInEveryOtherBuild(unittest.TestCase):
         for path in (ROOT / "extras" / "status").rglob("*"):
             if path.suffix in (".py", ".sh", ".swift", ".plist") and path.name not in APP_FILES:
                 self.assertNotIn("--drive", path.read_text(encoding="utf-8", errors="ignore"), str(path))
+
+
+class TheComparisonOfTwoBuilds(unittest.TestCase):
+    """tools/app_compare.py: two outputs of --check are the same byte for byte or the first differing line is named.
+    The builds themselves need a compiler and are run by the gate (python3 tools/app_compare.py WORKSPACE ...)."""
+
+    def setUp(self):
+        self.mod = load(COMPARE, "app_compare")
+
+    OUT = "{title:'Garrick',host:true,stored:null}\nsaved menu: none\nmenu: 3 projects, 5 threads in 1 zone(s), under its field\nheard: []\npage errors: 0\n"
+
+    def test_the_same_output_has_no_difference(self):
+        self.assertIsNone(self.mod.first_difference(self.OUT, self.OUT))
+
+    def test_the_first_differing_line_is_named(self):
+        new = self.OUT.replace("3 projects", "2 projects").replace("heard: []", "heard: [x]")
+        n, old_line, new_line = self.mod.first_difference(self.OUT, new)
+        self.assertEqual(3, n)
+        self.assertEqual("menu: 3 projects, 5 threads in 1 zone(s), under its field", old_line)
+        self.assertEqual("menu: 2 projects, 5 threads in 1 zone(s), under its field", new_line)
+        self.assertIn("line 3", self.mod.describe("/ws", (n, old_line, new_line)))
+
+    def test_a_missing_line_is_a_difference(self):
+        n, old_line, new_line = self.mod.first_difference(self.OUT, self.OUT.replace("page errors: 0\n", ""))
+        self.assertEqual(5, n)
+        self.assertEqual("page errors: 0", old_line)
+
+    def test_a_trailing_space_is_a_difference(self):
+        self.assertIsNotNone(self.mod.first_difference(self.OUT, self.OUT.replace("saved menu: none", "saved menu: none ")))
+
+    def test_nothing_is_normalised(self):
+        # A time or a path in the output would be a difference, not something the comparison hides.
+        self.assertIsNotNone(self.mod.first_difference("stored:null\n", "stored:1700000000000\n"))
+        source = COMPARE.read_text(encoding="utf-8")
+        self.assertNotIn("re.sub", source)
+        self.assertNotIn(".replace(", source.split("def first_difference")[1].split("def describe")[0])
+
+    def test_a_run_that_found_a_key_stored_is_not_a_sample(self):
+        self.assertTrue(self.mod.stored_nothing('{"title":"Garrick","stored":null,"cmux":15}\nsaved menu: none\n'))
+        self.assertFalse(self.mod.stored_nothing('{"title":"Garrick","stored":"1795892860313","cmux":15}\nsaved menu: none\n'))
+        self.assertFalse(self.mod.stored_nothing('saved menu: none\n{"stored":null}\n'))       # the first line only
+
+    def test_a_build_that_is_not_scratch_is_never_started(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = bundle(Path(tmp), "local.garrick.status")
+            with self.assertRaises(self.mod.Cannot):
+                self.mod.refuse_unless_scratch(app)
+            self.mod.refuse_unless_scratch(bundle(Path(tmp) / "s", "local.garrick.status.scratch"))
+
+    def test_it_starts_no_installed_app_and_no_browser(self):
+        source = COMPARE.read_text(encoding="utf-8")
+        for word in ("open -a", "Applications", "Chrome", "Safari", "launchctl", "http://", "https://"):
+            self.assertNotIn(word, source)
 
 
 if __name__ == "__main__":

@@ -185,7 +185,7 @@ TOUCH_MAP["template/System/tools/scaffold.py"] = TOUCH_MAP.get("template/System/
 for _key in ("extras/status/page_action.py", "template/System/tools/operations.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_git_lock"]
 # reload-0860: the app cases, and the switch the app takes for them.
-for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tests/test_app_check.py"):
+for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tests/test_app_check.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):

@@ -137,6 +137,19 @@ class TheTestSwitchIsShutInEveryOtherBuild(unittest.TestCase):
                 self.assertNotIn("--drive", path.read_text(encoding="utf-8", errors="ignore"), str(path))
 
 
+class TheShotsReachTheWaitingScreen(unittest.TestCase):
+    """--shots holds the page with a draft, as the cases do, and not with the search box, which holds nothing now."""
+
+    def test_the_shots_type_into_the_draft_field(self):
+        mod = load()
+        import inspect
+        body = inspect.getsource(mod.take_shots)
+        self.assertIn("d.js(ADD_DRAFT)", body)
+        self.assertNotIn("d.js(TYPE)", body)
+        self.assertIn("waiting-%d-%s.png", body)                    # four pictures: two widths, light and dark
+        self.assertIn("for width in (390, 1280)", body)
+
+
 class TheComparisonOfTwoBuilds(unittest.TestCase):
     """tools/app_compare.py: two outputs of --check are the same byte for byte or the first differing line is named.
     The builds themselves need a compiler and are run by the gate (python3 tools/app_compare.py WORKSPACE ...)."""

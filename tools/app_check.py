@@ -520,7 +520,7 @@ def take_shots(d, fx, base, out: Path):
     """The window while a newer page waits, as the app draws it, light and dark, narrow and wide. The app draws its own
     window into the file: no screen is read and no permission is asked."""
     out.mkdir(parents=True, exist_ok=True)
-    d.js(TYPE)
+    d.js(ADD_DRAFT)                       # text in a field the page holds a draft in: a search box no longer counts as one to lose
     settle_page(d, fx, base, "b")
     time.sleep(SETTLE)
     assert WAITING in d.state()["subtitle"], "the window did not say a page is waiting"

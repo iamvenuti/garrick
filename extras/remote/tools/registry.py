@@ -1,7 +1,7 @@
 """registry.py: adds the tools to the MCP server.
 
 This is the one module of the tools that imports the SDK. It runs in the extra's runtime only. A tool takes the
-SDK's Context, hands it to `session_for` for the grant's Session, checks the handle if the request carries one,
+SDK's Context, hands it to `session_for` for the grant's Session, checks the handle (every tool but `places` needs one, #735),
 runs the work off the event loop, and answers with a dict that holds a fresh handle. A refusal is a dict with an
 `error` code and a plain `say`, or the words of a place that is not there; it carries no handle, and it is sent as a
 tool result with `isError: true` (#738), so that a client can tell a refusal from an answer without reading words.

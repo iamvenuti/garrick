@@ -462,14 +462,15 @@ class TestTheServiceHoldsNoWords(WrapCase):
         with self.assertLogs("garrick.remote.tools", level="INFO") as logs:
             server = MCPServer("t")
             register(server, lambda ctx: self.s)
-            args = dict(marked, verb="wrap", zone="Work", project=PROJECT, thread=THREAD)
+            handle = self.s.new_handle()                                   # every tool but places needs the handle (#735)
+            args = dict(marked, verb="wrap", zone="Work", project=PROJECT, thread=THREAD, handle=handle)
             made = asyncio.run(server.call_tool("prepare", args))
             data = json.loads(made.content[0].text)
             self.assertEqual("prepared", data["state"], data)
             op = data["operation_id"]
-            asyncio.run(server.call_tool("execute", {"operation_id": op}))
+            asyncio.run(server.call_tool("execute", {"operation_id": op, "handle": handle}))
             self.wait(op)
-            done = json.loads(asyncio.run(server.call_tool("status", {"operation_id": op})).content[0].text)
+            done = json.loads(asyncio.run(server.call_tool("status", {"operation_id": op, "handle": handle})).content[0].text)
         self.assertEqual("saved", done["state"], done)
         self.assertNotIn("WRAPSECRET", "\n".join(logs.output))
         self.assertNotIn("WRAPSECRET", json.dumps(self.w.store.read(op)))
@@ -481,7 +482,7 @@ class TestTheServiceHoldsNoWords(WrapCase):
         server = MCPServer("t")
         register(server, lambda ctx: self.s)
         for extra in ({"memory": {"path": "x.md"}}, {"lock": "held"}):
-            args = dict(words(), verb="wrap", zone="Work", project=PROJECT, thread=THREAD, **extra)
+            args = dict(words(), verb="wrap", zone="Work", project=PROJECT, thread=THREAD, handle=self.s.new_handle(), **extra)
             data = json.loads(asyncio.run(server.call_tool("prepare", args)).content[0].text)
             self.assertEqual("not_prepared", data.get("error"), data)
         self.assertEqual([], list(self.w.store.all()))

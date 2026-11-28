@@ -705,11 +705,13 @@ class TestWhatIsSentAndKept(WritesCase):
             from tools import register
             server = MCPServer("t")
             register(server, lambda ctx: self.s)
-            made = asyncio.run(server.call_tool("prepare", {"verb": "note-add", "zone": "Work", "project": "Acme Review", "text": "LOGSECRET words"}))
+            handle = self.s.new_handle()                                   # every tool but places needs the handle (#735)
+            made = asyncio.run(server.call_tool("prepare", {"verb": "note-add", "zone": "Work", "project": "Acme Review", "text": "LOGSECRET words",
+                                                            "handle": handle}))
             op = json.loads(made.content[0].text)["operation_id"]
-            asyncio.run(server.call_tool("execute", {"operation_id": op}))
+            asyncio.run(server.call_tool("execute", {"operation_id": op, "handle": handle}))
             self.wait(op)
-            asyncio.run(server.call_tool("status", {"operation_id": op}))
+            asyncio.run(server.call_tool("status", {"operation_id": op, "handle": handle}))
         text = "\n".join(logs.output)
         self.assertNotIn("LOGSECRET", text)
         self.assertIn("tool=prepare", text)

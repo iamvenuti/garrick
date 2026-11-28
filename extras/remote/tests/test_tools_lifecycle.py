@@ -935,8 +935,10 @@ class TestWhatIsSentAndKept(LifeCase):
             server = MCPServer("t")
             register(server, lambda ctx: self.s)
 
+            handle = self.s.new_handle()                                   # every tool but places needs the handle (#735)
+
             def call(name, args):
-                return json.loads(asyncio.run(server.call_tool(name, args)).content[0].text)
+                return json.loads(asyncio.run(server.call_tool(name, dict(args, handle=handle))).content[0].text)
 
             check = call("prepare", {"verb": "check-name", "zone": "Work", "kind": "project", "name": "LOGSECRETONE"})
             self.assertEqual("checked", check["state"], check)

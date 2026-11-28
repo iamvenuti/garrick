@@ -1,0 +1,12 @@
+Acme pilot kick-off call, 24 November 2026
+Present: Dana Whitlock (Acme, procurement), Priya Nandakumar (Acme, logistics), Jo Okafor
+
+Dana: Thanks for making the time. We want the pilot to prove the lane model before we commit the whole network.
+Jo: Agreed. Which lanes do you want in it?
+Priya: Three. Rotterdam to Lyon, Rotterdam to Milan, and Gdansk to Prague. Lyon is the one we care about most.
+Dana: The pilot starts on 12 January. Priya's team will have the loading docks ready by then.
+Jo: And the carriers?
+Priya: Two carriers per lane, no more. We tried four last year and nobody owned the delays.
+Dana: One more thing. Our finance team needs a weekly cost sheet, every Monday, in euros.
+Jo: Fine. I'll send the draft lane costs once the carriers have quoted.
+Dana: Good. Let's speak again after the quotes are in.

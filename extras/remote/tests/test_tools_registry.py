@@ -27,8 +27,9 @@ def build(session_for):
     return server, names
 
 
-def call(server, name, args):
-    result = asyncio.run(server.call_tool(name, args))
+def call(server, name, args, handle=None):
+    """A call as an assistant makes it: `handle` is the one the last answer gave (#735: every tool but places needs it)."""
+    result = asyncio.run(server.call_tool(name, dict(args, handle=handle) if handle else args))
     if result.structured_content is not None:
         return result.structured_content
     return json.loads(result.content[0].text)
@@ -100,8 +101,10 @@ class TestAnswersAndHandles(support.ToolsCase):
         out = call(self.server, "search", {"words": "pallet", "handle": handle})
         self.assertEqual(common.NEW_CHAT, out["error"])
         self.assertNotIn("Birch", json.dumps(out))
-        fresh = call(self.server, "search", {"words": "pallet kick-off"})
-        self.assertIn("Birch kick-off", fresh["text"])               # without a handle, a new chat starts in the new reach
+        fresh = call(self.server, "places", {})                      # a new chat starts in the new reach, with places
+        self.assertIn("Birch Entry", fresh["text"])
+        found = call(self.server, "search", {"words": "pallet kick-off"}, fresh["handle"])
+        self.assertIn("Birch kick-off", found["text"])
 
     def test_an_expired_handle_is_refused(self):
         handle = call(self.server, "places", {})["handle"]
@@ -153,6 +156,9 @@ class TestARefusalIsAnError(support.ToolsCase):
             "prepare": {"verb": "todo-add", "zone": "Work", "text": "x"}, "execute": {"operation_id": "0" * 16},
             "status": {"operation_id": "0" * 16}}
 
+    def handle(self):
+        return said(result(self.server, "places", {}))["handle"]
+
     def test_every_tool_sends_a_refusal_as_an_error(self):
         self.assertEqual(sorted(self.ARGS), sorted(READ_TOOLS + WRITE_TOOLS))
         for name, args in self.ARGS.items():
@@ -174,25 +180,29 @@ class TestARefusalIsAnError(support.ToolsCase):
                  ("prepare", {"verb": "todo-add", "zone": "Personal", "text": "x"}),
                  ("prepare", {"verb": "park", "zone": "Work", "project": "../x"}),
                  ("execute", {"operation_id": "0123456789abcdef"}), ("status", {"operation_id": "../x"}))
+        handle = self.handle()
         for name, args in cases:
-            made = result(self.server, name, args)
+            made = result(self.server, name, dict(args, handle=handle))
             self.assertTrue(made.is_error, (name, args))
+            self.assertNotEqual(common.NEW_CHAT, said(made).get("error"), (name, args))          # it is the tool's own refusal, not a missing handle
 
     def test_an_answer_is_not_an_error(self):
+        handle = self.handle()
         for name, args in (("places", {}), ("search", {"words": "pallet"}), ("owed", {}),
                            ("prepare", {"verb": "todo-add", "zone": "Work", "text": "Call Dana"})):
-            made = result(self.server, name, args)
+            made = result(self.server, name, dict(args, handle=handle))
             self.assertFalse(made.is_error, (name, args))
             self.assertIn("handle", said(made))
 
     def test_an_id_that_was_not_given_says_to_this_connection(self):
-        made = result(self.server, "read", {"id": "r1-abcd"})
+        handle = self.handle()
+        made = result(self.server, "read", {"id": "r1-abcd", "handle": handle})
         self.assertTrue(made.is_error)
         self.assertEqual("That id was not given to this connection.", said(made)["text"])
         self.assertNotIn("conversation", json.dumps(said(made)))
-        listed = said(result(self.server, "search", {"words": "pallet"}))["text"]
+        listed = said(result(self.server, "search", {"words": "pallet", "handle": handle}))["text"]
         tag = [t for t in listed.split("[")[1:]][0].split("]")[0]
-        again = result(self.server, "read", {"id": tag + "9"})
+        again = result(self.server, "read", {"id": tag + "9", "handle": handle})
         self.assertTrue(again.is_error)
         self.assertNotIn("in this conversation", json.dumps(said(again)))
 

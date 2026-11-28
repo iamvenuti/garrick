@@ -297,6 +297,13 @@ def zone_rows(ws: Path) -> List[Dict[str, Any]]:
         return []
 
 
+def reader_notice() -> str:
+    try:
+        return (Path(__file__).resolve().parent / "notice-reader.md").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 def view(ws: Path) -> Dict[str, Any]:
     """The whole of what Settings shows for remote access: one JSON-serialisable record. Reads; writes nothing."""
     ws = Path(ws)
@@ -327,7 +334,10 @@ def view(ws: Path) -> Dict[str, Any]:
             note = sib.reach_note(ws, sibling("store").get_grant(g["id"]) or {})
         except Exception:
             note = ""
-        rows.append(dict(g, reach=reach, reach_note=note))
+        row = dict(g, reach=reach, reach_note=note)
+        if g.get("kind") == "reader":                      # a connection that only reads shows its own notice before a walled zone is turned on (#735)
+            row["notice"] = reader_notice()
+        rows.append(row)
     return {"installed": True, "name": NAME, "label": PREVIEW, "status": cfg["status"], "port": cfg["port"],
             "address": cfg["address"], "role": role(ws), "refusal": refusal, "can_enable": not refusal,
             "steps": steps(ws, cfg, refusal), "grants": rows, "notice": notice,

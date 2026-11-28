@@ -78,11 +78,17 @@ def write_reach_refusal() -> dict:
     return refusal(NEW_REACH, WRITE_REACH_SAY)
 
 
-def check_handle(session, handle):
-    """None when the handle is fine or none was sent; else the refusal. A handle is an aid, not the boundary:
-    it stops an old chat that carries on after the owner changed the reach."""
+WRITE_TOOLS = ("prepare", "execute", "status")                     # context.py's, with its sentence: test_tools_reach_words
+READ_ONLY_SAY = "This connection only reads. It has no way to save anything. The owner chooses that when the connection is made."
+NO_HANDLE_SAY = "This chat has no handle from this connection. Start a new chat, and call places first."
+
+
+def check_handle(session, handle, required=False):
+    """None when the handle is fine; else the refusal. A call with no handle is served only where `required` is false, which is
+    `places` alone (#735): every other tool names the chat it belongs to. A handle is an aid, not the boundary: it stops an old chat
+    that carries on after the owner changed the reach."""
     if handle in (None, ""):
-        return None
+        return refusal(NEW_CHAT, NO_HANDLE_SAY) if required else None
     try:
         session.check_handle(str(handle)[:200])
     except Exception as e:                      # HandleRefused, or anything a session raises: fail closed

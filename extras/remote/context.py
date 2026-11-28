@@ -191,6 +191,12 @@ def reach_of(ws: Path, grant: Dict[str, Any]) -> Dict[str, FrozenSet[str]]:
     stays in only while it exists."""
     known = {z["zone"]: z["walled"] for z in zones(ws)}
     classes = frozenset(c for c in grant.get("classes", ()) if c in ("read", "write"))
+    if grant.get("kind") == "reader":                                  # reads in every zone it is given, walled ones too, and never writes
+        live = _live(ws, grant, known)
+        readable = {z for z, walled in known.items() if not walled} | {z for z, e in live.items() if e.get("read")}
+        marks = tuple(sorted((z.casefold(), str(e.get("marker"))) for z, e in live.items() if e.get("read")))
+        return {"readable": frozenset(readable | {KNOWLEDGE, DOCS}), "writable": frozenset(), "classes": classes & frozenset(("read",)),
+                "marks": marks}
     readable = {z for z, walled in known.items() if not walled}
     writable = set(readable)
     live = _live(ws, grant, known)
@@ -208,11 +214,18 @@ def reach_of(ws: Path, grant: Dict[str, Any]) -> Dict[str, FrozenSet[str]]:
 
 
 ONE_WALLED = "One connection reaches one walled zone. Use another connection for the second zone."
+WRITE_TOOLS = ("prepare", "execute", "status")                     # the tools a connection that only reads does not list and is refused
+READ_ONLY_SAY = "This connection only reads. It has no way to save anything. The owner chooses that when the connection is made."
+ZONE_FIXED = ("A connection keeps the one walled zone it was given. To use another, revoke this connection in Settings, "
+              "and sign in again.")
+READS_ONLY = "This connection only reads, so it cannot write in %s."
 TOO_MANY = "This connection holds more than one walled zone, so it reaches none of them. Turn all but one off."
 
 
 def reach_note(ws: Path, grant: Dict[str, Any]) -> str:
     """Why a grant's walled zones are all out of reach, or "" when they are not."""
+    if grant.get("kind") == "reader":
+        return ""
     known = {z["zone"]: z["walled"] for z in zones(ws)}
     return TOO_MANY if len(_live(ws, grant, known)) > 1 else ""
 
@@ -256,6 +269,7 @@ class Session:
     secret: bytes = dataclasses.field(default=b"", repr=False, compare=False)
     marks: tuple = ()                    # (zone, marker) of the walled zone that counts now: a zone made again is another reach
     name: str = ""                       # the name the owner sees in Settings for this connection: what a remote write's mark carries (#734)
+    kind: str = ""                       # "reader": reads in every zone it is given and has no write tool; "" for the writing kind (#735)
 
     def reach_id(self) -> str:
         """A short fingerprint of the reach: the classes and the two zone sets. It changes when any of them does."""
@@ -313,4 +327,5 @@ def session_for(ws: Path, gid: str, scopes=None) -> Session:
     reach = reach_of(ws, grant)
     classes = reach["classes"] if scopes is None else reach["classes"] & frozenset(scopes)   # never wider than the token's own scopes
     return Session(grant_id=gid, workspace=Path(ws), classes=classes, readable=reach["readable"],
-                   writable=reach["writable"], marks=reach["marks"], name=str(grant.get("name") or ""))
+                   writable=reach["writable"], marks=reach["marks"], name=str(grant.get("name") or ""),
+                   kind="reader" if grant.get("kind") == "reader" else "")

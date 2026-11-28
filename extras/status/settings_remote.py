@@ -28,7 +28,9 @@ ADD_REQUEST = ("copy the folder extras/remote of my Garrick download to System/r
                "and tell me when it is done")
 
 
-def _classes(c: List[str]) -> str:
+def _classes(c: List[str], kind: str = "") -> str:
+    if kind == "reader":
+        return "reads in every zone you give it, and never writes"
     return "can read and write" if "write" in c else "can read"
 
 
@@ -52,7 +54,8 @@ def _reach(g: dict, notice: str) -> str:
                  '<label class="rchk"><input type="checkbox" data-rr="write"%s%s> Write</label>%s'
                  '<p class="hint rnotice" hidden>%s</p></li>'
                  % (E(z["zone"]), E(g["id"]), E(z["zone"]), " checked" if z["read"] else "", " checked" if z["write"] else "",
-                    "" if "write" in g["classes"] else " disabled", since, E(notice.replace("{zone}", z["zone"]))))
+                    "" if "write" in g["classes"] else " disabled", since,
+                    E((g.get("notice") or notice).replace("{zone}", z["zone"]))))
     why = '<p class="hint bad rwhy">%s</p>' % E(g["reach_note"]) if g.get("reach_note") else ""
     return ('<details class="rreachbox"><summary>What it may reach</summary>%s<p class="hint">Walled zones are off until you turn them on '
             'here, by name. Reads and writes are separate choices. A zone that was turned on before this version, or that was removed and made '
@@ -68,7 +71,7 @@ def _grants(rows: List[dict], notice: str) -> str:
     for g in rows:
         items += ('<li class="rgrant" data-grant="%s"><div class="rgline"><b>%s</b> <small>%s. Connected %s%s.</small> '
                   '<button class="act sm apponly rrevoke" type="button" data-revoke="%s">Revoke</button></div>%s</li>'
-                  % (E(g["id"]), E(g["name"]), _classes(g["classes"]), E(g["created"]),
+                  % (E(g["id"]), E(g["name"]), _classes(g["classes"], g.get("kind") or ""), E(g["created"]),
                      ", last used %s" % E(g["last_used"]) if g["last_used"] else ", not used yet", E(g["id"]), _reach(g, notice)))
     return '<ul class="rgrants" id="remote-grants">%s</ul>' % items
 

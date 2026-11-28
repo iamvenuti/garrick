@@ -205,8 +205,14 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     stored = (grant.get("zones") or {}).get(zone["zone"], {})
     now = stored if ctx.entry_holds(ws, zone["zone"], stored) else {}       # an entry from another folder, or from before markers, is off
     turning_on = (read and not now.get("read")) or (write and not now.get("write"))
+    reader = grant.get("kind") == "reader"
+    if turning_on and reader and write:
+        return _no(ctx.READS_ONLY % zone["zone"])
+    fixed = store.fixed_zone(grant)
+    if turning_on and fixed and fixed.casefold() != zone["zone"].casefold():
+        return _no(ctx.ZONE_FIXED)                                           # a writing connection's walled zone is set once, for its life
     others = [z for z in ctx.live_zones(ws, grant) if z != zone["zone"]]
-    if turning_on and others:
+    if turning_on and others and not reader:
         return _no(ctx.ONE_WALLED)
     if turning_on and not _flag(req.get("acknowledged")):
         return _no("Read the notice first. Nothing was changed.")

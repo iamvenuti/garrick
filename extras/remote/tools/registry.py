@@ -53,9 +53,11 @@ class Runner:
             except Exception:
                 return sent(common.refusal("not_signed_in", "This connection is not signed in. Add the connector again."))
             grant = str(getattr(session, "grant_id", ""))
-            bad = common.check_handle(session, handle)
+            bad = common.check_handle(session, handle, required=name != "places")
             if bad is not None:
                 return sent(bad)
+            if name in common.WRITE_TOOLS and getattr(session, "kind", "") == "reader":
+                return sent(common.refusal("read_only", common.READ_ONLY_SAY))
             try:
                 result = await anyio.to_thread.run_sync(work, session)
             except Exception:

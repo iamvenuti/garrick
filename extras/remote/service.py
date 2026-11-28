@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import importlib.util
+import json
 import sys
 import time
 from pathlib import Path
@@ -183,6 +184,7 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
     from mcp.server.mcpserver import MCPServer
     from mcp.server.transport_security import TransportSecuritySettings
+    from mcp_types import CallToolResult, TextContent
     from pydantic import AnyHttpUrl
     from starlette.requests import Request
     from starlette.responses import JSONResponse, Response
@@ -212,7 +214,8 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     provider = provider_mod.Provider(store, issuer, resource, active, fetch or provider_mod.fetch_document, clock)
     options = ClientRegistrationOptions(enabled=True, valid_scopes=list(provider_mod.SCOPES), default_scopes=["read"])
     server = MCPServer(
-        "garrick", instructions="Garrick's workspace, read and written for its owner. It answers only inside what the owner allowed.",
+        "garrick", instructions="Garrick's workspace, read and written for its owner. It answers only inside what the owner allowed. "
+        "Call places first. Every later call sends the handle that the last answer gave; a call without one is refused, and the chat starts again.",
         auth_server_provider=provider,
         auth=AuthSettings(issuer_url=AnyHttpUrl(issuer), resource_server_url=AnyHttpUrl(resource), validate_token_resource=True,
                           client_registration_options=options, revocation_options=RevocationOptions(enabled=True)))
@@ -255,6 +258,26 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
             logs.write(name, tok.subject if tok else "-", outcome, int((time.monotonic() - began) * 1000))
 
     server.middleware.append(log_calls)
+
+    async def reader_view(call_ctx, call_next):
+        """A connection that only reads (#735) lists no write tool, and a write tool it names is refused before anything runs."""
+        method = getattr(call_ctx, "method", "")
+        tok = get_access_token() if method in ("tools/list", "tools/call") else None
+        grant = store.get_grant(tok.subject) if tok else None
+        if not grant or grant.get("kind") != "reader":
+            return await call_next(call_ctx)
+        if method == "tools/call" and (getattr(call_ctx, "params", None) or {}).get("name") in ctx.WRITE_TOOLS:
+            say = json.dumps({"error": "read_only", "say": ctx.READ_ONLY_SAY}, indent=2)
+            return CallToolResult(content=[TextContent(type="text", text=say)], is_error=True)
+        result = await call_next(call_ctx)
+        if method != "tools/list":
+            return result
+        name = lambda t: t.get("name") if isinstance(t, dict) else getattr(t, "name", "")
+        if isinstance(result, dict):
+            return dict(result, tools=[t for t in result.get("tools", []) if name(t) not in ctx.WRITE_TOOLS])
+        return result.model_copy(update={"tools": [t for t in result.tools if name(t) not in ctx.WRITE_TOOLS]})
+
+    server.middleware.append(reader_view)
 
     served = tools
     if served is None:

@@ -33,10 +33,11 @@ class StubSession:
     """The contract's Session, as the tools are built against it: `grant_id`, `workspace`, `classes`, `readable`,
     `writable`, `new_handle()`, `check_handle(h)` and `zone_allowed(zone, write=False)`."""
 
-    def __init__(self, workspace, readable=("Work", "Knowledge", "docs"), writable=(), grant_id="grant-one", name="Test phone", marks=()):
+    def __init__(self, workspace, readable=("Work", "Knowledge", "docs"), writable=(), grant_id="grant-one", name="Test phone", marks=(), kind=""):
         self.grant_id = grant_id
         self.name = name                        # what Settings shows for the connection
         self.marks = tuple(marks)               # (zone, marker) of the walled zone the connection reaches: what makes its writes outside it say so
+        self.kind = kind                        # "reader": a connection that only reads (#735)
         self.workspace = str(workspace)
         self.readable = frozenset(readable)
         self.writable = frozenset(writable)

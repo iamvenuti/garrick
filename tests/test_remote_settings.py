@@ -236,6 +236,23 @@ class States(Case):
         self.assertIn("data-rconfirm", out)
         self.assertRegex(work, r'data-rr="write"[^>]* disabled')                    # a read-only grant cannot be given writes
 
+    def test_a_connection_that_only_reads_says_so_and_shows_its_own_notice_before_a_walled_zone(self):    # #735, A16
+        self.install()
+        self.turn_on()
+        self.store.create_grant("c1", "Maple phone", ["read", "write"], None, "reader")
+        self.store.create_grant("c2", "Birch tablet", ["read"])
+        out = self.draw()
+        self.assertIn("reads in every zone you give it, and never writes", out)
+        rows = {re.search(r"<b>([^<]+)</b>", row).group(1): row for row in out.split('<li class="rgrant"')[1:]}
+        mine = rows["Maple phone"]
+        reader = (EXTRA / "notice-reader.md").read_text().strip().replace("{zone}", "Work")
+        shown = lambda text: text.replace("&", "&amp;").replace("'", "&#x27;")
+        self.assertIn(shown(reader), mine)
+        self.assertNotIn(shown((EXTRA / "notice.md").read_text().strip().replace("{zone}", "Work")), mine)
+        theirs = rows["Birch tablet"]
+        self.assertIn(shown((EXTRA / "notice.md").read_text().strip().replace("{zone}", "Work")), theirs)       # the ordinary one for a connection that may write
+        self.assertRegex(mine, r'data-rr="write"[^>]* disabled')                                                 # and no way to turn a write on
+
     def test_nothing_secret_is_drawn(self):
         self.install()
         self.turn_on()

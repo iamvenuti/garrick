@@ -22,7 +22,10 @@ TEXT = ("Turning on {zone} lets a connected assistant see what this zone holds. 
         "A relay does not read it by design, but it controls the name of the address, so what protects it is the relay's conduct and the public "
         "certificate logs. A server of your own that forwards it can read it. Then it goes to the assistant's provider, where "
         "it becomes part of the chat. It stays in the chat history after you revoke access. Another connector in the same chat, such as mail, "
-        "can carry it further. The commit check does not see a chat.")
+        "can carry it further. Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it. "
+        "The commit check does not see a chat.")
+
+READER = (NOTICE.parent / "notice-reader.md")
 
 
 def squash(text: str) -> str:
@@ -44,6 +47,27 @@ class Notice(unittest.TestCase):
         self.assertIsNotNone(block, "the docs page has no notice block")
         shown = squash(re.sub(r"^>\s?", "", block.group(1), flags=re.M))
         self.assertEqual(shown, squash(NOTICE.read_text(encoding="utf-8")))
+
+
+class ReaderNotice(unittest.TestCase):
+    """A16: the notice for a connection that only reads is its own text, with one placeholder, and the docs carry the same words."""
+
+    def test_it_is_one_text_with_one_placeholder_that_says_what_is_different(self):
+        text = squash(READER.read_text(encoding="utf-8"))
+        self.assertEqual(text.count("{zone}"), 1)
+        self.assertEqual(len(re.findall(r"\{[^}]*\}", text)), 1)
+        for must in ("This connection reads every zone you give it", "more than one walled zone", "It never writes", "leaves this Mac",
+                     "Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it"):
+            self.assertIn(must, text)
+        ordinary = squash(NOTICE.read_text(encoding="utf-8"))
+        self.assertIn("Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it", ordinary)
+
+    def test_the_docs_carry_the_same_words(self):
+        page = DOCS.read_text(encoding="utf-8")
+        block = re.search(r"<!-- notice-reader -->(.*?)<!-- /notice-reader -->", page, re.S)
+        self.assertIsNotNone(block, "the docs page has no notice block for a connection that only reads")
+        shown = squash(re.sub(r"^>\s?", "", block.group(1), flags=re.M))
+        self.assertEqual(shown, squash(READER.read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

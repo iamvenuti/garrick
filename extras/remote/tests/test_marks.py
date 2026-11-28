@@ -77,7 +77,7 @@ class TestARemoteNoteTodoLineAndWrapCarryTheMark(MarkCase):
         op, out = self.do_wrap()
         self.assertEqual("saved", out["state"], out)
         text = (self.root / base.TH).read_text()
-        block = text.split("### Resume here", 1)[1].split("\n### ", 1)[0]
+        block = text.split("### Resume here", 1)[1].split("\n### ", 1)[0].split("Sent the draft to Dana.")[0]      # the block, before the dated entry
         self.assertEqual(1, block.count(marks.WRITTEN))
         self.assertIn("%s Test phone on %s." % (marks.WRITTEN, TODAY), block)
         todo = (self.work / "Todo.md").read_text()

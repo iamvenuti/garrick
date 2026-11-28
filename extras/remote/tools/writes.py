@@ -213,6 +213,8 @@ class Writes:
         for name, most in LONG.items():
             if name in fields:
                 v = fields[name]
+                if name == "text" and verb in ("todo-add", "todo-edit"):
+                    most = MOST_TODO - marks.MARK_ROOM                # the mark is added after this check, and the page action refuses 1,000 (C1)
                 if not isinstance(v, str) or not v.strip() or len(v) > (MOST_NOTE if (verb == "note-add" and name == "text") else most):
                     return None, "%s is not a %s that can be saved." % (name, name)
         for name in NAMES:

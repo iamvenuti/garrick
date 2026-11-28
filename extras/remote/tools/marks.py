@@ -27,6 +27,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 NAME_MOST = 30
+MARK_ROOM = 80                                    # the most a short mark adds to a Todo line: " (remote: <30>, reaches a walled zone)" is 64
 FALLBACK = "An assistant"
 WRITTEN = "Written remotely by"                  # how a block, a note and the threads skill name it: one phrase
 WALLED_SAY = "This connection also reaches a walled zone. Check it at the Mac."
@@ -78,6 +79,11 @@ def clean_name(name, ws) -> str:
     return FALLBACK if any(w in low for w in hidden_words(ws)) else text
 
 
+def unknown(today=None) -> dict:
+    """The origin of a record that has none (prepared before this was kept, and run after an update): a connection nobody can name."""
+    return {"name": FALLBACK, "walled": False, "outside": False, "day": today or dt.date.today().isoformat()}
+
+
 def origin(session, zone, ws, today=None) -> dict:
     """What a record keeps of who is writing: the name, whether the connection reaches a walled zone and writes outside it, and the
     day. `zone` is the zone written. A connection reaches a walled zone when its Session holds the marker of one; the write is in
@@ -118,10 +124,14 @@ def words(verb, fields, o):
     f = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in fields.items()}
     if verb in ("todo-add", "todo-edit") and isinstance(f.get("text"), str):
         f["text"] = marked(f["text"], o)
+    if verb == "todo-retire" and isinstance(f.get("reason"), str):
+        f["reason"] = marked(f["reason"], o)              # the reason is written after the retired line (X9)
     if verb == "wrap":
         resume = dict(f["resume"])
         resume["stands"] = "%s\n\n%s" % (str(resume["stands"]).rstrip(), line(o))
         f["resume"] = resume
+        if isinstance(f.get("entry"), str):
+            f["entry"] = "%s\n\n%s" % (f["entry"].rstrip(), line(o))        # the dated entry too (X9)
         todo = f.get("todo")
         if isinstance(todo, dict) and todo.get("add"):
             f["todo"] = dict(todo, add=[marked(x, o) for x in todo["add"]])

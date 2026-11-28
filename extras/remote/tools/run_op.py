@@ -88,9 +88,9 @@ def todo_unsaved(ws: str, zone: str) -> bool:
 
 
 def origin_of(rec: dict):
-    """Who is writing, as the record kept it at prepare (#734), or None for a record that has none."""
+    """Who is writing, as the record kept it at prepare (#734). A record that has none is marked as written by "An assistant" (X8)."""
     o = rec.get("origin")
-    return o if isinstance(o, dict) and isinstance(o.get("name"), str) and isinstance(o.get("day"), str) else None
+    return o if isinstance(o, dict) and isinstance(o.get("name"), str) and isinstance(o.get("day"), str) else marks.unknown()
 
 
 def command(ws: str, rec: dict):

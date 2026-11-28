@@ -138,6 +138,41 @@ class TestTheSameActsAtTheMacCarryNoMark(MarkCase):
         self.assertNotIn("Someone", self.note("ENVNOTE").read_text())
 
 
+class TestWhatElseAConnectionAuthorsCarriesTheMark(MarkCase):            # X9, X8, C1
+    def test_a_retire_reason_carries_it(self):
+        self.as_connection("Test phone")
+        out = self.go("todo-retire", line="Invoice for September", reason="the order moved to Birch")[1]
+        self.assertEqual("saved", out["state"], out)
+        expired = list((self.work / "archive").glob("Todo-expired-*.md"))[0].read_text()
+        self.assertIn("superseded by the order moved to Birch (remote: Test phone)", expired)
+
+    def test_a_wraps_dated_entry_ends_with_the_line_as_the_block_does(self):
+        self.as_connection("Test phone")
+        self.assertEqual("saved", self.do_wrap()[1]["state"])
+        text = (self.root / base.TH).read_text()
+        self.assertEqual(2, text.count("%s Test phone on %s." % (marks.WRITTEN, TODAY)))
+        entry = text.split("Sent the draft to Dana.", 1)[1]
+        self.assertTrue(entry.lstrip().startswith("%s Test phone" % marks.WRITTEN), entry[:200])
+
+    def test_a_record_with_no_origin_is_marked_as_written_by_an_assistant(self):
+        from tools import run_op
+        rec = {"id": "0123456789abcdef", "verb": "todo-add", "zone": "Work", "fields": {"text": "Call Dana OLDREC"}}
+        argv, stdin = run_op.command(str(self.root), rec)
+        self.assertEqual("Call Dana OLDREC (remote: An assistant)", json.loads(stdin)["text"])
+        edit = {"id": "0123456789abcdef", "verb": "todo-edit", "zone": "Work", "fields": {"line": "Invoice", "text": "Invoice OLDEDIT"}}
+        self.assertIn("--text=Invoice OLDEDIT (remote: An assistant)", run_op.command(str(self.root), edit)[0])
+
+    def test_a_line_that_the_mark_would_make_too_long_is_refused_at_prepare_and_one_that_fits_is_saved(self):
+        self.as_connection("Test phone", (("personal", "m1"),))                # the longest mark: a name of thirty characters and the walled words
+        for verb, fields in (("todo-add", {"text": "x" * 1000}), ("todo-add", {"text": "x" * 921}),
+                             ("todo-edit", {"line": "Invoice for September", "text": "y" * 1000})):
+            self.assertEqual("not_prepared", self.w.prepare(verb, "Work", **fields)["error"], (verb, len(fields["text"])))
+        self.as_connection("T" * 30, (("personal", "m1"),))
+        op, out = self.go("todo-add", text="z" * 920)
+        self.assertEqual("saved", out["state"], out)
+        self.assertIn("z" * 920 + " (remote: " + "T" * 30 + ", reaches a walled zone)", (self.work / "Todo.md").read_text())
+
+
 class TestTheHoldVariableIsBelievedForARemoteNoteOnly(MarkCase):          # X6, C5
     def note_with(self, via, mark):
         req = {"verb": "note-add", "zone": "Work", "project": PROJECT, "thread": THREAD, "text": "Dana confirmed. %s\nTodo: call Dana about %s\n" % (mark, mark)}

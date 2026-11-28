@@ -20,6 +20,7 @@ from unittest import mock
 sys.dont_write_bytecode = True
 
 import test_scaffold_manage as base  # noqa: E402
+import app_source
 
 REPO = Path(__file__).resolve().parent.parent
 pa = base.pa
@@ -358,7 +359,7 @@ class TestTheAppFollowsEveryCaller(unittest.TestCase):
     """The Mac app, read as source: it runs no Python here."""
 
     def setUp(self):
-        self.swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        self.swift = app_source.read(REPO / "extras" / "status" / "app")
 
     def test_the_app_does_not_rebuild_after_a_reply_that_settled_the_page(self):
         self.assertIn('if self.rebuilds(request) && reply["built"] == nil { self.freshen(force: true, kept: reply["outcome"] as? String == "saved") }', self.swift)

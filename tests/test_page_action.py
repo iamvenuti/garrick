@@ -26,6 +26,7 @@ sys.dont_write_bytecode = True
 
 import fixtures  # noqa: E402
 from fixtures import build_workspace, thread_note, write  # noqa: E402
+import app_source
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "extras" / "status" / "page_action.py"
@@ -743,7 +744,7 @@ class TestSettings(ActionCase):
         self.assertEqual({"home": "simple", "ask": False}, json.loads(self.path().read_text()))    # a stored value is kept, never read
 
     def test_the_app_no_longer_sends_the_removed_discover_verb(self):
-        swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(REPO / "extras" / "status" / "app")
         self.assertNotIn('"verb": "discover"', swift)
         self.assertNotIn("pickFolder", swift)
         self.assertNotIn("discover", pa.VERBS)

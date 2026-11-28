@@ -25,6 +25,7 @@ from fixtures import write  # noqa: E402
 from test_ask import FakeSession, ask  # noqa: E402
 from test_ask import AskCase as _AskCase  # noqa: E402
 from test_page_action import git  # noqa: E402
+import app_source
 
 REPO = Path(__file__).resolve().parent.parent
 Named = collections.namedtuple("Named", "parties entries")
@@ -489,7 +490,7 @@ class TestTheBriefSpeaksAsGarrick(unittest.TestCase):
 
 class TestTheAppShowsTheChoices(unittest.TestCase):
     def test_a_button_runs_a_request_or_an_act(self):
-        swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(REPO / "extras" / "status" / "app")
         self.assertIn('turn.choices = out["choices"] as? [[String: Any]] ?? []', swift)
         self.assertIn("@objc func askChoose(_ sender: NSButton)", swift)
         self.assertIn('if let request = choice["act"] as? [String: Any] {\n\t\t\tact(request)', swift)

@@ -1833,6 +1833,17 @@ def same_place(a, b):
         return False
 
 
+def app_sources_missing(root):
+    """The files System/status/app/sources.txt names that are not beside it, in the list's order. The app is built from
+    that list (make-app.sh reads it too), so an update that stopped halfway never builds an app from some of its files."""
+    app = root / "System" / "status" / "app"
+    try:
+        names = [n.strip() for n in (app / "sources.txt").read_text(encoding="utf-8").splitlines() if n.strip()]
+    except OSError:
+        return []                    # no list: an app of the old kind, which is one file
+    return [n for n in names if not (app / n).is_file()]
+
+
 def next_steps(root, p, done=None):
     """What the extras need once their files are written: rebuild the Mac
     app, then the status page with the app's flags, refresh the Obsidian
@@ -1855,6 +1866,12 @@ def next_steps(root, p, done=None):
             if any(path.startswith(APP_SOURCES) for path in merged):
                 steps.append(("Garrick.app in %s: merge the .new files under System/status first, then rebuild it "
                               "with System/status/app/make-app.sh" % app.parent, None))
+                continue
+            absent = app_sources_missing(root)
+            if absent:
+                steps.append(("Garrick.app in %s: %s is not in System/status/app, though sources.txt names it, so the "
+                              "app was not rebuilt; update again, then rebuild it with System/status/app/make-app.sh"
+                              % (app.parent, absent[0]), None))
                 continue
             cmd = ["/bin/bash", str(root / "System" / "status" / "app" / "make-app.sh"), "--workspace", str(root),
                    "--dest", str(app.parent), "--"] + args

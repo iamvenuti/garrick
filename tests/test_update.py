@@ -1827,6 +1827,56 @@ class TestWhatExtrasNeedNext(ExtrasCase):
                                       str(self.root), "--dest", str(self.base / "Applications"), "--", "--no-graph"])
         self.assertIn("Rebuilt Garrick.app: /Applications/Garrick.app.", result["then"])
 
+    def one_file_app(self):
+        """The app as Garrick before 0.87.0 shipped it: Garrick.swift alone, with no list."""
+        self.install_extra("status")
+        folder = self.root / "System/status/app"
+        names = [n.strip() for n in (folder / "sources.txt").read_text().splitlines() if n.strip()]
+        for name in names + ["sources.txt"]:
+            if name not in ("Garrick.swift", "GarrickShared.swift"):
+                (folder / name).unlink()
+        self.as_if_older("System/status/app/Garrick.swift", "// one file, as 0.86.0 shipped it\n")
+        self.as_if_older("System/status/app/make-app.sh", "#!/bin/bash\n# older\n")
+        return names
+
+    def test_an_update_from_the_app_in_one_file_installs_every_file_the_list_names(self):
+        names = self.one_file_app()
+        self.built_app()
+        with mock.patch.object(update, "on_mac", lambda: True), \
+                mock.patch.object(update, "make_app", return_value=(0, "/Applications/Garrick.app")) as make:
+            result = self.apply()
+        folder = self.root / "System/status/app"
+        listed = [n.strip() for n in (folder / "sources.txt").read_text().splitlines() if n.strip()]
+        self.assertEqual(names, listed)
+        self.assertEqual([], [n for n in listed if not (folder / n).is_file()])     # every file of the list is there
+        self.assertIn("System/status/app/AppPage.swift", result["done"]["add"])
+        self.assertIn("System/status/app/sources.txt", result["done"]["add"])
+        self.assertIn("// The page: its load, hold and generation", (folder / "AppPage.swift").read_text())
+        self.assertEqual(1, make.call_count)                                         # and the app is built from them
+        self.assertIn("Rebuilt Garrick.app: /Applications/Garrick.app.", result["then"])
+
+    def test_the_app_is_not_rebuilt_from_some_of_the_files_its_list_names(self):
+        self.older_app()
+        self.built_app()
+        (self.root / "System/status/app/AppPage.swift").unlink()            # an update that stopped halfway
+        steps = [w for w, fn in update.next_steps(self.root, self.plan()) if "Garrick.app" in w]
+        with mock.patch.object(update, "on_mac", lambda: True), mock.patch.object(update, "make_app") as make:
+            result = self.apply()
+        self.assertFalse(make.called and any("AppPage" in str(c) for c in make.call_args_list) and not steps)
+        self.assertTrue(any("AppPage.swift is not in System/status/app" in w for w in result["then"]), result["then"])
+
+    def test_a_changed_entry_file_is_kept_beside_the_new_one_and_the_app_is_not_rebuilt(self):
+        self.one_file_app()
+        self.built_app()
+        self.as_if_older("System/status/app/Garrick.swift", "// one file, as 0.86.0 shipped it\n", "// one file, and mine\n")
+        with mock.patch.object(update, "on_mac", lambda: True), mock.patch.object(update, "make_app") as make:
+            result = self.apply()
+        self.assertFalse(make.called)
+        self.assertEqual("// one file, and mine\n", (self.root / "System/status/app/Garrick.swift").read_text())
+        self.assertTrue((self.root / "System/status/app/Garrick.swift.new").is_file())
+        self.assertTrue((self.root / "System/status/app/AppPage.swift").is_file())      # the files of its concerns are installed
+        self.assertTrue(any("merge the .new files under System/status first" in w for w in result["then"]), result["then"])
+
     def test_a_rebuild_reports_only_the_notices_make_app_writes_for_the_user(self):
         """#387: compiler output on stderr stays out of the message; a failed rebuild keeps its last line."""
         stub = Path(self.tmp.name) / "make-app-stub.sh"

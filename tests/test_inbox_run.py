@@ -32,6 +32,7 @@ from test_status import status  # noqa: E402
 STATUS = REPO / "extras" / "status"
 sys.path.insert(0, str(STATUS))
 import inbox_run as ir  # noqa: E402
+import app_source
 
 INTAKE = REPO / "template" / "System" / "skills" / "intake" / "intake.py"
 spec = importlib.util.spec_from_file_location("garrick_intake_for_inbox_test", str(INTAKE))
@@ -757,7 +758,7 @@ class TestStarting(RunCase):
         self.assertFalse(got["ok"])                                           # a field it does not declare
 
     def test_a_stale_visible_request_is_cleared_when_the_run_is_entered_again_and_when_the_act_cannot_start_c9(self):
-        swift = (STATUS / "app" / "Garrick.swift").read_text()
+        swift = app_source.read(STATUS / "app")
         run = swift[swift.index("func runInbox("):]
         run = run[:run.index("\n\t}\n")]
         self.assertLess(run.index("inboxFallback = nil"), run.index("inboxFallback = visible"))
@@ -766,7 +767,7 @@ class TestStarting(RunCase):
         self.assertIn('request["verb"] as? String == "inbox-run" { inboxFallback = nil }', guard)
 
     def test_the_app_and_the_page_fall_back_to_the_visible_session_only_on_an_unavailable_reply(self):
-        swift = (STATUS / "app" / "Garrick.swift").read_text()
+        swift = app_source.read(STATUS / "app")
         self.assertIn('act(["verb": "inbox-run"])', swift)
         self.assertIn('if said["unavailable"] as? Bool == true { return openInbox(visible) }', swift)
         self.assertEqual(2, swift.count("runInbox(act)"))                         # the menu and the panel; nothing else opens the session first

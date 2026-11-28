@@ -25,6 +25,7 @@ sys.dont_write_bytecode = True
 from fixtures import write  # noqa: E402
 from panel_case import PanelCase, commit_all  # noqa: E402
 from test_page_action import pa  # noqa: E402
+import app_source
 
 HERE = Path(__file__).resolve().parent.parent / "extras" / "status"
 
@@ -300,7 +301,7 @@ class TestTheMenu(unittest.TestCase):
     """The Questions row (decision 8): under Ask Garrick in File, in the menu bar's menu and in the edge panel."""
 
     def setUp(self):
-        self.swift = (HERE / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        self.swift = app_source.read(HERE / "app")
 
     def test_file_menu_has_it_under_ask_garrick(self):
         self.assertRegex(self.swift, r'\n\s*ask,\n\s*item\("Context", #selector\(openQuestions\(_:\)\), ""\)')

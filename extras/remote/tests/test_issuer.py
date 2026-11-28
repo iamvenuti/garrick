@@ -123,6 +123,12 @@ class TwoConnectionsNeverReadAlike(Case):
         self.assertNotEqual(got[0][:30].casefold(), got[1][:30].casefold())
         self.assertTrue(got[1].endswith(" 2") or got[0].endswith(" 2"), got)
 
+    def test_a_name_that_is_cut_at_thirty_characters_and_ends_on_a_space_reads_like_the_shorter_one(self):    # N3
+        provider = mod("provider")
+        self.assertEqual(provider.mark_form("x" * 29 + " more"), provider.mark_form("x" * 29))
+        self.assertEqual("Test phone", provider.free_name("Test phone", []))
+        self.assertEqual("x" * 25 + " 2", provider.free_name("x" * 29 + " more", ["x" * 29]))
+
     def test_a_revoked_grants_name_is_free_again(self):
         self.raw.sign_in()
         self.store.revoke(self.store.listing()[0]["id"])

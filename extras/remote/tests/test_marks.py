@@ -265,11 +265,35 @@ class TestTheNameInAMark(MarkCase):
         for name in ("Personal phone", "personal", "Work laptop", "Acme Corp phone", "Birch & Co", "birch", "Personal/Birch Entry", "..\\Personal"):
             self.assertEqual("An assistant", marks.clean_name(name, self.root), name)
 
-    def test_a_zone_or_party_must_be_a_whole_word_of_the_name(self):                                          # C3
-        for name in ("Network phone", "Birchwood tablet", "Workstation", "Personally mine", "Acmeish"):
-            self.assertEqual(name, marks.clean_name(name, self.root), name)
-        for name in ("Personal assistant", "my Work phone", "Birch tablet", "birch", "Acme Corp", "The Personal/Birch Entry", "a~Work"):
+    def test_a_zone_or_party_name_inside_a_name_makes_it_fall_back_glued_or_not(self):                         # C3, N2
+        for name in ("Personal assistant", "my Work phone", "Birch tablet", "birch", "Acme Corp", "The Personal/Birch Entry", "a~Work",
+                     "Workphone", "MyPersonal", "Personal_notes", "Personal2", "AcmeBot", "Network", "Birchwood"):
             self.assertEqual("An assistant", marks.clean_name(name, self.root), name)
+        for name in ("Maple phone", "Jo's tablet", "Phone 2"):
+            self.assertEqual(name, marks.clean_name(name, self.root), name)
+
+    def test_names_that_fall_back_do_not_read_alike(self):                                                    # N3
+        import hashlib
+        a = marks.origin(self.session(name="Work phone", grant_id="grant-a"), "Work", self.root)["name"]
+        b = marks.origin(self.session(name="Work tablet", grant_id="grant-b"), "Work", self.root)["name"]
+        c = marks.origin(self.session(name="", grant_id="grant-c"), "Work", self.root)["name"]
+        self.assertEqual(3, len({a, b, c}))
+        for got, gid in ((a, "grant-a"), (b, "grant-b")):
+            self.assertEqual("An assistant " + hashlib.sha256(gid.encode()).hexdigest()[:4], got)
+            self.assertNotIn(gid, got)                                                                       # never the grant id itself
+        self.assertEqual("Maple phone", marks.origin(self.session(name="Maple phone"), "Work", self.root)["name"])
+        self.assertEqual("An assistant", marks.unknown()["name"])
+
+    def test_a_name_of_three_characters_is_only_a_word_and_a_digit_or_underscore_is_an_edge(self):            # N2
+        real = marks.hidden_words
+        marks.hidden_words = lambda ws: ["sdo"]
+        try:
+            for name in ("sdo phone", "SDO2", "sdo_notes", "my sdo", "2sdo"):
+                self.assertEqual("An assistant", marks.clean_name(name, self.root), name)
+            for name in ("Gesdo phone", "Sdoa tablet"):
+                self.assertEqual(name, marks.clean_name(name, self.root), name)
+        finally:
+            marks.hidden_words = real
 
     def test_a_connection_named_after_a_walled_zone_leaves_no_trace_of_it_in_an_open_zone(self):
         self.as_connection("Personal Birch Entry", (("personal", "m1"),))

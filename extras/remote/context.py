@@ -324,6 +324,10 @@ def session_for(ws: Path, gid: str, scopes=None) -> Session:
     if known and any(z not in known for z in (grant.get("zones") or {})):
         _sib("store").prune_zones(gid, known)                          # a zone that left the workspace takes its entry with it
         grant = _grant(gid) or grant
+    if grant.get("kind") != "reader" and not grant.get("walled_zone") and grant.get("zones"):
+        live = live_zones(ws, grant)                             # pinned from what is live now, on the way every call goes through (N1)
+        if len(live) == 1:
+            _sib("store").pin_zone(gid, live[0])
     reach = reach_of(ws, grant)
     classes = reach["classes"] if scopes is None else reach["classes"] & frozenset(scopes)   # never wider than the token's own scopes
     return Session(grant_id=gid, workspace=Path(ws), classes=classes, readable=reach["readable"],

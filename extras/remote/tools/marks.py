@@ -20,6 +20,7 @@ of a place behind a wall. Standard library only.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -71,14 +72,22 @@ def hidden_words(ws) -> list:
     return sorted({w.casefold() for w in words if len(w.strip()) >= 3})
 
 
+def names(word: str, low: str) -> bool:
+    """Whether `low` (a name, case folded) holds `word`: anywhere for four characters or more, as a word for three."""
+    if len(word) >= 4:
+        return word in low
+    return bool(re.search(r"(?<![^\W\d_])%s(?![^\W\d_])" % re.escape(word), low))
+
+
 def clean_name(name, ws) -> str:
     """The connection's name as a mark carries it, or "An assistant"."""
     text = " ".join(OPEN_NAME.sub("", " ".join(str(name or "").translate(SEPARATORS).split())).split())[:NAME_MOST].strip()
     if not text:
         return FALLBACK
     low = text.casefold()
-    # a zone, a party or a tag as a whole word (or words) of the name: "Network" holds no zone Work, "Personal phone" holds Personal
-    return FALLBACK if any(re.search(r"(?<!\w)%s(?!\w)" % re.escape(w), low) for w in hidden_words(ws)) else text
+    # A zone, a party or a tag of four characters or more anywhere in the name, glued to letters or not: "Workphone" and "Network" both
+    # fall back, which is the side that fails closed. One of three characters only as a word, where a digit and an underscore are edges.
+    return FALLBACK if any(names(w, low) for w in hidden_words(ws)) else text
 
 
 def unknown(today=None) -> dict:
@@ -94,7 +103,10 @@ def origin(session, zone, ws, today=None) -> dict:
     walled = bool(marked)
     outside = walled and str(zone).casefold() not in marked
     day = today or dt.date.today().isoformat()
-    return {"name": clean_name(getattr(session, "name", ""), ws), "walled": walled, "outside": outside, "day": day}
+    name = clean_name(getattr(session, "name", ""), ws)
+    if name == FALLBACK:                              # names that fall back must not read alike: the short form of the id the receipts use (N3)
+        name = "%s %s" % (FALLBACK, hashlib.sha256(str(getattr(session, "grant_id", "")).encode("utf-8")).hexdigest()[:4])
+    return {"name": name, "walled": walled, "outside": outside, "day": day}
 
 
 def line(o) -> str:

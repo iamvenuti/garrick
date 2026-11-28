@@ -309,12 +309,12 @@ def get_grant(gid: str) -> Optional[Dict[str, Any]]:
     return dict(g, id=gid)
 
 
-def pin_zone(gid: str) -> None:
-    """Write `walled_zone` for a grant whose fixed zone is known from the one entry it holds and whose key is empty."""
+def pin_zone(gid: str, zone: str = "") -> None:
+    """Write `walled_zone` for a grant whose key is empty: `zone` where the caller knows it (the one live zone), else the one entry it holds."""
     with txn() as db:
         g = db["grants"].get(gid)
-        if g and not g.get("revoked") and not g.get("walled_zone") and fixed_zone(g):
-            g["walled_zone"] = fixed_zone(g)
+        if g and not g.get("revoked") and not g.get("walled_zone") and g.get("kind") != READER and (zone or fixed_zone(g)):
+            g["walled_zone"] = zone or fixed_zone(g)
 
 
 def listing() -> List[Dict[str, Any]]:
@@ -351,7 +351,10 @@ def fixed_zone(grant: Dict[str, Any]) -> str:
     now. A reader has none: it reads every zone it is given."""
     if grant.get("kind") == READER:
         return ""
-    return str(grant.get("walled_zone") or (next(iter(grant["zones"])) if len(grant.get("zones") or {}) == 1 else ""))
+    if grant.get("walled_zone"):
+        return str(grant["walled_zone"])
+    held = [z for z, e in (grant.get("zones") or {}).items() if isinstance(e, dict) and e.get("marker")]    # an entry with no marker is not a zone in reach (N1)
+    return str(held[0]) if len(held) == 1 and len(grant.get("zones") or {}) == 1 else ""
 
 
 def set_zone(gid: str, zone: str, read: bool, write: bool, now: Optional[float] = None, marker: str = "") -> bool:

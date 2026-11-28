@@ -122,7 +122,7 @@ def sign_in_by_hand(base: str, ws, act, scope="read", writes=False, client_name=
 
     async def callback():
         q = parse_qs(urlsplit(result["location"]).query)
-        return AuthorizationCodeResult(code=q["code"][0], state=(q.get("state") or [None])[0])
+        return AuthorizationCodeResult(code=q["code"][0], state=(q.get("state") or [None])[0], iss=(q.get("iss") or [None])[0])    # as the browser's callback hands it over (RFC 9207)
 
     return redirect, callback, result
 

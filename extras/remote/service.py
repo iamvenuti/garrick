@@ -24,6 +24,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
+from urllib.parse import parse_qsl, urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
@@ -139,6 +140,33 @@ class Guard:
         await send({"type": "http.response.body", "body": body})
 
 
+class IssuerOnErrors:
+    """RFC 9207 (#730): an error that the SDK's authorize handler sends back to the client's redirect address names the issuer too. The handler is
+    the SDK's and is not changed: this wraps its answer. Only a redirect that carries `error` is touched. The redirect to the consent page, and
+    the answers that go to no redirect address, are not."""
+
+    def __init__(self, app, iss: Callable[[], str]):
+        self.app, self.iss = app, iss
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("path") != "/authorize":
+            return await self.app(scope, receive, send)
+        provider = _sib("provider")
+
+        async def named(message):
+            if message["type"] == "http.response.start" and message.get("status") in (301, 302, 303, 307, 308):
+                headers = []
+                for key, value in message.get("headers", []):
+                    if key.lower() == b"location":
+                        where = value.decode("latin-1")
+                        if any(k == "error" for k, _ in parse_qsl(urlsplit(where).query, keep_blank_values=True)):
+                            value = provider.with_iss(where, self.iss()).encode("latin-1")
+                    headers.append((key, value))
+                message = dict(message, headers=headers)
+            await send(message)
+        return await self.app(scope, receive, named)
+
+
 class Built:
     """What `build` makes: the ASGI app, the pieces a test drives, and the address it was built for."""
 
@@ -251,10 +279,13 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     app = server.streamable_http_app(streamable_http_path=MCP_PATH, json_response=True, stateless_http=True, transport_security=security,
                                      host=HOST)
     metadata = build_metadata(server.settings.auth.issuer_url, None, options, RevocationOptions(enabled=True)).model_copy(update={
-        "client_id_metadata_document_supported": True, "token_endpoint_auth_methods_supported": ["none"]})
+        "client_id_metadata_document_supported": True, "token_endpoint_auth_methods_supported": ["none"],
+        "authorization_response_iss_parameter_supported": True})
+    provider.iss = str(metadata.issuer)                    # the one value, so the metadata and the answers can never differ
     app.router.routes.insert(0, Route("/.well-known/oauth-authorization-server",
                                       endpoint=cors_middleware(MetadataHandler(metadata).handle, ["GET", "OPTIONS"]),
                                       methods=["GET", "OPTIONS"]))
+    app.add_middleware(IssuerOnErrors, iss=lambda: provider.iss)
     app.add_middleware(Guard, active=active, trust_forwarded=lambda: st.address()["trust_forwarded"], clock=clock)
     return Built(app=app, server=server, provider=provider, session_for=session_for, issuer=issuer, resource=resource, active=active,
                  port=cfg["port"])

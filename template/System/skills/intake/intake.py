@@ -1306,13 +1306,15 @@ def add_todo(zone: Path, label: str, text: str, source: Tuple[str, str]) -> bool
     return True
 
 
-def note_text(text: str, via: str, created: str, review: bool = False) -> str:
+def note_text(text: str, via: str, created: str, review: bool = False, mark: str = "") -> str:
     head = ["---", "kind: note"]
     if review:
         head.append("review: pending")        # the processor could not take it for a decision (#572): the owner decides
     if via:
         head.append("via: %s" % _yaml(via))
     head += ["created: %s" % _yaml(created), "---", ""]
+    if mark:                                   # a note written remotely, from a connection that reaches a walled zone: a visible line, ahead of the words (#734)
+        head += ["> " + " ".join(mark.split()), ""]
     return "\n".join(head) + text.strip("\n") + "\n"
 
 
@@ -1323,7 +1325,7 @@ def note_date(value: str, today: str) -> str:
 
 
 def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "", date: str = "",
-             today: Optional[str] = None, review: bool = False, actions: bool = True) -> dict:
+             today: Optional[str] = None, review: bool = False, actions: bool = True, mark: str = "") -> dict:
     """Write one note into the place `resolve_destination` settled, and the actions it holds into that zone's
     Todo.md. Returns {"note": Path, "todo": [lines added], "todo_file": Path or None, "before": the Todo.md's
     bytes before, "held": the actions it did not list}. With `actions=False` the Todo.md is not read or written: the
@@ -1354,7 +1356,7 @@ def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "",
         raise Refusal("%s has no Todo.md, so its actions cannot be listed." % place["zone"])
     landing(root, place["folder"], target)
     folder.mkdir(exist_ok=True)
-    write_new(root, place["folder"], target, note_text(text, via, created, review).encode("utf-8"))
+    write_new(root, place["folder"], target, note_text(text, via, created, review, mark).encode("utf-8"))
     added: List[str] = []
     label = _label_for(zone, place["project"], place["thread"]) if lines else ""
     for line in lines:

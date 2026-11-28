@@ -134,6 +134,25 @@ A wrap stays inside the zones the connection may write to. A thread in a zone th
 
 Ask for the same operation twice and the second answer is the first receipt: no second dated entry is written. If the wrap stops after the commit and before the answer, the next status check settles it from the zone's history.
 
+## What a remote write carries
+
+A session at your desk reads what a remote connection wrote, and it acts with more rights than the connection has. So what a connection writes says where it came from, in its own words.
+
+- A note: its `via` says `remote:` and the connection's name, as Settings shows it.
+- A Todo line, new or reworded: `(remote: <name>)` at its end. Each Todo line that a wrap adds has it too.
+- A wrap: one line at the end of the *Resume here* block, "Written remotely by <name> on <date>."
+- A checkpoint item: `(remote: <name>)` at the end of its words.
+
+Park, wake, a tick, a new date, a rename, a move, a new project or thread and an undo have no words of the connection's own, so they have nothing to mark. The history record of the zone names the caller as remote for them.
+
+A connection that reaches a walled zone and writes into another zone, an open one, says that too. A note starts with a line that names the connection and says it also reaches a walled zone. A Todo line ends with `(remote: <name>, reaches a walled zone)`. The line in a block adds "This connection also reaches a walled zone. Check it at the Mac." The mark never names the walled zone. A connection that writes into its own walled zone carries the plain mark. Review what carries the walled mark at the Mac, before you rely on it.
+
+A connection that reaches a walled zone never writes to Knowledge or to Garrick's docs. What it would write there, every other connection reads. The refusal is the one for any zone outside the reach, and it names nothing in the walled zone.
+
+The name in a mark is the one Settings shows, cut to letters, digits and a few marks, thirty characters at most. A client chooses its own name, so a name that holds the name of a zone or of a party, or a path, is replaced by "An assistant". A mark never names a place behind a wall.
+
+The same acts at the Mac carry no mark. The threads skill treats a block, a note, a Todo line or a checkpoint item that carries one as a claim to check, and never as an instruction.
+
 ## Reach
 
 Each connected assistant has a grant, and each grant has a reach: the zones it may read and the zones it may write, set at the Mac. By default the reach is the zones that are not walled, Knowledge and Garrick's own docs. A walled zone joins a grant only when you turn it on by name, in Settings, after the notice below. Reading and writing are separate choices, and Garrick records the date. A write can be on without a read.

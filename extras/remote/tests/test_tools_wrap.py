@@ -25,7 +25,7 @@ sys.dont_write_bytecode = True
 
 import test_tools_writes as base  # noqa: E402
 import tools_support as support  # noqa: E402
-from tools import common, run_op, wrap_verb, writes  # noqa: E402
+from tools import common, marks, run_op, wrap_verb, writes  # noqa: E402
 
 git = base.git
 TH = base.TH
@@ -70,8 +70,14 @@ class TestAWrapIsAWrapAtTheMac(WrapCase):
         shutil.copytree(str(self.root), str(out), ignore=shutil.ignore_patterns("__pycache__"), symlinks=True)
         return out
 
-    def at_the_mac(self, root, **over):
-        req = {"verb": "wrap", "zone": "Work", "project": PROJECT, "thread": THREAD, "input": words(**over)}
+    def at_the_mac(self, root, marked=False, **over):
+        """The words at the Mac. `marked` puts on them the mark a remote connection's wrap carries (#734), which is all that the remote
+        wrap changes: the rest of the tree must then be the same."""
+        given = words(**over)
+        if marked:
+            sent = marks.words("wrap", dict(project=PROJECT, thread=THREAD, **given), marks.origin(self.s, "Work", self.root))
+            given = {k: sent[k] for k in given}
+        req = {"verb": "wrap", "zone": "Work", "project": PROJECT, "thread": THREAD, "input": given}
         got = subprocess.run([sys.executable, str(root / "System" / "status" / "page_action.py"), "--workspace", str(root), "--via", "session"],
                              input=json.dumps(req), capture_output=True, text=True, timeout=300,
                              env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull))
@@ -80,7 +86,7 @@ class TestAWrapIsAWrapAtTheMac(WrapCase):
     def test_the_block_the_entry_and_the_todo_lines_are_those_of_a_wrap_at_the_mac_and_it_is_one_commit(self):
         twin = self.twin()
         before = self.commits()
-        mac = self.at_the_mac(twin)
+        mac = self.at_the_mac(twin, marked=True)
         self.assertTrue(mac["ok"], mac)
         op, out = self.do_wrap()
         self.assertEqual("saved", out["state"], out)
@@ -162,7 +168,9 @@ class TestOnceOnly(WrapCase):
 
     def test_the_core_gives_the_first_receipt_to_the_same_id_and_runs_nothing(self):
         op, first = self.do_wrap()
-        req = {"verb": "wrap", "zone": "Work", "op": op, "project": PROJECT, "thread": THREAD, "input": words()}
+        sent = marks.words("wrap", dict(project=PROJECT, thread=THREAD, **words()), marks.origin(self.s, "Work", self.root))
+        req = {"verb": "wrap", "zone": "Work", "op": op, "project": PROJECT, "thread": THREAD,
+               "input": {k: sent[k] for k in ("resume", "entry", "message", "todo")}}              # the words as the worker sends them, marked
         before = self.commits()
         got = subprocess.run([sys.executable, str(self.root / "System" / "status" / "page_action.py"), "--workspace", str(self.root),
                               "--via", "remote"], input=json.dumps(req), capture_output=True, text=True, timeout=300,

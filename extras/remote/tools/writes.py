@@ -37,7 +37,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import common, manifest, run_op, wrap_verb
+from . import common, manifest, marks, run_op, wrap_verb
 from . import lifecycle
 
 sys.dont_write_bytecode = True
@@ -182,7 +182,12 @@ class Writes:
         return next((z for z in zones if z.casefold() == want), None)
 
     def may_write(self, zone):
-        return "write" in self.session.classes and bool(self.session.zone_allowed(zone, True))
+        return "write" in self.session.classes and bool(self.session.zone_allowed(zone, True)) and not self.knowledge_from_behind_a_wall(zone)
+
+    def knowledge_from_behind_a_wall(self, zone):
+        """A connection that reaches a walled zone never writes to Knowledge, or to Garrick's docs: what it writes there every other
+        connection reads (#734). The refusal is the one of any zone outside the reach, and names nothing of the walled zone."""
+        return bool(getattr(self.session, "marks", ())) and common.clean_zone_name(zone).casefold() in ("knowledge", "docs")
 
     def clean(self, verb, given):
         """The fields of a request, checked: (fields, "") or (None, the words of the refusal). A field the verb does
@@ -284,6 +289,8 @@ class Writes:
         if verb not in self.verbs:
             return say("not_available", manifest.answer(manifest.load(), verb))
         canonical = self.zone_named(zone)
+        if canonical is None and self.knowledge_from_behind_a_wall(zone):
+            return common.write_reach_refusal()
         if canonical is None:
             return common.said(common.NO_ZONE)
         if not self.may_write(canonical):
@@ -323,7 +330,8 @@ class Writes:
         rec = {"id": op, "grant": self.grant, "workspace": str(self.ws), "verb": verb, "zone": canonical, "fields": fields,
                "hash": digest, "state": "prepared", "created": time.time(),
                "would": (extra or {}).get("would") or self.would(verb, canonical, fields),
-               "receipt": None, "finished": None, "reach": self.reach_now()}
+               "receipt": None, "finished": None, "reach": self.reach_now(),
+               "origin": marks.origin(self.session, canonical, self.ws)}
         rec["fields"] = dict(fields, **{k: v for k, v in (extra or {}).items() if k.startswith("_")})   # a preview lives with the fields
         with self.store.locked(op):
             self.store.write(op, rec)

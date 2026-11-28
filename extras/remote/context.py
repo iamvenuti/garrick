@@ -255,6 +255,7 @@ class Session:
     writable: FrozenSet[str]
     secret: bytes = dataclasses.field(default=b"", repr=False, compare=False)
     marks: tuple = ()                    # (zone, marker) of the walled zone that counts now: a zone made again is another reach
+    name: str = ""                       # the name the owner sees in Settings for this connection: what a remote write's mark carries (#734)
 
     def reach_id(self) -> str:
         """A short fingerprint of the reach: the classes and the two zone sets. It changes when any of them does."""
@@ -312,4 +313,4 @@ def session_for(ws: Path, gid: str, scopes=None) -> Session:
     reach = reach_of(ws, grant)
     classes = reach["classes"] if scopes is None else reach["classes"] & frozenset(scopes)   # never wider than the token's own scopes
     return Session(grant_id=gid, workspace=Path(ws), classes=classes, readable=reach["readable"],
-                   writable=reach["writable"], marks=reach["marks"])
+                   writable=reach["writable"], marks=reach["marks"], name=str(grant.get("name") or ""))

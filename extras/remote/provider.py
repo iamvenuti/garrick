@@ -235,7 +235,7 @@ class Provider:
         code = self.store.put_authcode({"grant": gid, "client": row["client"], "scopes": classes, "challenge": row["challenge"],
                                         "redirect": row["redirect"], "explicit": row["explicit"], "resource": self.resource},
                                        self.clock())
-        return construct_redirect_uri(row["redirect"], code=code, state=row["state"] or None, iss=self.iss)
+        return with_iss(construct_redirect_uri(row["redirect"], code=code, state=row["state"] or None), self.iss)   # one iss: the server's
 
     async def load_authorization_code(self, client: OAuthClientInformationFull, authorization_code: str) -> Optional[GarrickCode]:
         row = self.store.load_authcode(authorization_code, self.clock())

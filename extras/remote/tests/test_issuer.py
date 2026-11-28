@@ -78,6 +78,15 @@ class TheRedirectAfterConsent(Case):
         self.assertEqual(self.issuer(), got["iss"])
         self.assertEqual(1, done.headers["location"].count("iss="))
 
+    def test_a_registered_redirect_that_holds_an_iss_of_its_own_gets_the_servers_and_only_that(self):    # X4
+        self.raw.redirect = "http://127.0.0.1:19997/callback?iss=https%3A%2F%2Fother.example"
+        self.raw.register()
+        done = self.raw.consent(self.raw.authorize())
+        where = done.headers["location"]
+        self.assertEqual(1, where.count("iss="), where)
+        self.assertEqual(self.issuer(), query(where)["iss"])
+        self.assertNotIn("other.example", where)
+
     def test_a_change_of_address_changes_the_metadata_and_the_answers_together(self):
         first = self.issuer()
         second = self.serve()

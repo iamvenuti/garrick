@@ -20,6 +20,7 @@ of a place behind a wall. Standard library only.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -102,7 +103,10 @@ def origin(session, zone, ws, today=None) -> dict:
     walled = bool(marked)
     outside = walled and str(zone).casefold() not in marked
     day = today or dt.date.today().isoformat()
-    return {"name": clean_name(getattr(session, "name", ""), ws), "walled": walled, "outside": outside, "day": day}
+    name = clean_name(getattr(session, "name", ""), ws)
+    if name == FALLBACK:                              # names that fall back must not read alike: the short form of the id the receipts use (N3)
+        name = "%s %s" % (FALLBACK, hashlib.sha256(str(getattr(session, "grant_id", "")).encode("utf-8")).hexdigest()[:4])
+    return {"name": name, "walled": walled, "outside": outside, "day": day}
 
 
 def line(o) -> str:

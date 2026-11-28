@@ -272,6 +272,18 @@ class TestTheNameInAMark(MarkCase):
         for name in ("Maple phone", "Jo's tablet", "Phone 2"):
             self.assertEqual(name, marks.clean_name(name, self.root), name)
 
+    def test_names_that_fall_back_do_not_read_alike(self):                                                    # N3
+        import hashlib
+        a = marks.origin(self.session(name="Work phone", grant_id="grant-a"), "Work", self.root)["name"]
+        b = marks.origin(self.session(name="Work tablet", grant_id="grant-b"), "Work", self.root)["name"]
+        c = marks.origin(self.session(name="", grant_id="grant-c"), "Work", self.root)["name"]
+        self.assertEqual(3, len({a, b, c}))
+        for got, gid in ((a, "grant-a"), (b, "grant-b")):
+            self.assertEqual("An assistant " + hashlib.sha256(gid.encode()).hexdigest()[:4], got)
+            self.assertNotIn(gid, got)                                                                       # never the grant id itself
+        self.assertEqual("Maple phone", marks.origin(self.session(name="Maple phone"), "Work", self.root)["name"])
+        self.assertEqual("An assistant", marks.unknown()["name"])
+
     def test_a_name_of_three_characters_is_only_a_word_and_a_digit_or_underscore_is_an_edge(self):            # N2
         real = marks.hidden_words
         marks.hidden_words = lambda ws: ["sdo"]

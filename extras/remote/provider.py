@@ -94,7 +94,7 @@ SEPARATORS = {ord(c): " " for c in "/\\~"}
 def mark_form(text: Any) -> str:
     """A name as a remote write's mark carries it (tools/marks.py clean_name, before the zone and party check): plain characters, thirty at
     most, case ignored. Two names with one form read alike in a mark."""
-    return " ".join(re.sub(r"[^\w .'’-]", "", " ".join(str(text or "").translate(SEPARATORS).split())).split())[:30].casefold()
+    return " ".join(re.sub(r"[^\w .'’-]", "", " ".join(str(text or "").translate(SEPARATORS).split())).split())[:30].strip().casefold()
 
 
 def free_name(name: str, taken: List[str]) -> str:

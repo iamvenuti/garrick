@@ -587,7 +587,7 @@ class TestTheDeskIsSafe(WritesCase):
         self.assertEqual(commits + 1, self.commits())
         self.assertEqual(before, todo.read_bytes())
         self.assertEqual(" M Todo.md", git(self.work, "status", "--porcelain").rstrip("\n"))
-        self.assertNotIn("Todo list", out["say"])
+        self.assertIn("If the note holds actions", out["say"])            # said whether or not it holds any: the extra does not read the words
 
     def test_a_note_with_actions_is_saved_without_them_while_the_todo_list_has_changes_and_the_receipt_says_so(self):    # #737
         todo = self.dirty_todo()

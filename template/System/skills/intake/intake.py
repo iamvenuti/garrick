@@ -1332,6 +1332,8 @@ def add_note(root: Path, place: dict, text: str, title: str = "", via: str = "",
     note's actions stay in the note, and "held" names them. It writes nothing else: the thread's note, its Resume here
     block and every rule stay as they are. The text is a note's own and runs nothing."""
     today = today or datetime.date.today().isoformat()
+    if os.environ.get("GARRICK_REMOTE_HOLD_ACTIONS") == "1":
+        actions = False                          # a remote note while the zone's Todo list is unsaved: its actions stay in the note (#737)
     text = (text or "").strip()
     if not text:
         raise Refusal("There is nothing in the note.")

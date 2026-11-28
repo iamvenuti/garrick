@@ -73,6 +73,20 @@ def python() -> str:
     return PAGE_PYTHON if os.access(PAGE_PYTHON, os.X_OK) else sys.executable
 
 
+HELD_SAY = ("If the note holds actions, they are not on the Todo list, which has changes that are not saved yet. "
+            "They stay in the note.")
+
+
+def todo_unsaved(ws: str, zone: str) -> bool:
+    """Whether the zone's Todo.md has changes git does not hold. A git that cannot answer counts as a yes."""
+    try:
+        done = subprocess.run(["git", "-C", str(Path(ws) / "Zones" / zone), "status", "--porcelain", "--", "Todo.md"],
+                              capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return done.returncode != 0 or bool(done.stdout.strip())
+
+
 def origin_of(rec: dict):
     """Who is writing, as the record kept it at prepare (#734), or None for a record that has none."""
     o = rec.get("origin")
@@ -300,6 +314,11 @@ def main(argv=None) -> int:
     keep = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "USER", "GARRICK_JOBS_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM",
             "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
     env = {k: os.environ[k] for k in keep if k in os.environ}
+    held = False
+    if rec["verb"] == "note-add":
+        held = todo_unsaved(ws, rec["zone"])               # decided here, before the page action runs, as the refusal was before (#737)
+        if held:
+            env["GARRICK_REMOTE_HOLD_ACTIONS"] = "1"
     if rec["verb"] == "note-add" and origin_of(rec):
         env.update(marks.env(origin_of(rec)))            # the page action writes the note's `via` and its mark from these (#734)
     state_now, made = "failed", None
@@ -308,6 +327,8 @@ def main(argv=None) -> int:
             stdin = with_state(argv_, stdin, env, ws)
         done = subprocess.run(argv_, input=stdin, capture_output=True, text=True, timeout=RUN_TIMEOUT, env=env, cwd=ws)
         made = receipt(rec["verb"], done.returncode, done.stdout, done.stderr)
+        if held and made.get("ok"):
+            made["say"] = (made["say"] + " " + HELD_SAY)[:600]
         if rec["verb"] in LIFE_VERBS:
             made = life_receipt(made, ws, rec)
         state_now = "saved" if made["ok"] else "refused"

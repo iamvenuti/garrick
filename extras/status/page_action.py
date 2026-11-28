@@ -1222,20 +1222,15 @@ def note_add(ws: Path, req: dict) -> str:
         raise Refused(str(e))
     zone = zone_dir(ws, place["zone"])
     with zone_lock(zone):
-        # A remote note never takes the Todo list with it while that list holds changes git does not (#737): the note is saved,
-        # its actions stay in the note.
-        code, unsaved = git(zone, "status", "--porcelain", "--", "Todo.md") if VIA == "remote" else (0, "")
         try:
             via, mark = remote_origin()
-            done = it.add_note(ws, place, text, title, via=via, actions=not (unsaved.strip() or code != 0), mark=mark)
+            done = it.add_note(ws, place, text, title, via=via, mark=mark)
         except (it.Refusal, FileExistsError, OSError) as e:
             raise Refused(str(e) if isinstance(e, it.Refusal) else "the note could not be written")
         made = [(done["note"], None)]
         if done["todo_file"] is not None:
             made.append((done["todo_file"], done["before"]))
         commit_all(zone, made, ("%s: note in %s" % (zone.name, place["said"]))[:200], wall=wall_refusal(ws))
-    if done.get("held"):
-        return "Noted in %s. Its actions are not on the Todo list, which has changes that are not saved yet. They stay in the note." % place["said"]
     return "Noted in %s." % place["said"]
 
 

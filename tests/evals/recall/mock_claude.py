@@ -79,7 +79,8 @@ def skill_listing_tokens(root):
 def main():
     args = sys.argv[1:]
     prompt = args[args.index("-p") + 1]
-    phase = "question" if "--disallowedTools" in args else "teach"
+    denied = args[args.index("--disallowedTools") + 1].split(",") if "--disallowedTools" in args else []
+    phase = "question" if "Edit" in denied else "teach"
     arm = os.environ.get("MOCK_ARM", "none")
     root = Path(os.environ["MOCK_ROOT"])
     cwd = Path.cwd()

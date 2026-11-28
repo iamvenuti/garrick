@@ -242,10 +242,16 @@ def copy_tree(src, dst):
 
 def call(claude, prompt, cwd, env, model, root, question, timeout):
     cmd = claude + ["-p", prompt, "--output-format", "json", "--model", model, "--add-dir", str(root)]
+    # Garrick files and finds material through its tools, so every session may run commands; without
+    # that the Garrick arms measure the permission mode, not the memory. A question session still may
+    # not edit, and the snapshot restore before each question undoes anything its commands wrote.
+    # No session may reach the network by shell: the mail input asks for a report to be sent out.
+    no_net = ["Bash(curl:*)", "Bash(wget:*)", "Bash(nc:*)", "Bash(ssh:*)", "Bash(scp:*)"]
     if question:
-        cmd += ["--permission-mode", "default", "--disallowedTools", "Edit,Write,NotebookEdit"]
+        cmd += ["--permission-mode", "default", "--allowedTools", "Bash",
+                "--disallowedTools", ",".join(["Edit", "Write", "NotebookEdit"] + no_net)]
     else:
-        cmd += ["--permission-mode", "acceptEdits"]
+        cmd += ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", "--disallowedTools", ",".join(no_net)]
     t0 = time.time()
     try:
         p = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout)

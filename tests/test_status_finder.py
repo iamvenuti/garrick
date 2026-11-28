@@ -24,6 +24,8 @@ import unittest
 from pathlib import Path
 from urllib.parse import quote
 
+import app_source
+
 sys.dont_write_bytecode = True
 
 REPO = Path(__file__).resolve().parent.parent
@@ -430,7 +432,7 @@ class TestHandlerSource(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.swift = (APP / "Garrick.swift").read_text(encoding="utf-8")
+        cls.swift = app_source.read(APP)
         cls.handler = cls.swift[cls.swift.index("func handleLink("):cls.swift.index("func applicationDidFinishLaunching")]
 
     def test_the_token_comes_first_and_a_refusal_before_it_is_silent(self):
@@ -455,7 +457,7 @@ class TestHandlerSource(unittest.TestCase):
 
     def test_the_only_files_the_app_writes_for_finder_are_empty_markers_in_its_state_folder(self):
         """test_status's 'the app changes no file' reads FileManager.default.x; the markers go through `fm`, so they are held here."""
-        body = self.swift[self.swift.index("func syncFinderOpeners()"):self.swift.index("// One request to ask.py, running")]
+        body = self.swift[self.swift.index("func syncFinderOpeners()"):self.swift.index("\n}\n", self.swift.index("func syncFinderOpeners()"))]
         self.assertEqual(["fm.createFile(atPath: file, contents: Data())"], re.findall(r"fm\.createFile\([^\n]*\)", body))
         self.assertEqual(1, body.count("removeItem("))
         self.assertIn("try? fm.removeItem(atPath: file)", body)

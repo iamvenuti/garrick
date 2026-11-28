@@ -21,10 +21,11 @@ from unittest import mock
 sys.dont_write_bytecode = True
 
 from fixtures import build_workspace  # noqa: E402
+import app_source
 
 REPO = Path(__file__).resolve().parent.parent
 STATUS = REPO / "extras" / "status" / "status.py"
-SWIFT = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+SWIFT = app_source.read(REPO / "extras" / "status" / "app")
 
 
 def _load():

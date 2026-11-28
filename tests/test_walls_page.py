@@ -26,6 +26,7 @@ import fixtures  # noqa: E402
 from fixtures import GIT_ENV, build_workspace, git, write  # noqa: E402
 
 import importlib.util  # noqa: E402
+import app_source
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -163,7 +164,7 @@ class TestLook(WallsPageCase):
         self.assertEqual([], self.ledger())                                            # nothing was written
 
     def test_s9_the_apps_bridge_says_via_page(self):
-        swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(REPO / "extras" / "status" / "app")
         line = next(l for l in swift.splitlines() if "p.arguments = [script.path," in l)
         self.assertIn('"--via", "page"', line)
         self.assertEqual(1, swift.count('appendingPathComponent("page_action.py")'), "one place starts page_action.py")

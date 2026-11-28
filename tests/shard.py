@@ -196,6 +196,18 @@ for _key in ("extras/status/status.py", "extras/status/app/Garrick.swift", "test
 # reload-0860 (V3): the app's own saved actions build at once.
 for _key in ("extras/status/page_action.py", "extras/status/app/Garrick.swift", "tests/test_page_build_at_once.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_build_at_once"]
+# swift-0870 (S1): the app is one file for each concern, named in extras/status/app/sources.txt. Each file maps to the
+# modules Garrick.swift maps to, as the list itself and the helper that joins the files for the tests that read them.
+_APP_DIR = Path(__file__).resolve().parent.parent / "extras" / "status" / "app"
+_APP_MODS = list(TOUCH_MAP["extras/status/app/Garrick.swift"])
+try:
+    _APP_FILES = [n.strip() for n in (_APP_DIR / "sources.txt").read_text(encoding="utf-8").splitlines() if n.strip()]
+except OSError:
+    _APP_FILES = []
+for _name in _APP_FILES + ["sources.txt"]:
+    _key = "extras/status/app/" + _name
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + [m for m in _APP_MODS if m not in TOUCH_MAP.get(_key, [])]
+TOUCH_MAP["tests/app_source.py"] = list(_APP_MODS)
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

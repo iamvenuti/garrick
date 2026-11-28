@@ -25,6 +25,7 @@ sys.dont_write_bytecode = True
 
 import fixtures  # noqa: E402
 from fixtures import build_workspace, write  # noqa: E402
+import app_source
 
 REPO = Path(__file__).resolve().parent.parent
 STATUS = REPO / "extras" / "status"
@@ -361,7 +362,7 @@ class TestAnOlderSettingsFile(unittest.TestCase):
         js = status.PANEL_JS
         self.assertIn("var OLD={claude:'claude-new',codex:'codex-new'};", js)          # a window's own storage, as the file
         self.assertIn("return d==='claude-new'?'claude':d==='codex-new'?'codex':d", js)
-        swift = (APP / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(APP)
         self.assertIn('let mergedLaunchers = ["claude": "claude-new", "codex": "codex-new"]', swift)
         self.assertIn("return mine || on[old] as? Bool != false", swift)
 
@@ -373,7 +374,7 @@ class TestAnOlderSettingsFile(unittest.TestCase):
 
 class TestTheAppCode(unittest.TestCase):
     def test_the_app_opens_the_reply_link_through_the_shared_rules_and_falls_back(self):
-        src = (APP / "Garrick.swift").read_text(encoding="utf-8")
+        src = app_source.read(APP)
         body = src[src.index("func openNewSession"):src.index("// Whether the page says the desk opens cmux here")]
         self.assertIn("GarrickSession.link(key: key", body)
         self.assertIn("GarrickSession.open(url, prompt: prompt", body)
@@ -381,7 +382,7 @@ class TestTheAppCode(unittest.TestCase):
         self.assertNotIn("body[\"url\"]", src)            # the page's message never carries a link to open
 
     def test_the_app_opens_claude_and_codex_by_their_link_and_never_runs_the_command_line_tool(self):
-        src = (APP / "Garrick.swift").read_text(encoding="utf-8")
+        src = app_source.read(APP)
         launch = src[src.index("func launch(_ app: String"):src.index("// Sends the link to a Claude whose window is up")]
         self.assertIn('case "claude", "codex":', launch)
         self.assertIn("GarrickSession.make(key: app, folder: folder.path, prompt: phrase)", launch)

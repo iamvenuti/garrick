@@ -19,11 +19,12 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 import test_page_action as tpa  # noqa: E402
+import app_source
 
 pa = tpa.pa
 REPO = tpa.REPO
 STATUS = REPO / "extras" / "status"
-SWIFT = (STATUS / "app" / "Garrick.swift").read_text(encoding="utf-8")
+SWIFT = app_source.read(STATUS / "app")
 _spec = importlib.util.spec_from_file_location("garrick_operations_fp", str(REPO / "template" / "System" / "tools" / "operations.py"))
 ops = importlib.util.module_from_spec(_spec)
 sys.modules["garrick_operations_fp"] = ops
@@ -115,7 +116,7 @@ NOT_PRODUCED = {
 
 def count_in_sources(code: str) -> int:
     n = 0
-    for path in list(STATUS.glob("*.py")) + [STATUS / "app" / "Garrick.swift"]:
+    for path in list(STATUS.glob("*.py")) + [STATUS / "app" / n for n in app_source.names()]:
         text = path.read_text(encoding="utf-8")
         n += text.count('"%s"' % code) + text.count("'%s'" % code)
     return n

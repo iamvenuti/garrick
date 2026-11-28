@@ -17,9 +17,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import app_source
+
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "tools" / "app_check.py"
-SWIFT = (ROOT / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+SWIFT = app_source.read(ROOT / "extras" / "status" / "app")
+APP_FILES = [n for n in app_source.names() if n != "GarrickShared.swift"]    # the app's own concerns, which hold the switch
 MAKE_APP = (ROOT / "extras" / "status" / "app" / "make-app.sh").read_text(encoding="utf-8")
 
 
@@ -129,7 +132,7 @@ class TheTestSwitchIsShutInEveryOtherBuild(unittest.TestCase):
     def test_the_switch_adds_nothing_to_the_launcher(self):
         # No launcher, plist key or login item passes --drive.
         for path in (ROOT / "extras" / "status").rglob("*"):
-            if path.suffix in (".py", ".sh", ".swift", ".plist") and path.name != "Garrick.swift":
+            if path.suffix in (".py", ".sh", ".swift", ".plist") and path.name not in APP_FILES:
                 self.assertNotIn("--drive", path.read_text(encoding="utf-8", errors="ignore"), str(path))
 
 

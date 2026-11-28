@@ -18,6 +18,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+import app_source
 
 sys.dont_write_bytecode = True
 
@@ -450,7 +451,7 @@ class TestWhatThePageSends(unittest.TestCase):
         against its SKILL.md below."""
         host = {"verb", "folder", "prompt"}                    # Garrick.swift act()
         self.assertEqual(set(), host - self.declared("open"))
-        self.assertIn("verb", (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(), "app/Garrick.swift")
+        self.assertIn("verb", app_source.read(REPO / "extras" / "status" / "app"), "app/Garrick.swift")
         ask = (REPO / "extras" / "status" / "ask.py").read_text(encoding="utf-8")
         for m in re.finditer(r"\{\s*\"verb\"\s*:", ask):
             pairs = dict(_pairs(_literal(ask, m.start())))
@@ -1041,7 +1042,7 @@ class TestClock(unittest.TestCase):
                                     .read_text(encoding="utf-8")))
 
     def test_the_app_holds_a_copy_of_its_wait_and_the_copy_is_held_here(self):
-        swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(REPO / "extras" / "status" / "app")
         self.assertEqual(float(ops.APP_WAIT), float(re.search(r"let askWait = ([\d.]+)", swift).group(1)))
 
 

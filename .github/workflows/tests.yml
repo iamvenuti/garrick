@@ -73,11 +73,12 @@ jobs:
           if xcrun --find swiftc >/dev/null 2>&1; then
             T=$(mktemp -d)
             cp extras/status/app/Garrick.swift "$T/main.swift"
-            xcrun swiftc -typecheck -warnings-as-errors "$T/main.swift" extras/status/app/GarrickShared.swift
+            REST=$(grep -v '^Garrick.swift$' extras/status/app/sources.txt | sed 's#^#extras/status/app/#')
+            xcrun swiftc -typecheck -warnings-as-errors "$T/main.swift" $REST
             xcrun swiftc -typecheck -warnings-as-errors -application-extension -parse-as-library -module-name GarrickFinder \
               extras/status/app/GarrickFinder.swift extras/status/app/GarrickShared.swift
           else
-            echo "No Swift compiler on this runner: Garrick.swift is not type-checked."
+            echo "No Swift compiler on this runner: the app is not type-checked."
           fi
       - name: Run the touched modules
         env:
@@ -116,7 +117,7 @@ jobs:
         # The version extras/mods/README.md names as tested.
         run: npm install -g @anthropic-ai/claude-code@2.1.295
       - name: Type-check the Mac app
-        # As make-app.sh compiles them: the app is Garrick.swift as main.swift plus GarrickShared.swift,
+        # As make-app.sh compiles them: the app is every file of extras/status/app/sources.txt, Garrick.swift as main.swift,
         # the Finder extension is GarrickFinder.swift plus GarrickShared.swift as a library. The SDK's own
         # frameworks, no other flags. Once per run, since neither the Python nor the shard changes it;
         # skipped with no Swift compiler.
@@ -125,11 +126,12 @@ jobs:
           if xcrun --find swiftc >/dev/null 2>&1; then
             T=$(mktemp -d)
             cp extras/status/app/Garrick.swift "$T/main.swift"
-            xcrun swiftc -typecheck -warnings-as-errors "$T/main.swift" extras/status/app/GarrickShared.swift
+            REST=$(grep -v '^Garrick.swift$' extras/status/app/sources.txt | sed 's#^#extras/status/app/#')
+            xcrun swiftc -typecheck -warnings-as-errors "$T/main.swift" $REST
             xcrun swiftc -typecheck -warnings-as-errors -application-extension -parse-as-library -module-name GarrickFinder \
               extras/status/app/GarrickFinder.swift extras/status/app/GarrickShared.swift
           else
-            echo "No Swift compiler on this runner: Garrick.swift is not type-checked."
+            echo "No Swift compiler on this runner: the app is not type-checked."
           fi
       - name: Run the shard
         env:

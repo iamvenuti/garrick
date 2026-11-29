@@ -108,6 +108,7 @@ cannot.
 For tests only: the environment variable `GARRICK_LIVE_NOW` (`2026-11-22T23:59:58`) sets the helper's clock. The clock then
 runs on from that time at real speed. `GARRICK_LIVE_WATCH=poll` makes the helper poll. `GARRICK_LIVE_SLOW_WRITE=1` writes each
 line in four parts with a pause between them, so that a test can kill the helper in the middle of a line.
+The app starts the helper with an environment of its own that holds none of these three, so a setting in a user's session cannot move the day the helper judges by.
 
 ## Errors
 

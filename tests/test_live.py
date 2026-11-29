@@ -515,6 +515,12 @@ class TestNever(unittest.TestCase):
                 imported.add((node.module or "").split(".")[0])
         self.assertEqual(set(), imported - allowed)
 
+    def test_the_protocol_tells_the_app_to_start_it_without_the_test_variables(self):
+        text = lc.LIVE.read_text(encoding="utf-8")
+        for name in ("GARRICK_LIVE_NOW", "GARRICK_LIVE_WATCH", "GARRICK_LIVE_SLOW_WRITE"):
+            self.assertIn(name, text.split('"""', 2)[1])
+        self.assertIn("holds none of these three", text.split('"""', 2)[1])
+
     def test_it_has_no_command_that_writes(self):
         names = {n.attr if isinstance(n, ast.Attribute) else n.id for n in ast.walk(self.tree()) if isinstance(n, (ast.Attribute, ast.Name))}
         for bad in ("write_text", "write_bytes", "mkdir", "makedirs", "unlink", "rename", "rmtree", "copyfile", "touch",

@@ -144,8 +144,13 @@ mode* in the `threads` skill describes.
    can also put Garrick in Finder's right-click menu for project and thread
    folders, that this is optional, and that Settings in the app, under
    Finder menu, turns it on. If it fails, say what its last line means in plain
-   words, and that the home still opens in a browser from
-   `System/generated/status.html`. On a no, leave it there.
+   words. When the last line says there is no Swift compiler, this Mac lacks
+   Apple's command line tools, and the app cannot be made until they are
+   there. Say so: "Making the app needs Apple's command line tools, and this
+   Mac does not have them yet. To get them, run `xcode-select --install` in
+   Terminal and follow what Apple shows. Then ask me again to make the app.
+   Until then Garrick works here, in your assistant." Name no other way to
+   see the home. On a no, leave it there.
 7. **Hand over.** Read `System/context.md` and list the projects:
    - No parties and no projects yet: offer the short way first, and the
      interview as the fuller one. "Tell me one thing you need to prepare,

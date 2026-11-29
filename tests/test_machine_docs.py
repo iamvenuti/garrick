@@ -85,7 +85,7 @@ class SettingsRouteDocs(unittest.TestCase):
         setup = page[page.index("## Set it up"):page.index("## What you cannot do on the laptop")]
         self.assertLess(setup.index("Settings"), setup.index("python3 System/tools/machine.py set"))
         self.assertLess(setup.index("*Change…*"), setup.index("If you cannot use the app"))
-        self.assertIn("In a browser, the row *This computer* shows the role and says it is changed in Garrick.app", page)   # About › This computer (#682)
+        self.assertNotIn("In a browser", page)                    # the app is the one frontend (#654)
 
     def test_each_role_has_its_bracket_name_once_and_its_plain_name_used_after(self):
         page = text("docs/machines.md")

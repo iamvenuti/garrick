@@ -125,6 +125,17 @@ process.stdout.write(JSON.stringify(out));
 """
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class TestFind(StatusCase):
     """Two zones, each with live, parked and finished threads, three of them

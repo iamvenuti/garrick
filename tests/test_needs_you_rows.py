@@ -55,6 +55,17 @@ def question(ask="Which price list goes to Acme?", status_="open", later=None, o
     return "\n".join(front + body) + "\n"
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class Rows(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

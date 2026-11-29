@@ -46,6 +46,17 @@ USAGE = {"input_tokens": 10, "output_tokens": 1000, "cache_read_input_tokens": 1
 COST = (10 * 4 + 1000 * 20 + 100000 * .2 + 20000 * 8) / 1e6
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class EffortCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

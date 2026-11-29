@@ -275,6 +275,15 @@ for _key in ("template/System/tools/view_menu.py", "template/System/tools/view_t
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_menu", "test_contract_todo"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 
+# core-0880 (B3): the tests that build the page get a fake cmux, so none reaches an installed one.
+TOUCH_MAP["tests/fake_cmux.py"] = [
+    "test_fake_cmux", "test_agents_working", "test_context_card", "test_contract_menu", "test_effort",
+    "test_empty_states", "test_finding_queue", "test_needs_you_rows", "test_notifications",
+    "test_overview_work", "test_page_hold", "test_page_publication", "test_questions_panel", "test_release",
+    "test_settings_layout", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
+    "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
+    "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader"]
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

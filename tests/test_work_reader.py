@@ -147,6 +147,17 @@ def work_name_view(records):
     return out
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class Shadow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

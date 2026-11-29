@@ -54,6 +54,17 @@ def question(title, zone="Work", parties="[acme]", pages="", status="open", extr
             % (status, fields, extra, ('pages: ["%s"]\n' % pages) if pages else "", title))
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class Panel(PanelCase):
     def setUp(self):
         super().setUp()

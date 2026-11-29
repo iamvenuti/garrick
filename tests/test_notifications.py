@@ -44,6 +44,17 @@ NIGHT = dt.datetime(2026, 10, 14, 23, 30)
 MORNING = dt.datetime(2026, 10, 15, 8, 0)
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class Recorder:
     """Stands in for subprocess.run: records each call, answers as told."""
 

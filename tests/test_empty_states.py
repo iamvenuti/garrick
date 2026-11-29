@@ -28,6 +28,17 @@ REPO = Path(__file__).resolve().parent.parent
 CLEAN = "import json\nprint(json.dumps({'errors': 0, 'warnings': 0, 'findings': []}))\n"
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class Never(StatusCase):
     """A workspace whose check ran and found nothing, and that has never run Nurture."""
 

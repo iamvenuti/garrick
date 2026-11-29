@@ -21,6 +21,17 @@ def git(folder, *args):
     subprocess.run(["git", "-C", str(folder)] + list(args), check=True, capture_output=True)
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class TestGraphIgnored(StatusCase):
     def setUp(self):
         super().setUp()

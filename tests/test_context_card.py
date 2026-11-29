@@ -34,6 +34,17 @@ THREAD = "Zones/Work/Acme/Threads/Pricing/Pricing.md"
 KNOWLEDGE = "Knowledge: which year?"
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class CardCase(Panel):
     def page(self, now=NOW):
         with mock.patch.object(status, "launch_agents", lambda: self.root / "LaunchAgents"):

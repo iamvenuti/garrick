@@ -64,15 +64,12 @@ class TestHelpers(unittest.TestCase):
                          ["swatch", [{}]], ["swatch", [{"color": "teal"}]], ["swatch", [{"color": "#06B"}]])
         self.assertEqual(["#006B6B", "#006b6b80", "clear", "clear", "clear"], bars)
 
-    def test_the_mark_finds_the_status_page(self):
-        pages = self.call(
-            ["statusPage", [[{"directory": "/tmp", "tabs": [{"directory": "/Users/sam/My Work/Zones/Work/Acme Review"}]}]]],
-            ["statusPage", [[{"directory": "/Users/sam/Garrick/System", "tabs": []}]]],
-            ["statusPage", [[{"directory": "/Users/sam/code", "tabs": [{"directory": "/Users/sam/code/app"}]}]]],
-            ["statusPage", [[]]],
-        )
-        self.assertEqual(["file:///Users/sam/My%20Work/System/generated/status.html",
-                          "file:///Users/sam/Garrick/System/generated/status.html", None, None], pages)
+    def test_the_mark_opens_no_page(self):
+        # The Garrick App is the one frontend, and it has no link a sidebar can follow to show its window:
+        # the sidebar never opens a page file, in a browser or anywhere else.
+        text = SIDEBAR.read_text(encoding="utf-8")
+        for gone in ("openURL", "file://", "status.html", "statusPage"):
+            self.assertNotIn(gone, text)
 
 
 class TestCleanRoom(unittest.TestCase):

@@ -6,8 +6,7 @@
 (`enable`, `pause`, `resume`, `off`, `pair`, `zone`, `revoke`), and the verb runs `System/remote/settings_actions.py` at the Mac.
 
 The section says **Preview** under its heading. Its words are plain: no path, key or command outside the *Details* fold. The notice that
-comes before a walled zone is turned on is the extra's own `notice.md`, with the zone's name put in. The buttons work in Garrick.app only;
-a browser shows the state and says so.
+comes before a walled zone is turned on is the extra's own `notice.md`, with the zone's name put in. The buttons work in Garrick.app only.
 
 Standard library only.
 """
@@ -21,7 +20,6 @@ E = _html.escape
 LEDE = "Preview. Lets an assistant on your phone work with this workspace, when you allow it."
 HELP = ("Nothing is served until you turn this on. Anything an assistant reads leaves this computer, and you set what each one may reach.")
 STATES = {"off": "Off", "on": "On", "paused": "Paused"}
-NOT_BROWSER = "Remote access is changed in Garrick.app."
 
 
 ADD_REQUEST = ("copy the folder extras/remote of my Garrick download to System/remote in this workspace, leave out its tests folder, "
@@ -145,8 +143,7 @@ def section(v: dict, h: Dict[str, Callable], workspace: str) -> str:
                '<button class="act sm r-on" type="button" data-raction="pause">Pause</button>'
                '<button class="act sm r-paused" type="button" data-raction="resume">Resume</button>'
                '<button class="act sm r-on" type="button" data-raction="pair">Show a code</button>'
-               '<button class="act sm r-on r-paused" type="button" data-raction="off">Turn off</button></div>'
-               '<p class="hint nohost-only">%s</p>' % NOT_BROWSER)
+               '<button class="act sm r-on r-paused" type="button" data-raction="off">Turn off</button></div>')
     lim = v.get("limits") or {}
     limits = ('<p class="hint rlimits" id="remote-limits">Each connection may make %d calls a minute and read %d records a day. A request may be %d KB. '
               'These are settings of this Mac, and a normal voice session stays far below them.</p>'

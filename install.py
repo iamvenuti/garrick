@@ -877,8 +877,8 @@ def install(cfg, target, force=False, quiet=False):
         say(f"  Your home page is in System/status. To build it: "
             f"python3 System/status/status.py --workspace {shlex.quote(str(root))}")
     elif page and not unbuilt:
-        say("  Your home page is built, in System/generated/status.html: the status page, in System/status, "
-            "opens on your work. \"Set up Garrick\" offers to make it a Mac app.")
+        say("  Your home page is built, in System/generated/status.html. It shows in the Garrick app, "
+            "and \"Set up Garrick\" makes the app.")
     elif page:
         say(f"  Your home page, in System/status, was not built: {unbuilt}")
         say(f"  To build it: python3 System/status/status.py --workspace {shlex.quote(str(root))}")

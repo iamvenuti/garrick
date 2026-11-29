@@ -38,7 +38,7 @@ is the user's alone: nothing here writes one.
 Wall findings have no Not now. No wall answer is recommended (#548): when the question opens in the app, the page asks
 page_action.py's read verb `walls-look` which file the finding is about; Show me both texts reads the shared words of both files into
 the dialog, and drops them when it closes. Only after that does *The words are mine, keep them* show, in the app, and send
-`walls-allow` (#550). Neither verb is for the ask box or a session; a browser has no bridge and shows neither.
+`walls-allow` (#550). Neither verb is for the ask box or a session.
 A missing wall check is not asked at all (#550): the update and the nightly run install it. A hook of the user's own in its place is asked as hooks-blocked, with no Not now: hiding it would leave the walls unchecked on commit, which fails open, as for a wall.
 
 This module only decides and says; it writes nothing but the Not now file, which page_action.py asks it to.
@@ -989,7 +989,7 @@ def question(item: dict, scope: str, plan: Optional[dict] = None, ws=None) -> di
 def unlisted_wall(item: dict, scope: str) -> dict:
     """A wall finding that the last Nurture run holds and this page's quick check does not list. The page build runs no check,
     so the question says where the finding is, and the page's own look (`walls-look`, in the app) names the file when the
-    question opens. The file is not in the page's markup: the page showed only a count of these (#525). Until then, and in a browser, the one answer hands Nurture's request for that scope
+    question opens. The file is not in the page's markup: the page showed only a count of these (#525). Until then the one answer hands Nurture's request for that scope
     to the assistant."""
     place_ = place(str(item["path"]))
     ask = str(item.get("ask") or "nurture the context")
@@ -1243,7 +1243,7 @@ def question_html(q: dict) -> str:
         if a["action"] == "handoff":
             data["phrase"] = a["phrase"]
             if a.get("req"):
-                data["req"] = a["req"]                      # a bounded edit: the app asks the engine, a browser hands the phrase over
+                data["req"] = a["req"]                      # a bounded edit: the app asks the engine, or hands the phrase over when Ask is off
         elif a["action"] == "open":
             data["reqs"] = a["reqs"]
         elif a["action"] != "reveal":
@@ -1270,11 +1270,6 @@ def question_html(q: dict) -> str:
                         n, E(fb["label"]), E(fb["does"])))
     if field and not field["first"]:
         opts += field_row()
-    typed = bool(q.get("free") or field)
-    web = ""
-    if q["answers"] and all(a["action"] != "handoff" for a in q["answers"]):
-        web = ('<p class="hint qweb">%s</p>' % ("The other answers need the Garrick app. Here you can send your own words to your assistant." if typed
-                                                else "These answers need the Garrick app."))
     if q.get("free"):
         n += 1
         opts += ('<label class="opt other"><span class="n">%d</span><input type="text" maxlength="500" autocomplete="off" '
@@ -1287,11 +1282,11 @@ def question_html(q: dict) -> str:
     if q.get("fh"):
         where += ' data-fh="%s"' % E(q["fh"])
     return ('<div class="q" data-q data-key="%s" data-kind="%s" data-path="%s" data-gk="%s"%s hidden><span class="tag%s">%s</span><p class="qs">%s</p>%s'
-            '<div class="opts">%s</div><div class="qtexts" hidden></div>%s<p class="hint qsay" role="status"></p>'
+            '<div class="opts">%s</div><div class="qtexts" hidden></div><p class="hint qsay" role="status"></p>'
             '<button class="act qskip" type="button" data-qskip hidden>Skip for now</button>'
             '<details class="qdet"><summary>%s</summary><code>%s</code><pre class="qout" hidden></pre></details></div>'
             % (q["key"], E(q["id"]), E(q["path"]), E(q.get("gk") or q["key"]), where, " private" if q["id"] in ("wall", "wall-template") else "", E(q["tag"]), E(q["sentence"]),
-               '<div class="why">%s</div>' % E(q["why"]) if q["why"] else "", opts, web, E(q.get("details_label") or "Details"), E(q["details"])))
+               '<div class="why">%s</div>' % E(q["why"]) if q["why"] else "", opts, E(q.get("details_label") or "Details"), E(q["details"])))
 
 
 def dialog(root: str, queues: Dict[str, List[dict]], names: Dict[str, str], today: str = "", places: Optional[Dict[str, str]] = None) -> str:
@@ -1330,11 +1325,10 @@ dialog.queue{width:min(620px,calc(100vw - 32px))}
 .queue .qsay{margin:8px 0 0}.queue .qsay.bad{color:var(--critical)}.queue .qdet{margin-top:10px;font-size:var(--fs-meta);color:var(--muted)}
 .queue .qdet code,.queue .qdet pre{display:block;white-space:pre-wrap;margin:6px 0 0;font-size:var(--fs-meta);background:var(--raise);padding:8px;border-radius:6px}
 .queue .done{text-align:center;padding:24px 8px}.queue .done b{display:block;font-size:var(--fs-h3);margin-bottom:4px}.queue .qnext{margin-top:14px}
-.nohost .queue .opt.tacts{display:none}.queue .qweb{display:none;margin:8px 0 0}.nohost .queue .qweb{display:block}
 .queue .opt:disabled{opacity:.55;cursor:not-allowed}.queue .opt:not(.rec) .recd{display:none}.queue .qskip{margin-top:8px}
 .queue .opt.later{cursor:default}.queue .lrow{display:flex;gap:8px;align-items:center;margin-top:6px}
 .queue .lrow input{font:inherit;font-size:var(--fs-meta);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:3px 8px}
-.queue .q[data-kind="wall"]:not(.looked) .opt[data-needlook]{display:none}.nohost .queue .q[data-kind="wall"] .opt[data-needlook]{display:flex}
+.queue .q[data-kind="wall"]:not(.looked) .opt[data-needlook]{display:none}
 .queue .qtexts{margin:10px 0 0}.queue .qtext{background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 8px;font-size:var(--fs-meta);overflow-wrap:anywhere}
 .queue .qtext small{display:block;color:var(--muted);margin-bottom:3px}.queue .qtext mark{background:var(--wash);color:var(--ink);font-weight:600;border-radius:3px}
 .qkept{margin:0 0 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:var(--fs-meta)}.qkept[hidden]{display:none}.qkept .qk{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:3px 0}.qkept .qk span{flex:1 1 220px}
@@ -1493,9 +1487,8 @@ if(d.a==='words'){var wi=q.querySelector('input[data-ans]'),w=wi?wi.value.trim()
 if(d.a==='day'){var di=q.querySelector('input[data-day]'),v=di?di.value:'';if(!v){if(di)di.focus();out(q,'Pick the day to come back on.',true);return}
 if(v<=(dlg.dataset.today||'')){di.focus();out(q,'Pick a day after today.',true);return}extra={until:v}}
 pend={key:q.dataset.gk,id:d.id};save();host.postMessage({act:Object.assign({},d.req,extra)})});
-/* the field of a wiki question, or of a verdict the user answers himself: Return sends the words as question-answer, or, in a browser, as a request to the assistant */
+/* the field of a wiki question, or of a verdict the user answers himself: Return sends the words as question-answer */
 function answerWords(q,input,w){var d;try{d=JSON.parse(input.dataset.ans)}catch(err){return}
-if(!host){handoff(d.prefix+w);finish(q,'handed');return}
 pend={key:q.dataset.gk,id:'answer'};save();host.postMessage({act:Object.assign({},d.req,{words:w})})}
 /* keys: 1 to 9 answer, the last number is the free-text field, Return takes the recommended one, Esc closes (the dialog's own) */
 dlg.addEventListener('keydown',function(e){if(e.metaKey||e.ctrlKey||e.altKey)return;var q=cur&&pending(cur)[0];if(!q||q.hidden)return;
@@ -1515,7 +1508,7 @@ var go=function(){Object.keys(sent).forEach(function(sc){var t=sent[sc];if(!t||!
 /* With no assistant to hand a request to, a page that loads cannot copy it either (a copy needs a click), so the request is kept, shown again
    after every load, until it is handed over or dismissed (C5) */
 var KEPT='garrick-queue-kept';
-function away(){return!host||!!(window.GarrickAssistant&&!GarrickAssistant())}
+function away(){return!!(window.GarrickAssistant&&!GarrickAssistant())}
 /* A kept request is a phrase and the time it was kept, never a folder: it goes to the place the page is on when it is handed over, and a
    request kept for more than a day, or kept by an older page with a folder, is dropped */
 var DAY=864e5;

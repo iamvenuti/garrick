@@ -1537,7 +1537,6 @@ class TestParkedAndCopy(StatusCase):
         html = self.page()
         card = cards(html)[("Acme Review", "Pricing")]
         self.assertEqual((0, "Pricing"), (card["s"], card["w"]))          # "open Pricing" and "park Pricing"
-        self.assertIn("status.py", html)
 
     def test_shared_names_are_said_with_their_project(self):
         write(self.root / "Zones" / "Work" / "Birch Entry" / "Threads" / "Pricing" / "Pricing.md",
@@ -1837,7 +1836,7 @@ class TestSettingsLayout(StatusCase):
         self.assertIn("max-width:1040px", css)
         self.assertIn("@media (max-width:759px){.setbody{grid-template-columns:minmax(0,1fr)", css)   # a strip on top
         self.assertIn(".setnav a[aria-current]", css)
-        self.assertIn(".nohost .apponly{display:none}", css)
+        self.assertNotIn(".nohost", css)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_the_script_parses(self):
@@ -2114,7 +2113,7 @@ class TestPreviewFeatures(StatusCase):
         self.assertIn('<input type="date" id="tadd-date"', dialog)
         self.assertIn("verb:'todo-add'", status.JS)                               # the app runs page_action.py with it
         self.assertIn("window.TaddOpen=function(z)", status.TADD_JS)
-        self.assertIn(".nohost .tadd-open{display:none}", status.CSS)             # a browser cannot act
+        self.assertNotIn(".nohost", status.CSS)                                   # the app is the one frontend (#654)
 
     def test_actions(self):
         self.todo()
@@ -2132,8 +2131,8 @@ class TestPreviewFeatures(StatusCase):
         self.assertIn("if(host&&(o.h?o.pp:o.pa)){var v=s?'wake':'park'", status.PANEL_JS)          # only the app parks
         self.assertIn("'<div class=\"phead\"><h4>'+esc(o.N||o.n)+'</h4></div>'", status.PANEL_JS)           # the name alone: the state is a chip on line 1 (#633)
         self.assertIn("function stchip(o)", status.PANEL_JS)
-        self.assertIn("if(!host)document.body.classList.add('nohost')", status.JS)          # a browser hides them
-        self.assertIn(".nohost .tacts{display:none}", status.CSS)
+        self.assertNotIn("nohost", status.JS)                                                # no class hides them for a browser (#654)
+        self.assertNotIn(".nohost", status.CSS)
 
     def menu(self, html):
         m = re.search(r'<script type="application/json" id="menu-data">(.*?)</script>', html, re.S)
@@ -2151,7 +2150,7 @@ class TestPreviewFeatures(StatusCase):
         for edge in ("left", "right", "top"):
             self.assertIn('<option value="%s">' % edge, html)
         self.assertIn("'style' in a?'':'none'", status.MENU_SETTINGS_JS)    # an app without the panel never shows the choice
-        self.assertIn(".nohost .apponly{display:none}", status.SETTINGS_CSS)   # a browser has no menu bar to offer
+        self.assertNotIn(".nohost", status.SETTINGS_CSS)
 
     @mock.patch.object(status, "desk_ready", return_value=False)      # the desk's keys depend on cmux; tested with a fake one in test_status_more
     def test_what_the_menu_lists(self, _desk):
@@ -3036,26 +3035,36 @@ class TestChangedFiles(StatusCase):
 
 
 class TestRebuildAndWorkspace(StatusCase):
-    def test_rebuild_command_is_absolute_quoted_and_complete(self):
-        ws = Path(self._tmp.name).resolve() / "My Workspace"
-        build_workspace(ws)
-        out = Path(self._tmp.name).resolve() / "pages here" / "status.html"
-        words = shlex.split(status.rebuild_command(ws, False, out))
-        self.assertEqual(["python3", str(STATUS.resolve()), "--workspace", str(ws),
-                          "--no-graph", "--out", str(out), "--open"], words)
-        self.assertEqual(["python3", str(STATUS.resolve()), "--workspace", str(ws), "--open"],
-                         shlex.split(status.rebuild_command(ws)))
-
-    def test_the_page_copies_the_command_it_was_built_with(self):
+    def test_the_rebuild_button_rebuilds_in_the_app_and_copies_nothing(self):
+        # The Garrick App is the one frontend: the button asks the app to rebuild, so it holds no command to copy.
         out = Path(self._tmp.name).resolve() / "elsewhere" / "status.html"
         self.run_main("--out", str(out), "--no-graph", "--obsidian", "My Work")      # a flag gone in 0.51.0: ignored (#318)
         html = out.read_text(encoding="utf-8")
-        raw = re.search(r'data-copy="([^"]*)" data-say="Copied. Run it in a terminal', html).group(1)
-        self.assertEqual(status.rebuild_command(self.root, False, out), htmllib.unescape(raw))
-        self.assertNotIn("obsidian", htmllib.unescape(raw))
+        button = re.search(r'<button class="cog" type="button" id="rebuild"[^>]*>', html).group(0)
+        self.assertIn('title="Rebuild the page now"', button)
+        self.assertNotIn("data-copy", button)
+        self.assertFalse(hasattr(status, "rebuild_command"))
 
     def run_main(self, *extra):
         return TestSelfContained.run_main(self, *extra)
+
+    def test_open_is_read_and_ignored_and_no_browser_starts(self):
+        # The Garrick App is the one frontend: --open, which an old command still carries, builds the page
+        # and starts nothing. No program runs but the git probe of a build.
+        out = Path(self._tmp.name).resolve() / "opened" / "status.html"
+        ran = []
+        real = subprocess.run
+
+        def watch(cmd, *a, **k):
+            ran.append(cmd[0] if isinstance(cmd, (list, tuple)) else cmd)
+            if ran[-1] in ("open", "xdg-open"):          # never starts a program on this machine
+                return subprocess.CompletedProcess(cmd, 0)
+            return real(cmd, *a, **k)
+        with mock.patch.object(status.subprocess, "run", watch):
+            self.run_main("--out", str(out), "--no-graph", "--open")
+        self.assertTrue(out.is_file())
+        self.assertEqual([], [c for c in ran if c in ("open", "xdg-open")])
+        self.assertNotIn("--open", status.stored_words(status.flags_file(out)))
 
     def test_a_mistyped_workspace_stops(self):
         wrong = Path(self._tmp.name).resolve() / "Workspce"
@@ -3151,11 +3160,11 @@ class TestWhatThisMachineHas(StatusCase):
         self.assertIn("if(o.f&&host)chosen().forEach", status.PANEL_JS)
         self.assertIn("window.webkit.messageHandlers.garrick", status.PANEL_JS)
         self.assertIn("if(c&&host){var m={launch:", status.JS)
-        self.assertIn("if(host&&rb){rb.removeAttribute('data-copy');rb.title='Rebuild the page now'", status.JS)
+        self.assertIn("if(host&&rb)rb.onclick=function(){host.postMessage({rebuild:true})", status.JS)
         brand = self.page()
         brand = brand[brand.index('<header class="bar">'):brand.index("</header>")]
-        self.assertIn('id="rebuild"', brand)                      # an icon beside the cog: rebuilds in the app, copies elsewhere
-        self.assertIn('data-copy="', brand)
+        self.assertIn('id="rebuild"', brand)                      # an icon beside the cog: rebuilds in the app
+        self.assertNotIn('data-copy="', brand)                    # and holds no command to copy (#654)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_copy_open_x_only_where_nothing_opens_it(self):
@@ -3206,7 +3215,6 @@ class TestWhatThisMachineHas(StatusCase):
         self.assertIn('"f":', htmllib.unescape(found))
         self.assertNotIn('"f":', htmllib.unescape(kept))
         self.assertNotIn("obsidian://", found + kept)
-        self.assertIn("--no-cmux", htmllib.unescape(kept))                         # the rebuild command keeps it
         self.assertNotIn("--no-obsidian", htmllib.unescape(kept))
         self.assertEqual({"args": ["--no-cmux"]}, json.loads(out.with_name("page.flags.json").read_text()))
 
@@ -4417,3 +4425,22 @@ console.log(JSON.stringify({hidden: note.hidden, text: note.child ? note.child.t
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOneFrontend(unittest.TestCase):
+    """#654: the Garrick App is the one frontend. With no host the page only stops its scripts; it draws no browser version."""
+
+    FILES = ("status", "finding_queue", "questions_panel", "settings_guard", "settings_readguard", "settings_remote")
+    STOPS = re.compile(r"if\((?:[^()]|\([^()]*\))*!host(?:[^()]|\([^()]*\))*\)\s*return\b|!!host&&")
+
+    def sources(self):
+        base = STATUS.parent
+        return {f: (base / (f + ".py")).read_text(encoding="utf-8") for f in self.FILES}
+
+    def test_every_no_host_test_only_stops_a_script(self):
+        for name, text in self.sources().items():
+            self.assertEqual(text.count("!host"), len(self.STOPS.findall(text)),
+                             "%s: a !host that is not a stop or a !!host&& predicate" % name)
+            self.assertNotRegex(text, r"if\(host\)[^;]*;\s*else", name)
+            self.assertNotIn("navigator.clipboard", text, name)
+            self.assertNotIn("else location.reload", text, name)

@@ -1247,7 +1247,8 @@ class HomePageTest(unittest.TestCase):
         self.assertIn('id="tab-overview">', page)
         self.assertEqual("", git(self.root, "status", "--porcelain", "--untracked-files=all"))
         self.assertIn("Your home page is built, in System/generated/status.html", self.result.stdout)
-        self.assertIn('"Set up Garrick" offers to make it a Mac app.', self.result.stdout)
+        self.assertIn('It shows in the Garrick app, and "Set up Garrick" makes the app.', self.result.stdout)
+        self.assertNotIn("browser", self.result.stdout.lower())
         self.assertFalse(list(self.box.home.iterdir()))             # nothing built or written outside it, no app
         # An update finds the extra installed, with nothing to do.
         p = update.plan(self.root)

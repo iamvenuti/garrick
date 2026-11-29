@@ -42,7 +42,7 @@ done
 WS="$(cd "$WS" 2>/dev/null && pwd)" || { echo "make-app: no such folder." >&2; exit 1; }
 [ -f "$WS/System/rules.md" ] && [ -d "$WS/Zones" ] || { echo "make-app: $WS is not a Garrick workspace." >&2; exit 1; }
 [ -f "$STATUS" ] || { echo "make-app: status.py is not beside app/." >&2; exit 1; }
-xcrun --find swiftc >/dev/null 2>&1 || { echo "make-app: no Swift compiler; run xcode-select --install, then try again." >&2; exit 1; }
+xcrun --find swiftc >/dev/null 2>&1 || { echo "make-app: no Swift compiler. Install Apple's command line tools (run xcode-select --install), then try again." >&2; exit 1; }
 PY="$(command -v python3)"
 # GARRICK_SWIFT_OPT=-Onone builds faster, for a test; nothing else sets it.
 OPT=(${GARRICK_SWIFT_OPT:--O})

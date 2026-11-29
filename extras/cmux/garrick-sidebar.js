@@ -10,8 +10,9 @@
 // of it before its name: the desk sets a zone's workspace to the colour its
 // zone has in the status page's Settings. The zone's icon is not drawn, since
 // a sidebar cannot read the file that names it. Click a workspace to select
-// it, a tab to focus it. Garrick's mark sits on top; clicking it opens the
-// status page.
+// it, a tab to focus it. Garrick's mark sits on top. The Garrick app is the
+// one place the status page opens, and the app has no link a sidebar can follow
+// to show its window, so the mark opens nothing.
 //
 // Install: copy or link this file to ~/.config/cmux/sidebars/garrick.js, then
 // `cmux sidebar select garrick`. Right-click the sidebar button to go back to
@@ -50,19 +51,6 @@ function swatch(w) {
   return /^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/.test(w.color || "") ? w.color : "clear";
 }
 
-// The workspace root, from the first folder of a tab inside a zone, a wiki or
-// System/. The sidebar cannot read files, so the page is opened by its path
-// and simply fails to open if it has never been built.
-function statusPage(workspaces) {
-  for (const w of workspaces || []) {
-    for (const d of [w.directory].concat((w.tabs || []).map((t) => t.directory))) {
-      const m = /^(\/.*?)\/(Zones|Wikis|System)(\/|$)/.exec(d || "");
-      if (m) return "file://" + encodeURI(m[1] + "/System/generated/status.html");
-    }
-  }
-  return null;
-}
-
 // The small cut on its 16-point grid, in plain rectangles: the spine, the
 // open compartment in blue, the closed one beneath it.
 function mark() {
@@ -77,13 +65,7 @@ function mark() {
 
 sidebar(() =>
   VStack({ spacing: 4 }, [
-    HStack({ spacing: 8 }, [mark(), Text("Garrick").font("headline").color(INK), Spacer()])
-      .padding(8)
-      .cursor("pointer")
-      .onTap(() => {
-        const page = statusPage(data.workspaces());
-        if (page) openURL(page);
-      }),
+    HStack({ spacing: 8 }, [mark(), Text("Garrick").font("headline").color(INK), Spacer()]).padding(8),
     Divider(),
     ForEach({ items: () => data.workspaces() ?? [], key: (w) => w.id }, (w) =>
       VStack({ spacing: 1 }, [

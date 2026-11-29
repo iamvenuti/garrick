@@ -391,6 +391,37 @@ class TestExtensionSignature(unittest.TestCase):
             self.assertEqual(0, ok.returncode)
 
 
+@unittest.skipUnless(sys.platform == "darwin" and shutil.which("bash"), "make-app.sh is for macOS")
+class TestNoCompiler(unittest.TestCase):
+    """#654: the app is the one frontend, so a Mac that cannot build it has no front door. make-app.sh stops at once,
+    builds nothing, and its last line says what to install, with no browser named."""
+
+    def test_the_last_line_says_what_to_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            stubs = home / "stubs"
+            stubs.mkdir()
+            xcrun = stubs / "xcrun"                           # the one program that finds a compiler: here none is found
+            xcrun.write_text("#!/bin/sh\nexit 1\n")
+            xcrun.chmod(0o755)
+            ws = home / "ws"
+            (ws / "Zones").mkdir(parents=True)
+            (ws / "System").mkdir()
+            (ws / "System" / "rules.md").write_text("x")
+            dest = home / "apps"
+            env = dict(os.environ, HOME=str(home), PATH=str(stubs) + os.pathsep + "/usr/bin" + os.pathsep + "/bin",
+                       GARRICK_WORKSPACE=str(ws))
+            done = subprocess.run(["bash", str(APP / "make-app.sh"), "--dest", str(dest)], env=env,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(1, done.returncode)
+        last = done.stderr.strip().splitlines()[-1]
+        for needle in ("no Swift compiler", "Apple's command line tools", "xcode-select --install"):
+            self.assertIn(needle, last)
+        for gone in ("browser", "status.html", "Safari", "Chrome"):
+            self.assertNotIn(gone, done.stdout + done.stderr)
+        self.assertFalse(dest.exists())                       # nothing was built
+
+
 class TestUpdateSaysWhatHappened(unittest.TestCase):
     def test_the_place_comes_from_stdout_and_a_notice_follows_as_a_sentence(self):
         sys.path.insert(0, str(REPO))

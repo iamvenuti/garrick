@@ -6,7 +6,7 @@ connector filter (#613, #614). Both are set here, in the app, with no terminal a
 
 - *This machine* shows the role in words, **One computer**, **Home server** or **Laptop copy**, and the server's name for a
   laptop copy. *Change…* opens a dialog with the three choices, each explained, says what changes on this computer and asks
-  for a yes before anything is sent. In a browser the section shows the role and says it is changed in Garrick.app.
+  for a yes before anything is sent.
 - The *Read guard* block has four rows: Off, Watch only or On; Refuse or Ask me across a wall; the mail and calendar tools
   the filter checks; and the tools with nothing to check. Under Watch only it says what the log holds: what the guard would
   have stopped in the last 7 days, one line for each zone, since no count adds two zones.
@@ -515,8 +515,8 @@ def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.date
 
 
 def machine_section(role: str, name: str, server: str, help_button: Callable, help_text: Callable) -> str:
-    """Settings › This machine. The role in words and, for a laptop copy, the home server's name; *Change…* in the app only;
-    in a browser, the line that says it is changed in Garrick.app. The dialog holds the three choices."""
+    """Settings › This machine. The role in words and, for a laptop copy, the home server's name; *Change…* in the app only.
+    The dialog holds the three choices."""
     words = dict(ROLE_WORDS)
     role = role if role in words else "solo"
     shown = words[role] + (" of %s" % server if role == "roaming" and server else "")
@@ -540,8 +540,7 @@ def machine_section(role: str, name: str, server: str, help_button: Callable, he
               '<button class="act" type="button" id="role-no">Cancel</button></div></div>'
               '<script type="application/json" id="role-changes">%s</script></div>'
               % (choices, esc(ROLE_FOOT), json.dumps(ROLE_CHANGES).replace("<", "\\u003c")))
-    return ('<section class="setsec" id="machine-settings"><h3>This machine%s</h3><p class="setlede">%s</p>%s%s'
-            '<p class="hint nohost-only">The role is changed in Garrick.app.</p>%s</section>'
+    return ('<section class="setsec" id="machine-settings"><h3>This machine%s</h3><p class="setlede">%s</p>%s%s%s</section>'
             % (help_button("This machine", "machine"), esc("Whether this computer works alone, holds the workspace, or keeps a copy of it."),
                help_text("machine", esc(MACHINE_TEXT)), row, dialog))
 
@@ -639,7 +638,6 @@ def guard_block(state: dict, codex: bool, help_button: Callable, help_text: Call
 # New rules only, in a block of their own: nothing here changes a token or a rule of the page's.
 CSS = r"""
 /* Settings › This machine and Settings › Walls › Read guard (#621) */
-.nohost-only{display:none}.nohost .nohost-only{display:block}
 .launcher-row .qhelp{margin-left:8px;align-self:center}.rgtitle .qhelp{margin-left:0}
 #machine-settings .mrole{align-items:center}
 .rolebox{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.35)}.rolebox[hidden]{display:none}

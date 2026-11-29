@@ -24,7 +24,7 @@ The Context tab is for questions your notes raise. Each place that holds a quest
 
 The Todo tab lists every open action, one zone at a time. Pick the zone above the list. Tick the box to finish an action. Press *Add* above a zone's list to write a new one, with a date if you want. Late actions also appear on the Overview, so you see them without opening this tab.
 
-Ticks, dates and new actions work in the Mac app. In a browser the page can only show them, and its buttons copy what to say to your assistant instead.
+Ticks, dates and new actions work in the Mac app, which is the one place the page opens.
 
 ## Settings
 
@@ -39,4 +39,4 @@ The cog beside the page's name opens Settings. A list of its sections stays on t
 
 ## When something looks wrong
 
-The Guide tab holds these pages, so you can read them without leaving the App. A card that fails says what happened in plain words, and offers a button to try again or to see why. If a button is missing, you are probably in a browser. Open the Mac app and it appears.
+The Guide tab holds these pages, so you can read them without leaving the App. A card that fails says what happened in plain words, and offers a button to try again or to see why. If a button is missing, the app may be older than the page. Build the app again and it appears.

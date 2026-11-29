@@ -491,8 +491,7 @@ class SkillsTest(unittest.TestCase):
         for needle in ("`System/status/app/make-app.sh` is there", "this is a Mac",
                        "`~/Applications/Garrick.app` is not there yet", "the last question before you hand over",
                        "in one plain sentence", "On a yes",
-                       '`System/status/app/make-app.sh --workspace "<this workspace>"`', "downloads nothing",
-                       "`System/generated/status.html`"):
+                       '`System/status/app/make-app.sh --workspace "<this workspace>"`', "downloads nothing"):
             self.assertIn(needle, offer, needle)
         question = re.findall(r'Ask in one plain sentence: "([^"]+)"', offer)
         self.assertEqual(1, len(question), offer)
@@ -500,6 +499,20 @@ class SkillsTest(unittest.TestCase):
         never = flat(section(text, "## Never"))
         self.assertIn("the Garrick app", never)
         self.assertIn("each only on the yes its question asks for", never)
+
+    def test_setup_says_what_a_mac_with_no_compiler_lacks(self):
+        """#654: the app is the one frontend, so a Mac that cannot build it has no front door. Step 6's
+        failure path says what is missing and how to get it, says Garrick works in the assistant meanwhile,
+        and names no browser and no page file."""
+        text = (SKILLS / "setup" / "SKILL.md").read_text(encoding="utf-8")
+        steps = section(text, '## "Set up Garrick"')
+        offer = flat(steps[steps.index("6. **Offer the Mac app**"):steps.index("7. **Hand over.**")])
+        failure = offer[offer.index("If it fails"):]
+        for needle in ("no Swift compiler", "Apple's command line tools", "`xcode-select --install`",
+                       "Then ask me again to make the app", "Garrick works here, in your assistant"):
+            self.assertIn(needle, failure, needle)
+        for gone in ("browser", "status.html", "Safari", "Chrome", "file://"):
+            self.assertNotIn(gone, offer, gone)
 
     def test_no_dashes_in_the_new_prose(self):
         for path in (SKILLS / "intake" / "SKILL.md", SKILLS / "interview" / "SKILL.md",

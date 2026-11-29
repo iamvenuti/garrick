@@ -4,6 +4,40 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.87.0] - 2026-11-29
+
+### Upgrading
+
+- The home page now opens only in the Garrick window; on a Mac with no Swift compiler, setup tells you to install Apple's command line tools, and Garrick keeps working in your assistant until you do.
+- A remote connection that can write keeps one walled zone for its whole life and needs the handle from the last answer for every tool but `places`, so an open phone chat has to start again once after the update.
+- `desk open` with a prompt sends the prompt whole and says whether the session took it.
+
+### Added
+
+- Remote access marks what a connection writes. A note says it came from a remote connection and names it. A Todo line, a checkpoint item, the Resume here block and the entry of a wrap, and the reason a thread was retired, carry the connection's name. Two connections never read alike in a mark: a second one of the same name gets a number, and a name that holds a zone's or a party's word is shown as "An assistant" with four characters of its own. A connection that reaches a walled zone says so in a visible mark when it writes into an open zone, and it never writes to Knowledge. A session at your desk treats a block with a remote mark as a claim to check.
+- A remote connection can be made read only: tick the new box on the sign-in page. It reads every zone you give it, after a notice of its own, lists no write tool and cannot save anything.
+- Limits and a trail for each remote connection: calls a minute, records a day and the size of a request, with a plain sentence when a limit is reached. Every read counts against the day's records, search and what you owe included. The log keeps one line a call, with the zone and the id of each read, never its text. Settings shows the limits and each connection's last five changes.
+- The remote sign-in names its issuer, as RFC 9207 asks, in its metadata and on every answer that goes back to the assistant.
+- The remote access docs say which actions are done at the Mac only.
+- The menu and the Todo tab are drawn from readers in the core, so the next release's helper can read the same facts. The page does not change.
+
+### Changed
+
+- The Garrick App is the only frontend (#650). The page no longer has buttons that only copy text, a rebuild command to run by hand, or hints for a window with no app. The cmux sidebar's mark no longer opens the page. Where a browser was mentioned, the docs now say the Garrick window.
+- `desk open` with a prompt, on a tab that is open and idle, pastes the prompt as one piece, so line breaks, accents and a literal backslash and n arrive as written. desk checks the tab again just before, sends nothing to a tab that is busy, waiting on a question, holding a draft or that it cannot read, and says "submitted" or "accepted" instead of "sent". It never sends again when cmux stops answering, and it refuses a prompt over 4 KiB with a sentence that says so. (#740)
+- The Mac app's source is one file for each part of the app instead of one large file. The app does the same as before. An update installs the new files and builds the app from them. If you changed `Garrick.swift` yourself, the update puts the new copy beside yours and does not rebuild.
+- A remote refusal is sent as an error, so an assistant can tell it from an answer.
+- A Todo line sent from your phone can be 920 characters long, so that its mark still fits. A line written at your Mac keeps the limit of 1000.
+- The notice before a walled zone says the relay does not read the traffic by design but controls the name, so the protection rests on its conduct and on public certificate logs; the docs now use the same words. The notice also says that two connectors in one chat can carry material between zones, and that Garrick cannot see it.
+- Remote access now describes the confirmation of a rename or move as a check that nothing changed since the preview, not as your approval. An id never given is "not given to this connection".
+
+### Fixed
+
+- After the computer's clock was set back by more than a day, the Mac app could skip every new page until you chose Reload. It now loads the next page.
+- A note sent through remote access was refused while the zone's Todo list had changes not yet saved. It is now saved.
+- A remote connection approved before this version keeps the walled zone it was using when you turn that zone off and on again.
+- A remote sign-in names its issuer once, not twice, on the way back to the assistant.
+
 ## [0.86.0] - 2026-11-28
 
 The Garrick window stops reloading the page while you are in the middle of something, and it shows the newest page once you are done. A tick you make in the app is confirmed on the page in a few seconds. This release also fixes the low findings the 0.85.0 review left.

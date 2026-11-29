@@ -12,13 +12,19 @@ chase). The tasks that count are every top-level `- [ ]` line in the zone's note
 those, a note the vault's Obsidian excludes (`userIgnoreFilters` in `.obsidian/app.json`) is left out too, and the
 zone's `Todo.md` always counts.
 
+`tab()` is the Todo tab's document: the same lines, with what the tab decides about each (the day it counts, whether it is late,
+which group it sits in) and the counts the tab shows. Its fields are held by `tests/test_contract_todo.py`.
+
 Walls. A note that is a link whose real path is in another place of the workspace (another zone, a wiki) is no note of
 the zone, so a line of another zone never shows through a link; a link to a file outside the workspace is read as it was. A task carries its zone's name only through the zone record it sits in.
 """
+import datetime as dt
 import hashlib
+import importlib.util
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -232,3 +238,133 @@ def zone_todo(zone: Path, root: Path, today, system: Dict[str, str], live_files:
         except OSError:
             order = []
     return {"file": todo_md.relative_to(root).as_posix() if has_todo else None, "order": order, "tasks": open_, "done": done}
+
+
+# ---- the Todo tab's document (0.87.0) ---------------------------------------------------------------------------------------
+
+API = 1
+# The tab's fields, by record, as the contract test freezes them: a field added or removed fails it.
+FIELDS = {
+    "tab": ("api", "today", "zones"),
+    "zone": ("zone", "file", "groups", "done", "open", "late", "undated", "follow_ups", "chase_days"),
+    "group": ("name", "rows"),
+    "row": ("file", "section", "line", "key", "text", "thread", "target", "unsure", "src", "also", "due", "scheduled", "priority",
+            "tags", "waiting", "note", "label", "project", "tname", "when", "field", "late", "done"),
+    "follow_up": ("key", "record", "source"),
+}
+NOT_UNDER_A_HEADING = "Not under a heading"
+IN_THREAD_NOTES = "In thread notes"
+CHASE_DAYS = 7
+
+_SIBLINGS: dict = {}
+
+
+def _sibling(name: str, key: str):
+    if key not in _SIBLINGS:
+        mod = sys.modules.get(key)
+        if mod is None:
+            spec = importlib.util.spec_from_file_location(key, str(Path(__file__).with_name(name)))
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[key] = mod
+            try:
+                spec.loader.exec_module(mod)
+            except BaseException:
+                sys.modules.pop(key, None)
+                raise
+        _SIBLINGS[key] = mod
+    return _SIBLINGS[key]
+
+
+def chase_days(settings: dict, zone: str) -> int:
+    """The days *Still waiting* and *Give it a week* move a chase day on: `todo-chase-days` of the check settings (a number,
+    or one number per zone), a week when it is 0, not a whole number or not set, so a button always moves the day."""
+    value = (settings or {}).get("todo-chase-days")
+    value = value.get(zone) if isinstance(value, dict) else value
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else CHASE_DAYS
+
+
+def _day(field) -> Optional[dt.date]:
+    try:
+        return dt.date.fromisoformat(field) if field else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _row(t: dict, today: dt.date, done: bool) -> dict:
+    """One line as the tab has it: the view model's task, plus the day it counts (a `#waiting` line's chase day, else its due
+    day), and whether that day has come (a chase day counts the day it is, a due day the day after)."""
+    field = t["scheduled"] if t["waiting"] else t["due"]
+    when = _day(field)
+    late = bool(when and (when <= today if t["waiting"] else when < today)) and not done
+    out = {k: t[k] for k in ("file", "section", "line", "key", "text", "thread", "target", "unsure", "src", "also", "due",
+                             "scheduled", "priority", "tags", "waiting", "note", "label", "project", "tname")}
+    out["also"] = [list(a) for a in t["also"]]
+    out.update({"when": when.isoformat() if when else None, "field": field if when else "", "late": late, "done": done})
+    return out
+
+
+def tab(root, today: Optional[dt.date] = None, model: Optional[dict] = None) -> dict:
+    """TAB: the Todo tab's document for the workspace at `root`, counting from `today` (the day it is, by default).
+
+        {"api": 1, "today": "2026-11-22", "zones": [ZONE, ...]}      # a zone with a Todo list, in the view model's order
+
+        ZONE   {"zone": "Work", "file": "Zones/Work/Todo.md" | None,
+                "groups": [{"name": "Inbox", "rows": [ROW, ...]}, ...],    # the `## ` headings in order (an empty one is left
+                                                                           # out, but an empty Inbox is said), then
+                                                                           # "Not under a heading", then "In thread notes"
+                "done": [ROW, ...],               # ticked today
+                "open": 4, "late": 1, "undated": 2,
+                "follow_ups": [{"key": "0f3a...", "record": {...}, "source": "Zones/Work/Acme/x.md" | ""}, ...],
+                "chase_days": 7}
+
+        ROW    the view model's TASK fields, and "when": "2026-11-25" | None, "field": the same or "", "late": false, "done": false
+
+    A row is in the order the zone's notes give it: how a row is sorted inside its group, and the outbox's marks and held
+    requests of a roaming machine, stay with the page (the sort needs `guide.py`'s reader of Markdown, which is an extra's;
+    the outbox is this Mac's). `follow_ups` are the lines of the zone's own `Todo.md` that wait on somebody and whose chase
+    day has come, each with what a follow-up found for that very line (the zone's `.todo-followups.json`, as written) and the
+    note it names when that note is inside the workspace; the order the page shows them in is the page's.
+
+    A zone that is a link has no list and is left out, as the view model leaves it; a zone with neither lines nor a `Todo.md`
+    is left out. Nothing of one zone is read for another. Reads; never writes."""
+    root = Path(root)
+    today = today or dt.date.today()
+    if model is None:
+        model = _sibling("view.py", "garrick_view_for_todo").build(root, only=("todo",), today=today)
+    app = _sibling("view_app.py", "garrick_view_app_for_todo")
+    settings = app.check_settings(root)
+    zones = []
+    for z in model.get("zones", []):
+        if "todo" not in z:
+            continue
+        data = z["todo"]
+        rows = [_row(t, today, False) for t in data["tasks"]]
+        if not rows and not data["file"]:
+            continue
+        groups = []
+        for name in data["order"]:
+            if name in (g["name"] for g in groups):
+                continue
+            items = [r for r in rows if r["file"] == "Todo.md" and r["section"] == name]
+            if items or name == "Inbox":
+                groups.append({"name": name, "rows": items})
+        loose = [r for r in rows if r["file"] == "Todo.md" and r["section"] not in data["order"]]
+        if loose:
+            groups.append({"name": NOT_UNDER_A_HEADING, "rows": loose})
+        elsewhere = [r for r in rows if r["file"] != "Todo.md"]
+        if elsewhere:
+            groups.append({"name": IN_THREAD_NOTES, "rows": elsewhere})
+        folder = (root / data["file"]).parent if data["file"] else None
+        records = {k: v for k, v in (app.follow_ups(folder) if folder else {}).items() if isinstance(v, dict)}
+        follow = []
+        for r in (r for g in groups for r in g["rows"]):
+            if r["waiting"] and r["late"] and r["file"] == "Todo.md":
+                rec = records.get(r["key"]) or {}
+                src = rec.get("source") if isinstance(rec.get("source"), str) else ""
+                ok = bool(src) and not src.startswith(("/", "..")) and ".." not in Path(src).parts
+                follow.append({"key": r["key"], "record": rec, "source": src if ok else ""})
+        zones.append({"zone": z["name"], "file": data["file"], "groups": groups,
+                      "done": [_row(t, today, True) for t in data["done"]], "open": len(rows),
+                      "late": sum(1 for r in rows if r["late"]), "undated": sum(1 for r in rows if r["when"] is None),
+                      "follow_ups": follow, "chase_days": chase_days(settings, z["name"])})
+    return {"api": API, "today": today.isoformat(), "zones": zones}

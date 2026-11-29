@@ -5,6 +5,7 @@
     python3 tools/app_check.py --only edit      # one case, by a word of its name
     python3 tools/app_check.py --list           # the cases
     python3 tools/app_check.py --shots DIR      # the window with "A newer page is waiting", light and dark, at 390 and 1280 wide
+    python3 tools/app_check.py --width-shots DIR  # the Todo tab at the window's least width and at 1280, light and dark
 
 What it does, and does not do. It installs a fixture workspace from this repository into a temporary folder, with a
 home folder of its own, and builds a scratch app (make-app.sh --scratch) beside it. The scratch app has an identity
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GENERATION_META = '<meta name="garrick-generation" content="%s">'
 GENERATION_RE = re.compile(r'<meta name="garrick-generation" content="(\d+)">')
 WAITING = "A newer page is waiting"
+WIDTH_LEAST = 930                         # the least width of the window, in points: StatusApp.swift's windowWidthLeast
 HINT = "A newer page is waiting. Choose Reload to see it."      # the window's subtitle while a reload is held (Garrick.swift)
 SETTLE = 2.5                              # the app waits half a second before it loads a page it was told of
 BATCH = 2.5                               # the page waits two seconds after a tick before it sends it
@@ -517,6 +519,90 @@ def case_a_clock_set_back_does_not_pass_over_new_pages(d, fx, base):
     assert d.js(MARK) == "b" and d.loads() == before + 1, "an older page replaced a newer one within the day: %r" % d.js(MARK)
 
 
+# The Todo tab's rows, as the page lays them out at the window's width: for each row on show, how many lines its text takes and whether
+# its date has dropped under the text (the page's narrow layout, which a row wraps into at 820 px and less). A group is opened to be read.
+TODO_OPEN = ("(function(){document.querySelector('button[data-tab=\"todo\"]').click();"
+             "var z=[].filter.call(document.querySelectorAll('#todolist .tz'),function(p){return p.querySelector('.trow')})[0];if(z&&window.TodoZone)TodoZone(z.dataset.zone);"
+             "[].forEach.call(document.querySelectorAll('#todolist details'),function(g){g.open=true});return 0})()")
+TODO_ROWS = ("(function(){return JSON.stringify([].filter.call(document.querySelectorAll('#todolist .trow'),function(r){return r.offsetParent!==null}).map(function(r){"
+             "var t=r.querySelector('.ttext'),m=r.querySelector('.tmain'),d=r.querySelector('.tdate'),lh=parseFloat(getComputedStyle(t).lineHeight)||1;"
+             "var under=!!(d&&d.textContent&&d.getBoundingClientRect().top>=m.getBoundingClientRect().bottom-1);"
+             "return [Math.round(t.getBoundingClientRect().height/lh),under?1:0]}))})()")
+
+
+# Long Todo lines, as people write them (up to 90 characters), put in the visible zone's first group as copies of its first row: the
+# fixture's own lines are short, and a width that holds them says little. The text carries no markup; the copies are the page's own markup.
+LONG_LINES = ("Send the revised price book to the Birch and Co finance team and confirm the review date with Theo",
+              "Write up the Harbour renewal options for the steering group, with the three prices side by side",
+              "Ask Dana to check the Maple contract terms against the last version before the call on Friday")
+
+
+def add_long_rows(d):
+    d.js(TODO_OPEN)
+    d.js("(function(L){var r=[].filter.call(document.querySelectorAll('#todolist .trow'),function(x){return x.offsetParent!==null})[0];"
+         "if(!r)return 0;L.forEach(function(t){var c=r.cloneNode(true);c.querySelector('.ttext').textContent=t;r.parentNode.insertBefore(c,r)});return L.length})(%s)"
+         % json.dumps(list(LONG_LINES)))
+
+
+def todo_layout(d, width):
+    """The Todo rows' layout with the window `width` points wide: [[lines, date under the text]], and the width the window really has."""
+    got = d.ask("size", width=width, height=800, dark=False)
+    d.js(TODO_OPEN)
+    time.sleep(0.5)
+    return json.loads(d.js(TODO_ROWS)), got.get("width")
+
+
+def wraps_at(d, width, wide):
+    """Whether some Todo row wraps at `width` more than it does in the wide window: a line more, or its date dropped under it."""
+    rows, got = todo_layout(d, width)
+    assert got == width, "the window is %r wide, not %r" % (got, width)
+    assert len(rows) == len(wide) and rows, "the rows on show changed with the width: %d and %d" % (len(rows), len(wide))
+    return any(r[0] > w[0] or r[1] > w[1] for r, w in zip(rows, wide))
+
+
+def measure_todo_width(d, wide, low=400, high=1280):
+    """The least width, to a point, at which no Todo row wraps more than it does at `high`: found by halving. The drive's `size`
+    sets the content size outright, so the search goes below the window's own least width."""
+    assert not wraps_at(d, high, wide), "a row wraps in the wide window itself"
+    assert wraps_at(d, low, wide), "no Todo row wraps at %d points: nothing to measure" % low
+    while high - low > 1:
+        mid = (low + high) // 2
+        if wraps_at(d, mid, wide):
+            low = mid
+        else:
+            high = mid
+    return high
+
+
+def case_the_window_has_a_smallest_width(d, fx, base):
+    """The window goes no narrower than the width where Todo's rows stop wrapping, and that width is the measured one."""
+    pulled = d.ask("drag", width=300)
+    assert pulled["least"] == WIDTH_LEAST, "the window keeps a least width of %r, not %d" % (pulled["least"], WIDTH_LEAST)
+    assert pulled["width"] == WIDTH_LEAST, "the window's edge was pulled to 300 and it is %r wide: it should stop at %d" % (pulled["width"], WIDTH_LEAST)
+    d.ask("size", width=1280, height=800, dark=False)
+    add_long_rows(d)
+    wide, _ = todo_layout(d, 1280)
+    assert any(r[0] == 1 for r in wide) and len(wide) > len(LONG_LINES), "the long rows are not on show: %r" % (wide,)
+    measured = measure_todo_width(d, wide)
+    print("      todo rows stop wrapping at %d points; the least width is %d" % (measured, WIDTH_LEAST))
+    assert wraps_at(d, WIDTH_LEAST, wide) is False, "a Todo row wraps at the least width, %d" % WIDTH_LEAST
+    assert measured <= WIDTH_LEAST < measured + 10, "the least width, %d, is not the measure, %d, to the next ten" % (WIDTH_LEAST, measured)
+    assert wraps_at(d, WIDTH_LEAST - 10, wide), "no row wraps ten points under the least width: it could be narrower"
+    d.ask("size", width=1280, height=800, dark=False)
+    assert d.ask("drag", width=300)["width"] == WIDTH_LEAST, "the least width is gone after the measure"
+
+
+def case_the_menu_and_the_panel_say_the_page_rows(d, fx, base):
+    """The rows the app would draw for its menu and its panel are the rows the page sent, line for line, and the same twice."""
+    import app_snapshot
+    sent = [m["menu"] for m in d.bridge() if "menu" in m]
+    assert sent, "the page sent no menu"
+    rows = d.ask("rows")["rows"]
+    assert rows == d.ask("rows")["rows"], "two readings of the rows differ"
+    left = app_snapshot.differences(app_snapshot.normalise(rows, fx.ws), app_snapshot.page_rows(sent[-1]), "fixture")
+    assert not left, "the rows differ from the page's: %r" % (left[:3],)
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -533,7 +619,9 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a saved action builds at once", case_a_saved_action_builds_at_once),
          ("a reply that is not saved builds with the check", case_a_reply_that_is_not_saved_builds_with_the_check),
          ("an older action script still asks for the page", case_an_older_action_script_still_asks_for_the_page),
-         ("a clock set back does not pass over new pages", case_a_clock_set_back_does_not_pass_over_new_pages)]
+         ("a clock set back does not pass over new pages", case_a_clock_set_back_does_not_pass_over_new_pages),
+         ("the window has a smallest width", case_the_window_has_a_smallest_width),
+         ("the menu and the panel say the page's rows", case_the_menu_and_the_panel_say_the_page_rows)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):
@@ -544,6 +632,19 @@ def wait_for_builds(fx: Fixture, seconds=120):
         if subprocess.run(["pgrep", "-f", str(fx.ws / "System" / "status" / "status.py")], capture_output=True).returncode != 0:
             return
         time.sleep(0.5)
+
+
+def take_width_shots(d, out: Path):
+    """The Todo tab at the window's least width and at 1280, light and dark, as the app draws it."""
+    out.mkdir(parents=True, exist_ok=True)
+    add_long_rows(d)                      # the long lines the width was measured with
+    for width in (WIDTH_LEAST, 1280):
+        for dark in (False, True):
+            d.ask("size", width=width, height=800, dark=dark)
+            time.sleep(1.5)
+            path = out / ("todo-%d-%s.png" % (width, "dark" if dark else "light"))
+            assert d.ask("snapshot", path=str(path)).get("ok"), "no snapshot of the window"
+            print("shot  %s" % path)
 
 
 def take_shots(d, fx, base, out: Path):
@@ -618,6 +719,7 @@ def main(argv=None) -> int:
     ap.add_argument("--only", action="append", default=[], metavar="WORD", help="run the cases whose name has this word (repeatable)")
     ap.add_argument("--list", action="store_true", help="name the cases and stop")
     ap.add_argument("--shots", metavar="DIR", help="take the four pictures of the waiting subtitle into DIR, and run no case")
+    ap.add_argument("--width-shots", metavar="DIR", help="take the Todo tab at the least width and at 1280, light and dark, into DIR, and run no case")
     ap.add_argument("--front", action="store_true", help="run with a window of another app in front, and fail if a case takes the front or the keys from it")
     ap.add_argument("--keep", action="store_true", help="leave the fixture and the app where they are, and say where")
     args = ap.parse_args(argv)
@@ -642,6 +744,13 @@ def main(argv=None) -> int:
             d = Drive(app, fx, base / "app-shots.log")
             try:
                 take_shots(d, fx, original, Path(args.shots))
+            finally:
+                d.close()
+            return 0
+        if args.width_shots:
+            d = Drive(app, fx, base / "app-width-shots.log")
+            try:
+                take_width_shots(d, Path(args.width_shots))
             finally:
                 d.close()
             return 0

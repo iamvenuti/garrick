@@ -20,6 +20,7 @@ AppOpen.swift
 AppPage.swift
 AppPanel.swift
 AppPreferences.swift
+AppSnapshot.swift
 AppWaiting.swift
 AppWebView.swift
 StatusApp.swift

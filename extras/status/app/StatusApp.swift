@@ -10,6 +10,10 @@ import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
+// The narrowest the window goes, in points: the width where no Todo row wraps more than it does at 1280 (tools/app_check.py
+// measures it, and its case holds this number to the measure).
+let windowWidthLeast: CGFloat = 930
+
 final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation, NSTextViewDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 	var window: NSWindow!
 	var web: WKWebView!
@@ -174,6 +178,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		                  backing: .buffered, defer: false)
 		window.title = "Garrick"
 		window.contentView = web
+		window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)   // no narrower than where the Todo rows stop wrapping
 		window.isReleasedWhenClosed = false   // closed into the menu bar, it opens again
 		window.delegate = self
 		window.acceptsMouseMovedEvents = true   // so the panel's edge is felt with this window in front too

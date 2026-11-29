@@ -187,6 +187,10 @@ for _key in ("extras/status/page_action.py", "template/System/tools/operations.p
 # reload-0860: the app cases, and the switch the app takes for them.
 for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tests/test_app_check.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# gates-0880: the snapshot of the app's menu and panel, and the window's least width.
+for _key in ("tools/app_snapshot.py", "tools/app_check.py", "tests/test_app_snapshot.py", "extras/status/app/AppSnapshot.swift",
+             "extras/status/app/AppDrive.swift", "extras/status/app/StatusApp.swift"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_snapshot"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]
@@ -208,6 +212,8 @@ for _name in _APP_FILES + ["sources.txt"]:
     _key = "extras/status/app/" + _name
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + [m for m in _APP_MODS if m not in TOUCH_MAP.get(_key, [])]
 TOUCH_MAP["tests/app_source.py"] = list(_APP_MODS)
+for _name in _APP_FILES + ["sources.txt"]:        # gates-0880: the snapshot test reads the files that draw the rows and their words
+    TOUCH_MAP["extras/status/app/" + _name] = TOUCH_MAP.get("extras/status/app/" + _name, []) + ["test_app_snapshot"]
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

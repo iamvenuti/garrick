@@ -176,9 +176,10 @@ class CmuxCase(unittest.TestCase):
         for name in cx.AGENTS:
             write(self.agents / name, "#!/bin/sh\n")
             (self.agents / name).chmod(0o755)
-        self.claude_sessions = self.tmp / "claude-sessions"
-        self.claude_sessions.mkdir()
-        env = {"GARRICK_CLAUDE_SESSIONS": str(self.claude_sessions), "PATH": str(self.agents) + os.pathsep + os.environ.get("PATH", ""), "GARRICK_CMUX": str(fake), "FAKE_CMUX_STATE": str(self.state_file), "FAKE_CMUX_LOG": str(self.log),
+        # Claude Code's own record of each process, in a fixture home: desk run as a subprocess reads it there too.
+        self.claude_sessions = self.tmp / "home" / ".claude" / "sessions"
+        self.claude_sessions.mkdir(parents=True)
+        env = {"HOME": str(self.tmp / "home"), "PATH": str(self.agents) + os.pathsep + os.environ.get("PATH", ""), "GARRICK_CMUX": str(fake), "FAKE_CMUX_STATE": str(self.state_file), "FAKE_CMUX_LOG": str(self.log),
                "GARRICK_JOBS_DIR": str(self.tmp / "jobs"), "GARRICK_WORKSPACE": str(self.ws)}
         for gone in ("CMUX_SOCKET_PASSWORD", "GARRICK_CMUX_PASSWORD_FILE", "GARRICK_DESK_CONFIG"):
             env[gone] = ""
@@ -1309,18 +1310,54 @@ class HandOverTest(CmuxCase):
         self.assertEqual([], [c for c in self.calls() if c["argv"][0] in ("send", "send-key")
                               or c["argv"][1:2] == ["terminal.paste"]])
 
-    def test_the_size_is_the_request_as_cmuxlib_sends_it(self):
+    def test_the_size_is_the_worst_case_of_the_request_as_cmuxlib_sends_it(self):
         tab = {"surface": "a-surface", "workspace": "ws-work"}
-        _, params, size = cx.paste_request(tab, "x")
-        sent = len(json.dumps({"method": cx.PASTE_METHOD, "params": params}, ensure_ascii=False, separators=(",", ":")).encode())
-        self.assertEqual(sent + cx.ENVELOPE, size)
-        edge = cx.REQUEST_LIMIT - cx.paste_request(tab, "")[2]
-        self.assertEqual(cx.REQUEST_LIMIT, cx.paste_request(tab, "x" * edge)[2])     # at the limit: taken
-        self.assertEqual(cx.REQUEST_LIMIT + 1, cx.paste_request(tab, "x" * (edge + 1))[2])
+        method, params, size = cx.paste_request(tab, "x")
+        body = json.dumps({"method": method, "params": params}, ensure_ascii=False, separators=(",", ":"))
+        # Worked out here by hand, not by cmuxlib's own function: one byte for ASCII, two for a slash, six for each
+        # UTF-16 unit of anything else, twelve outside the BMP.
+        by_hand = len(body) + body.count("/") + sum(5 for c in body if 127 < ord(c) < 0x10000) \
+            + sum(11 for c in body if ord(c) >= 0x10000)
+        self.assertEqual(by_hand + cx.ENVELOPE, size)
+        self.assertEqual(2 + 6 + 12, cx.worst_case_bytes("/\u00e9\U0001F600"))
+        # Just under and just over, for each kind of character: the first is taken, the next is refused.
         self.state({"sessions": [self.s]})
-        self.assertEqual(self.open("x" * edge)[0], 0)
-        self.log.unlink()
-        self.assertEqual(self.open("x" * (edge + 1))[0], 2)
+        for char, each in (("x", 1), ("/", 2), ("\u00e9", 6), ("\U0001F600", 12)):
+            room = cx.REQUEST_LIMIT - cx.paste_request(tab, "")[2]
+            fits = room // each
+            with self.subTest(char=ascii(char)):
+                self.assertLessEqual(cx.paste_request(tab, char * fits)[2], cx.REQUEST_LIMIT)
+                self.assertGreater(cx.paste_request(tab, char * (fits + 1))[2], cx.REQUEST_LIMIT)
+                if self.log.is_file():
+                    self.log.unlink()
+                self.assertEqual(self.open(char * fits)[0], 0)
+                self.log.unlink()
+                code, _, err = self.open(char * (fits + 1))
+                self.assertEqual((code, "too long" in err), (2, True))
+        self.assertEqual(cx.REQUEST_LIMIT, cx.paste_request(tab, "x" * (cx.REQUEST_LIMIT - cx.paste_request(tab, "")[2]))[2])
+
+    def test_a_prompt_of_slashes_is_counted_as_cmux_may_escape_it(self):
+        # cmux may write each slash as a backslash and a slash: two bytes. A prompt that fits only if slashes are
+        # one byte is refused (X3). Text with no slash is measured as before.
+        tab = {"surface": "a-surface", "workspace": "ws-work"}
+        edge = cx.REQUEST_LIMIT - cx.paste_request(tab, "")[2]
+        self.assertGreater(cx.paste_request(tab, "/" * edge)[2], cx.REQUEST_LIMIT)
+        self.assertEqual(cx.paste_request(tab, "x" * edge)[2] + edge, cx.paste_request(tab, "/" * edge)[2])
+        self.state({"sessions": [self.s]})
+        code, _, err = self.open("/" * (edge - 1))
+        self.assertEqual(code, 2)
+        self.assertIn("too long", err)
+        self.assertEqual([], self.pasted())
+        self.assertEqual(self.open("/" * (edge // 2 - 8))[0], 0)       # about half as many slashes fit
+
+    def test_text_that_is_not_utf8_is_refused_with_nothing_sent(self):
+        self.state({"sessions": [self.s]})
+        for text in ("fine \udcff here", "\ud800"):
+            with self.subTest(text=ascii(text)):
+                code, _, err = self.open(text)
+                self.assertEqual(code, 2)
+                self.assertIn("control character", err)
+                self.assertNotIn("Traceback", err)
         self.assertEqual([], self.pasted())
 
     def test_a_control_character_or_an_empty_prompt_is_refused(self):
@@ -1401,6 +1438,10 @@ class HandOverTest(CmuxCase):
         self.assertEqual(code, 2)
         self.assertIn("nothing was sent", err)
         self.assertEqual([], self.pasted())
+
+    def test_the_sessions_folder_has_no_switch_for_tests_in_shipped_code(self):
+        self.assertNotIn("GARRICK_CLAUDE_SESSIONS", (EXTRA / "cmuxlib.py").read_text(encoding="utf-8"))
+        self.assertEqual(Path.home() / ".claude" / "sessions", Path(os.path.expanduser("~")) / ".claude" / "sessions")
 
     def test_nothing_here_runs_the_installed_cmux(self):
         self.state({"sessions": [self.s]})

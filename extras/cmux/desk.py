@@ -635,6 +635,10 @@ def prompt_text(text: str) -> str:
     text = text.replace("\r\n", "\n")
     if not text.strip():
         raise DeskError("there is no prompt to send; nothing was sent")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:        # a byte that is not text, such as a lone surrogate from the command line
+        raise DeskError("that prompt holds a control character, which a tab would read as a key; nothing was sent")
     if PROMPT_CONTROL.search(text):
         raise DeskError("that prompt holds a control character, which a tab would read as a key; nothing was sent")
     return text

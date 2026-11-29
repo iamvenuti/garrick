@@ -241,9 +241,21 @@ class TheWindowHasASmallestWidth(unittest.TestCase):
         users = [n for n in app_source.names() if "windowWidthLeast" in (APP / n).read_text(encoding="utf-8")]
         self.assertEqual(["StatusApp.swift"], sorted(users))
 
-    def test_the_least_width_is_under_the_pages_narrow_layout_no_more(self):
-        self.assertGreater(self.CHECK.WIDTH_LEAST, 820)            # the page's own narrow layout begins at 820 points
-        self.assertLess(self.CHECK.WIDTH_LEAST, 1000)
+    def test_the_least_width_leaves_room_for_half_a_laptop_screen(self):
+        self.assertLessEqual(self.CHECK.WIDTH_LEAST, 640)         # half of a 1280 point screen
+        self.assertEqual(0, self.CHECK.WIDTH_LEAST % 10)
+
+    def test_the_case_says_what_the_drag_proves_and_what_it_does_not(self):
+        doc = self.CHECK.case_the_window_has_a_smallest_width.__doc__
+        self.assertIn("What the drag step proves", doc)
+        self.assertIn("does not prove", doc)
+        self.assertIn("AppKit", doc)
+
+    def test_the_measure_counts_a_cut_and_a_sideways_scroll_and_not_wrapped_text(self):
+        rows = self.CHECK.TODO_ROWS
+        self.assertIn("scrollWidth>W", rows)
+        self.assertIn("b.right>W", rows)
+        self.assertNotIn("lineHeight", rows)
 
     def test_the_cases_for_it_are_listed_and_the_old_seventeen_are_still_there(self):
         names = [n for n, _ in self.CHECK.CASES]

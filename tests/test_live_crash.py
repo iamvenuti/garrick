@@ -106,7 +106,18 @@ class TestCrash(Case):
         h = self.start()
         h.kill()                                                  # before it has answered, or while it does
         self.assertNotEqual(0, h.proc.returncode)
-        self.assertTrue(h.rest in (b"", h.rest))
+        h.get(pred=lambda m: m["type"] == "closed")
+        # What the killed start left on the pipe is whole lines, a hello first, and at most a cut line the app drops.
+        self.assertTrue(all(m["type"] in ("hello", "doc") for m in h.messages))
+        if h.messages:
+            self.assertEqual("hello", h.messages[0]["type"])
+        self.assertNotIn(b"\n", h.rest)
+        if h.rest:
+            with self.assertRaises(ValueError):
+                json.loads(h.rest.decode("utf-8", "replace"))
+        held = live.Held()
+        self.app_side(held, h)
+        self.assertLessEqual(len(held.docs), 4)
         again = self.start()
         docs = again.first_docs()
         held = live.Held()

@@ -268,6 +268,11 @@ for _key in ("extras/status/page_action.py", "tests/test_commit_new_lock.py"):
 # core-0860 (S6): the App's receipts hold the whole commit id; undo takes an id, not a name.
 for _key in ("extras/status/page_action.py", "template/System/tools/scaffold.py", "tests/test_receipt_ids.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_receipt_ids"]
+# readers-0870 (D1, #650): the menu's and the Todo tab's readers in the core, held to the page's own facts.
+for _key in ("template/System/tools/view_menu.py", "template/System/tools/view_todo.py", "template/System/tools/view.py",
+             "extras/status/status.py", "tests/contract_fixtures.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_menu", "test_contract_todo"]
+TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 
 
 def touched(files, names=None):

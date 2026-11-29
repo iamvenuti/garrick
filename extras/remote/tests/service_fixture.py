@@ -56,8 +56,8 @@ class Memory:
 class Served:
     """Build the service for the fixture workspace and run it on a socket this test bound to port 0."""
 
-    def __init__(self, case: "ServiceCase", tools=None, fetch=None, port: int = 0):
-        self.case, self.tools, self.fetch = case, tools, fetch
+    def __init__(self, case: "ServiceCase", tools=None, fetch=None, port: int = 0, clock=None):
+        self.case, self.tools, self.fetch, self.clock = case, tools, fetch, clock
         self.sock = socket.socket()
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(("127.0.0.1", port))
@@ -71,7 +71,8 @@ class Served:
         case = self.case
         case.state.set_address(self.url, "own")
         case.state.set_status("on")
-        self.built = mod("service").build(case.ws, fetch=self.fetch, tools=self.tools)
+        more = {"clock": self.clock} if self.clock else {}
+        self.built = mod("service").build(case.ws, fetch=self.fetch, tools=self.tools, **more)
         config = uvicorn.Config(self.built.app, log_level="warning", access_log=False, proxy_headers=False, lifespan="on")
         self.server = uvicorn.Server(config)
         self.thread = threading.Thread(target=lambda: asyncio.run(self.server.serve(sockets=[self.sock])), daemon=True)
@@ -122,7 +123,7 @@ def sign_in_by_hand(base: str, ws, act, scope="read", writes=False, client_name=
 
     async def callback():
         q = parse_qs(urlsplit(result["location"]).query)
-        return AuthorizationCodeResult(code=q["code"][0], state=(q.get("state") or [None])[0])
+        return AuthorizationCodeResult(code=q["code"][0], state=(q.get("state") or [None])[0], iss=(q.get("iss") or [None])[0])    # as the browser's callback hands it over (RFC 9207)
 
     return redirect, callback, result
 
@@ -139,8 +140,8 @@ def sdk_client(served: "Served", ws, act, storage: Memory, writes=False, mode="l
 
 
 class ServiceCase(RemoteCase):
-    def serve(self, tools=None, fetch=None, port: int = 0) -> Served:
-        return Served(self, tools, fetch, port)
+    def serve(self, tools=None, fetch=None, port: int = 0, clock=None) -> Served:
+        return Served(self, tools, fetch, port, clock)
 
 
 class Raw:
@@ -169,7 +170,7 @@ class Raw:
              "resource": resource or self.served.mcp_url}
         return self.http.get("/authorize", params=q)
 
-    def consent(self, authorize_response, code=None, read=True, write=False):
+    def consent(self, authorize_response, code=None, read=True, write=False, reader=False):
         page = authorize_response.headers["location"]
         pid = parse_qs(urlsplit(page).query)["p"][0]
         if code is None:
@@ -179,6 +180,8 @@ class Raw:
             data["read"] = "1"
         if write:
             data["write"] = "1"
+        if reader:
+            data["reader"] = "1"
         return self.http.post("/consent", data=data)
 
     def token(self, code=None, **over):
@@ -192,11 +195,11 @@ class Raw:
         data.update(over)
         return self.http.post("/token", data=data)
 
-    def sign_in(self, write=False, scope="read write"):
+    def sign_in(self, write=False, scope="read write", reader=False):
         """The whole thing; returns the token response's JSON."""
         self.register()
         a = self.authorize(scope=scope)
-        c = self.consent(a, write=write)
+        c = self.consent(a, write=write, reader=reader)
         code = parse_qs(urlsplit(c.headers["location"]).query)["code"][0]
         r = self.token(code)
         assert r.status_code == 200, r.text

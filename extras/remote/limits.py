@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import collections
 import sys
-from typing import Deque, Dict, Tuple
+import time
+from typing import Any, Callable, Deque, Dict, Optional, Tuple
 
 sys.dont_write_bytecode = True
 
@@ -71,3 +72,76 @@ def routes() -> Dict[str, Limiter]:
         "/authorize": Limiter(soft=20, hard=60, window=60, shared_hard=300),
         "/revoke": Limiter(soft=20, hard=60, window=60, shared_hard=300),
     }
+
+
+# The tool endpoint (#736). The sign-in routes above count callers; these count connections, because a valid token reads as fast as the Mac
+# answers. Each is a number the owner may change at the Mac (`state.limits()`); the defaults are far above what a voice session reaches.
+CALLS_PER_MINUTE = 60            # tool calls of one connection in a minute
+RECORDS_PER_DAY = 500            # records one connection reads in a day: one for each `read` and each `thread_state`
+BODY_KB = 128                    # the most a request to the tool endpoint may carry, in kilobytes
+BOUNDS = {"calls_per_minute": (5, 600), "records_per_day": (20, 20000), "body_kb": (16, 1024)}
+DEFAULTS = {"calls_per_minute": CALLS_PER_MINUTE, "records_per_day": RECORDS_PER_DAY, "body_kb": BODY_KB}
+MINUTE, DAY = 60.0, 86400.0
+CALLS_SAY = "That is more requests than this connection may make in a minute. Wait a minute, then ask again."
+RECORDS_SAY = ("This connection has read as many records as it may in one day. Ask again later, "
+               "or ask the owner to raise the limit at the Mac.")
+READ_TOOLS = ("read", "thread_state", "search", "owed")      # each call counts as one record (a search or an owed call may answer many: X1)
+
+
+def clean_limits(given: Any) -> Dict[str, int]:
+    """The three limits, each an int inside its bounds; one that is missing, not a number or out of bounds is the default."""
+    given = given if isinstance(given, dict) else {}
+    out = {}
+    for key, (low, high) in BOUNDS.items():
+        value = given.get(key)
+        ok = isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+        out[key] = value if ok else DEFAULTS[key]
+    return out
+
+
+class Budget:
+    """How many tool calls a minute and how many records a day each connection may use. A refusal gives the sentence to say aloud, and the
+    seconds until the window has room. A window is a sliding one over the connection's own times, so many small requests count as many.
+    Memory is bounded: the table drops the connections that have been quiet longest. `limits()` is read at each call, so the owner's
+    change takes effect at the next one; `clock` is the test's."""
+
+    def __init__(self, limits: Callable[[], Dict[str, int]] = lambda: dict(DEFAULTS), clock: Callable[[], float] = time.time):
+        self.limits, self.clock = limits, clock
+        self.calls: "collections.OrderedDict[str, Deque[float]]" = collections.OrderedDict()
+        self.reads: "collections.OrderedDict[str, Deque[float]]" = collections.OrderedDict()
+
+    @staticmethod
+    def _window(table, key: str, now: float, span: float) -> Deque[float]:
+        q = table.pop(key, None)
+        if q is None:
+            q = collections.deque()
+        while q and q[0] <= now - span:
+            q.popleft()
+        table[key] = q
+        while len(table) > MAX_CALLERS:
+            table.popitem(last=False)
+        return q
+
+    def call(self, grant: str) -> Optional[Tuple[str, str, int]]:
+        """Count one tool call. None when it may go on; else (code, sentence, seconds to wait)."""
+        now, most = self.clock(), clean_limits(self.limits())["calls_per_minute"]
+        q = self._window(self.calls, grant, now, MINUTE)
+        if len(q) >= most:
+            return "slow_down", CALLS_SAY, max(1, int(q[0] + MINUTE - now) + 1)
+        q.append(now)
+        return None
+
+    def reading(self, grant: str) -> Optional[Tuple[str, str, int]]:
+        """Count one record against the day, now, or refuse: reads that arrive together cannot all pass a check made before any is counted
+        (X2). `give_back` takes the entry back when the call did not answer."""
+        now, most = self.clock(), clean_limits(self.limits())["records_per_day"]
+        q = self._window(self.reads, grant, now, DAY)
+        if len(q) >= most:
+            return "daily_limit", RECORDS_SAY, max(1, int(q[0] + DAY - now) + 1)
+        q.append(now)
+        return None
+
+    def give_back(self, grant: str) -> None:
+        q = self.reads.get(grant)
+        if q:
+            q.pop()

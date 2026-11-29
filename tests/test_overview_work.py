@@ -264,7 +264,7 @@ class OverviewWork(unittest.TestCase):
         for line in ("work line one", "house line about the boiler", "house line about the roof"):
             self.assertIn(line, threads)                                # nothing the Threads card does not show
 
-    def test_the_way_to_open_is_the_threads_cards_data_and_a_browser_gets_a_phrase_to_copy(self):
+    def test_the_way_to_open_is_the_threads_cards_data(self):
         html = self.page()
         card = self.card(html)
         data = [json.loads(htmllib.unescape(d)) for d in re.findall(r'class="yopen apponly" data-card="([^"]+)"', card)]
@@ -274,7 +274,7 @@ class OverviewWork(unittest.TestCase):
             self.assertEqual("thread", o["kl"])
             self.assertIn(htmllib.escape(json.dumps(o, separators=(",", ":"), ensure_ascii=False), quote=True), threads)   # the same card
         self.assertNotIn("data-act=", card)
-        self.assertIn('data-copy="Where am I on Acme Review?"', card)           # no host: the phrase is copied
+        self.assertNotIn("data-copy", card)                                      # no copy-only twin (#654)
         self.assertIn("apponly", card)
 
     def test_a_thread_with_no_next_action_says_so_and_a_name_cannot_break_the_markup(self):
@@ -303,7 +303,8 @@ class OverviewWork(unittest.TestCase):
         names = [w["name"] for w in status.works(self.root, T, dt.date(2026, 3, 3))]
         html = status.work_list_card(status.works(self.root, T, dt.date(2026, 3, 3)), dt.date(2026, 3, 3))
         for n in names:
-            self.assertIn(htmllib.escape(n), html)
+            for part in n.split(", "):                       # the name is drawn in lines: the project, then the thread
+                self.assertIn(htmllib.escape(part), html)
 
 
 

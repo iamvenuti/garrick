@@ -24,10 +24,11 @@ sys.dont_write_bytecode = True
 import test_layout as tl  # noqa: E402  (its cases are not imported: they would run twice)
 from fixtures import write  # noqa: E402
 from test_ask import FakeSession, ask  # noqa: E402
+import app_source
 
 REPO = tl.REPO
 STATUS_SRC = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-SWIFT_SRC = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+SWIFT_SRC = app_source.read(REPO / "extras" / "status" / "app")
 status, pa = tl.status, tl.pa
 
 

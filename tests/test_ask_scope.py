@@ -31,6 +31,7 @@ sys.dont_write_bytecode = True
 import test_ask as base  # noqa: E402
 from fixtures import CONTEXT, meeting_page, project_hub, thread_note, write  # noqa: E402
 from test_page_action import git  # noqa: E402
+import app_source
 
 ask = base.ask
 REPO = base.REPO
@@ -1832,7 +1833,7 @@ class TestTheWindowCites(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        cls.swift = app_source.read(REPO / "extras" / "status" / "app")
 
     body = base.TestTheAppKeepsIt.body
 

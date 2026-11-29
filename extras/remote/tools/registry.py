@@ -1,21 +1,23 @@
 """registry.py: adds the tools to the MCP server.
 
 This is the one module of the tools that imports the SDK. It runs in the extra's runtime only. A tool takes the
-SDK's Context, hands it to `session_for` for the grant's Session, checks the handle if the request carries one,
+SDK's Context, hands it to `session_for` for the grant's Session, checks the handle (every tool but `places` needs one, #735),
 runs the work off the event loop, and answers with a dict that holds a fresh handle. A refusal is a dict with an
-`error` code and a plain `say`; it carries no handle.
+`error` code and a plain `say`, or the words of a place that is not there; it carries no handle, and it is sent as a
+tool result with `isError: true` (#738), so that a client can tell a refusal from an answer without reading words.
 
 The read tools carry the read-only annotation, so that a client can let them run without a prompt and treat them
 apart from the writes. The write tools are separate tools (prepare, execute, status), never marked read-only.
 """
 
+import json
 import logging
 import sys
 import time
 
 import anyio
 from mcp.server.mcpserver import Context
-from mcp_types import ToolAnnotations
+from mcp_types import CallToolResult, TextContent, ToolAnnotations
 
 from . import common, manifest, reads
 
@@ -28,11 +30,19 @@ WRITE_EXECUTE = ToolAnnotations(read_only_hint=False, destructive_hint=False, id
 WRITE_STATUS = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 
+def sent(result):
+    """The result as the client gets it: an answer as it is, a refusal as a tool result that says it is an error. The words are in the
+    text block, as the SDK's own conversion of a dict gives them."""
+    if not common.is_refusal(result):
+        return result
+    return CallToolResult(content=[TextContent(type="text", text=json.dumps(result, indent=2, ensure_ascii=False))], is_error=True)
+
+
 class Runner:
     """What every tool does around its own work: the grant, the handle, the thread, the log line."""
 
-    def __init__(self, session_for):
-        self.session_for = session_for
+    def __init__(self, session_for, on_read=None):
+        self.session_for, self.on_read = session_for, on_read           # `on_read(grant, tool, zone, record, ms)`: the service's log of a read (#736)
 
     async def run(self, ctx, name, handle, work, with_handle=True):
         started = time.monotonic()
@@ -41,30 +51,35 @@ class Runner:
             try:
                 session = self.session_for(ctx)
             except Exception:
-                return common.refusal("not_signed_in", "This connection is not signed in. Add the connector again.")
+                return sent(common.refusal("not_signed_in", "This connection is not signed in. Add the connector again."))
             grant = str(getattr(session, "grant_id", ""))
-            bad = common.check_handle(session, handle)
+            bad = common.check_handle(session, handle, required=name != "places")
             if bad is not None:
-                return bad
+                return sent(bad)
+            if name in common.WRITE_TOOLS and getattr(session, "kind", "") == "reader":
+                return sent(common.refusal("read_only", common.READ_ONLY_SAY))
             try:
                 result = await anyio.to_thread.run_sync(work, session)
             except Exception:
                 outcome = "failed"
-                return common.refusal("failed", "That did not work.")
-            if isinstance(result, dict) and "error" not in result:
+                return sent(common.refusal("failed", "That did not work."))
+            if isinstance(result, dict) and not common.is_refusal(result):
                 outcome = "ok"
+                if self.on_read and isinstance(result, common.Seen):
+                    for zone, record in result.reads:        # one line for each zone asked (the id, for a read); never the text
+                        self.on_read(grant, name, zone, record, int((time.monotonic() - started) * 1000))
                 if with_handle:
                     result = dict(result, handle=session.new_handle())
-            return result
+            return sent(result)
         finally:
             LOG.info("tool=%s grant=%s outcome=%s ms=%d", name, grant, outcome, int((time.monotonic() - started) * 1000))
 
 
-def register(server, session_for):
+def register(server, session_for, on_read=None):
     """Add the five read tools and the write tools to `server`; the tool list is the manifest's served rows."""
     data = manifest.load()
     served = set(manifest.served_tools(data))
-    run = Runner(session_for).run
+    run = Runner(session_for, on_read).run
     state = {"names": []}
 
     def add(name, annotations, description):

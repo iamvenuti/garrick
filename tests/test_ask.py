@@ -27,6 +27,7 @@ sys.dont_write_bytecode = True
 
 from fixtures import thread_note, write  # noqa: E402
 from test_page_action import ActionCase, git  # noqa: E402
+import app_source
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "extras" / "status" / "ask.py"
@@ -387,7 +388,7 @@ class TestAskingAgain(AskCase):
         ops = pa.ops_lib()
         self.assertGreaterEqual(ask.ASK_WAIT, 2 * ask.TURN_TIMEOUT + pa.COMMIT_TIMEOUT + pa.GIT_TIMEOUT)
         self.assertEqual((ops.ASK_WAIT, ops.TURN_TIMEOUT), (ask.ASK_WAIT, ask.TURN_TIMEOUT))   # the clock's, #137
-        swift = (Path(ask.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(Path(ask.__file__).parent / "app")
         app = float(re.search(r"let askWait = ([\d.]+)", swift).group(1))
         self.assertGreaterEqual(app, ask.ASK_WAIT)                  # ask.py's own message comes first
         self.assertGreaterEqual(ops.LOOKBACK, app)                  # and the retry it invites is recognised
@@ -1349,7 +1350,7 @@ class TestTheAppKeepsIt(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        cls.swift = app_source.read(REPO / "extras" / "status" / "app")
 
     def body(self, signature):
         import re
@@ -1400,7 +1401,7 @@ class TestTheAskWindow(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        cls.swift = app_source.read(REPO / "extras" / "status" / "app")
 
     body = TestTheAppKeepsIt.body
 
@@ -1687,7 +1688,7 @@ class TestFlag(unittest.TestCase):
             self.assertFalse(ask.flag_on(ws))
 
     def test_the_app_reads_the_same_switch(self):
-        swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(REPO / "extras" / "status" / "app")
         body = swift[swift.index("func askOn()"):]
         body = body[:body.index("\n}\n")]
         self.assertIn("garrick-settings.json", swift[swift.index("let settingsFile"):][:200])
@@ -1710,7 +1711,7 @@ class TestTheZoneSelector(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        cls.swift = app_source.read(REPO / "extras" / "status" / "app")
 
     body = TestTheAppKeepsIt.body
 
@@ -1784,7 +1785,7 @@ class TestInlineMarkdownInClaims(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        cls.swift = app_source.read(REPO / "extras" / "status" / "app")
 
     def test_the_brief_says_the_window_shows_one_line_per_claim(self):
         brief = (REPO / "extras" / "status" / "ask-brief.md").read_text(encoding="utf-8")

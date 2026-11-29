@@ -222,6 +222,11 @@ ADD_DRAFT = ("(function(){var t=document.createElement('textarea');t.id='case-dr
 DRAFT = "(function(){var f=document.getElementById('case-draft');return f.value+'|'+f.selectionStart})()"
 CLEAR_DRAFT = "(function(){var f=document.getElementById('case-draft');f.value='';f.dispatchEvent(new Event('input',{bubbles:true}));f.blur()})()"
 MARK = "document.body.getAttribute('data-check')||''"
+# The cases never bring the scratch app forward (what a person is working in keeps the keyboard), so the web view is never
+# the window that has the keys, and document.hasFocus() answers false. A field's hold depends on that answer (the page's BUSY_JS),
+# so a case that needs "the keys" gives the page the answer a web view with the keys would give, and one that needs them gone, the other.
+HAS_KEYS = "document.hasFocus=function(){return true};0"
+NO_KEYS = "document.hasFocus=function(){return false};0"
 
 
 def generation_of(base: str) -> int:
@@ -365,11 +370,10 @@ def case_a_saved_setting_does_not_hold_the_page(d, fx, base):
 
 def case_a_search_typed_and_cleared_or_left_does_not_hold_the_page(d, fx, base):
     """A search box has the page's hold only while it has the keys and text in it: cleared, or left, it lets go."""
-    d.ask("focus")
-    d.wait(lambda: d.js("document.hasFocus()") is True, 5, "the window to have the keys")
+    d.ask("focus")                                   # the web view first responder inside the scratch app; the app stays where it is
+    d.js(HAS_KEYS)
     typed = d.js(TYPE)
     assert typed == "harbour deal|12|true", "the search box did not take the text: %r" % typed
-    assert d.js("document.hasFocus()") is True, "the window lost the keys (another app took them): the rule needs them"
     before = d.loads()
     settle_page(d, fx, base, "b")
     time.sleep(SETTLE)
@@ -378,11 +382,21 @@ def case_a_search_typed_and_cleared_or_left_does_not_hold_the_page(d, fx, base):
     d.js(CLEAR)
     d.wait(lambda: d.js(MARK) == "b", 8, "the newer page, once the box was empty")
     d.ask("focus")
+    d.js(HAS_KEYS)                                   # the new page is a new document: it is told again
     d.js(TYPE)                                       # typed again on the new page, and now left without clearing
     d.js("document.getElementById('tfind').blur();0")
     d.wait(lambda: d.state()["busy"] is False, 5, "the page to say it is idle")
     settle_page(d, fx, base, "c")
     d.wait(lambda: d.js(MARK) == "c", 8, "the newest page, once the box was left")
+    # And with the keys gone to another app, text in the search box is nothing to lose either.
+    d.ask("focus")
+    d.js(HAS_KEYS)
+    d.js(TYPE)
+    d.js(NO_KEYS)
+    d.js("document.dispatchEvent(new Event('focusout',{bubbles:true}));0")
+    d.wait(lambda: d.state()["busy"] is False, 5, "the page to say it is idle, with the keys gone")
+    settle_page(d, fx, base, "d")
+    d.wait(lambda: d.js(MARK) == "d", 8, "the newest page, with the keys gone")
 
 
 def case_a_refusal_only_says_how_to_see_the_newer_page(d, fx, base):
@@ -488,6 +502,21 @@ def case_nothing_to_lose_loads_as_before(d, fx, base):
     assert d.loads() == before + 1, "%d loads for one page" % (d.loads() - before)
 
 
+def case_a_clock_set_back_does_not_pass_over_new_pages(d, fx, base):
+    """The window keeps the generation of the page on show. One more than a day past the clock (the clock was set back since)
+    is not one a build here made: the next page loads. One within the day still holds an older page back (V2)."""
+    now_ns = time.time_ns()
+    d.ask("shown", generation=str(now_ns + 3 * 86400 * 10 ** 9))
+    before = d.loads()
+    settle_page(d, fx, base, "b", now_ns)
+    d.wait(lambda: d.js(MARK) == "b", 8, "the next build's page, with the clock three days behind the window's generation")
+    assert d.loads() == before + 1, "%d loads for one page" % (d.loads() - before)
+    d.ask("shown", generation=str(now_ns + 3600 * 10 ** 9))
+    settle_page(d, fx, base, "c", now_ns - 10 ** 9)
+    time.sleep(SETTLE)
+    assert d.js(MARK) == "b" and d.loads() == before + 1, "an older page replaced a newer one within the day: %r" % d.js(MARK)
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -503,7 +532,8 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("nothing to lose loads as before", case_nothing_to_lose_loads_as_before),
          ("a saved action builds at once", case_a_saved_action_builds_at_once),
          ("a reply that is not saved builds with the check", case_a_reply_that_is_not_saved_builds_with_the_check),
-         ("an older action script still asks for the page", case_an_older_action_script_still_asks_for_the_page)]
+         ("an older action script still asks for the page", case_an_older_action_script_still_asks_for_the_page),
+         ("a clock set back does not pass over new pages", case_a_clock_set_back_does_not_pass_over_new_pages)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):
@@ -520,7 +550,7 @@ def take_shots(d, fx, base, out: Path):
     """The window while a newer page waits, as the app draws it, light and dark, narrow and wide. The app draws its own
     window into the file: no screen is read and no permission is asked."""
     out.mkdir(parents=True, exist_ok=True)
-    d.js(TYPE)
+    d.js(ADD_DRAFT)                       # text in a field the page holds a draft in: a search box no longer counts as one to lose
     settle_page(d, fx, base, "b")
     time.sleep(SETTLE)
     assert WAITING in d.state()["subtitle"], "the window did not say a page is waiting"
@@ -533,11 +563,62 @@ def take_shots(d, fx, base, out: Path):
             print("shot  %s" % path)
 
 
+# A window of another app, to stand in front while the cases run: a few lines of AppKit, compiled into the run's own folder, with no
+# Dock icon and nothing of a user's. It writes a file when it has become the active app and another when it has stopped being one, so
+# a case that took the keys, or the front, from "the app the person works in" shows.
+FRONT_SWIFT = """import AppKit
+let marks = CommandLine.arguments[1]
+final class Front: NSObject, NSApplicationDelegate {
+    func applicationDidBecomeActive(_ n: Notification) { FileManager.default.createFile(atPath: marks + "/active", contents: Data()) }
+    func applicationDidResignActive(_ n: Notification) { FileManager.default.createFile(atPath: marks + "/resigned", contents: Data()) }
+}
+let app = NSApplication.shared
+let front = Front()
+app.delegate = front
+app.setActivationPolicy(.accessory)
+let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 320, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+window.title = "Standing in front"
+window.makeKeyAndOrderFront(nil)
+app.activate(ignoringOtherApps: true)
+app.run()
+"""
+
+
+class FrontApp:
+    """The stand-in for another app, started before the cases and asked, at the end, whether it was ever put behind."""
+
+    def __init__(self, base: Path):
+        self.marks = base / "front-marks"
+        self.marks.mkdir()
+        src = base / "front.swift"
+        src.write_text(FRONT_SWIFT, encoding="utf-8")
+        exe = base / "front"
+        run(["xcrun", "swiftc", "-Onone", "-o", str(exe), str(src)], dict(os.environ))
+        self.proc = subprocess.Popen([str(exe), str(self.marks)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.time() + 15
+        while time.time() < end and not (self.marks / "active").exists():
+            time.sleep(0.2)
+        if not (self.marks / "active").exists():
+            self.stop()
+            raise Cannot("the stand-in app did not come to the front: no case can say what happens with another app in front.")
+
+    def still_in_front(self) -> bool:
+        return not (self.marks / "resigned").exists()
+
+    def stop(self):
+        self.proc.terminate()                    # the one process this tool started itself
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Run the app cases on a scratch app and a fixture workspace.")
     ap.add_argument("--only", action="append", default=[], metavar="WORD", help="run the cases whose name has this word (repeatable)")
     ap.add_argument("--list", action="store_true", help="name the cases and stop")
     ap.add_argument("--shots", metavar="DIR", help="take the four pictures of the waiting subtitle into DIR, and run no case")
+    ap.add_argument("--front", action="store_true", help="run with a window of another app in front, and fail if a case takes the front or the keys from it")
     ap.add_argument("--keep", action="store_true", help="leave the fixture and the app where they are, and say where")
     args = ap.parse_args(argv)
     if args.list:
@@ -550,6 +631,7 @@ def main(argv=None) -> int:
         return 2
     base = Path(tempfile.mkdtemp(prefix="garrick-app-check-"))
     failed = 0
+    front = None
     try:
         fx = Fixture(base)
         fx.install()
@@ -563,6 +645,8 @@ def main(argv=None) -> int:
             finally:
                 d.close()
             return 0
+        if args.front:
+            front = FrontApp(base)
         for n, (name, case) in enumerate(chosen):
             fx.put(original)
             d = None
@@ -577,12 +661,21 @@ def main(argv=None) -> int:
                 if d:
                     d.close()
                 wait_for_builds(fx)
+            if front and not front.still_in_front():
+                failed += 1
+                print("FAIL  %s: the app in front was put behind" % name)
+                front.stop()
+                front = None
+        if front:
+            print("front  the app in front was never put behind")
     except Cannot as e:
         print("app_check: %s" % e, file=sys.stderr)
         if os.environ.get("APP_CHECK_TRACE"):
             traceback.print_exc()
         return 2
     finally:
+        if front:
+            front.stop()
         if args.keep:
             print("kept: %s" % base)
         else:

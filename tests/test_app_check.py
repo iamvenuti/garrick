@@ -13,18 +13,25 @@ is shut in any other build, and that it opens no port and asks for no permission
 import importlib.util
 import plistlib
 import re
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+import app_source
+
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "tools" / "app_check.py"
-SWIFT = (ROOT / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+COMPARE = ROOT / "tools" / "app_compare.py"
+SWIFT = app_source.read(ROOT / "extras" / "status" / "app")
+APP_FILES = [n for n in app_source.names() if n != "GarrickShared.swift"]    # the app's own concerns, which hold the switch
 MAKE_APP = (ROOT / "extras" / "status" / "app" / "make-app.sh").read_text(encoding="utf-8")
 
 
-def load():
-    spec = importlib.util.spec_from_file_location("app_check", TOOL)
+def load(path=TOOL, name="app_check"):
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -129,8 +136,171 @@ class TheTestSwitchIsShutInEveryOtherBuild(unittest.TestCase):
     def test_the_switch_adds_nothing_to_the_launcher(self):
         # No launcher, plist key or login item passes --drive.
         for path in (ROOT / "extras" / "status").rglob("*"):
-            if path.suffix in (".py", ".sh", ".swift", ".plist") and path.name != "Garrick.swift":
+            if path.suffix in (".py", ".sh", ".swift", ".plist") and path.name not in APP_FILES:
                 self.assertNotIn("--drive", path.read_text(encoding="utf-8", errors="ignore"), str(path))
+
+
+class TheShotsReachTheWaitingScreen(unittest.TestCase):
+    """--shots holds the page with a draft, as the cases do, and not with the search box, which holds nothing now."""
+
+    def test_the_shots_type_into_the_draft_field(self):
+        mod = load()
+        import inspect
+        body = inspect.getsource(mod.take_shots)
+        self.assertIn("d.js(ADD_DRAFT)", body)
+        self.assertNotIn("d.js(TYPE)", body)
+        self.assertIn("waiting-%d-%s.png", body)                    # four pictures: two widths, light and dark
+        self.assertIn("for width in (390, 1280)", body)
+
+
+@unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
+class AClockSetBackDoesNotPassOverNewPages(unittest.TestCase):
+    """F1 (b): the generation the window keeps of the page on show is read by the same rule as one a page carries.
+    The rule itself is compiled and run; the app case (tools/app_check.py, 'a clock set back') holds it in the window."""
+
+    @classmethod
+    def setUpClass(cls):
+        page = app_source.read(ROOT / "extras" / "status" / "app", only="AppPage.swift")
+        start = page.index("func generationInRange(")
+        rule = page[start:page.index("\n}\n", start) + 3]
+        cls.tmp = Path(tempfile.mkdtemp())
+        (cls.tmp / "main.swift").write_text(
+            "import Foundation\n" + rule + "\n"
+            "let now = Date(timeIntervalSince1970: 1_800_000_000)\n"
+            "for a in CommandLine.arguments.dropFirst() { print(generationInRange(Int64(a)!, now: now).map { String($0) } ?? \"nil\") }\n",
+            encoding="utf-8")
+        built = subprocess.run(["xcrun", "swiftc", "-o", str(cls.tmp / "run"), str(cls.tmp / "main.swift")], capture_output=True, text=True)
+        assert built.returncode == 0, built.stderr
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def rule(self, *numbers):
+        done = subprocess.run([str(self.tmp / "run")] + [str(n) for n in numbers], capture_output=True, text=True)
+        return done.stdout.split()
+
+    def test_a_generation_more_than_a_day_past_the_clock_is_unreadable(self):
+        ns = 10 ** 9
+        now = 1_800_000_000 * ns
+        self.assertEqual(["nil", "nil"], self.rule(now + 86400 * ns + 10 ** 6, now + 3 * 86400 * ns))
+
+    def test_a_generation_within_the_day_is_read_as_it_is(self):
+        ns = 10 ** 9
+        now = 1_800_000_000 * ns
+        self.assertEqual([str(now - 5), str(now + 3600 * ns), str(now + 86400 * ns)], self.rule(now - 5, now + 3600 * ns, now + 86400 * ns))
+
+    def test_the_window_reads_the_one_it_keeps_by_that_rule(self):
+        page = app_source.read(ROOT / "extras" / "status" / "app", only="AppPage.swift")
+        self.assertIn("shownGeneration.flatMap({ generationInRange($0) })", page)
+        self.assertIn("return generationInRange(number)", page)
+
+
+class TheCasesNeverTakeTheKeys(unittest.TestCase):
+    """F1 (c): the cases send keys only to the scratch app's own web view. They never bring the app forward or make its
+    window the one that has the keys, so a Mac in use is left as it is. The real check is `app_check.py --front`."""
+
+    DRIVE = app_source.read(ROOT / "extras" / "status" / "app", only="AppDrive.swift")
+
+    def op(self, name):
+        start = self.DRIVE.index('case "%s":' % name)
+        return self.DRIVE[start:self.DRIVE.index("\t\tcase ", start + 10)]
+
+    def test_the_focus_step_gives_the_web_view_the_keys_inside_the_app_only(self):
+        focus = self.op("focus")
+        self.assertIn("window.makeFirstResponder(web)", focus)
+        for forbidden in ("NSApp.activate", "makeKeyAndOrderFront", "orderFront", "ignoringOtherApps"):
+            self.assertNotIn(forbidden, focus)
+
+    def test_no_step_of_the_drive_takes_the_front(self):
+        code = "\n".join(l.split("//")[0] for l in self.DRIVE.splitlines())
+        self.assertNotIn("NSApp.activate", code)
+        self.assertNotIn("makeKeyAndOrderFront", code)
+        self.assertNotIn("NSApp.unhide(nil)", code)
+        self.assertIn("unhideWithoutActivation", self.op("back"))
+
+    def test_the_search_case_does_not_ask_the_window_for_the_keys(self):
+        mod = load()
+        import inspect
+        body = inspect.getsource(mod.case_a_search_typed_and_cleared_or_left_does_not_hold_the_page)
+        self.assertNotIn('document.hasFocus()")', body)
+        self.assertIn("HAS_KEYS", body)
+        self.assertIn("NO_KEYS", body)
+
+    def test_a_run_with_another_app_in_front_is_offered_and_checks_it(self):
+        mod = load()
+        self.assertIn("--front", inspect_source(mod.main))
+        self.assertIn("applicationDidResignActive", mod.FRONT_SWIFT)
+        self.assertIn(".accessory", mod.FRONT_SWIFT)                    # no Dock icon, and nothing of a user's
+
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
+    def test_the_stand_in_app_compiles(self):
+        mod = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "front.swift").write_text(mod.FRONT_SWIFT, encoding="utf-8")
+            done = subprocess.run(["xcrun", "swiftc", "-typecheck", str(Path(tmp) / "front.swift")], capture_output=True, text=True)
+        self.assertEqual(0, done.returncode, done.stderr)
+
+    def test_there_are_seventeen_cases(self):
+        self.assertEqual(17, len(load().CASES))                          # 16 at 0.86.0, and the clock set back
+
+
+def inspect_source(fn):
+    import inspect
+    return inspect.getsource(fn)
+
+
+class TheComparisonOfTwoBuilds(unittest.TestCase):
+    """tools/app_compare.py: two outputs of --check are the same byte for byte or the first differing line is named.
+    The builds themselves need a compiler and are run by the gate (python3 tools/app_compare.py WORKSPACE ...)."""
+
+    def setUp(self):
+        self.mod = load(COMPARE, "app_compare")
+
+    OUT = "{title:'Garrick',host:true,stored:null}\nsaved menu: none\nmenu: 3 projects, 5 threads in 1 zone(s), under its field\nheard: []\npage errors: 0\n"
+
+    def test_the_same_output_has_no_difference(self):
+        self.assertIsNone(self.mod.first_difference(self.OUT, self.OUT))
+
+    def test_the_first_differing_line_is_named(self):
+        new = self.OUT.replace("3 projects", "2 projects").replace("heard: []", "heard: [x]")
+        n, old_line, new_line = self.mod.first_difference(self.OUT, new)
+        self.assertEqual(3, n)
+        self.assertEqual("menu: 3 projects, 5 threads in 1 zone(s), under its field", old_line)
+        self.assertEqual("menu: 2 projects, 5 threads in 1 zone(s), under its field", new_line)
+        self.assertIn("line 3", self.mod.describe("/ws", (n, old_line, new_line)))
+
+    def test_a_missing_line_is_a_difference(self):
+        n, old_line, new_line = self.mod.first_difference(self.OUT, self.OUT.replace("page errors: 0\n", ""))
+        self.assertEqual(5, n)
+        self.assertEqual("page errors: 0", old_line)
+
+    def test_a_trailing_space_is_a_difference(self):
+        self.assertIsNotNone(self.mod.first_difference(self.OUT, self.OUT.replace("saved menu: none", "saved menu: none ")))
+
+    def test_nothing_is_normalised(self):
+        # A time or a path in the output would be a difference, not something the comparison hides.
+        self.assertIsNotNone(self.mod.first_difference("stored:null\n", "stored:1700000000000\n"))
+        source = COMPARE.read_text(encoding="utf-8")
+        self.assertNotIn("re.sub", source)
+        self.assertNotIn(".replace(", source.split("def first_difference")[1].split("def describe")[0])
+
+    def test_a_run_that_found_a_key_stored_is_not_a_sample(self):
+        self.assertTrue(self.mod.stored_nothing('{"title":"Garrick","stored":null,"cmux":15}\nsaved menu: none\n'))
+        self.assertFalse(self.mod.stored_nothing('{"title":"Garrick","stored":"1795892860313","cmux":15}\nsaved menu: none\n'))
+        self.assertFalse(self.mod.stored_nothing('saved menu: none\n{"stored":null}\n'))       # the first line only
+
+    def test_a_build_that_is_not_scratch_is_never_started(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = bundle(Path(tmp), "local.garrick.status")
+            with self.assertRaises(self.mod.Cannot):
+                self.mod.refuse_unless_scratch(app)
+            self.mod.refuse_unless_scratch(bundle(Path(tmp) / "s", "local.garrick.status.scratch"))
+
+    def test_it_starts_no_installed_app_and_no_browser(self):
+        source = COMPARE.read_text(encoding="utf-8")
+        for word in ("open -a", "Applications", "Chrome", "Safari", "launchctl", "http://", "https://"):
+            self.assertNotIn(word, source)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 import test_page_action as tpa  # noqa: E402
+import app_source
 
 pa = tpa.pa
 REPO = tpa.REPO
@@ -151,9 +152,10 @@ class TestTheNotificationLine(unittest.TestCase):
     "saved" for a reply the record did not hold. bandLine() itself, compiled on its own and run on real replies."""
 
     def test_the_line_is_the_plain_sentence_and_the_tools_text_is_the_detail(self):
-        swift = SWIFT.read_text(encoding="utf-8")
-        fn = swift[swift.index("\tfunc bandLine("):swift.index("\t// Only a folder inside this workspace")]
-        fall = re.search(r'^let didNotFinish = .*$', swift, re.M).group(0)
+        swift = app_source.read(SWIFT.parent, only="AppBridge.swift")       # bandLine() is in the bridge's file, which ends with it
+        start = swift.index("\tfunc bandLine(")
+        fn = swift[start:swift.index("\n\t}\n", start) + 4]
+        fall = re.search(r'^let didNotFinish = .*$', app_source.read(SWIFT.parent, only="Garrick.swift"), re.M).group(0)      # a global, in the entry file
         work = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work, True)
         (work / "main.swift").write_text(
@@ -193,7 +195,7 @@ class TestTheNotificationLine(unittest.TestCase):
         self.assertEqual(["Parked Birch Entry", ""], line({"ok": True, "say": "Parked Birch Entry", "outcome": "saved", "state": "completed"}))
 
     def test_the_toast_keeps_the_detail_as_its_title_and_the_notification_the_sentence_alone(self):
-        swift = SWIFT.read_text(encoding="utf-8")
+        swift = app_source.read(SWIFT.parent)
         toast = swift[swift.index("func toast("):swift.index("func notify(")]
         self.assertIn("t.title=a[1]", toast)
         self.assertIn("!window.isVisible || !NSApp.isActive { notify(text) }", toast)

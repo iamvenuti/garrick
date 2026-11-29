@@ -30,7 +30,8 @@ def register(server, run, data):
           "new-thread (zone, project, name), rename (zone, project, thread, to), move (zone, project, thread, to), undo (zone, commit), "
           "wrap (zone, project, thread, resume with stands and all six rows, entry, message, todo, checkpoint). "
           "A rename and a move return a preview and a confirmation value: show the owner the preview, and run execute only after the owner says yes. Garrick cannot check that. "
-          "The value proves only that it was issued with this preview, for this one change, once, for an hour. A wrap takes the words only: it never takes memory or lock. Returns an operation id." % verbs)
+          "The value proves only that it was issued with this preview, for this one change, once, for an hour. "
+          "It is a check against a plan that has gone stale, not a sign that anyone looked at the preview: you send it back yourself. A wrap takes the words only: it never takes memory or lock. Returns an operation id." % verbs)
     async def prepare(ctx: Context, verb: str, zone: str, project: str | None = None, thread: str | None = None,
                       text: str | None = None, title: str | None = None, line: str | None = None, date: str | None = None,
                       target: str | None = None, reason: str | None = None, items: list[dict] | None = None,
@@ -50,7 +51,8 @@ def register(server, run, data):
           "Carry out a prepared change, once. It returns at once: ask for the status to see the receipt. Asking again with the same "
           "operation id never saves twice. A rename or a move needs `confirmation`, the value its preview gave. "
           "Show the owner the preview, and run execute only after the owner says yes. Garrick cannot check that. "
-          "The value proves only that it was issued with this preview, for this one change, once, for an hour.")
+          "The value proves only that it was issued with this preview, for this one change, once, for an hour. "
+          "It is a check that the change is still the one that was previewed, not a sign that anyone looked at the preview: you send it back yourself.")
     async def execute(ctx: Context, operation_id: str, confirmation: str | None = None, handle: str | None = None) -> dict:
         return await run(ctx, "execute", handle, lambda s: writes.Writes(s).execute(operation_id, confirmation))
 

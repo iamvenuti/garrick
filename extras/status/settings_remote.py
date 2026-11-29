@@ -6,8 +6,7 @@
 (`enable`, `pause`, `resume`, `off`, `pair`, `zone`, `revoke`), and the verb runs `System/remote/settings_actions.py` at the Mac.
 
 The section says **Preview** under its heading. Its words are plain: no path, key or command outside the *Details* fold. The notice that
-comes before a walled zone is turned on is the extra's own `notice.md`, with the zone's name put in. The buttons work in Garrick.app only;
-a browser shows the state and says so.
+comes before a walled zone is turned on is the extra's own `notice.md`, with the zone's name put in. The buttons work in Garrick.app only.
 
 Standard library only.
 """
@@ -21,14 +20,15 @@ E = _html.escape
 LEDE = "Preview. Lets an assistant on your phone work with this workspace, when you allow it."
 HELP = ("Nothing is served until you turn this on. Anything an assistant reads leaves this computer, and you set what each one may reach.")
 STATES = {"off": "Off", "on": "On", "paused": "Paused"}
-NOT_BROWSER = "Remote access is changed in Garrick.app."
 
 
 ADD_REQUEST = ("copy the folder extras/remote of my Garrick download to System/remote in this workspace, leave out its tests folder, "
                "and tell me when it is done")
 
 
-def _classes(c: List[str]) -> str:
+def _classes(c: List[str], kind: str = "") -> str:
+    if kind == "reader":
+        return "reads in every zone you give it, and never writes"
     return "can read and write" if "write" in c else "can read"
 
 
@@ -52,13 +52,25 @@ def _reach(g: dict, notice: str) -> str:
                  '<label class="rchk"><input type="checkbox" data-rr="write"%s%s> Write</label>%s'
                  '<p class="hint rnotice" hidden>%s</p></li>'
                  % (E(z["zone"]), E(g["id"]), E(z["zone"]), " checked" if z["read"] else "", " checked" if z["write"] else "",
-                    "" if "write" in g["classes"] else " disabled", since, E(notice.replace("{zone}", z["zone"]))))
+                    "" if "write" in g["classes"] else " disabled", since,
+                    E((g.get("notice") or notice).replace("{zone}", z["zone"]))))
     why = '<p class="hint bad rwhy">%s</p>' % E(g["reach_note"]) if g.get("reach_note") else ""
     return ('<details class="rreachbox"><summary>What it may reach</summary>%s<p class="hint">Walled zones are off until you turn them on '
             'here, by name. Reads and writes are separate choices. A zone that was turned on before this version, or that was removed and made '
             'again, stays off until you turn it on here again.</p><ul class="rreaches">%s</ul>'
             '<div class="rconfirm" hidden><button class="act sm" type="button" data-rconfirm="1">Turn on</button> '
             '<button class="act sm" type="button" data-rcancel="1">Cancel</button></div></details>' % (why, rows))
+
+
+def _writes(g: dict) -> str:
+    """The last writes of one connection: when, what kind, in which zone, and whether it was saved (#736). No words of the change."""
+    rows = g.get("writes")
+    if rows is None:
+        return ""                                        # an older extra keeps no list: none is drawn
+    if not rows:
+        return '<p class="hint rwrites" data-writes="none">It has not saved anything in the last seven days.</p>'
+    items = "".join('<li>%s: %s in %s. <b>%s</b></li>' % (E(w["when"]), E(w["verb"]), E(w["zone"]), E(w["state"])) for w in rows)
+    return '<details class="rwrites"><summary>Its last changes</summary><ul class="rwlist">%s</ul></details>' % items
 
 
 def _grants(rows: List[dict], notice: str) -> str:
@@ -68,8 +80,8 @@ def _grants(rows: List[dict], notice: str) -> str:
     for g in rows:
         items += ('<li class="rgrant" data-grant="%s"><div class="rgline"><b>%s</b> <small>%s. Connected %s%s.</small> '
                   '<button class="act sm apponly rrevoke" type="button" data-revoke="%s">Revoke</button></div>%s</li>'
-                  % (E(g["id"]), E(g["name"]), _classes(g["classes"]), E(g["created"]),
-                     ", last used %s" % E(g["last_used"]) if g["last_used"] else ", not used yet", E(g["id"]), _reach(g, notice)))
+                  % (E(g["id"]), E(g["name"]), _classes(g["classes"], g.get("kind") or ""), E(g["created"]),
+                     ", last used %s" % E(g["last_used"]) if g["last_used"] else ", not used yet", E(g["id"]), _writes(g) + _reach(g, notice)))
     return '<ul class="rgrants" id="remote-grants">%s</ul>' % items
 
 
@@ -131,10 +143,13 @@ def section(v: dict, h: Dict[str, Callable], workspace: str) -> str:
                '<button class="act sm r-on" type="button" data-raction="pause">Pause</button>'
                '<button class="act sm r-paused" type="button" data-raction="resume">Resume</button>'
                '<button class="act sm r-on" type="button" data-raction="pair">Show a code</button>'
-               '<button class="act sm r-on r-paused" type="button" data-raction="off">Turn off</button></div>'
-               '<p class="hint nohost-only">%s</p>' % NOT_BROWSER)
+               '<button class="act sm r-on r-paused" type="button" data-raction="off">Turn off</button></div>')
+    lim = v.get("limits") or {}
+    limits = ('<p class="hint rlimits" id="remote-limits">Each connection may make %d calls a minute and read %d records a day. A request may be %d KB. '
+              'These are settings of this Mac, and a normal voice session stays far below them.</p>'
+              % (lim["calls_per_minute"], lim["records_per_day"], lim["body_kb"])) if lim else ""
     details = ('<details class="rdetails"><summary>Details</summary><p class="hint">The service listens on this computer only, on port %d. '
-               'The relay or your own address carries the traffic to it.</p></details>' % int(v["port"]))
+               'The relay or your own address carries the traffic to it.</p>%s</details>' % (int(v["port"]), limits))
     pill = row(label("Remote access", "Preview"), '<span class="st %s" id="remote-pill">%s</span>' % ("good" if state == "on" else "idle", STATES[state]))
     asking = _requests(v["requests"], str(pairing.get("request") or "")) if "requests" in v else ""      # an older extra has no list: none is drawn
     code = ('<p class="rcode" id="remote-code" aria-live="polite" hidden>Your code: <b class="rdigits"></b> '

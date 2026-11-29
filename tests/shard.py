@@ -185,7 +185,7 @@ TOUCH_MAP["template/System/tools/scaffold.py"] = TOUCH_MAP.get("template/System/
 for _key in ("extras/status/page_action.py", "template/System/tools/operations.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_git_lock"]
 # reload-0860: the app cases, and the switch the app takes for them.
-for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tests/test_app_check.py"):
+for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tests/test_app_check.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
@@ -196,6 +196,18 @@ for _key in ("extras/status/status.py", "extras/status/app/Garrick.swift", "test
 # reload-0860 (V3): the app's own saved actions build at once.
 for _key in ("extras/status/page_action.py", "extras/status/app/Garrick.swift", "tests/test_page_build_at_once.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_build_at_once"]
+# swift-0870 (S1): the app is one file for each concern, named in extras/status/app/sources.txt. Each file maps to the
+# modules Garrick.swift maps to, as the list itself and the helper that joins the files for the tests that read them.
+_APP_DIR = Path(__file__).resolve().parent.parent / "extras" / "status" / "app"
+_APP_MODS = list(TOUCH_MAP["extras/status/app/Garrick.swift"])
+try:
+    _APP_FILES = [n.strip() for n in (_APP_DIR / "sources.txt").read_text(encoding="utf-8").splitlines() if n.strip()]
+except OSError:
+    _APP_FILES = []
+for _name in _APP_FILES + ["sources.txt"]:
+    _key = "extras/status/app/" + _name
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + [m for m in _APP_MODS if m not in TOUCH_MAP.get(_key, [])]
+TOUCH_MAP["tests/app_source.py"] = list(_APP_MODS)
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
@@ -256,6 +268,11 @@ for _key in ("extras/status/page_action.py", "tests/test_commit_new_lock.py"):
 # core-0860 (S6): the App's receipts hold the whole commit id; undo takes an id, not a name.
 for _key in ("extras/status/page_action.py", "template/System/tools/scaffold.py", "tests/test_receipt_ids.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_receipt_ids"]
+# readers-0870 (D1, #650): the menu's and the Todo tab's readers in the core, held to the page's own facts.
+for _key in ("template/System/tools/view_menu.py", "template/System/tools/view_todo.py", "template/System/tools/view.py",
+             "extras/status/status.py", "tests/contract_fixtures.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_menu", "test_contract_todo"]
+TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 
 
 def touched(files, names=None):

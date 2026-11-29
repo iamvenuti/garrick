@@ -642,17 +642,19 @@ class TestQueueOnThePage(QueueCase):
         self.assertIn("function workIn(later){var sent=taken;taken={};st.del(KEY);", js)                            # the close keeps nothing but the request
         self.assertIn("dlg.addEventListener('close',function(){workIn(false)});", js)
 
-    def test_a_browser_shows_no_dead_answer_and_says_the_app_is_needed(self):
-        self.assertIn(".nohost .queue .opt.tacts{display:none}", fq.QUEUE_CSS)
+    def test_no_browser_hint_or_class_is_left_in_the_queue(self):
+        # The Garrick App is the one frontend (#654): no hint for a browser, no rule for the nohost class.
+        self.assertNotIn("nohost", fq.QUEUE_CSS)
+        self.assertNotIn("qweb", fq.QUEUE_CSS)
         self.record([{"kind": "judgment", "check": "projects", "path": HUB, "line": NOTE_LINE % {"p": HUB}}])
         self.quick({"check": "projects", "severity": "warning", "path": HUB, "message": NOTE_LINE.split(": ", 1)[1]})
         moves = {"moves": 3, "before": 6400, "after": 3900, "still_over": False, "case": "", "skipped": ""}
         with mock.patch.object(status.queue_mod().Planner, "plan", return_value=moves):
             queue = self.view(self.page())
-        self.assertIn('class="hint qweb">The other answers need the Garrick app.', queue)
-        for plain in ("resume-long", "wall"):
-            self.assertNotIn("qweb", fq.question_html(fq.question(KINDS[plain], "Zones/Work")))     # an answer a browser can send: no hint
-        self.assertIn("qweb", fq.question_html(fq.question(KINDS["note-long"], "Zones/Work")))
+        self.assertNotIn("qweb", queue)
+        self.assertNotIn("need the Garrick app", queue)
+        for kind in ("resume-long", "wall", "note-long"):
+            self.assertNotIn("qweb", fq.question_html(fq.question(KINDS[kind], "Zones/Work")))
 
     def test_an_applied_answer_is_gone_from_the_next_build_but_a_wall_never_is(self):
         self.record([{"kind": "judgment", "check": "projects", "path": HUB, "line": NOTE_LINE % {"p": HUB}},
@@ -1849,10 +1851,10 @@ class TestRefusedAnswerOnTheQueue(unittest.TestCase):
         self.assertIn("dlg.addEventListener('close',function(){clearTexts();placed={}})", js)        # dropped when the dialog closes
         markup = fq.question_html(fq.question(KINDS["wall"], "Zones/Work"))
         allow = re.search(r'<button class="([^"]*)" type="button" data-id="keep"[^>]*>', markup)
-        self.assertIn("tacts", allow.group(1))                                                       # a browser hides it (.nohost .queue .opt.tacts)
+        self.assertIn("tacts", allow.group(1))
         self.assertIn("data-needseen hidden", allow.group(0))                                        # and so does the page, until the texts show
-        self.assertIn(".nohost .queue .opt.tacts{display:none}", fq.QUEUE_CSS)
         self.assertIn('.queue .q[data-kind="wall"]:not(.looked) .opt[data-needlook]{display:none}', fq.QUEUE_CSS)
+        self.assertNotIn(".nohost", fq.QUEUE_CSS)
         node = shutil.which("node")
         if node:
             done = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=js, capture_output=True, text=True)
@@ -1861,7 +1863,6 @@ class TestRefusedAnswerOnTheQueue(unittest.TestCase):
     def test_a_question_with_no_visible_answer_shows_skip_at_once(self):
         """In a browser (no host) a verdict or a decision review has only hosted answers, which are hidden: Skip for now shows
         without a refusal, or the user is stuck on it."""
-        self.assertIn(".nohost .queue .opt.tacts{display:none}", fq.QUEUE_CSS)
         js = fq.QUEUE_JS
         bare = js[js.index("function bare("):js.index("function show(")]
         self.assertIn("getClientRects().length", bare)                                               # an answer the browser hides is not an answer

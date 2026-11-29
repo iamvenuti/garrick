@@ -13,8 +13,10 @@ name must look like, what a rename rewrites and what a move refuses are scaffold
 
 A rename and a move show what would change before they run: the paths, and the notes and lines that would be rewritten, from the plan
 scaffold.py makes with the function the change writes with. The preview carries `confirmation`, a token for that one prepared operation and the plan
-it showed. Nothing runs until `execute` is sent with that operation id and that token. The token works once, expires with the prepared record,
-and is refused when the plan has changed since: it is made again, and the change is checked again, at the moment of the confirmation.
+it showed. Nothing runs until `execute` is sent with that operation id and that token. The token is a check against a stale plan: it says that the
+change is still the one that was previewed and that nothing has moved since. It is not the owner's approval, because the model sends it back and
+Garrick cannot tell whether anyone looked at the preview. The token works once, expires with the prepared record, and is refused when the plan has
+changed since: it is made again, and the change is checked again, at the moment of the check.
 
 Every zone a request names is checked against the grant's write reach before anything is prepared (writes.py does that), and again at execute.
 A name is one folder name, never a path. A project, a thread or a note that is a link is refused, because a link may lead out of the zone.
@@ -40,7 +42,7 @@ from . import common, run_op
 sys.dont_write_bytecode = True
 
 VERBS = ("check-name", "new-project", "new-thread", "rename", "move", "undo")
-CONFIRMED = ("rename", "move")                          # the two whose preview the owner confirms
+CONFIRMED = ("rename", "move")                          # the two that show a preview, and carry a check against a stale plan
 UNDOABLE = ("rename", "move", "new-project", "new-thread")
 KINDS = ("project", "thread", "rename", "move")
 MORE_FIELDS = ("name", "to", "party", "kind", "commit")
@@ -75,7 +77,8 @@ EXPIRED = "That preview has expired. Its confirmation value lasted an hour. Noth
 CHANGED = run_op.PLAN_CHANGED_SAYS
 NEEDS_YES = ("Nothing was changed. This change needs the confirmation value that came with its preview. "
              "Show the owner the preview, and run execute only after the owner says yes. Garrick cannot check that. "
-             "The value proves only that it was issued with this preview, for this one change, once, for an hour.")
+             "The value proves only that it was issued with this preview, for this one change, once, for an hour. "
+             "It is a check against a plan that has gone stale. The assistant sends it back, so it does not say that anyone looked at the preview.")
 NOT_THIS = ("That is not the confirmation value issued with this preview. It is good for that one change only, once, for an hour. "
             "Nothing was changed.")
 TOO_LONG = "That took too long to check. Nothing was changed."
@@ -381,8 +384,8 @@ def end(w, rec, say):
 # ------------------------------------------------------------------ execute
 
 def confirmed(w, rec, confirmation, keep):
-    """For a rename or a move that is prepared: None when the owner's confirmation is for this operation, as it was previewed, and the
-    preview has not expired; else the reply that stops it, with nothing written. `keep` is how long a prepared operation lives."""
+    """For a rename or a move that is prepared: None when the confirmation value is the one issued with this operation's preview, and the
+    preview has not expired. The value is a check against a stale plan, not the owner's approval; else the reply that stops it, with nothing written. `keep` is how long a prepared operation lives."""
     if time.time() - float(rec.get("created") or 0) > keep:
         return w.view(end(w, rec, EXPIRED))
     if confirmation in (None, ""):

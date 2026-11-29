@@ -226,7 +226,7 @@ def guard_block(sg, state: dict, codex: bool, help_button: Callable, help_text: 
 
 def machine_section(sg, role: str, name: str, server: str, help_button: Callable, help_text: Callable) -> str:
     """Settings › About › This computer (#682): one row, its label, the role in words (for a laptop copy with the home
-    server's name) and *Change…* in the app only; in a browser, the line that says it is changed in Garrick.app. The
+    server's name) and *Change…* in the app only. The
     sentence for the role is said once, in the window that Change opens, and as the role's tooltip (#681): a small line has
     ten words at most. The window holds the three choices, as before."""
     words = dict(sg.ROLE_WORDS)
@@ -253,13 +253,12 @@ def machine_section(sg, role: str, name: str, server: str, help_button: Callable
               '<button class="act lg" type="button" id="role-no">Cancel</button></div></div>'
               '<script type="application/json" id="role-changes">%s</script></div>'
               % (choices, sg.esc(sg.ROLE_FOOT), json.dumps(sg.ROLE_CHANGES).replace("<", "\\u003c")))
-    return ('<div class="setpart" id="machine-settings">%s<p class="hint nohost-only">The role is changed in Garrick.app.</p>%s</div>'
+    return ('<div class="setpart" id="machine-settings">%s%s</div>'
             % (row, dialog))
 
 
 CSS = r"""
 /* Settings › This machine and Settings › Read guard (#621, #674): rows are the page's grid; what is here is the guard's own */
-.nohost-only{display:none}.nohost .nohost-only{display:block}
 #machine-settings .mrole{align-items:center}.mrolesaid{font-size:var(--fs-meta);color:var(--ink2)}
 .rolebox{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.35)}.rolebox[hidden]{display:none}
 .rolepanel{max-width:min(520px,100%);width:100%;max-height:100%;overflow:auto;box-sizing:border-box;padding:18px 20px;border:1px solid var(--line);border-radius:12px;color:var(--ink);background:var(--surface)}

@@ -19,11 +19,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextvars import ContextVar
 import importlib.util
+import json
 import sys
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
+from urllib.parse import parse_qsl, urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
@@ -42,6 +45,16 @@ def _sib(name: str):
             sys.modules.pop(key, None)
             raise
     return mod
+
+
+LOGGED: ContextVar = ContextVar("garrick_remote_logged", default=None)       # the call's own flag: has a line been written for it
+
+
+def said_once() -> None:
+    """Say that the call in hand has its own log line, so the middleware that logs every call writes none."""
+    flag = LOGGED.get()
+    if flag is not None:
+        flag["done"] = True
 
 
 HOST = "127.0.0.1"                       # the only address this service listens on
@@ -84,8 +97,9 @@ class Guard:
 
     SLOW_SECONDS = 1.5
 
-    def __init__(self, app, active: Callable[[], bool], trust_forwarded: Callable[[], bool], clock: Callable[[], float] = time.time):
-        self.app, self.active, self.trust, self.clock = app, active, trust_forwarded, clock
+    def __init__(self, app, active: Callable[[], bool], trust_forwarded: Callable[[], bool], clock: Callable[[], float] = time.time,
+                 mcp_body: Callable[[], int] = lambda: 128 * 1024):
+        self.app, self.active, self.trust, self.clock, self.mcp_body = app, active, trust_forwarded, clock, mcp_body
         self.limits = _sib("limits").routes()
         self.address = _sib("address")
 
@@ -95,6 +109,34 @@ class Guard:
         if not self.active():
             return await self._say(send, 503, b'{"error":"unavailable"}')
         path, method = scope.get("path", ""), scope.get("method", "GET")
+        if path == MCP_PATH and method in ("POST", "PUT", "PATCH"):
+            # The tool endpoint (#736): no request over the limit is read into a parser, whatever its Content-Length says, and none is
+            # asked who sent it before it is counted: the body is small, or the answer is 413.
+            limit = self.mcp_body()
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+            try:
+                size = int(headers.get("content-length") or 0)
+            except ValueError:
+                size = limit + 1
+            if size > limit:
+                return await self._say(send, 413, b'{"error":"too_large"}')
+            body, more = b"", True
+            while more:
+                msg = await receive()
+                if msg["type"] != "http.request":
+                    return await self._say(send, 400, b'{"error":"bad_request"}')
+                body += msg.get("body", b"")
+                more = msg.get("more_body", False)
+                if len(body) > limit:
+                    return await self._say(send, 413, b'{"error":"too_large"}')
+            sent = [False]
+
+            async def replay_mcp():
+                if not sent[0]:
+                    sent[0] = True
+                    return {"type": "http.request", "body": body, "more_body": False}
+                return await receive()
+            return await self.app(scope, replay_mcp, send)
         if path in SIGN_IN_PATHS and method != "OPTIONS":
             headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
             try:
@@ -139,6 +181,33 @@ class Guard:
         await send({"type": "http.response.body", "body": body})
 
 
+class IssuerOnErrors:
+    """RFC 9207 (#730): an error that the SDK's authorize handler sends back to the client's redirect address names the issuer too. The handler is
+    the SDK's and is not changed: this wraps its answer. Only a redirect that carries `error` is touched. The redirect to the consent page, and
+    the answers that go to no redirect address, are not."""
+
+    def __init__(self, app, iss: Callable[[], str]):
+        self.app, self.iss = app, iss
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("path") != "/authorize":
+            return await self.app(scope, receive, send)
+        provider = _sib("provider")
+
+        async def named(message):
+            if message["type"] == "http.response.start" and message.get("status") in (301, 302, 303, 307, 308):
+                headers = []
+                for key, value in message.get("headers", []):
+                    if key.lower() == b"location":
+                        where = value.decode("latin-1")
+                        if any(k == "error" for k, _ in parse_qsl(urlsplit(where).query, keep_blank_values=True)):
+                            value = provider.with_iss(where, self.iss()).encode("latin-1")
+                    headers.append((key, value))
+                message = dict(message, headers=headers)
+            await send(message)
+        return await self.app(scope, receive, named)
+
+
 class Built:
     """What `build` makes: the ASGI app, the pieces a test drives, and the address it was built for."""
 
@@ -155,6 +224,7 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
     from mcp.server.mcpserver import MCPServer
     from mcp.server.transport_security import TransportSecuritySettings
+    from mcp_types import CallToolResult, TextContent
     from pydantic import AnyHttpUrl
     from starlette.requests import Request
     from starlette.responses import JSONResponse, Response
@@ -184,7 +254,8 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     provider = provider_mod.Provider(store, issuer, resource, active, fetch or provider_mod.fetch_document, clock)
     options = ClientRegistrationOptions(enabled=True, valid_scopes=list(provider_mod.SCOPES), default_scopes=["read"])
     server = MCPServer(
-        "garrick", instructions="Garrick's workspace, read and written for its owner. It answers only inside what the owner allowed.",
+        "garrick", instructions="Garrick's workspace, read and written for its owner. It answers only inside what the owner allowed. "
+        "Call places first. Every later call sends the handle that the last answer gave; a call without one is refused, and the chat starts again.",
         auth_server_provider=provider,
         auth=AuthSettings(issuer_url=AnyHttpUrl(issuer), resource_server_url=AnyHttpUrl(resource), validate_token_resource=True,
                           client_registration_options=options, revocation_options=RevocationOptions(enabled=True)))
@@ -219,14 +290,64 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         name = (getattr(call_ctx, "params", None) or {}).get("name", "")
         tok = get_access_token()
         outcome = "error"
+        flag = {"done": False}
+        token = LOGGED.set(flag)
         try:
             result = await call_next(call_ctx)
             outcome = "error" if getattr(result, "is_error", False) or (isinstance(result, dict) and result.get("isError")) else "ok"
             return result
         finally:
-            logs.write(name, tok.subject if tok else "-", outcome, int((time.monotonic() - began) * 1000))
+            LOGGED.reset(token)
+            if not flag["done"]:                         # one writer for each call (C2): a read or a limited call has written its own line
+                logs.write(name, tok.subject if tok else "-", outcome, int((time.monotonic() - began) * 1000))
 
     server.middleware.append(log_calls)
+
+    async def reader_view(call_ctx, call_next):
+        """A connection that only reads (#735) lists no write tool, and a write tool it names is refused before anything runs."""
+        method = getattr(call_ctx, "method", "")
+        tok = get_access_token() if method in ("tools/list", "tools/call") else None
+        grant = store.get_grant(tok.subject) if tok else None
+        if not grant or grant.get("kind") != "reader":
+            return await call_next(call_ctx)
+        if method == "tools/call" and (getattr(call_ctx, "params", None) or {}).get("name") in ctx.WRITE_TOOLS:
+            say = json.dumps({"error": "read_only", "say": ctx.READ_ONLY_SAY}, indent=2)
+            return CallToolResult(content=[TextContent(type="text", text=say)], is_error=True)
+        result = await call_next(call_ctx)
+        if method != "tools/list":
+            return result
+        name = lambda t: t.get("name") if isinstance(t, dict) else getattr(t, "name", "")
+        if isinstance(result, dict):
+            return dict(result, tools=[t for t in result.get("tools", []) if name(t) not in ctx.WRITE_TOOLS])
+        return result.model_copy(update={"tools": [t for t in result.tools if name(t) not in ctx.WRITE_TOOLS]})
+
+    server.middleware.append(reader_view)
+
+    budget = _sib("limits").Budget(st.limits, clock)
+
+    async def within_limits(call_ctx, call_next):
+        """Calls a minute and records a day for each connection (#736). A call over a limit is refused before the tool runs, with the sentence
+        an assistant can say aloud, and a tool that reads a record counts it once it has answered."""
+        if getattr(call_ctx, "method", "") != "tools/call":
+            return await call_next(call_ctx)
+        tok = get_access_token()
+        grant = tok.subject if tok else ""
+        name = (getattr(call_ctx, "params", None) or {}).get("name", "")
+        lim = _sib("limits")
+        over = budget.call(grant) if grant else None
+        if over is None and grant and name in lim.READ_TOOLS:
+            over = budget.reading(grant)
+        if over is not None:
+            logs.write(name, grant, "limited", 0)
+            said_once()
+            say = json.dumps({"error": over[0], "say": over[1], "wait_seconds": over[2]}, indent=2)
+            return CallToolResult(content=[TextContent(type="text", text=say)], is_error=True)
+        result = await call_next(call_ctx)
+        if grant and name in lim.READ_TOOLS and (getattr(result, "is_error", False) or (isinstance(result, dict) and result.get("isError"))):
+            budget.give_back(grant)                      # a call that answered with an error read no record
+        return result
+
+    server.middleware.append(within_limits)
 
     served = tools
     if served is None:
@@ -237,7 +358,16 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
             sys.modules["garrick_remote_tools"] = served
             spec.loader.exec_module(served)
     if served is not None and hasattr(served, "register"):
-        served.register(server, session_for)
+        import inspect
+        takes = inspect.signature(served.register).parameters
+
+        def on_read(grant, tool, zone, record, ms):
+            logs.write(tool, grant, "ok", ms, zone=zone, record=record)           # the zone and the id of the record, never its text (#736)
+            said_once()
+        if "on_read" in takes:
+            served.register(server, session_for, on_read=on_read)
+        else:
+            served.register(server, session_for)
         tools_note = "tools"
     else:
         tools_note = "no-tools"
@@ -251,11 +381,15 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     app = server.streamable_http_app(streamable_http_path=MCP_PATH, json_response=True, stateless_http=True, transport_security=security,
                                      host=HOST)
     metadata = build_metadata(server.settings.auth.issuer_url, None, options, RevocationOptions(enabled=True)).model_copy(update={
-        "client_id_metadata_document_supported": True, "token_endpoint_auth_methods_supported": ["none"]})
+        "client_id_metadata_document_supported": True, "token_endpoint_auth_methods_supported": ["none"],
+        "authorization_response_iss_parameter_supported": True})
+    provider.iss = str(metadata.issuer)                    # the one value, so the metadata and the answers can never differ
     app.router.routes.insert(0, Route("/.well-known/oauth-authorization-server",
                                       endpoint=cors_middleware(MetadataHandler(metadata).handle, ["GET", "OPTIONS"]),
                                       methods=["GET", "OPTIONS"]))
-    app.add_middleware(Guard, active=active, trust_forwarded=lambda: st.address()["trust_forwarded"], clock=clock)
+    app.add_middleware(IssuerOnErrors, iss=lambda: provider.iss)
+    app.add_middleware(Guard, active=active, trust_forwarded=lambda: st.address()["trust_forwarded"], clock=clock,
+                       mcp_body=lambda: st.limits()["body_kb"] * 1024)
     return Built(app=app, server=server, provider=provider, session_for=session_for, issuer=issuer, resource=resource, active=active,
                  port=cfg["port"])
 

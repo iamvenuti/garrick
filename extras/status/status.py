@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The status page for a Garrick workspace. An optional extra.
 
-    python3 status.py [--workspace FOLDER] [--out FILE] [--open] [--no-cmux] [--no-graph]
+    python3 status.py [--workspace FOLDER] [--out FILE] [--no-cmux] [--no-graph]
                       [--settle SECONDS] [--also FOLDER ...] [--moved OLD=NEW ...] [--same-flags] [--reuse-check [SECONDS]]
 
 One self-contained HTML file that answers "is anything wrong, and where was I"
@@ -44,7 +44,7 @@ lives in System/generated/, never committed and outside the wall check.
 a note, a file or a folder is a file link (#318), and nothing opens Obsidian
 unless it was chosen: in Garrick.app a project's hub or a thread's note opens
 as its row does, through the default Settings › Opening work picks, and
-anything else in the app macOS opens it in, a folder in Finder; in a browser the link is the browser's. In
+anything else in the app macOS opens it in, a folder in Finder. In
 Garrick.app (see `app/`), projects and threads also offer Reveal in
 Finder, cmux, and a new session in Claude or Codex, for each one installed and switched
 on in Settings, where one of them can also be what clicking a thread's name
@@ -787,6 +787,44 @@ def todo_list(ws: Path, link: "Links", today: dt.date, model: Optional[dict] = N
                          "late": sum(1 for r in rows if r["late"]), "undated": sum(1 for r in rows if r["when"] is None)},
                         **({"held": held} if held else {})))
     return out
+
+
+def todo_lists(ws: Path, link: "Links", today: dt.date, model: Optional[dict] = None) -> List[dict]:
+    """The Todo tab's lists from the core's reader (`view_todo.tab`, #650): the same lists todo_list() draws, with the page's own
+    parts put back (the link of a note, what the outbox holds, the row order). A workspace whose tools have no reader, or a
+    reader that fails, gets todo_list() as before."""
+    try:
+        reader = view_reader(ws)._todo()
+        if not callable(getattr(reader, "tab", None)):
+            return todo_list(ws, link, today, model)
+        doc = reader.tab(ws, today=today, model=model)
+        role = machine_role(ws)
+        out = []
+        for z in doc["zones"]:
+            zname = z["zone"]
+            waits = outbox_mod().pending_marks(ws, zname) if role == "roaming" else {}
+            held = [dict(h, role=role) for h in outbox_mod().held_requests(ws, zname)] if role in ("server", "roaming") else []
+
+            def row(t):
+                note = ws / t["note"] if t["note"] else None
+                plain = {k: v for k, v in t.items() if k not in ("note", "when", "api")}
+                plain["also"] = [tuple(a) for a in t["also"]]
+                when = dt.date.fromisoformat(t["when"]) if t["when"] else None
+                return dict(plain, when=when, label=t["label"], waits=waits.get(t["key"], ""),
+                            link=link.attrs(note) if note else "", zone=zname,
+                            alpha=("%s\u0001%s" % (t["label"] or ("￿" if t["unsure"] else ""), plain_text(t["text"]))).casefold())
+
+            groups = []
+            for g in z["groups"]:
+                rows = [row(t) for t in g["rows"]]
+                key = (lambda r: (r["file"].lower(), r["alpha"])) if g["name"] == "In thread notes" else (lambda r: r["alpha"])
+                groups.append((g["name"], sorted(rows, key=key)))
+            out.append(dict({"zone": zname, "file": ws / z["file"] if z["file"] else None, "groups": groups,
+                             "done": sorted((row(t) for t in z["done"]), key=lambda r: r["alpha"]), "open": z["open"],
+                             "late": z["late"], "undated": z["undated"]}, **({"held": held} if held else {})))
+        return out
+    except Exception:
+        return todo_list(ws, link, today, model)
 
 
 SECTION_TAGS = ("Inbox", "Waiting on")       # what a line in the threaded view says of the section it sits in (#596)
@@ -1695,7 +1733,7 @@ TVIEW_CSS = r"""
 .tpop{grid-column:1/-1;margin:2px 0 4px 16px;padding:4px 6px;background:var(--surface);border:1px solid var(--line);border-radius:10px;font-size:var(--fs-meta)}
 .tpop[hidden]{display:none}.tpop-h{margin:4px 8px 2px;font-size:var(--fs-meta);color:var(--muted)}.tpop .trows{padding:0}.tpop .lateby{color:var(--critical)}
 .cfind{padding:8px}.cfind+.cfind{border-top:1px solid var(--grid)}.cfind p{margin:0 0 4px;line-height:1.45}.cfind .cfix{color:var(--ink2)}
-.cfind .hacts{margin:6px 0 2px}.webonly{display:none}.nohost .webonly{display:inline}
+.cfind .hacts{margin:6px 0 2px}.webonly{display:none}
 """
 
 TVIEW_JS = r"""
@@ -1823,8 +1861,7 @@ try{D=JSON.parse(document.getElementById('manage-data').textContent)}catch(e){}
 var act=!!(host&&D.acting);
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function say(s){var t=document.getElementById('toast');if(!t)return;t.textContent=s;t.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(function(){t.style.opacity=0},4000)}
-function copy(text,done){var ok=function(){say(done)};if(host){host.postMessage({copy:text});ok();return}
-if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(ok,function(){say(text)});return}say(text)}
+function copy(text,done){var ok=function(){say(done)};if(!host)return;host.postMessage({copy:text});ok()}
 function send(q,said){if(window.GarrickAct&&GarrickAct(q,said))return;host.postMessage({act:q});say(said)}
 /* the card's own buttons: Rename and Delete on a thread or a project, New thread here on a project */
 var MI={plus:'<path d="M8 3v10M3 8h10"/>',pen:'<path d="M3 13l1-3 7-7 2 2-7 7z"/>',move:'<path d="M3 8h9M9 5l3 3-3 3"/>',list:'<path d="M3 4h10M3 8h7M3 12h7"/>',trash:'<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/>'};
@@ -2503,7 +2540,7 @@ TODO_CSS = r"""
 .tgroup>summary .hint{margin-left:auto;font-weight:400}
 .trows{padding:0 8px 6px}
 .trow{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:start;padding:9px 8px;border-top:1px solid var(--grid);border-radius:8px}
-.ro .trow,.nohost .trow{grid-template-columns:minmax(0,1fr) auto}.nohost .trow .tick{display:none}
+.ro .trow{grid-template-columns:minmax(0,1fr) auto}
 .trow:first-child{border-top:0}.trow:hover{background:var(--wash)}
 .trow.pending{opacity:.6;pointer-events:none}.trow.pending .tmeta span{font-style:italic}
 .trow.done .tick{background:var(--good);border-color:var(--good)}
@@ -2517,7 +2554,7 @@ TODO_CSS = r"""
 .tdate{border:1px solid var(--line);background:var(--raise);border-radius:7px;font:inherit;font-size:var(--fs-meta);padding:3px 9px;color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
 button.tdate{cursor:pointer}button.tdate:hover{border-color:var(--base);color:var(--ink)}
 .tdate.none{color:var(--muted);border-style:dashed;background:none}.tdate:empty{visibility:hidden}
-.ro .tdate.none:not(:empty){border-style:solid}.nohost button.tdate{pointer-events:none}.nohost button.tdate.none{visibility:hidden}
+.ro .tdate.none:not(:empty){border-style:solid}
 .tdate.late{color:var(--critical);border-color:color-mix(in srgb,var(--critical) 45%,transparent)}
 .tdate.today{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 .trow.done .tdate{visibility:hidden}
@@ -2668,14 +2705,14 @@ else if(want==='named')now=(S.notes||[]).indexOf(key)>=0?'named':'none';     /* 
 else now=(S.live||[]).some(function(f){return f===key||f.indexOf(key+'/')===0})?'live':'none';
 if(now===want||!(Date.now()<w.until)){try{localStorage.removeItem('garrick-expect')}catch(e){}return}
 if(w.q)window.GarrickRedo=w.q;
-setTimeout(function(){if(host)host.postMessage({rebuild:true});else location.reload()},2000)})();
+setTimeout(function(){if(host)host.postMessage({rebuild:true})},2000)})();
 """
 
 
 # What the page would lose to a reload (V1): text typed in a field, an open dialog, a drag under way, ticks not yet sent.
 # It tells the app over the bridge when that starts and when it ends, so the app holds a newer page until then. It only
 # reads: the sent and queued ticks stay where WORK_JS keeps them, in this window's storage, and it moves no state of the
-# page's. A page in a browser has no bridge, and the script stops at once. It runs in a script element of its own.
+# page's. A page with no bridge stops the script at once. It runs in a script element of its own.
 BUSY_JS = r"""
 (function(){var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;if(!host)return;
 var was=false,wasTyped=false,drag=false,typed=[];
@@ -2854,7 +2891,7 @@ def inbox_said(state: dict, only=None) -> str:
 
 def inbox_act(state: Optional[dict], ws: Path, only=None) -> Tuple[str, str]:
     """(the row's button, its result sentence) for Process the Inbox (#634). The main button starts the background run in the
-    Mac app (`inbox-run`); a browser, and the app when no background assistant is there, get the visible request. While a run
+    Mac app (`inbox-run`); the hidden request button beside it carries the folder and the phrase for the visible session the app opens when no background assistant is there. While a run
     goes the button waits; a run that failed, or an item that no zone may hold a question about, offers the visible session."""
     visible = request_button("Process it with my assistant", "process the inbox", ws)
     if state and state["state"] == "running":
@@ -3905,7 +3942,7 @@ def cmux_installed(apps: Optional[List[Path]] = None) -> bool:
 # The apps a project or thread can be opened in, in the order the page offers
 # them: key, label, bundle id, the names its .app may carry. The page offers
 # the ones installed here, Settings chooses among those, and only Garrick's
-# Status.app can open them; in a browser the page still only copies. Claude and
+# Status.app can open them. Claude and
 # Codex have one row each (#682): a new session in the app's own window, in the
 # work's folder, with "open <name>" typed in and not sent (#652). It needs no
 # command-line tool, only an app that takes its URL scheme.
@@ -3991,7 +4028,7 @@ class Links:
     is itself a symlink stays one and Garrick.app refuses it, as it refuses a
     cited record that is. Nothing here asks Obsidian, or any other app, where
     a note should open: Garrick.app opens a hub or a thread's note as its row
-    does and anything else in the app macOS opens it in, and a browser follows the link."""
+    does and anything else in the app macOS opens it in, and a link to a web page is the app's to open."""
 
     def __init__(self, ws: Path):
         self.ws = ws
@@ -4274,6 +4311,18 @@ def menu_data(T: Dict[str, dict], names: Dict[Tuple[str, str, str], str], link: 
     return out
 
 
+def menu_from_reader(ws: Path, T: Dict[str, dict], names: Dict[Tuple[str, str, str], str], link: "Links", launch: Tuple[str, ...],
+                     trouble: bool, desk: Optional[Dict[str, str]], drive: bool, model: Optional[dict] = None) -> dict:
+    """menu_data() from the core's reader (`view_menu`, #650): the document of the menu's rows, mapped to what the app reads. A
+    workspace whose tools have no reader, or a reader that fails, gets menu_data() as before."""
+    try:
+        reader = view_reader(ws, "menu_reader").menu_reader()
+        doc = reader.menu(ws, sessions=desk, launchers=tuple(launch), drive=drive, warning={"on": bool(trouble), "why": []}, model=model)
+        return reader.to_menu_data(doc, lambda rel: link(ws / rel))
+    except Exception:
+        return menu_data(T, names, link, bool(launch), trouble, desk, drive)
+
+
 def help_button(name: str, key: str) -> str:
     """A "?" that shows or hides the explanation help_text() makes for the
     same key, where it stands. A button, so the keyboard reaches it, and
@@ -4422,7 +4471,7 @@ def hotkey_field(field: str, placeholder: str, name: str) -> str:
 def menu_settings() -> str:
     """Settings › Opening work's menu rows (#682), shown in Garrick.app only: the icon or a panel at a screen edge, opening at
     login, the shortcut that opens either, and the Finder menu. The app keeps them all, so they hold when the window is
-    closed. A part of Opening work, after the cards' rows: in a browser the cards' rows show and these do not."""
+    closed. A part of Opening work, after the cards' rows."""
     def R(label: str, control: str, hidden: bool = False) -> str:
         return set_row(label, control, attrs='style="display:none"' if hidden else "")
     rows = (
@@ -4645,7 +4694,7 @@ def copy(label: str, text: str, say: str) -> str:
 def request_button(label: str, phrase: str, folder: Path, cls: str = "act") -> str:
     """A button named for a request, such as Process the Inbox (#234). In the
     app it opens the assistant the menu's rows open, at `folder`, with the
-    request typed in (JS's data-request); in a browser it copies the request."""
+    request typed in (JS's data-request)."""
     return ('<button class="%s" type="button" data-request="%s" data-folder="%s" title="%s">%s</button>'
             % (cls, E(phrase), E(str(folder)), E("Hand “%s” to your assistant" % phrase), E(label)))
 
@@ -4769,8 +4818,7 @@ ABOUT_LINKS = "These links open GitHub in your browser. Use made-up names there,
 
 # Each row of Opening a thread carries the icon its way carries on Explore's
 # cards (#227): the app's own, which Garrick.app sets as --icon-<key> with
-# .appicons, and Preview's magnifier. A browser, whose cards keep the words,
-# shows none.
+# .appicons, and Preview's magnifier. Where no app is offered a card keeps the words.
 LAUNCH_ICON = '<i class="lico" aria-hidden="true" style="--ic:%s"></i>'
 GLASS = ('<svg class="lico lglass" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.6" fill="none" '
          'stroke="currentColor" stroke-width="1.6"/><path d="M10.2 10.2L14 14" stroke="currentColor" stroke-width="1.8" '
@@ -5279,19 +5327,6 @@ def script_json(data) -> str:
             .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
 
 
-def rebuild_command(ws: Path, show_graph: bool = True, out: Optional[Path] = None,
-                    flags: Tuple[str, ...] = ()) -> str:
-    """The command that builds this page again, with the flags it was built
-    with, absolute and quoted so it runs from any folder."""
-    words = ["python3", str(Path(__file__).resolve()), "--workspace", str(ws)]
-    words += list(flags)
-    if not show_graph:
-        words.append("--no-graph")
-    if out is not None:
-        words += ["--out", str(out)]
-    return " ".join(shlex.quote(w) for w in words + ["--open"])
-
-
 # Garrick's mark: a cabinet of three compartments behind walls, a narrow spine
 # on the left, the open one in blue and a closed one beneath. The blue is one
 # colour tuned for each ground: BRAND on light, the lighter BRAND_ON_DARK on
@@ -5503,7 +5538,7 @@ def check_chip(r: dict) -> str:
 def check_pop(r: dict, name: str) -> str:
     """What a `check` chip opens: each finding in plain words, the file it is
     in, and its fix. Where Nurture has a mechanical fix, a Fix button runs it
-    (page_action.py's `fix`), shown in the app; otherwise, and in a browser,
+    (page_action.py's `fix`), shown in the app; otherwise
     the request to copy for the assistant: `nurture <thread>`, or `wrap` or
     `finish` where that is what writes the missing block."""
     found = r.get("checks") or []
@@ -5516,8 +5551,8 @@ def check_pop(r: dict, name: str) -> str:
         ask = copy("Copy “%s”" % phrase, phrase, "Copied “%s”. Paste it to your assistant." % phrase)
         if x.get("fixed_by") and zone and zone.group(1) == r["zone"]:
             fix, acts = x["fixed_by"], (
-                '<button class="act primary tacts" type="button" data-act="%s" data-say="%s">Fix</button><span class="webonly">%s</span>'
-                % (E(json.dumps({"verb": "fix", "zone": r["zone"], "file": zone.group(2)})), E("Fixing %s…" % shown), ask))
+                '<button class="act primary tacts" type="button" data-act="%s" data-say="%s">Fix</button>'
+                % (E(json.dumps({"verb": "fix", "zone": r["zone"], "file": zone.group(2)})), E("Fixing %s…" % shown)))
         else:
             fix, acts = x["fix"], ask
         items += ('<div class="cfind"><p><b>%s</b> %s</p><p class="cfix">%s</p><div class="hacts">%s</div></div>'
@@ -5939,7 +5974,6 @@ background-position:calc(100% - 13px) 50%,calc(100% - 9px) 50%;background-size:4
 .tabs button{border:0;background:none;font:inherit;font-size:var(--fs-sub);font-weight:560;color:var(--ink2);padding:8px 12px 9px;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;display:inline-flex;gap:7px;align-items:center}
 .tabs button:hover{color:var(--ink)}.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
 .tabs .n{font-size:var(--fs-meta);color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
-.nohost .tacts{display:none}.nohost .tadd-open{display:none}
 .tick{width:18px;height:18px;margin-top:1px;border-radius:5px;border:1.5px solid var(--base);background:var(--raise);cursor:pointer;padding:0;display:grid;place-items:center}
 .tick:hover{border-color:var(--accent)}
 .flagrow{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:6px 0;border-top:1px solid var(--line);font-size:var(--fs-meta)}
@@ -6079,7 +6113,7 @@ SETTINGS_CSS = r"""
 .launcher-default{display:flex;align-items:center;gap:6px;font-size:var(--fs-meta);color:var(--ink2)}.launcher-default input{accent-color:var(--accent)}
 .launcher-default:has(input:disabled){opacity:.4}.launcher-default.nodefault{visibility:hidden}
 .launcher-sub{padding-left:28px}
-.nohost .apponly{display:none}.launcher-choice:has(input:disabled){opacity:.5}.hotkey{display:flex;gap:6px;align-items:center}
+.launcher-choice:has(input:disabled){opacity:.5}.hotkey{display:flex;gap:6px;align-items:center}
 .hotkey input{width:150px;font:inherit;font-size:var(--fs-meta);text-align:center;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:5px 8px;cursor:pointer}
 .hotkey input:focus{outline:2px solid var(--accent);outline-offset:1px}
 .menu-style{font:inherit;font-size:var(--fs-meta);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
@@ -6188,7 +6222,7 @@ dialog.settings .shead{display:none}}
 # window.webkit.messageHandlers.garrick, a project or thread with a folder
 # (`f`, there only where cmux is installed) also gets Open in cmux: a cmux tab
 # in that folder, with the phrase that resumes it on the clipboard. There, the app takes
-# the place of Copy "open X"; a browser, which can only copy, keeps it.
+# the place of Copy "open X"; where no app is offered, Copy stays.
 # Claude and Codex each open a new session in the app's own window (#652, #682): the
 # button sends page_action.py's `session-url` with the key and the folder, and
 # the app opens the link it gets back, with "open X" typed in for you to send.
@@ -6318,7 +6352,7 @@ if(h>36){var s=document.getElementById('stale');s.style.display='block';s.textCo
 var m=document.createElement('span');m.textContent='This page is '+Math.round(h)+' hours old, so what it shows may have changed. ';s.appendChild(m);
 var rb=document.createElement('button');rb.type='button';rb.className='act';rb.textContent='Refresh';rb.onclick=function(){var c=document.getElementById('rebuild');if(c)c.click()};s.appendChild(rb);
 var d=document.createElement('details');d.className='stdet';var sm=document.createElement('summary');sm.textContent='Details';d.appendChild(sm);
-var dp=document.createElement('p');dp.textContent='Built '+document.body.dataset.built+'. Refresh rebuilds it in the Mac app; in a browser it copies the command to run status.py again.';d.appendChild(dp);s.appendChild(d)}
+var dp=document.createElement('p');dp.textContent='Built '+document.body.dataset.built+'. Refresh rebuilds it.';d.appendChild(dp);s.appendChild(d)}
 var tip=document.getElementById('tip');function show(e){var t=e.target.closest&&e.target.closest('[data-tip]');if(!t||!t.dataset.tip){tip.style.opacity=0;return}tip.textContent=t.dataset.tip;tip.style.opacity=1;
 var r=t.getBoundingClientRect(),x=e.type==='focusin'?r.left+r.width/2:e.clientX,y=e.type==='focusin'?r.top:e.clientY,w=tip.offsetWidth;tip.style.left=Math.min(innerWidth-w-8,Math.max(8,x-w/2))+'px';tip.style.top=(y-tip.offsetHeight-12)+'px'}
 document.addEventListener('mousemove',show);document.addEventListener('focusin',show);document.addEventListener('scroll',function(){tip.style.opacity=0},true);
@@ -6326,7 +6360,6 @@ var toast=document.getElementById('toast');function say(s){toast.textContent=s;t
 /* In Garrick.app the app copies, opens cmux and rebuilds; in a browser
    the page copies and nothing else. */
 var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
-if(!host)document.body.classList.add('nohost');      /* a browser cannot act: its action buttons stay hidden */
 /* Every link to a file goes to the host over its bridge (#318): the app shows the page with read access to its own
    folder only, so WebKit drops a navigation to any other file before the app sees it. A link to a project's hub or
    a thread's note carries its place (data-place), and the host opens it as the row of that project or thread opens;
@@ -6347,16 +6380,14 @@ var sub=row.closest('.subthreads');if(sub&&sub.hidden){var b=document.querySelec
 row.scrollIntoView({block:'center'});var l=row.querySelector('.t>a');if(l)l.focus({preventScroll:true})},true);
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.attn [data-reveal]');if(!b||!host)return;
 var q;try{q=JSON.parse(b.dataset.reveal)}catch(x){return}host.postMessage({reveal:q});say('Showing both copies in Finder…')});
-function put(text){if(host){host.postMessage({copy:text});return Promise.resolve()}
-if(navigator.clipboard&&window.isSecureContext){return navigator.clipboard.writeText(text)}var a=document.createElement('textarea');a.value=text;a.style.position='fixed';a.style.opacity=0;document.body.appendChild(a);a.select();try{document.execCommand('copy')}finally{document.body.removeChild(a)}return Promise.resolve()}
+function put(text){if(!host)return Promise.resolve();host.postMessage({copy:text});return Promise.resolve()}
 window.GarrickCopy=put;window.GarrickSay=say;      /* what HOME_JS copies the thought with, and says it in */
 /* The assistant a request goes to, as the app's assistant() picks it for the menu's Process the Inbox: the
    default for clicking a thread when it is Claude, Codex or cmux, else the first of those switched on; none, null */
 var ASKS={claude:'Claude',codex:'Codex',cmux:'cmux'};
 window.GarrickAssistant=function(){var P=window.GarrickPrefs,on=P?P.launchers():{},d=P?P.def():'note';
 var a=(document.body.dataset.launchers||'').split(',').filter(function(k){return ASKS[k]&&on[k]!==false});return a.indexOf(d)>=0?d:a[0]||null};
-var rb=document.getElementById('rebuild');if(host&&rb){rb.removeAttribute('data-copy');rb.title='Rebuild the page now';
-rb.onclick=function(){host.postMessage({rebuild:true});say('Rebuilding…')}}
+var rb=document.getElementById('rebuild');if(host&&rb)rb.onclick=function(){host.postMessage({rebuild:true});say('Rebuilding…')};
 document.addEventListener('click',function(e){var t=e.target.closest?e.target:null;if(!t)return;
 /* An action (the page's or the desk's): the app runs page_action.py, then rebuilds the page.
    One with data-confirm asks for a second click within four seconds; one with data-expect
@@ -6594,7 +6625,7 @@ if(r.url){var p=add('p','');var a=document.createElement('a');a.href=r.url;a.tar
 var row=add('p','');[['Update now',1],['Not now',0]].forEach(function(b){var e=document.createElement('button');e.type='button';e.className='act sm';e.textContent=b[0];
 e.onclick=function(){if(b[1]){if(busy)return;go()}else{box.textContent='';box.hidden=true;done()}};row.appendChild(e);row.appendChild(document.createTextNode(' '))});
 busy=false;btn.disabled=false}
-btn.onclick=function(){if(busy)return;if(!host){put('Only the Garrick app can ask GitHub.');return}busy=true;btn.disabled=true;box.hidden=true;put('Asking GitHub\u2026');
+btn.onclick=function(){if(busy)return;busy=true;btn.disabled=true;box.hidden=true;put('Asking GitHub\u2026');
 host.postMessage({act:{verb:'release-check'}})};
 sec.addEventListener('change',function(e){if(e.target===on||e.target===every){changed=true;every.disabled=!on.checked}});
 var prev=window.GarrickActed;window.GarrickActed=function(q,out){
@@ -6833,7 +6864,7 @@ function review(on){sec.querySelectorAll('.mcount [data-request]').forEach(funct
 /* what the form held when it was saved or the page loaded: an edit that is put back, or saved, shows Review again */
 var base=JSON.stringify(request());
 function touch(){changed=JSON.stringify(request())!==base;review(!changed)}
-function ask(){if(!host||!window.GarrickReadsMemory){tell('Counted as saved; closing Settings saves the change and counts again.');return}
+function ask(){if(!window.GarrickReadsMemory){tell('Counted as saved; closing Settings saves the change and counts again.');return}
 tell('Counting…');clearTimeout(timer);timer=setTimeout(function(){host.postMessage({act:{verb:'memory-preview',memory:request()}})},250)}
 function sync(){sec.querySelectorAll('.mkind').forEach(function(f){var a=f.querySelector('[data-mk="archived"]'),d=f.querySelector('[data-mk="dormant"]');
 a.disabled=f.querySelector('[data-mk="never"]').checked;if(!a.disabled&&n(a)<n(d))a.value=n(d)})}
@@ -7047,8 +7078,8 @@ sync();
 
 # Preview (#206): a node's note read inside Garrick, over the graph, as Quick
 # Look reads a file. The card offers it where the host reads a note for it
-# (window.GarrickReadsNotes, set by Garrick.app); a
-# browser cannot read one, so it never offers it, and neither does a card
+# (window.GarrickReadsNotes, set by Garrick.app); an
+# app built before it cannot read one, so it never offers it, and neither does a card
 # while Settings › Opening a thread has it switched off (#219: `preview`,
 # among the launchers). The card draws it as a magnifier. The note is read by
 # page_action.py's `note-read`, drawn there by guide.py's renderer, and
@@ -7350,9 +7381,9 @@ var n=null;V.forEach(function(m){if(m.u===u)n=m});if(!n)return false;lit=hover=n
 /* the place shown, and showing a zone as the drop-down would, without storing it or reordering the card (#142) */
 cam:{screen:toScreen,world:toWorld,notes:function(){return V}},
 place:function(){return zsel},follow:function(z){if(held||z===zsel||places.indexOf(z)<0)return false;show(z);return true}};
-/* a double-click opens the note: in a host, over its bridge, as every file link goes (#318); in a browser, as a link */
+/* a double-click opens the note over the app's bridge, as every file link goes (#318) */
 cv.addEventListener('dblclick',function(e){var h=at(e),hb=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
-if(!h.n||!h.n.u)return;if(!hb||!/^file:/i.test(h.n.u)){location.href=h.n.u;return}hb.postMessage({open:h.n.u,place:h.n.pl||undefined})});
+if(!hb||!h.n||!h.n.u)return;if(!/^file:/i.test(h.n.u)){location.href=h.n.u;return}hb.postMessage({open:h.n.u,place:h.n.pl||undefined})});
 cv.addEventListener('wheel',function(e){if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();idle=0;auto=false;
 var r=cv.getBoundingClientRect(),x=e.clientX-r.left-W/2,y=e.clientY-r.top-H/2,k=Math.exp(-e.deltaY*.01);k=Math.max(.2,Math.min(5,scale*k))/scale;px=x-(x-px)*k;py=y-(y-py)*k;scale*=k;wake()},{passive:false});
 var esc=Panel.esc;
@@ -7573,7 +7604,7 @@ def late_need(z: dict, today: dt.date, actions: bool = False) -> dict:
 # ---- Process the Inbox in the background (#634): the fallback ------------------------------
 # The button sends `inbox-run`, and an answer to a question it asked sends `intake-answer`; with no background assistant
 # the reply says `unavailable`, and the page opens the visible session as the button did before: the request button the row
-# keeps for a browser holds the folder and the phrase.
+# keeps holds the folder and the phrase.
 INBOX_JS = r"""
 (function(){var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;if(!host)return;
 var prev=window.GarrickActed;window.GarrickActed=function(q,out){
@@ -7949,7 +7980,7 @@ def work_list_card(W: List[dict], today: dt.date, acting: bool = False, card_of=
     for this card. A project of one thread is one piece of work, as page_action.py's work_name() counts it.
     The `todo N` chip and its list are the thread's on the Threads card, drawn from the same lines; the way to open
     is that card's own (PANEL_JS's Panel.opener), which follows Settings, drawn by YOURWORK_JS from the card's data
-    (`card_of(row)`, the JSON thread_card() gives the Threads card). In a browser the row copies the phrase instead.
+    (`card_of(row)`, the JSON thread_card() gives the Threads card).
     The State column is two lines at most (#559): the state's word, then the reason and the chip on one line, cut with an
     ellipsis (its title has the whole text); a row that is Fine says nothing there. The first ten rows show, then Show all."""
     rows = ""
@@ -7967,10 +7998,8 @@ def work_list_card(W: List[dict], today: dt.date, acting: bool = False, card_of=
         sep = '<span class="ydot" aria-hidden="true">\u00b7</span>' if word and chip else ""
         why = ('<span class="ywhy">%s%s%s</span>' % (reason, sep, '<span class="tchips">%s</span>' % chip if chip else "")) if word or chip \
             else ""
-        phrase = "Where am I on %s?" % w["name"]
         data = card_of(w["row"]) if card_of else ""
-        go = ('<span class="yopen apponly" data-card="%s"></span>' % E(data) if data else "") + \
-            '<span class="webonly">%s</span>' % copy("Copy \u201cWhere am I?\u201d", phrase, "Copied \u201c%s\u201d. Paste it to your assistant." % phrase)
+        go = '<span class="yopen apponly" data-card="%s"></span>' % E(data) if data else ""
         rows += ('<div class="yrow%s" data-w="%s" role="row"%s><span class="ycell" role="cell">%s</span>'
                  '<span class="ycell ynext" role="cell">%s<small class="ymeta">%s</small></span>'
                  '<span class="ycell ystate" role="cell">%s%s</span><span class="ycell yact" role="cell">%s</span>%s</div>'
@@ -8080,7 +8109,6 @@ WAITING_CSS = r"""
 .wacts .alt{color:var(--ink2);font-size:var(--fs-meta);text-decoration:underline;text-underline-offset:2px;padding:4px 2px}
 .wlate{flex:1 0 100%;padding:0 0 4px 50px}.wlate .trow{grid-template-columns:22px minmax(0,1fr) auto}
 .wnote{flex:1 0 100%;padding:0 0 2px 50px;color:var(--ink2);font-size:var(--fs-meta)}.wnote .act{margin-left:8px;font-size:var(--fs-meta);padding:2px 10px}
-.nohost .wacts .act,.nohost .wlate{display:none}.nohost .wacts .alt{color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:6px 12px;text-decoration:none;font-size:var(--fs-sub)}
 """
 
 WAITING_JS = r"""
@@ -8128,7 +8156,7 @@ window.GarrickNeedsLead=function(){lead(box.children.length)};
 # the engine commits those files and no others, through the zone's own hook. The reply is one line with *Undo* (the same
 # verb, `undo` and `repo`) and *Show me*, which is the row's link to the Repositories card. *Try again* opens Settings on the
 # update and runs it as its own button does, so the question about files with changes not committed is the same one.
-# Both are for the app: a browser keeps each row's link. The text is drawn with textContent.
+# Both are for the app. The text is drawn with textContent.
 COMMIT_JS = r"""
 (function(){var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;if(!host)return;
 function mk(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
@@ -8426,7 +8454,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
 
     flags_on = preview_flags(ws)
     acting = True       # the buttons that act; only a host that carries them out (the app) shows them
-    lists = todo_list(ws, link, now.date(), model)
+    lists = todo_lists(ws, link, now.date(), model)
     ZS = zone_styles(ws)        # each zone's colour and icon, from Settings › Zones
     GS = graph_styles(ws)       # each kind's colour, from Settings › Graph colours (#291)
     GK: List[Tuple[str, str, str]] = []
@@ -8447,9 +8475,9 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     # in cmux and Close session on cards, in the app only.
     DK = S is not None and acting and desk_ready()
     controls = ('<div class="bacts"><button class="cog" type="button" id="rebuild" aria-label="Rebuild the page" '
-                'title="Copy the command that rebuilds the page" data-copy="%s" data-say="Copied. Run it in a terminal to rebuild the page.">%s</button>'
+                'title="Rebuild the page now">%s</button>'
                 '%s<button class="cog" type="button" id="open-settings" aria-label="Settings" title="Settings">%s</button>%s</div>'
-                % (E(rebuild_command(ws, show_graph, out, flags)), REBUILD,
+                % (REBUILD,
                    ('<button class="cog" type="button" id="explore-go" aria-label="Explore the graph" title="Explore the graph">%s</button>' % GRAPH_ICON)
                    if show_graph else "", GEAR, THEME_SEG))
 
@@ -8870,7 +8898,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
                questions_mod().tab_button() if qdata else ""))
     header = bar(mark(full=False, attrs=' class="mark" aria-hidden="true"'), E(NAME), now.strftime("%a %d %b, %H:%M"), tabs, controls,
                  machine_said(ws))
-    md = menu_data(T, names, link, cmux, trouble, S, DK)
+    md = menu_from_reader(ws, T, names, link, launch, trouble, S, DK, model)
     if qdata:
         md["questions"] = questions_mod().counts_of(qdata)       # the open count of each zone, for the menu's Questions row
     if cmux:          # an app to open folders in; the app shows the row only with an assistant among them
@@ -9102,7 +9130,7 @@ PAGE_FLAGS = ("no_cmux", "no_graph", "also", "moved")
 # Flags a Garrick before 0.51.0 took, which an app or a plugin built then may
 # still pass, or a page built then may have stored: read and ignored, so the
 # build that meets them still draws the page, and never stored again (#318).
-GONE_FLAGS = ("obsidian", "no_obsidian")
+GONE_FLAGS = ("obsidian", "no_obsidian", "open")
 
 
 def flags_file(out: Path) -> Path:
@@ -9137,7 +9165,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--obsidian", metavar="VAULT", help=argparse.SUPPRESS)       # GONE_FLAGS: read and ignored
     ap.add_argument("--no-obsidian", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--no-cmux", action="store_true", help="leave Open in cmux out, even where cmux is installed")
-    ap.add_argument("--open", action="store_true", help="open the page when it is built")
+    ap.add_argument("--open", action="store_true", help=argparse.SUPPRESS)       # GONE_FLAGS: read and ignored; the page opens in the Garrick App only
     ap.add_argument("--no-graph", action="store_true", help="leave the graph out: the page then reads nothing but frontmatter")
     ap.add_argument("--settle", type=float, metavar="SECONDS", help="wait this long, and build only if no other build "
                     "was asked for meanwhile: a burst of requests makes one page")
@@ -9214,12 +9242,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                   file=sys.stderr)
     release_ask(ws)
     print(out)
-    if args.open:
-        opener = "open" if sys.platform == "darwin" else "xdg-open"
-        try:
-            subprocess.run([opener, str(out)], check=False)
-        except OSError:
-            pass
     return 0
 
 

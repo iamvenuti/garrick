@@ -79,6 +79,7 @@ function load() {
                 createElement: (t) => new El(t), getElementById: (id) => doc.querySelectorAll("#" + id)[0] || null,
                 addEventListener: (t, f) => { (docl[t] = docl[t] || []).push(f); }, readyState: "complete" } };
   ctx.window = ctx;
+  ctx.webkit = { messageHandlers: { garrick: { postMessage: (m) => { (session.sent = session.sent || []).push(m); } } } };   // the app's bridge
   ctx.ThreadRows = { bind: () => { bound++; }, close: () => { closed++; } };
   ctx.StatusTab = (n) => { doc.querySelectorAll("main>section.tab").forEach((s) => { s.hidden = s.id !== "tab-" + n; }); body.dataset.tab = n; };
   ctx.GarrickActed = () => {};
@@ -253,7 +254,7 @@ class TestFind(StatusCase):
         self.assertEqual("Already there: Garden (a project, Personal, done). Open it", garden["dup"]["text"])
         self.assertFalse(warned["dup"]["hidden"])
         self.assertFalse(made["r"]["open"])                            # a warning, not a refusal: it still goes ahead
-        self.assertIn("new thread Freight Terms in House", made["r"]["toast"])
+        self.assertIn("Making Freight Terms in House", made["r"]["toast"])      # the app sends the request; nothing is copied
 
     def test_alike_is_scaffolds_own_test(self):
         pairs = [("Freight Terms", "Freight terms"), ("Freight Terms", "Fraight Terms"), ("Pricing", "Prising"),

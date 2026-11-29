@@ -396,6 +396,156 @@ def session_state(s: dict, tail: Optional[int] = None) -> str:
     return state
 
 
+# ------------------------------------------------------------------ handing a prompt to a tab (#740)
+#
+# A prompt goes into a tab as one paste, then one submit key. `cmux send` is not used for it: its key path reads a
+# literal backslash and `n` as a newline key, so one prompt could become several. The two calls below are the only
+# place that names cmux's paste and submit; a different verb is a change to these lines and nothing else.
+
+PASTE_METHOD = "terminal.paste"                   # cmux 0.65.2's paste, through `cmux rpc`: the text travels as JSON, never as keys
+INPUT_METHOD = "surface.input_state"              # its live view of the prompt: draft, dialog, and what the assistant is doing
+# cmux 0.65.2 refuses a request over 4 KiB whose `params` come before its `method` (cmux issue 21222, fixed upstream in
+# a later release). The installed cmux cannot be fixed from here, so a prompt that would make such a request is refused.
+REQUEST_LIMIT = 4096
+ENVELOPE = 96                                     # the bytes a request holds besides the text: its id, version and field names
+# What cmux says when it refused a call before it did anything. Any other failure (a timeout, a lost connection, a
+# message in no known shape) may have come after the paste, so it is reported as not confirmed and never retried.
+NOT_DONE_CODES = frozenset({"invalid_params", "invalid_request", "method_not_found", "unknown_method", "not_found",
+                            "unauthorized", "forbidden", "invalid_state"})
+ACCEPT_WAIT_S = 20                                # how long a submitted prompt is looked for in the transcript
+ACCEPT_POLL_S = 1
+
+
+def selectors(s: dict) -> dict:
+    """The ids that name a tab for cmux: its surface and, when the roster has it, its workspace."""
+    out = {"surface_id": s["surface"]}
+    if s.get("workspace"):
+        out["workspace_id"] = s["workspace"]
+    return out
+
+
+def paste_request(s: dict, text: str) -> Tuple[str, dict, int]:
+    """(method, params, bytes): the paste call for `text` as `cmux rpc` sends it, and its encoded size in UTF-8.
+    `submit_key` "return" has cmux pick the submit key that suits the assistant in the tab (multi-line Claude Code
+    prompts take another one than Enter), so the paste and the submit are one call."""
+    params = dict(selectors(s), text=text, submit_key="return")
+    body = json.dumps({"method": PASTE_METHOD, "params": params}, ensure_ascii=False, separators=(",", ":"))
+    return PASTE_METHOD, params, worst_case_bytes(body) + ENVELOPE
+
+
+def worst_case_bytes(body: str) -> int:
+    """The size of the compact JSON `body` under the most spacious encoder cmux might use, never a guess at a lower one:
+    a `/` may be written `\\/` (2 bytes), and a character outside ASCII may be written as `\\uXXXX`, 6 bytes for each
+    UTF-16 unit (12 for a character outside the BMP). Quotes, backslashes and control characters are already
+    escaped in `body` and count as written."""
+    return sum(2 if c == "/" else 1 if ord(c) < 128 else 6 if ord(c) < 0x10000 else 12 for c in body)
+
+
+def paste(s: dict, text: str) -> dict:
+    """Paste `text` into the tab and submit it, in one call, and give cmux's answer: `submitted` is true when the
+    submit key was sent. When it is not, the text is already at the prompt, and the call is never made again."""
+    method, params, _ = paste_request(s, text)
+    answer = cmux("rpc", method, json.dumps(params, ensure_ascii=False), parse=True)
+    return answer if isinstance(answer, dict) else {}
+
+
+def live_input(s: dict) -> str:
+    """clear | draft | question | busy | ?: what cmux says about the tab's prompt right now. Anything it cannot say
+    is `?`: unlike cmux's own CLI, which writes on, this fails closed."""
+    try:
+        a = cmux("rpc", INPUT_METHOD, json.dumps(selectors(s)), parse=True)
+    except CmuxError:
+        return "?"
+    if not isinstance(a, dict):
+        return "?"
+    state, life = a.get("state"), a.get("lifecycle")
+    if state not in ("empty", "draft", "dialog", "unknown") or life not in ("unknown", "running", "idle", "needsInput"):
+        return "?"
+    if state == "dialog" or life == "needsInput" or a.get("waiting_on_human"):
+        return "question"
+    if state == "draft":
+        return "draft"
+    if life == "running":
+        return "busy"
+    if a.get("blocks_typing") or state == "unknown" or life == "unknown":
+        return "?"
+    return "clear"
+
+
+def not_done(e: "CmuxError") -> bool:
+    """Whether the call failed in a way that says cmux did nothing."""
+    return e.code in NOT_DONE_CODES
+
+
+def input_state(s: dict) -> str:
+    """clear | busy | question | draft | ?, read now, for a session of the roster: whether a prompt may be pasted.
+
+    The transcript must say the last turn has ended (or, for a Claude Code tab, that no prompt has been typed yet).
+    For Claude Code, its own record of the process must also be there, name the same session and say `idle`: a record
+    that says it waits, or anything else, or that cannot be read, is no. Codex has no such record, so its transcript
+    alone is read. A tab whose state cannot be told is `?`, never clear."""
+    state = session_state(s)
+    if state == "working":
+        return "busy"
+    if state not in ("idle", "empty"):
+        return "?"
+    if s.get("agent") != "claude":
+        return "clear"
+    try:
+        record = json.loads((CLAUDE_SESSIONS / ("%s.json" % int(s["pid"]))).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, KeyError):
+        return "?"
+    if not isinstance(record, dict) or record.get("sessionId") != s.get("session_id"):
+        return "?"
+    status = str(record.get("status") or "").lower()
+    if status == "idle":
+        return "clear"
+    if "wait" in status or "question" in status or "permission" in status:
+        return "question"
+    if "draft" in status or "typing" in status or "input" in status:
+        return "draft"
+    if status in ("busy", "working", "running"):
+        return "busy"
+    return "?"
+
+
+def transcript_size(path) -> int:
+    try:
+        return os.path.getsize(path) if path else 0
+    except OSError:
+        return 0
+
+
+def user_texts(path, offset: int = 0) -> List[str]:
+    """The text of each prompt a person typed that the transcript at `path` holds past byte `offset`: Claude Code's
+    `user` records that are not its own notices, and Codex's user messages. Empty when it cannot be read."""
+    out: List[str] = []
+    try:
+        with open(path, "rb") as f:
+            f.seek(offset)
+            lines = f.read().split(b"\n")
+    except (OSError, TypeError, ValueError):
+        return out
+    for raw in lines:
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(d, dict):
+            continue
+        kind, payload = d.get("type"), d.get("payload")
+        if kind == "user" and not d.get("isMeta"):
+            content = (d.get("message") or {}).get("content")
+            out.append(content if isinstance(content, str) else "".join(
+                x.get("text", "") for x in content or [] if isinstance(x, dict)))
+        elif kind == "response_item" and isinstance(payload, dict) and payload.get("type") == "message" \
+                and payload.get("role") == "user":
+            out.append("".join(x.get("text", "") for x in payload.get("content") or [] if isinstance(x, dict)))
+        elif kind == "event_msg" and isinstance(payload, dict) and payload.get("type") == "user_message":
+            out.append(str(payload.get("message") or ""))
+    return out
+
+
 def sessions_by_folder(workspace: Path) -> Dict[str, str]:
     """{folder: "idle" | "working"} for every live session in the workspace.
 

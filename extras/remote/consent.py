@@ -54,6 +54,7 @@ def form(pid: str, name: str, say: str = "", ago: int = 0, rid: str = "") -> str
             '<p>What may it do?</p>'
             '<label><input type="checkbox" name="read" value="1" checked> Read what your open zones hold</label>'
             '<label><input type="checkbox" name="write" value="1"> Save notes and actions in them</label>'
+            '<label><input type="checkbox" name="reader" value="1"> Instead, only read, in every zone I give it, and never save anything</label>'
             '<p>Type the six-digit code that Settings shows on your Mac.</p>'
             '<p><input type="text" name="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" '
             'aria-label="Code from your Mac" required autofocus></p>'
@@ -109,6 +110,11 @@ def routes(provider, store, clock: Callable[[], float], origin: str):
         if wait:
             return locked(wait)
         classes = [c for c in ("read", "write") if data.get(c)]
+        reader = bool(data.get("reader"))
+        if reader and "write" in classes:
+            return page(form(pid, row["name"], "Choose one: saving notes, or only reading in every zone. Not both.", age(row, clock()), str(row.get("rid") or "")), 400)
+        if reader and "read" not in classes:
+            classes = ["read"]                                 # reading in every zone is reading: the box for it needs no second tick
         if "read" not in classes:
             return page(form(pid, row["name"], "It needs to be allowed to read. Tick that box to connect.", age(row, clock()), str(row.get("rid") or "")), 400)
         if not store.check_pairing_code(code, clock(), str(row.get("rid") or "")):
@@ -116,7 +122,7 @@ def routes(provider, store, clock: Callable[[], float], origin: str):
             if store.get_pending(pid, clock()) is None:
                 return CLOSED                            # the fifth wrong code closed this request
             return locked(wait) if wait else page(form(pid, row["name"], "That code is not right, or it has run out.", age(row, clock()), str(row.get("rid") or "")), 400)
-        target = provider.finish(pid, classes)
+        target = provider.finish(pid, classes, "reader" if reader else "")
         if target is None:
             return GONE
         return RedirectResponse(target, status_code=302, headers=HEADERS)

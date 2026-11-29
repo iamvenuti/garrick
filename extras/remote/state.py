@@ -126,7 +126,7 @@ def settings() -> Dict[str, Any]:
     address = data.get("address") if isinstance(data.get("address"), dict) else {}
     url = address.get("url") if isinstance(address.get("url"), str) else ""
     adapter = address.get("adapter") if address.get("adapter") in ("relay", "own") else ""
-    return {"status": status, "port": port,
+    return {"status": status, "port": port, "limits": sibling("limits").clean_limits(data.get("limits")),
             "address": {"url": url if adapter else "", "adapter": adapter if url else "",
                         "trust_forwarded": address.get("trust_forwarded") is True,
                         "set": str(address.get("set") or "")}}
@@ -138,6 +138,26 @@ def _save(data: Dict[str, Any]) -> None:
 
 def status() -> str:
     return settings()["status"]
+
+
+def limits() -> Dict[str, int]:
+    """The calls a minute, the records a day and the request size (in kilobytes) that one connection may use: settings at the Mac, with
+    defaults that a normal voice session never reaches (limits.py). A value that is missing or out of bounds is the default."""
+    return settings()["limits"]
+
+
+def set_limits(values: Dict[str, Any]) -> Dict[str, int]:
+    """Keep the limits given; the others stay as they are. ValueError, with the bounds in words, for a value out of them."""
+    lim = sibling("limits")
+    data = settings()
+    for key, (low, high) in lim.BOUNDS.items():
+        if key in values:
+            v = values[key]
+            if not (isinstance(v, int) and not isinstance(v, bool) and low <= v <= high):
+                raise ValueError("%s is a number between %d and %d." % (key.replace("_", " "), low, high))
+            data["limits"][key] = v
+    _save(data)
+    return data["limits"]
 
 
 def port() -> int:
@@ -297,6 +317,39 @@ def zone_rows(ws: Path) -> List[Dict[str, Any]]:
         return []
 
 
+def reader_notice() -> str:
+    try:
+        return (Path(__file__).resolve().parent / "notice-reader.md").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+LAST_WRITES = 5
+WRITE_STATES = {"saved": "Saved", "refused": "Not saved", "failed": "Not saved", "unknown": "Not known"}
+
+
+def last_writes(gid: str, most: int = LAST_WRITES) -> List[Dict[str, str]]:
+    """The last writes of one connection, newest first, from the receipts the service keeps in its operations folder (they stay seven days):
+    when, what kind of change, in which zone, and whether it was saved. Never the words of the change or of the receipt. Empty where the
+    folder cannot be read."""
+    import hashlib
+    key = hashlib.sha256(str(gid).encode("utf-8")).hexdigest()[:12]
+    out = []
+    try:
+        for path in (home() / "operations").glob("*.json"):
+            rec = read_json("operations/" + path.name, None)
+            if not isinstance(rec, dict) or rec.get("grant") != key or rec.get("state") not in WRITE_STATES:
+                continue
+            done = float(rec.get("finished") or 0)
+            if not done:
+                continue
+            out.append((done, {"when": dt.datetime.fromtimestamp(done).strftime("%Y-%m-%d %H:%M"), "verb": str(rec.get("verb") or "")[:40],
+                               "zone": str(rec.get("zone") or "")[:40], "state": WRITE_STATES[rec["state"]]}))
+    except Exception:
+        return []
+    return [row for _, row in sorted(out, key=lambda r: r[0], reverse=True)[:most]]
+
+
 def view(ws: Path) -> Dict[str, Any]:
     """The whole of what Settings shows for remote access: one JSON-serialisable record. Reads; writes nothing."""
     ws = Path(ws)
@@ -327,11 +380,14 @@ def view(ws: Path) -> Dict[str, Any]:
             note = sib.reach_note(ws, sibling("store").get_grant(g["id"]) or {})
         except Exception:
             note = ""
-        rows.append(dict(g, reach=reach, reach_note=note))
+        row = dict(g, reach=reach, reach_note=note, writes=last_writes(g["id"]))
+        if g.get("kind") == "reader":                      # a connection that only reads shows its own notice before a walled zone is turned on (#735)
+            row["notice"] = reader_notice()
+        rows.append(row)
     return {"installed": True, "name": NAME, "label": PREVIEW, "status": cfg["status"], "port": cfg["port"],
             "address": cfg["address"], "role": role(ws), "refusal": refusal, "can_enable": not refusal,
             "steps": steps(ws, cfg, refusal), "grants": rows, "notice": notice,
-            "pairing": pairing_state(), "requests": waiting_requests()}
+            "pairing": pairing_state(), "requests": waiting_requests(), "limits": cfg["limits"]}
 
 
 def _ago(seconds: float) -> str:

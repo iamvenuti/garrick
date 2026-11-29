@@ -34,6 +34,7 @@ sys.dont_write_bytecode = True
 
 import fixtures  # noqa: E402
 from fixtures import build_workspace, meeting_page, project_hub, thread_note, write  # noqa: E402
+import app_source
 
 REPO = Path(__file__).resolve().parent.parent
 STATUS = REPO / "extras" / "status" / "status.py"
@@ -1536,7 +1537,6 @@ class TestParkedAndCopy(StatusCase):
         html = self.page()
         card = cards(html)[("Acme Review", "Pricing")]
         self.assertEqual((0, "Pricing"), (card["s"], card["w"]))          # "open Pricing" and "park Pricing"
-        self.assertIn("status.py", html)
 
     def test_shared_names_are_said_with_their_project(self):
         write(self.root / "Zones" / "Work" / "Birch Entry" / "Threads" / "Pricing" / "Pricing.md",
@@ -1775,7 +1775,7 @@ class TestSettings(StatusCase):
         self.assertIn('<div class="hiddencards" id="hidden-cards" hidden></div>', foot)
 
     def test_the_app_opens_it(self):
-        swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(REPO / "extras" / "status" / "app")
         self.assertIn("window.StatusSettings.open()", swift)
         self.assertIn("window.StatusSettings=", status.JS)
 
@@ -1836,7 +1836,7 @@ class TestSettingsLayout(StatusCase):
         self.assertIn("max-width:1040px", css)
         self.assertIn("@media (max-width:759px){.setbody{grid-template-columns:minmax(0,1fr)", css)   # a strip on top
         self.assertIn(".setnav a[aria-current]", css)
-        self.assertIn(".nohost .apponly{display:none}", css)
+        self.assertNotIn(".nohost", css)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_the_script_parses(self):
@@ -1883,7 +1883,7 @@ class TestNoCatchUpButton(StatusCase):
             self.assertFalse(hasattr(status, name), name)
 
     def test_the_app_has_no_command_for_it(self):
-        swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(REPO / "extras" / "status" / "app")
         self.assertNotRegex(swift, r"(?i)catch.?up")
 
     def test_the_menu_keeps_process_the_inbox(self):
@@ -2113,7 +2113,7 @@ class TestPreviewFeatures(StatusCase):
         self.assertIn('<input type="date" id="tadd-date"', dialog)
         self.assertIn("verb:'todo-add'", status.JS)                               # the app runs page_action.py with it
         self.assertIn("window.TaddOpen=function(z)", status.TADD_JS)
-        self.assertIn(".nohost .tadd-open{display:none}", status.CSS)             # a browser cannot act
+        self.assertNotIn(".nohost", status.CSS)                                   # the app is the one frontend (#654)
 
     def test_actions(self):
         self.todo()
@@ -2131,8 +2131,8 @@ class TestPreviewFeatures(StatusCase):
         self.assertIn("if(host&&(o.h?o.pp:o.pa)){var v=s?'wake':'park'", status.PANEL_JS)          # only the app parks
         self.assertIn("'<div class=\"phead\"><h4>'+esc(o.N||o.n)+'</h4></div>'", status.PANEL_JS)           # the name alone: the state is a chip on line 1 (#633)
         self.assertIn("function stchip(o)", status.PANEL_JS)
-        self.assertIn("if(!host)document.body.classList.add('nohost')", status.JS)          # a browser hides them
-        self.assertIn(".nohost .tacts{display:none}", status.CSS)
+        self.assertNotIn("nohost", status.JS)                                                # no class hides them for a browser (#654)
+        self.assertNotIn(".nohost", status.CSS)
 
     def menu(self, html):
         m = re.search(r'<script type="application/json" id="menu-data">(.*?)</script>', html, re.S)
@@ -2150,7 +2150,7 @@ class TestPreviewFeatures(StatusCase):
         for edge in ("left", "right", "top"):
             self.assertIn('<option value="%s">' % edge, html)
         self.assertIn("'style' in a?'':'none'", status.MENU_SETTINGS_JS)    # an app without the panel never shows the choice
-        self.assertIn(".nohost .apponly{display:none}", status.SETTINGS_CSS)   # a browser has no menu bar to offer
+        self.assertNotIn(".nohost", status.SETTINGS_CSS)
 
     @mock.patch.object(status, "desk_ready", return_value=False)      # the desk's keys depend on cmux; tested with a fake one in test_status_more
     def test_what_the_menu_lists(self, _desk):
@@ -3035,26 +3035,36 @@ class TestChangedFiles(StatusCase):
 
 
 class TestRebuildAndWorkspace(StatusCase):
-    def test_rebuild_command_is_absolute_quoted_and_complete(self):
-        ws = Path(self._tmp.name).resolve() / "My Workspace"
-        build_workspace(ws)
-        out = Path(self._tmp.name).resolve() / "pages here" / "status.html"
-        words = shlex.split(status.rebuild_command(ws, False, out))
-        self.assertEqual(["python3", str(STATUS.resolve()), "--workspace", str(ws),
-                          "--no-graph", "--out", str(out), "--open"], words)
-        self.assertEqual(["python3", str(STATUS.resolve()), "--workspace", str(ws), "--open"],
-                         shlex.split(status.rebuild_command(ws)))
-
-    def test_the_page_copies_the_command_it_was_built_with(self):
+    def test_the_rebuild_button_rebuilds_in_the_app_and_copies_nothing(self):
+        # The Garrick App is the one frontend: the button asks the app to rebuild, so it holds no command to copy.
         out = Path(self._tmp.name).resolve() / "elsewhere" / "status.html"
         self.run_main("--out", str(out), "--no-graph", "--obsidian", "My Work")      # a flag gone in 0.51.0: ignored (#318)
         html = out.read_text(encoding="utf-8")
-        raw = re.search(r'data-copy="([^"]*)" data-say="Copied. Run it in a terminal', html).group(1)
-        self.assertEqual(status.rebuild_command(self.root, False, out), htmllib.unescape(raw))
-        self.assertNotIn("obsidian", htmllib.unescape(raw))
+        button = re.search(r'<button class="cog" type="button" id="rebuild"[^>]*>', html).group(0)
+        self.assertIn('title="Rebuild the page now"', button)
+        self.assertNotIn("data-copy", button)
+        self.assertFalse(hasattr(status, "rebuild_command"))
 
     def run_main(self, *extra):
         return TestSelfContained.run_main(self, *extra)
+
+    def test_open_is_read_and_ignored_and_no_browser_starts(self):
+        # The Garrick App is the one frontend: --open, which an old command still carries, builds the page
+        # and starts nothing. No program runs but the git probe of a build.
+        out = Path(self._tmp.name).resolve() / "opened" / "status.html"
+        ran = []
+        real = subprocess.run
+
+        def watch(cmd, *a, **k):
+            ran.append(cmd[0] if isinstance(cmd, (list, tuple)) else cmd)
+            if ran[-1] in ("open", "xdg-open"):          # never starts a program on this machine
+                return subprocess.CompletedProcess(cmd, 0)
+            return real(cmd, *a, **k)
+        with mock.patch.object(status.subprocess, "run", watch):
+            self.run_main("--out", str(out), "--no-graph", "--open")
+        self.assertTrue(out.is_file())
+        self.assertEqual([], [c for c in ran if c in ("open", "xdg-open")])
+        self.assertNotIn("--open", status.stored_words(status.flags_file(out)))
 
     def test_a_mistyped_workspace_stops(self):
         wrong = Path(self._tmp.name).resolve() / "Workspce"
@@ -3150,11 +3160,11 @@ class TestWhatThisMachineHas(StatusCase):
         self.assertIn("if(o.f&&host)chosen().forEach", status.PANEL_JS)
         self.assertIn("window.webkit.messageHandlers.garrick", status.PANEL_JS)
         self.assertIn("if(c&&host){var m={launch:", status.JS)
-        self.assertIn("if(host&&rb){rb.removeAttribute('data-copy');rb.title='Rebuild the page now'", status.JS)
+        self.assertIn("if(host&&rb)rb.onclick=function(){host.postMessage({rebuild:true})", status.JS)
         brand = self.page()
         brand = brand[brand.index('<header class="bar">'):brand.index("</header>")]
-        self.assertIn('id="rebuild"', brand)                      # an icon beside the cog: rebuilds in the app, copies elsewhere
-        self.assertIn('data-copy="', brand)
+        self.assertIn('id="rebuild"', brand)                      # an icon beside the cog: rebuilds in the app
+        self.assertNotIn('data-copy="', brand)                    # and holds no command to copy (#654)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_copy_open_x_only_where_nothing_opens_it(self):
@@ -3205,7 +3215,6 @@ class TestWhatThisMachineHas(StatusCase):
         self.assertIn('"f":', htmllib.unescape(found))
         self.assertNotIn('"f":', htmllib.unescape(kept))
         self.assertNotIn("obsidian://", found + kept)
-        self.assertIn("--no-cmux", htmllib.unescape(kept))                         # the rebuild command keeps it
         self.assertNotIn("--no-obsidian", htmllib.unescape(kept))
         self.assertEqual({"args": ["--no-cmux"]}, json.loads(out.with_name("page.flags.json").read_text()))
 
@@ -3215,10 +3224,10 @@ class TestApp(unittest.TestCase):
 
     def test_the_app_is_built_not_shipped(self):
         self.assertTrue(os.access(self.APP / "make-app.sh", os.X_OK))
-        self.assertEqual({"Garrick.swift", "GarrickFinder.swift", "GarrickShared.swift", "make-app.sh"}, {p.name for p in self.APP.iterdir() if not p.name.startswith(".")})
+        self.assertEqual({"GarrickFinder.swift", "make-app.sh", "sources.txt", *app_source.names()}, {p.name for p in self.APP.iterdir() if not p.name.startswith(".")})
 
     def test_the_app_changes_no_file(self):
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         # It only looks, but for what it last filled its menu with, in the jobs folder, outside the workspace.
         # contentsOfDirectory lists the zones for the Ask window's selector (#317). Codex opens through its link since 0.80.0 (#682),
         # so the app no longer looks for its command-line launcher (isExecutableFile).
@@ -3234,10 +3243,10 @@ class TestApp(unittest.TestCase):
         self.assertIn("guard let folder = inWorkspace(path)", swift)          # only a folder of this workspace
 
     def test_the_menu_bar(self):
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         self.assertIn("statusItem == nil }", swift)                           # with the icon, closing the window keeps the app
         self.assertIn("RegisterEventHotKey(", swift)                          # a hotkey without Accessibility permission
-        dictation = swift[swift.index("	// MARK: dictation"):swift.index("	// File › Ask Garrick… is there only")]
+        dictation = app_source.read(self.APP, only="AppDictation.swift")        # the dictation file: the one place that presses a key
         self.assertEqual(swift.count("AXIsProcessTrusted"), dictation.count("AXIsProcessTrusted"))   # asked for only to press a dictation key
         self.assertIn("SMAppService.mainApp", swift)                          # open at login, as a login item
         self.assertIn("final class RowView: NSView", swift)                   # a row is clicked and opens a submenu
@@ -3249,8 +3258,8 @@ class TestApp(unittest.TestCase):
         self.assertIn("NSAppearance.currentDrawing()", swift)
 
     def test_the_ask_box_can_start_dictation(self):
-        swift = (self.APP / "Garrick.swift").read_text()
-        show = swift[swift.index("	@objc func showAsk("):swift.index("	// MARK: dictation")]
+        swift = app_source.read(self.APP)
+        show = app_source.member(swift, "	@objc func showAsk(")
         self.assertIn("let opening = !(p.isVisible && p.isKeyWindow)", show)   # a second press never stops a tool that toggles
         self.assertLess(show.index("p.makeFirstResponder(askField)"), show.index("if opening { startDictation() }"))   # the field first
         start = swift[swift.index("	func startDictation()"):swift.index("	func setDictation(")]
@@ -3264,7 +3273,7 @@ class TestApp(unittest.TestCase):
         self.assertIn('item("Paste", #selector(NSText.paste(_:)), "v")', swift[swift.index('sub("Edit", ['):])
 
     def test_the_panel(self):
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         self.assertIn("enum PanelEdge: String { case left, right, top }", swift)
         self.assertIn("[.borderless, .nonactivatingPanel]", swift)             # it never brings the app forward
         self.assertIn(".canJoinAllSpaces, .fullScreenAuxiliary", swift)        # on every Space, beside full-screen apps
@@ -3289,7 +3298,7 @@ class TestApp(unittest.TestCase):
         """#311: empty, "Inbox empty", with nothing to run, in the panel and the
         menu; waiting, "Process the Inbox · N waiting", a button that closes the
         panel and opens assistant()'s app; with no assistant on, it says so."""
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         inbox = swift[swift.index("	func inbox() -> InboxRow? {"):]
         inbox = inbox[:inbox.index("\n	}\n")]
         self.assertIn('guard n > 0 else { return InboxRow(title: "Inbox empty", waiting: 0, places: "", act: nil, why: "") }', inbox)
@@ -3322,7 +3331,7 @@ class TestApp(unittest.TestCase):
     def test_the_icon_menu_only_finds(self):
         """#310: the menu's field finds, takes the keys as the menu opens, and
         never asks; asking is the Ask window's alone."""
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         self.assertIn("final class MenuField: NSView, NSSearchFieldDelegate", swift)   # a field at the top of the menu
         fill = swift[swift.index("	func fill(_ menu: NSMenu) {"):swift.index("	func fillRows(")]
         self.assertIn('MenuField("Find a project or thread")', fill)
@@ -3349,7 +3358,7 @@ class TestApp(unittest.TestCase):
                       swift)
 
     def test_the_ask_hotkey_is_a_setting(self):
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         self.assertIn('let kAskHotkey = "askHotkey"', swift)
         self.assertIn('let askDefault: [String: Any] = ["code": "KeyG", "mods": ["cmd"], "label": "⌘G"]', swift)
         self.assertIn("if let set = defaults.dictionary(forKey: kAskHotkey) { return set[\"code\"] == nil ? nil : set }", swift)  # set, or none
@@ -3367,7 +3376,7 @@ class TestApp(unittest.TestCase):
         # Left with its window closed, the app starts out of sight only when
         # macOS opens it at login; opened from the Finder, the Dock or
         # Spotlight it shows the window, so one launch is always seen.
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         self.assertIn("let outOfSight = startHidden && launchedAtLogin()", swift)
         self.assertIn("if !outOfSight { showWindow() }", swift)
         self.assertIn("event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)", swift)
@@ -3379,7 +3388,7 @@ class TestApp(unittest.TestCase):
         # window showed, a launch from the Finder showed the Dock icon, took it
         # away and brought it back. Regular from the start, only a login launch
         # left out of sight turns accessory.
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         self.assertIn("app.setActivationPolicy(checking ? .prohibited : .regular)", swift)
         self.assertNotIn("startHidden ? .accessory", swift)
         launch = swift[swift.index("	func applicationDidFinishLaunching("):swift.index("	func applicationShouldTerminateAfterLastWindowClosed(")]
@@ -3389,13 +3398,13 @@ class TestApp(unittest.TestCase):
     def test_the_app_says_what_it_filled_its_menu_with(self):
         # For a menu that lists less than the page holds: each fill leaves
         # garrick-app-menu.json in the jobs folder, in counts and zone names.
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         self.assertIn('ProcessInfo.processInfo.environment["GARRICK_JOBS_DIR"]', swift)     # agent.py's jobs folder
         self.assertIn('NSHomeDirectory() + "/Library/Logs/garrick-jobs"', swift)
         self.assertIn('let menuReport = jobsDir.appendingPathComponent("garrick-app-menu.json")', swift)
         rows = swift[swift.index("	func fillRows("):swift.index("	func header(")]
         self.assertIn('reportMenu("menu", query: text, rows: menu.items.filter { $0.view is RowView }.count)', rows)
-        panel = swift[swift.index("	func fillPanel("):swift.index("	// MARK: ask")]
+        panel = app_source.member(swift, "	func fillPanel(")
         self.assertIn('reportMenu("panel", query: m.filter, rows: m.zones.reduce(0) { $0 + $1.rows.count })', panel)
         report = swift[swift.index("	func reportMenu("):swift.index("	// A row's actions, as its card offers them")]
         self.assertIn("guard !checking else { return }", report)                          # a check never writes over the app's
@@ -3414,7 +3423,7 @@ class TestApp(unittest.TestCase):
         # Carbon's hot keys are taken before any window sees the key, so while
         # a field in Settings records, the app lets go of both; one key never
         # serves both, and macOS's own refusals are said as such.
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         self.assertIn('if let on = request["recording"] as? Bool, on != recording {', swift)
         self.assertIn("if !recording && !checking, let spec = defaults.dictionary(forKey: kHotkey)", swift)
         self.assertIn("recording = false     // a page loaded again has no field with the keys", swift)
@@ -3425,7 +3434,7 @@ class TestApp(unittest.TestCase):
         self.assertIn("RegisterEventHotKey(", swift)
 
     def test_the_panel_starts_folded_and_remembers(self):
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         self.assertNotIn("@State private var folded", swift)                          # not kept in the view, which forgets
         self.assertIn('let kPanelOpen = "panelUnfolded"', swift)
         self.assertIn("@Published var unfolded = Set(defaults.stringArray(forKey: kPanelOpen) ?? [])", swift)
@@ -3434,7 +3443,7 @@ class TestApp(unittest.TestCase):
         self.assertIn("model.resized = { [weak self] in self?.relayout() }", swift)
 
     def test_trouble_is_the_red_dot_not_words(self):
-        swift = (self.APP / "Garrick.swift").read_text()
+        swift = app_source.read(self.APP)
         self.assertNotIn('Text("Something failed")', swift)
         self.assertIn('let troubleSaid = "Something on the Status tab failed"', swift)
         self.assertIn('.help(model.trouble ? troubleSaid : "Garrick")', swift)        # the panel's mark says it on hover
@@ -3466,7 +3475,8 @@ class TestApp(unittest.TestCase):
             self.skipTest("no swiftc")
         with tempfile.TemporaryDirectory() as tmp:               # as make-app.sh builds it: main.swift beside the shared file
             shutil.copy(self.APP / "Garrick.swift", Path(tmp) / "main.swift")
-            done = subprocess.run(["xcrun", "swiftc", "-typecheck", str(Path(tmp) / "main.swift"), str(self.APP / "GarrickShared.swift")],
+            rest = [str(self.APP / n) for n in app_source.names() if n != "Garrick.swift"]
+            done = subprocess.run(["xcrun", "swiftc", "-typecheck", str(Path(tmp) / "main.swift")] + rest,
                                   capture_output=True, text=True)
         self.assertEqual(0, done.returncode, done.stderr)
 
@@ -3480,7 +3490,7 @@ class TestLinksOpenAsChosen(StatusCase):
     SWIFT = REPO / "extras" / "status" / "app" / "Garrick.swift"
 
     def body(self, name):
-        swift = self.SWIFT.read_text(encoding="utf-8")
+        swift = app_source.read(self.SWIFT.parent)
         m = re.search(r"\n(\t)(?:@objc )?func %s\b[^\n]*\{\n(.*?)\n\1\}\n" % re.escape(name), swift, re.S)
         self.assertIsNotNone(m, name)
         return m.group(0)
@@ -3540,7 +3550,7 @@ class TestLinksOpenAsChosen(StatusCase):
         self.assertNotIn("pl", nodes["dana-whitlock"] if "dana-whitlock" in nodes else nodes["Dana Whitlock"])
 
     def test_the_app_opens_a_link_as_chosen(self):
-        swift = self.SWIFT.read_text(encoding="utf-8")
+        swift = app_source.read(self.SWIFT.parent)
         decide = swift[swift.index("decidePolicyFor nav: WKNavigationAction"):swift.index("func openJobLog(")]
         self.assertIn("follow(url)", decide)
         self.assertNotIn("NSWorkspace", decide)
@@ -4415,3 +4425,27 @@ console.log(JSON.stringify({hidden: note.hidden, text: note.child ? note.child.t
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOneFrontend(unittest.TestCase):
+    """#654: the Garrick App is the one frontend. With no host the page only stops its scripts; it draws no browser version."""
+
+    FILES = ("status", "finding_queue", "questions_panel", "settings_guard", "settings_readguard", "settings_remote")
+    STOPS = re.compile(r"if\((?:[^()]|\([^()]*\))*!host(?:[^()]|\([^()]*\))*\)\s*return\b|!!host&&")
+
+    def sources(self):
+        base = STATUS.parent
+        return {f: (base / (f + ".py")).read_text(encoding="utf-8") for f in self.FILES}
+
+    def test_every_no_host_test_only_stops_a_script(self):
+        for name, text in self.sources().items():
+            self.assertEqual(text.count("!host"), len(self.STOPS.findall(text)),
+                             "%s: a !host that is not a stop or a !!host&& predicate" % name)
+            self.assertNotRegex(text, r"if\(host\)[^;]*;\s*else", name)
+            self.assertNotIn("navigator.clipboard", text, name)
+            self.assertNotIn("else location.reload", text, name)
+
+    def test_put_and_the_explore_double_click_start_with_a_guard(self):
+        js = self.sources()["status"]
+        self.assertIn("function put(text){if(!host)return Promise.resolve();host.postMessage({copy:text})", js)
+        self.assertIn("\nif(!hb||!h.n||!h.n.u)return;if(!/^file:/i.test(h.n.u))", js)

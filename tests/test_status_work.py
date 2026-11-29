@@ -23,6 +23,7 @@ import unittest
 sys.dont_write_bytecode = True
 
 from test_status import REPO, StatusCase, status  # noqa: E402
+import app_source
 
 HERE = REPO / "extras" / "status"
 spec = importlib.util.spec_from_file_location("page_action_for_work", HERE / "page_action.py")
@@ -710,7 +711,7 @@ class TestUnrecordedBeforeTheFirstPoll(unittest.TestCase):
 
 class TestWorkHosts(unittest.TestCase):
     def test_the_app_says_it_can_answer_a_request_that_reads(self):
-        swift = (HERE / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(HERE / "app")
         self.assertIn("window.GarrickReads=true;", swift)
         self.assertIn("injectionTime: .atDocumentStart", swift)               # before the page's own scripts
         self.assertIn('["operations", "files-progress", "memory-preview", "note-read", "release-check", "release-update", "walls-look"].contains(request["verb"] as? String ?? "")', swift)  # no toast, no rebuild
@@ -719,14 +720,14 @@ class TestWorkHosts(unittest.TestCase):
 
     def test_a_note_opened_from_its_preview_toasts_and_rebuilds_nothing(self):
         # A rebuild would reload the page under the preview (#206); opening changes nothing the page shows.
-        swift = (HERE / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(HERE / "app")
         self.assertIn('func rebuilds(_ request: [String: Any]) -> Bool { !reading(request) && request["verb"] as? String != "note-open" }', swift)
         act = swift[swift.index("	func act(_ request: [String: Any]) {"):swift.index("	func acted(")]
         self.assertIn('if self.rebuilds(request) && reply["built"] == nil { self.freshen(force: true, kept: reply["outcome"] as? String == "saved") }', act)     # #344
         self.assertIn("if toasting && !reading(request) {\n\t\t\tlet line = bandLine(said)\n\t\t\ttoast(line.sentence, detail: line.detail)", swift)     # note-open still toasts, in plain words (#511)
 
     def test_the_app_hands_every_reply_to_the_page(self):
-        swift = (HERE / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(HERE / "app")
         act = swift[swift.index("	func act(_ request: [String: Any]) {"):swift.index("	func acted(")]
         self.assertIn('let reply = said ?? ["ok": false, "say": "That did not work."]\n\t\t\t\tself.acted(request, reply)', act)
         self.assertIn('acted(request, ["ok": false, "say": "Cannot run \\(python)"])', act)

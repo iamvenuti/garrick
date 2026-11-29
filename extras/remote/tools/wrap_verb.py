@@ -27,7 +27,7 @@ NEVER = {
     "memory": "A wrap from here does not write a memory pointer: that file is outside the workspace, on the Mac. Leave memory out.",
     "lock": "A wrap from here takes its own lock. A request cannot say that one is held. Leave lock out.",
 }
-MOST_PROSE, MOST_LINE, MOST_MESSAGE, MOST_TODO_LINE, MOST_TODO_LINES = 6000, 2000, 300, 200, 20
+MOST_PROSE, MOST_LINE, MOST_MESSAGE, MOST_TODO_LINE, MOST_TODO_LINES = 5800, 2000, 300, 200, 20     # wrap.py takes 6,000: room for a mark's line
 LINE_ENDS = "\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"     # what str.splitlines() reads as a line end besides "\n"
 LAYOUT = re.compile(r"^(#{1,6}\s|---+\s*$|\||<!--)")
 

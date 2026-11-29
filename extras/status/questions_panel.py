@@ -450,11 +450,9 @@ function say(s){if(window.GarrickSay)GarrickSay(s)}
 /* Kept by you: Remove puts the refusal back, through the page's walls-unallow */
 cx.addEventListener('click',function(e){var k=e.target.closest&&e.target.closest('[data-unkeep]');if(k){var kr=k.closest('.cxa-row');if(!kr)return;
 var w=kr.getAttribute('data-which'),kq={verb:'finding',kind:kr.getAttribute('data-kind'),path:kr.getAttribute('data-path'),answer:'unkeep'+(w?'-'+w:'')};
-if(!host){say('A browser cannot change anything. Undo it in the Garrick app.');return}
 if(!(window.GarrickAct&&GarrickAct(kq,'Undoing\u2026')))host.postMessage({act:kq});say('Undoing\u2026');return}
 var b=e.target.closest&&e.target.closest('[data-unallow]');if(!b)return;var r=b.closest('.cxa-row');if(!r)return;
 var q={verb:'walls-unallow',path:r.getAttribute('data-path'),id:r.getAttribute('data-id')};
-if(!host){say('A browser cannot change anything. Remove it in the Garrick app.');return}
 if(!(window.GarrickAct&&GarrickAct(q,'Removing…')))host.postMessage({act:q});say('Removing…')});
 var prev=window.GarrickActed;window.GarrickActed=function(q,res){
 if(q&&q.verb==='finding'&&/^unkeep/.test(q.answer||'')&&res&&res.ok){[].forEach.call(cx.querySelectorAll('.cxa-row[data-keep]'),function(r){if(r.getAttribute('data-path')===q.path&&r.getAttribute('data-kind')===q.kind&&(q.answer==='unkeep'||q.answer==='unkeep-'+r.getAttribute('data-which'))){var d=r.closest('.kept');r.remove();

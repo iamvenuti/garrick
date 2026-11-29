@@ -30,6 +30,7 @@ sys.dont_write_bytecode = True
 
 from fixtures import project_hub, thread_note, write  # noqa: E402
 from test_status import REPO, StatusCase, attention_text, cards, graph_data, stamp, status, trouble  # noqa: E402
+import app_source
 
 
 def attention(html):
@@ -230,9 +231,8 @@ class TestTodoTab(StatusCase):
         self.assertIn('<button class="tdate late" type="button"', tab)
         self.assertIn("＋ date", tab)
 
-    def test_a_browser_shows_no_buttons(self):
-        for rule in (".nohost .trow .tick{display:none}", ".nohost button.tdate{pointer-events:none}"):
-            self.assertIn(rule, status.TODO_CSS)
+    def test_no_rule_hides_the_buttons_for_a_browser(self):
+        self.assertNotIn(".nohost", status.TODO_CSS)
 
 
 class TestResumePoints(StatusCase):
@@ -710,7 +710,7 @@ class TestSessions(StatusCase):
         self.assertEqual(["Work", "Acme Review", ""], work["Acme Review"]["dk"])           # what the menu's cmux row asks the desk to open
         self.assertEqual(["Work", "Acme Review", "Pricing"], work["Acme Review"]["t"][0]["dk"])
         self.assertEqual(1, menu["dk"])                                                    # and anything else the app opens in cmux
-        swift = (Path(status.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(Path(status.__file__).parent / "app")
         self.assertIn('live: r["s"] as? String', swift)                                   # the app draws the dot
         self.assertIn('launch(k, f, phrase: w.isEmpty ? "" : "open " + w, desk: a["dk"] != nil)', swift)   # and opens through the desk
         state = json.loads(re.search(r'id="state-data">(.*?)</script>', html, re.S).group(1))
@@ -719,7 +719,7 @@ class TestSessions(StatusCase):
     def test_every_cmux_open_in_the_app_goes_through_the_desk_when_it_is_ready(self):
         # One rule, in launch(): rows, Process the Inbox, the fields' words and
         # Ask's opens all pass through it, and none reaches cmux another way.
-        swift = (Path(status.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(Path(status.__file__).parent / "app")
         launch = swift[swift.index("func launch(_ app: String"):swift.index("func deskReady()")]
         rule = launch.index('if app == "cmux" && (desk || deskReady()) {')
         self.assertLess(rule, launch.index("switch app {"))
@@ -760,7 +760,8 @@ class TestReloadAndSettle(StatusCase):
               thread_note("Birch Entry", "Market Sizing", "birch", status="parked"))
         state = json.loads(re.search(r'id="state-data">(.*?)</script>', self.page(), re.S).group(1))
         self.assertEqual(["Work/Birch Entry/Threads/Market Sizing/Market Sizing.md"], state["parked"])
-        self.assertIn("host.postMessage({rebuild:true});else location.reload()", status.RELOAD_JS)
+        self.assertIn("if(host)host.postMessage({rebuild:true})},2000)", status.RELOAD_JS)
+        self.assertNotIn("else location.reload()", status.RELOAD_JS)
         self.assertIn("data-expect=\"'+esc((s?'active:':'parked:')+k)", status.PANEL_JS)
         self.assertIn("GarrickExpect(x.dataset.expect)", status.JS)
 
@@ -920,7 +921,7 @@ class TestEffortFolders(StatusCase):
         kw = led.call_args.kwargs
         self.assertEqual([Path("~/Old Garrick").expanduser()], kw["also"])
         self.assertEqual({"Zones/Work/Acme Old": "Zones/Work/Acme Review"}, kw["moved"])
-        self.assertIn("--moved &#x27;Zones/Work/Acme Old=Zones/Work/Acme Review&#x27;", html)    # the rebuild command keeps them
+        self.assertNotIn("--moved", html)                        # the page holds no command to copy (#654)
 
     def test_main_reads_the_flags(self):
         out = self.jobs / "page.html"
@@ -969,9 +970,6 @@ class TestSameFlags(StatusCase):
         self.assertEqual(("/old/place",), again["also"])
         self.assertEqual({"A": "B"}, again["moved"])
         self.assertFalse(again["show_graph"])
-        rebuild = htmllib.unescape(re.search(r'id="rebuild"[^>]*data-copy="([^"]*)"', self.out.read_text(encoding="utf-8")).group(1))
-        for words in ("--no-cmux", "--also /old/place", "--moved A=B", "--no-graph"):
-            self.assertIn(words, rebuild)                         # the page's own rebuild command names them
         self.assertEqual(kept, self.stored.read_text(encoding="utf-8"))      # used, not stored again
 
     def test_with_nothing_stored_it_builds_as_the_workspace_alone_does(self):
@@ -1001,7 +999,6 @@ class TestSameFlags(StatusCase):
         self.assertEqual((0, alone), (code, given))
         self.assertEqual({"args": ["--no-graph"]}, json.loads(self.stored.read_text(encoding="utf-8")))
         self.assertNotIn("vault", alone)
-        self.assertNotIn("--obsidian", status.rebuild_command(self.root, True, None, alone["flags"]))
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()) as out:
             with self.assertRaises(SystemExit):
                 status.main(["--help"])
@@ -1545,7 +1542,7 @@ class TestTheThreadsList(StatusCase):
         self.assertNotIn("pnote", status.CSS)
 
     def test_the_panels_dot_follows_the_name(self):
-        swift = (Path(status.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(Path(status.__file__).parent / "app")
         line = swift[swift.index("struct PanelLine: View {"):swift.index("struct PanelView: View {")]
         self.assertLess(line.index("Text(row.name)"), line.index("if let live = row.live {"))
         self.assertLess(line.index("if let live = row.live {"), line.index("Spacer(minLength: 8)"))
@@ -1577,7 +1574,7 @@ class TestTheThreadsList(StatusCase):
     def test_the_live_dot_keeps_its_distance(self):
         self.assertIn(".thread .t a+.live{margin-left:.4em}", status.CSS)
         self.assertNotIn("a+.live{margin-left:0}", status.CSS)
-        swift = (Path(status.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(Path(status.__file__).parent / "app")
         line = swift[swift.index("struct PanelLine: View {"):swift.index("struct PanelView: View {")]
         self.assertIn("HStack(spacing: 6) {", line)                              # the panel's dot, six points after the name
         menu = swift[swift.index("final class RowView: NSView {"):swift.index("final class MenuField")]
@@ -1880,9 +1877,9 @@ class TestParkLandsAtOnce(StatusCase):
         self.assertIn("if(window.GarrickRedo)moved(window.GarrickRedo);", status.PARK_JS)
 
     def test_the_hosts_hand_over_the_reply(self):
-        swift = (Path(status.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(Path(status.__file__).parent / "app")
         act = swift[swift.index("	func act(_ request: [String: Any]) {"):swift.index("	func acted(")]
-        acted = swift[swift.index("	func acted("):swift.index("	// Only a folder inside this workspace")]
+        acted = swift[swift.index("	func acted("):swift.index("\n}\n", swift.index("	func acted("))]       # to the end of the bridge's file, where bandLine() ends it
         self.assertIn("JSONSerialization.data(withJSONObject: [request, said])", acted)
         self.assertIn("window.GarrickActed&&window.GarrickActed(a[0],a[1])", acted)
         self.assertLess(act.index("self.acted(request, reply)"), act.index("self.freshen(force: true, kept:"))   # at once, then the rebuild
@@ -1891,7 +1888,7 @@ class TestParkLandsAtOnce(StatusCase):
         self.assertLess(page.index("window.ThreadRows="), page.index("window.GarrickActed="))   # PARK_JS after the rows it moves
 
     def test_a_rebuild_asked_for_during_one_follows_it(self):
-        swift = (Path(status.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(Path(status.__file__).parent / "app")
         self.assertIn("if force || age >= maxAge { rebuild(queue: force, kept: kept) }", swift)
         self.assertIn("guard !rebuilding else {\n\t\t\tif queue { againKept = again ? againKept && kept : kept }\n\t\t\tagain = again || queue\n\t\t\treturn\n\t\t}", swift)
         self.assertIn("if self.again { self.again = false; self.rebuild(kept: self.againKept) }", swift)
@@ -2137,7 +2134,7 @@ class TestHotkeyFields(unittest.TestCase):
 class TestAskCloseSwift(unittest.TestCase):
     """How the Ask box closes (#411), read from Garrick.swift's source and type-checked."""
 
-    swift = (Path(status.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+    swift = app_source.read(Path(status.__file__).parent / "app")
 
     def test_escape_defaults_on_and_a_click_off(self):
         self.assertIn('let kAskClose = "askClose"', self.swift)
@@ -2172,15 +2169,16 @@ class TestAskCloseSwift(unittest.TestCase):
         import tempfile
         app = Path(status.__file__).parent / "app"
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "main.swift").write_text(self.swift, encoding="utf-8")
-            done = subprocess.run(["xcrun", "swiftc", "-typecheck", "-warnings-as-errors", str(Path(tmp) / "main.swift"), str(app / "GarrickShared.swift")],
+            (Path(tmp) / "main.swift").write_text(app_source.read(app, only="Garrick.swift"), encoding="utf-8")     # as make-app.sh builds it
+            rest = [str(app / n) for n in app_source.names(app) if n != "Garrick.swift"]
+            done = subprocess.run(["xcrun", "swiftc", "-typecheck", "-warnings-as-errors", str(Path(tmp) / "main.swift")] + rest,
                                   capture_output=True, text=True, timeout=600)
         self.assertEqual(0, done.returncode, done.stderr)
 
 
 class TestAppNotifies(unittest.TestCase):
     def test_an_answer_with_the_window_out_of_sight_comes_as_a_notification(self):
-        swift = (Path(status.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(Path(status.__file__).parent / "app")
         toast = swift[swift.index("func toast("):swift.index("func notify(")]
         self.assertIn("!window.isVisible || !NSApp.isActive { notify(text) }", toast)
         self.assertIn("UNUserNotificationCenter.current()", swift[swift.index("func notify("):])
@@ -2821,7 +2819,7 @@ class TestExploreFollowsTheZoneInView(StatusCase):
 class TestSettingsFromTheMenu(unittest.TestCase):
     """#34: Settings… in the menu bar menu and a cog in the panel's footer, between Open Garrick and Quit."""
 
-    swift = (Path(status.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+    swift = app_source.read(Path(status.__file__).parent / "app")
 
     def test_the_menu_and_the_panel_match(self):
         s = self.swift
@@ -2848,7 +2846,7 @@ class TestThePanelSearchesEveryZone(StatusCase):
     """#338: with words in the panel's field it looks through every zone, the
     zone in view first; with the field empty it lists the zone in view alone."""
 
-    swift = (Path(status.__file__).parent / "app" / "Garrick.swift").read_text(encoding="utf-8")
+    swift = app_source.read(Path(status.__file__).parent / "app")
 
     def test_the_page_hands_the_app_every_zone(self):
         """The data the search reads holds a Personal thread whatever zone is in view."""
@@ -2905,7 +2903,7 @@ class TestWhereTheChoicesLive(StatusCase):
         """The page, the settings request, the Mac app and the cmux desk: the
         generated file is nobody's path any more."""
         pa = REPO / "extras" / "status" / "page_action.py"
-        swift = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text(encoding="utf-8")
+        swift = app_source.read(REPO / "extras" / "status" / "app")
         self.assertIn('appendingPathComponent("System/garrick-settings.json")', swift)
         for path in (REPO / "extras" / "status" / "status.py", pa, REPO / "extras" / "status" / "ask.py",
                      REPO / "extras" / "cmux" / "desk.py"):
@@ -3213,7 +3211,7 @@ class TestWhatALaunchSays(StatusCase):
     SWIFT = REPO / "extras" / "status" / "app" / "Garrick.swift"
 
     def swift(self):
-        return self.SWIFT.read_text(encoding="utf-8")
+        return app_source.read(self.SWIFT.parent)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_the_page_says_it_is_opening_never_that_it_opened(self):
@@ -3295,7 +3293,7 @@ class TestWhatALaunchSays(StatusCase):
         self.assertLess(start.index("let from = claudeLogSize()"), start.index("openApplication(at: app"))
         self.assertIn("toast(startingClaude(name))", start)                                   # said before the wait
         self.assertIn("let window = awaitClaudeWindow(from: from)", start)
-        wait = swift[swift.index("func awaitClaudeWindow("):swift.index("// What the app keeps between launches")]
+        wait = swift[swift.index("func awaitClaudeWindow("):swift.index("\n}\n", swift.index("func awaitClaudeWindow("))]
         self.assertIn("sleep(claudeReadyFallback)", wait)                                      # no log: the fixed delay
         self.assertIn("while waited < claudeReadyCeiling {", wait)
         self.assertIn("contains(claudeReadyMark)", wait)
@@ -3310,7 +3308,7 @@ class TestWhatALaunchSays(StatusCase):
         self.assertIn("copy: { self.copyText($0) })", codex)
         self.assertIn("the clipboard now holds “\\(phrase)”. Paste it into a new session.", codex)
         self.assertEqual(1, launch.count("copyText("))               # cmux copies in openInCmux(), after its open
-        cmux = swift[swift.index("func openInCmux("):swift.index("// MARK: the menu bar")]
+        cmux = app_source.member(swift, "func openInCmux(")
         self.assertLess(cmux.index("guard error == nil"), cmux.index("self.copyText(phrase)"))
         self.assertIn('self.toast(self.opened("cmux", folder.lastPathComponent, phrase), alsoNotify: false)', cmux)
         # Finder takes neither, so nothing is copied and the phrase is named instead.

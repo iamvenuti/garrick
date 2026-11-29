@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds Garrick.app: the status page in a window of its own, for the
-# Dock and the app launcher. macOS only. It compiles Garrick.swift with
+# Dock and the app launcher. macOS only. It compiles the files in sources.txt with
 # the Xcode command line tools, which a Mac with git and python3 already has,
 # and downloads nothing.
 #
@@ -42,7 +42,7 @@ done
 WS="$(cd "$WS" 2>/dev/null && pwd)" || { echo "make-app: no such folder." >&2; exit 1; }
 [ -f "$WS/System/rules.md" ] && [ -d "$WS/Zones" ] || { echo "make-app: $WS is not a Garrick workspace." >&2; exit 1; }
 [ -f "$STATUS" ] || { echo "make-app: status.py is not beside app/." >&2; exit 1; }
-xcrun --find swiftc >/dev/null 2>&1 || { echo "make-app: no Swift compiler; run xcode-select --install, then try again." >&2; exit 1; }
+xcrun --find swiftc >/dev/null 2>&1 || { echo "make-app: no Swift compiler. Install Apple's command line tools (run xcode-select --install), then try again." >&2; exit 1; }
 PY="$(command -v python3)"
 # GARRICK_SWIFT_OPT=-Onone builds faster, for a test; nothing else sets it.
 OPT=(${GARRICK_SWIFT_OPT:--O})
@@ -68,10 +68,22 @@ OLDNAME="Garrick's Status.app"   # its name before 0.10.0
 BUNDLE="$WORK/$NAME/Contents"
 mkdir -p "$BUNDLE/MacOS" "$BUNDLE/Resources"
 
-# The app is main.swift beside GarrickShared.swift, which the Finder extension is built from too.
+# The app is every file sources.txt names, one a line: Garrick.swift, which holds the top-level
+# code and is built as main.swift, and the files of its concerns beside it, GarrickShared.swift
+# among them, which the Finder extension is built from too. install.py and update.py read the same list.
 mkdir "$WORK/src"
-cp "$HERE/Garrick.swift" "$WORK/src/main.swift"
-xcrun swiftc "${OPT[@]}" -o "$BUNDLE/MacOS/Garrick" "$WORK/src/main.swift" "$HERE/GarrickShared.swift" 2>"$WORK/app.log" \
+SOURCES=()
+while IFS= read -r NAMEF || [ -n "$NAMEF" ]; do
+  [ -n "$NAMEF" ] || continue
+  [ -f "$HERE/$NAMEF" ] || { echo "make-app: $NAMEF is in sources.txt and not beside it." >&2; exit 1; }
+  if [ "$NAMEF" = Garrick.swift ]; then
+    cp "$HERE/$NAMEF" "$WORK/src/main.swift"
+    SOURCES+=("$WORK/src/main.swift")
+  else
+    SOURCES+=("$HERE/$NAMEF")
+  fi
+done < "$HERE/sources.txt"
+xcrun swiftc "${OPT[@]}" -o "$BUNDLE/MacOS/Garrick" "${SOURCES[@]}" 2>"$WORK/app.log" \
   || { echo "make-app: the app did not build." >&2; cat "$WORK/app.log" >&2; exit 1; }
 
 # The icon is Garrick's mark from status.py, the one the page carries, on a

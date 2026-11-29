@@ -97,6 +97,7 @@ class TestHeld(unittest.TestCase):
         held.start("a")
         self.assertFalse(live.accepts(held, self.doc("b", "menu", 1)))
         self.assertFalse(held.accepts(self.doc("a", "menu", True)))
+        self.assertFalse(held.accepts(self.doc("a", "menu", 2.0)))
         self.assertFalse(held.accepts({"type": "error"}))
 
 
@@ -125,6 +126,15 @@ class TestProtocol(Case):
         self.assertIn("1", err["message"])
         self.assertEqual(3, h.wait())
         self.assertEqual(1, len(h.messages))                       # nothing else was said: no hello, no document
+
+    def test_only_the_integer_one_passes_the_version_check(self):
+        for given in (1.0, True, "1", None, 2, 0):
+            h = lc.Helper(self.ws, self.home, self.jobs, hello=False)
+            self.helpers.append(h)
+            h.send({"type": "hello", "protocol": given, "workspace": str(self.ws)})
+            err = h.get()
+            self.assertEqual(("protocol-mismatch", True), (err["code"], err["fatal"]), repr(given))
+            self.assertEqual(3, h.wait(), repr(given))
 
     def test_a_mismatch_does_not_read_the_workspace(self):
         h = lc.Helper(self.ws, self.home, self.jobs, hello=False, GARRICK_LIVE_SLOW_WRITE="0")

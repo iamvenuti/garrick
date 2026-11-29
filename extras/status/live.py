@@ -180,8 +180,7 @@ class Held:
 
     def accepts(self, doc: dict) -> bool:
         return (isinstance(doc, dict) and doc.get("type") == "doc" and self.identity is not None
-                and doc.get("identity") == self.identity and isinstance(doc.get("generation"), int)
-                and not isinstance(doc.get("generation"), bool)
+                and doc.get("identity") == self.identity and type(doc.get("generation")) is int
                 and doc["generation"] > self.generations.get(doc.get("name"), 0))
 
     def apply(self, doc: dict) -> bool:
@@ -636,7 +635,7 @@ class Helper:
             self.error("no-hello", "The first message must be hello.", True)
             return EXIT_NO_HELLO
         want = hello.get("protocol")
-        if want != PROTOCOL or isinstance(want, bool):
+        if type(want) is not int or want != PROTOCOL:       # the integer 1 alone: not 1.0, not true
             self.error("protocol-mismatch", "The app speaks protocol %s and the helper speaks protocol %d." % (want, PROTOCOL),
                        True, app=want, helper=PROTOCOL)
             return EXIT_MISMATCH

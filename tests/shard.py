@@ -281,7 +281,7 @@ TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_overview_work", "test_page_hold", "test_page_publication", "test_questions_panel", "test_release",
     "test_settings_layout", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
     "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
-    "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader"]
+    "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
 
 
 def touched(files, names=None):

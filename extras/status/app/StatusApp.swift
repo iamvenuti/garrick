@@ -10,9 +10,9 @@ import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
-// The narrowest the window goes, in points: the width where no Todo row wraps more than it does at 1280 (tools/app_check.py
-// measures it, and its case holds this number to the measure).
-let windowWidthLeast: CGFloat = 930
+// The narrowest the window goes, in points: the width where the page needs no sideways scroll and cuts no Todo row, rounded up to ten and
+// at most 640, so that half a laptop screen can sit beside other work (tools/app_check.py measures it and holds this number to the measure).
+let windowWidthLeast: CGFloat = 250
 
 final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation, NSTextViewDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 	var window: NSWindow!

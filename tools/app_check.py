@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GENERATION_META = '<meta name="garrick-generation" content="%s">'
 GENERATION_RE = re.compile(r'<meta name="garrick-generation" content="(\d+)">')
 WAITING = "A newer page is waiting"
-WIDTH_LEAST = 930                         # the least width of the window, in points: StatusApp.swift's windowWidthLeast
+WIDTH_LEAST = 250                         # the least width of the window, in points: StatusApp.swift's windowWidthLeast
 HINT = "A newer page is waiting. Choose Reload to see it."      # the window's subtitle while a reload is held (Garrick.swift)
 SETTLE = 2.5                              # the app waits half a second before it loads a page it was told of
 BATCH = 2.5                               # the page waits two seconds after a tick before it sends it
@@ -519,19 +519,20 @@ def case_a_clock_set_back_does_not_pass_over_new_pages(d, fx, base):
     assert d.js(MARK) == "b" and d.loads() == before + 1, "an older page replaced a newer one within the day: %r" % d.js(MARK)
 
 
-# The Todo tab's rows, as the page lays them out at the window's width: for each row on show, how many lines its text takes and whether
-# its date has dropped under the text (the page's narrow layout, which a row wraps into at 820 px and less). A group is opened to be read.
+# The Todo tab's rows, as the page lays them out at the window's width: whether the page scrolls sideways, and for each row on show whether
+# its text, its tick or its date is cut off by the window's edge. The page's narrow layout (820 px and under, the date under the text)
+# is a layout that works: wrapped text is not a cut. A group is opened to be read.
 TODO_OPEN = ("(function(){document.querySelector('button[data-tab=\"todo\"]').click();"
              "var z=[].filter.call(document.querySelectorAll('#todolist .tz'),function(p){return p.querySelector('.trow')})[0];if(z&&window.TodoZone)TodoZone(z.dataset.zone);"
              "[].forEach.call(document.querySelectorAll('#todolist details'),function(g){g.open=true});return 0})()")
-TODO_ROWS = ("(function(){return JSON.stringify([].filter.call(document.querySelectorAll('#todolist .trow'),function(r){return r.offsetParent!==null}).map(function(r){"
-             "var t=r.querySelector('.ttext'),m=r.querySelector('.tmain'),d=r.querySelector('.tdate'),lh=parseFloat(getComputedStyle(t).lineHeight)||1;"
-             "var under=!!(d&&d.textContent&&d.getBoundingClientRect().top>=m.getBoundingClientRect().bottom-1);"
-             "return [Math.round(t.getBoundingClientRect().height/lh),under?1:0]}))})()")
+TODO_ROWS = ("(function(){var W=window.innerWidth;return JSON.stringify({scroll:document.documentElement.scrollWidth>W,rows:[].filter.call("
+             "document.querySelectorAll('#todolist .trow'),function(r){return r.offsetParent!==null}).map(function(r){"
+             "return [].some.call(r.querySelectorAll('.tick,.ttext,.tdate'),function(e){var b=e.getBoundingClientRect();"
+             "return b.width>0&&(b.left<-0.5||b.right>W+0.5)})?1:0})})})()")
 
 
-# Long Todo lines, as people write them (up to 90 characters), put in the visible zone's first group as copies of its first row: the
-# fixture's own lines are short, and a width that holds them says little. The text carries no markup; the copies are the page's own markup.
+# Long Todo lines (about 90 characters), put in the visible zone's first group as copies of its first row: the fixture's own lines are
+# short. They make the page's rows long, so that a cut would show. The text carries no markup; the copies are the page's own markup.
 LONG_LINES = ("Send the revised price book to the Birch and Co finance team and confirm the review date with Theo",
               "Write up the Harbour renewal options for the steering group, with the three prices side by side",
               "Ask Dana to check the Maple contract terms against the last version before the call on Friday")
@@ -545,29 +546,33 @@ def add_long_rows(d):
 
 
 def todo_layout(d, width):
-    """The Todo rows' layout with the window `width` points wide: [[lines, date under the text]], and the width the window really has."""
+    """The page's layout with the window `width` points wide: {scroll, rows: [1 where a row is cut]}, and the width the window really has."""
     got = d.ask("size", width=width, height=800, dark=False)
     d.js(TODO_OPEN)
     time.sleep(0.5)
     return json.loads(d.js(TODO_ROWS)), got.get("width")
 
 
-def wraps_at(d, width, wide):
-    """Whether some Todo row wraps at `width` more than it does in the wide window: a line more, or its date dropped under it."""
-    rows, got = todo_layout(d, width)
+def cut_at(d, width, count=None):
+    """Whether the page scrolls sideways at `width`, or a Todo row is cut by the window's edge. The rows on show are counted: a row that
+    is missing is a cut too."""
+    layout, got = todo_layout(d, width)
     assert got == width, "the window is %r wide, not %r" % (got, width)
-    assert len(rows) == len(wide) and rows, "the rows on show changed with the width: %d and %d" % (len(rows), len(wide))
-    return any(r[0] > w[0] or r[1] > w[1] for r, w in zip(rows, wide))
+    assert layout["rows"], "no Todo row is on show at %d" % width
+    if count is not None and len(layout["rows"]) != count:
+        return True
+    return layout["scroll"] or any(layout["rows"])
 
 
-def measure_todo_width(d, wide, low=400, high=1280):
-    """The least width, to a point, at which no Todo row wraps more than it does at `high`: found by halving. The drive's `size`
-    sets the content size outright, so the search goes below the window's own least width."""
-    assert not wraps_at(d, high, wide), "a row wraps in the wide window itself"
-    assert wraps_at(d, low, wide), "no Todo row wraps at %d points: nothing to measure" % low
+def measure_todo_width(d, count, low=100, high=1280):
+    """The narrowest width, to a point, at which the page needs no sideways scroll and no Todo row is cut: found by halving. The drive's
+    `size` sets the content size outright, so the search goes below the window's own least width. It assumes a page that fits at a
+    width fits at every width above it, and the case checks that at a few."""
+    assert not cut_at(d, high, count), "the page is cut in the widest window"
+    assert cut_at(d, low, count), "the page is not cut at %d points: nothing to measure" % low
     while high - low > 1:
         mid = (low + high) // 2
-        if wraps_at(d, mid, wide):
+        if cut_at(d, mid, count):
             low = mid
         else:
             high = mid
@@ -575,21 +580,31 @@ def measure_todo_width(d, wide, low=400, high=1280):
 
 
 def case_the_window_has_a_smallest_width(d, fx, base):
-    """The window goes no narrower than the width where Todo's rows stop wrapping, and that width is the measured one."""
-    pulled = d.ask("drag", width=300)
+    """The window keeps a least width: the narrowest at which the page needs no sideways scroll and cuts no Todo row (its narrow layout,
+    which the page uses from 820 px down, counts as working). The width is measured here, on the fixture with long Todo lines, rounded up
+    to ten, and held at 640 or less so that half a laptop screen can sit beside other work.
+    What the drag step proves: the number the window keeps (its contentMinSize) is the one measured. What it does not prove: that AppKit
+    holds a user's drag to it. A frame set from code is not held, so the drive raises the width itself; AppKit's own enforcement of a drag
+    is the operating system's and is not tested here."""
+    pulled = d.ask("drag", width=200)
     assert pulled["least"] == WIDTH_LEAST, "the window keeps a least width of %r, not %d" % (pulled["least"], WIDTH_LEAST)
-    assert pulled["width"] == WIDTH_LEAST, "the window's edge was pulled to 300 and it is %r wide: it should stop at %d" % (pulled["width"], WIDTH_LEAST)
+    assert pulled["width"] == WIDTH_LEAST, "the window's edge was pulled to 200 and it is %r wide: it should stop at %d" % (pulled["width"], WIDTH_LEAST)
     d.ask("size", width=1280, height=800, dark=False)
     add_long_rows(d)
-    wide, _ = todo_layout(d, 1280)
-    assert any(r[0] == 1 for r in wide) and len(wide) > len(LONG_LINES), "the long rows are not on show: %r" % (wide,)
-    measured = measure_todo_width(d, wide)
-    print("      todo rows stop wrapping at %d points; the least width is %d" % (measured, WIDTH_LEAST))
-    assert wraps_at(d, WIDTH_LEAST, wide) is False, "a Todo row wraps at the least width, %d" % WIDTH_LEAST
-    assert measured <= WIDTH_LEAST < measured + 10, "the least width, %d, is not the measure, %d, to the next ten" % (WIDTH_LEAST, measured)
-    assert wraps_at(d, WIDTH_LEAST - 10, wide), "no row wraps ten points under the least width: it could be narrower"
+    count = len(todo_layout(d, 1280)[0]["rows"])
+    assert count > len(LONG_LINES), "the long rows are not on show: %d rows" % count
+    measured = measure_todo_width(d, count)
+    print("      the page fits from %d points; the least width is %d" % (measured, WIDTH_LEAST))
+    assert WIDTH_LEAST <= 640, "the least width is over 640 points"
+    assert measured <= WIDTH_LEAST < measured + 10, \
+        "the least width, %d, is not the measure, %d, to the next ten" % (WIDTH_LEAST, measured)
+    assert not cut_at(d, WIDTH_LEAST, count), "the page is cut at the least width, %d" % WIDTH_LEAST
+    for width in (WIDTH_LEAST + 10, 820, 821, 1000):
+        assert not cut_at(d, width, count), "the page is cut at %d, wider than the least width" % width
+    if measured > 10 and WIDTH_LEAST < measured + 10:
+        assert cut_at(d, WIDTH_LEAST - 10, count), "the page fits ten points under the least width: it could be narrower"
     d.ask("size", width=1280, height=800, dark=False)
-    assert d.ask("drag", width=300)["width"] == WIDTH_LEAST, "the least width is gone after the measure"
+    assert d.ask("drag", width=200)["width"] == WIDTH_LEAST, "the least width is gone after the measure"
 
 
 def case_the_menu_and_the_panel_say_the_page_rows(d, fx, base):

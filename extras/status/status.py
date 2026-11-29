@@ -1861,8 +1861,7 @@ try{D=JSON.parse(document.getElementById('manage-data').textContent)}catch(e){}
 var act=!!(host&&D.acting);
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function say(s){var t=document.getElementById('toast');if(!t)return;t.textContent=s;t.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(function(){t.style.opacity=0},4000)}
-function copy(text,done){var ok=function(){say(done)};if(host){host.postMessage({copy:text});ok();return}
-if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(ok,function(){say(text)});return}say(text)}
+function copy(text,done){var ok=function(){say(done)};if(!host)return;host.postMessage({copy:text});ok()}
 function send(q,said){if(window.GarrickAct&&GarrickAct(q,said))return;host.postMessage({act:q});say(said)}
 /* the card's own buttons: Rename and Delete on a thread or a project, New thread here on a project */
 var MI={plus:'<path d="M8 3v10M3 8h10"/>',pen:'<path d="M3 13l1-3 7-7 2 2-7 7z"/>',move:'<path d="M3 8h9M9 5l3 3-3 3"/>',list:'<path d="M3 4h10M3 8h7M3 12h7"/>',trash:'<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/>'};
@@ -2706,7 +2705,7 @@ else if(want==='named')now=(S.notes||[]).indexOf(key)>=0?'named':'none';     /* 
 else now=(S.live||[]).some(function(f){return f===key||f.indexOf(key+'/')===0})?'live':'none';
 if(now===want||!(Date.now()<w.until)){try{localStorage.removeItem('garrick-expect')}catch(e){}return}
 if(w.q)window.GarrickRedo=w.q;
-setTimeout(function(){if(host)host.postMessage({rebuild:true});else location.reload()},2000)})();
+setTimeout(function(){if(host)host.postMessage({rebuild:true})},2000)})();
 """
 
 

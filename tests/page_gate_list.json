@@ -24,9 +24,9 @@
    "browser_reason": "the browser has no host to carry a keep; the page is never shown without its host once the browser path is gone",
    "browser_part": "The page is shown with no app host: the wall question has no Show me both texts and no keep button, so a browser reader can only take the text out.",
    "replacement": {
-    "kind": "none",
-    "held_by": null,
-    "why": "retires with no replacement: the host path of the same question is 1a, which stays; with the browser path gone no page is read without a host"
+    "kind": "source test",
+    "held_by": "test_status.TestOneFrontend.test_every_no_host_test_only_stops_a_script",
+    "why": "With no host the page only stops its scripts, so no browser version of the wall question is drawn; the host path is 1a, which stays."
    },
    "held_by": null
   },
@@ -563,9 +563,9 @@
    "browser_reason": "the no-host rows and the nohost class are the browser path's own",
    "browser_part": "One clause of this check, with no app host every row of the one place has only a link and the body takes the nohost class.",
    "replacement": {
-    "kind": "none",
-    "held_by": null,
-    "why": "the clause retires with no replacement; the rest of the row (the rows with the host stubbed) stays and is held as it was"
+    "kind": "source test",
+    "held_by": "test_status.TestOneFrontend.test_every_no_host_test_only_stops_a_script",
+    "why": "With no host the page only stops its scripts, so no browser version of the one place's rows is drawn."
    },
    "held_by": null
   },
@@ -940,9 +940,9 @@
    "browser_reason": "the browser reading of This machine is the browser path's own",
    "browser_part": "One clause of this check, in a browser This machine shows the role and says it is changed in the app, with no command and no Change button.",
    "replacement": {
-    "kind": "none",
-    "held_by": null,
-    "why": "the clause retires with no replacement; the in-app clauses of the row stay"
+    "kind": "source test",
+    "held_by": "test_status.TestOneFrontend.test_every_no_host_test_only_stops_a_script",
+    "why": "With no host the page only stops its scripts, so no browser version of This machine is drawn."
    },
    "held_by": null
   },

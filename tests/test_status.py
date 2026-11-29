@@ -4425,3 +4425,22 @@ console.log(JSON.stringify({hidden: note.hidden, text: note.child ? note.child.t
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOneFrontend(unittest.TestCase):
+    """#654: the Garrick App is the one frontend. With no host the page only stops its scripts; it draws no browser version."""
+
+    FILES = ("status", "finding_queue", "questions_panel", "settings_guard", "settings_readguard", "settings_remote")
+    STOPS = re.compile(r"if\((?:[^()]|\([^()]*\))*!host(?:[^()]|\([^()]*\))*\)\s*return\b|!!host&&")
+
+    def sources(self):
+        base = STATUS.parent
+        return {f: (base / (f + ".py")).read_text(encoding="utf-8") for f in self.FILES}
+
+    def test_every_no_host_test_only_stops_a_script(self):
+        for name, text in self.sources().items():
+            self.assertEqual(text.count("!host"), len(self.STOPS.findall(text)),
+                             "%s: a !host that is not a stop or a !!host&& predicate" % name)
+            self.assertNotRegex(text, r"if\(host\)[^;]*;\s*else", name)
+            self.assertNotIn("navigator.clipboard", text, name)
+            self.assertNotIn("else location.reload", text, name)

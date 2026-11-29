@@ -760,7 +760,8 @@ class TestReloadAndSettle(StatusCase):
               thread_note("Birch Entry", "Market Sizing", "birch", status="parked"))
         state = json.loads(re.search(r'id="state-data">(.*?)</script>', self.page(), re.S).group(1))
         self.assertEqual(["Work/Birch Entry/Threads/Market Sizing/Market Sizing.md"], state["parked"])
-        self.assertIn("host.postMessage({rebuild:true});else location.reload()", status.RELOAD_JS)
+        self.assertIn("if(host)host.postMessage({rebuild:true})},2000)", status.RELOAD_JS)
+        self.assertNotIn("else location.reload()", status.RELOAD_JS)
         self.assertIn("data-expect=\"'+esc((s?'active:':'parked:')+k)", status.PANEL_JS)
         self.assertIn("GarrickExpect(x.dataset.expect)", status.JS)
 

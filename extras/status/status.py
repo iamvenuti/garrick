@@ -789,6 +789,44 @@ def todo_list(ws: Path, link: "Links", today: dt.date, model: Optional[dict] = N
     return out
 
 
+def todo_lists(ws: Path, link: "Links", today: dt.date, model: Optional[dict] = None) -> List[dict]:
+    """The Todo tab's lists from the core's reader (`view_todo.tab`, #650): the same lists todo_list() draws, with the page's own
+    parts put back (the link of a note, what the outbox holds, the row order). A workspace whose tools have no reader, or a
+    reader that fails, gets todo_list() as before."""
+    try:
+        reader = view_reader(ws)._todo()
+        if not callable(getattr(reader, "tab", None)):
+            return todo_list(ws, link, today, model)
+        doc = reader.tab(ws, today=today, model=model)
+        role = machine_role(ws)
+        out = []
+        for z in doc["zones"]:
+            zname = z["zone"]
+            waits = outbox_mod().pending_marks(ws, zname) if role == "roaming" else {}
+            held = [dict(h, role=role) for h in outbox_mod().held_requests(ws, zname)] if role in ("server", "roaming") else []
+
+            def row(t):
+                note = ws / t["note"] if t["note"] else None
+                plain = {k: v for k, v in t.items() if k not in ("note", "when", "api")}
+                plain["also"] = [tuple(a) for a in t["also"]]
+                when = dt.date.fromisoformat(t["when"]) if t["when"] else None
+                return dict(plain, when=when, label=t["label"], waits=waits.get(t["key"], ""),
+                            link=link.attrs(note) if note else "", zone=zname,
+                            alpha=("%s\u0001%s" % (t["label"] or ("￿" if t["unsure"] else ""), plain_text(t["text"]))).casefold())
+
+            groups = []
+            for g in z["groups"]:
+                rows = [row(t) for t in g["rows"]]
+                key = (lambda r: (r["file"].lower(), r["alpha"])) if g["name"] == "In thread notes" else (lambda r: r["alpha"])
+                groups.append((g["name"], sorted(rows, key=key)))
+            out.append(dict({"zone": zname, "file": ws / z["file"] if z["file"] else None, "groups": groups,
+                             "done": sorted((row(t) for t in z["done"]), key=lambda r: r["alpha"]), "open": z["open"],
+                             "late": z["late"], "undated": z["undated"]}, **({"held": held} if held else {})))
+        return out
+    except Exception:
+        return todo_list(ws, link, today, model)
+
+
 SECTION_TAGS = ("Inbox", "Waiting on")       # what a line in the threaded view says of the section it sits in (#596)
 
 
@@ -4271,6 +4309,18 @@ def menu_data(T: Dict[str, dict], names: Dict[Tuple[str, str, str], str], link: 
     if drive:
         out["dk"] = 1
     return out
+
+
+def menu_from_reader(ws: Path, T: Dict[str, dict], names: Dict[Tuple[str, str, str], str], link: "Links", launch: Tuple[str, ...],
+                     trouble: bool, desk: Optional[Dict[str, str]], drive: bool, model: Optional[dict] = None) -> dict:
+    """menu_data() from the core's reader (`view_menu`, #650): the document of the menu's rows, mapped to what the app reads. A
+    workspace whose tools have no reader, or a reader that fails, gets menu_data() as before."""
+    try:
+        reader = view_reader(ws, "menu_reader").menu_reader()
+        doc = reader.menu(ws, sessions=desk, launchers=tuple(launch), drive=drive, warning={"on": bool(trouble), "why": []}, model=model)
+        return reader.to_menu_data(doc, lambda rel: link(ws / rel))
+    except Exception:
+        return menu_data(T, names, link, bool(launch), trouble, desk, drive)
 
 
 def help_button(name: str, key: str) -> str:
@@ -8404,7 +8454,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
 
     flags_on = preview_flags(ws)
     acting = True       # the buttons that act; only a host that carries them out (the app) shows them
-    lists = todo_list(ws, link, now.date(), model)
+    lists = todo_lists(ws, link, now.date(), model)
     ZS = zone_styles(ws)        # each zone's colour and icon, from Settings › Zones
     GS = graph_styles(ws)       # each kind's colour, from Settings › Graph colours (#291)
     GK: List[Tuple[str, str, str]] = []
@@ -8848,7 +8898,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
                questions_mod().tab_button() if qdata else ""))
     header = bar(mark(full=False, attrs=' class="mark" aria-hidden="true"'), E(NAME), now.strftime("%a %d %b, %H:%M"), tabs, controls,
                  machine_said(ws))
-    md = menu_data(T, names, link, cmux, trouble, S, DK)
+    md = menu_from_reader(ws, T, names, link, launch, trouble, S, DK, model)
     if qdata:
         md["questions"] = questions_mod().counts_of(qdata)       # the open count of each zone, for the menu's Questions row
     if cmux:          # an app to open folders in; the app shows the row only with an assistant among them

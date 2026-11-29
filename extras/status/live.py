@@ -1,0 +1,799 @@
+#!/usr/bin/env python3
+"""live.py: the read helper of the Garrick App (0.88.0). The line protocol, version 1.
+
+`extras/status/live.py`. One Python process, standard library only. The app starts it as a child and talks to it over its
+standard input and output. The helper ends when its input closes. It has no command line for a user, no socket, no lock, no
+state file and no log file. It never writes a file. Diagnostics go to standard error only.
+
+## Transport
+
+- One JSON object per line, UTF-8, ended by a line feed. No line holds a raw line feed (JSON escapes it). The helper writes
+  ASCII only (a character outside it as a `\\uXXXX` escape), which is valid UTF-8; the app reads either.
+- Standard output carries protocol lines and nothing else. A last line with no line feed is a message cut short by a kill:
+  the app drops it.
+- A line from the app longer than 4 MiB is refused with the error `too-long`; the helper reads on.
+- The protocol version is the integer `1`. It is equal or it is refused: there is no "compatible".
+
+## What the helper never does
+
+It never runs `status.py`'s `main`, never replays the outbox, never writes the check's kept result, never starts a release
+check, never opens a socket and never writes a file. It imports the core readers (`view.py`, `view_menu.py`,
+`view_todo.py`, `view_jobs.py`, `view_app.py`) from the workspace's `System/tools`, else from the folder beside the extra,
+else from the clone's template, as `status.py` finds them.
+
+## App to helper
+
+Every message has a string `type`.
+
+1. `hello`, always first:
+   `{"type":"hello","protocol":1,"workspace":"/abs/workspace","jobs":"/abs/jobs-folder"}`.
+   `workspace` is the workspace's absolute path. `jobs` is optional: the jobs folder; without it the helper uses the
+   environment variable `GARRICK_JOBS_DIR`, else this Mac's default folder, as `status.py` does. A message of another type
+   before `hello` gets the fatal error `no-hello`. A second `hello` gets the error `bad-hello` and is ignored.
+2. `inputs`: the facts only the app knows. Each is an argument to a reader; the helper never reads them from the Mac.
+   `{"type":"inputs","sessions":{"/abs/folder":"idle"|"working"},"launchers":["finder","cmux"],"drive":false,"warning":{"on":false,"why":[]}}`.
+   `sessions` is the waiting sessions from the app's once-a-minute watch, as `{resolved folder: state}`, or `null` for no
+   cmux extra. `launchers` is the keys of the apps that will work on this Mac, in the order the page offers them. `drive` says
+   the desk can act here. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot.
+   A field that is present replaces the value the helper holds; a field that is absent keeps it. Before the first `inputs`
+   the helper holds `sessions` null, `launchers` empty, `drive` false and `warning` null. A field of the wrong shape is
+   refused with the error `bad-input` naming the field, and the other fields still apply. A change gives the menu document
+   a new generation.
+3. `wake`: `{"type":"wake"}`. The Mac woke. Every document is read again and sent, changed or not.
+4. `reread`: `{"type":"reread","documents":["menu","todo"]}`. The named documents (all of them, when `documents` is absent)
+   are read again and sent, changed or not. This is the app's Refresh.
+
+Any other `type` gets the error `unknown-message`. A line that is not a JSON object gets the error `bad-line`. Neither ends
+the helper.
+
+## Helper to app
+
+1. `hello`, the answer, always the first line on success:
+   `{"type":"hello","protocol":1,"identity":"<32 hex digits>","pid":1234}`.
+   `identity` is random, new for each start of the helper.
+2. `doc`, a document:
+   `{"type":"doc","name":"menu","identity":"<the start's identity>","generation":3,"built":"2026-11-22T09:00:00","body":{...}}`.
+   `generation` rises by one for each document of that `name` the helper sends under that identity, from `1`. `built` is the
+   helper's own local time. `body` is the document.
+3. `error`: `{"type":"error","code":"...","message":"...","fatal":false}`, with other fields where a code says so. The
+   message is a plain sentence: no path, no trace.
+
+After `hello`, the helper sends the four documents, each at generation 1. Then it sends a document when its body differs
+from the last body it sent under that name, except after `wake` and `reread`, which always send. A build that fails sends
+the error `build-failed` with the field `document`, and no document: the app keeps what it holds, and the helper tries
+again at the next trigger.
+
+## The documents
+
+| Name | Body | From |
+|---|---|---|
+| `menu` | The menu bar icon's document: `api`, `trouble`, `launchers`, `intake`, `zones`; each record with the fields of `view_menu.FIELDS` | `view.menu_reader().menu(root, sessions, launchers, drive, warning)` |
+| `todo` | The Todo tab's document: `api`, `today`, `zones`; each record with the fields of `view_todo.FIELDS` | `view_todo.tab(root, today)`, `today` from the helper's clock |
+| `jobs` | `{"api":1,"files":[[name,size,mtime]...],"beats":[BEAT...],"locks":{"<job>":LOCK}}`: the jobs folder's files, the heartbeats and the lock of each job, as `view_jobs` reads them | `view.jobs_reader()` |
+| `check` | `{"api":1,"kept":null}` or `{"api":1,"kept":{"workspace":"...","at":...,"result":{...}}}`: the check's kept result as written | `view.app_reader().kept_check(System/generated/status.check.json)` |
+
+What `trouble` in `menu` says is the app's `warning`, passed as an argument. The helper does not judge a job as late or
+critical: that stays with the reader of the rows, and the `jobs` and `check` documents hold the facts the app judges it
+from.
+
+The facts the app passes in, never read by the helper: `sessions`, `launchers`, `drive` and `warning`.
+
+## Ordering: the rule the app applies
+
+The app holds one current `identity` and, for each document name, the generation it applied.
+
+- `hello` answer received: the identity becomes the new one, and every held generation is forgotten. What the app shows
+  stays on screen until a document of the new identity replaces it.
+- A `doc` is applied only if its `identity` is the current one and its `generation` is higher than the one held for its
+  `name`. Otherwise it is dropped.
+
+So a late older document is dropped, a document of an earlier start is dropped, and a restarted helper's first documents
+(generation 1, a new identity) are applied. `live.accepts(held, doc)` is the reference.
+
+## What makes the helper read again
+
+| Fact | Source | Reads |
+|---|---|---|
+| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo` |
+| The check's kept result | `System/generated/status.check.json`, watched by that name | `check` |
+| Jobs, their runs | The jobs folder, outside the workspace | `jobs` |
+| Waiting sessions, launchers, desk, warning | `inputs` from the app | `menu` |
+| What is late | Midnight, by the helper's own timer in local time | everything, sent if changed |
+| The Mac woke | `wake` from the app | everything, always sent |
+
+A burst of events (a wrap, a `git gc`) gives one build at a time and at most one a second, and the last change is never
+lost. The helper uses file events through CoreServices where it can, and polls the watched folders once a second where it
+cannot.
+
+For tests only: the environment variable `GARRICK_LIVE_NOW` (`2026-11-22T23:59:58`) sets the helper's clock. The clock then
+runs on from that time at real speed. `GARRICK_LIVE_WATCH=poll` makes the helper poll. `GARRICK_LIVE_SLOW_WRITE=1` writes each
+line in four parts with a pause between them, so that a test can kill the helper in the middle of a line.
+
+## Errors
+
+| Code | Fatal | When |
+|---|---|---|
+| `protocol-mismatch` | yes, exit 3 | The `hello`'s `protocol` is not 1. The message names both versions, and carries `app` and `helper`. The workspace was not read |
+| `no-hello` | yes, exit 2 | The first message was not `hello`, or the `hello` had no usable `workspace` |
+| `no-readers` | yes, exit 2 | The core readers (`view.py` and the readers beside it) are missing or too old, as in a half finished update |
+| `bad-hello` | no | A second `hello` |
+| `bad-line` | no | A line that is not a JSON object |
+| `too-long` | no | A line over 4 MiB |
+| `unknown-message` | no | A `type` the helper does not know |
+| `bad-input` | no | A field of `inputs` of the wrong shape; the field is named |
+| `build-failed` | no | A document could not be built; its name is in `document` |
+
+## How the helper ends
+
+When its input closes, the helper stops and exits with 0, and writes nothing after. A fatal error is written, then the
+helper exits with the code in the table. If the helper is killed, the app sees its output close; a line with no line
+feed is dropped. The app starts a new helper: a new identity, and its first documents are applied.
+"""
+from __future__ import annotations
+
+import ctypes
+import ctypes.util
+import datetime as dt
+import importlib.util
+import json
+import os
+import queue
+import secrets
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
+
+sys.dont_write_bytecode = True
+
+PROTOCOL = 1
+DOCUMENTS = ("menu", "todo", "jobs", "check")
+MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
+MIN_GAP = 1.0                       # at most one build pass a second
+DEBOUNCE = 0.05                     # a burst of events settles before the pass
+TICK = 1.0                          # the poll of the watched trees, and the probe of what exists
+CHECK_NAME = ("System", "generated", "status.check.json")
+EXIT_NO_HELLO, EXIT_MISMATCH = 2, 3
+WATCHED = ("Zones", "Wikis", "System")
+STATES = ("idle", "working")
+WHY = ("job-critical", "check-errors", "check-failed", "refused-today")
+
+
+# --------------------------------------------------------------------------- the rule the app applies
+
+class Held:
+    """What the app holds: the current start's identity, the generation applied for each document, and the documents. This is
+    the reference for the rule in the protocol's text; the app's own code does the same."""
+
+    def __init__(self):
+        self.identity: Optional[str] = None
+        self.generations: Dict[str, int] = {}
+        self.docs: Dict[str, dict] = {}
+
+    def start(self, identity: str) -> None:
+        """The answer to `hello`: a new start replaces everything from the old one. What is on screen stays until a document of
+        the new identity replaces it."""
+        self.identity = identity
+        self.generations = {}
+
+    def accepts(self, doc: dict) -> bool:
+        return (isinstance(doc, dict) and doc.get("type") == "doc" and self.identity is not None
+                and doc.get("identity") == self.identity and isinstance(doc.get("generation"), int)
+                and not isinstance(doc.get("generation"), bool)
+                and doc["generation"] > self.generations.get(doc.get("name"), 0))
+
+    def apply(self, doc: dict) -> bool:
+        """Apply a document if it is newer than the one held for its name; True when it was applied."""
+        if not self.accepts(doc):
+            return False
+        self.generations[doc["name"]] = doc["generation"]
+        self.docs[doc["name"]] = doc["body"]
+        return True
+
+
+def accepts(held: Held, doc: dict) -> bool:
+    return held.accepts(doc)
+
+
+# --------------------------------------------------------------------------- the clock
+
+class Clock:
+    """Local time. `GARRICK_LIVE_NOW` (tests only) sets where it starts; it then runs on at real speed."""
+
+    def __init__(self, start: Optional[str] = None):
+        self._base = None
+        if start:
+            try:
+                self._base = dt.datetime.fromisoformat(start)
+            except ValueError:
+                self._base = None
+        self._mono = time.monotonic()
+
+    def now(self) -> dt.datetime:
+        if self._base is None:
+            return dt.datetime.now()
+        return self._base + dt.timedelta(seconds=time.monotonic() - self._mono)
+
+    def today(self) -> dt.date:
+        return self.now().date()
+
+
+# --------------------------------------------------------------------------- output
+
+class Emitter:
+    """Writes protocol lines to standard output, one lock, one line at a time. Nothing else is ever written there."""
+
+    def __init__(self, fd: int = 1, slow: bool = False):
+        self.fd, self.lock, self.slow = fd, threading.Lock(), slow
+
+    def send(self, message: dict) -> None:
+        data = (json.dumps(message, ensure_ascii=True, separators=(",", ":"), default=str) + "\n").encode("ascii")
+        with self.lock:
+            view, step = memoryview(data), (max(1, len(data) // 4) if self.slow else len(data))
+            while view:
+                n = os.write(self.fd, view[:step])
+                view = view[n:]
+                if self.slow and view:
+                    time.sleep(0.4)        # tests only: a wide window to kill the helper in the middle of a line
+
+
+def say(text: str) -> None:
+    """A diagnostic: standard error only."""
+    try:
+        sys.stderr.write("live: %s\n" % text)
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+
+
+# --------------------------------------------------------------------------- the readers
+
+class Readers:
+    """The core readers, loaded from the workspace's own System/tools, else beside the extra, else the clone's template."""
+
+    def __init__(self, ws: Path):
+        here = Path(__file__).resolve().parent
+        homes = [ws / "System" / "tools", here.parent / "tools", here.parent.parent / "template" / "System" / "tools"]
+        self.view = None
+        for tools in homes:
+            src = tools / "view.py"
+            if not src.is_file():
+                continue
+            spec = importlib.util.spec_from_file_location("garrick_view_live", str(src))
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["garrick_view_live"] = mod
+            try:
+                spec.loader.exec_module(mod)
+            except BaseException:
+                sys.modules.pop("garrick_view_live", None)
+                continue
+            if all(hasattr(mod, n) for n in ("menu_reader", "jobs_reader", "app_reader", "_todo")):
+                self.view = mod
+                break
+        if self.view is None:
+            raise FileNotFoundError("view.py")
+        self.menu = self.view.menu_reader()
+        self.todo = self.view._todo()
+        self.jobs = self.view.jobs_reader()
+        self.app = self.view.app_reader()
+
+
+class Inputs:
+    """What only the app knows. The helper holds it and passes it on as arguments; it never reads it from the Mac."""
+
+    def __init__(self):
+        self.sessions: Optional[Dict[str, str]] = None
+        self.launchers: List[str] = []
+        self.drive = False
+        self.warning: Optional[dict] = None
+
+    def update(self, message: dict) -> List[str]:
+        """Apply the fields of an `inputs` message; the names of the fields that were refused."""
+        bad = []
+        if "sessions" in message:
+            s = message["sessions"]
+            if s is None or (isinstance(s, dict) and all(isinstance(k, str) and v in STATES for k, v in s.items())):
+                self.sessions = dict(s) if s else s
+            else:
+                bad.append("sessions")
+        if "launchers" in message:
+            v = message["launchers"]
+            if isinstance(v, list) and all(isinstance(x, str) for x in v):
+                self.launchers = list(v)
+            else:
+                bad.append("launchers")
+        if "drive" in message:
+            if isinstance(message["drive"], bool):
+                self.drive = message["drive"]
+            else:
+                bad.append("drive")
+        if "warning" in message:
+            w = message["warning"]
+            if w is None or (isinstance(w, dict) and isinstance(w.get("on"), bool) and isinstance(w.get("why"), list)
+                             and all(x in WHY for x in w["why"])):
+                self.warning = {"on": w["on"], "why": list(w["why"])} if w else None
+            else:
+                bad.append("warning")
+        return bad
+
+
+def jobs_folder(given: Optional[str]) -> Path:
+    if given:
+        return Path(given)
+    set_to = os.environ.get("GARRICK_JOBS_DIR")
+    if set_to:
+        return Path(set_to).expanduser()
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Logs" / "garrick-jobs"
+    return Path.home() / ".local" / "state" / "garrick-jobs"
+
+
+class Builder:
+    """Builds the four documents. Reads; never writes."""
+
+    def __init__(self, ws: Path, jobs: Path, readers: Readers, inputs: Inputs, clock: Clock):
+        self.ws, self.jobs, self.readers, self.inputs, self.clock = ws, jobs, readers, inputs, clock
+
+    def build(self, name: str) -> dict:
+        return getattr(self, "_" + name)()
+
+    def _menu(self) -> dict:
+        i = self.inputs
+        return self.readers.menu.menu(self.ws, sessions=i.sessions, launchers=i.launchers, drive=i.drive, warning=i.warning)
+
+    def _todo(self) -> dict:
+        return self.readers.todo.tab(self.ws, today=self.clock.today())
+
+    def _jobs(self) -> dict:
+        folder, files = self.jobs, []
+        try:
+            for entry in sorted(os.scandir(folder), key=lambda e: e.name)[:2000]:
+                try:
+                    st = entry.stat()
+                except OSError:
+                    continue
+                if entry.is_file():
+                    files.append([entry.name, st.st_size, int(st.st_mtime)])
+        except OSError:
+            pass
+        beats = self.readers.jobs.heartbeats(folder)
+        locks = {b["name"]: self.readers.jobs.lock(folder / (str(b["name"]) + ".lock")) for b in beats}
+        return {"api": 1, "files": files, "beats": beats, "locks": locks}
+
+    def _check(self) -> dict:
+        return {"api": 1, "kept": self.readers.app.kept_check(self.ws.joinpath(*CHECK_NAME))}
+
+
+def canon(body) -> str:
+    return json.dumps(body, sort_keys=True, ensure_ascii=True, separators=(",", ":"), default=str)
+
+
+# --------------------------------------------------------------------------- the watch
+
+def ignored(rel: Tuple[str, ...]) -> bool:
+    """Whether a path (its parts below the workspace) is left out of the watch: System/generated, but for the check's kept
+    result, and git's object folders."""
+    if rel[:2] == ("System", "generated"):
+        return rel != CHECK_NAME
+    for i in range(len(rel) - 1):
+        if rel[i] == ".git" and rel[i + 1] == "objects":
+            return True
+    return False
+
+
+class Classifier:
+    """Which documents a changed path concerns."""
+
+    def __init__(self, ws: Path, jobs: Path):
+        self.ws, self.jobs = Path(os.path.realpath(ws)), Path(os.path.realpath(jobs))
+
+    def kinds(self, path: str) -> Set[str]:
+        p = Path(os.path.realpath(path)) if not os.path.isabs(path) else Path(path)
+        try:
+            rel_jobs = p.relative_to(self.jobs)
+            return {"jobs"} if rel_jobs is not None else set()
+        except ValueError:
+            pass
+        try:
+            rel = p.relative_to(self.ws).parts
+        except ValueError:
+            return set()
+        if not rel or rel[0] not in WATCHED or ignored(rel):
+            return set()
+        if rel == CHECK_NAME:
+            return {"check"}
+        return {"menu", "todo"}
+
+
+class PollWatcher:
+    """The fallback: stat the watched trees once a second and report what changed. Never writes."""
+
+    name = "poll"
+
+    def __init__(self, roots: List[str], callback: Callable[[str], None], skip: Callable[[str], bool], files: Iterable[str] = ()):
+        self.roots, self.callback, self.skip, self.files = roots, callback, skip, list(files)
+        self._stop = threading.Event()
+        self._thread = None
+        self._seen = self.scan()
+
+    def scan(self) -> Dict[str, Tuple[int, int]]:
+        seen: Dict[str, Tuple[int, int]] = {}
+        stack = list(self.roots)
+        while stack:
+            folder = stack.pop()
+            try:
+                st = os.stat(folder)
+                seen[folder] = (st.st_mtime_ns, 0)
+                entries = list(os.scandir(folder))
+            except OSError:
+                continue
+            for e in entries:
+                if self.skip(e.path):
+                    continue
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        stack.append(e.path)
+                    else:
+                        s = e.stat(follow_symlinks=False)
+                        seen[e.path] = (s.st_mtime_ns, s.st_size)
+                except OSError:
+                    continue
+        for path in self.files:                  # a file in a folder the walk leaves out, watched by its name
+            try:
+                s = os.stat(path)
+                seen[path] = (s.st_mtime_ns, s.st_size)
+            except OSError:
+                pass
+        return seen
+
+    def poll_once(self) -> List[str]:
+        now = self.scan()
+        changed = [p for p in set(now) | set(self._seen) if now.get(p) != self._seen.get(p)]
+        self._seen = now
+        return changed
+
+    def start(self) -> None:
+        def run():
+            while not self._stop.wait(TICK):
+                try:
+                    for p in self.poll_once():
+                        self.callback(p)
+                except Exception:
+                    say("poll failed: " + traceback.format_exc(limit=1).strip().splitlines()[-1])
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+class FSEventsWatcher:
+    """File events through CoreServices, by ctypes, on a thread of its own. `available()` says whether it can run here; anything
+    that goes wrong makes the helper use the PollWatcher instead."""
+
+    name = "fsevents"
+    SINCE_NOW = 0xFFFFFFFFFFFFFFFF
+    FLAGS = 0x00000002 | 0x00000010          # NoDefer | FileEvents
+    UTF8 = 0x08000100
+
+    @staticmethod
+    def available() -> bool:
+        return sys.platform == "darwin" and bool(ctypes.util.find_library("CoreServices"))
+
+    def __init__(self, roots: List[str], callback: Callable[[str], None], skip: Callable[[str], bool]):
+        if not self.available():
+            raise OSError("no FSEvents here")
+        self.roots, self.callback, self.skip = roots, callback, skip
+        self.cf = ctypes.CDLL(ctypes.util.find_library("CoreFoundation"))
+        self.cs = ctypes.CDLL(ctypes.util.find_library("CoreServices"))
+        cf, cs = self.cf, self.cs
+        vp = ctypes.c_void_p
+        cf.CFStringCreateWithCString.restype = vp
+        cf.CFStringCreateWithCString.argtypes = [vp, ctypes.c_char_p, ctypes.c_uint32]
+        cf.CFArrayCreate.restype = vp
+        cf.CFArrayCreate.argtypes = [vp, ctypes.POINTER(vp), ctypes.c_long, vp]
+        cf.CFRunLoopGetCurrent.restype = vp
+        cf.CFRunLoopRun.restype = None
+        cf.CFRunLoopStop.argtypes = [vp]
+        cf.CFRelease.argtypes = [vp]
+        cs.FSEventStreamCreate.restype = vp
+        self.cb_type = ctypes.CFUNCTYPE(None, vp, vp, ctypes.c_size_t, vp, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint64))
+        cs.FSEventStreamCreate.argtypes = [vp, self.cb_type, vp, vp, ctypes.c_uint64, ctypes.c_double, ctypes.c_uint32]
+        cs.FSEventStreamScheduleWithRunLoop.argtypes = [vp, vp, vp]
+        cs.FSEventStreamStart.argtypes = [vp]
+        cs.FSEventStreamStart.restype = ctypes.c_bool
+        for n in ("FSEventStreamStop", "FSEventStreamInvalidate", "FSEventStreamRelease"):
+            getattr(cs, n).argtypes = [vp]
+        self.mode = vp.in_dll(cf, "kCFRunLoopDefaultMode")
+        self._cb = self.cb_type(self._on_events)       # kept, so it is never collected while the stream runs
+        self._stream = None
+        self._loop = None
+        self._ready = threading.Event()
+        self._error: Optional[str] = None
+        self._thread = None
+
+    def _on_events(self, stream, info, count, paths, flags, ids):
+        try:
+            arr = ctypes.cast(paths, ctypes.POINTER(ctypes.c_char_p))
+            for i in range(count):
+                raw = arr[i]
+                if raw is None:
+                    continue
+                p = os.fsdecode(raw)
+                if not self.skip(p):
+                    self.callback(p)
+        except Exception:
+            say("fsevents callback failed")
+
+    def start(self) -> None:
+        def run():
+            cf, cs = self.cf, self.cs
+            try:
+                strings = [cf.CFStringCreateWithCString(None, r.encode("utf-8"), self.UTF8) for r in self.roots]
+                arr_t = ctypes.c_void_p * len(strings)
+                array = cf.CFArrayCreate(None, arr_t(*strings), len(strings), None)
+                self._stream = cs.FSEventStreamCreate(None, self._cb, None, array, self.SINCE_NOW, 0.1, self.FLAGS)
+                if not self._stream:
+                    raise OSError("FSEventStreamCreate failed")
+                self._loop = cf.CFRunLoopGetCurrent()
+                cs.FSEventStreamScheduleWithRunLoop(self._stream, self._loop, self.mode)
+                if not cs.FSEventStreamStart(self._stream):
+                    raise OSError("FSEventStreamStart failed")
+            except Exception as exc:
+                self._error = str(exc) or exc.__class__.__name__
+                self._ready.set()
+                return
+            self._ready.set()
+            cf.CFRunLoopRun()
+            cs.FSEventStreamStop(self._stream)
+            cs.FSEventStreamInvalidate(self._stream)
+            cs.FSEventStreamRelease(self._stream)
+
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
+        self._ready.wait(5)
+        if self._error or not self._ready.is_set():
+            raise OSError(self._error or "FSEvents did not start")
+
+    def stop(self) -> None:
+        if self._loop:
+            self.cf.CFRunLoopStop(self._loop)
+            if self._thread:
+                self._thread.join(2)
+
+
+def make_watcher(roots: List[str], callback, skip, mode: Optional[str] = None, files: Iterable[str] = ()):
+    """The FSEvents watcher where it can run, else the polling one. `mode` is "poll" to force the fallback (tests, and a Mac
+    where FSEvents fails)."""
+    if mode != "poll" and FSEventsWatcher.available():
+        try:
+            w = FSEventsWatcher(roots, callback, skip)
+            w.start()
+            return w
+        except Exception as exc:
+            say("file events not available (%s); polling" % exc)
+    w = PollWatcher(roots, callback, skip, files)
+    w.start()
+    return w
+
+
+# --------------------------------------------------------------------------- the helper
+
+class Helper:
+    def __init__(self, emitter: Emitter, clock: Clock, watch_mode: Optional[str] = None):
+        self.out, self.clock, self.watch_mode = emitter, clock, watch_mode
+        self.events: "queue.Queue[tuple]" = queue.Queue()
+        self.inputs = Inputs()
+        self.identity = secrets.token_hex(16)
+        self.generation: Dict[str, int] = {n: 0 for n in DOCUMENTS}
+        self.last: Dict[str, str] = {}
+        self.dirty: Set[str] = set()
+        self.forced: Set[str] = set()
+        self.ws = self.jobs = self.builder = self.classifier = self.watcher = None
+        self.exists: Tuple[bool, ...] = ()
+
+    # ---- input
+    def read_input(self) -> None:
+        stream = sys.stdin.buffer
+        while True:
+            try:
+                line = stream.readline(MAX_LINE + 1)
+            except (OSError, ValueError):
+                line = b""
+            if not line:
+                self.events.put(("eof",))
+                return
+            if len(line) > MAX_LINE and not line.endswith(b"\n"):
+                while True:                      # drop the rest of a line too long to hold
+                    rest = stream.readline(MAX_LINE)
+                    if not rest or rest.endswith(b"\n"):
+                        break
+                self.events.put(("long",))
+                continue
+            self.events.put(("line", line))
+
+    @staticmethod
+    def parse(line: bytes) -> Optional[dict]:
+        try:
+            obj = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            return None
+        return obj if isinstance(obj, dict) else None
+
+    def error(self, code: str, message: str, fatal: bool = False, **more) -> None:
+        self.out.send(dict({"type": "error", "code": code, "message": message, "fatal": fatal}, **more))
+
+    # ---- start
+    def start(self) -> int:
+        threading.Thread(target=self.read_input, daemon=True).start()
+        first = self.events.get()
+        if first[0] == "eof":
+            return 0
+        hello = self.parse(first[1]) if first[0] == "line" else None
+        if hello is None or hello.get("type") != "hello":
+            self.error("no-hello", "The first message must be hello.", True)
+            return EXIT_NO_HELLO
+        want = hello.get("protocol")
+        if want != PROTOCOL or isinstance(want, bool):
+            self.error("protocol-mismatch", "The app speaks protocol %s and the helper speaks protocol %d." % (want, PROTOCOL),
+                       True, app=want, helper=PROTOCOL)
+            return EXIT_MISMATCH
+        ws = hello.get("workspace")
+        if not isinstance(ws, str) or not os.path.isabs(ws) or not os.path.isdir(ws):
+            self.error("no-hello", "The hello names no workspace folder.", True)
+            return EXIT_NO_HELLO
+        jobs = hello.get("jobs")
+        self.ws = Path(ws)
+        self.jobs = jobs_folder(jobs if isinstance(jobs, str) and os.path.isabs(jobs) else None)
+        try:
+            readers = Readers(self.ws)
+        except Exception:
+            self.error("no-readers", "The workspace has no reader of its notes that this helper can use.", True)
+            return EXIT_NO_HELLO
+        self.builder = Builder(self.ws, self.jobs, readers, self.inputs, self.clock)
+        self.classifier = Classifier(self.ws, self.jobs)
+        self.out.send({"type": "hello", "protocol": PROTOCOL, "identity": self.identity, "pid": os.getpid()})
+        self.watch()
+        self.dirty |= set(DOCUMENTS)
+        self.forced |= set(DOCUMENTS)
+        return -1
+
+    def roots(self) -> Tuple[List[str], Tuple[bool, ...]]:
+        paths = [self.ws / n for n in WATCHED] + [self.jobs]
+        have = tuple(p.is_dir() for p in paths)
+        return [os.path.realpath(p) for p, h in zip(paths, have) if h], have
+
+    def watch(self) -> None:
+        if self.watcher:
+            self.watcher.stop()
+            self.watcher = None
+        roots, self.exists = self.roots()
+        if not roots:
+            return
+
+        def skip(path: str) -> bool:
+            p = Path(path)
+            try:
+                rel = p.relative_to(self.classifier.ws).parts
+            except ValueError:
+                return False
+            return bool(rel) and rel[0] in WATCHED and ignored(rel) and not (rel == CHECK_NAME)
+
+        def changed(path: str) -> None:
+            kinds = self.classifier.kinds(path)
+            if kinds:
+                self.events.put(("fs", kinds))
+
+        self.watcher = make_watcher(roots, changed, skip, self.watch_mode, [str(self.classifier.ws.joinpath(*CHECK_NAME))])
+
+    # ---- the loop
+    def mark(self, names: Iterable[str], force: bool = False) -> None:
+        names = set(names)
+        self.dirty |= names
+        if force:
+            self.forced |= names
+
+    def handle(self, line: bytes) -> None:
+        msg = self.parse(line)
+        if msg is None:
+            return self.error("bad-line", "That line is not a JSON object.")
+        kind = msg.get("type")
+        if kind == "hello":
+            self.error("bad-hello", "The hello was already received.")
+        elif kind == "inputs":
+            bad = self.inputs.update(msg)
+            for field in bad:
+                self.error("bad-input", "The input %s has the wrong shape." % field, field=field)
+            if len(bad) < len([k for k in msg if k != "type"]):
+                self.mark(["menu"])
+        elif kind == "wake":
+            self.mark(DOCUMENTS, force=True)
+        elif kind == "reread":
+            names = msg.get("documents")
+            if names is None:
+                names = DOCUMENTS
+            self.mark([n for n in names if n in DOCUMENTS] if isinstance(names, list) else DOCUMENTS, force=True)
+        else:
+            self.error("unknown-message", "The helper does not know that message.")
+
+    def build_pass(self) -> None:
+        names, forced = [n for n in DOCUMENTS if n in self.dirty], set(self.forced)
+        self.dirty.clear()
+        self.forced.clear()
+        for name in names:
+            try:
+                body = self.builder.build(name)
+                text = canon(body)
+            except Exception:
+                say("could not build %s: %s" % (name, traceback.format_exc()))
+                self.error("build-failed", "The %s document could not be built." % name, document=name)
+                continue
+            if name in forced or self.last.get(name) != text:
+                self.last[name] = text
+                self.generation[name] += 1
+                self.out.send({"type": "doc", "name": name, "identity": self.identity, "generation": self.generation[name],
+                               "built": self.clock.now().replace(microsecond=0).isoformat(), "body": body})
+
+    def run(self) -> int:
+        code = self.start()
+        if code >= 0:
+            return code
+        last_pass, first_dirty = float("-inf"), None
+        today = self.clock.today()
+        next_tick = time.monotonic() + TICK
+        while True:
+            if self.dirty and first_dirty is None:
+                first_dirty = time.monotonic()
+            due = max(first_dirty + DEBOUNCE, last_pass + MIN_GAP) if first_dirty is not None else None
+            wake = next_tick if due is None else min(due, next_tick)
+            try:
+                event = self.events.get(timeout=max(0.0, wake - time.monotonic()))
+            except queue.Empty:
+                event = None
+            if event:
+                if event[0] == "eof":
+                    return self.finish()
+                if event[0] == "long":
+                    self.error("too-long", "That line was too long.")
+                elif event[0] == "line":
+                    self.handle(event[1])
+                elif event[0] == "fs":
+                    self.mark(event[1])
+            if time.monotonic() >= next_tick:
+                next_tick = time.monotonic() + TICK
+                if self.clock.today() != today:          # midnight: what is late changes with no file
+                    today = self.clock.today()
+                    self.mark(DOCUMENTS)
+                if self.roots()[1] != self.exists:       # a folder the watch needs came or went
+                    self.watch()
+                    self.mark(DOCUMENTS)
+            if self.dirty and first_dirty is not None and time.monotonic() >= max(first_dirty + DEBOUNCE, last_pass + MIN_GAP):
+                last_pass, first_dirty = time.monotonic(), None
+                self.build_pass()
+
+    def finish(self) -> int:
+        if self.watcher:
+            self.watcher.stop()
+        return 0
+
+
+def main(argv=None) -> int:
+    emitter = Emitter(slow=os.environ.get("GARRICK_LIVE_SLOW_WRITE") == "1")
+    helper = Helper(emitter, Clock(os.environ.get("GARRICK_LIVE_NOW")), os.environ.get("GARRICK_LIVE_WATCH"))
+    try:
+        return helper.run()
+    except BrokenPipeError:
+        return 0
+    except KeyboardInterrupt:
+        return 0
+
+
+if __name__ == "__main__":
+    code = main()
+    try:
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        pass
+    os._exit(code)

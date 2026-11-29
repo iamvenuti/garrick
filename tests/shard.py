@@ -280,6 +280,13 @@ for _key in ("template/System/tools/view_menu.py", "template/System/tools/view_t
              "extras/status/status.py", "tests/contract_fixtures.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_menu", "test_contract_todo"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
+# helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
+for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",
+             "template/System/tools/view_todo.py", "template/System/tools/view_jobs.py", "template/System/tools/view_app.py",
+             "template/System/tools/view.py", "tests/contract_fixtures.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live", "test_live_crash"]
+for _key in ("extras/status/live.py", "install.py", "update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_packaging"]
 
 # core-0880 (B3): the tests that build the page get a fake cmux, so none reaches an installed one.
 TOUCH_MAP["tests/fake_cmux.py"] = [

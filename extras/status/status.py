@@ -6380,7 +6380,7 @@ var sub=row.closest('.subthreads');if(sub&&sub.hidden){var b=document.querySelec
 row.scrollIntoView({block:'center'});var l=row.querySelector('.t>a');if(l)l.focus({preventScroll:true})},true);
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.attn [data-reveal]');if(!b||!host)return;
 var q;try{q=JSON.parse(b.dataset.reveal)}catch(x){return}host.postMessage({reveal:q});say('Showing both copies in Finder…')});
-function put(text){host.postMessage({copy:text});return Promise.resolve()}
+function put(text){if(!host)return Promise.resolve();host.postMessage({copy:text});return Promise.resolve()}
 window.GarrickCopy=put;window.GarrickSay=say;      /* what HOME_JS copies the thought with, and says it in */
 /* The assistant a request goes to, as the app's assistant() picks it for the menu's Process the Inbox: the
    default for clicking a thread when it is Claude, Codex or cmux, else the first of those switched on; none, null */
@@ -7383,7 +7383,7 @@ cam:{screen:toScreen,world:toWorld,notes:function(){return V}},
 place:function(){return zsel},follow:function(z){if(held||z===zsel||places.indexOf(z)<0)return false;show(z);return true}};
 /* a double-click opens the note over the app's bridge, as every file link goes (#318) */
 cv.addEventListener('dblclick',function(e){var h=at(e),hb=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
-if(!h.n||!h.n.u)return;if(!/^file:/i.test(h.n.u)){location.href=h.n.u;return}hb.postMessage({open:h.n.u,place:h.n.pl||undefined})});
+if(!hb||!h.n||!h.n.u)return;if(!/^file:/i.test(h.n.u)){location.href=h.n.u;return}hb.postMessage({open:h.n.u,place:h.n.pl||undefined})});
 cv.addEventListener('wheel',function(e){if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();idle=0;auto=false;
 var r=cv.getBoundingClientRect(),x=e.clientX-r.left-W/2,y=e.clientY-r.top-H/2,k=Math.exp(-e.deltaY*.01);k=Math.max(.2,Math.min(5,scale*k))/scale;px=x-(x-px)*k;py=y-(y-py)*k;scale*=k;wake()},{passive:false});
 var esc=Panel.esc;

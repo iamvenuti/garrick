@@ -4444,3 +4444,8 @@ class TestOneFrontend(unittest.TestCase):
             self.assertNotRegex(text, r"if\(host\)[^;]*;\s*else", name)
             self.assertNotIn("navigator.clipboard", text, name)
             self.assertNotIn("else location.reload", text, name)
+
+    def test_put_and_the_explore_double_click_start_with_a_guard(self):
+        js = self.sources()["status"]
+        self.assertIn("function put(text){if(!host)return Promise.resolve();host.postMessage({copy:text})", js)
+        self.assertIn("\nif(!hb||!h.n||!h.n.u)return;if(!/^file:/i.test(h.n.u))", js)

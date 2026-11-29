@@ -527,7 +527,7 @@ class TestNever(unittest.TestCase):
         self.assertNotIn("import status", code)
 
     def test_it_needs_nothing_but_the_standard_library(self):
-        allowed = {"__future__", "ctypes", "datetime", "importlib", "json", "os", "queue", "secrets", "sys", "threading", "time",
+        allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "json", "os", "queue", "secrets", "sys", "threading", "time",
                    "traceback", "pathlib", "typing"}
         imported = set()
         for node in ast.walk(self.tree()):

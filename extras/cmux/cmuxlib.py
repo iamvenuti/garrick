@@ -368,7 +368,7 @@ def turn_state(path, agent: Optional[str] = None, tail: Optional[int] = None) ->
 
 
 # Claude Code's own record of each running session, one file per process.
-CLAUDE_SESSIONS = Path(os.environ.get("GARRICK_CLAUDE_SESSIONS") or Path.home() / ".claude" / "sessions")   # the variable is for a test
+CLAUDE_SESSIONS = Path.home() / ".claude" / "sessions"
 
 
 def session_state(s: dict, tail: Optional[int] = None) -> str:
@@ -430,7 +430,15 @@ def paste_request(s: dict, text: str) -> Tuple[str, dict, int]:
     prompts take another one than Enter), so the paste and the submit are one call."""
     params = dict(selectors(s), text=text, submit_key="return")
     body = json.dumps({"method": PASTE_METHOD, "params": params}, ensure_ascii=False, separators=(",", ":"))
-    return PASTE_METHOD, params, len(body.encode("utf-8")) + ENVELOPE
+    return PASTE_METHOD, params, worst_case_bytes(body) + ENVELOPE
+
+
+def worst_case_bytes(body: str) -> int:
+    """The size of the compact JSON `body` under the most spacious encoder cmux might use, never a guess at a lower one:
+    a `/` may be written `\\/` (2 bytes), and a character outside ASCII may be written as `\\uXXXX`, 6 bytes for each
+    UTF-16 unit (12 for a character outside the BMP). Quotes, backslashes and control characters are already
+    escaped in `body` and count as written."""
+    return sum(2 if c == "/" else 1 if ord(c) < 128 else 6 if ord(c) < 0x10000 else 12 for c in body)
 
 
 def paste(s: dict, text: str) -> dict:

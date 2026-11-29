@@ -272,6 +272,7 @@ for _key in ("extras/status/page_action.py", "template/System/tools/scaffold.py"
 for _key in ("template/System/tools/view_menu.py", "template/System/tools/view_todo.py", "template/System/tools/view.py",
              "extras/status/status.py", "tests/contract_fixtures.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_menu", "test_contract_todo"]
+TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 
 
 def touched(files, names=None):

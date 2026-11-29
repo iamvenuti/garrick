@@ -793,12 +793,12 @@ class TestTheRow(unittest.TestCase):
         return dict({"state": "done", "at": dt.datetime.now().isoformat(timespec="seconds"), "say": "Work: filed 7 · 2 questions",
                      "places": {"Work": {"filed": 7, "questions": 2, "needs": 0}}}, **more)
 
-    def test_the_button_starts_the_run_in_the_app_and_keeps_the_visible_request_for_a_browser(self):
+    def test_the_button_starts_the_run_in_the_app_and_carries_no_copy_only_twin(self):
         button, said = self.status.inbox_act(None, self.ws)
         self.assertIn('data-act="{&quot;verb&quot;: &quot;inbox-run&quot;}"', button)
         self.assertIn("act apponly", button)
-        self.assertIn('data-request="process the inbox"', button)
-        self.assertIn("webonly", button)
+        self.assertNotIn("data-request", button)
+        self.assertNotIn("webonly", button)
         self.assertEqual("", said)
 
     def test_the_result_is_one_sentence_a_failure_offers_the_visible_session_and_a_run_going_waits(self):

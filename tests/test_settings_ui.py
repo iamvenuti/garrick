@@ -163,11 +163,11 @@ class TestThisMachine(SettingsCase):
         self.assertIn("One computer", sec)
         self.assertEqual(("solo", "", ""), status.machine_record(self.root))
 
-    def test_the_change_button_is_the_apps_and_a_browser_is_told_where_to_change_it(self):
+    def test_the_change_button_is_the_apps(self):
         sec = self.section(self.full(), "machine-settings")
         self.assertRegex(sec, r'<button class="act sm apponly"[^>]*id="role-change"')
-        self.assertIn('class="hint nohost-only">The role is changed in Garrick.app.</p>', sec)
-        self.assertIn(".nohost-only{display:none}.nohost .nohost-only{display:block}", sg.CSS)
+        self.assertNotIn("nohost-only", sec)                                                     # the app is the one frontend (#654)
+        self.assertNotIn("nohost", sg.CSS)
         self.assertNotRegex(sec, r"machine\.py|python3|set --role|System/tools")                 # no command to copy
 
     def test_the_dialog_has_the_three_choices_each_with_its_own_text_and_asks_for_a_yes(self):

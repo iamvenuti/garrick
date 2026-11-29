@@ -1837,7 +1837,7 @@ class TestSettingsLayout(StatusCase):
         self.assertIn("max-width:1040px", css)
         self.assertIn("@media (max-width:759px){.setbody{grid-template-columns:minmax(0,1fr)", css)   # a strip on top
         self.assertIn(".setnav a[aria-current]", css)
-        self.assertIn(".nohost .apponly{display:none}", css)
+        self.assertNotIn(".nohost", css)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_the_script_parses(self):
@@ -2114,7 +2114,7 @@ class TestPreviewFeatures(StatusCase):
         self.assertIn('<input type="date" id="tadd-date"', dialog)
         self.assertIn("verb:'todo-add'", status.JS)                               # the app runs page_action.py with it
         self.assertIn("window.TaddOpen=function(z)", status.TADD_JS)
-        self.assertIn(".nohost .tadd-open{display:none}", status.CSS)             # a browser cannot act
+        self.assertNotIn(".nohost", status.CSS)                                   # the app is the one frontend (#654)
 
     def test_actions(self):
         self.todo()
@@ -2132,8 +2132,8 @@ class TestPreviewFeatures(StatusCase):
         self.assertIn("if(host&&(o.h?o.pp:o.pa)){var v=s?'wake':'park'", status.PANEL_JS)          # only the app parks
         self.assertIn("'<div class=\"phead\"><h4>'+esc(o.N||o.n)+'</h4></div>'", status.PANEL_JS)           # the name alone: the state is a chip on line 1 (#633)
         self.assertIn("function stchip(o)", status.PANEL_JS)
-        self.assertIn("if(!host)document.body.classList.add('nohost')", status.JS)          # a browser hides them
-        self.assertIn(".nohost .tacts{display:none}", status.CSS)
+        self.assertNotIn("nohost", status.JS)                                                # no class hides them for a browser (#654)
+        self.assertNotIn(".nohost", status.CSS)
 
     def menu(self, html):
         m = re.search(r'<script type="application/json" id="menu-data">(.*?)</script>', html, re.S)
@@ -2151,7 +2151,7 @@ class TestPreviewFeatures(StatusCase):
         for edge in ("left", "right", "top"):
             self.assertIn('<option value="%s">' % edge, html)
         self.assertIn("'style' in a?'':'none'", status.MENU_SETTINGS_JS)    # an app without the panel never shows the choice
-        self.assertIn(".nohost .apponly{display:none}", status.SETTINGS_CSS)   # a browser has no menu bar to offer
+        self.assertNotIn(".nohost", status.SETTINGS_CSS)
 
     @mock.patch.object(status, "desk_ready", return_value=False)      # the desk's keys depend on cmux; tested with a fake one in test_status_more
     def test_what_the_menu_lists(self, _desk):
@@ -3036,23 +3036,15 @@ class TestChangedFiles(StatusCase):
 
 
 class TestRebuildAndWorkspace(StatusCase):
-    def test_rebuild_command_is_absolute_quoted_and_complete(self):
-        ws = Path(self._tmp.name).resolve() / "My Workspace"
-        build_workspace(ws)
-        out = Path(self._tmp.name).resolve() / "pages here" / "status.html"
-        words = shlex.split(status.rebuild_command(ws, False, out))
-        self.assertEqual(["python3", str(STATUS.resolve()), "--workspace", str(ws),
-                          "--no-graph", "--out", str(out), "--open"], words)
-        self.assertEqual(["python3", str(STATUS.resolve()), "--workspace", str(ws), "--open"],
-                         shlex.split(status.rebuild_command(ws)))
-
-    def test_the_page_copies_the_command_it_was_built_with(self):
+    def test_the_rebuild_button_rebuilds_in_the_app_and_copies_nothing(self):
+        # The Garrick App is the one frontend: the button asks the app to rebuild, so it holds no command to copy.
         out = Path(self._tmp.name).resolve() / "elsewhere" / "status.html"
         self.run_main("--out", str(out), "--no-graph", "--obsidian", "My Work")      # a flag gone in 0.51.0: ignored (#318)
         html = out.read_text(encoding="utf-8")
-        raw = re.search(r'data-copy="([^"]*)" data-say="Copied. Run it in a terminal', html).group(1)
-        self.assertEqual(status.rebuild_command(self.root, False, out), htmllib.unescape(raw))
-        self.assertNotIn("obsidian", htmllib.unescape(raw))
+        button = re.search(r'<button class="cog" type="button" id="rebuild"[^>]*>', html).group(0)
+        self.assertIn('title="Rebuild the page now"', button)
+        self.assertNotIn("data-copy", button)
+        self.assertFalse(hasattr(status, "rebuild_command"))
 
     def run_main(self, *extra):
         return TestSelfContained.run_main(self, *extra)

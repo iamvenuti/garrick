@@ -644,9 +644,8 @@ class WaitingActs(unittest.TestCase):
         for other in (dict(job, garrick=False), dict(job, name="gr-nightly"), dict(job, name="update-wiki", garrick=False)):
             self.assertNotIn("act", status.job_need(other))
 
-    def test_the_buttons_that_act_are_for_the_app_and_a_browser_keeps_each_link(self):
-        for needle in (".nohost .wacts .act,.nohost .wlate{display:none}", ".nohost .wacts .alt{"):
-            self.assertIn(needle, status.WAITING_CSS)
+    def test_the_buttons_that_act_are_for_the_app(self):
+        self.assertNotIn("nohost", status.WAITING_CSS)
         js = status.COMMIT_JS
         self.assertIn("if(!host)return;", js)
         self.assertIn("verb:'commit-files',zone:c.dataset.commit,files:files", js)
@@ -1121,8 +1120,8 @@ class FollowUps(unittest.TestCase):
         html = build_with_beats({}, followups_workspace())
         self.assertIn("function go(row,b)", html)
 
-    def test_the_row_in_a_browser_is_hidden_like_the_late_lines_and_keeps_its_link(self):
-        self.assertIn(".nohost .wacts .act,.nohost .wlate{display:none}", status.WAITING_CSS)
+    def test_the_row_keeps_its_link_and_no_rule_hides_it_for_a_browser(self):
+        self.assertNotIn(".nohost", status.WAITING_CSS)
         fu = self.follow(build_with_beats({}, followups_workspace()))[0]
         self.assertIn('<div class="wlate">', fu)
         self.assertRegex(fu, r'<a class="alt" href="#todolist" data-tz-go="Work">Open the list</a>')

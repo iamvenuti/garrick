@@ -231,9 +231,8 @@ class TestTodoTab(StatusCase):
         self.assertIn('<button class="tdate late" type="button"', tab)
         self.assertIn("＋ date", tab)
 
-    def test_a_browser_shows_no_buttons(self):
-        for rule in (".nohost .trow .tick{display:none}", ".nohost button.tdate{pointer-events:none}"):
-            self.assertIn(rule, status.TODO_CSS)
+    def test_no_rule_hides_the_buttons_for_a_browser(self):
+        self.assertNotIn(".nohost", status.TODO_CSS)
 
 
 class TestResumePoints(StatusCase):
@@ -921,7 +920,7 @@ class TestEffortFolders(StatusCase):
         kw = led.call_args.kwargs
         self.assertEqual([Path("~/Old Garrick").expanduser()], kw["also"])
         self.assertEqual({"Zones/Work/Acme Old": "Zones/Work/Acme Review"}, kw["moved"])
-        self.assertIn("--moved &#x27;Zones/Work/Acme Old=Zones/Work/Acme Review&#x27;", html)    # the rebuild command keeps them
+        self.assertNotIn("--moved", html)                        # the page holds no command to copy (#654)
 
     def test_main_reads_the_flags(self):
         out = self.jobs / "page.html"
@@ -970,9 +969,6 @@ class TestSameFlags(StatusCase):
         self.assertEqual(("/old/place",), again["also"])
         self.assertEqual({"A": "B"}, again["moved"])
         self.assertFalse(again["show_graph"])
-        rebuild = htmllib.unescape(re.search(r'id="rebuild"[^>]*data-copy="([^"]*)"', self.out.read_text(encoding="utf-8")).group(1))
-        for words in ("--no-cmux", "--also /old/place", "--moved A=B", "--no-graph"):
-            self.assertIn(words, rebuild)                         # the page's own rebuild command names them
         self.assertEqual(kept, self.stored.read_text(encoding="utf-8"))      # used, not stored again
 
     def test_with_nothing_stored_it_builds_as_the_workspace_alone_does(self):
@@ -1002,7 +998,6 @@ class TestSameFlags(StatusCase):
         self.assertEqual((0, alone), (code, given))
         self.assertEqual({"args": ["--no-graph"]}, json.loads(self.stored.read_text(encoding="utf-8")))
         self.assertNotIn("vault", alone)
-        self.assertNotIn("--obsidian", status.rebuild_command(self.root, True, None, alone["flags"]))
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()) as out:
             with self.assertRaises(SystemExit):
                 status.main(["--help"])

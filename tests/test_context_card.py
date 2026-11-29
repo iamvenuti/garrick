@@ -193,7 +193,7 @@ const dlg=el({dataset:{folder:'/w',today:'2026-11-13'},open:false,
  addEventListener:(t,f)=>{(handlers[t]=handlers[t]||[]).push(f)},showModal(){this.open=true},close(){this.open=false;(handlers.close||[]).forEach(f=>f())},
  appendChild(b){this.last=b}});
 global.window={webkit:{messageHandlers:{garrick:{postMessage:(m)=>posted.push(m)}}}};
-if(process.argv[3].startsWith('away'))global.window.webkit=undefined;   // no host: a browser, with no assistant to hand to
+if(process.argv[3].startsWith('away'))global.window.GarrickAssistant=global.GarrickAssistant=()=>false;   // the app, with no assistant switched on to hand to
 const body=el({kids:[]});body.insertBefore=function(n){this.kids.push(n)};const checks=el({});checks.querySelector=(s)=>s===".body"?body:null;
 global.sessionStorage={getItem:(k)=>store[k]||null,setItem:(k,v)=>{store[k]=v},removeItem:(k)=>{delete store[k]}};
 global.document={getElementById:(id)=>id==='queue'?dlg:id==='checks'?checks:id==='qkept'?body.kids.filter(k=>k.id==='qkept')[0]||null:null,addEventListener:(t,f)=>{(handlers['doc'+t]=handlers['doc'+t]||[]).push(f)},
@@ -324,7 +324,7 @@ class TestAnswersAreWorkedInWithoutAButton(CardCase):
         self.assertEqual({"atLoad": 0, "loaded": [], "final": []}, got["load-stale"])           # dropped after 15 minutes
 
 
-class TestAKeptRequestSurvivesAPageLoadWithNoHost(CardCase):
+class TestAKeptRequestSurvivesAPageLoadWithNoAssistant(CardCase):
     """C5: with no assistant app to hand to, a request kept for the place whose section is gone is shown again, load after load,
     until it is handed over or dismissed, instead of being lost to a copy a page load cannot make."""
 
@@ -375,7 +375,7 @@ class TestAKeptRequestSurvivesAPageLoadWithNoHost(CardCase):
             self.assertEqual([], got["after"], mode)
 
     def test_with_an_assistant_the_request_goes_at_load_as_before(self):
-        self.assertIn("function away(){return!host||!!(window.GarrickAssistant&&!GarrickAssistant())}", fq.QUEUE_JS)
+        self.assertIn("function away(){return!!(window.GarrickAssistant&&!GarrickAssistant())}", fq.QUEUE_JS)
         self.assertIn("if(later&&away())keep(t.work);else handoff(t.work)", fq.QUEUE_JS)       # only a load, only with nowhere to hand it
         self.assertIn(".qkept{", fq.QUEUE_CSS)
 

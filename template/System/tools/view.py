@@ -1068,6 +1068,12 @@ def app_reader():
     return _sibling("view_app.py", "garrick_view_app")
 
 
+def menu_reader():
+    """The reader of the menu's facts (`view_menu`): the rows of the menu bar icon, the Status warning, the launcher data. Not part
+    of `build()`: what only the App knows (the open sessions, the apps installed) is given to it as arguments."""
+    return _sibling("view_menu.py", "garrick_view_menu")
+
+
 def main(argv=None) -> int:
     import argparse
     import json

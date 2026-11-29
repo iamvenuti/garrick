@@ -148,6 +148,20 @@ class TestProtocol(Case):
         self.assertEqual("no-hello", h.get()["code"])
         self.assertEqual(2, h.wait())
 
+    def test_a_workspace_with_no_usable_readers_is_a_fatal_error_that_says_so(self):
+        import os
+        from unittest import mock
+        read_end, write_end = os.pipe()
+        helper = live.Helper(live.Emitter(fd=write_end), live.Clock(lc.NOW))
+        helper.read_input = lambda: None
+        helper.events.put(("line", json.dumps({"type": "hello", "protocol": 1, "workspace": str(self.ws)}).encode()))
+        with mock.patch.object(live, "Readers", side_effect=FileNotFoundError("view.py")):
+            self.assertEqual(2, helper.start())
+        os.close(write_end)
+        said = [json.loads(l) for l in os.read(read_end, 65536).decode().splitlines()]
+        os.close(read_end)
+        self.assertEqual([("error", "no-readers", True)], [(m["type"], m["code"], m["fatal"]) for m in said])
+
     def test_bad_lines_unknown_messages_and_a_second_hello_are_errors_and_the_helper_goes_on(self):
         h = self.start()
         h.first_docs()

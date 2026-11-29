@@ -7,7 +7,8 @@ state file and no log file. It never writes a file. Diagnostics go to standard e
 
 ## Transport
 
-- One JSON object per line, UTF-8, ended by a line feed. No line holds a raw line feed (JSON escapes it).
+- One JSON object per line, UTF-8, ended by a line feed. No line holds a raw line feed (JSON escapes it). The helper writes
+  ASCII only (a character outside it as a `\\uXXXX` escape), which is valid UTF-8; the app reads either.
 - Standard output carries protocol lines and nothing else. A last line with no line feed is a message cut short by a kill:
   the app drops it.
 - A line from the app longer than 4 MiB is refused with the error `too-long`; the helper reads on.
@@ -114,6 +115,7 @@ line in four parts with a pause between them, so that a test can kill the helper
 |---|---|---|
 | `protocol-mismatch` | yes, exit 3 | The `hello`'s `protocol` is not 1. The message names both versions, and carries `app` and `helper`. The workspace was not read |
 | `no-hello` | yes, exit 2 | The first message was not `hello`, or the `hello` had no usable `workspace` |
+| `no-readers` | yes, exit 2 | The core readers (`view.py` and the readers beside it) are missing or too old, as in a half finished update |
 | `bad-hello` | no | A second `hello` |
 | `bad-line` | no | A line that is not a JSON object |
 | `too-long` | no | A line over 4 MiB |
@@ -648,7 +650,7 @@ class Helper:
         try:
             readers = Readers(self.ws)
         except Exception:
-            self.error("no-hello", "The workspace has no reader of its notes.", True)
+            self.error("no-readers", "The workspace has no reader of its notes that this helper can use.", True)
             return EXIT_NO_HELLO
         self.builder = Builder(self.ws, self.jobs, readers, self.inputs, self.clock)
         self.classifier = Classifier(self.ws, self.jobs)

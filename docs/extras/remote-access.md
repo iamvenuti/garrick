@@ -198,7 +198,7 @@ For a connection that only reads, Settings shows this one instead, before it tur
 
 ## Set it up
 
-You do this at the Mac, in Garrick.app. A browser shows the state and says "Remote access is changed in Garrick.app."
+You do this at the Mac, in Garrick.app.
 
 1. Open Settings and find *Remote access*, marked *Preview*. It sits between *Walls* and *Look*.
 2. If it says *Not installed*, the row has a button, *Ask my assistant to add it*. There is no one-click install: the button hands the request to your assistant. You can also do it yourself: copy the folder `extras/remote` of your Garrick download to `System/remote` in the workspace, delete `System/remote/tests`, then reopen Settings. Updating Garrick then keeps it current. Installing only copies files. It turns nothing on and fetches nothing.

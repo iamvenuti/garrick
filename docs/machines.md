@@ -56,7 +56,7 @@ If you tick a line by hand and then reopen it by hand before the server applies 
    - **The drop folders sync in both directions.** They are the only way back from the laptop: notes to yourself and mail saved offline, results of `drift.py`, and the outbox. Intake on the server files them on its next run.
 4. Keep the workspace at the same absolute path on both computers.
 
-The role is kept in one small file outside the workspace, `~/.config/garrick/machine.json`, which Settings writes for you. In a browser, the row *This computer* shows the role and says it is changed in Garrick.app.
+The role is kept in one small file outside the workspace, `~/.config/garrick/machine.json`, which Settings writes for you.
 
 The `setup` skill asks for a role only when you tell it the workspace is on more than one computer, and then points you here.
 

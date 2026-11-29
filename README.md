@@ -99,7 +99,7 @@ Download the [diagram page](docs/architecture/overview.html) and open it in a br
 
 Garrick is the installer, workspace template, rules, skills and Python tools. It needs git, Python and an assistant that can read and edit local files and run the tools. The core has no desktop app; the Garrick App is one of the extras.
 
-[Extras](docs/extras/index.md) include Obsidian, cmux, a meeting recorder, mail fetching, phone access, scheduled jobs and the Garrick App, which shows where every thread stands, on the Mac or in a browser. Add one when it solves a problem you have; none is required for the first session.
+[Extras](docs/extras/index.md) include Obsidian, cmux, a meeting recorder, mail fetching, phone access, scheduled jobs and the Garrick App, which shows where every thread stands, in a Mac app. Add one when it solves a problem you have; none is required for the first session.
 
 ## Status and documentation
 

@@ -265,7 +265,7 @@ A short token that each remote answer carries, so that record ids and retries fr
 
 ### Relay
 
-The service that gives the Mac one public address, so that an assistant in the cloud can reach it. In this release the relay carries the traffic and cannot read it, because the connection ends on the Mac. You may use an address of your own instead, and then the server behind it can read what passes. Decided in [#696](https://github.com/iamvenuti/garrick/issues/696). See [What leaves the Mac](extras/remote-access.md#what-leaves-the-mac).
+The service that gives the Mac one public address, so that an assistant in the cloud can reach it. In this release the relay carries the traffic and does not read it, by design, because the connection ends on the Mac. It controls the name of the address, though, so what protects the traffic is the relay's conduct and the public certificate logs. You may use an address of your own instead, and then the server behind it can read what passes. Decided in [#696](https://github.com/iamvenuti/garrick/issues/696). See [What leaves the Mac](extras/remote-access.md#what-leaves-the-mac).
 
 ### Reach
 
@@ -305,7 +305,7 @@ Optional tools the repository ships in `extras/` for a workspace to take on, suc
 
 ### The Garrick App
 
-The control panel over your zones, projects and threads, and not where the work happens: it opens a piece of work in the app you work in. It is one HTML page, built by `status.py` into `System/generated/status.html`, shown in the Mac app, in Obsidian or in a browser. It opens on your work, with tabs for Overview, Todo, Status and the [Guide](#the-guide). Its buttons can also act, such as the state chip on a card that parks or wakes a thread, or the box that ticks a Todo line, each through one declared operation and committed in the zone; in a browser they copy what to say instead. Its code keeps the old name, the status page, in `extras/status/`. See [the Garrick App](extras/status-page.md).
+The one frontend of a workspace: the control panel over your zones, projects and threads, shown in the Mac app, and not where the work happens, since it opens a piece of work in the app you work in. It is one HTML page, built by `status.py` into `System/generated/status.html`. It opens on your work, with tabs for Overview, Todo, Status and the [Guide](#the-guide). Its buttons can also act, such as the state chip on a card that parks or wakes a thread, or the box that ticks a Todo line, each through one declared operation and committed in the zone; a button that only copies a phrase hands it to your assistant. Its code keeps the old name, the status page, in `extras/status/`. See [the Garrick App](extras/status-page.md).
 
 ### View model
 

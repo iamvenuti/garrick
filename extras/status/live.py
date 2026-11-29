@@ -132,6 +132,7 @@ feed is dropped. The app starts a new helper: a new identity, and its first docu
 """
 from __future__ import annotations
 
+import collections
 import ctypes
 import ctypes.util
 import datetime as dt
@@ -595,6 +596,7 @@ class Helper:
         self.forced: Set[str] = set()
         self.ws = self.jobs = self.builder = self.classifier = self.watcher = None
         self.exists: Tuple[bool, ...] = ()
+        self.pass_starts = collections.deque(maxlen=64)      # when each build pass began (monotonic), for the tests of the rate
 
     # ---- input
     def read_input(self) -> None:
@@ -790,6 +792,7 @@ class Helper:
                     self.mark(DOCUMENTS)
             if self.dirty and first_dirty is not None and time.monotonic() >= max(first_dirty + DEBOUNCE, last_pass + MIN_GAP):
                 last_pass, first_dirty = time.monotonic(), None
+                self.pass_starts.append(last_pass)
                 self.build_pass()
 
     def finish(self) -> int:

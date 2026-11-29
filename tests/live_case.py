@@ -36,7 +36,7 @@ class Helper:
     """The helper as a child, driven at its pipes."""
 
     def __init__(self, ws: Path, home: Path, jobs: Path, hello=True, argv=None, **env):
-        self.ws, self.messages, self.raw = Path(ws), [], b""
+        self.ws, self.messages, self.raw, self.rest = Path(ws), [], b"", b""
         self.q: "queue.Queue[dict]" = queue.Queue()
         self.proc = subprocess.Popen(argv or [sys.executable, "-B", str(LIVE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, env=env_for(home, jobs, **env), bufsize=0)

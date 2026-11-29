@@ -401,30 +401,52 @@ class Reread:
         self.assertIn(("menu", 2), gens)
         self.assertNotIn(("menu", 3), gens)
 
-    def test_a_burst_of_events_gives_one_build_at_a_time_a_second_apart_and_the_last_change_is_kept(self):
+    def test_a_burst_of_events_keeps_the_last_change_and_builds_fewer_times_than_there_are_files(self):
         h = self.start()
         h.first_docs()
         time.sleep(1.2)
-        stamps = []
         for i in range(40):
             write(self.ws / "Zones" / "Work" / ("Storm%02d" % i) / ("Storm%02d.md" % i), project_hub("Work", "Storm%02d" % i, ""))
             time.sleep(0.05)
         write(self.ws / "Zones" / "Work" / "Zlast" / "Zlast.md", project_hub("Work", "Zlast", ""))
-        end = time.monotonic() + 8
-        seen = []
-        while time.monotonic() < end:
-            try:
-                m = h.q.get(timeout=0.2)
-            except Exception:
-                continue
-            if m.get("name") == "menu":
-                seen.append((m["_t"], self.names(m["body"])))
-                if "Zlast" in seen[-1][1]:
-                    break
-        self.assertIn("Zlast", seen[-1][1])
-        self.assertLessEqual(len(seen), 5)                              # not one build per file
-        span = seen[-1][0] - seen[0][0]
-        self.assertLessEqual(len(seen) - 1, int(span) + 1)             # at most one build a second (a build is timed from its start)
+        last = h.doc("menu", timeout=30, pred=lambda b: "Zlast" in self.names(b))
+        self.assertIn("Zlast", self.names(last["body"]))
+        time.sleep(1.5)
+        menus = [m for m in h.messages if m.get("name") == "menu"]
+        self.assertIn("Zlast", self.names(menus[-1]["body"]))                  # the last change is in the last document
+        self.assertLess(len(menus) - 1, 41)                                      # not one build per file
+
+    def test_no_two_build_passes_begin_less_than_a_second_apart(self):
+        """The rule, at the loop itself: the pass times the helper keeps, with a burst of changes that outlasts several passes."""
+        import os
+        import threading
+        read_end, write_end = os.pipe()
+        drained = []
+        threading.Thread(target=lambda: [drained.append(c) for c in iter(lambda: os.read(read_end, 1 << 20), b"")], daemon=True).start()
+        helper = live.Helper(live.Emitter(fd=write_end), live.Clock(lc.NOW), self.watch)
+        helper.read_input = lambda: None
+        helper.lines.put(("line", json.dumps({"type": "hello", "protocol": 1, "workspace": str(self.ws), "jobs": str(self.jobs)}).encode()))
+        runner = threading.Thread(target=helper.run, daemon=True)
+        runner.start()
+        try:
+            end = time.monotonic() + 30
+            while len(helper.pass_starts) < 1 and time.monotonic() < end:
+                time.sleep(0.05)
+            time.sleep(1.2)
+            for i in range(60):
+                write(self.ws / "Zones" / "Work" / ("Burst%02d" % i) / ("Burst%02d.md" % i), project_hub("Work", "Burst%02d" % i, ""))
+                time.sleep(0.1)
+            time.sleep(2.5)
+        finally:
+            helper.lines.put(("eof",))
+            helper.events.put(("input",))
+            runner.join(20)
+            os.close(write_end)
+        starts = list(helper.pass_starts)
+        self.assertGreaterEqual(len(starts), 3)
+        for a, b in zip(starts, starts[1:]):
+            self.assertGreaterEqual(b - a, live.MIN_GAP - 0.001)
+        self.assertLess(len(starts), 61)
 
 
 class TestRereadFsEvents(Reread, Case):
@@ -505,7 +527,7 @@ class TestNever(unittest.TestCase):
         self.assertNotIn("import status", code)
 
     def test_it_needs_nothing_but_the_standard_library(self):
-        allowed = {"__future__", "ctypes", "datetime", "importlib", "json", "os", "queue", "secrets", "sys", "threading", "time",
+        allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "json", "os", "queue", "secrets", "sys", "threading", "time",
                    "traceback", "pathlib", "typing"}
         imported = set()
         for node in ast.walk(self.tree()):

@@ -640,9 +640,9 @@ def prompt_text(text: str) -> str:
     return text
 
 
-def check_size(surface: str, text: str) -> None:
+def check_size(s: dict, text: str) -> None:
     """DeskError, with nothing sent, for a prompt too long for cmux to take in one call (see cmuxlib.REQUEST_LIMIT)."""
-    if cx.paste_request(surface, text)[2] > cx.REQUEST_LIMIT:
+    if cx.paste_request(s, text)[2] > cx.REQUEST_LIMIT:
         raise DeskError("that prompt is too long to hand to cmux in one piece: the limit is %d KiB. Shorten it; nothing was sent"
                         % (cx.REQUEST_LIMIT // 1024))
 
@@ -652,17 +652,21 @@ NOT_READY = {"busy": "is mid-turn", "question": "is waiting on a question", "dra
 
 
 def hand_over(s: dict, text: str) -> str:
-    """Give `text` to the idle session `s`: one paste, then one submit key, and nothing more. Returns `accepted` when
-    its transcript then holds a new user record with exactly this text, and `submitted` when cmux took the submit key
-    and no such record has shown up yet. Neither says the assistant's turn is done.
+    """Give `text` to the idle session `s`: one cmux call that pastes it and submits it, and nothing more. Returns
+    `accepted` when its transcript then holds a new user record with exactly this text, and `submitted` when cmux
+    said it sent the submit key and no such record has shown up yet. Neither says the assistant's turn is done.
 
-    The tab's state is read again here, just before the paste, from the transcript and the assistant's own record: a
-    tab that is busy, waiting on a question, holding a draft or unreadable gets nothing. A failure after the paste may
-    have happened is reported as not confirmed and never retried: a second try could submit the prompt twice."""
-    name, surface = tab_label(s), s["surface"]
+    The tab is read again just before the paste: its transcript and the assistant's own record, and cmux's live view
+    of the prompt (a draft, a dialog, a turn running or waiting on a person). Any of them saying no, or not being
+    readable, sends nothing. A failure after the paste may have happened is reported as not confirmed and never
+    retried, and so is a paste whose submit key was not sent: the text is then in the tab, and a second try would
+    paste it twice."""
+    name = tab_label(s)
     text = prompt_text(text)
-    check_size(surface, text)
+    check_size(s, text)
     state = cx.input_state(s)
+    if state == "clear":
+        state = cx.live_input(s)
     if state != "clear":
         raise DeskError("%s %s; nothing was sent" % (name, NOT_READY.get(state, NOT_READY["?"])))
     if cx.binary() is None:
@@ -673,16 +677,14 @@ def hand_over(s: dict, text: str) -> str:
         raise DeskError("%s; nothing was sent" % e)
     path, offset = s.get("transcript"), cx.transcript_size(s.get("transcript"))
     try:
-        cx.paste(surface, text)
+        answer = cx.paste(s, text)
     except cx.CmuxError as e:
         if cx.not_done(e):
             raise DeskError("%s; nothing was sent" % e)
         raise DeskError("cmux did not confirm the prompt for %s: it may or may not have arrived. Desk did not send it again; "
                         "look at the tab" % name)
-    try:
-        cx.submit(surface, s.get("agent") or "claude")
-    except cx.CmuxError:
-        raise DeskError("the prompt is in %s, but cmux did not confirm the submit key. Desk did not press it again; "
+    if answer.get("submitted") is not True:
+        raise DeskError("the prompt is in %s but was not submitted. Desk did not send it again; "
                         "press Enter in the tab if the prompt is still waiting" % name)
     want = text.strip()
     waited = 0.0

@@ -78,20 +78,24 @@ elif a[:1] == ["close-surface"] and state.get("close_needs_force") and "--force"
 elif a[:1] == ["close-surface"] and state.get("close_rejects_force") and "--force" in a:
     sys.stderr.write("Error: unknown flag --force\\n")
     sys.exit(1)
-elif a[:2] == ["rpc", "surface.paste"] and state.get("paste_error"):
+elif a[:2] == ["rpc", "surface.input_state"] and state.get("input_error"):
+    sys.stderr.write(state["input_error"] + "\\n")
+    sys.exit(1)
+elif a[:2] == ["rpc", "surface.input_state"]:
+    print(json.dumps(state.get("input") or {"state": "empty", "draft_length": 0, "agent": "claude", "lifecycle": "idle",
+                                            "waiting_on_human": False, "blocks_typing": False, "terminal": "ready"}))
+elif a[:2] == ["rpc", "terminal.paste"] and state.get("paste_error"):
     sys.stderr.write(state["paste_error"] + "\\n")
     sys.exit(1)
-elif a[:2] == ["rpc", "surface.paste"]:
-    state["pasted"] = json.loads(a[2])["text"]
+elif a[:2] == ["rpc", "terminal.paste"]:
+    params = json.loads(a[2])
+    state["pasted"] = params["text"]
     json.dump(state, open(os.environ["FAKE_CMUX_STATE"], "w"))
-    print("OK")
-elif a[:1] == ["send-key"] and state.get("submit_error"):
-    sys.stderr.write(state["submit_error"] + "\\n")
-    sys.exit(1)
-elif a[:1] == ["send-key"] and state.get("takes_it") and "pasted" in state:
-    with open(state["takes_it"], "a") as t:
-        t.write(json.dumps({"type": "user", "message": {"content": state.get("records_as") or state["pasted"]}}) + "\\n")
-    print("OK")
+    submitted = params.get("submit_key") == "return" and not state.get("submit_error")
+    if submitted and state.get("takes_it"):
+        with open(state["takes_it"], "a") as t:
+            t.write(json.dumps({"type": "user", "message": {"content": state.get("records_as") or params["text"]}}) + "\\n")
+    print(json.dumps({"ok": True, "submitted": submitted, "submit_error": state.get("submit_error") or ""}))
 elif a[:1] == ["top"]:
     print(json.dumps(state.get("top", {})))
 elif a[:1] == ["new-workspace"]:
@@ -206,7 +210,7 @@ class CmuxCase(unittest.TestCase):
 
     def pasted(self):
         """The text of each paste the fake cmux took, in order."""
-        return [json.loads(c["argv"][2])["text"] for c in self.calls() if c["argv"][:2] == ["rpc", "surface.paste"]]
+        return [json.loads(c["argv"][2])["text"] for c in self.calls() if c["argv"][:2] == ["rpc", "terminal.paste"]]
 
     def verbs(self):
         return [c["argv"][0] for c in self.calls()]
@@ -1194,9 +1198,13 @@ class HandOverTest(CmuxCase):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual([self.PROMPT], self.pasted())
         self.assertIn("\\n", self.pasted()[0])                          # the literal backslash and n came through
-        self.assertEqual(1, len([c for c in self.calls() if c["argv"][0] == "send-key"]))
-        self.assertEqual(["enter"], [c["argv"][-1] for c in self.calls() if c["argv"][0] == "send-key"])
+        asked = [json.loads(c["argv"][2]) for c in self.calls() if c["argv"][:2] == ["rpc", "terminal.paste"]]
+        self.assertEqual(1, len(asked))                                 # one call pastes and submits
+        self.assertEqual(("return", "a-surface", "ws-work"), (asked[0]["submit_key"], asked[0]["surface_id"], asked[0]["workspace_id"]))
+        self.assertNotIn("send-key", self.verbs())                      # no separate Enter
         self.assertNotIn("send", self.verbs())                          # the key path never carries the text
+        self.assertLess([c["argv"][1] for c in self.calls() if c["argv"][0] == "rpc"].index("surface.input_state"),
+                        [c["argv"][1] for c in self.calls() if c["argv"][0] == "rpc"].index("terminal.paste"))
         self.assertNotIn("new-surface", self.verbs())
 
     def test_the_terminal_receipt_says_submitted_and_a_matching_user_record_says_accepted(self):
@@ -1298,16 +1306,17 @@ class HandOverTest(CmuxCase):
         self.assertIn("nothing was sent", err)
         self.assertEqual([], self.pasted())
         self.assertNotIn("send-key", self.verbs())
-        self.assertEqual(0, len([c for c in self.calls() if c["argv"][0] in ("rpc", "send", "send-key")
-                                 and c["argv"][1:2] != ["surface.focus"]]))
+        self.assertEqual([], [c for c in self.calls() if c["argv"][0] in ("send", "send-key")
+                              or c["argv"][1:2] == ["terminal.paste"]])
 
     def test_the_size_is_the_request_as_cmuxlib_sends_it(self):
-        _, params, size = cx.paste_request("a-surface", "x")
+        tab = {"surface": "a-surface", "workspace": "ws-work"}
+        _, params, size = cx.paste_request(tab, "x")
         sent = len(json.dumps({"method": cx.PASTE_METHOD, "params": params}, ensure_ascii=False, separators=(",", ":")).encode())
         self.assertEqual(sent + cx.ENVELOPE, size)
-        edge = cx.REQUEST_LIMIT - cx.paste_request("a-surface", "")[2]
-        self.assertEqual(cx.REQUEST_LIMIT, cx.paste_request("a-surface", "x" * edge)[2])     # at the limit: taken
-        self.assertEqual(cx.REQUEST_LIMIT + 1, cx.paste_request("a-surface", "x" * (edge + 1))[2])
+        edge = cx.REQUEST_LIMIT - cx.paste_request(tab, "")[2]
+        self.assertEqual(cx.REQUEST_LIMIT, cx.paste_request(tab, "x" * edge)[2])     # at the limit: taken
+        self.assertEqual(cx.REQUEST_LIMIT + 1, cx.paste_request(tab, "x" * (edge + 1))[2])
         self.state({"sessions": [self.s]})
         self.assertEqual(self.open("x" * edge)[0], 0)
         self.log.unlink()
@@ -1353,13 +1362,45 @@ class HandOverTest(CmuxCase):
         self.assertEqual(code, 2)
         self.assertIn("did not confirm", err)
 
-    def test_a_lost_connection_at_the_submit_key_is_not_pressed_again(self):
-        self.state({"sessions": [self.s], "submit_error": "Error: socket closed"})
-        code, _, err = self.open()
+    def test_a_paste_whose_submit_key_was_not_sent_is_in_the_tab_and_not_sent_again(self):
+        self.state({"sessions": [self.s], "submit_error": "no submit key for this terminal"})
+        code, out, err = self.open()
         self.assertEqual(code, 2)
-        self.assertIn("did not press it again", err)
+        self.assertIn("is in ", err)
+        self.assertIn("was not submitted", err)
+        self.assertIn("did not send it again", err)
+        self.assertNotIn("submitted to", out)
         self.assertEqual(1, len(self.pasted()))
-        self.assertEqual(1, len([c for c in self.calls() if c["argv"][0] == "send-key"]))
+        self.assertNotIn("send-key", self.verbs())
+
+    def test_cmuxs_live_view_of_the_prompt_refuses_a_draft_a_dialog_a_turn_and_a_silence(self):
+        base = {"state": "empty", "draft_length": 0, "agent": "claude", "lifecycle": "idle", "waiting_on_human": False,
+                "blocks_typing": False, "terminal": "ready"}
+        cases = {
+            "draft": (dict(base, state="draft", draft_length=7), "text typed in its prompt box"),
+            "dialog": (dict(base, state="dialog", blocks_typing=True), "waiting on a question"),
+            "needs input": (dict(base, lifecycle="needsInput", waiting_on_human=True), "waiting on a question"),
+            "running": (dict(base, lifecycle="running"), "mid-turn"),
+            "blocks typing": (dict(base, blocks_typing=True), "cannot be read"),
+            "unknown": (dict(base, state="unknown", lifecycle="unknown"), "cannot be read"),
+            "a shape it does not know": ({"state": "weird"}, "cannot be read"),
+        }
+        for name, (data, said) in cases.items():
+            with self.subTest(name):
+                if self.log.is_file():
+                    self.log.unlink()
+                self.state({"sessions": [self.s], "input": data})
+                code, _, err = self.open()
+                self.assertEqual(code, 2, err)
+                self.assertIn(said, err)
+                self.assertIn("nothing was sent", err)
+                self.assertEqual([], self.pasted())
+        self.log.unlink()
+        self.state({"sessions": [self.s], "input_error": "Error: method_not_found: no such method"})
+        code, _, err = self.open()                           # cmux cannot answer: closed, unlike cmux's own CLI
+        self.assertEqual(code, 2)
+        self.assertIn("nothing was sent", err)
+        self.assertEqual([], self.pasted())
 
     def test_nothing_here_runs_the_installed_cmux(self):
         self.state({"sessions": [self.s]})

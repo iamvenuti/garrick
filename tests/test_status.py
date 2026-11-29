@@ -3057,6 +3057,24 @@ class TestRebuildAndWorkspace(StatusCase):
     def run_main(self, *extra):
         return TestSelfContained.run_main(self, *extra)
 
+    def test_open_is_read_and_ignored_and_no_browser_starts(self):
+        # The Garrick App is the one frontend: --open, which an old command still carries, builds the page
+        # and starts nothing. No program runs but the git probe of a build.
+        out = Path(self._tmp.name).resolve() / "opened" / "status.html"
+        ran = []
+        real = subprocess.run
+
+        def watch(cmd, *a, **k):
+            ran.append(cmd[0] if isinstance(cmd, (list, tuple)) else cmd)
+            if ran[-1] in ("open", "xdg-open"):          # never starts a program on this machine
+                return subprocess.CompletedProcess(cmd, 0)
+            return real(cmd, *a, **k)
+        with mock.patch.object(status.subprocess, "run", watch):
+            self.run_main("--out", str(out), "--no-graph", "--open")
+        self.assertTrue(out.is_file())
+        self.assertEqual([], [c for c in ran if c in ("open", "xdg-open")])
+        self.assertNotIn("--open", status.stored_words(status.flags_file(out)))
+
     def test_a_mistyped_workspace_stops(self):
         wrong = Path(self._tmp.name).resolve() / "Workspce"
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as stop:

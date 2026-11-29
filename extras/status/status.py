@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The status page for a Garrick workspace. An optional extra.
 
-    python3 status.py [--workspace FOLDER] [--out FILE] [--open] [--no-cmux] [--no-graph]
+    python3 status.py [--workspace FOLDER] [--out FILE] [--no-cmux] [--no-graph]
                       [--settle SECONDS] [--also FOLDER ...] [--moved OLD=NEW ...] [--same-flags] [--reuse-check [SECONDS]]
 
 One self-contained HTML file that answers "is anything wrong, and where was I"
@@ -9102,7 +9102,7 @@ PAGE_FLAGS = ("no_cmux", "no_graph", "also", "moved")
 # Flags a Garrick before 0.51.0 took, which an app or a plugin built then may
 # still pass, or a page built then may have stored: read and ignored, so the
 # build that meets them still draws the page, and never stored again (#318).
-GONE_FLAGS = ("obsidian", "no_obsidian")
+GONE_FLAGS = ("obsidian", "no_obsidian", "open")
 
 
 def flags_file(out: Path) -> Path:
@@ -9137,7 +9137,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--obsidian", metavar="VAULT", help=argparse.SUPPRESS)       # GONE_FLAGS: read and ignored
     ap.add_argument("--no-obsidian", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--no-cmux", action="store_true", help="leave Open in cmux out, even where cmux is installed")
-    ap.add_argument("--open", action="store_true", help="open the page when it is built")
+    ap.add_argument("--open", action="store_true", help=argparse.SUPPRESS)       # GONE_FLAGS: read and ignored; the page opens in the Garrick App only
     ap.add_argument("--no-graph", action="store_true", help="leave the graph out: the page then reads nothing but frontmatter")
     ap.add_argument("--settle", type=float, metavar="SECONDS", help="wait this long, and build only if no other build "
                     "was asked for meanwhile: a burst of requests makes one page")
@@ -9214,12 +9214,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                   file=sys.stderr)
     release_ask(ws)
     print(out)
-    if args.open:
-        opener = "open" if sys.platform == "darwin" else "xdg-open"
-        try:
-            subprocess.run([opener, str(out)], check=False)
-        except OSError:
-            pass
     return 0
 
 

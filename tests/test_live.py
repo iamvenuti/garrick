@@ -174,7 +174,7 @@ class TestProtocol(Case):
         read_end, write_end = os.pipe()
         helper = live.Helper(live.Emitter(fd=write_end), live.Clock(lc.NOW))
         helper.read_input = lambda: None
-        helper.events.put(("line", json.dumps({"type": "hello", "protocol": 1, "workspace": str(self.ws)}).encode()))
+        helper.lines.put(("line", json.dumps({"type": "hello", "protocol": 1, "workspace": str(self.ws)}).encode()))
         with mock.patch.object(live, "Readers", side_effect=FileNotFoundError("view.py")):
             self.assertEqual(2, helper.start())
         os.close(write_end)
@@ -201,6 +201,32 @@ class TestProtocol(Case):
         self.assertEqual("too-long", h.get(pred=lambda m: m["type"] == "error")["code"])
         h.send({"type": "reread", "documents": ["check"]})
         self.assertEqual(2, h.doc("check")["generation"])
+
+    def test_lines_waiting_to_be_read_are_few_and_the_pipe_pushes_back(self):
+        import subprocess
+        import threading
+        self.assertLessEqual(live.LINE_QUEUE, 8)
+        # A helper that is slow to answer (every line it writes takes over a second): the lines pile up unless the reader waits.
+        h = self.start(GARRICK_LIVE_SLOW_WRITE="1")
+        h.get(timeout=60, pred=lambda m: m["type"] == "hello")
+        line = b'{"type":"x","pad":"' + b"a" * (live.MAX_LINE - 100) + b'"}\n'
+        def sender():
+            try:
+                for _ in range(40):
+                    h.send(line)
+            except (OSError, ValueError):
+                pass                                          # the helper was killed while the pipe was full
+
+        threading.Thread(target=sender, daemon=True).start()
+        peak = 0
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            out = subprocess.run(["ps", "-o", "rss=", "-p", str(h.proc.pid)], capture_output=True, text=True).stdout.strip()
+            peak = max(peak, int(out) if out.isdigit() else 0)
+            time.sleep(0.05)
+        # 40 lines held whole would be 160 MiB above a base of about 50.
+        self.assertLess(peak / 1024, 120, "peak %d MiB" % (peak / 1024))
+        h.kill()
 
     def test_an_input_of_the_wrong_shape_is_refused_by_field_and_the_others_apply(self):
         h = self.start()

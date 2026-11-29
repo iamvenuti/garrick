@@ -151,6 +151,7 @@ sys.dont_write_bytecode = True
 PROTOCOL = 1
 DOCUMENTS = ("menu", "todo", "jobs", "check")
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
+LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
 MIN_GAP = 1.0                       # at most one build pass a second
 DEBOUNCE = 0.05                     # a burst of events settles before the pass
 TICK = 1.0                          # the poll of the watched trees, and the probe of what exists
@@ -584,6 +585,7 @@ class Helper:
     def __init__(self, emitter: Emitter, clock: Clock, watch_mode: Optional[str] = None):
         self.out, self.clock, self.watch_mode = emitter, clock, watch_mode
         self.events: "queue.Queue[tuple]" = queue.Queue()
+        self.lines: "queue.Queue[tuple]" = queue.Queue(maxsize=LINE_QUEUE)
         self.inputs = Inputs()
         self.identity = secrets.token_hex(16)
         self.generation: Dict[str, int] = {n: 0 for n in DOCUMENTS}
@@ -602,16 +604,22 @@ class Helper:
             except (OSError, ValueError):
                 line = b""
             if not line:
-                self.events.put(("eof",))
+                self.feed(("eof",))
                 return
             if len(line) > MAX_LINE and not line.endswith(b"\n"):
                 while True:                      # drop the rest of a line too long to hold
                     rest = stream.readline(MAX_LINE)
                     if not rest or rest.endswith(b"\n"):
                         break
-                self.events.put(("long",))
+                self.feed(("long",))
                 continue
-            self.events.put(("line", line))
+            self.feed(("line", line))
+
+    def feed(self, item: tuple) -> None:
+        """Hand an input item to the loop. The queue of items is short, so a reader that is ahead waits here, and the pipe fills and
+        holds the sender back; a token tells the loop one is there, and there are never more tokens than items."""
+        self.lines.put(item)
+        self.events.put(("input",))
 
     @staticmethod
     def parse(line: bytes) -> Optional[dict]:
@@ -627,7 +635,7 @@ class Helper:
     # ---- start
     def start(self) -> int:
         threading.Thread(target=self.read_input, daemon=True).start()
-        first = self.events.get()
+        first = self.lines.get()
         if first[0] == "eof":
             return 0
         hello = self.parse(first[1]) if first[0] == "line" else None
@@ -758,15 +766,19 @@ class Helper:
                 event = self.events.get(timeout=max(0.0, wake - time.monotonic()))
             except queue.Empty:
                 event = None
-            if event:
-                if event[0] == "eof":
+            if event and event[0] == "fs":
+                self.mark(event[1])
+            elif event and event[0] == "input":
+                try:
+                    item = self.lines.get_nowait()
+                except queue.Empty:
+                    item = None
+                if item and item[0] == "eof":
                     return self.finish()
-                if event[0] == "long":
+                if item and item[0] == "long":
                     self.error("too-long", "That line was too long.")
-                elif event[0] == "line":
-                    self.handle(event[1])
-                elif event[0] == "fs":
-                    self.mark(event[1])
+                elif item and item[0] == "line":
+                    self.handle(item[1])
             if time.monotonic() >= next_tick:
                 next_tick = time.monotonic() + TICK
                 if self.clock.today() != today:          # midnight: what is late changes with no file

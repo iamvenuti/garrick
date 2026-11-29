@@ -1537,7 +1537,6 @@ class TestParkedAndCopy(StatusCase):
         html = self.page()
         card = cards(html)[("Acme Review", "Pricing")]
         self.assertEqual((0, "Pricing"), (card["s"], card["w"]))          # "open Pricing" and "park Pricing"
-        self.assertIn("status.py", html)
 
     def test_shared_names_are_said_with_their_project(self):
         write(self.root / "Zones" / "Work" / "Birch Entry" / "Threads" / "Pricing" / "Pricing.md",
@@ -3161,11 +3160,11 @@ class TestWhatThisMachineHas(StatusCase):
         self.assertIn("if(o.f&&host)chosen().forEach", status.PANEL_JS)
         self.assertIn("window.webkit.messageHandlers.garrick", status.PANEL_JS)
         self.assertIn("if(c&&host){var m={launch:", status.JS)
-        self.assertIn("if(host&&rb){rb.removeAttribute('data-copy');rb.title='Rebuild the page now'", status.JS)
+        self.assertIn("if(host&&rb)rb.onclick=function(){host.postMessage({rebuild:true})", status.JS)
         brand = self.page()
         brand = brand[brand.index('<header class="bar">'):brand.index("</header>")]
-        self.assertIn('id="rebuild"', brand)                      # an icon beside the cog: rebuilds in the app, copies elsewhere
-        self.assertIn('data-copy="', brand)
+        self.assertIn('id="rebuild"', brand)                      # an icon beside the cog: rebuilds in the app
+        self.assertNotIn('data-copy="', brand)                    # and holds no command to copy (#654)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_copy_open_x_only_where_nothing_opens_it(self):
@@ -3216,7 +3215,6 @@ class TestWhatThisMachineHas(StatusCase):
         self.assertIn('"f":', htmllib.unescape(found))
         self.assertNotIn('"f":', htmllib.unescape(kept))
         self.assertNotIn("obsidian://", found + kept)
-        self.assertIn("--no-cmux", htmllib.unescape(kept))                         # the rebuild command keeps it
         self.assertNotIn("--no-obsidian", htmllib.unescape(kept))
         self.assertEqual({"args": ["--no-cmux"]}, json.loads(out.with_name("page.flags.json").read_text()))
 

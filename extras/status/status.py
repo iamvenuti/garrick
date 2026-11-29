@@ -1733,7 +1733,7 @@ TVIEW_CSS = r"""
 .tpop{grid-column:1/-1;margin:2px 0 4px 16px;padding:4px 6px;background:var(--surface);border:1px solid var(--line);border-radius:10px;font-size:var(--fs-meta)}
 .tpop[hidden]{display:none}.tpop-h{margin:4px 8px 2px;font-size:var(--fs-meta);color:var(--muted)}.tpop .trows{padding:0}.tpop .lateby{color:var(--critical)}
 .cfind{padding:8px}.cfind+.cfind{border-top:1px solid var(--grid)}.cfind p{margin:0 0 4px;line-height:1.45}.cfind .cfix{color:var(--ink2)}
-.cfind .hacts{margin:6px 0 2px}
+.cfind .hacts{margin:6px 0 2px}.webonly{display:none}
 """
 
 TVIEW_JS = r"""
@@ -2892,12 +2892,13 @@ def inbox_said(state: dict, only=None) -> str:
 
 def inbox_act(state: Optional[dict], ws: Path, only=None) -> Tuple[str, str]:
     """(the row's button, its result sentence) for Process the Inbox (#634). The main button starts the background run in the
-    Mac app (`inbox-run`); the app with no background assistant there gets the visible request. While a run
+    Mac app (`inbox-run`); the hidden request button beside it carries the folder and the phrase for the visible session the app opens when no background assistant is there. While a run
     goes the button waits; a run that failed, or an item that no zone may hold a question about, offers the visible session."""
     visible = request_button("Process it with my assistant", "process the inbox", ws)
     if state and state["state"] == "running":
         return '<button class="act" type="button" disabled>Processing\u2026</button>', "Processing the inbox\u2026"
-    start = act_button(json.dumps({"verb": "inbox-run"}), "Process the Inbox", "Processing the inbox\u2026", "act apponly")
+    start = act_button(json.dumps({"verb": "inbox-run"}), "Process the Inbox", "Processing the inbox\u2026", "act apponly") + \
+        request_button("Process the Inbox", "process the inbox", ws, cls="act webonly")
     if state is None:
         return start, ""
     said = inbox_said(state, only)

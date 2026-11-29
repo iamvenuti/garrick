@@ -97,6 +97,7 @@ class TestHeld(unittest.TestCase):
         held.start("a")
         self.assertFalse(live.accepts(held, self.doc("b", "menu", 1)))
         self.assertFalse(held.accepts(self.doc("a", "menu", True)))
+        self.assertFalse(held.accepts(self.doc("a", "menu", 2.0)))
         self.assertFalse(held.accepts({"type": "error"}))
 
 
@@ -126,6 +127,15 @@ class TestProtocol(Case):
         self.assertEqual(3, h.wait())
         self.assertEqual(1, len(h.messages))                       # nothing else was said: no hello, no document
 
+    def test_only_the_integer_one_passes_the_version_check(self):
+        for given in (1.0, True, "1", None, 2, 0):
+            h = lc.Helper(self.ws, self.home, self.jobs, hello=False)
+            self.helpers.append(h)
+            h.send({"type": "hello", "protocol": given, "workspace": str(self.ws)})
+            err = h.get()
+            self.assertEqual(("protocol-mismatch", True), (err["code"], err["fatal"]), repr(given))
+            self.assertEqual(3, h.wait(), repr(given))
+
     def test_a_mismatch_does_not_read_the_workspace(self):
         h = lc.Helper(self.ws, self.home, self.jobs, hello=False, GARRICK_LIVE_SLOW_WRITE="0")
         self.helpers.append(h)
@@ -141,6 +151,16 @@ class TestProtocol(Case):
         self.assertEqual(("no-hello", True), (h.get()["code"], True))
         self.assertEqual(2, h.wait())
 
+    def test_a_nul_in_the_jobs_path_is_refused_with_a_sentence_not_a_trace(self):
+        h = lc.Helper(self.ws, self.home, self.jobs, hello=False)
+        self.helpers.append(h)
+        h.send({"type": "hello", "protocol": 1, "workspace": str(self.ws), "jobs": "/tmp/jobs\u0000x"})
+        err = h.get()
+        self.assertEqual(("error", "no-hello", True), (err["type"], err["code"], err["fatal"]))
+        self.assertEqual(2, h.wait())
+        self.assertNotIn(b"Traceback", h.stderr)
+        self.assertEqual(1, len(h.messages))
+
     def test_a_hello_with_no_workspace_is_fatal(self):
         h = lc.Helper(self.ws, self.home, self.jobs, hello=False)
         self.helpers.append(h)
@@ -154,7 +174,7 @@ class TestProtocol(Case):
         read_end, write_end = os.pipe()
         helper = live.Helper(live.Emitter(fd=write_end), live.Clock(lc.NOW))
         helper.read_input = lambda: None
-        helper.events.put(("line", json.dumps({"type": "hello", "protocol": 1, "workspace": str(self.ws)}).encode()))
+        helper.lines.put(("line", json.dumps({"type": "hello", "protocol": 1, "workspace": str(self.ws)}).encode()))
         with mock.patch.object(live, "Readers", side_effect=FileNotFoundError("view.py")):
             self.assertEqual(2, helper.start())
         os.close(write_end)
@@ -181,6 +201,32 @@ class TestProtocol(Case):
         self.assertEqual("too-long", h.get(pred=lambda m: m["type"] == "error")["code"])
         h.send({"type": "reread", "documents": ["check"]})
         self.assertEqual(2, h.doc("check")["generation"])
+
+    def test_lines_waiting_to_be_read_are_few_and_the_pipe_pushes_back(self):
+        import subprocess
+        import threading
+        self.assertLessEqual(live.LINE_QUEUE, 8)
+        # A helper that is slow to answer (every line it writes takes over a second): the lines pile up unless the reader waits.
+        h = self.start(GARRICK_LIVE_SLOW_WRITE="1")
+        h.get(timeout=60, pred=lambda m: m["type"] == "hello")
+        line = b'{"type":"x","pad":"' + b"a" * (live.MAX_LINE - 100) + b'"}\n'
+        def sender():
+            try:
+                for _ in range(40):
+                    h.send(line)
+            except (OSError, ValueError):
+                pass                                          # the helper was killed while the pipe was full
+
+        threading.Thread(target=sender, daemon=True).start()
+        peak = 0
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            out = subprocess.run(["ps", "-o", "rss=", "-p", str(h.proc.pid)], capture_output=True, text=True).stdout.strip()
+            peak = max(peak, int(out) if out.isdigit() else 0)
+            time.sleep(0.05)
+        # 40 lines held whole would be 160 MiB above a base of about 50.
+        self.assertLess(peak / 1024, 120, "peak %d MiB" % (peak / 1024))
+        h.kill()
 
     def test_an_input_of_the_wrong_shape_is_refused_by_field_and_the_others_apply(self):
         h = self.start()
@@ -468,6 +514,12 @@ class TestNever(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom):
                 imported.add((node.module or "").split(".")[0])
         self.assertEqual(set(), imported - allowed)
+
+    def test_the_protocol_tells_the_app_to_start_it_without_the_test_variables(self):
+        text = lc.LIVE.read_text(encoding="utf-8")
+        for name in ("GARRICK_LIVE_NOW", "GARRICK_LIVE_WATCH", "GARRICK_LIVE_SLOW_WRITE"):
+            self.assertIn(name, text.split('"""', 2)[1])
+        self.assertIn("holds none of these three", text.split('"""', 2)[1])
 
     def test_it_has_no_command_that_writes(self):
         names = {n.attr if isinstance(n, ast.Attribute) else n.id for n in ast.walk(self.tree()) if isinstance(n, (ast.Attribute, ast.Name))}

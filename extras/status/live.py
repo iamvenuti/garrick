@@ -108,6 +108,7 @@ cannot.
 For tests only: the environment variable `GARRICK_LIVE_NOW` (`2026-11-22T23:59:58`) sets the helper's clock. The clock then
 runs on from that time at real speed. `GARRICK_LIVE_WATCH=poll` makes the helper poll. `GARRICK_LIVE_SLOW_WRITE=1` writes each
 line in four parts with a pause between them, so that a test can kill the helper in the middle of a line.
+The app starts the helper with an environment of its own that holds none of these three, so a setting in a user's session cannot move the day the helper judges by.
 
 ## Errors
 
@@ -151,6 +152,7 @@ sys.dont_write_bytecode = True
 PROTOCOL = 1
 DOCUMENTS = ("menu", "todo", "jobs", "check")
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
+LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
 MIN_GAP = 1.0                       # at most one build pass a second
 DEBOUNCE = 0.05                     # a burst of events settles before the pass
 TICK = 1.0                          # the poll of the watched trees, and the probe of what exists
@@ -180,8 +182,7 @@ class Held:
 
     def accepts(self, doc: dict) -> bool:
         return (isinstance(doc, dict) and doc.get("type") == "doc" and self.identity is not None
-                and doc.get("identity") == self.identity and isinstance(doc.get("generation"), int)
-                and not isinstance(doc.get("generation"), bool)
+                and doc.get("identity") == self.identity and type(doc.get("generation")) is int
                 and doc["generation"] > self.generations.get(doc.get("name"), 0))
 
     def apply(self, doc: dict) -> bool:
@@ -585,6 +586,7 @@ class Helper:
     def __init__(self, emitter: Emitter, clock: Clock, watch_mode: Optional[str] = None):
         self.out, self.clock, self.watch_mode = emitter, clock, watch_mode
         self.events: "queue.Queue[tuple]" = queue.Queue()
+        self.lines: "queue.Queue[tuple]" = queue.Queue(maxsize=LINE_QUEUE)
         self.inputs = Inputs()
         self.identity = secrets.token_hex(16)
         self.generation: Dict[str, int] = {n: 0 for n in DOCUMENTS}
@@ -603,16 +605,22 @@ class Helper:
             except (OSError, ValueError):
                 line = b""
             if not line:
-                self.events.put(("eof",))
+                self.feed(("eof",))
                 return
             if len(line) > MAX_LINE and not line.endswith(b"\n"):
                 while True:                      # drop the rest of a line too long to hold
                     rest = stream.readline(MAX_LINE)
                     if not rest or rest.endswith(b"\n"):
                         break
-                self.events.put(("long",))
+                self.feed(("long",))
                 continue
-            self.events.put(("line", line))
+            self.feed(("line", line))
+
+    def feed(self, item: tuple) -> None:
+        """Hand an input item to the loop. The queue of items is short, so a reader that is ahead waits here, and the pipe fills and
+        holds the sender back; a token tells the loop one is there, and there are never more tokens than items."""
+        self.lines.put(item)
+        self.events.put(("input",))
 
     @staticmethod
     def parse(line: bytes) -> Optional[dict]:
@@ -628,7 +636,7 @@ class Helper:
     # ---- start
     def start(self) -> int:
         threading.Thread(target=self.read_input, daemon=True).start()
-        first = self.events.get()
+        first = self.lines.get()
         if first[0] == "eof":
             return 0
         hello = self.parse(first[1]) if first[0] == "line" else None
@@ -636,7 +644,7 @@ class Helper:
             self.error("no-hello", "The first message must be hello.", True)
             return EXIT_NO_HELLO
         want = hello.get("protocol")
-        if want != PROTOCOL or isinstance(want, bool):
+        if type(want) is not int or want != PROTOCOL:       # the integer 1 alone: not 1.0, not true
             self.error("protocol-mismatch", "The app speaks protocol %s and the helper speaks protocol %d." % (want, PROTOCOL),
                        True, app=want, helper=PROTOCOL)
             return EXIT_MISMATCH
@@ -645,6 +653,9 @@ class Helper:
             self.error("no-hello", "The hello names no workspace folder.", True)
             return EXIT_NO_HELLO
         jobs = hello.get("jobs")
+        if "\0" in ws or (isinstance(jobs, str) and "\0" in jobs):
+            self.error("no-hello", "The hello names a folder with a character a path cannot hold.", True)
+            return EXIT_NO_HELLO
         self.ws = Path(ws)
         self.jobs = jobs_folder(jobs if isinstance(jobs, str) and os.path.isabs(jobs) else None)
         try:
@@ -653,7 +664,11 @@ class Helper:
             self.error("no-readers", "The workspace has no reader of its notes that this helper can use.", True)
             return EXIT_NO_HELLO
         self.builder = Builder(self.ws, self.jobs, readers, self.inputs, self.clock)
-        self.classifier = Classifier(self.ws, self.jobs)
+        try:
+            self.classifier = Classifier(self.ws, self.jobs)
+        except (ValueError, OSError):
+            self.error("no-hello", "The hello names a folder the helper cannot use.", True)
+            return EXIT_NO_HELLO
         self.out.send({"type": "hello", "protocol": PROTOCOL, "identity": self.identity, "pid": os.getpid()})
         self.watch()
         self.dirty |= set(DOCUMENTS)
@@ -752,15 +767,19 @@ class Helper:
                 event = self.events.get(timeout=max(0.0, wake - time.monotonic()))
             except queue.Empty:
                 event = None
-            if event:
-                if event[0] == "eof":
+            if event and event[0] == "fs":
+                self.mark(event[1])
+            elif event and event[0] == "input":
+                try:
+                    item = self.lines.get_nowait()
+                except queue.Empty:
+                    item = None
+                if item and item[0] == "eof":
                     return self.finish()
-                if event[0] == "long":
+                if item and item[0] == "long":
                     self.error("too-long", "That line was too long.")
-                elif event[0] == "line":
-                    self.handle(event[1])
-                elif event[0] == "fs":
-                    self.mark(event[1])
+                elif item and item[0] == "line":
+                    self.handle(item[1])
             if time.monotonic() >= next_tick:
                 next_tick = time.monotonic() + TICK
                 if self.clock.today() != today:          # midnight: what is late changes with no file

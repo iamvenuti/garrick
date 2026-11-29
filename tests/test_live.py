@@ -444,6 +444,17 @@ class TestNever(unittest.TestCase):
         self.assertNotIn("status.main", code)
         self.assertNotIn("import status", code)
 
+    def test_it_needs_nothing_but_the_standard_library(self):
+        allowed = {"__future__", "ctypes", "datetime", "importlib", "json", "os", "queue", "secrets", "sys", "threading", "time",
+                   "traceback", "pathlib", "typing"}
+        imported = set()
+        for node in ast.walk(self.tree()):
+            if isinstance(node, ast.Import):
+                imported |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported.add((node.module or "").split(".")[0])
+        self.assertEqual(set(), imported - allowed)
+
     def test_it_has_no_command_that_writes(self):
         names = {n.attr if isinstance(n, ast.Attribute) else n.id for n in ast.walk(self.tree()) if isinstance(n, (ast.Attribute, ast.Name))}
         for bad in ("write_text", "write_bytes", "mkdir", "makedirs", "unlink", "rename", "rmtree", "copyfile", "touch",

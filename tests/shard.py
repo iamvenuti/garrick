@@ -278,6 +278,8 @@ for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_ru
              "template/System/tools/view_todo.py", "template/System/tools/view_jobs.py", "template/System/tools/view_app.py",
              "template/System/tools/view.py", "tests/contract_fixtures.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live", "test_live_crash"]
+for _key in ("extras/status/live.py", "install.py", "update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_packaging"]
 
 
 def touched(files, names=None):

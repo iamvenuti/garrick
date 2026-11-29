@@ -39,6 +39,17 @@ status = _load()
 NOW = dt.datetime(2026, 11, 20, 9, 0, 0)
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class ThePageScript(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

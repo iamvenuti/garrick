@@ -1336,6 +1336,31 @@ class HandOverTest(CmuxCase):
                 self.assertEqual((code, "too long" in err), (2, True))
         self.assertEqual(cx.REQUEST_LIMIT, cx.paste_request(tab, "x" * (cx.REQUEST_LIMIT - cx.paste_request(tab, "")[2]))[2])
 
+    def test_tab_and_newline_are_counted_at_their_longest_form(self):
+        # An encoder may write a tab or a newline as six bytes, \\u0009 or \\u000a, where json.dumps writes two. Every
+        # control character counts six; a quote and a backslash count two; a backslash then n in the text is no newline.
+        self.assertEqual(6, cx.worst_case_bytes("\\n"))
+        self.assertEqual(6, cx.worst_case_bytes("\\t"))
+        self.assertEqual(6, cx.worst_case_bytes("\\u000a"))
+        self.assertEqual(2 + 1, cx.worst_case_bytes("\\\\n"))              # an escaped backslash, then the letter n
+        self.assertEqual(2, cx.worst_case_bytes('\\"'))
+        self.assertEqual(6, cx.worst_case_bytes("\x7f"))
+        tab = {"surface": "a-surface", "workspace": "ws-work"}
+        room = cx.REQUEST_LIMIT - cx.paste_request(tab, "x")[2]
+        self.state({"sessions": [self.s]})
+        for char, name in (("\n", "newline"), ("\t", "tab")):
+            fits = room // 6
+            with self.subTest(name):
+                self.assertLessEqual(cx.paste_request(tab, "x" + char * fits)[2], cx.REQUEST_LIMIT)
+                self.assertGreater(cx.paste_request(tab, "x" + char * (fits + 1))[2], cx.REQUEST_LIMIT)
+                if self.log.is_file():
+                    self.log.unlink()
+                self.assertEqual(self.open("x" + char * fits)[0], 0)
+                self.log.unlink()
+                code, _, err = self.open("x" + char * (fits + 1))
+                self.assertEqual((code, "too long" in err), (2, True))
+                self.assertEqual([], self.pasted())
+
     def test_a_prompt_of_slashes_is_counted_as_cmux_may_escape_it(self):
         # cmux may write each slash as a backslash and a slash: two bytes. A prompt that fits only if slashes are
         # one byte is refused (X3). Text with no slash is measured as before.
@@ -1359,6 +1384,38 @@ class HandOverTest(CmuxCase):
                 self.assertIn("control character", err)
                 self.assertNotIn("Traceback", err)
         self.assertEqual([], self.pasted())
+
+    def desk_process(self, *args):
+        """desk as a program of its own, with arguments as raw bytes, so Python's own reading of the command line
+        is in the test (a byte that is not UTF-8 arrives as a lone surrogate there, never in a test's own string)."""
+        argv = [os.fsencode(sys.executable), os.fsencode(str(EXTRA / "desk.py")), b"--workspace", os.fsencode(str(self.ws))]
+        done = subprocess.run(argv + [a if isinstance(a, bytes) else a.encode() for a in args], capture_output=True,
+                              timeout=60, stdin=subprocess.DEVNULL)
+        return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+    def test_a_byte_that_is_not_utf8_is_refused_on_every_path_that_takes_a_prompt(self):
+        bad = b"fine \xff here"
+        sent = ("new-surface", "new-workspace", "send", "send-key")
+        for label, tabs, flags in (("an idle tab", [self.s], ()), ("an idle tab, a dry run", [self.s], ("--dry-run",)),
+                                   ("an idle tab, --new", [self.s], ("--new",)),
+                                   ("an idle tab, --new, a dry run", [self.s], ("--new", "--dry-run")),
+                                   ("no tab", [], ()), ("no tab, a dry run", [], ("--dry-run",))):
+            with self.subTest(label):
+                self.state({"sessions": tabs})
+                if self.log.is_file():
+                    self.log.unlink()
+                code, out, err = self.desk_process("open", "pricing", "--prompt", bad, *flags)
+                self.assertEqual(2, code, (out, err))
+                self.assertNotIn("Traceback", err)
+                self.assertIn("nothing was sent", err)
+                self.assertEqual("", out)
+                self.assertEqual([], [c for c in self.calls() if c["argv"][0] in sent or c["argv"][1:2] == ["terminal.paste"]])
+
+    def test_a_good_prompt_still_starts_a_tab_as_a_program(self):
+        self.state({"sessions": []})
+        code, out, err = self.desk_process("open", "pricing", "--prompt", "hello")
+        self.assertEqual((0, ""), (code, err), out)
+        self.assertIn("new-workspace", self.verbs())
 
     def test_a_control_character_or_an_empty_prompt_is_refused(self):
         self.state({"sessions": [self.s]})

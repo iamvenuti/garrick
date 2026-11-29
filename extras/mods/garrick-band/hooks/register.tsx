@@ -864,10 +864,20 @@ export const register: Register = on => {
   // no figure until its first reply, so the band shows none rather than the
   // old one's, which may be red and tell the person to clear again. Its atoms
   // start empty, `note` too, so the band draws from noteOf()'s fallback.
+  // After a clear the last turn belongs to a conversation that is gone, so the
+  // band forgets it and offers Resume, not Wrap (#746). A resume may still need
+  // a wrap: only the reason 'clear' resets, and any other reason leaves them.
   on('session.end', async ($, e, next) => {
     await update($, used, () => null).catch(() => undefined)
+    const cleared = e.reason === 'clear'
+    if (cleared) {
+      turnMs = null
+      wrapped = false
+    }
+    const done = await next(e)
+    if (cleared) await evaluate($).catch(() => undefined)
 
-    return next(e)
+    return done
   })
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {

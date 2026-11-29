@@ -48,6 +48,17 @@ status = load("garrick_status_for_release", STATUS)
 CHANGELOG = "# Changelog\n\n## [Unreleased]\n\n## [0.15.2] - 2026-10-10\n\nNotes.\n\n## [0.15.1] - 2026-10-09\n"
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class Reply:
     def __init__(self, data):
         self.data = data

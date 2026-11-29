@@ -1186,6 +1186,26 @@ describe('the one slot', () => {
     expect((await w.keys()).out).toEqual(['resume'])
   })
 
+  // A /clear ends the conversation and its last turn with it (#746); a /resume ends one too, and the
+  // conversation it goes on in may still need a wrap.
+  test('after a turn and then a clear, the band offers Resume, not Wrap (#746)', async ($, on) => {
+    const w = await slotted($, on)
+    on('session.end', async (_$: any, e: any) => ({ sessionId: e.sessionId }))
+    await w.turn()
+    expect((await w.keys()).out).toEqual(['wrap'])
+    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as any)
+    expect((await w.keys()).out).toEqual(['resume'])
+    expect(w.submitted).toEqual([])
+  })
+
+  test('after a turn and then a /resume that still needs a wrap, the band offers Wrap (#746)', async ($, on) => {
+    const w = await slotted($, on)
+    on('session.end', async (_$: any, e: any) => ({ sessionId: e.sessionId }))
+    await w.turn()
+    await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's2' } } as any)
+    expect((await w.keys()).out).toEqual(['wrap'])
+  })
+
   test('a new turn after the wrap brings Wrap back', async ($, on) => {
     const w = await slotted($, on)
     w.state.done = Date.now() - 1000

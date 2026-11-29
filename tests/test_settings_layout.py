@@ -33,6 +33,17 @@ import settings_help as sh  # noqa: E402
 VOID = ("input", "br", "img", "meta", "link", "hr")
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class Dom(HTMLParser):
     """A small tree of the Settings markup: every element with its attributes, its children and its own text."""
 

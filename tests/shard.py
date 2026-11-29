@@ -55,7 +55,8 @@ TOUCH_MAP = {
     # The wall check: a change to it runs every module that tests a wall, not only test_check*.
     "template/System/tools/check.py": ["test_walls_cases", "test_staged_paths", "test_pathspec_commit", "test_decide",
                                        "test_zones", "test_allow_ledger", "test_merge_hooks", "test_check_history",
-                                       "test_check_concise", "test_wall_runs", "test_wall_common", "test_refusals"],
+                                       "test_check_concise", "test_wall_runs", "test_wall_common", "test_refusals",
+                                       "test_wall_paths"],
     "install.py": ["test_merge_hooks"],
     # The history mover (#502) and the guard behind "compact the meetings" (#479).
     "template/System/tools/history.py": ["test_history", "test_history_workspace", "test_nurture_history",
@@ -273,6 +274,15 @@ for _key in ("template/System/tools/view_menu.py", "template/System/tools/view_t
              "extras/status/status.py", "tests/contract_fixtures.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_menu", "test_contract_todo"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
+
+# core-0880 (B3): the tests that build the page get a fake cmux, so none reaches an installed one.
+TOUCH_MAP["tests/fake_cmux.py"] = [
+    "test_fake_cmux", "test_agents_working", "test_context_card", "test_contract_menu", "test_effort",
+    "test_empty_states", "test_finding_queue", "test_needs_you_rows", "test_notifications",
+    "test_overview_work", "test_page_hold", "test_page_publication", "test_questions_panel", "test_release",
+    "test_settings_layout", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
+    "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
+    "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader"]
 
 
 def touched(files, names=None):

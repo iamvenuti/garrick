@@ -93,6 +93,17 @@ def reads(fn):
     return {(e, p, m if e != "open" else ("w" if m and any(c in str(m) for c in "wax+") else "r")) for e, p, m in _SEEN}
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class Machine(unittest.TestCase):
     """A fake home with a launch agents folder, and a jobs folder: this Mac, as a test builds it."""
 

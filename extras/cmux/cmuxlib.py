@@ -435,10 +435,23 @@ def paste_request(s: dict, text: str) -> Tuple[str, dict, int]:
 
 def worst_case_bytes(body: str) -> int:
     """The size of the compact JSON `body` under the most spacious encoder cmux might use, never a guess at a lower one:
-    a `/` may be written `\\/` (2 bytes), and a character outside ASCII may be written as `\\uXXXX`, 6 bytes for each
-    UTF-16 unit (12 for a character outside the BMP). Quotes, backslashes and control characters are already
-    escaped in `body` and count as written."""
-    return sum(2 if c == "/" else 1 if ord(c) < 128 else 6 if ord(c) < 0x10000 else 12 for c in body)
+    a `/` may be written `\\/` (2 bytes); a character outside ASCII may be written as `\\uXXXX`, 6 bytes for each
+    UTF-16 unit (12 for a character outside the BMP); and a tab, a newline or any other control character may be
+    written as `\\u0009`, `\\u000a` and so on, 6 bytes, though `body` writes them as `\\t` or `\\n` (2 bytes). A
+    quote and a backslash count as written, 2 bytes."""
+    size = 0
+    for m in _JSON_PIECE.finditer(body):
+        piece = m.group(0)
+        if len(piece) == 2 and piece[0] == "\\":
+            size += 6 if piece[1] in "tnrbf" else 2
+        else:
+            c = piece
+            size += (2 if c == "/" else 6 if c < " " or c == "\x7f" else 1 if ord(c) < 128
+                     else 6 if ord(c) < 0x10000 else 12)
+    return size
+
+
+_JSON_PIECE = re.compile(r"\\.|.", re.S)           # an escape (a backslash and the character after it), or one character
 
 
 def paste(s: dict, text: str) -> dict:

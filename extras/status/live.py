@@ -644,6 +644,9 @@ class Helper:
             self.error("no-hello", "The hello names no workspace folder.", True)
             return EXIT_NO_HELLO
         jobs = hello.get("jobs")
+        if "\0" in ws or (isinstance(jobs, str) and "\0" in jobs):
+            self.error("no-hello", "The hello names a folder with a character a path cannot hold.", True)
+            return EXIT_NO_HELLO
         self.ws = Path(ws)
         self.jobs = jobs_folder(jobs if isinstance(jobs, str) and os.path.isabs(jobs) else None)
         try:
@@ -652,7 +655,11 @@ class Helper:
             self.error("no-readers", "The workspace has no reader of its notes that this helper can use.", True)
             return EXIT_NO_HELLO
         self.builder = Builder(self.ws, self.jobs, readers, self.inputs, self.clock)
-        self.classifier = Classifier(self.ws, self.jobs)
+        try:
+            self.classifier = Classifier(self.ws, self.jobs)
+        except (ValueError, OSError):
+            self.error("no-hello", "The hello names a folder the helper cannot use.", True)
+            return EXIT_NO_HELLO
         self.out.send({"type": "hello", "protocol": PROTOCOL, "identity": self.identity, "pid": os.getpid()})
         self.watch()
         self.dirty |= set(DOCUMENTS)

@@ -151,6 +151,16 @@ class TestProtocol(Case):
         self.assertEqual(("no-hello", True), (h.get()["code"], True))
         self.assertEqual(2, h.wait())
 
+    def test_a_nul_in_the_jobs_path_is_refused_with_a_sentence_not_a_trace(self):
+        h = lc.Helper(self.ws, self.home, self.jobs, hello=False)
+        self.helpers.append(h)
+        h.send({"type": "hello", "protocol": 1, "workspace": str(self.ws), "jobs": "/tmp/jobs\u0000x"})
+        err = h.get()
+        self.assertEqual(("error", "no-hello", True), (err["type"], err["code"], err["fatal"]))
+        self.assertEqual(2, h.wait())
+        self.assertNotIn(b"Traceback", h.stderr)
+        self.assertEqual(1, len(h.messages))
+
     def test_a_hello_with_no_workspace_is_fatal(self):
         h = lc.Helper(self.ws, self.home, self.jobs, hello=False)
         self.helpers.append(h)

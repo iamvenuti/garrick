@@ -1,6 +1,7 @@
 {
   "test_acceptance": 90.0,
   "test_agents_working": 0.0,
+  "test_app_snapshot": 0.2,
   "test_ask": 28.6,
   "test_ask_scope": 49.0,
   "test_autonomy": 2.2,

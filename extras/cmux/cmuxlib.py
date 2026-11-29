@@ -368,7 +368,7 @@ def turn_state(path, agent: Optional[str] = None, tail: Optional[int] = None) ->
 
 
 # Claude Code's own record of each running session, one file per process.
-CLAUDE_SESSIONS = Path.home() / ".claude" / "sessions"
+CLAUDE_SESSIONS = Path(os.environ.get("GARRICK_CLAUDE_SESSIONS") or Path.home() / ".claude" / "sessions")   # the variable is for a test
 
 
 def session_state(s: dict, tail: Optional[int] = None) -> str:
@@ -394,6 +394,118 @@ def session_state(s: dict, tail: Optional[int] = None) -> str:
     if isinstance(record, dict) and record.get("sessionId") == s["session_id"] and record.get("status") == "idle":
         return "empty"
     return state
+
+
+# ------------------------------------------------------------------ handing a prompt to a tab (#740)
+#
+# A prompt goes into a tab as one paste, then one submit key. `cmux send` is not used for it: its key path reads a
+# literal backslash and `n` as a newline key, so one prompt could become several. The two calls below are the only
+# place that names cmux's paste and submit; a different verb is a change to these lines and nothing else.
+
+PASTE_METHOD = "surface.paste"                    # cmux's paste call, through `cmux rpc`: the text travels as JSON, never as keys
+SUBMIT_KEYS = {"claude": "enter", "codex": "enter"}   # the key that submits a pasted prompt, for each assistant
+# cmux 0.65.2 refuses a request over 4 KiB whose `params` come before its `method` (cmux issue 21222, fixed upstream in
+# a later release). The installed cmux cannot be fixed from here, so a prompt that would make such a request is refused.
+REQUEST_LIMIT = 4096
+ENVELOPE = 96                                     # the bytes a request holds besides the text: its id, version and field names
+# What cmux says when it refused a call before it did anything. Any other failure (a timeout, a lost connection, a
+# message in no known shape) may have come after the paste, so it is reported as not confirmed and never retried.
+NOT_DONE_CODES = frozenset({"invalid_params", "invalid_request", "method_not_found", "unknown_method", "not_found",
+                            "unauthorized", "forbidden", "invalid_state"})
+ACCEPT_WAIT_S = 20                                # how long a submitted prompt is looked for in the transcript
+ACCEPT_POLL_S = 1
+
+
+def paste_request(surface: str, text: str) -> Tuple[str, dict, int]:
+    """(method, params, bytes): the paste call for `text` as `cmux rpc` sends it, and its encoded size in UTF-8."""
+    params = {"surface_id": surface, "text": text}
+    body = json.dumps({"method": PASTE_METHOD, "params": params}, ensure_ascii=False, separators=(",", ":"))
+    return PASTE_METHOD, params, len(body.encode("utf-8")) + ENVELOPE
+
+
+def paste(surface: str, text: str) -> None:
+    """Paste `text` into the tab, as one piece, and press nothing. The caller has checked the size and the state."""
+    method, params, _ = paste_request(surface, text)
+    cmux("rpc", method, json.dumps(params, ensure_ascii=False))
+
+
+def submit(surface: str, agent: str) -> None:
+    """Press the submit key of `agent`'s tab. cmux answering is the receipt: it says the key reached the terminal."""
+    cmux("send-key", "--surface", surface, SUBMIT_KEYS.get(agent, "enter"))
+
+
+def not_done(e: "CmuxError") -> bool:
+    """Whether the call failed in a way that says cmux did nothing."""
+    return e.code in NOT_DONE_CODES
+
+
+def input_state(s: dict) -> str:
+    """clear | busy | question | draft | ?, read now, for a session of the roster: whether a prompt may be pasted.
+
+    The transcript must say the last turn has ended (or, for a Claude Code tab, that no prompt has been typed yet).
+    For Claude Code, its own record of the process must also be there, name the same session and say `idle`: a record
+    that says it waits, or anything else, or that cannot be read, is no. Codex has no such record, so its transcript
+    alone is read. A tab whose state cannot be told is `?`, never clear."""
+    state = session_state(s)
+    if state == "working":
+        return "busy"
+    if state not in ("idle", "empty"):
+        return "?"
+    if s.get("agent") != "claude":
+        return "clear"
+    try:
+        record = json.loads((CLAUDE_SESSIONS / ("%s.json" % int(s["pid"]))).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, KeyError):
+        return "?"
+    if not isinstance(record, dict) or record.get("sessionId") != s.get("session_id"):
+        return "?"
+    status = str(record.get("status") or "").lower()
+    if status == "idle":
+        return "clear"
+    if "wait" in status or "question" in status or "permission" in status:
+        return "question"
+    if "draft" in status or "typing" in status or "input" in status:
+        return "draft"
+    if status in ("busy", "working", "running"):
+        return "busy"
+    return "?"
+
+
+def transcript_size(path) -> int:
+    try:
+        return os.path.getsize(path) if path else 0
+    except OSError:
+        return 0
+
+
+def user_texts(path, offset: int = 0) -> List[str]:
+    """The text of each prompt a person typed that the transcript at `path` holds past byte `offset`: Claude Code's
+    `user` records that are not its own notices, and Codex's user messages. Empty when it cannot be read."""
+    out: List[str] = []
+    try:
+        with open(path, "rb") as f:
+            f.seek(offset)
+            lines = f.read().split(b"\n")
+    except (OSError, TypeError, ValueError):
+        return out
+    for raw in lines:
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(d, dict):
+            continue
+        kind, payload = d.get("type"), d.get("payload")
+        if kind == "user" and not d.get("isMeta"):
+            content = (d.get("message") or {}).get("content")
+            out.append(content if isinstance(content, str) else "".join(
+                x.get("text", "") for x in content or [] if isinstance(x, dict)))
+        elif kind == "response_item" and isinstance(payload, dict) and payload.get("type") == "message" \
+                and payload.get("role") == "user":
+            out.append("".join(x.get("text", "") for x in payload.get("content") or [] if isinstance(x, dict)))
+        elif kind == "event_msg" and isinstance(payload, dict) and payload.get("type") == "user_message":
+            out.append(str(payload.get("message") or ""))
+    return out
 
 
 def sessions_by_folder(workspace: Path) -> Dict[str, str]:

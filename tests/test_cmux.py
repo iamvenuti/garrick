@@ -78,6 +78,24 @@ elif a[:1] == ["close-surface"] and state.get("close_needs_force") and "--force"
 elif a[:1] == ["close-surface"] and state.get("close_rejects_force") and "--force" in a:
     sys.stderr.write("Error: unknown flag --force\\n")
     sys.exit(1)
+elif a[:2] == ["rpc", "surface.input_state"] and state.get("input_error"):
+    sys.stderr.write(state["input_error"] + "\\n")
+    sys.exit(1)
+elif a[:2] == ["rpc", "surface.input_state"]:
+    print(json.dumps(state.get("input") or {"state": "empty", "draft_length": 0, "agent": "claude", "lifecycle": "idle",
+                                            "waiting_on_human": False, "blocks_typing": False, "terminal": "ready"}))
+elif a[:2] == ["rpc", "terminal.paste"] and state.get("paste_error"):
+    sys.stderr.write(state["paste_error"] + "\\n")
+    sys.exit(1)
+elif a[:2] == ["rpc", "terminal.paste"]:
+    params = json.loads(a[2])
+    state["pasted"] = params["text"]
+    json.dump(state, open(os.environ["FAKE_CMUX_STATE"], "w"))
+    submitted = params.get("submit_key") == "return" and not state.get("submit_error")
+    if submitted and state.get("takes_it"):
+        with open(state["takes_it"], "a") as t:
+            t.write(json.dumps({"type": "user", "message": {"content": state.get("records_as") or params["text"]}}) + "\\n")
+    print(json.dumps({"ok": True, "submitted": submitted, "submit_error": state.get("submit_error") or ""}))
 elif a[:1] == ["top"]:
     print(json.dumps(state.get("top", {})))
 elif a[:1] == ["new-workspace"]:
@@ -158,7 +176,9 @@ class CmuxCase(unittest.TestCase):
         for name in cx.AGENTS:
             write(self.agents / name, "#!/bin/sh\n")
             (self.agents / name).chmod(0o755)
-        env = {"PATH": str(self.agents) + os.pathsep + os.environ.get("PATH", ""), "GARRICK_CMUX": str(fake), "FAKE_CMUX_STATE": str(self.state_file), "FAKE_CMUX_LOG": str(self.log),
+        self.claude_sessions = self.tmp / "claude-sessions"
+        self.claude_sessions.mkdir()
+        env = {"GARRICK_CLAUDE_SESSIONS": str(self.claude_sessions), "PATH": str(self.agents) + os.pathsep + os.environ.get("PATH", ""), "GARRICK_CMUX": str(fake), "FAKE_CMUX_STATE": str(self.state_file), "FAKE_CMUX_LOG": str(self.log),
                "GARRICK_JOBS_DIR": str(self.tmp / "jobs"), "GARRICK_WORKSPACE": str(self.ws)}
         for gone in ("CMUX_SOCKET_PASSWORD", "GARRICK_CMUX_PASSWORD_FILE", "GARRICK_DESK_CONFIG"):
             env[gone] = ""
@@ -171,6 +191,10 @@ class CmuxCase(unittest.TestCase):
         dirs = patch.object(desk, "AGENT_DIRS", ())
         dirs.start()
         self.addCleanup(dirs.stop)
+        # Claude Code's own record of each process: a fixture folder, never this Mac's.
+        records = patch.object(cx, "CLAUDE_SESSIONS", self.claude_sessions)
+        records.start()
+        self.addCleanup(records.stop)
         for name in ("bring_forward",):
             p = patch.object(desk, name)
             p.start()
@@ -183,6 +207,10 @@ class CmuxCase(unittest.TestCase):
         if not self.log.is_file():
             return []
         return [json.loads(l) for l in self.log.read_text(encoding="utf-8").splitlines()]
+
+    def pasted(self):
+        """The text of each paste the fake cmux took, in order."""
+        return [json.loads(c["argv"][2])["text"] for c in self.calls() if c["argv"][:2] == ["rpc", "terminal.paste"]]
 
     def verbs(self):
         return [c["argv"][0] for c in self.calls()]
@@ -197,7 +225,10 @@ class CmuxCase(unittest.TestCase):
         with open(path, "a", encoding="utf-8") as f:
             f.write("".join(json.dumps(r) + "\n" for r in rows))
 
-    def session(self, sid, folder, rows, agent="claude", pid=None, surface=None):
+    def session(self, sid, folder, rows, agent="claude", pid=None, surface=None, status="idle"):
+        if agent == "claude":
+            (self.claude_sessions / ("%d.json" % (pid or os.getpid()))).write_text(
+                json.dumps({"pid": pid or os.getpid(), "sessionId": sid, "status": status}), encoding="utf-8")
         return {"session_id": sid, "agent": agent, "pid": pid or os.getpid(), "cwd": str(folder),
                 "surface_id": surface or sid + "-surface", "workspace_id": "ws-work",
                 "transcript_path": str(self.transcript(sid + ".jsonl", rows)), "agent_lifecycle": "running"}
@@ -550,7 +581,7 @@ class DeskVerbTest(CmuxCase):
     def test_open_sends_the_prompt_to_an_idle_tab_and_nothing_to_a_busy_one(self):
         self.state({"sessions": [self.session("a", self.pricing, claude_rows())]})
         self.assertEqual(self.run_desk("open", "pricing", "--prompt", "open pricing")[0], 0)
-        self.assertIn(["send", "--surface", "a-surface", "--", "open pricing"], [c["argv"] for c in self.calls()])
+        self.assertEqual(["open pricing"], self.pasted())
         self.assertNotIn("new-surface", self.verbs())
         self.log.unlink()
         self.state({"sessions": [self.session("a", self.pricing, claude_rows(done=False))]})
@@ -572,7 +603,7 @@ class DeskVerbTest(CmuxCase):
         self.assertEqual(self.run_desk("agent")[1].strip(), "claude")              # the setting is left alone
         self.log.unlink()
         self.assertEqual(self.run_desk("open", "pricing", "--prompt", "open pricing", "--agent", "claude")[0], 0)
-        self.assertIn(["send", "--surface", "a-surface", "--", "open pricing"], [c["argv"] for c in self.calls()])
+        self.assertEqual(["open pricing"], self.pasted())
 
     def test_open_with_a_prompt_passes_over_a_tab_it_cannot_read(self):
         # A session cmux remembers in the folder, whose state cannot be read
@@ -766,11 +797,14 @@ class DeskVerbTest(CmuxCase):
         self.assertEqual([c["argv"][2] for c in self.calls() if c["argv"][0] == "close-surface"], ["a-surface"])
 
     def test_text_typed_into_a_tab_cannot_submit_itself(self):
+        # Pasted text arrives as text, so a newline in it is a newline and no key; a control character that a
+        # terminal reads as a key (an escape, a bare carriage return) is refused, and nothing is sent.
         self.state({"sessions": [self.session("a", self.pricing, claude_rows())]})
-        self.assertEqual(self.run_desk("open", "pricing", "--prompt", "open Pricing\rrm -rf x\nyes\x1b[A")[0], 0)
-        typed = [c["argv"][-1] for c in self.calls() if c["argv"][0] == "send"]
-        self.assertEqual(typed, ["open Pricing rm -rf x yes [A"])
-        self.assertEqual([c["argv"][-1] for c in self.calls() if c["argv"][0] == "send-key"], ["enter"])
+        code, _, err = self.run_desk("open", "pricing", "--prompt", "open Pricing\rrm -rf x\nyes\x1b[A")
+        self.assertEqual(code, 2)
+        self.assertIn("control character", err)
+        self.assertEqual([], self.pasted())
+        self.assertNotIn("send-key", self.verbs())
         self.assertNotIn("\n", desk.start_command("claude", "Acme\nReview", "open\rPricing"))
 
     def test_close_with_a_wrap_waits_for_the_tabs_own_wrap(self):
@@ -1089,7 +1123,7 @@ class PageVerbTest(CmuxCase):
     def test_open_the_root_sends_the_prompt_to_its_idle_tab(self):
         self.state({"sessions": [self.session("r", self.ws, claude_rows())]})
         self.act({"verb": "open", "folder": str(self.ws), "prompt": "process the inbox"})
-        self.assertIn(["send", "--surface", "r-surface", "--", "process the inbox"], [c["argv"] for c in self.calls()])
+        self.assertEqual(["process the inbox"], self.pasted())
         self.assertNotIn("new-surface", self.verbs())
 
     def test_open_a_project_or_thread_by_its_folder_is_open_by_name(self):
@@ -1141,6 +1175,245 @@ class PageVerbTest(CmuxCase):
                               input=json.dumps({"verb": "close", "zone": "Work", "project": "Acme Review"}),
                               capture_output=True, text=True, env=dict(os.environ))
         self.assertEqual(json.loads(done.stdout), {"ok": False, "say": "no open tab in Zones/Work/Acme Review"})
+
+
+class HandOverTest(CmuxCase):
+    """#740: a prompt for an idle tab is one paste and one submit key, into a fake cmux that records what it got."""
+
+    PROMPT = "Explain this string:\n\n    print(\"a\\nb\")\n\nThe word is \u00e9t\u00e9, and \u65e5\u672c\u8a9e too.\tDone."
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(desk.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.s = self.session("a", self.pricing, claude_rows())
+
+    def open(self, prompt=None):
+        return self.run_desk("open", "pricing", "--prompt", self.PROMPT if prompt is None else prompt)
+
+    def test_a_multiline_prompt_with_unicode_and_a_backslash_n_is_one_paste_and_one_submit(self):
+        self.state({"sessions": [self.s]})
+        code, out, err = self.open()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([self.PROMPT], self.pasted())
+        self.assertIn("\\n", self.pasted()[0])                          # the literal backslash and n came through
+        asked = [json.loads(c["argv"][2]) for c in self.calls() if c["argv"][:2] == ["rpc", "terminal.paste"]]
+        self.assertEqual(1, len(asked))                                 # one call pastes and submits
+        self.assertEqual(("return", "a-surface", "ws-work"), (asked[0]["submit_key"], asked[0]["surface_id"], asked[0]["workspace_id"]))
+        self.assertNotIn("send-key", self.verbs())                      # no separate Enter
+        self.assertNotIn("send", self.verbs())                          # the key path never carries the text
+        self.assertLess([c["argv"][1] for c in self.calls() if c["argv"][0] == "rpc"].index("surface.input_state"),
+                        [c["argv"][1] for c in self.calls() if c["argv"][0] == "rpc"].index("terminal.paste"))
+        self.assertNotIn("new-surface", self.verbs())
+
+    def test_the_terminal_receipt_says_submitted_and_a_matching_user_record_says_accepted(self):
+        self.state({"sessions": [self.s]})
+        code, out, _ = self.open()
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("submitted to "), out)
+        self.assertIn("does not show it yet", out)
+        self.assertNotIn("accepted", out)
+        for word in ("done", "finished", "complete"):
+            self.assertNotIn(word, out.lower())
+        self.log.unlink()
+        self.state({"sessions": [self.s], "takes_it": self.s["transcript_path"]})
+        code, out, _ = self.open()
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("accepted by "), out)
+        for word in ("done", "finished", "complete"):
+            self.assertNotIn(word, out.lower())
+
+    def test_a_user_record_with_other_text_is_not_acceptance(self):
+        self.state({"sessions": [self.s], "takes_it": self.s["transcript_path"], "records_as": "something else"})
+        code, out, _ = self.open()
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("submitted to "), out)
+        self.assertNotIn("accepted", out)
+        # A record the assistant wrote about itself, and one from before the paste, are not the prompt either.
+        before = cx.transcript_size(self.s["transcript_path"])
+        self.append(self.s["transcript_path"], [{"type": "user", "isMeta": True, "message": {"content": self.PROMPT}}])
+        self.assertEqual([], cx.user_texts(self.s["transcript_path"], before))
+        self.assertEqual("open Pricing", cx.user_texts(self.s["transcript_path"])[0])
+
+    def test_a_codex_record_is_read_as_the_record_of_a_prompt(self):
+        p = self.transcript("x.jsonl", [{"type": "session_meta", "payload": {}}])
+        self.append(p, [{"type": "response_item", "payload": {"type": "message", "role": "user",
+                                                              "content": [{"type": "input_text", "text": "one"}]}},
+                        {"type": "event_msg", "payload": {"type": "user_message", "message": "two"}},
+                        {"type": "response_item", "payload": {"type": "message", "role": "assistant",
+                                                              "content": [{"type": "output_text", "text": "no"}]}}])
+        self.assertEqual(["one", "two"], cx.user_texts(p))
+
+    def test_busy_unknown_question_and_draft_tabs_get_no_input(self):
+        cases = {                      # name: (transcript rows, the assistant's own status, what desk says)
+            "busy": (claude_rows(done=False), "busy", "sent nothing"),
+            "question": (claude_rows(), "waiting for permission", "waiting on a question; nothing was sent"),
+            "draft": (claude_rows(), "draft", "text typed in its prompt box; nothing was sent"),
+            "unreadable record": (claude_rows(), "surprise", "cannot tell whether it is ready; nothing was sent"),
+            "unknown transcript": ([{"type": "unknown"}], "idle", None),
+        }
+        for n, (name, (rows, status, said)) in enumerate(cases.items()):
+            with self.subTest(name):
+                if self.log.is_file():
+                    self.log.unlink()
+                self.state({"sessions": [self.session("t%d" % n, self.pricing, rows, status=status)]})
+                code, _, err = self.open()
+                if said is None:
+                    # a tab desk cannot read is passed over, as it always was: a new tab starts, the old one gets nothing
+                    self.assertEqual(code, 0, err)
+                    self.assertTrue({"new-surface", "new-workspace"} & set(self.verbs()))
+                else:
+                    self.assertEqual(code, 2, err)
+                    self.assertIn(said, err)
+                self.assertEqual([], self.pasted())
+                self.assertNotIn("send-key", self.verbs())
+                self.assertNotIn("send", self.verbs())
+
+    def test_the_state_is_read_again_just_before_the_paste(self):
+        # The roster says idle; by the time desk pastes, the tab has taken a turn.
+        self.state({"sessions": [self.s]})
+        real = cx.input_state
+
+        def turned(s):
+            self.append(self.s["transcript_path"], [{"type": "user", "message": {"content": "typed by hand"}}])
+            return real(s)
+
+        with patch.object(cx, "input_state", side_effect=turned):
+            code, _, err = self.open()
+        self.assertEqual(code, 2)
+        self.assertIn("mid-turn", err)
+        self.assertEqual([], self.pasted())
+
+    def test_a_record_that_cannot_be_read_or_names_another_session_is_unknown(self):
+        self.state({"sessions": [self.s]})
+        (self.claude_sessions / ("%d.json" % self.s["pid"])).unlink()
+        code, _, err = self.open()
+        self.assertEqual(code, 2)
+        self.assertIn("cannot tell whether it is ready", err)
+        self.assertEqual([], self.pasted())
+        self.session("someone-else", self.pricing, claude_rows())      # the record now names another session
+        code, _, err = self.open()
+        self.assertEqual(code, 2)
+        self.assertEqual([], self.pasted())
+
+    def test_a_prompt_over_4_kib_is_refused_in_a_sentence_and_not_retried(self):
+        self.state({"sessions": [self.s]})
+        code, _, err = self.open("word " * 900)
+        self.assertEqual(code, 2)
+        self.assertIn("too long", err)
+        self.assertIn("4 KiB", err)
+        self.assertIn("nothing was sent", err)
+        self.assertEqual([], self.pasted())
+        self.assertNotIn("send-key", self.verbs())
+        self.assertEqual([], [c for c in self.calls() if c["argv"][0] in ("send", "send-key")
+                              or c["argv"][1:2] == ["terminal.paste"]])
+
+    def test_the_size_is_the_request_as_cmuxlib_sends_it(self):
+        tab = {"surface": "a-surface", "workspace": "ws-work"}
+        _, params, size = cx.paste_request(tab, "x")
+        sent = len(json.dumps({"method": cx.PASTE_METHOD, "params": params}, ensure_ascii=False, separators=(",", ":")).encode())
+        self.assertEqual(sent + cx.ENVELOPE, size)
+        edge = cx.REQUEST_LIMIT - cx.paste_request(tab, "")[2]
+        self.assertEqual(cx.REQUEST_LIMIT, cx.paste_request(tab, "x" * edge)[2])     # at the limit: taken
+        self.assertEqual(cx.REQUEST_LIMIT + 1, cx.paste_request(tab, "x" * (edge + 1))[2])
+        self.state({"sessions": [self.s]})
+        self.assertEqual(self.open("x" * edge)[0], 0)
+        self.log.unlink()
+        self.assertEqual(self.open("x" * (edge + 1))[0], 2)
+        self.assertEqual([], self.pasted())
+
+    def test_a_control_character_or_an_empty_prompt_is_refused(self):
+        self.state({"sessions": [self.s]})
+        for text in ("stop\x1b[201~rm -rf", "a\x00b", "a\rb", "  \n "):
+            with self.subTest(text=text):
+                code, _, err = self.open(text)
+                self.assertEqual(code, 2)
+                self.assertIn("nothing was sent", err)
+        self.assertEqual([], self.pasted())
+
+    def test_windows_line_ends_are_read_as_newlines(self):
+        self.state({"sessions": [self.s]})
+        self.assertEqual(self.open("one\r\ntwo")[0], 0)
+        self.assertEqual(["one\ntwo"], self.pasted())
+
+    def test_a_refusal_before_the_paste_says_nothing_was_sent(self):
+        self.state({"sessions": [self.s], "paste_error": "Error: method_not_found: no such method"})
+        code, _, err = self.open()
+        self.assertEqual(code, 2)
+        self.assertIn("nothing was sent", err)
+        self.assertEqual(1, len(self.pasted()))
+        self.assertNotIn("send-key", self.verbs())
+
+    def test_a_lost_connection_after_a_possible_paste_is_not_confirmed_and_not_sent_again(self):
+        self.state({"sessions": [self.s], "paste_error": "Error: socket closed"})
+        code, _, err = self.open()
+        self.assertEqual(code, 2)
+        self.assertIn("did not confirm", err)
+        self.assertIn("did not send it again", err)
+        self.assertEqual(1, len(self.pasted()))                       # one try: the same call is never made twice
+        self.assertNotIn("send-key", self.verbs())
+        self.assertNotIn("new-surface", self.verbs())
+
+    def test_a_timeout_is_not_confirmed_either(self):
+        self.state({"sessions": [self.s]})
+        with patch.object(cx, "paste", side_effect=cx.CmuxError("cmux rpc took longer than 30s")):
+            code, _, err = self.open()
+        self.assertEqual(code, 2)
+        self.assertIn("did not confirm", err)
+
+    def test_a_paste_whose_submit_key_was_not_sent_is_in_the_tab_and_not_sent_again(self):
+        self.state({"sessions": [self.s], "submit_error": "no submit key for this terminal"})
+        code, out, err = self.open()
+        self.assertEqual(code, 2)
+        self.assertIn("is in ", err)
+        self.assertIn("was not submitted", err)
+        self.assertIn("did not send it again", err)
+        self.assertNotIn("submitted to", out)
+        self.assertEqual(1, len(self.pasted()))
+        self.assertNotIn("send-key", self.verbs())
+
+    def test_cmuxs_live_view_of_the_prompt_refuses_a_draft_a_dialog_a_turn_and_a_silence(self):
+        base = {"state": "empty", "draft_length": 0, "agent": "claude", "lifecycle": "idle", "waiting_on_human": False,
+                "blocks_typing": False, "terminal": "ready"}
+        cases = {
+            "draft": (dict(base, state="draft", draft_length=7), "text typed in its prompt box"),
+            "dialog": (dict(base, state="dialog", blocks_typing=True), "waiting on a question"),
+            "needs input": (dict(base, lifecycle="needsInput", waiting_on_human=True), "waiting on a question"),
+            "running": (dict(base, lifecycle="running"), "mid-turn"),
+            "blocks typing": (dict(base, blocks_typing=True), "cannot be read"),
+            "unknown": (dict(base, state="unknown", lifecycle="unknown"), "cannot be read"),
+            "a shape it does not know": ({"state": "weird"}, "cannot be read"),
+        }
+        for name, (data, said) in cases.items():
+            with self.subTest(name):
+                if self.log.is_file():
+                    self.log.unlink()
+                self.state({"sessions": [self.s], "input": data})
+                code, _, err = self.open()
+                self.assertEqual(code, 2, err)
+                self.assertIn(said, err)
+                self.assertIn("nothing was sent", err)
+                self.assertEqual([], self.pasted())
+        self.log.unlink()
+        self.state({"sessions": [self.s], "input_error": "Error: method_not_found: no such method"})
+        code, _, err = self.open()                           # cmux cannot answer: closed, unlike cmux's own CLI
+        self.assertEqual(code, 2)
+        self.assertIn("nothing was sent", err)
+        self.assertEqual([], self.pasted())
+
+    def test_nothing_here_runs_the_installed_cmux(self):
+        self.state({"sessions": [self.s]})
+        self.assertEqual(self.open()[0], 0)
+        self.assertEqual(os.environ["GARRICK_CMUX"], str(self.tmp / "bin" / "cmux"))
+        self.assertEqual(cx.binary(), str(self.tmp / "bin" / "cmux"))
+
+    def test_a_wrap_and_a_close_still_use_send(self):
+        # K1 is the open path only: a wrap's text is one fixed line with no escapes in it.
+        with patch.object(cx, "cmux") as call:
+            desk.send("a-surface", "/threads wrap it.")
+        self.assertEqual([("send", "--surface", "a-surface", "--", "/threads wrap it."), ("send-key", "--surface", "a-surface", "enter")],
+                         [c.args for c in call.call_args_list])
 
 
 if __name__ == "__main__":

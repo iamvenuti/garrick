@@ -41,7 +41,7 @@ with the same arguments, where `<garrick>` is the Garrick download.
 
 | The user says | Run | Then |
 |---|---|---|
-| "open X", "start a session on X" | `desk open X --prompt "open X"` | The session in the tab answers in two sentences. Already open: desk brings it forward and sends the phrase only if the tab is idle. Say which tab it was. |
+| "open X", "start a session on X" | `desk open X --prompt "open X"` | The session in the tab answers in two sentences. Already open: desk brings it forward and pastes the phrase only if the tab is idle, ready and its state can be read. Say which tab it was, and whether desk said "submitted" or "accepted": neither means the session has finished. |
 | "close X" | `desk close X --wrap`, read it back, then `desk close X --wrap --yes` | X's own session wraps the thread, then the tab closes. |
 | "close the X tab" | `desk close X`, read it back, then `--yes` | Closes without a wrap. |
 | "close for the day", "I'm done for today" | The threads skill's *Close for the day* | Each session used today wraps its own thread, one at a time. The cmux tabs come from `desk status --today --json` and are asked with `desk wrap --session ID --yes`; sessions outside cmux are the threads skill's step. Nothing is quit. |

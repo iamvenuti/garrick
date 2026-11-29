@@ -55,8 +55,7 @@ TOUCH_MAP = {
     # The wall check: a change to it runs every module that tests a wall, not only test_check*.
     "template/System/tools/check.py": ["test_walls_cases", "test_staged_paths", "test_pathspec_commit", "test_decide",
                                        "test_zones", "test_allow_ledger", "test_merge_hooks", "test_check_history",
-                                       "test_check_concise", "test_wall_runs", "test_wall_common", "test_refusals",
-                                       "test_wall_paths"],
+                                       "test_check_concise", "test_wall_runs", "test_wall_common", "test_refusals"],
     "install.py": ["test_merge_hooks"],
     # The history mover (#502) and the guard behind "compact the meetings" (#479).
     "template/System/tools/history.py": ["test_history", "test_history_workspace", "test_nurture_history",
@@ -295,7 +294,7 @@ TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_overview_work", "test_page_hold", "test_page_publication", "test_questions_panel", "test_release",
     "test_settings_layout", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
     "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
-    "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader"]
+    "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
 
 
 def touched(files, names=None):

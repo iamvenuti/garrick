@@ -763,6 +763,11 @@ def cmd_open(desk: Desk, a) -> None:
     agent = a.agent or desk.cfg["agent"]
     if a.prompt:
         text_is_utf8(a.prompt)
+    if a.title:
+        try:
+            a.title.encode("utf-8")
+        except UnicodeEncodeError:
+            raise DeskError("that tab name holds a byte that is not text; nothing was sent")
 
     # An assistant named for this open (--agent) takes only a tab running it: a
     # prompt sent to a tab running the other would start the wrong one (#307).

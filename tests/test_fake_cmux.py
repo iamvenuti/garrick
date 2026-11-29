@@ -33,7 +33,7 @@ case "$1 $2" in "sessions list") echo '{"sessions":[]}';; *) echo '{}';; esac
 """
 
 # Quick cases that build the page, or hand a prompt to a tab, each of which asked cmux before this change.
-PAGE_AND_DESK = ("test_page_hold", "test_threads_card", "test_waiting_card", "test_agents_working", "test_status_find",
+PAGE_AND_DESK = ("test_page_hold", "test_your_work", "test_threads_card", "test_waiting_card", "test_agents_working", "test_status_find",
                  "test_status_graph_ignored", "test_cmux.HandOverTest.test_a_multiline_prompt_with_unicode_and_a_backslash_n_is_one_paste_and_one_submit",
                  "test_cmux.HandOverTest.test_a_byte_that_is_not_utf8_is_refused_on_every_path_that_takes_a_prompt")
 
@@ -74,6 +74,14 @@ class Installed(unittest.TestCase):
         done = self.run_py("-m", "unittest", *PAGE_AND_DESK)
         self.assertEqual(0, done.returncode, done.stderr[-2000:])
         self.assertEqual([], self.heard())
+
+
+class EveryPageBuild(unittest.TestCase):
+    def test_a_module_that_builds_the_page_has_the_fake(self):
+        # The list of modules above is picked by hand; this one finds the next module that builds the page.
+        bare = [p.name for p in sorted(TESTS.glob("test_*.py")) if p.name != Path(__file__).name
+                and "status.build(" in p.read_text(encoding="utf-8") and "fake_cmux" not in p.read_text(encoding="utf-8")]
+        self.assertEqual([], bare, "these build the page with no fake cmux: call fake_cmux.start() in setUpModule")
 
 
 class TheFake(unittest.TestCase):

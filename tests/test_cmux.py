@@ -1411,6 +1411,20 @@ class HandOverTest(CmuxCase):
                 self.assertEqual("", out)
                 self.assertEqual([], [c for c in self.calls() if c["argv"][0] in sent or c["argv"][1:2] == ["terminal.paste"]])
 
+    def test_a_byte_that_is_not_utf8_in_the_title_is_refused_before_a_tab_starts(self):
+        for label, flags in (("a dry run", ("--dry-run",)), ("a real open", ())):
+            with self.subTest(label):
+                self.state({"sessions": []})
+                if self.log.is_file():
+                    self.log.unlink()
+                code, out, err = self.desk_process("open", "pricing", "--prompt", "hello", "--title", b"t\xff", *flags)
+                self.assertEqual(2, code, (out, err))
+                self.assertNotIn("Traceback", err)
+                self.assertIn("tab name", err)
+                self.assertIn("nothing was sent", err)
+                self.assertEqual("", out)
+                self.assertEqual([], [c for c in self.calls() if c["argv"][0] in ("new-surface", "new-workspace", "send", "send-key")])
+
     def test_a_good_prompt_still_starts_a_tab_as_a_program(self):
         self.state({"sessions": []})
         code, out, err = self.desk_process("open", "pricing", "--prompt", "hello")

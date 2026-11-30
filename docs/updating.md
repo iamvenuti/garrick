@@ -157,6 +157,10 @@ For each file it finds the Garrick version your file grew from in its git histor
 
 Nothing you wrote is lost: every line of your file that is not Garrick's ends up in the local file, and one that cannot be placed under a heading goes under the review heading as it is. A fenced code block counts as one passage: it moves whole, and a block you changed is settled whole, its fences included. When no Garrick version is in the file's history, as in a workspace laid out before it took Garrick's files, all that differs from this Garrick's counts as yours, and the report says so. A `.new` an earlier update left beside the file is removed in the same commit, since Garrick's file is as shipped now. Each repository gets one commit, which `git revert` undoes.
 
+## Links that open Obsidian
+
+Notes written by an earlier Garrick may hold links that open Obsidian, whatever app you chose. After it installs the files, the update counts the lines of your live notes that write one, and says how many can be written as links to the file itself. It asks once. On a yes it runs the same fix as [nurture](commands.md#nurturing-the-context): it rewrites only the links that lead to exactly one file, commits each repository through its wall check, and leaves the others as they are and names them. On a no, or with nobody to ask, it changes no note and says that nurture can do it later. A wiki's `raw/`, an `archive/` folder, and a project's `Sources/` and `Deliverables/` are never touched. The answer is kept in the version stamp, and the question is never asked again. `--rewrite-links`, with `--apply`, gives the yes. A run with `--json` asks nothing and keeps nothing.
+
 ## Extras
 
 The extras that live in your workspace are updated with the rest, when they are there:

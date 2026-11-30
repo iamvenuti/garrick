@@ -21,6 +21,9 @@ let cmuxLibrary = builder.deletingLastPathComponent().deletingLastPathComponent(
 
 let liveProtocol = 1
 
+// The longest line the app reads from the helper: a longer one is dropped, never held.
+let liveMaxLine = 16 * 1024 * 1024
+
 // A helper that ends is started again at most once a minute, three times; then the app waits for Refresh or the next launch.
 // Opening the menu may start it sooner, never twice within liveNudgeGap seconds, and it counts as one of the three.
 let liveRetryGap: TimeInterval = 60
@@ -28,6 +31,9 @@ let liveRetryGap: TimeInterval = 60
 let liveRetryTries = 3
 
 let liveNudgeGap: TimeInterval = 10
+
+// The tries come back only after a helper has stayed up this long (five minutes), not when it has sent a document.
+let liveStableFor: TimeInterval = 5 * 60
 
 // A change in a document asks for a page build once the burst has settled.
 let liveBuildDelay: TimeInterval = 3
@@ -132,6 +138,7 @@ final class LiveHelper {
 	var input: FileHandle?
 	var token = 0                         // which start a callback belongs to: a late one from an earlier start is dropped
 	var pending = Data()                  // the last line, read in part
+	var dropping = false                  // a line past liveMaxLine is being dropped up to its line feed
 	var identity: String?                 // the current start's, from its hello
 	var held: [String: Int] = [:]         // the generation applied for each document
 	var docs: [String: [String: Any]] = [:]    // the last documents applied, and those kept from the last launch
@@ -201,6 +208,7 @@ extension StatusApp {
 			DispatchQueue.main.async { self?.liveEnded(token: mine) }
 		}
 		helper.pending = Data()
+		helper.dropping = false
 		helper.lastStart = Date()
 		helper.started = true
 		helper.started0 += 1
@@ -226,11 +234,24 @@ extension StatusApp {
 	// What the helper's output holds: whole lines only. A last line with no line feed is a message a kill cut short, and is dropped.
 	func liveTake(_ chunk: Data, token: Int) {
 		guard token == helper.token else { return }
-		helper.pending.append(chunk)
-		while let end = helper.pending.firstIndex(of: 10) {
-			let line = helper.pending.subdata(in: helper.pending.startIndex..<end)
-			helper.pending.removeSubrange(helper.pending.startIndex...end)
-			if let message = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] { liveHandle(message) }
+		var rest = chunk
+		while !rest.isEmpty {
+			// Only the new chunk is searched for the line feed, and a line past liveMaxLine is dropped whole, the rest of it with it.
+			guard let end = rest.firstIndex(of: 10) else {
+				if !helper.dropping {
+					helper.pending.append(rest)
+					if helper.pending.count > liveMaxLine { helper.pending = Data(); helper.dropping = true }
+				}
+				return
+			}
+			let head = rest.subdata(in: rest.startIndex..<end)
+			rest = rest.subdata(in: rest.index(after: end)..<rest.endIndex)
+			let tooLong = helper.dropping || helper.pending.count + head.count > liveMaxLine
+			var line = helper.pending
+			line.append(head)
+			helper.pending = Data()
+			helper.dropping = false
+			if !tooLong, let message = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] { liveHandle(message) }
 		}
 	}
 
@@ -247,12 +268,11 @@ extension StatusApp {
 			// A document that differs from the one held, or from the one the app kept, asks for a build. The first of a name with
 			// nothing held asks for none; the menu's is held to the page's own names instead (liveNamesDiffer).
 			let digest = liveDigest(body)
-			let changed = helper.digests[name].map { $0 != digest } ?? false
+			// With no digest kept (the first launch with this code) the first `menu` document asks for one build: the page may be old.
+			let changed = helper.digests[name].map { $0 != digest } ?? (name == "menu" && !driving)
 			helper.digests[name] = digest
 			helper.docs[name] = body
 			helper.applied[name, default: 0] += 1
-			helper.tries = 0
-			helper.waiting = false
 			liveKeep()
 			liveApplied(name, changed: changed)
 		case "error":
@@ -275,6 +295,8 @@ extension StatusApp {
 		helper.input = nil
 		helper.pending = Data()
 		if helper.fatal != nil { return }
+		// A helper that stayed up for liveStableFor has earned its tries back; one that sends a document and dies at once has not.
+		if Date().timeIntervalSince(helper.lastStart) >= liveStableFor { helper.tries = 0; helper.waiting = false }
 		showMenu(composeMenu())            // the rows stay, now with a note that they may be old
 		liveSchedule()
 	}

@@ -47,9 +47,19 @@ class Fixture(Workspace):
         self.store = self.ws / "System" / "generated" / "status.check.json"
         self.page_at = self.ws / "System" / "generated" / "status.html"
         write(self.ws / "System" / "tools" / "check.py", "# stub\n")
-        patch = mock.patch.object(status, "load_agent", return_value=None)     # no jobs extra: the lock's own record decides
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.extra = False
+        self.patch = mock.patch.object(status, "load_agent", return_value=None)     # no jobs extra: the lock's own record decides
+        self.patch.start()
+        self.addCleanup(lambda: self.patch.stop())
+
+    def with_extra(self):
+        """The jobs extra installed: the page loads its agent module, and the verdict is told so."""
+        sys.path.insert(0, str(EXTRA.parent / "jobs"))
+        import agent
+        self.patch.stop()
+        self.patch = mock.patch.object(status, "load_agent", return_value=agent)
+        self.patch.start()
+        self.extra = True
 
     def keep(self, result, at=None):
         write(self.store, json.dumps({"workspace": str(self.ws), "at": (at if at is not None else NOW.timestamp() - 600), "result": result}))
@@ -62,7 +72,7 @@ class Fixture(Workspace):
 
     def reader(self):
         holder = getattr(sys.modules.get("job"), "holder", None)        # the jobs extra's lock rule, as the page has it loaded
-        return view.status_reader().verdict(self.ws, self.jobs, NOW, self.agents, holder)
+        return view.status_reader().verdict(self.ws, self.jobs, NOW, self.agents, holder, self.extra)
 
     def both(self, expect_on, why=None):
         seen = self.page()
@@ -137,7 +147,12 @@ class TestTheVerdictEqualsThePage(Fixture):
         self.keep({"errors": 1}, at=NOW.timestamp() - 20 * 86400)
         self.both(True, ["check-errors"])
 
+    def test_a_ledger_left_behind_with_no_jobs_extra_gives_no_dot(self):
+        write(self.jobs / "ledger.jsonl", json.dumps({"ts": NOW.timestamp() - 600, "job": "x", "refused": True}) + "\n")
+        self.both(False, [])
+
     def test_a_refusal_today_is_a_dot_and_one_of_two_days_ago_is_not(self):
+        self.with_extra()
         write(self.jobs / "ledger.jsonl", json.dumps({"ts": NOW.timestamp() - 3 * 86400, "job": "x", "refused": True}) + "\n")
         self.both(False, [])
         write(self.jobs / "ledger.jsonl", json.dumps({"ts": NOW.timestamp() - 3 * 86400, "job": "x", "refused": True}) + "\nnot json\n"
@@ -145,6 +160,7 @@ class TestTheVerdictEqualsThePage(Fixture):
         self.both(True, ["refused-today"])
 
     def test_every_reason_is_said_in_the_order_the_warning_names_them(self):
+        self.with_extra()
         self.plist("hourly", StartInterval=3600)
         self.beat("hourly", finished=stamp(10 * 3600))
         self.keep({"errors": 1})
@@ -220,6 +236,17 @@ class TestTheHelperSendsIt(Fixture):
     def test_what_the_app_passes_is_not_the_verdict(self):
         b = self.builder({"on": True, "why": ["refused-today"]})
         self.assertEqual({"on": False, "why": []}, b.build("menu")["trouble"])
+
+    def test_the_helper_reads_the_ledger_only_where_the_jobs_extra_is(self):
+        write(self.jobs / "ledger.jsonl", json.dumps({"ts": NOW.timestamp() - 600, "job": "x", "refused": True}) + "\n")
+        b = self.builder()
+        b.ws = self.ws                       # a workspace with no System/jobs; the extra beside the status folder is the repository's
+        found = b.extra()
+        self.assertEqual(found, b.build("jobs")["warning"]["on"])
+        (self.ws / "System" / "jobs").mkdir(parents=True, exist_ok=True)
+        write(self.ws / "System" / "jobs" / "agent.py", "# x\n")
+        self.assertTrue(b.extra())
+        self.assertTrue(b.build("jobs")["warning"]["on"])
 
     def test_the_helper_loads_the_jobs_extras_lock_rule_as_the_page_does(self):
         b = self.builder()

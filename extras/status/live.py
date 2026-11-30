@@ -364,12 +364,17 @@ class Builder:
                     break
         return self._holder
 
+    def extra(self) -> bool:
+        """Whether the jobs extra is installed, where the page looks for it (its agent.py): the refusal count reads the ledger only then."""
+        here = Path(__file__).resolve().parent
+        return any((f / "agent.py").is_file() for f in (self.ws / "System" / "jobs", here.parent / "jobs"))
+
     def verdict(self) -> Optional[dict]:
         """The Status warning, by the core's one rule (`view_status.verdict`), read from the jobs folder, this Mac's launchd agents
         folder and the check's kept result; None when it cannot be read."""
         agents = Path.home() / "Library" / "LaunchAgents"
         try:
-            return self.readers.status.verdict(self.ws, self.jobs, self.clock.now(), agents, self.holder())
+            return self.readers.status.verdict(self.ws, self.jobs, self.clock.now(), agents, self.holder(), self.extra())
         except Exception:
             say("could not judge the jobs: %s" % traceback.format_exc())
             return None

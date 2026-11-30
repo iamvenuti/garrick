@@ -1,16 +1,11 @@
 """The obsidian:// links already written in a user's notes (#747): check.py warns about each line of a live note that
-writes one; nurture rewrites each that leads to exactly one file as a relative Markdown link, on one yes, and leaves
-the rest, the record and what was put away as they are.
+writes one, and reads none of the record, what was put away, or what a project received and finished.
 
     python3 -m unittest tests/test_obsidian_links.py
 """
 
 from __future__ import annotations
 
-import contextlib
-import importlib.util
-import io
-import json
 import os
 import subprocess
 import sys
@@ -25,19 +20,7 @@ from fixtures import GIT_ENV, HAVE_GIT, build_workspace, git, meeting_page, writ
 
 import check  # noqa: E402  (fixtures puts the tools folder on sys.path)
 
-REPO = Path(__file__).resolve().parent.parent
-TOOLS = REPO / "template" / "System" / "tools"
 
-
-def load(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, str(path))
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-nurture = load("garrick_nurture_links", TOOLS / "nurture.py")
 
 KICKOFF = "obsidian://open?vault=Wikis&file=Meetings%2Fwiki%2Fsources%2F260310-acme-kickoff"
 BIRCH = "obsidian://open?vault=Wikis&file=Meetings%2Fwiki%2Fsources%2F260312-birch-kickoff"       # a Personal page: across a wall
@@ -98,12 +81,6 @@ class Links(unittest.TestCase):
     def findings(self):
         return [f for f in check.run_checks(self.root) if f.check == "links" and "obsidian://" in f.message]
 
-    def run_tool(self, *args):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            code = nurture.main(list(args) + ["--root", str(self.root), "--json", "--today", "2026-10-17"])
-        return code, json.loads(out.getvalue())
-
     def rel(self, path):
         return path.relative_to(self.root).as_posix()
 
@@ -143,93 +120,6 @@ class TestWarning(Links):
         for f in (self.hub, self.thread, self.todo, self.notes, self.page, self.across):
             f.write_text(f.read_text().replace("obsidian://", "https://acme.example/"))
         self.assertEqual([], self.findings())
-
-
-class TestNurture(Links):
-    def test_links_says_what_it_found_and_changes_nothing(self):
-        code, out = self.run_tool("links")
-        self.assertEqual(0, code)
-        self.assertEqual(8, out["found"])
-        self.assertEqual(7, out["rewritable"])          # Across.md leads across a wall; `gone` shares a line with one that leads to a file
-        self.assertEqual("", git(self.work, "status", "--porcelain").strip())
-        self.assertEqual("", git(self.wikis, "status", "--porcelain").strip())
-
-    def test_one_yes_rewrites_each_link_that_leads_to_a_file(self):
-        code, out = self.run_tool("fix", "--yes")
-        self.assertEqual(0, code)
-        sources = "../../../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md"
-        self.assertIn("Kick-off: [the call](%s) and again." % sources, self.hub.read_text())
-        self.assertNotIn("obsidian://", self.hub.read_text())
-        self.assertIn("Back to [the hub](../../Acme%20Review.md).", self.thread.read_text())
-        self.assertNotIn("obsidian://", self.thread.read_text())
-        self.assertIn("· [Acme kick-off](../../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md)", self.todo.read_text())
-        self.assertNotIn("obsidian://", self.todo.read_text())
-        self.assertIn("[first](sources/260310-acme-kickoff.md)", self.page.read_text())
-        self.assertHeldUntouched()
-        # one commit per repository, of the files it changed
-        self.assertEqual({"Zones/Work", "Wikis"}, {c["repo"] for c in out["commits"] if "obsidian" not in c["repo"]})
-        self.assertEqual("", git(self.work, "status", "--porcelain").strip())
-
-    def test_a_link_to_a_file_that_is_not_there_and_one_across_a_wall_stay_and_are_named(self):
-        _, out = self.run_tool("fix", "--yes")
-        text = self.notes.read_text()
-        self.assertIn(GONE, text)
-        self.assertIn("[a](../../../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md)", text)     # beside the one that stays
-        self.assertIn(BIRCH, self.across.read_text())
-        left = {self.rel(self.notes) + ":1", self.rel(self.across) + ":1"}
-        named = {i["path"] + ":" + i["message"].split()[1] for i in out["items"] if i["kind"] != "mechanical" and "obsidian://" in i["message"]}
-        self.assertEqual({self.rel(self.across) + ":1"}, named)         # asked: no file leads there; the other line was fixed in part
-        _, again = self.run_tool("links")
-        self.assertEqual(2, again["found"])
-        self.assertEqual(sorted(left), sorted(again["left"]))
-        self.assertEqual(0, again["rewritable"])
-
-    def test_the_bare_forms_and_a_heading_are_written_as_links_and_code_is_left(self):
-        self.run_tool("fix", "--yes")
-        lines = self.notes.read_text().splitlines()
-        self.assertEqual("Bare: [260310-acme-kickoff](../../../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md)", lines[1])
-        self.assertEqual("Heading: [h](../../../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md#Decisions)", lines[2])
-        self.assertEqual("Code: `%s` and" % KICKOFF, lines[3])
-        self.assertEqual(KICKOFF, lines[5])
-
-    def test_the_record_and_what_was_put_away_are_byte_for_byte_the_same(self):
-        self.run_tool("fix", "--yes")
-        self.assertHeldUntouched()
-        self.run_tool("links", "--yes")
-        self.assertHeldUntouched()
-
-    def test_the_nightly_run_with_nobody_watching_leaves_them(self):
-        _, out = self.run_tool("nightly")
-        self.assertIn("obsidian://", self.hub.read_text())
-        self.assertIn("obsidian://", self.todo.read_text())
-        self.assertFalse([i for i in out.get("fixed", []) if (i.get("fix") or {}).get("op") == "obsidian-link"])
-
-    def test_with_nobody_watching_a_finding_is_reported_and_has_no_fix_to_offer(self):
-        """The page's Fix button asks the tool as the nightly run does: a rewrite waits for a yes, so none is offered."""
-        ctx = nurture.Ctx(self.root, headless=True)
-        item = nurture.Item("check", "links", self.rel(self.hub), "line %d writes an obsidian:// link, which opens Obsidian"
-                            % (1 + self.hub.read_text().splitlines().index(next(l for l in self.hub.read_text().splitlines() if "Kick-off:" in l))))
-        self.assertFalse(nurture.claim_mechanical(ctx, item))
-        self.assertIsNone(item.fix)
-        code, out = self.run_tool("links", "--yes")                 # attended: the same item is a fix
-        self.assertEqual(0, code)
-
-    def test_links_with_a_yes_rewrites_the_same_and_only_these(self):
-        self.thread.write_text(self.thread.read_text().replace("status: active", "status: paused"))     # another mechanical fix, not asked for
-        git(self.work, "add", "-A")
-        git(self.work, "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "-m", "a status word")
-        code, out = self.run_tool("links", "--yes")
-        self.assertEqual(0, code)
-        self.assertEqual(7, out["fixed"])
-        self.assertNotIn("obsidian://", self.hub.read_text() + self.thread.read_text() + self.todo.read_text())
-        self.assertIn("status: paused", self.thread.read_text())
-        self.assertEqual(2, len(out["left"]))
-
-    def test_a_file_with_changes_not_committed_is_held(self):
-        self.hub.write_text(self.hub.read_text() + "\nHalf a sentence\n")
-        _, out = self.run_tool("fix", "--yes")
-        self.assertIn("obsidian://", self.hub.read_text())
-        self.assertTrue([h for h in out["held"] if h["path"].endswith("Acme Review.md")])
 
 
 class TestWallsStandWhereTheyDid(unittest.TestCase):

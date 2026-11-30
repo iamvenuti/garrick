@@ -139,7 +139,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import urllib.parse
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -629,7 +628,7 @@ CODE_NOTE_RE = re.compile(r"^names `(.+)` as code; write it as a wikilink")
 NO_PARENT = "no `parent:`, a link to its thread note or hub"
 # Ops that write into a page a person wrote by hand: offered on a yes, and
 # never applied in a run with nobody watching, whatever their kind allows.
-ATTENDED_OPS = ("join-papers", "obsidian-link")
+ATTENDED_OPS = ("join-papers",)
 DATE_INSIDE = re.compile(r"(?<!\d)(?:\d{6}|\d{4}-\d{2}-\d{2}|\d{8})(?!\d)")
 NOT_LIVE = re.compile(r"^(?:archive|build|render.*|specs|\..*|_.*)$", re.I)
 LINK = re.compile(r"(!?\[\[)([^\[\]|#\n]+)((?:#[^\[\]|\n]*)?(?:\|[^\[\]\n]*)?\]\])")
@@ -694,9 +693,6 @@ def mechanical_fix(ctx: Ctx, item: Item) -> Optional[dict]:
                                                                     and item.fix and item.fix.get("target")):
         return relink_fix(ctx, item, path, item.fix["target"])
     if item.source == "check" and item.check == "links":
-        m = OBSIDIAN_LINE.match(item.message)
-        if m:
-            return obsidian_fix(ctx, item, path, int(m.group(1)))
         m = PARENT_RE.match(item.message)
         if m:
             return relink_fix(ctx, item, path, m.group(1).strip())
@@ -944,146 +940,6 @@ def parent_fix(ctx: Ctx, item: Item) -> Optional[dict]:
     return {"op": "parent", "thread": thread}
 
 
-# An `obsidian://` link in a live note opens Obsidian whatever app the user chose (#747). check.py warns about each
-# line that writes one; a link that leads to exactly one file of the workspace becomes a relative Markdown link to it,
-# resolved as the wall check resolves a link (check.link_references). A link that leads nowhere, to more than one file,
-# or across a wall from the note is left as it is and reported: never guessed. A wiki's raw/, an archive/ folder and a
-# project's Sources/ and Deliverables/ are never written (check.held_note).
-OBSIDIAN_LINE = re.compile(r"^line (\d+) writes an obsidian:// link")
-OBSIDIAN_MD = re.compile(r"\[([^\[\]\n]*)\]\((obsidian://[^()\s<>]*)\)")
-OBSIDIAN_BARE = re.compile(r"<?(obsidian://[^\s)\]>\"'`]+)>?")
-CODE_SPAN = re.compile(r"(`[^`\n]*`)")
-
-
-def check_module():
-    """check.py, loaded once, for the one resolver the workspace has."""
-    import check
-    return check
-
-
-def link_world(ctx: Ctx):
-    """The workspace as check.py reads it, built once a run, and the module."""
-    world = getattr(ctx, "_link_world", None)
-    if world is None:
-        check = check_module()
-        ws = check.discover(ctx.root)
-        ws.meeting_links = check.meeting_index(ws)
-        world = ctx._link_world = (check, ws)
-    return world
-
-
-def obsidian_dest(ctx: Ctx, path: Path, uri: str) -> Optional[str]:
-    """The relative Markdown destination of the one file `uri`, written in the note at `path`, leads to; None when it
-    leads to no file, to more than one, to a file outside the workspace or across a wall from the note."""
-    check, ws = link_world(ctx)
-    try:
-        refs = check.link_references(ws, path, uri, ws.meeting_links)
-        hits = list(dict.fromkeys(h for _, found in refs for h in found))
-        if len(refs) != 1 or len(hits) != 1:
-            return None
-        hit = hits[0]
-        if not hit.is_file() or hit.is_symlink() or ctx.root.resolve() not in hit.resolve().parents:
-            return None
-        if across_wall(ctx, ctx.rel(path), ctx.rel(hit)):
-            return None
-        query = urllib.parse.parse_qs(urllib.parse.urlsplit(uri).query)
-        value = (query.get("file") or query.get("path") or [""])[0]
-        heading = value.split("#", 1)[1] if "#" in value else ""
-    except (OSError, ValueError):
-        return None
-    rel = os.path.relpath(str(hit), str(path.parent)).replace(os.sep, "/")
-    return urllib.parse.quote(rel) + ("#" + urllib.parse.quote(heading) if heading else "")
-
-
-def rewrite_obsidian(line: str, to: Callable[[str], Optional[str]]) -> Tuple[str, int]:
-    """`line` with each obsidian:// link `to` can lead to a file written as a Markdown link to it, code spans left
-    alone; and how many it rewrote. A bare or angle-bracketed address becomes `[name](destination)`."""
-    count = 0
-
-    def md(m):
-        nonlocal count
-        dest = to(m.group(2))
-        if dest is None:
-            return m.group(0)
-        count += 1
-        return "[%s](%s)" % (m.group(1), dest)
-
-    def bare(m):
-        nonlocal count
-        dest = to(m.group(1))
-        if dest is None:
-            return m.group(0)
-        count += 1
-        name = Path(urllib.parse.unquote(dest.split("#", 1)[0])).stem
-        return "[%s](%s)" % (name.replace("[", "(").replace("]", ")"), dest)
-
-    parts = CODE_SPAN.split(line)
-    for n in range(0, len(parts), 2):
-        parts[n] = OBSIDIAN_BARE.sub(bare, OBSIDIAN_MD.sub(md, parts[n]))
-    return "".join(parts), count
-
-
-def obsidian_line(text: str, number: int) -> Optional[str]:
-    """Line `number` (from 1) of `text`, or None when it is inside a code block or not there."""
-    fence = False
-    lines = text.split("\n")
-    for n, line in enumerate(lines[:number], 1):
-        if line.lstrip().startswith(("```", "~~~")):
-            fence = not fence
-            if n == number:
-                return None
-    return None if fence or number > len(lines) else lines[number - 1]
-
-
-def obsidian_fix(ctx: Ctx, item: Item, path: Path, number: int) -> Optional[dict]:
-    """The fix for the links on one line of a note: when at least one leads to exactly one file. None otherwise, so the
-    finding stays a question for a person, named by its file and line."""
-    if ctx.headless:
-        return None        # a rewrite waits for a yes: with nobody watching (the nightly run, the page's Fix) it is only reported
-    check, ws = link_world(ctx)
-    if check.held_note(ws, path) or not path.is_file():
-        return None
-    try:
-        line = obsidian_line(path.read_text(encoding="utf-8"), number)
-    except (OSError, UnicodeDecodeError):
-        return None
-    if line is None:
-        return None
-    _, count = rewrite_obsidian(line, lambda uri: obsidian_dest(ctx, path, uri))
-    if not count:
-        return None
-    item.touches = [item.path]
-    return {"op": "obsidian-link", "line": number, "links": count}
-
-
-def still_written(ctx: Ctx, item: Item) -> bool:
-    """Does the line a fix rewrote still hold an obsidian:// link outside code, one that leads to no one file?"""
-    try:
-        line = obsidian_line((ctx.root / item.path).read_text(encoding="utf-8"), item.fix["line"])
-    except (OSError, UnicodeDecodeError, KeyError, TypeError):
-        return False
-    return line is not None and "obsidian://" in CODE_SPAN.sub("", line)
-
-
-def apply_obsidian_link(ctx: Ctx, item: Item, journal: "Journal") -> str:
-    path = ctx.root / item.path
-    check, ws = link_world(ctx)
-    if check.held_note(ws, path):
-        raise Held("a record, an archive or a received file is never rewritten")
-    text = path.read_text(encoding="utf-8")
-    number = item.fix["line"]
-    line = obsidian_line(text, number)
-    if line is None:
-        raise Held("the link is not there any more")
-    new, count = rewrite_obsidian(line, lambda uri: obsidian_dest(ctx, path, uri))
-    if not count:
-        raise Held("the link does not lead to one file any more")
-    lines = text.split("\n")
-    lines[number - 1] = new
-    journal.write(path, "\n".join(lines))
-    return "line %d: %d link%s now lead%s to the file" % (number, count, "" if count == 1 else "s", "s" if count == 1 else "")
-
-
 def follow(ctx: Ctx, repo: Path, path: str) -> Optional[str]:
     """Where a renamed file ended up, through every later rename; None when
     nothing is there now."""
@@ -1253,12 +1109,12 @@ def apply_join_papers(ctx: Ctx, item: Item, journal: "Journal") -> str:
 OPS: Dict[str, Callable[[Ctx, Item, "Journal"], str]] = {
     "status": apply_status, "list-thread": apply_list_thread, "date": apply_date, "relink": apply_relink,
     "codelink": apply_codelink, "parent": apply_parent, "history": apply_history, "history-parent": apply_history_parent,
-    "join-papers": apply_join_papers, "obsidian-link": apply_obsidian_link}
+    "join-papers": apply_join_papers}
 OP_WORDS = {"status": ("status word", "status words"), "list-thread": ("hub list", "hub lists"),
             "date": ("date prefix", "date prefixes"), "relink": ("link", "links"),
             "codelink": ("path made a link", "paths made links"), "parent": ("parent link", "parent links"),
             "history": ("note trimmed", "notes trimmed"), "history-parent": ("history parent link", "history parent links"),
-            "join-papers": ("project joined", "projects joined"), "obsidian-link": ("line with links to the file", "lines with links to the file")}
+            "join-papers": ("project joined", "projects joined")}
 
 
 def apply_mechanical(ctx: Ctx, item: Item, journal: "Journal") -> str:
@@ -1276,9 +1132,7 @@ def say_mechanical(item: Item) -> str:
             "history": lambda: "move %s older entries to history files: %s words down to %s"
                                % (f.get("moved"), f.get("before"), f.get("after")),
             "history-parent": lambda: "write its parent link in the current form",
-            "join-papers": lambda: "move the thread papers into the project's",
-            "obsidian-link": lambda: "line %s: write %s link%s to the file, not to Obsidian"
-                                     % (f.get("line"), f.get("links"), "" if f.get("links") == 1 else "s")}.get(f.get("op"))
+            "join-papers": lambda: "move the thread papers into the project's"}.get(f.get("op"))
     line = "%s: %s" % (item.path, item.said or (what() if what else item.message))
     return line + (" (held: %s)" % item.held if item.held and not item.said else "")
 
@@ -1805,7 +1659,7 @@ def hold_unsafe(ctx: Ctx, items: List[Item]) -> Dict[Path, List[Item]]:
     return by_repo
 
 
-def apply(ctx: Ctx, items: List[Item], verify: Optional[Callable[[Path, List[str]], str]] = None, only: str = "") -> dict:
+def apply(ctx: Ctx, items: List[Item], verify: Optional[Callable[[Path, List[str]], str]] = None) -> dict:
     """Apply every fix of an applying kind among `items`, one commit per
     repository, of the files the fixes changed and nothing else. In a run
     with nobody watching, only the kinds registered as unattended, and of
@@ -1814,11 +1668,10 @@ def apply(ctx: Ctx, items: List[Item], verify: Optional[Callable[[Path, List[str
     a repository may have no hook, `Wikis/` above all: a refusal is put back
     as a refused commit is. What is committed is these paths as the check
     read them, staged: a file changed again on disk since is refused, and
-    what another session has staged stays staged (#330). With `only`, just the fixes of that op."""
+    what another session has staged stays staged (#330)."""
     verify = verify or (lambda repo, paths: walls_refusal(ctx, repo, paths))
     wanted = [i for i in items if i.kind in KINDS and KINDS[i.kind].apply and i.fix
-              and (not ctx.headless or (KINDS[i.kind].unattended and i.fix.get("op") not in ATTENDED_OPS))
-              and (not only or i.fix.get("op") == only)]
+              and (not ctx.headless or (KINDS[i.kind].unattended and i.fix.get("op") not in ATTENDED_OPS))]
     seen, unique = set(), []
     for i in wanted:
         key = (i.kind, i.path, json.dumps(i.fix, sort_keys=True))
@@ -2411,7 +2264,7 @@ def item_json(item: Item) -> dict:
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Sort the workspace's findings by what a fix needs; apply the mechanical ones on a yes.")
     ap.add_argument("action", nargs="?", default="list",
-                    choices=("list", "fix", "nightly", "answered", "correct", "import-review", "links"))
+                    choices=("list", "fix", "nightly", "answered", "correct", "import-review"))
     ap.add_argument("--root", help="the workspace (default: the one this script sits in)")
     ap.add_argument("--scope", action="append", default=[], help="a zone, project, thread or wiki, from the workspace's top")
     ap.add_argument("--yes", action="store_true", help="fix, correct: apply them; without it, only say what would change")
@@ -2452,9 +2305,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         got = import_review(ctx)
         print(json.dumps(got, indent=1) if a.json else got["say"])
         return 0 if got["ok"] else EXIT_FAILED
-
-    if a.action == "links":
-        return main_links(ctx, scopes, a)
 
     items = gather(ctx, scopes)
     if a.action == "nightly":
@@ -2596,45 +2446,6 @@ class Refusal(Exception):
     def __init__(self, text: str, code: int = EXIT_FAILED):
         super().__init__(text)
         self.code = code
-
-
-def main_links(ctx: Ctx, scopes: List[str], a) -> int:
-    """`links`: the lines of live notes that write an obsidian:// link, and with --yes the rewrite of the ones that lead
-    to a file, nothing else. Reads no other check. It is the same fix `fix` makes; the update offers it once (#747)."""
-    check, ws = link_world(ctx)
-    items = []
-    for f in check.check_obsidian_links(ws):
-        for item in check_items({"check": f.check, "path": f.path, "message": f.message, "ear": f.ear, "severity": f.severity}):
-            sort_item(ctx, item)
-            if in_scope(item, scopes):
-                items.append(item)
-    wanted = [i for i in items if (i.fix or {}).get("op") == "obsidian-link"]
-    done = None
-    if a.yes:
-        if ctx.headless:
-            print("nurture: rewriting links waits for a yes; it never runs with nobody watching", file=sys.stderr)
-            return EXIT_USAGE
-        done = apply(ctx, wanted, only="obsidian-link")
-    where = lambda i: "%s:%s" % (i.path, (OBSIDIAN_LINE.match(i.message) or [None, ""])[1])
-    fixed = {where(i) for i in (done or {"fixed": []})["fixed"]}
-    out = {"found": len(items), "rewritable": len(wanted), "fixed": len(fixed),
-           "left": [where(i) for i in items if where(i) not in fixed or still_written(ctx, i)],
-           "held": [{"path": i.path, "why": i.held} for i in (done or {"held": []})["held"]],
-           "commits": (done or {"commits": []})["commits"], "refused": (done or {"refused": []})["refused"]}
-    if a.json:
-        print(json.dumps(out, indent=1, ensure_ascii=False))
-    elif done is None:
-        print("%s write%s a link that opens Obsidian; %d can become a link to the file." % (
-            plural(len(items), "line"), "" if len(items) == 1 else "s", len(wanted)))
-    else:
-        print("Rewrote %s." % plural(len(fixed), "line"))
-        for c in out["commits"]:
-            print("Committed %s in %s: %s" % (c["commit"], c["repo"], ", ".join(c["paths"])))
-        if out["left"]:
-            print("Left as they are, for you:\n" + "\n".join("  " + x for x in out["left"]))
-        if out["held"]:
-            print("Held:\n" + "\n".join("  %s: %s" % (h["path"], h["why"]) for h in out["held"]))
-    return EXIT_FAILED if done and done["refused"] else 0
 
 
 def main_correct(ctx: Ctx, scopes: List[str], a) -> int:

@@ -78,6 +78,14 @@ class TheSource(unittest.TestCase):
         self.assertIn("Date().timeIntervalSince(helper.lastStart) >= liveNudgeGap", LIVE_SWIFT)
         self.assertIn("liveNudge()", between(app_source.read(APP), "func menuOpened()", "func fill("))
 
+    def test_the_tries_come_back_only_after_the_helper_stayed_up_five_minutes(self):
+        self.assertIn("let liveStableFor: TimeInterval = 5 * 60", LIVE_SWIFT)
+        doc = between(LIVE_SWIFT, 'case "doc":', 'case "error":')
+        self.assertNotIn("helper.tries = 0", doc)                      # a document sent just before a death earns nothing
+        ended = between(LIVE_SWIFT, "func liveEnded(", "func liveSchedule(")
+        self.assertIn("Date().timeIntervalSince(helper.lastStart) >= liveStableFor { helper.tries = 0", ended)
+        self.assertLess(ended.index("liveStableFor"), ended.index("liveSchedule()"))
+
     def test_a_line_from_the_helper_past_sixteen_mebibytes_is_dropped_and_never_held(self):
         self.assertIn("let liveMaxLine = 16 * 1024 * 1024", LIVE_SWIFT)
         take = between(LIVE_SWIFT, "func liveTake(", "func liveHandle(")

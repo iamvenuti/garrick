@@ -32,6 +32,9 @@ let liveRetryTries = 3
 
 let liveNudgeGap: TimeInterval = 10
 
+// The tries come back only after a helper has stayed up this long (five minutes), not when it has sent a document.
+let liveStableFor: TimeInterval = 5 * 60
+
 // A change in a document asks for a page build once the burst has settled.
 let liveBuildDelay: TimeInterval = 3
 
@@ -269,8 +272,6 @@ extension StatusApp {
 			helper.digests[name] = digest
 			helper.docs[name] = body
 			helper.applied[name, default: 0] += 1
-			helper.tries = 0
-			helper.waiting = false
 			liveKeep()
 			liveApplied(name, changed: changed)
 		case "error":
@@ -293,6 +294,8 @@ extension StatusApp {
 		helper.input = nil
 		helper.pending = Data()
 		if helper.fatal != nil { return }
+		// A helper that stayed up for liveStableFor has earned its tries back; one that sends a document and dies at once has not.
+		if Date().timeIntervalSince(helper.lastStart) >= liveStableFor { helper.tries = 0; helper.waiting = false }
 		showMenu(composeMenu())            // the rows stay, now with a note that they may be old
 		liveSchedule()
 	}

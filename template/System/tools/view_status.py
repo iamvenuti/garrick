@@ -337,8 +337,9 @@ def warning(rows=(), check: Optional[dict] = None, refused: int = 0) -> dict:
     return {"on": bool(why), "why": why}
 
 
-def verdict(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: Optional[Callable] = None) -> dict:
-    """WARNING for a workspace, from the files. `agents` is the launchd agents folder; `holder` the jobs extra's lock rule, where loaded."""
+def verdict(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: Optional[Callable] = None, ledger: bool = False) -> dict:
+    """WARNING for a workspace, from the files. `agents` is the launchd agents folder; `holder` the jobs extra's lock rule, where loaded. `ledger` says the jobs extra is
+    installed: the effort ledger is read only then, as the page's always was, so a ledger left behind by a removed extra gives no dot."""
     sched = launchd(Path(agents))
     rows = judged(Path(folder), now, sched, lambda lock, at: lock_held(lock, at, holder))
-    return warning(rows, check_facts(Path(root), now), refused_today(Path(folder), now))
+    return warning(rows, check_facts(Path(root), now), refused_today(Path(folder), now) if ledger else 0)

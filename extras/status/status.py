@@ -8818,7 +8818,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     late_by = {z["zone"]: z["late"] for z in lists}
     late = late_by.get("Work" if "Work" in late_by else next(iter(late_by), ""), 0)
     rule = status_reader()          # the one rule the page and the app's menu share (view_status.warning, #650)
-    trouble = (bool(rule.warning(J, C, rule.refused_today(folder, now))["on"]) if rule is not None
+    trouble = (bool(rule.warning(J, C, len(L["refused_today"]) if L else 0)["on"]) if rule is not None
                else bool(C and (C.get("errors") or (C.get("failed") and not C.get("pending")))) or bool(L and L["refused_today"]))
     # At most one badge on a tab, and it is a number (#560): none on the Overview, the late actions on Todo, the things that need
     # attention on Status (critical when one failed), and on Context the open questions of the one place chosen (CONTEXT_JS).

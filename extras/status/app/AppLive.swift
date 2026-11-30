@@ -268,7 +268,8 @@ extension StatusApp {
 			// A document that differs from the one held, or from the one the app kept, asks for a build. The first of a name with
 			// nothing held asks for none; the menu's is held to the page's own names instead (liveNamesDiffer).
 			let digest = liveDigest(body)
-			let changed = helper.digests[name].map { $0 != digest } ?? false
+			// With no digest kept (the first launch with this code) the first `menu` document asks for one build: the page may be old.
+			let changed = helper.digests[name].map { $0 != digest } ?? (name == "menu" && !driving)
 			helper.digests[name] = digest
 			helper.docs[name] = body
 			helper.applied[name, default: 0] += 1

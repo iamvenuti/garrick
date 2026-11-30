@@ -86,6 +86,10 @@ class TheSource(unittest.TestCase):
         self.assertIn("Date().timeIntervalSince(helper.lastStart) >= liveStableFor { helper.tries = 0", ended)
         self.assertLess(ended.index("liveStableFor"), ended.index("liveSchedule()"))
 
+    def test_the_first_menu_document_with_no_kept_digest_asks_for_one_build(self):
+        doc = between(LIVE_SWIFT, 'case "doc":', 'case "error":')
+        self.assertIn('?? (name == "menu" && !driving)', doc)
+
     def test_a_line_from_the_helper_past_sixteen_mebibytes_is_dropped_and_never_held(self):
         self.assertIn("let liveMaxLine = 16 * 1024 * 1024", LIVE_SWIFT)
         take = between(LIVE_SWIFT, "func liveTake(", "func liveHandle(")
@@ -134,7 +138,7 @@ class TheSource(unittest.TestCase):
         ask = between(LIVE_SWIFT, "func liveAskBuild()", "// What only the app knows")
         self.assertIn("self?.rebuild(queue: true, kept: true)", ask)
         self.assertIn("if (changed && name != \"check\") || (name == \"menu\" && liveNamesDiffer()) { liveAskBuild() }", LIVE_SWIFT)
-        self.assertIn("let changed = helper.digests[name].map { $0 != digest } ?? false", LIVE_SWIFT)     # a change made while the app was closed counts
+        self.assertIn("let changed = helper.digests[name].map { $0 != digest } ?? (name == \"menu\" && !driving)", LIVE_SWIFT)     # a change made while the app was closed counts
 
     def test_a_build_is_asked_for_once_a_burst_has_settled_and_never_in_a_loop(self):
         self.assertIn("let liveBuildDelay: TimeInterval = 3", LIVE_SWIFT)

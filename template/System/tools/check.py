@@ -3620,50 +3620,6 @@ def check_links(ws: Workspace) -> List[Finding]:
     return out
 
 
-# Folders whose files are not working notes: the record, what was put away, and in a project what it received and finished.
-HELD_FOLDERS = {"archive", "raw"}
-HELD_IN_PROJECTS = {"sources", "deliverables"}
-
-
-def held_note(ws: Workspace, path: Path) -> bool:
-    """Is the note at `path` the record, put away, received or final: a file nothing rewrites a link in?"""
-    parts = {p.lower() for p in Path(rel(ws, path)).parts[:-1]}
-    return bool(parts & HELD_FOLDERS) or (not rel(ws, path).startswith("Wikis/") and bool(parts & HELD_IN_PROJECTS))
-
-
-def check_obsidian_links(ws: Workspace) -> List[Finding]:
-    """A warning, never a refusal (#747): a live note that writes an `obsidian://`
-    link opens Obsidian whatever app the user chose. One finding for each line,
-    named by file and line; nurture rewrites the ones that lead to a file. A
-    wiki's `raw/`, an `archive/` folder, and a project's Sources/ and
-    Deliverables/ are the record or final wording and are never read. A link
-    in a code span or a code block is text, not a link. It reads no token for
-    the walls: it only finds the text."""
-    out = []
-    notes = list(zone_notes(ws))
-    for page in ws.wiki_files:
-        notes.append((page, ""))
-    notes += [(p, "") for project, _ in ws.projects if in_system(ws, project)
-              for p in live_files(project) if p.suffix.lower() == ".md"]
-    for path, text in notes:
-        if held_note(ws, path):
-            continue
-        text = text or read_text(path) or ""
-        if "obsidian://" not in text:
-            continue
-        r = rel(ws, path)
-        fence = False
-        for n, line in enumerate(text.split("\n"), 1):
-            if line.lstrip().startswith(("```", "~~~")):
-                fence = not fence
-            elif not fence and "obsidian://" in CODE_RE.sub("", line):
-                out.append(Finding(WARNING, "links", "%s:%d" % (r, n),
-                                   "line %d writes an obsidian:// link, which opens Obsidian whatever app you chose; "
-                                   "write a link to the file instead" % n,
-                                   "A note has a link that opens Obsidian"))
-    return out
-
-
 def wiki_name_links(ws: Workspace) -> List[Finding]:
     """A page name both wikis hold resolves to either in Obsidian, by the
     shortest path. A link to one must name its wiki: `[[Meetings/wiki/...]]`."""
@@ -7215,7 +7171,7 @@ ALL_CHECKS = [
     check_claude_md, check_instructions, check_settings, check_placeholders, check_context, check_memory, check_zones,
     check_hooks, check_cmux,
     check_skills, check_names, check_projects, check_mixed_papers, check_threads, check_history, check_concise_pages, check_resume, check_deliverables, check_anonymous,
-    check_todo, check_questions, check_decisions, check_links, check_obsidian_links, check_meetings, check_people, check_walls, check_inbox, check_knowledge,
+    check_todo, check_questions, check_decisions, check_links, check_meetings, check_people, check_walls, check_inbox, check_knowledge,
     check_raw, check_generated, check_recall, check_preferences, check_review, check_updates, check_connector_tools,
     check_guard_hooks,
     check_machines,

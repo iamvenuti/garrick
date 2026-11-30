@@ -214,9 +214,6 @@ for _name in _APP_FILES + ["sources.txt"]:
 TOUCH_MAP["tests/app_source.py"] = list(_APP_MODS)
 for _name in _APP_FILES + ["sources.txt"]:        # gates-0880: the snapshot test reads the files that draw the rows and their words
     TOUCH_MAP["extras/status/app/" + _name] = TOUCH_MAP.get("extras/status/app/" + _name, []) + ["test_app_snapshot"]
-# links-0880 (#747): the links that open Obsidian, found by check.py, rewritten by nurture, offered once by the update.
-for _key in ("template/System/tools/check.py", "template/System/tools/nurture.py", "update.py", "tests/test_obsidian_links.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_obsidian_links"]
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

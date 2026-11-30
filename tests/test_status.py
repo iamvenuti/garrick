@@ -3709,9 +3709,9 @@ app.run()
     # Where `obsidian://` may stand in what Garrick ships (#318, #747): the code
     # that reads links, and the text that says what is read. Nothing writes one.
     OBSIDIAN_READERS = {
-        "template/System/tools/check.py": "reads links: the wall check, and the warning about a live note",
+        "template/System/tools/check.py": "reads links: the wall check",
         "template/System/tools/fade.py": "reads links, and points them at a page that faded",
-        "update.py": "resolves a link when it sorts a finding, and rewrites the old ones once",
+        "update.py": "resolves a link when it sorts a finding",
         "docs/enforced.md": "frozen: what the wall check reads",
         "docs/principles.md": "says what the wall check reads, as enforced.md does",
         "CHANGELOG.md": "history: what an earlier release did",

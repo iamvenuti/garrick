@@ -3706,17 +3706,37 @@ app.run()
         self.assertFalse([l for l in said if "#t" in l and l.startswith("open")])   # a link on the page stays on it
         self.assertFalse([l for l in said if l.startswith("navigation file:") and "#t" not in l])   # no file navigation
 
+    # Where `obsidian://` may stand in what Garrick ships (#318, #747): the code
+    # that reads links, and the text that says what is read. Nothing writes one.
+    OBSIDIAN_READERS = {
+        "template/System/tools/check.py": "reads links: the wall check, and the warning about a live note",
+        "template/System/tools/fade.py": "reads links, and points them at a page that faded",
+        "update.py": "resolves a link when it sorts a finding, and rewrites the old ones once",
+        "docs/enforced.md": "frozen: what the wall check reads",
+        "docs/principles.md": "says what the wall check reads, as enforced.md does",
+        "CHANGELOG.md": "history: what an earlier release did",
+    }
+
     def test_nothing_garrick_ships_writes_an_obsidian_link(self):
-        """#318's grep: in the page, the app, the plugin and what a workspace
-        gets, obsidian:// is left only where links are read (the wall check
-        and fading), never where one is made."""
+        """#318's grep, over the whole tree (#747): every file the repository
+        ships, extras/mods included, holds obsidian:// only where links are
+        read, never where one is made. tests/ is the readers' own tests and the
+        walls' forms."""
         found = set()
-        for top in (REPO / "extras" / "status", REPO / "template"):
-            for f in top.rglob("*"):
-                if f.is_file() and f.suffix in (".py", ".js", ".swift", ".md", ".sh", ".json", ".html"):
-                    if "obsidian://" in f.read_text(encoding="utf-8", errors="replace"):
-                        found.add(f.relative_to(REPO).as_posix())
-        self.assertEqual({"template/System/tools/check.py", "template/System/tools/fade.py"}, found)
+        skip = {".git", "node_modules", "__pycache__", "tests", ".claude"}
+        for top in sorted(REPO.iterdir()):
+            if top.name in skip or top.name.startswith("control-"):
+                continue
+            files = [top] if top.is_file() else [f for f in top.rglob("*") if f.is_file() and not skip & set(f.relative_to(REPO).parts)]
+            for f in files:
+                if f.name == "release-hashes.json":
+                    continue                      # fingerprints, not text
+                if b"obsidian://" in f.read_bytes():
+                    found.add(f.relative_to(REPO).as_posix())
+        self.assertEqual(set(), found - set(self.OBSIDIAN_READERS), "writes an obsidian:// link")
+        self.assertIn("template/System/tools/check.py", found)       # the readers still read
+        self.assertIn("template/System/tools/fade.py", found)
+        self.assertFalse([f for f in found if f.startswith("extras/")])   # the band and the page write none
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
     def test_a_link_out_of_the_workspace_or_through_a_symlink_opens_nothing(self):

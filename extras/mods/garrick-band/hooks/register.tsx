@@ -208,21 +208,21 @@ async function findNote($: any): Promise<Note | null> {
     const parsed = parseNote(text)
     const threads = parsed.resume === null ? await liveThreads($, folder, root) : []
 
-    return { path, rel, where, title: basename(folder), ...parsed, threads, ...(await openers($, chain, folder, (await launchers($, root)).on)) }
+    return { path, rel, where, title: basename(folder), ...parsed, threads, ...(await openers($, (await launchers($, root)).on)) }
   }
   // No thread note above the folder (System/, the root, a wiki): nothing to
-  // resume or wrap, but Finder still shows the folder and, in a wiki, Obsidian
+  // resume or wrap, but Finder still shows the folder and, in a wiki, the note
   // opens its index.
   const here = chain[0]!
   const where = label(here.slice(root.length + 1))
   const index = `${here}/wiki/index.md`
   const target = (await $.fs.exists(index)) ? index : here
-  const open = await openers($, chain, here, (await launchers($, root)).on)
+  const open = await openers($, (await launchers($, root)).on)
 
   return {
     path: target, rel: target.slice(root.length + 1), where: where || 'Home', title: where || 'Home',
     status: null, heading: null, resume: null,
-    finder: open.finder, obsidian: open.obsidian && target === index, threads: [],
+    finder: open.finder, note: open.note && target === index, threads: [],
   }
 }
 
@@ -247,7 +247,7 @@ async function liveThreads($: any, folder: string, root: string): Promise<Thread
 // status.py's shared_launchers() reads it: "launchers" is {name: true or
 // false}, a name left out being on, or a list of the names switched on;
 // "default" is what clicking a thread does, "note" when it names no launcher.
-// The band can run three of them: the note in Obsidian, Finder, and cmux
+// The band can run three of them: the note, Finder, and cmux
 // through the desk. Nothing saved, or nothing that reads, leaves every one on
 // and no default, so a hand-edited file never empties the band.
 export const LAUNCH_KEYS = ['note', 'finder', 'cmux', 'codex', 'claude'] as const
@@ -280,31 +280,18 @@ const launchers = async ($: any, root: string) =>
 
 const ALL_ON: Record<string, boolean> = Object.fromEntries(LAUNCH_KEYS.map(k => [k, true]))
 
-// Finder wherever macOS's `open` is there; Obsidian when it is installed and a
-// folder from the note up to the workspace root is a vault (holds .obsidian).
-// Each only when Settings › Opening work has it switched on: Obsidian is
-// the note's own launcher, `note`.
-async function openers($: any, chain: string[], folder: string, switched: Record<string, boolean> = ALL_ON): Promise<Pick<Note, 'finder' | 'obsidian'>> {
+// Finder and the note wherever macOS's `open` is there, each only when
+// Settings › Opening work has it switched on. The note opens in the app macOS
+// uses for a `.md` file, so nothing here asks which app that is.
+async function openers($: any, switched: Record<string, boolean> = ALL_ON): Promise<Pick<Note, 'finder' | 'note'>> {
   const open: boolean = await $.fs.exists('/usr/bin/open')
-  if (!open) return { finder: false, obsidian: false }
-  let inVault = false
-  if (switched.note !== false) {
-    const home: string = (await $.env.get('HOME')) ?? ''
-    const installed = (await $.fs.exists('/Applications/Obsidian.app')) || (await $.fs.exists(`${home}/Applications/Obsidian.app`))
-    for (const dir of installed ? chain.slice(chain.indexOf(folder)) : []) {
-      if (await $.fs.exists(`${dir}/.obsidian`)) {
-        inVault = true
-        break
-      }
-    }
-  }
+  if (!open) return { finder: false, note: false }
 
-  return { finder: switched.finder !== false, obsidian: inVault }
+  return { finder: switched.finder !== false, note: switched.note !== false }
 }
 
-export const switchedOff = (app: 'Finder' | 'Obsidian') => `${app} is switched off in Settings › Opening work.`
-
-export const obsidianUrl = (abs: string) => 'obsidian://open?path=' + encodeURIComponent(abs)
+export const switchedOff = (what: 'Finder' | 'Note') =>
+  what === 'Finder' ? 'Finder is switched off in Settings › Opening work.' : 'Opening the note is switched off in Settings › Opening work.'
 
 // The band's actions, shared by its buttons and /garrick.
 const openNote = ($: any, n: Note) => $.ui.open({ id: PANE, title: n.title, focus: true, closeOnEscape: true })
@@ -317,12 +304,12 @@ const clear = async ($: any) => {
   await $.command.run({ command: 'clear' })
   await update($, used, () => null)
 }
-async function opener($: any, args: string[], app: string) {
+async function opener($: any, args: string[], failed: string) {
   const { exitCode } = await $.process.run(['/usr/bin/open', ...args])
-  if (exitCode !== 0) $.ui.toast(`${app} did not open the note.`)
+  if (exitCode !== 0) $.ui.toast(failed)
 }
-const finder = ($: any, n: Note) => opener($, ['-R', n.path], 'Finder')
-const obsidian = ($: any, n: Note) => opener($, [obsidianUrl(n.path)], 'Obsidian')
+const finder = ($: any, n: Note) => opener($, ['-R', n.path], 'Finder did not open the note.')
+const openFile = ($: any, n: Note) => opener($, [n.path], 'The note did not open.')
 
 async function measure($: any) {
   // A Claude Code older than the usage call shows no figure rather than failing the turn.
@@ -776,8 +763,8 @@ export const register: Register = on => {
     // waiting for the turn to end.
     await $.command.register({
       name: 'garrick',
-      description: 'Show the Garrick band; "hide" it, "resume" or "wrap" the thread, "close" wraps it if needed and closes the session, "note" shows its Resume here block, "finder" or "obsidian" opens the note',
-      argumentHint: '[hide|resume|wrap|close|note|finder|obsidian]',
+      description: 'Show the Garrick band; "hide" it, "resume" or "wrap" the thread, "close" wraps it if needed and closes the session, "note" shows its Resume here block, "finder" or "open" opens the note',
+      argumentHint: '[hide|resume|wrap|close|note|finder|open]',
       immediate: true,
     })
     await refresh($)
@@ -901,14 +888,16 @@ export const register: Register = on => {
     if (arg === '' || arg === 'show') return { text: shown }
     if (arg === 'close') return { text: await close($) }
     const current = await noteOf($)
-    if (arg === 'finder' || arg === 'obsidian') {
+    if (arg === 'finder' || arg === 'open' || arg === 'obsidian') {
+      // `/garrick obsidian` stays as an alias of `/garrick open` for this release.
+      const what = arg === 'finder' ? 'Finder' : 'Note'
       if (current === null || current.path === '') return { text: 'No project or thread note above this folder.' }
       const switched = (await launchers($, rootOf(current))).on
-      if (switched[arg === 'finder' ? 'finder' : 'note'] === false) return { text: switchedOff(arg === 'finder' ? 'Finder' : 'Obsidian') }
-      if (!current[arg]) return { text: arg === 'finder' ? 'Finder is not available here.' : 'This note is not in an Obsidian vault, or Obsidian is not installed.' }
-      void (arg === 'finder' ? finder($, current) : obsidian($, current))
+      if (switched[arg === 'finder' ? 'finder' : 'note'] === false) return { text: switchedOff(what) }
+      if (!(arg === 'finder' ? current.finder : current.note)) return { text: arg === 'finder' ? 'Finder is not available here.' : 'The note is not available here.' }
+      void (arg === 'finder' ? finder($, current) : openFile($, current))
 
-      return { text: `Opening ${current.title} in ${arg === 'finder' ? 'Finder' : 'Obsidian'}.` }
+      return { text: `Opening ${current.title} in ${arg === 'finder' ? 'Finder' : 'your app for notes'}.` }
     }
     if (!resumable(current)) return { text: 'No Resume here block above this folder.' }
     if (arg === 'note') {
@@ -925,7 +914,7 @@ export const register: Register = on => {
       return { text: `${arg === 'resume' ? 'Resuming' : 'Wrapping'} ${current.title}.` }
     }
 
-    return { text: `Unknown argument "${arg}": use hide, resume, wrap, close, note, finder or obsidian.` }
+    return { text: `Unknown argument "${arg}": use hide, resume, wrap, close, note, finder or open.` }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -976,7 +965,7 @@ export const register: Register = on => {
             <Button key="clear" label="Clear" hotkey="c" plain onPress={() => void clear($)} />
             <Button key="close" label="Close" hotkey="q" plain onPress={() => void close($).then(t => $.ui.toast(t))} />
             {current.finder && <Button key="finder" label="Finder" hotkey="f" plain onPress={() => void finder($, current)} />}
-            {current.obsidian && <Button key="obsidian" label="Obsidian" hotkey="o" plain onPress={() => void obsidian($, current)} />}
+            {current.note && <Button key="note" label="Note" hotkey="n" plain onPress={() => void openFile($, current)} />}
           </Box>
         </Box>
       </Box>
@@ -985,7 +974,7 @@ export const register: Register = on => {
 
   // The block as the renderer draws a reply: tables, emphasis, and links a
   // click opens, wikilinks and file paths included. For the whole note, typeset,
-  // the pane offers Obsidian and Finder as the band does.
+  // the pane offers the note and Finder as the band does.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Markdown } = $.ui.resolve(e)
     const current = await noteOf($)
@@ -1014,9 +1003,9 @@ export const register: Register = on => {
             <Markdown text={texts[i]!} />
           </Box>
         ))}
-        {(current.obsidian || current.finder) && (
+        {(current.note || current.finder) && (
           <Box flexDirection="row" gap={2}>
-            {current.obsidian && <Button key="pane-obsidian" label="Open in Obsidian" hotkey="o" plain onPress={() => void obsidian($, current)} />}
+            {current.note && <Button key="pane-note" label="Open the note" hotkey="n" plain onPress={() => void openFile($, current)} />}
             {current.finder && <Button key="pane-finder" label="Reveal in Finder" hotkey="f" plain dimColor onPress={() => void finder($, current)} />}
           </Box>
         )}

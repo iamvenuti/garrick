@@ -345,7 +345,7 @@ The skill that comes with the cmux extra: one cmux tab per thread, opened, wrapp
 
 ### The Garrick band
 
-A Claude Code mod, optional: two lines above the prompt, with the current thread, its status and how full the context is, and one slot that follows the record, *Wrap* after a turn since the last wrap finished and *Resume* once a wrap has finished, then *Clear*, *Close* (wraps the thread if it needs it, then closes the session where it runs) and *Finder*, with *Obsidian* where it is offered; and file paths in replies you can Cmd-click. It shows what the notes already say and enforces nothing. See [the Garrick band](../extras/mods/README.md).
+A Claude Code mod, optional: two lines above the prompt, with the current thread, its status and how full the context is, and one slot that follows the record, *Wrap* after a turn since the last wrap finished and *Resume* once a wrap has finished, then *Clear*, *Close* (wraps the thread if it needs it, then closes the session where it runs) and *Finder* and *Note*, which opens the thread note in your Mac's app for `.md` files; and file paths in replies you can Cmd-click. It shows what the notes already say and enforces nothing. See [the Garrick band](../extras/mods/README.md).
 
 ## Updates
 

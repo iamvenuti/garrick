@@ -6,11 +6,11 @@ export type Note = {
   status: string | null
   heading: string | null
   resume: string | null
-  // Where the note can be opened: Finder (macOS's `open`) and Obsidian, when
-  // it is installed and the note sits in a vault; each only while Settings ›
-  // Opening a thread has it switched on (`finder`, and `note` for Obsidian).
+  // Where the note can be opened: Finder and the note itself, both through
+  // macOS's `open`; each only while Settings › Opening work has it switched on
+  // (`finder`, and `note`).
   finder: boolean
-  obsidian: boolean
+  note: boolean
   // A project whose hub has no Resume here block: its live threads, each with
   // its own block. Empty for a thread, or a project that is its own thread.
   threads: Thread[]

@@ -20,7 +20,7 @@ Above the prompt, two lines beside the mark:
   - *Clear* (`c`) runs `/clear`, which starts a new conversation in the same folder. The band stays. `/resume` brings back the conversation you cleared.
   - *Close* (`q`) ends your work on the thread: it wraps the thread if it needs it, then closes the session where it runs. See [Close](#close).
   - *Finder* (`f`) shows the thread note in Finder, on a Mac.
-  - *Note* (`n`) opens the thread note, in the app your Mac opens a `.md` file in. It is offered wherever there is a note, so Obsidian does not have to be installed and the folder does not have to be a vault. To open notes in Obsidian, make it your Mac's app for `.md` files.
+  - *Note* (`n`) opens the thread note, in the app your Mac opens a `.md` file in. It is offered wherever there is a note, so Obsidian does not have to be installed and the folder does not have to be a vault. To open notes in Obsidian, make it your Mac's app for `.md` files. It opens only a plain file: a note that is a symbolic link, a folder or a program is not opened, and the band says so.
 
   *Finder* and *Note*, here and in the Resume here pane (where *Note* reads *Open the note*), follow Settings › Opening work on the [status page](../../docs/extras/status-page.md#settings): *Note* only while *Open the note* (`note`) is switched on, *Finder* only while *Reveal in Finder* is. The band reads `launchers` in `System/garrick-settings.json` when the session starts and after every turn. With no `launchers` saved, or a file that does not read, both are offered as above.
 
@@ -51,7 +51,7 @@ In the assistant's replies, a path in backticks becomes a link, so Cmd-click ope
 - The index is one `find` over the workspace when the session starts and after every turn. It skips `.git`, `.obsidian`, `node_modules`, `__pycache__` and `.trash`, and `find` doesn't follow symlinks, so a cloud folder linked into the workspace is never walked.
 - Only the drawing changes. The stored reply keeps its plain text.
 
-How it finds the note: from the folder the session started in (a `cd` the assistant runs in a command does not move it) it walks up to the workspace root, the first folder holding `System/rules.md`. The first folder on the way that holds a note with its own name, `<Folder>/<Folder>.md`, is the thread or project. To show the band it only reads files and the usage figure, and never calls a model. *Wrap*, *Close* (when it needs a wrap) and `/garrick resume` send a prompt in your name, only when you ask. It runs these processes: that `find`; `open` when you press *Finder* or *Note*; `desk close --session <id> --yes` when you press *Close* in cmux.
+How it finds the note: from the folder the session started in (a `cd` the assistant runs in a command does not move it) it walks up to the workspace root, the first folder holding `System/rules.md`. The first folder on the way that holds a note with its own name, `<Folder>/<Folder>.md`, is the thread or project. To show the band it only reads files and the usage figure, and never calls a model. *Wrap*, *Close* (when it needs a wrap) and `/garrick resume` send a prompt in your name, only when you ask. It runs these processes: that `find`; `stat` to check that a note is a plain file; `open` when you press *Finder* or *Note*; `desk close --session <id> --yes` when you press *Close* in cmux.
 
 ## Close
 

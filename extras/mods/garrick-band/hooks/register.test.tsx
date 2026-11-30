@@ -168,7 +168,7 @@ describe('band', () => {
     const ran: string[][] = []
     on('process.run', async (_$: any, e: any) => {
       ran.push([...e.argv])
-      return { value: { exitCode: 0, stdout: '', stderr: '' } } as any
+      return { value: { exitCode: 0, stdout: e.argv[0] === '/usr/bin/stat' ? 'Regular File\n' : '', stderr: '' } } as any
     })
     on('prompt.submit', async (_$: any, e: any) => ({ text: e.text }))
     on('tool.call', async () => ({ result: '' }))
@@ -364,7 +364,7 @@ describe('outside a project', () => {
     const ran: string[][] = []
     on('process.run', async (_$: any, e: any) => {
       ran.push([...e.argv])
-      return { value: { exitCode: 0, stdout: '', stderr: '' } } as any
+      return { value: { exitCode: 0, stdout: e.argv[0] === '/usr/bin/stat' ? 'Regular File\n' : '', stderr: '' } } as any
     })
     on('session.root', async () => ({ value: `${ROOT}/Wikis/Meetings` }))
     on('session.cwd', async () => ({ value: `${ROOT}/Wikis/Meetings` }))
@@ -613,7 +613,7 @@ describe('Finder and the note', () => {
     const ran: string[][] = []
     on('process.run', async (_$: any, e: any) => {
       ran.push([...e.argv])
-      return { value: { exitCode: 0, stdout: '', stderr: '' } } as any
+      return { value: { exitCode: 0, stdout: e.argv[0] === '/usr/bin/stat' ? 'Regular File\n' : '', stderr: '' } } as any
     })
     await inThread($, on, NOTE, OPEN)
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -633,6 +633,29 @@ describe('Finder and the note', () => {
     expect(await band.find({ key: 'note' })).toBeDefined()
     expect(await band.find({ key: 'obsidian' })).toBeUndefined()
   })
+
+  for (const kind of ['Symbolic Link', 'Directory', 'Executable File', '']) {
+    test(`a note that is ${kind || 'unreadable'} is not opened: a toast, and no open`, async ($, on) => {
+      const ran: string[][] = []
+      const toasts: string[] = []
+      on('process.run', async (_$: any, e: any) => {
+        ran.push([...e.argv])
+        return { value: { exitCode: kind ? 0 : 1, stdout: e.argv[0] === '/usr/bin/stat' ? kind + '\n' : '', stderr: '' } } as any
+      })
+      on('ui.toast', async (_$: any, e: any) => {
+        toasts.push(String(e.message ?? e.text ?? JSON.stringify(e)))
+        return { value: null } as any
+      })
+      await inThread($, on, NOTE, OPEN)
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+      await band.press({ key: 'note' })
+      expect((await $.command.run({ command: 'garrick', args: 'open' } as any)).text).toContain('Opening Acme')
+      await new Promise(r => setTimeout(r, 50))
+      expect(ran.filter(r => r[0] === '/usr/bin/open')).toEqual([])
+      expect(ran).toContainEqual(['/usr/bin/stat', '-f', '%HT', `${ROOT}/Zones/Work/Acme/Acme.md`])
+      expect(toasts.length).toBeGreaterThan(0)
+    })
+  }
 
   test('no note and no Finder where macOS open is missing', async ($, on) => {
     await inThread($, on, NOTE, [])
@@ -669,7 +692,7 @@ describe('Settings › Opening work', () => {
     const ran: string[][] = []
     on('process.run', async (_$: any, e: any) => {
       ran.push([...e.argv])
-      return { value: { exitCode: 0, stdout: '', stderr: '' } } as any
+      return { value: { exitCode: 0, stdout: e.argv[0] === '/usr/bin/stat' ? 'Regular File\n' : '', stderr: '' } } as any
     })
     await inThread($, on, NOTE, VAULT, { launchers: { note: false, finder: true }, default: 'note' })
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -730,12 +753,13 @@ describe('Settings › Opening work', () => {
     const ran: string[][] = []
     on('process.run', async (_$: any, e: any) => {
       ran.push([...e.argv])
-      return { value: { exitCode: 0, stdout: '', stderr: '' } } as any
+      return { value: { exitCode: 0, stdout: e.argv[0] === '/usr/bin/stat' ? 'Regular File\n' : '', stderr: '' } } as any
     })
     await inThread($, on, NOTE, VAULT)
     for (const args of ['open', 'obsidian']) {
       ran.length = 0
       expect((await $.command.run({ command: 'garrick', args } as any)).text).toContain('Opening Acme')
+      await new Promise(r => setTimeout(r, 50))
       expect(ran).toContainEqual(['/usr/bin/open', `${ROOT}/Zones/Work/Acme/Acme.md`])
     }
   })

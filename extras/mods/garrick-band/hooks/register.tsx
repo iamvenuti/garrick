@@ -309,7 +309,14 @@ async function opener($: any, args: string[], failed: string) {
   if (exitCode !== 0) $.ui.toast(failed)
 }
 const finder = ($: any, n: Note) => opener($, ['-R', n.path], 'Finder did not open the note.')
-const openFile = ($: any, n: Note) => opener($, [n.path], 'The note did not open.')
+// Only a regular file is handed to `open`: a symbolic link, a folder or a program could send it somewhere else.
+// `stat -f %HT` names the kind of the path itself and does not follow a link.
+const openFile = async ($: any, n: Note) => {
+  const kind = await $.process.run(['/usr/bin/stat', '-f', '%HT', n.path]).catch(() => null)
+  if (!kind || kind.exitCode !== 0 || String(kind.stdout ?? '').trim() !== 'Regular File') return void $.ui.toast('The note did not open: it is not a plain file.')
+
+  return opener($, [n.path], 'The note did not open.')
+}
 
 async function measure($: any) {
   // A Claude Code older than the usage call shows no figure rather than failing the turn.

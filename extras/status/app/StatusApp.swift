@@ -10,9 +10,12 @@ import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
-// The narrowest the window goes, in points: the width where the page needs no sideways scroll and cuts no Todo row, rounded up to ten and
-// at most 640, so that half a laptop screen can sit beside other work (tools/app_check.py measures it and holds this number to the measure).
-let windowWidthLeast: CGFloat = 250
+// The narrowest the window goes, in points: the width where the page needs no sideways scroll, cuts no Todo row, and cuts or overlaps nothing
+// in its head (the tab row, the theme buttons, the zone strip), rounded up to ten. Measured on the fixture with long Todo lines
+// (tools/app_check.py measures it and holds this number to the measure). Under 821 points the page's narrow layout puts its head in
+// two rows and the second lies over the page's first lines; from 821 the head fits and the fixture's long Todo lines are not cut,
+// which is the measure.
+let windowWidthLeast: CGFloat = 830
 
 final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation, NSTextViewDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 	var window: NSWindow!
@@ -178,7 +181,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		                  backing: .buffered, defer: false)
 		window.title = "Garrick"
 		window.contentView = web
-		window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)   // no narrower than where the Todo rows stop wrapping
+		window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)   // no narrower than where the page's head and Todo rows fit
 		window.isReleasedWhenClosed = false   // closed into the menu bar, it opens again
 		window.delegate = self
 		window.acceptsMouseMovedEvents = true   // so the panel's edge is felt with this window in front too

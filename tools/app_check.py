@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GENERATION_META = '<meta name="garrick-generation" content="%s">'
 GENERATION_RE = re.compile(r'<meta name="garrick-generation" content="(\d+)">')
 WAITING = "A newer page is waiting"
-WIDTH_LEAST = 250                         # the least width of the window, in points: StatusApp.swift's windowWidthLeast
+WIDTH_LEAST = 830                         # the least width of the window, in points: StatusApp.swift's windowWidthLeast
 HINT = "A newer page is waiting. Choose Reload to see it."      # the window's subtitle while a reload is held (Garrick.swift)
 SETTLE = 2.5                              # the app waits half a second before it loads a page it was told of
 BATCH = 2.5                               # the page waits two seconds after a tick before it sends it
@@ -545,27 +545,68 @@ def add_long_rows(d):
          % json.dumps(list(LONG_LINES)))
 
 
-def todo_layout(d, width):
-    """The page's layout with the window `width` points wide: {scroll, rows: [1 where a row is cut]}, and the width the window really has."""
-    got = d.ask("size", width=width, height=800, dark=False)
+# The page's head, as the window's width lays it out (Marco's answer 1, 0.88.0: measure with the head): the mark and name, the tab row,
+# the buttons at its end with the theme control, and the Todo tab's zone strip and filters. Nothing may be cut by the window's edge or by
+# the box that holds it, nothing may lie outside the header's own height (where a wrapped row lay over the first heading; a tab's underline may sit two points over the header's border, as
+# the page draws it), and no two of
+# the header's groups may overlap, the theme control among them.
+HEAD_FIT = ("(function(){var W=window.innerWidth,h=document.querySelector('header.bar'),bad=[];if(!h)return JSON.stringify(['no header']);"
+            "var R=function(e){return e.getBoundingClientRect()},vis=function(e){return e.offsetParent!==null&&R(e).width>0},hb=R(h);"
+            "var inside=function(e,name,box){var b=R(e);if(b.left<-0.5||b.right>W+0.5)bad.push(name+' is cut by the window');"
+            "if(box){var c=R(box);if(b.right>c.right+0.5||b.left<c.left-0.5)bad.push(name+' is cut by its box')}};"
+            "var tabs=h.querySelector('.tabs');[].filter.call(h.querySelectorAll('.brand,.tabs button,.bacts,.bacts button,.seg button'),vis).forEach(function(e,i){"
+            "var n=(e.dataset&&e.dataset.tab)||e.className||e.tagName;inside(e,n,e.closest('.tabs')?tabs:null);var b=R(e);"
+            "if(b.bottom>hb.bottom+2.5||b.top<hb.top-2.5)bad.push(n+' lies outside the header')});"
+            "var g=['.brand','.tabs','.bacts'].map(function(q){return h.querySelector(q)}).filter(function(e){return e&&vis(e)});"
+            "for(var i=0;i<g.length;i++)for(var j=i+1;j<g.length;j++){var a=R(g[i]),b=R(g[j]);"
+            "if(a.left<b.right-0.5&&b.left<a.right-0.5&&a.top<b.bottom-0.5&&b.top<a.bottom-0.5)bad.push(g[i].className+' overlaps '+g[j].className)}"
+            "[].filter.call(document.querySelectorAll('.tbar,.tbar .seg'),vis).forEach(function(e){inside(e,'the zone strip')});"
+            "if(document.documentElement.scrollWidth>W)bad.push('the page scrolls sideways');return JSON.stringify(bad)})()")
+
+
+def head_trouble(d, width):
+    """What is cut or overlapping in the page's head at `width`, as a list of sentences; empty where it fits."""
+    d.ask("size", width=width, height=800, dark=False)
     d.js(TODO_OPEN)
     time.sleep(0.5)
-    return json.loads(d.js(TODO_ROWS)), got.get("width")
+    return json.loads(d.js(HEAD_FIT))
+
+
+def todo_layout(d, width):
+    """The page's layout with the window `width` points wide: {scroll, rows: [1 where a row is cut], head: [what the head cuts or overlaps]},
+    and the width the window really has. Every width is reached from the wide window, and read again until two readings 0.4 s apart agree: a page that has just been given
+    another width lays itself out in steps, and what it says in the middle of them is neither the old width's nor the new one's."""
+    d.ask("size", width=1280, height=800, dark=False)          # always from the wide window, as a window pulled narrower comes to it
+    d.js(TODO_OPEN)
+    time.sleep(0.3)
+    got = d.ask("size", width=width, height=800, dark=False)
+    d.js(TODO_OPEN)
+    time.sleep(0.4)
+    seen = None
+    for _ in range(12):
+        layout = json.loads(d.js(TODO_ROWS))
+        layout["head"] = sorted(set(json.loads(d.js(HEAD_FIT))))
+        if layout == seen:
+            break
+        seen = layout
+        time.sleep(0.4)
+    return layout, got.get("width")
 
 
 def cut_at(d, width, count=None):
-    """Whether the page scrolls sideways at `width`, or a Todo row is cut by the window's edge. The rows on show are counted: a row that
+    """Whether the page scrolls sideways at `width`, or a Todo row is cut by the window's edge, or its head is cut or overlaps. The rows on show are counted: a row that
     is missing is a cut too."""
     layout, got = todo_layout(d, width)
     assert got == width, "the window is %r wide, not %r" % (got, width)
     assert layout["rows"], "no Todo row is on show at %d" % width
     if count is not None and len(layout["rows"]) != count:
         return True
-    return layout["scroll"] or any(layout["rows"])
+    return layout["scroll"] or any(layout["rows"]) or bool(layout["head"])
 
 
 def measure_todo_width(d, count, low=100, high=1280):
-    """The narrowest width, to a point, at which the page needs no sideways scroll and no Todo row is cut: found by halving. The drive's
+    """The narrowest width, to a point, at which the page needs no sideways scroll, no Todo row is cut and its head (the tab row, the
+    theme control, the zone strip) is neither cut nor overlapping: found by halving. The drive's
     `size` sets the content size outright, so the search goes below the window's own least width. It assumes a page that fits at a
     width fits at every width above it, and the case checks that at a few."""
     assert not cut_at(d, high, count), "the page is cut in the widest window"
@@ -580,9 +621,10 @@ def measure_todo_width(d, count, low=100, high=1280):
 
 
 def case_the_window_has_a_smallest_width(d, fx, base):
-    """The window keeps a least width: the narrowest at which the page needs no sideways scroll and cuts no Todo row (its narrow layout,
-    which the page uses from 820 px down, counts as working). The width is measured here, on the fixture with long Todo lines, rounded up
-    to ten, and held at 640 or less so that half a laptop screen can sit beside other work.
+    """The window keeps a least width: the narrowest at which the page needs no sideways scroll, cuts no Todo row, and cuts or overlaps nothing
+    in its head (the tab row, the theme buttons, the zone strip). The width is measured here, on the fixture with long Todo lines, rounded
+    up to ten. From 820 points down the page's narrow layout puts the head in two rows that the header's own height does not hold, so
+    the tab row lies over the first lines of the page; from 821 the head fits and the long Todo lines of the fixture are not cut.
     What the drag step proves: the number the window keeps (its contentMinSize) is the one measured. What it does not prove: that AppKit
     holds a user's drag to it. A frame set from code is not held, so the drive raises the width itself; AppKit's own enforcement of a drag
     is the operating system's and is not tested here."""
@@ -595,11 +637,10 @@ def case_the_window_has_a_smallest_width(d, fx, base):
     assert count > len(LONG_LINES), "the long rows are not on show: %d rows" % count
     measured = measure_todo_width(d, count)
     print("      the page fits from %d points; the least width is %d" % (measured, WIDTH_LEAST))
-    assert WIDTH_LEAST <= 640, "the least width is over 640 points"
     assert measured <= WIDTH_LEAST < measured + 10, \
         "the least width, %d, is not the measure, %d, to the next ten" % (WIDTH_LEAST, measured)
     assert not cut_at(d, WIDTH_LEAST, count), "the page is cut at the least width, %d" % WIDTH_LEAST
-    for width in (WIDTH_LEAST + 10, 820, 821, 1000):
+    for width in (WIDTH_LEAST + 10, 900, 1000, 1200):
         assert not cut_at(d, width, count), "the page is cut at %d, wider than the least width" % width
     if measured > 10 and WIDTH_LEAST < measured + 10:
         assert cut_at(d, WIDTH_LEAST - 10, count), "the page fits ten points under the least width: it could be narrower"

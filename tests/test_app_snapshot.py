@@ -241,9 +241,15 @@ class TheWindowHasASmallestWidth(unittest.TestCase):
         users = [n for n in app_source.names() if "windowWidthLeast" in (APP / n).read_text(encoding="utf-8")]
         self.assertEqual(["StatusApp.swift"], sorted(users))
 
-    def test_the_least_width_leaves_room_for_half_a_laptop_screen(self):
-        self.assertLessEqual(self.CHECK.WIDTH_LEAST, 640)         # half of a 1280 point screen
+    def test_the_least_width_is_the_measure_with_the_head_and_it_is_over_the_pages_narrow_layout(self):
+        # The page's narrow layout stacks its head in two rows from 820 points down (status.py's media query); the measure with the head
+        # finds the page fits from 821; the least width is the measure, rounded up to ten. The head is part of what the case measures.
+        page = (ROOT / "extras" / "status" / "status.py").read_text(encoding="utf-8")
+        self.assertIn("@media (max-width:820px){header.bar{flex-wrap:wrap", page)
         self.assertEqual(0, self.CHECK.WIDTH_LEAST % 10)
+        self.assertGreater(self.CHECK.WIDTH_LEAST, 820)            # the narrow layout's head overlaps the page: the floor is above it
+        self.assertIn("HEAD_FIT", __import__("inspect").getsource(self.CHECK.todo_layout))      # the head is read with the rows
+        self.assertIn('layout["head"]', __import__("inspect").getsource(self.CHECK.cut_at))
 
     def test_the_case_says_what_the_drag_proves_and_what_it_does_not(self):
         doc = self.CHECK.case_the_window_has_a_smallest_width.__doc__

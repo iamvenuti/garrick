@@ -192,7 +192,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 				print("no page at \(page.path): build it with status.py first")   // the check would wait for it forever
 				exit(1)
 			}
-			if driving { startDriving() }
+			if driving { startDriving(); startLive() }
 			return load()
 		}
 		menuState = savedMenu()
@@ -200,6 +200,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		applyHotKeys()    // the menu's, and the Ask box's with Ask on
 		if resident && defaults.bool(forKey: kAwakeWorking) { setAwake(.whileWorking) }
 		if resident { startWaitingWatch() }
+		startLive()
 		// Out of sight, nothing brings the app forward to check the page's age.
 		hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.freshen() }
 		if !outOfSight { showWindow() }   // a launch you make always shows something

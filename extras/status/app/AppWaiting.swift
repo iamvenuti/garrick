@@ -44,6 +44,7 @@ extension StatusApp {
 				let rows = (parsed?["sessions"] as? [[String: Any]] ?? []).filter { $0["state"] as? String == "waiting" }
 				let changed = rows.count != self.waitingRows.count
 				self.waitingRows = rows
+				self.liveWatched(parsed?["sessions"] as? [[String: Any]] ?? [])
 				self.waitingJSON = parsed == nil ? "" : String(data: data, encoding: .utf8) ?? ""   // only what parsed goes to the page
 				self.pushWaiting()
 				if changed, self.statusItem != nil { self.showStatusItem() }

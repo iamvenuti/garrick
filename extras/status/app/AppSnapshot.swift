@@ -66,6 +66,7 @@ extension StatusApp {
 		out.append("  mark: " + (model.trouble ? "Garrick: " + troubleSaid.lowercased() : "Garrick"))
 		out.append("  title: Garrick")
 		out.append("  field: Find a project or thread")
+		if !model.old.isEmpty { out.append("  old: " + model.old) }
 		func line(_ label: String, _ row: PanelInbox) {
 			out.append("  " + label + ": " + row.title + (row.places.isEmpty ? "" : " | " + row.places)
 			           + (row.run == nil ? " (status)" + (row.why.isEmpty ? "" : " | " + row.why) : " (button)"))

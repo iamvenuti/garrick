@@ -124,6 +124,15 @@ class TestTheVerdictEqualsThePage(Fixture):
         write(self.store, json.dumps({"workspace": "/elsewhere", "at": NOW.timestamp() - 5, "result": {"errors": 3}}))
         self.both(False, [])
 
+    def test_a_kept_result_that_names_the_resolved_folder_is_this_workspaces_when_the_helper_was_given_a_link_to_it(self):
+        link = self.base / "link-to-ws"
+        link.symlink_to(self.ws)
+        self.keep({"errors": 2})
+        got = view.status_reader().verdict(link, self.jobs, NOW, self.agents)
+        self.assertEqual({"on": True, "why": ["check-errors"]}, got)
+        write(self.store, json.dumps({"workspace": str(self.base / "elsewhere"), "at": NOW.timestamp() - 5, "result": {"errors": 2}}))
+        self.assertEqual({"on": False, "why": []}, view.status_reader().verdict(link, self.jobs, NOW, self.agents))
+
     def test_an_old_kept_result_still_counts(self):
         self.keep({"errors": 1}, at=NOW.timestamp() - 20 * 86400)
         self.both(True, ["check-errors"])
@@ -215,6 +224,12 @@ class TestTheHelperSendsIt(Fixture):
     def test_the_helper_loads_the_jobs_extras_lock_rule_as_the_page_does(self):
         b = self.builder()
         self.assertTrue(callable(b.holder()))
+
+    def test_the_apps_own_note_of_what_it_drew_is_not_a_change_in_the_jobs(self):
+        b = self.builder()
+        write(self.jobs / "garrick-app-menu.json", "{}")
+        write(self.jobs / "gr-brief.log", "x")
+        self.assertEqual(["gr-brief.log"], [f[0] for f in b.build("jobs")["files"]])
 
     def test_a_change_in_the_jobs_folder_or_the_check_marks_the_menu(self):
         sys.path.insert(0, str(EXTRA))

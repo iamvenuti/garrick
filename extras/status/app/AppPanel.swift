@@ -110,6 +110,7 @@ final class PanelModel: ObservableObject {
 	@Published var inbox: PanelInbox?
 	@Published var questions: PanelInbox?    // the Questions row (#224), under the inbox
 	@Published var trouble = false
+	@Published var old = ""                  // set when the rows come from a helper that has stopped: they may be old
 	@Published var mark = NSImage()
 	@Published var awakeLabel = "Keep Awake"
 	@Published var awakeHeld = false
@@ -255,6 +256,9 @@ struct PanelView: View {
 			.padding(.horizontal, 10)
 			.padding(.vertical, 6)
 			.background(Capsule().fill(Color.primary.opacity(0.08)))
+			if !model.old.isEmpty {
+				Text(model.old).font(.system(size: 11)).foregroundColor(.secondary).padding(.horizontal, 8)
+			}
 			ScrollView {
 				VStack(alignment: .leading, spacing: 1) {
 					if let inbox = model.inbox, query.isEmpty {
@@ -341,6 +345,7 @@ extension StatusApp {
 	func fillPanel(_ m: PanelModel) {
 		let trouble = (menuState?["data"] as? [String: Any])?["trouble"] as? Bool == true
 		m.trouble = trouble
+		m.old = helper.old ? liveOld : ""
 		m.mark = icon(trouble: trouble, awake: !held.isEmpty)
 		func panelZone(_ z: [String: Any]) -> PanelZone { PanelZone(name: z["z"] as? String ?? "", rows: (z["p"] as? [[String: Any]] ?? []).map(panelRow)) }
 		m.zones = shownZones().map(panelZone)

@@ -161,6 +161,7 @@ MIN_GAP = 1.0                       # at most one build pass a second
 DEBOUNCE = 0.05                     # a burst of events settles before the pass
 TICK = 1.0                          # the poll of the watched trees, and the probe of what exists
 CHECK_NAME = ("System", "generated", "status.check.json")
+APP_REPORT = "garrick-app-menu.json"     # what the app leaves in the jobs folder each time it fills its menu: not a change the helper reports
 EXIT_NO_HELLO, EXIT_MISMATCH = 2, 3
 WATCHED = ("Zones", "Wikis", "System")
 STATES = ("idle", "working")
@@ -390,7 +391,7 @@ class Builder:
                     st = entry.stat()
                 except OSError:
                     continue
-                if entry.is_file():
+                if entry.is_file() and entry.name != APP_REPORT:     # the app's own note of what it drew is no job's file
                     files.append([entry.name, st.st_size, int(st.st_mtime)])
         except OSError:
             pass

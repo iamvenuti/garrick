@@ -5,9 +5,9 @@
 // Info.plist.
 //
 // What it adds to a browser, and only that:
-//   - it rebuilds the page when it is over 30 minutes old, at launch and
-//     whenever the app comes forward, and reloads whenever the page is
-//     rewritten, by itself, a schedule or a terminal;
+//   - it rebuilds the page when the read helper (live.py) says something it read has changed; with no helper running, when it is
+//     over 30 minutes old, at launch and whenever the app comes forward. It reloads whenever the page is rewritten, by itself, a
+//     schedule or a terminal;
 //   - it answers the page's buttons: Copy puts the text on the clipboard,
 //     Rebuild now runs status.py, and Open in cmux opens a cmux tab in a
 //     project's or thread's folder. The page offers Open in cmux only where
@@ -97,8 +97,6 @@ let claudeReadyCeiling: TimeInterval = 40
 let claudeReadySettle: TimeInterval = 1
 
 let claudeReadyFallback: TimeInterval = 15
-
-let maxAge: TimeInterval = 30 * 60
 
 // The jobs extra's folder, as agent.py's jobs_dir() finds it, and what the app
 // leaves there each time it fills its menu or panel: counts and zone names,

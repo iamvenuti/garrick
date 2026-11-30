@@ -9,7 +9,7 @@ the effort ledger, writes nothing, starts no process and opens no socket. It nev
 
     schedule(timing)                    -> (words, late)    a plist's schedule in words, and how long before a missing run is late
     launchd(agents_folder)              -> {job: SCHED}     the plists that run job.py, with what judging needs of each
-    judged(folder, now, sched, holder)  -> [JUDGED, ...]    one row per heartbeat, and one per plist with no heartbeat yet
+    judged(folder, now, sched, running) -> [JUDGED, ...]    one row per heartbeat, and one per plist with no heartbeat yet
     check_facts(root, now)              -> dict | None      the check's kept result as the page holds it (errors, failed, pending)
     refused_today(folder, now)          -> int              the calls the assistant refused in the last day
     verdict(root, folder, now, agents)  -> WARNING          the dot and why: `view_menu.status_warning` over the above
@@ -211,12 +211,14 @@ def _beat_state(hb: dict, when: Optional[dt.datetime], now: dt.datetime, sched: 
     return state, status, code, quiet
 
 
-def judged(folder: Path, now: dt.datetime, sched: Dict[str, dict], holder: Optional[Callable] = None) -> List[dict]:
+def judged(folder: Path, now: dt.datetime, sched: Dict[str, dict], running: Optional[Callable] = None) -> List[dict]:
     """JUDGED for each heartbeat in the jobs folder, and for each plist with no heartbeat yet, by name. A run whose exit job.py
     calls fine, or whose code the plist lists in GARRICK_QUIET_EXITS, is fine; an idle job is a warning; a job past the time its
     plist allows, or one whose last run failed, or whose run under way has a failed step, is critical. A job of Garrick's that
-    ran under an older name is one row under its new name."""
+    ran under an older name is one row under its new name. `running(lock, now)` says whether a run holds a job's lock: the caller's own
+    rule (the page's, which has the jobs extra's loaded or not), else `lock_held` with no extra."""
     folder = Path(folder)
+    running = running or (lambda lock, at: lock_held(lock, at))
     jobs = _jobs()
     earlier, hidden = jobs.superseded(folder, sched) if folder.is_dir() else ({}, set())
     beats: Dict[str, Tuple[dict, Optional[dt.datetime]]] = {}
@@ -240,29 +242,29 @@ def judged(folder: Path, now: dt.datetime, sched: Dict[str, dict], holder: Optio
         entry = sched.get(name)
         state, status, code, quiet = _beat_state(hb, when, now, entry)
         words = entry["schedule"] if entry else "started by a session"
-        running = lock_held(folder / (name + ".lock"), now, holder)
+        held = running(folder / (name + ".lock"), now)
         steps = hb["steps"] if isinstance(hb.get("steps"), list) else None
         unrun = [x for x in steps or [] if isinstance(x, dict) and str(x.get("skipped") or "").startswith("not executable")]
         if unrun and state == "good":             # the job is fine, but a step of yours never runs (#276)
             state, status = "warning", "%s skipped: %s" % (unrun[0].get("step"), unrun[0]["skipped"])
-        live = jobs.steps_now(folder, name) if running else None
+        live = jobs.steps_now(folder, name) if held else None
         if live is not None:                      # the nightly building this page mid-run says what failed so far
             steps = live
             if failed_steps(live):
                 state, status = "critical", "%s failed in the run under way" % failed_steps(live)
         out.append({"name": name, "hb": hb, "when": when, "olds": olds, "code": code, "quiet": tuple(sorted(quiet)),
-                    "words": words, "state": state, "status": status, "running": running, "steps": steps, "heartbeat": True})
+                    "words": words, "state": state, "status": status, "running": held, "steps": steps, "heartbeat": True})
     beaten = {j["name"] for j in out}
     for name, plist in sched.items():
         if name not in beaten:
             olds = tuple(earlier.get(name, ()))
-            running = lock_held(folder / (name + ".lock"), now, holder)
-            live = jobs.steps_now(folder, name) if running else None
+            held = running(folder / (name + ".lock"), now)
+            live = jobs.steps_now(folder, name) if held else None
             state, status = ("critical", "%s failed in the run under way" % failed_steps(live)) if failed_steps(live) \
                 else ("none", "not run yet")
             out.append({"name": name, "hb": {}, "when": None, "olds": olds, "code": None,
                         "quiet": quiet_exits(plist.get("env", {})), "words": plist["schedule"], "state": state,
-                        "status": status, "running": running, "steps": live, "heartbeat": False})
+                        "status": status, "running": held, "steps": live, "heartbeat": False})
     return out
 
 
@@ -336,6 +338,7 @@ def warning(rows=(), check: Optional[dict] = None, refused: int = 0) -> dict:
 
 
 def verdict(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: Optional[Callable] = None) -> dict:
-    """WARNING for a workspace, from the files. `agents` is the launchd agents folder."""
+    """WARNING for a workspace, from the files. `agents` is the launchd agents folder; `holder` the jobs extra's lock rule, where loaded."""
     sched = launchd(Path(agents))
-    return warning(judged(Path(folder), now, sched, holder), check_facts(Path(root), now), refused_today(Path(folder), now))
+    rows = judged(Path(folder), now, sched, lambda lock, at: lock_held(lock, at, holder))
+    return warning(rows, check_facts(Path(root), now), refused_today(Path(folder), now))

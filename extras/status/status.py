@@ -3535,9 +3535,8 @@ def jobs(folder: Path, now: dt.datetime, sched: Optional[Dict[str, dict]] = None
     mod = status_reader()
     if mod is None or jobs_reader() is None:
         return []                              # not there yet: the page says it needs updating
-    holder = getattr(sys.modules.get("job"), "holder", None)
     out = []
-    for r in mod.judged(folder, now, {n: dict(e, plist=str(e["plist"])) for n, e in sched.items()}, holder):
+    for r in mod.judged(folder, now, {n: dict(e, plist=str(e["plist"])) for n, e in sched.items()}, lambda lock, at: lock_held(lock, at)):
         name, hb, when, olds, state, status = r["name"], r["hb"], r["when"], r["olds"], r["state"], r["status"]
         if not r["heartbeat"]:
             plist = sched[name]

@@ -51,7 +51,7 @@ extension StatusApp {
 			return
 		}
 		if let m = body["menu"] {
-			if checking { menuState = m as? [String: Any]; return heard.append("menu") }
+			if checking { helper.page = m as? [String: Any]; helper.pageHeard = true; menuState = composeMenu(); liveSendInputs(); liveLearnPage(); return heard.append("menu") }  // --drive and --check build no page of their own: only the cases ask
 			let data = (m as? [String: Any])?["data"] as? [String: Any]
 			menuHeard = (Date(), data != nil, (data?["zones"] as? [Any])?.count ?? -1, (menuHeard?.count ?? 0) + 1)
 			return setMenu(m as? [String: Any])

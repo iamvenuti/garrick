@@ -14,6 +14,20 @@ extension StatusApp {
 	// The page sends the menu at every load and change; nil means the flag is
 	// off, which takes the icon or the panel away and brings the window back if it was hidden.
 	func setMenu(_ m: [String: Any]?) {
+		helper.page = m
+		helper.pageHeard = true
+		showMenu(composeMenu())
+		liveSendInputs()
+		liveLearnPage()
+		if liveNamesDiffer() { liveAskBuild() }       // a page built before what the helper has read: build it again
+		recording = false     // a page loaded again has no field with the keys
+		if askOn() != askKept { askKeep() }     // a change in Settings starts or stops the session at once
+		applyHotKeys()        // the page is loaded again whenever it is rebuilt, so the flag is read often
+	}
+
+	// What the menu and the panel draw, from the page's message and the helper's `menu` document where there is one (composeMenu).
+	// The helper's documents come here as well as the page's message: neither leaves the window's hotkeys alone, so this does.
+	func showMenu(_ m: [String: Any]?) {
 		menuState = m
 		syncFinderOpeners()
 		if let m, let data = try? JSONSerialization.data(withJSONObject: m) {
@@ -22,9 +36,6 @@ extension StatusApp {
 			defaults.removeObject(forKey: kMenu)
 		}
 		present()
-		recording = false     // a page loaded again has no field with the keys
-		if askOn() != askKept { askKeep() }     // a change in Settings starts or stops the session at once
-		applyHotKeys()        // the page is loaded again whenever it is rebuilt, so the flag is read often
 	}
 
 	// The icon or the panel, whichever Settings picks, or neither.
@@ -125,8 +136,14 @@ extension StatusApp {
 	// rebuilt meanwhile, and the next opening shows the result.
 	func menuNeedsUpdate(_ menu: NSMenu) {
 		guard menu === statusItem?.menu else { return }   // a row's submenu is built with its row
+		menuOpened()
 		fill(menu)
 		freshen()
+	}
+
+	// A menu opened: a helper that ended and has tries left starts again now, and the rows say, until it does, that they may be old.
+	func menuOpened() {
+		liveNudge()
 	}
 
 	// The field takes the keys as the menu opens, so typing finds at once. Its
@@ -258,6 +275,11 @@ extension StatusApp {
 			menu.addItem(questions)
 		}
 		menu.addItem(.separator())
+		if helper.old {
+			let note = NSMenuItem(title: liveOld, action: nil, keyEquivalent: "")
+			note.isEnabled = false
+			menu.addItem(note)
+		}
 		for (n, zone) in shownZones().enumerated() {
 			if n > 0 { menu.addItem(.separator()) }
 			menu.addItem(header(zone["z"] as? String ?? ""))

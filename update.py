@@ -1059,6 +1059,8 @@ def stamp(root, p, done, today=None):
         history.append(entry)       # an update between two copies with no commit to tell them apart counts too
     new["files"] = dict(sorted(files.items()))
     new["updates"] = history
+    if isinstance(old.get("offers"), dict):
+        new["offers"] = old["offers"]       # what an update offered once, and the answer: never asked again
     if left:
         new["left"] = left
     rel = "/".join(lib.VERSION_STAMP)
@@ -3058,6 +3060,82 @@ def apply_page_split(root, lib, page, parts):
     return ""
 
 
+# --------------------------------------------------------------------------- the one-time offer: links that open Obsidian (#747)
+
+LINK_OFFER = "obsidian-links"
+
+
+def nurture_links(root, *args):
+    """What `nurture.py links` says, as JSON, or None when it did not run."""
+    tool = root / "System" / "tools" / "nurture.py"
+    if not tool.is_file():
+        return None
+    try:
+        done = subprocess.run([sys.executable, str(tool), "links", "--root", str(root), "--json", *args], capture_output=True,
+                              text=True, timeout=1800, stdin=subprocess.DEVNULL)
+        data = json.loads(done.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return data if isinstance(data, dict) and "found" in data else None
+
+
+def record_link_offer(root, answer):
+    """Keep the answer in the version stamp, so the question is never asked again. "" or why it was not kept."""
+    lib = install.lib()
+    stamp = lib.read_version(root)
+    if not stamp:
+        return "there is no version stamp to keep it in"
+    stamp["offers"] = dict(stamp.get("offers") or {}, **{LINK_OFFER: answer})
+    rel = "/".join(lib.VERSION_STAMP)
+    target = root / rel
+    return commit_files(root, {rel: ((json.dumps(stamp, indent=2) + "\n").encode("utf-8"), target.stat().st_mode & 0o777)},
+                        "Garrick: the offer to rewrite links that open Obsidian was answered")
+
+
+def link_offer(root, result, answers, tty, as_json=False):
+    """Once, after this release is installed: how many lines of the notes write a link that opens Obsidian, whatever app
+    the user chose, and a yes to write the ones that lead to a file as links to it (nurture's fix, the same one). A no,
+    or nobody to ask, changes no note and says nurture can do it later. The answer is kept in the version stamp and the
+    question is never asked again; a run for a program (--json) asks nothing and keeps nothing. Returns (lines, data)."""
+    if not (result["stamped"] or any(result["done"].values())):
+        return [], None                               # nothing was installed: no release came with this run
+    if LINK_OFFER in (install.lib().read_version(root).get("offers") or {}):
+        return [], None
+    found = nurture_links(root)
+    if found is None:
+        return [], None
+    data = {"found": found["found"], "rewritable": found["rewritable"]}
+    if not found["found"]:
+        if not as_json:
+            record_link_offer(root, "none")
+        return [], data
+    n, m = found["found"], found["rewritable"]
+    lines = ["", "%d line%s in your notes write%s a link that opens Obsidian, whatever app you chose; %d can become a link to "
+                 "the file itself." % (n, "" if n == 1 else "s", "s" if n == 1 else "", m)]
+    if as_json:
+        return [], data
+    if not m:
+        lines.append("None of them leads to one file, so nothing can be rewritten. Nurture names each one.")
+        record_link_offer(root, "none")
+        return lines, dict(data, answer="none")
+    if ask("Rewrite the %d now?" % m, answers, tty):
+        done = nurture_links(root, "--yes")
+        if done is None or done.get("refused") or done.get("held"):
+            lines.append("Some links could not be written. Nothing half-done stays; ask nurture to try again.")
+        else:
+            lines.append("Rewrote %d line%s as links to the file." % (done["fixed"], "" if done["fixed"] == 1 else "s"))
+        if done and done.get("left"):
+            lines.append("Left as they are, for you: %s." % ", ".join(done["left"]))
+        answer = "yes"
+    else:
+        lines.append("Nothing was changed. To rewrite them later, say \"nurture the context\" in a session.")
+        answer = "no" if tty else "no terminal"
+    why = record_link_offer(root, answer)
+    if why:
+        lines.append("The answer could not be kept (%s), so the question may come again." % why)
+    return lines, dict(data, answer=answer)
+
+
 def ask(question, answers, tty):
     """True on a yes: `answers` is True when the flag said so; a terminal is asked; no one to ask is a no."""
     if answers:
@@ -3205,6 +3283,9 @@ def main(argv=None):
     ap.add_argument("--clean", action="append", default=[], choices=CLEAN_KINDS, metavar="LIST",
                     help="answer yes to one clean-up list after the walls step: %s (needs --apply; repeat for more)"
                          % ", ".join(CLEAN_KINDS))
+    ap.add_argument("--rewrite-links", action="store_true",
+                    help="answer yes to the one-time offer to write the links that open Obsidian as links to the files "
+                         "(needs --apply)")
     ap.add_argument("--refresh-hooks", action="store_true",
                     help="answer yes to copying this Garrick's hook files over the kept hooks folder the report names "
                          "(needs --apply)")
@@ -3271,7 +3352,11 @@ def main(argv=None):
                 result["cleanup"] = tidy_data
         if walls is not None:
             result["walls"] = walls
+        tty_now = sys.stdin.isatty() and sys.stdout.isatty() and not args.json
         if args.json:
+            offer_data = link_offer(root, result, args.rewrite_links, tty_now, True)[1]
+            if offer_data is not None:
+                result["obsidian_links"] = offer_data
             print(json.dumps(result, indent=2))
         else:
             print(say_applied(p, result))
@@ -3279,6 +3364,9 @@ def main(argv=None):
                 print("\n" + said)
             if tidy:
                 print("\n".join(tidy))
+            offer = link_offer(root, result, args.rewrite_links, tty_now)[0]
+            if offer:
+                print("\n".join(offer))
         return 1 if result["problems"] or result["unstamped"] else 0
     except (UpdateError, install.InstallError) as exc:
         print(exc, file=sys.stderr)

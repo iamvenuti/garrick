@@ -93,9 +93,14 @@ extension StatusApp {
 		if window.subtitle == pageWaiting || window.subtitle == pageWaitingHint { window.subtitle = "" }
 	}
 
+	// With the read helper running, a change in what it reads asks for a build (AppLive.swift), so coming forward asks for none.
+	// Without one, the page is rebuilt at launch and when the app comes forward once it is old, as it always was. Refresh also
+	// tells the helper to read everything again.
 	func freshen(force: Bool = false, kept: Bool = false) {
+		if force { liveRefresh() }
 		let age = modified(page).map { -$0.timeIntervalSinceNow } ?? .infinity
-		if force || age >= maxAge { rebuild(queue: force, kept: kept) }
+		// No page yet is a build whatever the helper does: there is nothing for it to have changed.
+		if force || modified(page) == nil || (!helper.running && age >= rebuildWithoutHelperAfter) { rebuild(queue: force, kept: kept) }
 	}
 
 	// A rebuild asked for (queue) while one runs follows it: the one running may
@@ -155,9 +160,10 @@ extension StatusApp {
 	// The stored key alternates, so a second --check shows whether the first
 	// one's write survived the quit.
 	func webView(_ webView: WKWebView, didFinish nav: WKNavigation!) {
-		if driving { loads += 1; return }
+		if driving { loads += 1; liveLearnPage(); return }
 		guard checking else {
 			pageLoaded = Date()
+			liveLearnPage()
 			pushWaiting()
 			if let asked = settingsAsked {
 				settingsAsked = nil

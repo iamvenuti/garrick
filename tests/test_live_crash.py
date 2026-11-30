@@ -255,6 +255,10 @@ class TestShadow(Case):
         return menu, todo
 
     def test_the_workspace_with_sessions_and_a_warning(self):
+        # The warning is the core's verdict (view_status), read from the kept check: the app's own is used only when none can be read.
+        (self.ws / "System" / "generated").mkdir(parents=True, exist_ok=True)
+        (self.ws / "System" / "generated" / "status.check.json").write_text(json.dumps(
+            {"workspace": str(self.ws), "at": 1.0, "result": {"errors": 2}}), encoding="utf-8")
         menu, _ = self.agree(self.ws, sessions=self.SESSIONS(), warning={"on": True, "why": ["check-errors"]})
         self.assertTrue(menu["trouble"]["on"])
 

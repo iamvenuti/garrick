@@ -214,6 +214,10 @@ for _name in _APP_FILES + ["sources.txt"]:
 TOUCH_MAP["tests/app_source.py"] = list(_APP_MODS)
 for _name in _APP_FILES + ["sources.txt"]:        # gates-0880: the snapshot test reads the files that draw the rows and their words
     TOUCH_MAP["extras/status/app/" + _name] = TOUCH_MAP.get("extras/status/app/" + _name, []) + ["test_app_snapshot"]
+for _name in _APP_FILES + ["sources.txt"]:        # client-0880: the app's side of the read helper reads AppLive.swift and the files that call it
+    TOUCH_MAP["extras/status/app/" + _name] = TOUCH_MAP.get("extras/status/app/" + _name, []) + ["test_app_live"]
+for _key in ("tests/test_app_live.py", "extras/status/live.py", "tests/live_case.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_live"]
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
@@ -286,6 +290,13 @@ for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_ru
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live", "test_live_crash"]
 for _key in ("extras/status/live.py", "install.py", "update.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_packaging"]
+
+# client-0880 (C1, #650): the one rule for a late job and the Status warning, held to the page's own answer.
+for _key in ("template/System/tools/view_status.py", "tests/test_view_status.py", "template/System/tools/view.py",
+             "template/System/tools/view_menu.py", "extras/status/status.py", "extras/status/live.py", "tests/test_view_rest.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_status"]
+for _key in ("template/System/tools/view_status.py", "template/System/tools/view_jobs.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_rest", "test_status", "test_status_more", "test_contract_menu", "test_live", "test_live_crash"]
 
 # core-0880 (B3): the tests that build the page get a fake cmux, so none reaches an installed one.
 TOUCH_MAP["tests/fake_cmux.py"] = [

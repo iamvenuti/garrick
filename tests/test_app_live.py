@@ -1,0 +1,288 @@
+"""The app's side of the read helper (extras/status/app/AppLive.swift, 0.88.0): what the Swift source says, and what its pure parts do.
+
+    cd tests && python3 -m unittest test_app_live
+
+The app starts live.py as a child, applies the documents it sends by the protocol's order rule, draws the menu and the panel from
+the `menu` document, keeps its last documents, and leaves the page's rows as the source until a first document has come. The cases
+that start the scratch app are in tools/app_check.py (the app cases), because they need a window; here is what needs none:
+
+    source        the helper's environment is built from a list, the web tabs' page build is asked for by a change, the 30 minute
+                  rule is gone, the retry is once a minute three times, nothing about the helper's documents is written anywhere but
+                  the app's own defaults
+    the rule      `liveAccepts` is compiled and held to live.accepts on every combination of identity and generation
+    the menu      `liveMenuData` is compiled and held to the page's own mapping (view_menu.to_menu_data, plus the Process the Inbox row
+                  the page adds), on a workspace with sessions, a desk, links that need percent-encoding and no launcher
+    the choices   the three choices that the page's storage held are kept by the app, and a storage that was cleared never clears one
+
+Where there is no Swift compiler the compiled cases are skipped.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+import app_source  # noqa: E402
+import live_case as lc  # noqa: E402
+from test_status import status  # noqa: E402
+
+sys.path.insert(0, str(lc.REPO / "template" / "System" / "tools"))
+sys.path.insert(0, str(lc.LIVE.parent))
+import live  # noqa: E402
+import view_menu  # noqa: E402
+
+APP = lc.REPO / "extras" / "status" / "app"
+LIVE_SWIFT = (APP / "AppLive.swift").read_text(encoding="utf-8")
+ALL = app_source.read(APP)
+
+
+def between(text: str, start: str, end: str) -> str:
+    i = text.index(start)
+    return text[i:text.index(end, i)]
+
+
+class TheSource(unittest.TestCase):
+    def test_the_file_is_in_the_list_the_installer_and_the_updater_read(self):
+        self.assertIn("AppLive.swift", app_source.names(APP))
+
+    def test_the_helper_is_started_with_an_environment_built_from_a_list(self):
+        self.assertIn("p.environment = liveEnvironment()", LIVE_SWIFT)
+        names = re.search(r"let liveEnvironmentNames = \[(.*?)\]", LIVE_SWIFT).group(1)
+        for test_variable in ("GARRICK_LIVE_NOW", "GARRICK_LIVE_WATCH", "GARRICK_LIVE_SLOW_WRITE"):
+            self.assertNotIn(test_variable, names)
+            self.assertNotIn(test_variable, LIVE_SWIFT.replace("GARRICK_LIVE_NOW, GARRICK_LIVE_WATCH, GARRICK_LIVE_SLOW_WRITE", ""))
+        self.assertNotIn("p.environment = ProcessInfo", LIVE_SWIFT)
+        self.assertNotIn("environment = ProcessInfo.processInfo.environment", LIVE_SWIFT)
+
+    def test_the_hello_says_protocol_one_the_workspace_and_the_jobs_folder(self):
+        self.assertIn('let liveProtocol = 1', LIVE_SWIFT)
+        self.assertIn('liveSend(["type": "hello", "protocol": liveProtocol, "workspace": workspace.path, "jobs": jobsDir.path])', LIVE_SWIFT)
+        self.assertIn("liveSendInputs()", between(LIVE_SWIFT, "func liveLaunch()", "func liveSend("))
+
+    def test_the_app_never_sends_the_helper_a_write(self):
+        sent = set(re.findall(r'liveSend\(\["type": "(\w+)"', LIVE_SWIFT)) | set(re.findall(r'"type": "(\w+)", "sessions"', LIVE_SWIFT))
+        self.assertEqual({"hello", "reread", "wake", "inputs"}, sent | {"inputs"})
+
+    def test_a_retry_is_once_a_minute_three_times_and_the_menu_may_start_it_sooner_but_not_twice_within_ten_seconds(self):
+        self.assertIn("let liveRetryGap: TimeInterval = 60", LIVE_SWIFT)
+        self.assertIn("let liveRetryTries = 3", LIVE_SWIFT)
+        self.assertIn("let liveNudgeGap: TimeInterval = 10", LIVE_SWIFT)
+        self.assertIn("guard helper.tries < liveRetryTries else { helper.waiting = true; return }", LIVE_SWIFT)
+        self.assertIn("Date().timeIntervalSince(helper.lastStart) >= liveNudgeGap", LIVE_SWIFT)
+        self.assertIn("liveNudge()", between(app_source.read(APP), "func menuOpened()", "func fill("))
+
+    def test_a_fatal_error_ends_the_tries_and_sends_the_app_back_to_the_pages_rows(self):
+        out = between(LIVE_SWIFT, 'case "error":', "default:")
+        self.assertIn("helper.fatal = code", out)
+        self.assertIn("helper.docs = [:]", out)
+        self.assertIn("defaults.removeObject(forKey: kLiveDocs)", out)
+        self.assertIn("var usable: Bool { fatal == nil && docs[\"menu\"] != nil }", LIVE_SWIFT)
+        self.assertIn("guard helper.usable, let doc = helper.docs[\"menu\"] else { return base }", LIVE_SWIFT)
+        self.assertIn("if helper.fatal != nil { return }", between(LIVE_SWIFT, "func liveEnded(", "func liveSchedule("))
+
+    def test_the_documents_are_applied_by_the_rule_and_a_new_hello_forgets_the_generations(self):
+        self.assertIn("helper.held = [:]", between(LIVE_SWIFT, 'case "hello":', 'case "doc":'))
+        doc = between(LIVE_SWIFT, 'case "doc":', 'case "error":')
+        self.assertIn("liveAccepts(identity: helper.identity, held: helper.held, name: name", doc)
+        self.assertIn("helper.held[name] = message[\"generation\"] as? Int ?? 0", doc)
+
+    def test_a_late_callback_of_an_earlier_start_is_dropped_and_a_cut_short_line_is_too(self):
+        self.assertIn("guard token == helper.token else { return }", between(LIVE_SWIFT, "func liveTake(", "func liveHandle("))
+        self.assertIn("guard token == helper.token else { return }", between(LIVE_SWIFT, "func liveEnded(", "func liveSchedule("))
+        self.assertIn("while let end = helper.pending.firstIndex(of: 10)", LIVE_SWIFT)      # only whole lines: the rest waits, and a kill drops it
+        self.assertIn("helper.pending = Data()", between(LIVE_SWIFT, "func liveEnded(", "func liveSchedule("))
+
+    def test_what_it_keeps_is_in_the_apps_own_defaults_and_nothing_is_written_to_the_workspace(self):
+        for line in re.findall(r".*(?:write\(|createFile|\.write\(to).*", LIVE_SWIFT):
+            self.assertIn("input.write(contentsOf", line)          # the helper's pipe, which is no file
+        self.assertIn("defaults.set(data, forKey: kLiveDocs)", LIVE_SWIFT)
+        self.assertIn('kPlace = "menuPlace." + liveScope', LIVE_SWIFT)        # each key is this workspace's alone
+        self.assertIn('let liveKept = ["menu"]', LIVE_SWIFT)               # the one document kept whole; the rest by digest
+        self.assertIn("defaults.set(helper.digests, forKey: kLiveDigests)", LIVE_SWIFT)
+
+    def test_the_30_minute_rule_is_gone_and_a_change_asks_for_a_build(self):
+        self.assertNotIn("maxAge", ALL)
+        self.assertNotIn("maxAge", "\n".join(p.read_text(encoding="utf-8") for p in (lc.REPO / "tools").glob("*.py")))
+        page = (APP / "AppPage.swift").read_text(encoding="utf-8")
+        fresh = between(page, "func freshen(", "// A rebuild asked for")
+        self.assertIn("!helper.running && age >= rebuildWithoutHelperAfter", fresh)
+        self.assertIn("modified(page) == nil", fresh)                    # no page is a build, helper or not
+        self.assertIn("rebuildWithoutHelperAfter: TimeInterval = 30 * 60", LIVE_SWIFT)       # the one place the figure stands, for no helper
+        ask = between(LIVE_SWIFT, "func liveAskBuild()", "// What only the app knows")
+        self.assertIn("self?.rebuild(queue: true, kept: true)", ask)
+        self.assertIn("if (changed && name != \"check\") || (name == \"menu\" && liveNamesDiffer()) { liveAskBuild() }", LIVE_SWIFT)
+        self.assertIn("let changed = helper.digests[name].map { $0 != digest } ?? false", LIVE_SWIFT)     # a change made while the app was closed counts
+
+    def test_a_build_is_asked_for_once_a_burst_has_settled_and_never_in_a_loop(self):
+        self.assertIn("let liveBuildDelay: TimeInterval = 3", LIVE_SWIFT)
+        self.assertIn("helper.build?.cancel()", LIVE_SWIFT)
+        self.assertIn("text != helper.askedFor", LIVE_SWIFT)                # a difference a build does not mend asks once
+
+    def test_the_menu_and_the_panel_say_when_the_rows_may_be_old_and_say_it_nowhere_else(self):
+        self.assertIn('let liveOld = "Live view has stopped, so these rows may be old."', LIVE_SWIFT)
+        menu = (APP / "AppMenu.swift").read_text(encoding="utf-8")
+        self.assertIn("if helper.old {", menu)
+        self.assertIn('m.old = helper.old ? liveOld : ""', (APP / "AppPanel.swift").read_text(encoding="utf-8"))
+        said = [n for n in app_source.names(APP) if re.search(r'"[^"\n]*[Ll]ive view[^"\n]*"', (APP / n).read_text(encoding="utf-8"))]
+        self.assertEqual(["AppLive.swift"], said)          # the name of the feature shows in one string
+
+    def test_the_menu_reads_the_document_until_a_first_one_and_the_page_before(self):
+        compose = between(LIVE_SWIFT, "func composeMenu()", "// What --drive says")
+        self.assertIn("let base = helper.pageHeard ? helper.page : savedMenu()", compose)
+        self.assertIn("guard helper.usable", compose)
+        self.assertIn('if helper.pageHeard && helper.page == nil { return nil }', compose)     # the page says there is no menu
+
+    def test_the_choices_are_taken_from_the_page_and_never_cleared_by_a_page_that_has_none(self):
+        learn = between(LIVE_SWIFT, "func liveLearnPage()", "// The menu the app draws")
+        self.assertIn("!place.isEmpty", learn)
+        self.assertIn("!way.isEmpty", learn)
+        self.assertIn("!on.isEmpty", learn)
+        self.assertIn("ls('garrick-graph-place')", learn)
+        self.assertIn("garrick-default", learn)
+        self.assertIn("garrick-launchers", learn)
+        self.assertIn("launch-settings", learn)                          # the workspace's saved choices come first where the page has them
+        self.assertIn("liveLearnPage()", (APP / "AppPage.swift").read_text(encoding="utf-8"))
+        self.assertIn("liveLearnPage()", (APP / "AppMenu.swift").read_text(encoding="utf-8"))
+
+    def test_the_helper_starts_in_a_normal_launch_and_in_the_cases_and_never_in_a_plain_check(self):
+        status_app = (APP / "StatusApp.swift").read_text(encoding="utf-8")
+        self.assertIn("if driving { startDriving(); startLive() }", status_app)
+        self.assertIn("startLive()", status_app.split("menuState = savedMenu()")[1])
+
+    def test_the_drive_commands_for_the_cases_exist_only_in_the_drive(self):
+        drive = (APP / "AppDrive.swift").read_text(encoding="utf-8")
+        for op in ("live", "livekill", "livefeed", "livewatch", "livewake", "liveopen"):
+            self.assertIn('case "%s":' % op, drive)
+        self.assertIn("let driving = CommandLine.arguments.contains(\"--drive\") && (info[\"CFBundleIdentifier\"] as? String ?? \"\").hasSuffix(\".scratch\")",
+                      (APP / "Garrick.swift").read_text(encoding="utf-8"))
+
+
+@unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
+class Compiled(unittest.TestCase):
+    """Pure parts of AppLive.swift, cut out of the file and compiled with a main of their own."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls._tmp.name)
+        cls.addClassCleanup(cls._tmp.cleanup)
+
+    def build(self, name: str, parts: str, main: str) -> Path:
+        src = self.dir / (name + ".swift")
+        exe = self.dir / name
+        src.write_text("import Foundation\nlet workspace = URL(fileURLWithPath: \"/w/Garrick Space\", isDirectory: true)\n"
+                       "let jobsDir = URL(fileURLWithPath: \"/j\", isDirectory: true)\n"
+                       + parts + "\n" + main, encoding="utf-8")
+        done = subprocess.run(["xcrun", "swiftc", "-Onone", "-o", str(exe), str(src)], capture_output=True, text=True, timeout=300)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return exe
+
+    def function(self, header: str) -> str:
+        """A top-level function of AppLive.swift, to its closing brace at the line's start."""
+        i = LIVE_SWIFT.index(header)
+        return LIVE_SWIFT[i:LIVE_SWIFT.index("\n}\n", i) + 3]
+
+    def test_the_order_rule_is_the_helpers_on_every_combination(self):
+        exe = self.build("accepts", self.function("func liveAccepts("), """
+let table = (CommandLine.arguments[1]).split(separator: ";").map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
+for row in table {
+	let identity: String? = row[0] == "-" ? nil : row[0]
+	let doc: String? = row[1] == "-" ? nil : row[1]
+	let generation: Int? = row[2] == "-" ? nil : Int(row[2])
+	let held: [String: Int] = row[3] == "-" ? [:] : ["menu": Int(row[3])!]
+	print(liveAccepts(identity: identity, held: held, name: "menu", docIdentity: doc, generation: generation) ? "1" : "0")
+}
+""")
+        cases = []
+        for identity in ("a", None):
+            for doc in ("a", "b", None):
+                for generation in (None, 0, 1, 2, 5):
+                    for held in (None, 0, 1, 2):
+                        cases.append((identity, doc, generation, held))
+        arg = ";".join(",".join("-" if v is None else str(v) for v in c) for c in cases)
+        got = subprocess.run([str(exe), arg], capture_output=True, text=True, timeout=60).stdout.split()
+        want = []
+        for identity, doc, generation, held in cases:
+            h = live.Held()
+            if identity is not None:
+                h.start(identity)
+            if held:
+                h.generations["menu"] = held
+            message = {"type": "doc", "name": "menu", "identity": doc, "body": {}}
+            if generation is not None:
+                message["generation"] = generation
+            want.append("1" if live.accepts(h, message) else "0")
+        self.assertEqual(want, got)
+
+    def test_a_folder_is_resolved_as_the_helper_resolves_it(self):
+        exe = self.build("realpath", self.function("func liveRealPath("), """
+for path in CommandLine.arguments.dropFirst() { print(liveRealPath(path)) }
+""")
+        import os
+        with tempfile.TemporaryDirectory() as t:
+            real = os.path.realpath(t)
+            (Path(real) / "a b").mkdir()
+            (Path(real) / "link").symlink_to(Path(real) / "a b")
+            paths = ["/tmp", "/var", str(Path(t) / "a b"), str(Path(real) / "link"), real + "/not there"]
+            got = subprocess.run([str(exe)] + paths, capture_output=True, text=True, timeout=60).stdout.splitlines()
+            self.assertEqual([os.path.realpath(p) if os.path.exists(p) else p for p in paths], got)
+        self.assertEqual("/private/tmp", got[0])        # which Foundation's resolvingSymlinksInPath would have said /tmp for
+
+    def test_the_environment_holds_only_what_the_list_names(self):
+        exe = self.build("env", between(LIVE_SWIFT, "let liveEnvironmentNames", "// The protocol's rule") , """
+let out = liveEnvironment(["HOME": "/h", "PATH": "/p", "GARRICK_LIVE_NOW": "2000-01-01T00:00:00", "GARRICK_LIVE_WATCH": "poll",
+                           "GARRICK_LIVE_SLOW_WRITE": "1", "GARRICK_JOBS_DIR": "/x", "SECRET": "s", "LANG": "C"])
+print(out.keys.sorted().joined(separator: ","))
+""")
+        got = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60).stdout.strip()
+        self.assertEqual("HOME,LANG,PATH,PYTHONDONTWRITEBYTECODE,PYTHONUNBUFFERED", got)
+
+    def test_the_menu_data_is_what_the_page_makes_from_the_same_document(self):
+        import contract_fixtures as cf
+        with tempfile.TemporaryDirectory() as t:
+            root = cf.make(Path(t).resolve() / "ws")
+            sessions = cf.sessions_for(root, **{"Zones/Work/Cedar/Threads/Fence": "working", "Zones/Work/Harbour": "idle"})
+            for launchers, drive, open_ in ((("finder", "cmux"), True, sessions), ((), False, None), (("finder",), False, {})):
+                doc = json.loads(json.dumps(view_menu.menu(root, sessions=open_, launchers=launchers, drive=drive,
+                                                           warning={"on": True, "why": ["check-errors"]})))
+                self.compare(doc, root)
+
+    def test_a_link_that_needs_percent_encoding_is_encoded_as_the_page_encodes_it(self):
+        doc = {"api": 1, "trouble": {"on": False, "why": []}, "launchers": {"installed": ["finder"], "folders": True, "drive": True},
+               "intake": {"count": 3, "by": [["Work", 2], ["Meetings", 1]]},
+               "zones": [{"zone": "Work", "linked": False, "projects": [
+                   {"name": "Birch & Co", "say": "Birch", "own": False, "note": "Zones/Work/Birch & Co/Birch & Co.md",
+                    "folder": "/w/Garrick Space/Zones/Work/Birch & Co", "session": "working", "desk": ["Work", "Birch & Co", ""],
+                    "threads": [{"name": "Café #1", "say": "Café", "note": "Zones/Work/Birch & Co/Threads/Café #1/Café #1.md",
+                                 "folder": "/w/Garrick Space/Zones/Work/Birch & Co/Threads/Café #1", "session": None,
+                                 "desk": ["Work", "Birch & Co", "Café #1"]}]}]}]}
+        self.compare(doc, Path("/w/Garrick Space"))
+
+    def compare(self, doc: dict, root: Path):
+        parts = (self.function("func liveFileLink(") + "\n" + self.function("func liveMenuData("))
+        exe = self.build("menudata", parts, """
+let data = FileManager.default.contents(atPath: CommandLine.arguments[1])!
+let doc = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+let out = liveMenuData(doc, questions: nil)
+print(String(data: try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]), encoding: .utf8)!)
+""")
+        file = self.dir / "doc.json"
+        file.write_text(json.dumps(doc), encoding="utf-8")
+        got = json.loads(subprocess.run([str(exe), str(file)], capture_output=True, text=True, timeout=60).stdout)
+        link = status.Links(Path("/w/Garrick Space"))
+        want = view_menu.to_menu_data(doc, lambda rel: link(Path("/w/Garrick Space") / rel))
+        if doc["launchers"]["installed"]:
+            want["intake"] = {"n": "Process the Inbox", "w": "process the inbox", "f": "/w/Garrick Space", "c": doc["intake"]["count"],
+                              "b": [list(b) for b in doc["intake"]["by"]]}
+        self.assertEqual(json.loads(json.dumps(want, sort_keys=True)), json.loads(json.dumps(got, sort_keys=True)))
+
+
+if __name__ == "__main__":
+    unittest.main()

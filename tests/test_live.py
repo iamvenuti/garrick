@@ -271,9 +271,10 @@ class TestDocuments(Case):
         folder = str(Path(self.ws / "Zones" / "Work" / "Cedar").resolve())
         h.send({"type": "inputs", "sessions": {folder: "working"}, "launchers": ["finder", "cmux"], "drive": True,
                 "warning": {"on": True, "why": ["job-critical"]}})
-        doc = h.doc("menu", pred=lambda b: b["trouble"]["on"])
+        doc = h.doc("menu", pred=lambda b: b["launchers"]["drive"])
+        # the dot is the core's verdict, which a workspace with no failed job or check does not give: what the app passes is not it
         want = view_menu.menu(self.ws, sessions={folder: "working"}, launchers=["finder", "cmux"], drive=True,
-                              warning={"on": True, "why": ["job-critical"]})
+                              warning={"on": False, "why": []})
         self.assertEqual(json.loads(json.dumps(want)), doc["body"])
         cedar = [p for z in doc["body"]["zones"] if z["zone"] == "Work" for p in z["projects"] if p["name"] == "Cedar"][0]
         self.assertEqual("working", cedar["session"])
@@ -326,7 +327,10 @@ class Reread:
         write(self.jobs / "gr-brief.heartbeat.json", json.dumps({"job": "gr-brief", "exit": 1, "finished": "2026-11-22 05:00:00"}))
         doc = h.doc("jobs", timeout=5, pred=lambda b: bool(b["beats"]))
         self.assertEqual("gr-brief", doc["body"]["beats"][0]["name"])
-        self.assertEqual([], [m for m in h.messages if m.get("name") in ("menu", "todo") and m["generation"] > 1])
+        self.assertEqual([], [m for m in h.messages if m.get("name") == "todo" and m["generation"] > 1])
+        for m in h.messages:             # the menu changes only in its dot: the failed run is a critical job
+            if m.get("name") == "menu" and m["generation"] > 1:
+                self.assertEqual({"on": True, "why": ["job-critical"]}, m["body"]["trouble"])
 
     def test_a_jobs_folder_that_does_not_exist_yet_is_picked_up_when_it_appears(self):
         later = self.jobs.parent / "later-jobs"
@@ -352,7 +356,10 @@ class Reread:
         write(self.ws / "System" / "generated" / "status.check.json", json.dumps(kept))
         doc = h.doc("check", timeout=5, pred=lambda b: bool(b["kept"]))
         self.assertEqual(kept, doc["body"]["kept"])
-        self.assertEqual([], [m for m in h.messages if m.get("name") in ("menu", "todo") and m["generation"] > 1])
+        self.assertEqual([], [m for m in h.messages if m.get("name") == "todo" and m["generation"] > 1])
+        for m in h.messages:             # the menu changes only in its dot: the kept check found an error
+            if m.get("name") == "menu" and m["generation"] > 1:
+                self.assertEqual({"on": True, "why": ["check-errors"]}, m["body"]["trouble"])
 
     def test_the_rest_of_system_generated_is_not_watched(self):
         h = self.start()
@@ -485,9 +492,9 @@ class TestWatchers(unittest.TestCase):
             self.assertEqual({"menu", "todo"}, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
             self.assertEqual({"menu", "todo"}, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
             self.assertEqual({"menu", "todo"}, c.kinds(str(ws / "System" / "garrick-checks.json")))
-            self.assertEqual({"check"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
+            self.assertEqual({"check", "menu"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
             self.assertEqual(set(), c.kinds(str(ws / "System" / "generated" / "status.html")))
-            self.assertEqual({"jobs"}, c.kinds(str(jobs / "gr-a.log")))
+            self.assertEqual({"jobs", "menu"}, c.kinds(str(jobs / "gr-a.log")))
             self.assertEqual(set(), c.kinds(str(ws / "README.md")))
 
     @unittest.skipUnless(sys.platform == "darwin", "file events through CoreServices are the Mac's")
@@ -528,7 +535,8 @@ class TestNever(unittest.TestCase):
 
     def test_it_needs_nothing_but_the_standard_library(self):
         allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "json", "os", "queue", "secrets", "sys", "threading", "time",
-                   "traceback", "pathlib", "typing"}
+                   "traceback", "pathlib", "typing",
+                   "job"}      # the jobs extra's own lock rule (`job.holder`), loaded where the extra is installed, as the page loads it
         imported = set()
         for node in ast.walk(self.tree()):
             if isinstance(node, ast.Import):

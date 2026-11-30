@@ -17,7 +17,8 @@ state file and no log file. It never writes a file. Diagnostics go to standard e
 ## What the helper never does
 
 It never runs `status.py`'s `main`, never replays the outbox, never writes the check's kept result, never starts a release
-check, never opens a socket and never writes a file. It imports the core readers (`view.py`, `view_menu.py`,
+check, never opens a socket and never writes a file. For the one rule of a lock it loads the jobs extra's `job.py`, as the page
+does, where that extra is installed. It imports the core readers (`view.py`, `view_menu.py`,
 `view_todo.py`, `view_jobs.py`, `view_app.py`) from the workspace's `System/tools`, else from the folder beside the extra,
 else from the clone's template, as `status.py` finds them.
 
@@ -34,7 +35,8 @@ Every message has a string `type`.
    `{"type":"inputs","sessions":{"/abs/folder":"idle"|"working"},"launchers":["finder","cmux"],"drive":false,"warning":{"on":false,"why":[]}}`.
    `sessions` is the waiting sessions from the app's once-a-minute watch, as `{resolved folder: state}`, or `null` for no
    cmux extra. `launchers` is the keys of the apps that will work on this Mac, in the order the page offers them. `drive` says
-   the desk can act here. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot.
+   the desk can act here. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
+   uses it only when it cannot judge for itself.
    A field that is present replaces the value the helper holds; a field that is absent keeps it. Before the first `inputs`
    the helper holds `sessions` null, `launchers` empty, `drive` false and `warning` null. A field of the wrong shape is
    refused with the error `bad-input` naming the field, and the other fields still apply. A change gives the menu document
@@ -69,14 +71,15 @@ again at the next trigger.
 |---|---|---|
 | `menu` | The menu bar icon's document: `api`, `trouble`, `launchers`, `intake`, `zones`; each record with the fields of `view_menu.FIELDS` | `view.menu_reader().menu(root, sessions, launchers, drive, warning)` |
 | `todo` | The Todo tab's document: `api`, `today`, `zones`; each record with the fields of `view_todo.FIELDS` | `view_todo.tab(root, today)`, `today` from the helper's clock |
-| `jobs` | `{"api":1,"files":[[name,size,mtime]...],"beats":[BEAT...],"locks":{"<job>":LOCK}}`: the jobs folder's files, the heartbeats and the lock of each job, as `view_jobs` reads them | `view.jobs_reader()` |
+| `jobs` | `{"api":1,"files":[[name,size,mtime]...],"beats":[BEAT...],"locks":{"<job>":LOCK},"warning":WARNING}`: the jobs folder's files, the heartbeats and the lock of each job, as `view_jobs` reads them, and the Status warning by `view_status.verdict` (`null` when it could not be judged) | `view.jobs_reader()`, `view.status_reader()` |
 | `check` | `{"api":1,"kept":null}` or `{"api":1,"kept":{"workspace":"...","at":...,"result":{...}}}`: the check's kept result as written | `view.app_reader().kept_check(System/generated/status.check.json)` |
 
-What `trouble` in `menu` says is the app's `warning`, passed as an argument. The helper does not judge a job as late or
-critical: that stays with the reader of the rows, and the `jobs` and `check` documents hold the facts the app judges it
-from.
+What `trouble` in `menu` says is the core's verdict (`view_status.verdict`): a job is critical, the kept check found errors
+or failed, or the assistant refused a call today. The helper reads the jobs folder, this Mac's launchd agents folder and the
+check's kept result for it, and sends it as the field `warning` of the `jobs` document, so the page and the app use one rule.
+The `warning` the app passes in `inputs` is used only when the verdict cannot be read.
 
-The facts the app passes in, never read by the helper: `sessions`, `launchers`, `drive` and `warning`.
+The facts the app passes in, never read by the helper: `sessions`, `launchers` and `drive`.
 
 ## Ordering: the rule the app applies
 
@@ -95,8 +98,8 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 | Fact | Source | Reads |
 |---|---|---|
 | Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo` |
-| The check's kept result | `System/generated/status.check.json`, watched by that name | `check` |
-| Jobs, their runs | The jobs folder, outside the workspace | `jobs` |
+| The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu` |
+| Jobs, their runs | The jobs folder, outside the workspace | `jobs`, `menu` |
 | Waiting sessions, launchers, desk, warning | `inputs` from the app | `menu` |
 | What is late | Midnight, by the helper's own timer in local time | everything, sent if changed |
 | The Mac woke | `wake` from the app | everything, always sent |
@@ -271,7 +274,7 @@ class Readers:
             except BaseException:
                 sys.modules.pop("garrick_view_live", None)
                 continue
-            if all(hasattr(mod, n) for n in ("menu_reader", "jobs_reader", "app_reader", "_todo")):
+            if all(hasattr(mod, n) for n in ("menu_reader", "jobs_reader", "app_reader", "status_reader", "_todo")):
                 self.view = mod
                 break
         if self.view is None:
@@ -280,6 +283,7 @@ class Readers:
         self.todo = self.view._todo()
         self.jobs = self.view.jobs_reader()
         self.app = self.view.app_reader()
+        self.status = self.view.status_reader()
 
 
 class Inputs:
@@ -337,13 +341,43 @@ class Builder:
 
     def __init__(self, ws: Path, jobs: Path, readers: Readers, inputs: Inputs, clock: Clock):
         self.ws, self.jobs, self.readers, self.inputs, self.clock = ws, jobs, readers, inputs, clock
+        self._holder = False
 
     def build(self, name: str) -> dict:
         return getattr(self, "_" + name)()
 
+    def holder(self):
+        """The jobs extra's own lock rule (`job.holder`), where the extra is installed, as the page loads it: a run whose job.py
+        lives holds its lock whatever the time on it says. None where it is not there or does not load."""
+        if self._holder is False:
+            self._holder = None
+            here = Path(__file__).resolve().parent
+            for folder in (self.ws / "System" / "jobs", here.parent / "jobs"):
+                if (folder / "agent.py").is_file():
+                    sys.path.insert(0, str(folder))
+                    try:
+                        import job  # noqa: F401
+                        self._holder = getattr(job, "holder", None)
+                    except Exception:
+                        self._holder = None
+                    break
+        return self._holder
+
+    def verdict(self) -> Optional[dict]:
+        """The Status warning, by the core's one rule (`view_status.verdict`), read from the jobs folder, this Mac's launchd agents
+        folder and the check's kept result; None when it cannot be read."""
+        agents = Path.home() / "Library" / "LaunchAgents"
+        try:
+            return self.readers.status.verdict(self.ws, self.jobs, self.clock.now(), agents, self.holder())
+        except Exception:
+            say("could not judge the jobs: %s" % traceback.format_exc())
+            return None
+
     def _menu(self) -> dict:
         i = self.inputs
-        return self.readers.menu.menu(self.ws, sessions=i.sessions, launchers=i.launchers, drive=i.drive, warning=i.warning)
+        warning = self.verdict()
+        return self.readers.menu.menu(self.ws, sessions=i.sessions, launchers=i.launchers, drive=i.drive,
+                                      warning=warning if warning is not None else i.warning)
 
     def _todo(self) -> dict:
         return self.readers.todo.tab(self.ws, today=self.clock.today())
@@ -362,7 +396,7 @@ class Builder:
             pass
         beats = self.readers.jobs.heartbeats(folder)
         locks = {b["name"]: self.readers.jobs.lock(folder / (str(b["name"]) + ".lock")) for b in beats}
-        return {"api": 1, "files": files, "beats": beats, "locks": locks}
+        return {"api": 1, "files": files, "beats": beats, "locks": locks, "warning": self.verdict()}
 
     def _check(self) -> dict:
         return {"api": 1, "kept": self.readers.app.kept_check(self.ws.joinpath(*CHECK_NAME))}
@@ -395,7 +429,7 @@ class Classifier:
         p = Path(os.path.realpath(path)) if not os.path.isabs(path) else Path(path)
         try:
             rel_jobs = p.relative_to(self.jobs)
-            return {"jobs"} if rel_jobs is not None else set()
+            return {"jobs", "menu"} if rel_jobs is not None else set()
         except ValueError:
             pass
         try:
@@ -405,7 +439,7 @@ class Classifier:
         if not rel or rel[0] not in WATCHED or ignored(rel):
             return set()
         if rel == CHECK_NAME:
-            return {"check"}
+            return {"check", "menu"}
         return {"menu", "todo"}
 
 

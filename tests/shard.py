@@ -287,6 +287,13 @@ for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_ru
 for _key in ("extras/status/live.py", "install.py", "update.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_packaging"]
 
+# client-0880 (C1, #650): the one rule for a late job and the Status warning, held to the page's own answer.
+for _key in ("template/System/tools/view_status.py", "tests/test_view_status.py", "template/System/tools/view.py",
+             "template/System/tools/view_menu.py", "extras/status/status.py", "extras/status/live.py", "tests/test_view_rest.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_status"]
+for _key in ("template/System/tools/view_status.py", "template/System/tools/view_jobs.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_rest", "test_status", "test_status_more", "test_contract_menu", "test_live", "test_live_crash"]
+
 # core-0880 (B3): the tests that build the page get a fake cmux, so none reaches an installed one.
 TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_fake_cmux", "test_agents_working", "test_context_card", "test_contract_menu", "test_effort",

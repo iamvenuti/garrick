@@ -3331,6 +3331,18 @@ def jobs_reader():
         return None
 
 
+def status_reader():
+    """view_status.py, the core's one rule for which job is late or failed and for the Status warning (#650), through view.py;
+    None while the workspace has no copy of it (a half-finished update: the jobs card is then empty)."""
+    try:
+        return view_reader(None, "status_reader").status_reader()
+    except FileNotFoundError:
+        return None
+    except Exception as e:
+        say_once("status", e)
+        return None
+
+
 def app_reader():
     """view_app.py, the core's reader of the files the App keeps under System/ and of the check's kept result (#650), through
     view.py; None while the workspace has no copy of it (a half-finished update: the page then says it needs updating)."""
@@ -3363,32 +3375,8 @@ PERIODS = (("Month", "yearly", dt.timedelta(days=367)), ("Day", "monthly", dt.ti
 
 
 def when(p: dict) -> Tuple[str, Optional[dt.timedelta]]:
-    """A launchd job's schedule in words, and how long before a missing run is
-    late: the shortest wait any of its calendar entries allows."""
-    if "StartInterval" in p:
-        secs = _int(p, "StartInterval")
-        if not secs or secs <= 0:
-            return "schedule not read", None
-        m = secs // 60
-        return ("every %d min" % m if m < 120 else "every %d h" % (m // 60)), dt.timedelta(seconds=3 * secs)
-    cal = p.get("StartCalendarInterval")
-    cal = [c for c in (cal if isinstance(cal, list) else [cal]) if isinstance(c, dict)]
-    if not cal:
-        return "no schedule in its plist", None
-    days = "Sun Mon Tue Wed Thu Fri Sat".split()
-    words, kinds, late = [], [], None
-    for c in cal:
-        kind, wait = next(((k, w) for key, k, w in PERIODS if key in c), ("every minute", dt.timedelta(minutes=3)))
-        hour, minute = _int(c, "Hour"), _int(c, "Minute") or 0
-        clock = "%02d:%02d" % (hour, minute) if hour is not None else "at :%02d" % minute
-        day, weekday, month = _int(c, "Day"), _int(c, "Weekday"), _int(c, "Month")
-        lead = ("%d %s " % (day or 1, MONTHS[(month - 1) % 12]) if month else "day %d, " % day if day
-                else days[weekday % 7] + " " if weekday is not None else "")
-        words.append(lead + clock)
-        kinds.append(kind)
-        late = wait if late is None else min(late, wait)
-    prefix = kinds[0] + " " if len(set(kinds)) == 1 else ""
-    return prefix + ", ".join(words), late
+    """A launchd job's schedule in words, and how long before a missing run is late (view_status.schedule, #650)."""
+    return status_reader().schedule(p)
 
 
 # The label prefixes of the plists Garrick ships: `garrick.`, which every one
@@ -3435,15 +3423,10 @@ def launchd_jobs(folder: Optional[Path] = None) -> Dict[str, dict]:
     over. Elsewhere than macOS there are none, and schedules are unknown.
     The core reads the plists (view_jobs.agents, #650); what the schedule says in words and how long
     before a run is late are this page's."""
-    mod = jobs_reader()
-    if mod is None:
+    mod = status_reader()
+    if mod is None or jobs_reader() is None:
         return {}
-    out: Dict[str, dict] = {}
-    for name, a in mod.agents(folder or launch_agents()).items():
-        words, late = when(a["timing"])
-        out[name] = {"schedule": words, "late": late, "agent": a["agent"], "env": a["env"], "plist": Path(a["plist"]),
-                     "label": a["label"], "about": a["about"]}
-    return out
+    return {name: dict(e, plist=Path(e["plist"])) for name, e in mod.launchd(folder or launch_agents()).items()}
 
 
 def history(folder: Path, name: str, now: dt.datetime,
@@ -3549,84 +3532,33 @@ def jobs(folder: Path, now: dt.datetime, sched: Optional[Dict[str, dict]] = None
     name is one row under its new name, with the older runs in its strip
     (superseded())."""
     sched = launchd_jobs() if sched is None else sched
-    earlier, hidden = superseded(folder, sched) if folder.is_dir() else ({}, set())
-    beats: Dict[str, Tuple[dict, Optional[dt.datetime]]] = {}
-    for found in (jobs_reader().heartbeats(folder) if jobs_reader() is not None else []):
-        hb, name = found["heartbeat"], found["name"]
-        when = None
-        try:
-            when = dt.datetime.strptime(str(hb.get("finished"))[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S")
-        except ValueError:
-            pass
-        beats[name] = (hb, when)
-    for new, olds in earlier.items():             # the newest heartbeat of a renamed job, under its new name
-        got = ([beats[new]] if new in beats else []) + [beats[o] for o, cut in olds if o in beats and o in hidden]
-        if got:
-            beats[new] = max(got, key=lambda b: b[1] or dt.datetime.min)
+    mod = status_reader()
+    if mod is None or jobs_reader() is None:
+        return []                              # not there yet: the page says it needs updating
+    holder = getattr(sys.modules.get("job"), "holder", None)
     out = []
-    for name, (hb, when) in sorted(beats.items()):
-        if name in hidden:
-            continue
-        olds = tuple(earlier.get(name, ()))
-        code = int(hb.get("exit", -1)) if str(hb.get("exit", "")).lstrip("-").isdigit() else -1
-        env = sched[name].get("env", {}) if name in sched else {}
-        # job.py says itself whether the exit was fine (`ok`, `quiet`); an older
-        # heartbeat leaves it to the codes and the plist's GARRICK_QUIET_EXITS.
-        quiet = set(quiet_exits(env)) | ({code} if hb.get("quiet") is True or (hb.get("ok") is True and code not in OK_EXITS) else set())
-        words, limit = (sched[name]["schedule"], sched[name]["late"]) if name in sched else ("started by a session", None)
-        try:
-            idle = int(hb.get("idle_days") or 0)
-        except (TypeError, ValueError):
-            idle = 0
-        if when and limit and now - when > limit:
-            state, status = "critical", "late: last ran %s" % age(when, now)
-        elif code not in OK_EXITS and code not in quiet:
-            reason = hb.get("reason") if isinstance(hb.get("reason"), str) and hb.get("reason") else EXIT.get(code, "failed")
-            state, status = "critical", "exit %d: %s" % (code, reason)
-        elif (hb["idle"] is True) if isinstance(hb.get("idle"), bool) else (idle and idle >= idle_limit(env)):
-            state, status = "warning", "idle %s" % counted(idle, "day")
-        elif code in OK_EXITS and hb.get("agent") is True and isinstance(hb.get("reason"), str) and hb["reason"]:
-            state, status = "warning", hb["reason"]               # exit 0, but the assistant was refused a tool (#567)
-        elif code in quiet and code not in OK_EXITS:
-            state, status = "good", "ok, exit %d is quiet" % code
-        elif hb.get("no_call") is True:
-            state, status = "good", "ok, called no assistant"   # fine when there was nothing to do
-        else:
-            state, status = "good", "ok"
-        running = lock_held(folder / (name + ".lock"), now)
-        steps = hb["steps"] if isinstance(hb.get("steps"), list) else None
-        unrun = [x for x in steps or [] if isinstance(x, dict) and str(x.get("skipped") or "").startswith("not executable")]
-        if unrun and state == "good":             # the job is fine, but a step of yours never runs (#276)
-            state, status = "warning", "%s skipped: %s" % (unrun[0].get("step"), unrun[0]["skipped"])
-        live = steps_now(folder, name) if running else None
-        if live is not None:                      # the nightly building this page mid-run says what failed so far
-            steps = live
-            if failed_steps(live):
-                state, status = "critical", "%s failed in the run under way" % failed_steps(live)
-        say, tip = job_say(state, status, code)
-        out.append({"name": name, "when": when, "seconds": hb.get("seconds"), "state": state, "status": status,
-                    "say": say, "tip": tip,
-                    "title": job_title(name, hb, env), "code": code, "since": failing_since(hb, when),
-                    "reason": hb["reason"] if isinstance(hb.get("title"), str) and isinstance(hb.get("reason"), str) else "",
-                    "schedule": words, "runs": history(folder, name, now, olds), "log": job_log(folder, name, olds),
-                    "quiet": tuple(sorted(quiet)), "running": running,
-                    "idle": state == "warning" and status.startswith("idle"), "steps": steps,
-                    **plist_facts(sched.get(name), name)})
-    beaten = {j["name"] for j in out}
-    for name, plist in sched.items():
-        if name not in beaten:
-            olds = tuple(earlier.get(name, ()))
-            running = lock_held(folder / (name + ".lock"), now)
-            live = steps_now(folder, name) if running else None
-            state, status = ("critical", "%s failed in the run under way" % failed_steps(live)) if failed_steps(live) \
-                else ("none", "not run yet")
+    for r in mod.judged(folder, now, {n: dict(e, plist=str(e["plist"])) for n, e in sched.items()}, holder):
+        name, hb, when, olds, state, status = r["name"], r["hb"], r["when"], r["olds"], r["state"], r["status"]
+        if not r["heartbeat"]:
+            plist = sched[name]
             out.append({"name": name, "when": None, "seconds": None, "state": state, "status": status,
                         "say": status, "tip": "",
                         "title": job_title(name, {}, plist.get("env", {})), "code": None, "since": None, "reason": "",
                         "schedule": plist["schedule"], "runs": history(folder, name, now, olds),
                         "log": job_log(folder, name, olds),
-                        "quiet": quiet_exits(plist.get("env", {})), "running": running,
-                        "idle": False, "steps": live, **plist_facts(plist, name)})
+                        "quiet": r["quiet"], "running": r["running"],
+                        "idle": False, "steps": r["steps"], **plist_facts(plist, name)})
+            continue
+        code, env = r["code"], sched[name].get("env", {}) if name in sched else {}
+        say, tip = job_say(state, status, code)
+        out.append({"name": name, "when": when, "seconds": hb.get("seconds"), "state": state, "status": status,
+                    "say": say, "tip": tip,
+                    "title": job_title(name, hb, env), "code": code, "since": failing_since(hb, when),
+                    "reason": hb["reason"] if isinstance(hb.get("title"), str) and isinstance(hb.get("reason"), str) else "",
+                    "schedule": r["words"], "runs": history(folder, name, now, olds), "log": job_log(folder, name, olds),
+                    "quiet": r["quiet"], "running": r["running"],
+                    "idle": state == "warning" and status.startswith("idle"), "steps": r["steps"],
+                    **plist_facts(sched.get(name), name)})
     return sorted(out, key=lambda j: j["name"].casefold())
 
 
@@ -8886,7 +8818,9 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     # in step as the zone changes): the first one shown is Work when there is one, else the first.
     late_by = {z["zone"]: z["late"] for z in lists}
     late = late_by.get("Work" if "Work" in late_by else next(iter(late_by), ""), 0)
-    trouble = any(j["state"] == "critical" for j in J) or bool(C and (C.get("errors") or (C.get("failed") and not C.get("pending")))) or bool(L and L["refused_today"])
+    rule = status_reader()          # the one rule the page and the app's menu share (view_status.warning, #650)
+    trouble = (bool(rule.warning(J, C, rule.refused_today(folder, now))["on"]) if rule is not None
+               else bool(C and (C.get("errors") or (C.get("failed") and not C.get("pending")))) or bool(L and L["refused_today"]))
     # At most one badge on a tab, and it is a number (#560): none on the Overview, the late actions on Todo, the things that need
     # attention on Status (critical when one failed), and on Context the open questions of the one place chosen (CONTEXT_JS).
     tabs = ('<div class="tabs" role="tablist"><button type="button" role="tab" data-tab="overview">Overview</button>%s'

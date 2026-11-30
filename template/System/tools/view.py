@@ -1074,6 +1074,12 @@ def menu_reader():
     return _sibling("view_menu.py", "garrick_view_menu")
 
 
+def status_reader():
+    """The one rule for which scheduled job is late or failed and whether the Status tab carries its red dot (`view_status`). Not
+    part of `build()`: the jobs folder and the launchd agents folder are this Mac's."""
+    return _sibling("view_status.py", "garrick_view_status")
+
+
 def main(argv=None) -> int:
     import argparse
     import json

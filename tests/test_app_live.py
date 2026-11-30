@@ -78,6 +78,14 @@ class TheSource(unittest.TestCase):
         self.assertIn("Date().timeIntervalSince(helper.lastStart) >= liveNudgeGap", LIVE_SWIFT)
         self.assertIn("liveNudge()", between(app_source.read(APP), "func menuOpened()", "func fill("))
 
+    def test_a_line_from_the_helper_past_sixteen_mebibytes_is_dropped_and_never_held(self):
+        self.assertIn("let liveMaxLine = 16 * 1024 * 1024", LIVE_SWIFT)
+        take = between(LIVE_SWIFT, "func liveTake(", "func liveHandle(")
+        self.assertIn("rest.firstIndex(of: 10)", take)                 # only the new chunk is searched
+        self.assertNotIn("helper.pending.firstIndex", take)
+        self.assertIn("helper.pending.count > liveMaxLine { helper.pending = Data(); helper.dropping = true }", take)
+        self.assertIn("helper.pending.count + head.count > liveMaxLine", take)
+
     def test_a_fatal_error_ends_the_tries_and_sends_the_app_back_to_the_pages_rows(self):
         out = between(LIVE_SWIFT, 'case "error":', "default:")
         self.assertIn("helper.fatal = code", out)
@@ -96,7 +104,7 @@ class TheSource(unittest.TestCase):
     def test_a_late_callback_of_an_earlier_start_is_dropped_and_a_cut_short_line_is_too(self):
         self.assertIn("guard token == helper.token else { return }", between(LIVE_SWIFT, "func liveTake(", "func liveHandle("))
         self.assertIn("guard token == helper.token else { return }", between(LIVE_SWIFT, "func liveEnded(", "func liveSchedule("))
-        self.assertIn("while let end = helper.pending.firstIndex(of: 10)", LIVE_SWIFT)      # only whole lines: the rest waits, and a kill drops it
+        self.assertIn("guard let end = rest.firstIndex(of: 10) else", LIVE_SWIFT)      # only whole lines: the rest waits, and a kill drops it
         self.assertIn("helper.pending = Data()", between(LIVE_SWIFT, "func liveEnded(", "func liveSchedule("))
 
     def test_what_it_keeps_is_in_the_apps_own_defaults_and_nothing_is_written_to_the_workspace(self):

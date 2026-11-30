@@ -21,6 +21,9 @@ let cmuxLibrary = builder.deletingLastPathComponent().deletingLastPathComponent(
 
 let liveProtocol = 1
 
+// The longest line the app reads from the helper: a longer one is dropped, never held.
+let liveMaxLine = 16 * 1024 * 1024
+
 // A helper that ends is started again at most once a minute, three times; then the app waits for Refresh or the next launch.
 // Opening the menu may start it sooner, never twice within liveNudgeGap seconds, and it counts as one of the three.
 let liveRetryGap: TimeInterval = 60
@@ -132,6 +135,7 @@ final class LiveHelper {
 	var input: FileHandle?
 	var token = 0                         // which start a callback belongs to: a late one from an earlier start is dropped
 	var pending = Data()                  // the last line, read in part
+	var dropping = false                  // a line past liveMaxLine is being dropped up to its line feed
 	var identity: String?                 // the current start's, from its hello
 	var held: [String: Int] = [:]         // the generation applied for each document
 	var docs: [String: [String: Any]] = [:]    // the last documents applied, and those kept from the last launch
@@ -201,6 +205,7 @@ extension StatusApp {
 			DispatchQueue.main.async { self?.liveEnded(token: mine) }
 		}
 		helper.pending = Data()
+		helper.dropping = false
 		helper.lastStart = Date()
 		helper.started = true
 		helper.started0 += 1
@@ -226,11 +231,24 @@ extension StatusApp {
 	// What the helper's output holds: whole lines only. A last line with no line feed is a message a kill cut short, and is dropped.
 	func liveTake(_ chunk: Data, token: Int) {
 		guard token == helper.token else { return }
-		helper.pending.append(chunk)
-		while let end = helper.pending.firstIndex(of: 10) {
-			let line = helper.pending.subdata(in: helper.pending.startIndex..<end)
-			helper.pending.removeSubrange(helper.pending.startIndex...end)
-			if let message = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] { liveHandle(message) }
+		var rest = chunk
+		while !rest.isEmpty {
+			// Only the new chunk is searched for the line feed, and a line past liveMaxLine is dropped whole, the rest of it with it.
+			guard let end = rest.firstIndex(of: 10) else {
+				if !helper.dropping {
+					helper.pending.append(rest)
+					if helper.pending.count > liveMaxLine { helper.pending = Data(); helper.dropping = true }
+				}
+				return
+			}
+			let head = rest.subdata(in: rest.startIndex..<end)
+			rest = rest.subdata(in: rest.index(after: end)..<rest.endIndex)
+			let tooLong = helper.dropping || helper.pending.count + head.count > liveMaxLine
+			var line = helper.pending
+			line.append(head)
+			helper.pending = Data()
+			helper.dropping = false
+			if !tooLong, let message = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] { liveHandle(message) }
 		}
 	}
 

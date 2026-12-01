@@ -43,6 +43,9 @@ extension StatusApp {
 		return nil
 	}
 
+	// A page is loading: it has not yet said it reads what the app keeps of what is in flight (AppActions.swift).
+	func webView(_ webView: WKWebView, didCommit nav: WKNavigation!) { workActions.pageLoading() }
+
 	// A crashed or reclaimed web process leaves a blank view; read the file again.
 	func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
 }

@@ -1,5 +1,6 @@
 Garrick.swift
 GarrickShared.swift
+AppActions.swift
 AppAsk.swift
 AppAskSupport.swift
 AppAskTranscript.swift

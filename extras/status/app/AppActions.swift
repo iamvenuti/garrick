@@ -26,6 +26,10 @@ final class AppActions {
 	var toastSeconds = 4.0, whySeconds = 10.0, lostSeconds = 960.0, pollSeconds = 3.0, unknownSeconds = 60.0, batchSeconds = 2.0
 	var zoned: [String] = [], ticks = ["todo-done", "todo-undo"]
 	let sentFor = 180.0
+	// What the app holds for a page is capped: 500 ticks waiting, 200 entries, 100 zoned verbs, 10 tick verbs. A request past
+	// a cap is refused with a word, as a busy zone is, and never dropped in silence.
+	let maxQueue = 500, maxEntries = 200, maxZonedVerbs = 100, maxTickVerbs = 10
+	var publishScheduled = false
 
 	var entries: [WorkJSON] = []         // q, op, say, t0 (ms), lines, why, shown, phase, out, done, fade
 	var queue: [WorkJSON] = []           // id, q (verb, zone, file, key), t (ms), w (the line's words)
@@ -49,7 +53,8 @@ final class AppActions {
 		if let act = m["act"] as? WorkJSON { return self.act(act, say: m["say"] as? String ?? "Working…", lines: m["lines"] as? [String]) }
 		if let tick = m["tick"] as? WorkJSON { return self.tick(tick, words: m["w"] as? String ?? "") }
 		if let op = m["drop"] as? String {
-			entries.removeAll { ($0["op"] as? String) == op }
+			// A card that has ended is the page's to dismiss; an entry that runs is the app's, and holds its zone.
+			entries.removeAll { ($0["op"] as? String) == op && $0["out"] != nil }
 			return publish()
 		}
 		if m["hover"] != nil || m["left"] != nil {
@@ -63,11 +68,23 @@ final class AppActions {
 	}
 
 	func hello(_ h: WorkJSON) {
-		func number(_ key: String, _ fallback: Double) -> Double { (h[key] as? NSNumber)?.doubleValue ?? fallback }
-		toastSeconds = number("toast", toastSeconds); whySeconds = number("why", whySeconds); lostSeconds = number("lost", lostSeconds)
-		pollSeconds = number("poll", pollSeconds); unknownSeconds = number("unknown", unknownSeconds); batchSeconds = number("batch", batchSeconds)
-		zoned = h["zoned"] as? [String] ?? zoned
-		ticks = h["ticks"] as? [String] ?? ticks
+		// The page's numbers are taken only when finite, and kept in a range: toast 0.5 to 60 seconds, why 1 to 3600, lost 5 to 86400,
+		// poll 1 to 300, unknown 5 to 3600, batch 0.5 to 60. A number outside it is brought to the nearest end; one that is not a
+		// finite number leaves the value as it was.
+		func number(_ key: String, _ fallback: Double, _ low: Double, _ high: Double) -> Double {
+			guard let n = (h[key] as? NSNumber)?.doubleValue, n.isFinite else { return fallback }
+			return min(max(n, low), high)
+		}
+		toastSeconds = number("toast", toastSeconds, 0.5, 60); whySeconds = number("why", whySeconds, 1, 3600)
+		lostSeconds = number("lost", lostSeconds, 5, 86400); pollSeconds = number("poll", pollSeconds, 1, 300)
+		unknownSeconds = number("unknown", unknownSeconds, 5, 3600); batchSeconds = number("batch", batchSeconds, 0.5, 60)
+		// At most 100 zoned verbs and 10 tick verbs are taken, each of 1 to 40 characters: the page names a few.
+		func names(_ key: String, _ most: Int, _ fallback: [String]) -> [String] {
+			guard let given = h[key] as? [String] else { return fallback }
+			return Array(given.filter { !$0.isEmpty && $0.count <= 40 }.prefix(most))
+		}
+		zoned = names("zoned", maxZonedVerbs, zoned)
+		ticks = names("ticks", maxTickVerbs, ticks)
 		active = true
 		durable = nil                      // a page that loads asks the record again
 		hovered = ""
@@ -87,18 +104,30 @@ final class AppActions {
 		entries.first { $0["out"] == nil && ($0["q"] as? WorkJSON)?["zone"] as? String == zone }
 	}
 
+	func isOperationId(_ op: String) -> Bool {
+		op.utf8.count == 16 && op.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }
+	}
+
 	func mint() -> String { (0..<16).map { _ in String(format: "%x", Int.random(in: 0..<16)) }.joined() }
 
 	func act(_ given: WorkJSON, say: String, lines: [String]?) {
-		guard isZoned(given), let zone = given["zone"] as? String else { app?.act(given); return }
+		guard isZoned(given), let zone = given["zone"] as? String else { send(given); return }
 		if let busy = running(zone) {
 			// The page checks this first; two clicks inside one round trip meet here.
 			note("\(zone) is still busy: \(busy["say"] as? String ?? "")")
 			return publish()
 		}
+		if entries.count >= maxEntries {
+			note("Too many actions are running. Wait for some to finish, then try again.")
+			return publish()
+		}
 		var q = given
+		// The page proposes an id; the app takes it only when it is 16 lowercase hex characters and neither held nor shown before.
 		var op = q["op"] as? String ?? ""
-		if op.isEmpty { op = mint(); q["op"] = op }
+		if !isOperationId(op) || entries.contains(where: { ($0["op"] as? String) == op }) || seen.contains(op) {
+			op = mint()
+			q["op"] = op
+		}
 		acks = Array((acks + [op]).suffix(40))
 		var entry: WorkJSON = ["q": q, "op": op, "say": say, "t0": now]
 		if let lines { entry["lines"] = lines }
@@ -119,6 +148,16 @@ final class AppActions {
 	func tick(_ t: WorkJSON, words: String) {
 		guard let verb = t["v"] as? String, ticks.contains(verb), let zone = t["z"] as? String, let key = t["k"] as? String else { return }
 		let file = t["f"] as? String
+		let known = queue.contains { item in
+			let q = item["q"] as? WorkJSON
+			return q?["zone"] as? String == zone && q?["file"] as? String == file && q?["key"] as? String == key
+		}
+		if !known && queue.count >= maxQueue {
+			// The line was drawn as clicked by the page: it is put back, and the refusal is said.
+			note("Too many ticks are waiting. Wait until they are saved, then tick again.")
+			back(["verb": verb, "zone": zone, "keys": [key]])
+			return publishSoon()
+		}
 		let was = queue.firstIndex { item in
 			let q = item["q"] as? WorkJSON
 			return q?["zone"] as? String == zone && q?["file"] as? String == file && q?["key"] as? String == key
@@ -132,7 +171,7 @@ final class AppActions {
 			if let file { q["file"] = file }
 			queue.append(["id": queueCount, "q": q, "t": now, "w": words])
 		}
-		publish()
+		publishSoon()
 		ensureTimer()
 	}
 
@@ -186,7 +225,7 @@ final class AppActions {
 	}
 
 	func took(_ ms: Double) -> String {
-		let s = max(0, Int((ms / 1000).rounded()))
+		let s = ms.isFinite ? Int(min(max(ms / 1000, 0), 1e9).rounded()) : 0
 		return s < 60 ? "\(s) s" : "\(s / 60) min" + (s % 60 > 0 ? " \(s % 60) s" : "")
 	}
 
@@ -256,8 +295,19 @@ final class AppActions {
 		guard active, durable != false else { return }
 		let t = now
 		if !first && (t - asked < pollSeconds * 1000 - 200 || !entries.contains(where: { $0["out"] == nil })) { return }
+		if readsOutstanding >= 3 { return }
 		asked = t
+		readsOutstanding += 1
 		send(["verb": "operations"])
+	}
+
+	// A reply to a request named operations is the record's answer only while a read the app sent is waiting for one.
+	var readsOutstanding = 0
+
+	func takeRead() -> Bool {
+		if readsOutstanding <= 0 { return false }
+		readsOutstanding -= 1
+		return true
 	}
 
 	// The reply to that read, which never reaches the page.
@@ -345,8 +395,13 @@ final class AppActions {
 		var flags = Reply()
 		guard active, isZoned(q), let verb = q["verb"] as? String, let zone = q["zone"] as? String else { return flags }
 		let qop = q["op"] as? String ?? ""
-		var i = entries.firstIndex { $0["out"] == nil && !qop.isEmpty && ($0["op"] as? String) == qop }
-		if i == nil && !qop.hasPrefix("ask-"), let r = running(zone), let op = r["op"] as? String {
+		// An entry is found by its id, its verb and its zone. A request with no id (one the app itself sent for a menu) finds the
+		// running entry of its zone; a request with an id that no running entry holds finds none, so a late or repeated reply
+		// for an entry that has ended never settles the next one.
+		var i = entries.firstIndex { e in
+			e["out"] == nil && !qop.isEmpty && (e["op"] as? String) == qop && ((e["q"] as? WorkJSON)?["zone"] as? String) == zone
+		}
+		if i == nil && qop.isEmpty, let r = running(zone), let op = r["op"] as? String {
 			i = entries.firstIndex { ($0["op"] as? String) == op }
 		}
 		guard let at = i, let eq = entries[at]["q"] as? WorkJSON, eq["verb"] as? String == verb else { return flags }
@@ -416,10 +471,23 @@ final class AppActions {
 		        "toast": ["n": toastCount, "say": toastText] as WorkJSON, "backs": backs]
 	}
 
+	// One snapshot for a run of messages: the ticks of a batch come in a burst, and the page has drawn them itself.
+	func publishSoon() {
+		if publishScheduled { return }
+		publishScheduled = true
+		DispatchQueue.main.async { [weak self] in
+			self?.publishScheduled = false
+			self?.publish()
+		}
+	}
+
 	func publish() {
 		guard active, let app else { return }
 		generation += 1
-		guard let data = try? JSONSerialization.data(withJSONObject: snapshot()), let text = String(data: data, encoding: .utf8) else { return }
+		let state = snapshot()
+		// A value JSON cannot carry would raise, not throw: it is checked first, and the snapshot is skipped.
+		guard JSONSerialization.isValidJSONObject(state), let data = try? JSONSerialization.data(withJSONObject: state),
+		      let text = String(data: data, encoding: .utf8) else { return }
 		app.web.evaluateJavaScript("window.GarrickWorkSet&&window.GarrickWorkSet(\(text))")
 	}
 
@@ -432,6 +500,10 @@ final class AppActions {
 			t.invalidate()
 			timer = nil
 		}
+	}
+
+	func numbers() -> WorkJSON {
+		["toast": toastSeconds, "why": whySeconds, "lost": lostSeconds, "poll": pollSeconds, "unknown": unknownSeconds, "batch": batchSeconds]
 	}
 
 	// What --drive's `work` says: the state, for the cases to read.

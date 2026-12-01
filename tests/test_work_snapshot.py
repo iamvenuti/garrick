@@ -21,7 +21,7 @@ HARNESS = textwrap.dedent(r"""
     const vm = require("vm");
     let [js, steps, flag, rowsIn, builtAt] = JSON.parse(process.argv[1]);
     const store = {}, posted = [], chained = [], flags = [], toasts = [], painted = [];
-    let clock = 1000000;
+    let clock = 1000000, interval = null;
     const rows = rowsIn.map((r) => { const cls = new Set(["trow"]);
       const tick = { label: "Mark done: " + r.text, getAttribute() { return this.label; }, setAttribute(k, v) { this.label = v; } };
       return { dataset: { z: r.z, f: "Todo.md", k: r.k }, classList: { contains: (c) => cls.has(c),
@@ -36,7 +36,7 @@ HARNESS = textwrap.dedent(r"""
       querySelectorAll: (sel) => (sel === ".trow" ? rows : []) };
     const ctx = { JSON, String, Math, document, Date: { now: () => clock, parse: (s) => Date_parse(s) },
       sessionStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
-      setInterval: () => 1, clearInterval() {}, setTimeout: () => 0, clearTimeout() {} };
+      setInterval: (f) => { interval = f; return 1; }, clearInterval() { interval = null; }, setTimeout: () => 0, clearTimeout() {} };
     function Date_parse(s) { return s === "" ? NaN : Number(s); }
     ctx.window = ctx;
     ctx.webkit = { messageHandlers: { garrick: { postMessage: (m) => posted.push(m) } } };
@@ -55,6 +55,7 @@ HARNESS = textwrap.dedent(r"""
       if (what === "tick") r = ctx.window.GarrickTick(a);
       if (what === "reply") { ctx.window.GarrickWorkFlags = c || null; ctx.window.GarrickActed(a, b); }
       if (what === "busy") r = ctx.window.GarrickBusy(a);
+      if (what === "clock" && interval) interval();
       if (what === "dismiss") box.listeners.click({ target: { closest: () => ({ dataset: { wx: String(a) } }) } });
       out.push({ r, box: box.hidden ? "" : box.innerHTML, hold: style ? style.textContent : "", posted: posted.slice(), chained: chained.slice(),
                  toasts: toasts.slice(), opacity: toast.style.opacity, store: Object.keys(store), painted: painted.slice() });
@@ -119,6 +120,14 @@ class TestTheSnapshotPage(unittest.TestCase):
                    ("snap", 2, {"gen": 2, "w": [], "ack": [op]}), ("busy", 2, "Work")])
         self.assertEqual("Parking Birch Entry…", out[2]["r"])               # the app has not heard of it yet: still running
         self.assertEqual("", out[4]["r"])                                   # acknowledged and settled: gone
+
+    def test_a_request_the_app_refused_is_dropped_by_the_clock_with_no_snapshot(self):
+        """C2: the app never acknowledged it, and no later snapshot comes: the card does not stay as Working."""
+        out = run([("act", 0, PARK, "Parking Birch Entry…"), ("clock", 2), ("busy", 2, "Work"), ("clock", 6), ("busy", 6, "Work")])
+        self.assertIn("Parking Birch Entry…", out[1]["box"])
+        self.assertEqual("Parking Birch Entry…", out[2]["r"])
+        self.assertEqual("", out[3]["box"])
+        self.assertEqual("", out[4]["r"])
 
     def test_a_tick_goes_to_the_app_with_its_words_and_nothing_is_stored(self):
         out = run([("tick", 0, {"verb": "todo-done", "zone": "Work", "file": "Todo.md", "key": "0000000000000001"})])

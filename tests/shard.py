@@ -197,6 +197,8 @@ for _key in ("extras/status/status.py", "extras/status/app/AppActions.swift", "e
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_work_snapshot"]
 for _key in ("extras/status/app/AppActions.swift", "tests/test_work_snapshot.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+for _key in ("extras/status/app/AppActions.swift", "tests/test_app_actions.py", "tests/app_actions_harness/Stub.swift", "tests/app_actions_harness/main.swift"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions"]
 # gates-0880: the snapshot of the app's menu and panel, and the window's least width.
 for _key in ("tools/app_snapshot.py", "tools/app_check.py", "tests/test_app_snapshot.py", "extras/status/app/AppSnapshot.swift",
              "extras/status/app/AppDrive.swift", "extras/status/app/StatusApp.swift"):

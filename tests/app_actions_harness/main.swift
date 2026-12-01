@@ -86,6 +86,26 @@ case "invalid_snapshot":
 	workActions.message(["act": ["verb": "todo-done", "zone": "Z", "op": A, "when": Date()], "say": "Working…"])
 	workActions.publish()
 	say(["scripts": app.web.scripts.count])
+case "many_ticks":
+	// 4000 ticks: the queue is capped, the ones past it are refused with a word, and the snapshots stay few.
+	hello()
+	let started = Date()
+	for i in 0..<4000 {
+		workActions.message(["tick": ["v": "todo-done", "z": "Z", "f": "Todo.md", "k": String(format: "%016x", i)], "w": "Line \(i)"])
+	}
+	RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+	let s = workActions.summary()
+	let last = app.web.scripts.last ?? ""
+	say(["queued": s["queued"]!, "scripts": app.web.scripts.count, "bytes": last.utf8.count, "toasts": s["toasts"]!,
+	     "seconds": Date().timeIntervalSince(started)])
+case "many_acts":
+	hello()
+	for i in 0..<300 { act("Z\(i)", String(format: "%016x", i + 1)) }
+	let s = workActions.summary()
+	say(["entries": s["entries"]!, "sent": app.sent.filter { ($0["verb"] as? String) != "operations" }.count, "toasts": s["toasts"]!])
+case "long_lists":
+	hello(["zoned": (0..<5000).map { "verb\($0)" } + ["todo-done"], "ticks": (0..<5000).map { "tick\($0)" }])
+	say(["zoned": workActions.zoned.count, "ticks": workActions.ticks.count])
 default:
 	say(["error": "unknown scenario"])
 }

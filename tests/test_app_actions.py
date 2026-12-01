@@ -91,6 +91,26 @@ class TestAppActions(unittest.TestCase):
         r = self.run_scenario("invalid_snapshot")
         self.assertGreaterEqual(r["scripts"], 0)
 
+    def test_4000_ticks_finish_fast_with_a_bounded_snapshot(self):
+        """X2: the queue is capped at 500, a tick past it is refused with a word, and a batch of messages makes few snapshots."""
+        r = self.run_scenario("many_ticks")
+        self.assertEqual(500, r["queued"], r)
+        self.assertLessEqual(r["scripts"], 5, r)
+        self.assertLess(r["bytes"], 120000, r)
+        self.assertLess(r["seconds"], 5, r)
+        self.assertGreater(r["toasts"], 0)                                  # the refusal is said, never silent
+
+    def test_actions_are_capped_and_a_refused_one_is_said(self):
+        r = self.run_scenario("many_acts")
+        self.assertEqual(200, r["entries"], r)
+        self.assertEqual(200, r["sent"], r)
+        self.assertGreater(r["toasts"], 0)
+
+    def test_the_lists_a_page_gives_are_capped(self):
+        r = self.run_scenario("long_lists")
+        self.assertLessEqual(r["zoned"], 100, r)
+        self.assertLessEqual(r["ticks"], 10, r)
+
 
 if __name__ == "__main__":
     unittest.main()

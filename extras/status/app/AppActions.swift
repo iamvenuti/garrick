@@ -26,6 +26,10 @@ final class AppActions {
 	var toastSeconds = 4.0, whySeconds = 10.0, lostSeconds = 960.0, pollSeconds = 3.0, unknownSeconds = 60.0, batchSeconds = 2.0
 	var zoned: [String] = [], ticks = ["todo-done", "todo-undo"]
 	let sentFor = 180.0
+	// What the app holds for a page is capped: 500 ticks waiting, 200 entries, 100 zoned verbs, 10 tick verbs. A request past
+	// a cap is refused with a word, as a busy zone is, and never dropped in silence.
+	let maxQueue = 500, maxEntries = 200, maxZonedVerbs = 100, maxTickVerbs = 10
+	var publishScheduled = false
 
 	var entries: [WorkJSON] = []         // q, op, say, t0 (ms), lines, why, shown, phase, out, done, fade
 	var queue: [WorkJSON] = []           // id, q (verb, zone, file, key), t (ms), w (the line's words)
@@ -74,8 +78,13 @@ final class AppActions {
 		toastSeconds = number("toast", toastSeconds, 0.5, 60); whySeconds = number("why", whySeconds, 1, 3600)
 		lostSeconds = number("lost", lostSeconds, 5, 86400); pollSeconds = number("poll", pollSeconds, 1, 300)
 		unknownSeconds = number("unknown", unknownSeconds, 5, 3600); batchSeconds = number("batch", batchSeconds, 0.5, 60)
-		zoned = h["zoned"] as? [String] ?? zoned
-		ticks = h["ticks"] as? [String] ?? ticks
+		// At most 100 zoned verbs and 10 tick verbs are taken, each of 1 to 40 characters: the page names a few.
+		func names(_ key: String, _ most: Int, _ fallback: [String]) -> [String] {
+			guard let given = h[key] as? [String] else { return fallback }
+			return Array(given.filter { !$0.isEmpty && $0.count <= 40 }.prefix(most))
+		}
+		zoned = names("zoned", maxZonedVerbs, zoned)
+		ticks = names("ticks", maxTickVerbs, ticks)
 		active = true
 		durable = nil                      // a page that loads asks the record again
 		hovered = ""
@@ -108,6 +117,10 @@ final class AppActions {
 			note("\(zone) is still busy: \(busy["say"] as? String ?? "")")
 			return publish()
 		}
+		if entries.count >= maxEntries {
+			note("Too many actions are running. Wait for some to finish, then try again.")
+			return publish()
+		}
 		var q = given
 		// The page proposes an id; the app takes it only when it is 16 lowercase hex characters and neither held nor shown before.
 		var op = q["op"] as? String ?? ""
@@ -135,6 +148,16 @@ final class AppActions {
 	func tick(_ t: WorkJSON, words: String) {
 		guard let verb = t["v"] as? String, ticks.contains(verb), let zone = t["z"] as? String, let key = t["k"] as? String else { return }
 		let file = t["f"] as? String
+		let known = queue.contains { item in
+			let q = item["q"] as? WorkJSON
+			return q?["zone"] as? String == zone && q?["file"] as? String == file && q?["key"] as? String == key
+		}
+		if !known && queue.count >= maxQueue {
+			// The line was drawn as clicked by the page: it is put back, and the refusal is said.
+			note("Too many ticks are waiting. Wait until they are saved, then tick again.")
+			back(["verb": verb, "zone": zone, "keys": [key]])
+			return publishSoon()
+		}
 		let was = queue.firstIndex { item in
 			let q = item["q"] as? WorkJSON
 			return q?["zone"] as? String == zone && q?["file"] as? String == file && q?["key"] as? String == key
@@ -148,7 +171,7 @@ final class AppActions {
 			if let file { q["file"] = file }
 			queue.append(["id": queueCount, "q": q, "t": now, "w": words])
 		}
-		publish()
+		publishSoon()
 		ensureTimer()
 	}
 
@@ -435,6 +458,16 @@ final class AppActions {
 		}
 		return ["gen": generation, "w": entries, "ack": acks, "q": waiting, "sent": Array(sent.values),
 		        "toast": ["n": toastCount, "say": toastText] as WorkJSON, "backs": backs]
+	}
+
+	// One snapshot for a run of messages: the ticks of a batch come in a burst, and the page has drawn them itself.
+	func publishSoon() {
+		if publishScheduled { return }
+		publishScheduled = true
+		DispatchQueue.main.async { [weak self] in
+			self?.publishScheduled = false
+			self?.publish()
+		}
 	}
 
 	func publish() {

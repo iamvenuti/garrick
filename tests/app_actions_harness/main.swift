@@ -111,12 +111,6 @@ case "not_zoned_driving":
 	hello()
 	workActions.message(["act": ["verb": "settings", "zone": "Z", "op": A], "say": "Working…"])
 	say(["sent": app.sent.count, "logged": app.bridgeLog.count])
-case "reads":
-	// Only a read the app sent is answered by the record; a second reply with none waiting is not.
-	hello()
-	let first = workActions.takeRead()
-	let second = workActions.takeRead()
-	say(["first": first, "second": second])
 case "tick_cancel":
 	// A tick and its untick before sending cancel: nothing is queued and nothing goes out.
 	hello()

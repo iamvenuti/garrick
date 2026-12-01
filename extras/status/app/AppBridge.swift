@@ -210,8 +210,8 @@ extension StatusApp {
 			if said["unavailable"] as? Bool == true { return openInbox(visible) }
 		}
 		if request["verb"] as? String == "session-url" { openNewSession(request, said) }
-		// The record's answer to the app's own read goes to its owner of what is in flight, and nowhere else.
-		if workActions.active && request["verb"] as? String == "operations" { return workActions.heard(said) }
+		// The record's answer to the app's own read, and only while one is waiting, goes to its owner of what is in flight.
+		if workActions.active && request["verb"] as? String == "operations" && toasting && workActions.takeRead() { return workActions.heard(said) }
 		// The reply settles the entry it belongs to, once; the page is told what it must still do with it.
 		let settled = workActions.replied(request, said)
 		if toasting && !reading(request) {

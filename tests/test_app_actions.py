@@ -111,6 +111,23 @@ class TestAppActions(unittest.TestCase):
         self.assertLessEqual(r["zoned"], 100, r)
         self.assertLessEqual(r["ticks"], 10, r)
 
+    def test_a_request_that_is_not_a_zoned_one_leaves_through_send(self):
+        """X3: under --drive without --worklive it is only logged."""
+        r = self.run_scenario("not_zoned_driving", "--driving")
+        self.assertEqual(0, r["sent"], r)
+        self.assertGreaterEqual(r["logged"], 1, r)
+        r = self.run_scenario("not_zoned_driving")                          # outside --drive it is sent, as the page's own act was
+        self.assertEqual(1, r["sent"] - 1, r)                               # the one read of the record, and the request
+
+    def test_a_reply_is_the_records_answer_only_while_the_apps_own_read_waits(self):
+        """X5."""
+        r = self.run_scenario("reads")
+        self.assertEqual({"first": True, "second": False}, r)
+
+    def test_the_bridge_asks_before_it_hands_an_operations_reply_over(self):
+        text = (ROOT / "extras" / "status" / "app" / "AppBridge.swift").read_text(encoding="utf-8")
+        self.assertRegex(text, r'verb"\] as\? String == "operations" && toasting && workActions\.takeRead\(\)')
+
 
 if __name__ == "__main__":
     unittest.main()

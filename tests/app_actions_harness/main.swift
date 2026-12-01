@@ -106,6 +106,17 @@ case "many_acts":
 case "long_lists":
 	hello(["zoned": (0..<5000).map { "verb\($0)" } + ["todo-done"], "ticks": (0..<5000).map { "tick\($0)" }])
 	say(["zoned": workActions.zoned.count, "ticks": workActions.ticks.count])
+case "not_zoned_driving":
+	// Under --drive without --worklive nothing leaves for page_action.py, a request that is not a zoned one included.
+	hello()
+	workActions.message(["act": ["verb": "settings", "zone": "Z", "op": A], "say": "Working…"])
+	say(["sent": app.sent.count, "logged": app.bridgeLog.count])
+case "reads":
+	// Only a read the app sent is answered by the record; a second reply with none waiting is not.
+	hello()
+	let first = workActions.takeRead()
+	let second = workActions.takeRead()
+	say(["first": first, "second": second])
 default:
 	say(["error": "unknown scenario"])
 }

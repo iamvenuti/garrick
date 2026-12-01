@@ -111,7 +111,7 @@ final class AppActions {
 	func mint() -> String { (0..<16).map { _ in String(format: "%x", Int.random(in: 0..<16)) }.joined() }
 
 	func act(_ given: WorkJSON, say: String, lines: [String]?) {
-		guard isZoned(given), let zone = given["zone"] as? String else { app?.act(given); return }
+		guard isZoned(given), let zone = given["zone"] as? String else { send(given); return }
 		if let busy = running(zone) {
 			// The page checks this first; two clicks inside one round trip meet here.
 			note("\(zone) is still busy: \(busy["say"] as? String ?? "")")
@@ -295,8 +295,19 @@ final class AppActions {
 		guard active, durable != false else { return }
 		let t = now
 		if !first && (t - asked < pollSeconds * 1000 - 200 || !entries.contains(where: { $0["out"] == nil })) { return }
+		if readsOutstanding >= 3 { return }
 		asked = t
+		readsOutstanding += 1
 		send(["verb": "operations"])
+	}
+
+	// A reply to a request named operations is the record's answer only while a read the app sent is waiting for one.
+	var readsOutstanding = 0
+
+	func takeRead() -> Bool {
+		if readsOutstanding <= 0 { return false }
+		readsOutstanding -= 1
+		return true
 	}
 
 	// The reply to that read, which never reaches the page.

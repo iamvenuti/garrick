@@ -458,6 +458,33 @@ class TestTheFormsOfALink(unittest.TestCase):
             new, count = self.rewrite(line)
             self.assertEqual((line, 0), (new, count))
 
+    def test_a_name_with_a_tag_or_an_entity_in_it_is_never_written_into_a_label(self):
+        for dest in ("%3Cimg%20src%3Dx%3E.md", "a%3Eb.md", "Tom%20%26%20Jo.md"):
+            self.assertEqual(("Open %s now" % self.URI, 0), self.rewrite("Open %s now" % self.URI, dest))
+            self.assertEqual(("Open <%s> now" % self.URI, 0), self.rewrite("Open <%s> now" % self.URI, dest))
+
+    def test_a_space_after_the_bracket_still_leaves_a_destination_alone(self):
+        for line in ("[a]( %s extra)" % self.URI, "[a](  <%s" % self.URI):
+            self.assertEqual((line, 0), self.rewrite(line))
+
+    def test_an_address_after_an_unclosed_tag_on_its_line_stays(self):
+        line = "<div data-x=1 %s>" % self.URI
+        self.assertEqual((line, 0), self.rewrite(line))
+        self.assertEqual(("<b>bold</b> [X](X.md)", 1), self.rewrite("<b>bold</b> %s" % self.URI))      # a closed tag is no tag
+        self.assertEqual(("See [X](X.md)", 1), self.rewrite("See <%s>" % self.URI))
+
+    def test_a_reference_definition_keeps_its_line_ending_and_trailing_spaces(self):
+        self.assertEqual(("[1]: X.md   \r", 1), self.rewrite("[1]: %s   \r" % self.URI))
+        self.assertEqual(('[1]: X.md "t" \r', 1), self.rewrite('[1]: %s "t" \r' % self.URI))
+        self.assertEqual(("[1]: X.md\r", 1), self.rewrite("[1]: %s\r" % self.URI))
+
+    def test_a_line_in_the_frontmatter_is_left(self):
+        text = "---\nsource: %s\nzone: Work\n---\n\nBody %s\n" % (self.URI, self.URI)
+        for n in (1, 2, 3, 4):
+            self.assertIsNone(nurture.obsidian_line(text, n), n)
+        self.assertEqual("Body %s" % self.URI, nurture.obsidian_line(text, 6))
+        self.assertEqual("A %s" % self.URI, nurture.obsidian_line("---\nA %s\n" % self.URI, 2))      # a rule, not a block: no closing line
+
     def test_a_line_in_a_code_block_made_by_indent_is_not_a_line_to_rewrite(self):
         text = "Para\n\n    code %s\n\n- item\n    - [a](%s)\n" % (self.URI, self.URI)
         self.assertIsNone(nurture.obsidian_line(text, 3))

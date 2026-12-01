@@ -1045,7 +1045,13 @@ def case_a_restart_in_the_middle_shows_the_end_once(d, fx, base):
             assert "Parked Birch." in d2.js("document.getElementById('work').textContent"), "the end is not shown"
             assert d2.ask("work")["busy"] == []
             d2.wait(lambda: d2.ask("work")["entries"] == 0, 20, "the card to fade")
-            settle_page(d2, fx, base, "again")                              # a page loaded later does not show it again
+            # The relaunched app may ask for a build of its own a few seconds after it starts (the read helper finds the page differs from
+            # what it read, AppLive.liveAskBuild), and a build is numbered by the clock, far past base + 1000: a page numbered from `base`
+            # would be older than the page on show and rightly not loaded. So the build is waited out, and the page this case publishes
+            # is numbered past whatever the file holds.
+            d2.event(lambda m: "rebuilt" in m, 10)
+            wait_for_builds(fx)
+            settle_page(d2, fx, base, "again", generation_of(fx.page.read_text(encoding="utf-8")) + 1000)    # a page loaded later does not show it again
             d2.wait(lambda: d2.js(MARK) == "again", 30, "the page")
             time.sleep(BATCH + 2)
             w = d2.ask("work")

@@ -954,9 +954,10 @@ def parent_fix(ctx: Ctx, item: Item) -> Optional[dict]:
 # project's Sources/ and Deliverables/ are never written (check.held_note).
 OBSIDIAN_LINE = re.compile(r"^line (\d+) writes an obsidian:// link")
 OBSIDIAN_MD = re.compile(r'\[([^\[\]\n]*)\]\(\s*<?(obsidian://[^()\s<>]*)>?(\s+"[^"\n]*")?\s*\)')
-OBSIDIAN_REF = re.compile(r'^(\s{0,3}\[[^\[\]\n]+\]:\s*)<?(obsidian://[^\s<>]*)>?(\s+"[^"\n]*")?\s*$')
+OBSIDIAN_REF = re.compile(r'^(\s{0,3}\[[^\[\]\n]+\]:\s*)<?(obsidian://[^\s<>]*)>?(\s+"[^"\n]*")?(\s*)$')
 OBSIDIAN_BARE = re.compile(r"<?(obsidian://[^\s)\]>\"'`]+)>?")
-INSIDE_MARKUP = re.compile(r"""(\]\(<?|=\s*["']?|^\s{0,3}\[[^\[\]\n]*\]:\s*<?)$""")      # after `](`, `="`, `=` or `[ref]: `
+INSIDE_MARKUP = re.compile(r"""(\]\(\s*<?|=\s*["']?|^\s{0,3}\[[^\[\]\n]*\]:\s*<?)$""")      # after `](`, `="`, `=` or `[ref]: `
+OPEN_TAG = re.compile(r"<[A-Za-z/][^<>]*$")                     # a tag that is not closed yet on its line
 SENTENCE_END = re.compile(r"[,.;:!?]+$")
 CODE_SPAN = re.compile(r"(`[^`\n]*`)")
 
@@ -1029,7 +1030,7 @@ def rewrite_obsidian(line: str, to: Callable[[str], Optional[str]]) -> Tuple[str
     ref = OBSIDIAN_REF.match(line)
     if ref:
         dest = to(ref.group(2))
-        return (ref.group(1) + dest + (ref.group(3) or ""), 1) if dest is not None else (line, 0)
+        return (ref.group(1) + dest + (ref.group(3) or "") + ref.group(4), 1) if dest is not None else (line, 0)
 
     def md(m):
         nonlocal count
@@ -1041,7 +1042,8 @@ def rewrite_obsidian(line: str, to: Callable[[str], Optional[str]]) -> Tuple[str
 
     def bare(m):
         nonlocal count
-        if INSIDE_MARKUP.search(m.string[:m.start()]):
+        before = m.string[:m.start()]
+        if INSIDE_MARKUP.search(before) or OPEN_TAG.search(before):
             return m.group(0)
         address, trail = m.group(1), ""
         if not (m.group(0).startswith("<") and m.group(0).endswith(">")):
@@ -1054,7 +1056,7 @@ def rewrite_obsidian(line: str, to: Callable[[str], Optional[str]]) -> Tuple[str
         if dest is None:
             return m.group(0)
         name = Path(urllib.parse.unquote(dest.split("#", 1)[0])).stem
-        if any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in name):
+        if any(unicodedata.category(c) in ("Cc", "Zl", "Zp") or c in "<>&" for c in name):
             return m.group(0)
         count += 1
         return "[%s](%s)%s" % (name.replace("[", "(").replace("]", ")"), dest, trail)
@@ -1076,6 +1078,10 @@ def obsidian_line(text: str, number: int) -> Optional[str]:
                 return None
     if fence or number > len(lines):
         return None
+    if lines and lines[0].strip() == "---":
+        closing = next((n for n, x in enumerate(lines[1:], 2) if x.strip() == "---"), 0)
+        if closing and number <= closing:
+            return None            # a value in the frontmatter: the block is data, and a link in it would not read
     line = lines[number - 1]
     if re.match(r"^( {4,}|\t)", line) and not re.match(r"^\s*([-*+]|\d+[.)])\s", line):
         return None                # a code block made by indenting is text, as a fenced one is
@@ -1822,8 +1828,11 @@ def read_nofollow(root: Path, path: Path) -> str:
     """The text of the plain file at `path`, read as `open_nofollow` opens it."""
     fd = open_nofollow(root, path, os.O_RDONLY)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
             raise Held("the note is not a plain file")
+        if info.st_nlink != 1:
+            raise Held("the note is a hard link: another name holds the same file")
         with os.fdopen(fd, "rb", closefd=False) as f:
             return f.read().decode("utf-8")
     except UnicodeDecodeError:
@@ -1837,8 +1846,11 @@ def write_nofollow(root: Path, path: Path, expect: Optional[str], text: str) -> 
     held. With `expect`, the file must still hold exactly that text, else Held: the note changed since it was read."""
     fd = open_nofollow(root, path, os.O_RDWR)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
             raise Held("the note is not a plain file")
+        if info.st_nlink != 1:
+            raise Held("the note is a hard link: another name holds the same file")
         with os.fdopen(fd, "r+b", closefd=False) as f:
             before = f.read()
             if expect is not None and before != expect.encode("utf-8"):

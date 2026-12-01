@@ -3024,16 +3024,26 @@ class TestLinkOffer(Case):
         self.assertIn("nurture the context", r.stdout)
         self.assertEqual(before, [f.read_bytes() for f in self.live()])
         self.assertEqual(self.kept_before, [f.read_bytes() for f in self.kept])
-        self.assertEqual({"obsidian-links": "no terminal"}, self.offers())
+        self.assertEqual({}, self.offers())                                     # nobody was asked, so the offer is not used up (C1)
 
-    def test_it_is_never_asked_again_once_answered(self):
+    def test_an_update_with_no_terminal_asks_again_at_the_next_one(self):
         self.run_update()
         self.as_if_older("System/tools/scaffold.py", "# older again\n")
-        r = self.run_update("--rewrite-links")
+        r = self.run_update()
+        self.assertIn("lines in your notes write a link that opens Obsidian", r.stdout)
+        self.assertEqual({}, self.offers())
+        self.as_if_older("System/tools/scaffold.py", "# older once more\n")
+        r = self.run_update("--rewrite-links")                                  # someone says yes
+        self.assertIn("Rewrote", r.stdout)
+        self.assertEqual({"obsidian-links": "yes"}, self.offers())
+
+    def test_it_is_never_asked_again_once_answered(self):
+        self.run_update("--rewrite-links")
+        self.as_if_older("System/tools/scaffold.py", "# older again\n")
+        r = self.run_update()
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertNotIn("opens Obsidian", r.stdout)
-        self.assertIn("obsidian://", self.live()[0].read_text())              # a yes now changes nothing: the question is closed
-        self.assertEqual({"obsidian-links": "no terminal"}, self.offers())
+        self.assertEqual({"obsidian-links": "yes"}, self.offers())
 
     def test_a_yes_rewrites_what_leads_to_a_file_and_never_a_record_or_an_archive(self):
         r = self.run_update("--rewrite-links")

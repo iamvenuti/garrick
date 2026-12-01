@@ -3094,9 +3094,9 @@ def record_link_offer(root, answer):
 
 def link_offer(root, result, answers, tty, as_json=False):
     """Once, after this release is installed: how many lines of the notes write a link that opens Obsidian, whatever app
-    the user chose, and a yes to write the ones that lead to a file as links to it (nurture's fix, the same one). A no,
-    or nobody to ask, changes no note and says nurture can do it later. The answer is kept in the version stamp and the
-    question is never asked again; a run for a program (--json) asks nothing and keeps nothing. Returns (lines, data)."""
+    the user chose, and a yes to write the ones that lead to a file as links to it (nurture's fix, the same one). A no
+    changes no note and says nurture can do it later. Nobody to ask is no answer: nothing is kept and the next update
+    asks. An answer is kept in the version stamp and the question is never asked again; a run for a program (--json) asks nothing and keeps nothing. Returns (lines, data)."""
     if not (result["stamped"] or any(result["done"].values())):
         return [], None                               # nothing was installed: no release came with this run
     if LINK_OFFER in (install.lib().read_version(root).get("offers") or {}):
@@ -3129,7 +3129,9 @@ def link_offer(root, result, answers, tty, as_json=False):
         answer = "yes"
     else:
         lines.append("Nothing was changed. To rewrite them later, say \"nurture the context\" in a session.")
-        answer = "no" if tty else "no terminal"
+        if not tty:
+            return lines, dict(data, answer="no terminal")        # nobody was asked: the offer waits for an update someone watches
+        answer = "no"
     why = record_link_offer(root, answer)
     if why:
         lines.append("The answer could not be kept (%s), so the question may come again." % why)

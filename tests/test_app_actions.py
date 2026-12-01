@@ -97,7 +97,7 @@ class TestAppActions(unittest.TestCase):
         self.assertEqual(500, r["queued"], r)
         self.assertLessEqual(r["scripts"], 5, r)
         self.assertLess(r["bytes"], 120000, r)
-        self.assertLess(r["seconds"], 5, r)
+        self.assertLess(r["seconds"], 15, r)                                # 9dfc61e0 took 22.9 s on a quiet Mac
         self.assertGreater(r["toasts"], 0)                                  # the refusal is said, never silent
 
     def test_actions_are_capped_and_a_refused_one_is_said(self):

@@ -928,8 +928,9 @@ def case_the_update_from_the_last_release_keeps_the_saved_choices(d, fx, base):
     old_app = old.build_app(work / "old-app")
     d1 = Drive(old_app, old, work / "old.log")
     try:
+        zone = next((z["z"] for z in [m["menu"] for m in d1.bridge() if "menu" in m][-1]["data"]["zones"] if z["p"]), "Example")
         d1.js("localStorage.setItem('garrick-launchers',JSON.stringify({note:true,finder:false,cmux:true}));"
-              "localStorage.setItem('garrick-default','cmux');0")
+              "localStorage.setItem('garrick-default','cmux');localStorage.setItem('garrick-graph-place',%s);0" % json.dumps(zone))
         assert "finder" in d1.js("document.body.dataset.launchers"), "the release's page lists no Finder to switch off"
     finally:
         d1.close()

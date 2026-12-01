@@ -388,6 +388,81 @@ class TestNoRewriteAcrossAZone(Links):
             self.assertIn(self.rel(page) + ":", left)
 
 
+class TestTheFormsOfALink(unittest.TestCase):
+    """C2, C3, X3, X4 (0.88.0's review): the text of a link is rewritten only where it stands as a plain link; a form
+    that would turn into broken Markdown, or a line the name would split, stays as the user wrote it."""
+
+    URI = "obsidian://open?vault=v&file=f"
+
+    def rewrite(self, line, dest="X.md", ok=lambda uri: True):
+        return nurture.rewrite_obsidian(line, lambda uri: dest if ok(uri) else None)
+
+    def test_a_link_with_a_title_keeps_its_title(self):
+        self.assertEqual(('[a](X.md "title")', 1), self.rewrite('[a](%s "title")' % self.URI))
+
+    def test_a_link_in_angle_brackets_is_written_plain(self):
+        self.assertEqual(("[a](X.md)", 1), self.rewrite("[a](<%s>)" % self.URI))
+
+    def test_a_reference_definition_gets_the_destination_alone(self):
+        self.assertEqual(("[1]: X.md", 1), self.rewrite("[1]: %s" % self.URI))
+        self.assertEqual(('[1]: X.md "t"', 1), self.rewrite('[1]: <%s> "t"' % self.URI))
+
+    def test_a_bare_address_keeps_the_punctuation_after_it(self):
+        line = "Type %s, then go; or %s." % (self.URI, self.URI)
+        self.assertEqual(("Type [X](X.md), then go; or [X](X.md).", 2), self.rewrite(line))
+        only_the_bare = lambda uri: not uri[-1] in ",.;:!?"
+        self.assertEqual(("Type [X](X.md), then", 1), self.rewrite("Type %s, then" % self.URI, ok=only_the_bare))
+
+    def test_a_name_with_a_line_feed_or_another_control_character_is_never_written_into_a_label(self):
+        for dest in ("Evil%0A-%20injected.md", "Tab%09x.md", "Bell%07.md", "Esc%1Bx.md"):
+            self.assertEqual(("Open %s now" % self.URI, 0), self.rewrite("Open %s now" % self.URI, dest))
+
+    def test_an_address_inside_other_markup_stays(self):
+        for line in ('<a href="%s">call</a>' % self.URI, "<a href='%s'>call</a>" % self.URI, "[a](%s extra)" % self.URI):
+            new, count = self.rewrite(line)
+            self.assertEqual((line, 0), (new, count))
+
+    def test_a_line_in_a_code_block_made_by_indent_is_not_a_line_to_rewrite(self):
+        text = "Para\n\n    code %s\n\n- item\n    - [a](%s)\n" % (self.URI, self.URI)
+        self.assertIsNone(nurture.obsidian_line(text, 3))
+        self.assertIsNone(nurture.obsidian_line("Para\n\n\tcode %s\n" % self.URI, 3))
+        self.assertEqual("    - [a](%s)" % self.URI, nurture.obsidian_line(text, 6))     # a nested list item is a link
+
+
+class TestWhatALinkLeadsTo(Links):
+    """X2, X5 (0.88.0's review): only the address itself leads a link to a file, and the file is a note."""
+
+    def put(self, name, text):
+        note = write(self.acme / name, text)
+        for repo in (self.work,):
+            git(repo, "add", "-A")
+            git(repo, "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "-m", "more")
+        return note
+
+    def test_a_wikilink_inside_an_address_does_not_lead_the_link_anywhere(self):
+        line = "A: [x](obsidian://open?file=Nope[[Pricing]])\n"
+        note = self.put("Wiki.md", line)
+        _, out = self.run_tool("links", "--yes")
+        self.assertEqual(line, note.read_text())
+        self.assertIn(self.rel(note) + ":1", out["left"])
+
+    def test_a_file_that_is_not_a_note_is_never_the_destination(self):
+        run = write(self.acme / "Threads" / "Pricing" / "run.command", "echo hi\n")
+        write(self.acme / "Threads" / "Pricing" / "sheet.pdf", "%PDF\n")
+        base = "obsidian://open?vault=Work&file=Acme%20Review%2FThreads%2FPricing%2F"
+        line = "E: [run](%srun.command) [sheet](%ssheet.pdf) [hub](%s)\n" % (base, base, HUB)
+        note = self.put("Run.md", line)
+        ws = check.discover(self.root)
+        ws.meeting_links = check.meeting_index(ws)
+        self.assertTrue(check.link_references(ws, note, base + "run.command", ws.meeting_links))     # the resolver does find it
+        _, out = self.run_tool("links", "--yes")
+        text = note.read_text()
+        self.assertIn(base + "run.command", text)
+        self.assertIn(base + "sheet.pdf", text)
+        self.assertIn("[hub](Acme%20Review.md)", text)                  # a note beside them is still written
+        self.assertIn(self.rel(note) + ":1", out["left"])
+
+
 class TestWallsStandWhereTheyDid(unittest.TestCase):
     def test_check_py_is_a_new_check_and_no_wall_rule(self):
         names = [f.__name__ for f in check.ALL_CHECKS]

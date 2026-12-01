@@ -140,6 +140,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.parse
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -952,8 +953,11 @@ def parent_fix(ctx: Ctx, item: Item) -> Optional[dict]:
 # or across a wall from the note is left as it is and reported: never guessed. A wiki's raw/, an archive/ folder and a
 # project's Sources/ and Deliverables/ are never written (check.held_note).
 OBSIDIAN_LINE = re.compile(r"^line (\d+) writes an obsidian:// link")
-OBSIDIAN_MD = re.compile(r"\[([^\[\]\n]*)\]\((obsidian://[^()\s<>]*)\)")
+OBSIDIAN_MD = re.compile(r'\[([^\[\]\n]*)\]\(\s*<?(obsidian://[^()\s<>]*)>?(\s+"[^"\n]*")?\s*\)')
+OBSIDIAN_REF = re.compile(r'^(\s{0,3}\[[^\[\]\n]+\]:\s*)<?(obsidian://[^\s<>]*)>?(\s+"[^"\n]*")?\s*$')
 OBSIDIAN_BARE = re.compile(r"<?(obsidian://[^\s)\]>\"'`]+)>?")
+INSIDE_MARKUP = re.compile(r"""(\]\(<?|=\s*["']?|^\s{0,3}\[[^\[\]\n]*\]:\s*<?)$""")      # after `](`, `="`, `=` or `[ref]: `
+SENTENCE_END = re.compile(r"[,.;:!?]+$")
 CODE_SPAN = re.compile(r"(`[^`\n]*`)")
 
 
@@ -993,13 +997,17 @@ def obsidian_dest(ctx: Ctx, path: Path, uri: str) -> Optional[str]:
     leads to no file, to more than one, to a file outside the workspace or across a wall from the note."""
     check, ws = link_world(ctx)
     try:
-        refs = check.link_references(ws, path, uri, ws.meeting_links)
+        if not check.URI_RE.fullmatch(uri):
+            return None            # an address that holds a bracket or a quote is no address the check reads whole
+        refs = [r for r in check.link_references(ws, path, uri, ws.meeting_links) if r[0].startswith("obsidian://")]
         hits = list(dict.fromkeys(h for _, found in refs for h in found))
         if len(refs) != 1 or len(hits) != 1:
             return None
         hit = hits[0]
-        if not hit.is_file() or hit.is_symlink() or ctx.root.resolve() not in hit.resolve().parents:
-            return None
+        if not hit.is_file() or hit.suffix.lower() != ".md" or hit.is_symlink() or ctx.root.resolve() not in hit.resolve().parents:
+            return None            # only a plain note: a link to a file that runs, or a picture, is left
+        if hit.resolve() != ctx.root.resolve() / hit.relative_to(ctx.root):
+            return None            # a folder on the way is a link
         if crosses_zone(ctx, path.relative_to(ctx.root).as_posix(), hit.relative_to(ctx.root).as_posix()):
             return None
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(uri).query)
@@ -1013,8 +1021,15 @@ def obsidian_dest(ctx: Ctx, path: Path, uri: str) -> Optional[str]:
 
 def rewrite_obsidian(line: str, to: Callable[[str], Optional[str]]) -> Tuple[str, int]:
     """`line` with each obsidian:// link `to` can lead to a file written as a Markdown link to it, code spans left
-    alone; and how many it rewrote. A bare or angle-bracketed address becomes `[name](destination)`."""
+    alone; and how many it rewrote. A link keeps its title, a reference definition gets the destination alone, and a
+    bare or angle-bracketed address becomes `[name](destination)`, with the sentence's punctuation after it kept. An
+    address that stands inside other markup (an HTML attribute, a destination that is no plain link) stays, and so
+    does one whose file name holds a control character or a line break, which no label can hold."""
     count = 0
+    ref = OBSIDIAN_REF.match(line)
+    if ref:
+        dest = to(ref.group(2))
+        return (ref.group(1) + dest + (ref.group(3) or ""), 1) if dest is not None else (line, 0)
 
     def md(m):
         nonlocal count
@@ -1022,16 +1037,27 @@ def rewrite_obsidian(line: str, to: Callable[[str], Optional[str]]) -> Tuple[str
         if dest is None:
             return m.group(0)
         count += 1
-        return "[%s](%s)" % (m.group(1), dest)
+        return "[%s](%s%s)" % (m.group(1), dest, m.group(3) or "")
 
     def bare(m):
         nonlocal count
-        dest = to(m.group(1))
+        if INSIDE_MARKUP.search(m.string[:m.start()]):
+            return m.group(0)
+        address, trail = m.group(1), ""
+        if not (m.group(0).startswith("<") and m.group(0).endswith(">")):
+            end = SENTENCE_END.search(address)
+            trail = end.group(0) if end else ""
+            address = address[:len(address) - len(trail)]
+        dest = to(address) if address else None
+        if dest is None and trail:
+            dest, trail = to(m.group(1)), ""
         if dest is None:
             return m.group(0)
-        count += 1
         name = Path(urllib.parse.unquote(dest.split("#", 1)[0])).stem
-        return "[%s](%s)" % (name.replace("[", "(").replace("]", ")"), dest)
+        if any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in name):
+            return m.group(0)
+        count += 1
+        return "[%s](%s)%s" % (name.replace("[", "(").replace("]", ")"), dest, trail)
 
     parts = CODE_SPAN.split(line)
     for n in range(0, len(parts), 2):
@@ -1048,7 +1074,12 @@ def obsidian_line(text: str, number: int) -> Optional[str]:
             fence = not fence
             if n == number:
                 return None
-    return None if fence or number > len(lines) else lines[number - 1]
+    if fence or number > len(lines):
+        return None
+    line = lines[number - 1]
+    if re.match(r"^( {4,}|\t)", line) and not re.match(r"^\s*([-*+]|\d+[.)])\s", line):
+        return None                # a code block made by indenting is text, as a fenced one is
+    return line
 
 
 def obsidian_fix(ctx: Ctx, item: Item, path: Path, number: int) -> Optional[dict]:

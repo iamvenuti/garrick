@@ -3468,7 +3468,8 @@ class TestApp(unittest.TestCase):
         import plistlib
         import subprocess
         script = (self.APP / "make-app.sh").read_text(encoding="utf-8")
-        writer = script[script.index("<<'PY'\n") + len("<<'PY'\n"):script.index("\nPY\n")]
+        start = script.index("<<'PY'\n", script.index('"$STATUS" "$WORK"')) + len("<<'PY'\n")   # the writer, not the SDK picker before it
+        writer = script[start:script.index("\nPY\n", start)]
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             (work / "Garrick.app" / "Contents").mkdir(parents=True)

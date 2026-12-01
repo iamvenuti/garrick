@@ -122,7 +122,7 @@ def variant(text: str, mark: str, generation=None) -> str:
 class Drive:
     """One scratch app, started with --drive, and the lines it answers."""
 
-    def __init__(self, app: Path, fx: Fixture, log: Path):
+    def __init__(self, app: Path, fx: Fixture, log: Path, live=False):
         refuse_unless_scratch(app)
         self.app = app
         self.fx = fx
@@ -130,7 +130,7 @@ class Drive:
         self.lines: "Queue[dict]" = Queue()
         self.events = []
         self.log = open(log, "w")
-        self.proc = subprocess.Popen([str(app / "Contents" / "MacOS" / "Garrick"), "--drive", str(fx.base)], env=fx.env,
+        self.proc = subprocess.Popen([str(app / "Contents" / "MacOS" / "Garrick"), "--drive", str(fx.base)] + (["--worklive"] if live else []), env=fx.env,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, cwd=str(fx.ws))
         threading.Thread(target=self._read, daemon=True).start()
         if not self._wait(lambda m: m.get("ready"), 60):
@@ -177,7 +177,7 @@ class Drive:
             self.proc.stdin.flush()
         except (BrokenPipeError, OSError):
             raise AssertionError("the app quit while the case ran (%s)" % self.log.name)
-        m = self._wait(lambda m: m.get("id") == n, 30)
+        m = self._wait(lambda m: m.get("id") == n, float(os.environ.get("APP_CHECK_ASK_SECONDS", "30")))      # a loaded Mac may need longer
         if m is None:
             raise Cannot("the app did not answer %s" % op)
         return m
@@ -469,14 +469,23 @@ def case_a_drag_holds_the_page(d, fx, base):
     d.wait(lambda: d.js(MARK) == "b", 8, "the newer page, once the drag ended")
 
 
-def case_ticks_waiting_hold_the_page(d, fx, base):
-    """A tick not yet sent holds the page; once it is sent the newer page loads."""
+def case_ticks_waiting_survive_a_build(d, fx, base):
+    """A tick not yet sent is the app's, not the page's: a newer page loads at once, draws the line as clicked, and the tick
+    is sent once, as it was clicked (0.89.0: the queue is held where what is in flight is held)."""
+    row = "document.querySelector('.trow')"
+    was = d.js("%s.classList.contains('done')" % row)
+    d.bridge(clear=True)
     d.js("document.querySelector('.trow .tick').click();0")
+    clicked = d.js("%s.classList.contains('done')" % row)
+    assert clicked != was, "the click did not change the line"
     before = d.loads()
     settle_page(d, fx, base, "b")
-    time.sleep(1.2)
-    assert d.loads() == before and d.js(MARK) == "", "the page loaded with a tick waiting"
-    d.wait(lambda: d.js(MARK) == "b", 30, "the newer page, once the tick was sent")
+    d.wait(lambda: d.js(MARK) == "b", 30, "the newer page: nothing the page holds is the tick's, so nothing holds it")
+    assert d.loads() == before + 1, "%d loads" % (d.loads() - before)
+    d.wait(lambda: d.js("%s.classList.contains('done')" % row) == clicked, 10, "the line drawn as clicked on the new page")
+    time.sleep(BATCH + 1.5)
+    acts = [m for m in d.bridge() if "act" in m and m["act"].get("verb") != "operations"]
+    assert len(acts) == 1 and acts[0]["act"]["verb"] in ("todo-done", "todo-undo"), "the tick went %d times: %r" % (len(acts), acts)
 
 
 def case_three_builds_make_one_load(d, fx, base):
@@ -959,6 +968,181 @@ def case_the_update_from_the_last_release_keeps_the_saved_choices(d, fx, base):
         d2.close()
 
 
+# What is in flight, as the app keeps it (0.89.0, AppActions.swift). These cases ask the scratch app to send what the page asks for, for real.
+WORK_OP = "dddddddddddddddd"
+PARK_ASK = "GarrickAct({verb:'park',zone:'Example',file:'Birch/Birch.md',op:'%s'},'Parking…')"
+PAGE_ZONED = ["park", "wake", "todo-done", "todo-undo", "todo-date", "todo-add"]
+
+
+def stand_in_with_record(fx: Fixture, reply: dict, ops: dict, sleep=0.0):
+    """A script in page_action.py's place: the record's read gets `ops`, every other request gets `reply` after `sleep` seconds."""
+    script = fx.ws / "System" / "status" / "page_action.py"
+    original = script.read_text(encoding="utf-8")
+    script.write_text("import json, sys, time\nq = json.loads(sys.stdin.read() or '{}')\n"
+                      "if q.get('verb') == 'operations':\n    print(json.dumps(%r))\nelse:\n    time.sleep(%r)\n    print(json.dumps(%r))\n"
+                      % (ops, sleep, reply), encoding="utf-8")
+    def restore():
+        # A request the app sent may still be starting (a loaded Mac takes long to start Python): the script stays until none is left.
+        end = time.time() + 90
+        while time.time() < end and subprocess.run(["pgrep", "-f", str(script)], capture_output=True).returncode == 0:
+            time.sleep(1)
+        script.write_text(original, encoding="utf-8")
+    return restore
+
+
+def silent_record():
+    return {"ok": True, "durable": False}
+
+
+def load_page_as(d, fx, base, mark, change, hello=True):
+    """The page, changed by `change`, published as a build that came after the one on show, and loaded."""
+    fx.later = getattr(fx, "later", 0) + 1
+    fx.put(variant(change(base), mark, generation_of(base) + 1000 * fx.later))
+    d.wait(lambda: d.js(MARK) == mark, 30, "the page called %s" % mark)
+    if hello:
+        d.wait(lambda: d.ask("work")["active"], 30, "the page to say it reads the snapshot")
+
+
+def case_a_reply_that_never_comes_ends_lost_and_the_zone_is_free(d, fx, base):
+    """A request with no reply is given up after the lost time: the zone is free, the end says so, nothing is sent again, and a late reply changes nothing."""
+    restore = stand_in_with_record(fx, {"ok": True, "outcome": "saved", "say": "Saved."}, silent_record(), sleep=18)
+    try:
+        load_page_as(d, fx, base, "lost", lambda t: re.sub(r"LOST=\d+,", "LOST=6,", t, count=1))
+        d.bridge(clear=True)
+        assert d.js(PARK_ASK % WORK_OP) is True
+        d.wait(lambda: d.js("GarrickBusy('Example')"), 10, "the zone to be busy")
+        d.wait(lambda: d.js("GarrickBusy('Example')") == "", 20, "the zone to be free again")
+        said = d.js("document.getElementById('work').textContent")
+        assert "No reply after" in said, "the page says: %r" % said
+        w = d.ask("work")
+        assert w["lost"] == 1 and w["busy"] == [], w
+        time.sleep(14)                                        # the late reply comes, and changes nothing
+        w = d.ask("work")
+        assert w["lost"] == 1 and w["busy"] == [] and w["open"] == 0, w
+        acts = [m for m in d.bridge() if "act" in m and m["act"].get("verb") != "operations"]
+        assert len(acts) == 1, "%d requests were sent: %r" % (len(acts), acts)
+    finally:
+        restore()
+
+
+def case_a_restart_in_the_middle_shows_the_end_once(d, fx, base):
+    """The app is quit while an action runs. The next one asks the record at launch, shows the end it finds once, and never again."""
+    restore = stand_in_with_record(fx, {"ok": True, "outcome": "saved", "say": "Saved."}, silent_record(), sleep=30)
+    try:
+        d.js(PARK_ASK % WORK_OP)
+        d.wait(lambda: d.ask("work")["busy"] == ["Example"], 10, "the action to run")
+        log = Path(d.log.name).with_suffix(".again.log")
+        d.close()
+        now = time.time()
+        record = {"ok": True, "durable": True, "verbs": PAGE_ZONED,
+                  "ops": [{"op": WORK_OP, "verb": "park", "zone": "Example", "state": "completed", "outcome": "saved", "say": "Parked Birch.",
+                           "label": "Parking…", "at": now - 20, "done": now - 2}]}
+        restore()
+        restore = stand_in_with_record(fx, {"ok": True, "outcome": "saved", "say": "Saved."}, record)
+        d2 = Drive(d.app, fx, log, live=True)
+        try:
+            d2.wait(lambda: WORK_OP in d2.ask("work")["seen"], 20, "the record to be read at launch")
+            assert "Parked Birch." in d2.js("document.getElementById('work').textContent"), "the end is not shown"
+            assert d2.ask("work")["busy"] == []
+            d2.wait(lambda: d2.ask("work")["entries"] == 0, 20, "the card to fade")
+            settle_page(d2, fx, base, "again")                              # a page loaded later does not show it again
+            d2.wait(lambda: d2.js(MARK) == "again", 30, "the page")
+            time.sleep(BATCH + 2)
+            w = d2.ask("work")
+            assert w["entries"] == 0 and w["seen"].count(WORK_OP) == 1, w
+            assert d2.js("document.getElementById('work').textContent") == "", "the end was shown twice"
+        finally:
+            d2.close()
+    finally:
+        restore()
+
+
+def case_the_same_reply_twice_is_applied_once(d, fx, base):
+    """A reply delivered twice settles its entry once: one notice for a saved batch, one card for a refusal."""
+    restore = stand_in_with_record(fx, {"ok": True, "outcome": "saved", "say": "Saved."}, silent_record(), sleep=25)
+    try:
+        saved_op, refused_op = "eeeeeeeeeeeeeeee", "ffffffffffffffff"
+        ticks = {"verb": "todo-done", "zone": "Example", "file": "Todo.md", "keys": ["0000000000000001"], "op": saved_op}
+        d.js("GarrickAct(%s,'Ticking it…')" % json.dumps(ticks))
+        d.wait(lambda: d.ask("work")["open"] == 1, 10, "the action to run")
+        before = d.ask("work")["toasts"]
+        for _ in range(2):
+            d.ask("reply", request=ticks, said={"ok": True, "outcome": "saved", "say": "Saved."})
+        w = d.ask("work")
+        assert w["toasts"] == before + 1 and w["entries"] == 0 and w["busy"] == [], "applied more than once: %r" % w
+        refused = {"verb": "park", "zone": "Example", "file": "Birch/Birch.md", "op": refused_op}
+        d.js("GarrickAct(%s,'Parking…')" % json.dumps(refused))
+        d.wait(lambda: d.ask("work")["open"] == 1, 10, "the second action to run")
+        for _ in range(2):
+            d.ask("reply", request=refused, said={"ok": False, "say": "No."})
+        w = d.ask("work")
+        assert w["entries"] == 1 and w["ended"] == [refused_op] and w["busy"] == [], w
+        d.wait(lambda: d.js("document.querySelectorAll('#work .wk').length") == 1, 10, "the card")
+    finally:
+        restore()
+
+
+def case_the_app_and_the_web_overview_agree_a_zone_is_busy(d, fx, base):
+    """What the app says is busy and what the page holds are the same zone, and both let go together."""
+    restore = stand_in_with_record(fx, {"ok": True, "outcome": "saved", "say": "Saved."}, silent_record(), sleep=8)
+    try:
+        d.js(PARK_ASK % WORK_OP)
+        d.wait(lambda: d.js("GarrickBusy('Example')"), 10, "the page to hold the zone")
+        w = d.ask("work")
+        assert w["busy"] == ["Example"], w
+        held = d.js("(document.getElementById('work-hold')||{textContent:''}).textContent")
+        assert '[data-zone="Example"]' in held, "the page holds nothing for the zone: %r" % held
+        d.wait(lambda: d.ask("work")["busy"] == [], 30, "the app to let the zone go")
+        d.wait(lambda: d.js("GarrickBusy('Example')") == "", 10, "the page to let the zone go")
+        assert (d.js("(document.getElementById('work-hold')||{textContent:''}).textContent") or "") == ""
+    finally:
+        restore()
+
+
+def case_an_older_app_with_the_new_page_still_acts(d, fx, base):
+    """An app that does not say it owns what is in flight: the page keeps its own, sends each request once and shows its end."""
+    restore = stand_in_with_record(fx, {"ok": False, "say": "No."}, silent_record(), sleep=2)
+    try:
+        d.ask("workoff", off=True)
+        d.wait(lambda: d.js("typeof window.GarrickWork") == "undefined" and d.js("typeof window.GarrickAct") == "function", 30, "the page without the flag")
+        d.bridge(clear=True)
+        d.js(PARK_ASK % WORK_OP)
+        d.wait(lambda: d.js("GarrickBusy('Example')"), 10, "the page to hold the zone itself")
+        assert d.ask("work")["entries"] == 0 and not d.ask("work")["active"], d.ask("work")
+        try:
+            d.wait(lambda: "This was not saved" in d.js("document.getElementById('work').textContent"), 30, "the failure shown")
+        except AssertionError as e:
+            raise AssertionError("%s; the box says %r, the bridge %r" % (e, d.js("document.getElementById('work').innerHTML"), d.bridge()))
+        sent = d.bridge()
+        acts = [m for m in sent if "act" in m and m["act"].get("verb") != "operations"]
+        assert len(acts) == 1 and not [m for m in sent if "work" in m], sent
+    finally:
+        restore()
+
+
+def case_a_new_app_with_an_older_page_leaves_the_pages_own_state_alone(d, fx, base):
+    """A page that does not say it reads the snapshot keeps what it did: the app starts no queue and no poll of its own."""
+    restore = stand_in_with_record(fx, {"ok": False, "say": "No."}, silent_record(), sleep=2)
+    try:
+        load_page_as(d, fx, base, "older", lambda t: t.replace("var NEW=!!window.GarrickWork;", "var NEW=false;", 1), hello=False)
+        d.bridge(clear=True)
+        d.js(PARK_ASK % WORK_OP)
+        d.wait(lambda: d.js("GarrickBusy('Example')"), 10, "the page to hold the zone itself")
+        w = d.ask("work")
+        assert not w["active"] and w["entries"] == 0, w
+        d.wait(lambda: "This was not saved" in d.js("document.getElementById('work').textContent"), 30, "the failure shown")
+        sent = d.bridge()
+        assert len([m for m in sent if "act" in m and m["act"].get("verb") != "operations"]) == 1 and not [m for m in sent if "work" in m], sent
+    finally:
+        restore()
+
+
+for _live in (case_a_reply_that_never_comes_ends_lost_and_the_zone_is_free, case_a_restart_in_the_middle_shows_the_end_once,
+              case_the_same_reply_twice_is_applied_once, case_the_app_and_the_web_overview_agree_a_zone_is_busy,
+              case_an_older_app_with_the_new_page_still_acts, case_a_new_app_with_an_older_page_leaves_the_pages_own_state_alone):
+    _live.live = True
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -969,7 +1153,7 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a search typed and cleared or left does not hold the page", case_a_search_typed_and_cleared_or_left_does_not_hold_the_page),
          ("a refusal only says how to see the newer page", case_a_refusal_only_says_how_to_see_the_newer_page),
          ("a refusal under typed text says how to see the newer page", case_a_refusal_under_typed_text_says_how_to_see_the_newer_page),
-         ("ticks waiting hold the page", case_ticks_waiting_hold_the_page),
+         ("ticks waiting survive a build", case_ticks_waiting_survive_a_build),
          ("three builds make one load", case_three_builds_make_one_load),
          ("nothing to lose loads as before", case_nothing_to_lose_loads_as_before),
          ("a saved action builds at once", case_a_saved_action_builds_at_once),
@@ -988,7 +1172,13 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a helper of another protocol sends the app back to the page", case_a_helper_of_another_protocol_sends_the_app_back_to_the_pages_rows),
          ("without a helper the page fills the menu", case_without_a_helper_the_page_fills_the_menu_and_actions_work),
          ("the menu keeps the choices the page stored", case_the_menu_keeps_the_choices_the_page_stored),
-         ("the update from the last release keeps the saved choices", case_the_update_from_the_last_release_keeps_the_saved_choices)]
+         ("the update from the last release keeps the saved choices", case_the_update_from_the_last_release_keeps_the_saved_choices),
+         ("a reply that never comes ends lost and the zone is free", case_a_reply_that_never_comes_ends_lost_and_the_zone_is_free),
+         ("a restart in the middle shows the end once", case_a_restart_in_the_middle_shows_the_end_once),
+         ("the same reply twice is applied once", case_the_same_reply_twice_is_applied_once),
+         ("the app and the web Overview agree a zone is busy", case_the_app_and_the_web_overview_agree_a_zone_is_busy),
+         ("an older app with the new page still acts", case_an_older_app_with_the_new_page_still_acts),
+         ("a new app with an older page leaves the page's own state alone", case_a_new_app_with_an_older_page_leaves_the_pages_own_state_alone)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):
@@ -1127,7 +1317,7 @@ def main(argv=None) -> int:
             fx.put(original)
             d = None
             try:
-                d = Drive(app, fx, base / ("app-%d.log" % n))
+                d = Drive(app, fx, base / ("app-%d.log" % n), live=getattr(case, "live", False))
                 case(d, fx, original)
                 print("pass  %s" % name)
             except AssertionError as e:

@@ -56,6 +56,11 @@ extension StatusApp {
 			menuHeard = (Date(), data != nil, (data?["zones"] as? [Any])?.count ?? -1, (menuHeard?.count ?? 0) + 1)
 			return setMenu(m as? [String: Any])
 		}
+		// What is in flight is the app's (AppActions.swift): the page asks it to act and to queue a tick. --check
+		// builds no page of its own, and --drive only counts what would go (unless a case says --worklive).
+		if let work = body["work"] as? [String: Any], !checking || driving { return workMessage(work) }
+		// A case that asked for --worklive also has the page's own requests sent, as an app that is not checking does.
+		if driving, CommandLine.arguments.contains("--worklive"), let request = body["act"] as? [String: Any] { return act(request) }
 		if checking { return heard.append(body.keys.sorted().joined(separator: "+")) }
 		if let u = body["open"] as? String, let url = URL(string: u) { return follow(url, place: body["place"] as? String) }
 		if let row = body["reveal"] as? [String: Any] { return revealBoth(row) }
@@ -205,13 +210,17 @@ extension StatusApp {
 			if said["unavailable"] as? Bool == true { return openInbox(visible) }
 		}
 		if request["verb"] as? String == "session-url" { openNewSession(request, said) }
+		// The record's answer to the app's own read goes to its owner of what is in flight, and nowhere else.
+		if workActions.active && request["verb"] as? String == "operations" { return workActions.heard(said) }
+		// The reply settles the entry it belongs to, once; the page is told what it must still do with it.
+		let settled = workActions.replied(request, said)
 		if toasting && !reading(request) {
 			let line = bandLine(said)
 			toast(line.sentence, detail: line.detail)
 		}
 		if let both = try? JSONSerialization.data(withJSONObject: [request, said]),
 		   let text = String(data: both, encoding: .utf8) {
-			web.evaluateJavaScript("(function(a){window.GarrickActed&&window.GarrickActed(a[0],a[1])})(\(text))")
+			web.evaluateJavaScript("(function(a){window.GarrickWorkFlags={swallow:\(settled.swallow),hide:\(settled.hide)};window.GarrickActed&&window.GarrickActed(a[0],a[1])})(\(text))")
 		}
 	}
 
@@ -260,7 +269,7 @@ extension StatusApp {
 	// set at document start, before the page's own scripts run.
 	func appScript() -> WKUserScript {
 		WKUserScript(source: """
-			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;
+			window.GarrickApp=\(appJSON());window.GarrickReads=true;\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;
 			(function(i){var r=document.documentElement;r.classList.add('appicons');
 			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(iconJSON));
 			window.addEventListener('error',function(e){try{window.webkit.messageHandlers.garrick.postMessage({pageError:{line:e.lineno||0,

@@ -2321,12 +2321,13 @@ b.setAttribute('data-fail-next',r[3]);b.textContent=r[2];b.addEventListener('cli
 if(r[3]==='why'){d.open=true;d.querySelector('summary').focus()}else{window.GarrickFailClear(el);again()}});el.appendChild(document.createTextNode(' '));el.appendChild(b)}
 if(d)el.appendChild(d);return el}})();
 (function(){var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;if(!host)return;
+var NEW=!!window.GarrickWork;
 var TOAST=@TOAST@,WHY=@WHY@,LOST=@LOST@,ZONED=@ZONED@,KEY='garrick-work',box=document.getElementById('work'),W=[],timer=null,POLL=@POLL@,UNKNOWN=@UNKNOWN@,FW=@FAILURES@,SEEN=[],OPS={},
 BATCH=@BATCH@,SENTFOR=180,Q=[],HOV=null,TICKS=['todo-done','todo-undo'],KEEP=@KEEP@;
-try{W=JSON.parse(sessionStorage.getItem(KEY)||'[]')||[]}catch(e){}
-try{SEEN=JSON.parse(sessionStorage.getItem(KEY+'-seen')||'[]')||[]}catch(e){}
-try{OPS=JSON.parse(sessionStorage.getItem(KEY+'-ops')||'{}')||{}}catch(e){}
-try{Q=JSON.parse(sessionStorage.getItem(KEY+'-ticks')||'[]')||[]}catch(e){}
+if(!NEW)try{W=JSON.parse(sessionStorage.getItem(KEY)||'[]')||[]}catch(e){}
+if(!NEW)try{SEEN=JSON.parse(sessionStorage.getItem(KEY+'-seen')||'[]')||[]}catch(e){}
+if(!NEW)try{OPS=JSON.parse(sessionStorage.getItem(KEY+'-ops')||'{}')||{}}catch(e){}
+if(!NEW)try{Q=JSON.parse(sessionStorage.getItem(KEY+'-ticks')||'[]')||[]}catch(e){}
 function keep(){try{sessionStorage.setItem(KEY,JSON.stringify(W));sessionStorage.setItem(KEY+'-seen',JSON.stringify(SEEN.slice(-60)));sessionStorage.setItem(KEY+'-ops',JSON.stringify(OPS));
 sessionStorage.setItem(KEY+'-ticks',JSON.stringify(Q))}catch(e){}}
 /* the ticks this window has sent, by zone, note and key, with their verb and time, read from the storage each time it is asked:
@@ -2434,6 +2435,57 @@ e.out={ok:false,outcome:'lost',say:(OPS.lost||'No record of this action was foun
 function run(){var on=W.some(function(e){return!e.out||e.fade})||Q.length>0;if(on&&!timer)timer=setInterval(tick,1000);if(!on&&timer){clearInterval(timer);timer=null}}
 window.GarrickBusy=function(z){var e=running(z);return e?e.say:''};
 window.GarrickHeld=function(q){var e=zoned(q)&&running(q.zone);if(e)toast(q.zone+' is still busy: '+e.say);return!!e};
+/* The app owns what is in flight (AppActions.swift, 0.89.0): the entries, the busy zones, the operation ids, the queue of ticks and its
+   batch, the lost timeout and the receipt poll, for every window. A host that sets window.GarrickWork sends the whole state to this page
+   after each change (window.GarrickWorkSet, a snapshot with a generation), and this page draws from the latest one and asks the app to
+   act. It keeps nothing in the window's storage. A host without the flag (an older app) is served by the code below, as before, and a
+   browser, which has no host, never gets this far: nothing is shown in flight. */
+if(NEW){
+var S=null,GEN=0,TN=-1,BN=-1,PEND={},PAINTED={},OPEN={},first=true,tm=null,hov='';
+function post(m){host.postMessage({work:m})}
+function clock(){var on=W.some(function(e){return!e.out});if(!on){if(tm){clearInterval(tm);tm=null}return}if(tm)return;
+tm=setInterval(function(){if(box)[].forEach.call(box.querySelectorAll('.wt'),function(t){t.textContent=took(Date.now()-t.dataset.t0)});
+if(!W.some(function(e){return!e.out})){clearInterval(tm);tm=null}},1000)}
+/* what the app says is running, and what this page has just asked for and the app has not yet acknowledged */
+function merge(){var w=S?S.w.slice():[];Object.keys(PEND).forEach(function(o){if(!w.some(function(x){return x.op===o}))w.push(PEND[o])});
+w.forEach(function(e){if(!e.lines&&e.q&&e.q.keys)e.lines=e.q.keys.map(function(k){return words(e.q.zone,k)});if(OPEN[e.op])e.open=true});W=w}
+function gone(o){delete PEND[o];W=W.filter(function(x){return x.op!==o});render();clock()}
+/* a page that has just loaded draws each line as the app says it stands: a tick sent since the page was built, then one still queued */
+function paintFirst(){var b=Date.parse(document.body&&document.body.getAttribute('data-built')||'');
+if(!isNaN(b))(S.sent||[]).forEach(function(x){if(TICKS.indexOf(x.v)>=0&&Math.max(x.t||0,x.d||0)>b)paint(x.z,x.k,x.v==='todo-done')});
+(S.q||[]).forEach(function(x){paint(x.z,x.k,x.v==='todo-done')})}
+window.GarrickWorkSet=function(s){if(!s||typeof s.gen!=='number'||s.gen<=GEN)return;GEN=s.gen;S=s;
+(s.ack||[]).forEach(function(o){delete PEND[o]});Object.keys(PEND).forEach(function(o){if(Date.now()-PEND[o].t0>5000)delete PEND[o]});merge();
+if(first){first=false;TN=s.toast.n;BN=(s.backs||[]).reduce(function(m,b){return Math.max(m,b.n)},0);paintFirst()}
+else{if(s.toast.n>TN){TN=s.toast.n;if(s.toast.say)toast(s.toast.say)}
+(s.backs||[]).forEach(function(b){if(b.n>BN){BN=b.n;b.keys.forEach(function(k){paint(b.z,k,b.d)})}})}
+W.forEach(function(e){if(!e.out&&e.q&&e.q.keys&&!PAINTED[e.op]){PAINTED[e.op]=1;e.q.keys.forEach(function(k){paint(e.q.zone,k,e.q.verb==='todo-done')})}});
+render();clock()};
+window.GarrickAct=function(q,said,lines){if(!zoned(q))return false;if(GarrickHeld(q))return true;q=Object.assign({},q,{op:q.op||mint()});
+post({act:q,say:said||'Working…',lines:lines||null});PEND[q.op]={q:q,op:q.op,say:said||'Working…',t0:Date.now(),lines:lines||undefined};merge();render();clock();return true};
+/* a tick or an untick: the app queues it with the ticks around it and sends them as one batch */
+window.GarrickTick=function(q){if(!q||TICKS.indexOf(q.verb)<0||typeof q.zone!=='string'||typeof q.key!=='string')return false;
+post({tick:{v:q.verb,z:q.zone,f:q.file,k:q.key},w:words(q.zone,q.key)});return true};
+/* the reply, from the host: the app has already settled the entry; what is left is the toast it hides, and the other wrappers' turn */
+var prev=window.GarrickActed;window.GarrickActed=function(q,out){var fl=window.GarrickWorkFlags;window.GarrickWorkFlags=null;if(q&&q.verb==='operations')return;
+if(fl&&fl.hide){var t=document.getElementById('toast');if(t)t.style.opacity=0}
+if(fl&&fl.swallow)return;if(prev)return prev(q,out)};
+if(box){box.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-again]');
+if(a&&a.dataset.again!==undefined){var w=W[+a.dataset.again];if(w&&w.out&&w.out.again){post({drop:w.op});gone(w.op);
+GarrickAct(Object.assign({},w.q,{op:'',confirm:w.out.again}),w.say,w.lines)}return}
+var n=e.target.closest&&e.target.closest('[data-next]');
+if(n&&n.dataset.next!==undefined){var u=W[+n.dataset.next];if(!u||!u.out)return;var ac=plain(u).act;
+if(ac==='why'){OPEN[u.op]=true;u.open=true;render()}
+else if(ac==='refresh'){post({drop:u.op});gone(u.op);host.postMessage({rebuild:true});toast('Refreshing the page…')}
+else if(ac==='retry'){post({drop:u.op});gone(u.op);GarrickAct(Object.assign({},u.q,{op:''}),u.say,u.lines)}return}
+var x=e.target.closest&&e.target.closest('[data-wx]');if(!x)return;var d=W[+x.dataset.wx];if(d){post({drop:d.op});gone(d.op)}});
+box.addEventListener('toggle',function(e){var d=e.target,w=d&&d.dataset&&d.dataset.d!==undefined?W[+d.dataset.d]:null;if(w){w.open=d.open;OPEN[w.op]=d.open}},true);
+/* the pointer on a card that says saved holds it; off it, the card has TOAST seconds more (the app keeps the time) */
+box.addEventListener('mouseover',function(e){var c=e.target.closest&&e.target.closest('[data-i]'),w=c?W[+c.dataset.i]:null,o=w?w.op:'';if(o!==hov){hov=o;post({hover:o})}});
+box.addEventListener('mouseout',function(e){var to=e.relatedTarget,c=to&&to.closest&&to.closest('[data-i]'),w=c?W[+c.dataset.i]:null;
+if(w&&hov&&w.op===hov)return;if(hov)post({hover:'',left:hov});hov=''})}
+post({hello:{toast:TOAST,why:WHY,lost:LOST,poll:POLL,unknown:UNKNOWN,batch:BATCH,zoned:ZONED,ticks:TICKS}});
+return}
 window.GarrickAct=function(q,said,lines){if(!zoned(q))return false;if(GarrickHeld(q))return true;q=Object.assign({},q,{op:q.op||mint()});host.postMessage({act:q});
 W.push({q:q,op:q.op,say:said||'Working…',t0:Date.now(),lines:lines||undefined});keep();render();run();return true};
 /* a tick or an untick (#107): queued, never refused for a busy zone, and sent with the ones made within BATCH seconds of it.

@@ -130,6 +130,21 @@ extension StatusApp {
 		case "act":
 			act(command["request"] as? [String: Any] ?? [:])
 			driveSay(["id": id, "ok": true])
+		case "work":
+			// What the owner of what is in flight holds (AppActions.swift), for the cases to read.
+			var said = workActions.summary()
+			said["id"] = id
+			driveSay(said)
+		case "reply":
+			// A reply delivered as the action script would deliver it: twice, or late, for the cases that need that.
+			acted(command["request"] as? [String: Any] ?? [:], command["said"] as? [String: Any] ?? [:])
+			driveSay(["id": id, "ok": true])
+		case "workoff":
+			// The page told nothing of this app's ownership, as an older app tells it nothing: the page is read again.
+			workActions.withheld = command["off"] as? Bool ?? true
+			pushAppState()
+			reload(force: true)
+			driveSay(["id": id, "ok": true])
 		default:
 			driveSay(["id": id, "error": "unknown command \(op)"])
 		}

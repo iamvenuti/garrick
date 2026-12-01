@@ -3116,3 +3116,24 @@ class TestLinkOffer(Case):
         lines, data = update.link_offer(self.root, {"stamped": True, "done": {}}, False, True)
         self.assertIn("None of them leads to one file", " ".join(lines))
         self.assertEqual({"obsidian-links": "none"}, self.offers())
+
+    def test_a_yes_that_nurture_never_ran_is_not_recorded(self):
+        """`--rewrite-links` with nobody-watching set: nurture refuses `links --yes` and prints no JSON, so the yes
+        reached nothing and the offer is not used up."""
+        counted = {"found": 4, "rewritable": 3, "fixed": 0, "left": [], "held": [], "commits": [], "refused": []}
+        with mock.patch.object(update, "nurture_links", side_effect=lambda root, *args: None if args else counted):
+            lines, data = update.link_offer(self.root, {"stamped": True, "done": {}}, True, False)
+        self.assertIn("could not be written", " ".join(lines))
+        self.assertEqual({}, self.offers())
+        with mock.patch.object(update, "nurture_links", side_effect=lambda root, *args: dict(counted, fixed=3) if args else counted):
+            update.link_offer(self.root, {"stamped": True, "done": {}}, True, False)
+        self.assertEqual({"obsidian-links": "yes"}, self.offers())            # nurture ran and answered: now it is kept
+
+    def test_a_yes_under_nobody_watching_changes_nothing_and_keeps_nothing(self):
+        before = [f.read_bytes() for f in self.live()]
+        env = dict(self.env, GARRICK_HEADLESS="1")
+        r = subprocess.run([sys.executable, str(INSTALL), "--update", str(self.root), "--apply", "--rewrite-links"],
+                           capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(before, [f.read_bytes() for f in self.live()])
+        self.assertEqual({}, self.offers())

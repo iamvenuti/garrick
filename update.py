@@ -3121,11 +3121,14 @@ def link_offer(root, result, answers, tty, as_json=False):
         return lines, dict(data, answer="none")
     if ask("Rewrite the %d now?" % m, answers, tty):
         done = nurture_links(root, "--yes")
-        if done is None or done.get("refused") or done.get("held"):
+        if done is None:
+            lines.append("Some links could not be written. Nothing half-done stays; ask nurture to try again.")
+            return lines, dict(data, answer="not run")        # nurture never ran: the yes reached nothing, so nothing is kept
+        if done.get("refused") or done.get("held"):
             lines.append("Some links could not be written. Nothing half-done stays; ask nurture to try again.")
         else:
             lines.append("Rewrote %d line%s as links to the file." % (done["fixed"], "" if done["fixed"] == 1 else "s"))
-        if done and done.get("left"):
+        if done.get("left"):
             lines.append("Left as they are, for you: %s." % ", ".join(done["left"]))
         answer = "yes"
     else:

@@ -212,6 +212,12 @@ for _key in ("extras/status/status.py", "extras/status/app/Garrick.swift", "test
 # reload-0860 (V3): the app's own saved actions build at once.
 for _key in ("extras/status/page_action.py", "extras/status/app/Garrick.swift", "tests/test_page_build_at_once.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_build_at_once"]
+# todo-0890 (T3): the first paint of a reload shows the saved tab.
+for _key in ("extras/status/status.py", "tools/first_paint.py", "tools/render.py", "tests/test_first_paint.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_first_paint"]
+# todo-0890 (T2): each Todo line names its work as Your work does.
+for _key in ("extras/status/status.py", "tools/first_paint.py", "tests/test_todo_names.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_names"]
 # swift-0870 (S1): the app is one file for each concern, named in extras/status/app/sources.txt. Each file maps to the
 # modules Garrick.swift maps to, as the list itself and the helper that joins the files for the tests that read them.
 _APP_DIR = Path(__file__).resolve().parent.parent / "extras" / "status" / "app"

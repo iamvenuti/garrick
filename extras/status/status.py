@@ -6407,7 +6407,8 @@ var tabSecs=document.querySelectorAll('main>section.tab'),tabBtns=document.query
 window.StatusTab=function(n){if(n==='parties')n='questions';   /* an old link or a saved tab to the Parties view opens Context */
 if(!document.getElementById('tab-'+n))n='overview';
 if(n==='guide'&&window.GarrickGuide)GarrickGuide.mount();       /* the Guide's pages go on the page the first time it opens */
-tabSecs.forEach(function(sec){sec.hidden=sec.id!=='tab-'+n});document.body.dataset.tab=n;
+tabSecs.forEach(function(sec){sec.hidden=sec.id!=='tab-'+n});document.body.dataset.tab=n;document.documentElement.setAttribute('data-tab',n);   /* the first paint's rules (FIRST_PAINT_JS) follow it */
+
 tabBtns.forEach(function(b){var on=b.dataset.tab===n;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false')});
 try{localStorage.setItem('garrick-tab',n)}catch(e){}window.dispatchEvent(new Event('resize'))};
 tabBtns.forEach(function(b){b.onclick=function(){StatusTab(b.dataset.tab)}});
@@ -8285,6 +8286,24 @@ GENERATION_NAME = "garrick-generation"
 GENERATION_META = re.compile(rb'<meta name="garrick-generation" content="([0-9]{1,30})">')
 
 
+# The saved tab, set on <html> from <head> before the body is parsed (#762): the page's rules below show that tab's section and hide
+# the Overview, so a reload opens on the tab that was open with no frame of another. StatusTab keeps it in step once the scripts
+# run, and a saved tab the page has no section for matches no rule, so the Overview shows as it always did.
+FIRST_PAINT_JS = ("<script>(function(){var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}"
+                  "if(t==='parties')t='questions';if(t&&/^[a-z]{1,20}$/.test(t))document.documentElement.setAttribute('data-tab',t)})()</script>")
+
+
+def first_paint_css(tabs: Tuple[str, ...]) -> str:
+    """The rules that show the saved tab's section, and mark its button, from the first paint: one set for each tab the page has."""
+    out = []
+    for t in tabs:
+        if t == "overview":
+            continue
+        out.append('html[data-tab="%s"] #tab-overview{display:none}html[data-tab="%s"] #tab-%s{display:block!important}'
+                   'html[data-tab="%s"] .tabs [data-tab="%s"]{color:var(--ink);border-bottom-color:var(--accent)}' % (t, t, t, t, t))
+    return "".join(out)
+
+
 def generation_meta(generation: Optional[int]) -> str:
     """The one element that carries a page's generation, or nothing where the build was given none."""
     return '<meta name="%s" content="%d">' % (GENERATION_NAME, generation) if generation is not None else ""
@@ -8925,11 +8944,12 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     scripts = [RELOAD_JS + PANEL_JS + LAYOUT_JS + JS + PARK_JS + RENAME_JS + TVIEW_JS + TCHIP_JS + TADD_JS + TODO_JS + MENU_SETTINGS_JS + HOME_JS + YOURWORK_JS + JOBS_JS,
                BUSY_JS, MANAGE_JS, FIND_JS, WORK_JS, WAITING_JS, COMMIT_JS, QUESTION_JS + INBOX_JS, FOLLOWUP_JS, NOTIFY_JS, MEMORY_JS, CHANNELS_JS, RELEASE_JS, USAGE_JS % json.dumps(usage_cards(ws)), SETGUARD_JS, SETRG_JS, SETREMOTE_JS, MENU_JS, CHECKS_JS, queue_mod().QUEUE_JS if queue_view else "", CONTEXT_JS if qdata or 'id="nzone"' in checks_card else "", questions_mod().CX_JS if allowed else "", guide_mod().GUIDE_JS,
                NOTE_JS if show_graph else "", GRAPH_JS + FOLLOW_JS if show_graph else ""]
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">%s'
+    present = ("overview",) + (("todo",) if todo_tab else ()) + ("status",) + (("questions",) if qdata else ()) + ("guide",)
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">%s%s'
             '<title>%s</title>%s<style>%s</style></head><body data-built="%s" data-launchers="%s"%s><div class="app">%s%s</div>%s'
             '<div id="tip" role="tooltip"></div><div id="toast" role="status"></div><div id="work" role="status" hidden></div>%s%s</body></html>' % (
-                generation_meta(generation), E(NAME), favicon(), CSS + DEBT_CSS + (queue_mod().QUEUE_CSS if queue_view else "") + SETTINGS_CSS + BAR_CSS + TVIEW_CSS + TADD_CSS + TODO_CSS + MANAGE_CSS + FIND_CSS + WORK_CSS + HOME_CSS + YOURWORK_CSS + WAITING_CSS + FOLLOWUP_CSS + (fs_scale(questions_mod().CX_CSS) if allowed else "") + MEMORY_CSS + guide_mod().GUIDE_CSS + zone_css()
-                + (NOTE_CSS if show_graph else "") + LOOK_CSS + SETGUARD_CSS + SETREMOTE_CSS,
+                generation_meta(generation), FIRST_PAINT_JS, E(NAME), favicon(), CSS + DEBT_CSS + (queue_mod().QUEUE_CSS if queue_view else "") + SETTINGS_CSS + BAR_CSS + TVIEW_CSS + TADD_CSS + TODO_CSS + MANAGE_CSS + FIND_CSS + WORK_CSS + HOME_CSS + YOURWORK_CSS + WAITING_CSS + FOLLOWUP_CSS + (fs_scale(questions_mod().CX_CSS) if allowed else "") + MEMORY_CSS + guide_mod().GUIDE_CSS + zone_css()
+                + (NOTE_CSS if show_graph else "") + LOOK_CSS + SETGUARD_CSS + SETREMOTE_CSS + first_paint_css(present),
                 now.isoformat(timespec="seconds"), E(",".join(launch)), "", header, main, settings(ws, launch, tuple(T), ZS, show_graph, link, GK, GS) + queue_view,
                 "".join("<script>%s</script>" % js for js in scripts if js), guide_pages))
 

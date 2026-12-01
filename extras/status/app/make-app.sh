@@ -59,7 +59,7 @@ EXT_ID="local.garrick.status.finder"
 # A scratch app has identifiers of its own throughout: its own defaults, its own requirement (so it never
 # matches the installed app's permissions), and it can run beside the installed app.
 if [ "$SCRATCH" = 1 ]; then APP_ID="$APP_ID.scratch"; EXT_ID="$EXT_ID.scratch"; FINDER_STATE="$DEST/.finder-state"; fi
-TOKEN="$("$PY" -c 'import secrets; print(secrets.token_hex(16))')"
+TOKEN="$("$PY" -I -c 'import secrets; print(secrets.token_hex(16))')"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -83,7 +83,7 @@ while IFS= read -r NAMEF || [ -n "$NAMEF" ]; do
     SOURCES+=("$HERE/$NAMEF")
   fi
 done < "$HERE/sources.txt"
-compile_app() { xcrun swiftc "${OPT[@]}" -o "$BUNDLE/MacOS/Garrick" "${SOURCES[@]}" 2>"$WORK/app.log"; }
+compile_app() { xcrun swiftc "${OPT[@]}" -o "$BUNDLE/MacOS/Garrick" "${SOURCES[@]}" 2>"${1:-$WORK/app.log}"; }
 if ! compile_app; then
   # The newest SDK of the command line tools can lack the plugin that SwiftUI's macros (@State and the
   # like) need (#759). Only that error is met by trying the older SDKs in the same tools folder, newest
@@ -96,7 +96,7 @@ if ! compile_app; then
   if [ "$MACRO_ERROR" = 1 ] && [ -z "${SDKROOT:-}" ]; then
     DEFAULT_SDK="$(xcrun --show-sdk-path 2>/dev/null || true)"
     if [ -n "$DEFAULT_SDK" ]; then
-      CANDIDATES="$("$PY" - "$DEFAULT_SDK" <<'PY'
+      CANDIDATES="$("$PY" -I - "$DEFAULT_SDK" <<'PY'
 import os, re, sys
 default = os.path.realpath(sys.argv[1])
 folder = os.path.dirname(sys.argv[1].rstrip("/"))
@@ -117,7 +117,7 @@ PY
 )" || CANDIDATES=""
       while IFS= read -r CAND; do
         [ -n "$CAND" ] || continue
-        if SDKROOT="$CAND" compile_app; then
+        if SDKROOT="$CAND" compile_app "$WORK/app-candidate.log"; then
           export SDKROOT="$CAND"
           BUILT=1
           echo "make-app: built with the $(basename "$CAND" .sdk) SDK, because the newest one cannot build the app's SwiftUI parts." >&2
@@ -142,7 +142,7 @@ fi
 # The bundle identifier is the one the app had as Garrick's Status, so its
 # settings carry over. The plist is written by plistlib, so no path or flag
 # can break it.
-"$PY" - "$STATUS" "$WORK" "$WS" "$PY" "$TOKEN" "$APP_ID" "$EXT_ID" "$FINDER_STATE" "${ARGS[@]+"${ARGS[@]}"}" <<'PY'
+"$PY" -I - "$STATUS" "$WORK" "$WS" "$PY" "$TOKEN" "$APP_ID" "$EXT_ID" "$FINDER_STATE" "${ARGS[@]+"${ARGS[@]}"}" <<'PY'
 import importlib.util, plistlib, sys
 status, work, ws, py, token, app_id, ext_id, state, given = sys.argv[1:9] + [sys.argv[9:]]
 args, i = [], 0

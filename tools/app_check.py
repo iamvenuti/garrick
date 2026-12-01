@@ -177,7 +177,7 @@ class Drive:
             self.proc.stdin.flush()
         except (BrokenPipeError, OSError):
             raise AssertionError("the app quit while the case ran (%s)" % self.log.name)
-        m = self._wait(lambda m: m.get("id") == n, 30)
+        m = self._wait(lambda m: m.get("id") == n, float(os.environ.get("APP_CHECK_ASK_SECONDS", "30")))      # a loaded Mac may need longer
         if m is None:
             raise Cannot("the app did not answer %s" % op)
         return m
@@ -981,7 +981,13 @@ def stand_in_with_record(fx: Fixture, reply: dict, ops: dict, sleep=0.0):
     script.write_text("import json, sys, time\nq = json.loads(sys.stdin.read() or '{}')\n"
                       "if q.get('verb') == 'operations':\n    print(json.dumps(%r))\nelse:\n    time.sleep(%r)\n    print(json.dumps(%r))\n"
                       % (ops, sleep, reply), encoding="utf-8")
-    return lambda: script.write_text(original, encoding="utf-8")
+    def restore():
+        # A request the app sent may still be starting (a loaded Mac takes long to start Python): the script stays until none is left.
+        end = time.time() + 90
+        while time.time() < end and subprocess.run(["pgrep", "-f", str(script)], capture_output=True).returncode == 0:
+            time.sleep(1)
+        script.write_text(original, encoding="utf-8")
+    return restore
 
 
 def silent_record():

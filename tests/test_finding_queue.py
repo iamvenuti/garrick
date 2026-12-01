@@ -126,7 +126,7 @@ class TestKindTable(unittest.TestCase):
 class TestPlainWording(unittest.TestCase):
     def test_the_kinds_that_have_plain_wording(self):
         """A new kind cannot get plain wording silently: this list is the whole of it."""
-        self.assertEqual(("wall", "note-long", "resume-long", "todo-long", "meeting-long", "hooks-blocked", "fix-failed", "attribution", "correction",
+        self.assertEqual(("wall", "note-long", "resume-long", "todo-long", "meeting-long", "memory-long", "hooks-blocked", "fix-failed", "attribution", "correction",
                           "history-foreign", "history-heading", "history-rule", "wall-template", "parked-pointer"),
                          fq.PLAIN_KINDS)
         self.assertEqual(set(fq.PLAIN_KINDS), set(fq.ANSWERS))
@@ -229,7 +229,7 @@ class TestPlainWording(unittest.TestCase):
         self.assertEqual([("show-both", "look"), ("take-out", "handoff"), ("keep", "allow")], ids["wall"])
         self.assertEqual({"note-long": ("move-older", "preview", "keep", "later", "unkeep", "split", "undo-bounded"), "resume-long": ("keep", "later", "unkeep", "shorten", "undo-bounded"),
                           "todo-long": ("keep", "later", "unkeep", "shorten", "undo-bounded"),
-                          "meeting-long": ("keep", "later", "unkeep", "shorten", "undo-bounded"), "hooks-blocked": (), "fix-failed": ("later", "fix-now", "undo-bounded"),
+                          "meeting-long": ("keep", "later", "unkeep", "shorten", "undo-bounded"), "memory-long": ("later",), "hooks-blocked": (), "fix-failed": ("later", "fix-now", "undo-bounded"),
                           "answers-held": ("later",), "wall": ("take-out", "undo-bounded"),
                           "verdict": ("later",), "decision-review": ("later", "decision-holds"), "other": ("later", "keep", "unkeep", "fix-now", "undo-bounded"),
                           "attribution": ("later",), "correction": ("later", "finish", "undo-bounded"),
@@ -453,6 +453,7 @@ class QueueCase(StatusCase):
         status._NURTURE.clear()
         self.addCleanup(status._NURTURE.clear)
         self.folder = self.root / "System" / "generated" / "nurture"
+        write(self.root / "System" / "garrick-settings.json", '{"tidy": "ask"}')      # these ask the length questions, as before #763
 
     def record(self, standing, back=0):
         day = self.now.date() - dt.timedelta(days=back)
@@ -1659,6 +1660,7 @@ class TestEveryQuestionNamesItsSubject(unittest.TestCase):
             "resume-long": ("Zones/Work/Acme Review/Threads/Pricing/Pricing.md", "Zones/Work/Acme Review/Threads/Terms/Terms.md", RESUME_LINE),
             "todo-long": ("Zones/Work/Todo.md", "Zones/Personal/Todo.md", TODO_LINE),
             "meeting-long": ("Wikis/Meetings/wiki/261012 - One.md", "Wikis/Meetings/wiki/261013 - Two.md", MEETING_LINE),
+            "memory-long": ("System/memory/acme-one/MEMORY.md", "System/memory/acme-two/MEMORY.md", "%(p)s: " + MEMORY_LINE),
             "hooks-blocked": ("Zones/Work", "Zones/Personal", HOOKS_LINE),
             "fix-failed": ("Zones/Work/Acme Review/One.md", "Zones/Work/Acme Review/Two.md", "%(p)s: fixed (held: refused by the wall check)"),
             "attribution": ("Wikis/Meetings/wiki/261012 - One.md", "Wikis/Meetings/wiki/261013 - Two.md", "%(p)s: unfinished: no zone"),
@@ -1677,7 +1679,7 @@ class TestEveryQuestionNamesItsSubject(unittest.TestCase):
             kind = {"wall": "wall", "wall-template": "wall", "hooks-blocked": "judgment", "fix-failed": "mechanical", "parked-pointer": "parked-pointer", "attribution": "attribution",
                     "correction": "correction"}.get(plain, "judgment")
             check = {"note-long": "projects", "resume-long": "resume", "todo-long": "todo", "meeting-long": "meetings",
-                     "hooks-blocked": "zones", "wall": "", "fix-failed": "x", "attribution": "meetings", "correction": "",
+                     "hooks-blocked": "zones", "memory-long": "memory", "wall": "", "fix-failed": "x", "attribution": "meetings", "correction": "",
                      "history-foreign": "threads", "history-heading": "threads", "history-rule": "threads", "wall-template": "", "parked-pointer": "memory"}[plain]
             sentences = []
             for path in (one, two):
@@ -2342,6 +2344,199 @@ class TestAttributionAndCorrection(unittest.TestCase):
                         self.assertEqual("note-open", req["verb"])
                 elif a["action"] == "later":
                     self.assertIn(a["req"]["answer"], fq.VERB_ANSWERS[it["kind"]])
+
+
+class TestTidyOnThePage(QueueCase):
+    """#763: the page's queue, with the setting at its default and at `ask`."""
+
+    def kinds(self):
+        self.record(self.standing())
+        queue = self.view(self.page())
+        return re.findall(r'data-q data-key="[0-9a-f]{16}" data-kind="([^"]+)"', queue)
+
+    def test_with_default_settings_the_page_asks_no_length_question(self):
+        (self.root / "System" / "garrick-settings.json").unlink()
+        write(self.root / MEETING, "---\ntitle: Call\n---\nlong\n")
+        got = self.kinds()
+        self.assertEqual(["wall"], [k for k in got if k != "note-long"])     # a note whose plan moves nothing is still asked: nothing is run for it
+
+    def test_with_tidy_ask_the_page_asks_them_as_before(self):
+        self.assertEqual({"wall", "note-long", "resume-long", "todo-long", "meeting-long"}, set(self.kinds()))
+
+    def test_a_tidy_up_the_page_made_is_one_line_with_undo_on_the_context_card(self):
+        (self.root / "System" / "garrick-settings.json").unlink()
+        fq.tidy_write(self.root, {"done": [{"kind": "resume-long", "path": THREAD, "commit": "a" * 40, "repo": "Zones/Work",
+                                            "after": fq.file_hash(self.root, THREAD), "at": "2026-12-01T10:00:00"}], "tried": {}})
+        write(self.root / THREAD, "A resume point.\n")
+        fq.tidy_write(self.root, {"done": [dict(fq.tidy_read(self.root)["done"][0], after=fq.file_hash(self.root, THREAD))], "tried": {}})
+        self.record(self.standing())
+        card = self.card(self.page())
+        self.assertIn("Tidied for you", card)
+        self.assertIn("Shortened the resume point of Pricing.", card)
+        self.assertIn("data-tidy-undo", card)
+
+
+MEMORY_LINE = "the memory index it is 9,421 characters, and the most is 8,000"
+
+
+class TestTidyUpsAreNotAsked(TestFindingVerb):
+    """#763: a long page is tidied by Garrick itself, with the user present, and asked only when a try did not do it."""
+
+    def setUp(self):
+        super().setUp()
+        self.note = item("judgment", "projects", self.rel, NOTE_LINE)
+
+    def settings(self, **more):
+        write(self.root / "System" / "garrick-settings.json", json.dumps(more))
+
+    def asked(self, *items):
+        return [q for qs in fq.forecast_questions(list(items), set(), self.root).values() for q in qs]
+
+    def others(self):
+        """A resume point, a to-do list and a meeting page that are really there, long as the check says."""
+        write(self.root / "Wikis" / "Meetings" / "wiki" / "261012 - Call.md", "---\ntitle: Call\n---\nlong\n")
+        return [item("judgment", "resume", "Zones/Work/Acme Review/Threads/Pricing/Pricing.md", RESUME_LINE),
+                item("judgment", "todo", "Zones/Work/Todo.md", TODO_LINE),
+                item("judgment", "meetings", "Wikis/Meetings/wiki/261012 - Call.md", MEETING_LINE)]
+
+    def tidy(self, *items):
+        return fq.tidy_run(self.root, list(items), answer=lambda ws, req, today: pa.answer_finding(ws, req, today))
+
+    def test_the_length_kinds_are_automatic_and_the_memory_index_has_its_own(self):
+        for kind in ("note-long", "resume-long", "todo-long", "meeting-long", "memory-long"):
+            self.assertEqual(fq.AUTOMATIC, fq.KIND_CLASS[kind], kind)
+            self.assertIn(kind, fq.PLAIN_KINDS)
+        self.assertEqual("memory-long", fq.plain_kind(item("judgment", "memory", "/home/jo/memory/MEMORY.md", "%(p)s: " + MEMORY_LINE)))
+
+    def test_the_memory_index_says_what_it_is_in_plain_words(self):
+        q = fq.question(item("judgment", "memory", "/home/jo/memory/MEMORY.md", "%(p)s: " + MEMORY_LINE), "System")
+        self.assertEqual("The memory index of “jo” is longer than it should be: about 9,400 characters.", q["sentence"])
+        shown = " ".join([q["sentence"], q["why"], q["tag"]] + [a["label"] + " " + a["does"] for a in q["answers"]])
+        self.assertNotIn("A check found", shown)
+        self.assertNotIn("`", shown)
+        self.assertNotIn(".py", shown)
+
+    def test_with_default_settings_the_queue_holds_no_length_question(self):
+        self.assertEqual([], self.asked(self.note, *self.others()))
+
+    def test_the_memory_index_is_asked_because_no_bounded_edit_reaches_it(self):
+        got = self.asked(item("judgment", "memory", "/home/jo/memory/MEMORY.md", "%(p)s: " + MEMORY_LINE))
+        self.assertEqual(["memory-long"], [q["id"] for q in got])
+
+    def test_tidy_ask_brings_the_questions_back(self):
+        self.settings(tidy="ask")
+        got = self.asked(self.note, *self.others())
+        self.assertEqual({"note-long", "resume-long", "todo-long", "meeting-long"}, {q["id"] for q in got})
+        self.settings(tidy="whatever")                                              # a value not known counts as ask
+        self.assertEqual(4, len(self.asked(self.note, *self.others())))
+
+    def test_a_note_is_tidied_in_one_commit_and_undo_restores_it(self):
+        before, head = self.hub.read_bytes(), int(git(self.work, "rev-list", "--count", "HEAD").strip())
+        rows = self.tidy(self.note)
+        self.assertEqual(1, len(rows))
+        self.assertEqual(head + 1, int(git(self.work, "rev-list", "--count", "HEAD").strip()))            # one commit
+        self.assertEqual("", git(self.work, "status", "--porcelain").strip())
+        self.assertNotEqual(before, self.hub.read_bytes())
+        card = fq.tidied_card(self.root)
+        self.assertIn("Tidied for you", card)
+        self.assertIn("Moved the older entries of Acme Review to history.", card)
+        self.assertNotIn("Zones/Work", re.sub(r'data-[a-z]+="[^"]*"', "", card))                       # no path in what is shown
+        undone = self.ask(kind="note-long", answer="undo-bounded", path=self.rel, commit=rows[0]["commit"], repo=rows[0]["repo"])
+        self.assertTrue(undone["ok"], undone)
+        self.assertEqual(before, self.hub.read_bytes())
+        self.assertEqual("", fq.tidied_card(self.root))                                                 # undone: no longer listed
+
+    def test_a_page_tidied_once_and_still_over_is_asked_not_tried_again(self):
+        self.assertEqual(1, len(self.tidy(self.note)))
+        again = int(git(self.work, "rev-list", "--count", "HEAD").strip())
+        self.assertEqual([], self.tidy(self.note))
+        self.assertEqual(again, int(git(self.work, "rev-list", "--count", "HEAD").strip()))
+        self.assertEqual(["note-long"], [q["id"] for q in self.asked(self.note)])                      # still over its limit after one try
+
+    def test_a_page_left_as_it_is_is_never_touched(self):
+        fq.kept_put(self.root, fq.later_key("note-long", self.rel), fq.file_hash(self.root, self.rel))
+        before = self.hub.read_bytes()
+        self.assertEqual([], self.tidy(self.note))
+        self.assertEqual(before, self.hub.read_bytes())
+        self.assertEqual([], self.asked(self.note))
+
+    def test_a_run_with_nobody_watching_trims_nothing(self):
+        before, head = self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()
+        with mock.patch.dict(os.environ, {"GARRICK_HEADLESS": "1"}), mock.patch.object(fq, "spawn") as spawn:
+            self.assertEqual([], self.tidy(self.note))
+            self.assertFalse(fq.tidy_start(self.root, [self.note]))
+        spawn.assert_not_called()
+        self.assertEqual((before, head), (self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()))
+
+    def test_tidy_ask_tidies_nothing_and_starts_nothing(self):
+        self.settings(tidy="ask")
+        before = self.hub.read_bytes()
+        with mock.patch.object(fq, "spawn") as spawn:
+            self.assertFalse(fq.tidy_start(self.root, [self.note]))
+        spawn.assert_not_called()
+        self.assertEqual([], self.tidy(self.note))
+        self.assertEqual(before, self.hub.read_bytes())
+
+    def test_with_the_user_present_the_run_starts_in_a_process_of_its_own(self):
+        with mock.patch.object(fq, "spawn") as spawn:
+            self.assertTrue(fq.tidy_start(self.root, [self.note]))
+        cmd = spawn.call_args[0][0]
+        self.assertEqual(["tidy", "--workspace", str(self.root)], cmd[-3:])
+        self.assertTrue(spawn.call_args[1]["start_new_session"])
+
+    def test_a_try_the_wall_check_refuses_is_not_a_row_and_becomes_a_question(self):
+        hook = self.work / ".git" / "hooks" / "pre-commit"
+        hook.write_text("#!/bin/sh\n# Garrick wall check (a stand-in)\necho refused >&2\nexit 1\n")
+        before = self.hub.read_bytes()
+        self.assertEqual([], self.tidy(self.note))
+        self.assertEqual(before, self.hub.read_bytes())
+        self.assertEqual("", fq.tidied_card(self.root))
+        self.assertEqual(["note-long"], [q["id"] for q in self.asked(self.note)])
+
+
+class TestABoundedTidyUp(TestEveryBoundedAnswer):
+    """#763: the three kinds that are shortened by the bounded edit are one commit with Undo, and a failed run is asked."""
+
+    def setUp(self):
+        super().setUp()
+        self.item = item("judgment", "resume", self.rel, RESUME_LINE)
+
+    def shorten(self, cmd, env):
+        self.hub.write_text(self.hub.read_text().replace("Under way.", "Going."))
+
+    def tidy(self):
+        return fq.tidy_run(self.root, [self.item], answer=lambda ws, req, today: pa.answer_finding(ws, req, today))
+
+    def test_a_resume_point_is_shortened_in_one_commit_and_undo_restores_it(self):
+        self.with_assistant(self.shorten)
+        before, head = self.hub.read_bytes(), int(git(self.work, "rev-list", "--count", "HEAD").strip())
+        rows = self.tidy()
+        self.assertEqual(1, len(rows))
+        self.assertEqual(head + 1, int(git(self.work, "rev-list", "--count", "HEAD").strip()))
+        self.assertIn("Going.", self.hub.read_text())
+        self.assertIn("Tidied for you", fq.tidied_card(self.root))
+        undone = self.ask(kind="resume-long", answer="undo-bounded", path=self.rel, commit=rows[0]["commit"], repo=rows[0]["repo"])
+        self.assertTrue(undone["ok"], undone)
+        self.assertEqual(before, self.hub.read_bytes())
+
+    def test_a_run_that_changes_nothing_is_asked_afterwards(self):
+        self.with_assistant(lambda cmd, env: None)
+        self.assertEqual([], self.tidy())
+        got = [q["id"] for qs in fq.forecast_questions([self.item], set(), self.root).values() for q in qs]
+        self.assertEqual(["resume-long"], got)
+
+    def test_a_run_that_writes_outside_its_page_keeps_nothing_and_is_asked_afterwards(self):
+        self.with_assistant(lambda cmd, env: (self.shorten(cmd, env), write(self.work / "Elsewhere.md", "x\n")))
+        before = self.hub.read_bytes()
+        self.assertEqual([], self.tidy())
+        self.assertEqual(before, self.hub.read_bytes())
+        self.assertEqual(1, len([q for qs in fq.forecast_questions([self.item], set(), self.root).values() for q in qs]))
+
+
+for _case, _base in ((TestTidyUpsAreNotAsked, TestFindingVerb), (TestABoundedTidyUp, TestEveryBoundedAnswer)):
+    for _name in dir(_base):
+        if _name.startswith("test_") and _name not in vars(_case):
+            setattr(_case, _name, None)         # the base's fixtures, not its tests: they run in their own class
 
 
 if __name__ == "__main__":

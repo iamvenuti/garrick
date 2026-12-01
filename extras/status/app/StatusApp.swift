@@ -11,11 +11,10 @@ import UserNotifications
 import WebKit
 
 // The narrowest the window goes, in points: the width where the page needs no sideways scroll, cuts no Todo row, and cuts or overlaps nothing
-// in its head (the tab row, the theme buttons, the zone strip), rounded up to ten. Measured on the fixture with long Todo lines
-// (tools/app_check.py measures it and holds this number to the measure). Under 821 points the page's narrow layout puts its head in
-// two rows and the second lies over the page's first lines; from 821 the head fits and the fixture's long Todo lines are not cut,
-// which is the measure.
-let windowWidthLeast: CGFloat = 830
+// in its head (the tab row, the theme buttons, the zone strip) on the Overview, Status and Todo tabs, rounded up to ten. Measured on the
+// fixture with long Todo lines (tools/app_check.py measures it and holds this number to the measure): the page fits from 838 points. Under
+// that the head wraps into rows that the header's own height does not hold, and the second lies over the page's first lines.
+let windowWidthLeast: CGFloat = 840
 
 final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation, NSTextViewDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 	var window: NSWindow!

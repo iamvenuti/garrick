@@ -243,12 +243,15 @@ class TheWindowHasASmallestWidth(unittest.TestCase):
 
     def test_the_least_width_is_the_measure_with_the_head_and_it_is_over_the_pages_narrow_layout(self):
         # The page's narrow layout stacks its head in two rows from 820 points down (status.py's media query); the measure with the head
-        # finds the page fits from 821; the least width is the measure, rounded up to ten. The head is part of what the case measures.
+        # finds the head fits on every tab from 838; the least width is the measure, rounded up to ten. The head is part of what the case measures.
         page = (ROOT / "extras" / "status" / "status.py").read_text(encoding="utf-8")
         self.assertIn("@media (max-width:820px){header.bar{flex-wrap:wrap", page)
         self.assertEqual(0, self.CHECK.WIDTH_LEAST % 10)
         self.assertGreater(self.CHECK.WIDTH_LEAST, 820)            # the narrow layout's head overlaps the page: the floor is above it
-        self.assertIn("HEAD_FIT", __import__("inspect").getsource(self.CHECK.todo_layout))      # the head is read with the rows
+        self.assertIn("head_all(d)", __import__("inspect").getsource(self.CHECK.todo_layout))      # the head is read with the rows, on every tab
+        src = __import__("inspect").getsource(self.CHECK.head_all)
+        self.assertLess(src.index('"overview"'), src.index('"status"'))
+        self.assertLess(src.index('"status"'), src.index('"todo"'))
         self.assertIn('layout["head"]', __import__("inspect").getsource(self.CHECK.cut_at))
 
     def test_the_case_says_what_the_drag_proves_and_what_it_does_not(self):

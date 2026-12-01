@@ -3143,6 +3143,16 @@ class TestLinkOffer(Case):
         self.assertEqual(0, asked.call_count)
         self.assertEqual({}, self.offers())                                     # no count, no "none" kept
 
+    def test_a_note_that_could_not_be_put_back_is_named_and_nothing_half_done_is_not_claimed(self):
+        counted = {"found": 4, "rewritable": 3, "fixed": 0, "left": [], "held": [], "commits": [],
+                   "refused": [{"repo": ".", "why": "x", "stuck": ["Zones/Work/Acme/Acme.md"]}], "stuck": ["Zones/Work/Acme/Acme.md"]}
+        with mock.patch.object(update, "nurture_links", side_effect=lambda root, *args: counted):
+            lines, data = update.link_offer(self.root, {"stamped": True, "done": {}}, True, False)
+        said = " ".join(lines)
+        self.assertIn("could not be put back", said)
+        self.assertIn("Zones/Work/Acme/Acme.md", said)
+        self.assertNotIn("Nothing half-done", said)
+
     def test_a_yes_under_nobody_watching_changes_nothing_and_keeps_nothing(self):
         before = [f.read_bytes() for f in self.live()]
         env = dict(self.env, GARRICK_HEADLESS="1")

@@ -338,6 +338,26 @@ class TestNothingIsWrittenThroughALink(Links):
             nurture.write_nofollow(self.root, self.acme / "Hard-read.md", None, "x")
         self.assertEqual(self.snapshot[self.targets["outside"]], self.targets["outside"].read_bytes())
 
+    def test_a_rollback_that_is_refused_is_named_and_never_called_nothing_half_done(self):
+        """A hard link made to the note during the run, then a refused commit: the note cannot be put back through it."""
+        other = self.acme / "Hard-after.md"
+
+        def refuse(ctx, repo, paths):
+            os.link(str(self.hub), str(other))
+            return "the walls say no"
+        with mock.patch.object(nurture, "walls_refusal", refuse):
+            code, out = self.run_tool("links", "--yes", "--scope", self.rel(self.hub))
+        self.assertNotIn("obsidian://", self.hub.read_text())                       # the rewrite stays: it was not put back
+        self.assertTrue(out["refused"])
+        self.assertEqual([self.rel(self.hub)], out["refused"][0]["stuck"])
+        self.assertIn("could not be put back", out["refused"][0]["why"])
+        self.assertEqual([self.rel(self.hub)], out["stuck"])
+        self.assertIn("could not be put back", out["held"][0]["why"])
+        said = nurture.digest_head(nurture.Ctx(self.root), {"fixed": [], "held": [], "commits": [], "refused": out["refused"]}, [])
+        self.assertIn("could not be put back", said)
+        self.assertNotIn("were put back", said)
+        self.assertNotEqual(0, code)
+
     def test_a_note_that_is_a_plain_file_is_still_rewritten(self):
         _, out = self.run_tool("links", "--yes")
         self.assertNotIn("obsidian://", self.hub.read_text())

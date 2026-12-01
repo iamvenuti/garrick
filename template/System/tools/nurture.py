@@ -1757,6 +1757,7 @@ class Journal:
 
     def __init__(self):
         self.steps: List[Tuple[str, Path, object]] = []
+        self.stuck: List[Path] = []          # notes a rollback could not put back: they keep what the run wrote
 
     def write(self, path: Path, text: str) -> None:
         self.steps.append(("write", path, path.read_bytes() if path.exists() else None))
@@ -1785,7 +1786,7 @@ class Journal:
                 try:
                     write_nofollow(before[0], path, None, before[1].decode("utf-8"))
                 except (Held, UnicodeDecodeError):
-                    pass                                 # swapped for a link since: put nothing back through it
+                    self.stuck.append(path)              # swapped for a link since: put nothing back through it, and say so
             elif what == "write":
                 if before is None:
                     path.unlink()
@@ -2003,13 +2004,17 @@ def apply(ctx: Ctx, items: List[Item], verify: Optional[Callable[[Path, List[str
                 ctx.git(repo, "commit", "-q", "-m", message, "--", *paths)
         if c.returncode != 0:
             ctx.git(repo, "reset", "-q", "--", *paths)
+            stuck_before = len(journal.stuck)
             journal.rollback(start)
+            stuck = sorted({ctx.rel(p) or p.name for p in journal.stuck[stuck_before:]})
             why = (c.stderr or c.stdout).strip().splitlines()
             reason = "the commit was refused: %s" % (why[-1] if why else "git said no more")
+            if stuck:
+                reason += "; %s could not be put back" % ", ".join(stuck)
             for item in applied:
                 item.held, item.said = reason, ""
             done["held"] += applied
-            done["refused"].append({"repo": ctx.rel(repo) or ".", "why": reason})
+            done["refused"].append(dict({"repo": ctx.rel(repo) or ".", "why": reason}, **({"stuck": stuck} if stuck else {})))
             continue
         sha = ctx.git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
         done["commits"].append({"repo": ctx.rel(repo) or ".", "commit": sha, "paths": paths, "message": message})
@@ -2508,7 +2513,10 @@ def digest_head(ctx: Ctx, done: dict, items: List[Item]) -> str:
     else:
         head = "Nothing needed fixing%s." % when
     if done["refused"]:
-        head += " A commit was refused in %s; those fixes were put back." % ", ".join(r["repo"] for r in done["refused"])
+        kept = [f for r in done["refused"] for f in r.get("stuck", [])]
+        head += " A commit was refused in %s; those fixes were put back." % ", ".join(r["repo"] for r in done["refused"]) \
+            if not kept else " A commit was refused in %s; %s could not be put back and keeps what was written." \
+            % (", ".join(r["repo"] for r in done["refused"]), ", ".join(kept))
     if not waits:
         return head
     parts = [SPOKEN.get(k, ("one %s" % k, "%d " + k))[0 if n == 1 else 1].replace("%d", str(n)).replace(" ready", " held")
@@ -2752,6 +2760,7 @@ def main_links(ctx: Ctx, scopes: List[str], a) -> int:
            "left": [where(i) for i in items if where(i) not in fixed or still_written(ctx, i)],
            "held": [{"path": i.path, "why": i.held} for i in (done or {"held": []})["held"]],
            "commits": (done or {"commits": []})["commits"], "refused": (done or {"refused": []})["refused"]}
+    out["stuck"] = [f for r in out["refused"] for f in r.get("stuck", [])]       # written, and not put back after a refusal
     if a.json:
         print(json.dumps(out, indent=1, ensure_ascii=False))
     elif done is None:
@@ -2765,6 +2774,8 @@ def main_links(ctx: Ctx, scopes: List[str], a) -> int:
             print("Left as they are, for you:\n" + "\n".join("  " + x for x in out["left"]))
         if out["held"]:
             print("Held:\n" + "\n".join("  %s: %s" % (h["path"], h["why"]) for h in out["held"]))
+        if out["stuck"]:
+            print("Could not be put back, and keeps what was written:\n" + "\n".join("  " + x for x in out["stuck"]))
     return EXIT_FAILED if done and done["refused"] else 0
 
 

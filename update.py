@@ -3131,7 +3131,12 @@ def link_offer(root, result, answers, tty, as_json=False):
         if done is None:
             lines.append("Some links could not be written. Nothing half-done stays; ask nurture to try again.")
             return lines, dict(data, answer="not run")        # nurture never ran: the yes reached nothing, so nothing is kept
-        if done.get("refused") or done.get("held"):
+        if done.get("stuck"):
+            lines.append("Some links could not be written, and %s could not be put back, so %s what was written. "
+                         "Look at %s before you ask nurture to try again." % (
+                             ", ".join(done["stuck"]), "it keeps" if len(done["stuck"]) == 1 else "they keep",
+                             "it" if len(done["stuck"]) == 1 else "them"))
+        elif done.get("refused") or done.get("held"):
             lines.append("Some links could not be written. Nothing half-done stays; ask nurture to try again.")
         else:
             lines.append("Rewrote %d line%s as links to the file." % (done["fixed"], "" if done["fixed"] == 1 else "s"))

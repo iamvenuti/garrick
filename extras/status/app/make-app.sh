@@ -83,8 +83,59 @@ while IFS= read -r NAMEF || [ -n "$NAMEF" ]; do
     SOURCES+=("$HERE/$NAMEF")
   fi
 done < "$HERE/sources.txt"
-xcrun swiftc "${OPT[@]}" -o "$BUNDLE/MacOS/Garrick" "${SOURCES[@]}" 2>"$WORK/app.log" \
-  || { echo "make-app: the app did not build." >&2; cat "$WORK/app.log" >&2; exit 1; }
+compile_app() { xcrun swiftc "${OPT[@]}" -o "$BUNDLE/MacOS/Garrick" "${SOURCES[@]}" 2>"$WORK/app.log"; }
+if ! compile_app; then
+  # The newest SDK of the command line tools can lack the plugin that SwiftUI's macros (@State and the
+  # like) need (#759). Only that error is met by trying the older SDKs in the same tools folder, newest
+  # first; any other failure is the app's own, and stays one. A SDKROOT the user set is theirs: no fallback.
+  # The fallback gives swiftc only a SDKROOT that names a real MacOSX<version>.sdk directly under the
+  # tools' SDKs folder, never a link, and the list is read here, not written into this script.
+  MACRO_ERROR=0
+  grep -q "plugin for module 'SwiftUIMacros' not found" "$WORK/app.log" && MACRO_ERROR=1
+  BUILT=0
+  if [ "$MACRO_ERROR" = 1 ] && [ -z "${SDKROOT:-}" ]; then
+    DEFAULT_SDK="$(xcrun --show-sdk-path 2>/dev/null || true)"
+    if [ -n "$DEFAULT_SDK" ]; then
+      CANDIDATES="$("$PY" - "$DEFAULT_SDK" <<'PY'
+import os, re, sys
+default = os.path.realpath(sys.argv[1])
+folder = os.path.dirname(sys.argv[1].rstrip("/"))
+found = []
+try:
+    if os.path.basename(folder) == "SDKs" and not os.path.islink(folder):
+        for name in os.listdir(folder):
+            m = re.fullmatch(r"MacOSX(\d+(?:\.\d+)*)\.sdk", name)
+            path = os.path.join(folder, name)
+            if m and os.path.isdir(path) and not os.path.islink(path) and os.path.realpath(path) != default \
+                    and os.path.dirname(os.path.realpath(path)) == os.path.realpath(folder):
+                found.append((tuple(int(n) for n in m.group(1).split(".")), path))
+except OSError:
+    pass
+for _, path in sorted(found, reverse=True):
+    print(path)
+PY
+)" || CANDIDATES=""
+      while IFS= read -r CAND; do
+        [ -n "$CAND" ] || continue
+        if SDKROOT="$CAND" compile_app; then
+          export SDKROOT="$CAND"
+          BUILT=1
+          echo "make-app: built with the $(basename "$CAND" .sdk) SDK, because the newest one cannot build the app's SwiftUI parts." >&2
+          break
+        fi
+      done <<< "$CANDIDATES"
+    fi
+  fi
+  if [ "$BUILT" = 0 ]; then
+    if [ "$MACRO_ERROR" = 1 ]; then
+      echo "make-app: This Mac's developer tools cannot build the app's SwiftUI parts. Install a matching Xcode or Command Line Tools, then build again." >&2
+    else
+      echo "make-app: the app did not build." >&2
+    fi
+    cat "$WORK/app.log" >&2
+    exit 1
+  fi
+fi
 
 # The icon is Garrick's mark from status.py, the one the page carries, on a
 # navy tile on the macOS icon grid; the app draws the menu bar's icon itself.

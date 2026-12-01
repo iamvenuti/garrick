@@ -1822,8 +1822,11 @@ def read_nofollow(root: Path, path: Path) -> str:
     """The text of the plain file at `path`, read as `open_nofollow` opens it."""
     fd = open_nofollow(root, path, os.O_RDONLY)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
             raise Held("the note is not a plain file")
+        if info.st_nlink != 1:
+            raise Held("the note is a hard link: another name holds the same file")
         with os.fdopen(fd, "rb", closefd=False) as f:
             return f.read().decode("utf-8")
     except UnicodeDecodeError:
@@ -1837,8 +1840,11 @@ def write_nofollow(root: Path, path: Path, expect: Optional[str], text: str) -> 
     held. With `expect`, the file must still hold exactly that text, else Held: the note changed since it was read."""
     fd = open_nofollow(root, path, os.O_RDWR)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
             raise Held("the note is not a plain file")
+        if info.st_nlink != 1:
+            raise Held("the note is a hard link: another name holds the same file")
         with os.fdopen(fd, "r+b", closefd=False) as f:
             before = f.read()
             if expect is not None and before != expect.encode("utf-8"):

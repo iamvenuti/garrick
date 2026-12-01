@@ -302,6 +302,42 @@ class TestNothingIsWrittenThroughALink(Links):
         self.assertTrue(self.hub.is_symlink())
         self.assertTrue([h for h in out["held"] if h["path"].endswith("Acme Review.md")])
 
+    def hard_link_case(self, name):
+        """X1 of the 0.89.0 review: a hard link shares the file, so a write would change the other name too. Alone in
+        its run, so no refused commit can roll the change back and hide it; and the write is never reached."""
+        link = self.acme / ("Hard-%s.md" % name)
+        os.link(str(self.targets[name]), str(link))
+        self.commit()
+        written = []
+        real = nurture.write_nofollow
+        with mock.patch.object(nurture, "write_nofollow", lambda root, path, expect, text: written.append(path) or real(root, path, expect, text)):
+            _, out = self.run_tool("links", "--yes", "--scope", self.rel(link))
+        self.assertNotIn(link, written)
+        self.assertNothingElseChanged()
+        for repo in (self.work, self.wikis):
+            self.assertEqual("", git(repo, "status", "--porcelain").strip())
+        self.assertIn("Hard-%s.md:3" % name, " ".join(out["left"]))
+
+    def test_a_note_that_is_a_hard_link_to_a_file_outside_the_workspace_is_left(self):
+        self.hard_link_case("outside")
+
+    def test_a_note_that_is_a_hard_link_to_an_archive_copy_is_left(self):
+        self.hard_link_case("archive")
+
+    def test_a_note_that_is_a_hard_link_to_a_record_is_left(self):
+        self.hard_link_case("record")
+
+    def test_a_note_that_is_a_hard_link_to_a_note_of_another_zone_is_left(self):
+        self.hard_link_case("zone")
+
+    def test_a_note_that_is_a_hard_link_is_not_read_for_a_fix_either(self):
+        os.link(str(self.targets["outside"]), str(self.acme / "Hard-read.md"))
+        with self.assertRaises(nurture.Held):
+            nurture.read_nofollow(self.root, self.acme / "Hard-read.md")
+        with self.assertRaises(nurture.Held):
+            nurture.write_nofollow(self.root, self.acme / "Hard-read.md", None, "x")
+        self.assertEqual(self.snapshot[self.targets["outside"]], self.targets["outside"].read_bytes())
+
     def test_a_note_that_is_a_plain_file_is_still_rewritten(self):
         _, out = self.run_tool("links", "--yes")
         self.assertNotIn("obsidian://", self.hub.read_text())

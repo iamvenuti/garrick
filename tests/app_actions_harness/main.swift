@@ -150,6 +150,23 @@ case "read_leak":
 		counts.append(app.sent.filter { $0["verb"] as? String == "operations" }.count - before)
 	}
 	say(["reads": counts, "waiting": workActions.readsOutstanding])
+case "native_ticks":
+	// The app's own Todo tab runs the owner with no page: ticks batch for one zone, file and verb, a tick and its untick cancel,
+	// a page that loads does not stop it, and a refused batch puts its boxes back and tells the tab.
+	var changes = 0
+	workActions.onChange = { changes += 1 }
+	workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add"], ticks: ["todo-done", "todo-undo"])
+	workActions.pageLoading()
+	func t(_ verb: String, _ key: String) { workActions.tick(["v": verb, "z": "Z", "f": "Todo.md", "k": key], words: key) }
+	t("todo-done", "k1"); t("todo-done", "k2"); t("todo-done", "k3"); t("todo-undo", "k3")
+	let queued = workActions.queue.count
+	_ = workActions.flush(workActions.now + 10000)
+	let out = app.sent.filter { ($0["verb"] as? String) != "operations" }
+	let op = (out.first?["op"] as? String) ?? ""
+	let keys = (out.first?["keys"] as? [String] ?? []).sorted()
+	_ = workActions.replied(["verb": "todo-done", "zone": "Z", "op": op], ["ok": false, "say": "No."])
+	say(["queued": queued, "requests": out.count, "keys": keys, "backs": workActions.backs.map { ($0["keys"] as? [String] ?? []).sorted() },
+	     "changed": changes > 0, "native": workActions.native, "active": workActions.active, "timer": workActions.timer != nil])
 default:
 	say(["error": "unknown scenario"])
 }

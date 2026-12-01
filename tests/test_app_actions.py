@@ -130,6 +130,15 @@ class TestAppActions(unittest.TestCase):
         self.assertEqual([1, 1, 1, 1], r["reads"], r)
         self.assertEqual(1, r["waiting"], r)
 
+    def test_the_apps_own_todo_tab_ticks_as_the_page_does_with_no_page(self):
+        """T1: one request for one zone, file and verb; a tick and its untick cancel; a refused batch puts its boxes back."""
+        r = self.run_scenario("native_ticks")
+        self.assertEqual(2, r["queued"], r)                                   # k3's untick cancelled its tick
+        self.assertEqual(1, r["requests"], r)
+        self.assertEqual(["k1", "k2"], r["keys"], r)
+        self.assertEqual([["k1", "k2"]], r["backs"], r)
+        self.assertTrue(r["changed"] and r["native"] and not r["active"], r)
+
     def test_the_bridge_asks_before_it_hands_an_operations_reply_over(self):
         text = (ROOT / "extras" / "status" / "app" / "AppBridge.swift").read_text(encoding="utf-8")
         self.assertRegex(text, r'verb"\] as\? String == "operations" && toasting && workActions\.takeRead\(\)')

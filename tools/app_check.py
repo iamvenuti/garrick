@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GENERATION_META = '<meta name="garrick-generation" content="%s">'
 GENERATION_RE = re.compile(r'<meta name="garrick-generation" content="(\d+)">')
 WAITING = "A newer page is waiting"
-WIDTH_LEAST = 830                         # the least width of the window, in points: StatusApp.swift's windowWidthLeast
+WIDTH_LEAST = 840                         # the least width of the window, in points: StatusApp.swift's windowWidthLeast
 HINT = "A newer page is waiting. Choose Reload to see it."      # the window's subtitle while a reload is held (Garrick.swift)
 SETTLE = 2.5                              # the app waits half a second before it loads a page it was told of
 BATCH = 2.5                               # the page waits two seconds after a tick before it sends it
@@ -565,12 +565,22 @@ HEAD_FIT = ("(function(){var W=window.innerWidth,h=document.querySelector('heade
             "if(document.documentElement.scrollWidth>W)bad.push('the page scrolls sideways');return JSON.stringify(bad)})()")
 
 
+def head_all(d):
+    """The head's trouble on every tab, Overview first, then Status and Todo (the page's head is the same markup on each, but a tab's own
+    content decides how the header wraps: the Overview's row lay over its first card up to 836 points when only Todo was read). It ends on Todo."""
+    out = []
+    for tab in ("overview", "status", "todo"):
+        d.js("(function(){var b=document.querySelector('button[data-tab=\"%s\"]');if(b)b.click();return 0})()" % tab)
+        time.sleep(0.2)
+        out += ["%s tab: %s" % (tab, x) for x in json.loads(d.js(HEAD_FIT))]
+    return sorted(set(out))
+
+
 def head_trouble(d, width):
     """What is cut or overlapping in the page's head at `width`, as a list of sentences; empty where it fits."""
     d.ask("size", width=width, height=800, dark=False)
-    d.js(TODO_OPEN)
     time.sleep(0.5)
-    return json.loads(d.js(HEAD_FIT))
+    return head_all(d)
 
 
 def todo_layout(d, width):
@@ -585,8 +595,10 @@ def todo_layout(d, width):
     time.sleep(0.4)
     seen = None
     for _ in range(12):
+        head = head_all(d)
+        d.js(TODO_OPEN)
         layout = json.loads(d.js(TODO_ROWS))
-        layout["head"] = sorted(set(json.loads(d.js(HEAD_FIT))))
+        layout["head"] = head
         if layout == seen:
             break
         seen = layout
@@ -625,7 +637,8 @@ def case_the_window_has_a_smallest_width(d, fx, base):
     """The window keeps a least width: the narrowest at which the page needs no sideways scroll, cuts no Todo row, and cuts or overlaps nothing
     in its head (the tab row, the theme buttons, the zone strip). The width is measured here, on the fixture with long Todo lines, rounded
     up to ten. From 820 points down the page's narrow layout puts the head in two rows that the header's own height does not hold, so
-    the tab row lies over the first lines of the page; from 821 the head fits and the long Todo lines of the fixture are not cut.
+    the tab row lies over the first lines of the page, and on the Overview tab the row still wraps over its first card up to 836; the head
+    clears on all three tabs from 838, and the long Todo lines of the fixture are not cut.
     What the drag step proves: the number the window keeps (its contentMinSize) is the one measured. What it does not prove: that AppKit
     holds a user's drag to it. A frame set from code is not held, so the drive raises the width itself; AppKit's own enforcement of a drag
     is the operating system's and is not tested here."""

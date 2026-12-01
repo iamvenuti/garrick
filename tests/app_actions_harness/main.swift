@@ -88,7 +88,8 @@ case "invalid_snapshot":
 	say(["scripts": app.web.scripts.count])
 case "many_ticks":
 	// 4000 ticks: the queue is capped, the ones past it are refused with a word, and the snapshots stay few.
-	hello()
+	// The longest batch, so a slow or loaded Mac never sends the queue while the ticks are still arriving.
+	hello(["batch": 60])
 	let started = Date()
 	for i in 0..<4000 {
 		workActions.message(["tick": ["v": "todo-done", "z": "Z", "f": "Todo.md", "k": String(format: "%016x", i)], "w": "Line \(i)"])

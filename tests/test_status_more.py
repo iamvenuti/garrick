@@ -387,11 +387,11 @@ class TestSpend(StatusCase):
         self.assertIn("<em>$0.25</em>", block)                                  # the newest day says its figure
         self.assertIn("1 call · $1.25", block)
 
-    def test_turns_and_the_per_call_budget(self):
+    def test_the_per_call_budget(self):
         self.ledger({"job": "brief", "cost_usd": 0.5, "turns": 4}, {"job": "brief", "cost_usd": 0.5, "turns": 7})
         with self.plists(GARRICK_MAX_CALL_USD="2"):
             html = self.page()
-        self.assertIn('<td class="r">5.5</td>', self.calls(html))
+        self.assertNotIn("Turns", self.calls(html))                               # the column is gone (#755)
         self.assertIn('<span class="ink2">Per call</span><span class="num">$2 max</span>', self.calls(html))   # a figure, not a sentence (#232)
         self.assertNotIn("Each Claude call stops at", html)
         with self.plists(GARRICK_MAX_CALL_USD="0"):
@@ -403,37 +403,33 @@ class TestSpend(StatusCase):
         with self.plists():
             self.assertIn("A call by brief stopped at its per-call budget", attention(self.page()))
 
-    def test_a_refused_tool_is_one_line_with_its_count_and_no_pill_and_the_columns_are_in_order(self):
-        long = "mcp__plaud__get_transcript"                      # 26 characters
-        self.assertEqual(26, len(long))
-        entries = [{"job": "brief", "cost_usd": 0.1, "denied": [long] if i < 24 else []} for i in range(56)]
+    def test_a_job_with_refused_tools_is_one_line_with_calls_cost_and_failed(self):
+        """#755: five variants of one tool and an MCP tool, refused for one job: the job stays one line, and the reason
+        the heading already says is said nowhere on the card."""
+        refused = ["Bash", "Bash(awk)", "Bash(cat)", "Bash(python3)", "Bash(sed)", "mcp__plaud__get_transcript"]
+        entries = [{"job": "brief", "cost_usd": 0.1, "denied": refused if i < 24 else []} for i in range(56)]
         entries.append({"job": "brief", "refused": True})
         self.ledger(*entries)
         with self.plists():
             html = self.page()
         table = html[html.index('<table class="calls">'):]
         table = table[:table.index("</table>")]
-        self.assertNotIn("Look soon", table)
-        self.assertNotIn("Act now", table)
+        self.assertEqual(1, table.count("<tr data-ok"))
+        self.assertEqual(["Job", "Calls", "Cost", "Failed"], re.findall(r"<th[^>]*>([^<]*)</th>", table))
+        card = self.calls(html)
+        self.assertNotIn("not allowed for this job", card.lower())
+        self.assertNotIn("Refused tools", card)
+        self.assertNotIn("of 57 calls", table)
         self.assertNotIn('class="st ', table)                  # no status pill in the table
-        self.assertIn("plaud get_transcript \u00b7 24 of 56 calls \u00b7 not allowed for this job", table)
-        self.assertIn('title="%s"' % long, table)              # the full name is in the title
-        heads = re.findall(r"<th[^>]*>([^<]*)</th>", table)
-        self.assertEqual(["Job", "Calls", "Cost", "Turns", "Failed", "Capped", "Refused tools"], heads)
-        self.assertLess(heads.index("Failed"), heads.index("Refused tools"))
-        self.assertIn(".calls .rts{white-space:normal", html)  # the cell wraps, so the table fits its card
+        self.assertIn(".calls td:first-child{white-space:nowrap}", html)     # a job's name never wraps
 
-    def test_only_a_tool_on_the_deny_list_is_red_with_its_line_icon(self):
-        self.ledger(*[{"job": "brief", "cost_usd": 0.1, "denied": ["WebFetch", "Write"]} for _ in range(10)])
-        profile = self.jobs.parent / "headless-settings.json"
-        agent = status.load_agent(self.root)
-        profile.write_text(json.dumps({"permissions": {"deny": list(getattr(agent, "CORE_DENY", ())) + ["WebFetch"]}}))
-        with self.plists(), mock.patch.object(agent, "PROFILE", profile):
-            html = self.page()
-        table = html[html.index('<table class="calls">'):]
-        red = re.search(r'<div class="rt deny" title="WebFetch"><svg.*?</svg><span>WebFetch \u00b7 10 of 10 calls \u00b7 on the deny list</span>', table)
-        self.assertTrue(red)
-        self.assertIn('<div class="rt" title="Write"><span>Write \u00b7 10 of 10 calls \u00b7 not allowed for this job</span>', table)
+    def test_a_zero_shows_as_a_dash_and_a_real_count_stands_out(self):
+        self.ledger({"job": "brief", "cost_usd": 0.1}, {"job": "digest", "cost_usd": 0.2, "exit": 1})
+        with self.plists():
+            table = self.calls(self.page())
+        rows = dict(re.findall(r"<tr data-ok=\"\d\"><td>([^<]*)</td>(.*?)</tr>", table))
+        self.assertTrue(rows["brief"].endswith('<td class="r">\u2013</td>'), rows["brief"])        # no failed run: a dash
+        self.assertTrue(rows["digest"].endswith('<td class="r">1</td>'), rows["digest"])
 
     def test_refused_tools_against_the_deny_list(self):
         self.ledger({"job": "brief", "cost_usd": 0.1, "denied": ["WebFetch", "Write"]},
@@ -447,8 +443,8 @@ class TestSpend(StatusCase):
         block = attention(html)
         self.assertIn("brief tried a tool the deny list forbids: WebFetch<", block)     # Write was only not allowed
         self.assertIn("digest tried a tool the deny list forbids: mcp__mail__send", block)
-        self.assertIn("not allowed for this job", self.calls(html))
-        self.assertIn("on the deny list", self.calls(html))
+        self.assertNotIn("not allowed for this job", self.calls(html))              # the card no longer lists refused tools (#755)
+        self.assertNotIn("on the deny list", self.calls(html))
         if core:                                     # a profile that lost a core entry is no profile
             profile.write_text(json.dumps({"permissions": {"deny": core[1:] + ["WebFetch"]}}))
             with self.plists(), mock.patch.object(agent, "PROFILE", profile):

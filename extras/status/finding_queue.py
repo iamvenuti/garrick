@@ -49,6 +49,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import html
+import importlib.util
 import json
 import os
 import re
@@ -70,7 +71,7 @@ PLAN_BUDGET = 60          # seconds all the plans of one build may take together
 
 # The kinds with plain wording, in the order a queue asks them (a wall first, always). The mechanical kind is not among them:
 # the nightly run makes those fixes, and the card shows nothing for one (#550). One the run could not make is asked as fix-failed.
-PLAIN_KINDS = ("wall", "note-long", "resume-long", "todo-long", "meeting-long", "hooks-blocked", "fix-failed", "attribution", "correction",
+PLAIN_KINDS = ("wall", "note-long", "resume-long", "todo-long", "meeting-long", "memory-long", "hooks-blocked", "fix-failed", "attribution", "correction",
                "history-foreign", "history-heading", "history-rule", "wall-template", "parked-pointer")
 HOOKS = "hooks-missing"     # the finding; Garrick installs the hook itself, and only a hook it must not touch is asked as hooks-blocked
 MECHANICAL = "mechanical"
@@ -83,13 +84,24 @@ NO_FREE_FOR = ()          # every question keeps the free-text field, last
 # only answer is *Something else*: there is no exception.
 AUTOMATIC, QUESTION = "automatic", "question"
 KIND_CLASS = {
-    "wall": QUESTION, "note-long": QUESTION, "resume-long": QUESTION, "todo-long": QUESTION, "meeting-long": QUESTION,
+    "wall": QUESTION, "note-long": AUTOMATIC, "resume-long": AUTOMATIC, "todo-long": AUTOMATIC, "meeting-long": AUTOMATIC,
+    "memory-long": AUTOMATIC,
     "hooks-missing": AUTOMATIC, "hooks-blocked": QUESTION, "mechanical": AUTOMATIC, "fix-failed": QUESTION,
     "attribution": QUESTION, "correction": QUESTION,
     "history-foreign": QUESTION, "history-heading": QUESTION, "history-rule": QUESTION, "wall-template": QUESTION, "parked-pointer": QUESTION,
     "wiki-question": QUESTION, "verdict": QUESTION, "decision-review": QUESTION, "answers-held": QUESTION,
     "other": QUESTION,
 }
+# The length kinds (#763) are automatic: Garrick tidies the page itself, with the user present, one commit with Undo, and asks only
+# when a try did not do it, or when the setting `tidy` is `ask`. The memory index lies outside every zone and wiki, where the
+# bounded edit may not write, so its try always fails at once and it is asked, in plain words.
+MEMORY = "memory-long"
+TIDY_KINDS = ("note-long", "resume-long", "meeting-long", "todo-long", MEMORY)
+TIDY_ANSWER = {"note-long": "move-older", "resume-long": "shorten", "meeting-long": "shorten", "todo-long": "shorten"}
+TIDY_FILE = ("System", "generated", "status-tidy.json")
+TIDY_LOCK = ("System", "generated", "status-tidy.lock")
+TIDY_ROWS = 12              # the tidy-ups the card lists, the newest
+TIDY_STALE = 1800           # seconds after which a lock of a run that never ended is taken over
 
 
 def A(id_: str, label: str, does: str, action: str) -> dict:
@@ -120,6 +132,8 @@ ANSWERS: Dict[str, List[dict]] = {
                      A_KEEP, A("later", "Not now", "Ask again in a week.", "later")],
     # A hook of the user's own stands where the wall check goes: Garrick never replaces it. The assistant adds one line to it (#550).
     # A small fix the nightly run could not make: the assistant makes it with the user watching, or it waits (#550).
+    "memory-long": [A("shorten", "Shorten it", "Your assistant shortens the index and shows you the change.", "handoff"),
+                    A("later", "Not now", "Ask again in a week.", "later")],
     "fix-failed": [A("fix-now", "Fix it with my assistant", "Your assistant makes the fix and shows you the change.", "handoff"),
                    A("later", "Not now", "Ask again in a week.", "later")],
     "hooks-blocked": [A("add-check", "Add the wall check to my hook", "Your assistant adds one line to your hook and shows you the change.", "handoff")],
@@ -191,7 +205,7 @@ NO_MOVE = {
     "unknown": ("Garrick could not ask what would move, so it does not offer a move.", "history.py did not answer in time, or is not in this workspace."),
 }
 TAGS = {"wall": "Private material", "note-long": "Tidy up", "resume-long": "Tidy up", "todo-long": "Tidy up",
-        "meeting-long": "Tidy up", "hooks-blocked": "Safety check", "fix-failed": "Tidy up", "attribution": "Needs your answer",
+        "meeting-long": "Tidy up", "memory-long": "Tidy up", "hooks-blocked": "Safety check", "fix-failed": "Tidy up", "attribution": "Needs your answer",
         "correction": "Tidy up", "history-foreign": "Tidy up", "history-heading": "Tidy up", "history-rule": "Tidy up",
         "wall-template": "Private material", "parked-pointer": "Tidy up"}
 HELD = re.compile(r"\(held: (.+)\)\s*$")
@@ -207,6 +221,7 @@ WHY = {"attribution": "Garrick cannot tell which of two ways is right, and a wro
        "resume-long": "A resume point is what you read first when you come back, so a short one is quicker to take in.",
        "todo-long": "A line names one action. What came of it belongs in the thread's notes.",
        "meeting-long": "A meeting note is a short record: who was there, the key points, the actions.",
+       "memory-long": "Every session reads the whole memory index first, so a short one leaves more room for the work.",
        "hooks-blocked": "Garrick installs this check on its own, but a hook of yours is in the way and Garrick never replaces one of yours. "
                         "Without the check, a commit can carry private material across a wall and nothing warns you."}
 NEVER_LATER = ("wall", "hooks-blocked", "wall-template")     # no Not now: hiding either leaves the walls unchecked
@@ -232,6 +247,7 @@ for _kind, _ids in BOUNDED.items():
 NOTE_RE = re.compile(r"has (\d+) words, over the \d+ of `note-max-words`")
 RESUME_RE = re.compile(r"Resume here block has (\d+) words, over the \d+ of `resume-max-words`")
 MEETING_RE = re.compile(r"body is (\d+) words, over the \d+ of `meeting-max-words`")
+MEMORY_RE = re.compile(r"the memory index (?:it is ([\d,]+) characters|\d+ lines? over)")
 TODO_RE = re.compile(r"(\d+) lines? (?:is|are) longer than \d+ characters")
 # The zone a wall finding names, from check.py's own texts: `links [[...]], a note of the <Z> zone; that zone is walled ...`,
 # `repeats wording from ..., a meeting of the <Z> zone; that zone is walled ...`, `... in project P of the <Z> zone; ...`,
@@ -312,6 +328,8 @@ def plain_kind(item: dict) -> str:
         return "todo-long"
     if check == "meetings" and MEETING_RE.search(line):
         return "meeting-long"
+    if check == "memory" and MEMORY_RE.search(line):
+        return MEMORY
     if check in ("zones", "hooks") and HOOK_LINE.search(line):
         return HOOKS
     return ""
@@ -581,6 +599,14 @@ def meeting_subject(ws, path: str) -> Tuple[str, str]:
     return (meta.get("title") or name), short_date(meta.get("date") or day)
 
 
+def memory_name(path: str) -> str:
+    """What names a memory index in a sentence: the folder it lives in, or the one above a folder called `memory`; a folder an
+    assistant named after a path (`-Users-jo-Acme`) by its last word."""
+    folder = Path(path).parent
+    name = folder.parent.name if folder.name == "memory" and folder.parent.name else folder.name
+    return (name.rsplit("-", 1)[-1] if name.startswith("-") else name) or "memory"
+
+
 def subject(plain: str, item: dict, ws=None) -> str:
     """What a finding is about, as a name a sentence can quote: never a path."""
     path = str(item["path"])
@@ -590,6 +616,8 @@ def subject(plain: str, item: dict, ws=None) -> str:
         return note_name(path)[0]
     if plain == "todo-long":
         return "%s to-do list" % place(path)
+    if plain == MEMORY:
+        return "the memory index of %s" % memory_name(path)
     if plain == "hooks-blocked":
         return place(path)
     name, where = file_place(path)
@@ -672,6 +700,12 @@ def said(plain: str, item: dict, ws=None) -> Tuple[str, str]:
         n = int(MEETING_RE.search(text).group(1))
         title, day = meeting_subject(ws, path)
         return ("The meeting note “%s”%s is longer than usual: %s words." % (title, ", " + day + "," if day else "", about(n)), WHY[plain])
+    if plain == MEMORY:
+        m = MEMORY_RE.search(text)
+        name = memory_name(path)
+        if m and m.group(1):
+            return ("The memory index of “%s” is longer than it should be: %s characters." % (name, about(int(m.group(1).replace(",", "")))), WHY[plain])
+        return ("The memory index of “%s” has lines that are longer than they should be." % name, WHY[plain])
     if plain == "attribution":
         return ("“%s” in %s has a question only you can answer." % (stem(path), place(path)), WHY[plain])
     if plain == "correction":
@@ -780,6 +814,9 @@ def handoff_phrase(plain: str, answer: str, item: dict) -> str:
     if plain == "history-rule":
         return ("Add a line of three dashes under ## State of play in %s, above its older dated entries, so Garrick can move them to "
                 "history. Show me the change before anything is committed." % path)
+    if plain == MEMORY:
+        return ("Shorten the memory index %s to under its limit: keep one line for each pointer, and move the pointers of parked or "
+                "finished threads out. Show me the change before anything is committed." % path)
     if plain == "meeting-long":
         return ("Shorten the meeting page %s to who was there, the key points and the actions. Leave the transcript as it is. "
                 "Show me the change before anything is committed." % path)
@@ -874,7 +911,7 @@ def free_prefix(plain: str, item: dict) -> str:
     path = str(item["path"])
     label = {"wall": "a private-material finding", "note-long": "a note that is too long", "resume-long": "a resume point that is too long",
              "todo-long": "a to-do line that is too long", "meeting-long": "a meeting page that is too long",
-             "hooks-blocked": "a commit hook of yours that is in the way", "fix-failed": "a small fix that was held back",
+             "memory-long": "a memory index that is too long", "hooks-blocked": "a commit hook of yours that is in the way", "fix-failed": "a small fix that was held back",
              "attribution": "a question about where a page belongs", "correction": "a correction that is not finished",
              "history-foreign": "a long note whose history page has the wrong name", "history-heading": "a long note whose history page has another heading",
              "history-rule": "a long note with no dividing line", "wall-template": "a private-material finding that may be an old template",
@@ -1026,6 +1063,8 @@ def forecast_questions(items: List[dict], hidden: set, ws=None, planner=None, ke
     if planner is None and ws is not None:
         planner = Planner(ws)
     kept = kept or {}
+    auto = ws is not None and tidy_mode(ws) == "auto"       # with no workspace to read the setting in, today's questions stand
+    tried = tidy_tried(ws) if auto else {}
     walled = {str(i["path"]) for i in items if plain_kind(i) in ("wall", "wall-template")}       # a page with a wall finding has no question of its own
     for item in items:
         plain = plain_kind(item)
@@ -1053,6 +1092,11 @@ def forecast_questions(items: List[dict], hidden: set, ws=None, planner=None, ke
                         kept_out.append(keep_record(ident, item, key, ws))
                     continue            # left as it is by the user, and the file is as it was
         plan = planner.plan(str(item["path"])) if planner is not None and plain == "note-long" else None
+        if auto and plain in TIDY_KINDS and plain != MEMORY and keepable_path(str(item["path"])):
+            now = file_hash(ws, str(item["path"]))
+            if now and now not in tried.get(later_key(plain, str(item["path"])), ()):
+                if plain != "note-long" or planner is None or plan["moves"] > 0:
+                    continue            # Garrick tidies it itself, with the user present (#763); a try that did not do it is asked below
         out.setdefault(str(item["scope"]), []).append(question(item, str(item["scope"]), plan, ws))
     settle(out)
     return out
@@ -1078,6 +1122,261 @@ def settle(out: Dict[str, List[dict]]) -> None:
             base = q["key"] + ("-" + hashlib.sha1(q["other"].encode("utf-8", "surrogatepass")).hexdigest()[:6] if q.get("other") else "")
             taken[base] = taken.get(base, 0) + 1
             q["gk"] = base if taken[base] == 1 else "%s.%d" % (base, taken[base])
+
+
+# ---- Tidy-ups that are not asked (#763) ---------------------------------------------------------------------------
+# The setting `tidy` in System/garrick-settings.json: `auto` (the default) or `ask`. Any other value counts as `ask`. With `auto`, a
+# long note's older entries move to history, and a Resume here block, a meeting page, a to-do list are shortened, by the bounded
+# edit (#626): one file, one commit through the wall check, with Undo. Only with the user present: the run never starts with
+# GARRICK_HEADLESS set. A file left as it is (#535) is never touched, and a try that fails, or leaves the file still over its limit,
+# is asked as it was before. The page owns System/generated/status-tidy.json: each tidy-up it made, and the hashes of the file
+# before and after, so the same file is tried once.
+
+def tidy_mode(ws) -> str:
+    """"auto" unless the setting says otherwise; "ask" for `ask` and for any value this does not know."""
+    try:
+        data = json.loads(Path(str(ws)).joinpath("System", "garrick-settings.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return "auto"
+    except (OSError, ValueError):
+        return "ask"
+    if not isinstance(data, dict) or "tidy" not in data:
+        return "auto"
+    return "auto" if data["tidy"] == "auto" else "ask"
+
+
+def tidy_read(ws) -> dict:
+    try:
+        data = json.loads(Path(str(ws)).joinpath(*TIDY_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"done": [], "tried": {}}
+    done, tried = (data.get("done"), data.get("tried")) if isinstance(data, dict) else (None, None)
+    return {"done": [r for r in done if isinstance(r, dict)] if isinstance(done, list) else [],
+            "tried": {k: [h for h in v if isinstance(h, str)] for k, v in tried.items() if isinstance(k, str) and isinstance(v, list)}
+            if isinstance(tried, dict) else {}}
+
+
+def tidy_tried(ws) -> Dict[str, List[str]]:
+    return tidy_read(ws)["tried"]
+
+
+def tidy_write(ws, data: dict) -> None:
+    path = Path(str(ws)).joinpath(*TIDY_FILE)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc = {"version": 1, "done": data["done"][-TIDY_ROWS:], "tried": data["tried"]}
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(doc, f, sort_keys=True)
+        os.replace(tmp, str(path))
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def tidy_jobs(ws, items: List[dict], today: Optional[dt.date] = None, planner=None) -> List[dict]:
+    """The findings Garrick tidies itself, in order, each once: only with the setting on `auto`, never with nobody watching
+    (GARRICK_HEADLESS), never a page the user left as it is or put off, never a file tried at this very state, and a long note only
+    when its plan moves something."""
+    if os.environ.get("GARRICK_HEADLESS") or tidy_mode(ws) != "auto":
+        return []
+    hidden, kept, tried = later_hidden(ws, today), kept_hashes(ws), tidy_tried(ws)
+    planner = planner or Planner(ws)
+    out, seen = [], set()
+    for it in items:
+        plain, path = plain_kind(it), str(it.get("path") or "")
+        if plain not in TIDY_ANSWER or not keepable_path(path) or not path.endswith(".md") or (plain, path) in seen:
+            continue
+        key, now = later_key(plain, path), file_hash(ws, path)
+        if not now or key in hidden or kept.get(key) == now or now in tried.get(key, ()):
+            continue
+        if plain == "note-long" and planner.plan(path)["moves"] <= 0:
+            continue
+        seen.add((plain, path))
+        out.append({"kind": plain, "path": path, "key": key, "before": now})
+    return out
+
+
+def tidy_commit(ws, rel: str) -> Tuple[str, str]:
+    """(the head commit, the zone's folder from the workspace) of the repository a page is in; ("", "") when git does not say."""
+    parts = rel.split("/")
+    folder = Path(str(ws)).joinpath(*parts[:2])
+    try:
+        r = subprocess.run(["git", "-C", str(folder), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return "", ""
+    sha = r.stdout.strip()
+    return (sha, "/".join(parts[:2])) if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", sha) else ("", "")
+
+
+def tidy_run(ws, items: List[dict], today: Optional[dt.date] = None, answer=None, planner=None) -> List[dict]:
+    """Tidy each of tidy_jobs through the page's own verb `finding` (page_action.answer_finding): the history move, or the bounded
+    edit, each committed through the wall check. Returns the rows made. A try that is refused, unavailable or raises is not a row;
+    the file's state is kept so that it is tried once and then asked. `answer(ws, req, today)` stands in for the verb in a test."""
+    today = today or dt.date.today()
+    jobs = tidy_jobs(ws, items, today, planner)
+    if not jobs:
+        return []
+    if answer is None:
+        answer = _verb()
+    made = []
+    for job in jobs:
+        data = tidy_read(ws)
+        tried = data["tried"].setdefault(job["key"], [])
+        if job["before"] not in tried:
+            tried.append(job["before"])
+        tidy_write(ws, data)                      # written first: a run that dies in the middle is not tried again at this state
+        req = {"verb": "finding", "kind": job["kind"], "path": job["path"], "answer": TIDY_ANSWER[job["kind"]]}
+        try:
+            got = answer(ws, req, today)
+        except Exception:
+            continue
+        if isinstance(got, dict) and (got.get("unavailable") or not got.get("ok", True) and not got.get("commit")):
+            continue
+        commit, repo = (got.get("commit"), got.get("repo")) if isinstance(got, dict) and got.get("commit") else tidy_commit(ws, job["path"])
+        after = file_hash(ws, job["path"])
+        if not commit or not repo or not after or after == job["before"]:
+            continue
+        data = tidy_read(ws)
+        data["tried"].setdefault(job["key"], []).append(after)
+        row = {"kind": job["kind"], "path": job["path"], "commit": commit, "repo": repo, "after": after,
+               "at": dt.datetime.now().isoformat(timespec="seconds")}
+        data["done"].append(row)
+        tidy_write(ws, data)
+        made.append(row)
+    return made
+
+
+_VERB = None
+
+
+def _verb():
+    """page_action.answer_finding, loaded from beside this file."""
+    global _VERB
+    if _VERB is None:
+        here = Path(__file__).resolve().parent
+        sys.path.insert(0, str(here))
+        spec = importlib.util.spec_from_file_location("garrick_tidy_page_action", str(here / "page_action.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _VERB = mod.answer_finding
+    return _VERB
+
+
+def tidy_sentence(row: dict, ws=None) -> str:
+    """One plain line for a tidy-up that was made: never the path."""
+    kind, path = row["kind"], str(row["path"])
+    if kind == "note-long":
+        return "Moved the older entries of %s to history." % note_name(path)[0]
+    return bounded_said(kind, ws, path)
+
+
+def tidied_card(ws, said=None) -> str:
+    """The Context card's *Tidied for you* lines, one for each tidy-up the page made that still stands (the file is as the tidy-up
+    left it), each with Undo; "" with none. A file edited since, or put back by Undo, is no longer listed."""
+    if tidy_mode(ws) != "auto":
+        return ""
+    rows = [r for r in tidy_read(ws)["done"] if r.get("kind") in TIDY_ANSWER and file_hash(ws, str(r.get("path"))) == r.get("after")]
+    if not rows:
+        return ""
+    lis = "".join(
+        '<li class="cxa-row" data-tidy="1" data-kind="%s" data-path="%s" data-commit="%s" data-repo="%s"><div>%s</div>'
+        '<div class="muted">Garrick did this on its own. Undo puts the page back as it was.</div>'
+        '<button type="button" class="act" data-tidy-undo="1">Undo</button></li>'
+        % (E(r["kind"]), E(r["path"]), E(r.get("commit")), E(r.get("repo")), E(tidy_sentence(r, ws))) for r in reversed(rows))
+    return ('<details class="kept" id="tidied-for-you" data-n="%d"><summary><span class="kn">Tidied for you · %d</span></summary><ul>%s</ul></details>'
+            '<style>#tidied-for-you{border-top:1px solid var(--line);padding:6px 0;margin:10px 0 0}#tidied-for-you summary{cursor:pointer;font-size:var(--fs-sub)}'
+            '#tidied-for-you ul{list-style:none;margin:8px 0 0;padding:0}#tidied-for-you .cxa-row{display:grid;grid-template-columns:1fr auto;gap:2px 13px;'
+            'padding:8px 0;border-top:1px solid var(--line);font-size:var(--fs-sub)}#tidied-for-you .cxa-row .act{grid-column:2;grid-row:1/3;align-self:center}</style>'
+            '<script>%s</script>' % (len(rows), len(rows), lis, TIDY_JS))
+
+
+TIDY_JS = r"""(function(){var box=document.getElementById('tidied-for-you');if(!box||box.dataset.wired)return;box.dataset.wired='1';
+var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
+box.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-tidy-undo]');if(!b)return;var r=b.closest('.cxa-row');if(!r)return;
+var q={verb:'finding',kind:r.getAttribute('data-kind'),path:r.getAttribute('data-path'),answer:'undo-bounded',commit:r.getAttribute('data-commit'),repo:r.getAttribute('data-repo')};
+if(!(window.GarrickAct&&GarrickAct(q,'Undoing…'))&&host)host.postMessage({act:q});if(window.GarrickSay)GarrickSay('Undoing…')});
+var prev=window.GarrickActed;window.GarrickActed=function(q,res){
+if(q&&q.verb==='finding'&&q.answer==='undo-bounded'&&res&&res.ok){[].forEach.call(box.querySelectorAll('.cxa-row'),function(r){if(r.getAttribute('data-path')===q.path&&r.getAttribute('data-commit')===q.commit)r.remove()});
+var n=box.querySelectorAll('.cxa-row').length;box.dataset.n=n;var kn=box.querySelector('.kn');if(kn)kn.textContent='Tidied for you · '+n;if(!n)box.remove()}
+if(prev)return prev(q,res)}})();"""
+
+
+def tidy_lock(ws) -> bool:
+    """Take the one lock a tidy run holds; False when another run holds it. A lock older than TIDY_STALE is taken over."""
+    path = Path(str(ws)).joinpath(*TIDY_LOCK)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(2):
+        try:
+            os.close(os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            return True
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime < TIDY_STALE:
+                    return False
+                path.unlink()
+            except OSError:
+                return False
+        except OSError:
+            return False
+    return False
+
+
+def tidy_unlock(ws) -> None:
+    try:
+        Path(str(ws)).joinpath(*TIDY_LOCK).unlink()
+    except OSError:
+        pass
+
+
+def spawn(cmd, **kw):
+    """The one place a tidy run is started from, so a test can stand in for it."""
+    return subprocess.Popen(cmd, **kw)
+
+
+def tidy_start(ws, items: List[dict]) -> bool:
+    """After a page build with the user present: start the tidy-ups in a process of their own, so the build never waits for an
+    assistant. Nothing starts with nobody watching (GARRICK_HEADLESS), with `tidy` on `ask`, or with nothing to do. True when one
+    started."""
+    try:
+        if os.environ.get("GARRICK_HEADLESS") or not tidy_jobs(ws, items):
+            return False
+        keep = [{k: it.get(k) for k in ("kind", "check", "path", "line", "message", "scope")} for it in items]
+        proc = spawn([sys.executable, "-B", str(Path(__file__).resolve()), "tidy", "--workspace", str(ws)], stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        proc.stdin.write(json.dumps(keep).encode("utf-8"))
+        proc.stdin.close()
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def main(argv=None) -> int:
+    """`finding_queue.py tidy --workspace <folder>`, with the findings as a JSON list on stdin: what tidy_start runs."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 3 or args[0] != "tidy" or args[1] != "--workspace":
+        print("usage: finding_queue.py tidy --workspace <folder>", file=sys.stderr)
+        return 2
+    ws = args[2]
+    try:
+        items = json.load(sys.stdin)
+    except ValueError:
+        return 2
+    if not isinstance(items, list) or not tidy_lock(ws):
+        return 0
+    try:
+        tidy_run(ws, [i for i in items if isinstance(i, dict)])
+    finally:
+        tidy_unlock(ws)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
 
 
 # ---- the wiki's own questions (#542) ------------------------------------------------------------------------------

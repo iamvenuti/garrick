@@ -338,6 +338,26 @@ class TestNothingIsWrittenThroughALink(Links):
             nurture.write_nofollow(self.root, self.acme / "Hard-read.md", None, "x")
         self.assertEqual(self.snapshot[self.targets["outside"]], self.targets["outside"].read_bytes())
 
+    def test_a_rollback_that_is_refused_is_named_and_never_called_nothing_half_done(self):
+        """A hard link made to the note during the run, then a refused commit: the note cannot be put back through it."""
+        other = self.acme / "Hard-after.md"
+
+        def refuse(ctx, repo, paths):
+            os.link(str(self.hub), str(other))
+            return "the walls say no"
+        with mock.patch.object(nurture, "walls_refusal", refuse):
+            code, out = self.run_tool("links", "--yes", "--scope", self.rel(self.hub))
+        self.assertNotIn("obsidian://", self.hub.read_text())                       # the rewrite stays: it was not put back
+        self.assertTrue(out["refused"])
+        self.assertEqual([self.rel(self.hub)], out["refused"][0]["stuck"])
+        self.assertIn("could not be put back", out["refused"][0]["why"])
+        self.assertEqual([self.rel(self.hub)], out["stuck"])
+        self.assertIn("could not be put back", out["held"][0]["why"])
+        said = nurture.digest_head(nurture.Ctx(self.root), {"fixed": [], "held": [], "commits": [], "refused": out["refused"]}, [])
+        self.assertIn("could not be put back", said)
+        self.assertNotIn("were put back", said)
+        self.assertNotEqual(0, code)
+
     def test_a_note_that_is_a_plain_file_is_still_rewritten(self):
         _, out = self.run_tool("links", "--yes")
         self.assertNotIn("obsidian://", self.hub.read_text())
@@ -484,6 +504,21 @@ class TestTheFormsOfALink(unittest.TestCase):
             self.assertIsNone(nurture.obsidian_line(text, n), n)
         self.assertEqual("Body %s" % self.URI, nurture.obsidian_line(text, 6))
         self.assertEqual("A %s" % self.URI, nurture.obsidian_line("---\nA %s\n" % self.URI, 2))      # a rule, not a block: no closing line
+
+    def test_a_line_in_the_frontmatter_is_left_as_the_wall_reads_it(self):
+        U = self.URI
+        bom = "\ufeff---\nsource: %s\nzone: Work\n---\n\nBody %s\n" % (U, U)       # a leading byte order mark
+        for n in (2, 3):
+            self.assertIsNone(nurture.obsidian_line(bom, n), n)
+        self.assertEqual("Body %s" % U, nurture.obsidian_line(bom, 6))
+        dots = "---\nsource: %s\nzone: Work\n...\n\nBody %s\n" % (U, U)             # closed with ...
+        for n in (2, 3, 4):
+            self.assertIsNone(nurture.obsidian_line(dots, n), n)
+        self.assertEqual("Body %s" % U, nurture.obsidian_line(dots, 6))
+        scalar = "---\nnote: |\n  a %s\n  ---\n  b %s\nzone: Work\n---\n\nBody %s\n" % (U, U, U)   # an indented --- is no end
+        for n in (2, 3, 4, 5, 6, 7):
+            self.assertIsNone(nurture.obsidian_line(scalar, n), n)
+        self.assertEqual("Body %s" % U, nurture.obsidian_line(scalar, 9))
 
     def test_a_line_in_a_code_block_made_by_indent_is_not_a_line_to_rewrite(self):
         text = "Para\n\n    code %s\n\n- item\n    - [a](%s)\n" % (self.URI, self.URI)

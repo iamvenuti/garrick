@@ -1264,7 +1264,8 @@ def quick_needs(ws: Path, C: Optional[dict], covered: Dict[str, List[dict]]) -> 
 
 
 def finding_queues(ws: Path, history: List[Tuple[dt.date, dict]], C: Optional[dict], today: dt.date,
-                   said: Callable[[str], Tuple[str, str]], kept_out: Optional[list] = None) -> Optional[Dict[str, List[dict]]]:
+                   said: Callable[[str], Tuple[str, str]], kept_out: Optional[list] = None,
+                   tidy_items: Optional[list] = None) -> Optional[Dict[str, List[dict]]]:
     """{scope: its questions} for every scope that needs the user, from the forecast's findings, each enriched with
     the quick check's text where it has the same path and check (a wall: the same path); None when this page has no
     queue to build, and the card then keeps its Nurture button. Built for every scope at page build, as the findings
@@ -1289,6 +1290,8 @@ def finding_queues(ws: Path, history: List[Tuple[dt.date, dict]], C: Optional[di
                 it["message"] = message
             elif plain in fq.PLAIN_KINDS and it["kind"] != "wall":
                 it["message"] = it["line"][len(it["path"]) + 2:] if it["line"].startswith(it["path"] + ": ") else it["line"]
+        if tidy_items is not None:
+            tidy_items.extend(items)       # what Garrick may tidy up itself after this build (#763)
         hidden = fq.later_hidden(ws, today)
         planner = fq.Planner(ws)           # one plan budget for the whole build
         kept = fq.kept_hashes(ws)
@@ -1305,6 +1308,22 @@ def finding_queues(ws: Path, history: List[Tuple[dt.date, dict]], C: Optional[di
         return queues
     except Exception:
         return None
+
+
+TIDY_AT_BUILD = False       # set only where the script is run itself (below): a page built by a test or an import tidies nothing
+
+
+def tidied_for_you(ws: Path, fq, items: list) -> str:
+    """The Context card's *Tidied for you* lines (#763), and, when the build is a real one with the user present, the start of the
+    tidy-ups it finds to make, in a process of their own. "" on any fault."""
+    try:
+        if fq is None:
+            return ""
+        if TIDY_AT_BUILD:
+            fq.tidy_start(ws, items)
+        return fq.tidied_card(ws)
+    except Exception:
+        return ""
 
 
 def scope_title(scope: str, said: Callable[[str], Tuple[str, str]]) -> str:
@@ -5876,7 +5895,7 @@ summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:n
 .chev{width:16px;height:16px;flex:none;color:var(--muted);transition:transform .15s}details[open]>summary .chev{transform:rotate(90deg)}
 .body{padding:0 16px 16px}.muted{color:var(--muted)}.ink2{color:var(--ink2)}.num{font-variant-numeric:tabular-nums}
 .row{display:grid;align-items:center;gap:12px;padding:8px 2px;border-top:1px solid var(--grid)}.rows>.row:first-child{border-top:0}
-.jobs .row{grid-template-columns:18px minmax(160px,1fr) 180px 86px minmax(0,300px)}.jobs .row .status{min-width:0;overflow:hidden}.calls .rts{white-space:normal;overflow-wrap:anywhere;min-width:0}.calls .rt{display:flex;align-items:flex-start;gap:6px;color:var(--ink2)}.calls .rt svg{width:14px;height:14px;flex:none;margin-top:2px}.calls .rt.deny{color:var(--critical)}.jobs .status .say{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jobs .row{grid-template-columns:18px minmax(160px,1fr) 180px 86px minmax(0,300px)}.jobs .row .status{min-width:0;overflow:hidden}.calls td:first-child{white-space:nowrap}.jobs .status .say{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jgroup h3{margin:12px 0 2px;font-size:var(--fs-meta);font-weight:600;color:var(--muted)}.jgroup:first-child h3{margin-top:0}.jgroup>h3+.row{border-top:0}
 .jname{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}.jname:hover{color:var(--accent)}
 .jobs .name small{overflow:hidden;text-overflow:ellipsis}.jobs .name small.about{color:var(--ink2)}
@@ -8648,7 +8667,8 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     history, said_scope = debt_history(ws, now.date())
     listed = bool(C) and not C.get("failed") and not C.get("pending")
     keeps: list = []        # the findings the user left as it is, for Kept by you (#535)
-    queues = finding_queues(ws, history, C, now.date(), said_scope, keeps)
+    tidy_items: list = []
+    queues = finding_queues(ws, history, C, now.date(), said_scope, keeps, tidy_items)
     fq = None
     if queues is not None or qdata:
         try:
@@ -8672,7 +8692,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     checks_card = card("checks", "Context", ("no result yet" if C.get("pending") else "did not run") if C and C.get("failed") else found,
                        need_lines(ws, history, said_scope, queues, qdata, failed=queues_failed and queues is not None,
                                   clean=listed and not found)
-                       + kept_by_you(allowed, said_scope, keeps) + debt_line(history) + override_note(ws, wall_place(queues)) + (listed_kept if listed else body),
+                       + kept_by_you(allowed, said_scope, keeps) + tidied_for_you(ws, fq, tidy_items) + debt_line(history) + override_note(ws, wall_place(queues)) + (listed_kept if listed else body),
                        chip=trend_chip(trend_word(history, now.date())))
     queue_view = fq.dialog(str(ws), {sc: qs for sc, qs in queues.items() if qs}, queue_names, now.date().isoformat(), work_places) if fq else ""
 
@@ -8728,32 +8748,16 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
         m += ('<div class="m" data-tip="What one Claude call may spend before it is stopped: GARRICK_MAX_CALL_USD">'
                '<span class="ink2">Per call</span><span class="num">%s</span></div>' % ("$%g max" % L["budget"] if L["budget"] else "no cap"))
 
-        def short_tool(t):
-            """`mcp__plaud__get_transcript` reads `plaud get_transcript`; any other name as it is."""
-            parts = t.split("__", 2)
-            return "%s %s" % (parts[1], parts[2]) if len(parts) == 3 and parts[0] == "mcp" and parts[1] and parts[2] else t
-
-        def refused(d):
-            """One line of plain text for each refused tool: its name, in how many of the job's calls, and why.
-            The deny list alone is red, with a line icon so the colour is never alone (#568)."""
-            lines = []
-            for t in sorted(d["denied"]):
-                listed = denied_by_list(t, L["deny"])
-                n = d.get("denied_n", {}).get(t)
-                icon = ('<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" '
-                        'stroke-linecap="round" stroke-linejoin="round">%s</svg>' % _PILL_PATHS["alert"]) if listed else ""
-                said = [short_tool(t)] + (["%d of %d calls" % (n, d["calls"])] if n else []) + [
-                    "on the deny list" if listed else "not allowed for this job"]
-                lines.append('<div class="rt%s" title="%s">%s<span>%s</span></div>' % (" deny" if listed else "", E(t), icon, E(" \u00b7 ".join(said))))
-            return "".join(lines) or '<span class="muted">none</span>'
-        trs = "".join('<tr data-ok="%d"><td>%s</td><td class="r">%d</td><td class="r">%s</td><td class="r">%s</td>'
-                      '<td class="r">%d</td><td class="r">%d</td><td class="rts">%s</td></tr>'
-                      % (0 if d["denied"] or d["failed"] or d["refused"] else 1, E(job), d["calls"], call_cost(d),
-                         "%.1f" % (sum(d["turns"]) / len(d["turns"])) if d["turns"] else "–", d["failed"], d["refused"], refused(d))
+        def dash(n):
+            """A count, or an en dash for zero, so the one row that is not 0 stands out (#755)."""
+            return str(n) if n else "\u2013"
+        # One line for each job: calls, cost and failed. A refused tool shows in the Status warning and in a failed run's reason (#568),
+        # not here.
+        trs = "".join('<tr data-ok="%d"><td>%s</td><td class="r">%s</td><td class="r">%s</td><td class="r">%s</td></tr>'
+                      % (0 if d["denied"] or d["failed"] or d["refused"] else 1, E(job), dash(d["calls"]), call_cost(d), dash(d["failed"]))
                       for job, d in sorted(L["by"].items(), key=lambda kv: (-kv[1]["cost"], kv[0])))
         table = ('<div class="scroll"><table class="calls"><thead><tr><th>Job</th><th class="r">Calls</th><th class="r">Cost</th>'
-                 '<th class="r" title="Turns per call, on average">Turns</th><th class="r">Failed</th><th class="r">Capped</th>'
-                 '<th>Refused tools</th></tr></thead><tbody>%s</tbody></table></div>' % trs) if trs else '<p class="muted">No calls yet.</p>'
+                 '<th class="r">Failed</th></tr></thead><tbody>%s</tbody></table></div>' % trs) if trs else '<p class="muted">No calls yet.</p>'
         calls_card = card("calls", "Assistant calls", "",
                           '<div class="meters">%s</div>%s<div style="margin-top:14px">%s</div>' % (m, cost_chart(L), table))
 
@@ -9232,4 +9236,5 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    TIDY_AT_BUILD = True
     sys.exit(main())

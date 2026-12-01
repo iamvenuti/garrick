@@ -4,6 +4,31 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.88.0] - 2026-12-01
+
+### Upgrading
+
+- The menu bar menu and the panel now read your workspace through live view, a helper the Mac app starts for them, so they stay current while the Garrick window is closed. They also keep your choices themselves: the zone you show, how a thread opens and which apps are on. The update carries all three over.
+- The band's *Obsidian* button is now *Note* (key `n`), and it opens the note in the app your Mac uses for `.md` files. It opens only a plain file. Old `obsidian://` links already in your notes stay as they are and still open Obsidian.
+- desk refuses a prompt or a tab name that is not valid text and says why, where it used to stop halfway through. It also counts tabs and line breaks at their full size against cmux's limit.
+
+### Added
+
+- Live view, the read helper behind the menu and the panel. It reads your notes, Todo lists, scheduled jobs and the check's last result, and it never writes a file. A thread you add, wrap or park shows in the menu within a couple of seconds. If the helper stops, the menu keeps its last rows and says they may be old. The app restarts the helper at most once a minute, three times, and after that waits for Refresh or the next launch.
+- The development tools can dump the Mac app's menu and panel as text and compare them with what the page shows.
+
+### Changed
+
+- The page and the menu now use the same rule to decide when a job is late or has failed, and when the Status tab gets its red dot, so they cannot disagree.
+- While live view runs, a change in your notes, Todo lists or jobs makes the app rebuild the page a moment later. The old rule, which rebuilt a page older than 30 minutes, now applies only when the helper is not running.
+- The Garrick window is at least 840 points wide. On the test workspace, that is the narrowest width at which the page's header (tab row, theme buttons, zone strip) clears the first lines on every tab and the longest Todo lines fit without being cut. A window you kept narrower opens wider after the update.
+- `/garrick open` opens the note. `/garrick obsidian` still works in this release.
+
+### Fixed
+
+- After Clear or a typed `/clear`, the band offers Resume, not Wrap. After a resume it still offers Wrap when one is due. (#746)
+- No file Garrick ships writes an `obsidian://` link, and a test over the whole tree holds that. (#747)
+
 ## [0.87.0] - 2026-11-29
 
 ### Upgrading

@@ -1078,8 +1078,10 @@ def obsidian_line(text: str, number: int) -> Optional[str]:
                 return None
     if fence or number > len(lines):
         return None
-    if lines and lines[0].strip() == "---":
-        closing = next((n for n, x in enumerate(lines[1:], 2) if x.strip() == "---"), 0)
+    if lines and lines[0].lstrip("\ufeff").strip() == "---":
+        # The block ends where garrick_lib's reader ends it: a line that is `---` or `...` and nothing else, at the left
+        # margin (a byte order mark before the first line is no part of it; an indented `---` in a block scalar is no end).
+        closing = next((n for n, x in enumerate(lines[1:], 2) if x.rstrip("\r") in ("---", "...")), 0)
         if closing and number <= closing:
             return None            # a value in the frontmatter: the block is data, and a link in it would not read
     line = lines[number - 1]

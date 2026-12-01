@@ -3129,6 +3129,20 @@ class TestLinkOffer(Case):
             update.link_offer(self.root, {"stamped": True, "done": {}}, True, False)
         self.assertEqual({"obsidian-links": "yes"}, self.offers())            # nurture ran and answered: now it is kept
 
+    def test_a_terminal_with_nobody_watching_set_asks_nothing_and_keeps_nothing(self):
+        result = {"stamped": True, "done": {}}
+        with mock.patch.dict(os.environ, {"GARRICK_HEADLESS": "1"}), mock.patch("builtins.input", return_value="y") as asked:
+            lines, data = update.link_offer(self.root, result, False, True)
+            self.assertEqual(0, asked.call_count)
+            self.assertNotEqual("yes", (data or {}).get("answer"))
+            for f in self.live() + self.kept:
+                f.write_text(f.read_text().replace("obsidian://", "https://acme.example/"))
+            self.commit(self.work, "plain links")
+            self.commit(self.root / "Wikis", "plain links")
+            lines, data = update.link_offer(self.root, result, False, True)
+        self.assertEqual(0, asked.call_count)
+        self.assertEqual({}, self.offers())                                     # no count, no "none" kept
+
     def test_a_yes_under_nobody_watching_changes_nothing_and_keeps_nothing(self):
         before = [f.read_bytes() for f in self.live()]
         env = dict(self.env, GARRICK_HEADLESS="1")

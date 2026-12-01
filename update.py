@@ -3104,6 +3104,8 @@ def link_offer(root, result, answers, tty, as_json=False):
     asks. An answer is kept in the version stamp and the question is never asked again; a run for a program (--json) asks nothing and keeps nothing. Returns (lines, data)."""
     if not (result["stamped"] or any(result["done"].values())):
         return [], None                               # nothing was installed: no release came with this run
+    if os.environ.get("GARRICK_HEADLESS"):
+        tty = False                                   # nobody is watching, whatever the terminal: nothing is asked or kept
     if LINK_OFFER in (install.lib().read_version(root).get("offers") or {}):
         return [], None
     found = nurture_links(root)

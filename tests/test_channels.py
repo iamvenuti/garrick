@@ -1007,6 +1007,94 @@ class TestBoundedRunFixes(EngineCase):
         self.assertEqual(before, self.head())
         self.assertNotIn("Shorter.", self.file.read_text())
 
+    def logging_edit(self, write_log, also=None, text="Shorter.\n"):
+        """A fake assistant that edits the file and reports, as the engine's guard does, each write call it makes."""
+        def act(cmd, env):
+            log = Path(env["GARRICK_ENGINE_WRITES"])
+            def report(entry):
+                with open(str(log), "a") as f:
+                    f.write(json.dumps(entry) + "\n")
+            self.file.write_text(self.file.read_text() + text)
+            report({"tool": "Edit", "allowed": True, "paths": [str(self.file.resolve())]})
+            if also:
+                also(report)
+        return self.runner("Done.", act=act)
+
+    def far_repo(self):
+        git(self.personal, "init", "-q")
+        return self.personal / "Home Move" / "Far.md"
+
+    def test_a_file_another_process_writes_in_another_zone_during_the_edit_does_not_fail_it(self):
+        far = self.far_repo()
+        run = self.logging_edit(None, also=lambda report: far.write_text("someone else\n"))
+        got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", run, self.cap_ok)
+        self.assertTrue(got["ok"], got)
+        self.assertEqual("someone else\n", far.read_text())                       # left as it is, never touched
+
+    def test_a_file_the_assistant_writes_in_another_zone_fails_it_and_the_message_names_the_file(self):
+        far = self.far_repo()
+
+        def both(report):
+            far.write_text("the assistant\n")
+            report({"tool": "Write", "allowed": True, "paths": [str(far.resolve())]})
+        before = self.head()
+        got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", self.logging_edit(None, also=both), self.cap_ok)
+        self.assertFalse(got["ok"])
+        self.assertIn("Far.md, in Personal", got["say"])
+        self.assertEqual(before, self.head())
+        self.assertNotIn("Shorter.", self.file.read_text())
+
+    def test_a_run_with_no_readable_log_and_a_change_elsewhere_fails_as_before(self):
+        far = self.far_repo()
+        stray = self.edit(also=lambda: far.write_text("x\n"))                       # reports nothing at all
+        got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", stray, self.cap_ok)
+        self.assertFalse(got["ok"])
+        self.assertIn("changed a file it was not given", got["say"])
+        self.assertNotIn("Far.md", got["say"])
+        for bad in ("not json\n", json.dumps({"tool": "Write", "allowed": True, "paths": []}) + "\n",
+                    json.dumps({"tool": "Bash", "allowed": True, "paths": []}) + "\n"):      # unreadable, no path, a shell command
+            def also(report, bad=bad):
+                far.write_text("y\n")
+                with open(os.environ["GARRICK_TEST_LOG"], "a") as f:
+                    f.write(bad)
+            run = self.logging_edit(None, also=also)
+
+            def wrapped(cmd, tier, cwd, env, run=run):
+                os.environ["GARRICK_TEST_LOG"] = env["GARRICK_ENGINE_WRITES"]
+                return run(cmd, tier, cwd, env)
+            self.addCleanup(os.environ.pop, "GARRICK_TEST_LOG", None)
+            got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", wrapped, self.cap_ok)
+            self.assertFalse(got["ok"], bad)
+            self.assertIn("changed a file it was not given", got["say"], bad)
+            far.unlink()
+
+    def test_a_read_only_command_in_the_log_does_not_hide_a_change_by_another_process(self):
+        far = self.far_repo()
+
+        def also(report):
+            report({"tool": "Bash", "allowed": True, "paths": [], "read": True})
+            far.write_text("someone else\n")
+        got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", self.logging_edit(None, also=also), self.cap_ok)
+        self.assertTrue(got["ok"], got)
+
+    def test_the_guard_reports_each_write_call_it_sees(self):
+        log = self.root.parent / "writes.jsonl"
+        env = {"GARRICK_ENGINE_WS": str(self.root), "GARRICK_ENGINE_ZONE": "Work",
+               "GARRICK_ENGINE_ONLY": json.dumps([self.rel]), "GARRICK_ENGINE_WRITES": str(log)}
+        script = str(Path(self.guard.__file__))
+        def call(event):
+            return subprocess.run([sys.executable, script], input=json.dumps(event), capture_output=True, text=True,
+                                  env=dict(os.environ, **env)).returncode
+        self.assertEqual(0, call({"tool_name": "Edit", "tool_input": {"file_path": str(self.file)}, "cwd": str(self.root)}))
+        self.assertEqual(2, call({"tool_name": "Write", "tool_input": {"file_path": str(self.personal / "x.md")}, "cwd": str(self.root)}))
+        self.assertEqual(2, call({"tool_name": "Bash", "tool_input": {"command": "rm -r x"}, "cwd": str(self.root)}))
+        entries = [json.loads(l) for l in log.read_text().splitlines()]
+        self.assertEqual([("Edit", True), ("Write", False), ("Bash", False)], [(e["tool"], e["allowed"]) for e in entries])
+        self.assertEqual([str(self.file.resolve())], entries[0]["paths"])
+        log.unlink()
+        log.mkdir()                                                               # a log that cannot be written: an allowed write is refused
+        self.assertEqual(2, call({"tool_name": "Edit", "tool_input": {"file_path": str(self.file)}, "cwd": str(self.root)}))
+
     # W2 and C2
     def test_a_commit_only_call_takes_fifty_files_and_an_edit_takes_eight(self):
         files = []

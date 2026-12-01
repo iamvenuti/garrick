@@ -94,7 +94,8 @@ final class AppActions {
 	}
 
 	// A page is loading: it has not said yet that it reads the snapshot.
-	func pageLoading() { active = false; timer?.invalidate(); timer = nil }
+	// A read still out belongs to the page before: the count starts again with the new page.
+	func pageLoading() { active = false; timer?.invalidate(); timer = nil; readsOutstanding = 0 }
 
 	// MARK: actions
 
@@ -295,8 +296,19 @@ final class AppActions {
 		guard active, durable != false else { return }
 		let t = now
 		if !first && (t - asked < pollSeconds * 1000 - 200 || !entries.contains(where: { $0["out"] == nil })) { return }
+		if readsOutstanding >= 3 { return }
 		asked = t
+		readsOutstanding += 1
 		send(["verb": "operations"])
+	}
+
+	// A reply to a request named operations is the record's answer only while a read the app sent is waiting for one.
+	var readsOutstanding = 0
+
+	func takeRead() -> Bool {
+		if readsOutstanding <= 0 { return false }
+		readsOutstanding -= 1
+		return true
 	}
 
 	// The reply to that read, which never reaches the page.

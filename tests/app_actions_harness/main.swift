@@ -134,6 +134,22 @@ case "tick_batches":
 	let shape = out.map { "\($0["zone"] as! String)|\($0["file"] as! String)|\($0["verb"] as! String)|" + ($0["keys"] as! [String]).sorted().joined(separator: ",") }.sorted()
 	_ = workActions.flush(workActions.now + 10000)                    // the zones are busy: nothing more goes
 	say(["sent": shape, "queued": workActions.summary()["queued"]!, "again": app.sent.count])
+case "reads":
+	// Only a read the app sent is answered by the record; a second reply with none waiting is not.
+	hello()
+	let first = workActions.takeRead()
+	let second = workActions.takeRead()
+	say(["first": first, "second": second])
+case "read_leak":
+	// Three page loads with a read out, then a fourth hello: the record is read again.
+	var counts: [Int] = []
+	for _ in 0..<4 {
+		let before = app.sent.filter { $0["verb"] as? String == "operations" }.count
+		workActions.pageLoading()
+		hello()
+		counts.append(app.sent.filter { $0["verb"] as? String == "operations" }.count - before)
+	}
+	say(["reads": counts, "waiting": workActions.readsOutstanding])
 default:
 	say(["error": "unknown scenario"])
 }

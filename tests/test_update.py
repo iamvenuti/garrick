@@ -3100,4 +3100,19 @@ class TestLinkOffer(Case):
         r = self.run_update()
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertNotIn("opens Obsidian", r.stdout)
+        self.assertEqual({}, self.offers())                                    # nobody answered: nothing is kept (C1 of the 0.89.0 review)
+        with mock.patch("builtins.input", return_value="n") as asked:
+            self.assertEqual(([], {"found": 0, "rewritable": 0}), update.link_offer(self.root, {"stamped": True, "done": {}}, False, True))
+        self.assertEqual(0, asked.call_count)
+        self.assertEqual({"obsidian-links": "none"}, self.offers())            # at a terminal there was a count to answer, and it was none
+
+    def test_links_none_of_which_lead_to_one_file_keep_no_answer_without_a_terminal(self):
+        for f in self.live():
+            f.write_text(f.read_text().replace(KICKOFF_LINK, GONE_LINK))
+        self.commit(self.work, "links to nothing")
+        r = self.run_update()
+        self.assertIn("None of them leads to one file", r.stdout)
+        self.assertEqual({}, self.offers())
+        lines, data = update.link_offer(self.root, {"stamped": True, "done": {}}, False, True)
+        self.assertIn("None of them leads to one file", " ".join(lines))
         self.assertEqual({"obsidian-links": "none"}, self.offers())

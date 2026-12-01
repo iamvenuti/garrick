@@ -3106,8 +3106,8 @@ def link_offer(root, result, answers, tty, as_json=False):
         return [], None
     data = {"found": found["found"], "rewritable": found["rewritable"]}
     if not found["found"]:
-        if not as_json:
-            record_link_offer(root, "none")
+        if tty and not as_json:
+            record_link_offer(root, "none")       # an answer at a terminal; nobody there, nothing is kept
         return [], data
     n, m = found["found"], found["rewritable"]
     lines = ["", "%d line%s in your notes write%s a link that opens Obsidian, whatever app you chose; %d can become a link to "
@@ -3116,7 +3116,8 @@ def link_offer(root, result, answers, tty, as_json=False):
         return [], data
     if not m:
         lines.append("None of them leads to one file, so nothing can be rewritten. Nurture names each one.")
-        record_link_offer(root, "none")
+        if tty:
+            record_link_offer(root, "none")
         return lines, dict(data, answer="none")
     if ask("Rewrite the %d now?" % m, answers, tty):
         done = nurture_links(root, "--yes")

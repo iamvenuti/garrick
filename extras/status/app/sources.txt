@@ -12,6 +12,7 @@ AppFinder.swift
 AppHotkeys.swift
 AppInbox.swift
 AppKeepAwake.swift
+AppLive.swift
 AppLinks.swift
 AppMainMenu.swift
 AppMenu.swift
@@ -20,6 +21,7 @@ AppOpen.swift
 AppPage.swift
 AppPanel.swift
 AppPreferences.swift
+AppSnapshot.swift
 AppWaiting.swift
 AppWebView.swift
 StatusApp.swift

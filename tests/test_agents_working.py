@@ -30,6 +30,17 @@ RESULT = {"type": "user", "message": {"content": [{"type": "tool_result", "conte
 DONE = {"type": "system", "subtype": "turn_duration"}
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class AgentsWorking(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp())

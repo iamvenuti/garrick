@@ -10,7 +10,7 @@ Above the prompt, two lines beside the mark:
 
 ```
 █ ▀▀  Garrick · Work › Acme › Pricing active · 42%
-█ ██  Wrap  Clear  Close  Finder  Obsidian
+█ ██  Wrap  Clear  Close  Finder  Note
 ```
 
 - The Garrick mark, a 4×2 tile of terminal cells drawn with half blocks, as tall as the two lines, so the terminal needs no image support.
@@ -20,13 +20,13 @@ Above the prompt, two lines beside the mark:
   - *Clear* (`c`) runs `/clear`, which starts a new conversation in the same folder. The band stays. `/resume` brings back the conversation you cleared.
   - *Close* (`q`) ends your work on the thread: it wraps the thread if it needs it, then closes the session where it runs. See [Close](#close).
   - *Finder* (`f`) shows the thread note in Finder, on a Mac.
-  - *Obsidian* (`o`) opens the thread note in Obsidian. It is offered only when Obsidian is installed and the note sits in a vault, so a folder like `System/`, which is not a vault, gets no Obsidian.
+  - *Note* (`n`) opens the thread note, in the app your Mac opens a `.md` file in. It is offered wherever there is a note, so Obsidian does not have to be installed and the folder does not have to be a vault. To open notes in Obsidian, make it your Mac's app for `.md` files. It opens only a plain file: a note that is a symbolic link, a folder or a program is not opened, and the band says so.
 
-  *Finder* and *Obsidian*, here and in the Resume here pane, follow Settings › Opening work on the [status page](../../docs/extras/status-page.md#settings): *Obsidian* only while *Open the note* (`note`) is switched on, *Finder* only while *Reveal in Finder* is. The band reads `launchers` in `System/garrick-settings.json` when the session starts and after every turn. With no `launchers` saved, or a file that does not read, both are offered as above.
+  *Finder* and *Note*, here and in the Resume here pane (where *Note* reads *Open the note*), follow Settings › Opening work on the [status page](../../docs/extras/status-page.md#settings): *Note* only while *Open the note* (`note`) is switched on, *Finder* only while *Reveal in Finder* is. The band reads `launchers` in `System/garrick-settings.json` when the session starts and after every turn. With no `launchers` saved, or a file that does not read, both are offered as above.
 
   At a project whose hub has no Resume here block because each thread keeps its own, *Wrap* asks the assistant to wrap the thread this session worked on, and the hub too if its status changed. When the session touched no thread, it says so and stops. `/garrick resume` asks where each live thread stands, and `/garrick note` shows every live thread's block. Parked and done threads are left out.
 
-  Where there is no thread note above the folder, such as `System/`, the workspace root or a wiki, there is nothing to resume, wrap or show, so the band offers *Clear*, *Close* and *Finder*, which shows the folder. In a wiki, *Obsidian* opens its `wiki/index.md`.
+  Where there is no thread note above the folder, such as `System/`, the workspace root or a wiki, there is nothing to resume, wrap or show, so the band offers *Clear*, *Close* and *Finder*, which shows the folder. In a wiki, *Note* opens its `wiki/index.md`.
 
 When the band is older than the workspace, a third, dim line says so: "This band is from <commit>; the workspace runs <commit>. Run `python3 update.py` from the newer Garrick, or see Updating." The band reads the `VERSION` file of the Garrick it runs from (two folders above the plugin) and the workspace's `System/garrick-version.json` when the session starts and after every turn, and compares their commits. It says nothing when they match, when a file does not read or names no commit (a clone's `VERSION` names none), or when the band's date is later than the workspace's. `python3 System/tools/check.py --version` and the status page report the same mismatch.
 
@@ -38,10 +38,10 @@ Outside any project it shows the mark and where you are, such as `System` or `Wi
 
 How the slot is decided, with no model: the band compares the time the last wrap of the thread finished with the time the session's last turn began. A running wrap is known from a lock file the wrap writes in `System/generated/` (`wrap-<note path>.lock`, from `System/tools/wrap_lock.py`) and removes when it ends; a lock older than ten minutes counts as gone. The wrap tool (`System/tools/wrap.py`) writes the time the wrap finished beside the lock (`wrap-<note path>.done`), once the wrap's commit has succeeded, and *Close* reads the same record to know the session was wrapped. A wrap that failed or whose commit was refused makes the tool release the lock with `end --abandon`, which removes it and writes no record, so the band still offers *Wrap*. The note's own modification time is not used, so a job, a checkout or an ordinary edit cannot move the slot. If there is no record, the band offers *Wrap*, which the lock keeps single.
 
-The `[-]` at the band's right end is Claude Code's own: it folds the band, and `[+]` or ctrl+x ctrl+a opens it again. `/garrick hide` takes the band away altogether, and `/garrick` brings it back. `/garrick` always shows the band and never toggles it, because a mod cannot tell whether Claude Code has the band folded. It also works while a turn runs. `/garrick wrap`, `/garrick close`, `/garrick finder` and `/garrick obsidian` do what the buttons do, and bring back a hidden band. With the launcher switched off in Settings, `/garrick obsidian` answers "Obsidian is switched off in Settings › Opening work." and opens nothing, and `/garrick finder` the same for Finder. Two more have no button:
+The `[-]` at the band's right end is Claude Code's own: it folds the band, and `[+]` or ctrl+x ctrl+a opens it again. `/garrick hide` takes the band away altogether, and `/garrick` brings it back. `/garrick` always shows the band and never toggles it, because a mod cannot tell whether Claude Code has the band folded. It also works while a turn runs. `/garrick wrap`, `/garrick close`, `/garrick finder` and `/garrick open` do what the buttons do (`/garrick obsidian` still does what `/garrick open` does, for this release), and bring back a hidden band. With the launcher switched off in Settings, `/garrick open` answers "Opening the note is switched off in Settings › Opening work." and opens nothing, and `/garrick finder` the same for Finder. Two more have no button:
 
 - `/garrick resume` asks the assistant to read the Resume here block and say where the thread stands and what comes next, the rules' "Open X", as saying "open X" does. You get the answer in the conversation, where you can carry on from it.
-- `/garrick note` shows the whole Resume here block of the thread note in a pane. It reads the file and sends nothing to the model. The pane draws it as a reply is drawn, with tables and emphasis, and wikilinks and file paths become links that a click opens. Its *Open in Obsidian* and *Reveal in Finder* show the whole note.
+- `/garrick note` shows the whole Resume here block of the thread note in a pane. It reads the file and sends nothing to the model. The pane draws it as a reply is drawn, with tables and emphasis, and wikilinks and file paths become links that a click opens. Its *Open the note* and *Reveal in Finder* show the whole note.
 
 In the assistant's replies, a path in backticks becomes a link, so Cmd-click opens the file in its default app, or a folder in Finder:
 
@@ -51,7 +51,7 @@ In the assistant's replies, a path in backticks becomes a link, so Cmd-click ope
 - The index is one `find` over the workspace when the session starts and after every turn. It skips `.git`, `.obsidian`, `node_modules`, `__pycache__` and `.trash`, and `find` doesn't follow symlinks, so a cloud folder linked into the workspace is never walked.
 - Only the drawing changes. The stored reply keeps its plain text.
 
-How it finds the note: from the folder the session started in (a `cd` the assistant runs in a command does not move it) it walks up to the workspace root, the first folder holding `System/rules.md`. The first folder on the way that holds a note with its own name, `<Folder>/<Folder>.md`, is the thread or project. To show the band it only reads files and the usage figure, and never calls a model. *Wrap*, *Close* (when it needs a wrap) and `/garrick resume` send a prompt in your name, only when you ask. It runs these processes: that `find`; `open` when you press *Finder* or *Obsidian*; `desk close --session <id> --yes` when you press *Close* in cmux.
+How it finds the note: from the folder the session started in (a `cd` the assistant runs in a command does not move it) it walks up to the workspace root, the first folder holding `System/rules.md`. The first folder on the way that holds a note with its own name, `<Folder>/<Folder>.md`, is the thread or project. To show the band it only reads files and the usage figure, and never calls a model. *Wrap*, *Close* (when it needs a wrap) and `/garrick resume` send a prompt in your name, only when you ask. It runs these processes: that `find`; `stat` to check that a note is a plain file; `open` when you press *Finder* or *Note*; `desk close --session <id> --yes` when you press *Close* in cmux.
 
 ## Close
 

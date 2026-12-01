@@ -59,6 +59,17 @@ def without_threaded(tab):
     return out + tab[at:]
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class TestTodoTab(StatusCase):
     def setUp(self):
         super().setUp()
@@ -1889,7 +1900,7 @@ class TestParkLandsAtOnce(StatusCase):
 
     def test_a_rebuild_asked_for_during_one_follows_it(self):
         swift = app_source.read(Path(status.__file__).parent / "app")
-        self.assertIn("if force || age >= maxAge { rebuild(queue: force, kept: kept) }", swift)
+        self.assertIn("if force || modified(page) == nil || (!helper.running && age >= rebuildWithoutHelperAfter) { rebuild(queue: force, kept: kept) }", swift)
         self.assertIn("guard !rebuilding else {\n\t\t\tif queue { againKept = again ? againKept && kept : kept }\n\t\t\tagain = again || queue\n\t\t\treturn\n\t\t}", swift)
         self.assertIn("if self.again { self.again = false; self.rebuild(kept: self.againKept) }", swift)
 

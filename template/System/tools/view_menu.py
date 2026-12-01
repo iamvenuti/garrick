@@ -108,17 +108,7 @@ def status_warning(jobs=(), check: Optional[dict] = None, ledger: Optional[dict]
     `jobs` are the page's rows of the jobs folder (each a dict with a `state`); `check` is the check's result, as the page
     holds it (`errors`, `failed`, `pending`); `ledger` is the effort ledger's reading (`refused_today`). Each is None or empty
     for none."""
-    why = []
-    if any(isinstance(j, dict) and j.get("state") == "critical" for j in (jobs or ())):
-        why.append("job-critical")
-    if check:
-        if check.get("errors"):
-            why.append("check-errors")
-        if check.get("failed") and not check.get("pending"):
-            why.append("check-failed")
-    if ledger and ledger.get("refused_today"):
-        why.append("refused-today")
-    return {"on": bool(why), "why": why}
+    return _view().status_reader().warning(jobs, check, 1 if ledger and ledger.get("refused_today") else 0)   # the one rule (view_status.py)
 
 
 def session_in(sessions: Optional[Dict[str, str]], folder) -> Optional[str]:

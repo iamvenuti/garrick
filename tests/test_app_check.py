@@ -241,8 +241,8 @@ class TheCasesNeverTakeTheKeys(unittest.TestCase):
             done = subprocess.run(["xcrun", "swiftc", "-typecheck", str(Path(tmp) / "front.swift")], capture_output=True, text=True)
         self.assertEqual(0, done.returncode, done.stderr)
 
-    def test_there_are_seventeen_cases(self):
-        self.assertEqual(17, len(load().CASES))                          # 16 at 0.86.0, and the clock set back
+    def test_there_are_thirty_cases(self):
+        self.assertEqual(30, len(load().CASES))          # 16 at 0.86.0, the clock set back, the smallest width, the snapshot, then eleven for the read helper
 
 
 def inspect_source(fn):

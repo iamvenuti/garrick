@@ -15,7 +15,7 @@ extension StatusApp {
 	// line on stdin, one answer per line on stdout, starting "@drive ". The commands: `js` evaluates a script in the
 	// page's own web view; `state` says how often the page loaded, the window's subtitle and how many bridge messages
 	// came; `bridge` returns the messages the page sent (and clears them with "clear"); `leave` and `back` take the
-	// window out of sight and bring it back; `act` hands a request to act() for real, as the page's button does.
+	// window out of sight and bring it back; `size` sets the window's size and `drag` pulls its edge, held to its least width; `rows` says the menu's and the panel's rows as text; `act` hands a request to act() for real, as the page's button does; `live`, `livekill`, `livefeed`, `livewatch`, `livewake` and `liveopen` read and move the read helper's side (AppLive.swift).
 	func startDriving() {
 		NSApp.setActivationPolicy(.accessory)           // a window that stays, and no Dock icon
 		window.setFrame(NSRect(x: 60, y: 60, width: 1200, height: 800), display: true)
@@ -81,7 +81,16 @@ extension StatusApp {
 			let w = command["width"] as? Double ?? 1200, h = command["height"] as? Double ?? 800
 			window.setContentSize(NSSize(width: w, height: h))
 			NSApp.appearance = command["dark"] as? Bool == true ? NSAppearance(named: .darkAqua) : NSAppearance(named: .aqua)
-			driveSay(["id": id, "ok": true])
+			// The size the window ended with.
+			let got = window.contentView?.frame.size ?? .zero
+			driveSay(["id": id, "ok": true, "width": Double(got.width), "height": Double(got.height)])
+		case "drag":
+			// The window's edge pulled to a width, as a hand would pull it. AppKit holds a drag to the window's contentMinSize and a
+			// frame set from code is not held, so the width asked for is raised to the least the window keeps and the frame set to that.
+			let least = Double(window.contentMinSize.width)
+			let width = max(command["width"] as? Double ?? 1200, least)
+			window.setContentSize(NSSize(width: width, height: window.contentView?.frame.height ?? 800))
+			driveSay(["id": id, "ok": true, "width": Double(window.contentView?.frame.width ?? 0), "least": least])
 		case "snapshot":
 			// The window itself, title bar and subtitle with it, drawn from its own views: no screen is read, no permission asked.
 			guard let path = command["path"] as? String, let frame = window.contentView?.superview,
@@ -91,6 +100,33 @@ extension StatusApp {
 			frame.cacheDisplay(in: frame.bounds, to: rep)
 			let png = rep.representation(using: .png, properties: [:])
 			driveSay(["id": id, "ok": (try? png?.write(to: URL(fileURLWithPath: path))) != nil])
+		case "rows":
+			// The menu's and the panel's rows as text (AppSnapshot.swift), for tools/app_snapshot.py.
+			driveSay(["id": id, "rows": snapshotRows()])
+		case "live":
+			// What the read helper's side of the app holds (AppLive.swift): whether it runs, which start, the generation held for each
+			// document, what was applied, and whether the rows say they may be old.
+			var said = liveState()
+			said["id"] = id
+			driveSay(said)
+		case "livekill":
+			// The helper killed as a crash would: SIGKILL, no goodbye. The app must see its output close and start another.
+			if let pid = helper.process?.processIdentifier { kill(pid, SIGKILL) }
+			driveSay(["id": id, "ok": helper.process != nil])
+		case "livefeed":
+			// A line as if the helper had written it, for the case of a document that arrives late or from an earlier start.
+			liveHandle(command["message"] as? [String: Any] ?? [:])
+			driveSay(["id": id, "ok": true])
+		case "livewatch":
+			// What the app's minute watch would hand over: the sessions it found, as agents_working.py's rows.
+			liveWatched(command["rows"] as? [[String: Any]] ?? [])
+			driveSay(["id": id, "ok": true])
+		case "livewake":
+			liveWake()                       // what the Mac waking does
+			driveSay(["id": id, "ok": true])
+		case "liveopen":
+			menuOpened()                     // what opening the menu does before it is filled
+			driveSay(["id": id, "ok": true])
 		case "act":
 			act(command["request"] as? [String: Any] ?? [:])
 			driveSay(["id": id, "ok": true])

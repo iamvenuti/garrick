@@ -5,6 +5,7 @@
     python3 tools/app_check.py --only edit      # one case, by a word of its name
     python3 tools/app_check.py --list           # the cases
     python3 tools/app_check.py --shots DIR      # the window with "A newer page is waiting", light and dark, at 390 and 1280 wide
+    python3 tools/app_check.py --width-shots DIR  # the Todo tab at the window's least width and at 1280, light and dark
 
 What it does, and does not do. It installs a fixture workspace from this repository into a temporary folder, with a
 home folder of its own, and builds a scratch app (make-app.sh --scratch) beside it. The scratch app has an identity
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GENERATION_META = '<meta name="garrick-generation" content="%s">'
 GENERATION_RE = re.compile(r'<meta name="garrick-generation" content="(\d+)">')
 WAITING = "A newer page is waiting"
+WIDTH_LEAST = 840                         # the least width of the window, in points: StatusApp.swift's windowWidthLeast
 HINT = "A newer page is waiting. Choose Reload to see it."      # the window's subtitle while a reload is held (Garrick.swift)
 SETTLE = 2.5                              # the app waits half a second before it loads a page it was told of
 BATCH = 2.5                               # the page waits two seconds after a tick before it sends it
@@ -122,6 +124,7 @@ class Drive:
 
     def __init__(self, app: Path, fx: Fixture, log: Path):
         refuse_unless_scratch(app)
+        self.app = app
         self.fx = fx
         self.n = 0
         self.lines: "Queue[dict]" = Queue()
@@ -517,6 +520,445 @@ def case_a_clock_set_back_does_not_pass_over_new_pages(d, fx, base):
     assert d.js(MARK) == "b" and d.loads() == before + 1, "an older page replaced a newer one within the day: %r" % d.js(MARK)
 
 
+# The Todo tab's rows, as the page lays them out at the window's width: whether the page scrolls sideways, and for each row on show whether
+# its text, its tick or its date is cut off by the window's edge. The page's narrow layout (820 px and under, the date under the text)
+# is a layout that works: wrapped text is not a cut. A group is opened to be read.
+TODO_OPEN = ("(function(){document.querySelector('button[data-tab=\"todo\"]').click();"
+             "var z=[].filter.call(document.querySelectorAll('#todolist .tz'),function(p){return p.querySelector('.trow')})[0];if(z&&window.TodoZone)TodoZone(z.dataset.zone);"
+             "[].forEach.call(document.querySelectorAll('#todolist details'),function(g){g.open=true});return 0})()")
+TODO_ROWS = ("(function(){var W=window.innerWidth;return JSON.stringify({scroll:document.documentElement.scrollWidth>W,rows:[].filter.call("
+             "document.querySelectorAll('#todolist .trow'),function(r){return r.offsetParent!==null}).map(function(r){"
+             "return [].some.call(r.querySelectorAll('.tick,.ttext,.tdate'),function(e){var b=e.getBoundingClientRect();"
+             "return b.width>0&&(b.left<-0.5||b.right>W+0.5)})?1:0})})})()")
+
+
+# Long Todo lines (about 90 characters), put in the visible zone's first group as copies of its first row: the fixture's own lines are
+# short. They make the page's rows long, so that a cut would show. The text carries no markup; the copies are the page's own markup.
+LONG_LINES = ("Send the revised price book to the Birch and Co finance team and confirm the review date with Theo",
+              "Write up the Harbour renewal options for the steering group, with the three prices side by side",
+              "Ask Dana to check the Maple contract terms against the last version before the call on Friday")
+
+
+def add_long_rows(d):
+    d.js(TODO_OPEN)
+    d.js("(function(L){var r=[].filter.call(document.querySelectorAll('#todolist .trow'),function(x){return x.offsetParent!==null})[0];"
+         "if(!r)return 0;L.forEach(function(t){var c=r.cloneNode(true);c.querySelector('.ttext').textContent=t;r.parentNode.insertBefore(c,r)});return L.length})(%s)"
+         % json.dumps(list(LONG_LINES)))
+
+
+# The page's head, as the window's width lays it out (Marco's answer 1, 0.88.0: measure with the head): the mark and name, the tab row,
+# the buttons at its end with the theme control, and the Todo tab's zone strip and filters. Nothing may be cut by the window's edge or by
+# the box that holds it, nothing may lie outside the header's own height (where a wrapped row lay over the first heading; a tab's underline may sit two points over the header's border, as
+# the page draws it), and no two of
+# the header's groups may overlap, the theme control among them.
+HEAD_FIT = ("(function(){var W=window.innerWidth,h=document.querySelector('header.bar'),bad=[];if(!h)return JSON.stringify(['no header']);"
+            "var R=function(e){return e.getBoundingClientRect()},vis=function(e){return e.offsetParent!==null&&R(e).width>0},hb=R(h);"
+            "var inside=function(e,name,box){var b=R(e);if(b.left<-0.5||b.right>W+0.5)bad.push(name+' is cut by the window');"
+            "if(box){var c=R(box);if(b.right>c.right+0.5||b.left<c.left-0.5)bad.push(name+' is cut by its box')}};"
+            "var tabs=h.querySelector('.tabs');[].filter.call(h.querySelectorAll('.brand,.tabs button,.bacts,.bacts button,.seg button'),vis).forEach(function(e,i){"
+            "var n=(e.dataset&&e.dataset.tab)||e.className||e.tagName;inside(e,n,e.closest('.tabs')?tabs:null);var b=R(e);"
+            "if(b.bottom>hb.bottom+2.5||b.top<hb.top-2.5)bad.push(n+' lies outside the header')});"
+            "var g=['.brand','.tabs','.bacts'].map(function(q){return h.querySelector(q)}).filter(function(e){return e&&vis(e)});"
+            "for(var i=0;i<g.length;i++)for(var j=i+1;j<g.length;j++){var a=R(g[i]),b=R(g[j]);"
+            "if(a.left<b.right-0.5&&b.left<a.right-0.5&&a.top<b.bottom-0.5&&b.top<a.bottom-0.5)bad.push(g[i].className+' overlaps '+g[j].className)}"
+            "[].filter.call(document.querySelectorAll('.tbar,.tbar .seg'),vis).forEach(function(e){inside(e,'the zone strip')});"
+            "if(document.documentElement.scrollWidth>W)bad.push('the page scrolls sideways');return JSON.stringify(bad)})()")
+
+
+def head_all(d):
+    """The head's trouble on every tab, Overview first, then Status and Todo (the page's head is the same markup on each, but a tab's own
+    content decides how the header wraps: the Overview's row lay over its first card up to 836 points when only Todo was read). It ends on Todo."""
+    out = []
+    for tab in ("overview", "status", "todo"):
+        d.js("(function(){var b=document.querySelector('button[data-tab=\"%s\"]');if(b)b.click();return 0})()" % tab)
+        time.sleep(0.2)
+        out += ["%s tab: %s" % (tab, x) for x in json.loads(d.js(HEAD_FIT))]
+    return sorted(set(out))
+
+
+def head_trouble(d, width):
+    """What is cut or overlapping in the page's head at `width`, as a list of sentences; empty where it fits."""
+    d.ask("size", width=width, height=800, dark=False)
+    time.sleep(0.5)
+    return head_all(d)
+
+
+def todo_layout(d, width):
+    """The page's layout with the window `width` points wide: {scroll, rows: [1 where a row is cut], head: [what the head cuts or overlaps]},
+    and the width the window really has. Every width is reached from the wide window, and read again until two readings 0.4 s apart agree: a page that has just been given
+    another width lays itself out in steps, and what it says in the middle of them is neither the old width's nor the new one's."""
+    d.ask("size", width=1280, height=800, dark=False)          # always from the wide window, as a window pulled narrower comes to it
+    d.js(TODO_OPEN)
+    time.sleep(0.3)
+    got = d.ask("size", width=width, height=800, dark=False)
+    d.js(TODO_OPEN)
+    time.sleep(0.4)
+    seen = None
+    for _ in range(12):
+        head = head_all(d)
+        d.js(TODO_OPEN)
+        layout = json.loads(d.js(TODO_ROWS))
+        layout["head"] = head
+        if layout == seen:
+            break
+        seen = layout
+        time.sleep(0.4)
+    return layout, got.get("width")
+
+
+def cut_at(d, width, count=None):
+    """Whether the page scrolls sideways at `width`, or a Todo row is cut by the window's edge, or its head is cut or overlaps. The rows on show are counted: a row that
+    is missing is a cut too."""
+    layout, got = todo_layout(d, width)
+    assert got == width, "the window is %r wide, not %r" % (got, width)
+    assert layout["rows"], "no Todo row is on show at %d" % width
+    if count is not None and len(layout["rows"]) != count:
+        return True
+    return layout["scroll"] or any(layout["rows"]) or bool(layout["head"])
+
+
+def measure_todo_width(d, count, low=100, high=1280):
+    """The narrowest width, to a point, at which the page needs no sideways scroll, no Todo row is cut and its head (the tab row, the
+    theme control, the zone strip) is neither cut nor overlapping: found by halving. The drive's
+    `size` sets the content size outright, so the search goes below the window's own least width. It assumes a page that fits at a
+    width fits at every width above it, and the case checks that at a few."""
+    assert not cut_at(d, high, count), "the page is cut in the widest window"
+    assert cut_at(d, low, count), "the page is not cut at %d points: nothing to measure" % low
+    while high - low > 1:
+        mid = (low + high) // 2
+        if cut_at(d, mid, count):
+            low = mid
+        else:
+            high = mid
+    return high
+
+
+def case_the_window_has_a_smallest_width(d, fx, base):
+    """The window keeps a least width: the narrowest at which the page needs no sideways scroll, cuts no Todo row, and cuts or overlaps nothing
+    in its head (the tab row, the theme buttons, the zone strip). The width is measured here, on the fixture with long Todo lines, rounded
+    up to ten. From 820 points down the page's narrow layout puts the head in two rows that the header's own height does not hold, so
+    the tab row lies over the first lines of the page, and on the Overview tab the row still wraps over its first card up to 836; the head
+    clears on all three tabs from 838, and the long Todo lines of the fixture are not cut.
+    What the drag step proves: the number the window keeps (its contentMinSize) is the one measured. What it does not prove: that AppKit
+    holds a user's drag to it. A frame set from code is not held, so the drive raises the width itself; AppKit's own enforcement of a drag
+    is the operating system's and is not tested here."""
+    pulled = d.ask("drag", width=200)
+    assert pulled["least"] == WIDTH_LEAST, "the window keeps a least width of %r, not %d" % (pulled["least"], WIDTH_LEAST)
+    assert pulled["width"] == WIDTH_LEAST, "the window's edge was pulled to 200 and it is %r wide: it should stop at %d" % (pulled["width"], WIDTH_LEAST)
+    d.ask("size", width=1280, height=800, dark=False)
+    add_long_rows(d)
+    count = len(todo_layout(d, 1280)[0]["rows"])
+    assert count > len(LONG_LINES), "the long rows are not on show: %d rows" % count
+    measured = measure_todo_width(d, count)
+    print("      the page fits from %d points; the least width is %d" % (measured, WIDTH_LEAST))
+    assert measured <= WIDTH_LEAST < measured + 10, \
+        "the least width, %d, is not the measure, %d, to the next ten" % (WIDTH_LEAST, measured)
+    assert not cut_at(d, WIDTH_LEAST, count), "the page is cut at the least width, %d" % WIDTH_LEAST
+    for width in (WIDTH_LEAST + 10, 900, 1000, 1200):
+        assert not cut_at(d, width, count), "the page is cut at %d, wider than the least width" % width
+    if measured > 10 and WIDTH_LEAST < measured + 10:
+        assert cut_at(d, WIDTH_LEAST - 10, count), "the page fits ten points under the least width: it could be narrower"
+    d.ask("size", width=1280, height=800, dark=False)
+    assert d.ask("drag", width=200)["width"] == WIDTH_LEAST, "the least width is gone after the measure"
+
+
+def case_the_menu_and_the_panel_say_the_page_rows(d, fx, base):
+    """The rows the app would draw for its menu and its panel are the rows the page sent, line for line, and the same twice."""
+    import app_snapshot
+    sent = [m["menu"] for m in d.bridge() if "menu" in m]
+    assert sent, "the page sent no menu"
+    rows = d.ask("rows")["rows"]
+    assert rows == d.ask("rows")["rows"], "two readings of the rows differ"
+    left = app_snapshot.differences(app_snapshot.normalise(rows, fx.ws), app_snapshot.page_rows(sent[-1]), "fixture")
+    assert not left, "the rows differ from the page's: %r" % (left[:3],)
+
+
+# ---- the read helper, from the app's side (AppLive.swift, #650). Each case starts a scratch app that starts the fixture's own live.py.
+
+def live(d):
+    return d.ask("live")
+
+
+def wait_helper(d, name="menu", seconds=60):
+    d.wait(lambda: live(d)["applied"].get(name, 0) >= 1, seconds, "the helper's %s document" % name)
+
+
+def rows_text(d):
+    return "\n".join(d.ask("rows")["rows"])
+
+
+def first_project(d):
+    """(zone, project, folder) of a row the menu lists: the first project of the first zone that has one, with the graph told to show that
+    zone (the menu lists the zone the graph shows) and the menu waited for until it does."""
+    sent = [m["menu"] for m in d.bridge() if "menu" in m]
+    assert sent, "the page sent no menu"
+    zones = [z for z in sent[-1]["data"]["zones"] if z["p"]]
+    assert zones, "no zone of the fixture has a live project"
+    zone, row = zones[0]["z"], zones[0]["p"][0]
+    d.js("localStorage.setItem('garrick-graph-place',%s);document.dispatchEvent(new Event('change',{bubbles:true}));0" % json.dumps(zone))
+    d.wait(lambda: ("row: " + row["n"]) in rows_text(d), 10, "the menu to list %s" % row["n"])
+    return zone, row["n"], row.get("f")
+
+
+def add_thread(fx, zone, project, name):
+    run([sys.executable, str(fx.ws / "System" / "tools" / "scaffold.py"), "--root", str(fx.ws), "thread", "--zone", zone,
+         "--project", project, "--name", name], fx.env, cwd=str(fx.ws))
+
+
+def keep_check(fx, errors):
+    path = fx.ws / "System" / "generated" / "status.check.json"
+    path.write_text(json.dumps({"workspace": str(fx.ws.resolve()), "at": time.time() - 60, "result": {"errors": errors, "warnings": 0}}), encoding="utf-8")
+
+
+def mark_says_trouble(d):
+    return "mark: Garrick: something on the status tab failed" in rows_text(d)
+
+
+def case_the_helper_starts_and_the_menu_reads_its_document(d, fx, base):
+    """The app starts the helper, which answers with an identity and its documents, and the menu and the panel are drawn from the
+    `menu` document: they say what the page's own rows say, line for line."""
+    import app_snapshot
+    wait_helper(d)
+    st = live(d)
+    assert st["running"] and st["identity"] and st["held"].get("menu", 0) >= 1, st
+    assert sorted(st["applied"]) == ["check", "jobs", "menu", "todo"] or {"menu", "todo"} <= set(st["applied"]), st
+    sent = [m["menu"] for m in d.bridge() if "menu" in m]
+    assert sent, "the page sent no menu"
+    left = app_snapshot.differences(app_snapshot.normalise(d.ask("rows")["rows"], fx.ws), app_snapshot.page_rows(sent[-1]), "fixture")
+    assert not left, "the rows differ from the page's: %r" % (left[:3],)
+
+
+def case_a_note_edited_with_the_window_closed_shows_in_the_menu_within_two_seconds(d, fx, base):
+    """The helper reads a new thread while the window is out of sight, and the menu lists it two seconds later at most."""
+    wait_helper(d)
+    zone, project, _ = first_project(d)
+    d.ask("leave")
+    add_thread(fx, zone, project, "Fresh Cedar")
+    start = time.time()
+    d.wait(lambda: "row: Fresh Cedar" in rows_text(d), 2.0, "the new thread in the menu")
+    print("      the thread showed %.1f s after it was written" % (time.time() - start))
+    # The change also asks for a page build, with no 30 minute age rule and no button: the web tabs then show the thread too.
+    before = d.loads()
+    assert d.event(lambda m: m.get("rebuilt") == 0, 45, after=start), "the change asked for no page build"
+    d.wait(lambda: d.loads() > before, 30, "the page the helper's change asked for")
+    d.wait(lambda: "Fresh Cedar" in (d.js("(document.getElementById('menu-data')||{}).textContent") or ""), 15, "the new thread in the page's own menu data")
+    d.ask("back")
+
+
+def case_a_job_a_check_result_and_a_session_reach_the_menu_with_no_note_changed(d, fx, base):
+    """A failed job in the jobs folder, a new check result and a waiting session each reach the menu, and no note or Todo list was
+    written: the Todo document is the one it was."""
+    wait_helper(d)
+    zone, project, folder = first_project(d)
+    jobs = fx.home / "jobs"
+    jobs.mkdir(exist_ok=True)
+    keep_check(fx, 0)
+    d.wait(lambda: not mark_says_trouble(d), 8, "no trouble, with a check that found none")
+    todo = live(d)["held"]["todo"]
+    (jobs / "gr-brief.heartbeat.json").write_text(json.dumps({"job": "gr-brief", "exit": 1, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
+    d.wait(lambda: mark_says_trouble(d), 5, "the red dot for a job that failed")
+    (jobs / "gr-brief.heartbeat.json").unlink()
+    d.wait(lambda: not mark_says_trouble(d), 5, "the dot gone with the job")
+    keep_check(fx, 2)
+    d.wait(lambda: mark_says_trouble(d), 5, "the red dot for a check that found errors")
+    keep_check(fx, 0)
+    d.wait(lambda: not mark_says_trouble(d), 5, "the dot gone with the errors")
+    cmux = fx.ws / "System" / "cmux"
+    if not (cmux / "cmuxlib.py").is_file():                 # a session shows where the cmux extra is: the fixture has its library
+        cmux.mkdir(exist_ok=True)
+        shutil.copy(ROOT / "extras" / "cmux" / "cmuxlib.py", cmux / "cmuxlib.py")
+        before = live(d)["identity"]
+        time.sleep(11)
+        d.ask("livekill")
+        d.wait(lambda: not live(d)["running"], 5, "the helper to end")
+        d.ask("liveopen")
+        d.wait(lambda: live(d)["running"] and live(d)["identity"] != before, 30, "a new helper, which sees the cmux library")
+    assert folder, "the page's first row has no folder to hold a session"
+    assert ("row: %s | dot=" % project) not in rows_text(d), "a dot before any session"
+    d.ask("livewatch", rows=[{"id": "s1", "folder": folder, "state": "waiting", "where": "cmux"}])
+    d.wait(lambda: "row: %s | dot=green" % project in rows_text(d), 5, "the green dot for a session waiting on you")
+    assert live(d)["held"]["todo"] == todo, "the Todo document changed: a note was written"
+
+
+def case_a_killed_helper_is_replaced_and_the_menu_shows_the_action(d, fx, base):
+    """The helper is killed; the rows stay, saying they may be old; an action is saved; the menu is opened: a new helper starts
+    (a new identity) and the menu shows what the action did."""
+    wait_helper(d)
+    zone, project, _ = first_project(d)
+    before = live(d)
+    time.sleep(11)                                           # the menu starts a helper again no sooner than ten seconds after the last start
+    d.ask("livekill")
+    d.wait(lambda: not live(d)["running"], 5, "the helper to end")
+    assert "Live view has stopped, so these rows may be old." in rows_text(d), "the rows do not say they may be old"
+    add_thread(fx, zone, project, "Saved While It Was Down")
+    d.ask("liveopen")
+    d.wait(lambda: live(d)["running"] and live(d)["identity"] not in (None, before["identity"]), 20, "a new helper")
+    d.wait(lambda: "row: Saved While It Was Down" in rows_text(d), 10, "the saved thread in the menu")
+    assert "Live view has stopped" not in rows_text(d), "the rows still say they may be old"
+
+
+def case_an_older_document_is_dropped_and_a_restarted_helpers_first_are_applied(d, fx, base):
+    """The order rule at the app: a document at or below the generation held, or of another start, is dropped; a higher one of
+    this start is applied; a restarted helper's first documents (generation 1, a new identity) are applied."""
+    wait_helper(d)
+    body = {"api": 1, "trouble": {"on": False, "why": []}, "launchers": {"installed": [], "folders": False, "drive": False},
+            "intake": {"count": 0, "by": []}, "zones": [{"zone": "Elsewhere", "linked": False, "projects": []}]}
+    def doc(identity, generation):
+        return {"type": "doc", "name": "menu", "identity": identity, "generation": generation, "built": "2026-11-22T09:00:00", "body": body}
+    st = live(d)
+    ident, gen = st["identity"], st["held"]["menu"]
+    d.ask("livefeed", message=doc(ident, gen))                # not above the generation held: late
+    d.ask("livefeed", message=doc(ident, max(0, gen - 1)))
+    d.ask("livefeed", message=doc("0" * 32, gen + 9))         # another start's
+    assert "header: Elsewhere" not in rows_text(d), "a late or foreign document was applied"
+    assert live(d)["held"]["menu"] >= gen, live(d)
+    d.ask("livefeed", message=doc(ident, 10 ** 6))            # higher, and of this start: applied
+    assert live(d)["held"]["menu"] == 10 ** 6 and "header: Elsewhere" in rows_text(d), "a newer document was not applied"
+    time.sleep(11)
+    d.ask("livekill")
+    d.wait(lambda: not live(d)["running"], 5, "the helper to end")
+    d.ask("liveopen")
+    d.wait(lambda: live(d)["running"] and live(d)["identity"] != ident and 0 < live(d)["held"].get("menu", 0) < 10 ** 6, 30, "the new start's first document")
+    assert "header: Elsewhere" not in rows_text(d), "the new start's first document was not applied"
+
+
+def case_after_the_mac_wakes_everything_is_read_again(d, fx, base):
+    """A wake makes the helper send every document again, changed or not: each generation rises."""
+    wait_helper(d, "check")
+    before = dict(live(d)["held"])
+    d.ask("livewake")
+    d.wait(lambda: all(live(d)["held"].get(k, 0) > v for k, v in before.items()), 10, "every document again")
+
+
+def case_the_helper_gets_none_of_the_test_variables(d, fx, base):
+    """The environment the helper starts with is built from a list: a session's GARRICK_LIVE_NOW, GARRICK_LIVE_WATCH and
+    GARRICK_LIVE_SLOW_WRITE never reach it."""
+    import copy
+    fx2 = copy.copy(fx)
+    fx2.env = dict(fx.env, GARRICK_LIVE_NOW="2000-01-01T00:00:00", GARRICK_LIVE_WATCH="poll", GARRICK_LIVE_SLOW_WRITE="1")
+    d2 = Drive(d.app, fx2, d.log.name + ".env")
+    try:
+        wait_helper(d2)
+        pid = live(d2)["pid"]
+        seen = subprocess.run(["ps", "eww", "-p", str(pid)], capture_output=True, text=True).stdout
+        assert "PYTHONDONTWRITEBYTECODE" in seen, "could not read the helper's environment: %r" % seen[-200:]
+        for name in ("GARRICK_LIVE_NOW", "GARRICK_LIVE_WATCH", "GARRICK_LIVE_SLOW_WRITE"):
+            assert name not in seen, "%s reached the helper" % name
+    finally:
+        d2.close()
+
+
+STUB_MISMATCH = ("import json, sys\nsys.stdin.readline()\nprint(json.dumps({'type': 'error', 'code': 'protocol-mismatch', "
+                 "'message': 'The app speaks protocol 1 and the helper speaks protocol 2.', 'fatal': True}), flush=True)\nsys.exit(3)\n")
+
+
+def case_a_helper_of_another_protocol_sends_the_app_back_to_the_pages_rows(d, fx, base):
+    """A helper that answers with a protocol error ends for good: the app tries it no more and the menu and the panel are the
+    page's rows, as they were."""
+    import app_snapshot
+    script = fx.ws / "System" / "status" / "live.py"
+    original = script.read_text(encoding="utf-8")
+    script.write_text(STUB_MISMATCH, encoding="utf-8")
+    d2 = Drive(d.app, fx, d.log.name + ".mismatch")
+    try:
+        d2.wait(lambda: live(d2)["fatal"] == "protocol-mismatch", 30, "the fatal error")
+        time.sleep(1)
+        assert not live(d2)["running"] and live(d2)["started"] == 1, "the app started the helper again: %r" % live(d2)
+        sent = [m["menu"] for m in d2.bridge() if "menu" in m]
+        left = app_snapshot.differences(app_snapshot.normalise(d2.ask("rows")["rows"], fx.ws), app_snapshot.page_rows(sent[-1]), "fixture")
+        assert not left and "Live view" not in rows_text(d2), "the rows are not the page's: %r" % (left[:3],)
+    finally:
+        d2.close()
+        script.write_text(original, encoding="utf-8")
+
+
+def case_without_a_helper_the_page_fills_the_menu_and_actions_work(d, fx, base):
+    """This app with no live.py and v0.87.0's page_action.py: the page's rows fill the menu, nothing says they may be old, and an
+    action is answered."""
+    import app_snapshot
+    script, action = fx.ws / "System" / "status" / "live.py", fx.ws / "System" / "status" / "page_action.py"
+    kept_script, kept_action = script.read_text(encoding="utf-8"), action.read_text(encoding="utf-8")
+    script.unlink()
+    old = subprocess.run(["git", "-C", str(ROOT), "show", "v0.87.0:extras/status/page_action.py"], capture_output=True, text=True)
+    if old.returncode == 0:
+        action.write_text(old.stdout, encoding="utf-8")
+    d2 = Drive(d.app, fx, d.log.name + ".none")
+    try:
+        assert live(d2)["missing"] and not live(d2)["running"], live(d2)
+        sent = [m["menu"] for m in d2.bridge() if "menu" in m]
+        left = app_snapshot.differences(app_snapshot.normalise(d2.ask("rows")["rows"], fx.ws), app_snapshot.page_rows(sent[-1]), "fixture")
+        assert not left and "Live view" not in rows_text(d2), "the rows are not the page's: %r" % (left[:3],)
+        start = time.time()
+        d2.ask("act", request={"verb": "memory-preview"})
+        assert d2.event(lambda m: "acted" in m, 30, after=start), "the action was not answered"
+    finally:
+        d2.close()
+        script.write_text(kept_script, encoding="utf-8")
+        action.write_text(kept_action, encoding="utf-8")
+
+
+def case_the_menu_keeps_the_choices_the_page_stored(d, fx, base):
+    """The zone the graph shows, the way a thread opens and the launchers that are on were in the page's storage. The app takes them
+    over, and a new launch whose page has lost its storage still draws the menu with them."""
+    wait_helper(d)
+    sent = [m["menu"] for m in d.bridge() if "menu" in m]
+    zones = [z["z"] for z in sent[-1]["data"]["zones"]]
+    assert len(zones) >= 1
+    pick = zones[-1]
+    d.js("localStorage.setItem('garrick-graph-place',%s);localStorage.setItem('garrick-default','note');"
+         "localStorage.setItem('garrick-launchers',JSON.stringify({finder:false}));document.dispatchEvent(new Event('change',{bubbles:true}));0" % json.dumps(pick))
+    d.wait(lambda: ("header: " + pick) in rows_text(d), 10, "the zone the page now shows")
+    d.js("localStorage.removeItem('garrick-graph-place');localStorage.removeItem('garrick-default');localStorage.removeItem('garrick-launchers');0")
+    d.close()
+    d2 = Drive(d.app, fx, d.log.name + ".again")
+    try:
+        d2.js("localStorage.removeItem('garrick-graph-place');0")
+        wait_helper(d2)
+        assert ("header: " + pick) in rows_text(d2), "the zone the page showed is not the one the menu has"
+        assert "Reveal in Finder" not in rows_text(d2), "a launcher that was off is on"
+    finally:
+        d2.close()
+
+
+def case_the_update_from_the_last_release_keeps_the_saved_choices(d, fx, base):
+    """A workspace installed from the last release (v0.87.0) holds, in its page's storage, the choices Settings saved: the launchers that
+    are on and the default way. The update from this tree, then the new app, keep them: the menu offers the launchers that were on and
+    starts the default way, with no choice made again. (The release is taken from this clone's tags.)"""
+    rev = "v0.87.0"
+    if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", rev + "^{commit}"], capture_output=True).returncode:
+        raise Cannot("%s is not in this clone: fetch the tags to run this case." % rev)
+    work = fx.base / "update-from"
+    release = work / "release"
+    release.mkdir(parents=True)
+    git = subprocess.Popen(["git", "-C", str(ROOT), "archive", rev], stdout=subprocess.PIPE)
+    subprocess.run(["tar", "-x", "-C", str(release)], stdin=git.stdout, check=True)
+    git.stdout.close()
+    git.wait()
+    old = Fixture(work)
+    run([sys.executable, str(release / "install.py"), "--config", str(release / "examples" / "acme.json"), "--example",
+         "--target", str(old.ws)], old.env)
+    old.build_page()
+    old_app = old.build_app(work / "old-app")
+    d1 = Drive(old_app, old, work / "old.log")
+    try:
+        zone = next((z["z"] for z in [m["menu"] for m in d1.bridge() if "menu" in m][-1]["data"]["zones"] if z["p"]), "Example")
+        d1.js("localStorage.setItem('garrick-launchers',JSON.stringify({note:true,finder:false,cmux:true}));"
+              "localStorage.setItem('garrick-default','cmux');localStorage.setItem('garrick-graph-place',%s);0" % json.dumps(zone))
+        assert "finder" in d1.js("document.body.dataset.launchers"), "the release's page lists no Finder to switch off"
+    finally:
+        d1.close()
+    run([sys.executable, str(ROOT / "install.py"), "--update", str(old.ws), "--apply"], old.env)
+    assert (old.ws / "System" / "status" / "live.py").is_file(), "the update brought no helper"
+    new_app = old.build_app(work / "new-app")
+    d2 = Drive(new_app, old, work / "new.log")
+    try:
+        wait_helper(d2)
+        d2.wait(lambda: "Open in cmux*" in rows_text(d2), 20, "the default way the release's page had saved")
+        assert "Reveal in Finder" not in rows_text(d2), "a launcher that was off is on"
+    finally:
+        d2.close()
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -533,7 +975,20 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a saved action builds at once", case_a_saved_action_builds_at_once),
          ("a reply that is not saved builds with the check", case_a_reply_that_is_not_saved_builds_with_the_check),
          ("an older action script still asks for the page", case_an_older_action_script_still_asks_for_the_page),
-         ("a clock set back does not pass over new pages", case_a_clock_set_back_does_not_pass_over_new_pages)]
+         ("a clock set back does not pass over new pages", case_a_clock_set_back_does_not_pass_over_new_pages),
+         ("the window has a smallest width", case_the_window_has_a_smallest_width),
+         ("the menu and the panel say the page's rows", case_the_menu_and_the_panel_say_the_page_rows),
+         ("the helper starts and the menu reads its document", case_the_helper_starts_and_the_menu_reads_its_document),
+         ("a note edited with the window closed shows in the menu", case_a_note_edited_with_the_window_closed_shows_in_the_menu_within_two_seconds),
+         ("a job, a check result and a session reach the menu", case_a_job_a_check_result_and_a_session_reach_the_menu_with_no_note_changed),
+         ("a killed helper is replaced", case_a_killed_helper_is_replaced_and_the_menu_shows_the_action),
+         ("an older document is dropped", case_an_older_document_is_dropped_and_a_restarted_helpers_first_are_applied),
+         ("after the Mac wakes everything is read again", case_after_the_mac_wakes_everything_is_read_again),
+         ("the helper gets none of the test variables", case_the_helper_gets_none_of_the_test_variables),
+         ("a helper of another protocol sends the app back to the page", case_a_helper_of_another_protocol_sends_the_app_back_to_the_pages_rows),
+         ("without a helper the page fills the menu", case_without_a_helper_the_page_fills_the_menu_and_actions_work),
+         ("the menu keeps the choices the page stored", case_the_menu_keeps_the_choices_the_page_stored),
+         ("the update from the last release keeps the saved choices", case_the_update_from_the_last_release_keeps_the_saved_choices)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):
@@ -544,6 +999,19 @@ def wait_for_builds(fx: Fixture, seconds=120):
         if subprocess.run(["pgrep", "-f", str(fx.ws / "System" / "status" / "status.py")], capture_output=True).returncode != 0:
             return
         time.sleep(0.5)
+
+
+def take_width_shots(d, out: Path):
+    """The Todo tab at the window's least width and at 1280, light and dark, as the app draws it."""
+    out.mkdir(parents=True, exist_ok=True)
+    add_long_rows(d)                      # the long lines the width was measured with
+    for width in (WIDTH_LEAST, 1280):
+        for dark in (False, True):
+            d.ask("size", width=width, height=800, dark=dark)
+            time.sleep(1.5)
+            path = out / ("todo-%d-%s.png" % (width, "dark" if dark else "light"))
+            assert d.ask("snapshot", path=str(path)).get("ok"), "no snapshot of the window"
+            print("shot  %s" % path)
 
 
 def take_shots(d, fx, base, out: Path):
@@ -618,6 +1086,7 @@ def main(argv=None) -> int:
     ap.add_argument("--only", action="append", default=[], metavar="WORD", help="run the cases whose name has this word (repeatable)")
     ap.add_argument("--list", action="store_true", help="name the cases and stop")
     ap.add_argument("--shots", metavar="DIR", help="take the four pictures of the waiting subtitle into DIR, and run no case")
+    ap.add_argument("--width-shots", metavar="DIR", help="take the Todo tab at the least width and at 1280, light and dark, into DIR, and run no case")
     ap.add_argument("--front", action="store_true", help="run with a window of another app in front, and fail if a case takes the front or the keys from it")
     ap.add_argument("--keep", action="store_true", help="leave the fixture and the app where they are, and say where")
     args = ap.parse_args(argv)
@@ -642,6 +1111,13 @@ def main(argv=None) -> int:
             d = Drive(app, fx, base / "app-shots.log")
             try:
                 take_shots(d, fx, original, Path(args.shots))
+            finally:
+                d.close()
+            return 0
+        if args.width_shots:
+            d = Drive(app, fx, base / "app-width-shots.log")
+            try:
+                take_width_shots(d, Path(args.width_shots))
             finally:
                 d.close()
             return 0

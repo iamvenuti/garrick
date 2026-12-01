@@ -628,6 +628,16 @@ def send(surface: str, text: str) -> None:
 PROMPT_CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")    # every control character but a tab and a newline
 
 
+def text_is_utf8(text: str) -> None:
+    """DeskError, with nothing sent, for a prompt that holds a byte that is not text: Python reads one from the command
+    line as a lone surrogate, which no encoder can write. Every path that takes a prompt asks this first, a new tab
+    and a dry run included, so none ends in a traceback."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise DeskError("that prompt holds a control character, which a tab would read as a key; nothing was sent")
+
+
 def prompt_text(text: str) -> str:
     """The prompt as it will be pasted: its line breaks, Unicode, tabs and backslashes kept as they were written.
     DeskError, with nothing sent, for a prompt with nothing in it or with a control character, which a terminal
@@ -635,10 +645,7 @@ def prompt_text(text: str) -> str:
     text = text.replace("\r\n", "\n")
     if not text.strip():
         raise DeskError("there is no prompt to send; nothing was sent")
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:        # a byte that is not text, such as a lone surrogate from the command line
-        raise DeskError("that prompt holds a control character, which a tab would read as a key; nothing was sent")
+    text_is_utf8(text)
     if PROMPT_CONTROL.search(text):
         raise DeskError("that prompt holds a control character, which a tab would read as a key; nothing was sent")
     return text
@@ -754,6 +761,13 @@ def cmd_open(desk: Desk, a) -> None:
         raise DeskError("%s holds projects; it is not one. Say which project or thread."
                         % (r or "the workspace root"))
     agent = a.agent or desk.cfg["agent"]
+    if a.prompt:
+        text_is_utf8(a.prompt)
+    if a.title:
+        try:
+            a.title.encode("utf-8")
+        except UnicodeEncodeError:
+            raise DeskError("that tab name holds a byte that is not text; nothing was sent")
 
     # An assistant named for this open (--agent) takes only a tab running it: a
     # prompt sent to a tab running the other would start the wrong one (#307).

@@ -73,6 +73,17 @@ def text_of(markup: str) -> str:
     return htmllib.unescape(re.sub(r"<[^>]+>", " ", markup))
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class TestKindTable(unittest.TestCase):
     """#550: every finding kind is `automatic` or `question`, in one table, and no question is asked with *Something else* alone."""
 

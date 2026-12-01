@@ -47,6 +47,17 @@ def need(zone, text):
     return status.attn_need("warning", text, "#todolist", zone=zone, group="todo", tz=zone)
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class TestTheLeadCountsOneZone(unittest.TestCase):
     """W7: the lead sentence counts the rows of the zone in view and the rows that belong to no zone, never two zones added."""
 

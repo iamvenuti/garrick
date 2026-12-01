@@ -118,6 +118,17 @@ PARK = {"verb": "park", "zone": "Work", "file": "Birch Entry/Birch Entry.md"}
 HOME = {"verb": "todo-add", "zone": "Personal", "target": "-", "date": "-", "text": "Book the car service"}
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class NodeCase(unittest.TestCase):
     def run_js(self, *steps, **kw):
         """`reads`: whether the host says it can answer a request that reads, as

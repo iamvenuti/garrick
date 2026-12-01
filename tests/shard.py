@@ -187,6 +187,10 @@ for _key in ("extras/status/page_action.py", "template/System/tools/operations.p
 # reload-0860: the app cases, and the switch the app takes for them.
 for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tests/test_app_check.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# gates-0880: the snapshot of the app's menu and panel, and the window's least width.
+for _key in ("tools/app_snapshot.py", "tools/app_check.py", "tests/test_app_snapshot.py", "extras/status/app/AppSnapshot.swift",
+             "extras/status/app/AppDrive.swift", "extras/status/app/StatusApp.swift"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_snapshot"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]
@@ -208,6 +212,12 @@ for _name in _APP_FILES + ["sources.txt"]:
     _key = "extras/status/app/" + _name
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + [m for m in _APP_MODS if m not in TOUCH_MAP.get(_key, [])]
 TOUCH_MAP["tests/app_source.py"] = list(_APP_MODS)
+for _name in _APP_FILES + ["sources.txt"]:        # gates-0880: the snapshot test reads the files that draw the rows and their words
+    TOUCH_MAP["extras/status/app/" + _name] = TOUCH_MAP.get("extras/status/app/" + _name, []) + ["test_app_snapshot"]
+for _name in _APP_FILES + ["sources.txt"]:        # client-0880: the app's side of the read helper reads AppLive.swift and the files that call it
+    TOUCH_MAP["extras/status/app/" + _name] = TOUCH_MAP.get("extras/status/app/" + _name, []) + ["test_app_live"]
+for _key in ("tests/test_app_live.py", "extras/status/live.py", "tests/live_case.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_live"]
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
@@ -273,6 +283,29 @@ for _key in ("template/System/tools/view_menu.py", "template/System/tools/view_t
              "extras/status/status.py", "tests/contract_fixtures.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_menu", "test_contract_todo"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
+# helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
+for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",
+             "template/System/tools/view_todo.py", "template/System/tools/view_jobs.py", "template/System/tools/view_app.py",
+             "template/System/tools/view.py", "tests/contract_fixtures.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live", "test_live_crash"]
+for _key in ("extras/status/live.py", "install.py", "update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_packaging"]
+
+# client-0880 (C1, #650): the one rule for a late job and the Status warning, held to the page's own answer.
+for _key in ("template/System/tools/view_status.py", "tests/test_view_status.py", "template/System/tools/view.py",
+             "template/System/tools/view_menu.py", "extras/status/status.py", "extras/status/live.py", "tests/test_view_rest.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_status"]
+for _key in ("template/System/tools/view_status.py", "template/System/tools/view_jobs.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_rest", "test_status", "test_status_more", "test_contract_menu", "test_live", "test_live_crash"]
+
+# core-0880 (B3): the tests that build the page get a fake cmux, so none reaches an installed one.
+TOUCH_MAP["tests/fake_cmux.py"] = [
+    "test_fake_cmux", "test_agents_working", "test_context_card", "test_contract_menu", "test_effort",
+    "test_empty_states", "test_finding_queue", "test_needs_you_rows", "test_notifications",
+    "test_overview_work", "test_page_hold", "test_page_publication", "test_questions_panel", "test_release",
+    "test_settings_layout", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
+    "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
+    "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
 
 
 def touched(files, names=None):

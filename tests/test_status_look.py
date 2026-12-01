@@ -87,6 +87,17 @@ TEXT = ("--ink", "--ink2", "--muted", "--accent", "--good", "--warning", "--crit
 GROUNDS = ("--page", "--surface", "--raise")
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class Contrast(unittest.TestCase):
     def test_text_tokens_pass_in_both_themes(self):
         for theme in ("light", "dark"):

@@ -26,6 +26,17 @@ status = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(status)
 
 
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
 class Stub:
     def __init__(self, held=(), waits=None):
         self.held, self.waits = list(held), waits or {}

@@ -311,6 +311,10 @@ The one frontend of a workspace: the control panel over your zones, projects and
 
 The one JSON document the core builds of your workspace, and the only thing the Garrick App draws from: your pieces of work with their state, what each may do, and the queues of files and questions that wait. It reads and never writes, it keeps each zone's records apart, and it lives in `System/tools/view.py`, so that what a card means can be tested without drawing a page. Decided in [#650](https://github.com/iamvenuti/garrick/issues/650). See [The view model](architecture.md#the-view-model).
 
+### Live view
+
+One small helper process that the Mac app starts to read your workspace while its window is closed, so the menu bar icon and the panel stay current without the page. It only reads: it never writes a file, and an action never goes through it. The app names it only where it has to explain old data. Decided in [#650](https://github.com/iamvenuti/garrick/issues/650). See [The read helper](architecture.md#the-read-helper).
+
 ### Usage counts
 
 The Mac app's count of which cards you open: a card's name, a day and a number, on this Mac only, with no path, name, zone or text, and no copy anywhere else. A setting turns it off, and `System/tools/usage.py` prints it. Decided in [#651](https://github.com/iamvenuti/garrick/issues/651). See [Counting which cards you open](extras/status-page.md#counting-which-cards-you-open).
@@ -341,7 +345,7 @@ The skill that comes with the cmux extra: one cmux tab per thread, opened, wrapp
 
 ### The Garrick band
 
-A Claude Code mod, optional: two lines above the prompt, with the current thread, its status and how full the context is, and one slot that follows the record, *Wrap* after a turn since the last wrap finished and *Resume* once a wrap has finished, then *Clear*, *Close* (wraps the thread if it needs it, then closes the session where it runs) and *Finder*, with *Obsidian* where it is offered; and file paths in replies you can Cmd-click. It shows what the notes already say and enforces nothing. See [the Garrick band](../extras/mods/README.md).
+A Claude Code mod, optional: two lines above the prompt, with the current thread, its status and how full the context is, and one slot that follows the record, *Wrap* after a turn since the last wrap finished and *Resume* once a wrap has finished, then *Clear*, *Close* (wraps the thread if it needs it, then closes the session where it runs) and *Finder* and *Note*, which opens the thread note in your Mac's app for `.md` files; and file paths in replies you can Cmd-click. It shows what the notes already say and enforces nothing. See [the Garrick band](../extras/mods/README.md).
 
 ## Updates
 

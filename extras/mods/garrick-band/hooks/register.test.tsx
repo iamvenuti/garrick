@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { bandRelease, bandSlot, staleBand, workspaceRelease, buildIndex, doneFile, doneFinished, endsWithQuestion, fileHref, foldersUp, FULL, label, launcherSettings, linkify, liveNote, lockFile, lockRunning, lockStart, lookup, MARK, markCells, obsidianUrl, paneMarkdown, parseNote, percentOf, resumePrompt, rootOf, signature, switchedOff, WRAP_LOCK_MS, wrapPrompt } from './register'
+import { bandRelease, bandSlot, staleBand, workspaceRelease, buildIndex, doneFile, doneFinished, endsWithQuestion, fileHref, foldersUp, FULL, label, launcherSettings, linkify, liveNote, lockFile, lockRunning, lockStart, lookup, MARK, markCells, paneMarkdown, parseNote, percentOf, resumePrompt, rootOf, signature, switchedOff, WRAP_LOCK_MS, wrapPrompt } from './register'
 
 const ROOT = '/v'
 const NOTE = `---
@@ -52,7 +52,7 @@ describe('parsing', () => {
   })
 
   test('the prompts name the thread and its note', () => {
-    const n = { path: '/v/Zones/Work/Acme/Acme.md', rel: 'Zones/Work/Acme/Acme.md', where: 'Work › Acme', title: 'Acme', ...parseNote(NOTE), finder: true, obsidian: false, threads: [] }
+    const n = { path: '/v/Zones/Work/Acme/Acme.md', rel: 'Zones/Work/Acme/Acme.md', where: 'Work › Acme', title: 'Acme', ...parseNote(NOTE), finder: true, note: false, threads: [] }
     expect(resumePrompt(n)).toBe('Open Acme: read the Resume here block in `Zones/Work/Acme/Acme.md` and tell me in two sentences where it stands and the next action.')
     expect(wrapPrompt(n)).toMatch(/^Wrap Acme: rewrite the Resume here block in `Zones\/Work\/Acme\/Acme.md`/)
   })
@@ -156,9 +156,9 @@ describe('band', () => {
   })
 
   test('two lines: the place, then the buttons at one weight, with no Resume line', async ($, on) => {
-    await inThread($, on, NOTE, ['/usr/bin/open', '/Applications/Obsidian.app', `${ROOT}/Zones/Work/.obsidian`])
+    await inThread($, on, NOTE, ['/usr/bin/open'])
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    expect((await band.findAll({ type: 'Button' })).map(b => b.key)).toEqual(['wrap', 'clear', 'close', 'finder', 'obsidian'])
+    expect((await band.findAll({ type: 'Button' })).map(b => b.key)).toEqual(['wrap', 'clear', 'close', 'finder', 'note'])
     for (const b of await band.findAll({ type: 'Button' })) expect(b.props.dimColor).toBeFalsy()
     expect(await band.find({ text: /Where it stands/ })).toBeUndefined()
   })
@@ -168,7 +168,7 @@ describe('band', () => {
     const ran: string[][] = []
     on('process.run', async (_$: any, e: any) => {
       ran.push([...e.argv])
-      return { value: { exitCode: 0, stdout: '', stderr: '' } } as any
+      return { value: { exitCode: 0, stdout: e.argv[0] === '/usr/bin/stat' ? 'Regular File\n' : '', stderr: '' } } as any
     })
     on('prompt.submit', async (_$: any, e: any) => ({ text: e.text }))
     on('tool.call', async () => ({ result: '' }))
@@ -183,7 +183,7 @@ describe('band', () => {
     expect(await working.find({ text: /Editing sheet\.md/ })).toBeUndefined()
     expect(await working.find({ text: /While you wait/ })).toBeUndefined()
     expect(ran.filter(r => r.some(a => a.endsWith('next_up.py') || a.endsWith('page_action.py')))).toEqual([])
-    for (const word of ['next', 'open', 'tick', 'later']) {
+    for (const word of ['next', 'tick', 'later']) {
       expect((await $.command.run({ command: 'garrick', args: word } as any)).text).toMatch(/^Unknown argument/)
     }
     await clock.advance(600_000)
@@ -360,39 +360,38 @@ describe('context used', () => {
 })
 
 describe('outside a project', () => {
-  test('a wiki offers Finder on its folder and Obsidian on its index', async ($, on) => {
+  test('a wiki offers Finder on its folder and the note on its index', async ($, on) => {
     const ran: string[][] = []
     on('process.run', async (_$: any, e: any) => {
       ran.push([...e.argv])
-      return { value: { exitCode: 0, stdout: '', stderr: '' } } as any
+      return { value: { exitCode: 0, stdout: e.argv[0] === '/usr/bin/stat' ? 'Regular File\n' : '', stderr: '' } } as any
     })
     on('session.root', async () => ({ value: `${ROOT}/Wikis/Meetings` }))
     on('session.cwd', async () => ({ value: `${ROOT}/Wikis/Meetings` }))
     on('env.get', async () => ({ value: '/Users/someone' }))
     on('fs.exists', async (_$, e: any) => ({
-      value: [`${ROOT}/System/rules.md`, '/usr/bin/open', '/Applications/Obsidian.app', `${ROOT}/Wikis/.obsidian`,
-              `${ROOT}/Wikis/Meetings/wiki/index.md`].includes(e.path),
+      value: [`${ROOT}/System/rules.md`, '/usr/bin/open', `${ROOT}/Wikis/Meetings/wiki/index.md`].includes(e.path),
     }))
     on('turn.complete', async () => ({ text: '' }))
     await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
     expect(await band.find({ key: 'wrap' })).toBeUndefined()
     expect(await band.find({ key: 'finder' })).toBeDefined()
-    await band.press({ key: 'obsidian' })
-    expect(JSON.stringify(ran)).toContain(obsidianUrl(`${ROOT}/Wikis/Meetings/wiki/index.md`))
+    await band.press({ key: 'note' })
+    expect(ran).toContainEqual(['/usr/bin/open', `${ROOT}/Wikis/Meetings/wiki/index.md`])
   })
 
-  test('System offers Finder on the folder, and no Obsidian', async ($, on) => {
+  test('System offers Finder on the folder, and no note', async ($, on) => {
     on('session.root', async () => ({ value: `${ROOT}/System` }))
     on('session.cwd', async () => ({ value: `${ROOT}/System` }))
     on('env.get', async () => ({ value: '/Users/someone' }))
-    on('fs.exists', async (_$, e: any) => ({ value: [`${ROOT}/System/rules.md`, '/usr/bin/open', '/Applications/Obsidian.app'].includes(e.path) }))
+    on('fs.exists', async (_$, e: any) => ({ value: [`${ROOT}/System/rules.md`, '/usr/bin/open'].includes(e.path) }))
     on('turn.complete', async () => ({ text: '' }))
     await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
     expect(await band.find({ text: /System/ })).toBeDefined()
     expect(await band.find({ key: 'finder' })).toBeDefined()
-    expect(await band.find({ key: 'obsidian' })).toBeUndefined()
+    expect(await band.find({ key: 'note' })).toBeUndefined()
   })
 
   test('shows the place and Clear', async ($, on) => {
@@ -607,38 +606,75 @@ describe('/garrick resume and note, off the band', () => {
   })
 })
 
-describe('Finder and Obsidian', () => {
-  const VAULT = [`/usr/bin/open`, `/Applications/Obsidian.app`, `${ROOT}/Zones/Work/.obsidian`]
+describe('Finder and the note', () => {
+  const OPEN = [`/usr/bin/open`]
 
-  test('both show where open, Obsidian and a vault are there, and open the note', async ($, on) => {
+  test('both show where open is there, and open the note by its path, never by a link', async ($, on) => {
     const ran: string[][] = []
     on('process.run', async (_$: any, e: any) => {
       ran.push([...e.argv])
-      return { value: { exitCode: 0, stdout: '', stderr: '' } } as any
+      return { value: { exitCode: 0, stdout: e.argv[0] === '/usr/bin/stat' ? 'Regular File\n' : '', stderr: '' } } as any
     })
-    await inThread($, on, NOTE, VAULT)
+    await inThread($, on, NOTE, OPEN)
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    await band.press({ key: 'obsidian' })
+    const labels = (await band.findAll({ type: 'Button' })).map(b => [b.key, b.props.label, b.props.hotkey])
+    expect(labels).toContainEqual(['note', 'Note', 'n'])
+    await band.press({ key: 'note' })
     await band.press({ key: 'finder' })
-    const calls = ran.map(r => JSON.stringify(r))
-    expect(calls.some(c => c.includes(obsidianUrl(`${ROOT}/Zones/Work/Acme/Acme.md`)))).toBe(true)
-    expect(calls.some(c => c.includes('"-R"'))).toBe(true)
+    expect(ran).toContainEqual(['/usr/bin/open', `${ROOT}/Zones/Work/Acme/Acme.md`])
+    expect(ran).toContainEqual(['/usr/bin/open', '-R', `${ROOT}/Zones/Work/Acme/Acme.md`])
+    expect(JSON.stringify(ran.filter(r => r[0] === '/usr/bin/open'))).not.toContain('obsidian')
   })
 
-  test('no Obsidian outside a vault', async ($, on) => {
-    await inThread($, on, NOTE, VAULT.slice(0, 2))
+  test('the note shows in a folder that is not a vault, with or without Obsidian installed', async ($, on) => {
+    await inThread($, on, NOTE, [...OPEN, '/Applications/Obsidian.app'])
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
     expect(await band.find({ key: 'finder' })).toBeDefined()
+    expect(await band.find({ key: 'note' })).toBeDefined()
     expect(await band.find({ key: 'obsidian' })).toBeUndefined()
   })
 
-  test('the Obsidian link carries the path encoded', () => {
-    expect(obsidianUrl('/v/a b/#1.md')).toBe('obsidian://open?path=%2Fv%2Fa%20b%2F%231.md')
+  for (const kind of ['Symbolic Link', 'Directory', 'Executable File', '']) {
+    test(`a note that is ${kind || 'unreadable'} is not opened: a toast, and no open`, async ($, on) => {
+      const ran: string[][] = []
+      const toasts: string[] = []
+      on('process.run', async (_$: any, e: any) => {
+        ran.push([...e.argv])
+        return { value: { exitCode: kind ? 0 : 1, stdout: e.argv[0] === '/usr/bin/stat' ? kind + '\n' : '', stderr: '' } } as any
+      })
+      on('ui.toast', async (_$: any, e: any) => {
+        toasts.push(String(e.message ?? e.text ?? JSON.stringify(e)))
+        return { value: null } as any
+      })
+      await inThread($, on, NOTE, OPEN)
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+      await band.press({ key: 'note' })
+      expect((await $.command.run({ command: 'garrick', args: 'open' } as any)).text).toContain('Opening Acme')
+      await new Promise(r => setTimeout(r, 50))
+      expect(ran.filter(r => r[0] === '/usr/bin/open')).toEqual([])
+      expect(ran).toContainEqual(['/usr/bin/stat', '-f', '%HT', `${ROOT}/Zones/Work/Acme/Acme.md`])
+      expect(toasts.length).toBeGreaterThan(0)
+    })
+  }
+
+  test('no note and no Finder where macOS open is missing', async ($, on) => {
+    await inThread($, on, NOTE, [])
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await band.find({ key: 'note' })).toBeUndefined()
+    expect(await band.find({ key: 'finder' })).toBeUndefined()
+  })
+
+  test('the n hotkey is the note\'s alone', async ($, on) => {
+    await inThread($, on, NOTE, OPEN)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const keys = (await band.findAll({ type: 'Button' })).map(b => b.props.hotkey)
+    expect(keys.filter(k => k === 'n')).toHaveLength(1)
+    expect(new Set(keys).size).toBe(keys.length)
   })
 })
 
 describe('Settings › Opening work', () => {
-  const VAULT = [`/usr/bin/open`, `/Applications/Obsidian.app`, `${ROOT}/Zones/Work/.obsidian`]
+  const VAULT = [`/usr/bin/open`]
   const ALL = { note: true, finder: true, cmux: true, codex: true, claude: true }
 
   test('read as status.py reads them: a key left out is on, or a list of those on', () => {
@@ -652,30 +688,32 @@ describe('Settings › Opening work', () => {
       .toEqual({ on: { note: false, finder: true, cmux: true, codex: false, claude: false }, default: 'note' })
   })
 
-  test('with the note switched off: no Obsidian, and /garrick obsidian refuses', async ($, on) => {
+  test('with the note switched off: no Note, and /garrick open and its alias refuse', async ($, on) => {
     const ran: string[][] = []
     on('process.run', async (_$: any, e: any) => {
       ran.push([...e.argv])
-      return { value: { exitCode: 0, stdout: '', stderr: '' } } as any
+      return { value: { exitCode: 0, stdout: e.argv[0] === '/usr/bin/stat' ? 'Regular File\n' : '', stderr: '' } } as any
     })
     await inThread($, on, NOTE, VAULT, { launchers: { note: false, finder: true }, default: 'note' })
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    expect(await band.find({ key: 'obsidian' })).toBeUndefined()
+    expect(await band.find({ key: 'note' })).toBeUndefined()
     expect(await band.find({ key: 'finder' })).toBeDefined()
-    expect((await $.command.run({ command: 'garrick', args: 'obsidian' } as any)).text).toBe('Obsidian is switched off in Settings › Opening work.')
+    for (const args of ['open', 'obsidian']) {
+      expect((await $.command.run({ command: 'garrick', args } as any)).text).toBe('Opening the note is switched off in Settings › Opening work.')
+    }
     expect(ran.filter(r => r[0] === '/usr/bin/open')).toEqual([])
     const pane = await $.ui.mount({ plugin: 'garrick-band', surface: 'terminal', component: 'Pane', requestId: 'garrick-resume', props: {} } as any)
-    expect(await pane.find({ key: 'pane-obsidian' })).toBeUndefined()
+    expect(await pane.find({ key: 'pane-note' })).toBeUndefined()
     expect(await pane.find({ key: 'pane-finder' })).toBeDefined()
   })
 
-  test('with the note switched on, Obsidian installed and a vault, the button is back', async ($, on) => {
+  test('with the note switched on, the button is back, and the pane button reads Open the note', async ($, on) => {
     await inThread($, on, NOTE, VAULT, { launchers: { note: true, finder: false }, default: 'note' })
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    expect(await band.find({ key: 'obsidian' })).toBeDefined()
+    expect(await band.find({ key: 'note' })).toBeDefined()
     expect(await band.find({ key: 'finder' })).toBeUndefined()
     const pane = await $.ui.mount({ plugin: 'garrick-band', surface: 'terminal', component: 'Pane', requestId: 'garrick-resume', props: {} } as any)
-    expect(await pane.find({ key: 'pane-obsidian' })).toBeDefined()
+    expect((await pane.find({ key: 'pane-note' }))?.props.label).toBe('Open the note')
     expect(await pane.find({ key: 'pane-finder' })).toBeUndefined()
   })
 
@@ -683,7 +721,7 @@ describe('Settings › Opening work', () => {
     await inThread($, on, NOTE, VAULT, { launchers: ['note', 'cmux'], default: 'cmux' })
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
     expect(await band.find({ key: 'finder' })).toBeUndefined()
-    expect(await band.find({ key: 'obsidian' })).toBeDefined()
+    expect(await band.find({ key: 'note' })).toBeDefined()
     expect((await $.command.run({ command: 'garrick', args: 'finder' } as any)).text).toBe(switchedOff('Finder'))
   })
 
@@ -691,25 +729,39 @@ describe('Settings › Opening work', () => {
     test(`with ${what}, both show as before`, async ($, on) => {
       await inThread($, on, NOTE, VAULT, settings)
       const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-      expect(await band.find({ key: 'obsidian' })).toBeDefined()
+      expect(await band.find({ key: 'note' })).toBeDefined()
       expect(await band.find({ key: 'finder' })).toBeDefined()
     })
   }
 
-  test('a wiki with the note switched off offers no Obsidian on its index', async ($, on) => {
+  test('a wiki with the note switched off offers no note on its index', async ($, on) => {
     on('session.root', async () => ({ value: `${ROOT}/Wikis/Meetings` }))
     on('session.cwd', async () => ({ value: `${ROOT}/Wikis/Meetings` }))
     on('env.get', async () => ({ value: '/Users/someone' }))
     on('fs.exists', async (_$, e: any) => ({
-      value: [`${ROOT}/System/rules.md`, '/usr/bin/open', '/Applications/Obsidian.app', `${ROOT}/Wikis/.obsidian`,
-              `${ROOT}/Wikis/Meetings/wiki/index.md`].includes(e.path),
+      value: [`${ROOT}/System/rules.md`, '/usr/bin/open', `${ROOT}/Wikis/Meetings/wiki/index.md`].includes(e.path),
     }))
     on('fs.read', async () => ({ value: JSON.stringify({ launchers: { note: false } }) }))
     on('turn.complete', async () => ({ text: '' }))
     await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
     expect(await band.find({ key: 'finder' })).toBeDefined()
-    expect(await band.find({ key: 'obsidian' })).toBeUndefined()
+    expect(await band.find({ key: 'note' })).toBeUndefined()
+  })
+
+  test('/garrick open opens the note, and /garrick obsidian still does, as an alias', async ($, on) => {
+    const ran: string[][] = []
+    on('process.run', async (_$: any, e: any) => {
+      ran.push([...e.argv])
+      return { value: { exitCode: 0, stdout: e.argv[0] === '/usr/bin/stat' ? 'Regular File\n' : '', stderr: '' } } as any
+    })
+    await inThread($, on, NOTE, VAULT)
+    for (const args of ['open', 'obsidian']) {
+      ran.length = 0
+      expect((await $.command.run({ command: 'garrick', args } as any)).text).toContain('Opening Acme')
+      await new Promise(r => setTimeout(r, 50))
+      expect(ran).toContainEqual(['/usr/bin/open', `${ROOT}/Zones/Work/Acme/Acme.md`])
+    }
   })
 })
 
@@ -808,7 +860,7 @@ describe('Close', () => {
   })
 
   test('the signature is the Resume here block, or the live threads blocks at a project', () => {
-    const base = { path: '', rel: '', where: '', title: 'A', status: null, heading: null, finder: false, obsidian: false }
+    const base = { path: '', rel: '', where: '', title: 'A', status: null, heading: null, finder: false, note: false }
     expect(signature({ ...base, resume: 'x', threads: [] })).toBe('x')
     expect(signature({ ...base, resume: null, threads: [{ title: 'p', rel: 'p', heading: null, resume: 'one' }, { title: 'q', rel: 'q', heading: null, resume: 'two' }] })).toBe('one\n\ntwo')
     expect(signature(null)).toBe('')
@@ -1034,7 +1086,7 @@ describe('Close', () => {
   // The button and the command.
   test('the button follows Clear', async ($, on) => {
     const c = await closer($, on)
-    expect((await c.band.findAll({ type: 'Button' })).map((b: any) => b.key)).toEqual(['wrap', 'clear', 'close', 'finder'])
+    expect((await c.band.findAll({ type: 'Button' })).map((b: any) => b.key)).toEqual(['wrap', 'clear', 'close', 'finder', 'note'])
   })
 
   test('the button is there in System too, where there is nothing to wrap', async ($, on) => {
@@ -1059,7 +1111,7 @@ describe('Close', () => {
 // the last turn and a lock decide.
 describe('the one slot', () => {
   const MIN = 60_000
-  const base = { path: '', rel: 'Zones/Work/Acme/Acme.md', where: '', title: 'Acme', status: 'active', heading: 'Resume here', resume: 'x', finder: false, obsidian: false, threads: [] }
+  const base = { path: '', rel: 'Zones/Work/Acme/Acme.md', where: '', title: 'Acme', status: 'active', heading: 'Resume here', resume: 'x', finder: false, note: false, threads: [] }
 
   test('the state logic, from the three facts', () => {
     const live = { live: true, wrapping: false }
@@ -1184,6 +1236,26 @@ describe('the one slot', () => {
     on('session.start', async (_$: any, e: any) => ({ cwd: e.cwd ?? `${ROOT}/Zones/Work/Acme` }) as any)
     await $.session.start({ cwd: `${ROOT}/Zones/Work/Acme` } as any)
     expect((await w.keys()).out).toEqual(['resume'])
+  })
+
+  // A /clear ends the conversation and its last turn with it (#746); a /resume ends one too, and the
+  // conversation it goes on in may still need a wrap.
+  test('after a turn and then a clear, the band offers Resume, not Wrap (#746)', async ($, on) => {
+    const w = await slotted($, on)
+    on('session.end', async (_$: any, e: any) => ({ sessionId: e.sessionId }))
+    await w.turn()
+    expect((await w.keys()).out).toEqual(['wrap'])
+    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as any)
+    expect((await w.keys()).out).toEqual(['resume'])
+    expect(w.submitted).toEqual([])
+  })
+
+  test('after a turn and then a /resume that still needs a wrap, the band offers Wrap (#746)', async ($, on) => {
+    const w = await slotted($, on)
+    on('session.end', async (_$: any, e: any) => ({ sessionId: e.sessionId }))
+    await w.turn()
+    await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's2' } } as any)
+    expect((await w.keys()).out).toEqual(['wrap'])
   })
 
   test('a new turn after the wrap brings Wrap back', async ($, on) => {

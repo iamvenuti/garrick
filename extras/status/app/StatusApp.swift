@@ -10,6 +10,12 @@ import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
+// The narrowest the window goes, in points: the width where the page needs no sideways scroll, cuts no Todo row, and cuts or overlaps nothing
+// in its head (the tab row, the theme buttons, the zone strip) on the Overview, Status and Todo tabs, rounded up to ten. Measured on the
+// fixture with long Todo lines (tools/app_check.py measures it and holds this number to the measure): the page fits from 838 points. Under
+// that the head wraps into rows that the header's own height does not hold, and the second lies over the page's first lines.
+let windowWidthLeast: CGFloat = 840
+
 final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation, NSTextViewDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 	var window: NSWindow!
 	var web: WKWebView!
@@ -174,6 +180,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		                  backing: .buffered, defer: false)
 		window.title = "Garrick"
 		window.contentView = web
+		window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)   // no narrower than where the page's head and Todo rows fit
 		window.isReleasedWhenClosed = false   // closed into the menu bar, it opens again
 		window.delegate = self
 		window.acceptsMouseMovedEvents = true   // so the panel's edge is felt with this window in front too
@@ -184,7 +191,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 				print("no page at \(page.path): build it with status.py first")   // the check would wait for it forever
 				exit(1)
 			}
-			if driving { startDriving() }
+			if driving { startDriving(); startLive() }
 			return load()
 		}
 		menuState = savedMenu()
@@ -192,6 +199,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		applyHotKeys()    // the menu's, and the Ask box's with Ask on
 		if resident && defaults.bool(forKey: kAwakeWorking) { setAwake(.whileWorking) }
 		if resident { startWaitingWatch() }
+		startLive()
 		// Out of sight, nothing brings the app forward to check the page's age.
 		hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.freshen() }
 		if !outOfSight { showWindow() }   // a launch you make always shows something

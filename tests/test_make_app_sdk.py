@@ -36,7 +36,7 @@ case "$how" in
   ok) out=""; prev=""; for a in "$@"; do [ "$prev" = -o ] && out="$a"; prev="$a"; done
       [ -z "$out" ] || { mkdir -p "$(dirname "$out")"; printf '#!/bin/sh\\n' > "$out"; chmod +x "$out"; }
       exit 0 ;;
-  macro) echo "main.swift:1:1: %s" >&2; echo "last compiler line" >&2; exit 1 ;;
+  macro) echo "main.swift:1:1: %s" >&2; echo "last compiler line $name" >&2; exit 1 ;;
   *) echo "main.swift:3:1: error: expected declaration" >&2; exit 1 ;;
 esac
 """ % MACRO
@@ -75,12 +75,12 @@ class FallbackSdk(unittest.TestCase):
         for name, what in how.items():
             (self.tools / "behaviour" / name).write_text(what + "\n")
 
-    def run_make(self, **env):
+    def run_make(self, cwd=None, **env):
         e = {k: v for k, v in os.environ.items() if k not in ("SDKROOT", "GARRICK_WORKSPACE")}
         e.update(PATH="%s:%s" % (self.bin, e["PATH"]), HOME=str(self.home), FAKE_TOOLS=str(self.tools))
         e.update(env)
         return subprocess.run(["/bin/bash", str(APP / "make-app.sh"), "--scratch", "--workspace", str(self.ws),
-                               "--dest", str(self.tmp / "dest")], capture_output=True, text=True, env=e, timeout=300)
+                               "--dest", str(self.tmp / "dest")], capture_output=True, text=True, env=e, timeout=300, cwd=cwd)
 
     def tried(self):
         f = self.tools / "tried"
@@ -123,7 +123,7 @@ class FallbackSdk(unittest.TestCase):
         plain = [i for i, l in enumerate(lines) if "developer tools cannot build the app's SwiftUI parts" in l]
         self.assertEqual(1, len(plain), done.stderr)
         self.assertIn("Install a matching Xcode or Command Line Tools", lines[plain[0]])
-        self.assertEqual("last compiler line", lines[-1])
+        self.assertEqual("last compiler line MacOSX.sdk", lines[-1])        # the default SDK's, not the last one tried
         self.assertEqual(["MacOSX.sdk", "MacOSX26.5.sdk", "MacOSX26.4.sdk", "MacOSX15.4.sdk"], self.tried())
 
     def test_a_link_in_the_sdks_folder_is_never_a_candidate(self):
@@ -137,6 +137,16 @@ class FallbackSdk(unittest.TestCase):
         done = self.run_make()
         self.assertNotEqual(0, done.returncode)
         self.assertEqual(["MacOSX.sdk", "MacOSX26.5.sdk", "MacOSX26.4.sdk", "MacOSX15.4.sdk"], self.tried())
+
+    def test_no_python_of_the_build_reads_the_folder_it_starts_from(self):
+        """X2: a re.py or secrets.py in the current folder never runs, since every python the script starts is isolated."""
+        folder = self.tmp / "start"
+        folder.mkdir()
+        for name in ("re", "secrets", "plistlib", "importlib", "sys"):
+            (folder / (name + ".py")).write_text("open(%r, 'w').write('ran')\nraise SystemExit(3)\n" % str(self.tmp / ("marker-" + name)))
+        done = self.run_make(cwd=folder)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual([], sorted(p.name for p in self.tmp.glob("marker-*")))
 
     def test_the_script_names_no_sdk_or_version(self):
         text = (APP / "make-app.sh").read_text(encoding="utf-8")

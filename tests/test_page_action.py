@@ -1671,6 +1671,133 @@ class TestJournal(ActionCase):
         self.assertEqual(("Work: added to Inbox, Book the room", ""), self.last_commit())
 
 
+class TestReplyKey(ActionCase):
+    """A1: a reply to a date or an edit of a Todo line carries the line's new key as `new_key`, whether the reply is
+    fresh, joined to a request already under way, or replayed from the record, after a new process too."""
+
+    hook = TestJournal.hook
+    start = TestJournal.start
+    finish = TestJournal.finish
+    run_script = TestJournal.run_script
+    records = TestJournal.records
+    wait_for = TestJournal.wait_for
+
+    def setUp(self):
+        super().setUp()
+        self.first_key = self.key("Invoice")                                      # what the page was built with
+
+    def op(self, verb, n):
+        """An operation id of its own for each verb and each use: git's history keeps every id a commit carried."""
+        return "%s19f3c8%d" % ("ab"[verb == "todo-edit"], n)
+
+    def request(self, verb, op=None):
+        base = {"verb": verb, "zone": "Work", "file": "Todo.md", "key": self.first_key}
+        base.update({"todo-date": {"date": "2026-10-12"}, "todo-edit": {"text": "Acme Corp: Invoice for October"}}[verb])
+        return dict(base, op=op) if op else base
+
+    def line_key(self):
+        return self.key("Invoice")
+
+    def ops_dir(self):
+        return self.work / ".git" / "garrick-ops"
+
+    def test_a_fresh_reply_carries_the_new_key(self):
+        for verb in ("todo-date", "todo-edit"):
+            old = self.line_key()
+            reply = self.run_script(self.request(verb))
+            self.assertEqual("saved", reply["outcome"], verb)
+            self.assertNotEqual(old, reply["new_key"], verb)
+            self.assertEqual(self.line_key(), reply["new_key"], verb)          # the key the line has now
+            self.assertEqual("saved", self.records()[-1]["outcome"])
+            self.tearDownRound(verb)
+
+    def test_a_joined_reply_carries_the_new_key(self):
+        for verb in ("todo-date", "todo-edit"):
+            mark = Path(self._tmp.name) / ("in-the-hook-" + verb)
+            self.hook('touch "%s"\nsleep 1\n' % mark)
+            first = self.start(self.request(verb, self.op(verb, 1)))
+            self.wait_for(mark)                                                   # the first is in the wall check
+            second = self.run_script(self.request(verb, self.op(verb, 2)))
+            done = self.finish(first)
+            self.assertEqual((self.op(verb, 1), "saved", "completed"), (second["op"], second["outcome"], second["state"]), verb)
+            self.assertEqual(done["new_key"], second["new_key"], verb)
+            self.assertEqual(self.line_key(), second["new_key"], verb)
+            self.assertEqual(1, len([r for r in self.records() if r["op"] == self.op(verb, 1) and r["state"] == "completed"]))
+            self.hook("")
+            self.tearDownRound(verb)
+
+    def tearDownRound(self, verb):
+        """Put the line back as the next round expects it, and forget the first round's records."""
+        shutil.rmtree(self.jobs, ignore_errors=True)
+        write(self.work / "Todo.md", "# Work: open actions\n\n## Inbox\n\n- [ ] Acme Corp: Invoice for September\n\n## Done\n")
+        git(self.work, "commit", "-q", "-am", "reset")
+
+    def test_a_replayed_reply_carries_the_new_key_from_the_record(self):
+        for verb in ("todo-date", "todo-edit"):
+            first = self.run_script(self.request(verb, self.op(verb, 1)))
+            again = self.run_script(self.request(verb, self.op(verb, 2)))               # another process: the key comes from the record
+            self.assertEqual((self.op(verb, 1), "completed", "saved"), (again["op"], again["state"], again["outcome"]), verb)
+            self.assertEqual(first["new_key"], again["new_key"], verb)
+            self.tearDownRound(verb)
+
+    def test_a_reply_replayed_from_the_commit_receipt_carries_the_new_key(self):
+        for verb in ("todo-date", "todo-edit"):
+            first = self.run_script(self.request(verb, self.op(verb, 1)))
+            shutil.rmtree(self.jobs)                                              # the journal is gone: only the receipt in git's folder is left
+            again = self.run_script(self.request(verb, self.op(verb, 1)))
+            self.assertIn("This was done already", again["say"])
+            self.assertEqual(("saved", True), (again["outcome"], again["ok"]), verb)
+            self.assertEqual(first["new_key"], again["new_key"], verb)
+            self.tearDownRound(verb)
+
+    def test_a_receipt_written_before_the_key_replays_without_one_and_without_an_error(self):
+        first = self.run_script(self.request("todo-date", self.op('todo-date', 1)))
+        self.assertIn("new_key", first)
+        path = self.ops_dir() / "a19f3c81.json"
+        rec = json.loads(path.read_text())
+        rec.pop("new_key", None)                                                  # as v0.88.0 wrote it
+        path.write_text(json.dumps(rec))
+        shutil.rmtree(self.jobs)
+        again = self.run_script(self.request("todo-date", self.op('todo-date', 1)))
+        self.assertTrue(again["ok"], again)
+        self.assertIn("This was done already", again["say"])
+        self.assertNotIn("new_key", again)
+
+    def test_an_old_journal_row_replays_without_a_key_and_without_an_error(self):
+        self.run_script(self.request("todo-date", self.op('todo-date', 1)))
+        rows = [json.loads(line) for line in (self.jobs / "operations.jsonl").read_text().splitlines()]
+        for r in rows:
+            r.pop("new_key", None)                                                # as v0.88.0 wrote it
+        (self.jobs / "operations.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        again = self.run_script(self.request("todo-date", self.op('todo-date', 2)))
+        self.assertEqual((self.op('todo-date', 1), "completed", "saved", True), (again["op"], again["state"], again["outcome"], again["ok"]))
+        self.assertNotIn("new_key", again)
+
+    def test_an_older_operations_file_still_gives_a_fresh_reply_the_key_and_breaks_nothing(self):
+        old = subprocess.run(["git", "-C", str(REPO), "show", "v0.88.0:template/System/tools/operations.py"], capture_output=True,
+                             text=True).stdout
+        if not old:
+            self.skipTest("no v0.88.0 tag in this checkout")
+        (self.root / "System" / "tools" / "operations.py").write_text(old)
+        first = self.run_script(self.request("todo-date", self.op("todo-date", 1)))
+        self.assertEqual(("saved", self.line_key()), (first["outcome"], first["new_key"]))
+        again = self.run_script(self.request("todo-date", self.op("todo-date", 2)))
+        self.assertEqual(("completed", "saved", True), (again["state"], again["outcome"], again["ok"]))
+        self.assertNotIn("new_key", again)                                         # that file keeps none: the reply is as it was
+
+    def test_the_other_verbs_reply_as_they_did(self):
+        for request in ({"verb": "todo-done", "zone": "Work", "file": "Todo.md", "key": self.key("Invoice")},
+                        {"verb": "todo-add", "zone": "Work", "text": "Book the room", "target": "-", "date": "-"}):
+            reply = self.run_script(request)
+            self.assertNotIn("new_key", reply)
+            self.assertNotIn("new_key", self.run_script(dict(request, op="c39f3c80")) if request["verb"] == "todo-add" else {})
+
+    def test_a_refused_reply_carries_no_key(self):
+        reply = self.run_script(dict(self.request("todo-date"), key="0" * 16))
+        self.assertFalse(reply["ok"])
+        self.assertNotIn("new_key", reply)
+
+
 class TestVerbsThatWentWithTheParties(ActionCase):
     """The party flip, the walls migration's card and Nurture's attribution saves are gone from the page (#482, #484):
     a wall is a flag on a zone, changed with scaffold.py zone --walled | --open."""

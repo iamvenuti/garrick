@@ -49,7 +49,8 @@ final class AppActions {
 		if let act = m["act"] as? WorkJSON { return self.act(act, say: m["say"] as? String ?? "Working…", lines: m["lines"] as? [String]) }
 		if let tick = m["tick"] as? WorkJSON { return self.tick(tick, words: m["w"] as? String ?? "") }
 		if let op = m["drop"] as? String {
-			entries.removeAll { ($0["op"] as? String) == op }
+			// A card that has ended is the page's to dismiss; an entry that runs is the app's, and holds its zone.
+			entries.removeAll { ($0["op"] as? String) == op && $0["out"] != nil }
 			return publish()
 		}
 		if m["hover"] != nil || m["left"] != nil {
@@ -87,6 +88,10 @@ final class AppActions {
 		entries.first { $0["out"] == nil && ($0["q"] as? WorkJSON)?["zone"] as? String == zone }
 	}
 
+	func isOperationId(_ op: String) -> Bool {
+		op.utf8.count == 16 && op.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }
+	}
+
 	func mint() -> String { (0..<16).map { _ in String(format: "%x", Int.random(in: 0..<16)) }.joined() }
 
 	func act(_ given: WorkJSON, say: String, lines: [String]?) {
@@ -97,8 +102,12 @@ final class AppActions {
 			return publish()
 		}
 		var q = given
+		// The page proposes an id; the app takes it only when it is 16 lowercase hex characters and neither held nor shown before.
 		var op = q["op"] as? String ?? ""
-		if op.isEmpty { op = mint(); q["op"] = op }
+		if !isOperationId(op) || entries.contains(where: { ($0["op"] as? String) == op }) || seen.contains(op) {
+			op = mint()
+			q["op"] = op
+		}
 		acks = Array((acks + [op]).suffix(40))
 		var entry: WorkJSON = ["q": q, "op": op, "say": say, "t0": now]
 		if let lines { entry["lines"] = lines }
@@ -345,8 +354,13 @@ final class AppActions {
 		var flags = Reply()
 		guard active, isZoned(q), let verb = q["verb"] as? String, let zone = q["zone"] as? String else { return flags }
 		let qop = q["op"] as? String ?? ""
-		var i = entries.firstIndex { $0["out"] == nil && !qop.isEmpty && ($0["op"] as? String) == qop }
-		if i == nil && !qop.hasPrefix("ask-"), let r = running(zone), let op = r["op"] as? String {
+		// An entry is found by its id, its verb and its zone. A request with no id (one the app itself sent for a menu) finds the
+		// running entry of its zone; a request with an id that no running entry holds finds none, so a late or repeated reply
+		// for an entry that has ended never settles the next one.
+		var i = entries.firstIndex { e in
+			e["out"] == nil && !qop.isEmpty && (e["op"] as? String) == qop && ((e["q"] as? WorkJSON)?["zone"] as? String) == zone
+		}
+		if i == nil && qop.isEmpty, let r = running(zone), let op = r["op"] as? String {
 			i = entries.firstIndex { ($0["op"] as? String) == op }
 		}
 		guard let at = i, let eq = entries[at]["q"] as? WorkJSON, eq["verb"] as? String == verb else { return flags }

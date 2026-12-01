@@ -1,0 +1,83 @@
+"""AppActions.swift, the app's owner of what is in flight, compiled with a stand-in for the app (tests/app_actions_harness/) and driven with
+the messages a page sends. No window, no web view and no app start; a Mac with a Swift compiler runs it.
+
+    cd tests && python3 -m unittest test_app_actions
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+ROOT = Path(__file__).resolve().parent.parent
+HARNESS = ROOT / "tests" / "app_actions_harness"
+SOURCE = ROOT / "extras" / "status" / "app" / "AppActions.swift"
+A, B, X = "a" * 16, "b" * 16, "c" * 16
+
+
+def build(source: Path, work: Path) -> Path:
+    exe = work / "harness"
+    done = subprocess.run(["xcrun", "swiftc", "-Onone", "-o", str(exe), str(source), str(HARNESS / "Stub.swift"), str(HARNESS / "main.swift")],
+                          capture_output=True, text=True, timeout=600)
+    if done.returncode:
+        raise AssertionError(done.stderr[-2000:])
+    return exe
+
+
+@unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
+class TestAppActions(unittest.TestCase):
+    source = SOURCE
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.exe = build(cls.source, cls.tmp)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def run_scenario(self, name, *flags, expect_ok=True):
+        done = subprocess.run([str(self.exe), name, *flags], capture_output=True, text=True, timeout=120)
+        if expect_ok:
+            self.assertEqual(0, done.returncode, done.stderr[-800:])
+            return json.loads(done.stdout.strip().splitlines()[-1])
+        return done
+
+    def test_a_repeated_reply_for_a_settled_entry_leaves_the_next_one_running(self):
+        """C1: an id is matched, never the zone alone; B's own reply settles B."""
+        r = self.run_scenario("late_reply")
+        self.assertEqual(1, r["openMid"], r)
+        self.assertEqual(["a" * 16], r["endedMid"], r)
+        self.assertEqual(0, r["openEnd"])
+        self.assertEqual(sorted([A, B]), sorted(r["endedEnd"]))
+
+    def test_the_same_id_in_two_zones_gives_the_second_an_id_of_its_own(self):
+        r = self.run_scenario("duplicate_id")
+        self.assertEqual(2, len(r["sent"]))
+        self.assertNotEqual(r["sent"][0], r["sent"][1], r)
+        self.assertEqual(1, r["open"], r)                               # a reply for the second settles the second alone
+        self.assertEqual(["Y"], r["busy"], r)
+
+    def test_an_id_that_is_not_sixteen_hex_characters_is_replaced(self):
+        r = self.run_scenario("bad_id")
+        self.assertEqual(1, len(r["sent"]))
+        self.assertRegex(r["sent"][0], r"^[0-9a-f]{16}$")
+
+    def test_a_drop_removes_only_an_entry_that_has_ended(self):
+        r = self.run_scenario("drop_running")
+        self.assertEqual(1, r["openAfterDrop"], r)
+        self.assertEqual([A], r["sent"], r)                             # the zone is still busy: nothing more went out
+        self.assertEqual(0, r["entriesAfterEnded"], r)
+
+
+if __name__ == "__main__":
+    unittest.main()

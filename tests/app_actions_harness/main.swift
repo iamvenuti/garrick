@@ -1,0 +1,70 @@
+// The messages a page would send to AppActions, one scenario for each argument; the answer is one line of JSON.
+import Foundation
+
+let app = StatusApp()
+workActions.app = app
+
+func say(_ d: [String: Any]) {
+	let data = try! JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])
+	print(String(data: data, encoding: .utf8)!)
+}
+
+func hello(_ extra: [String: Any] = [:]) {
+	var h: [String: Any] = ["toast": 4, "why": 10, "lost": 960, "poll": 3, "unknown": 60, "batch": 2,
+	                        "zoned": ["todo-done", "todo-undo", "park", "wake"], "ticks": ["todo-done", "todo-undo"]]
+	for (k, v) in extra { h[k] = v }
+	workActions.message(["hello": h])
+}
+
+func act(_ zone: String, _ op: String, verb: String = "todo-done") {
+	workActions.message(["act": ["verb": verb, "zone": zone, "op": op], "say": "Working…"])
+}
+
+func reply(_ zone: String, _ op: String, ok: Bool = false, verb: String = "todo-done") {
+	_ = workActions.replied(["verb": verb, "zone": zone, "op": op], ["ok": ok, "say": ok ? "Saved." : "No."])
+}
+
+func opsSent() -> [String] { app.sent.compactMap { $0["op"] as? String } }
+
+let A = "aaaaaaaaaaaaaaaa", B = "bbbbbbbbbbbbbbbb", X = "cccccccccccccccc"
+let scenario = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ""
+
+switch scenario {
+case "late_reply":
+	// A is refused; B runs in the same zone; a repeated reply for A must leave B running, and B's own reply settles B.
+	hello()
+	act("Z", A)
+	reply("Z", A)
+	act("Z", B)
+	reply("Z", A)
+	let mid = workActions.summary()
+	reply("Z", B)
+	let end = workActions.summary()
+	say(["openMid": mid["open"]!, "endedMid": mid["ended"]!, "openEnd": end["open"]!, "endedEnd": end["ended"]!])
+case "duplicate_id":
+	// The same id in two zones: the second is given an id of its own, and a reply for it settles it alone.
+	hello()
+	act("Y", X)
+	act("Z", X)
+	let ops = opsSent()
+	reply("Z", ops.count > 1 ? ops[1] : X)
+	let s = workActions.summary()
+	say(["sent": ops, "open": s["open"]!, "busy": s["busy"]!, "ended": s["ended"]!])
+case "bad_id":
+	hello()
+	act("Z", "NOT-A-HEX-ID!!!!")
+	say(["sent": opsSent()])
+case "drop_running":
+	// A drop removes an entry that has ended, never one that runs.
+	hello()
+	act("Z", A)
+	workActions.message(["drop": A])
+	let s1 = workActions.summary()
+	act("Z", B)
+	reply("Z", A)
+	workActions.message(["drop": A])
+	let s2 = workActions.summary()
+	say(["openAfterDrop": s1["open"]!, "sent": opsSent(), "entriesAfterEnded": s2["entries"]!])
+default:
+	say(["error": "unknown scenario"])
+}

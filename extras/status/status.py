@@ -2444,10 +2444,11 @@ if(NEW){
 var S=null,GEN=0,TN=-1,BN=-1,PEND={},PAINTED={},OPEN={},first=true,tm=null,hov='';
 function post(m){host.postMessage({work:m})}
 function clock(){var on=W.some(function(e){return!e.out});if(!on){if(tm){clearInterval(tm);tm=null}return}if(tm)return;
-tm=setInterval(function(){if(box)[].forEach.call(box.querySelectorAll('.wt'),function(t){t.textContent=took(Date.now()-t.dataset.t0)});
+tm=setInterval(function(){var np=Object.keys(PEND).length;merge();if(np!==Object.keys(PEND).length){render();clock();return}
+if(box)[].forEach.call(box.querySelectorAll('.wt'),function(t){t.textContent=took(Date.now()-t.dataset.t0)});
 if(!W.some(function(e){return!e.out})){clearInterval(tm);tm=null}},1000)}
 /* what the app says is running, and what this page has just asked for and the app has not yet acknowledged */
-function merge(){var w=S?S.w.slice():[];Object.keys(PEND).forEach(function(o){if(!w.some(function(x){return x.op===o}))w.push(PEND[o])});
+function merge(){Object.keys(PEND).forEach(function(o){if(Date.now()-PEND[o].t0>5000)delete PEND[o]});var w=S?S.w.slice():[];Object.keys(PEND).forEach(function(o){if(!w.some(function(x){return x.op===o}))w.push(PEND[o])});
 w.forEach(function(e){if(!e.lines&&e.q&&e.q.keys)e.lines=e.q.keys.map(function(k){return words(e.q.zone,k)});if(OPEN[e.op])e.open=true});W=w}
 function gone(o){delete PEND[o];W=W.filter(function(x){return x.op!==o});render();clock()}
 /* a page that has just loaded draws each line as the app says it stands: a tick sent since the page was built, then one still queued */

@@ -1288,9 +1288,9 @@ def tidied_card(ws, said=None) -> str:
         '<button type="button" class="act" data-tidy-undo="1">Undo</button></li>'
         % (E(r["kind"]), E(r["path"]), E(r.get("commit")), E(r.get("repo")), E(tidy_sentence(r, ws))) for r in reversed(rows))
     return ('<details class="kept" id="tidied-for-you" data-n="%d"><summary><span class="kn">Tidied for you · %d</span></summary><ul>%s</ul></details>'
-            '<style>#tidied-for-you{border-top:1px solid var(--line);padding:6px 0;margin:10px 0 0}#tidied-for-you summary{cursor:pointer;font-size:13px}'
+            '<style>#tidied-for-you{border-top:1px solid var(--line);padding:6px 0;margin:10px 0 0}#tidied-for-you summary{cursor:pointer;font-size:var(--fs-sub)}'
             '#tidied-for-you ul{list-style:none;margin:8px 0 0;padding:0}#tidied-for-you .cxa-row{display:grid;grid-template-columns:1fr auto;gap:2px 13px;'
-            'padding:8px 0;border-top:1px solid var(--line);font-size:13px}#tidied-for-you .cxa-row .act{grid-column:2;grid-row:1/3;align-self:center}</style>'
+            'padding:8px 0;border-top:1px solid var(--line);font-size:var(--fs-sub)}#tidied-for-you .cxa-row .act{grid-column:2;grid-row:1/3;align-self:center}</style>'
             '<script>%s</script>' % (len(rows), len(rows), lis, TIDY_JS))
 
 

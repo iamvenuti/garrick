@@ -830,7 +830,24 @@ def todo_lists(ws: Path, link: "Links", today: dt.date, model: Optional[dict] = 
 SECTION_TAGS = ("Inbox", "Waiting on")       # what a line in the threaded view says of the section it sits in (#596)
 
 
-def todo_row(r: dict, today: dt.date, actions: bool, said_late: bool = False, tag: bool = False) -> str:
+TRAILING_SOURCE = re.compile(r"\s+·\s+(\[[^\[\]]*\]\([^()\s]*\)|\[\[[^\[\]]*\]\])\s*$")
+
+
+def todo_place(r: dict) -> Tuple[str, str]:
+    """The name column of a line (#756), as Your work draws it: the thread in bold with `Zone / Project` under it; a line that
+    names a project and no thread has the project in bold and the zone alone under it. A line with no place has none. An
+    unsure line says `thread?` and nothing under it."""
+    zone, project, thread = r["zone"], r.get("project") or "", r.get("tname") or ""
+    if r["unsure"] and not r["label"]:
+        return "thread?", ""
+    if thread:
+        return thread, "%s / %s" % (zone, project) if project else zone
+    if project:
+        return project, zone
+    return (r["label"] or ""), (zone if r["label"] else "")
+
+
+def todo_row(r: dict, today: dt.date, actions: bool, said_late: bool = False, tag: bool = False, named: bool = False) -> str:
     """One action. The row carries what a button sends back (its zone, file,
     the line's key) and what the filters and sorts read (late, undated, the
     date, the A-Z key); the buttons themselves are drawn only with actions.
@@ -845,9 +862,19 @@ def todo_row(r: dict, today: dt.date, actions: bool, said_late: bool = False, ta
         chip = "%s %s" % ("Chase" if r["waiting"] else "Due", rel)
         cls = "late" if r["late"] else "today" if when == today else ""
     name = r["label"] or ("thread?" if r["unsure"] else "")
+    below = ""
+    if named:
+        name, below = todo_place(r)
     thr = ('<a class="thr" %s>%s</a>' % (r["link"], E(name)) if r["link"] and name
            else '<span class="thr%s">%s</span>' % (" unsure" if r["unsure"] and not r["label"] else "", E(name)) if name else "")
+    text, source = r["text"], ""
+    if named:          # the source a line ends with is a fact about it, not part of the action (#756)
+        found = TRAILING_SOURCE.search(text)
+        if found:
+            text, source = text[:found.start()], found.group(1)
     meta = []
+    if source:
+        meta.append('<span class="tsrc">· %s</span>' % md_inline(source))
     if tag and r["section"] in SECTION_TAGS and r["file"] == "Todo.md" and not r["done"]:
         meta.append('<span class="tsec">%s</span>' % E(r["section"]))      # the section it sits in (#596); Soon has none
     if r["priority"] in ("🔺", "⏫"):
@@ -866,11 +893,12 @@ def todo_row(r: dict, today: dt.date, actions: bool, said_late: bool = False, ta
     date = ('<button class="tdate %s" type="button" title="Set the date">%s</button>' % (cls, E(chip)) if actions
             else '<span class="tdate %s">%s</span>' % (cls, E(chip)))
     shown = (r["done"] or waits == "todo-done") and waits != "todo-undo"
-    return ('<div class="trow%s%s%s" data-z="%s" data-f="%s" data-k="%s" data-sec="%s" data-w="%d" data-d="%s" data-a="%s">'
-            '%s<div class="tmain"><div class="ttext">%s%s</div>%s</div>%s</div>'
-            % (" done" if shown else "", " late" if r["late"] else "", " undated" if when is None else "",
+    place = ('<div class="tplace">%s%s</div>' % (thr, '<small class="tzone">%s</small>' % E(below) if below else "")) if named else ""
+    return ('<div class="trow%s%s%s%s" data-z="%s" data-f="%s" data-k="%s" data-sec="%s" data-w="%d" data-d="%s" data-a="%s">'
+            '%s%s<div class="tmain"><div class="ttext">%s%s</div>%s</div>%s</div>'
+            % (" done" if shown else "", " late" if r["late"] else "", " undated" if when is None else "", " named" if named else "",
                E(r["zone"]), E(r["file"]), E(r["key"]), E(r["section"] or ""), 1 if r["waiting"] else 0, E(r["field"]),
-               E(r["alpha"]), tick, thr, md_inline(r["text"]),
+               E(r["alpha"]), tick, place, "" if named else thr, md_inline(text),
                '<div class="tmeta">%s</div>' % "".join(meta) if meta else "", date))
 
 
@@ -1532,14 +1560,14 @@ def todo_list_card(lists: List[dict], today: dt.date, actions: bool = False,
         body = ""
         for name, rows in z["groups"]:
             slug = re.sub(r"[^a-z0-9]+", "-", ("%s-%s" % (z["zone"], name)).lower()).strip("-")
-            items = "".join(todo_row(r, today, actions) for r in rows) or '<p class="tempty">Inbox clear.</p>'
+            items = "".join(todo_row(r, today, actions, named=True) for r in rows) or '<p class="tempty">Inbox clear.</p>'
             body += ('<details class="tgroup" id="tg-%s" open><summary>%s<span class="tname">%s</span><span class="n">%d</span></summary>'
                      '<div class="trows">%s</div></details>' % (slug, CHEV, E(name), len(rows), items))
         if z["done"]:
             slug = re.sub(r"[^a-z0-9]+", "-", z["zone"].lower()).strip("-")
             body += ('<details class="tgroup donegroup" id="tg-%s-done-today" open><summary>%s<span class="tname">Done today</span>'
                      '<span class="n">%d</span></summary><div class="trows">%s</div></details>'
-                     % (slug, CHEV, len(z["done"]), "".join(todo_row(r, today, actions) for r in z["done"])))
+                     % (slug, CHEV, len(z["done"]), "".join(todo_row(r, today, actions, named=True) for r in z["done"])))
         add = ('<button type="button" class="act primary tadd-open" data-zone="%s" title="Add an action to %s/Todo.md">＋ Add</button>'
                % (E(z["zone"]), E(z["zone"]))) if actions and z["file"] else ""
         summ = ('<b>%d</b> open · <span class="%s"><b>%d</b> late</span> · <b>%d</b> without a date'
@@ -2630,7 +2658,13 @@ button.tdate{cursor:pointer}button.tdate:hover{border-color:var(--base);color:va
 .dmenu input{flex:1;min-width:0;font:inherit;font-size:var(--fs-meta);padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--raise);color:var(--ink)}
 .dmenu .pick button{width:auto;flex:none;border:1px solid var(--line);background:var(--raise);font-size:var(--fs-meta);font-weight:560;padding:3px 10px}
 .dmenu .clear{color:var(--critical)}
-@media (max-width:820px){.trow{grid-template-columns:22px minmax(0,1fr)}.trow .tdate{grid-column:2;justify-self:start}}
+.trow.named{grid-template-columns:22px clamp(130px,22%,240px) minmax(0,1fr) auto}.ro .trow.named{grid-template-columns:clamp(130px,22%,240px) minmax(0,1fr) auto}
+.tplace{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}.tplace:empty{min-height:1px}
+.tplace .thr{margin-right:0;white-space:normal;font-size:var(--fs-body);font-weight:620}.tplace .thr.unsure{font-weight:500}
+.tzone{font-size:var(--fs-meta);font-weight:400;color:var(--muted)}.tmeta .tsrc{overflow-wrap:anywhere}
+@media (max-width:820px){.trow{grid-template-columns:22px minmax(0,1fr)}.trow .tdate{grid-column:2;justify-self:start}
+.trow.named,.ro .trow.named{grid-template-columns:22px minmax(0,1fr)}.ro .trow.named{grid-template-columns:minmax(0,1fr)}.trow.named .tick{grid-row:1/span 3}
+.trow.named .tplace,.trow.named .tmain,.trow.named .tdate{grid-column:2}.ro .trow.named .tplace,.ro .trow.named .tmain,.ro .trow.named .tdate{grid-column:1}.tplace:empty{display:none}}
 """
 
 TODO_JS = r"""
@@ -2720,7 +2754,7 @@ var groups=[].slice.call(pane.querySelectorAll('.tflat details.tgroup')),g=group
 var note=g?'adding…':'adding to '+sec+'…';if(!g)g=groups.filter(function(x){return named(x)==='Inbox'})[0];if(!g)return;
 g.open=true;var rows=g.querySelector('.trows'),empty=rows.querySelector('.tempty');if(empty)empty.remove();
 var name=target!=='-'?target.split('/').pop():'',r=document.createElement('div');r.className='trow pending';
-r.innerHTML='<span class="tick" aria-hidden="true"></span><div class="tmain"><div class="ttext">'+(name?'<span class="thr">'+esc(name)+'</span>':'')+esc(text)
+r.className='trow pending named';r.innerHTML='<span class="tick" aria-hidden="true"></span><div class="tplace">'+(name?'<span class="thr">'+esc(name)+'</span>':'')+'</div><div class="tmain"><div class="ttext">'+esc(text)
 +'</div><div class="tmeta"><span>'+note+'</span></div></div><span class="tdate'+(date==='-'?' none':'')+'">'+esc(chip)+'</span>';
 rows.insertBefore(r,rows.firstChild);var c=g.querySelector('summary .n');if(c)c.textContent=String((+c.textContent||0)+1);r.scrollIntoView({block:'nearest'});
 /* the Threaded view shows it too, under No thread until the rebuild places it */

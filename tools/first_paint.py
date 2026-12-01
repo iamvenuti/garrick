@@ -70,6 +70,10 @@ class Browser:
         self.cdp.call("Page.navigate", {"url": url}, self.session)
         self.cdp.wait_event("Page.loadEventFired", self.session)
 
+    def before(self, script: str) -> None:
+        """A script that runs in every page before its own scripts (a stand-in for the app's bridge, for a probe)."""
+        self.cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": script}, self.session)
+
     def eval(self, expression: str):
         return self.cdp.call("Runtime.evaluate", {"expression": expression, "returnByValue": True}, self.session)["result"].get("value")
 

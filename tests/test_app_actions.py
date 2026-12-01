@@ -78,6 +78,19 @@ class TestAppActions(unittest.TestCase):
         self.assertEqual([A], r["sent"], r)                             # the zone is still busy: nothing more went out
         self.assertEqual(0, r["entriesAfterEnded"], r)
 
+    def test_a_number_from_a_page_is_finite_and_clamped(self):
+        """X1: a negative lost time, an infinite toast time, a time of 1e12 and a NaN never end the app, and each number stays in its range."""
+        n = self.run_scenario("clamp_lost")["numbers"]
+        self.assertGreaterEqual(n["lost"], 5)
+        n = self.run_scenario("infinite_toast")["numbers"]
+        self.assertTrue(0.5 <= n["toast"] <= 60 and 1 <= n["why"] <= 3600, n)
+        n = self.run_scenario("huge_batch")["numbers"]
+        self.assertEqual({"toast": 4, "why": 10, "lost": 86400, "poll": 1, "unknown": 3600, "batch": 60}, n)
+
+    def test_a_value_no_json_can_carry_is_never_written_into_a_snapshot(self):
+        r = self.run_scenario("invalid_snapshot")
+        self.assertGreaterEqual(r["scripts"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

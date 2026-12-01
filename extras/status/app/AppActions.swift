@@ -64,9 +64,16 @@ final class AppActions {
 	}
 
 	func hello(_ h: WorkJSON) {
-		func number(_ key: String, _ fallback: Double) -> Double { (h[key] as? NSNumber)?.doubleValue ?? fallback }
-		toastSeconds = number("toast", toastSeconds); whySeconds = number("why", whySeconds); lostSeconds = number("lost", lostSeconds)
-		pollSeconds = number("poll", pollSeconds); unknownSeconds = number("unknown", unknownSeconds); batchSeconds = number("batch", batchSeconds)
+		// The page's numbers are taken only when finite, and kept in a range: toast 0.5 to 60 seconds, why 1 to 3600, lost 5 to 86400,
+		// poll 1 to 300, unknown 5 to 3600, batch 0.5 to 60. A number outside it is brought to the nearest end; one that is not a
+		// finite number leaves the value as it was.
+		func number(_ key: String, _ fallback: Double, _ low: Double, _ high: Double) -> Double {
+			guard let n = (h[key] as? NSNumber)?.doubleValue, n.isFinite else { return fallback }
+			return min(max(n, low), high)
+		}
+		toastSeconds = number("toast", toastSeconds, 0.5, 60); whySeconds = number("why", whySeconds, 1, 3600)
+		lostSeconds = number("lost", lostSeconds, 5, 86400); pollSeconds = number("poll", pollSeconds, 1, 300)
+		unknownSeconds = number("unknown", unknownSeconds, 5, 3600); batchSeconds = number("batch", batchSeconds, 0.5, 60)
 		zoned = h["zoned"] as? [String] ?? zoned
 		ticks = h["ticks"] as? [String] ?? ticks
 		active = true
@@ -195,7 +202,7 @@ final class AppActions {
 	}
 
 	func took(_ ms: Double) -> String {
-		let s = max(0, Int((ms / 1000).rounded()))
+		let s = ms.isFinite ? Int(min(max(ms / 1000, 0), 1e9).rounded()) : 0
 		return s < 60 ? "\(s) s" : "\(s / 60) min" + (s % 60 > 0 ? " \(s % 60) s" : "")
 	}
 
@@ -433,7 +440,10 @@ final class AppActions {
 	func publish() {
 		guard active, let app else { return }
 		generation += 1
-		guard let data = try? JSONSerialization.data(withJSONObject: snapshot()), let text = String(data: data, encoding: .utf8) else { return }
+		let state = snapshot()
+		// A value JSON cannot carry would raise, not throw: it is checked first, and the snapshot is skipped.
+		guard JSONSerialization.isValidJSONObject(state), let data = try? JSONSerialization.data(withJSONObject: state),
+		      let text = String(data: data, encoding: .utf8) else { return }
 		app.web.evaluateJavaScript("window.GarrickWorkSet&&window.GarrickWorkSet(\(text))")
 	}
 
@@ -446,6 +456,10 @@ final class AppActions {
 			t.invalidate()
 			timer = nil
 		}
+	}
+
+	func numbers() -> WorkJSON {
+		["toast": toastSeconds, "why": whySeconds, "lost": lostSeconds, "poll": pollSeconds, "unknown": unknownSeconds, "batch": batchSeconds]
 	}
 
 	// What --drive's `work` says: the state, for the cases to read.

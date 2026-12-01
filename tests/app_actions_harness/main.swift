@@ -65,6 +65,27 @@ case "drop_running":
 	workActions.message(["drop": A])
 	let s2 = workActions.summary()
 	say(["openAfterDrop": s1["open"]!, "sent": opsSent(), "entriesAfterEnded": s2["entries"]!])
+case "clamp_lost":
+	// A page's number below zero must not end the app: the lost time is clamped, and the first tick of the clock is safe.
+	hello(["lost": -1e300])
+	act("Z", A)
+	workActions.tickClock()
+	say(["numbers": workActions.numbers(), "open": workActions.summary()["open"]!])
+case "infinite_toast":
+	hello(["toast": NSNumber(value: -Double.infinity), "why": NSNumber(value: Double.nan)])
+	act("Z", A)
+	let flags = workActions.replied(["verb": "todo-done", "zone": "Z", "op": A], ["ok": true, "outcome": "saved", "say": "Saved."])
+	workActions.publish()
+	say(["numbers": workActions.numbers(), "scripts": app.web.scripts.count, "hide": flags.hide])
+case "huge_batch":
+	hello(["batch": 1e12, "lost": 1e12, "poll": 0, "unknown": 1e12])
+	say(["numbers": workActions.numbers()])
+case "invalid_snapshot":
+	// A value no JSON can carry in a request is never written into a snapshot: publish skips it instead of raising.
+	hello()
+	workActions.message(["act": ["verb": "todo-done", "zone": "Z", "op": A, "when": Date()], "say": "Working…"])
+	workActions.publish()
+	say(["scripts": app.web.scripts.count])
 default:
 	say(["error": "unknown scenario"])
 }

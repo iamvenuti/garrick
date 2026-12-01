@@ -187,6 +187,10 @@ for _key in ("extras/status/page_action.py", "template/System/tools/operations.p
 # reload-0860: the app cases, and the switch the app takes for them.
 for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tests/test_app_check.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# pending-0890 (#759): make-app.sh's fallback SDK, and the update's words for a failed rebuild.
+for _key in ("extras/status/app/make-app.sh", "tests/test_make_app_sdk.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_make_app_sdk"]
+TOUCH_MAP["update.py"] = TOUCH_MAP.get("update.py", []) + ["test_make_app_sdk"]
 # gates-0880: the snapshot of the app's menu and panel, and the window's least width.
 for _key in ("tools/app_snapshot.py", "tools/app_check.py", "tests/test_app_snapshot.py", "extras/status/app/AppSnapshot.swift",
              "extras/status/app/AppDrive.swift", "extras/status/app/StatusApp.swift"):

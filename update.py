@@ -1428,6 +1428,11 @@ def make_app(cmd):
         return 1, str(exc)
     if r.returncode:
         lines = (r.stdout + r.stderr).strip().splitlines()
+        # make-app.sh names a fault of the Mac's tools in plain words (#759); the compiler's last line follows it.
+        plain = [n.strip()[len("make-app: "):] for n in r.stderr.splitlines()
+                 if n.strip().startswith("make-app: This Mac's developer tools")]
+        if plain and lines:
+            return r.returncode, plain[0] + " " + lines[-1]
         return r.returncode, lines[-1] if lines else ""
     # The app's place is the last line on stdout. What make-app.sh has to say (an Accessibility reset, a
     # Finder extension that did not build) is on stderr behind `make-app: `, and follows the place as sentences

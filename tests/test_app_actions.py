@@ -128,6 +128,20 @@ class TestAppActions(unittest.TestCase):
         text = (ROOT / "extras" / "status" / "app" / "AppBridge.swift").read_text(encoding="utf-8")
         self.assertRegex(text, r'verb"\] as\? String == "operations" && toasting && workActions\.takeRead\(\)')
 
+    def test_a_tick_and_its_untick_before_sending_cancel(self):
+        """C5."""
+        r = self.run_scenario("tick_cancel")
+        self.assertEqual({"queuedOne": 1, "queued": 0, "sent": 0}, r)
+
+    def test_ticks_go_in_one_request_for_each_zone_note_and_verb_and_the_rest_wait(self):
+        r = self.run_scenario("tick_batches")
+        self.assertEqual(["Y|Todo.md|todo-done|k4", "Z|Todo.md|todo-done|k1,k2"], r["sent"], r)
+        self.assertEqual(2, r["queued"], r)                              # the other note's tick and the untick wait for their zone
+        self.assertEqual(3, r["again"], r)                               # the read of the record, and the two requests: no more
+
+    def test_the_cases_are_run_by_the_shard_map(self):
+        self.assertTrue(re.search(r"test_app_actions", (ROOT / "tests" / "shard.py").read_text(encoding="utf-8")))
+
 
 if __name__ == "__main__":
     unittest.main()

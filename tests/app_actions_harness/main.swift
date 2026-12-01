@@ -117,6 +117,28 @@ case "reads":
 	let first = workActions.takeRead()
 	let second = workActions.takeRead()
 	say(["first": first, "second": second])
+case "tick_cancel":
+	// A tick and its untick before sending cancel: nothing is queued and nothing goes out.
+	hello()
+	workActions.message(["tick": ["v": "todo-done", "z": "Z", "f": "Todo.md", "k": "0000000000000001"], "w": "Line"])
+	let queuedOne = workActions.summary()["queued"]!
+	workActions.message(["tick": ["v": "todo-undo", "z": "Z", "f": "Todo.md", "k": "0000000000000001"], "w": "Line"])
+	_ = workActions.flush(workActions.now + 10000)
+	say(["queuedOne": queuedOne, "queued": workActions.summary()["queued"]!, "sent": app.sent.filter { ($0["verb"] as? String) != "operations" }.count])
+case "tick_batches":
+	// One request for each zone, and in a zone for the oldest tick's verb and note; the rest wait for the zone.
+	hello()
+	func tick(_ verb: String, _ zone: String, _ file: String, _ key: String) {
+		workActions.message(["tick": ["v": verb, "z": zone, "f": file, "k": key], "w": key])
+	}
+	tick("todo-done", "Z", "Todo.md", "k1"); tick("todo-done", "Z", "Todo.md", "k2")
+	tick("todo-done", "Z", "Other.md", "k3"); tick("todo-undo", "Z", "Todo.md", "k5")
+	tick("todo-done", "Y", "Todo.md", "k4")
+	_ = workActions.flush(workActions.now + 10000)
+	let out = app.sent.filter { ($0["verb"] as? String) != "operations" }
+	let shape = out.map { "\($0["zone"] as! String)|\($0["file"] as! String)|\($0["verb"] as! String)|" + ($0["keys"] as! [String]).sorted().joined(separator: ",") }.sorted()
+	_ = workActions.flush(workActions.now + 10000)                    // the zones are busy: nothing more goes
+	say(["sent": shape, "queued": workActions.summary()["queued"]!, "again": app.sent.count])
 default:
 	say(["error": "unknown scenario"])
 }

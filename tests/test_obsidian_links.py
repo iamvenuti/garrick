@@ -21,7 +21,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 
-from fixtures import GIT_ENV, HAVE_GIT, build_workspace, git, meeting_page, write  # noqa: E402
+from fixtures import GIT_ENV, HAVE_GIT, build_workspace, git, meeting_page, project_hub, write  # noqa: E402
 
 import check  # noqa: E402  (fixtures puts the tools folder on sys.path)
 
@@ -76,7 +76,7 @@ class Links(unittest.TestCase):
               "Code: `%s` and\n```\n%s\n```\n" % (KICKOFF, GONE, KICKOFF, KICKOFF, KICKOFF, KICKOFF))
         self.across = self.acme / "Across.md"                 # a page of another walled zone: nothing writes a link to it
         write(self.across, "Across: [birch](%s)\n" % BIRCH)
-        self.page = self.wikis / "Meetings" / "wiki" / "index.md"
+        self.page = self.wikis / "Meetings" / "wiki" / "sources" / "260310-acme-kickoff.md"       # a page of zone Work, linking to itself
         self.page.write_text(self.page.read_text() + "\n[first](%s)\n" % KICKOFF)
         # What is never rewritten: the record, what was put away, what a project received and finished.
         self.held = [
@@ -164,7 +164,7 @@ class TestNurture(Links):
         self.assertNotIn("obsidian://", self.thread.read_text())
         self.assertIn("· [Acme kick-off](../../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md)", self.todo.read_text())
         self.assertNotIn("obsidian://", self.todo.read_text())
-        self.assertIn("[first](sources/260310-acme-kickoff.md)", self.page.read_text())
+        self.assertIn("[first](260310-acme-kickoff.md)", self.page.read_text())
         self.assertHeldUntouched()
         # one commit per repository, of the files it changed
         self.assertEqual({"Zones/Work", "Wikis"}, {c["repo"] for c in out["commits"] if "obsidian" not in c["repo"]})
@@ -306,6 +306,86 @@ class TestNothingIsWrittenThroughALink(Links):
         _, out = self.run_tool("links", "--yes")
         self.assertNotIn("obsidian://", self.hub.read_text())
         self.assertGreaterEqual(out["fixed"], 1)
+
+
+class TestNoRewriteAcrossAZone(Links):
+    """L1 (0.88.0's review): a rewrite writes no path into one zone's project in a page or note of another zone, a
+    Knowledge page or a page that names no zone, whether the zone is walled or open."""
+
+    def setUp(self):
+        super().setUp()
+        ctx = self.root / "System" / "context.md"
+        ctx.write_text(ctx.read_text().replace(
+            "| Zone | Holds | Party | New parties |\n|---|---|---|---|\n| Work | Client work | | walled |\n| Personal | Everything else | | walled |",
+            "| Zone | Holds | Walled |\n|---|---|---|\n| Work | Client work | yes |\n| Personal | Everything else | yes |\n| Projects | Own ventures | no |\n| Lab | Experiments | no |"))
+        projects = self.root / "Zones" / "Projects"
+        (projects / ".git").mkdir(parents=True)
+        write(projects / "AGENTS.md", "# Projects zone\n")
+        write(projects / "Todo.md", "# Projects: open actions\n\n## Inbox\n\n## Done\n")
+        write(projects / "Cedar" / "Cedar.md", project_hub("Projects", "Cedar", ""))
+        lab = self.root / "Zones" / "Lab"
+        (lab / ".git").mkdir(parents=True)
+        write(lab / "AGENTS.md", "# Lab zone\n")
+        write(lab / "Todo.md", "# Lab: open actions\n\n## Inbox\n\n## Done\n")
+        write(lab / "Maple" / "Maple.md", project_hub("Lab", "Maple", ""))
+        self.lab_hub = "obsidian://open?vault=Lab&file=Maple%2FMaple"
+        write(self.root / "Zones" / "Personal" / "Diary" / "Diary.md", project_hub("Personal", "Diary", ""))
+        self.work_hub = HUB
+        self.open_hub = "obsidian://open?vault=Projects&file=Cedar%2FCedar"
+        self.walled_hub = "obsidian://open?vault=Personal&file=Diary%2FDiary"
+        self.kn = "obsidian://open?vault=Wikis&file=Knowledge%2Fwiki%2Fconcepts%2Fresilience"
+        sources = self.wikis / "Meetings" / "wiki" / "sources"
+        self.pages = {}
+        for name, zone in (("work", "Work"), ("personal", "Personal"), ("projects", "Projects"), ("none", None)):
+            page = sources / ("261101-%s-call.md" % name)
+            text = meeting_page(zone, None, "A call")
+            write(page, text + "\nLinks: [work](%s) [open](%s) [walled](%s) [know](%s)\n" % (self.work_hub, self.open_hub, self.walled_hub, self.kn))
+            self.pages[name] = page
+        self.concept = self.wikis / "Knowledge" / "wiki" / "concepts" / "thing.md"
+        write(self.concept, "# Thing\n\nLinks: [work](%s) [open](%s) [walled](%s) [know](%s)\n" % (self.work_hub, self.open_hub, self.walled_hub, self.kn))
+        self.work_note = self.acme / "Cross.md"
+        write(self.work_note, "Links: [work](%s) [know](%s)\n" % (self.work_hub, self.kn))
+        self.open_note = self.root / "Zones" / "Projects" / "Cedar" / "Cross.md"
+        write(self.open_note, "Links: [other open](%s) [open](%s)\n" % (self.lab_hub, self.open_hub))
+        subprocess.run(["rm", "-r", str(projects / ".git")], check=True)
+        git(projects, "init", "-q")
+        for repo in (self.work, self.wikis, projects):
+            git(repo, "add", "-A")
+            git(repo, "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "-m", "pages")
+
+    def rewritten(self, page):
+        text = page.read_text()
+        return [name for name, uri in (("work", self.work_hub), ("open", self.open_hub), ("walled", self.walled_hub), ("know", self.kn)) if uri not in text]
+
+    def run_fix(self):
+        return self.run_tool("links", "--yes")
+
+    def test_a_knowledge_page_keeps_every_link_into_a_zone(self):
+        self.run_fix()
+        self.assertEqual(["know"], self.rewritten(self.concept))
+
+    def test_a_meetings_page_keeps_every_link_into_another_zone_walled_or_open(self):
+        self.run_fix()
+        self.assertEqual(["work", "know"], self.rewritten(self.pages["work"]))           # its own zone, and Knowledge
+        self.assertEqual(["walled", "know"], self.rewritten(self.pages["personal"]))
+        self.assertEqual(["open", "know"], self.rewritten(self.pages["projects"]))
+
+    def test_a_meetings_page_with_no_zone_is_unfinished_and_keeps_every_link(self):
+        self.run_fix()
+        self.assertEqual([], self.rewritten(self.pages["none"]))
+
+    def test_a_note_in_one_zone_keeps_every_link_into_another_whether_walled_or_open(self):
+        self.run_fix()
+        self.assertNotIn("obsidian://", self.work_note.read_text())          # its own zone's and Knowledge's: rewritten
+        text = self.open_note.read_text()
+        self.assertIn(self.lab_hub, text)                                   # another open zone: no wall, still another zone
+        self.assertNotIn(self.open_hub, text)                               # its own zone's: rewritten
+
+    def test_what_stays_is_named(self):
+        _, out = self.run_fix()
+        left = " ".join(out["left"])
+        for page in (self.concept, self.pages["none"], self.open_note):
+            self.assertIn(self.rel(page) + ":", left)
 
 
 class TestWallsStandWhereTheyDid(unittest.TestCase):

@@ -154,6 +154,7 @@ from operations import WALL_REFUSAL  # noqa: E402
 from garrick_lib import (  # noqa: E402
     own_repo_env,
     staged_walls_refusal,
+    UNZONED,
     live_files,
     load_context,
     may_flow,
@@ -973,6 +974,20 @@ def link_world(ctx: Ctx):
     return world
 
 
+def crosses_zone(ctx: Ctx, source: str, target: str) -> bool:
+    """Would a link written in the note at `source`, to the file at `target`, both from the workspace's top, reach into
+    another zone, walled or open? A rewrite writes no path into a zone's project in a Knowledge page, in a page of
+    another zone, in a Meetings page that names no zone (unfinished: its links stay), or in a note of another zone.
+    A target with no zone (Knowledge, System) is free; a source with no zone and no home (a Knowledge page, a file
+    outside Zones/ and Wikis/) writes no path into a zone at all."""
+    ours, theirs = zone_of(ctx.root, ctx.root / source), zone_of(ctx.root, ctx.root / target)
+    if UNZONED in (ours, theirs):
+        return True
+    if across_wall(ctx, source, target):
+        return True
+    return theirs is not None and ours != theirs
+
+
 def obsidian_dest(ctx: Ctx, path: Path, uri: str) -> Optional[str]:
     """The relative Markdown destination of the one file `uri`, written in the note at `path`, leads to; None when it
     leads to no file, to more than one, to a file outside the workspace or across a wall from the note."""
@@ -985,7 +1000,7 @@ def obsidian_dest(ctx: Ctx, path: Path, uri: str) -> Optional[str]:
         hit = hits[0]
         if not hit.is_file() or hit.is_symlink() or ctx.root.resolve() not in hit.resolve().parents:
             return None
-        if across_wall(ctx, ctx.rel(path), ctx.rel(hit)):
+        if crosses_zone(ctx, path.relative_to(ctx.root).as_posix(), hit.relative_to(ctx.root).as_posix()):
             return None
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(uri).query)
         value = (query.get("file") or query.get("path") or [""])[0]

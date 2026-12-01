@@ -232,6 +232,82 @@ class TestNurture(Links):
         self.assertTrue([h for h in out["held"] if h["path"].endswith("Acme Review.md")])
 
 
+class TestNothingIsWrittenThroughALink(Links):
+    """X1 (0.88.0's review): a note that is a symbolic link, or sits in a folder that is one, is never rewritten, so no
+    write reaches a file outside the workspace, in an archive, a record, or another zone."""
+
+    def setUp(self):
+        super().setUp()
+        self.outside = self.root.parent / "Outside"
+        self.outside.mkdir()
+        self.line = "Out: [the call](%s)\n" % KICKOFF
+        self.diary = self.root / "Zones" / "Personal" / "Diary"
+        self.diary.mkdir(parents=True)
+        self.targets = {
+            "outside": self.outside / "Elsewhere.md",
+            "archive": self.acme / "archive" / "Old note.md",
+            "record": self.wikis / "Meetings" / "raw" / "260310-old-notes.md",
+            "zone": self.diary / "Diary.md",
+        }
+        for name in ("outside", "zone"):
+            write(self.targets[name], "# Kept\n\n" + self.line)
+        self.snapshot = {f: f.read_bytes() for f in self.targets.values()}
+
+    def commit(self):
+        for repo in (self.work, self.wikis):
+            git(repo, "add", "-A")
+            if git(repo, "status", "--porcelain").strip():
+                git(repo, "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "-m", "links")
+
+    def assertNothingElseChanged(self):
+        self.assertEqual(self.snapshot, {f: f.read_bytes() for f in self.targets.values()})
+        self.assertHeldUntouched()
+
+    def test_a_note_that_is_a_link_to_a_file_outside_the_workspace_a_record_an_archive_or_another_zone_is_left(self):
+        for name, target in self.targets.items():
+            os.symlink(str(target), str(self.acme / ("Linked-%s.md" % name)))
+        self.commit()
+        _, out = self.run_tool("links", "--yes")
+        self.assertNothingElseChanged()
+        for name in self.targets:
+            self.assertIn("Linked-%s.md:3" % name, " ".join(out["left"]))     # named, not hidden
+
+    def test_a_note_in_a_folder_that_is_a_link_is_left(self):
+        for name, target in self.targets.items():
+            os.symlink(str(target.parent), str(self.acme / ("Dir-%s" % name)))
+        self.commit()
+        _, out = self.run_tool("links", "--yes")
+        self.assertNothingElseChanged()
+
+    def test_a_folder_that_is_a_link_in_the_zone_on_the_way_to_the_note_is_left(self):
+        os.symlink(str(self.diary), str(self.work / "Elsewhere"))
+        self.commit()
+        _, out = self.run_tool("fix", "--yes")
+        self.assertNothingElseChanged()
+
+    def test_a_note_swapped_for_a_link_after_the_check_is_not_followed(self):
+        """The write opens the file without following a link, and the folders on the way too."""
+        outside = self.targets["outside"]
+        real_rewrite = nurture.rewrite_obsidian
+        calls = []
+
+        def swap_then_rewrite(line, to):
+            if "Kick-off:" in line and calls.append(1) is None and len(calls) == 2:      # the claim reads it once; the write is the second
+                self.hub.unlink()
+                os.symlink(str(outside), str(self.hub))
+            return real_rewrite(line, to)
+        with mock.patch.object(nurture, "rewrite_obsidian", swap_then_rewrite):
+            _, out = self.run_tool("links", "--yes")
+        self.assertEqual(self.snapshot[outside], outside.read_bytes())
+        self.assertTrue(self.hub.is_symlink())
+        self.assertTrue([h for h in out["held"] if h["path"].endswith("Acme Review.md")])
+
+    def test_a_note_that_is_a_plain_file_is_still_rewritten(self):
+        _, out = self.run_tool("links", "--yes")
+        self.assertNotIn("obsidian://", self.hub.read_text())
+        self.assertGreaterEqual(out["fixed"], 1)
+
+
 class TestWallsStandWhereTheyDid(unittest.TestCase):
     def test_check_py_is_a_new_check_and_no_wall_rule(self):
         names = [f.__name__ for f in check.ALL_CHECKS]

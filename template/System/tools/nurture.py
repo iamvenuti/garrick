@@ -136,6 +136,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1041,11 +1042,11 @@ def obsidian_fix(ctx: Ctx, item: Item, path: Path, number: int) -> Optional[dict
     if ctx.headless:
         return None        # a rewrite waits for a yes: with nobody watching (the nightly run, the page's Fix) it is only reported
     check, ws = link_world(ctx)
-    if check.held_note(ws, path) or not path.is_file():
+    if check.held_note(ws, path):
         return None
     try:
-        line = obsidian_line(path.read_text(encoding="utf-8"), number)
-    except (OSError, UnicodeDecodeError):
+        line = obsidian_line(read_nofollow(ctx.root, path), number)      # a note that is a link, or in a folder that is one, is left
+    except (OSError, Held):
         return None
     if line is None:
         return None
@@ -1070,7 +1071,7 @@ def apply_obsidian_link(ctx: Ctx, item: Item, journal: "Journal") -> str:
     check, ws = link_world(ctx)
     if check.held_note(ws, path):
         raise Held("a record, an archive or a received file is never rewritten")
-    text = path.read_text(encoding="utf-8")
+    text = read_nofollow(ctx.root, path)
     number = item.fix["line"]
     line = obsidian_line(text, number)
     if line is None:
@@ -1080,7 +1081,7 @@ def apply_obsidian_link(ctx: Ctx, item: Item, journal: "Journal") -> str:
         raise Held("the link does not lead to one file any more")
     lines = text.split("\n")
     lines[number - 1] = new
-    journal.write(path, "\n".join(lines))
+    journal.write_note(ctx.root, path, text, "\n".join(lines))
     return "line %d: %d link%s now lead%s to the file" % (number, count, "" if count == 1 else "s", "s" if count == 1 else "")
 
 
@@ -1708,6 +1709,12 @@ class Journal:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
+    def write_note(self, root: Path, path: Path, expect: str, text: str) -> None:
+        """Write `text` over the note at `path`, which still holds `expect`, opened without following a link at any
+        part of its path below `root`. The note's bytes are kept for a rollback the same way."""
+        before = write_nofollow(root, path, expect, text)
+        self.steps.append(("note", path, (root, before)))
+
     def move(self, old: Path, new: Path) -> None:
         if new.exists():
             raise Held("%s is there already" % new.name)
@@ -1720,7 +1727,12 @@ class Journal:
     def rollback(self, to: int = 0) -> None:
         while len(self.steps) > to:
             what, path, before = self.steps.pop()
-            if what == "write":
+            if what == "note":
+                try:
+                    write_nofollow(before[0], path, None, before[1].decode("utf-8"))
+                except (Held, UnicodeDecodeError):
+                    pass                                 # swapped for a link since: put nothing back through it
+            elif what == "write":
                 if before is None:
                     path.unlink()
                     if path.parent.name == "history":
@@ -1732,6 +1744,65 @@ class Journal:
                     path.write_bytes(before)
             else:
                 os.rename(str(path), str(before))
+
+
+def open_nofollow(root: Path, path: Path, flags: int) -> int:
+    """A file descriptor for the file at `path`, below `root`, opened without following a link at any part of the path
+    between `root` and the file: each folder is opened from the one before it, and the file itself with O_NOFOLLOW, so
+    a link swapped in after a check is not followed either. Held when there is a link, or the system cannot do this."""
+    if not (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY") and os.open in os.supports_dir_fd):
+        raise Held("this system cannot open a note without following a link")
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        raise Held("the note is not inside the workspace")
+    if not parts or any(p in ("", ".", "..") for p in parts):
+        raise Held("the note is not inside the workspace")
+    fd = os.open(str(root), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in parts[:-1]:
+            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        last = os.open(parts[-1], flags | os.O_NOFOLLOW, dir_fd=fd)
+    except OSError:
+        raise Held("a note that is a link, or is in a folder that is one, is never rewritten")
+    finally:
+        os.close(fd)
+    return last
+
+
+def read_nofollow(root: Path, path: Path) -> str:
+    """The text of the plain file at `path`, read as `open_nofollow` opens it."""
+    fd = open_nofollow(root, path, os.O_RDONLY)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Held("the note is not a plain file")
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            return f.read().decode("utf-8")
+    except UnicodeDecodeError:
+        raise Held("the note is not text")
+    finally:
+        os.close(fd)
+
+
+def write_nofollow(root: Path, path: Path, expect: Optional[str], text: str) -> bytes:
+    """Replace the plain file at `path` with `text`, opened as `open_nofollow` opens it, and give back the bytes it
+    held. With `expect`, the file must still hold exactly that text, else Held: the note changed since it was read."""
+    fd = open_nofollow(root, path, os.O_RDWR)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Held("the note is not a plain file")
+        with os.fdopen(fd, "r+b", closefd=False) as f:
+            before = f.read()
+            if expect is not None and before != expect.encode("utf-8"):
+                raise Held("the note changed while it was being rewritten")
+            f.seek(0)
+            f.truncate()
+            f.write(text.encode("utf-8"))
+        return before
+    finally:
+        os.close(fd)
 
 
 def busy(ctx: Ctx, folder: Path) -> bool:

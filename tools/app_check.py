@@ -1322,6 +1322,30 @@ def case_the_selected_line_stays_selected_after_an_edit_changes_its_key(d, fx, b
         restore()
 
 
+def case_the_selection_stays_when_the_document_comes_before_the_reply(d, fx, base):
+    """C3: a date changes a line's key. The helper's document with the new key reaches the app before the action's reply: the selected line
+    stays selected (the existing case holds that the reply then moves it)."""
+    restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Saved.", "new_key": "f" * 16}, sleep=6)
+    try:
+        native_ready(d)
+        z, f, k = zone_rows(d)[0]
+        old = "%s\x01%s\x01%s" % (z, f, k)
+        d.ask("todoact", do="select", key=k)
+        d.ask("todoact", do="date", key=k, date="2026-12-24")
+        doc = d.ask("todo", doc=True)["doc"]
+        for zone in doc["zones"]:
+            for g in zone["groups"]:
+                for r in g["rows"]:
+                    if r["key"] == k:
+                        r["key"] = "f" * 16
+        d.ask("todofeed", doc=doc)
+        got = d.ask("todo")["selectedRow"]
+        assert got == old, "the document before the reply cleared the selection: %r" % (got,)
+        d.wait(lambda: any(r.get("verb") == "todo-date" for r in requests_of(log)), 60, "the action to reach the script")
+    finally:
+        restore()
+
+
 def case_a_session_editing_todo_md_updates_the_list_and_the_draft_stays(d, fx, base):
     """A document arrives (a session edited Todo.md) while a line is typed: the list changes, the draft is the same text, and the field is not made again."""
     st = native_ready(d)
@@ -1459,7 +1483,7 @@ def case_every_rows_action_text_starts_at_one_place_in_the_native_tab(d, fx, bas
 
 for _live in (case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts_the_box_back,
               case_the_selected_line_stays_selected_after_an_edit_changes_its_key, case_native_todo_and_web_overview_agree_a_zone_is_busy,
-              case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date):
+              case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date, case_the_selection_stays_when_the_document_comes_before_the_reply):
     _live.live = True
 
 
@@ -1570,7 +1594,8 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a line typed in the tab is added", case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date),
          ("every row's action text starts at one place in the native tab", case_every_rows_action_text_starts_at_one_place_in_the_native_tab),
          ("a click on a name of a note that is no hub or thread gives no place", case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place),
-         ("a helper that stops with the tab on gives the page its tab back", case_a_helper_that_stops_with_the_tab_on_gives_the_page_its_tab_back)]
+         ("a helper that stops with the tab on gives the page its tab back", case_a_helper_that_stops_with_the_tab_on_gives_the_page_its_tab_back),
+         ("the selection stays when the document comes before the reply", case_the_selection_stays_when_the_document_comes_before_the_reply)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):

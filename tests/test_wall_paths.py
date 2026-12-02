@@ -73,7 +73,7 @@ class Edge(unittest.TestCase):
                 self.assertEqual(set(), kept)
 
     def test_system_folders_alone_make_no_run(self):
-        for text in ("/usr/local/bin /usr/local/lib /usr/local/share /usr/sbin", "=/usr/bin:/usr/local/bin:/opt/homebrew/bin:/Library/Frameworks"):
+        for text in ("/usr/local/opt/homebrew/Cellar/lib/share/bin", "=/usr/local/opt/homebrew/Cellar/lib/share/bin:"):
             with self.subTest(text=text):
                 kept, before = counted(text)
                 self.assertTrue(before)
@@ -168,10 +168,17 @@ class Edge(unittest.TestCase):
         self.assertEqual(set(runs[1:8]), kept)
         self.assertEqual(set(runs[1:8]) | {runs[0], runs[8]}, before)
 
+    def test_two_identical_install_paths_lose_only_the_run_of_each(self):
+        text = APP + " " + APP
+        kept, before = counted(text)
+        runs = list(check.shingles(check.words(text)))
+        self.assertEqual(9, len(runs))
+        self.assertEqual(set(runs[1:8]), kept)
+
     def test_one_install_path_makes_no_run_at_one_two_or_three_words(self):
         for name in ("Birch", "Birch Viewer", "Birch Viewer Pro"):
             for text in ("/Applications/%s.app/Contents/MacOS/%s" % (name, name), "~/Applications/%s.app/Contents/MacOS/%s" % (name, name),
-                         "/Applications/%s.app" % name, "/usr/local/bin /usr/local/lib /opt/homebrew/bin /usr/local/share"):
+                         "/Applications/%s.app" % name, "/usr/local/opt/homebrew/Cellar/lib/share/bin"):
                 with self.subTest(text=text):
                     kept, _ = counted(text)
                     self.assertEqual(set(), kept)
@@ -333,9 +340,40 @@ class Commit(unittest.TestCase):
                     self.assertEqual([], found)
 
     def test_system_folder_paths_are_allowed(self):
-        paths = "/usr/local/bin:/usr/local/lib:/opt/homebrew/bin:/usr/local/share:/Library/Frameworks"
-        found = self.refused('{"dirs": "%s"}\n' % paths, '#!/bin/sh\nexport PATH="%s"\n' % paths)
+        path = "/usr/local/opt/homebrew/Cellar/lib/share/bin"
+        found = self.refused('{"dirs": "%s"}\n' % path, '#!/bin/sh\nexport PATH="%s"\n' % path)
         self.assertEqual([], found)
+
+    def test_a_list_of_system_paths_is_refused(self):
+        # Several paths are several tokens: a run across them is wording, however each part is spelled (0.89.1 fix).
+        for name, paths in {
+            "colon-joined": "/usr/local/bin:/usr/local/lib:/opt/homebrew/bin:/usr/local/share:/Library/Frameworks",
+            "space-joined": "/usr/local/bin /usr/local/lib /opt/homebrew/bin /usr/local/share",
+        }.items():
+            with self.subTest(name):
+                found = self.refused('{"dirs": "%s"}\n' % paths, '#!/bin/sh\nexport PATH="%s"\n' % paths)
+                self.assertEqual(1, len(found))
+
+    def test_a_run_across_paths_that_name_one_bundle_or_none_is_refused(self):
+        # X2: the bundle's name is not what makes a path one path. Each row is made of two or three paths' parts.
+        rows = {
+            "a bundle and a list of folders": (
+                "acme pays birch private share system resources local",
+                "/Acme pays Birch.app/Contents/MacOS/Acme pays Birch /private/share/System/Resources/local"),
+            "one bundle three times": (
+                "floor price app floor price app floor price app",
+                "/Floor Price.app /Floor Price.app /Floor Price.app"),
+            "one bundle with its binary and again": (
+                "floor price app contents macos floor price floor price app",
+                "/Floor Price.app/Contents/MacOS/Floor Price /Floor Price.app"),
+            "two identical install paths": (
+                "contents macos floor price applications floor price app contents",
+                "/Applications/Floor Price.app/Contents/MacOS/Floor Price /Applications/Floor Price.app/Contents/MacOS/Floor Price"),
+        }
+        for name, (walled, staged) in rows.items():
+            with self.subTest(name):
+                found = self.refused('{"note": "%s"}\n' % walled, "#!/bin/sh\nopen %s\n" % staged)
+                self.assertEqual(1, len(found))
 
     def test_an_install_path_inside_code_is_allowed(self):
         found = self.refused('{"binary": "%s"}\n' % APP,

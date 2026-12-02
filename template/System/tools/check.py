@@ -4598,18 +4598,17 @@ def shingles(tokens: List[str]) -> Iterable[int]:
 
 # A system path is not wording (#721). Every Mac with a browser installed holds its install path word for word, so two
 # files that name it share eight words and no thought. The edge is this and no wider. A run of words is left out only
-# when every one of its SHINGLE words comes from a token that is a whole path, as SYSTEM_PATH_RE reads it, and the
-# tokens of the run name at most one application bundle. A token is a whole path when it starts at
-# a `/` or `~/` that opens the token (the start of the text, or after a space, a quote, a bracket, `=`, `:`, `,` or
+# when all of its SHINGLE words come from one token that is a whole path, as SYSTEM_PATH_RE reads it. A token is a
+# whole path when it starts at a `/` or `~/` that opens the token (the start of the text, or after a space, a quote, a bracket, `=`, `:`, `,` or
 # `;`, never after a letter), each of its parts is a system folder of the fixed list below, in its exact case, or one
 # application bundle `Name.app` of one to three plain words (a word is letters and digits only, one token of words(),
 # so a hyphen or an underscore ends the name and the token is wording), and if the path goes on inside the bundle, it is
 # `Contents`, or `Contents/MacOS/Name` with the bundle's own name again, and it ends at the end of the text, a space or
 # a closing mark. Any other part, a user's name, a word, a folder of Windows, a backslash, a relative path, an address,
 # makes the whole token wording as it was. A run that holds one word outside such tokens is counted as it was, however
-# it is spelled; so is a run that crosses two bundles (0.88.0): a sentence that holds `app` and system folder words can
-# be written as several bundle paths in a row, and one path names one application. Only a run that lies inside paths
-# and one bundle goes. A name is at most three words, so a run of eight inside one bundle's paths holds at least two
+# it is spelled; so is a run that crosses from one path to the next (0.88.0, 0.89.1): a sentence that holds `app` and
+# system folder words can be written as several paths in a row, a list of folders or the same bundle twice. Only a run
+# that lies inside one path goes. A name is at most three words, so a run of eight inside one path holds at least two
 # words that are not free: `app`, `contents`, `macos` or a system folder. A quote of eight words of a note cannot sit
 # in it. Only these runs are left out of the index and of the file read, on both sides. The reference rules read paths
 # as before (#424, #436).
@@ -4624,38 +4623,36 @@ SYSTEM_PATH_RE = re.compile(
     r"/?(?=[\s\"'`)\]>,;:.!?}]|$)" % ("|".join(SYSTEM_FOLDERS), _APP_WORD, _APP_WORD))
 
 
-def path_words(text: str) -> Tuple[List[str], List[Optional[str]]]:
+def path_words(text: str) -> Tuple[List[str], List[Optional[int]]]:
     """words(text), and for each word where it comes from: None for a word outside a whole system path (see
-    SYSTEM_PATH_RE), "" for a word of a path that names no bundle, else the name of the bundle the path names."""
+    SYSTEM_PATH_RE), else the number of the path token it comes from."""
     if "/" not in text:
         found = words(text)
         return found, [None] * len(found)
     tokens: List[str] = []
-    marks: List[Optional[str]] = []
+    marks: List[Optional[int]] = []
     last = 0
+    number = 0
     for m in SYSTEM_PATH_RE.finditer(text):
         if m.end() == m.start():
             continue
-        bundle = m.group("app")
-        for part, mark in ((text[last:m.start()], None), (m.group(0), "" if bundle is None else bundle)):
+        for part, mark in ((text[last:m.start()], None), (m.group(0), number)):
             found = words(part)
             tokens += found
             marks += [mark] * len(found)
+        number += 1
         last = m.end()
     found = words(text[last:])
     return tokens + found, marks + [None] * len(found)
 
 
-def _inside_one_bundle(marks: List[Optional[str]]) -> bool:
-    """True when every mark is a path word and the marks name at most one bundle."""
-    if None in marks:
-        return False
-    return len({mark for mark in marks if mark}) <= 1
+def _inside_one_path(marks: List[Optional[int]]) -> bool:
+    """True when every mark comes from the same path token."""
+    return marks[0] is not None and all(mark == marks[0] for mark in marks)
 
 
 def wording_shingles(text: str) -> Iterable[int]:
-    """shingles(words(text)), without the runs that lie wholly inside system paths and name at most one bundle (see
-    path_words)."""
+    """shingles(words(text)), without the runs that lie wholly inside one system path (see path_words)."""
     tokens, marks = path_words(text)
     if all(mark is None for mark in marks):
         yield from shingles(tokens)
@@ -4663,7 +4660,7 @@ def wording_shingles(text: str) -> Iterable[int]:
     content = [is_content(t) for t in tokens]
     ids = [word_id(t) for t in tokens]
     for i in range(len(tokens) - SHINGLE + 1):
-        if sum(content[i:i + SHINGLE]) >= MIN_CONTENT_WORDS and not _inside_one_bundle(marks[i:i + SHINGLE]):
+        if sum(content[i:i + SHINGLE]) >= MIN_CONTENT_WORDS and not _inside_one_path(marks[i:i + SHINGLE]):
             yield hash(tuple(ids[i:i + SHINGLE]))
 
 

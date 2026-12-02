@@ -570,24 +570,27 @@ def _where(ws: Path, path: Path) -> str:
 
 
 def _far_own(before, after, log: Path) -> Tuple[List[Path], bool]:
-    """(the files elsewhere that the run's own assistant wrote, whether a change elsewhere cannot be told from the run's).
-    A change another process made is none of the run's: it is told apart by what the assistant's own calls named, never
-    by the time it happened. A file is the run's when its real path or its device and inode (a second name for it) is one
-    the guard logged. The run cannot tell when a logged path no longer holds the file the guard saw (it was renamed or
-    swapped), or when a file elsewhere is gone and the run made a new file."""
+    """(the files elsewhere the run is to be blamed for, whether a change elsewhere cannot be told from the run's). A change
+    another process made is none of the run's: it is told apart by what the assistant's own calls named, never by the time
+    it happened. A file is the run's when its real path, or its device and inode (a second name for it, or the same file
+    moved), is one the guard logged. The run cannot tell when a logged path no longer holds the file the guard saw (it was
+    renamed or swapped), or when a file elsewhere is gone and the run made a new file; the files gone elsewhere are then
+    named too, since a file that was moved into the run's page leaves one."""
     changed = _far_changes(before, after)
     if not changed:
         return [], False
     wrote = _written(log)
     if wrote is None:
         return [], True
+    own = [c for c in changed if os.path.realpath(str(c)).casefold() in wrote["paths"] or _identity(c) in wrote["ids"]]
+    gone = [c for c in changed if _identity(c) is None and c not in own]
+    swapped = False
     for path, ident in wrote["seen"]:
         now = _identity(path)
         if now is None or (ident is not None and now != ident):
-            return [], True
-    if any(i is None for _, i in wrote["seen"]) and any(_identity(c) is None for c in changed):
-        return [], True
-    own = [c for c in changed if os.path.realpath(str(c)).casefold() in wrote["paths"] or _identity(c) in wrote["ids"]]
+            swapped = True
+    if swapped or (gone and any(i is None for _, i in wrote["seen"])):
+        return own + gone, True
     return own, False
 
 

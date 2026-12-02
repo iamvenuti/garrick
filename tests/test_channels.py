@@ -1007,6 +1007,10 @@ class TestBoundedRunFixes(EngineCase):
         self.assertEqual(before, self.head())
         self.assertNotIn("Shorter.", self.file.read_text())
 
+    def identity(self, path):
+        st = os.stat(str(path))
+        return [st.st_dev, st.st_ino]
+
     def logging_edit(self, write_log, also=None, text="Shorter.\n"):
         """A fake assistant that edits the file and reports, as the engine's guard does, each write call it makes."""
         def act(cmd, env):
@@ -1015,7 +1019,7 @@ class TestBoundedRunFixes(EngineCase):
                 with open(str(log), "a") as f:
                     f.write(json.dumps(entry) + "\n")
             self.file.write_text(self.file.read_text() + text)
-            report({"tool": "Edit", "allowed": True, "paths": [str(self.file.resolve())]})
+            report({"tool": "Edit", "allowed": True, "paths": [str(self.file.resolve())], "ids": [self.identity(self.file)]})
             if also:
                 also(report)
         return self.runner("Done.", act=act)
@@ -1036,7 +1040,7 @@ class TestBoundedRunFixes(EngineCase):
 
         def both(report):
             far.write_text("the assistant\n")
-            report({"tool": "Write", "allowed": True, "paths": [str(far.resolve())]})
+            report({"tool": "Write", "allowed": True, "paths": [str(far.resolve())], "ids": [self.identity(far)]})
         before = self.head()
         got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", self.logging_edit(None, also=both), self.cap_ok)
         self.assertFalse(got["ok"])
@@ -1091,9 +1095,72 @@ class TestBoundedRunFixes(EngineCase):
         entries = [json.loads(l) for l in log.read_text().splitlines()]
         self.assertEqual([("Edit", True), ("Write", False), ("Bash", False)], [(e["tool"], e["allowed"]) for e in entries])
         self.assertEqual([str(self.file.resolve())], entries[0]["paths"])
+        self.assertEqual([self.identity(self.file)], entries[0]["ids"])            # device and inode, to tell a second name
+        self.assertEqual([None], entries[1]["ids"])
         log.unlink()
         log.mkdir()                                                               # a log that cannot be written: an allowed write is refused
         self.assertEqual(2, call({"tool_name": "Edit", "tool_input": {"file_path": str(self.file)}, "cwd": str(self.root)}))
+
+    # 0.89.1: a second name for a file the run was given, and the other ways round the log
+    def guard_report(self, tool, path, env, allowed=True):
+        """What the guard writes for one call, by its own code, so a test's log is the real shape."""
+        event = {"tool_name": tool, "tool_input": {"file_path": str(path)}, "cwd": str(self.root)}
+        self.guard.report(event, None if allowed else {"refused": True}, env["GARRICK_ENGINE_WRITES"])
+
+    def commit_in(self, repo, message="start"):
+        for cfg in (("user.name", "Sam Rivera"), ("user.email", "sam@example.com"), ("gc.auto", "0"), ("maintenance.auto", "false")):
+            git(repo, "config", *cfg)
+        git(repo, "add", "-A")
+        r = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", message], capture_output=True, text=True)
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+
+    def link_run(self, far, before_write=None):
+        """A fake assistant that writes the given file in place and logs the call as the guard does. `before_write` runs first,
+        in the assistant's own process (it makes the second name, in the case of a link made during the run)."""
+        def act(cmd, env):
+            if before_write:
+                before_write()
+            self.guard_report("Edit", self.file, env)
+            self.file.write_text(self.file.read_text() + "Shorter.\n")
+        return self.runner("Done.", act=act)
+
+    def check_a_hard_link_fails(self, far, top, committed):
+        """The given file is made a second name of `far` (in the repository `top`) before the run starts."""
+        far.parent.mkdir(parents=True, exist_ok=True)
+        far.write_text(self.file.read_text())
+        git(top, "init", "-q")
+        if committed:
+            self.commit_in(top)
+        self.file.unlink()
+        os.link(str(far), str(self.file))
+        got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", self.link_run(far), self.cap_ok)
+        self.assertFalse(got["ok"], got)
+        self.assertIn("Pricing.md", got["say"])
+        self.assertNotIn("Shorter.", far.read_text())
+
+    def test_a_given_file_that_is_a_hard_link_to_a_committed_note_in_another_zone_fails_the_run_and_names_it(self):
+        self.check_a_hard_link_fails(self.personal / "Home Move" / "Far.md", self.personal, True)
+
+    def test_a_given_file_that_is_a_hard_link_to_an_uncommitted_note_in_another_zone_fails_the_run_and_names_it(self):
+        self.check_a_hard_link_fails(self.personal / "Home Move" / "Far.md", self.personal, False)
+
+    def test_a_given_file_that_is_a_hard_link_to_a_wikis_raw_file_fails_the_run_and_names_it(self):
+        top, _ = self.wiki()
+        self.check_a_hard_link_fails(top / "raw" / "261012 - Call.md", top, True)
+
+    def test_a_hard_link_made_during_the_run_before_its_write_fails_the_run_and_names_the_far_file(self):
+        far = self.far_repo()
+        far.write_text(self.file.read_text())
+        self.commit_in(self.personal)
+
+        def make_the_link():
+            self.file.unlink()
+            os.link(str(far), str(self.file))
+        before = self.head()
+        got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", self.link_run(far, make_the_link), self.cap_ok)
+        self.assertFalse(got["ok"], got)
+        self.assertIn("Far.md, in Personal", got["say"])
+        self.assertEqual(before, self.head())
 
     # W2 and C2
     def test_a_commit_only_call_takes_fifty_files_and_an_edit_takes_eight(self):

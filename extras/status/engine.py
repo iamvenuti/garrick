@@ -517,10 +517,11 @@ def _far_changes(before: Dict[str, Dict[str, Tuple[int, int]]], after: Dict[str,
     return out
 
 
-def _written(log: Path) -> Optional[set]:
-    """The files the run's assistant wrote, as the guard saw its calls (engine_guard.report), by real path with case
-    folded; None when the run cannot tell: no log, one it cannot read, one with no call in it (a run that made an edit made
-    a call), a write call that names no path, or a shell command that may write. A call the guard refused wrote nothing."""
+def _written(log: Path) -> Optional[dict]:
+    """What the run's assistant wrote, as the guard saw its calls (engine_guard.report): {"paths": real paths with case
+    folded, "ids": the (device, inode) of each, "seen": [(real path, (device, inode) or None)]}; None when the run cannot
+    tell: no log, one it cannot read, one with no call in it (a run that made an edit made a call), a write call that names
+    no path or has no identity for it, or a shell command that may write. A call the guard refused wrote nothing."""
     try:
         lines = [x for x in log.read_text(encoding="utf-8").splitlines() if x.strip()]
         calls = [json.loads(x) for x in lines]
@@ -528,7 +529,7 @@ def _written(log: Path) -> Optional[set]:
         return None
     if not calls or not all(isinstance(c, dict) for c in calls):
         return None
-    out = set()
+    out = {"paths": set(), "ids": set(), "seen": []}
     for c in calls:
         if c.get("allowed") is not True:
             continue
@@ -536,11 +537,27 @@ def _written(log: Path) -> Optional[set]:
             if c.get("read") is not True:
                 return None
             continue
-        paths = c.get("paths")
+        paths, ids = c.get("paths"), c.get("ids")
         if not isinstance(paths, list) or not paths or not all(isinstance(x, str) and x for x in paths):
             return None
-        out |= {os.path.realpath(x).casefold() for x in paths}
+        if not isinstance(ids, list) or len(ids) != len(paths):
+            return None
+        for x, i in zip(paths, ids):
+            if i is not None and not (isinstance(i, list) and len(i) == 2 and all(isinstance(n, int) for n in i)):
+                return None
+            out["paths"].add(os.path.realpath(x).casefold())
+            out["seen"].append((os.path.realpath(x), tuple(i) if i is not None else None))
+            if i is not None:
+                out["ids"].add(tuple(i))
     return out
+
+
+def _identity(path) -> Optional[tuple]:
+    try:
+        st = os.stat(str(path))
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
 
 
 def _where(ws: Path, path: Path) -> str:
@@ -555,14 +572,23 @@ def _where(ws: Path, path: Path) -> str:
 def _far_own(before, after, log: Path) -> Tuple[List[Path], bool]:
     """(the files elsewhere that the run's own assistant wrote, whether a change elsewhere cannot be told from the run's).
     A change another process made is none of the run's: it is told apart by what the assistant's own calls named, never
-    by the time it happened."""
+    by the time it happened. A file is the run's when its real path or its device and inode (a second name for it) is one
+    the guard logged. The run cannot tell when a logged path no longer holds the file the guard saw (it was renamed or
+    swapped), or when a file elsewhere is gone and the run made a new file."""
     changed = _far_changes(before, after)
     if not changed:
         return [], False
     wrote = _written(log)
     if wrote is None:
         return [], True
-    return [c for c in changed if os.path.realpath(str(c)).casefold() in wrote], False
+    for path, ident in wrote["seen"]:
+        now = _identity(path)
+        if now is None or (ident is not None and now != ident):
+            return [], True
+    if any(i is None for _, i in wrote["seen"]) and any(_identity(c) is None for c in changed):
+        return [], True
+    own = [c for c in changed if os.path.realpath(str(c)).casefold() in wrote["paths"] or _identity(c) in wrote["ids"]]
+    return own, False
 
 
 def _head(git, repo: Path) -> str:
@@ -626,6 +652,9 @@ def run_bounded(ws, zone, files, request, message="", runner=None, cap=None, new
     rels, why = _inside(ws, folder, files, MOST_FILES if request else MOST_COMMIT, gone_ok=not request)
     if rels is None:
         return _fail(why)
+    for rel in rels if request else []:
+        if (ws / rel).resolve().stat().st_nlink > 1:
+            return _fail("%s has a second name on this disk, so nothing was changed." % Path(rel).name)
     grow_in = ""
     if new_in is not None:
         if not request or not isinstance(new_in, str) or not new_in or new_in.startswith(("/", "~")) or "\\" in new_in or "\0" in new_in \

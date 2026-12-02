@@ -148,9 +148,8 @@ final class TodoModel: ObservableObject {
 			let row = all.first { $0.id == id }
 			if row == nil || row!.done == want || !inFlight(id) { overrides[id] = nil }
 		}
-		// A line being dated is kept while its action is in flight, even when the document already shows the new key: the reply moves it.
-		dating = dating.filter { inFlight($0) }
-		if let s = selected, !all.contains(where: { $0.id == s }), !dating.contains(s) { selected = nil }
+		dating = dating.filter { id in all.contains { $0.id == id } && inFlight(id) }
+		if let s = selected, !all.contains(where: { $0.id == s }) { selected = nil }
 		loaded = true
 	}
 

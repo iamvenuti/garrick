@@ -1301,6 +1301,40 @@ class TestBoundedRunFixes(EngineCase):
         self.assertIn("Far.md, in Personal", got["say"])
         self.assertNotIn("assistant changed a file it was not given (Far.md", got["say"])
 
+    # the guard itself refuses a write to a file with a second name (X1)
+    def guard_decides(self, target, ignore):
+        """The guard's answer for a write to `target`, a file in the folder a split may add notes to, that is a second name of a far file."""
+        parts = self.file.parent / "Parts"
+        parts.mkdir(exist_ok=True)
+        far = self.personal / "Home Move" / "Ignored.md"
+        far.write_text("far\n")
+        os.link(str(far), str(parts / "Old.md"))
+        for repo, line in ((self.personal, "Ignored.md\n"),) if ignore else ():
+            write(repo / ".gitignore", line)
+        if ignore == "both":
+            write(self.work / ".gitignore", "Old.md\n")
+        folder = str(parts.relative_to(self.root)) + "/"
+        only = self.guard.only_files(json.dumps([self.rel, folder]), str(self.root.resolve()))
+        event = {"tool_name": "Write", "tool_input": {"file_path": str(target)}, "cwd": str(self.root)}
+        return self.guard.decide(event, str(self.root), "Work", only), far
+
+    def test_the_guard_refuses_a_write_to_a_second_name_in_the_split_folder_when_the_far_file_is_ignored(self):
+        reply, far = self.guard_decides(self.file.parent / "Parts" / "Old.md", True)
+        self.assertIsNotNone(reply)
+        self.assertIn("second name", json.dumps(reply))
+
+    def test_the_guard_refuses_a_write_to_a_second_name_in_the_split_folder_when_both_names_are_ignored(self):
+        reply, far = self.guard_decides(self.file.parent / "Parts" / "Old.md", "both")
+        self.assertIsNotNone(reply)
+
+    def test_the_guard_still_lets_a_new_note_and_a_single_file_through(self):
+        parts = self.file.parent / "Parts"
+        parts.mkdir(exist_ok=True)
+        only = self.guard.only_files(json.dumps([self.rel, str(parts.relative_to(self.root)) + "/"]), str(self.root.resolve()))
+        for target in (parts / "New.md", self.file):
+            event = {"tool_name": "Write", "tool_input": {"file_path": str(target)}, "cwd": str(self.root)}
+            self.assertIsNone(self.guard.decide(event, str(self.root), "Work", only))
+
     # W2 and C2
     def test_a_commit_only_call_takes_fifty_files_and_an_edit_takes_eight(self):
         files = []

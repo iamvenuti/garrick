@@ -151,6 +151,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import correct  # noqa: E402
+import garrick_lib as LIB  # noqa: E402
 from operations import WALL_REFUSAL  # noqa: E402
 from garrick_lib import (  # noqa: E402
     own_repo_env,
@@ -1067,6 +1068,21 @@ def rewrite_obsidian(line: str, to: Callable[[str], Optional[str]]) -> Tuple[str
     return "".join(parts), count
 
 
+def frontmatter_end(text: str) -> int:
+    """Where the frontmatter ends in `text`, as an offset past its closing line, read as garrick_lib reads it: lines end at
+    \\n, \\r\\n or a lone \\r, a byte order mark is no part of the first one, and only `---` or `...` alone closes it. 0 when
+    there is none."""
+    if LIB._frontmatter_body(text) is None:
+        return 0
+    start = 1 if text.startswith("\ufeff") else 0
+    count = 0
+    for m in re.finditer(r"[^\r\n]*(?:\r\n|\r|\n)", text[start:]):
+        count += 1
+        if count > 1 and m.group(0).rstrip("\r\n") in ("---", "..."):
+            return start + m.end()
+    return len(text)               # the closing line is the last, with no line end after it
+
+
 def obsidian_line(text: str, number: int) -> Optional[str]:
     """Line `number` (from 1) of `text`, or None when it is inside a code block or not there."""
     fence = False
@@ -1078,12 +1094,9 @@ def obsidian_line(text: str, number: int) -> Optional[str]:
                 return None
     if fence or number > len(lines):
         return None
-    if lines and lines[0].lstrip("\ufeff").strip() == "---":
-        # The block ends where garrick_lib's reader ends it: a line that is `---` or `...` and nothing else, at the left
-        # margin (a byte order mark before the first line is no part of it; an indented `---` in a block scalar is no end).
-        closing = next((n for n, x in enumerate(lines[1:], 2) if x.rstrip("\r") in ("---", "...")), 0)
-        if closing and number <= closing:
-            return None            # a value in the frontmatter: the block is data, and a link in it would not read
+    end = frontmatter_end(text)
+    if end and sum(len(x) + 1 for x in lines[:number - 1]) < end:
+        return None                # a value in the frontmatter: the block is data, and a link in it would not read
     line = lines[number - 1]
     if re.match(r"^( {4,}|\t)", line) and not re.match(r"^\s*([-*+]|\d+[.)])\s", line):
         return None                # a code block made by indenting is text, as a fenced one is

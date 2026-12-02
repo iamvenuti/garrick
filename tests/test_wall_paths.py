@@ -141,7 +141,6 @@ class Edge(unittest.TestCase):
             "two in a row": PATHS["two"],
             "three in a row": PATHS["three"],
             "four in a row": PATHS["four"],
-            "separated by Contents and MacOS": MAC,
             "in a home folder": "~/Applications/Floor Price.app ~/Applications/Cedar Renewal.app",
             "in a sentence": "open %s now" % PATHS["two"],
             "in a list item": "- %s" % PATHS["two"],
@@ -160,8 +159,14 @@ class Edge(unittest.TestCase):
             with self.subTest(key):
                 kept, _ = counted(PATHS[key])
                 self.assertTrue(set(check.shingles(check.words(sentence))) <= kept)
-        kept, _ = counted(MAC)
-        self.assertTrue(set(check.shingles(check.words(ROWMAC))) <= kept)
+
+    def test_two_install_paths_in_a_row_lose_only_the_run_of_each(self):
+        # Each path alone is eight words and goes; every run that crosses from one to the other is wording.
+        kept, before = counted(MAC)
+        runs = list(check.shingles(check.words(ROWMAC)))
+        self.assertEqual(9, len(runs))
+        self.assertEqual(set(runs[1:8]), kept)
+        self.assertEqual(set(runs[1:8]) | {runs[0], runs[8]}, before)
 
     def test_one_install_path_makes_no_run_at_one_two_or_three_words(self):
         for name in ("Birch", "Birch Viewer", "Birch Viewer Pro"):

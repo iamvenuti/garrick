@@ -19,6 +19,7 @@ let windowWidthLeast: CGFloat = 840
 final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation, NSTextViewDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 	var window: NSWindow!
 	var web: WKWebView!
+	var nativeTodo: NativeTodo?       // the app's own Todo tab and tab row (AppTodo.swift), drawn once the page and the helper allow it
 	var watcher: DispatchSourceFileSystemObject?
 	var shown: Date?
 	var rebuilding = false
@@ -179,7 +180,11 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
 		                  backing: .buffered, defer: false)
 		window.title = "Garrick"
-		window.contentView = web
+		let native = NativeTodo(app: self)
+		nativeTodo = native
+		window.contentView = native.content(web: web)
+		window.initialFirstResponder = web   // the page has the keys, as when it was the window's whole content
+		window.makeFirstResponder(web)
 		window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)   // no narrower than where the page's head and Todo rows fit
 		window.isReleasedWhenClosed = false   // closed into the menu bar, it opens again
 		window.delegate = self

@@ -6440,13 +6440,24 @@ document.querySelectorAll('.pchev').forEach(chev);
 var tabSecs=document.querySelectorAll('main>section.tab'),tabBtns=document.querySelectorAll('.tabs [data-tab]');
 window.StatusTab=function(n){if(n==='parties')n='questions';   /* an old link or a saved tab to the Parties view opens Context */
 if(!document.getElementById('tab-'+n))n='overview';
-if(n==='guide'&&window.GarrickGuide)GarrickGuide.mount();       /* the Guide's pages go on the page the first time it opens */
-tabSecs.forEach(function(sec){sec.hidden=sec.id!=='tab-'+n});document.body.dataset.tab=n;document.documentElement.setAttribute('data-tab',n);   /* the first paint's rules (FIRST_PAINT_JS) follow it */
-
+/* in the app that draws the Todo tab itself, Todo is its tab: the page shows the Overview behind it and says which tab is chosen */
+var shown=n==='todo'&&document.documentElement.classList.contains('apptodo')?'overview':n;
+if(shown==='guide'&&window.GarrickGuide)GarrickGuide.mount();       /* the Guide's pages go on the page the first time it opens */
+tabSecs.forEach(function(sec){sec.hidden=sec.id!=='tab-'+shown});document.body.dataset.tab=shown;document.documentElement.setAttribute('data-tab',n);   /* the first paint's rules (FIRST_PAINT_JS) follow it */
 tabBtns.forEach(function(b){var on=b.dataset.tab===n;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false')});
-try{localStorage.setItem('garrick-tab',n)}catch(e){}window.dispatchEvent(new Event('resize'))};
+try{localStorage.setItem('garrick-tab',n)}catch(e){}window.dispatchEvent(new Event('resize'));
+if(tabHost)tabHost.postMessage({tab:n})};
+/* The tab row as the app draws it (the app that says it can): each tab, its words and its one badge, and the places a new line can go.
+   Sent when the page loads and whenever a badge changes. An app that does not draw the row ignores it. */
+var tabHost=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick,tabSent='';
+function tabsTell(){if(!tabHost)return;var rows=[].map.call(tabBtns,function(b){var c=b.querySelector('.n'),l='';[].forEach.call(b.childNodes,function(x){if(x.nodeType===3)l+=x.textContent});
+return{t:b.dataset.tab,l:l.trim()||b.dataset.tab,b:c&&!c.hidden?c.textContent.trim():'',w:c?(c.getAttribute('aria-label')||''):'',c:!!(c&&c.classList.contains('crit'))}}),add={};
+document.querySelectorAll('#tadd .ttree').forEach(function(t){add[t.dataset.zone]=[].map.call(t.querySelectorAll('input[type=radio]'),function(i){return i.value}).filter(function(v){return v!=='-'})});
+var ob=document.body.hasAttribute('data-outbox-role'),m=JSON.stringify({tabs:rows,add:add,outbox:ob});if(m===tabSent)return;tabSent=m;tabHost.postMessage({tabs:rows,add:add,outbox:ob})}
+window.GarrickNative=function(on){document.documentElement.classList.toggle('apptodo',!!on);var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(t||'overview');tabsTell()};
+var tabBar=document.querySelector('.tabs');if(tabBar&&window.MutationObserver)new MutationObserver(function(){clearTimeout(tabsTell.t);tabsTell.t=setTimeout(tabsTell,50)}).observe(tabBar,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','class','aria-label']});
 tabBtns.forEach(function(b){b.onclick=function(){StatusTab(b.dataset.tab)}});
-var tSaved=null;try{tSaved=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(tSaved||'overview');
+var tSaved=null;try{tSaved=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(tSaved||'overview');tabsTell();
 /* a sidebar link opens the tab its section is in, wherever the card has been moved; a link into
    the Guide shows its page first (GUIDE_JS), so it never leaves the page in any host */
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href^="#"]');if(!a||a.getAttribute('href')==='#')return;
@@ -8324,7 +8335,8 @@ GENERATION_META = re.compile(rb'<meta name="garrick-generation" content="([0-9]{
 # the Overview, so a reload opens on the tab that was open with no frame of another. StatusTab keeps it in step once the scripts
 # run, and a saved tab the page has no section for matches no rule, so the Overview shows as it always did.
 FIRST_PAINT_JS = ("<script>(function(){var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}"
-                  "if(t==='parties')t='questions';if(t&&/^[a-z]{1,20}$/.test(t))document.documentElement.setAttribute('data-tab',t)})()</script>")
+                  "if(t==='parties')t='questions';if(t&&/^[a-z]{1,20}$/.test(t))document.documentElement.setAttribute('data-tab',t);"
+                  "if(window.GarrickTodo)document.documentElement.classList.add('apptodo')})()</script>")
 
 
 def first_paint_css(tabs: Tuple[str, ...]) -> str:
@@ -8335,6 +8347,11 @@ def first_paint_css(tabs: Tuple[str, ...]) -> str:
             continue
         out.append('html[data-tab="%s"] #tab-overview{display:none}html[data-tab="%s"] #tab-%s{display:block!important}'
                    'html[data-tab="%s"] .tabs [data-tab="%s"]{color:var(--ink);border-bottom-color:var(--accent)}' % (t, t, t, t, t))
+    # The app draws the tab row and the Todo tab (`apptodo`, set from the app's own flag): the page's row keeps its place in the head and its
+    # buttons, which the app reads, but is not seen, and the Todo section is never shown; under Todo the web view is hidden by the app.
+    if "todo" in tabs:
+        out.append('html.apptodo .bar .tabs{visibility:hidden}html.apptodo #tab-todo{display:none!important}'
+                   'html.apptodo[data-tab="todo"] #tab-overview{display:block!important}')
     return "".join(out)
 
 
@@ -8984,7 +9001,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
             '<div id="tip" role="tooltip"></div><div id="toast" role="status"></div><div id="work" role="status" hidden></div>%s%s</body></html>' % (
                 generation_meta(generation), FIRST_PAINT_JS, E(NAME), favicon(), CSS + DEBT_CSS + (queue_mod().QUEUE_CSS if queue_view else "") + SETTINGS_CSS + BAR_CSS + TVIEW_CSS + TADD_CSS + TODO_CSS + MANAGE_CSS + FIND_CSS + WORK_CSS + HOME_CSS + YOURWORK_CSS + WAITING_CSS + FOLLOWUP_CSS + (fs_scale(questions_mod().CX_CSS) if allowed else "") + MEMORY_CSS + guide_mod().GUIDE_CSS + zone_css()
                 + (NOTE_CSS if show_graph else "") + LOOK_CSS + SETGUARD_CSS + SETREMOTE_CSS + first_paint_css(present),
-                now.isoformat(timespec="seconds"), E(",".join(launch)), "", header, main, settings(ws, launch, tuple(T), ZS, show_graph, link, GK, GS) + queue_view,
+                now.isoformat(timespec="seconds"), E(",".join(launch)), ' data-outbox-role="1"' if machine_role(ws) != "solo" else "", header, main, settings(ws, launch, tuple(T), ZS, show_graph, link, GK, GS) + queue_view,
                 "".join("<script>%s</script>" % js for js in scripts if js), guide_pages))
 
 

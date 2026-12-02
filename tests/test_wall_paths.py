@@ -352,5 +352,15 @@ class Commit(unittest.TestCase):
         self.assertTrue(any("writes the path" in f.message for f in found), [f.message for f in found])
 
 
+class Docs(unittest.TestCase):
+    def test_the_commands_page_says_what_the_rule_does(self):
+        # docs/commands.md: an install path no longer holds a file back; the rest is passed with `check.py allow`.
+        page = " ".join((Path(__file__).resolve().parent.parent / "docs" / "commands.md").read_text(encoding="utf-8").split())
+        self.assertIn("install path that a walled zone also holds", page)
+        self.assertIn("Anything else the check holds back is passed with `check.py allow`, from a terminal.", page)
+        kept, _ = counted(APP)
+        self.assertEqual(set(), kept, "the page says an install path no longer holds a file back")
+
+
 if __name__ == "__main__":
     unittest.main()

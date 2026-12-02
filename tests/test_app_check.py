@@ -243,7 +243,7 @@ class TheCasesNeverTakeTheKeys(unittest.TestCase):
 
     def test_there_are_forty_eight_cases(self):
         # 16 at 0.86.0, the clock set back, the smallest width, the snapshot, eleven for the read helper, six for what is in flight, twelve for the app's own Todo tab
-        self.assertEqual(49, len(load().CASES))
+        self.assertEqual(50, len(load().CASES))
 
 
 def inspect_source(fn):

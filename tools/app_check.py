@@ -1404,6 +1404,23 @@ def case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place(d, 
         assert opened[-1]["place"] == "" and opened[-1]["open"].endswith("Call%20notes.md"), opened
 
 
+def case_a_helper_that_stops_with_the_tab_on_gives_the_page_its_tab_back(d, fx, base):
+    """C1: the app draws the Todo tab only while the helper gives it a list. The helper is killed: after a few seconds the page's own Todo tab and
+    row are back and the app's list is gone; a new helper brings the app's tab back."""
+    native_ready(d)
+    assert d.js("document.documentElement.classList.contains('apptodo')") is True
+    d.ask("livekill")
+    d.wait(lambda: not live(d)["running"], 10, "the helper to end")
+    d.wait(lambda: d.ask("todo").get("enabled") is False, 30, "the app's tab to go when the helper is not running")
+    assert d.js("document.documentElement.classList.contains('apptodo')") is False, "the page's Todo tab is still hidden"
+    state = d.ask("todo")
+    assert not state.get("ids") and not state.get("selectedRow"), "a stale list stays: %s" % state.get("ids")
+    time.sleep(11)                                           # the menu starts a helper again no sooner than ten seconds after the last start
+    d.ask("liveopen")
+    d.wait(lambda: live(d)["running"], 30, "a new helper")
+    native_ready(d, 60)
+
+
 def case_the_native_tab_says_what_the_page_tab_says(d, fx, base):
     """The tab's lines, a zone at a time, equal the page's own Todo rows by name, place, action, date and meta line."""
     import app_snapshot
@@ -1552,7 +1569,8 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the native tab says what the page tab says", case_the_native_tab_says_what_the_page_tab_says),
          ("a line typed in the tab is added", case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date),
          ("every row's action text starts at one place in the native tab", case_every_rows_action_text_starts_at_one_place_in_the_native_tab),
-         ("a click on a name of a note that is no hub or thread gives no place", case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place)]
+         ("a click on a name of a note that is no hub or thread gives no place", case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place),
+         ("a helper that stops with the tab on gives the page its tab back", case_a_helper_that_stops_with_the_tab_on_gives_the_page_its_tab_back)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):

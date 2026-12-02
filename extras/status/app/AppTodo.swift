@@ -676,6 +676,16 @@ final class NativeTodo {
 		}
 	}
 
+	// The helper is gone (a fatal error, or not running for a few seconds): its list is old, so the page's own Todo tab and row come back,
+	// and the app's list is dropped. The next `todo` document draws the app's tab again.
+	func helperGone() {
+		haveDocument = false
+		todo.zones = []
+		todo.selected = nil
+		todo.overrides = [:]
+		if enabled { disable() }
+	}
+
 	// The helper's `todo` document.
 	func document(_ doc: [String: Any]) {
 		todo.apply(doc)

@@ -569,29 +569,55 @@ def _where(ws: Path, path: Path) -> str:
     return parts[1] if len(parts) > 2 and parts[0] in ("Zones", "Wikis") else parts[0]
 
 
-def _far_own(before, after, log: Path) -> Tuple[List[Path], bool]:
-    """(the files elsewhere the run is to be blamed for, whether a change elsewhere cannot be told from the run's). A change
-    another process made is none of the run's: it is told apart by what the assistant's own calls named, never by the time
-    it happened. A file is the run's when its real path, or its device and inode (a second name for it, or the same file
-    moved), is one the guard logged. The run cannot tell when a logged path no longer holds the file the guard saw (it was
-    renamed or swapped), or when a file elsewhere is gone and the run made a new file; the files gone elsewhere are then
-    named too, since a file that was moved into the run's page leaves one."""
+def _inside_run(path: str, allowed: List[str]) -> bool:
+    """Whether a real path is one of the run's files, or in the folder its split may add notes to (a name ending in the
+    separator)."""
+    low = path.casefold()
+    return any(low == a.casefold() or (a.endswith(os.sep) and low.startswith(a.casefold())) for a in allowed)
+
+
+def _far_own(before, after, log: Path, allowed: Optional[List[str]] = None) -> Tuple[List[Path], List[Path], bool]:
+    """(the files elsewhere the run is to be blamed for, the files elsewhere whose change it could not tell, whether a
+    change elsewhere cannot be told from the run's). A change another process made is none of the run's: it is told apart
+    by what the assistant's own calls named, never by the time it happened. A file is the run's when its real path, or its
+    device and inode (a second name for it, or the same file moved), is one the guard logged. A tool may replace a file
+    instead of writing in it: a logged path that now holds another file is still the run's own write when it is one of the
+    run's files (`allowed`: real paths, a folder ending in the separator), a regular file with one name; its new device and
+    inode count as logged too. The run cannot tell when a logged path is gone, or holds a file that does not meet that, or
+    when a file elsewhere is gone and the run replaced or made a file: the file's identity cannot be read."""
     changed = _far_changes(before, after)
     if not changed:
-        return [], False
+        return [], [], False
     wrote = _written(log)
     if wrote is None:
-        return [], True
-    own = [c for c in changed if os.path.realpath(str(c)).casefold() in wrote["paths"] or _identity(c) in wrote["ids"]]
-    gone = [c for c in changed if _identity(c) is None and c not in own]
-    swapped = False
+        return [], [], True
+    ids, suspect = set(wrote["ids"]), set()
+    unsure = renewed = False
     for path, ident in wrote["seen"]:
         now = _identity(path)
-        if now is None or (ident is not None and now != ident):
-            swapped = True
-    if swapped or (gone and any(i is None for _, i in wrote["seen"])):
-        return own + gone, True
-    return own, False
+        if now is None:
+            unsure = True
+            continue
+        if ident is not None and now == ident:
+            continue
+        renewed = True                                   # replaced, or made by the run
+        try:
+            st = os.stat(path)
+            plain = stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+        except OSError:
+            plain = False
+        if plain and allowed is not None and _inside_run(path, allowed):
+            ids.add(now)
+        else:
+            unsure = True
+            suspect.add(now)                             # a second name made for it is the run's own write
+    own = [c for c in changed if os.path.realpath(str(c)).casefold() in wrote["paths"] or _identity(c) in ids | suspect]
+    gone = [c for c in changed if _identity(c) is None and c not in own]
+    if gone and renewed:
+        unsure = True
+    if not unsure:
+        return own, [], False
+    return own, [c for c in changed if c not in own], True
 
 
 def _head(git, repo: Path) -> str:
@@ -726,7 +752,8 @@ def run_bounded(ws, zone, files, request, message="", runner=None, cap=None, new
                         grown = []
                 named = inner + grown
                 stray = [p for p in _moved(before, after) if p not in named]
-                far_files, far_unsure = _far_own(elsewhere, _others(ws, repo), log)
+                allowed = [os.path.realpath(str(ws / r)) for r in rels] + ([os.path.realpath(str(ws / new_in)) + os.sep] if grow_in else [])
+                far_files, far_doubt, far_unsure = _far_own(elsewhere, _others(ws, repo), log, allowed)
                 far = bool(far_files) or far_unsure
                 if got.get("unavailable") and not got.get("ok"):        # the assistant could not be started: nothing was edited
                     _put_back(pa.git, repo, before, after, named)
@@ -744,6 +771,9 @@ def run_bounded(ws, zone, files, request, message="", runner=None, cap=None, new
                         named_far = ""
                         if far_files:
                             named_far = " (%s)" % ", ".join("%s, in %s" % (f.name, _where(ws, f)) for f in far_files[:3])
+                        elif far_doubt:
+                            named_far = " (it could not be told whose change this was: %s)" % ", ".join(
+                                "%s, in %s" % (f.name, _where(ws, f)) for f in far_doubt[:3])
                         return _fail("The assistant changed a file it was not given%s, so nothing was kept. "
                                      "The file it was given was put back; the other was left as it is." % named_far)
                     return _fail("The assistant changed more than the file, so everything was put back.")

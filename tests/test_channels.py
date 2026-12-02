@@ -1007,8 +1007,24 @@ class TestBoundedRunFixes(EngineCase):
         self.assertEqual(before, self.head())
         self.assertNotIn("Shorter.", self.file.read_text())
 
+    replacing = False                      # the assistant's tool replaces the file (a temporary file, then a rename), as the real Edit does
+
+    def tool_write(self, path, text, append=False, replace=None):
+        """What the assistant's write tool does to a file: in place, or (as the real tool) a new file beside it renamed over it."""
+        target = os.path.realpath(str(path))
+        old = Path(target).read_text() if append and os.path.exists(target) else ""
+        if self.replacing if replace is None else replace:
+            tmp = target + ".tmp-%d" % os.getpid()
+            Path(tmp).write_text(old + text)
+            os.replace(tmp, target)
+        else:
+            Path(target).write_text(old + text)
+
     def identity(self, path):
-        st = os.stat(str(path))
+        try:
+            st = os.stat(str(path))
+        except OSError:
+            return None
         return [st.st_dev, st.st_ino]
 
     def logging_edit(self, write_log, also=None, text="Shorter.\n"):
@@ -1018,8 +1034,8 @@ class TestBoundedRunFixes(EngineCase):
             def report(entry):
                 with open(str(log), "a") as f:
                     f.write(json.dumps(entry) + "\n")
-            self.file.write_text(self.file.read_text() + text)
             report({"tool": "Edit", "allowed": True, "paths": [str(self.file.resolve())], "ids": [self.identity(self.file)]})
+            self.tool_write(self.file, text, append=True)
             if also:
                 also(report)
         return self.runner("Done.", act=act)
@@ -1039,8 +1055,8 @@ class TestBoundedRunFixes(EngineCase):
         far = self.far_repo()
 
         def both(report):
-            far.write_text("the assistant\n")
             report({"tool": "Write", "allowed": True, "paths": [str(far.resolve())], "ids": [self.identity(far)]})
+            self.tool_write(far, "the assistant\n")
         before = self.head()
         got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", self.logging_edit(None, also=both), self.cap_ok)
         self.assertFalse(got["ok"])
@@ -1121,7 +1137,7 @@ class TestBoundedRunFixes(EngineCase):
             if before_write:
                 before_write()
             self.guard_report("Edit", self.file, env)
-            self.file.write_text(self.file.read_text() + "Shorter.\n")
+            self.tool_write(self.file, "Shorter.\n", append=True)
         return self.runner("Done.", act=act)
 
     def check_a_hard_link_fails(self, far, top, committed):
@@ -1178,11 +1194,11 @@ class TestBoundedRunFixes(EngineCase):
         self.assertEqual([str(far.resolve())], entry["paths"])                    # by real path, so a link is named for what it is
 
     # the ways round the log that are not a second name: a symbolic link, a rename, a strange name
-    def run_with(self, act_in_turn):
+    def run_with(self, act_in_turn, replace=None):
         """Run the bounded edit with a fake assistant that edits the given file, logs it as the guard does, then `act_in_turn(env)`."""
         def act(cmd, env):
             self.guard_report("Edit", self.file, env)
-            self.file.write_text(self.file.read_text() + "Shorter.\n")
+            self.tool_write(self.file, "Shorter.\n", append=True, replace=replace)
             act_in_turn(env)
         before = self.head()
         got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", self.runner("Done.", act=act), self.cap_ok)
@@ -1198,7 +1214,7 @@ class TestBoundedRunFixes(EngineCase):
 
         def through(env):
             self.guard_report("Write", link, env)             # the log holds the real path, as the guard resolves it
-            link.write_text("the assistant\n")
+            self.tool_write(link, "the assistant\n")
         got = self.run_with(through)
         self.assertFalse(got["ok"], got)
         self.assertIn("Far.md, in Personal", got["say"])
@@ -1227,8 +1243,9 @@ class TestBoundedRunFixes(EngineCase):
         other.write_text("someone else\n")
 
         def both(env):
-            odd.write_text("the assistant\n")
+            odd.write_text("")
             self.guard_report("Write", odd, env)
+            self.tool_write(odd, "the assistant\n")
             other.write_text("someone else, later\n")
         got = self.run_with(both)
         self.assertFalse(got["ok"], got)
@@ -1241,14 +1258,48 @@ class TestBoundedRunFixes(EngineCase):
         other.write_text("someone else\n")
 
         def both(env):
-            far.write_text("the assistant\n")
             roundabout = str(self.file.parent / ".." / ".." / ".." / ".." / "Personal" / "Home Move" / "Far.md")
+            far.write_text("")
             self.guard_report("Write", roundabout, env)
+            self.tool_write(far, "the assistant\n")
             other.write_text("someone else, later\n")
         got = self.run_with(both)
         self.assertFalse(got["ok"], got)
         self.assertIn("Far.md, in Personal", got["say"])
         self.assertNotIn("Other.md", got["say"])
+
+    # the real Edit replaces the file (a new file beside it, renamed over it): the cases again, with a tool that does so
+    def with_the_tool_replacing(self, far_work, expect_ok, names=None, link_after=None):
+        far = self.far_repo()
+        far.write_text("far\n")
+        self.commit_in(self.personal)
+
+        def act(env):
+            far_work(far)
+        got = self.run_with(act, replace=True)
+        self.assertEqual(expect_ok, got["ok"], got)
+        if names:
+            self.assertIn(names, got["say"])
+        return got
+
+    def test_the_tool_replacing_the_page_while_another_process_writes_in_another_zone_does_not_fail_it(self):
+        got = self.with_the_tool_replacing(lambda far: far.write_text("someone else\n"), True)
+        self.assertIn("Shorter.", self.file.read_text())
+
+    def test_the_tool_replacing_the_page_and_a_far_file_moved_into_it_fails_the_run_and_names_the_file(self):
+        self.with_the_tool_replacing(lambda far: os.replace(str(far), str(self.file)), False, "Far.md, in Personal")
+
+    def test_the_tool_replacing_the_page_and_the_page_moved_into_another_zone_fails_the_run_and_names_the_file(self):
+        self.with_the_tool_replacing(lambda far: os.replace(str(self.file), str(far)), False, "Far.md, in Personal")
+
+    def test_the_tool_replacing_the_page_and_a_hard_link_to_the_new_file_in_another_zone_fails_the_run_and_names_the_file(self):
+        self.with_the_tool_replacing(lambda far: os.link(str(self.file), str(far.parent / "Link.md")), False, "Link.md, in Personal")
+
+    def test_a_far_file_gone_when_the_page_was_replaced_is_not_named_as_the_assistants(self):
+        got = self.with_the_tool_replacing(lambda far: far.unlink(), False)
+        self.assertIn("could not be told whose change this was", got["say"])
+        self.assertIn("Far.md, in Personal", got["say"])
+        self.assertNotIn("assistant changed a file it was not given (Far.md", got["say"])
 
     # W2 and C2
     def test_a_commit_only_call_takes_fifty_files_and_an_edit_takes_eight(self):
@@ -1320,6 +1371,16 @@ class TestBoundedRunFixes(EngineCase):
                 with self.assertRaises(self.pa.Refused):
                     self.pa.finding_bounded(self.root, {}, kind, answer, self.rel)
                 self.assertTrue(seen["message"] and "/" not in seen["message"] and "Pricing" not in seen["message"], seen)
+
+
+class TestBoundedRunFixesWithTheToolReplacing(TestBoundedRunFixes):
+    """Every case of the bounded edit again, with a fake assistant that writes as the real Edit tool does: a new file beside
+    the old one, renamed over it."""
+    replacing = True
+
+    @unittest.skip("a replacing tool breaks a link it writes through: nothing reaches the far file, which the in-place class holds")
+    def test_a_hard_link_made_during_the_run_before_its_write_fails_the_run_and_names_the_far_file(self):
+        pass
 
 
 class TestTheBinaryIsFound(EngineCase):

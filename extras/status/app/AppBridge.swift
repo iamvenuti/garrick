@@ -59,6 +59,9 @@ extension StatusApp {
 		// What is in flight is the app's (AppActions.swift): the page asks it to act and to queue a tick. --check
 		// builds no page of its own, and --drive only counts what would go (unless a case says --worklive).
 		if let work = body["work"] as? [String: Any], !checking || driving { return workMessage(work) }
+		// The page's tab row, and the tab it shows (AppTodo.swift): the app draws the row once it can draw Todo.
+		if body["tabs"] is [Any] { return nativeTodo?.pageTabs(body) ?? () }
+		if let name = body["tab"] as? String { return nativeTodo?.pageTab(name) ?? () }
 		// A case that asked for --worklive also has the page's own requests sent, as an app that is not checking does.
 		if driving, CommandLine.arguments.contains("--worklive"), let request = body["act"] as? [String: Any] { return act(request) }
 		if checking { return heard.append(body.keys.sorted().joined(separator: "+")) }
@@ -210,10 +213,11 @@ extension StatusApp {
 			if said["unavailable"] as? Bool == true { return openInbox(visible) }
 		}
 		if request["verb"] as? String == "session-url" { openNewSession(request, said) }
-		// The record's answer to the app's own read goes to its owner of what is in flight, and nowhere else.
-		if workActions.active && request["verb"] as? String == "operations" { return workActions.heard(said) }
+		// The record's answer to the app's own read, and only while one is waiting, goes to its owner of what is in flight.
+		if workActions.live && request["verb"] as? String == "operations" && toasting && workActions.takeRead() { return workActions.heard(said) }
 		// The reply settles the entry it belongs to, once; the page is told what it must still do with it.
 		let settled = workActions.replied(request, said)
+		nativeTodo?.todo.replied(request, said)
 		if toasting && !reading(request) {
 			let line = bandLine(said)
 			toast(line.sentence, detail: line.detail)
@@ -269,7 +273,7 @@ extension StatusApp {
 	// set at document start, before the page's own scripts run.
 	func appScript() -> WKUserScript {
 		WKUserScript(source: """
-			window.GarrickApp=\(appJSON());window.GarrickReads=true;\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;
+			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;
 			(function(i){var r=document.documentElement;r.classList.add('appicons');
 			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(iconJSON));
 			window.addEventListener('error',function(e){try{window.webkit.messageHandlers.garrick.postMessage({pageError:{line:e.lineno||0,

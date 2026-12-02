@@ -200,8 +200,8 @@ class TestTodoTab(StatusCase):
             "- [ ] Book the room · [Acme kick-off](../../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md)\n"
             "- [ ] Chase the rates · [Birch kick-off](obsidian://open?vault=Wikis&file=Meetings%2Fwiki%2Fsources%2F260312-birch-kickoff)\n"))
         html, tab = self.tab()
-        self.assertIn("Book the room · Acme kick-off", tab)
-        self.assertIn("Chase the rates · Birch kick-off", tab)
+        self.assertIn('<div class="ttext">Book the room</div><div class="tmeta"><span class="tsrc">· Acme kick-off</span></div>', tab)   # #756: on the meta line
+        self.assertIn('<div class="ttext">Chase the rates</div><div class="tmeta"><span class="tsrc">· Birch kick-off</span></div>', tab)
         self.assertNotIn("obsidian:", tab)
         self.assertNotIn("obsidian://", html)
 
@@ -220,8 +220,8 @@ class TestTodoTab(StatusCase):
         for control in ('data-tf="all"', 'data-tf="late"', 'data-tf="nodate"', 'data-ts="alpha"', 'data-ts="date"',
                         'data-tz="Work"', 'data-tz="Personal"'):
             self.assertIn(control, tab)
-        self.assertRegex(tab, r'<div class="trow late" data-z="Work"[^>]*data-d="2026-03-09"')
-        self.assertRegex(tab, r'<div class="trow undated" data-z="Work"')
+        self.assertRegex(tab, r'<div class="trow late named" data-z="Work"[^>]*data-d="2026-03-09"')
+        self.assertRegex(tab, r'<div class="trow undated named" data-z="Work"')
         for rule in ('.todotab[data-tf="late"] .trow:not(.late)', '.todotab[data-tf="nodate"] .trow:not(.undated)'):
             self.assertIn(rule, status.TODO_CSS)
         self.assertIn("if(s==='date')", status.TODO_JS)

@@ -119,6 +119,30 @@ class TestAppActions(unittest.TestCase):
         r = self.run_scenario("not_zoned_driving")                          # outside --drive it is sent, as the page's own act was
         self.assertEqual(1, r["sent"] - 1, r)                               # the one read of the record, and the request
 
+    def test_a_reply_is_the_records_answer_only_while_the_apps_own_read_waits(self):
+        """X5."""
+        r = self.run_scenario("reads")
+        self.assertEqual({"first": True, "second": False}, r)
+
+    def test_three_page_loads_with_a_read_out_never_stop_the_reads(self):
+        """N1: a page that loads puts the count of reads waiting back."""
+        r = self.run_scenario("read_leak")
+        self.assertEqual([1, 1, 1, 1], r["reads"], r)
+        self.assertEqual(1, r["waiting"], r)
+
+    def test_the_apps_own_todo_tab_ticks_as_the_page_does_with_no_page(self):
+        """T1: one request for one zone, file and verb; a tick and its untick cancel; a refused batch puts its boxes back."""
+        r = self.run_scenario("native_ticks")
+        self.assertEqual(2, r["queued"], r)                                   # k3's untick cancelled its tick
+        self.assertEqual(1, r["requests"], r)
+        self.assertEqual(["k1", "k2"], r["keys"], r)
+        self.assertEqual([["k1", "k2"]], r["backs"], r)
+        self.assertTrue(r["changed"] and r["native"] and not r["active"], r)
+
+    def test_the_bridge_asks_before_it_hands_an_operations_reply_over(self):
+        text = (ROOT / "extras" / "status" / "app" / "AppBridge.swift").read_text(encoding="utf-8")
+        self.assertRegex(text, r'verb"\] as\? String == "operations" && toasting && workActions\.takeRead\(\)')
+
     def test_a_tick_and_its_untick_before_sending_cancel(self):
         """C5."""
         r = self.run_scenario("tick_cancel")

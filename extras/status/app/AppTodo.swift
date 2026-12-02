@@ -1,0 +1,733 @@
+// The Todo tab, drawn by the app (0.89.0), and the tab row that chooses between it and the page's other tabs.
+// The facts come from the read helper's `todo` document (view_todo.tab), never from a second reader; ticks, dates and new lines go through the
+// one owner of what is in flight (AppActions.swift), so the page and this tab agree what a zone is busy with. The page keeps its own Todo
+// tab for an app that does not draw this one.
+// Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
+
+import AppKit
+import SwiftUI
+import WebKit
+
+// MARK: the rows
+
+struct TodoRow: Identifiable, Equatable {
+	var zone = "", file = "", key = "", section = "", text = ""
+	var label: String?, project = "", tname = "", unsure = false, note: String?
+	var when: String?, late = false, done = false, waiting = false, priority: String?, also = 0, source = ""
+	var id: String { zone + "\u{1}" + file + "\u{1}" + key }
+
+	// The name column, as Your work draws it (and status.py's todo_place): the thread in bold with the zone and project under it; a project
+	// and no thread, the project in bold and the zone alone under it; no place, nothing. An unsure line says `thread?`.
+	var place: (name: String, below: String, unsure: Bool) {
+		if unsure && (label ?? "").isEmpty { return ("thread?", "", true) }
+		if !tname.isEmpty { return (tname, project.isEmpty ? zone : zone + " / " + project, false) }
+		if !project.isEmpty { return (project, zone, false) }
+		let l = label ?? ""
+		return (l, l.isEmpty ? "" : zone, false)
+	}
+
+	// The key the page sorts A to Z by: the thread, then the action.
+	var alpha: String { ((label ?? "").isEmpty ? (unsure ? "\u{FFFF}" : "") : label!).lowercased() + "\u{1}" + text.lowercased() }
+}
+
+struct TodoGroup: Identifiable { var name: String; var rows: [TodoRow]; var id: String { name } }
+
+struct TodoZone: Identifiable {
+	var name: String, file: String?
+	var groups: [TodoGroup], done: [TodoRow]
+	var open = 0, late = 0, undated = 0
+	var id: String { name }
+}
+
+let todoSourcePattern = try! NSRegularExpression(pattern: #"\s+·\s+(\[[^\[\]]*\]\([^()\s]*\)|\[\[[^\[\]]*\]\])\s*$"#)
+let todoLinkPattern = try! NSRegularExpression(pattern: #"\[([^\]]*)\]\([^)]*\)"#)
+
+// A line's words as the tab shows them: a trailing source taken off (it goes to the meta line), links kept as their text.
+func todoSplit(_ raw: String) -> (text: String, source: String) {
+	var text = raw, source = ""
+	let ns = raw as NSString
+	if let m = todoSourcePattern.firstMatch(in: raw, range: NSRange(location: 0, length: ns.length)) {
+		let found = ns.substring(with: m.range(at: 1))
+		text = ns.substring(to: m.range.location)
+		if found.hasPrefix("[[") { source = String(found.dropFirst(2).dropLast(2)) }
+		else if let close = found.firstIndex(of: "]") { source = String(found[found.index(after: found.startIndex)..<close]) }
+	}
+	let t = text as NSString
+	text = todoLinkPattern.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: t.length), withTemplate: "$1")
+	return (text, source)
+}
+
+func todoRows(_ list: [[String: Any]], zone: String) -> [TodoRow] {
+	list.map { r in
+		let split = todoSplit(r["text"] as? String ?? "")
+		return TodoRow(zone: zone, file: r["file"] as? String ?? "", key: r["key"] as? String ?? "", section: r["section"] as? String ?? "",
+		               text: split.text, label: r["label"] as? String, project: r["project"] as? String ?? "", tname: r["tname"] as? String ?? "",
+		               unsure: r["unsure"] as? Bool == true, note: r["note"] as? String, when: r["when"] as? String,
+		               late: r["late"] as? Bool == true, done: r["done"] as? Bool == true, waiting: r["waiting"] as? Bool == true,
+		               priority: r["priority"] as? String, also: (r["also"] as? [Any])?.count ?? 0, source: split.source)
+	}
+}
+
+// The date chip's words, from the day the document counts from: `Due today`, `Chase tomorrow`, `Due Mon 9 Mar`; none says `＋ date`.
+func todoChip(_ row: TodoRow, today: String) -> String {
+	guard let when = row.when else { return row.waiting ? "＋ chase date" : "＋ date" }
+	let f = DateFormatter()
+	f.locale = Locale(identifier: "en_US_POSIX")
+	f.timeZone = TimeZone(identifier: "UTC")
+	f.dateFormat = "yyyy-MM-dd"
+	var rel = when
+	if let a = f.date(from: when), let t = f.date(from: today) {
+		let days = Int((a.timeIntervalSince(t) / 86400).rounded())
+		if days == 0 { rel = "today" } else if days == 1 { rel = "tomorrow" } else {
+			f.dateFormat = "EEE d MMM"
+			rel = f.string(from: a)
+		}
+	}
+	return (row.waiting ? "Chase " : "Due ") + rel
+}
+
+// MARK: the model
+
+final class TodoModel: ObservableObject {
+	@Published var zones: [TodoZone] = []
+	@Published var today = ""
+	@Published var zone = ""
+	@Published var filter = "all"            // all, late, nodate
+	@Published var sort = "alpha"            // alpha, date
+	@Published var threaded = false
+	@Published var selected: String?         // a row's id; follows the line when an edit changes its key
+	@Published var draft = ""                // the new line being typed: never touched by a document
+	@Published var target = "-"
+	@Published var due = "-"
+	@Published var overrides: [String: Bool] = [:]    // the box as clicked, until the note says so or the tick is refused
+	@Published var dating: Set<String> = []           // lines whose date was just set and wait for their new key
+	@Published var said = ""
+	@Published var busy: [String] = []
+	@Published var targets: [String: [String]] = [:]  // the threads and projects a new line can go to, as the page lists them
+	var fieldAppeared = 0                             // how often the draft field was made: a document must not make it again
+	var seenBack = 0, seenToast = 0
+	var seenEnds: [String] = []
+	var textX: [String: CGFloat] = [:]                // where each row's action text starts, as drawn (not published: a measure, not a state)
+	var opened: [[String: String]] = []               // what a click on a name asked to open (--drive records, and opens nothing)
+	var open: ((URL, String?) -> Void)?
+	var loaded = false
+
+	init() {
+		zone = defaults.string(forKey: "todo.zone") ?? ""
+		filter = ["all", "late", "nodate"].contains(defaults.string(forKey: "todo.filter") ?? "") ? defaults.string(forKey: "todo.filter")! : "all"
+		sort = defaults.string(forKey: "todo.sort") == "date" ? "date" : "alpha"
+		threaded = defaults.string(forKey: "todo.view") == "threaded"
+	}
+
+	var current: TodoZone? { zones.first { $0.name == zone } ?? zones.first }
+	var late: Int { current?.late ?? 0 }
+
+	func choose(zone z: String) { zone = z; defaults.set(z, forKey: "todo.zone") }
+	func set(filter f: String) { filter = f; defaults.set(f, forKey: "todo.filter") }
+	func set(sort s: String) { sort = s; defaults.set(s, forKey: "todo.sort") }
+	func set(threaded t: Bool) { threaded = t; defaults.set(t ? "threaded" : "flat", forKey: "todo.view") }
+
+	// A document from the helper: the lists change, and nothing the person is typing does.
+	func apply(_ doc: [String: Any]) {
+		today = doc["today"] as? String ?? today
+		var out: [TodoZone] = []
+		for z in doc["zones"] as? [[String: Any]] ?? [] {
+			let name = z["zone"] as? String ?? ""
+			var groups: [TodoGroup] = []
+			for g in z["groups"] as? [[String: Any]] ?? [] {
+				groups.append(TodoGroup(name: g["name"] as? String ?? "", rows: todoRows(g["rows"] as? [[String: Any]] ?? [], zone: name)))
+			}
+			out.append(TodoZone(name: name, file: z["file"] as? String, groups: groups, done: todoRows(z["done"] as? [[String: Any]] ?? [], zone: name),
+			                    open: z["open"] as? Int ?? 0, late: z["late"] as? Int ?? 0, undated: z["undated"] as? Int ?? 0))
+		}
+		zones = out
+		if !out.contains(where: { $0.name == zone }) { zone = out.first(where: { $0.name == "Work" })?.name ?? out.first?.name ?? "" }
+		let all = out.flatMap { $0.groups.flatMap { $0.rows } + $0.done }
+		// A box as clicked is kept while its tick is on its way, and let go once the note shows it, or nothing is in flight for it.
+		for (id, want) in overrides {
+			let row = all.first { $0.id == id }
+			if row == nil || row!.done == want || !inFlight(id) { overrides[id] = nil }
+		}
+		dating = dating.filter { id in all.contains { $0.id == id } && inFlight(id) }
+		if let s = selected, !all.contains(where: { $0.id == s }) { selected = nil }
+		loaded = true
+	}
+
+	func inFlight(_ id: String) -> Bool {
+		let parts = id.components(separatedBy: "\u{1}")
+		guard parts.count == 3 else { return false }
+		let zone = parts[0], key = parts[2]
+		if workActions.queue.contains(where: { let q = $0["q"] as? WorkJSON; return q?["zone"] as? String == zone && q?["key"] as? String == key }) { return true }
+		return workActions.entries.contains { e in
+			guard e["out"] == nil, let q = e["q"] as? WorkJSON, q["zone"] as? String == zone else { return false }
+			return (q["keys"] as? [String])?.contains(key) == true || q["key"] as? String == key
+		}
+	}
+
+	// The owner of what is in flight changed: a refused batch puts its boxes back, and what it said is shown.
+	func changed() {
+		for b in workActions.backs {
+			guard let n = b["n"] as? Int, n > seenBack else { continue }
+			seenBack = max(seenBack, n)
+			let z = b["z"] as? String ?? ""
+			for k in b["keys"] as? [String] ?? [] { overrides = overrides.filter { !($0.key.hasPrefix(z + "\u{1}") && $0.key.hasSuffix("\u{1}" + k)) } }
+		}
+		if workActions.toastCount > seenToast { seenToast = workActions.toastCount; said = workActions.toastText }
+		// A batch the record refused: its sentence, as the reply gave it, word for word (a wall's sentence is the rules' own).
+		for e in workActions.entries {
+			guard let op = e["op"] as? String, !seenEnds.contains(op), let out = e["out"] as? WorkJSON, out["ok"] as? Bool == false else { continue }
+			seenEnds.append(op)
+			seenEnds = Array(seenEnds.suffix(100))
+			said = out["say"] as? String ?? said
+		}
+		busy = Array(Set(workActions.entries.filter { $0["out"] == nil }.compactMap { ($0["q"] as? WorkJSON)?["zone"] as? String })).sorted()
+		objectWillChange.send()
+	}
+
+	// A reply to a request the app sent: a line whose date changed has a new key, and the selected line follows it.
+	func replied(_ request: WorkJSON, _ said: WorkJSON) {
+		guard let nk = said["new_key"] as? String, let zone = request["zone"] as? String, let key = request["key"] as? String, nk != key else { return }
+		let file = request["file"] as? String ?? ""
+		let old = zone + "\u{1}" + file + "\u{1}" + key, new = zone + "\u{1}" + file + "\u{1}" + nk
+		if selected == old { selected = new }
+		if dating.contains(old) { dating.remove(old); dating.insert(new) }
+	}
+
+	func shownDone(_ row: TodoRow) -> Bool { overrides[row.id] ?? row.done }
+
+	func tick(_ row: TodoRow) {
+		let d = !shownDone(row)
+		overrides[row.id] = d
+		workActions.tick(["v": d ? "todo-done" : "todo-undo", "z": row.zone, "f": row.file, "k": row.key], words: String(row.text.prefix(80)))
+	}
+
+	func setDate(_ row: TodoRow, _ iso: String) {
+		if let busy = workActions.running(row.zone) {
+			workActions.note("\(row.zone) is still busy: \(busy["say"] as? String ?? "")")
+			return workActions.publish()
+		}
+		dating.insert(row.id)
+		workActions.act(["verb": "todo-date", "zone": row.zone, "file": row.file, "key": row.key, "date": iso], say: "Dating it…", lines: nil)
+	}
+
+	func add() {
+		let text = draft.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }).joined(separator: " ")
+		guard !text.isEmpty, let z = current?.name else { return }
+		if workActions.running(z) != nil {
+			said = "\(z) is still busy. Add it when that is done."
+			return
+		}
+		workActions.act(["verb": "todo-add", "zone": z, "target": target, "date": due, "text": text], say: "Adding to \(z): \(text.prefix(60))…", lines: nil)
+		draft = ""
+		target = "-"
+		due = "-"
+	}
+
+	func openNote(_ row: TodoRow) {
+		guard let note = row.note, !note.isEmpty else { return }
+		let url = liveFileLink(note)
+		// A line that names its thread opens as the thread's row does: with its place, the folder of the note.
+		let named = !(row.label ?? "").isEmpty
+		let place = named ? workspace.appendingPathComponent(note).deletingLastPathComponent().standardizedFileURL.path : nil
+		opened.append(["open": url, "place": place ?? ""])
+		if !driving, let u = URL(string: url) { open?(u, place) }
+	}
+
+	// The rows a zone shows: the filter, the sort and the view as the page's Todo tab had them.
+	func shown(_ rows: [TodoRow]) -> [TodoRow] {
+		var out = rows.filter { filter == "late" ? $0.late : filter == "nodate" ? $0.when == nil : true }
+		if sort == "date" {
+			out.sort { a, b in
+				if a.when != b.when { guard let x = a.when else { return false }; guard let y = b.when else { return true }; return x < y }
+				return a.alpha < b.alpha
+			}
+		} else {
+			out.sort { $0.alpha < $1.alpha }
+		}
+		return out
+	}
+
+	// The Threaded view: a group for each project, its own lines first, then a group for each thread; a line with no place is under No thread.
+	func threads(_ z: TodoZone) -> (projects: [(name: String, own: [TodoRow], threads: [(name: String, rows: [TodoRow])])], loose: [TodoRow]) {
+		let rows = z.groups.flatMap { $0.rows }
+		var by: [String: [String: [TodoRow]]] = [:]
+		var loose: [TodoRow] = []
+		for r in rows {
+			if r.project.isEmpty { loose.append(r) } else { by[r.project, default: [:]][r.tname, default: []].append(r) }
+		}
+		let byName = { (a: String, b: String) in a.lowercased() < b.lowercased() }
+		let projects = by.keys.sorted(by: byName).map { p -> (name: String, own: [TodoRow], threads: [(name: String, rows: [TodoRow])]) in
+			let t = by[p] ?? [:]
+			return (p, shown(t[""] ?? []), t.keys.filter { !$0.isEmpty }.sorted(by: byName).map { ($0, shown(t[$0] ?? [])) })
+		}
+		return (projects, shown(loose))
+	}
+
+	func lines() -> [String] {
+		var out = ["todo:"]
+		out.append("  zone: " + zones.map { $0.name + ($0.name == (current?.name ?? "") ? "*" : "") + ($0.open > 0 ? " \($0.open)" : "") }.joined(separator: ", "))
+		out.append("  show: " + ["all", "late", "nodate"].map { $0 + ($0 == filter ? "*" : "") }.joined(separator: ", ")
+		           + " | view: " + (threaded ? "threaded*" : "flat*") + " | sort: " + sort + "*")
+		guard let z = current else { return out }
+		out.append("  summary: \(z.open) open, \(z.late) late, \(z.undated) without a date")
+		func row(_ r: TodoRow) -> String {
+			let p = r.place
+			var meta: [String] = []
+			if !r.source.isEmpty { meta.append("· " + r.source) }
+			if r.priority == "🔺" || r.priority == "⏫" { meta.append((r.priority == "🔺" ? "highest" : "high") + " priority") }
+			if r.also > 0 { meta.append("also in \(r.also) more") }
+			if r.file != "Todo.md" { meta.append("in the thread note") }
+			return "    row: [" + (shownDone(r) ? "x" : " ") + "] " + p.name + " | " + p.below + " | " + r.text + " | " + todoChip(r, today: today)
+				+ (meta.isEmpty ? "" : " | " + meta.joined(separator: "; "))
+		}
+		for g in z.groups {
+			out.append("  group: " + g.name + " (\(g.rows.count))")
+			for r in shown(g.rows) { out.append(row(r)) }
+		}
+		if !z.done.isEmpty {
+			out.append("  group: Done today (\(z.done.count))")
+			for r in shown(z.done) { out.append(row(r)) }
+		}
+		return out
+	}
+}
+
+// MARK: the tab row
+
+struct TabItem: Identifiable, Equatable {
+	var t: String, l: String, b = "", w = "", c = false
+	var id: String { t }
+}
+
+final class TabsModel: ObservableObject {
+	@Published var items: [TabItem] = []
+	@Published var selected = "overview"
+	@Published var todoLate = 0
+	var choose: ((String) -> Void)?
+}
+
+struct TabRowView: View {
+	@ObservedObject var tabs: TabsModel
+	var body: some View {
+		HStack(spacing: 2) {
+			ForEach(tabs.items) { item in
+				let badge = item.t == "todo" ? (tabs.todoLate > 0 ? String(tabs.todoLate) : "") : item.b
+				let crit = item.t == "todo" ? true : item.c
+				Button(action: { tabs.choose?(item.t) }) {
+					HStack(spacing: 6) {
+						Text(item.l).fontWeight(.semibold)
+						if !badge.isEmpty {
+							Text(badge).font(.caption.weight(.bold)).padding(.horizontal, 6)
+								.background(Capsule().fill(crit ? Color.red.opacity(0.15) : Color.orange.opacity(0.18)))
+								.foregroundColor(crit ? .red : .orange)
+								.accessibilityLabel(item.t == "todo" ? "\(badge) actions are late" : (item.w.isEmpty ? badge : item.w))
+						}
+					}
+					.foregroundColor(tabs.selected == item.t ? .primary : .secondary)
+					.padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 7)
+					.overlay(Rectangle().fill(tabs.selected == item.t ? Color.accentColor : Color.clear).frame(height: 2), alignment: .bottom)
+					.contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.accessibilityAddTraits(tabs.selected == item.t ? [.isSelected, .isButton] : .isButton)
+			}
+			Spacer()
+		}
+		.padding(.horizontal, 12)
+		.frame(height: 36)
+		.overlay(Divider(), alignment: .bottom)
+	}
+}
+
+// MARK: the tab
+
+// Tells where a view starts, when it first appears and whenever that changes (onChange has one form before macOS 14 and another from it).
+struct MeasureX: ViewModifier {
+	let x: CGFloat
+	let tell: (CGFloat) -> Void
+	func body(content: Content) -> some View {
+		if #available(macOS 14.0, *) {
+			content.onAppear { tell(x) }.onChange(of: x) { _, v in tell(v) }
+		} else {
+			content.onAppear { tell(x) }.onChange(of: x) { v in tell(v) }
+		}
+	}
+}
+
+struct TodoRowView: View {
+	@ObservedObject var m: TodoModel
+	let row: TodoRow
+	let showName: Bool
+	var tag = false          // the Threaded view: the section a line sits in (Inbox or Waiting on) says itself, as the page's tag does
+
+	var body: some View {
+		let p = row.place
+		let done = m.shownDone(row)
+		ViewThatFits(in: .horizontal) {
+			HStack(alignment: .top, spacing: 12) {
+				box(done)
+				if showName { name(p).frame(width: 190, alignment: .leading) }
+				words(done).frame(minWidth: 240, maxWidth: .infinity, alignment: .leading)
+				dateMenu(done)
+			}
+			HStack(alignment: .top, spacing: 12) {
+				box(done)
+				VStack(alignment: .leading, spacing: 4) {
+					if showName && !p.name.isEmpty { name(p) }
+					words(done)
+					dateMenu(done)
+				}
+				Spacer(minLength: 0)
+			}
+		}
+		.padding(.vertical, 8).padding(.horizontal, 8)
+		.background(RoundedRectangle(cornerRadius: 8).fill(m.selected == row.id ? Color.accentColor.opacity(0.14) : Color.clear))
+		.contentShape(Rectangle())
+		.onTapGesture { m.selected = row.id }
+		.opacity(m.dating.contains(row.id) ? 0.6 : 1)
+		.accessibilityElement(children: .contain)
+	}
+
+	func box(_ done: Bool) -> some View {
+		Button(action: { m.tick(row) }) {
+			Image(systemName: done ? "checkmark.square.fill" : "square").font(.system(size: 16)).foregroundColor(done ? .green : .secondary)
+		}
+		.buttonStyle(.plain)
+		.help(done ? "Reopen" : "Mark done")
+		.accessibilityLabel((done ? "Reopen: " : "Mark done: ") + String(row.text.prefix(80)))
+	}
+
+	@ViewBuilder func name(_ p: (name: String, below: String, unsure: Bool)) -> some View {
+		VStack(alignment: .leading, spacing: 1) {
+			if !p.name.isEmpty {
+				if row.note != nil && !p.unsure {
+					Button(action: { m.openNote(row) }) { Text(p.name).fontWeight(.semibold).foregroundColor(.accentColor).multilineTextAlignment(.leading) }
+						.buttonStyle(.plain)
+				} else {
+					Text(p.name).fontWeight(p.unsure ? .regular : .semibold).foregroundColor(p.unsure ? .secondary : .primary)
+				}
+			}
+			if !p.below.isEmpty { Text(p.below).font(.caption).foregroundColor(.secondary) }
+		}
+	}
+
+	func words(_ done: Bool) -> some View {
+		VStack(alignment: .leading, spacing: 3) {
+			Text(row.text).strikethrough(done).foregroundColor(done ? .secondary : .primary).fixedSize(horizontal: false, vertical: true)
+			let meta = metaLine
+			if !meta.isEmpty { Text(meta).font(.caption).foregroundColor(.secondary) }
+		}
+		.background(GeometryReader { g in
+			Color.clear.modifier(MeasureX(x: g.frame(in: .named("todotab")).minX) { m.textX[row.id] = $0 })
+		})
+	}
+
+	var metaLine: String {
+		var meta: [String] = []
+		if !row.source.isEmpty { meta.append("· " + row.source) }
+		if tag && row.file == "Todo.md" && !row.done && ["Inbox", "Waiting on"].contains(row.section) { meta.append(row.section) }
+		if row.priority == "🔺" || row.priority == "⏫" { meta.append((row.priority == "🔺" ? "highest" : "high") + " priority") }
+		if row.also > 0 { meta.append("also in \(row.also) more") }
+		if row.file != "Todo.md" { meta.append("in the thread note") }
+		return meta.joined(separator: "   ")
+	}
+
+	func dateMenu(_ done: Bool) -> some View {
+		let chip = todoChip(row, today: m.today)
+		return Menu {
+			ForEach(todoDateChoices(today: m.today), id: \.1) { choice in
+				Button(choice.0 + "  " + choice.2) { m.setDate(row, choice.1) }
+			}
+			if row.when != nil { Divider(); Button("Clear the date") { m.setDate(row, "-") } }
+		} label: {
+			Text(chip).font(.caption).foregroundColor(row.late ? .red : (row.when == nil ? .secondary : .primary))
+				.padding(.horizontal, 9).padding(.vertical, 3)
+				.overlay(RoundedRectangle(cornerRadius: 7).stroke(row.late ? Color.red.opacity(0.5) : Color.secondary.opacity(0.4),
+				                                                  style: StrokeStyle(lineWidth: 1, dash: row.when == nil ? [3] : [])))
+		}
+		.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+		.opacity(done ? 0 : 1).disabled(done)
+	}
+}
+
+// The dates a menu offers, worked out from the day the document counts from: label, ISO date, how it reads.
+func todoDateChoices(today: String) -> [(String, String, String)] {
+	let f = DateFormatter()
+	f.locale = Locale(identifier: "en_US_POSIX")
+	f.timeZone = TimeZone(identifier: "UTC")
+	f.dateFormat = "yyyy-MM-dd"
+	guard let t = f.date(from: today) else { return [] }
+	let cal = Calendar(identifier: .gregorian)
+	func at(_ n: Int) -> Date { t.addingTimeInterval(Double(n) * 86400) }
+	func weekday(_ d: Date) -> Int { var c = cal; c.timeZone = TimeZone(identifier: "UTC")!; return c.component(.weekday, from: d) - 1 }
+	func next(_ w: Int) -> Date { let k = (w - weekday(t) + 7) % 7; return at(k == 0 ? 7 : k) }
+	let raw: [(String, Date)] = [("Today", at(0)), ("Tomorrow", at(1)), (weekday(t) == 5 ? "Next Friday" : "Friday", next(5)), ("Next Monday", next(1)),
+	                             ("In a week", at(7)), ("In two weeks", at(14))]
+	var seen: Set<String> = []
+	var out: [(String, String, String)] = []
+	for (label, d) in raw {
+		f.dateFormat = "yyyy-MM-dd"
+		let iso = f.string(from: d)
+		if seen.contains(iso) { continue }
+		seen.insert(iso)
+		f.dateFormat = "EEE d MMM"
+		out.append((label, iso, f.string(from: d)))
+	}
+	return out
+}
+
+struct TodoTabView: View {
+	@ObservedObject var m: TodoModel
+	var body: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			bar
+			Divider()
+			if !m.said.isEmpty {
+				Text(m.said).font(.callout).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange.opacity(0.12))
+					.accessibilityLabel(m.said)
+			}
+			if m.loaded, m.zones.isEmpty {
+				Text("No actions yet.").foregroundColor(.secondary).padding(20)
+			}
+			ScrollView {
+				VStack(alignment: .leading, spacing: 12) {
+					if let z = m.current {
+						summary(z)
+						addLine(z)
+						if m.threaded {
+							let t = m.threads(z)
+							ForEach(t.projects, id: \.name) { p in
+								VStack(alignment: .leading, spacing: 8) {
+									group(p.name, p.own, empty: "", tag: true, count: p.own.count + p.threads.reduce(0) { $0 + $1.rows.count })
+									ForEach(p.threads, id: \.name) { th in group(th.name, th.rows, empty: "", tag: true) }.padding(.leading, 16)
+								}
+							}
+							if !t.loose.isEmpty { group("No thread", t.loose, empty: "", tag: true) }
+						} else {
+							ForEach(z.groups) { g in group(g.name, m.shown(g.rows), empty: g.name == "Inbox" ? "Inbox clear." : "") }
+						}
+						if !z.done.isEmpty { group("Done today", m.shown(z.done), empty: "") }
+					}
+				}
+				.padding(16)
+				.coordinateSpace(name: "todotab")
+			}
+		}
+	}
+
+	var zonePicker: some View {
+		Group {
+			if m.zones.count > 1 {
+				Picker("Zone", selection: Binding(get: { m.current?.name ?? "" }, set: { m.choose(zone: $0) })) {
+					ForEach(m.zones) { z in Text(z.name + (z.open > 0 ? " \(z.open)" : "")).tag(z.name) }
+				}.pickerStyle(.segmented).fixedSize()
+			}
+		}
+	}
+	var showPicker: some View {
+		Picker("Show", selection: Binding(get: { m.filter }, set: { m.set(filter: $0) })) {
+			Text("All").tag("all"); Text("Late").tag("late"); Text("No date").tag("nodate")
+		}.pickerStyle(.segmented).fixedSize()
+	}
+	var viewPicker: some View {
+		Picker("View", selection: Binding(get: { m.threaded }, set: { m.set(threaded: $0) })) {
+			Text("Flat").tag(false); Text("Threaded").tag(true)
+		}.pickerStyle(.segmented).fixedSize()
+	}
+	var sortPicker: some View {
+		Picker("Sort", selection: Binding(get: { m.sort }, set: { m.set(sort: $0) })) {
+			Text("A–Z").tag("alpha"); Text("Due date").tag("date")
+		}.pickerStyle(.segmented).fixedSize()
+	}
+
+	// One row where the window has the room, two rows at the window's least width, and a sideways scroll below that.
+	var bar: some View {
+		ViewThatFits(in: .horizontal) {
+			HStack(spacing: 14) { zonePicker; showPicker; viewPicker; sortPicker; Spacer() }
+			VStack(alignment: .leading, spacing: 8) {
+				HStack(spacing: 14) { zonePicker; showPicker; Spacer() }
+				HStack(spacing: 14) { viewPicker; sortPicker; Spacer() }
+			}
+			ScrollView(.horizontal, showsIndicators: false) {
+				HStack(spacing: 14) { zonePicker; showPicker; viewPicker; sortPicker }
+			}
+		}
+		.labelsHidden().padding(.horizontal, 16).padding(.vertical, 8)
+	}
+
+	func summary(_ z: TodoZone) -> some View {
+		HStack(spacing: 4) {
+			Text("\(z.open)").fontWeight(.bold); Text("open ·")
+			Text("\(z.late)").fontWeight(.bold).foregroundColor(z.late > 0 ? .red : .primary)
+			Text("late ·").foregroundColor(z.late > 0 ? .red : .primary)
+			Text("\(z.undated)").fontWeight(.bold); Text("without a date")
+			if !m.busy.isEmpty, m.busy.contains(z.name) { Text("· working…").foregroundColor(.secondary) }
+		}
+		.font(.callout).foregroundColor(.secondary)
+	}
+
+	// The new line, typed in place: a document that changes the list never touches this field.
+	func addLine(_ z: TodoZone) -> some View {
+		HStack(spacing: 8) {
+			TextField("Add an action to \(z.name)", text: $m.draft, onCommit: { m.add() })
+				.textFieldStyle(.roundedBorder).onAppear { m.fieldAppeared += 1 }
+			Picker("Thread", selection: $m.target) {
+				Text("No thread").tag("-")
+				ForEach(m.targets[z.name] ?? [], id: \.self) { Text($0.replacingOccurrences(of: "/", with: " / ")).tag($0) }
+			}.frame(width: 190)
+			Picker("Date", selection: $m.due) {
+				Text("No date").tag("-")
+				ForEach(todoDateChoices(today: m.today).prefix(3), id: \.1) { Text($0.0).tag($0.1) }
+			}.frame(width: 130)
+			Button("Add") { m.add() }.disabled(m.draft.trimmingCharacters(in: .whitespaces).isEmpty || z.file == nil)
+		}
+		.labelsHidden()
+	}
+
+	func group(_ name: String, _ rows: [TodoRow], empty: String, tag: Bool = false, count: Int? = nil) -> some View {
+		VStack(alignment: .leading, spacing: 0) {
+			HStack {
+				Text(name).font(.headline); Text("\(count ?? rows.count)").foregroundColor(.secondary).font(.caption)
+				if rows.contains(where: { $0.late }) { Text("\(rows.filter { $0.late }.count) late").font(.caption.weight(.semibold)).foregroundColor(.red) }
+				Spacer()
+			}.padding(.bottom, 6)
+			if rows.isEmpty, !empty.isEmpty { Text(empty).font(.caption).foregroundColor(.secondary).padding(.vertical, 6) }
+			ForEach(rows) { r in
+				TodoRowView(m: m, row: r, showName: !tag, tag: tag)
+				Divider()
+			}
+		}
+		.padding(12)
+		.background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
+		.overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.25)))
+	}
+}
+
+// MARK: in the window
+
+final class NativeTodo {
+	weak var app: StatusApp?
+	let tabs = TabsModel(), todo = TodoModel()
+	var bar: NSHostingView<TabRowView>!
+	var pane: NSHostingView<TodoTabView>!
+	var barHeight: NSLayoutConstraint!
+	var enabled = false             // the app draws the tab row and Todo: only once the page has said it has a tab row and the helper has sent its document
+	var tabsHeard = false           // this page has said which tabs it has
+	var haveDocument = false
+	var forcedOff = false           // the drive's switch: an app that does not draw this tab, as a test has it
+	var outbox = false              // the page keeps what this machine's outbox holds (a roaming or server machine): its Todo tab stays the page's
+
+	init(app: StatusApp) {
+		self.app = app
+		bar = NSHostingView(rootView: TabRowView(tabs: tabs))
+		pane = NSHostingView(rootView: TodoTabView(m: todo))
+		pane.isHidden = true
+		tabs.choose = { [weak self] name in self?.choose(name) }
+		todo.open = { [weak app] url, place in app?.follow(url, place: place) }
+		workActions.onChange = { [weak self] in self?.todo.changed(); self?.tabs.todoLate = self?.todo.late ?? 0 }
+	}
+
+	// The window's content: the tab row over the page's web view and the Todo tab, which share the room under it.
+	func content(web: WKWebView) -> NSView {
+		let root = NSView()
+		for v in [bar!, web, pane!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+		barHeight = bar.heightAnchor.constraint(equalToConstant: 0)
+		NSLayoutConstraint.activate([
+			bar.topAnchor.constraint(equalTo: root.topAnchor), bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			bar.trailingAnchor.constraint(equalTo: root.trailingAnchor), barHeight,
+			web.topAnchor.constraint(equalTo: bar.bottomAnchor), web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			web.trailingAnchor.constraint(equalTo: root.trailingAnchor), web.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+			pane.topAnchor.constraint(equalTo: bar.bottomAnchor), pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
+		// The window's least width is measured on the page (WIDTH_LEAST): the hosting views ask for none of their own.
+		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = [] }
+		bar.isHidden = true
+		return root
+	}
+
+	// The tabs the page has, as its own row says them.
+	func pageTabs(_ body: [String: Any]) {
+		tabs.items = (body["tabs"] as? [[String: Any]] ?? []).prefix(12).compactMap { t in
+			guard let id = t["t"] as? String, !id.isEmpty else { return nil }
+			return TabItem(t: id, l: t["l"] as? String ?? id, b: t["b"] as? String ?? "", w: t["w"] as? String ?? "", c: t["c"] as? Bool == true)
+		}
+		var targets: [String: [String]] = [:]
+		for (zone, list) in body["add"] as? [String: Any] ?? [:] { targets[zone] = (list as? [String])?.prefix(400).map { $0 } ?? [] }
+		todo.targets = targets
+		outbox = body["outbox"] as? Bool == true
+		tabsHeard = true
+		if enabled && outbox { disable() }
+		maybeEnable()
+	}
+
+	// A page is loading: it must say its tabs again. One that does not (a page of before this release) leaves the app drawing nothing of its own.
+	func pageLoading() {
+		tabsHeard = false
+		guard enabled else { return }
+		DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+			if let me = self, me.enabled, !me.tabsHeard { me.disable() }
+		}
+	}
+
+	// The helper's `todo` document.
+	func document(_ doc: [String: Any]) {
+		todo.apply(doc)
+		tabs.todoLate = todo.late
+		haveDocument = true
+		maybeEnable()
+	}
+
+	func maybeEnable() {
+		guard !enabled, !forcedOff, haveDocument, tabsHeard, !outbox, tabs.items.contains(where: { $0.t == "todo" }) else { return }
+		enable()
+	}
+
+	func enable() {
+		enabled = true
+		bar.isHidden = false
+		barHeight.constant = 36
+		workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add"], ticks: ["todo-done", "todo-undo"])
+		app?.web.evaluateJavaScript("window.GarrickNative&&GarrickNative(true)")
+		app?.pushAppState()
+	}
+
+	// An app that draws this tab no more (a test switch, or a rebuilt app with the page's own): the page's Todo tab and row are back.
+	func disable() {
+		enabled = false
+		bar.isHidden = true
+		pane.isHidden = true
+		app?.web.isHidden = false
+		barHeight.constant = 0
+		workActions.native = false
+		app?.web.evaluateJavaScript("window.GarrickNative&&GarrickNative(false)")
+		app?.pushAppState()
+	}
+
+	// The page says which tab it shows, and the app's row follows it.
+	func pageTab(_ name: String) {
+		tabs.selected = name
+		show(name)
+	}
+
+	func show(_ name: String) {
+		let native = enabled && name == "todo"
+		pane.isHidden = !native
+		app?.web.isHidden = native
+	}
+
+	// A tab chosen in the app's row: the page is told, which keeps the saved tab as it did, and it says it back.
+	func choose(_ name: String) {
+		tabs.selected = name
+		show(name)
+		let quoted = (try? String(data: JSONSerialization.data(withJSONObject: [name]), encoding: .utf8)) ?? "[\"overview\"]"
+		app?.web.evaluateJavaScript("(function(a){window.StatusTab&&StatusTab(a[0])})(\(quoted))")
+	}
+
+	func state() -> [String: Any] {
+		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "badge": tabs.todoLate, "zone": todo.current?.name ?? "",
+		 "draft": todo.draft, "field": todo.fieldAppeared, "selectedRow": todo.selected ?? NSNull(), "said": todo.said, "busy": todo.busy,
+		 "paneShown": !pane.isHidden, "webShown": !(app?.web.isHidden ?? false), "opened": todo.opened,
+		 "overrides": todo.overrides.mapValues { $0 as Any }, "native": workActions.native,
+		 "queued": workActions.queue.count, "textX": Array(Set(todo.textX.values.map { Int($0.rounded()) })).sorted(), "textRows": todo.textX.count, "ids": todo.zones.flatMap { $0.groups.flatMap { $0.rows } + $0.done }.map { $0.id }]
+	}
+}

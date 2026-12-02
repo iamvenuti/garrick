@@ -145,6 +145,35 @@ extension StatusApp {
 			pushAppState()
 			reload(force: true)
 			driveSay(["id": id, "ok": true])
+		case "todo":
+			// What the app's own Todo tab and tab row hold (AppTodo.swift), for the cases to read; with `rows`, its lines as text.
+			var said = nativeTodo?.state() ?? ["enabled": false]
+			said["id"] = id
+			if command["rows"] as? Bool == true { said["rows"] = nativeTodo?.todo.lines() ?? [] }
+			if command["doc"] as? Bool == true { said["doc"] = helper.docs["todo"] ?? NSNull() }
+			driveSay(said)
+		case "todofeed":
+			// A `todo` document as the helper would send it, for the case of a session that edits Todo.md while a line is typed.
+			if let doc = command["doc"] as? [String: Any] { nativeTodo?.document(doc) }
+			driveSay(["id": id, "ok": true])
+		case "todoact":
+			// What a person does in the tab: tick, date, add, type, open a name, select a line, or choose a tab. `row` is the line's id.
+			guard let n = nativeTodo else { return driveSay(["id": id, "error": "no tab"]) }
+			let rows = n.todo.zones.flatMap { $0.groups.flatMap { $0.rows } + $0.done }
+			let row = rows.first { $0.id == (command["row"] as? String ?? "") } ?? rows.first { $0.key == (command["key"] as? String ?? "\u{0}") }
+			switch command["do"] as? String ?? "" {
+			case "tick": if let row { n.todo.tick(row) }
+			case "date": if let row { n.todo.setDate(row, command["date"] as? String ?? "-") }
+			case "open": if let row { n.todo.openNote(row) }
+			case "select": n.todo.selected = row?.id
+			case "type": n.todo.draft = command["text"] as? String ?? ""
+			case "add": n.todo.add()
+			case "tab": n.choose(command["tab"] as? String ?? "overview")
+			case "zone": n.todo.choose(zone: command["zone"] as? String ?? "")
+			case "off": n.forcedOff = true; n.disable()
+			default: return driveSay(["id": id, "error": "unknown action"])
+			}
+			driveSay(["id": id, "ok": true, "row": row?.id ?? NSNull()])
 		default:
 			driveSay(["id": id, "error": "unknown command \(op)"])
 		}

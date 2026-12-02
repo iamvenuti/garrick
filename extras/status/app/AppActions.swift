@@ -19,6 +19,11 @@ final class AppActions {
 	weak var app: StatusApp?
 	// A page has said it reads the snapshot. Off again whenever a page loads, until that page says so.
 	var active = false
+	// The app's own Todo tab draws from this owner and acts through it (0.89.0, AppTodo.swift): the owner then runs whether a page has said
+	// hello or not, with the page's default numbers, and each change is also handed to `onChange`. A page that loads does not stop it.
+	var native = false
+	var onChange: (() -> Void)?
+	var live: Bool { active || native }
 	// Test switch, for --drive only: the page is not told this app owns what is in flight, as an older app does not.
 	var withheld = false
 
@@ -93,8 +98,19 @@ final class AppActions {
 		ensureTimer()
 	}
 
+	// The app's Todo tab is drawn: this owner runs for it, with the verbs the page names and the page's numbers as they are.
+	func startNative(zoned names: [String], ticks tickVerbs: [String]) {
+		native = true
+		zoned = Array(names.prefix(maxZonedVerbs))
+		ticks = Array(tickVerbs.prefix(maxTickVerbs))
+		if durable == nil { poll(first: true) }
+		publish()
+		ensureTimer()
+	}
+
 	// A page is loading: it has not said yet that it reads the snapshot.
-	func pageLoading() { active = false; timer?.invalidate(); timer = nil }
+	// A read still out belongs to the page before: the count starts again with the new page.
+	func pageLoading() { active = false; readsOutstanding = 0; if !native { timer?.invalidate(); timer = nil } }
 
 	// MARK: actions
 
@@ -292,11 +308,22 @@ final class AppActions {
 
 	// Ask for the open set on load, and every POLL seconds while an entry is running; only Python reads the file.
 	func poll(first: Bool) {
-		guard active, durable != false else { return }
+		guard live, durable != false else { return }
 		let t = now
 		if !first && (t - asked < pollSeconds * 1000 - 200 || !entries.contains(where: { $0["out"] == nil })) { return }
+		if readsOutstanding >= 3 { return }
 		asked = t
+		readsOutstanding += 1
 		send(["verb": "operations"])
+	}
+
+	// A reply to a request named operations is the record's answer only while a read the app sent is waiting for one.
+	var readsOutstanding = 0
+
+	func takeRead() -> Bool {
+		if readsOutstanding <= 0 { return false }
+		readsOutstanding -= 1
+		return true
 	}
 
 	// The reply to that read, which never reaches the page.
@@ -382,7 +409,7 @@ final class AppActions {
 	// entry already settled or given up finds none, and is handed on as the page's other scripts always had it.
 	func replied(_ q: WorkJSON, _ out: WorkJSON) -> Reply {
 		var flags = Reply()
-		guard active, isZoned(q), let verb = q["verb"] as? String, let zone = q["zone"] as? String else { return flags }
+		guard live, isZoned(q), let verb = q["verb"] as? String, let zone = q["zone"] as? String else { return flags }
 		let qop = q["op"] as? String ?? ""
 		// An entry is found by its id, its verb and its zone. A request with no id (one the app itself sent for a menu) finds the
 		// running entry of its zone; a request with an id that no running entry holds finds none, so a late or repeated reply
@@ -471,8 +498,10 @@ final class AppActions {
 	}
 
 	func publish() {
-		guard active, let app else { return }
+		guard live, let app else { return }
 		generation += 1
+		onChange?()
+		guard active else { return }
 		let state = snapshot()
 		// A value JSON cannot carry would raise, not throw: it is checked first, and the snapshot is skipped.
 		guard JSONSerialization.isValidJSONObject(state), let data = try? JSONSerialization.data(withJSONObject: state),
@@ -482,7 +511,7 @@ final class AppActions {
 
 	// A timer runs only while something is in flight, queued or about to fade, as the page's own did.
 	func ensureTimer() {
-		let on = active && (entries.contains { $0["out"] == nil || (($0["fade"] as? Double) ?? 0) > 0 } || !queue.isEmpty)
+		let on = live && (entries.contains { $0["out"] == nil || (($0["fade"] as? Double) ?? 0) > 0 } || !queue.isEmpty)
 		if on && timer == nil {
 			timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tickClock() }
 		} else if !on, let t = timer {

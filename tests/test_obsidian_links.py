@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
 from pathlib import Path
 from unittest import mock
 
@@ -24,6 +25,7 @@ sys.dont_write_bytecode = True
 from fixtures import GIT_ENV, HAVE_GIT, build_workspace, git, meeting_page, project_hub, write  # noqa: E402
 
 import check  # noqa: E402  (fixtures puts the tools folder on sys.path)
+import garrick_lib  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 TOOLS = REPO / "template" / "System" / "tools"
@@ -519,6 +521,21 @@ class TestTheFormsOfALink(unittest.TestCase):
         for n in (2, 3, 4, 5, 6, 7):
             self.assertIsNone(nurture.obsidian_line(scalar, n), n)
         self.assertEqual("Body %s" % U, nurture.obsidian_line(scalar, 9))
+
+    def test_a_lone_carriage_return_in_the_frontmatter_hides_nothing_from_the_rewrite(self):
+        U = self.URI
+        forms = {
+            "after the opening": "---\rrecording: %s\nzone: Work\n---\n\nBody %s\n" % (U, U),
+            "after the closing": "---\nrecording: %s\nzone: Work\n---\rBody %s\n" % (U, U),
+            "before the closing": "---\nrecording: %s\nzone: Work\r---\n\nBody %s\n" % (U, U),
+            "control": "---\nrecording: %s\nzone: Work\n---\n\nBody %s\n" % (U, U),
+        }
+        for name, text in forms.items():
+            self.assertIsNotNone(garrick_lib._frontmatter_body(text), name)
+            for n, line in enumerate(text.split("\n"), 1):
+                if line.startswith("recording:") or line.startswith("---\rrecording:"):
+                    self.assertIsNone(nurture.obsidian_line(text, n), (name, n))
+        self.assertEqual("Body %s" % U, nurture.obsidian_line(forms["control"], 6))
 
     def test_a_line_in_a_code_block_made_by_indent_is_not_a_line_to_rewrite(self):
         text = "Para\n\n    code %s\n\n- item\n    - [a](%s)\n" % (self.URI, self.URI)

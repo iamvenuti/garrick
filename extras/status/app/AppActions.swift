@@ -90,6 +90,7 @@ final class AppActions {
 		}
 		zoned = names("zoned", maxZonedVerbs, zoned)
 		ticks = names("ticks", maxTickVerbs, ticks)
+		if native { addNativeVerbs() }     // the tab's own verbs stay, whatever the page names
 		active = true
 		durable = nil                      // a page that loads asks the record again
 		hovered = ""
@@ -101,11 +102,19 @@ final class AppActions {
 	// The app's Todo tab is drawn: this owner runs for it, with the verbs the page names and the page's numbers as they are.
 	func startNative(zoned names: [String], ticks tickVerbs: [String]) {
 		native = true
-		zoned = Array(names.prefix(maxZonedVerbs))
-		ticks = Array(tickVerbs.prefix(maxTickVerbs))
+		nativeZoned = names
+		nativeTicks = tickVerbs
+		addNativeVerbs()
 		if durable == nil { poll(first: true) }
 		publish()
 		ensureTimer()
+	}
+
+	// The tab's verbs are added to the ones the page named, never put in their place: the page's own verbs keep holding their zone.
+	var nativeZoned: [String] = [], nativeTicks: [String] = []
+	func addNativeVerbs() {
+		zoned = Array((zoned + nativeZoned.filter { !zoned.contains($0) }).prefix(maxZonedVerbs))
+		ticks = Array((ticks + nativeTicks.filter { !ticks.contains($0) }).prefix(maxTickVerbs))
 	}
 
 	// A page is loading: it has not said yet that it reads the snapshot.

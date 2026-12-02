@@ -139,6 +139,12 @@ class TestAppActions(unittest.TestCase):
         self.assertEqual([["k1", "k2"]], r["backs"], r)
         self.assertTrue(r["changed"] and r["native"] and not r["active"], r)
 
+    def test_the_apps_tab_starting_after_hello_keeps_the_pages_verbs_zoned(self):
+        """X2: the tab adds its four verbs to the ones the page named, and a later hello that names none keeps the four."""
+        r = self.run_scenario("native_keeps_the_pages_verbs")
+        self.assertEqual(1, r["parksSentAtOnce"], r)                          # the second park waits for the first: the zone is still held
+        self.assertTrue(r["tabVerbsKept"], r)
+
     def test_the_bridge_asks_before_it_hands_an_operations_reply_over(self):
         text = (ROOT / "extras" / "status" / "app" / "AppBridge.swift").read_text(encoding="utf-8")
         self.assertRegex(text, r'verb"\] as\? String == "operations" && toasting && workActions\.takeRead\(\)')

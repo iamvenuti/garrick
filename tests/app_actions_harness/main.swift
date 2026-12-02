@@ -150,6 +150,19 @@ case "read_leak":
 		counts.append(app.sent.filter { $0["verb"] as? String == "operations" }.count - before)
 	}
 	say(["reads": counts, "waiting": workActions.readsOutstanding])
+case "native_keeps_the_pages_verbs":
+	// The page has said hello and a park holds its zone; then the app's Todo tab starts. The page's verbs still hold their zone, and a
+	// hello that names none does not take the tab's own four away.
+	hello()
+	act("Z", A, verb: "park")
+	reply("Z", A, ok: true, verb: "park")
+	workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add"], ticks: ["todo-done", "todo-undo"])
+	let before = app.sent.filter { ($0["verb"] as? String) != "operations" }.count
+	act("Z", B, verb: "park")
+	act("Z", X, verb: "park")
+	let parks = app.sent.filter { ($0["verb"] as? String) == "park" }.count - 1       // the first park was before
+	hello(["zoned": [String]()])
+	say(["zonedAfter": workActions.zoned, "parksSentAtOnce": parks, "before": before, "tabVerbsKept": ["todo-done", "todo-undo", "todo-date", "todo-add"].allSatisfy { workActions.zoned.contains($0) }])
 case "native_ticks":
 	// The app's own Todo tab runs the owner with no page: ticks batch for one zone, file and verb, a tick and its untick cancel,
 	// a page that loads does not stop it, and a refused batch puts its boxes back and tells the tab.

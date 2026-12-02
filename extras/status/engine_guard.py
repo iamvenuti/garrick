@@ -160,6 +160,13 @@ def decide(event: dict, ws: str, zone: str, only=None):
         if any((p.casefold() if blind else p) not in keep and not any((p.casefold() if blind else p).startswith(k) for k in folders)
                for p in targets(event)):
             return _deny("Refused: this is one bounded change, and a write goes only in the file or files it names.")
+    if only is not None:
+        for path in targets(event):
+            try:
+                if os.stat(path).st_nlink > 1:              # a second name could be a file in another zone: judged as it is written
+                    return _deny("Refused: that file has a second name on this disk, so a write to it could reach another folder.")
+            except OSError:
+                pass
     if not bad:
         return None
     reason = ("Refused: this exchange is bound to the %s zone. A write goes in that zone, a wiki's wiki/ folder or the "

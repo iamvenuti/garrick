@@ -148,8 +148,9 @@ final class TodoModel: ObservableObject {
 			let row = all.first { $0.id == id }
 			if row == nil || row!.done == want || !inFlight(id) { overrides[id] = nil }
 		}
-		dating = dating.filter { id in all.contains { $0.id == id } && inFlight(id) }
-		if let s = selected, !all.contains(where: { $0.id == s }) { selected = nil }
+		// A line being dated is kept while its action is in flight, even when the document already shows the new key: the reply moves it.
+		dating = dating.filter { inFlight($0) }
+		if let s = selected, !all.contains(where: { $0.id == s }), !dating.contains(s) { selected = nil }
 		loaded = true
 	}
 
@@ -223,12 +224,19 @@ final class TodoModel: ObservableObject {
 		due = "-"
 	}
 
+	// The workspace-relative note is `Zones/<zone>/<project>/<project>.md`, `System/<project>/<project>.md` or a thread's own note.
+	func noteHasPlace(_ note: String) -> Bool {
+		let p = note.split(separator: "/").map(String.init)
+		guard let last = p.last, last.hasSuffix(".md"), p.count >= 3, String(last.dropLast(3)) == p[p.count - 2], ["Zones", "System"].contains(p[0]) else { return false }
+		return (p[0] == "Zones" && p.count == 4) || (p[0] == "System" && p.count == 3) || (p.count >= 5 && p[p.count - 3] == "Threads")
+	}
+
 	func openNote(_ row: TodoRow) {
 		guard let note = row.note, !note.isEmpty else { return }
 		let url = liveFileLink(note)
 		// A line that names its thread opens as the thread's row does: with its place, the folder of the note.
-		let named = !(row.label ?? "").isEmpty
-		let place = named ? workspace.appendingPathComponent(note).deletingLastPathComponent().standardizedFileURL.path : nil
+		// The page gives a place only to a hub note, a System project note or a thread's own note (Links.place): any other note opens as a file.
+		let place = (!(row.label ?? "").isEmpty && noteHasPlace(note)) ? workspace.appendingPathComponent(note).deletingLastPathComponent().standardizedFileURL.path : nil
 		opened.append(["open": url, "place": place ?? ""])
 		if !driving, let u = URL(string: url) { open?(u, place) }
 	}
@@ -667,6 +675,16 @@ final class NativeTodo {
 		DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
 			if let me = self, me.enabled, !me.tabsHeard { me.disable() }
 		}
+	}
+
+	// The helper is gone (a fatal error, or not running for a few seconds): its list is old, so the page's own Todo tab and row come back,
+	// and the app's list is dropped. The next `todo` document draws the app's tab again.
+	func helperGone() {
+		haveDocument = false
+		todo.zones = []
+		todo.selected = nil
+		todo.overrides = [:]
+		if enabled { disable() }
 	}
 
 	// The helper's `todo` document.

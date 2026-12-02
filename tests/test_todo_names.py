@@ -26,6 +26,18 @@ TOOLS = Path(__file__).resolve().parent.parent / "tools"
 LONG = "A thread with a rather long name"
 
 
+def need_browser(case):
+    """A headless shell for the look checks. With GARRICK_GATE=1 (the page gate's run) a missing one fails: the facts are not left unheld."""
+    sys.path.insert(0, str(TOOLS))
+    import render
+    try:
+        render.find_browser()
+    except render.NoBrowser:
+        if os.environ.get("GARRICK_GATE") == "1":
+            case.fail("no headless shell: the look checks of the Todo tab cannot run, and GARRICK_GATE=1 does not let them skip")
+        case.skipTest("no headless shell")
+
+
 class Fixture(StatusCase):
     def setUp(self):
         super().setUp()
@@ -122,9 +134,9 @@ class TestTheFactsOfTheOldRows(Fixture):
             classes = re.match(r'([^"]*)"', chunk).group(1).replace("named", "").split()
             date = re.search(r'class="tdate[^"]*"[^>]*>(.*?)</', chunk, re.S)
             text = re.search(r'<div class="ttext">(.*?)</div>', chunk, re.S)
-            body = re.sub(r"<[^>]+>", "", text.group(1)) if text else ""
+            inner = re.sub(r'<(a|span) class="thr[^"]*"[^>]*>.*?</\1>', "", text.group(1), flags=re.S) if text else ""   # the thread's name, wherever it stands
+            body = re.sub(r"<[^>]+>", "", inner)
             body = re.sub(r"\s*·\s*.*$", "", body)                  # the source, wherever it stands
-            body = re.sub(r"^[^:]*:\s*", "", body) if re.match(r"^[^:]{1,60}:\s", body) and "thr" in chunk[:chunk.find("ttext") if "ttext" in chunk else 0] + "thr" else body
             out.append((tuple(sorted(attrs.items())), tuple(sorted(c for c in classes if c)), re.sub(r"<[^>]+>", "", date.group(1)) if date else "", body.strip()))
         return out
 
@@ -139,6 +151,8 @@ class TestTheFactsOfTheOldRows(Fixture):
         self.assertEqual([x[0] for x in b], [x[0] for x in a], "the lines, their keys and their order")
         self.assertEqual([x[1] for x in b], [x[1] for x in a], "late, undated, done and pending")
         self.assertEqual([x[2] for x in b], [x[2] for x in a], "the date chips")
+        self.assertEqual([x[3] for x in b], [x[3] for x in a], "the action text of every line")
+        self.assertGreaterEqual(len([x for x in a if x[3]]), 7)                  # the text was found, not an empty string on both sides
 
     def test_a_solo_page_has_no_outbox_element_in_the_tab_and_the_rows_never_scroll_sideways(self):
         _, tab = self.tab()
@@ -154,10 +168,7 @@ class TestTodoNamesLayout(Fixture):
         sys.path.insert(0, str(TOOLS))
         import first_paint
         import render
-        try:
-            render.find_browser()
-        except render.NoBrowser:
-            self.skipTest("no headless shell")
+        need_browser(self)
         page = Path(self._tmp.name) / "page.html"
         page.write_text(self.page(), encoding="utf-8")
         with first_paint.Browser() as b:
@@ -173,10 +184,7 @@ class TestTodoNamesLayout(Fixture):
         sys.path.insert(0, str(TOOLS))
         import first_paint
         import render
-        try:
-            render.find_browser()
-        except render.NoBrowser:
-            self.skipTest("no headless shell")
+        need_browser(self)
         page = Path(self._tmp.name) / "page.html"
         page.write_text(self.page(), encoding="utf-8")
         with first_paint.Browser() as b:
@@ -192,10 +200,7 @@ class TestTodoNamesLayout(Fixture):
         sys.path.insert(0, str(TOOLS))
         import first_paint
         import render
-        try:
-            render.find_browser()
-        except render.NoBrowser:
-            self.skipTest("no headless shell")
+        need_browser(self)
         page = Path(self._tmp.name) / "page.html"
         page.write_text(self.page(), encoding="utf-8")
         with first_paint.Browser() as b:
@@ -216,10 +221,7 @@ class TestTodoNamesLayout(Fixture):
         sys.path.insert(0, str(TOOLS))
         import first_paint
         import render
-        try:
-            render.find_browser()
-        except render.NoBrowser:
-            self.skipTest("no headless shell")
+        need_browser(self)
         page = Path(self._tmp.name) / "page.html"
         page.write_text(self.page(), encoding="utf-8")
         with first_paint.Browser() as b:
@@ -236,3 +238,73 @@ class TestTodoNamesLayout(Fixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestThreadedAndChoicesOnThePage(Fixture):
+    """The parts of page gate check 37 that T2's layout does not touch, held in a headless shell: Show and Sort work in Threaded, the header counts
+    match the lines beneath, and the choices are kept after a reload."""
+
+    def setUp(self):
+        super().setUp()
+        todo = self.root / "Zones" / "Work" / "Todo.md"
+        todo.write_text(todo.read_text(encoding="utf-8").replace("## Done", "- [ ] [[Pricing]]: Later one 📅 2026-03-20\n- [ ] [[Pricing]]: Soon one 📅 2026-03-15\n"
+                                                                 "- [ ] [[Pricing]]: No date at all\n\n## Done"), encoding="utf-8")
+
+    def run_in_page(self, script_lines):
+        need_browser(self)
+        import first_paint
+        page = Path(self._tmp.name) / "page.html"
+        page.write_text(self.page(), encoding="utf-8")
+        with first_paint.Browser() as b:
+            b.load(page.as_uri())
+            b.eval("localStorage.setItem('garrick-tab','todo')")
+            b.load(page.as_uri())
+            return [json.loads(b.eval(line)) if "JSON.stringify" in line else b.eval(line) for line in script_lines]
+
+    VISIBLE = "[].filter.call(document.querySelectorAll('.tz:not([hidden]) %s'),function(e){return e.offsetParent!==null})"
+
+    def test_the_header_counts_match_the_lines_beneath(self):
+        out = self.run_in_page(["JSON.stringify({sum:[].map.call(document.querySelectorAll('.tz:not([hidden]) .tsum b'),function(b){return +b.textContent}),"
+                                "open:document.querySelectorAll('.tz:not([hidden]) .tflat .trow:not(.done)').length,"
+                                "late:document.querySelectorAll('.tz:not([hidden]) .tflat .trow.late:not(.done)').length,"
+                                "none:document.querySelectorAll('.tz:not([hidden]) .tflat .trow.undated:not(.done)').length,"
+                                "tab:+document.querySelector('[data-tz=Work] .n').textContent})"])[0]
+        self.assertEqual([out["open"], out["late"], out["none"]], out["sum"], out)
+        self.assertEqual(out["open"], out["tab"], out)
+        self.assertGreaterEqual(out["open"], 9)
+
+    def test_show_and_sort_work_in_threaded(self):
+        out = self.run_in_page([
+            "document.querySelector('[data-tv=threaded]').click();JSON.stringify(%s.length)" % (self.VISIBLE % ".tthr .trow"),
+            "document.querySelector('[data-tf=late]').click();JSON.stringify({late:%s.length,only:%s.every(function(r){return r.classList.contains('late')})})"
+            % (self.VISIBLE % ".tthr .trow.late", self.VISIBLE % ".tthr .trow"),
+            "document.querySelector('[data-tf=nodate]').click();JSON.stringify({n:%s.length,only:%s.every(function(r){return r.classList.contains('undated')})})"
+            % (self.VISIBLE % ".tthr .trow", self.VISIBLE % ".tthr .trow"),
+            "document.querySelector('[data-tf=all]').click();document.querySelector('[data-ts=date]').click();"
+            "JSON.stringify([].map.call(document.querySelectorAll('.tz:not([hidden]) .tthr .trows'),function(box){return [].map.call(box.querySelectorAll(':scope>.trow'),function(r){return r.dataset.d||''})}))",
+        ])
+        everything, late, nodate, orders = out
+        self.assertTrue(late["only"] and 1 <= late["late"] < everything, (everything, late))
+        self.assertTrue(nodate["only"] and nodate["n"] >= 1, nodate)
+        for dates in orders:
+            dated = [d for d in dates if d]
+            self.assertEqual(sorted(dated), dated, orders)                                   # soonest first
+            self.assertEqual(dates, dated + [d for d in dates if not d], orders)             # then the undated
+        self.assertTrue(any(len([d for d in dates if d]) >= 3 for dates in orders), orders)
+
+    def test_the_choices_are_kept_after_a_reload(self):
+        need_browser(self)
+        import first_paint
+        page = Path(self._tmp.name) / "page.html"
+        page.write_text(self.page(), encoding="utf-8")
+        with first_paint.Browser() as b:
+            b.load(page.as_uri())
+            b.eval("localStorage.setItem('garrick-tab','todo')")
+            b.load(page.as_uri())
+            b.eval("document.querySelector('[data-tv=threaded]').click();document.querySelector('[data-tf=late]').click();document.querySelector('[data-ts=date]').click();0")
+            b.load(page.as_uri())
+            got = json.loads(b.eval("JSON.stringify({view:document.getElementById('todolist').dataset.view,tf:document.getElementById('todolist').dataset.tf,"
+                                    "ts:document.getElementById('todolist').dataset.ts,on:[].map.call(document.querySelectorAll('#todolist .seg button.on'),function(x){return x.textContent.trim()}),"
+                                    "zone:document.querySelector('.tz:not([hidden])').dataset.zone})"))
+        self.assertEqual(("threaded", "late", "date", "Work"), (got["view"], got["tf"], got["ts"], got["zone"]), got)
+        self.assertTrue({"Threaded", "Late", "Due date"} <= set(got["on"]), got)

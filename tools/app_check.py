@@ -1322,6 +1322,30 @@ def case_the_selected_line_stays_selected_after_an_edit_changes_its_key(d, fx, b
         restore()
 
 
+def case_the_selection_stays_when_the_document_comes_before_the_reply(d, fx, base):
+    """C3: a date changes a line's key. The helper's document with the new key reaches the app before the action's reply: the selected line
+    stays selected (the existing case holds that the reply then moves it)."""
+    restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Saved.", "new_key": "f" * 16}, sleep=6)
+    try:
+        native_ready(d)
+        z, f, k = zone_rows(d)[0]
+        old = "%s\x01%s\x01%s" % (z, f, k)
+        d.ask("todoact", do="select", key=k)
+        d.ask("todoact", do="date", key=k, date="2026-12-24")
+        doc = d.ask("todo", doc=True)["doc"]
+        for zone in doc["zones"]:
+            for g in zone["groups"]:
+                for r in g["rows"]:
+                    if r["key"] == k:
+                        r["key"] = "f" * 16
+        d.ask("todofeed", doc=doc)
+        got = d.ask("todo")["selectedRow"]
+        assert got == old, "the document before the reply cleared the selection: %r" % (got,)
+        d.wait(lambda: any(r.get("verb") == "todo-date" for r in requests_of(log)), 60, "the action to reach the script")
+    finally:
+        restore()
+
+
 def case_a_session_editing_todo_md_updates_the_list_and_the_draft_stays(d, fx, base):
     """A document arrives (a session edited Todo.md) while a line is typed: the list changes, the draft is the same text, and the field is not made again."""
     st = native_ready(d)
@@ -1357,6 +1381,7 @@ def case_native_todo_and_web_overview_agree_a_zone_is_busy(d, fx, base):
 def case_a_click_on_a_name_opens_the_note_the_page_link_opens(d, fx, base):
     """The bold name opens what the same line's link on the page opens, with the same place (recorded; nothing is opened)."""
     native_ready(d)
+    d.js("window.TodoZone&&TodoZone('Example');0")        # the zone with lines, whatever zone the page opened on
     d.bridge(clear=True)
     info = json.loads(d.js("""(function(){var a=document.querySelector('.tz:not([hidden]) .tflat .trow .tplace a.thr');if(!a)return 'null';
         var r=a.closest('.trow');return JSON.stringify({z:r.dataset.z,f:r.dataset.f,k:r.dataset.k,href:a.href,place:a.dataset.place||''})})()"""))
@@ -1368,6 +1393,56 @@ def case_a_click_on_a_name_opens_the_note_the_page_link_opens(d, fx, base):
     assert web and opened, (web, opened)
     flat = lambda t: t.replace("file:///private/", "file:///").replace("/private/var/", "/var/")
     assert flat(opened[-1]["open"]) == flat(web[-1]["open"]) and flat(opened[-1]["place"]) == flat(web[-1].get("place") or ""), (opened, web)
+
+
+def case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place(d, fx, base):
+    """The page gives a place (and so Opening work's default) only to a hub, a System project note or a thread's own note: a line that names
+    a note in Sources, or another note of a thread, opens as a file, as the page opens it."""
+    zone = "Example"
+    todo = fx.ws / "Zones" / zone / "Todo.md"
+    project = next(p for p in sorted((fx.ws / "Zones" / zone).iterdir()) if (p / (p.name + ".md")).is_file())
+    note = project / "Sources" / "Brief.md"
+    note.parent.mkdir(exist_ok=True)
+    note.write_text("# Brief\n\nInvented.\n", encoding="utf-8")
+    threads = project / "Threads"
+    other = next(iter(sorted(t for t in threads.iterdir() if t.is_dir())), None) if threads.is_dir() else None
+    call = None
+    if other is not None:
+        call = other / "Call notes.md"
+        call.write_text("# Call notes\n\nInvented.\n", encoding="utf-8")
+    text = todo.read_text(encoding="utf-8")
+    todo.write_text(text.rstrip("\n") + "\n- [ ] [[Brief]]: Read the invented brief\n"
+                    + ("- [ ] [[Call notes]]: Ask Dana for the invented figures\n" if call else ""), encoding="utf-8")
+    native_ready(d)
+
+    def keyed(word):
+        return next((r["key"] for z in d.ask("todo", doc=True)["doc"]["zones"] for g in z["groups"] for r in g["rows"] if word in r["text"]), None)
+    d.wait(lambda: keyed("invented brief"), 60, "the helper's document with the new line")
+    d.ask("todoact", do="open", key=keyed("invented brief"))
+    opened = d.ask("todo")["opened"]
+    assert opened and opened[-1]["place"] == "" and opened[-1]["open"].endswith("Brief.md"), opened
+    if call:
+        d.wait(lambda: keyed("invented figures"), 60, "the second new line")
+        d.ask("todoact", do="open", key=keyed("invented figures"))
+        opened = d.ask("todo")["opened"]
+        assert opened[-1]["place"] == "" and opened[-1]["open"].endswith("Call%20notes.md"), opened
+
+
+def case_a_helper_that_stops_with_the_tab_on_gives_the_page_its_tab_back(d, fx, base):
+    """C1: the app draws the Todo tab only while the helper gives it a list. The helper is killed: after a few seconds the page's own Todo tab and
+    row are back and the app's list is gone; a new helper brings the app's tab back."""
+    native_ready(d)
+    assert d.js("document.documentElement.classList.contains('apptodo')") is True
+    d.ask("livekill")
+    d.wait(lambda: not live(d)["running"], 10, "the helper to end")
+    d.wait(lambda: d.ask("todo").get("enabled") is False, 30, "the app's tab to go when the helper is not running")
+    assert d.js("document.documentElement.classList.contains('apptodo')") is False, "the page's Todo tab is still hidden"
+    state = d.ask("todo")
+    assert not state.get("ids") and not state.get("selectedRow"), "a stale list stays: %s" % state.get("ids")
+    time.sleep(11)                                           # the menu starts a helper again no sooner than ten seconds after the last start
+    d.ask("liveopen")
+    d.wait(lambda: live(d)["running"], 30, "a new helper")
+    native_ready(d, 60)
 
 
 def case_the_native_tab_says_what_the_page_tab_says(d, fx, base):
@@ -1408,7 +1483,7 @@ def case_every_rows_action_text_starts_at_one_place_in_the_native_tab(d, fx, bas
 
 for _live in (case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts_the_box_back,
               case_the_selected_line_stays_selected_after_an_edit_changes_its_key, case_native_todo_and_web_overview_agree_a_zone_is_busy,
-              case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date):
+              case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date, case_the_selection_stays_when_the_document_comes_before_the_reply):
     _live.live = True
 
 
@@ -1517,7 +1592,10 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a click on a name opens the note the page link opens", case_a_click_on_a_name_opens_the_note_the_page_link_opens),
          ("the native tab says what the page tab says", case_the_native_tab_says_what_the_page_tab_says),
          ("a line typed in the tab is added", case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date),
-         ("every row's action text starts at one place in the native tab", case_every_rows_action_text_starts_at_one_place_in_the_native_tab)]
+         ("every row's action text starts at one place in the native tab", case_every_rows_action_text_starts_at_one_place_in_the_native_tab),
+         ("a click on a name of a note that is no hub or thread gives no place", case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place),
+         ("a helper that stops with the tab on gives the page its tab back", case_a_helper_that_stops_with_the_tab_on_gives_the_page_its_tab_back),
+         ("the selection stays when the document comes before the reply", case_the_selection_stays_when_the_document_comes_before_the_reply)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):

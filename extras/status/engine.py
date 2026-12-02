@@ -174,6 +174,7 @@ def build(ws: Path, channel: str, zone: str, planned: dict, level: str, exchange
     env.pop("GARRICK_HEADLESS", None)
     if only is not None:
         env["GARRICK_ENGINE_ONLY"] = json.dumps([str(x) for x in only])     # set by run_bounded alone: the guard reads it
+        env["GARRICK_ENGINE_WRITES"] = str(folder / WRITES_LOG)             # and writes down each call it sees, for run_bounded
     return cmd, env
 
 
@@ -308,6 +309,7 @@ def execute_held_read(ws: Path, e: dict, runner: Optional[Callable] = None) -> T
 # ---- one bounded edit, or one commit, for the Context queue (#592) --------------------------------------------------
 
 TRAILER = "Garrick-Bounded"
+WRITES_LOG = "writes.jsonl"     # beside a bounded run's settings: one line per write or shell call the guard saw (engine_guard.report)
 BOUNDED_MESSAGE = 72            # characters of a commit's first line
 MOST_FILES = 8                  # files one bounded edit may name
 MOST_COMMIT = 50                # files one commit-only call may name: the page's COMMIT_MOST
@@ -506,6 +508,92 @@ def _others(ws: Path, skip: Path) -> Dict[str, Dict[str, Tuple[int, int]]]:
     return out
 
 
+def _far_changes(before: Dict[str, Dict[str, Tuple[int, int]]], after: Dict[str, Dict[str, Tuple[int, int]]]) -> List[Path]:
+    """The files that changed between two `_others` snapshots, as paths."""
+    out = []
+    for repo in sorted(set(before) | set(after)):
+        old, new = before.get(repo, {}), after.get(repo, {})
+        out += [Path(repo) / key[3:] for key in sorted(set(old) | set(new)) if old.get(key) != new.get(key)]
+    return out
+
+
+def _written(log: Path) -> Optional[dict]:
+    """What the run's assistant wrote, as the guard saw its calls (engine_guard.report): {"paths": real paths with case
+    folded, "ids": the (device, inode) of each, "seen": [(real path, (device, inode) or None)]}; None when the run cannot
+    tell: no log, one it cannot read, one with no call in it (a run that made an edit made a call), a write call that names
+    no path or has no identity for it, or a shell command that may write. A call the guard refused wrote nothing."""
+    try:
+        lines = [x for x in log.read_text(encoding="utf-8").splitlines() if x.strip()]
+        calls = [json.loads(x) for x in lines]
+    except (OSError, ValueError):
+        return None
+    if not calls or not all(isinstance(c, dict) for c in calls):
+        return None
+    out = {"paths": set(), "ids": set(), "seen": []}
+    for c in calls:
+        if c.get("allowed") is not True:
+            continue
+        if c.get("tool") == "Bash":
+            if c.get("read") is not True:
+                return None
+            continue
+        paths, ids = c.get("paths"), c.get("ids")
+        if not isinstance(paths, list) or not paths or not all(isinstance(x, str) and x for x in paths):
+            return None
+        if not isinstance(ids, list) or len(ids) != len(paths):
+            return None
+        for x, i in zip(paths, ids):
+            if i is not None and not (isinstance(i, list) and len(i) == 2 and all(isinstance(n, int) for n in i)):
+                return None
+            out["paths"].add(os.path.realpath(x).casefold())
+            out["seen"].append((os.path.realpath(x), tuple(i) if i is not None else None))
+            if i is not None:
+                out["ids"].add(tuple(i))
+    return out
+
+
+def _identity(path) -> Optional[tuple]:
+    try:
+        st = os.stat(str(path))
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _where(ws: Path, path: Path) -> str:
+    """The zone or wiki a file is in, by name."""
+    try:
+        parts = path.relative_to(ws).parts
+    except ValueError:
+        return path.parent.name
+    return parts[1] if len(parts) > 2 and parts[0] in ("Zones", "Wikis") else parts[0]
+
+
+def _far_own(before, after, log: Path) -> Tuple[List[Path], bool]:
+    """(the files elsewhere the run is to be blamed for, whether a change elsewhere cannot be told from the run's). A change
+    another process made is none of the run's: it is told apart by what the assistant's own calls named, never by the time
+    it happened. A file is the run's when its real path, or its device and inode (a second name for it, or the same file
+    moved), is one the guard logged. The run cannot tell when a logged path no longer holds the file the guard saw (it was
+    renamed or swapped), or when a file elsewhere is gone and the run made a new file; the files gone elsewhere are then
+    named too, since a file that was moved into the run's page leaves one."""
+    changed = _far_changes(before, after)
+    if not changed:
+        return [], False
+    wrote = _written(log)
+    if wrote is None:
+        return [], True
+    own = [c for c in changed if os.path.realpath(str(c)).casefold() in wrote["paths"] or _identity(c) in wrote["ids"]]
+    gone = [c for c in changed if _identity(c) is None and c not in own]
+    swapped = False
+    for path, ident in wrote["seen"]:
+        now = _identity(path)
+        if now is None or (ident is not None and now != ident):
+            swapped = True
+    if swapped or (gone and any(i is None for _, i in wrote["seen"])):
+        return own + gone, True
+    return own, False
+
+
 def _head(git, repo: Path) -> str:
     code, said = git(repo, "rev-parse", "HEAD")
     return said.strip() if code == 0 else ""
@@ -567,6 +655,9 @@ def run_bounded(ws, zone, files, request, message="", runner=None, cap=None, new
     rels, why = _inside(ws, folder, files, MOST_FILES if request else MOST_COMMIT, gone_ok=not request)
     if rels is None:
         return _fail(why)
+    for rel in rels if request else []:
+        if (ws / rel).resolve().stat().st_nlink > 1:
+            return _fail("%s has a second name on this disk, so nothing was changed." % Path(rel).name)
     grow_in = ""
     if new_in is not None:
         if not request or not isinstance(new_in, str) or not new_in or new_in.startswith(("/", "~")) or "\\" in new_in or "\0" in new_in \
@@ -608,7 +699,13 @@ def run_bounded(ws, zone, files, request, message="", runner=None, cap=None, new
                     request, folder.name, ", ".join(rels),
                     " You may also create new .md notes in %s, and nowhere else." % new_in if grow_in else ""))
                 elsewhere = _others(ws, repo)
-                got = run(ws, "ask", text, folder.name, {"id": "bounded-%s" % secrets.token_hex(4)}, runner, cap, level="act",
+                xid = "bounded-%s" % secrets.token_hex(4)
+                log = folder_for(xid) / WRITES_LOG
+                try:
+                    log.unlink()
+                except OSError:
+                    pass
+                got = run(ws, "ask", text, folder.name, {"id": xid}, runner, cap, level="act",
                           commit=False, only=rels + ([new_in.rstrip("/") + "/"] if grow_in else []))
                 after = _dirty(pa.git, repo, before)
                 if after is None:
@@ -629,7 +726,8 @@ def run_bounded(ws, zone, files, request, message="", runner=None, cap=None, new
                         grown = []
                 named = inner + grown
                 stray = [p for p in _moved(before, after) if p not in named]
-                far = _others(ws, repo) != elsewhere
+                far_files, far_unsure = _far_own(elsewhere, _others(ws, repo), log)
+                far = bool(far_files) or far_unsure
                 if got.get("unavailable") and not got.get("ok"):        # the assistant could not be started: nothing was edited
                     _put_back(pa.git, repo, before, after, named)
                     return dict(unavailable, say=str(got.get("say") or unavailable["say"]))
@@ -643,8 +741,11 @@ def run_bounded(ws, zone, files, request, message="", runner=None, cap=None, new
                 if stray or far:
                     left = [x for x in _put_back(pa.git, repo, before, after, named) if x not in restored]
                     if left or far:
-                        return _fail("The assistant changed a file it was not given, so nothing was kept. "
-                                     "The file it was given was put back; the other was left as it is.")
+                        named_far = ""
+                        if far_files:
+                            named_far = " (%s)" % ", ".join("%s, in %s" % (f.name, _where(ws, f)) for f in far_files[:3])
+                        return _fail("The assistant changed a file it was not given%s, so nothing was kept. "
+                                     "The file it was given was put back; the other was left as it is." % named_far)
                     return _fail("The assistant changed more than the file, so everything was put back.")
                 if not any(i in _moved(before, after) for i in inner):
                     return _fail("The assistant made no change.")

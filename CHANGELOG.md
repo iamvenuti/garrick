@@ -4,6 +4,36 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-02
+
+### Upgrading
+
+- The Mac app now draws the row of tabs and the Todo tab itself. An older app, or a Mac whose app was not rebuilt, keeps the page's own Todo tab as before.
+- Each Todo line names its work the way *Your work* does: the thread in bold, with its zone and project under it.
+- Ticking a line no longer flashes the Overview tab. A reload opens on the tab you left.
+- `make-app.sh` builds the app with the newest Command Line Tools. If the newest SDK can't build its SwiftUI parts, it uses the newest older SDK that can, and says which one.
+- The *Assistant calls* card on the Status tab shows one line for each job.
+- Nurture offers to rewrite old `obsidian://` links in your notes as links to the file. It asks once, and the update offers it once too.
+
+### Added
+
+- The Todo tab in the Mac app is native. It keeps your typing while a session edits `Todo.md`. Ticks made together go as one request, and a tick you undo before it is sent is never sent. A refused tick puts its box back and says why, and a line you selected stays selected after an edit changes it.
+- Checks warn about each line of a live note that holds a link that opens Obsidian. Nurture offers to rewrite those links as links to the file, on one yes. It leaves alone a link that leads nowhere, a link to a file that is not a note, and a link into another zone, and it never writes through a note that is a symbolic link or has a second name. Raw records, archives, Sources and Deliverables are not touched. The update offers the same rewrite once, and asks again at the next update if nobody was there to answer. (#747)
+- The reply to a date or an edit of a Todo line names the line's new key. So does a repeat of the request, whether the first is still running or already saved.
+
+### Changed
+
+- Each Todo line has a name column, as in *Your work*. A thread line shows the thread in bold, linked to its note, with `Zone / Project` under it. A project line shows the project and its zone. The source sits on the line under the action, so every action starts at the same place. (#756)
+- The *Assistant calls* table on the Status tab is one line for each job, with its calls, cost and failed runs. The *Refused tools*, *Turns* and *Capped* columns are gone, a zero shows as a dash, and a job's name stays on one line. A refused tool still shows in the Status warning and in the reason a failed run gives. (#755)
+- The Mac app now keeps track of what is in flight, for every page it shows and across page loads. A page that reloads while ticks wait draws each line as you clicked it, and sends each tick once. An older app keeps the page's own copy, as before.
+
+### Fixed
+
+- A reload opens on the tab that was open, with no glimpse of Overview first. A tab that no longer exists still opens Overview. (#762)
+- The Mac app builds on a Mac whose newest SDK has no SwiftUI macro plugin. It uses the newest older SDK that works and says which one. If none works, the update says so in plain words. (#759)
+- The Mac app keeps reading its record of running actions after any number of page loads.
+- Nurture's rewrite of old `obsidian://` links leaves frontmatter alone in every form Garrick's own reader treats as frontmatter. The update asks nothing about those links, and records no answer, when nobody is there to see it. If a note couldn't be put back after a refused commit, the rewrite says so.
+
 ## [0.88.0] - 2026-12-01
 
 ### Upgrading

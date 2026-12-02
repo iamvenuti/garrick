@@ -16,6 +16,17 @@ sys.dont_write_bytecode = True
 
 from test_status import StatusCase, status  # noqa: E402
 
+
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 
 

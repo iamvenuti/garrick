@@ -22,6 +22,17 @@ from fixtures import project_hub, thread_note, write  # noqa: E402
 from test_status import StatusCase, status  # noqa: E402
 from test_status_more import without_threaded  # noqa: E402
 
+
+import fake_cmux  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 LONG = "A thread with a rather long name"
 

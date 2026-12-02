@@ -327,6 +327,8 @@ python3 System/tools/check.py allow --remove Zones/Work/Acme/Notes.md 3f9a1c2b7d
 
 The allowance is written to `System/walls-allowed.json` and committed in the workspace's own repository, with the day and who wrote it. It holds for that one refusal in that one file, only while the file is as it was allowed: edit the file and the refusal comes back, and an allowance for one refusal does not cover another in the same file. It is written from a terminal you type in (not from a shell with no terminal, as an assistant's is), never by an assistant, and the status page has no button that writes one, only *Remove*: an assistant that meets a refusal names the files and this command, and stops. A refusal about something that could not be read, or a file waiting in an inbox, cannot be allowed. [Allow once](enforced.md#allow-once) has the file's format.
 
+An application's install path that a walled zone also holds, such as `/Applications/Birch Viewer.app/Contents/MacOS/Birch Viewer`, no longer holds a file back: the repeated-wording check does not count a path of one application as words. Anything else the check holds back is passed with `check.py allow`, from a terminal.
+
 `git commit --no-verify` skips the check altogether; it exists for the rare deliberate case, it is yours alone, and your assistant is told never to use it unless you ask.
 
 ## Nurturing the context

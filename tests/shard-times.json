@@ -113,6 +113,7 @@
   "test_wall_noise": 37.9,
   "test_wall_common": 6.0,
   "test_wall_runs": 8.0,
+  "test_wall_paths": 15.0,
   "test_walls_cases": 0,
   "test_walls_deterministic": 19.2,
   "test_walls_page": 25.0,

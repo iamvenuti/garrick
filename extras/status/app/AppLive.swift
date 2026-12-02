@@ -27,6 +27,7 @@ let liveMaxLine = 16 * 1024 * 1024
 // A helper that ends is started again at most once a minute, three times; then the app waits for Refresh or the next launch.
 // Opening the menu may start it sooner, never twice within liveNudgeGap seconds, and it counts as one of the three.
 let liveRetryGap: TimeInterval = 60
+let liveTodoGrace: TimeInterval = 4      // the app's Todo tab goes after this long with no helper running
 
 let liveRetryTries = 3
 
@@ -280,6 +281,7 @@ extension StatusApp {
 				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, the page's rows are.
 				helper.fatal = code
 				helper.docs = [:]
+				nativeTodo?.helperGone()
 				defaults.removeObject(forKey: kLiveDocs)
 				defaults.removeObject(forKey: kLiveDigests)
 				showMenu(composeMenu())
@@ -298,6 +300,10 @@ extension StatusApp {
 		// A helper that stayed up for liveStableFor has earned its tries back; one that sends a document and dies at once has not.
 		if Date().timeIntervalSince(helper.lastStart) >= liveStableFor { helper.tries = 0; helper.waiting = false }
 		showMenu(composeMenu())            // the rows stay, now with a note that they may be old
+		// The app's Todo tab shows no old list: a helper not running a few seconds on gives the page its own tab back.
+		DispatchQueue.main.asyncAfter(deadline: .now() + liveTodoGrace) { [weak self] in
+			if let self, !helper.running { nativeTodo?.helperGone() }
+		}
 		liveSchedule()
 	}
 
@@ -353,6 +359,7 @@ extension StatusApp {
 	// A document applied. The menu and the panel are drawn from the `menu` document; a changed one asks for a page build.
 	func liveApplied(_ name: String, changed: Bool) {
 		if name == "menu" { showMenu(composeMenu()) }
+		if name == "todo", let doc = helper.docs["todo"] { nativeTodo?.document(doc) }
 		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are.
 		if (changed && name != "check") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
 	}

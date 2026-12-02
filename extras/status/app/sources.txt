@@ -1,5 +1,6 @@
 Garrick.swift
 GarrickShared.swift
+AppActions.swift
 AppAsk.swift
 AppAskSupport.swift
 AppAskTranscript.swift
@@ -21,6 +22,7 @@ AppOpen.swift
 AppPage.swift
 AppPanel.swift
 AppPreferences.swift
+AppTodo.swift
 AppSnapshot.swift
 AppWaiting.swift
 AppWebView.swift

@@ -325,7 +325,7 @@ class TestGraph(StatusCase):
         note.write_text(thread_note("Acme Review", "Pricing").replace("title: Pricing", "title: <!--<script>&</script>"))
         html = self.page()
         self.assertNotIn("<!--", html)
-        self.assertEqual(32, html.count("</script>"))         # (reload-0860: the busy script, static, with no data in it; #682: Settings' table of old anchors; #674: the read guard section's mode script; #651: the count of which cards are opened; #503: the Needs you answers' script; #621: Settings' role choices, and its read guard and machine script; remote access (preview): Settings' Remote access script, static, with no data in it that could close the tag) the Waiting on you now card's script, the Follow-ups row's buttons (#603), the Context card's script, the graph's data, the menu's data, the state the page waits for, the dialogs' data, what the search box looks through, the zone icons Settings offers, the page's, the dialogs', the search box's, the running actions', the notifications', the trouble list's, Memory's, Channels', About Garrick's check for updates, the menu's, the Checks card's, the Guide's, Preview's, the graph's
+        self.assertEqual(33, html.count("</script>"))         # (#762: the saved tab's script in the head, static; reload-0860: the busy script, static, with no data in it; #682: Settings' table of old anchors; #674: the read guard section's mode script; #651: the count of which cards are opened; #503: the Needs you answers' script; #621: Settings' role choices, and its read guard and machine script; remote access (preview): Settings' Remote access script, static, with no data in it that could close the tag) the Waiting on you now card's script, the Follow-ups row's buttons (#603), the Context card's script, the graph's data, the menu's data, the state the page waits for, the dialogs' data, what the search box looks through, the zone icons Settings offers, the page's, the dialogs', the search box's, the running actions', the notifications', the trouble list's, Memory's, Channels', About Garrick's check for updates, the menu's, the Checks card's, the Guide's, Preview's, the graph's
         self.assertEqual(html.count("<script"), html.count("</script>"))
         self.assertIn("<!--<script>&</script>", {n["n"] for n in graph_data(html)["nodes"]})
         self.assertTrue(html.rstrip().endswith("</script></body></html>"))
@@ -3468,7 +3468,8 @@ class TestApp(unittest.TestCase):
         import plistlib
         import subprocess
         script = (self.APP / "make-app.sh").read_text(encoding="utf-8")
-        writer = script[script.index("<<'PY'\n") + len("<<'PY'\n"):script.index("\nPY\n")]
+        start = script.index("<<'PY'\n", script.index('"$STATUS" "$WORK"')) + len("<<'PY'\n")   # the writer, not the SDK picker before it
+        writer = script[start:script.index("\nPY\n", start)]
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             (work / "Garrick.app" / "Contents").mkdir(parents=True)
@@ -3709,9 +3710,10 @@ app.run()
     # Where `obsidian://` may stand in what Garrick ships (#318, #747): the code
     # that reads links, and the text that says what is read. Nothing writes one.
     OBSIDIAN_READERS = {
-        "template/System/tools/check.py": "reads links: the wall check",
+        "template/System/tools/check.py": "reads links: the wall check, and the warning about a live note",
         "template/System/tools/fade.py": "reads links, and points them at a page that faded",
-        "update.py": "resolves a link when it sorts a finding",
+        "template/System/tools/nurture.py": "reads the links check.py warns about, and writes each as a link to its file, on a yes",
+        "update.py": "resolves a link when it sorts a finding, and rewrites the old ones once",
         "docs/enforced.md": "frozen: what the wall check reads",
         "docs/principles.md": "says what the wall check reads, as enforced.md does",
         "CHANGELOG.md": "history: what an earlier release did",

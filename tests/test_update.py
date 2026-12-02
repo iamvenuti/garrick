@@ -2969,3 +2969,195 @@ class TestThreadsSkillWaitsForItsTool(Case):
         self.assertTrue((self.root / self.TOOL).is_file())
         self.assertEqual((REPO / "template" / self.SKILL).read_text(), (self.root / self.SKILL).read_text())
         self.assertNotIn(self.SKILL, dict(result["skipped"]))
+
+
+KICKOFF_LINK = "obsidian://open?vault=Wikis&file=Meetings%2Fwiki%2Fsources%2F260310-acme-kickoff"
+GONE_LINK = "obsidian://open?vault=Wikis&file=Meetings%2Fwiki%2Fsources%2F991231-nothing-here"
+
+
+class TestLinkOffer(Case):
+    """#747: once, after an update installs this release, the offer to write the links that open Obsidian as links to
+    the files: asked, never forced, never asked again, and never reaching a record or an archive."""
+
+    def setUp(self):
+        super().setUp()
+        sys.path.insert(0, str(REPO / "tests"))
+        from fixtures import meeting_page, project_hub, thread_note
+        self.work = self.root / "Zones" / "Work"
+        self.acme = self.work / "Acme Review"
+        self.page = self.root / "Wikis" / "Meetings" / "wiki" / "sources" / "260310-acme-kickoff.md"
+        for path, text in ((self.acme / "Acme Review.md", project_hub("Work", "Acme Review", "acme", ["Pricing"])
+                            + "\nKick-off: [the call](%s)\n" % KICKOFF_LINK),
+                           (self.acme / "Threads" / "Pricing" / "Pricing.md",
+                            thread_note("Acme Review", "Pricing", "acme", "Draws on [the call](%s).\n\nAnd [gone](%s)." % (KICKOFF_LINK, GONE_LINK))),
+                           (self.acme / "archive" / "Old.md", "# Old\n\n[the call](%s)\n" % KICKOFF_LINK),
+                           (self.page, meeting_page("Work", "[acme]", "Acme kick-off")),
+                           (self.root / "Wikis" / "Meetings" / "raw" / "260310-old.md", "[the call](%s)\n" % KICKOFF_LINK)):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        todo = self.work / "Todo.md"
+        todo.write_text(todo.read_text().replace("- [ ] [[<Thread>]]: <action> 📅 <YYYY-MM-DD>\n",
+                                                 "- [ ] [[Pricing]]: chase Dana · [Acme kick-off](%s)\n" % KICKOFF_LINK))
+        self.commit(self.work, "notes")
+        self.commit(self.root / "Wikis", "pages")
+        self.kept = [self.acme / "archive" / "Old.md", self.root / "Wikis" / "Meetings" / "raw" / "260310-old.md"]
+        self.kept_before = [f.read_bytes() for f in self.kept]
+        self.as_if_older("System/tools/scaffold.py", "# older\n")      # an update with something to install
+
+    def run_update(self, *args):
+        return subprocess.run([sys.executable, str(INSTALL), "--update", str(self.root), "--apply", *args],
+                              capture_output=True, text=True, env=self.env, stdin=subprocess.DEVNULL)
+
+    def live(self):
+        return [self.acme / "Acme Review.md", self.acme / "Threads" / "Pricing" / "Pricing.md", self.work / "Todo.md"]
+
+    def offers(self):
+        return self.stamp().get("offers", {})
+
+    def test_with_no_terminal_it_says_how_many_changes_no_note_and_says_nurture_can_do_it_later(self):
+        before = [f.read_bytes() for f in self.live()]
+        r = self.run_update()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("4 lines in your notes write a link that opens Obsidian", r.stdout)
+        self.assertIn("3 can become a link to the file itself", r.stdout)
+        self.assertIn("Nothing was changed", r.stdout)
+        self.assertIn("nurture the context", r.stdout)
+        self.assertEqual(before, [f.read_bytes() for f in self.live()])
+        self.assertEqual(self.kept_before, [f.read_bytes() for f in self.kept])
+        self.assertEqual({}, self.offers())                                     # nobody was asked, so the offer is not used up (C1)
+
+    def test_an_update_with_no_terminal_asks_again_at_the_next_one(self):
+        self.run_update()
+        self.as_if_older("System/tools/scaffold.py", "# older again\n")
+        r = self.run_update()
+        self.assertIn("lines in your notes write a link that opens Obsidian", r.stdout)
+        self.assertEqual({}, self.offers())
+        self.as_if_older("System/tools/scaffold.py", "# older once more\n")
+        r = self.run_update("--rewrite-links")                                  # someone says yes
+        self.assertIn("Rewrote", r.stdout)
+        self.assertEqual({"obsidian-links": "yes"}, self.offers())
+
+    def test_it_is_never_asked_again_once_answered(self):
+        self.run_update("--rewrite-links")
+        self.as_if_older("System/tools/scaffold.py", "# older again\n")
+        r = self.run_update()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertNotIn("opens Obsidian", r.stdout)
+        self.assertEqual({"obsidian-links": "yes"}, self.offers())
+
+    def test_a_yes_rewrites_what_leads_to_a_file_and_never_a_record_or_an_archive(self):
+        r = self.run_update("--rewrite-links")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("Rewrote 3 lines as links to the file.", r.stdout)
+        self.assertIn("Left as they are, for you:", r.stdout)
+        hub, thread, todo = (f.read_text() for f in self.live())
+        self.assertIn("[the call](../../../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md)", hub)
+        self.assertIn("Draws on [the call](../../../../../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md)", thread)
+        self.assertIn(GONE_LINK, thread)                                       # no file there: left, never guessed
+        self.assertIn("· [Acme kick-off](../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md)", todo.replace("(../../Wikis", "(../Wikis"))
+        self.assertNotIn("obsidian://", hub + todo)
+        self.assertEqual(self.kept_before, [f.read_bytes() for f in self.kept])
+        self.assertEqual({"obsidian-links": "yes"}, self.offers())
+
+    def test_a_program_asking_for_json_is_asked_nothing_and_keeps_nothing(self):
+        r = self.run_update("--json")
+        self.assertEqual(0, r.returncode, r.stderr)
+        data = json.loads(r.stdout)
+        self.assertEqual({"found": 4, "rewritable": 3}, data["obsidian_links"])
+        self.assertEqual({}, self.offers())
+        self.assertIn("obsidian://", self.live()[0].read_text())
+
+    def test_a_terminal_is_asked_and_a_no_changes_nothing(self):
+        result = {"stamped": True, "done": {}}
+        before = [f.read_bytes() for f in self.live()]
+        with mock.patch("builtins.input", return_value="n") as asked:
+            lines, data = update.link_offer(self.root, result, False, True)
+        self.assertEqual(1, asked.call_count)
+        self.assertIn("Rewrite the 3 now? [y/N] ", asked.call_args[0][0] + " [y/N] ")
+        self.assertEqual("no", data["answer"])
+        self.assertEqual(before, [f.read_bytes() for f in self.live()])
+        self.assertEqual({"obsidian-links": "no"}, self.offers())
+        with mock.patch("builtins.input", return_value="y") as asked:
+            self.assertEqual(([], None), update.link_offer(self.root, result, False, True))   # asked once
+        self.assertEqual(0, asked.call_count)
+
+    def test_a_terminal_that_says_yes_runs_the_same_fix(self):
+        with mock.patch("builtins.input", return_value="y"):
+            lines, data = update.link_offer(self.root, {"stamped": True, "done": {}}, False, True)
+        self.assertEqual("yes", data["answer"])
+        self.assertNotIn("obsidian://", self.live()[0].read_text())
+        self.assertEqual(self.kept_before, [f.read_bytes() for f in self.kept])
+
+    def test_nothing_installed_nothing_offered(self):
+        self.assertEqual(([], None), update.link_offer(self.root, {"stamped": False, "done": {"replace": []}}, True, True))
+        self.assertEqual({}, self.offers())
+
+    def test_no_links_no_question_and_the_workspace_is_marked_answered(self):
+        for f in self.live() + self.kept:
+            f.write_text(f.read_text().replace("obsidian://", "https://acme.example/"))
+        self.commit(self.work, "plain links")
+        self.commit(self.root / "Wikis", "plain links")
+        r = self.run_update()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertNotIn("opens Obsidian", r.stdout)
+        self.assertEqual({}, self.offers())                                    # nobody answered: nothing is kept (C1 of the 0.89.0 review)
+        with mock.patch("builtins.input", return_value="n") as asked:
+            self.assertEqual(([], {"found": 0, "rewritable": 0}), update.link_offer(self.root, {"stamped": True, "done": {}}, False, True))
+        self.assertEqual(0, asked.call_count)
+        self.assertEqual({"obsidian-links": "none"}, self.offers())            # at a terminal there was a count to answer, and it was none
+
+    def test_links_none_of_which_lead_to_one_file_keep_no_answer_without_a_terminal(self):
+        for f in self.live():
+            f.write_text(f.read_text().replace(KICKOFF_LINK, GONE_LINK))
+        self.commit(self.work, "links to nothing")
+        r = self.run_update()
+        self.assertIn("None of them leads to one file", r.stdout)
+        self.assertEqual({}, self.offers())
+        lines, data = update.link_offer(self.root, {"stamped": True, "done": {}}, False, True)
+        self.assertIn("None of them leads to one file", " ".join(lines))
+        self.assertEqual({"obsidian-links": "none"}, self.offers())
+
+    def test_a_yes_that_nurture_never_ran_is_not_recorded(self):
+        """`--rewrite-links` with nobody-watching set: nurture refuses `links --yes` and prints no JSON, so the yes
+        reached nothing and the offer is not used up."""
+        counted = {"found": 4, "rewritable": 3, "fixed": 0, "left": [], "held": [], "commits": [], "refused": []}
+        with mock.patch.object(update, "nurture_links", side_effect=lambda root, *args: None if args else counted):
+            lines, data = update.link_offer(self.root, {"stamped": True, "done": {}}, True, False)
+        self.assertIn("could not be written", " ".join(lines))
+        self.assertEqual({}, self.offers())
+        with mock.patch.object(update, "nurture_links", side_effect=lambda root, *args: dict(counted, fixed=3) if args else counted):
+            update.link_offer(self.root, {"stamped": True, "done": {}}, True, False)
+        self.assertEqual({"obsidian-links": "yes"}, self.offers())            # nurture ran and answered: now it is kept
+
+    def test_a_terminal_with_nobody_watching_set_asks_nothing_and_keeps_nothing(self):
+        result = {"stamped": True, "done": {}}
+        with mock.patch.dict(os.environ, {"GARRICK_HEADLESS": "1"}), mock.patch("builtins.input", return_value="y") as asked:
+            lines, data = update.link_offer(self.root, result, False, True)
+            self.assertEqual(0, asked.call_count)
+            self.assertNotEqual("yes", (data or {}).get("answer"))
+            for f in self.live() + self.kept:
+                f.write_text(f.read_text().replace("obsidian://", "https://acme.example/"))
+            self.commit(self.work, "plain links")
+            self.commit(self.root / "Wikis", "plain links")
+            lines, data = update.link_offer(self.root, result, False, True)
+        self.assertEqual(0, asked.call_count)
+        self.assertEqual({}, self.offers())                                     # no count, no "none" kept
+
+    def test_a_note_that_could_not_be_put_back_is_named_and_nothing_half_done_is_not_claimed(self):
+        counted = {"found": 4, "rewritable": 3, "fixed": 0, "left": [], "held": [], "commits": [],
+                   "refused": [{"repo": ".", "why": "x", "stuck": ["Zones/Work/Acme/Acme.md"]}], "stuck": ["Zones/Work/Acme/Acme.md"]}
+        with mock.patch.object(update, "nurture_links", side_effect=lambda root, *args: counted):
+            lines, data = update.link_offer(self.root, {"stamped": True, "done": {}}, True, False)
+        said = " ".join(lines)
+        self.assertIn("could not be put back", said)
+        self.assertIn("Zones/Work/Acme/Acme.md", said)
+        self.assertNotIn("Nothing half-done", said)
+
+    def test_a_yes_under_nobody_watching_changes_nothing_and_keeps_nothing(self):
+        before = [f.read_bytes() for f in self.live()]
+        env = dict(self.env, GARRICK_HEADLESS="1")
+        r = subprocess.run([sys.executable, str(INSTALL), "--update", str(self.root), "--apply", "--rewrite-links"],
+                           capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(before, [f.read_bytes() for f in self.live()])
+        self.assertEqual({}, self.offers())

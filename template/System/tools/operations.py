@@ -914,6 +914,22 @@ class Journal:
             pass
 
 
+LINE_KEY = re.compile(r"[0-9a-f]{16}")
+
+
+def line_key(value) -> str:
+    """A Todo line's key as todo_lines makes it, 16 hex characters, or "" for anything else: a reply never carries a
+    value of another shape."""
+    return value if isinstance(value, str) and LINE_KEY.fullmatch(value) else ""
+
+
+def kept_key(rec) -> dict:
+    """{"new_key": ...} from a journal row or a commit record that holds one, else {}: a row or a receipt written
+    before the key was kept has none, and its reply is as it always was."""
+    key = line_key(rec.get("new_key")) if isinstance(rec, dict) else ""
+    return {"new_key": key} if key else {}
+
+
 class Run:
     """One action's journal entry, from `queued` to its terminal record."""
 
@@ -938,15 +954,19 @@ class Run:
         if not self.finished:
             self._write(state="running", phase=text)
 
-    def finish(self, outcome: str, req: dict, why: str = "", said: str = "") -> dict:
+    def finish(self, outcome: str, req: dict, why: str = "", said: str = "", new_key: str = "") -> dict:
         """Write the terminal record and return the reply to hand back:
-        {"ok", "say", "op", "state", "outcome"}. `ok` is true only for saved."""
+        {"ok", "say", "op", "state", "outcome"}. `ok` is true only for saved.
+        `new_key` is the key a changed Todo line has now (a date or an edit): kept in the record of a save,
+        so that a request joined to this one, or replayed from it after a restart, gets it too."""
         verb = self.rec["verb"]
         sentence = say(outcome, verb, req, why=why, said=said)
         state = state_for(outcome)
-        self._write(state=state, phase="", done=time.time(), outcome=outcome, say=sentence)
+        key = line_key(new_key) if outcome == "saved" else ""
+        self._write(state=state, phase="", done=time.time(), outcome=outcome, say=sentence, **({"new_key": key} if key else {}))
         self.finished = True
-        return {"ok": outcome == "saved", "say": sentence, "op": self.op, "state": state, "outcome": outcome}
+        return dict({"ok": outcome == "saved", "say": sentence, "op": self.op, "state": state, "outcome": outcome},
+                    **({"new_key": key} if key else {}))
 
     def close(self, req: dict) -> None:
         """Whatever happened, leave a terminal record, then let go of the lock."""
@@ -1015,8 +1035,8 @@ def start(folder, req: dict, now: Optional[float] = None, via: str = "", workspa
                 return _release(journal, fd, op), {"ok": True, "say": label(verb, req, already=True),
                                                    "op": earlier["op"], "state": "running"}
             if how == "replay":
-                return _release(journal, fd, op), {"ok": True, "say": earlier["say"], "op": earlier["op"],
-                                                   "state": "completed", "outcome": "saved"}
+                return _release(journal, fd, op), dict({"ok": True, "say": earlier["say"], "op": earlier["op"],
+                                                        "state": "completed", "outcome": "saved"}, **kept_key(earlier))
             if how == "ask" and req.get("confirm") != earlier["op"]:
                 return _release(journal, fd, op), asked(earlier, now)
             rec = {"op": op, "key": key, "workspace": where, "verb": verb, "zone": zone, "state": "queued", "phase": "", "at": now,
@@ -1294,9 +1314,9 @@ def _receipt(rec: dict, run: bool = False, new: bool = False) -> dict:
         say_ = RECEIPT_SAYINGS["not-done"]
     else:
         say_ = RECEIPT_SAYINGS["unsure-commit" if short else "unsure"].format(short=short)
-    return {"op": rec["op"], "verb": rec.get("verb"), "zone": rec.get("zone"), "state": rec.get("state"), "result": result,
-            "commit": commit, "found": found, "run": run, "new": new, "recorded": True, "say": say_,
-            "payload": rec.get("payload"), "head": rec.get("head")}
+    return dict({"op": rec["op"], "verb": rec.get("verb"), "zone": rec.get("zone"), "state": rec.get("state"), "result": result,
+                 "commit": commit, "found": found, "run": run, "new": new, "recorded": True, "say": say_,
+                 "payload": rec.get("payload"), "head": rec.get("head")}, **kept_key(rec))
 
 
 def _unrecorded(op: str, verb: str, zone: str) -> dict:
@@ -1437,8 +1457,10 @@ def _prune(d: Path, now: float) -> None:
             continue
 
 
-def execute(repo, op: str, work):
-    """Run `work(trailers)` for a prepared operation, then settle it from git. Returns (what work returned,
+def execute(repo, op: str, work, reply=None):
+    """Run `work(trailers)` for a prepared operation, then settle it from git. `reply`, when given, is called once after
+    `work` has returned and gives {"new_key": ...} for an action that changed a Todo line's key: the record keeps it, so
+    a later request for the same operation is answered with it. Returns (what work returned,
     receipt). `work` is not called, and its result is None, when the operation is not prepared, is running
     elsewhere, is settled, or a commit that carries its id is already in the history; the receipt says which.
     What `work` raises is raised again, after settling."""
@@ -1474,6 +1496,14 @@ def execute(repo, op: str, work):
             done = work(trailers(op, rec["payload"]))
         except BaseException as e:
             err = e
+        if err is None and reply is not None:
+            try:
+                key = line_key((reply() or {}).get("new_key"))
+                if key:
+                    with _locked(d):
+                        _save(d, dict(_load(d, op), new_key=key))
+            except Exception:                   # the key is a convenience: the settlement does not wait on it
+                pass
         try:
             receipt = settle(repo, op, ran_ok=err is None)
         except BadOp:                           # busy: it stays `running`, and the next run settles it from git

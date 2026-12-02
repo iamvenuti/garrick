@@ -1049,13 +1049,14 @@ def todo_change(ws: Path, req: dict, today: dt.date) -> str:
             raise Refused("a run with nobody there changes only a line in the Inbox, so nothing was written")
         if not retire:
             try:
-                old, new, _ = tl.reword(str(zone), rel, keys[0], text)
+                old, new, new_key = tl.reword(str(zone), rel, keys[0], text)
             except ValueError as e:
                 raise Refused(str(e))
             except tl.NotFound:
                 note.write_bytes(before)
                 raise Refused("that line has changed since the page was built")
             commit(zone, note, before, ("%s: reworded, %s" % (zone.name, new))[:200], wall=wall_refusal(ws))
+            keep_reply(new_key=new_key)
             return "Reworded: " + said_text(new)
         skill = todo_skill(ws)
         reason = " ".join(text.split())
@@ -1128,6 +1129,7 @@ def todo_edit(tl, zone: Path, rel: str, key: str, verb: str, when):
         return "Reopened: " + said_text(text), "%s: reopened, %s" % (zone.name, text)
     text, moved, new = tl.set_date(str(zone), rel, key, when)
     rekeys(zone.name, rel, (key, new))
+    keep_reply(new_key=new)
     what = "%s %d %s" % (when.strftime("%a"), when.day, when.strftime("%b")) if when else "no date"
     return "%s: %s%s" % (said_text(text), what, ", moved to " + moved if moved else ""), "%s: %s, %s" % (zone.name, what, text)
 
@@ -6958,40 +6960,16 @@ def perform(ws: Path, req, ops=None, via=_NO_CALLER):
     CALLER = via
     try:
         try:
-            joined = None
-            queued = outbox_gate(ws, req, via)
+            queued = check_request(ws, req, ops, via)
             if queued is not None:
                 return queued, None, ""         # a roaming machine's Todo action waits in the outbox for the server (#612)
-            if via == "remote" and remote_refusal(req, ops):
-                raise Refused(REMOTE_REFUSED)
-            if via == "remote" and isinstance(req, dict) and req.get("verb") == "wrap" and isinstance(req.get("input"), dict) \
-                    and ("memory" in req["input"] or "lock" in req["input"]):
-                # A remote caller holds no lock, and a memory pointer is a file outside the workspace, on the Mac (#723).
-                raise Refused("a wrap from a remote assistant takes neither memory nor lock: leave them out")
-            if isinstance(req, dict) and req.get("verb") == "new-project-party" and via != "page":
-                # A party decides which side of a wall material lands on: only the dialog, on the user's own
-                # choice, adds one. The ask box and a session never do (#522).
-                raise Refused("a party is added only from the New project dialog on the page")
-            if isinstance(req, dict) and req.get("verb") in PAGE_ONLY and via != "page":
-                # The page's own button, pressed by the user after the page showed both texts. The ask box and a session
-                # never reach it, and the command line has no verb for it.
-                raise Refused(PAGE_REFUSED)
-            if via != "page" and page_only_answer(req):
-                # Leaving a finding as it is, taking that back, and marking a decision as still holding are the user's own press:
-                # the ask box and a session never send them.
-                raise Refused(PAGE_REFUSED)
-            if ops is not None and isinstance(req, dict) and req.get("verb") in ops.OPS and not only_looks(req):
-                try:
-                    run, joined = start_record(ops, req, via, ws)
-                except ops.BadOp as e:
-                    raise Refused(str(e))
-                except Exception:           # the record is best effort, as the audit log is
-                    run = joined = None
+            run, joined = identify(ws, req, via, ops)
             if joined is not None:
-                out = joined                # under way, just saved, or asked whether it is meant again
+                out = joined                    # under way, just saved, or asked whether it is meant again
                 logged = "%s (%s)" % (joined["say"], joined["state"])
             else:
                 CURRENT = run
+                KEPT.clear()
                 done, receipt = record_and_act(ws, req, via, ops, run)
                 if receipt is not None:         # settled before: its first receipt, and nothing run (#716)
                     out = receipt_reply(receipt)
@@ -7007,6 +6985,7 @@ def perform(ws: Path, req, ops=None, via=_NO_CALLER):
                     out = dict({"ok": True}, **done)
                 else:
                     out = {"ok": True, "say": done}
+                    out.update(KEPT)            # a changed line's new key, which the handler named on the side
         except Refused as e:
             out = dict({"ok": False, "say": str(e)}, **getattr(e, "reply", {}))     # a note not there says so (#206)
             outcome, why = "refused", str(e)
@@ -7014,13 +6993,7 @@ def perform(ws: Path, req, ops=None, via=_NO_CALLER):
             out = {"ok": False, "say": "that did not work: %s: %s" % (type(e).__name__, e)}
             outcome, why = "crashed", "%s: %s" % (type(e).__name__, e)
         if run is not None and outcome is not None:
-            named = out.get("failure") if isinstance(out, dict) else None
-            sentence = out["say"] if receipt_said(out) else None
-            out = run.finish(outcome, req, why=why, said=out["say"] if outcome == "saved" else "")
-            if sentence:
-                out["say"] = sentence           # the record's own sentence names the commit
-            if named:
-                out["failure"] = named          # the row of FAILURES the refusal named, which the record's reply drops
+            out = deliver(run, req, out, outcome, why)
         if builds_page(req):
             # The Mac app's own saved action asks for no page here: the app builds at once, with the check's kept result,
             # when the reply says it saved. A reply with no `built` is what an app built before 0.86.0 already rebuilds on.
@@ -7036,6 +7009,108 @@ def perform(ws: Path, req, ops=None, via=_NO_CALLER):
     return out, logged, why
 
 
+# The three parts of a request that perform() keeps apart (A1): checking it, naming it as an operation, and the reply.
+
+def check_request(ws: Path, req, ops, via: str):
+    """The request checking that comes before any record: the outbox's gate, then the callers' rights (#522, #612,
+    #701, #723). Raises Refused; returns the reply a roaming machine's queued action gets, else None."""
+    queued = outbox_gate(ws, req, via)
+    if queued is not None:
+        return queued
+    if via == "remote" and remote_refusal(req, ops):
+        raise Refused(REMOTE_REFUSED)
+    if via == "remote" and isinstance(req, dict) and req.get("verb") == "wrap" and isinstance(req.get("input"), dict) \
+            and ("memory" in req["input"] or "lock" in req["input"]):
+        # A remote caller holds no lock, and a memory pointer is a file outside the workspace, on the Mac (#723).
+        raise Refused("a wrap from a remote assistant takes neither memory nor lock: leave them out")
+    if isinstance(req, dict) and req.get("verb") == "new-project-party" and via != "page":
+        # A party decides which side of a wall material lands on: only the dialog, on the user's own
+        # choice, adds one. The ask box and a session never do (#522).
+        raise Refused("a party is added only from the New project dialog on the page")
+    if isinstance(req, dict) and req.get("verb") in PAGE_ONLY and via != "page":
+        # The page's own button, pressed by the user after the page showed both texts. The ask box and a session
+        # never reach it, and the command line has no verb for it.
+        raise Refused(PAGE_REFUSED)
+    if via != "page" and page_only_answer(req):
+        # Leaving a finding as it is, taking that back, and marking a decision as still holding are the user's own press:
+        # the ask box and a session never send them.
+        raise Refused(PAGE_REFUSED)
+    return None
+
+
+KEYED = ("todo-date", "todo-edit")      # the verbs whose reply carries a changed line's new key
+JOIN_WAIT = 5.0                         # seconds a request joined to a keyed one waits for it to settle, to carry its key
+KEPT = {}                               # what the handler of the request in hand names for its reply: {"new_key": ...}
+
+
+def keep_reply(**fields) -> None:
+    """A handler names a field of its reply on the side, since perform() replaces what a handler returns with the
+    record's reply: it is kept in the record, and reaches a fresh, a joined and a replayed reply alike."""
+    KEPT.update(fields)
+
+
+def identify(ws: Path, req, via: str, ops):
+    """The request as an operation: (the run it starts, None), or (None, the reply of one it joins, replays or is
+    asked about) (operations.start()). (None, None) when nothing can be recorded here, and the request runs as it did.
+    A request joined to a keyed one that is under way waits a few seconds for it, so that its reply has the new key."""
+    if ops is None or not isinstance(req, dict) or req.get("verb") not in ops.OPS or only_looks(req):
+        return None, None
+    try:
+        run, joined = start_record(ops, req, via, ws)
+    except ops.BadOp as e:
+        raise Refused(str(e))
+    except Exception:                   # the record is best effort, as the audit log is
+        return None, None
+    if joined is not None and joined.get("state") == "running" and req.get("verb") in KEYED:
+        joined = settled_join(ops, joined)
+    return run, joined
+
+
+def settled_join(ops, joined: dict) -> dict:
+    """The reply of a request joined to one under way, once that one has saved: the first's own reply, with the key.
+    The join's reply as it was if the first has not saved within JOIN_WAIT, or ended in anything but a save."""
+    try:
+        journal = ops.Journal(jobs_dir())
+        deadline = time.time() + JOIN_WAIT
+        while True:
+            rec = journal.latest().get(joined["op"])
+            if rec is not None and rec.get("state") in ("completed", "failed"):
+                if rec.get("outcome") == "saved":
+                    return dict({"ok": True, "say": rec.get("say") or joined["say"], "op": rec["op"], "state": "completed",
+                                 "outcome": "saved"}, **ops.kept_key(rec))
+                return joined
+            if time.time() >= deadline:
+                return joined
+            time.sleep(0.1)
+    except Exception:
+        return joined
+
+
+def deliver(run, req, out: dict, outcome: str, why: str) -> dict:
+    """The reply that goes back for a request with a record: the record's own, with the sentence of a receipt, the
+    refusal's named row, and a changed line's new key, from the handler or from the receipt."""
+    named = out.get("failure") if isinstance(out, dict) else None
+    sentence = out["say"] if receipt_said(out) else None
+    key = line_key_of(out)
+    try:
+        reply = run.finish(outcome, req, why=why, said=out["say"] if outcome == "saved" else "", new_key=key)
+    except TypeError:                   # an operations.py from before the key was kept
+        reply = run.finish(outcome, req, why=why, said=out["say"] if outcome == "saved" else "")
+    if sentence:
+        reply["say"] = sentence         # the record's own sentence names the commit
+    if named:
+        reply["failure"] = named        # the row of FAILURES the refusal named, which the record's reply drops
+    if key and outcome == "saved":
+        reply["new_key"] = key          # in the reply whether the record could keep it or not
+    return reply
+
+
+def line_key_of(out) -> str:
+    """The new key a reply holds, when it is one a Todo line has: 16 hex characters, and nothing else."""
+    key = out.get("new_key") if isinstance(out, dict) else None
+    return key if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{16}", key) else ""
+
+
 def receipt_reply(receipt: dict) -> dict:
     """The reply to a request whose operation the commit record settled before: the first receipt, and nothing run."""
     ok = receipt.get("result") == "done"
@@ -7044,6 +7119,9 @@ def receipt_reply(receipt: dict) -> dict:
     if ok:
         reply["outcome"] = "saved"
         reply["commit"] = receipt.get("commit") or ""
+        key = line_key_of(receipt)      # the key the record kept; a receipt from before it was kept has none
+        if key:
+            reply["new_key"] = key
     return reply
 
 
@@ -7119,12 +7197,21 @@ def record_and_act(ws: Path, req, via: str, ops, run=None):
         RECORD = {"repo": repo.resolve(), "trailers": trailers}
         return act(ws, req)
     try:
-        done, got = ops.execute(repo, receipt["op"], work)
+        done, got = execute_with_reply(ops, repo, receipt["op"], work)
     finally:
         RECORD = None
     if not ran:                         # lost the race, or git already holds the commit: nothing ran, and nothing is said saved
         return None, got
     return done, None
+
+
+def execute_with_reply(ops, repo, op: str, work):
+    """ops.execute(), handing it what the handler names for the reply, where this operations.py takes it."""
+    try:
+        takes = "reply" in inspect.signature(ops.execute).parameters
+    except (TypeError, ValueError):
+        takes = False
+    return ops.execute(repo, op, work, reply=lambda: dict(KEPT)) if takes else ops.execute(repo, op, work)
 
 
 def sweep_receipts(ws: Path, ops) -> list:

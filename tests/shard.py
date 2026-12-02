@@ -187,6 +187,18 @@ for _key in ("extras/status/page_action.py", "template/System/tools/operations.p
 # reload-0860: the app cases, and the switch the app takes for them.
 for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tests/test_app_check.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# pending-0890 (#759): make-app.sh's fallback SDK, and the update's words for a failed rebuild.
+for _key in ("extras/status/app/make-app.sh", "tests/test_make_app_sdk.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_make_app_sdk"]
+TOUCH_MAP["update.py"] = TOUCH_MAP.get("update.py", []) + ["test_make_app_sdk"]
+# pending-0890 (P1): what is in flight is the app's; the page draws from its snapshot.
+for _key in ("extras/status/status.py", "extras/status/app/AppActions.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppDrive.swift",
+             "extras/status/app/AppWebView.swift", "tests/test_work_snapshot.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_work_snapshot"]
+for _key in ("extras/status/app/AppActions.swift", "tests/test_work_snapshot.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+for _key in ("extras/status/app/AppActions.swift", "tests/test_app_actions.py", "tests/app_actions_harness/Stub.swift", "tests/app_actions_harness/main.swift"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions"]
 # gates-0880: the snapshot of the app's menu and panel, and the window's least width.
 for _key in ("tools/app_snapshot.py", "tools/app_check.py", "tests/test_app_snapshot.py", "extras/status/app/AppSnapshot.swift",
              "extras/status/app/AppDrive.swift", "extras/status/app/StatusApp.swift"):
@@ -200,6 +212,18 @@ for _key in ("extras/status/status.py", "extras/status/app/Garrick.swift", "test
 # reload-0860 (V3): the app's own saved actions build at once.
 for _key in ("extras/status/page_action.py", "extras/status/app/Garrick.swift", "tests/test_page_build_at_once.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_build_at_once"]
+# todo-0890 (T3): the first paint of a reload shows the saved tab.
+for _key in ("extras/status/status.py", "tools/first_paint.py", "tools/render.py", "tests/test_first_paint.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_first_paint"]
+# todo-0890 (T2): each Todo line names its work as Your work does.
+for _key in ("extras/status/status.py", "tools/first_paint.py", "tests/test_todo_names.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_names"]
+# todo-0890 (T1): the app's own Todo tab and tab row, and the production-identity hold.
+for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDrive.swift", "extras/status/app/AppBridge.swift", "extras/status/status.py",
+             "extras/status/page_action.py", "tests/test_todo_identity.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_identity"]
+for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.swift"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
 # swift-0870 (S1): the app is one file for each concern, named in extras/status/app/sources.txt. Each file maps to the
 # modules Garrick.swift maps to, as the list itself and the helper that joins the files for the tests that read them.
 _APP_DIR = Path(__file__).resolve().parent.parent / "extras" / "status" / "app"
@@ -218,6 +242,9 @@ for _name in _APP_FILES + ["sources.txt"]:        # client-0880: the app's side 
     TOUCH_MAP["extras/status/app/" + _name] = TOUCH_MAP.get("extras/status/app/" + _name, []) + ["test_app_live"]
 for _key in ("tests/test_app_live.py", "extras/status/live.py", "tests/live_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_live"]
+# links-0890 (#747): the links that open Obsidian, found by check.py, rewritten by nurture, offered once by the update.
+for _key in ("template/System/tools/check.py", "template/System/tools/nurture.py", "update.py", "tests/test_obsidian_links.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_obsidian_links"]
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",

@@ -830,7 +830,24 @@ def todo_lists(ws: Path, link: "Links", today: dt.date, model: Optional[dict] = 
 SECTION_TAGS = ("Inbox", "Waiting on")       # what a line in the threaded view says of the section it sits in (#596)
 
 
-def todo_row(r: dict, today: dt.date, actions: bool, said_late: bool = False, tag: bool = False) -> str:
+TRAILING_SOURCE = re.compile(r"\s+·\s+(\[[^\[\]]*\]\([^()\s]*\)|\[\[[^\[\]]*\]\])\s*$")
+
+
+def todo_place(r: dict) -> Tuple[str, str]:
+    """The name column of a line (#756), as Your work draws it: the thread in bold with `Zone / Project` under it; a line that
+    names a project and no thread has the project in bold and the zone alone under it. A line with no place has none. An
+    unsure line says `thread?` and nothing under it."""
+    zone, project, thread = r["zone"], r.get("project") or "", r.get("tname") or ""
+    if r["unsure"] and not r["label"]:
+        return "thread?", ""
+    if thread:
+        return thread, "%s / %s" % (zone, project) if project else zone
+    if project:
+        return project, zone
+    return (r["label"] or ""), (zone if r["label"] else "")
+
+
+def todo_row(r: dict, today: dt.date, actions: bool, said_late: bool = False, tag: bool = False, named: bool = False) -> str:
     """One action. The row carries what a button sends back (its zone, file,
     the line's key) and what the filters and sorts read (late, undated, the
     date, the A-Z key); the buttons themselves are drawn only with actions.
@@ -845,9 +862,19 @@ def todo_row(r: dict, today: dt.date, actions: bool, said_late: bool = False, ta
         chip = "%s %s" % ("Chase" if r["waiting"] else "Due", rel)
         cls = "late" if r["late"] else "today" if when == today else ""
     name = r["label"] or ("thread?" if r["unsure"] else "")
+    below = ""
+    if named:
+        name, below = todo_place(r)
     thr = ('<a class="thr" %s>%s</a>' % (r["link"], E(name)) if r["link"] and name
            else '<span class="thr%s">%s</span>' % (" unsure" if r["unsure"] and not r["label"] else "", E(name)) if name else "")
+    text, source = r["text"], ""
+    if named:          # the source a line ends with is a fact about it, not part of the action (#756)
+        found = TRAILING_SOURCE.search(text)
+        if found:
+            text, source = text[:found.start()], found.group(1)
     meta = []
+    if source:
+        meta.append('<span class="tsrc">· %s</span>' % md_inline(source))
     if tag and r["section"] in SECTION_TAGS and r["file"] == "Todo.md" and not r["done"]:
         meta.append('<span class="tsec">%s</span>' % E(r["section"]))      # the section it sits in (#596); Soon has none
     if r["priority"] in ("🔺", "⏫"):
@@ -866,11 +893,12 @@ def todo_row(r: dict, today: dt.date, actions: bool, said_late: bool = False, ta
     date = ('<button class="tdate %s" type="button" title="Set the date">%s</button>' % (cls, E(chip)) if actions
             else '<span class="tdate %s">%s</span>' % (cls, E(chip)))
     shown = (r["done"] or waits == "todo-done") and waits != "todo-undo"
-    return ('<div class="trow%s%s%s" data-z="%s" data-f="%s" data-k="%s" data-sec="%s" data-w="%d" data-d="%s" data-a="%s">'
-            '%s<div class="tmain"><div class="ttext">%s%s</div>%s</div>%s</div>'
-            % (" done" if shown else "", " late" if r["late"] else "", " undated" if when is None else "",
+    place = ('<div class="tplace">%s%s</div>' % (thr, '<small class="tzone">%s</small>' % E(below) if below else "")) if named else ""
+    return ('<div class="trow%s%s%s%s" data-z="%s" data-f="%s" data-k="%s" data-sec="%s" data-w="%d" data-d="%s" data-a="%s">'
+            '%s%s<div class="tmain"><div class="ttext">%s%s</div>%s</div>%s</div>'
+            % (" done" if shown else "", " late" if r["late"] else "", " undated" if when is None else "", " named" if named else "",
                E(r["zone"]), E(r["file"]), E(r["key"]), E(r["section"] or ""), 1 if r["waiting"] else 0, E(r["field"]),
-               E(r["alpha"]), tick, thr, md_inline(r["text"]),
+               E(r["alpha"]), tick, place, "" if named else thr, md_inline(text),
                '<div class="tmeta">%s</div>' % "".join(meta) if meta else "", date))
 
 
@@ -1532,14 +1560,14 @@ def todo_list_card(lists: List[dict], today: dt.date, actions: bool = False,
         body = ""
         for name, rows in z["groups"]:
             slug = re.sub(r"[^a-z0-9]+", "-", ("%s-%s" % (z["zone"], name)).lower()).strip("-")
-            items = "".join(todo_row(r, today, actions) for r in rows) or '<p class="tempty">Inbox clear.</p>'
+            items = "".join(todo_row(r, today, actions, named=True) for r in rows) or '<p class="tempty">Inbox clear.</p>'
             body += ('<details class="tgroup" id="tg-%s" open><summary>%s<span class="tname">%s</span><span class="n">%d</span></summary>'
                      '<div class="trows">%s</div></details>' % (slug, CHEV, E(name), len(rows), items))
         if z["done"]:
             slug = re.sub(r"[^a-z0-9]+", "-", z["zone"].lower()).strip("-")
             body += ('<details class="tgroup donegroup" id="tg-%s-done-today" open><summary>%s<span class="tname">Done today</span>'
                      '<span class="n">%d</span></summary><div class="trows">%s</div></details>'
-                     % (slug, CHEV, len(z["done"]), "".join(todo_row(r, today, actions) for r in z["done"])))
+                     % (slug, CHEV, len(z["done"]), "".join(todo_row(r, today, actions, named=True) for r in z["done"])))
         add = ('<button type="button" class="act primary tadd-open" data-zone="%s" title="Add an action to %s/Todo.md">＋ Add</button>'
                % (E(z["zone"]), E(z["zone"]))) if actions and z["file"] else ""
         summ = ('<b>%d</b> open · <span class="%s"><b>%d</b> late</span> · <b>%d</b> without a date'
@@ -2321,12 +2349,13 @@ b.setAttribute('data-fail-next',r[3]);b.textContent=r[2];b.addEventListener('cli
 if(r[3]==='why'){d.open=true;d.querySelector('summary').focus()}else{window.GarrickFailClear(el);again()}});el.appendChild(document.createTextNode(' '));el.appendChild(b)}
 if(d)el.appendChild(d);return el}})();
 (function(){var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;if(!host)return;
+var NEW=!!window.GarrickWork;
 var TOAST=@TOAST@,WHY=@WHY@,LOST=@LOST@,ZONED=@ZONED@,KEY='garrick-work',box=document.getElementById('work'),W=[],timer=null,POLL=@POLL@,UNKNOWN=@UNKNOWN@,FW=@FAILURES@,SEEN=[],OPS={},
 BATCH=@BATCH@,SENTFOR=180,Q=[],HOV=null,TICKS=['todo-done','todo-undo'],KEEP=@KEEP@;
-try{W=JSON.parse(sessionStorage.getItem(KEY)||'[]')||[]}catch(e){}
-try{SEEN=JSON.parse(sessionStorage.getItem(KEY+'-seen')||'[]')||[]}catch(e){}
-try{OPS=JSON.parse(sessionStorage.getItem(KEY+'-ops')||'{}')||{}}catch(e){}
-try{Q=JSON.parse(sessionStorage.getItem(KEY+'-ticks')||'[]')||[]}catch(e){}
+if(!NEW)try{W=JSON.parse(sessionStorage.getItem(KEY)||'[]')||[]}catch(e){}
+if(!NEW)try{SEEN=JSON.parse(sessionStorage.getItem(KEY+'-seen')||'[]')||[]}catch(e){}
+if(!NEW)try{OPS=JSON.parse(sessionStorage.getItem(KEY+'-ops')||'{}')||{}}catch(e){}
+if(!NEW)try{Q=JSON.parse(sessionStorage.getItem(KEY+'-ticks')||'[]')||[]}catch(e){}
 function keep(){try{sessionStorage.setItem(KEY,JSON.stringify(W));sessionStorage.setItem(KEY+'-seen',JSON.stringify(SEEN.slice(-60)));sessionStorage.setItem(KEY+'-ops',JSON.stringify(OPS));
 sessionStorage.setItem(KEY+'-ticks',JSON.stringify(Q))}catch(e){}}
 /* the ticks this window has sent, by zone, note and key, with their verb and time, read from the storage each time it is asked:
@@ -2434,6 +2463,58 @@ e.out={ok:false,outcome:'lost',say:(OPS.lost||'No record of this action was foun
 function run(){var on=W.some(function(e){return!e.out||e.fade})||Q.length>0;if(on&&!timer)timer=setInterval(tick,1000);if(!on&&timer){clearInterval(timer);timer=null}}
 window.GarrickBusy=function(z){var e=running(z);return e?e.say:''};
 window.GarrickHeld=function(q){var e=zoned(q)&&running(q.zone);if(e)toast(q.zone+' is still busy: '+e.say);return!!e};
+/* The app owns what is in flight (AppActions.swift, 0.89.0): the entries, the busy zones, the operation ids, the queue of ticks and its
+   batch, the lost timeout and the receipt poll, for every window. A host that sets window.GarrickWork sends the whole state to this page
+   after each change (window.GarrickWorkSet, a snapshot with a generation), and this page draws from the latest one and asks the app to
+   act. It keeps nothing in the window's storage. A host without the flag (an older app) is served by the code below, as before, and a
+   browser, which has no host, never gets this far: nothing is shown in flight. */
+if(NEW){
+var S=null,GEN=0,TN=-1,BN=-1,PEND={},PAINTED={},OPEN={},first=true,tm=null,hov='';
+function post(m){host.postMessage({work:m})}
+function clock(){var on=W.some(function(e){return!e.out});if(!on){if(tm){clearInterval(tm);tm=null}return}if(tm)return;
+tm=setInterval(function(){var np=Object.keys(PEND).length;merge();if(np!==Object.keys(PEND).length){render();clock();return}
+if(box)[].forEach.call(box.querySelectorAll('.wt'),function(t){t.textContent=took(Date.now()-t.dataset.t0)});
+if(!W.some(function(e){return!e.out})){clearInterval(tm);tm=null}},1000)}
+/* what the app says is running, and what this page has just asked for and the app has not yet acknowledged */
+function merge(){Object.keys(PEND).forEach(function(o){if(Date.now()-PEND[o].t0>5000)delete PEND[o]});var w=S?S.w.slice():[];Object.keys(PEND).forEach(function(o){if(!w.some(function(x){return x.op===o}))w.push(PEND[o])});
+w.forEach(function(e){if(!e.lines&&e.q&&e.q.keys)e.lines=e.q.keys.map(function(k){return words(e.q.zone,k)});if(OPEN[e.op])e.open=true});W=w}
+function gone(o){delete PEND[o];W=W.filter(function(x){return x.op!==o});render();clock()}
+/* a page that has just loaded draws each line as the app says it stands: a tick sent since the page was built, then one still queued */
+function paintFirst(){var b=Date.parse(document.body&&document.body.getAttribute('data-built')||'');
+if(!isNaN(b))(S.sent||[]).forEach(function(x){if(TICKS.indexOf(x.v)>=0&&Math.max(x.t||0,x.d||0)>b)paint(x.z,x.k,x.v==='todo-done')});
+(S.q||[]).forEach(function(x){paint(x.z,x.k,x.v==='todo-done')})}
+window.GarrickWorkSet=function(s){if(!s||typeof s.gen!=='number'||s.gen<=GEN)return;GEN=s.gen;S=s;
+(s.ack||[]).forEach(function(o){delete PEND[o]});Object.keys(PEND).forEach(function(o){if(Date.now()-PEND[o].t0>5000)delete PEND[o]});merge();
+if(first){first=false;TN=s.toast.n;BN=(s.backs||[]).reduce(function(m,b){return Math.max(m,b.n)},0);paintFirst()}
+else{if(s.toast.n>TN){TN=s.toast.n;if(s.toast.say)toast(s.toast.say)}
+(s.backs||[]).forEach(function(b){if(b.n>BN){BN=b.n;b.keys.forEach(function(k){paint(b.z,k,b.d)})}})}
+W.forEach(function(e){if(!e.out&&e.q&&e.q.keys&&!PAINTED[e.op]){PAINTED[e.op]=1;e.q.keys.forEach(function(k){paint(e.q.zone,k,e.q.verb==='todo-done')})}});
+render();clock()};
+window.GarrickAct=function(q,said,lines){if(!zoned(q))return false;if(GarrickHeld(q))return true;q=Object.assign({},q,{op:q.op||mint()});
+post({act:q,say:said||'Working…',lines:lines||null});PEND[q.op]={q:q,op:q.op,say:said||'Working…',t0:Date.now(),lines:lines||undefined};merge();render();clock();return true};
+/* a tick or an untick: the app queues it with the ticks around it and sends them as one batch */
+window.GarrickTick=function(q){if(!q||TICKS.indexOf(q.verb)<0||typeof q.zone!=='string'||typeof q.key!=='string')return false;
+post({tick:{v:q.verb,z:q.zone,f:q.file,k:q.key},w:words(q.zone,q.key)});return true};
+/* the reply, from the host: the app has already settled the entry; what is left is the toast it hides, and the other wrappers' turn */
+var prev=window.GarrickActed;window.GarrickActed=function(q,out){var fl=window.GarrickWorkFlags;window.GarrickWorkFlags=null;if(q&&q.verb==='operations')return;
+if(fl&&fl.hide){var t=document.getElementById('toast');if(t)t.style.opacity=0}
+if(fl&&fl.swallow)return;if(prev)return prev(q,out)};
+if(box){box.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-again]');
+if(a&&a.dataset.again!==undefined){var w=W[+a.dataset.again];if(w&&w.out&&w.out.again){post({drop:w.op});gone(w.op);
+GarrickAct(Object.assign({},w.q,{op:'',confirm:w.out.again}),w.say,w.lines)}return}
+var n=e.target.closest&&e.target.closest('[data-next]');
+if(n&&n.dataset.next!==undefined){var u=W[+n.dataset.next];if(!u||!u.out)return;var ac=plain(u).act;
+if(ac==='why'){OPEN[u.op]=true;u.open=true;render()}
+else if(ac==='refresh'){post({drop:u.op});gone(u.op);host.postMessage({rebuild:true});toast('Refreshing the page…')}
+else if(ac==='retry'){post({drop:u.op});gone(u.op);GarrickAct(Object.assign({},u.q,{op:''}),u.say,u.lines)}return}
+var x=e.target.closest&&e.target.closest('[data-wx]');if(!x)return;var d=W[+x.dataset.wx];if(d){post({drop:d.op});gone(d.op)}});
+box.addEventListener('toggle',function(e){var d=e.target,w=d&&d.dataset&&d.dataset.d!==undefined?W[+d.dataset.d]:null;if(w){w.open=d.open;OPEN[w.op]=d.open}},true);
+/* the pointer on a card that says saved holds it; off it, the card has TOAST seconds more (the app keeps the time) */
+box.addEventListener('mouseover',function(e){var c=e.target.closest&&e.target.closest('[data-i]'),w=c?W[+c.dataset.i]:null,o=w?w.op:'';if(o!==hov){hov=o;post({hover:o})}});
+box.addEventListener('mouseout',function(e){var to=e.relatedTarget,c=to&&to.closest&&to.closest('[data-i]'),w=c?W[+c.dataset.i]:null;
+if(w&&hov&&w.op===hov)return;if(hov)post({hover:'',left:hov});hov=''})}
+post({hello:{toast:TOAST,why:WHY,lost:LOST,poll:POLL,unknown:UNKNOWN,batch:BATCH,zoned:ZONED,ticks:TICKS}});
+return}
 window.GarrickAct=function(q,said,lines){if(!zoned(q))return false;if(GarrickHeld(q))return true;q=Object.assign({},q,{op:q.op||mint()});host.postMessage({act:q});
 W.push({q:q,op:q.op,say:said||'Working…',t0:Date.now(),lines:lines||undefined});keep();render();run();return true};
 /* a tick or an untick (#107): queued, never refused for a busy zone, and sent with the ones made within BATCH seconds of it.
@@ -2577,7 +2658,13 @@ button.tdate{cursor:pointer}button.tdate:hover{border-color:var(--base);color:va
 .dmenu input{flex:1;min-width:0;font:inherit;font-size:var(--fs-meta);padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--raise);color:var(--ink)}
 .dmenu .pick button{width:auto;flex:none;border:1px solid var(--line);background:var(--raise);font-size:var(--fs-meta);font-weight:560;padding:3px 10px}
 .dmenu .clear{color:var(--critical)}
-@media (max-width:820px){.trow{grid-template-columns:22px minmax(0,1fr)}.trow .tdate{grid-column:2;justify-self:start}}
+.trow.named{grid-template-columns:22px clamp(130px,22%,240px) minmax(0,1fr) auto}.ro .trow.named{grid-template-columns:clamp(130px,22%,240px) minmax(0,1fr) auto}
+.tplace{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}.tplace:empty{min-height:1px}
+.tplace .thr{margin-right:0;white-space:normal;font-size:var(--fs-body);font-weight:620}.tplace .thr.unsure{font-weight:500}
+.tzone{font-size:var(--fs-meta);font-weight:400;color:var(--muted)}.tmeta .tsrc{overflow-wrap:anywhere}
+@media (max-width:820px){.trow{grid-template-columns:22px minmax(0,1fr)}.trow .tdate{grid-column:2;justify-self:start}
+.trow.named,.ro .trow.named{grid-template-columns:22px minmax(0,1fr)}.ro .trow.named{grid-template-columns:minmax(0,1fr)}.trow.named .tick{grid-row:1/span 3}
+.trow.named .tplace,.trow.named .tmain,.trow.named .tdate{grid-column:2}.ro .trow.named .tplace,.ro .trow.named .tmain,.ro .trow.named .tdate{grid-column:1}.tplace:empty{display:none}}
 """
 
 TODO_JS = r"""
@@ -2667,7 +2754,7 @@ var groups=[].slice.call(pane.querySelectorAll('.tflat details.tgroup')),g=group
 var note=g?'adding…':'adding to '+sec+'…';if(!g)g=groups.filter(function(x){return named(x)==='Inbox'})[0];if(!g)return;
 g.open=true;var rows=g.querySelector('.trows'),empty=rows.querySelector('.tempty');if(empty)empty.remove();
 var name=target!=='-'?target.split('/').pop():'',r=document.createElement('div');r.className='trow pending';
-r.innerHTML='<span class="tick" aria-hidden="true"></span><div class="tmain"><div class="ttext">'+(name?'<span class="thr">'+esc(name)+'</span>':'')+esc(text)
+r.className='trow pending named';r.innerHTML='<span class="tick" aria-hidden="true"></span><div class="tplace">'+(name?'<span class="thr">'+esc(name)+'</span>':'')+'</div><div class="tmain"><div class="ttext">'+esc(text)
 +'</div><div class="tmeta"><span>'+note+'</span></div></div><span class="tdate'+(date==='-'?' none':'')+'">'+esc(chip)+'</span>';
 rows.insertBefore(r,rows.firstChild);var c=g.querySelector('summary .n');if(c)c.textContent=String((+c.textContent||0)+1);r.scrollIntoView({block:'nearest'});
 /* the Threaded view shows it too, under No thread until the rebuild places it */
@@ -5823,7 +5910,7 @@ summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:n
 .chev{width:16px;height:16px;flex:none;color:var(--muted);transition:transform .15s}details[open]>summary .chev{transform:rotate(90deg)}
 .body{padding:0 16px 16px}.muted{color:var(--muted)}.ink2{color:var(--ink2)}.num{font-variant-numeric:tabular-nums}
 .row{display:grid;align-items:center;gap:12px;padding:8px 2px;border-top:1px solid var(--grid)}.rows>.row:first-child{border-top:0}
-.jobs .row{grid-template-columns:18px minmax(160px,1fr) 180px 86px minmax(0,300px)}.jobs .row .status{min-width:0;overflow:hidden}.calls .rts{white-space:normal;overflow-wrap:anywhere;min-width:0}.calls .rt{display:flex;align-items:flex-start;gap:6px;color:var(--ink2)}.calls .rt svg{width:14px;height:14px;flex:none;margin-top:2px}.calls .rt.deny{color:var(--critical)}.jobs .status .say{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jobs .row{grid-template-columns:18px minmax(160px,1fr) 180px 86px minmax(0,300px)}.jobs .row .status{min-width:0;overflow:hidden}.calls td:first-child{white-space:nowrap}.jobs .status .say{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jgroup h3{margin:12px 0 2px;font-size:var(--fs-meta);font-weight:600;color:var(--muted)}.jgroup:first-child h3{margin-top:0}.jgroup>h3+.row{border-top:0}
 .jname{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}.jname:hover{color:var(--accent)}
 .jobs .name small{overflow:hidden;text-overflow:ellipsis}.jobs .name small.about{color:var(--ink2)}
@@ -6353,12 +6440,24 @@ document.querySelectorAll('.pchev').forEach(chev);
 var tabSecs=document.querySelectorAll('main>section.tab'),tabBtns=document.querySelectorAll('.tabs [data-tab]');
 window.StatusTab=function(n){if(n==='parties')n='questions';   /* an old link or a saved tab to the Parties view opens Context */
 if(!document.getElementById('tab-'+n))n='overview';
+/* in the app that draws the Todo tab itself, Todo is its tab: the page shows the Overview behind it and says which tab is chosen */
+var chosen=n;if(n==='todo'&&document.documentElement.classList.contains('apptodo'))n='overview';
 if(n==='guide'&&window.GarrickGuide)GarrickGuide.mount();       /* the Guide's pages go on the page the first time it opens */
-tabSecs.forEach(function(sec){sec.hidden=sec.id!=='tab-'+n});document.body.dataset.tab=n;
-tabBtns.forEach(function(b){var on=b.dataset.tab===n;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false')});
-try{localStorage.setItem('garrick-tab',n)}catch(e){}window.dispatchEvent(new Event('resize'))};
+tabSecs.forEach(function(sec){sec.hidden=sec.id!=='tab-'+n});document.body.dataset.tab=n;document.documentElement.setAttribute('data-tab',chosen);   /* the first paint's rules (FIRST_PAINT_JS) follow it */
+tabBtns.forEach(function(b){var on=b.dataset.tab===chosen;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false')});
+try{localStorage.setItem('garrick-tab',chosen)}catch(e){}window.dispatchEvent(new Event('resize'));
+if(tabHost&&window.GarrickTabs)tabHost.postMessage({tab:chosen})};
+/* The tab row as the app draws it (the app that says it can): each tab, its words and its one badge, and the places a new line can go.
+   Sent when the page loads and whenever a badge changes. An app that does not draw the row ignores it. */
+var tabHost=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick,tabSent='';
+function tabsTell(){if(!tabHost||!window.GarrickTabs)return;var rows=[].map.call(tabBtns,function(b){var c=b.querySelector('.n'),l='';[].forEach.call(b.childNodes,function(x){if(x.nodeType===3)l+=x.textContent});
+return{t:b.dataset.tab,l:l.trim()||b.dataset.tab,b:c&&!c.hidden?c.textContent.trim():'',w:c?(c.getAttribute('aria-label')||''):'',c:!!(c&&c.classList.contains('crit'))}}),add={};
+document.querySelectorAll('#tadd .ttree').forEach(function(t){add[t.dataset.zone]=[].map.call(t.querySelectorAll('input[type=radio]'),function(i){return i.value}).filter(function(v){return v!=='-'})});
+var ob=document.body.hasAttribute('data-outbox-role'),m=JSON.stringify({tabs:rows,add:add,outbox:ob});if(m===tabSent)return;tabSent=m;tabHost.postMessage({tabs:rows,add:add,outbox:ob})}
+window.GarrickNative=function(on){document.documentElement.classList.toggle('apptodo',!!on);var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(t||'overview');tabsTell()};
+var tabBar=document.querySelector('.tabs');if(tabBar&&window.MutationObserver)new MutationObserver(function(){clearTimeout(tabsTell.t);tabsTell.t=setTimeout(tabsTell,50)}).observe(tabBar,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','class','aria-label']});
 tabBtns.forEach(function(b){b.onclick=function(){StatusTab(b.dataset.tab)}});
-var tSaved=null;try{tSaved=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(tSaved||'overview');
+var tSaved=null;try{tSaved=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(tSaved||'overview');tabsTell();
 /* a sidebar link opens the tab its section is in, wherever the card has been moved; a link into
    the Guide shows its page first (GUIDE_JS), so it never leaves the page in any host */
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href^="#"]');if(!a||a.getAttribute('href')==='#')return;
@@ -8232,6 +8331,30 @@ GENERATION_NAME = "garrick-generation"
 GENERATION_META = re.compile(rb'<meta name="garrick-generation" content="([0-9]{1,30})">')
 
 
+# The saved tab, set on <html> from <head> before the body is parsed (#762): the page's rules below show that tab's section and hide
+# the Overview, so a reload opens on the tab that was open with no frame of another. StatusTab keeps it in step once the scripts
+# run, and a saved tab the page has no section for matches no rule, so the Overview shows as it always did.
+FIRST_PAINT_JS = ("<script>(function(){var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}"
+                  "if(t==='parties')t='questions';if(t&&/^[a-z]{1,20}$/.test(t))document.documentElement.setAttribute('data-tab',t);"
+                  "if(window.GarrickTodo)document.documentElement.classList.add('apptodo')})()</script>")
+
+
+def first_paint_css(tabs: Tuple[str, ...]) -> str:
+    """The rules that show the saved tab's section, and mark its button, from the first paint: one set for each tab the page has."""
+    out = []
+    for t in tabs:
+        if t == "overview":
+            continue
+        out.append('html[data-tab="%s"] #tab-overview{display:none}html[data-tab="%s"] #tab-%s{display:block!important}'
+                   'html[data-tab="%s"] .tabs [data-tab="%s"]{color:var(--ink);border-bottom-color:var(--accent)}' % (t, t, t, t, t))
+    # The app draws the tab row and the Todo tab (`apptodo`, set from the app's own flag): the page's row keeps its place in the head and its
+    # buttons, which the app reads, but is not seen, and the Todo section is never shown; under Todo the web view is hidden by the app.
+    if "todo" in tabs:
+        out.append('html.apptodo .bar .tabs{visibility:hidden}html.apptodo #tab-todo{display:none!important}'
+                   'html.apptodo[data-tab="todo"] #tab-overview{display:block!important}')
+    return "".join(out)
+
+
 def generation_meta(generation: Optional[int]) -> str:
     """The one element that carries a page's generation, or nothing where the build was given none."""
     return '<meta name="%s" content="%d">' % (GENERATION_NAME, generation) if generation is not None else ""
@@ -8675,32 +8798,16 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
         m += ('<div class="m" data-tip="What one Claude call may spend before it is stopped: GARRICK_MAX_CALL_USD">'
                '<span class="ink2">Per call</span><span class="num">%s</span></div>' % ("$%g max" % L["budget"] if L["budget"] else "no cap"))
 
-        def short_tool(t):
-            """`mcp__plaud__get_transcript` reads `plaud get_transcript`; any other name as it is."""
-            parts = t.split("__", 2)
-            return "%s %s" % (parts[1], parts[2]) if len(parts) == 3 and parts[0] == "mcp" and parts[1] and parts[2] else t
-
-        def refused(d):
-            """One line of plain text for each refused tool: its name, in how many of the job's calls, and why.
-            The deny list alone is red, with a line icon so the colour is never alone (#568)."""
-            lines = []
-            for t in sorted(d["denied"]):
-                listed = denied_by_list(t, L["deny"])
-                n = d.get("denied_n", {}).get(t)
-                icon = ('<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" '
-                        'stroke-linecap="round" stroke-linejoin="round">%s</svg>' % _PILL_PATHS["alert"]) if listed else ""
-                said = [short_tool(t)] + (["%d of %d calls" % (n, d["calls"])] if n else []) + [
-                    "on the deny list" if listed else "not allowed for this job"]
-                lines.append('<div class="rt%s" title="%s">%s<span>%s</span></div>' % (" deny" if listed else "", E(t), icon, E(" \u00b7 ".join(said))))
-            return "".join(lines) or '<span class="muted">none</span>'
-        trs = "".join('<tr data-ok="%d"><td>%s</td><td class="r">%d</td><td class="r">%s</td><td class="r">%s</td>'
-                      '<td class="r">%d</td><td class="r">%d</td><td class="rts">%s</td></tr>'
-                      % (0 if d["denied"] or d["failed"] or d["refused"] else 1, E(job), d["calls"], call_cost(d),
-                         "%.1f" % (sum(d["turns"]) / len(d["turns"])) if d["turns"] else "–", d["failed"], d["refused"], refused(d))
+        def dash(n):
+            """A count, or an en dash for zero, so the one row that is not 0 stands out (#755)."""
+            return str(n) if n else "\u2013"
+        # One line for each job: calls, cost and failed. A refused tool shows in the Status warning and in a failed run's reason (#568),
+        # not here.
+        trs = "".join('<tr data-ok="%d"><td>%s</td><td class="r">%s</td><td class="r">%s</td><td class="r">%s</td></tr>'
+                      % (0 if d["denied"] or d["failed"] or d["refused"] else 1, E(job), dash(d["calls"]), call_cost(d), dash(d["failed"]))
                       for job, d in sorted(L["by"].items(), key=lambda kv: (-kv[1]["cost"], kv[0])))
         table = ('<div class="scroll"><table class="calls"><thead><tr><th>Job</th><th class="r">Calls</th><th class="r">Cost</th>'
-                 '<th class="r" title="Turns per call, on average">Turns</th><th class="r">Failed</th><th class="r">Capped</th>'
-                 '<th>Refused tools</th></tr></thead><tbody>%s</tbody></table></div>' % trs) if trs else '<p class="muted">No calls yet.</p>'
+                 '<th class="r">Failed</th></tr></thead><tbody>%s</tbody></table></div>' % trs) if trs else '<p class="muted">No calls yet.</p>'
         calls_card = card("calls", "Assistant calls", "",
                           '<div class="meters">%s</div>%s<div style="margin-top:14px">%s</div>' % (m, cost_chart(L), table))
 
@@ -8872,12 +8979,13 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     scripts = [RELOAD_JS + PANEL_JS + LAYOUT_JS + JS + PARK_JS + RENAME_JS + TVIEW_JS + TCHIP_JS + TADD_JS + TODO_JS + MENU_SETTINGS_JS + HOME_JS + YOURWORK_JS + JOBS_JS,
                BUSY_JS, MANAGE_JS, FIND_JS, WORK_JS, WAITING_JS, COMMIT_JS, QUESTION_JS + INBOX_JS, FOLLOWUP_JS, NOTIFY_JS, MEMORY_JS, CHANNELS_JS, RELEASE_JS, USAGE_JS % json.dumps(usage_cards(ws)), SETGUARD_JS, SETRG_JS, SETREMOTE_JS, MENU_JS, CHECKS_JS, queue_mod().QUEUE_JS if queue_view else "", CONTEXT_JS if qdata or 'id="nzone"' in checks_card else "", questions_mod().CX_JS if allowed else "", guide_mod().GUIDE_JS,
                NOTE_JS if show_graph else "", GRAPH_JS + FOLLOW_JS if show_graph else ""]
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">%s'
+    present = ("overview",) + (("todo",) if todo_tab else ()) + ("status",) + (("questions",) if qdata else ()) + ("guide",)
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">%s%s'
             '<title>%s</title>%s<style>%s</style></head><body data-built="%s" data-launchers="%s"%s><div class="app">%s%s</div>%s'
             '<div id="tip" role="tooltip"></div><div id="toast" role="status"></div><div id="work" role="status" hidden></div>%s%s</body></html>' % (
-                generation_meta(generation), E(NAME), favicon(), CSS + DEBT_CSS + (queue_mod().QUEUE_CSS if queue_view else "") + SETTINGS_CSS + BAR_CSS + TVIEW_CSS + TADD_CSS + TODO_CSS + MANAGE_CSS + FIND_CSS + WORK_CSS + HOME_CSS + YOURWORK_CSS + WAITING_CSS + FOLLOWUP_CSS + (fs_scale(questions_mod().CX_CSS) if allowed else "") + MEMORY_CSS + guide_mod().GUIDE_CSS + zone_css()
-                + (NOTE_CSS if show_graph else "") + LOOK_CSS + SETGUARD_CSS + SETREMOTE_CSS,
-                now.isoformat(timespec="seconds"), E(",".join(launch)), "", header, main, settings(ws, launch, tuple(T), ZS, show_graph, link, GK, GS) + queue_view,
+                generation_meta(generation), FIRST_PAINT_JS, E(NAME), favicon(), CSS + DEBT_CSS + (queue_mod().QUEUE_CSS if queue_view else "") + SETTINGS_CSS + BAR_CSS + TVIEW_CSS + TADD_CSS + TODO_CSS + MANAGE_CSS + FIND_CSS + WORK_CSS + HOME_CSS + YOURWORK_CSS + WAITING_CSS + FOLLOWUP_CSS + (fs_scale(questions_mod().CX_CSS) if allowed else "") + MEMORY_CSS + guide_mod().GUIDE_CSS + zone_css()
+                + (NOTE_CSS if show_graph else "") + LOOK_CSS + SETGUARD_CSS + SETREMOTE_CSS + first_paint_css(present),
+                now.isoformat(timespec="seconds"), E(",".join(launch)), ' data-outbox-role="1"' if machine_role(ws) != "solo" else "", header, main, settings(ws, launch, tuple(T), ZS, show_graph, link, GK, GS) + queue_view,
                 "".join("<script>%s</script>" % js for js in scripts if js), guide_pages))
 
 

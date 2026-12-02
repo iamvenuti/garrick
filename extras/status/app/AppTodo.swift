@@ -223,12 +223,19 @@ final class TodoModel: ObservableObject {
 		due = "-"
 	}
 
+	// The workspace-relative note is `Zones/<zone>/<project>/<project>.md`, `System/<project>/<project>.md` or a thread's own note.
+	func noteHasPlace(_ note: String) -> Bool {
+		let p = note.split(separator: "/").map(String.init)
+		guard let last = p.last, last.hasSuffix(".md"), p.count >= 3, String(last.dropLast(3)) == p[p.count - 2], ["Zones", "System"].contains(p[0]) else { return false }
+		return (p[0] == "Zones" && p.count == 4) || (p[0] == "System" && p.count == 3) || (p.count >= 5 && p[p.count - 3] == "Threads")
+	}
+
 	func openNote(_ row: TodoRow) {
 		guard let note = row.note, !note.isEmpty else { return }
 		let url = liveFileLink(note)
 		// A line that names its thread opens as the thread's row does: with its place, the folder of the note.
-		let named = !(row.label ?? "").isEmpty
-		let place = named ? workspace.appendingPathComponent(note).deletingLastPathComponent().standardizedFileURL.path : nil
+		// The page gives a place only to a hub note, a System project note or a thread's own note (Links.place): any other note opens as a file.
+		let place = (!(row.label ?? "").isEmpty && noteHasPlace(note)) ? workspace.appendingPathComponent(note).deletingLastPathComponent().standardizedFileURL.path : nil
 		opened.append(["open": url, "place": place ?? ""])
 		if !driving, let u = URL(string: url) { open?(u, place) }
 	}

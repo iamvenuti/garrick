@@ -1357,6 +1357,7 @@ def case_native_todo_and_web_overview_agree_a_zone_is_busy(d, fx, base):
 def case_a_click_on_a_name_opens_the_note_the_page_link_opens(d, fx, base):
     """The bold name opens what the same line's link on the page opens, with the same place (recorded; nothing is opened)."""
     native_ready(d)
+    d.js("window.TodoZone&&TodoZone('Example');0")        # the zone with lines, whatever zone the page opened on
     d.bridge(clear=True)
     info = json.loads(d.js("""(function(){var a=document.querySelector('.tz:not([hidden]) .tflat .trow .tplace a.thr');if(!a)return 'null';
         var r=a.closest('.trow');return JSON.stringify({z:r.dataset.z,f:r.dataset.f,k:r.dataset.k,href:a.href,place:a.dataset.place||''})})()"""))
@@ -1368,6 +1369,39 @@ def case_a_click_on_a_name_opens_the_note_the_page_link_opens(d, fx, base):
     assert web and opened, (web, opened)
     flat = lambda t: t.replace("file:///private/", "file:///").replace("/private/var/", "/var/")
     assert flat(opened[-1]["open"]) == flat(web[-1]["open"]) and flat(opened[-1]["place"]) == flat(web[-1].get("place") or ""), (opened, web)
+
+
+def case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place(d, fx, base):
+    """The page gives a place (and so Opening work's default) only to a hub, a System project note or a thread's own note: a line that names
+    a note in Sources, or another note of a thread, opens as a file, as the page opens it."""
+    zone = "Example"
+    todo = fx.ws / "Zones" / zone / "Todo.md"
+    project = next(p for p in sorted((fx.ws / "Zones" / zone).iterdir()) if (p / (p.name + ".md")).is_file())
+    note = project / "Sources" / "Brief.md"
+    note.parent.mkdir(exist_ok=True)
+    note.write_text("# Brief\n\nInvented.\n", encoding="utf-8")
+    threads = project / "Threads"
+    other = next(iter(sorted(t for t in threads.iterdir() if t.is_dir())), None) if threads.is_dir() else None
+    call = None
+    if other is not None:
+        call = other / "Call notes.md"
+        call.write_text("# Call notes\n\nInvented.\n", encoding="utf-8")
+    text = todo.read_text(encoding="utf-8")
+    todo.write_text(text.rstrip("\n") + "\n- [ ] [[Brief]]: Read the invented brief\n"
+                    + ("- [ ] [[Call notes]]: Ask Dana for the invented figures\n" if call else ""), encoding="utf-8")
+    native_ready(d)
+
+    def keyed(word):
+        return next((r["key"] for z in d.ask("todo", doc=True)["doc"]["zones"] for g in z["groups"] for r in g["rows"] if word in r["text"]), None)
+    d.wait(lambda: keyed("invented brief"), 60, "the helper's document with the new line")
+    d.ask("todoact", do="open", key=keyed("invented brief"))
+    opened = d.ask("todo")["opened"]
+    assert opened and opened[-1]["place"] == "" and opened[-1]["open"].endswith("Brief.md"), opened
+    if call:
+        d.wait(lambda: keyed("invented figures"), 60, "the second new line")
+        d.ask("todoact", do="open", key=keyed("invented figures"))
+        opened = d.ask("todo")["opened"]
+        assert opened[-1]["place"] == "" and opened[-1]["open"].endswith("Call%20notes.md"), opened
 
 
 def case_the_native_tab_says_what_the_page_tab_says(d, fx, base):
@@ -1517,7 +1551,8 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a click on a name opens the note the page link opens", case_a_click_on_a_name_opens_the_note_the_page_link_opens),
          ("the native tab says what the page tab says", case_the_native_tab_says_what_the_page_tab_says),
          ("a line typed in the tab is added", case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date),
-         ("every row's action text starts at one place in the native tab", case_every_rows_action_text_starts_at_one_place_in_the_native_tab)]
+         ("every row's action text starts at one place in the native tab", case_every_rows_action_text_starts_at_one_place_in_the_native_tab),
+         ("a click on a name of a note that is no hub or thread gives no place", case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):

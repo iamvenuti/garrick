@@ -6441,16 +6441,16 @@ var tabSecs=document.querySelectorAll('main>section.tab'),tabBtns=document.query
 window.StatusTab=function(n){if(n==='parties')n='questions';   /* an old link or a saved tab to the Parties view opens Context */
 if(!document.getElementById('tab-'+n))n='overview';
 /* in the app that draws the Todo tab itself, Todo is its tab: the page shows the Overview behind it and says which tab is chosen */
-var shown=n==='todo'&&document.documentElement.classList.contains('apptodo')?'overview':n;
-if(shown==='guide'&&window.GarrickGuide)GarrickGuide.mount();       /* the Guide's pages go on the page the first time it opens */
-tabSecs.forEach(function(sec){sec.hidden=sec.id!=='tab-'+shown});document.body.dataset.tab=shown;document.documentElement.setAttribute('data-tab',n);   /* the first paint's rules (FIRST_PAINT_JS) follow it */
-tabBtns.forEach(function(b){var on=b.dataset.tab===n;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false')});
-try{localStorage.setItem('garrick-tab',n)}catch(e){}window.dispatchEvent(new Event('resize'));
-if(tabHost)tabHost.postMessage({tab:n})};
+var chosen=n;if(n==='todo'&&document.documentElement.classList.contains('apptodo'))n='overview';
+if(n==='guide'&&window.GarrickGuide)GarrickGuide.mount();       /* the Guide's pages go on the page the first time it opens */
+tabSecs.forEach(function(sec){sec.hidden=sec.id!=='tab-'+n});document.body.dataset.tab=n;document.documentElement.setAttribute('data-tab',chosen);   /* the first paint's rules (FIRST_PAINT_JS) follow it */
+tabBtns.forEach(function(b){var on=b.dataset.tab===chosen;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false')});
+try{localStorage.setItem('garrick-tab',chosen)}catch(e){}window.dispatchEvent(new Event('resize'));
+if(tabHost&&window.GarrickTabs)tabHost.postMessage({tab:chosen})};
 /* The tab row as the app draws it (the app that says it can): each tab, its words and its one badge, and the places a new line can go.
    Sent when the page loads and whenever a badge changes. An app that does not draw the row ignores it. */
 var tabHost=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick,tabSent='';
-function tabsTell(){if(!tabHost)return;var rows=[].map.call(tabBtns,function(b){var c=b.querySelector('.n'),l='';[].forEach.call(b.childNodes,function(x){if(x.nodeType===3)l+=x.textContent});
+function tabsTell(){if(!tabHost||!window.GarrickTabs)return;var rows=[].map.call(tabBtns,function(b){var c=b.querySelector('.n'),l='';[].forEach.call(b.childNodes,function(x){if(x.nodeType===3)l+=x.textContent});
 return{t:b.dataset.tab,l:l.trim()||b.dataset.tab,b:c&&!c.hidden?c.textContent.trim():'',w:c?(c.getAttribute('aria-label')||''):'',c:!!(c&&c.classList.contains('crit'))}}),add={};
 document.querySelectorAll('#tadd .ttree').forEach(function(t){add[t.dataset.zone]=[].map.call(t.querySelectorAll('input[type=radio]'),function(i){return i.value}).filter(function(v){return v!=='-'})});
 var ob=document.body.hasAttribute('data-outbox-role'),m=JSON.stringify({tabs:rows,add:add,outbox:ob});if(m===tabSent)return;tabSent=m;tabHost.postMessage({tabs:rows,add:add,outbox:ob})}

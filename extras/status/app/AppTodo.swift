@@ -341,6 +341,19 @@ struct TabRowView: View {
 
 // MARK: the tab
 
+// Tells where a view starts, when it first appears and whenever that changes (onChange has one form before macOS 14 and another from it).
+struct MeasureX: ViewModifier {
+	let x: CGFloat
+	let tell: (CGFloat) -> Void
+	func body(content: Content) -> some View {
+		if #available(macOS 14.0, *) {
+			content.onAppear { tell(x) }.onChange(of: x) { _, v in tell(v) }
+		} else {
+			content.onAppear { tell(x) }.onChange(of: x) { v in tell(v) }
+		}
+	}
+}
+
 struct TodoRowView: View {
 	@ObservedObject var m: TodoModel
 	let row: TodoRow
@@ -405,8 +418,7 @@ struct TodoRowView: View {
 			if !meta.isEmpty { Text(meta).font(.caption).foregroundColor(.secondary) }
 		}
 		.background(GeometryReader { g in
-			Color.clear.onAppear { m.textX[row.id] = g.frame(in: .named("todotab")).minX }
-				.onChange(of: g.frame(in: .named("todotab")).minX) { m.textX[row.id] = $0 }
+			Color.clear.modifier(MeasureX(x: g.frame(in: .named("todotab")).minX) { m.textX[row.id] = $0 })
 		})
 	}
 
@@ -503,23 +515,42 @@ struct TodoTabView: View {
 		}
 	}
 
-	var bar: some View {
-		HStack(spacing: 14) {
+	var zonePicker: some View {
+		Group {
 			if m.zones.count > 1 {
 				Picker("Zone", selection: Binding(get: { m.current?.name ?? "" }, set: { m.choose(zone: $0) })) {
 					ForEach(m.zones) { z in Text(z.name + (z.open > 0 ? " \(z.open)" : "")).tag(z.name) }
 				}.pickerStyle(.segmented).fixedSize()
 			}
-			Picker("Show", selection: Binding(get: { m.filter }, set: { m.set(filter: $0) })) {
-				Text("All").tag("all"); Text("Late").tag("late"); Text("No date").tag("nodate")
-			}.pickerStyle(.segmented).fixedSize()
-			Picker("View", selection: Binding(get: { m.threaded }, set: { m.set(threaded: $0) })) {
-				Text("Flat").tag(false); Text("Threaded").tag(true)
-			}.pickerStyle(.segmented).fixedSize()
-			Picker("Sort", selection: Binding(get: { m.sort }, set: { m.set(sort: $0) })) {
-				Text("A–Z").tag("alpha"); Text("Due date").tag("date")
-			}.pickerStyle(.segmented).fixedSize()
-			Spacer()
+		}
+	}
+	var showPicker: some View {
+		Picker("Show", selection: Binding(get: { m.filter }, set: { m.set(filter: $0) })) {
+			Text("All").tag("all"); Text("Late").tag("late"); Text("No date").tag("nodate")
+		}.pickerStyle(.segmented).fixedSize()
+	}
+	var viewPicker: some View {
+		Picker("View", selection: Binding(get: { m.threaded }, set: { m.set(threaded: $0) })) {
+			Text("Flat").tag(false); Text("Threaded").tag(true)
+		}.pickerStyle(.segmented).fixedSize()
+	}
+	var sortPicker: some View {
+		Picker("Sort", selection: Binding(get: { m.sort }, set: { m.set(sort: $0) })) {
+			Text("A–Z").tag("alpha"); Text("Due date").tag("date")
+		}.pickerStyle(.segmented).fixedSize()
+	}
+
+	// One row where the window has the room, two rows at the window's least width, and a sideways scroll below that.
+	var bar: some View {
+		ViewThatFits(in: .horizontal) {
+			HStack(spacing: 14) { zonePicker; showPicker; viewPicker; sortPicker; Spacer() }
+			VStack(alignment: .leading, spacing: 8) {
+				HStack(spacing: 14) { zonePicker; showPicker; Spacer() }
+				HStack(spacing: 14) { viewPicker; sortPicker; Spacer() }
+			}
+			ScrollView(.horizontal, showsIndicators: false) {
+				HStack(spacing: 14) { zonePicker; showPicker; viewPicker; sortPicker }
+			}
 		}
 		.labelsHidden().padding(.horizontal, 16).padding(.vertical, 8)
 	}

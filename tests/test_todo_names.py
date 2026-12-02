@@ -108,6 +108,45 @@ class TestTodoNames(Fixture):
         self.assertIn('<div class="tplace">', status.TODO_JS)
 
 
+class TestTheFactsOfTheOldRows(Fixture):
+    """What page gate checks 37 and 70 hold against v0.73.0's and v0.72.0's rows, held for T2's layout: the Flat list says the same lines in the
+    same order with the same keys, dates and states as the rows drawn the old way (todo_row with no name column), whose markup the other
+    places that draw a line still use. Only the name column and where the source stands differ."""
+
+    FACTS = re.compile(r'<div class="trow([^"]*)"((?: data-[a-z]+="[^"]*")*)[^>]*>(.*?)</div></div>|<div class="trow([^"]*)"((?: data-[a-z]+="[^"]*")*)', re.S)
+
+    def facts(self, tab):
+        out = []
+        for chunk in tab.split('<div class="trow')[1:]:
+            attrs = dict(re.findall(r'data-([a-z]+)="([^"]*)"', chunk.split(">")[0]))
+            classes = re.match(r'([^"]*)"', chunk).group(1).replace("named", "").split()
+            date = re.search(r'class="tdate[^"]*"[^>]*>(.*?)</', chunk, re.S)
+            text = re.search(r'<div class="ttext">(.*?)</div>', chunk, re.S)
+            body = re.sub(r"<[^>]+>", "", text.group(1)) if text else ""
+            body = re.sub(r"\s*·\s*.*$", "", body)                  # the source, wherever it stands
+            body = re.sub(r"^[^:]*:\s*", "", body) if re.match(r"^[^:]{1,60}:\s", body) and "thr" in chunk[:chunk.find("ttext") if "ttext" in chunk else 0] + "thr" else body
+            out.append((tuple(sorted(attrs.items())), tuple(sorted(c for c in classes if c)), re.sub(r"<[^>]+>", "", date.group(1)) if date else "", body.strip()))
+        return out
+
+    def test_the_flat_list_has_the_old_rows_facts(self):
+        from unittest import mock
+        _, new = self.tab()
+        real = status.todo_row
+        with mock.patch.object(status, "todo_row", lambda r, t, a, *args, **kw: real(r, t, a, *args, **dict(kw, named=False))):
+            _, old = self.tab()
+        a, b = self.facts(new), self.facts(old)
+        self.assertGreater(len(a), 5)
+        self.assertEqual([x[0] for x in b], [x[0] for x in a], "the lines, their keys and their order")
+        self.assertEqual([x[1] for x in b], [x[1] for x in a], "late, undated, done and pending")
+        self.assertEqual([x[2] for x in b], [x[2] for x in a], "the date chips")
+
+    def test_a_solo_page_has_no_outbox_element_in_the_tab_and_the_rows_never_scroll_sideways(self):
+        _, tab = self.tab()
+        for word in ("waits for the server", "tqi", "held"):
+            self.assertNotIn(word, tab)
+        self.assertIsNone(re.search(r"<body[^>]*data-outbox-role", self.page()))            # the app's own flag for a machine with an outbox is absent on a solo page
+
+
 class TestTodoNamesLayout(Fixture):
     """In a headless shell: the action text of every row starts at one x, in the page's widths."""
 
@@ -129,6 +168,48 @@ class TestTodoNamesLayout(Fixture):
                 xs = json.loads(b.eval("JSON.stringify([].map.call(document.querySelectorAll('.tflat .trow.named .tmain'),function(e){return Math.round(e.getBoundingClientRect().left)}))"))
                 self.assertGreaterEqual(len(xs), 4, xs)
                 self.assertEqual(1, len(set(xs)), (width, xs))
+
+    def test_the_todo_tab_has_no_sideways_scroll_at_1280_and_390(self):
+        sys.path.insert(0, str(TOOLS))
+        import first_paint
+        import render
+        try:
+            render.find_browser()
+        except render.NoBrowser:
+            self.skipTest("no headless shell")
+        page = Path(self._tmp.name) / "page.html"
+        page.write_text(self.page(), encoding="utf-8")
+        with first_paint.Browser() as b:
+            for width in (1280, 390):
+                b.load(page.as_uri(), width=width)
+                b.eval("localStorage.setItem('garrick-tab','todo')")
+                b.load(page.as_uri(), width=width)
+                self.assertEqual(False, b.eval("document.documentElement.scrollWidth>window.innerWidth"), width)
+
+    def test_a_host_that_does_not_say_it_draws_the_tab_row_is_sent_nothing_about_tabs(self):
+        """The page tells the app its tabs only where the app says it can draw them (window.GarrickTabs): any other host, and a gate's stub,
+        gets no message from loading the page or from changing a tab."""
+        sys.path.insert(0, str(TOOLS))
+        import first_paint
+        import render
+        try:
+            render.find_browser()
+        except render.NoBrowser:
+            self.skipTest("no headless shell")
+        page = Path(self._tmp.name) / "page.html"
+        page.write_text(self.page(), encoding="utf-8")
+        with first_paint.Browser() as b:
+            stub = "window.webkit={messageHandlers:{garrick:{postMessage:function(m){(window.__sent=window.__sent||[]).push(m)}}}}"
+            b.before(stub)
+            b.load(page.as_uri())
+            sent = json.loads(b.eval("JSON.stringify((window.__sent||[]).filter(function(m){return m.tabs||m.tab}))"))
+            b.eval("document.querySelector('[data-tab=\"status\"]').click();document.querySelector('[data-tab=\"todo\"]').click()")
+            more = json.loads(b.eval("JSON.stringify((window.__sent||[]).filter(function(m){return m.tabs||m.tab}))"))
+            b.before(stub + ";window.GarrickTabs=true")
+            b.load(page.as_uri())
+            said = json.loads(b.eval("JSON.stringify((window.__sent||[]).filter(function(m){return m.tabs}))"))
+        self.assertEqual([[], []], [sent, more])
+        self.assertEqual(1, len(said), said)                     # and the app that says so gets the row
 
     def test_a_click_on_the_bold_name_opens_the_note_it_opened_before(self):
         """With a recorded stand-in for the app's bridge: the click hands the page's one handler the thread's note and its place."""

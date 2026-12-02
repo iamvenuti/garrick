@@ -1241,7 +1241,7 @@ def case_an_older_app_gets_the_pages_todo_tab_and_row(d, fx, base):
 
 def case_a_page_that_does_not_say_its_tabs_keeps_its_own_row(d, fx, base):
     """A page of before this release sends no tab row: the app draws none, and the page's Todo tab is as it was."""
-    load_page_as(d, fx, base, "older", lambda t: t.replace("tabHost.postMessage({tabs:rows,add:add,outbox:ob})", "0", 1).replace("if(tabHost)tabHost.postMessage({tab:n})", "0", 1))
+    load_page_as(d, fx, base, "older", lambda t: t.replace("tabHost.postMessage({tabs:rows,add:add,outbox:ob})", "0", 1).replace("if(tabHost&&window.GarrickTabs)tabHost.postMessage({tab:n})", "0", 1))
     seen = []
     def gone():
         seen.append((d.ask("todo")["enabled"], [list(m)[0] for m in d.bridge()][-6:]))
@@ -1412,6 +1412,64 @@ for _live in (case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts
     _live.live = True
 
 
+# ---- mixed versions of the app's own Todo tab (0.89.0, T1): run with --mixed ----
+
+def old_page_action(rev="v0.88.0"):
+    got = subprocess.run(["git", "-C", str(ROOT), "show", rev + ":extras/status/page_action.py"], capture_output=True, text=True)
+    if got.returncode:
+        raise Cannot("%s is not in this clone: fetch the tags to run the mixed cases." % rev)
+    return got.stdout
+
+
+def case_this_app_with_the_last_releases_page_action_ticks_natively(d, fx, base):
+    """This app with v0.88.0's page_action.py: a tick of the native tab is done, and the line is ticked in the file."""
+    script = fx.ws / "System" / "status" / "page_action.py"
+    kept = script.read_text(encoding="utf-8")
+    script.write_text(old_page_action(), encoding="utf-8")
+    try:
+        native_ready(d)
+        d.wait(lambda: d.ask("todo")["ids"], 30, "the tab's lines")
+        z, f, k = d.ask("todo")["ids"][0].split("\x01")
+        d.ask("todoact", do="tick", key=k)
+        end = time.time() + 90
+        todo = fx.ws / "Zones" / z / f
+        while time.time() < end and "- [x]" not in todo.read_text(encoding="utf-8"):
+            time.sleep(1)
+        assert "- [x]" in todo.read_text(encoding="utf-8"), "the tick was not done by v0.88.0's page_action.py: %r" % d.ask("todo")
+        assert not d.ask("todo")["said"], d.ask("todo")["said"]
+    finally:
+        end = time.time() + 60
+        while time.time() < end and subprocess.run(["pgrep", "-f", str(script)], capture_output=True).returncode == 0:
+            time.sleep(1)
+        script.write_text(kept, encoding="utf-8")
+
+
+def case_the_last_releases_app_with_this_page_keeps_the_todo_tab_usable(d, fx, base):
+    """v0.88.0's app, which says nothing of drawing Todo, on this release's page: the page's row and its Todo tab are as before, and a tick is one request."""
+    assert d.js("typeof window.GarrickTodo") == "undefined"
+    assert d.js("document.documentElement.classList.contains('apptodo')") is False
+    assert d.js("getComputedStyle(document.querySelector('.bar .tabs')).visibility") == "visible"
+    d.js("document.querySelector('[data-tab=\"todo\"]').click();0")
+    assert d.js("(function(){var s=document.getElementById('tab-todo');return !s.hidden&&getComputedStyle(s).display!=='none'})()") is True
+    assert d.js("document.querySelectorAll('#tab-todo .trow .tplace').length") > 0, "the name column is not on the page's Todo tab"
+    d.bridge(clear=True)
+    d.js("document.querySelector('.trow .tick').click();0")
+    end = time.time() + 40
+    while time.time() < end:
+        sent = d.bridge()
+        acts = [m for m in sent if "act" in m and m["act"].get("verb") != "operations"]
+        if acts:
+            break
+        time.sleep(1)
+    time.sleep(BATCH)                       # and no second request after the first
+    sent = d.bridge()
+    acts = [m for m in sent if "act" in m and m["act"].get("verb") != "operations"]
+    assert len(acts) == 1 and acts[0]["act"]["verb"] in ("todo-done", "todo-undo"), sent
+
+
+for _live in (case_this_app_with_the_last_releases_page_action_ticks_natively,):
+    _live.live = True
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -1562,6 +1620,7 @@ def main(argv=None) -> int:
     ap.add_argument("--list", action="store_true", help="name the cases and stop")
     ap.add_argument("--shots", metavar="DIR", help="take the four pictures of the waiting subtitle into DIR, and run no case")
     ap.add_argument("--width-shots", metavar="DIR", help="take the Todo tab at the least width and at 1280, light and dark, into DIR, and run no case")
+    ap.add_argument("--mixed", action="store_true", help="run the two mixed-version cases of the app's own Todo tab: this app with v0.88.0's page_action.py, and v0.88.0's app on this page")
     ap.add_argument("--front", action="store_true", help="run with a window of another app in front, and fail if a case takes the front or the keys from it")
     ap.add_argument("--keep", action="store_true", help="leave the fixture and the app where they are, and say where")
     args = ap.parse_args(argv)
@@ -1596,6 +1655,25 @@ def main(argv=None) -> int:
             finally:
                 d.close()
             return 0
+        if args.mixed:
+            import app_compare
+            for label, case, which in (("this app with v0.88.0's page_action.py", case_this_app_with_the_last_releases_page_action_ticks_natively, app),
+                                       ("v0.88.0's app with this page", case_the_last_releases_app_with_this_page_keeps_the_todo_tab_usable, None)):
+                fx.put(original)
+                if which is None:
+                    tree = app_compare.archive_tree("v0.88.0", base / "old-tree")
+                    which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
+                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False))
+                try:
+                    case(d, fx, original)
+                    print("pass  %s" % label)
+                except AssertionError as e:
+                    failed += 1
+                    print("FAIL  %s: %s" % (label, e))
+                finally:
+                    d.close()
+                    wait_for_builds(fx)
+            return 1 if failed else 0
         if args.front:
             front = FrontApp(base)
         for n, (name, case) in enumerate(chosen):

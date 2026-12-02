@@ -56,7 +56,7 @@ class TestFirstPaint(StatusCase):
 
     def test_a_tab_switch_keeps_the_rules_in_step(self):
         html = self.page()
-        self.assertIn("document.documentElement.setAttribute('data-tab',n)", html)
+        self.assertIn("document.documentElement.setAttribute('data-tab',chosen)", html)
 
 
     def test_the_first_paint_in_a_headless_shell_shows_the_saved_tab_alone(self):

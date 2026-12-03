@@ -64,6 +64,13 @@ class TheFindIsTheAppsWhereTheAppShares(test_status_find.TestFind):
         self.assertEqual("freight", shown["value"])
         self.assertTrue(shown["finding"] and len(shown["res"]) >= 3, shown["said"])
 
+    def test_what_the_app_says_is_never_told_back(self):
+        # C1: a push that is stale (the owner already holds a longer query) is shown, and never sent on as a new query
+        out = self.run_shared(("type", "freight"), ("show", "fre", None), ("show", "freight", None))
+        told = [s["find"]["q"] for s in self.sent(out) if "q" in s.get("find", {})]
+        self.assertEqual(["freight"], told, "the page told the app what the app had just said")
+        self.assertEqual("freight", out[-1]["value"])
+
     def test_a_page_with_no_app_to_share_with_tells_nothing_and_finds_as_it_did(self):
         out = self.run_shared(("type", "freight"), shared=False)
         self.assertEqual([], self.sent(out))

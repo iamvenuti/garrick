@@ -1080,6 +1080,34 @@ def status_reader():
     return _sibling("view_status.py", "garrick_view_status")
 
 
+def work_reader():
+    """The reader of Your work and the threads by zone (`view_work`, 0.90.0). Not part of `build()`: which sessions are open is
+    given to it as an argument."""
+    return _sibling("view_work.py", "garrick_view_work")
+
+
+def sessions_reader():
+    """The reader of which sessions are open in which folders (`view_sessions`, 0.90.0). It never asks cmux: the App gives it."""
+    return _sibling("view_sessions.py", "garrick_view_sessions")
+
+
+def launchers_reader():
+    """The reader of which apps a row can be opened in (`view_launchers`, 0.90.0). It never starts an app: the App gives what is
+    installed."""
+    return _sibling("view_launchers.py", "garrick_view_launchers")
+
+
+def inbox_reader():
+    """The reader of the inbox rows and the last background run (`view_inbox`, 0.90.0)."""
+    return _sibling("view_inbox.py", "garrick_view_inbox")
+
+
+def waiting_reader():
+    """The reader of what waits on the user now (`view_waiting`, 0.90.0). The waiting sessions are given to it: the App's watch
+    finds them."""
+    return _sibling("view_waiting.py", "garrick_view_waiting")
+
+
 def main(argv=None) -> int:
     import argparse
     import json

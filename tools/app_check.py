@@ -2254,6 +2254,174 @@ def dialog_target_page(d):
     return cards[0]
 
 
+# What each dialog sends, as the page's own sends it (status.py's MANAGE_JS), against what the app's dialog is typed with.
+def dialog_kinds(d):
+    """For each dialog kind: how to open it on the fixture, what to type, the plan's first line, the request the page's dialog sends, and how the page's dialog is filled."""
+    th = dialog_target(d, True)
+    pr = dialog_target(d, False)
+    zone, project, thread = th[:3]
+    zones = json.loads(d.js(MANAGE_READ))
+    mine = zones["zones"][zone]["projects"]
+    return {
+        "move": dict(open=dict(zone=zone, project=project, thread=thread), mg=th, type={"project": [p for p in mine if p != project][0]}, web={"mg-project": [p for p in mine if p != project][0]},
+                     request={"verb": "move", "zone": zone, "project": project, "thread": thread, "to": [p for p in mine if p != project][0]},
+                     plan="Move %s to %s." % (thread, [p for p in mine if p != project][0]), undo=True),
+        "new-thread": dict(open=dict(zone=zone, project=project, thread=""), mg=pr, type={"name": "Fresh thread"}, web={"mg-name": "Fresh thread"},
+                           request={"verb": "new-thread", "zone": zone, "project": pr[1], "name": "Fresh thread"},
+                           plan="Make the thread Fresh thread in %s, in %s." % (pr[1], pr[0]), undo=False, project=pr),
+        "new-project": dict(open=dict(zone="", project="", thread=""), mg=None, type={"name": "Fresh project", "thread": "First"}, web={"mg-name": "Fresh project", "mg-thread": "First"},
+                            request={"verb": "new-project", "zone": zones["place"], "name": "Fresh project", "thread": "First"},
+                            plan="Make the project Fresh project in %s, as one job." % zones["place"], undo=False),
+        "delete": dict(open=dict(zone=zone, project=project, thread=thread), mg=th, type={}, web={},
+                       request={"verb": "delete", "zone": zone, "project": project, "thread": thread, "confirm": thread},
+                       plan="Deleting %s removes:" % thread, undo=True),
+    }
+
+
+MANAGE_READ = "(function(){return window.GarrickManageRead('','','')})()"
+
+
+def case_each_dialog_shows_its_plan_before_it_writes_and_cancel_writes_nothing(d, fx, base):
+    """For move, delete, new thread and new project: the app's dialog opens on the page's data, shows its plan (the page dialog's words) before any request leaves, and
+    Cancel, Escape and Back at each stage send nothing; a form the page's dialog would refuse is refused in its words."""
+    restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Done.", "commit": COMMIT})
+    try:
+        native_ready(d)
+        kinds = dialog_kinds(d)
+        for kind in NATIVE_KINDS:
+            spec = kinds[kind]
+            st = dialog(d, "open", kind=kind, **spec["open"])
+            assert st["open"] and st["kind"] == kind, (kind, st)
+            if kind != "delete":                                    # a delete opens at its plan, with the list of what goes
+                assert st["stage"] == "form", (kind, st)
+                for k, v in spec["type"].items():
+                    dialog(d, "set", field=k, value=v)
+                assert dialog(d, "escape")["open"] is False
+                st = dialog(d, "open", kind=kind, **spec["open"])
+                for k, v in spec["type"].items():
+                    dialog(d, "set", field=k, value=v)
+                st = dialog(d, "review")
+            assert st["stage"] == "plan", (kind, st)
+            assert "  plan: " + spec["plan"] in st["rows"], (kind, st["rows"])
+            assert requests_of(log) == [] and dialog(d, "sent")["requests"] == [], "%s: a request left before the plan was confirmed" % kind
+            assert dialog(d, "escape")["open"] is False
+            dialog(d, "open", kind=kind, **spec["open"])
+            if kind != "delete":
+                for k, v in spec["type"].items():
+                    dialog(d, "set", field=k, value=v)
+                dialog(d, "review")
+                assert dialog(d, "back")["stage"] == "form"
+                dialog(d, "review")
+            assert dialog(d, "cancel")["open"] is False
+            assert dialog(d, "confirm")["open"] is False
+        time.sleep(2)
+        assert requests_of(log) == [] and dialog(d, "sent")["requests"] == [], requests_of(log)
+        # the page's own refusals, in its words
+        if "new-thread" in NATIVE_KINDS:
+            dialog(d, "open", kind="new-thread", **dict(kinds["new-thread"]["open"], project=""))
+            st = dialog(d, "review")
+            assert st["stage"] == "form" and st["message"] == "Pick a project and give the thread a name.", st
+            dialog(d, "cancel")
+        if "new-project" in NATIVE_KINDS:
+            dialog(d, "open", kind="new-project", **kinds["new-project"]["open"])
+            st = dialog(d, "review")
+            assert st["stage"] == "form" and st["message"] == "A project needs a name.", st
+            dialog(d, "cancel")
+        if "move" in NATIVE_KINDS:
+            dialog(d, "open", kind="move", **kinds["move"]["open"])
+            dialog(d, "set", field="project", value="")
+            st = dialog(d, "review")
+            assert st["stage"] == "form" and st["message"] == "Pick a project.", st
+            dialog(d, "cancel")
+        assert requests_of(log) == []
+    finally:
+        restore()
+
+
+case_each_dialog_shows_its_plan_before_it_writes_and_cancel_writes_nothing.live = True
+
+
+def case_each_dialog_sends_the_web_dialogs_request_once(d, fx, base):
+    """For move, delete, new thread and new project: Confirm sends exactly one request, the bytes the page's own dialog sends; a double confirm sends nothing more;
+    a saved reply that names its commit offers Undo where the page's dialog has one, and a refusal is shown in the reply's words."""
+    restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Done.", "commit": COMMIT})
+    try:
+        native_ready(d)
+        kinds = dialog_kinds(d)
+        for kind in NATIVE_KINDS:
+            spec = kinds[kind]
+            log.unlink(missing_ok=True)
+            d.js("window.GarrickDialogs=[];0")
+            web = web_dialog(d, spec["mg"], kind if kind != "new-project" else "new-project", fill=spec["web"], go=True) if spec["mg"] else web_new_project(d, spec["web"])
+            d.wait(lambda: len(requests_of(log)) == 1, 30, "the page's own %s request" % kind)
+            time.sleep(1.5)
+            wire = without_op(requests_of(log)[0])
+            assert wire == spec["request"], (kind, wire, spec["request"])
+            wait_for_builds(fx)
+            d.js("window.GarrickDialogs=%s;0" % json.dumps(NATIVE_KINDS))
+            log.unlink()
+            dialog(d, "open", kind=kind, **spec["open"])
+            for k, v in spec["type"].items():
+                dialog(d, "set", field=k, value=v)
+            if kind != "delete":
+                dialog(d, "review")
+            for _ in range(3):
+                dialog(d, "confirm")
+            d.wait(lambda: len(requests_of(log)) >= 1, 30, "the %s request" % kind)
+            time.sleep(1.5)
+            sent = requests_of(log)
+            assert len(sent) == 1 and without_op(sent[0]) == spec["request"], (kind, sent)
+            d.wait(lambda: d.ask("dialog", do="state")["stage"] == "done", 30, "the saved reply")
+            st = d.ask("dialog", do="state")
+            assert st["result"]["ok"] and bool(st["result"]["undo"]) == spec["undo"], (kind, st)
+            if spec["undo"]:
+                dialog(d, "undo")
+                dialog(d, "undo")
+                d.wait(lambda: len(requests_of(log)) >= 2, 30, "the undo request")
+                time.sleep(1.5)
+                sent = requests_of(log)
+                assert len(sent) == 2 and without_op(sent[1]) == {"verb": "undo", "zone": spec["request"]["zone"], "commit": COMMIT}, (kind, sent)
+            dialog(d, "cancel")
+            wait_for_builds(fx)
+    finally:
+        restore()
+    sentence = "A wall holds some material back from this project, so I have not used it. Nothing was written."
+    restore, log = recording_stand_in(fx, {"ok": False, "outcome": "refused", "say": sentence})
+    try:
+        for kind in NATIVE_KINDS:
+            spec = kinds[kind]
+            log.unlink(missing_ok=True)
+            dialog(d, "open", kind=kind, **spec["open"])
+            for k, v in spec["type"].items():
+                dialog(d, "set", field=k, value=v)
+            if kind != "delete":
+                dialog(d, "review")
+            dialog(d, "confirm")
+            d.wait(lambda: d.ask("dialog", do="state")["stage"] == "done", 30, "the %s refusal" % kind)
+            st = d.ask("dialog", do="state")
+            assert st["result"]["ok"] is False and st["result"]["say"] == sentence and not st["result"]["undo"], (kind, st)
+            time.sleep(1.5)
+            assert len(requests_of(log)) == 1, (kind, requests_of(log))
+            dialog(d, "cancel")
+    finally:
+        restore()
+
+
+case_each_dialog_sends_the_web_dialogs_request_once.live = True
+
+
+def web_new_project(d, fill):
+    d.js("window.GarrickDialogs=[];0")
+    d.js("document.querySelector('button[data-manage=\"new-project\"]').click();0")
+    d.wait(lambda: d.js("!!document.getElementById('gmanage')"), 10, "the page's dialog")
+    for k, v in fill.items():
+        d.js("(function(){var i=document.getElementById(%s);i.value=%s;i.dispatchEvent(new Event('input',{bubbles:true}))})();0" % (json.dumps(k), json.dumps(v)))
+    d.js("document.querySelector('#gmanage [data-go]').click();0")
+
+
+NATIVE_KINDS = ["move"]      # the kinds this run has made native, in order; each commit adds its own
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -2320,7 +2488,9 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the app's rename shows its plan before it writes and cancel writes nothing", case_the_apps_rename_shows_its_plan_before_it_writes_and_cancel_writes_nothing),
          ("the app's rename sends the web dialog's request once and undo puts it back", case_the_apps_rename_sends_the_web_dialogs_request_once_and_undo_puts_it_back),
          ("the app's rename plan says what the page's dialog says and an app without it gets the page's dialog", case_the_apps_rename_plan_says_what_the_pages_dialog_says_and_an_app_without_it_gets_the_page_dialog),
-         ("this app with the last release's page_action renames and undo puts it back", case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_back)]
+         ("this app with the last release's page_action renames and undo puts it back", case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_back),
+         ("each dialog the app draws shows its plan before it writes and cancel writes nothing", case_each_dialog_shows_its_plan_before_it_writes_and_cancel_writes_nothing),
+         ("each dialog the app draws sends the web dialog's request once", case_each_dialog_sends_the_web_dialogs_request_once)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):

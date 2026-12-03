@@ -2070,15 +2070,18 @@ window.GarrickLayout=layout;
 /* A dialog the app draws itself (window.GarrickDialogs, from the app's first message): the button asks the app and the page draws none. An app that
    does not say it draws the dialog, and a browser, get the page's own as before. The app reads what the dialog needs back from the page, with
    GarrickManageRead: the zones' projects and parties, and the card's own data (mg) for the project or thread asked for. */
-function native(kind,mg){var L=window.GarrickDialogs;if(!act||!L||L.indexOf(kind)<0)return false;
-host.postMessage({dialog:{kind:kind,zone:mg?mg[0]:'',project:mg?mg[1]:'',thread:mg&&mg[2]||''}});return true}
+function native(kind,mg,more){var L=window.GarrickDialogs;if(!act||!L||L.indexOf(kind)<0)return false;
+host.postMessage({dialog:Object.assign({kind:kind,zone:mg?mg[0]:'',project:mg?mg[1]:'',thread:mg&&mg[2]||''},more||{})});return true}
 window.GarrickManageRead=function(z,p,t){var mg=null;
 [].forEach.call(document.querySelectorAll('[data-card]'),function(e){if(mg)return;var c;try{c=JSON.parse(e.dataset.card)}catch(x){return}
 var m=c&&!c.held&&c.mg;if(m&&m[0]===z&&m[1]===p&&(m[2]||'')===(t||''))mg=m});
-return JSON.stringify({acting:act,zones:D.zones||{},mg:mg})};
+return JSON.stringify({acting:act,zones:D.zones||{},order:zoneNames(),place:zoneOf(),mg:mg})};
+/* the page's own tests for a name close to one already there (Find's), for the app's dialogs */
+window.GarrickManageAlike=function(n){var F=window.GarrickFind;return JSON.stringify(F&&n?F.alike(n).map(function(h){return{n:h.n,k:h.k,p:h.p,z:h.z,s:h.s}}):[])};
+window.GarrickManageSounds=function(n,names){var F=window.GarrickFind;return JSON.stringify(F&&n?(names||[]).filter(function(x){return F.soundsAlike(n,x)}):[])};
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button[data-manage]');if(!b)return;e.preventDefault();e.stopPropagation();
 var mg=null;try{mg=b.dataset.mg?JSON.parse(b.dataset.mg):null}catch(err){}
-var v=b.dataset.manage;if(v==='new-project')newProject();else if(v==='new-thread')newThread(mg);else if(v==='rename'&&mg){if(!native('rename',mg))rename(mg)}else if(v==='move'&&mg&&mg[2])move(mg);else if(v==='delete'&&mg)del(mg);
+var v=b.dataset.manage;if(v==='new-project')newProject();else if(v==='new-thread')newThread(mg);else if(v==='rename'&&mg){if(!native('rename',mg))rename(mg)}else if(v==='move'&&mg&&mg[2]){if(!native('move',mg))move(mg)}else if(v==='delete'&&mg)del(mg);
 else if(v==='layout-split'&&mg&&!mg[2])layout({zone:mg[0],project:mg[1],heading:true});
 else if((v==='layout-join'||v==='layout-mend')&&mg&&!mg[2])layout({zone:mg[0],project:mg[1],join:true})},true);
 /* the dialogs' project lists follow a rename or a new project at once, as the rows do (#353) */

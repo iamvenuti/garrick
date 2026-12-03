@@ -18,7 +18,7 @@ enum DialogKind: String {
 }
 
 // The dialogs this build draws: the page's ability flag, in the order the page knows them.
-let nativeDialogKinds: [DialogKind] = [.rename]
+let nativeDialogKinds: [DialogKind] = [.rename, .move]
 
 struct DialogZone {
 	var projects: [String] = [], headings: [String] = [], parties: [[String]] = [], folder = ""
@@ -28,6 +28,7 @@ struct DialogZone {
 struct PlanDraft {
 	var title: String
 	var lines: [String]
+	var lists: [Int: [String]] = [:]   // what a plan lists under one of its lines, as bullets: the line's place, and the bullets
 	var details = ""
 	var request: WorkJSON
 	var say: String                 // the words the action's card says while it runs
@@ -58,6 +59,7 @@ struct DialogResult {
 
 enum DialogStage {
 	case form
+	case looking                    // the layout dialog asking for its plan, which writes nothing
 	case plan(ShownPlan)
 	case sending(String)
 	case done(DialogResult)
@@ -67,6 +69,8 @@ final class DialogModel: ObservableObject, Identifiable {
 	let kind: DialogKind
 	let mg: [Any]                     // the card's data, as the page's dialogs hold it: zone, project, thread, files, open lines, threads, layout offers
 	let zones: [String: DialogZone]
+	var order: [String] = []          // the zones, in the page's order
+	var place = ""                    // the zone the page is reading, where a dialog starts
 	@Published var f: [String: String] = [:]
 	@Published var stage: DialogStage = .form
 	@Published var message = ""       // what is wrong with what was typed, or a refusal
@@ -79,10 +83,12 @@ final class DialogModel: ObservableObject, Identifiable {
 	var planSent: ShownPlan?
 	weak var center: DialogCenter?
 
-	init(kind: DialogKind, mg: [Any], zones: [String: DialogZone]) {
+	init(kind: DialogKind, mg: [Any], zones: [String: DialogZone], order: [String] = [], place: String = "") {
 		self.kind = kind
 		self.mg = mg
 		self.zones = zones
+		self.order = order.isEmpty ? zones.keys.sorted() : order
+		self.place = place
 		setup()
 	}
 
@@ -98,15 +104,37 @@ final class DialogModel: ObservableObject, Identifiable {
 	var title: String {
 		switch kind {
 		case .rename: return "Rename " + oldName
-		default: return ""
+		case .move: return "Move " + thread
+		case .delete: return "Delete " + oldName + "?"
+		case .newThread: return "New thread"
+		case .newProject: return "New project"
+		case .layout: return layoutHeading ? "Split \(project) into separate jobs" : "Join \(project) into one job"
 		}
 	}
+
+	var layoutHeading = false          // a Split (the project becomes separate jobs); else a Join (it becomes one job)
+	var layoutPlan: [String: Any] = [:]
+	var layoutSay = ""
+	var lookOp = ""
+	@Published var resumeFrom = ""
+
+	func projects(in z: String) -> [String] { zones[z]?.projects ?? [] }
+	var otherProjects: [String] { projects(in: zone).filter { $0 != project } }
 
 	// MARK: the form
 
 	func setup() {
 		switch kind {
 		case .rename: f["name"] = oldName
+		case .move: f["project"] = otherProjects.first ?? ""
+		case .delete: if let draft = deleteDraft() { stage = .plan(ShownPlan(draft)) }
+		case .newThread:
+			f["zone"] = mg.isEmpty ? place : zone
+			f["project"] = !mg.isEmpty && zone == f["zone"] ? project : (projects(in: f["zone"] ?? "").first ?? "")
+		case .newProject:
+			f["zone"] = place
+			f["kind"] = "piece"
+			f["party"] = ""
 		default: break
 		}
 	}
@@ -120,6 +148,9 @@ final class DialogModel: ObservableObject, Identifiable {
 		var draft: PlanDraft?
 		switch kind {
 		case .rename: draft = reviewRename()
+		case .move: draft = reviewMove()
+		case .newThread: draft = reviewNewThread()
+		case .newProject: draft = reviewNewProject()
 		default: draft = nil
 		}
 		if let draft, !busyRefusal(draft) { stage = .plan(ShownPlan(draft)) }
@@ -141,17 +172,234 @@ final class DialogModel: ObservableObject, Identifiable {
 		                 request: q, say: "Renaming \(oldName)\u{2026}", action: "Rename", undoable: true)
 	}
 
+	let moveNote = "Its folder, its note and every link to it in %@ follow, in one commit. It stays in %@; a project walled from it is refused."
+
+	func reviewMove() -> PlanDraft? {
+		let to = trimmed("project")
+		if to.isEmpty { message = "Pick a project."; return nil }
+		let q: WorkJSON = ["verb": "move", "zone": zone, "project": project, "thread": thread, "to": to]
+		return PlanDraft(title: title, lines: ["Move \(thread) to \(to).", String(format: moveNote, zone, zone)],
+		                 request: q, say: "Moving \(thread)\u{2026}", action: "Move", undoable: true)
+	}
+
+	func reviewNewThread() -> PlanDraft? {
+		let z = trimmed("zone"), p = trimmed("project"), n = trimmed("name")
+		if p.isEmpty || n.isEmpty { message = "Pick a project and give the thread a name."; return nil }
+		let q: WorkJSON = ["verb": "new-thread", "zone": z, "project": p, "name": n]
+		return PlanDraft(title: title, lines: ["Make the thread \(n) in \(p), in \(z).",
+		                                       "It gets a folder and a note of its own in the project, and a line in the project\u{2019}s note, in one commit."],
+		                 details: "Makes Zones/\(z)/\(p)/Threads/\(n)/ with its note, and adds its line to Zones/\(z)/\(p)/\(p).md.",
+		                 request: q, say: "Making \(n) in \(p)\u{2026}", action: "Make it")
+	}
+
+	static let newParty = "__new__"
+
+	func partyName(_ tag: String) -> String { (zones[trimmed("zone")]?.parties.first { $0.first == tag }).flatMap { $0.count > 1 ? $0[1] : nil } ?? tag }
+
+	func reviewNewProject() -> PlanDraft? {
+		let z = trimmed("zone"), nm = trimmed("name"), pt = trimmed("party"), np = pt == DialogModel.newParty
+		let th = trimmed("thread"), w = trimmed("what"), hd = trimmed("kind") == "heading"
+		if nm.isEmpty { message = "A project needs a name."; return nil }
+		var q: WorkJSON
+		if np {
+			let party = trimmed("newparty")
+			if party.isEmpty { message = "Give the new party a name."; return nil }
+			q = ["verb": "new-project-party", "zone": z, "name": nm, "new_party": party]
+			if !th.isEmpty { q["thread"] = th }
+			if !w.isEmpty { q["party_what"] = w }
+		} else {
+			q = ["verb": "new-project", "zone": z, "name": nm]
+			if !pt.isEmpty { q["party"] = pt }
+			if !th.isEmpty { q["thread"] = th }
+		}
+		if hd { q["heading"] = true }
+		var lines = ["Make the project \(nm) in \(z), as \(hd ? "separate jobs" : "one job")."]
+		if np { lines.append("A new party, \(trimmed("newparty")), is added for it first, in a commit of its own.") }
+		else if !pt.isEmpty { lines.append("It is for the party \(partyName(pt)).") }
+		lines.append(th.isEmpty ? "It starts with no thread." : "Its first thread is \(th).")
+		lines.append("It gets a folder and a note of its own, in one commit.")
+		return PlanDraft(title: title, lines: lines, details: "Makes Zones/\(z)/\(nm)/ with its note \(nm).md" + (th.isEmpty ? "." : " and Threads/\(th)/."),
+		                 request: q, say: "Making \(nm)\u{2026}", action: "Make it")
+	}
+
+	// Delete opens at its plan: what goes, which the page's dialog listed, with the project's name to be typed before it is allowed.
+	func deleteDraft() -> PlanDraft? {
+		let files = mgInt(3), open = mgInt(4), subs = mgList(5)
+		var gone = ["its folder, \(files) file\(files == 1 ? "" : "s")"]
+		if isThread { gone.append("its line in the project\u{2019}s note") }
+		if open > 0 { gone.append("\(open) open line\(open == 1 ? "" : "s") in Todo.md that name\(open == 1 ? "s" : "") it") }
+		if !subs.isEmpty { gone.append("its threads: " + subs.joined(separator: ", ")) }
+		var q: WorkJSON = ["verb": "delete", "zone": zone, "project": project, "confirm": oldName]
+		if isThread { q["thread"] = thread }
+		return PlanDraft(title: title, lines: ["Deleting \(oldName) removes:",
+		                                       "Meetings pages stay, and so does \(zone)\u{2019}s history: the deletion can be undone. To keep it on record, finish it or park it instead."],
+		                 lists: [0: gone], request: q, say: "Deleting \(oldName)\u{2026}", action: "Delete", undoable: true)
+	}
+
+	// Park instead: the other thing the page's delete dialog offers, as a plan of its own, and written only on its own confirm.
+	func parkDraft() -> PlanDraft {
+		var q: WorkJSON = ["verb": "park", "zone": zone, "project": project]
+		if isThread { q["thread"] = thread }
+		return PlanDraft(title: "Park " + oldName, lines: ["Park \(oldName) instead of deleting it.", "It leaves your live list and comes back when you wake it. Nothing is removed."],
+		                 request: q, say: "Parking \(oldName)\u{2026}", action: "Park")
+	}
+
+	func parkInstead() {
+		guard case .plan = stage, kind == .delete else { return }
+		message = ""
+		stage = .plan(ShownPlan(parkDraft()))
+		parking = true
+	}
+
+	// Finish instead copies the phrase to say, as the page's dialog does; nothing is written in the workspace.
+	func finishInstead() {
+		guard case .plan = stage, kind == .delete, let app = center?.app else { return }
+		app.copyText("finish " + oldName)
+		app.toast("Copied \u{201C}finish \(oldName)\u{201D}. Paste it to your assistant.", alsoNotify: false)
+		cancel()
+	}
+
+	var parking = false
+
+	// Delete a project only once its name is typed, as the page's dialog holds its button.
+	var canConfirm: Bool {
+		guard kind == .delete, !parking, !isThread else { return true }
+		return trimmed("confirm") == oldName
+	}
+
+	// MARK: the change of layout, in two steps: the plan (which writes nothing) and then the change itself
+
+	static func hex() -> String { (0..<16).map { _ in String(format: "%x", Int.random(in: 0..<16)) }.joined() }
+
+	func look() {
+		stage = .looking
+		message = ""
+		lookOp = DialogModel.hex()
+		var q: WorkJSON = ["verb": "layout", "zone": zone, "project": project, "check": true, "plan": true, "op": lookOp]
+		q[layoutHeading ? "heading" : "join"] = true
+		center?.look(q)
+	}
+
+	func looked(_ request: WorkJSON, _ said: WorkJSON) {
+		guard case .looking = stage, (request["op"] as? String ?? "") == lookOp else { return }
+		if said["ok"] as? Bool == true, let plan = said["plan"] as? [String: Any] {
+			layoutPlan = plan
+			layoutSay = said["say"] as? String ?? ""
+			if resumeFrom.isEmpty { resumeFrom = plan["resume_from"] as? String ?? "" }
+			stage = .plan(ShownPlan(layoutDraft()))
+		} else {
+			let first = (said["say"] as? String ?? "").components(separatedBy: "\n").first ?? ""
+			lookFailed = true
+			stage = .done(DialogResult(ok: false, say: "Nothing moved. " + (((said["plain"] as? WorkJSON)?["band"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? first), detail: said["say"] as? String ?? ""))
+		}
+	}
+
+	var lookFailed = false
+
+	func lookAgain() {
+		guard case .done = stage, lookFailed else { return }
+		lookFailed = false
+		look()
+	}
+
+	var resumeChoices: [(String, String)] {
+		guard layoutPlan["opens_resume"] as? Bool == true else { return [] }
+		return (layoutPlan["next_actions"] as? [[Any]] ?? []).compactMap { n in
+			guard let name = n.first as? String else { return nil }
+			return (name, (n.count > 1 ? n[1] as? String : nil) ?? "no Next action written")
+		}
+	}
+
+	func chooseResume(_ name: String) {
+		resumeFrom = name
+		if case .plan = stage, kind == .layout { stage = .plan(ShownPlan(layoutDraft())) }
+	}
+
+	func layoutDraft() -> PlanDraft {
+		let p = layoutPlan
+		func base(_ path: String) -> String { path.components(separatedBy: "/").last ?? path }
+		func place(_ to: String) -> String {
+			if let r = to.range(of: "^Threads/([^/]+)/", options: .regularExpression) { return "to " + String(to[r].dropFirst(8).dropLast()) }
+			return "into the project\u{2019}s papers"
+		}
+		let moves = (p["moves"] as? [[String]] ?? []).filter { $0.count > 1 }.map { base($0[0]) + " " + place($0[1]) }
+		let left = (p["left"] as? [[String]] ?? []).filter { $0.count > 1 }.map { base($0[0]) + " (" + $0[1] + ")" }
+		var lines = [(p["what"] as? String ?? "") + "."]
+		var lists: [Int: [String]] = [:]
+		if moves.isEmpty { lines.append("No file moves.") } else { lines.append("What moves, and where:"); lists[lines.count - 1] = moves }
+		if p["resume_block"] as? Bool == true {
+			lines.append("The hub still holds a Resume here block, and separate jobs hold none: move it into a thread, or close it as an Outcome.")
+		}
+		if !resumeChoices.isEmpty {
+			lines.append("The project\u{2019}s Resume here block opens with the Next action of one thread. The others stay in Todo.md as they are.")
+			lists[lines.count - 1] = resumeChoices.map { $0.0 + ": " + $0.1 }
+		}
+		if !left.isEmpty { lines.append("Left for you to place. Nothing here puts them anywhere:"); lists[lines.count - 1] = left }
+		var q: WorkJSON = ["verb": "layout", "zone": zone, "project": project]
+		q[layoutHeading ? "heading" : "join"] = true
+		if !resumeChoices.isEmpty, !resumeFrom.isEmpty { q["resume_from"] = resumeFrom }
+		return PlanDraft(title: title, lines: lines, lists: lists, details: layoutSay, request: q, say: "Moving\u{2026}", action: "Move them", undoable: true)
+	}
+
 	func back() {
 		guard case .plan = stage else { return }
 		message = ""
+		if kind == .delete {
+			parking = false
+			if let draft = deleteDraft() { stage = .plan(ShownPlan(draft)) }
+			return
+		}
 		stage = .form
+	}
+
+	// MARK: what the form asks the page
+
+	// A name close to one already there warns and never refuses: Make it still makes it. The page's own test (its Find) answers.
+	func nameChanged() {
+		let n = trimmed("name")
+		guard !n.isEmpty else { dup = ""; return }
+		center?.ask("GarrickManageAlike", [n]) { [weak self] text in
+			guard let self, self.trimmed("name") == n, let data = text.data(using: .utf8), let hits = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return }
+			func what(_ h: [String: Any]) -> String {
+				var parts = [h["k"] as? String == "p" ? "a project" : (h["p"] as? String ?? ""), h["z"] as? String ?? ""]
+				if h["s"] as? String != "live" { parts.append(h["s"] as? String ?? "") }
+				return parts.joined(separator: ", ")
+			}
+			if hits.isEmpty { self.dup = "" }
+			else if hits.count == 1 { self.dup = "Already there: \(hits[0]["n"] as? String ?? "") (\(what(hits[0])))." }
+			else {
+				let shown = hits.prefix(3).map { "\($0["n"] as? String ?? "") (\(what($0)))" }.joined(separator: "; ")
+				self.dup = "Already there: " + shown + (hits.count > 3 ? "; and \(hits.count - 3) more" : "") + "."
+			}
+		}
+	}
+
+	@Published var partyDup = ""
+
+	func partyNameChanged() {
+		let n = trimmed("newparty")
+		let names = (zones[trimmed("zone")]?.parties ?? []).compactMap { $0.count > 1 ? $0[1] : nil }
+		guard !n.isEmpty else { partyDup = ""; return }
+		center?.ask("GarrickManageSounds", [n, names]) { [weak self] text in
+			guard let self, let data = text.data(using: .utf8), let hits = (try? JSONSerialization.jsonObject(with: data)) as? [String] else { return }
+			self.partyDup = hits.isEmpty ? "" : "Already there: " + hits.joined(separator: "; ") + "."
+		}
+	}
+
+	func zoneChanged() {
+		let z = trimmed("zone")
+		switch kind {
+		case .newThread: f["project"] = (!mg.isEmpty && mgString(0) == z ? project : nil) ?? projects(in: z).first ?? ""
+		case .newProject: f["party"] = ""
+		default: break
+		}
 	}
 
 	// MARK: confirming
 
 	// The only way a dialog writes: from the plan on show. A second confirm, a confirm while the request is out, or one with no plan sends nothing.
 	func confirm() {
-		guard case .plan(let plan) = stage else { return }
+		guard case .plan(let plan) = stage, canConfirm else { return }
 		if busyRefusal(plan.draft) { return }
 		guard let sent = center?.transmit(plan.draft.request, say: plan.draft.say) else {
 			message = "That was not sent. Try again in a moment."
@@ -168,6 +416,7 @@ final class DialogModel: ObservableObject, Identifiable {
 	// MARK: the reply
 
 	func replied(_ request: WorkJSON, _ said: WorkJSON) {
+		if request["verb"] as? String == "layout", request["check"] as? Bool == true { return looked(request, said) }
 		guard case .sending = stage else { return }
 		let verb = request["verb"] as? String ?? ""
 		if undoSent {
@@ -192,6 +441,20 @@ final class DialogModel: ObservableObject, Identifiable {
 		let fallback: (sentence: String, detail: String) = (said["say"] as? String ?? "That did not work.", "")
 		let line = (NSApp.delegate as? StatusApp)?.bandLine(said) ?? fallback
 		var result = DialogResult(ok: ok, say: ok ? (said["say"] as? String ?? "Saved") : line.sentence, detail: ok ? "" : line.detail)
+		if kind == .layout {
+			// The page's words for a change of layout: what it did and that it was committed, or that nothing moved, with the tool's text under Details.
+			let all = said["say"] as? String ?? ""
+			let first = all.components(separatedBy: "\n").first ?? ""
+			if ok, let r = all.range(of: "Changed in commit [0-9a-f]{7,40}", options: .regularExpression) {
+				result.say = (first.hasSuffix(".") ? String(first.dropLast()) : first) + ". It was committed."
+				result.detail = all
+				_ = r
+			} else if !ok {
+				let band = ((said["plain"] as? WorkJSON)?["band"] as? String) ?? ""
+				result.say = band.isEmpty ? "Nothing moved. " + first : band
+				result.detail = all
+			}
+		}
 		if ok, !undoSent, let plan = planSent, plan.draft.undoable {
 			var commit = said["commit"] as? String ?? ""
 			if commit.isEmpty, let r = (said["say"] as? String)?.range(of: "commit [0-9a-f]{7,40}", options: .regularExpression) { commit = String((said["say"] as! String)[r].dropFirst(7)) }
@@ -228,13 +491,19 @@ final class DialogModel: ObservableObject, Identifiable {
 	func lines() -> [String] {
 		var out = ["dialog: " + (title.isEmpty ? kind.rawValue : title)]
 		switch stage {
+		case .looking:
+			out.append("  stage: looking")
 		case .form:
 			out.append("  stage: form")
 			for k in f.keys.sorted() { out.append("  field: " + k + " = " + (f[k] ?? "")) }
 		case .plan(let p):
 			out.append("  stage: plan")
-			for l in p.draft.lines { out.append("  plan: " + l) }
-			out.append("  buttons: Back, Cancel, " + p.draft.action + "*")
+			for (i, l) in p.draft.lines.enumerated() {
+				out.append("  plan: " + l)
+				for it in p.draft.lists[i] ?? [] { out.append("  item: " + it) }
+			}
+			let extra = kind == .delete && !parking ? "Finish instead, Park instead, " : ""
+			out.append("  buttons: " + extra + (kind == .delete && !parking ? "" : "Back, ") + "Cancel, " + p.draft.action + "*" + (canConfirm ? "" : " (off)"))
 		case .sending(let w):
 			out.append("  stage: sending | " + w)
 		case .done(let r):
@@ -285,7 +554,7 @@ final class DialogCenter {
 	// MARK: opening
 
 	// Ask the page for what its own dialog would hold, and draw the dialog from it. Nothing is written; nothing is sent.
-	func open(_ kind: DialogKind, zone: String, project: String, thread: String, then: ((DialogModel?) -> Void)? = nil) {
+	func open(_ kind: DialogKind, zone: String, project: String, thread: String, layout: String? = nil, then: ((DialogModel?) -> Void)? = nil) {
 		guard let app, !checking || driving, nativeDialogKinds.contains(kind) else { then?(nil); return }
 		let js = "(function(a){return window.GarrickManageRead?window.GarrickManageRead(a[0],a[1],a[2]):''})(\(DialogCenter.json([zone, project, thread])))"
 		app.web.evaluateJavaScript(js) { [weak self] result, _ in
@@ -295,6 +564,7 @@ final class DialogCenter {
 				then?(nil)
 				return
 			}
+			let order = doc["order"] as? [String] ?? []
 			var zones: [String: DialogZone] = [:]
 			for (name, z) in doc["zones"] as? [String: Any] ?? [:] {
 				let o = z as? [String: Any] ?? [:]
@@ -306,7 +576,25 @@ final class DialogCenter {
 				app.toast("That is not here any more. Nothing was done.")
 				return then?(nil) ?? ()
 			}
-			let model = DialogModel(kind: kind, mg: mg, zones: zones)
+			if (kind == .newThread || kind == .newProject) && zones.isEmpty {
+				app.toast("There is no zone yet.", alsoNotify: false)
+				return then?(nil) ?? ()
+			}
+			if kind == .move, (zones[zone]?.projects ?? []).filter({ $0 != project }).isEmpty {
+				app.toast("There is no other project in \(zone) to move it to.", alsoNotify: false)
+				return then?(nil) ?? ()
+			}
+			let model = DialogModel(kind: kind, mg: mg, zones: zones, order: order, place: doc["place"] as? String ?? order.first ?? "")
+			if kind == .layout {
+				model.layoutHeading = layout == "split"
+				if let busy = workActions.running(zone) {      // a zone still busy keeps the dialog from opening, as the page's does
+					app.toast("\(zone) is still busy: \(busy["say"] as? String ?? "") Try again when it is done.", alsoNotify: false)
+					return then?(nil) ?? ()
+				}
+				self.present(model)
+				model.look()
+				return then?(model) ?? ()
+			}
 			self.present(model)
 			then?(model)
 		}
@@ -314,6 +602,27 @@ final class DialogCenter {
 
 	static func json(_ v: Any) -> String {
 		(try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed])).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+	}
+
+	// The layout dialog's look at its plan: a request that only reads, sent as the page's dialog sends it, outside the owner of what is in flight.
+	func look(_ q: WorkJSON) {
+		sent.append(q)
+		app?.act(q)
+	}
+
+	// The change of layout the project's card offers, as the page's card holds it: "split", "join" or "mend", or none.
+	func offers(zone: String, project: String, _ done: @escaping ([String]) -> Void) {
+		ask("GarrickManageRead", [zone, project, ""]) { text in
+			guard let data = text.data(using: .utf8), let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let mg = doc["mg"] as? [Any], mg.count > 6 else { return done([]) }
+			done(mg[6] as? [String] ?? [])
+		}
+	}
+
+	// A call into the page's own functions, which return text.
+	func ask(_ function: String, _ args: [Any], _ done: @escaping (String) -> Void) {
+		guard let app else { return }
+		let js = "(function(a){var f=window.\(function);return f?f.apply(null,a):'[]'})(\(DialogCenter.json(args)))"
+		app.web.evaluateJavaScript(js) { result, _ in if let text = result as? String { done(text) } }
 	}
 
 	func present(_ model: DialogModel) {
@@ -346,7 +655,8 @@ extension StatusApp {
 	// A button the page drew was pressed for a dialog the app draws.
 	func dialogMessage(_ d: [String: Any]) {
 		guard let kind = DialogKind(rawValue: d["kind"] as? String ?? "") else { return }
-		dialogCenter.open(kind, zone: d["zone"] as? String ?? "", project: d["project"] as? String ?? "", thread: d["thread"] as? String ?? "")
+		dialogCenter.open(kind, zone: d["zone"] as? String ?? "", project: d["project"] as? String ?? "", thread: d["thread"] as? String ?? "",
+		                  layout: d["heading"] as? Bool == true ? "split" : d["join"] as? Bool == true ? "join" : nil)
 	}
 
 	// What an app that draws dialogs tells the page, as JavaScript for the first message.
@@ -375,6 +685,7 @@ struct DialogView: View {
 	@ViewBuilder var content: some View {
 		switch m.stage {
 		case .form: form
+		case .looking: HStack { ProgressView().controlSize(.small); Text("Checking what would move\u{2026}") }
 		case .plan(let p): planView(p)
 		case .sending(let w): HStack { ProgressView().controlSize(.small); Text(w) }
 		case .done(let r):
@@ -388,13 +699,70 @@ struct DialogView: View {
 		case .rename:
 			Text("New name, one you can say").font(.caption)
 			TextField("", text: bind("name")).onSubmit { m.review() }
+		case .move:
+			Text("To project").font(.caption)
+			Picker("", selection: bind("project")) { ForEach(m.otherProjects, id: \.self) { Text($0).tag($0) } }.labelsHidden()
+		case .newThread:
+			Text("Zone").font(.caption)
+			Picker("", selection: bind("zone", { m.zoneChanged() })) { ForEach(m.order, id: \.self) { Text($0).tag($0) } }.labelsHidden()
+			if m.projects(in: m.f["zone"] ?? "").isEmpty {
+				Text("No project in this zone yet: make one first.").font(.callout).foregroundColor(.secondary)
+			} else {
+				Text("Project").font(.caption)
+				Picker("", selection: bind("project")) {
+					if let chosen = m.f["project"], !chosen.isEmpty, !m.projects(in: m.f["zone"] ?? "").contains(chosen) { Text(chosen + " (not yet on the page)").tag(chosen) }
+					ForEach(m.projects(in: m.f["zone"] ?? ""), id: \.self) { Text($0).tag($0) }
+				}.labelsHidden()
+			}
+			Text("Name, one you can say").font(.caption)
+			TextField("", text: bind("name", { m.nameChanged() })).onSubmit { m.review() }
+			dupLine
+		case .newProject:
+			Text("Zone").font(.caption)
+			Picker("", selection: bind("zone", { m.zoneChanged() })) { ForEach(m.order, id: \.self) { Text($0).tag($0) } }.labelsHidden()
+			Text("Name, one you can say").font(.caption)
+			TextField("", text: bind("name", { m.nameChanged() }))
+			dupLine
+			Text("One job or separate jobs?").font(.caption)
+			Picker("", selection: bind("kind")) { Text("One job").tag("piece"); Text("Separate jobs").tag("heading") }.labelsHidden()
+			Text("For").font(.caption)
+			Picker("", selection: bind("party")) {
+				Text("None").tag("")
+				ForEach(m.zones[m.f["zone"] ?? ""]?.parties ?? [], id: \.self) { p in Text(p.count > 1 ? p[1] : p[0]).tag(p[0]) }
+				Text("New party\u{2026}").tag(DialogModel.newParty)
+			}.labelsHidden()
+			if m.f["party"] == DialogModel.newParty {
+				Text("The party\u{2019}s name").font(.caption)
+				TextField("", text: bind("newparty", { m.partyNameChanged() }))
+				if !m.partyDup.isEmpty { Text(m.partyDup).font(.callout).foregroundColor(.secondary) }
+				Text("What it is").font(.caption)
+				TextField("", text: bind("what"))
+			}
+			Text("Its first thread, if you want one").font(.caption)
+			TextField("None to start with", text: bind("thread"))
 		default: EmptyView()
 		}
 	}
 
+	@ViewBuilder var dupLine: some View {
+		if !m.dup.isEmpty { Text(m.dup).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+	}
+
 	func planView(_ p: ShownPlan) -> some View {
 		VStack(alignment: .leading, spacing: 6) {
-			ForEach(Array(p.draft.lines.enumerated()), id: \.offset) { _, l in Text(l).fixedSize(horizontal: false, vertical: true) }
+			ForEach(Array(p.draft.lines.enumerated()), id: \.offset) { i, l in
+				Text(l).fixedSize(horizontal: false, vertical: true)
+				ForEach(Array((p.draft.lists[i] ?? []).enumerated()), id: \.offset) { _, it in Text("\u{2022} " + it).fixedSize(horizontal: false, vertical: true).padding(.leading, 12) }
+			}
+			if m.kind == .layout && !m.resumeChoices.isEmpty {
+				Picker("", selection: Binding(get: { m.resumeFrom }, set: { m.chooseResume($0) })) {
+					ForEach(m.resumeChoices, id: \.0) { c in Text(c.0 + ": " + c.1).tag(c.0) }
+				}.pickerStyle(RadioGroupPickerStyle()).labelsHidden()
+			}
+			if m.kind == .delete && !m.parking && !m.isThread {
+				Text("Type \(m.oldName) to delete it").font(.caption)
+				TextField("", text: bind("confirm"))
+			}
 			if !p.draft.details.isEmpty { DisclosureGroup("Details") { Text(p.draft.details).font(.caption).textSelection(.enabled) } }
 		}
 	}
@@ -405,12 +773,18 @@ struct DialogView: View {
 			Button("Cancel") { m.cancel() }.keyboardShortcut(.cancelAction)
 			Button("Review") { m.review() }.keyboardShortcut(.defaultAction)
 		case .plan(let p):
+			if m.kind == .delete && !m.parking {
+				Button("Finish instead") { m.finishInstead() }
+				Button("Park instead") { m.parkInstead() }
+			} else {
+				Button("Back") { m.back() }
+			}
 			Button("Cancel") { m.cancel() }.keyboardShortcut(.cancelAction)
-			Button("Back") { m.back() }
-			Button(p.draft.action) { m.confirm() }.keyboardShortcut(.defaultAction)
-		case .sending:
+			Button(p.draft.action) { m.confirm() }.keyboardShortcut(.defaultAction).disabled(!m.canConfirm)
+		case .looking, .sending:
 			Button("Close") { m.cancel() }.keyboardShortcut(.cancelAction)
 		case .done(let r):
+			if m.lookFailed { Button("Try again") { m.lookAgain() } }
 			if r.undo != nil { Button("Undo") { m.undo() } }
 			Button("Close") { m.cancel() }.keyboardShortcut(.defaultAction)
 		}
@@ -424,10 +798,27 @@ struct DialogMenu: View {
 	var zone: String
 	var project: String
 	var thread: String
+	@State private var offers: [String] = []
 	var body: some View {
 		Menu("More") {
+			if thread.isEmpty && nativeDialogKinds.contains(.layout) && offers.contains("split") { Button("Split into separate jobs\u{2026}") { dialogCenter.open(.layout, zone: zone, project: project, thread: "", layout: "split") } }
+			if thread.isEmpty && nativeDialogKinds.contains(.layout) && (offers.contains("join") || offers.contains("mend")) { Button("Join into one job\u{2026}") { dialogCenter.open(.layout, zone: zone, project: project, thread: "", layout: "join") } }
+			if thread.isEmpty && nativeDialogKinds.contains(.newThread) { Button("New thread here") { dialogCenter.open(.newThread, zone: zone, project: project, thread: "") } }
 			if nativeDialogKinds.contains(.rename) { Button("Rename\u{2026}") { dialogCenter.open(.rename, zone: zone, project: project, thread: thread) } }
+			if !thread.isEmpty && nativeDialogKinds.contains(.move) { Button("Move\u{2026}") { dialogCenter.open(.move, zone: zone, project: project, thread: thread) } }
+			if nativeDialogKinds.contains(.delete) { Divider(); Button("Delete\u{2026}") { dialogCenter.open(.delete, zone: zone, project: project, thread: thread) } }
 		}.menuStyle(BorderlessButtonMenuStyle()).fixedSize().controlSize(.small)
+		.onAppear { if thread.isEmpty { dialogCenter.offers(zone: zone, project: project) { offers = $0 } } }
+	}
+}
+
+// The buttons at the head of the Threads list: the two dialogs that start from no row.
+struct DialogHeadButtons: View {
+	var body: some View {
+		HStack(spacing: 6) {
+			if nativeDialogKinds.contains(.newProject) { Button("New project") { dialogCenter.open(.newProject, zone: "", project: "", thread: "") }.controlSize(.small) }
+			if nativeDialogKinds.contains(.newThread) { Button("New thread") { dialogCenter.open(.newThread, zone: "", project: "", thread: "") }.controlSize(.small) }
+		}
 	}
 }
 
@@ -446,6 +837,7 @@ extension StatusApp {
 				out["message"] = m.message
 				switch m.stage {
 				case .form: out["stage"] = "form"
+				case .looking: out["stage"] = "looking"
 				case .plan: out["stage"] = "plan"
 				case .sending: out["stage"] = "sending"
 				case .done(let r): out["stage"] = "done"; out["result"] = ["ok": r.ok, "say": r.say, "undo": r.undo != nil]
@@ -457,7 +849,8 @@ extension StatusApp {
 		switch command["do"] as? String ?? "" {
 		case "open":
 			guard let kind = DialogKind(rawValue: command["kind"] as? String ?? "") else { driveSay(["id": id, "error": "no such dialog"]); return true }
-			center.open(kind, zone: command["zone"] as? String ?? "", project: command["project"] as? String ?? "", thread: command["thread"] as? String ?? "") { _ in said() }
+			center.open(kind, zone: command["zone"] as? String ?? "", project: command["project"] as? String ?? "", thread: command["thread"] as? String ?? "",
+			            layout: command["layout"] as? String) { _ in said() }
 			return true
 		case "set": center.current?.f[command["field"] as? String ?? ""] = command["value"] as? String ?? ""
 		case "review": center.current?.review()
@@ -465,6 +858,8 @@ extension StatusApp {
 		case "confirm": center.current?.confirm()
 		case "cancel", "escape": center.current?.cancel()
 		case "undo": center.current?.undo()
+		case "again": center.current?.lookAgain()
+		case "resume": center.current?.chooseResume(command["name"] as? String ?? "")
 		case "state": break
 		case "sent": return { driveSay(["id": id, "ok": true, "requests": center.sent]); return true }()
 		case "shot":

@@ -88,7 +88,7 @@ class TestTheAppsCodeIsBuiltToShowItsPlanFirst(unittest.TestCase):
         calls = [m.start() for m in re.finditer(r"transmit\(", SOURCE)]
         self.assertEqual(3, len(calls), "transmit is defined once and called by confirm and undo")
         confirm = SOURCE[SOURCE.index("func confirm()"):SOURCE.index("func cancel()")]
-        self.assertIn("guard case .plan(let plan) = stage else { return }", confirm)
+        self.assertIn("guard case .plan(let plan) = stage, canConfirm else { return }", confirm)
         self.assertIn("plan.draft.request", confirm)
         undo = SOURCE[SOURCE.index("func undo()"):SOURCE.index("// MARK: as text")]
         self.assertIn("guard case .done(let r) = stage, let token = r.undo", undo)
@@ -111,6 +111,22 @@ class TestTheAppsCodeIsBuiltToShowItsPlanFirst(unittest.TestCase):
         self.assertIn("window.GarrickDialogs=\\(dialogFlags());", bridge)
         self.assertIn('if let dialog = body["dialog"] as? [String: Any], !checking || driving { return dialogMessage(dialog) }', bridge)
         self.assertIn("dialogCenter.replied(request, said)", bridge)
+
+
+class TestEachOfTheOtherDialogsAsksTheApp(unittest.TestCase):
+    MG = ("Work", "Acme", "Pricing", 3, 1, [], [])
+    PROJECT = ("Work", "Acme", "", 5, 2, ["Pricing"], ["split"])
+
+    def check(self, flag_kind, click_kind, mg, posted, made_without=1):
+        out = click([flag_kind], click_kind, mg)
+        self.assertEqual([{"dialog": posted}], out["posted"], click_kind)
+        self.assertEqual(0, out["made"], click_kind)
+        out = click(None, click_kind, mg)
+        self.assertEqual([], out["posted"], click_kind)
+        self.assertEqual(made_without, out["made"], click_kind)
+
+    def test_move(self):
+        self.check("move", "move", self.MG, {"kind": "move", "zone": "Work", "project": "Acme", "thread": "Pricing"})
 
 
 if __name__ == "__main__":

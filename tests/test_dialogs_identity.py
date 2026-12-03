@@ -52,6 +52,10 @@ FileHandle.standardOutput.write(data)
 # of what is in flight adds. One entry for each dialog that is native, each with the line of the work it changes.
 REQUESTS = {
     "rename": {"verb": "rename", "zone": "Work", "project": "Acme Review", "thread": "Pricing", "to": "Pricing Two"},
+    "new-project": {"verb": "new-project", "zone": "Work", "name": "Zeta"},
+    "move": {"verb": "move", "zone": "Work", "project": "Acme Review", "thread": "Pricing Two", "to": "Zeta"},
+    "new-thread": {"verb": "new-thread", "zone": "Work", "project": "Acme Review", "name": "Fresh"},
+    "delete": {"verb": "delete", "zone": "Work", "project": "Acme Review", "thread": "Fresh", "confirm": "Fresh"},
 }
 
 
@@ -70,6 +74,13 @@ class TestANativeDialogIsThePages(base.ActionCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tools, ignore_errors=True)
 
+    def setUp(self):
+        super().setUp()
+        # The scaffold verbs (a new project, a new thread) read the shipped templates, as an installed workspace has them.
+        shutil.copytree(base.REPO / "template" / "System" / "templates", self.root / "System" / "templates", dirs_exist_ok=True)
+        base.git(self.work, "add", "-A")
+        base.git(self.work, "commit", "-q", "-m", "templates", "--allow-empty")
+
     def app(self, ident):
         home = Path(self._tmp.name).resolve() / "home"
         macos = home / "Applications" / "Garrick.app" / "Contents" / "MacOS"
@@ -83,7 +94,7 @@ class TestANativeDialogIsThePages(base.ActionCase):
         home, exe = self.app(ident)
         env = dict(os.environ, HOME=str(home), GARRICK_JOBS_DIR=str(self.jobs))
         done = subprocess.run([str(exe), sys.executable, str(SCRIPT), "--workspace", str(self.root), "--via", "page"],
-                              input=json.dumps(dict(request, op="ab" * 8)), capture_output=True, text=True, env=env, timeout=120)
+                              input=json.dumps(dict(request, op=("%016x" % abs(hash(json.dumps(request, sort_keys=True)))) [:16])), capture_output=True, text=True, env=env, timeout=120)
         return json.loads(done.stdout), (self.jobs / "page-actions.log").read_text(encoding="utf-8").splitlines()[-1]
 
     def test_the_apps_own_identity_records_each_dialogs_request_as_the_pages(self):

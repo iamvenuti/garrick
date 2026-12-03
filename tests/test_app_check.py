@@ -243,7 +243,7 @@ class TheCasesNeverTakeTheKeys(unittest.TestCase):
 
     def test_there_are_forty_eight_cases(self):
         # 16 at 0.86.0, the clock set back, the smallest width, the snapshot, eleven for the read helper, six for what is in flight, twelve for the app's own Todo tab, five for what the surfaces share and Explore's view, two for the fix round, three for the app's own lists
-        self.assertEqual(67, len(load().CASES))     # dialogs-0900 adds four: rename's three and the mixed one
+        self.assertEqual(69, len(load().CASES))     # dialogs-0900 adds six: rename's three and the mixed one
 
 
 def inspect_source(fn):

@@ -271,6 +271,7 @@ struct ThreadsSectionView: View {
 		VStack(alignment: .leading, spacing: 6) {
 			HStack(alignment: .firstTextBaseline) {
 				Text("Threads").font(.headline)
+				DialogHeadButtons()     // dialogs-0900: New thread and New project, drawn by the app
 				Spacer()
 				Button("Search, new and rename on the page") { m.set(onPage: true) }.controlSize(.small)
 			}

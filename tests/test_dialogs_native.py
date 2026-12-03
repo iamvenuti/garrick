@@ -42,7 +42,7 @@ process.stdout.write(JSON.stringify({posted,made:made.length,read:JSON.parse(ctx
 def click(flag, kind="rename", mg=("Work", "Acme", "Pricing", 3, 1, [], [])):
     if not shutil.which("node"):
         raise unittest.SkipTest("Node is not installed")
-    done = subprocess.run(["node", "-e", HARNESS, json.dumps([status.MANAGE_JS, flag, kind, list(mg)])], capture_output=True, text=True, timeout=30)
+    done = subprocess.run(["node", "-e", HARNESS, json.dumps([status.MANAGE_JS, flag, kind, None if mg is None else list(mg)])], capture_output=True, text=True, timeout=30)
     if done.returncode:
         raise AssertionError(done.stderr)
     return json.loads(done.stdout)
@@ -127,6 +127,43 @@ class TestEachOfTheOtherDialogsAsksTheApp(unittest.TestCase):
 
     def test_move(self):
         self.check("move", "move", self.MG, {"kind": "move", "zone": "Work", "project": "Acme", "thread": "Pricing"})
+
+    def test_delete(self):
+        self.check("delete", "delete", self.MG, {"kind": "delete", "zone": "Work", "project": "Acme", "thread": "Pricing"})
+
+    def test_new_thread_here_and_from_the_head(self):
+        self.check("new-thread", "new-thread", self.PROJECT, {"kind": "new-thread", "zone": "Work", "project": "Acme", "thread": ""})
+        out = click(["new-thread"], "new-thread", None)
+        self.assertEqual([{"dialog": {"kind": "new-thread", "zone": "", "project": "", "thread": ""}}], out["posted"])
+
+    def test_new_project(self):
+        out = click(["new-project"], "new-project", None)
+        self.assertEqual([{"dialog": {"kind": "new-project", "zone": "", "project": "", "thread": ""}}], out["posted"])
+        self.assertEqual(0, out["made"])
+        out = click(None, "new-project", None)
+        self.assertEqual([], out["posted"])
+        self.assertEqual(1, out["made"])
+
+    def test_layout_says_which_way(self):
+        for kind, extra in (("layout-split", {"heading": True}), ("layout-join", {"join": True}), ("layout-mend", {"join": True})):
+            with self.subTest(kind):
+                out = click(["layout"], kind, self.PROJECT)
+                self.assertEqual([{"dialog": dict({"kind": "layout", "zone": "Work", "project": "Acme", "thread": ""}, **extra)}], out["posted"])
+                self.assertEqual(0, out["made"])
+                out = click(None, kind, self.PROJECT)
+                self.assertEqual([], [m for m in out["posted"] if "dialog" in m])      # the page's own dialog asks for its plan itself
+                self.assertEqual(1, out["made"])
+
+    def test_the_app_can_ask_the_pages_own_tests_for_a_name_close_to_one_there(self):
+        self.assertTrue(shutil.which("node") or self.skipTest("Node is not installed"))
+        code = HARNESS.replace('process.stdout.write(JSON.stringify({posted', 'ctx.window.GarrickFind={alike:(n)=>n==="Pricing"?[{n:"Pricing",k:"t",p:"Acme",z:"Work",s:"live",u:"x"}]:[],soundsAlike:(a,b)=>a===b};process.stdout.write(JSON.stringify({alike:JSON.parse(ctx.window.GarrickManageAlike("Pricing")),none:JSON.parse(ctx.window.GarrickManageAlike("Other")),sounds:JSON.parse(ctx.window.GarrickManageSounds("A",["A","B"])),order:JSON.parse(ctx.window.GarrickManageRead("Work","Acme","Pricing")).order,posted')
+        done = subprocess.run(["node", "-e", code, json.dumps([status.MANAGE_JS, ["rename"], "rename", ["Work", "Acme", "Pricing", 3, 1, [], []]])], capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, done.returncode, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual([{"n": "Pricing", "k": "t", "p": "Acme", "z": "Work", "s": "live"}], out["alike"])
+        self.assertEqual([], out["none"])
+        self.assertEqual(["A"], out["sounds"])
+        self.assertEqual(["Work"], out["order"])
 
 
 if __name__ == "__main__":

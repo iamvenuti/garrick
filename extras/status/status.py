@@ -2081,9 +2081,9 @@ window.GarrickManageAlike=function(n){var F=window.GarrickFind;return JSON.strin
 window.GarrickManageSounds=function(n,names){var F=window.GarrickFind;return JSON.stringify(F&&n?(names||[]).filter(function(x){return F.soundsAlike(n,x)}):[])};
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button[data-manage]');if(!b)return;e.preventDefault();e.stopPropagation();
 var mg=null;try{mg=b.dataset.mg?JSON.parse(b.dataset.mg):null}catch(err){}
-var v=b.dataset.manage;if(v==='new-project')newProject();else if(v==='new-thread')newThread(mg);else if(v==='rename'&&mg){if(!native('rename',mg))rename(mg)}else if(v==='move'&&mg&&mg[2]){if(!native('move',mg))move(mg)}else if(v==='delete'&&mg)del(mg);
-else if(v==='layout-split'&&mg&&!mg[2])layout({zone:mg[0],project:mg[1],heading:true});
-else if((v==='layout-join'||v==='layout-mend')&&mg&&!mg[2])layout({zone:mg[0],project:mg[1],join:true})},true);
+var v=b.dataset.manage;if(v==='new-project'){if(!native('new-project',null))newProject()}else if(v==='new-thread'){if(!native('new-thread',mg))newThread(mg)}else if(v==='rename'&&mg){if(!native('rename',mg))rename(mg)}else if(v==='move'&&mg&&mg[2]){if(!native('move',mg))move(mg)}else if(v==='delete'&&mg){if(!native('delete',mg))del(mg)}
+else if(v==='layout-split'&&mg&&!mg[2]){if(!native('layout',mg,{heading:true}))layout({zone:mg[0],project:mg[1],heading:true})}
+else if((v==='layout-join'||v==='layout-mend')&&mg&&!mg[2]){if(!native('layout',mg,{join:true}))layout({zone:mg[0],project:mg[1],join:true})}},true);
 /* the dialogs' project lists follow a rename or a new project at once, as the rows do (#353) */
 function listed(q){var z=D.zones&&D.zones[q.zone];if(!z)return;var l=z.projects||(z.projects=[]);
 if(q.verb==='rename'&&!q.thread){var i=l.indexOf(q.project);if(i>=0&&q.to&&l.indexOf(q.to)<0)l[i]=q.to;l.sort(function(a,b){return a.toLowerCase()<b.toLowerCase()?-1:1})}

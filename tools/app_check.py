@@ -2266,7 +2266,7 @@ def dialog_kinds(d):
         "move": dict(open=dict(zone=zone, project=project, thread=thread), mg=th, type={"project": [p for p in mine if p != project][0]}, web={"mg-project": [p for p in mine if p != project][0]},
                      request={"verb": "move", "zone": zone, "project": project, "thread": thread, "to": [p for p in mine if p != project][0]},
                      plan="Move %s to %s." % (thread, [p for p in mine if p != project][0]), undo=True),
-        "new-thread": dict(open=dict(zone=zone, project=project, thread=""), mg=pr, type={"name": "Fresh thread"}, web={"mg-name": "Fresh thread"},
+        "new-thread": dict(open=dict(zone=pr[0], project=pr[1], thread=""), mg=pr, type={"name": "Fresh thread"}, web={"mg-name": "Fresh thread"},
                            request={"verb": "new-thread", "zone": zone, "project": pr[1], "name": "Fresh thread"},
                            plan="Make the thread Fresh thread in %s, in %s." % (pr[1], pr[0]), undo=False, project=pr),
         "new-project": dict(open=dict(zone="", project="", thread=""), mg=None, type={"name": "Fresh project", "thread": "First"}, web={"mg-name": "Fresh project", "mg-thread": "First"},
@@ -2419,7 +2419,86 @@ def web_new_project(d, fill):
     d.js("document.querySelector('#gmanage [data-go]').click();0")
 
 
-NATIVE_KINDS = ["move"]      # the kinds this run has made native, in order; each commit adds its own
+NATIVE_KINDS = ["move", "delete", "new-thread", "new-project"]      # the kinds this run has made native, in order; each commit adds its own
+
+
+def layout_card(d):
+    """A project card that offers a change of layout: its mg and the way (split or join)."""
+    for m in dialog_cards(d):
+        if not m[2] and len(m) > 6 and m[6]:
+            return m, ("split" if "split" in m[6] else "join")
+    raise Cannot("the fixture's page holds no project that offers a change of layout")
+
+
+LAYOUT_PLAN = {"what": "Split the project into separate jobs", "moves": [["Papers/Notes.md", "Threads/First/Notes.md"]], "left": [["Papers/Loose.md", "no thread named in it"]], "threads": ["First"],
+               "resume_block": True, "opens_resume": False, "next_actions": [], "resume_from": ""}
+
+
+def layout_stand_in(fx):
+    """A script in page_action.py's place for the layout dialog: a request that is the look is answered with a plan, and the change and the undo with their
+    sentences; every request is written to requests.jsonl. The real script believes a layout request only from the installed app's identity, never a scratch build's."""
+    log = fx.base / "requests.jsonl"
+    log.unlink(missing_ok=True)
+    script = fx.ws / "System" / "status" / "page_action.py"
+    original = script.read_text(encoding="utf-8")
+    script.write_text("import json, sys\nraw = sys.stdin.read()\nq = json.loads(raw or '{}')\nif q.get('verb') == 'operations':\n    print(json.dumps({'ok': True, 'durable': False}))\n"
+                      "else:\n    open(%r, 'a').write(raw + '\\n')\n    if q.get('check'):\n        print(json.dumps({'ok': True, 'say': 'It would move one file.', 'plan': %r}))\n"
+                      "    elif q.get('verb') == 'undo':\n        print(json.dumps({'ok': True, 'outcome': 'saved', 'say': 'Undone.'}))\n"
+                      "    else:\n        print(json.dumps({'ok': True, 'outcome': 'saved', 'say': 'Split the project into separate jobs.\\nChanged in commit %s.'}))\n"
+                      % (str(log), LAYOUT_PLAN, COMMIT), encoding="utf-8")
+
+    def restore():
+        end = time.time() + 90
+        while time.time() < end and subprocess.run(["pgrep", "-f", str(script)], capture_output=True).returncode == 0:
+            time.sleep(1)
+        script.write_text(original, encoding="utf-8")
+    return restore, log
+
+
+def case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only_on_its_confirm(d, fx, base):
+    """Split or Join from a project's card: the app asks for the plan (a request that writes nothing), shows what moves and what is left, and Cancel sends nothing more.
+    Confirm then sends the change once, the result says it was committed, and Undo sends the page's own request."""
+    restore, log = layout_stand_in(fx)
+    try:
+        native_ready(d)
+        mg, way = layout_card(d)
+        zone, project = mg[0], mg[1]
+        key = "heading" if way == "split" else "join"
+        st = dialog(d, "open", kind="layout", zone=zone, project=project, layout=way)
+        assert st["open"] and st["kind"] == "layout", st
+        try:
+            d.wait(lambda: d.ask("dialog", do="state")["stage"] == "plan", 60, "the plan")
+        except AssertionError:
+            raise AssertionError("no plan: %r %r" % (d.ask("dialog", do="state"), dialog(d, "sent")))
+        st = d.ask("dialog", do="state")
+        look = {"verb": "layout", "zone": zone, "project": project, key: True, "check": True, "plan": True}
+        assert [without_op(q) for q in dialog(d, "sent")["requests"]] == [look], dialog(d, "sent")
+        assert "  plan: Split the project into separate jobs." in st["rows"] and "  item: Notes.md to First" in st["rows"] and "  item: Loose.md (no thread named in it)" in st["rows"], st["rows"]
+        assert [without_op(q) for q in requests_of(log)] == [look]
+        assert dialog(d, "cancel")["open"] is False and dialog(d, "confirm")["open"] is False
+        time.sleep(1.5)
+        assert len(requests_of(log)) == 1, "a closed dialog sent a change"
+        dialog(d, "open", kind="layout", zone=zone, project=project, layout=way)
+        d.wait(lambda: d.ask("dialog", do="state")["stage"] == "plan", 60, "the plan, again")
+        for _ in range(3):
+            dialog(d, "confirm")
+        d.wait(lambda: d.ask("dialog", do="state")["stage"] == "done", 120, "the change")
+        st = d.ask("dialog", do="state")
+        assert st["result"]["ok"] and st["result"]["say"] == "Split the project into separate jobs. It was committed." and st["result"]["undo"], st
+        time.sleep(1.5)
+        changes = [without_op(q) for q in requests_of(log) if not q.get("check")]
+        assert changes == [{"verb": "layout", "zone": zone, "project": project, key: True}], changes
+        dialog(d, "undo")
+        dialog(d, "undo")
+        d.wait(lambda: [q for q in requests_of(log) if q.get("verb") == "undo"], 60, "the undo")
+        time.sleep(1.5)
+        assert [without_op(q) for q in requests_of(log) if q.get("verb") == "undo"] == [{"verb": "undo", "zone": zone, "commit": COMMIT}], requests_of(log)
+        dialog(d, "cancel")
+    finally:
+        restore()
+
+
+case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only_on_its_confirm.live = True
 
 
 CASES = [("edit survives a build", case_edit_survives_a_build),
@@ -2490,7 +2569,8 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the app's rename plan says what the page's dialog says and an app without it gets the page's dialog", case_the_apps_rename_plan_says_what_the_pages_dialog_says_and_an_app_without_it_gets_the_page_dialog),
          ("this app with the last release's page_action renames and undo puts it back", case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_back),
          ("each dialog the app draws shows its plan before it writes and cancel writes nothing", case_each_dialog_shows_its_plan_before_it_writes_and_cancel_writes_nothing),
-         ("each dialog the app draws sends the web dialog's request once", case_each_dialog_sends_the_web_dialogs_request_once)]
+         ("each dialog the app draws sends the web dialog's request once", case_each_dialog_sends_the_web_dialogs_request_once),
+         ("the app's layout dialog asks for its plan first and changes the project only on its confirm", case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only_on_its_confirm)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):

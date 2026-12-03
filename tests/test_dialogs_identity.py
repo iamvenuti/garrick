@@ -56,6 +56,7 @@ REQUESTS = {
     "move": {"verb": "move", "zone": "Work", "project": "Acme Review", "thread": "Pricing Two", "to": "Zeta"},
     "new-thread": {"verb": "new-thread", "zone": "Work", "project": "Acme Review", "name": "Fresh"},
     "delete": {"verb": "delete", "zone": "Work", "project": "Acme Review", "thread": "Fresh", "confirm": "Fresh"},
+    "layout-look": {"verb": "layout", "zone": "Work", "project": "Acme Review", "join": True, "check": True, "plan": True},
 }
 
 

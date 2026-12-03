@@ -18,7 +18,7 @@ enum DialogKind: String {
 }
 
 // The dialogs this build draws: the page's ability flag, in the order the page knows them.
-let nativeDialogKinds: [DialogKind] = [.rename, .move]
+let nativeDialogKinds: [DialogKind] = [.rename, .move, .delete, .newThread, .newProject, .layout]
 
 struct DialogZone {
 	var projects: [String] = [], headings: [String] = [], parties: [[String]] = [], folder = ""

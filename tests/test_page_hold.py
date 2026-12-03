@@ -26,6 +26,7 @@ import app_source
 REPO = Path(__file__).resolve().parent.parent
 STATUS = REPO / "extras" / "status" / "status.py"
 SWIFT = app_source.read(REPO / "extras" / "status" / "app")
+PAGE_SWIFT = (REPO / "extras" / "status" / "app" / "AppPage.swift").read_text(encoding="utf-8")
 
 
 def _load():
@@ -90,8 +91,9 @@ class ThePageScript(unittest.TestCase):
 
 class TheApp(unittest.TestCase):
     def body(self, name):
-        i = SWIFT.index("func %s(" % name)
-        return SWIFT[i:SWIFT.index("\n\t}\n", i)]
+        # The main window's own functions, in AppPage.swift: Explore's view (0.90.0) has a load() of its own.
+        i = PAGE_SWIFT.index("func %s(" % name)
+        return PAGE_SWIFT[i:PAGE_SWIFT.index("\n\t}\n", i)]
 
     def test_the_busy_message_is_answered_before_any_action_and_never_reaches_one(self):
         handler = SWIFT[SWIFT.index("func userContentController(_ c:"):]
@@ -142,8 +144,9 @@ class TheApp(unittest.TestCase):
 
 class TheRefusalAndTheFailedBuild(unittest.TestCase):
     def body(self, name):
-        i = SWIFT.index("func %s(" % name)
-        return SWIFT[i:SWIFT.index("\n\t}\n", i)]
+        # The main window's own functions, in AppPage.swift: Explore's view (0.90.0) has a load() of its own.
+        i = PAGE_SWIFT.index("func %s(" % name)
+        return PAGE_SWIFT[i:PAGE_SWIFT.index("\n\t}\n", i)]
 
     def test_a_stale_pages_early_return_clears_the_hold(self):          # C5 (b)
         reload = self.body("reload")

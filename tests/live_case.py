@@ -97,7 +97,7 @@ class Helper:
     def first_docs(self) -> dict:
         hello = self.get(pred=lambda m: m["type"] == "hello")
         docs = {}
-        while len(docs) < 4:
+        while len(docs) < 9:        # every document the helper sends first: menu, todo, jobs, check, work, sessions, launchers, inbox, waiting
             d = self.get(pred=lambda m: m["type"] == "doc")
             docs[d["name"]] = d
         return dict(docs, hello=hello)

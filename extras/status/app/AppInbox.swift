@@ -25,9 +25,9 @@ extension StatusApp {
 	// The assistant a phrase goes to: the default for clicking a thread when it
 	// is Claude, Codex or cmux, else the first of those switched on.
 	func assistant() -> String? {
-		let on = menuState?["launchers"] as? [String] ?? []
+		let on = sharedState.launch.launchers      // the owner's (AppShared.swift)
 		let assistants = ["claude", "codex", "cmux"].filter(on.contains)
-		let picked = menuState?["def"] as? String ?? ""
+		let picked = sharedState.launch.def
 		return assistants.contains(picked) ? picked : assistants.first
 	}
 
@@ -46,7 +46,7 @@ extension StatusApp {
 	func inbox() -> InboxRow? {
 		guard let row = (menuState?["data"] as? [String: Any])?["intake"] as? [String: Any],
 		      let folder = row["f"] as? String, let phrase = row["w"] as? String else { return nil }
-		let n = row["c"] as? Int ?? 0
+		let n = sharedState.counts.inbox
 		guard n > 0 else { return InboxRow(title: "Inbox empty", waiting: 0, places: "", act: nil, why: "") }
 		// Where they wait, as "Meetings 1 · Work 4": a page built before it says only how many.
 		let places = (row["b"] as? [[Any]] ?? []).compactMap { b -> String? in
@@ -126,7 +126,9 @@ extension StatusApp {
 	}
 
 	func questionsTitle() -> String? {
-		guard let groups = questionGroups() else { return nil }
+		let counts = sharedState.counts
+		guard counts.asked else { return nil }
+		let groups = counts.context.map { ($0.head, $0.n) }
 		if groups.isEmpty { return "Context" }
 		if groups.count == 1 { return "Context · \(groups[0].1) open" }
 		return "Context · " + groups.map { "\($0.0) \($0.1)" }.joined(separator: " · ")

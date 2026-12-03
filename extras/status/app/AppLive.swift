@@ -158,6 +158,11 @@ final class LiveHelper {
 	var pageHeard = false                 // the page has sent one this launch (nil then is the page saying it has no menu)
 	var askedFor = ""                     // the `menu` document a build was last asked for because the page's names differed from it
 	var watched: [String: String] = [:]   // folders of waiting cmux sessions the app's minute watch named
+	var open: [String: String]?           // every session open in cmux, as the desk lists them (nil: not read yet)
+	var scanning = false                  // a read of the desk's list is running
+	var scanned = false                   // the apps that work were read by the app itself
+	var launcherWhy: [String: String] = [:]
+	var appFolders: [String]?             // where the apps are looked for; set only by the cases
 	var started0 = 0
 
 	var running: Bool { process?.isRunning == true }
@@ -344,6 +349,8 @@ extension StatusApp {
 	}
 
 	func liveWake() {
+		rescanLaunchers()
+		rescanSessions()
 		if helper.running { liveSend(["type": "wake"]) } else { liveNudge() }
 	}
 
@@ -360,8 +367,12 @@ extension StatusApp {
 	func liveApplied(_ name: String, changed: Bool) {
 		if name == "menu" { showMenu(composeMenu()) }
 		if name == "todo", let doc = helper.docs["todo"] { nativeTodo?.document(doc) }
-		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are.
-		if (changed && name != "check") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
+		if name == "work", let doc = helper.docs["work"] { nativeTodo?.nativeWork.document(doc) }
+		nativeTodo?.nativeWork.refreshNeeds()
+		if name == "launchers" { showMenu(composeMenu()) }
+		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are. The launchers are
+		// drawn by the menu and the ways list, which need no page.
+		if (changed && name != "check" && name != "launchers") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
 	}
 
 	// The names the page lists for the menu, as zone, project and thread: a page built before a note was added lacks it. Compared
@@ -404,6 +415,7 @@ extension StatusApp {
 		// The apps that work and whether the desk acts come from what the page said, or from the menu the app kept before the page has
 		// spoken; the sessions only from the page of this launch, never from the kept menu, which holds the helper's own rows.
 		var launchers = defaults.stringArray(forKey: kInstalled) ?? []
+		if !helper.scanned { launchers = scanLaunchers(folders: launcherFolders).installed; helper.launcherWhy = scanLaunchers(folders: launcherFolders).why; helper.scanned = true }
 		let known = helper.pageHeard ? helper.page : savedMenu()
 		let data = known?["data"] as? [String: Any]
 		let current = (helper.pageHeard ? helper.page : nil)?["data"] as? [String: Any]
@@ -425,9 +437,10 @@ extension StatusApp {
 			}
 			for z in current?["zones"] as? [[String: Any]] ?? [] { walk(z["p"] as? [[String: Any]] ?? []) }
 			for (folder, state) in helper.watched where found[folder] != "working" { found[folder] = state }
-			sessions = found
+			sessions = helper.open ?? found                 // what the desk lists now, once read; else what the page said
 		}
-		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "drive": data?["dk"] as? Int == 1]
+		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy, "drive": data?["dk"] as? Int == 1,
+		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers"]]
 	}
 
 	func liveSendInputs() {
@@ -469,7 +482,7 @@ extension StatusApp {
 			if let place = got["place"] as? String, !place.isEmpty { defaults.set(place, forKey: kPlace) }
 			if let way = got["way"] as? String, !way.isEmpty { defaults.set(way == "claude-new" ? "claude" : way == "codex-new" ? "codex" : way, forKey: kWay) }
 			if let on = got["on"] as? [String: Any], !on.isEmpty, let kept = try? JSONSerialization.data(withJSONObject: on) { defaults.set(kept, forKey: kWays) }
-			if let installed = got["installed"] as? String {
+			if let installed = got["installed"] as? String, !helper.scanned {
 				defaults.set(installed.split(separator: ",").map(String.init).filter { !$0.isEmpty }, forKey: kInstalled)
 			}
 			self.liveSendInputs()

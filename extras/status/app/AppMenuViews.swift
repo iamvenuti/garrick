@@ -99,13 +99,21 @@ final class MenuField: NSView, NSSearchFieldDelegate {
 // What a field finds among a zone's projects, the menu's and the panel's
 // alike: a project whose name holds the words keeps all its threads;
 // otherwise only its threads whose names do.
-func found(_ rows: [[String: Any]], _ query: String) -> [[String: Any]] {
+// The words are the owner's (AppShared.swift): the same Find as the page's, so a match here is a match there. Where the owner
+// cannot say (the page has not told it what Find looks through), the words are read as they were: a name that holds them.
+func found(_ rows: [[String: Any]], _ query: String, zone: String = "") -> [[String: Any]] {
 	let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 	guard !q.isEmpty else { return rows }
-	func hit(_ r: [String: Any]) -> Bool { (r["n"] as? String ?? "").lowercased().contains(q) }
+	let owned = sharedState.answers(query) && !zone.isEmpty
+	func hit(_ r: [String: Any], _ project: String?) -> Bool {
+		let name = r["n"] as? String ?? ""
+		guard owned else { return name.lowercased().contains(q) }
+		return project.map { sharedState.matches(zone: zone, project: $0, thread: name) } ?? sharedState.matches(zone: zone, project: name, thread: nil)
+	}
 	return rows.compactMap { r in
-		if hit(r) { return r }
-		let t = (r["t"] as? [[String: Any]] ?? []).filter(hit)
+		if hit(r, nil) { return r }
+		let name = r["n"] as? String ?? ""
+		let t = (r["t"] as? [[String: Any]] ?? []).filter { hit($0, name) }
 		return t.isEmpty ? nil : r.merging(["t": t]) { _, new in new }
 	}
 }

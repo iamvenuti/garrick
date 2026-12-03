@@ -198,6 +198,7 @@ extension StatusApp {
 					n.threads.flip(r)
 				} else { return driveSay(["id": id, "error": "no such thread"]) }
 			case "page": n.threads.set(onPage: command["on"] as? Bool ?? true)
+			case "search": n.threads.search(command["text"] as? String ?? "")      // what typing in the list's search box does
 			default: return driveSay(["id": id, "error": "unknown action"])
 			}
 			driveSay(["id": id, "ok": true])

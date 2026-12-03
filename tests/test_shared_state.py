@@ -179,5 +179,72 @@ class TheLaunchChoicesAreTheOwnersInAViewWithNoSettings(StatusCase):
         self.assertIn("GarrickPrefs.adopt(S.launch)", status.EXPLORE_JS)
 
 
+@unittest.skipUnless(shutil.which("node") and sys.platform == "darwin" and shutil.which("xcrun"), "needs Node and the Swift compiler")
+class TheAppsThreadSearchIsThePages(test_status_find.TestFind):
+    """R4 (0.90.0): the search box in the app's own Threads list gives what the page's search gives. The app's side is AppShared.swift's owner
+    and AppThreads.swift's two words functions, cut out of the files and compiled with a main of their own; the page's side is FIND_JS run
+    in Node over the same names. Each query gives the same results in the same order, and the same words over and under them."""
+
+    # The fixture and the page's harness are TestFind's: two zones, live, parked and finished, a spoken form, an accent. Its own tests are not repeated here.
+
+    MAIN = """
+import Foundation
+let data = (try! JSONSerialization.jsonObject(with: Data(CommandLine.arguments[1].utf8))) as! [String: Any]
+sharedState.setItems(data)
+for q in CommandLine.arguments.dropFirst(2) {
+	sharedState.setQuery(q, from: "threads")
+	let hits = sharedState.hits
+	print("Q|" + q)
+	print("S|" + (sharedState.query.isEmpty ? "" : threadsFindSaid(ready: sharedState.items != nil, n: hits.count, live: hits.filter { $0.state == "live" }.count, shown: 60)))
+	for h in hits.prefix(60) { print("H|" + h.name + "|" + threadsFindWhere(kind: h.kind, project: h.project, name: h.name, zone: h.zone) + "|" + (h.state == "live" ? "" : h.state)) }
+	sharedState.setQuery("", from: "threads")
+}
+"""
+
+    def test_each_query_gives_the_results_and_the_words_the_pages_search_gives(self):
+        import subprocess as sp
+        import tempfile
+        from pathlib import Path
+        app = REPO / "extras" / "status" / "app"
+        shared = (app / "AppShared.swift").read_text(encoding="utf-8")
+        threads = (app / "AppThreads.swift").read_text(encoding="utf-8")
+        i, j = shared.index("enum SharedPart"), shared.index("let sharedState = SharedState()")
+        k, end = threads.index("func threadsFindSaid("), threads.index("// MARK: the model")
+        source = "import Foundation\n" + shared[i:j] + "let sharedState = SharedState()\n" + threads[k:end] + self.MAIN
+        html = self.page(show_graph=False)
+        data = test_status_find.find_data(html)
+        queries = ["fr", "freight terms", "terms freight", "q4", "fourth", "cafe", "caf\u00e9 lease", "house", "work", "acme", "zzz", "bed", "garden",
+                   "old", "r", "a", "e", "freight x"]
+        out = self.run_js(*[("type", q) for q in queries], html=html)[1:]
+        with tempfile.TemporaryDirectory() as t:
+            src, exe = Path(t) / "main.swift", Path(t) / "search"
+            src.write_text(source, encoding="utf-8")
+            done = sp.run(["xcrun", "swiftc", "-Onone", "-o", str(exe), str(src)], capture_output=True, text=True, timeout=300)
+            self.assertEqual(0, done.returncode, done.stderr)
+            got = sp.run([str(exe), json.dumps(data)] + queries, capture_output=True, text=True, timeout=60).stdout.split("\n")
+        native = {}
+        for line in got:
+            tag, _, rest = line.partition("|")
+            if tag == "Q":
+                here = native.setdefault(rest, {"said": "", "hits": []})
+            elif tag == "S":
+                here["said"] = rest
+            elif tag == "H":
+                here["hits"].append(tuple(rest.split("|")))
+        self.assertEqual(len(queries), len(native))
+        results = 0
+        for q, seen in zip(queries, out):
+            with self.subTest(q=q):
+                page = [(r["n"], r["under"], r["chip"]) for r in seen["res"]]
+                self.assertEqual(page, native[q]["hits"])
+                self.assertEqual(seen["said"], native[q]["said"])
+                results += len(page)
+        self.assertGreater(results, 12, "the queries found too little to hold the two to each other")
+
+
+for _name in [n for n in dir(test_status_find.TestFind) if n.startswith("test_")]:
+    setattr(TheAppsThreadSearchIsThePages, _name, None)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -372,7 +372,21 @@ def case_a_saved_setting_does_not_hold_the_page(d, fx, base):
 
 
 def case_a_search_typed_and_cleared_or_left_does_not_hold_the_page(d, fx, base):
-    """A search box has the page's hold only while it has the keys and text in it: cleared, or left, it lets go."""
+    """A search box has the page's hold only while it has the keys and text in it: cleared, or left, it lets go.
+    The box is the Threads card's, which the app hides while it draws its own list: the case shows the page's card first, by the
+    app's own switch, as a person does."""
+    wait_helper(d)
+    d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
+    # While the app draws its own list the page's card is hidden, and a box that is not shown takes no text: nothing is typed, nothing is held,
+    # and a newer page loads as it does when nothing is typed.
+    d.ask("focus")
+    d.js(HAS_KEYS)
+    hidden = d.js(TYPE)
+    assert hidden == "|0|false", "a hidden search box took text: %r" % hidden
+    settle_page(d, fx, base, "a")
+    d.wait(lambda: d.js(MARK) == "a", 10, "a newer page, with nothing typed")
+    d.ask("worklistact", do="page", on=True)
+    d.wait(lambda: d.js("getComputedStyle(document.getElementById('threads')).display") != "none", 10, "the page's Threads card to show")
     d.ask("focus")                                   # the web view first responder inside the scratch app; the app stays where it is
     d.js(HAS_KEYS)
     typed = d.js(TYPE)
@@ -400,6 +414,7 @@ def case_a_search_typed_and_cleared_or_left_does_not_hold_the_page(d, fx, base):
     d.wait(lambda: d.state()["busy"] is False, 5, "the page to say it is idle, with the keys gone")
     settle_page(d, fx, base, "d")
     d.wait(lambda: d.js(MARK) == "d", 8, "the newest page, with the keys gone")
+    d.ask("worklistact", do="page", on=False)
 
 
 def case_a_refusal_only_says_how_to_see_the_newer_page(d, fx, base):

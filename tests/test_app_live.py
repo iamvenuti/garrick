@@ -255,6 +255,40 @@ for path in CommandLine.arguments.dropFirst() { print(liveRealPath(path)) }
             self.assertEqual([os.path.realpath(p) if os.path.exists(p) else p for p in paths], got)
         self.assertEqual("/private/tmp", got[0])        # which Foundation's resolvingSymlinksInPath would have said /tmp for
 
+    def test_the_desks_rows_are_read_as_the_page_reads_them(self):
+        """N1, N4 (0.90.0): a tab with no prompt yet is idle, a tab with no folder is left out, the workspace itself is `.`, and a folder
+        outside the workspace is never kept."""
+        scan = (APP / "AppScan.swift").read_text(encoding="utf-8")
+        i = scan.index("func parseDeskSessions(")
+        exe = self.build("desk", scan[i:scan.index("\n}\n", i) + 3], """
+let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let data = Data(CommandLine.arguments[2].utf8)
+if let found = parseDeskSessions(data, workspace: root) {
+	for (k, v) in found.sorted(by: { $0.key < $1.key }) { print(k + "=" + v) }
+} else { print("nil") }
+""")
+        import os
+        with tempfile.TemporaryDirectory() as t:
+            ws = os.path.realpath(t)
+            (Path(ws) / "Zones" / "Acme").mkdir(parents=True)
+            (Path(ws) / "Zones" / "Birch").mkdir(parents=True)
+
+            def run(rows):
+                lines = subprocess.run([str(exe), ws, rows if isinstance(rows, str) else json.dumps(rows)], capture_output=True, text=True,
+                                       timeout=60).stdout.split("\n")[:-1]
+                # Foundation says /tmp where the system says /private/tmp: the folder is named by what is under the workspace
+                return sorted(l.replace(ws, "W").replace(ws[len("/private"):] if ws.startswith("/private/") else ws, "W") for l in lines)
+
+            rows = [{"folder": "Zones/Acme", "state": "empty"},                   # a tab with no prompt yet: idle, as the page reads it
+                    {"folder": "Zones/Birch", "state": "working"}, {"folder": "Zones/Birch", "state": "idle"},
+                    {"folder": ".", "state": "idle"},                              # the workspace itself
+                    {"folder": "", "state": "working"},                            # no folder: left out, never the workspace
+                    {"folder": "/etc", "state": "working"}, {"folder": "../elsewhere", "state": "working"},
+                    {"folder": "Zones/Acme", "state": None}]
+            self.assertEqual(sorted(["W=idle", "W/Zones/Acme=idle", "W/Zones/Birch=working"]), run(rows))
+            self.assertEqual(["nil"], run("not json"))
+            self.assertEqual([], run([]))
+
     def test_the_environment_holds_only_what_the_list_names(self):
         exe = self.build("env", between(LIVE_SWIFT, "let liveEnvironmentNames", "// The protocol's rule") , """
 let out = liveEnvironment(["HOME": "/h", "PATH": "/p", "GARRICK_LIVE_NOW": "2000-01-01T00:00:00", "GARRICK_LIVE_WATCH": "poll",

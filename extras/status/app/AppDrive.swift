@@ -129,7 +129,7 @@ extension StatusApp {
 			driveSay(["id": id, "ok": true])
 		case "deskstatus":
 			// What `desk.py status --json` printed, as the app reads it.
-			if let text = command["json"] as? String, let found = parseDeskSessions(Data(text.utf8), workspace: workspace) { liveOpenSessions(found) }
+			if let text = command["json"] as? String { deskRead(Data(text.utf8)) }
 			driveSay(["id": id, "ok": true])
 		case "livewake":
 			liveWake()                       // what the Mac waking does
@@ -198,6 +198,7 @@ extension StatusApp {
 					n.threads.flip(r)
 				} else { return driveSay(["id": id, "error": "no such thread"]) }
 			case "page": n.threads.set(onPage: command["on"] as? Bool ?? true)
+			case "search": n.threads.search(command["text"] as? String ?? "")      // what typing in the list's search box does
 			default: return driveSay(["id": id, "error": "unknown action"])
 			}
 			driveSay(["id": id, "ok": true])

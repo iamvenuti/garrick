@@ -50,15 +50,16 @@ func scanLaunchers(folders: [String]) -> OpenFound {
 	return out
 }
 
-// `desk.py status --json`: every live assistant tab, with its folder (relative to the workspace) and state. A tab with no folder or no state is
-// left out; a folder outside the workspace is never kept.
+// `desk.py status --json`: every live assistant tab, with its folder (relative to the workspace, "." for the workspace itself) and state. A tab
+// with no folder or no state is left out; a folder outside the workspace is never kept. A tab with no prompt yet (`empty`) is idle, as the page
+// reads it: a state that is not `working` is idle.
 func parseDeskSessions(_ data: Data, workspace: URL) -> [String: String]? {
 	guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return nil }
 	var found: [String: String] = [:]
 	let root = workspace.resolvingSymlinksInPath().path
 	for r in rows {
-		guard let rel = r["folder"] as? String, let state = r["state"] as? String, state != "empty" else { continue }
-		let folder = rel.hasPrefix("/") ? rel : (rel.isEmpty ? root : root + "/" + rel)
+		guard let rel = r["folder"] as? String, !rel.isEmpty, let state = r["state"] as? String else { continue }
+		let folder = rel.hasPrefix("/") ? rel : (rel == "." ? root : root + "/" + rel)
 		let real = URL(fileURLWithPath: folder).resolvingSymlinksInPath().path
 		guard real == root || real.hasPrefix(root + "/") else { continue }
 		found[real] = state == "working" ? "working" : found[real] == "working" ? "working" : "idle"
@@ -87,7 +88,8 @@ extension StatusApp {
 		helper.scanning = true
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
-		p.arguments = [deskScript.path, "--workspace", workspace.path, "status", "--json"]
+		// --records: cmux's records on disk only, as the page build reads them. Never its socket, never its password.
+		p.arguments = [deskScript.path, "--workspace", workspace.path, "status", "--json", "--records"]
 		let out = Pipe()
 		p.standardOutput = out
 		p.standardError = FileHandle.nullDevice
@@ -104,10 +106,16 @@ extension StatusApp {
 			DispatchQueue.main.async {
 				guard let self else { return }
 				helper.scanning = false
-				if let found = parseDeskSessions(data, workspace: workspace) { self.liveOpenSessions(found) }
+				self.deskRead(data)
 			}
 		}
 		do { try p.run() } catch { helper.scanning = false }
+	}
+
+	// What the desk printed, as the app takes it. A read that gave nothing usable (cmux gone, a setting refused, an older desk) gives the page's
+	// own answer back; the last read is never kept for good.
+	func deskRead(_ data: Data) {
+		if let found = parseDeskSessions(data, workspace: workspace) { liveOpenSessions(found) } else if helper.open != nil { helper.open = nil; liveSendInputs() }
 	}
 
 	func liveOpenSessions(_ found: [String: String]) {

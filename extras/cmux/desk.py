@@ -2,7 +2,8 @@
 """desk: one cmux tab per thread, opened, closed and wrapped.
 
     desk status [--today] [--json] every live assistant tab: workspace, state, folder;
-                                   --today only those used today, --json for a script
+                                   --today only those used today, --json for a script,
+                                   --records from cmux's records on disk only: no socket, no password
     desk open NAME                 a tab in that thread's or project's folder, in its zone's workspace
     desk open NAME --prompt TEXT   the same, starting the session on TEXT; an idle tab
                                    already there gets TEXT instead, a busy one nothing
@@ -463,9 +464,9 @@ def close_workspace(s: dict) -> None:
     cmux(*args, "--force")
 
 
-def live_sessions() -> List[dict]:
+def live_sessions(titles: Optional[dict] = None) -> List[dict]:
     try:
-        return [s for s in cx.roster(running_only=True) if s["alive"]]
+        return [s for s in cx.roster(running_only=True, titles=titles) if s["alive"]]
     except cx.CmuxError as e:
         raise DeskError(str(e))
 
@@ -731,14 +732,24 @@ def flags(desk: Desk, sessions: List[dict]) -> List[str]:
 
 # ------------------------------------------------------------------ verbs
 
+def records_only() -> None:
+    """The app's once-a-minute read: cmux's records on disk, and nothing that asks its socket. The password is taken out of this
+    process first, so no call can carry it, and the tab names that need the socket are not read."""
+    os.environ.pop("CMUX_SOCKET_PASSWORD", None)
+    os.environ["GARRICK_CMUX_PASSWORD_FILE"] = os.devnull + "/none"      # a file that is not there: socket_env finds no password
+    cx.PASSWORD_FILE = None
+
+
 def cmd_status(desk: Desk, a) -> None:
-    sessions = live_sessions()
+    if a.records:
+        records_only()
+    sessions = live_sessions({} if a.records else None)
     if a.today:
         sessions = [s for s in sessions if used_today(s) and state_of(s) != "empty"]
     sessions.sort(key=lambda x: (x.get("workspace_name") or "", tab_label(x)))
     if a.json:
         print(json.dumps([{"session_id": s["session_id"], "agent": s["agent"], "workspace": s.get("workspace_name"),
-                           "tab": tab_label(s), "state": state_of(s), "folder": desk.rel(s["cwd"] or ""),
+                           "tab": tab_label(s), "state": state_of(s), "folder": desk.rel(s["cwd"]) if s["cwd"] else "",
                            "note": thread_note(desk, s)} for s in sessions], indent=1))
         return
     rows = [[s.get("workspace_name") or "-", tab_label(s)[:34], s["agent"], state_of(s), desk.rel(s["cwd"] or "")[:44]]
@@ -1104,6 +1115,8 @@ def parser() -> argparse.ArgumentParser:
     st = sub.add_parser("status", help="every live assistant tab")
     st.add_argument("--today", action="store_true", help="only the tabs used today")
     st.add_argument("--json", action="store_true", help="for a script: one object per tab")
+    st.add_argument("--records", action="store_true",
+                    help="read cmux's records on disk only: no call to its socket, no password, no tab names")
     st.set_defaults(fn=cmd_status)
 
     o = sub.add_parser("open", help="a tab in a thread's or project's folder")

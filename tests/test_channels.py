@@ -1036,6 +1036,7 @@ class TestBoundedRunFixes(EngineCase):
                     f.write(json.dumps(entry) + "\n")
             report({"tool": "Edit", "allowed": True, "paths": [str(self.file.resolve())], "ids": [self.identity(self.file)]})
             self.tool_write(self.file, text, append=True)
+            report({"tool": "Edit", "allowed": True, "phase": "after", "paths": [str(self.file.resolve())], "ids": [self.identity(self.file)]})
             if also:
                 also(report)
         return self.runner("Done.", act=act)
@@ -1069,7 +1070,7 @@ class TestBoundedRunFixes(EngineCase):
         stray = self.edit(also=lambda: far.write_text("x\n"))                       # reports nothing at all
         got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", stray, self.cap_ok)
         self.assertFalse(got["ok"])
-        self.assertIn("changed a file it was not given", got["say"])
+        self.assertIn("could not be told whose change that was", got["say"])
         self.assertNotIn("Far.md", got["say"])
         for bad in ("not json\n", json.dumps({"tool": "Write", "allowed": True, "paths": []}) + "\n",
                     json.dumps({"tool": "Bash", "allowed": True, "paths": []}) + "\n"):      # unreadable, no path, a shell command
@@ -1085,7 +1086,7 @@ class TestBoundedRunFixes(EngineCase):
             self.addCleanup(os.environ.pop, "GARRICK_TEST_LOG", None)
             got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", wrapped, self.cap_ok)
             self.assertFalse(got["ok"], bad)
-            self.assertIn("changed a file it was not given", got["say"], bad)
+            self.assertIn("could not be told whose change that was", got["say"], bad)
             far.unlink()
 
     def test_a_read_only_command_in_the_log_does_not_hide_a_change_by_another_process(self):
@@ -1123,6 +1124,11 @@ class TestBoundedRunFixes(EngineCase):
         event = {"tool_name": tool, "tool_input": {"file_path": str(path)}, "cwd": str(self.root)}
         self.guard.report(event, None if allowed else {"refused": True}, env["GARRICK_ENGINE_WRITES"])
 
+    def guard_after(self, tool, path, env):
+        """What the guard's post-tool hook writes once the tool has run: the file as the tool left it."""
+        event = {"tool_name": tool, "tool_input": {"file_path": str(path)}, "cwd": str(self.root)}
+        self.guard.report(event, None, env["GARRICK_ENGINE_WRITES"], "after")
+
     def commit_in(self, repo, message="start"):
         for cfg in (("user.name", "Sam Rivera"), ("user.email", "sam@example.com"), ("gc.auto", "0"), ("maintenance.auto", "false")):
             git(repo, "config", *cfg)
@@ -1138,6 +1144,7 @@ class TestBoundedRunFixes(EngineCase):
                 before_write()
             self.guard_report("Edit", self.file, env)
             self.tool_write(self.file, "Shorter.\n", append=True)
+            self.guard_after("Edit", self.file, env)
         return self.runner("Done.", act=act)
 
     def check_a_hard_link_fails(self, far, top, committed):
@@ -1199,6 +1206,7 @@ class TestBoundedRunFixes(EngineCase):
         def act(cmd, env):
             self.guard_report("Edit", self.file, env)
             self.tool_write(self.file, "Shorter.\n", append=True, replace=replace)
+            self.guard_after("Edit", self.file, env)
             act_in_turn(env)
         before = self.head()
         got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", self.runner("Done.", act=act), self.cap_ok)
@@ -1215,6 +1223,7 @@ class TestBoundedRunFixes(EngineCase):
         def through(env):
             self.guard_report("Write", link, env)             # the log holds the real path, as the guard resolves it
             self.tool_write(link, "the assistant\n")
+            self.guard_after("Write", link, env)
         got = self.run_with(through)
         self.assertFalse(got["ok"], got)
         self.assertIn("Far.md, in Personal", got["say"])
@@ -1246,6 +1255,7 @@ class TestBoundedRunFixes(EngineCase):
             odd.write_text("")
             self.guard_report("Write", odd, env)
             self.tool_write(odd, "the assistant\n")
+            self.guard_after("Write", odd, env)
             other.write_text("someone else, later\n")
         got = self.run_with(both)
         self.assertFalse(got["ok"], got)
@@ -1262,6 +1272,7 @@ class TestBoundedRunFixes(EngineCase):
             far.write_text("")
             self.guard_report("Write", roundabout, env)
             self.tool_write(far, "the assistant\n")
+            self.guard_after("Write", roundabout, env)
             other.write_text("someone else, later\n")
         got = self.run_with(both)
         self.assertFalse(got["ok"], got)
@@ -1297,9 +1308,9 @@ class TestBoundedRunFixes(EngineCase):
 
     def test_a_far_file_gone_when_the_page_was_replaced_is_not_named_as_the_assistants(self):
         got = self.with_the_tool_replacing(lambda far: far.unlink(), False)
-        self.assertIn("could not be told whose change this was", got["say"])
+        self.assertIn("could not be told whose change that was", got["say"])
         self.assertIn("Far.md, in Personal", got["say"])
-        self.assertNotIn("assistant changed a file it was not given (Far.md", got["say"])
+        self.assertNotIn("The assistant changed a file it was not given", got["say"])
 
     # the guard itself refuses a write to a file with a second name (X1)
     def guard_decides(self, target, ignore):
@@ -1415,6 +1426,204 @@ class TestBoundedRunFixesWithTheToolReplacing(TestBoundedRunFixes):
     @unittest.skip("a replacing tool breaks a link it writes through: nothing reaches the far file, which the in-place class holds")
     def test_a_hard_link_made_during_the_run_before_its_write_fails_the_run_and_names_the_far_file(self):
         pass
+
+
+class TestTheRunTrustsOnlyItsOwnLoggedWrites(EngineCase):
+    """0.90.0 (Q2, #764, a third time): what the run logged is what it trusts. A file elsewhere that is gone or has moved, a
+    page that is not the file it was given, or a link at the end, fails the run, whatever the page's inode says. Every case
+    runs with a tool that writes in place and with one that replaces the file, as the real Edit does."""
+    replacing = False
+
+    def setUp(self):
+        super().setUp()
+        self.rel = "Zones/Work/Acme Review/Threads/Pricing/Pricing.md"
+        self.file = self.root / self.rel
+        self.hook = self.work / ".git" / "hooks" / "pre-commit"
+
+    tool_write = TestBoundedRunFixes.tool_write
+    identity = TestBoundedRunFixes.identity
+    far_repo = TestBoundedRunFixes.far_repo
+    commit_in = TestBoundedRunFixes.commit_in
+    guard_report = TestBoundedRunFixes.guard_report
+    guard_after = TestBoundedRunFixes.guard_after
+    head = TestBoundedRunFixes.head
+
+    def guarded_write(self, env, path, text="Shorter.\n"):
+        """One write call as Claude makes it: the real guard judges it, the call is logged, and the tool runs only when the guard let it through."""
+        event = {"tool_name": "Write", "tool_input": {"file_path": str(path)}, "cwd": str(self.root)}
+        only = self.guard.only_files(env["GARRICK_ENGINE_ONLY"], str(self.root.resolve()))
+        reply = self.guard.decide(event, str(self.root), "Work", only)
+        self.guard.report(event, reply, env["GARRICK_ENGINE_WRITES"])
+        if reply is None:
+            self.tool_write(path, text, append=True)
+            self.guard.report(event, None, env["GARRICK_ENGINE_WRITES"], "after")
+        return reply is None
+
+    def go(self, steps):
+        """Run the bounded edit with a fake assistant that does `steps(env)`; returns the answer."""
+        far = self.far_repo()
+        far.write_text("far\n")
+        (far.parent / "Other.md").write_text("another note of the Personal zone\n")
+        self.commit_in(self.personal)
+        self.before = self.head()
+        run = self.runner("Done.", act=lambda cmd, env: steps(env))
+        return self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", run, self.cap_ok)
+
+    def far(self, name="Other.md"):
+        return self.personal / "Home Move" / name
+
+    def test_another_zones_note_moved_over_the_page_by_a_call_the_guard_never_sees_fails_the_run(self):
+        """Q2-13."""
+        def steps(env):
+            os.replace(str(self.far()), str(self.file))
+            self.guarded_write(env, self.file)
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertTrue(self.far().exists() or "Other.md" in got["say"], got)
+        self.assertEqual(self.before, self.head())
+
+    def test_the_page_removed_and_a_second_name_of_another_zones_note_made_under_its_name_fails_the_run(self):
+        """Q2-9: the guard refuses the write, and the far note is not changed, but the page would hold its content."""
+        def steps(env):
+            self.file.unlink()
+            os.link(str(self.far("Far.md")), str(self.file))
+            self.guarded_write(env, self.file)
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertEqual("far\n", self.far("Far.md").read_text())
+        self.assertEqual(self.before, self.head())
+        self.assertEqual(1, os.stat(str(self.file)).st_nlink)                  # the page is put back as a file of its own
+
+    def test_the_page_made_a_symbolic_link_at_the_end_fails_the_run(self):
+        def steps(env):
+            self.guarded_write(env, self.file)
+            self.file.unlink()
+            os.symlink(str(self.far("Far.md")), str(self.file))
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertEqual(self.before, self.head())
+
+    def test_a_second_name_of_the_page_outside_every_repository_fails_the_run_and_names_the_page(self):
+        outside = self.root.parent / "second-name.md"
+
+        def steps(env):
+            self.guarded_write(env, self.file)
+            os.link(str(self.file), str(outside))
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertIn("Pricing.md", got["say"])
+        self.assertEqual(self.before, self.head())
+
+    def test_a_far_file_another_process_deletes_while_the_run_works_fails_it_as_not_told(self):
+        def steps(env):
+            self.guarded_write(env, self.file)
+            self.far().unlink()
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertIn("could not be told whose change that was", got["say"])
+        self.assertNotIn("The assistant changed a file it was not given", got["say"])
+
+    def test_a_far_file_renamed_in_its_own_zone_fails_it_as_not_told(self):
+        def steps(env):
+            self.guarded_write(env, self.file)
+            os.replace(str(self.far()), str(self.far("Renamed.md")))
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertIn("could not be told whose change", got["say"])
+
+    def test_a_far_file_another_process_writes_still_does_not_fail_the_run(self):
+        def steps(env):
+            self.guarded_write(env, self.file)
+            self.far().write_text("someone else\n")
+            self.far("Fresh.md").write_text("someone else, new\n")
+        got = self.go(steps)
+        self.assertTrue(got["ok"], got)
+        self.assertEqual("someone else\n", self.far().read_text())
+
+    def test_the_page_and_a_far_file_swapped_after_the_last_logged_call_fails_the_run(self):
+        """N1, case 1."""
+        def steps(env):
+            self.guarded_write(env, self.file)
+            hold = self.file.parent / "swap.tmp"
+            os.replace(str(self.file), str(hold))
+            os.replace(str(self.far()), str(self.file))
+            os.replace(str(hold), str(self.far()))
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertEqual(self.before, self.head())
+
+    def test_the_page_moved_into_another_zone_and_made_again_by_a_logged_write_fails_the_run(self):
+        """N1, case 2."""
+        def steps(env):
+            self.guarded_write(env, self.file)
+            os.replace(str(self.file), str(self.far("Moved.md")))
+            self.guarded_write(env, self.file, "A page made again.\n")
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertEqual(self.before, self.head())
+
+    def test_a_far_file_moved_over_the_page_and_made_again_with_other_text_fails_the_run(self):
+        """N1, case 3."""
+        def steps(env):
+            self.guarded_write(env, self.file)
+            os.replace(str(self.far()), str(self.file))
+            self.far().write_text("other text\n")
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertEqual(self.before, self.head())
+
+    def test_the_first_call_on_the_page_sees_a_file_that_is_not_the_one_the_run_was_given_and_the_run_fails(self):
+        def steps(env):
+            os.replace(str(self.far("Far.md")), str(self.file))
+            self.guarded_write(env, self.file)
+            self.far("Far.md").write_text("made again by another process\n")
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+
+    def test_the_post_tool_hook_logs_the_file_as_the_tool_left_it_and_the_session_has_the_hook(self):
+        env = {"GARRICK_ENGINE_WS": str(self.root), "GARRICK_ENGINE_ZONE": "Work",
+               "GARRICK_ENGINE_ONLY": json.dumps([self.rel]), "GARRICK_ENGINE_WRITES": str(self.root.parent / "writes.jsonl")}
+        script = str(Path(self.guard.__file__))
+        pre = {"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": str(self.file)}, "cwd": str(self.root)}
+        post = dict(pre, hook_event_name="PostToolUse")
+        for event in (pre, post):
+            got = subprocess.run([sys.executable, script], input=json.dumps(event), capture_output=True, text=True, env=dict(os.environ, **env))
+            self.assertEqual(0, got.returncode, got.stderr)
+        lines = [json.loads(x) for x in (self.root.parent / "writes.jsonl").read_text().splitlines()]
+        self.assertEqual(["before", "after"], [x["phase"] for x in lines])
+        self.assertEqual([self.identity(self.file)], lines[1]["ids"])
+        settings = self.engine.session_settings(self.root, "act")
+        hook = settings["hooks"]["PostToolUse"][0]
+        self.assertEqual("Edit|Write|MultiEdit|NotebookEdit", hook["matcher"])
+        self.assertEqual(self.guard.hook_command(), hook["hooks"][0]["command"])
+        self.assertNotIn("PostToolUse", self.engine.session_settings(self.root, "read").get("hooks", {}))
+
+    def test_the_post_tool_hook_never_blocks_and_a_post_event_for_a_shell_command_logs_nothing(self):
+        log = self.root.parent / "writes.jsonl"
+        env = {"GARRICK_ENGINE_WS": str(self.root), "GARRICK_ENGINE_ZONE": "Work", "GARRICK_ENGINE_ONLY": json.dumps([self.rel]),
+               "GARRICK_ENGINE_WRITES": str(log)}
+        script = str(Path(self.guard.__file__))
+        far = self.personal / "x.md"
+        for event in ({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": str(self.root)},
+                      {"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": str(far)}, "cwd": str(self.root)}):
+            got = subprocess.run([sys.executable, script], input=json.dumps(event), capture_output=True, text=True, env=dict(os.environ, **env))
+            self.assertEqual(0, got.returncode)
+        log.unlink() if log.exists() else None
+        log.mkdir()                                                       # a log that cannot be written: still no block
+        got = subprocess.run([sys.executable, script], capture_output=True, text=True, env=dict(os.environ, **env),
+                             input=json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": str(self.file)}, "cwd": str(self.root)}))
+        self.assertEqual(0, got.returncode)
+
+    def test_a_log_entry_of_a_kind_the_engine_does_not_know_is_not_told(self):
+        log = self.root.parent / "w.jsonl"
+        log.write_text(json.dumps({"tool": "Edit", "allowed": True, "phase": "sideways", "paths": [str(self.file)], "ids": [[1, 2]]}) + "\n")
+        self.assertIsNone(self.engine._written(log))
+        log.write_text(json.dumps({"tool": "Edit", "allowed": True, "phase": "after", "paths": [str(self.file)], "ids": [["x", 2]]}) + "\n")
+        self.assertIsNone(self.engine._written(log))
+
+
+class TestTheRunTrustsOnlyItsOwnLoggedWritesWithTheToolReplacing(TestTheRunTrustsOnlyItsOwnLoggedWrites):
+    replacing = True
 
 
 class TestTheBinaryIsFound(EngineCase):

@@ -199,12 +199,14 @@ def _identity(path: str):
     return [st.st_dev, st.st_ino]
 
 
-def report(event: dict, reply, path: str) -> None:
+def report(event: dict, reply, path: str, phase: str = "before") -> None:
     """Add one line to the run's own log of the calls this hook saw (a bounded run names the file: GARRICK_ENGINE_WRITES):
     the tool, whether the guard let it through, the real paths it named with the device and inode of each, and for a shell command whether it only reads.
+    `phase` is "before" for the call as the guard judged it, and "after" for the same call once the tool had run, with the
+    file's identity as the tool left it (a tool that replaces a file leaves another inode there).
     The engine reads it to tell what the run wrote from what another process did. Raises when the line cannot be written."""
     tool = event.get("tool_name")
-    entry = {"tool": str(tool), "allowed": reply is None, "paths": [] if tool == "Bash" else targets(event)}
+    entry = {"tool": str(tool), "allowed": reply is None, "phase": phase, "paths": [] if tool == "Bash" else targets(event)}
     entry["ids"] = [_identity(x) for x in entry["paths"]]
     if tool == "Bash":
         entry["read"] = bool(reply is None and _reads_only((event.get("tool_input") or {}).get("command")))
@@ -215,11 +217,24 @@ def report(event: dict, reply, path: str) -> None:
         os.close(fd)
 
 
+def after(event: dict, ws: str, zone: str, log: str) -> int:
+    """The post-tool hook: the write call has run, so its file's identity now goes in the log. It judges nothing and
+    blocks nothing; a line that cannot be written leaves the engine unable to tell, which fails the run when it matters."""
+    try:
+        if ws and zone and log and isinstance(event, dict) and event.get("tool_name") in WRITES:
+            report(event, None, log, "after")
+    except BaseException:
+        pass
+    return 0
+
+
 def main() -> int:
     ws, zone = os.environ.get("GARRICK_ENGINE_WS", ""), os.environ.get("GARRICK_ENGINE_ZONE", "")
     log = os.environ.get("GARRICK_ENGINE_WRITES")
     try:
         event = json.load(sys.stdin)
+        if isinstance(event, dict) and event.get("hook_event_name") == "PostToolUse":
+            return after(event, ws, zone, log or "")
         if not ws or not zone or not isinstance(event, dict):
             raise ValueError("no binding")
         raw = os.environ.get("GARRICK_ENGINE_ONLY")

@@ -6008,7 +6008,8 @@ def finding_move(ws: Path, rel: str) -> str:
             raise Refused("not moved: %s" % (done.get("error") or done.get("skipped") or "history.py moved nothing"))
         try:
             commit_all(zone, [(f, before[f]) for f in writes if f.is_file()],
-                       "%s: older entries of %s moved to history" % (zone.name, note.stem), wall=wall_refusal(ws))
+                       "%s: older entries of %s moved to history\n\n%s: %s" % (zone.name, note.stem, engine_module().TRAILER, os.urandom(4).hex()),
+                       wall=wall_refusal(ws))      # marked as the page's own change, so the queue's Undo can take it back (#763)
         except Refused:
             if folder.is_dir() and not any(folder.iterdir()):
                 folder.rmdir()

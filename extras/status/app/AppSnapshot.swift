@@ -20,6 +20,11 @@ extension StatusApp {
 		snapshotMenu() + snapshotPanel()
 	}
 
+	// Your work as the app draws it (AppWork.swift), as text, for tools/app_snapshot.py --work to hold against the page's own card.
+	func snapshotWork() -> [String] {
+		nativeTodo?.nativeWork.work.lines() ?? ["work: none"]
+	}
+
 	func snapshotActions(_ labels: [(String, Bool)]) -> String {
 		labels.map { $0.0 + ($0.1 ? "*" : "") }.joined(separator: ", ")
 	}

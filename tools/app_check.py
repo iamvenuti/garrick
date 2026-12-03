@@ -1202,6 +1202,44 @@ out.push('    row: ['+(r.classList.contains('done')?'x':' ')+'] '+(thr?thr.textC
 return JSON.stringify(out)})()"""
 
 
+def page_rows_of_work(d):
+    """The page's own Your work card (still in its document, never shown beside the app's list) as the lines the app's list says (AppWork.swift lines())."""
+    return json.loads(d.js(PAGE_WORK_LINES))
+
+
+PAGE_WORK_LINES = r"""(function(){var c=document.getElementById('your-work');if(!c)return JSON.stringify(['work: none']);
+var rows=[].slice.call(c.querySelectorAll('.yrow')),out=[];
+var n=rows.length,sub=c.querySelector('.sub,.csub,.cardsub');out.push('work: '+n+' piece'+(n===1?'':'s')+', most recent first');
+var t=function(x){return x?x.textContent.replace(/\s+/g,' ').trim():''};
+rows.slice(0,10).forEach(function(r){var nm=r.querySelector('.yline b'),zn=r.querySelector('.yzone'),nx=r.querySelector('.ynext'),mt=r.querySelector('.ymeta'),
+st=r.querySelector('.ystate .st'),w=r.querySelector('.ywait'),ch=r.querySelector('.tchips .chip');
+var next=nx?[].filter.call(nx.childNodes,function(k){return k.nodeType===3||(k.nodeType===1&&k.tagName!=='SMALL')}).map(function(k){return k.textContent}).join('').replace(/\s+/g,' ').trim():'';
+var why='';if(w){var cl=w.cloneNode(true);[].forEach.call(cl.querySelectorAll('.ycue,.yrest'),function(k){k.remove()});why=t(cl)}
+var state=t(st);out.push('  row: '+t(nm)+' | '+t(zn)+' | '+next+' | '+t(mt)+' | '+(state==='Fine'?'':state)+' | '+why+' | '+t(ch))});
+if(n>10){var b=c.querySelector('#yall');out.push('  more: '+(b?b.textContent.trim():''))}
+return JSON.stringify(out)})()"""
+
+
+def case_the_app_draws_your_work_and_the_page_hides_its_card(d, fx, base):
+    """The app draws Your work above the page once the helper has sent its `work` document, the page's own card is hidden (one place, never two),
+    the app's lines are the card's, Resume opens the row, and with the helper gone the page's card comes back."""
+    d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw Your work")
+    d.ask("todoact", do="tab", tab="status")             # on another tab the list is not drawn
+    assert d.ask("worklist")["shown"] is False
+    d.ask("todoact", do="tab", tab="overview")
+    st = d.ask("worklist")
+    assert st["shown"] and st["rows"] > 0 and len(st["ids"]) > 0, st
+    assert d.js("document.documentElement.classList.contains('appwork')") is True
+    assert d.js("getComputedStyle(document.getElementById('your-work')).display") == "none"
+    d.wait(lambda: d.ask("worklist", rows=True)["rows"] == page_rows_of_work(d), 20, "the app's lines to be the page's card")
+    d.ask("worklistact", **{"do": "resume", "row": st["ids"][0]})
+    assert len(d.ask("worklist")["opened"]) == 1
+    d.ask("worklistfeed", off=True)
+    assert d.js("document.documentElement.classList.contains('appwork')") is False
+    assert d.js("getComputedStyle(document.getElementById('your-work')).display") != "none"
+    assert d.ask("worklist")["shown"] is False
+
+
 def case_the_app_draws_the_tab_row_and_the_todo_tab(d, fx, base):
     """The app draws the row and Todo; the other tabs stay the page's, chosen from the app's row; the saved tab is kept, and an unknown one opens Overview."""
     st = native_ready(d)
@@ -1557,6 +1595,7 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the app and the web Overview agree a zone is busy", case_the_app_and_the_web_overview_agree_a_zone_is_busy),
          ("an older app with the new page still acts", case_an_older_app_with_the_new_page_still_acts),
          ("a new app with an older page leaves the page's own state alone", case_a_new_app_with_an_older_page_leaves_the_pages_own_state_alone),
+         ("the app draws your work and the page hides its card", case_the_app_draws_your_work_and_the_page_hides_its_card),
          ("the app draws the tab row and the todo tab", case_the_app_draws_the_tab_row_and_the_todo_tab),
          ("an older app gets the pages todo tab and row", case_an_older_app_gets_the_pages_todo_tab_and_row),
          ("a page that does not say its tabs keeps its own row", case_a_page_that_does_not_say_its_tabs_keeps_its_own_row),

@@ -622,10 +622,12 @@ final class NativeTodo {
 	var tabsHeard = false           // this page has said which tabs it has
 	var haveDocument = false
 	var forcedOff = false           // the drive's switch: an app that does not draw this tab, as a test has it
+	let nativeWork: NativeWork
 	var outbox = false              // the page keeps what this machine's outbox holds (a roaming or server machine): its Todo tab stays the page's
 
 	init(app: StatusApp) {
 		self.app = app
+		nativeWork = NativeWork(app: app)
 		bar = NSHostingView(rootView: TabRowView(tabs: tabs))
 		pane = NSHostingView(rootView: TodoTabView(m: todo))
 		pane.isHidden = true
@@ -637,17 +639,22 @@ final class NativeTodo {
 	// The window's content: the tab row over the page's web view and the Todo tab, which share the room under it.
 	func content(web: WKWebView) -> NSView {
 		let root = NSView()
-		for v in [bar!, web, pane!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+		let list = nativeWork.pane!
+		for v in [bar!, list, web, pane!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
 		barHeight = bar.heightAnchor.constraint(equalToConstant: 0)
 		NSLayoutConstraint.activate([
 			bar.topAnchor.constraint(equalTo: root.topAnchor), bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			bar.trailingAnchor.constraint(equalTo: root.trailingAnchor), barHeight,
-			web.topAnchor.constraint(equalTo: bar.bottomAnchor), web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			list.topAnchor.constraint(equalTo: bar.bottomAnchor), list.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			list.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+			web.topAnchor.constraint(equalTo: list.bottomAnchor), web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			web.trailingAnchor.constraint(equalTo: root.trailingAnchor), web.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 			pane.topAnchor.constraint(equalTo: bar.bottomAnchor), pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
 		// The window's least width is measured on the page (WIDTH_LEAST): the hosting views ask for none of their own.
-		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = [] }
+		nativeWork.height = list.heightAnchor.constraint(equalToConstant: 0)
+		nativeWork.height.isActive = true
+		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = [] }
 		bar.isHidden = true
 		return root
 	}
@@ -679,6 +686,7 @@ final class NativeTodo {
 	// The helper is gone (a fatal error, or not running for a few seconds): its list is old, so the page's own Todo tab and row come back,
 	// and the app's list is dropped. The next `todo` document draws the app's tab again.
 	func helperGone() {
+		nativeWork.gone()
 		haveDocument = false
 		todo.zones = []
 		todo.selected = nil
@@ -727,6 +735,7 @@ final class NativeTodo {
 	}
 
 	func show(_ name: String) {
+		nativeWork.show(name)
 		let native = enabled && name == "todo"
 		pane.isHidden = !native
 		app?.web.isHidden = native

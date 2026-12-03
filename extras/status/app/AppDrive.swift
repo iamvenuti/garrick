@@ -152,6 +152,26 @@ extension StatusApp {
 			if command["rows"] as? Bool == true { said["rows"] = nativeTodo?.todo.lines() ?? [] }
 			if command["doc"] as? Bool == true { said["doc"] = helper.docs["todo"] ?? NSNull() }
 			driveSay(said)
+		case "worklist":
+			// What the app's own Your work list holds (AppWork.swift), for the cases to read; with `rows`, its lines as text.
+			var said = nativeTodo?.nativeWork.state() ?? ["enabled": false]
+			said["id"] = id
+			if command["rows"] as? Bool == true { said["rows"] = snapshotWork() }
+			driveSay(said)
+		case "worklistfeed":
+			// A `work` document as the helper would send it; or, with `off`, the helper gone, so the page's own card is back.
+			if command["off"] as? Bool == true { nativeTodo?.nativeWork.gone() }
+			else if let doc = command["doc"] as? [String: Any] { nativeTodo?.nativeWork.document(doc) }
+			driveSay(["id": id, "ok": true])
+		case "worklistact":
+			// What a person does in the list: Resume a row (`row` is its id), or Show all / Show fewer.
+			guard let n = nativeTodo?.nativeWork else { return driveSay(["id": id, "error": "no list"]) }
+			switch command["do"] as? String ?? "" {
+			case "resume": if let r = n.work.rows.first(where: { $0.id == (command["row"] as? String ?? "") }) { n.work.resume(r) }
+			case "all": n.work.set(all: command["on"] as? Bool ?? true); n.layout()
+			default: return driveSay(["id": id, "error": "unknown action"])
+			}
+			driveSay(["id": id, "ok": true])
 		case "todofeed":
 			// A `todo` document as the helper would send it, for the case of a session that edits Todo.md while a line is typed.
 			if let doc = command["doc"] as? [String: Any] { nativeTodo?.document(doc) }

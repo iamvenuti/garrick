@@ -152,6 +152,7 @@ for _key in ("docs/", "docs/using-the-app.md", "extras/status/guide.py", "instal
 for _key, _mods in (("template/System/tools/view_settings.py", ["test_view_settings", "test_view_model", "test_status", "test_settings_ui"]),
                     ("tests/test_view_settings.py", ["test_view_settings"])):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
+TOUCH_MAP["extras/status/app/AppWork.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_first_paint"]
 for _key in ("template/System/tools/view.py", "extras/status/status.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_settings"]
 # settings-0790 (#673, #674, #675): Settings as one grid, the read guard's list, plain words.

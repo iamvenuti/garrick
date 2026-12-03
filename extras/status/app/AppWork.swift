@@ -1,0 +1,204 @@
+// Your work, the Overview's opening list, drawn by the app (0.90.0).
+// The facts come from the read helper's `work` document (view_work.document), never from a second reader. The page keeps its own
+// Your work card for an app that does not draw this one; with this one in place the card is hidden, so the list shows in one place.
+// Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
+
+import AppKit
+import SwiftUI
+
+// MARK: the rows
+
+struct WorkRow: Identifiable, Equatable {
+	var id = "", name = "", zone = "", project = "", thread = "", note = "", folder = "", state = "good"
+	var next: String?, said: String?, whyText = "", waiting: String?, mine = false, ask = "", moved: String?, example = false
+	var chipN = 0, chipLate = 0
+
+	// The name column as the page's work_name_lines has it: the thread in bold with the zone and project under; a piece of one
+	// thread has the project in bold and the zone alone below.
+	var place: (name: String, below: String) {
+		let one = name == project
+		return (one ? project : thread, one ? zone : zone + " / " + project)
+	}
+
+	// The words under the state, as work_why says them: who it waits on, or what it asks of the user.
+	var why: String {
+		return whyText
+	}
+
+	var stateWord: String { ["good": "Fine", "look": "Look soon", "late": "Late", "act": "Act now", "wait": "Waiting"][state] ?? "Fine" }
+}
+
+// The words the page says for when a piece of work was last touched.
+func workTouched(_ moved: String?, today: String) -> String {
+	guard let moved else { return "Not touched yet" }
+	let f = DateFormatter()
+	f.locale = Locale(identifier: "en_US_POSIX")
+	f.timeZone = TimeZone(identifier: "UTC")
+	f.dateFormat = "yyyy-MM-dd"
+	guard let a = f.date(from: moved), let t = f.date(from: today) else { return "Not touched yet" }
+	let days = Int((t.timeIntervalSince(a) / 86400).rounded())
+	return days <= 0 ? "Touched today" : days == 1 ? "Touched yesterday" : "Touched \(days) days ago"
+}
+
+let workShown = 10      // rows shown before Show all, as the page's YOUR_WORK_SHOWN
+
+// MARK: the model
+
+final class WorkModel: ObservableObject {
+	@Published var rows: [WorkRow] = []
+	@Published var today = ""
+	@Published var all = defaults.string(forKey: "work.all") == "1"
+	var opened: [[String: String]] = []                 // what a Resume asked to open (--drive records, and opens nothing)
+	var open: (([String: Any]) -> Void)?
+
+	func apply(_ doc: [String: Any]) {
+		today = doc["today"] as? String ?? today
+		rows = (doc["rows"] as? [[String: Any]] ?? []).map { r in
+			let chip = r["chip"] as? [String: Any]
+			return WorkRow(id: r["id"] as? String ?? "", name: r["name"] as? String ?? "", zone: r["zone"] as? String ?? "",
+			               project: r["project"] as? String ?? "", thread: r["thread"] as? String ?? "", note: r["note"] as? String ?? "",
+			               folder: r["folder"] as? String ?? "", state: r["state"] as? String ?? "good", next: r["next"] as? String,
+			               said: r["said"] as? String, whyText: r["why"] as? String ?? "",
+			               waiting: r["waiting"] as? String, mine: r["mine"] as? Bool == true, ask: r["ask"] as? String ?? "",
+			               moved: r["moved"] as? String, example: r["example"] as? Bool == true,
+			               chipN: chip?["n"] as? Int ?? 0, chipLate: chip?["late"] as? Int ?? 0)
+		}
+	}
+
+	func set(all on: Bool) { all = on; defaults.set(on ? "1" : "0", forKey: "work.all") }
+
+	var shown: [WorkRow] { all ? rows : Array(rows.prefix(workShown)) }
+
+	// Resume: the row opens as every row does, through the way Settings picks.
+	func resume(_ r: WorkRow) {
+		let request = ["folder": r.folder, "name": r.name, "note": workspace.appendingPathComponent(r.note).path]
+		opened.append(request)
+		if !driving { open?(request) }
+	}
+
+	// The list as text, for the snapshot: one line a row, what the page's row says in the same order.
+	func lines() -> [String] {
+		var out = ["work: \(rows.count) piece\(rows.count == 1 ? "" : "s"), most recent first"]
+		for r in shown {
+			let p = r.place
+			let chip = r.chipN > 0 ? "todo \(r.chipN)" : ""
+			out.append("  row: " + p.name + " | " + p.below + " | " + (r.said ?? r.next ?? "No next step written yet") + " | "
+			           + workTouched(r.moved, today: today) + " | " + (r.state == "good" ? "" : r.stateWord) + " | " + r.why + " | " + chip)
+		}
+		if rows.count > workShown { out.append("  more: " + (all ? "Show fewer" : "Show all \(rows.count)")) }
+		return out
+	}
+}
+
+// MARK: the view
+
+struct WorkRowView: View {
+	@ObservedObject var m: WorkModel
+	var row: WorkRow
+	var body: some View {
+		let p = row.place
+		HStack(alignment: .top, spacing: 14) {
+			VStack(alignment: .leading, spacing: 2) {
+				Text(p.name).fontWeight(.semibold)
+				Text(p.below).font(.caption).foregroundColor(.secondary)
+			}.frame(width: 190, alignment: .leading)
+			VStack(alignment: .leading, spacing: 2) {
+				if let n = row.said ?? row.next { Text(n).foregroundColor(.primary.opacity(0.85)) }
+				else { Text("No next step written yet").foregroundColor(.secondary) }
+				Text(workTouched(row.moved, today: m.today)).font(.caption).foregroundColor(.secondary)
+			}.frame(maxWidth: .infinity, alignment: .leading)
+			VStack(alignment: .leading, spacing: 4) {
+				if row.state != "good" {
+					Text(row.stateWord).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2)
+						.background(Capsule().fill(tint(row.state).opacity(0.16))).foregroundColor(tint(row.state))
+				}
+				let why = row.why + (row.chipN > 0 ? (row.why.isEmpty ? "" : " \u{00B7} ") + "todo \(row.chipN)" : "")
+				if !why.isEmpty { Text(why).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail) }
+			}.frame(width: 190, alignment: .leading)
+			Button("Resume") { m.resume(row) }.accessibilityLabel("Resume " + p.name)
+		}
+		.padding(.vertical, 8)
+	}
+
+	func tint(_ s: String) -> Color { s == "late" || s == "act" ? .red : s == "look" ? .orange : .secondary }
+}
+
+struct WorkListView: View {
+	@ObservedObject var m: WorkModel
+	var body: some View {
+		ScrollView {
+			VStack(alignment: .leading, spacing: 0) {
+				HStack(alignment: .firstTextBaseline) {
+					Text("Your work").font(.headline)
+					Text("\(m.rows.count) piece\(m.rows.count == 1 ? "" : "s"), most recent first").font(.caption).foregroundColor(.secondary)
+				}.padding(.bottom, 6)
+				ForEach(m.shown) { r in
+					WorkRowView(m: m, row: r)
+					Divider()
+				}
+				if m.rows.count > workShown {
+					Button(m.all ? "Show fewer" : "Show all \(m.rows.count)") { m.set(all: !m.all) }.padding(.top, 8)
+				}
+			}
+			.padding(12)
+		}
+	}
+}
+
+// MARK: in the window
+
+// The pane over the page's web view, under the tab row: shown on the Overview once the helper has sent its document. The page hides its own
+// Your work card as soon as the app says it draws this one (GarrickWorkList), so the list is in one place.
+final class NativeWork {
+	weak var app: StatusApp?
+	let work = WorkModel()
+	var pane: NSHostingView<WorkListView>!
+	var height: NSLayoutConstraint!
+	var enabled = false
+	var forcedOff = false
+	var onOverview = true
+
+	init(app: StatusApp) {
+		self.app = app
+		pane = NSHostingView(rootView: WorkListView(m: work))
+		pane.isHidden = true
+		work.open = { [weak app] request in _ = app?.openAsRow(request) }
+	}
+
+	func document(_ doc: [String: Any]) {
+		work.apply(doc)
+		guard !enabled, !forcedOff else { return layout() }
+		enabled = true
+		app?.pushAppState()
+		tell()
+		layout()
+	}
+
+	// The helper is gone: its list is old, so the page's own card comes back.
+	func gone() {
+		guard enabled else { return }
+		enabled = false
+		work.rows = []
+		layout()
+		app?.pushAppState()
+		tell()
+	}
+
+	// The page hides its own card while the app draws this one, and shows it again when the app cannot.
+	func tell() {
+		app?.web.evaluateJavaScript("document.documentElement.classList.toggle('appwork',\(enabled))")
+	}
+
+	func show(_ tab: String) { onOverview = tab == "overview"; layout() }
+
+	func layout() {
+		let shown = enabled && onOverview && !work.rows.isEmpty
+		pane.isHidden = !shown
+		let rows = CGFloat(min(work.shown.count, workShown + 1))
+		height?.constant = shown ? min(max(rows * 56 + 70, 120), 340) : 0
+	}
+
+	func state() -> [String: Any] {
+		["enabled": enabled, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all]
+	}
+}

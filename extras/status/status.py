@@ -8336,7 +8336,8 @@ GENERATION_META = re.compile(rb'<meta name="garrick-generation" content="([0-9]{
 # run, and a saved tab the page has no section for matches no rule, so the Overview shows as it always did.
 FIRST_PAINT_JS = ("<script>(function(){var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}"
                   "if(t==='parties')t='questions';if(t&&/^[a-z]{1,20}$/.test(t))document.documentElement.setAttribute('data-tab',t);"
-                  "if(window.GarrickTodo)document.documentElement.classList.add('apptodo')})()</script>")
+                  "if(window.GarrickTodo)document.documentElement.classList.add('apptodo');"
+                  "if(window.GarrickWorkList)document.documentElement.classList.add('appwork')})()</script>")
 
 
 def first_paint_css(tabs: Tuple[str, ...]) -> str:
@@ -8352,6 +8353,9 @@ def first_paint_css(tabs: Tuple[str, ...]) -> str:
     if "todo" in tabs:
         out.append('html.apptodo .bar .tabs{visibility:hidden}html.apptodo #tab-todo{display:none!important}'
                    'html.apptodo[data-tab="todo"] #tab-overview{display:block!important}')
+    # The app draws Your work (`appwork`, from its flag, and toggled live as the helper's list comes and goes): the page's own card is never
+    # shown beside it, so the list is in one place.
+    out.append('html.appwork #your-work{display:none!important}')
     return "".join(out)
 
 

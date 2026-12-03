@@ -37,7 +37,7 @@ import view_work  # noqa: E402
 FROZEN = {
     "work": ("api", "today", "rows", "zones", "left"),
     "row": ("id", "name", "zone", "project", "thread", "example", "note", "hub", "rel", "key", "folder", "next", "waiting", "mine", "ask",
-            "moved", "state", "late", "chip", "actions", "desk"),
+            "moved", "state", "late", "chip", "actions", "desk", "said", "why"),
     "chip": ("n", "late", "tip"),
     "action": ("file", "key", "zone", "text", "waiting", "late", "when", "field", "label", "also", "in_note", "said"),
     "zone": ("zone", "linked", "live", "late", "done", "units", "parked"),
@@ -230,6 +230,25 @@ class TestYourWork(Case):
             self.assertEqual("late" in re.search(r'class="([^"]*)"', html).group(1).split(), chip["late"] > 0)
             self.assertEqual(chip["tip"] + ". Click to list them", title_of(html), w["id"])
         self.assertGreater(n, 1)
+
+    def test_the_words_of_the_next_step_and_the_reason_are_the_pages_words(self):
+        import html as htmllib
+        T, W = self.page()
+        by = {r["id"]: r for r in self.doc["rows"]}
+        plain = lambda h: htmllib.unescape(re.sub(r"<[^>]+>", "", h))
+        n = 0
+        for w in W:
+            r = by[w["id"]]
+            if w["next"]:
+                self.assertEqual(plain(status.plain_next(w["next"])), r["said"], w["next"])
+            else:
+                self.assertIsNone(r["said"])
+            self.assertEqual(plain(status.work_why(w)[0]), r["why"], w["id"])
+            n += 1
+        self.assertGreater(n, 5)
+        for text, said in (("write up `Deliverables/260301 - Notes.md`", "Write up Notes"), ("see [the plan](https://x.test/p) and **go**", "See the plan and go"),
+                           ("run `make`", "Run make"), ("", "")):
+            self.assertEqual(said, view_work.next_said(text), text)
 
     def test_the_waiting_row_and_its_owner_read_as_the_page_reads_them(self):
         T, W = self.page()

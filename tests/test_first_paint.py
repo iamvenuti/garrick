@@ -31,6 +31,13 @@ TOOLS = Path(__file__).resolve().parent.parent / "tools"
 
 
 class TestFirstPaint(StatusCase):
+    def test_an_app_that_draws_your_work_hides_the_pages_card_from_the_first_paint(self):
+        html = self.page()
+        head = html[:html.index("<main>")]
+        self.assertIn("if(window.GarrickWorkList)document.documentElement.classList.add('appwork')", head)
+        self.assertIn("html.appwork #your-work{display:none!important}", head)
+        self.assertIn('id="your-work"', html)                 # the card stays in the page, for an app that does not say it draws the list
+
     def test_the_head_script_and_its_rules_come_ahead_of_main(self):
         html = self.page()
         main = html.index("<main>")

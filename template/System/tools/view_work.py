@@ -25,6 +25,8 @@ The document (every field name is stable; `tests/test_contract_work.py` holds ea
            "name": "Cedar, Fence", "zone": "Work", "project": "Cedar", "thread": "Fence", "example": false,
            "note": "Zones/Work/Cedar/Threads/Fence/Fence.md", "hub": "Zones/Work/Cedar/Cedar.md" | null, "rel": "...", "key": "Work/...",
            "folder": "/w/Zones/Work/Cedar/Threads/Fence",         # as the host opens it
+           "said": "Send the plan" | null,   # the next step as the row says it: the first letter capitalised, a path in backticks as its file name
+           "why": "Waiting on Theo Marsh" | "",   # what the row says under its state: who it waits on, or what it asks of the user
            "next": "Send the plan" | null,   # the Resume block's Next action, else the first open action; the owner taken off
            "waiting": "Theo Marsh" | null, "mine": false, "ask": "",   # who it waits on; whether that is the user; what they ask of them
            "moved": "2026-11-20" | null,     # the later of `updated:` and an unwrapped checkpoint's day
@@ -79,10 +81,55 @@ sys.dont_write_bytecode = True
 API = 1
 LEFT = ("check chips",)
 
+_TICKED = re.compile(r"`([^`\n]+)`")
+_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
+def _words(text: str) -> str:
+    """A line of Markdown as the words a person reads: a link keeps its text, bold and italic marks go."""
+    text = _LINK.sub(r"\1", text)
+    return re.sub(r"\*\*|__", "", text)
+
+
+def _path_name(inner: str) -> str:
+    name = inner.strip().rstrip("/").rsplit("/", 1)[-1]
+    name = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", name)
+    name = re.sub(r"^\d{6}(?:\d{2})?\s*[-\u2013]\s*", "", name).strip()
+    return name or inner.strip()
+
+
+def next_said(text: str) -> str:
+    """A next step as the Your work row says it (status.plain_next, as text): the first letter capitalised, a path in backticks as its
+    file name. Other backticks keep their words."""
+    text = text[:1].upper() + text[1:] if text else text
+    out, pos = [], 0
+    for m in _TICKED.finditer(text):
+        inner = m.group(1)
+        out.append(_words(text[pos:m.start()]))
+        out.append(_path_name(inner) if "/" in inner or re.search(r"\.[A-Za-z0-9]{1,5}$", inner) else inner)
+        pos = m.end()
+    out.append(_words(text[pos:]))
+    return "".join(out)
+
+
+def why_said(waiting, mine: bool, ask: str) -> str:
+    """What the row says under its state (status.work_why, as text): what the user is asked, or who it waits on up to the first colon
+    or semicolon."""
+    if not waiting:
+        return ""
+    if mine:
+        return ask or ""
+    lead = re.match(r"\s*\*\*[^*]+\*\*", waiting)
+    start = lead.end() if lead else 0
+    clause = waiting[:start] + re.split(r"[:;]", waiting[start:], maxsplit=1)[0]
+    clause = clause.strip() or waiting
+    return "Waiting on " + _words(clause).strip()
+
+
 FIELDS = {
     "work": ("api", "today", "rows", "zones", "left"),
     "row": ("id", "name", "zone", "project", "thread", "example", "note", "hub", "rel", "key", "folder", "next", "waiting", "mine", "ask",
-            "moved", "state", "late", "chip", "actions", "desk"),
+            "moved", "state", "late", "chip", "actions", "desk", "said", "why"),
     "chip": ("n", "late", "tip"),
     "action": ("file", "key", "zone", "text", "waiting", "late", "when", "field", "label", "also", "in_note", "said"),
     "zone": ("zone", "linked", "live", "late", "done", "units", "parked"),
@@ -362,6 +409,7 @@ def rows_of(root: Path, model: dict, today: dt.date, example: Optional[str]) -> 
                 "id": work_id(name, key), "name": name, "zone": z["name"], "project": p["project"], "thread": p["thread"],
                 "example": z["name"] == example, "note": p["note"], "hub": p["hub"], "rel": p["rel"], "key": key, "folder": str(folder),
                 "next": nxt or None, "waiting": waiting, "mine": is_mine, "ask": user_ask(waiting, me),
+                "said": next_said(nxt) if nxt else None, "why": why_said(waiting, is_mine, user_ask(waiting, me)),
                 "moved": moved.isoformat() if moved else None,
                 "state": work_state(bool(p.get("_late")) or any(a["late"] for a in mine), waiting, is_mine, nxt, moved, today),
                 "late": bool(p.get("_late")), "chip": chip_json(mine, today), "actions": [action_json(a, today) for a in mine],

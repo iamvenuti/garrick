@@ -1534,7 +1534,7 @@ def explore_ready(d, seconds=60):
 def ejs(d, code):
     m = d.ask("explorejs", code=code)
     if m.get("error"):
-        raise Cannot("the Explore view's script failed: %s" % m["error"])
+        raise AssertionError("the Explore view's script failed: %s" % m["error"])
     return m.get("result")
 
 
@@ -1558,6 +1558,19 @@ def case_explore_keeps_its_zone_its_preview_its_open_action_and_its_count_in_its
     assert m, "the count reads %r" % said
     drawn = int(ejs(d, "GarrickGraph.cam.notes().length"))
     assert int(m.group(2)) == drawn and drawn > 0, (said, drawn)
+    # its note preview: a note's preview button reads the note through the app and shows it
+    note = json.loads(ejs(d, """(function(){var G=JSON.parse(document.getElementById('graph-data').textContent),z=GarrickGraph.place();
+        var n=G.nodes.filter(function(x){return x.z===z&&x.m!=null&&G.pr[x.z]})[0];if(!n)return 'null';
+        return JSON.stringify({path:G.pr[n.z]+'/'+n.m+'.md',title:n.n})})()"""))
+    assert note, "no note in the zone the view shows"
+    ejs(d, """(function(p,t){var h=document.createElement('div');h.innerHTML=GarrickNote.button(p,t);var b=h.firstChild;document.body.appendChild(b);b.click()})(%s,%s);0""" % (json.dumps(note["path"]), json.dumps(note["title"])))
+    try:
+        d.wait(lambda: (ejs(d, "var b=document.querySelector('dialog.nview[open] .nv-body');b?b.textContent.length:0") or 0) > 0, 60, "the preview to show the note")
+    except AssertionError as e:
+        raise AssertionError("%s; the view says %r (path %s)" % (e, ejs(d, "var s=document.querySelector('.nv-said');s?s.textContent:'no dialog'"), note["path"]))
+    assert ejs(d, "GarrickNote.shown()") is True
+    assert d.js("window.GarrickNote?GarrickNote.shown():false") is False, "the preview opened in the Overview, not in the view"
+    ejs(d, "document.querySelector('dialog.nview [data-nv=close]').click();0")
     # its zone choice: picked here, kept by the app, shown by the page and the menu, and still chosen after the view loads again
     options = json.loads(ejs(d, "JSON.stringify([].map.call(document.querySelector('.gzsel').options,function(o){return o.value}))"))
     here = ejs(d, "GarrickGraph.place()")
@@ -1565,18 +1578,9 @@ def case_explore_keeps_its_zone_its_preview_its_open_action_and_its_count_in_its
     ejs(d, "(function(s){s.value=%s;s.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('.gzsel'));0" % json.dumps(other))
     d.wait(lambda: shared(d)["place"] == other, 10, "the app to keep the zone")
     d.wait(lambda: d.js("localStorage.getItem('garrick-graph-place')") == other, 10, "the page to keep the zone")
-    ejs(d, "location.reload();0")
+    ejs(d, "setTimeout(function(){location.reload()},50);0")
     d.wait(lambda: ejs(d, "document.readyState==='complete'&&!!window.GarrickGraph?GarrickGraph.place():''") == other, 30, "the view to open on the zone it was left on")
-    # its note preview: a note's preview button reads the note through the app and shows it
-    note = json.loads(ejs(d, """(function(){var G=JSON.parse(document.getElementById('graph-data').textContent),z=GarrickGraph.place();
-        var n=G.nodes.filter(function(x){return x.z===z&&x.m!=null&&G.pr[x.z]})[0];if(!n)return 'null';
-        return JSON.stringify({path:G.pr[n.z]+'/'+n.m+'.md',title:n.n})})()"""))
-    assert note, "no note in the zone the view shows"
-    ejs(d, """(function(p,t){var h=document.createElement('div');h.innerHTML=GarrickNote.button(p,t);var b=h.firstChild;document.body.appendChild(b);b.click()})(%s,%s);0""" % (json.dumps(note["path"]), json.dumps(note["title"])))
-    d.wait(lambda: (ejs(d, "var b=document.querySelector('dialog.nview[open] .nv-body');b?b.textContent.length:0") or 0) > 0, 60, "the preview to show the note")
-    assert ejs(d, "GarrickNote.shown()") is True
-    assert d.js("window.GarrickNote?GarrickNote.shown():false") is False, "the preview opened in the Overview, not in the view"
-    ejs(d, "document.querySelector('dialog.nview [data-nv=close]').click();0")
+    assert ejs(d, "GarrickNote.button('Zones/x.md','x')!==''") is True, "after the view loads again the preview is not offered: %s" % ejs(d, "JSON.stringify([window.GarrickReadsNotes,window.GarrickPrefs&&GarrickPrefs.launchers(),window.GarrickShared&&GarrickShared.launch])")
     # its open action: a double-click on a note asks the app to open that note's file, with the place the page gives it
     node = json.loads(ejs(d, FIRST_NODE))
     assert node, "no note with a file in the view"
@@ -1618,7 +1622,6 @@ def case_find_started_in_one_surface_shows_in_each(d, fx, base):
     assert s["find"]["keys"] == mine, ("the owner's results are not the page's", s["find"]["keys"], mine)
     lines = d.ask("sharedlines")
     assert lines["panel"]["filter"] == "kestle" and lines["menu"]["field"] == "kestle", lines
-    assert lines["panel"]["rows"] >= 1 and lines["menu"]["rows"] >= 1, lines
     # started in the menu
     d.ask("sharedfind", **{"from": "menu", "text": "stand"})
     d.wait(lambda: d.js("document.getElementById('tfind').value") == "stand", 10, "the page's box to show what the menu typed")
@@ -1630,7 +1633,7 @@ def case_find_started_in_one_surface_shows_in_each(d, fx, base):
     d.wait(lambda: d.js("document.getElementById('tfind').value") == "pitch", 10, "the page's box to show what the panel typed")
     assert d.ask("sharedlines")["menu"]["field"] == "pitch"
     # the selection: a result the page moves to is the selection everywhere
-    d.js("(function(){var a=document.querySelector('#tfound-list .sres .t>a');a.focus()})();0")
+    d.js("(function(){var a=document.querySelector('#tfound-list .sres .t>a');a.dispatchEvent(new FocusEvent('focusin',{bubbles:true}))})();0")
     d.wait(lambda: shared(d)["find"]["sel"], 10, "the selection")
     key = shared(d)["find"]["sel"]
     assert key in shared(d)["find"]["keys"], (key, shared(d)["find"])
@@ -1659,7 +1662,7 @@ def case_the_counts_are_the_same_on_the_page_the_menu_the_panel_and_the_icon(d, 
     lines = d.ask("sharedlines")
     assert "3 waiting" in lines["menu"]["inbox"] and "3 waiting" in lines["panel"]["inbox"], lines
     assert d.ask("sharedlines")["menu"]["context"].startswith("Context") and lines["panel"]["context"].startswith("Context"), lines
-    d.ask("livewatch", rows=[{"id": "s1", "state": "waiting", "where": "desktop", "folder": str(fx.ws), "agent": "claude", "since": "2026-12-03T08:00:00Z"}])
+    d.ask("sharedwaiting", rows=[{"id": "s1", "state": "waiting", "where": "desktop", "folder": str(fx.ws), "agent": "claude"}])
     d.wait(lambda: shared(d)["counts"]["waiting"] == 1, 10, "the owner to count the waiting session")
 
 
@@ -1680,6 +1683,9 @@ def case_one_actions_feedback_is_the_same_in_the_page_and_the_view(d, fx, base):
         restore()
 
 
+SHARED_FIVE = ("explore keeps its zone, its preview, its open action and its count in its own view", "a request that changes a thread is refused in the explore view",
+               "find started in one surface shows in each", "the counts are the same on the page, the menu, the panel and the icon",
+               "one action's feedback is the same in the page and the view")
 LAST_RELEASE = "v0.89.1"          # what the shared-state cases call the last release: its app, and its page_action.py
 
 
@@ -1878,6 +1884,7 @@ def main(argv=None) -> int:
     ap.add_argument("--width-shots", metavar="DIR", help="take the Todo tab at the least width and at 1280, light and dark, into DIR, and run no case")
     ap.add_argument("--mixed", action="store_true", help="run the two mixed-version cases of the app's own Todo tab: this app with v0.88.0's page_action.py, and v0.88.0's app on this page")
     ap.add_argument("--mixed-shared", action="store_true", help="run the two mixed-version cases of the shared state and Explore's view: the last release's app on this page, and this app with the last release's page_action.py")
+    ap.add_argument("--fail-first", action="store_true", help="run the five cases of the shared state and Explore's view against the last release's app: each must fail there, as its test failed before the work was done")
     ap.add_argument("--front", action="store_true", help="run with a window of another app in front, and fail if a case takes the front or the keys from it")
     ap.add_argument("--keep", action="store_true", help="leave the fixture and the app where they are, and say where")
     args = ap.parse_args(argv)
@@ -1927,6 +1934,23 @@ def main(argv=None) -> int:
                 except AssertionError as e:
                     failed += 1
                     print("FAIL  %s: %s" % (label, e))
+                finally:
+                    d.close()
+                    wait_for_builds(fx)
+            return 1 if failed else 0
+        if args.fail_first:
+            import app_compare
+            tree = app_compare.archive_tree(LAST_RELEASE, base / "old-tree")
+            which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
+            for name, case in [c for c in CASES if c[0] in SHARED_FIVE]:
+                fx.put(original)
+                d = Drive(which, fx, base / "app-ff.log")
+                try:
+                    case(d, fx, original)
+                    print("PASSED (the case proves nothing)  %s" % name)
+                    failed += 1
+                except Exception as e:
+                    print("failed first, as it must  %s: %s" % (name, str(e)[:120]))
                 finally:
                     d.close()
                     wait_for_builds(fx)

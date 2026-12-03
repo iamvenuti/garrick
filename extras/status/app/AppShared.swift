@@ -345,6 +345,10 @@ extension StatusApp {
 			if command["bridge"] as? Bool == true { said["bridge"] = exploreView?.log ?? [] }
 			if command["clear"] as? Bool == true { exploreView?.log = [] }
 			driveSay(said)
+		case "sharedwaiting":
+			waitingRows = command["rows"] as? [[String: Any]] ?? []        // what the minute's watch would have found
+			sharedRefresh()
+			driveSay(["id": id, "ok": true])
 		case "explorejs":
 			guard let view = exploreView else { driveSay(["id": id, "error": "no Explore view"]); return true }
 			view.web.evaluateJavaScript(command["code"] as? String ?? "null") { result, error in

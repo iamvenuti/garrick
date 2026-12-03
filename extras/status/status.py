@@ -6308,7 +6308,7 @@ try{localStorage.setItem('garrick-launchers',JSON.stringify(on));localStorage.se
 function request(){var on=launchers();return{verb:'settings',launchers:KEYS.filter(function(k){return on[k]!==false}),'default':def()}}
 /* The app's one owner of the launch choices (AppShared.swift) says what a window holds, for a view that has no Settings of its own (Explore's) */
 function adopt(o){if(!o||!Array.isArray(o.launchers))return;var on={};
-KEYS.forEach(function(k){on[k]=o.on&&k in o.on?o.on[k]!==false:k==='note'?o.note!==false:o.launchers.indexOf(k)>=0});
+var had=shared&&shared.launchers;KEYS.forEach(function(k){on[k]=o.on&&k in o.on?o.on[k]!==false:k==='note'?o.note!==false:k==='preview'?(had?had.indexOf(k)>=0:true):o.launchers.indexOf(k)>=0});
 shared={launchers:KEYS.filter(function(k){return on[k]!==false}),'default':o.def||'note'}}
 return{launchers:launchers,def:def,set:set,request:request,adopt:adopt}})();
 var Panel=(function(){

@@ -595,6 +595,12 @@ The Mac app has several places that show the same things: the Overview, the Todo
 
 A browser has no app to share with, so a page there keeps each of these as it always did.
 
+### Dialogs that change a project or a thread
+
+In the Mac app, the dialogs that change a project or a thread are drawn by the app itself, one by one as each release moves them: *Rename*, with *Move*, *Delete*, *New thread*, *New project* and the change of layout to follow. Each one shows you its plan before it writes anything. You type what you want, press *Review*, and the dialog says what will change, in the words the page's dialog used. Only *Rename* (or *Move*, *Delete* and the rest) on that plan sends the change; *Cancel*, Escape and closing the dialog at any point send nothing, and *Back* returns to what you typed. A second press while the change is under way sends nothing more. When the change is saved the dialog says so and offers *Undo*, which puts it back with the same request the page's *Undo* sends; when the change is refused, the dialog shows the sentence the page's toast shows, and nothing was written. The request is the one the page's own dialog sends, so the same checks run, the same walls hold and the change is recorded the same way.
+
+The rows of the Threads list on the Overview have a *More* menu that opens these dialogs, and the page's own card buttons open them too. When the app draws a dialog, the page draws none: the button tells the app. An older app, or a browser, does not say it draws the dialog, and the page shows its own as before.
+
 ## When something fails
 
 Every failure the app can show has one plain sentence and one next step. The tool's own text, the command it ran and any failure count sit under *Details*, closed until you open it, and nothing is dropped. A failure this list does not name says *This did not finish.*, with *Details*. The page and the notification line say a change is saved only after the operation record, `operations.jsonl`, holds its commit.

@@ -70,6 +70,8 @@ extension StatusApp {
 		// What the page tells the owner of Find, the zone and the launch choices (AppShared.swift): never a write.
 		if let shared = body["shared"] as? [String: Any], !checking || driving { return sharedMessage(shared, from: "page") }
 		if let open = body["explore"] as? [String: Any], !checking || driving { return exploreMessage(open) }
+		// A button the page drew for a dialog the app draws (AppDialogs.swift): the app opens it, and the page draws none.
+		if let dialog = body["dialog"] as? [String: Any], !checking || driving { return dialogMessage(dialog) }
 		// The page's tab row, and the tab it shows (AppTodo.swift): the app draws the row once it can draw Todo.
 		if body["tabs"] is [Any] { return nativeTodo?.pageTabs(body) ?? () }
 		if let name = body["tab"] as? String { return nativeTodo?.pageTab(name) ?? () }
@@ -229,6 +231,7 @@ extension StatusApp {
 		// The reply settles the entry it belongs to, once; the page is told what it must still do with it.
 		let settled = workActions.replied(request, said)
 		nativeTodo?.todo.replied(request, said)
+		dialogCenter.replied(request, said)     // the dialog that sent it hears the reply (AppDialogs.swift)
 		if toasting && !reading(request) {
 			let line = bandLine(said)
 			toast(line.sentence, detail: line.detail, ok: said["ok"] as? Bool, verb: request["verb"] as? String ?? "")
@@ -286,6 +289,7 @@ extension StatusApp {
 	func appScript() -> WKUserScript {
 		WKUserScript(source: """
 			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;" : "")\(nativeTodo?.nativeWork.enabled == true ? "window.GarrickWorkList=true;" : "")\(nativeTodo?.nativeWork.threadsDrawn == true ? "window.GarrickThreadsList=true;" : "")\(nativeTodo?.nativeWork.needsDrawn == true ? "window.GarrickWaitingList=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
+			window.GarrickDialogs=\(dialogFlags());
 			(function(i){var r=document.documentElement;r.classList.add('appicons');
 			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(iconJSON));
 			window.addEventListener('error',function(e){try{window.webkit.messageHandlers.garrick.postMessage({pageError:{line:e.lineno||0,

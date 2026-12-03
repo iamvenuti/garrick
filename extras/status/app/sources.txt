@@ -34,3 +34,4 @@ AppSnapshot.swift
 AppWaiting.swift
 AppWebView.swift
 StatusApp.swift
+AppDialogs.swift

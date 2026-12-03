@@ -228,6 +228,12 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDrive.swif
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_identity"]
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
+# dialogs-0900 (D1): the dialogs the app draws, and the production-identity hold for their requests.
+for _key in ("extras/status/app/AppDialogs.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppDrive.swift", "extras/status/status.py",
+             "tests/test_dialogs_native.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_dialogs_native"]
+for _key in ("extras/status/app/AppDialogs.swift", "extras/status/page_action.py", "tests/test_dialogs_identity.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_dialogs_identity"]
 # swift-0870 (S1): the app is one file for each concern, named in extras/status/app/sources.txt. Each file maps to the
 # modules Garrick.swift maps to, as the list itself and the helper that joins the files for the tests that read them.
 _APP_DIR = Path(__file__).resolve().parent.parent / "extras" / "status" / "app"

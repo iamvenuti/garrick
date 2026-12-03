@@ -200,7 +200,7 @@ class TestTheNotificationLine(unittest.TestCase):
         self.assertIn("t.title=a[1]", toast)
         self.assertIn("!window.isVisible || !NSApp.isActive { notify(text) }", toast)
         acted = swift[swift.index("\tfunc acted("):swift.index("\t// What the toast and the notification line say")]
-        self.assertIn("toast(line.sentence, detail: line.detail)", acted)
+        self.assertIn("toast(line.sentence, detail: line.detail, ", acted)   # with the outcome and the verb for the shared owner (0.90.0)
         self.assertNotIn('toast(said["say"]', acted)
 
 

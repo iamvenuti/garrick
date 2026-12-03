@@ -633,7 +633,7 @@ final class NativeTodo {
 		pane.isHidden = true
 		tabs.choose = { [weak self] name in self?.choose(name) }
 		todo.open = { [weak app] url, place in app?.follow(url, place: place) }
-		workActions.onChange = { [weak self] in self?.todo.changed(); self?.tabs.todoLate = self?.todo.late ?? 0 }
+		workActions.onChange = { [weak self] in self?.todo.changed(); self?.nativeWork.threads.changed(); self?.tabs.todoLate = self?.todo.late ?? 0 }
 	}
 
 	// The window's content: the tab row over the page's web view and the Todo tab, which share the room under it.

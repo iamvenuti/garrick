@@ -1204,7 +1204,19 @@ return JSON.stringify(out)})()"""
 
 def page_rows_of_work(d):
     """The page's own Your work card (still in its document, never shown beside the app's list) as the lines the app's list says (AppWork.swift lines())."""
-    return json.loads(d.js(PAGE_WORK_LINES))
+    return json.loads(d.js(PAGE_WORK_LINES)) + json.loads(d.js(PAGE_THREADS_LINES))
+
+
+PAGE_THREADS_LINES = r"""(function(){var c=document.getElementById('threads');if(!c)return JSON.stringify(['threads:']);var out=['threads:'];
+var t=function(x){return x?x.textContent.replace(/\s+/g,' ').trim():''};
+function row(r,pad){var ch=r.querySelector('.tchip.todo'),n=ch?(/\d+/.exec(t(ch))||[''])[0]:'';
+out.push(pad+'row: '+t(r.querySelector('.t>a'))+' |  | '+t(r.querySelector(':scope>.num'))+(n?' | todo '+n:''))}
+function emit(box,pad){[].forEach.call(box.children,function(u){if(!u.classList.contains('tunit'))return;var head=u.querySelector(':scope>.thread.proj');
+if(head){out.push(pad+'unit: '+t(head.querySelector('.t>a'))+' | '+t(head.querySelector('.subn')).replace(/ \u00b7 \d+ without a resume block/,''));
+[].forEach.call(u.querySelectorAll(':scope>.subthreads>.thread'),function(r){row(r,pad+'  ')})}else{var r=u.querySelector(':scope>.thread');if(r)row(r,pad)}})}
+[].forEach.call(c.querySelectorAll('details.zone'),function(z){out.push('  zone: '+z.dataset.zone+' | '+t(z.querySelector(':scope>summary .meta')));
+emit(z,'    ');var f=z.querySelector(':scope>details.parked');if(f){out.push('    parked: '+t(f.querySelector(':scope>summary .n')));emit(f,'      ')}});
+return JSON.stringify(out)})()"""
 
 
 PAGE_WORK_LINES = r"""(function(){var c=document.getElementById('your-work');if(!c)return JSON.stringify(['work: none']);
@@ -1238,6 +1250,74 @@ def case_the_app_draws_your_work_and_the_page_hides_its_card(d, fx, base):
     assert d.js("document.documentElement.classList.contains('appwork')") is False
     assert d.js("getComputedStyle(document.getElementById('your-work')).display") != "none"
     assert d.ask("worklist")["shown"] is False
+
+
+def case_park_and_wake_in_the_apps_list_are_the_web_buttons_request(d, fx, base):
+    """The app draws the Threads card; Park sends the bytes the page's own button sends (the card's `pa`), the row moves at once, a refusal puts it
+    back with the words the reply gave, and Wake is the same request the other way. The page's card is hidden while the list is drawn."""
+    d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
+    d.ask("todoact", do="tab", tab="overview")
+    assert d.js("document.documentElement.classList.contains('appthreads')") is True
+    assert d.js("getComputedStyle(document.getElementById('threads')).display") == "none"
+    cards = json.loads(d.js("JSON.stringify([].map.call(document.querySelectorAll('.tview .thread[data-card]'),function(r){try{var c=JSON.parse(r.dataset.card);"
+                            "return c.pa&&!c.h?{pa:c.pa,s:c.s}:null}catch(e){return null}}).filter(Boolean))"))
+    pa = next(c["pa"] for c in cards if not c["s"])
+    rows = d.ask("worklist")["threadRows"]
+    row = next(i for i in rows if i.split("\x01")[0] == pa[0] and i.split("\x01")[3] == "Zones/%s/%s" % (pa[0], pa[1]))
+    assert rows[row] is False
+    d.bridge(clear=True)
+    d.ask("worklistact", do="park", row=row)
+    assert d.ask("worklist")["threadRows"][row] is True                     # at once, before any reply
+    sent = [m["act"] for m in d.bridge() if "act" in m]
+    assert len(sent) == 1, sent
+    q = dict(sent[0])
+    q.pop("op", None)
+    assert q == {"verb": "park", "zone": pa[0], "file": pa[1]}, q          # the bytes of the page's button
+    d.ask("reply", request=sent[0], said={"ok": False, "say": "Not now."})
+    d.wait(lambda: d.ask("worklist")["threadRows"][row] is False, 10, "the refused row to come back")
+    assert d.ask("worklist")["said"] == "Not now."
+    parked = [c["pa"] for c in cards if c["s"]]
+    if parked:
+        wid = next(i for i in rows if i.split("\x01")[0] == parked[0][0] and i.split("\x01")[3] == "Zones/%s/%s" % tuple(parked[0]))
+        d.bridge(clear=True)
+        d.ask("worklistact", do="wake", row=wid)
+        assert d.ask("worklist")["threadRows"][wid] is False
+        q = dict([m["act"] for m in d.bridge() if "act" in m][-1])
+        q.pop("op", None)
+        assert q == {"verb": "wake", "zone": parked[0][0], "file": parked[0][1]}, q
+    d.ask("worklistact", do="page", on=True)                                 # the page's card in its place, never both
+    assert d.js("getComputedStyle(document.getElementById('threads')).display") != "none"
+    assert d.ask("worklist")["threadsOnPage"] is True
+    d.ask("worklistact", do="page", on=False)
+
+
+def case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed(d, fx, base):
+    """A session opens in a folder (a fake cmux: the app's minute watch is told what it found) and the rows of the app's Threads list under that
+    folder show it; it closes and the mark goes. No note and no Todo list was written."""
+    wait_helper(d)
+    wait_helper(d, "todo")
+    zone, project, folder = first_project(d)
+    cmux = fx.ws / "System" / "cmux"
+    if not (cmux / "cmuxlib.py").is_file():                 # a session shows where the cmux extra is: the fixture has its library
+        cmux.mkdir(exist_ok=True)
+        shutil.copy(ROOT / "extras" / "cmux" / "cmuxlib.py", cmux / "cmuxlib.py")
+        before = live(d)["identity"]
+        time.sleep(11)
+        d.ask("livekill")
+        d.wait(lambda: not live(d)["running"], 5, "the helper to end")
+        d.ask("liveopen")
+        d.wait(lambda: live(d)["running"] and live(d)["identity"] != before, 30, "a new helper, which sees the cmux library")
+        wait_helper(d, "todo")
+    d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
+    marked = lambda: [i for i, v in d.ask("worklist")["marks"].items() if v]
+    assert not marked(), "a mark before any session"
+    notes = lambda: sorted((str(f), f.stat().st_mtime_ns) for f in (fx.ws / "Zones").rglob("*.md"))
+    before_notes = notes()
+    d.ask("livewatch", rows=[{"id": "s1", "folder": folder, "state": "waiting", "where": "cmux"}])
+    d.wait(lambda: marked(), 10, "a thread row to show the session open under its folder")
+    assert notes() == before_notes, "a note or a Todo list was written"
+    d.ask("livewatch", rows=[])
+    d.wait(lambda: not marked(), 10, "the mark to go with the session")
 
 
 def case_the_app_draws_the_tab_row_and_the_todo_tab(d, fx, base):
@@ -1595,6 +1675,8 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the app and the web Overview agree a zone is busy", case_the_app_and_the_web_overview_agree_a_zone_is_busy),
          ("an older app with the new page still acts", case_an_older_app_with_the_new_page_still_acts),
          ("a new app with an older page leaves the page's own state alone", case_a_new_app_with_an_older_page_leaves_the_pages_own_state_alone),
+         ("park and wake in the apps list are the web buttons request", case_park_and_wake_in_the_apps_list_are_the_web_buttons_request),
+         ("a cmux session reaches the apps lists with no note changed", case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed),
          ("the app draws your work and the page hides its card", case_the_app_draws_your_work_and_the_page_hides_its_card),
          ("the app draws the tab row and the todo tab", case_the_app_draws_the_tab_row_and_the_todo_tab),
          ("an older app gets the pages todo tab and row", case_an_older_app_gets_the_pages_todo_tab_and_row),

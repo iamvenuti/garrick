@@ -24,6 +24,8 @@ AppPanel.swift
 AppPreferences.swift
 AppTodo.swift
 AppWork.swift
+AppThreads.swift
+OverviewShared.swift
 AppSnapshot.swift
 AppWaiting.swift
 AppWebView.swift

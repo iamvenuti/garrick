@@ -6,6 +6,32 @@
 import AppKit
 import SwiftUI
 
+// MARK: the ways a row opens
+
+// A way to open a row, as the menu's own row offers it: its label, whether Settings made it the default, and what it does.
+struct OpenWay: Identifiable {
+	var label: String, isDefault: Bool, k: String
+	var run: () -> Void
+	var id: String { k }
+}
+
+extension StatusApp {
+	// The ways a row opens in: the menu's own actions for that folder (acts), from the launchers that are on and installed. The default is
+	// what a plain click does. A change in what is installed or switched on reaches the menu, so it reaches here the next time the list is drawn.
+	func openWays(_ item: [String: Any]) -> [OpenWay] {
+		guard let folder = item["folder"] as? String else { return [] }
+		var place = menuRow(folder) ?? [:]
+		if place.isEmpty {
+			let name = item["name"] as? String ?? ""
+			place = ["n": name, "w": name, "f": folder]
+		}
+		if place["u"] == nil, let note = item["note"] as? String { place["u"] = URL(fileURLWithPath: note).absoluteString }
+		return acts(place).map { a in
+			OpenWay(label: label(a), isDefault: a["d"] as? Bool == true, k: a["k"] as? String ?? "") { [weak self] in _ = self?.run(a) }
+		}
+	}
+}
+
 // MARK: the rows
 
 struct WorkRow: Identifiable, Equatable {
@@ -50,6 +76,7 @@ final class WorkModel: ObservableObject {
 	@Published var all = defaults.string(forKey: "work.all") == "1"
 	var opened: [[String: String]] = []                 // what a Resume asked to open (--drive records, and opens nothing)
 	var open: (([String: Any]) -> Void)?
+	var ways: (([String: Any]) -> [OpenWay])?
 
 	func apply(_ doc: [String: Any]) {
 		today = doc["today"] as? String ?? today
@@ -70,6 +97,8 @@ final class WorkModel: ObservableObject {
 	var shown: [WorkRow] { all ? rows : Array(rows.prefix(workShown)) }
 
 	// Resume: the row opens as every row does, through the way Settings picks.
+	func request(_ r: WorkRow) -> [String: Any] { ["folder": r.folder, "name": r.name, "note": workspace.appendingPathComponent(r.note).path] }
+
 	func resume(_ r: WorkRow) {
 		let request = ["folder": r.folder, "name": r.name, "note": workspace.appendingPathComponent(r.note).path]
 		opened.append(request)
@@ -91,6 +120,24 @@ final class WorkModel: ObservableObject {
 }
 
 // MARK: the view
+
+// A button that does the default, with the other ways to open in a menu beside it.
+struct WaysButton: View {
+	var title: String
+	var ways: [OpenWay]
+	var main: () -> Void
+	var body: some View {
+		HStack(spacing: 0) {
+			Button(title, action: main)
+			if ways.count > 1 {
+				Menu {
+					ForEach(ways) { w in Button(w.label + (w.isDefault ? " (default)" : "")) { w.run() } }
+				} label: { Image(systemName: "chevron.down") }
+				.menuStyle(.borderlessButton).fixedSize()
+			}
+		}
+	}
+}
 
 struct WorkRowView: View {
 	@ObservedObject var m: WorkModel
@@ -115,7 +162,7 @@ struct WorkRowView: View {
 				let why = row.why + (row.chipN > 0 ? (row.why.isEmpty ? "" : " \u{00B7} ") + "todo \(row.chipN)" : "")
 				if !why.isEmpty { Text(why).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail) }
 			}.frame(width: 190, alignment: .leading)
-			Button("Resume") { m.resume(row) }.accessibilityLabel("Resume " + p.name)
+			WaysButton(title: "Resume", ways: m.ways?(m.request(row)) ?? [], main: { m.resume(row) }).accessibilityLabel("Resume " + p.name)
 		}
 		.padding(.vertical, 8)
 	}
@@ -125,22 +172,33 @@ struct WorkRowView: View {
 
 struct WorkListView: View {
 	@ObservedObject var m: WorkModel
+	@ObservedObject var threads: ThreadsModel
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: 0) {
-				HStack(alignment: .firstTextBaseline) {
-					Text("Your work").font(.headline)
-					Text("\(m.rows.count) piece\(m.rows.count == 1 ? "" : "s"), most recent first").font(.caption).foregroundColor(.secondary)
-				}.padding(.bottom, 6)
-				ForEach(m.shown) { r in
-					WorkRowView(m: m, row: r)
-					Divider()
-				}
-				if m.rows.count > workShown {
-					Button(m.all ? "Show fewer" : "Show all \(m.rows.count)") { m.set(all: !m.all) }.padding(.top, 8)
+				if !m.rows.isEmpty { yourWork }
+				if !threads.zones.isEmpty && !threads.onPage {
+					if !m.rows.isEmpty { Divider().padding(.vertical, 8) }
+					ThreadsSectionView(m: threads)
 				}
 			}
 			.padding(12)
+		}
+	}
+
+	var yourWork: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			HStack(alignment: .firstTextBaseline) {
+				Text("Your work").font(.headline)
+				Text("\(m.rows.count) piece\(m.rows.count == 1 ? "" : "s"), most recent first").font(.caption).foregroundColor(.secondary)
+			}.padding(.bottom, 6)
+			ForEach(m.shown) { r in
+				WorkRowView(m: m, row: r)
+				Divider()
+			}
+			if m.rows.count > workShown {
+				Button(m.all ? "Show fewer" : "Show all \(m.rows.count)") { m.set(all: !m.all) }.padding(.top, 8)
+			}
 		}
 	}
 }
@@ -152,7 +210,11 @@ struct WorkListView: View {
 final class NativeWork {
 	weak var app: StatusApp?
 	let work = WorkModel()
+	let threads = ThreadsModel()
+	var shared: OverviewShared
 	var pane: NSHostingView<WorkListView>!
+	var threadsEnabled = false
+	var threadsDrawn: Bool { enabled && threadsEnabled && !threads.zones.isEmpty && !threads.onPage }
 	var height: NSLayoutConstraint!
 	var enabled = false
 	var forcedOff = false
@@ -160,14 +222,28 @@ final class NativeWork {
 
 	init(app: StatusApp) {
 		self.app = app
-		pane = NSHostingView(rootView: WorkListView(m: work))
+		shared = OverviewShared(app: app)
+		pane = NSHostingView(rootView: WorkListView(m: work, threads: threads))
 		pane.isHidden = true
 		work.open = { [weak app] request in _ = app?.openAsRow(request) }
+		work.ways = { [weak app] request in app?.openWays(request) ?? [] }
+		threads.ways = work.ways
+		threads.open = work.open
+		threads.say = { [weak self] text in self?.shared.say(text) }
+		work.ways = { [weak self, weak app] request in (self?.shared.launchers.isEmpty == true && self?.shared.noteOffered == false) ? [] : app?.openWays(request) ?? [] }
+		threads.ways = work.ways
+		threads.onSwitch = { [weak self] in self?.tell(); self?.layout() }
 	}
 
 	func document(_ doc: [String: Any]) {
 		work.apply(doc)
-		guard !enabled, !forcedOff else { return layout() }
+		threads.apply(doc)
+		if !threadsEnabled {
+			threadsEnabled = true
+			workActions.nativeZoned += ["park", "wake"].filter { !workActions.nativeZoned.contains($0) }      // the page names them too; the list needs them either way
+			workActions.addNativeVerbs()
+		}
+		guard !enabled, !forcedOff else { tell(); return layout() }
 		enabled = true
 		app?.pushAppState()
 		tell()
@@ -179,6 +255,7 @@ final class NativeWork {
 		guard enabled else { return }
 		enabled = false
 		work.rows = []
+		threads.zones = []
 		layout()
 		app?.pushAppState()
 		tell()
@@ -186,19 +263,22 @@ final class NativeWork {
 
 	// The page hides its own card while the app draws this one, and shows it again when the app cannot.
 	func tell() {
-		app?.web.evaluateJavaScript("document.documentElement.classList.toggle('appwork',\(enabled))")
+		app?.web.evaluateJavaScript("document.documentElement.classList.toggle('appwork',\(enabled));document.documentElement.classList.toggle('appthreads',\(threadsDrawn))")
 	}
 
 	func show(_ tab: String) { onOverview = tab == "overview"; layout() }
 
 	func layout() {
-		let shown = enabled && onOverview && !work.rows.isEmpty
+		let shown = enabled && onOverview && (!work.rows.isEmpty || !threads.zones.isEmpty)
 		pane.isHidden = !shown
-		let rows = CGFloat(min(work.shown.count, workShown + 1))
-		height?.constant = shown ? min(max(rows * 56 + 70, 120), 340) : 0
+		let units = threads.onPage ? 0 : threads.zones.reduce(0) { $0 + $1.rows.count + 2 }
+		let want = CGFloat(work.shown.count) * 56 + CGFloat(units) * 26 + 90
+		let cap = max((pane.superview?.bounds.height ?? 900) * 0.62, 240)
+		height?.constant = shown ? min(max(want, 120), cap) : 0
 	}
 
 	func state() -> [String: Any] {
-		["enabled": enabled, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all]
+		["enabled": enabled, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage,
+		 "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened]
 	}
 }

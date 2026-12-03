@@ -169,6 +169,17 @@ extension StatusApp {
 			switch command["do"] as? String ?? "" {
 			case "resume": if let r = n.work.rows.first(where: { $0.id == (command["row"] as? String ?? "") }) { n.work.resume(r) }
 			case "all": n.work.set(all: command["on"] as? Bool ?? true); n.layout()
+			case "park", "wake":
+				// A click on Park or Wake: `row` is a thread's id, or `project` (with `zone`) a project and every thread under it.
+				let zone = command["zone"] as? String ?? ""
+				if let project = command["project"] as? String {
+					guard let z = n.threads.zones.first(where: { $0.name == zone }),
+					      let u = (n.threads.units(z, parked: false) + n.threads.units(z, parked: true)).first(where: { $0.project == project }) else { return driveSay(["id": id, "error": "no such project"]) }
+					n.threads.flip(u)
+				} else if let r = n.threads.zones.flatMap({ $0.rows }).first(where: { $0.id == (command["row"] as? String ?? "") }) {
+					n.threads.flip(r)
+				} else { return driveSay(["id": id, "error": "no such thread"]) }
+			case "page": n.threads.set(onPage: command["on"] as? Bool ?? true)
 			default: return driveSay(["id": id, "error": "unknown action"])
 			}
 			driveSay(["id": id, "ok": true])

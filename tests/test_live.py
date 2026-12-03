@@ -255,6 +255,40 @@ class TestProtocol(Case):
         err = h.get(pred=lambda m: m["type"] == "error")
         self.assertEqual(("bad-input", "draws"), (err["code"], err["field"]))
 
+    def docs_in(self, h, seconds=2.5):
+        got = []
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            try:
+                m = h.get(0.4, lambda m: m.get("type") == "doc")
+            except AssertionError:
+                continue
+            got.append((m["name"], m["generation"]))
+        return got
+
+    def test_the_same_draws_and_inputs_again_build_nothing_and_raise_no_generation(self):
+        h = self.start()
+        h.first_docs()
+        draws = ["menu", "todo", "work"]
+        h.send({"type": "inputs", "draws": draws})
+        self.docs_in(h)
+        for _ in range(3):
+            h.send({"type": "inputs", "draws": draws})
+        self.assertEqual([], self.docs_in(h), "an inputs message with nothing changed sent a document")
+        h.send({"type": "inputs", "draws": draws, "drive": False, "launchers": []})
+        self.assertEqual([], self.docs_in(h), "the same values again sent a document")
+
+    def test_a_document_newly_drawn_is_built_once_and_one_still_drawn_is_not_built_again(self):
+        h = self.start()
+        h.first_docs()
+        h.send({"type": "inputs", "draws": ["menu"]})
+        self.docs_in(h)
+        h.send({"type": "inputs", "draws": ["menu", "todo"]})
+        got = self.docs_in(h)
+        self.assertEqual(["todo"], [n for n, g in got], got)
+        h.send({"type": "inputs", "draws": ["menu", "todo"]})
+        self.assertEqual([], self.docs_in(h))
+
     def test_when_its_input_closes_it_exits_with_zero_and_says_nothing_more(self):
         h = self.start()
         h.first_docs()

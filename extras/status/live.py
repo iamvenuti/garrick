@@ -37,7 +37,7 @@ Every message has a string `type`.
    `sessions` is the open sessions as the app finds them (the cmux extra's tabs, once a minute), as `{resolved folder: state}`, or `null` for no
    cmux extra. `launchers` is the keys of the apps that will work on this Mac, in the order the page offers them. `drive` says
    the desk can act here. `why` is the reason each launcher that will not work gives (0.90.0), as `{key: reason}`; `waiting` is the
-   rows the app's once-a-minute watch calls waiting (0.90.0), each an object with an `id`, at most 200. `draws` (0.90.0) names the documents the app draws; one not named is not built, and none is built until it is named (absent: every one). `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
+   rows the app's once-a-minute watch calls waiting (0.90.0), each an object with an `id`, at most 200. `draws` (0.90.0) names the documents the app draws; one not named is not built, and none is built until it is named (absent: every one). A document is built when it is newly named; the same list again builds nothing. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
    uses it only when it cannot judge for itself.
    A field that is present replaces the value the helper holds; a field that is absent keeps it. Before the first `inputs`
    the helper holds `sessions` null, `launchers` empty, `drive` false and `warning` null. A field of the wrong shape is
@@ -815,6 +815,7 @@ class Helper:
         if kind == "hello":
             self.error("bad-hello", "The hello was already received.")
         elif kind == "inputs":
+            drawn_before = set(self.inputs.draws if self.inputs.draws is not None else DOCUMENTS)
             bad = self.inputs.update(msg)
             for field in bad:
                 self.error("bad-input", "The input %s has the wrong shape." % field, field=field)
@@ -827,8 +828,8 @@ class Helper:
                     self.mark(["launchers"])
                 if "waiting" in fields:
                     self.mark(["waiting"])
-                if "draws" in fields:
-                    self.mark(self.inputs.draws or [], force=True)
+                if "draws" in fields:                  # only a document that is newly drawn is built again; the same list builds nothing
+                    self.mark(set(self.inputs.draws or []) - drawn_before, force=True)
         elif kind == "wake":
             self.mark(DOCUMENTS, force=True)
         elif kind == "reread":

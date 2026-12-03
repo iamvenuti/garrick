@@ -36,6 +36,7 @@ extension StatusApp {
 			defaults.removeObject(forKey: kMenu)
 		}
 		present()
+		sharedRefresh()        // the launch choices, the counts and the zone, from what the page and the helper said (AppShared.swift)
 	}
 
 	// The icon or the panel, whichever Settings picks, or neither.
@@ -72,9 +73,9 @@ extension StatusApp {
 			item.menu = menu
 			statusItem = item
 		}
-		let trouble = (menuState?["data"] as? [String: Any])?["trouble"] as? Bool == true
+		let trouble = sharedState.counts.trouble
 		let said = (trouble ? "Garrick: " + troubleSaid.lowercased() : "Garrick") + (held.isEmpty ? "" : ", keeping the Mac awake")
-		let waits = waitingRows.count
+		let waits = sharedState.counts.waiting
 		let told = said + (waits == 0 ? "" : ", \(waits) waiting on you")
 		statusItem?.length = waits == 0 ? NSStatusItem.squareLength : NSStatusItem.variableLength
 		statusItem?.button?.image = icon(trouble: trouble, awake: !held.isEmpty)
@@ -169,6 +170,7 @@ extension StatusApp {
 	// After what the menu's click runs, which goes on the main queue as the menu closes: when
 	// that opened nothing, the app that was in front before the menu is given back the keys.
 	func menuDidClose(_ menu: NSMenu) {
+		if menu === statusItem?.menu { sharedState.clear(from: "menu") }     // a Find started here ends here
 		guard menu === statusItem?.menu, let back = menuGaveBack else { return }
 		menuGaveBack = nil
 		DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
@@ -233,15 +235,16 @@ extension StatusApp {
 	// on offer. Claude and Codex open a new session in the folder (#682).
 	func acts(_ r: [String: Any]) -> [[String: Any]] {
 		var out: [[String: Any]] = []
-		if menuState?["note"] as? Bool != false, let u = r["u"] as? String { out.append(["k": "note", "u": u]) }
+		let choice = sharedState.launch      // the owner's (AppShared.swift)
+		if choice.note, let u = r["u"] as? String { out.append(["k": "note", "u": u]) }
 		if let f = r["f"] as? String {
-			for k in menuState?["launchers"] as? [String] ?? [] {
+			for k in choice.launchers {
 				var a: [String: Any] = ["k": k, "f": f, "w": r["w"] as? String ?? ""]
 				if k == "cmux", let dk = r["dk"] { a["dk"] = dk }      // the cmux extra's desk opens it
 				out.append(a)
 			}
 		}
-		let picked = menuState?["def"] as? String ?? "note"
+		let picked = choice.def
 		let n = out.firstIndex(where: { $0["k"] as? String == picked }) ?? out.firstIndex(where: { $0["k"] as? String == "note" }) ?? 0
 		if !out.isEmpty { out[n]["d"] = true }
 		return out
@@ -253,13 +256,17 @@ extension StatusApp {
 	func fill(_ menu: NSMenu) {
 		menu.removeAllItems()
 		let box = MenuField("Find a project or thread")
-		box.changed = { [weak self, weak menu] text in if let self, let menu { self.fillRows(menu, text) } }
+		box.field.stringValue = sharedState.query          // a Find started anywhere shows here too
+		box.changed = { [weak self, weak menu] text in
+			sharedState.setQuery(text, from: "menu")
+			if let self, let menu { self.fillRows(menu, text) }
+		}
 		box.submit = { [weak self, weak menu] text in self?.enter(text, closing: menu) }
 		let field = NSMenuItem()
 		field.view = box
 		menu.addItem(field)
 		menuField = box
-		fillRows(menu, "")
+		fillRows(menu, sharedState.query)
 	}
 
 	// Everything under the field, again at each key typed in it. With words in
@@ -283,7 +290,7 @@ extension StatusApp {
 		for (n, zone) in shownZones().enumerated() {
 			if n > 0 { menu.addItem(.separator()) }
 			menu.addItem(header(zone["z"] as? String ?? ""))
-			let projects = found(zone["p"] as? [[String: Any]] ?? [], text)
+			let projects = found(zone["p"] as? [[String: Any]] ?? [], text, zone: zone["z"] as? String ?? "")
 			if projects.isEmpty {
 				let none = NSMenuItem(title: text.isEmpty ? "No live projects" : "Nothing matches", action: nil, keyEquivalent: "")
 				none.isEnabled = false
@@ -348,8 +355,19 @@ extension StatusApp {
 		let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !text.isEmpty else { return }
 		let q = text.lowercased()
-		let rows = shownZones().flatMap { found($0["p"] as? [[String: Any]] ?? [], text) }
-		let thread = rows.flatMap { $0["t"] as? [[String: Any]] ?? [] }.first { ($0["n"] as? String ?? "").lowercased().contains(q) }
+		let zones = shownZones()
+		let rows = zones.flatMap { found($0["p"] as? [[String: Any]] ?? [], text, zone: $0["z"] as? String ?? "") }
+		// The first thread whose own name is found, as the field lists it.
+		let thread = zones.lazy.flatMap { z -> [[String: Any]] in
+			let zone = z["z"] as? String ?? ""
+			return found(z["p"] as? [[String: Any]] ?? [], text, zone: zone).flatMap { p -> [[String: Any]] in
+				let project = p["n"] as? String ?? ""
+				return (p["t"] as? [[String: Any]] ?? []).filter { t in
+					let name = t["n"] as? String ?? ""
+					return sharedState.answers(text) && !zone.isEmpty ? sharedState.matches(zone: zone, project: project, thread: name) : name.lowercased().contains(q)
+				}
+			}
+		}.first
 		guard let open = (thread ?? rows.first).flatMap({ r in acts(r).first { $0["d"] as? Bool == true } }) else { return }
 		if checking { return heard.append("menu:enter") }
 		menuActed = true

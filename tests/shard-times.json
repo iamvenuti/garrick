@@ -96,6 +96,7 @@
   "test_split": 38.5,
   "test_start_small": 0.1,
   "test_status": 68.0,
+  "test_shared_state": 14.0,
   "test_status_find": 4.4,
   "test_status_look": 8.0,
   "test_status_more": 30.3,

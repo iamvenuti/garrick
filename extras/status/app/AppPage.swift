@@ -40,6 +40,7 @@ extension StatusApp {
 		clearHold()
 		pageErrors = []
 		web.loadFileURL(page, allowingReadAccessTo: generated)
+		exploreView?.refresh()          // Explore's page is built with this one (AppExplore.swift)
 	}
 
 	// A page that is not newer than the one on show is passed over: two builds can finish in the other order from

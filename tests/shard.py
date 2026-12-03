@@ -88,7 +88,7 @@ TOUCH_MAP = {
     "extras/status/dispatcher.py": ["test_telegram"],
     "extras/status/telegram_delivery.py": ["test_telegram"],
     "extras/fetch/telegram_receiver.py": ["test_telegram"],
-    "extras/status/status.py": ["test_status", "test_finding_queue", "test_context_card", "test_status_find", "test_status_finder",
+    "extras/status/status.py": ["test_status", "test_shared_state", "test_finding_queue", "test_context_card", "test_status_find", "test_status_finder",
                                 "test_status_graph_flat", "test_status_graph_ignored",
                                 "test_status_more", "test_status_work", "test_waiting_card", "test_needs_you_rows", "test_threads_card", "test_todo_solo",
                                 "test_overview_work", "test_status_look", "test_settings_ui",
@@ -103,7 +103,7 @@ TOUCH_MAP = {
     "extras/status/settings_guard.py": ["test_settings_ui", "test_settings_actions"],
     "extras/status/settings_help.py": ["test_settings_ui"],
     "extras/status/agents_working.py": ["test_agents_working", "test_waiting_card"],
-    "extras/status/app/": ["test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
+    "extras/status/app/": ["test_shared_state", "test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
     "tests/shard.py": ["test_shard"],
     "tests/acceptance/": ["test_acceptance"],
     "tests/shard-times.json": ["test_shard"],
@@ -331,7 +331,7 @@ TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_fake_cmux", "test_agents_working", "test_context_card", "test_contract_menu", "test_effort",
     "test_empty_states", "test_finding_queue", "test_needs_you_rows", "test_notifications",
     "test_overview_work", "test_page_hold", "test_page_publication", "test_questions_panel", "test_release",
-    "test_settings_layout", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
+    "test_settings_layout", "test_shared_state", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
     "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
     "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
 

@@ -88,7 +88,7 @@ extension StatusApp {
 		helper.scanning = true
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
-		// --records: cmux's records on disk only, as the page build reads them. Never its socket, never its password.
+		// --records: this read uses cmux's records on disk only: no socket call and no password. The page build's own read of cmux is v0.89.1's and is not changed here.
 		p.arguments = [deskScript.path, "--workspace", workspace.path, "status", "--json", "--records"]
 		let out = Pipe()
 		p.standardOutput = out

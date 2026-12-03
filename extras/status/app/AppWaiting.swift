@@ -47,6 +47,7 @@ extension StatusApp {
 				self.liveWatched(parsed?["sessions"] as? [[String: Any]] ?? [])
 				self.waitingJSON = parsed == nil ? "" : String(data: data, encoding: .utf8) ?? ""   // only what parsed goes to the page
 				self.pushWaiting()
+				self.sharedRefresh()
 				if changed, self.statusItem != nil { self.showStatusItem() }
 			}
 		}

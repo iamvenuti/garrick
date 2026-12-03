@@ -306,7 +306,8 @@ final class EdgePanel: NSObject, NSWindowDelegate {
 			return
 		}
 		shown = false
-		model.filter = ""
+		sharedState.clear(from: "panel")      // a Find started here ends here; one started elsewhere stays (AppShared.swift)
+		if sharedState.query.isEmpty { model.filter = "" }
 		NSAnimationContext.runAnimationGroup { c in
 			c.duration = 0.15
 			c.timingFunction = CAMediaTimingFunction(name: .easeIn)

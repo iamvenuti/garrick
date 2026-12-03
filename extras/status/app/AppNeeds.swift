@@ -88,6 +88,7 @@ final class NeedsModel: ObservableObject {
 
 	// The card as text: the same lines the page's own card gives (tools/app_check.py PAGE_NEEDS_LINES).
 	func lines() -> [String] {
+		if !loaded { return [] }                          // the page has no card to compare with
 		var out = ["waiting: " + lead]
 		for g in groups {
 			out.append("  group: \(g.name) | \(g.rows.count)")

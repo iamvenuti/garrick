@@ -279,7 +279,7 @@ final class NativeWork {
 		guard !enabled, !forcedOff else { refreshNeeds(); tell(); return layout() }
 		enabled = true
 		needsTimer?.invalidate()
-		needsTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refreshNeeds() }
+		needsTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refreshNeeds() }
 		refreshNeeds()
 		app?.pushAppState()
 		tell()

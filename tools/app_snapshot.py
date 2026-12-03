@@ -307,6 +307,10 @@ def read_work(d, ws):
         time.sleep(0.4)
     if not d.ask("worklist").get("enabled"):
         raise Cannot("the app drew no Your work list for %s in 60 seconds" % ws)
+    while time.time() < end and not d.ask("worklist").get("needsDrawn"):      # the card's lines come from the page's card, once it has loaded
+        time.sleep(0.4)
+    if not d.ask("worklist").get("needsDrawn"):
+        raise Cannot("the app drew no Waiting on you now list for %s in 60 seconds" % ws)
     last = None
     while time.time() < end + 20:
         lines = d.ask("worklist", rows=True).get("rows")

@@ -268,8 +268,9 @@ extension StatusApp {
 	// What the page and the Explore view tell the owner: the query typed in the Find box, the result chosen, what Find looks
 	// through, and the zone the graph shows. Nothing here writes the workspace.
 	func sharedMessage(_ m: [String: Any], from surface: String) {
-		if let data = m["findData"] as? [String: Any] { sharedState.setItems(data) }
-		if let f = m["find"] as? [String: Any] {
+		// What Find looks through and what is typed in it come from the page alone: Explore's view sends the zone it shows, and no more.
+		if surface == "page", let data = m["findData"] as? [String: Any] { sharedState.setItems(data) }
+		if surface == "page", let f = m["find"] as? [String: Any] {
 			if let q = f["q"] as? String { sharedState.setQuery(q, from: surface) }
 			if f.keys.contains("sel") { sharedState.select(f["sel"] as? String) }
 		}

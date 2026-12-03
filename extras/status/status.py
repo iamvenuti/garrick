@@ -2185,7 +2185,7 @@ return'<div class="sres" role="listitem" data-st="'+h.s+'" data-card="'+esc(c)+'
 +(h.s==='live'?'':'<span class="chip">'+h.s+'</span>')+'</div>'}
 function R(){return window.ThreadRows||{bind:function(){},close:function(){}}}
 function keep(q){try{if(q)sessionStorage.setItem(KEY,q);else sessionStorage.removeItem(KEY)}catch(e){}}
-function render(){if(!box)return;var q=box.value,hs=find(q);R().close();keep(q);tell({find:{q:q}});v.classList.toggle('finding',!!hs);wrap.hidden=!hs;
+function render(quiet){if(!box)return;var q=box.value,hs=find(q);R().close();keep(q);if(quiet!==true)tell({find:{q:q}});v.classList.toggle('finding',!!hs);wrap.hidden=!hs;
 if(!hs){list.innerHTML='';said.textContent='';return}
 list.innerHTML=hs.slice(0,MAX).map(line).join('');[].forEach.call(list.querySelectorAll('.sres'),function(r){R().bind(r)});
 var n=hs.length,l=hs.filter(function(h){return h.s==='live'}).length;
@@ -2211,14 +2211,14 @@ function plain(h){var c=JSON.parse(cardText(h));return{n:h.it.n,k:h.it.k,p:h.it.
 function rkey(o){return o.kl==='project'?key(o.z,o.n,''):key(o.z,o.p,o.n)}
 window.GarrickFind={find:function(q){var hs=find(q);return hs?hs.map(plain):[]},
 /* the app's Find says what is typed elsewhere: shown here as if typed here (the owner ignores an echo of its own) */
-show:function(q,sel){if(!box)return;if(box.value!==q){box.value=q;render()}
+show:function(q,sel){if(!box)return;if(box.value!==q){box.value=q;render(true)}
 [].forEach.call(list.querySelectorAll('.sres'),function(r){var o=null;try{o=JSON.parse(r.dataset.card)}catch(e){}if(o&&sel&&rkey(o)===sel)r.setAttribute('aria-current','true');else r.removeAttribute('aria-current')})},
 keys:function(q){var hs=find(q);return hs?hs.map(function(h){return rkey(JSON.parse(cardText(h)))}):[]},
 alike:function(name){if(!nname(name))return[];return hits(function(it){return[it.n].concat(it.sp?[it.sp]:[]).some(function(f){return alike(name,f)})?true:null}).map(plain)},
 soundsAlike:alike};
 if(!box||!v||!wrap)return;
-box.addEventListener('input',render);
-box.addEventListener('search',render);
+box.addEventListener('input',function(){render()});
+box.addEventListener('search',function(){render()});
 /* Esc empties the box and puts the card back; with nothing in it, leaves the box. Down and Enter reach the first match. */
 box.addEventListener('keydown',function(e){if(e.key==='Escape'){if(box.value){e.preventDefault();e.stopPropagation();box.value='';render()}else box.blur();return}
 if(e.key!=='ArrowDown'&&e.key!=='Enter')return;var a=list.querySelector('.sres .t>a');if(!a)return;e.preventDefault();if(e.key==='Enter')a.click();else a.focus()});
@@ -2879,7 +2879,7 @@ function kept(){try{return localStorage.getItem('garrick-graph-place')}catch(e){
 var placed=kept()||window.GarrickShared.place||'';
 if(window.GarrickExplore)lead(placed||'Work');
 window.GarrickSharedSet=function(s,what){window.GarrickShared=s;what=what||[];
-if(what.indexOf('find')>=0&&window.GarrickFind&&window.GarrickFind.show)window.GarrickFind.show(s.find.q,s.find.sel);
+if(what.indexOf('find')>=0&&s.find&&s.find.from!=='page'&&window.GarrickFind&&window.GarrickFind.show)window.GarrickFind.show(s.find.q,s.find.sel);
 if(what.indexOf('place')>=0&&window.GarrickExplore&&s.place&&s.place!==placed){placed=s.place;
 try{localStorage.setItem('garrick-graph-place',s.place)}catch(e){}lead(s.place);if(window.GarrickWaitingZone)window.GarrickWaitingZone(s.place)}};
 })();
@@ -8409,6 +8409,9 @@ window.GarrickSay=say;
 document.addEventListener('click',function(e){if(!host||e.defaultPrevented||e.button!==0)return;
 var a=e.target.closest&&e.target.closest('a[href]');if(!a||!/^file:/i.test(a.getAttribute('href')||''))return;e.preventDefault();
 host.postMessage({open:a.href,place:a.dataset.place||undefined})},true);
+/* A new session in Claude or Codex: the page's own request, which builds a link and writes nothing; any other button's request is the page's, not this view's */
+document.addEventListener('click',function(e){if(!host)return;var b=e.target.closest&&e.target.closest('button[data-act]');if(!b)return;var r;try{r=JSON.parse(b.dataset.act)}catch(x){return}
+if(!r||r.verb!=='session-url')return;e.preventDefault();host.postMessage({act:r});say(b.dataset.say||'')},true);
 /* the ways to open a note's folder, and the phrase to copy: the buttons the card draws, sent as the page sends them */
 document.addEventListener('click',function(e){if(!host)return;var c=e.target.closest&&e.target.closest('button[data-launch]');
 if(c){var m={launch:c.dataset.launch,folder:c.dataset.folder,phrase:c.dataset.phrase||''};if(m.launch==='cmux'){m.cmux=m.folder;m.copy=m.phrase}host.postMessage(m);say(c.dataset.say);return}
@@ -8419,6 +8422,8 @@ window.GarrickSharedSet=function(s,what){window.GarrickShared=s;what=what||[];if
 if(what.indexOf('place')>=0&&window.GarrickGraph&&window.GarrickGraph.set)window.GarrickGraph.set(s.place)};
 /* the app asks the page whether it can be replaced: not while a note is open in the preview */
 window.GarrickExploreBusy=function(){return!!(window.GarrickNote&&window.GarrickNote.shown())};
+/* the app holds a newer page while a note is open: it is told when the note closes, to take it then */
+var wasBusy=false;setInterval(function(){var b=window.GarrickExploreBusy();if(wasBusy&&!b&&host)host.postMessage({explore:{idle:true}});wasBusy=b},700);
 adopt();if(host)host.postMessage({explore:{ready:true}});
 })();
 """
@@ -9392,7 +9397,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     published = publish_page(out, page, generation)   # a build that finishes after a newer one leaves the newer page in place
     # Explore's own page beside it, for an app that draws Explore in a view of its own; with no graph, none is left from an earlier build.
     explore = out.with_name("explore.html")
-    if published:
+    if published and out.name == "status.html":      # only beside the page the app loads: another --out may hold a file of that name that is not ours
         try:
             if EXPLORE_BUILT.get("page"):
                 write_page(explore, EXPLORE_BUILT["page"])

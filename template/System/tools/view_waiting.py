@@ -73,10 +73,17 @@ def waited(since: str, now: dt.datetime) -> str:
         t = dt.datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
     except (TypeError, ValueError):
         return ""
-    s = max(0, (now.astimezone(dt.timezone.utc) - t).total_seconds()) if now.tzinfo else \
-        max(0, (dt.datetime.now(dt.timezone.utc) - t).total_seconds())
+    s = max(0, (now.astimezone(dt.timezone.utc) - t).total_seconds())      # the clock given; one without a zone is local time
     return "less than a minute" if s < 60 else "%d min" % (s // 60) if s < 3600 else "%d h" % round(s / 3600) if s < 86400 * 2 \
         else "%d days" % round(s / 86400)
+
+
+TEXT_FIELDS = ("folder", "thread", "where", "since", "agent", "waiting_for", "state")
+
+
+def sound(r: dict) -> bool:
+    """A row whose text fields are text, or absent: any other row is dropped and the rest of the document is built."""
+    return all(r.get(k) is None or isinstance(r.get(k), str) for k in TEXT_FIELDS)
 
 
 def row(r: dict, now: dt.datetime) -> dict:
@@ -94,7 +101,7 @@ def row(r: dict, now: dt.datetime) -> dict:
 def document(rows: Optional[List[dict]], now: Optional[dt.datetime] = None, inbox: Optional[dict] = None) -> dict:
     """WAITING from the sessions given and the inbox document. Reads nothing; writes nothing. See the module's text."""
     now = now or dt.datetime.now()
-    waiting = [r for r in (rows or []) if isinstance(r, dict) and r.get("state") == "waiting" and r.get("id") is not None]
+    waiting = [r for r in (rows or []) if isinstance(r, dict) and r.get("state") == "waiting" and r.get("id") is not None and sound(r)]
     waiting.sort(key=lambda r: (r.get("since") or "", str(r["id"])))
     needs = []
     if inbox and inbox.get("count"):

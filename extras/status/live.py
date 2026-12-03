@@ -34,10 +34,10 @@ Every message has a string `type`.
    before `hello` gets the fatal error `no-hello`. A second `hello` gets the error `bad-hello` and is ignored.
 2. `inputs`: the facts only the app knows. Each is an argument to a reader; the helper never reads them from the Mac.
    `{"type":"inputs","sessions":{"/abs/folder":"idle"|"working"},"launchers":["finder","cmux"],"why":{"claude":"Not installed on this computer"},"waiting":[{...}],"drive":false,"warning":{"on":false,"why":[]}}`.
-   `sessions` is the waiting sessions from the app's once-a-minute watch, as `{resolved folder: state}`, or `null` for no
+   `sessions` is the open sessions as the app finds them (the cmux extra's tabs, once a minute), as `{resolved folder: state}`, or `null` for no
    cmux extra. `launchers` is the keys of the apps that will work on this Mac, in the order the page offers them. `drive` says
    the desk can act here. `why` is the reason each launcher that will not work gives (0.90.0), as `{key: reason}`; `waiting` is the
-   rows the app's once-a-minute watch calls waiting (0.90.0), each an object with an `id`, at most 200. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
+   rows the app's once-a-minute watch calls waiting (0.90.0), each an object with an `id`, at most 200. `draws` (0.90.0) names the documents the app draws; one not named is not built, and none is built until it is named (absent: every one). `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
    uses it only when it cannot judge for itself.
    A field that is present replaces the value the helper holds; a field that is absent keeps it. Before the first `inputs`
    the helper holds `sessions` null, `launchers` empty, `drive` false and `warning` null. A field of the wrong shape is
@@ -311,6 +311,7 @@ class Inputs:
         self.waiting: List[dict] = []
         self.drive = False
         self.warning: Optional[dict] = None
+        self.draws: Optional[List[str]] = None      # the documents the app draws (0.90.0); None: every one. A document not drawn is not built.
 
     def update(self, message: dict) -> List[str]:
         """Apply the fields of an `inputs` message; the names of the fields that were refused."""
@@ -344,6 +345,12 @@ class Inputs:
                 self.drive = message["drive"]
             else:
                 bad.append("drive")
+        if "draws" in message:
+            v = message["draws"]
+            if isinstance(v, list) and all(isinstance(x, str) and x in DOCUMENTS for x in v):
+                self.draws = list(v)
+            else:
+                bad.append("draws")
         if "warning" in message:
             w = message["warning"]
             if w is None or (isinstance(w, dict) and isinstance(w.get("on"), bool) and isinstance(w.get("why"), list)
@@ -820,6 +827,8 @@ class Helper:
                     self.mark(["launchers"])
                 if "waiting" in fields:
                     self.mark(["waiting"])
+                if "draws" in fields:
+                    self.mark(self.inputs.draws or [], force=True)
         elif kind == "wake":
             self.mark(DOCUMENTS, force=True)
         elif kind == "reread":
@@ -831,7 +840,8 @@ class Helper:
             self.error("unknown-message", "The helper does not know that message.")
 
     def build_pass(self) -> None:
-        names, forced = [n for n in DOCUMENTS if n in self.dirty], set(self.forced)
+        drawn = self.inputs.draws
+        names, forced = [n for n in DOCUMENTS if n in self.dirty and (drawn is None or n in drawn)], set(self.forced)
         self.dirty.clear()
         self.forced.clear()
         for name in names:

@@ -237,6 +237,24 @@ class TestProtocol(Case):
         self.assertEqual(("bad-input", "sessions"), (err["code"], err["field"]))
         self.assertTrue(h.doc("menu", pred=lambda b: b["launchers"]["drive"])["body"]["launchers"]["drive"])
 
+    def test_a_document_the_app_does_not_draw_is_not_built(self):
+        h = self.start()
+        h.first_docs()
+        h.send({"type": "inputs", "draws": ["menu", "work"]})
+        h.send({"type": "reread"})
+        names = set()
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            try:
+                m = h.get(0.5, lambda m: m.get("type") == "doc")
+            except AssertionError:
+                continue
+            names.add(m["name"])
+        self.assertTrue(names and names <= {"menu", "work"}, names)
+        h.send({"type": "inputs", "draws": ["nothing"]})
+        err = h.get(pred=lambda m: m["type"] == "error")
+        self.assertEqual(("bad-input", "draws"), (err["code"], err["field"]))
+
     def test_when_its_input_closes_it_exits_with_zero_and_says_nothing_more(self):
         h = self.start()
         h.first_docs()

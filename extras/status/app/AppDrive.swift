@@ -122,6 +122,15 @@ extension StatusApp {
 			// What the app's minute watch would hand over: the sessions it found, as agents_working.py's rows.
 			liveWatched(command["rows"] as? [[String: Any]] ?? [])
 			driveSay(["id": id, "ok": true])
+		case "launcherfolders":
+			// Where the apps are looked for, for the cases: fake apps in a folder of their own. Looked at again at once.
+			helper.appFolders = command["folders"] as? [String]
+			rescanLaunchers()
+			driveSay(["id": id, "ok": true])
+		case "deskstatus":
+			// What `desk.py status --json` printed, as the app reads it.
+			if let text = command["json"] as? String, let found = parseDeskSessions(Data(text.utf8), workspace: workspace) { liveOpenSessions(found) }
+			driveSay(["id": id, "ok": true])
 		case "livewake":
 			liveWake()                       // what the Mac waking does
 			driveSay(["id": id, "ok": true])

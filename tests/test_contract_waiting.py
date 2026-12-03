@@ -91,6 +91,22 @@ class TestFields(unittest.TestCase):
         self.assertEqual(["jobs", "check", "late actions", "follow-ups", "questions", "repositories", "release", "drift"], doc["left"])
 
 
+class TestBadInput(unittest.TestCase):
+    def test_a_row_with_a_field_that_is_not_text_is_dropped_and_the_rest_is_built(self):
+        now = dt.datetime(2026, 11, 22, 10)
+        rows = [{"id": 1, "state": "waiting", "folder": 7}, {"id": 2, "state": "waiting", "thread": ["x"]},
+                {"id": 3, "state": "waiting", "since": "2026-11-22T08:00:00Z"}]
+        doc = view_waiting.document(rows, now)
+        self.assertEqual(["3"], [r["id"] for r in doc["rows"]])
+        self.assertEqual(1, doc["count"])
+
+    def test_the_clock_given_is_used_with_or_without_a_zone(self):
+        row = {"id": 1, "state": "waiting", "since": "2026-11-22T08:00:00Z"}
+        local = dt.datetime(2026, 11, 22, 8, 30, tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)
+        self.assertEqual("30 min", view_waiting.document([row], local)["rows"][0]["waited"])
+        self.assertEqual("30 min", view_waiting.document([row], dt.datetime(2026, 11, 22, 8, 30, tzinfo=dt.timezone.utc))["rows"][0]["waited"])
+
+
 class TestAgreement(unittest.TestCase):
     def test_each_row_is_the_pages_row(self):
         doc = view_waiting.document(sessions(), NOW, None)

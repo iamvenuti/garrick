@@ -41,6 +41,7 @@ final class ThreadsModel: ObservableObject {
 	@Published var said = ""
 	@Published var onPage = defaults.string(forKey: "threads.page") == "1"
 	var requests: [String: WorkJSON] = [:]                // the same keys: what was sent
+	var ops: [String: String] = [:]                       // the same keys: the operation id the request went out with
 	var opened: [[String: String]] = []
 	var sent: [WorkJSON] = []                             // what Park and Wake sent, for --drive
 	var open: (([String: Any]) -> Void)?
@@ -79,30 +80,24 @@ final class ThreadsModel: ObservableObject {
 		// The next document confirms what was sent: a request still in flight keeps its row where the click put it.
 		overrides = overrides.filter { inFlight($0.key) }
 		requests = requests.filter { overrides[$0.key] != nil }
+		ops = ops.filter { overrides[$0.key] != nil }
 	}
 
 	func inFlight(_ key: String) -> Bool {
-		guard let q = requests[key] else { return false }
-		return workActions.entries.contains { e in
-			guard e["out"] == nil, let eq = e["q"] as? WorkJSON else { return false }
-			return eq["verb"] as? String == q["verb"] as? String && eq["zone"] as? String == q["zone"] as? String
-				&& eq["file"] as? String == q["file"] as? String && eq["project"] as? String == q["project"] as? String
-		}
+		guard let op = ops[key] else { return false }
+		return workActions.entries.contains { $0["op"] as? String == op && $0["out"] == nil }
 	}
 
-	// The owner of what is in flight changed: a refused request puts its rows back, and what it said is shown.
+	// The owner of what is in flight changed: a request refused under its own operation id puts its rows back, and what it said is shown.
 	func changed() {
-		for (key, q) in requests {
-			let refused = workActions.entries.contains { e in
-				guard let eq = e["q"] as? WorkJSON, let out = e["out"] as? WorkJSON, out["ok"] as? Bool == false else { return false }
-				return eq["verb"] as? String == q["verb"] as? String && eq["zone"] as? String == q["zone"] as? String
-					&& eq["file"] as? String == q["file"] as? String && eq["project"] as? String == q["project"] as? String
-			}
-			if refused {
-				overrides[key] = nil
-				requests[key] = nil
-				if let e = workActions.entries.last(where: { ($0["out"] as? WorkJSON)?["ok"] as? Bool == false }) { said = (e["out"] as? WorkJSON)?["say"] as? String ?? said; say?(said) }
-			}
+		for (key, _) in requests {
+			guard let op = ops[key], let e = workActions.entries.first(where: { $0["op"] as? String == op }),
+			      let out = e["out"] as? WorkJSON, out["ok"] as? Bool == false else { continue }
+			overrides[key] = nil
+			requests[key] = nil
+			ops[key] = nil
+			said = out["say"] as? String ?? said
+			say?(said)
 		}
 		objectWillChange.send()
 	}
@@ -170,7 +165,9 @@ final class ThreadsModel: ObservableObject {
 		overrides[k] = park
 		requests[k] = q
 		sent.append(q)
+		let before = workActions.entries.count
 		workActions.act(q, say: (park ? "Parking " : "Waking ") + words + "\u{2026}", lines: nil)
+		if workActions.entries.count > before, let op = workActions.entries.last?["op"] as? String { ops[k] = op }
 	}
 
 	func resume(_ unit: ThreadUnit) {

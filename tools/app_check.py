@@ -1211,8 +1211,11 @@ PAGE_NEEDS_LINES = r"""(function(){var c=document.getElementById('waiting-now');
 var t=function(x){return x?x.textContent.replace(/\s+/g,' ').trim():''};var out=['waiting: '+t(c.querySelector('h2'))];
 [].forEach.call(c.querySelectorAll('#wneeds .wgroup'),function(g){var rows=[].filter.call(g.querySelectorAll('.wneed'),function(r){return !r.hidden});if(!rows.length)return;
 var h=g.querySelector('.wgh');out.push('  group: '+(h&&h.firstChild?h.firstChild.textContent.trim():'')+' | '+rows.length);
-rows.forEach(function(r){out.push('    need: '+t(r.querySelector('.wname'))+' | '+t(r.querySelector('.wwhat'))+' | '+t(r.querySelector('.wfor'))+' | '+[].map.call(r.querySelectorAll('.act,.alt'),t).join(', '));
-[].forEach.call(r.querySelectorAll('.wlate .trow'),function(x){var k=x.cloneNode(true);[].forEach.call(k.querySelectorAll('.act,.alt,button'),function(y){y.remove()});out.push('      line: '+t(k))})})});
+var PART='.wlate .trow,.wfu,.wnote';
+var labels=function(r,p){return [].filter.call(r.querySelectorAll('.act,.alt'),function(e){if(e.closest('.webonly')||e.closest('[hidden]'))return false;var o=e.closest(PART);return p?o===p:!o}).map(t).join(', ')};
+var bare=function(x){var k=x.cloneNode(true);[].forEach.call(k.querySelectorAll('.act,.alt,button'),function(y){y.remove()});return t(k)};
+rows.forEach(function(r){out.push('    need: '+t(r.querySelector('.wname'))+' | '+t(r.querySelector('.wwhat'))+' | '+t(r.querySelector('.wfor'))+' | '+labels(r,null));
+[].forEach.call(r.querySelectorAll(PART),function(p){out.push('      '+(p.classList.contains('wfu')?'followup':p.classList.contains('wnote')?'note':'line')+': '+bare(p)+' | '+labels(r,p))})})});
 [].forEach.call(c.querySelectorAll('#wrows .wrow'),function(r){var go=r.querySelector('[data-wgo]');out.push('  session: '+t(r.querySelector('.wname'))+' | '+t(r.querySelector('.wwhat'))+' | '+(go?t(go):t(r.querySelector('.wwhere'))))});
 return JSON.stringify(out)})()"""
 
@@ -1286,6 +1289,15 @@ def case_park_and_wake_in_the_apps_list_are_the_web_buttons_request(d, fx, base)
     d.ask("reply", request=sent[0], said={"ok": False, "say": "Not now."})
     d.wait(lambda: d.ask("worklist")["threadRows"][row] is False, 10, "the refused row to come back")
     assert d.ask("worklist")["said"] == "Not now."
+    d.bridge(clear=True)                                                   # the same click again: the old refusal is not this request's
+    d.ask("worklistact", do="park", row=row)
+    time.sleep(1.5)
+    assert d.ask("worklist")["threadRows"][row] is True, "an old refusal put the retried row back"
+    again = [m["act"] for m in d.bridge() if "act" in m]
+    assert len(again) == 1, again
+    d.ask("reply", request=again[0], said={"ok": False, "say": "Still not now."})
+    d.wait(lambda: d.ask("worklist")["threadRows"][row] is False, 10, "the second refusal to put the row back")
+    assert d.ask("worklist")["said"] == "Still not now."
     parked = [c["pa"] for c in cards if c["s"]]
     if parked:
         wid = next(i for i in rows if i.split("\x01")[0] == parked[0][0] and i.split("\x01")[3] == "Zones/%s/%s" % tuple(parked[0]))
@@ -1326,6 +1338,42 @@ def case_the_app_draws_waiting_on_you_now_and_the_page_hides_its_card(d, fx, bas
     assert d.js("getComputedStyle(document.getElementById('waiting-now')).display") != "none"
 
 
+WAITING_TEST_ROWS = (
+    '<section class="wgroup" data-g="todo" id="zz-test"><h3 class="wgh">To do <span class="wgn">2</span></h3>'
+    '<div class="wrow wneed" data-nz="B" hidden><span class="wico warn"></span><span class="wname">B files not committed</span><span class="wwhat">B</span>'
+    '<button class="act" type="button" data-t="B">Commit them</button></div>'
+    '<div class="wrow wneed" data-nz="A"><span class="wico warn"></span><span class="wname">A files not committed</span><span class="wwhat">A</span>'
+    '<span class="wacts"><button class="act apponly" type="button" data-t="A">Commit them</button><button class="act webonly" type="button" data-t="Aweb">Commit them</button></span>'
+    '<div class="wnote">Refused: the wall check. <button class="act" type="button" data-t="A-why">Show why</button></div>'
+    '<div class="wfu"><span class="wfut">Chase Dana</span><span class="wacts"><button class="alt" type="button" data-t="A-chase">Chase</button>'
+    '<button class="alt" type="button" data-t="A-done">Done</button></span></div></div></section>')
+
+
+def case_a_waiting_button_reaches_only_its_own_row(d, fx, base):
+    """Two zones with a need each, the zone in view changed twice: the one button the app draws presses the button of its own row, never an old one
+    in a row that is hidden. A refused commit's sentence with its button, and a follow-up row with a button for each action, are in the list as
+    the page's card has them, and a button the page hides is not offered twice."""
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+    d.ask("todoact", do="tab", tab="overview")
+    d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
+         "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.dataset.t);e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(WAITING_TEST_ROWS))
+    zone = lambda a, b: d.js("var A=document.querySelector('[data-nz=A]'),B=document.querySelector('[data-nz=B]');A.hidden=%s;B.hidden=%s;0" % (json.dumps(a), json.dumps(b)))
+    lines = lambda: d.ask("worklist", rows=True)["rows"]
+    d.wait(lambda: any("need: A files not committed" in l for l in lines()), 15, "zone A's row")
+    zone(True, False)
+    d.wait(lambda: any("need: B files" in l for l in lines()) and not any("need: A files" in l for l in lines()), 15, "zone B's row only")
+    zone(False, True)
+    d.wait(lambda: any("need: A files" in l for l in lines()) and not any("need: B files" in l for l in lines()), 15, "zone A's row only")
+    d.wait(lambda: lines() == page_rows_of_work(d), 15, "the app's lines to be the page's card")
+    text = "\n".join(lines())
+    assert "      note: Refused: the wall check. | Show why" in text, text
+    assert "      followup: Chase Dana | Chase, Done" in text, text
+    assert "need: A files not committed | A |  | Commit them\n" in text + "\n", text           # one Commit them: the page's webonly copy is not offered
+    d.ask("needsact", row="A files", label="Commit them")
+    d.wait(lambda: json.loads(d.js("JSON.stringify(window.__nat)")) != [], 10, "the page's own button to be pressed")
+    assert json.loads(d.js("JSON.stringify(window.__nat)")) == ["A"], d.js("JSON.stringify(window.__nat)")
+
+
 def case_a_launcher_change_reaches_the_apps_lists(d, fx, base):
     """What the page says about the launchers (which are on, the default way) reaches the app's lists; a change in the page's storage changes what
     the list offers, and a cmux session needs no note. The list's own words come from the app's shared state."""
@@ -1341,6 +1389,31 @@ def case_a_launcher_change_reaches_the_apps_lists(d, fx, base):
     on = json.dumps({name: True for name in before})
     d.js("localStorage.setItem('garrick-launchers',JSON.stringify(%s));document.dispatchEvent(new Event('change',{bubbles:true}));0" % on)
     d.wait(lambda: d.ask("worklist")["launchers"] == before, 10, "the launchers that are on again to come back (was %s, now %s)" % (before, d.ask("worklist")["launchers"]))
+    # An app installed and one removed (fake apps in a folder of their own, not the on/off choice): no note changed, no page build.
+    apps = Path(tempfile.mkdtemp(prefix="garrick-apps-"))
+    built = lambda: d.js("document.body.dataset.built")
+    page = built()
+    try:
+        d.ask("launcherfolders", folders=[str(apps)])
+        d.wait(lambda: d.ask("worklist")["launchers"] == ["finder"], 15, "only Finder to be left with no app installed (now %s)" % d.ask("worklist")["launchers"])
+        for name, bundle, scheme in (("cmux", "com.cmuxterm.app", None), ("Claude", "com.anthropic.claudefordesktop", "claude")):
+            info = apps / (name + ".app") / "Contents"
+            info.mkdir(parents=True)
+            plist = {"CFBundleIdentifier": bundle}
+            if scheme:
+                plist["CFBundleURLTypes"] = [{"CFBundleURLSchemes": [scheme]}]
+            with (info / "Info.plist").open("wb") as f:
+                plistlib.dump(plist, f)
+        d.ask("launcherfolders", folders=[str(apps)])
+        d.wait(lambda: d.ask("worklist")["launchers"] == ["finder", "cmux", "claude"], 15, "the installed apps to reach the list (now %s)" % d.ask("worklist")["launchers"])
+        shutil.rmtree(apps / "cmux.app")
+        d.ask("launcherfolders", folders=[str(apps)])
+        d.wait(lambda: d.ask("worklist")["launchers"] == ["finder", "claude"], 15, "the removed app to leave the list (now %s)" % d.ask("worklist")["launchers"])
+        time.sleep(2)
+        assert built() == page, "a page build was asked for"
+    finally:
+        d.ask("launcherfolders", folders=None)
+        shutil.rmtree(apps, ignore_errors=True)
 
 
 def case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed(d, fx, base):
@@ -1365,11 +1438,22 @@ def case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed(d, fx, base)
     assert not marked(), "a mark before any session"
     notes = lambda: sorted((str(f), f.stat().st_mtime_ns) for f in (fx.ws / "Zones").rglob("*.md"))
     before_notes = notes()
+    built = lambda: d.js("document.body.dataset.built")
+    page = built()
     d.ask("livewatch", rows=[{"id": "s1", "folder": folder, "state": "waiting", "where": "cmux"}])
     d.wait(lambda: marked(), 10, "a thread row to show the session open under its folder")
     assert notes() == before_notes, "a note or a Todo list was written"
     d.ask("livewatch", rows=[])
     d.wait(lambda: not marked(), 10, "the mark to go with the session")
+    # A session that opens and closes with nothing waiting: the desk's own list (a fake one), no note changed, no page build.
+    d.ask("deskstatus", json=json.dumps([{"session_id": "x1", "agent": "claude", "tab": "t", "state": "working", "folder": folder, "note": None}]))
+    d.wait(lambda: marked(), 10, "a mark for a session that waits for nothing")
+    assert d.ask("worklist")["marks"] and "working" in d.ask("worklist")["marks"].values(), d.ask("worklist")["marks"]
+    d.ask("deskstatus", json="[]")
+    d.wait(lambda: not marked(), 10, "the mark to go when the session closes")
+    time.sleep(2)
+    assert notes() == before_notes, "a note or a Todo list was written"
+    assert built() == page, "a page build was asked for"
 
 
 def case_the_app_draws_the_tab_row_and_the_todo_tab(d, fx, base):
@@ -1965,6 +2049,7 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a cmux session reaches the apps lists with no note changed", case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed),
          ("the app draws your work and the page hides its card", case_the_app_draws_your_work_and_the_page_hides_its_card),
          ("the app draws waiting on you now and the page hides its card", case_the_app_draws_waiting_on_you_now_and_the_page_hides_its_card),
+         ("a waiting button reaches only its own row", case_a_waiting_button_reaches_only_its_own_row),
          ("a launcher change reaches the apps lists", case_a_launcher_change_reaches_the_apps_lists),
          ("the app draws the tab row and the todo tab", case_the_app_draws_the_tab_row_and_the_todo_tab),
          ("an older app gets the pages todo tab and row", case_an_older_app_gets_the_pages_todo_tab_and_row),

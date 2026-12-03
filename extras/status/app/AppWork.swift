@@ -246,11 +246,12 @@ final class NativeWork {
 		work.ways = { [weak self, weak app] request in (self?.shared.launchers.isEmpty == true && self?.shared.noteOffered == false) ? [] : app?.openWays(request) ?? [] }
 		threads.ways = work.ways
 		threads.onSwitch = { [weak self] in self?.tell(); self?.layout() }
-		needs.read = { [weak app] done in
-			app?.web?.evaluateJavaScript(NeedsModel.extract) { result, _ in done(result as? String ?? "") }
+		needs.read = { [weak app] script, done in
+			app?.web?.evaluateJavaScript(script) { result, _ in done(result as? String ?? "") }
 		}
-		needs.press = { [weak self] n in
-			self?.app?.web?.evaluateJavaScript("var e=document.querySelector('[data-nat=\"\(n)\"]');e&&e.click()")
+		needs.press = { [weak self] token in
+			guard token.range(of: "^[0-9]+-[0-9]+$", options: .regularExpression) != nil else { return }
+			self?.app?.web?.evaluateJavaScript("var e=document.querySelector('[data-nat=\"\(token)\"]');e&&!e.closest('[hidden]')&&e.click()")
 			for after in [1.0, 4.0] { DispatchQueue.main.asyncAfter(deadline: .now() + after) { self?.refreshNeeds() } }
 		}
 		needs.go = { [weak app] id in app?.goToWaiting(id) }
@@ -259,7 +260,8 @@ final class NativeWork {
 	// Read the page's card again: when a document arrives, a minute passes, the page is built anew or a button was pressed.
 	func refreshNeeds() {
 		guard enabled else { return }
-		needs.read { [weak self] json in
+		needs.reads += 1
+		needs.read(NeedsModel.extract(needs.reads)) { [weak self] json in
 			guard let self else { return }
 			let before = self.needsDrawn
 			self.needs.apply(json)

@@ -9,9 +9,17 @@ import SwiftUI
 import WebKit
 
 struct NeedButton: Identifiable {
-	let id: Int
+	let id: String          // "<read>-<n>": a number from an older read answers to nothing
 	let label: String
 	let alt: Bool
+}
+
+// One part of a row that is not its first line: a late action, a follow-up, a note (Committing, a refusal, Undo, a draft), each with its own buttons.
+struct NeedPart: Identifiable {
+	let id: Int
+	let kind: String
+	let text: String
+	let buttons: [NeedButton]
 }
 
 struct NeedRow: Identifiable {
@@ -20,7 +28,7 @@ struct NeedRow: Identifiable {
 	let zone: String
 	let late: String
 	let level: String
-	let lines: [String]
+	let parts: [NeedPart]
 	let buttons: [NeedButton]
 	let session: String?       // a waiting session's id; nil for what the page knows from its records
 	let place: String          // where a session that cannot be brought forward is
@@ -38,27 +46,42 @@ final class NeedsModel: ObservableObject {
 	@Published var groups: [NeedGroup] = []
 	@Published var sessions: [NeedRow] = []
 	var loaded = false
+	var reads = 0
 	var sent: [String] = []
-	var read: (@escaping (String) -> Void) -> Void = { _ in }
-	var press: (Int) -> Void = { _ in }
+	var read: (String, @escaping (String) -> Void) -> Void = { _, _ in }
+	var press: (String) -> Void = { _ in }
 	var go: (String) -> Void = { _ in }
 
-	// The page's card as JSON: each button of a row is given a number the page's own button answers to.
-	static let extract = """
-	(function(){var c=document.getElementById('waiting-now');if(!c)return '';var n=0;var t=function(x){return x?x.textContent.replace(/\\s+/g,' ').trim():''};
-	var out={lead:t(c.querySelector('h2')),calm:c.classList.contains('calm'),groups:[],sessions:[]};
-	function btns(r){var b=[];[].forEach.call(r.querySelectorAll('.act,.alt'),function(e){n++;e.setAttribute('data-nat',n);b.push({t:n,label:t(e),alt:e.classList.contains('alt')})});return b}
-	[].forEach.call(c.querySelectorAll('#wneeds .wgroup'),function(g){var rows=[];[].forEach.call(g.querySelectorAll('.wneed'),function(r){if(r.hidden)return;
-	var ico=r.querySelector('.wico');rows.push({text:t(r.querySelector('.wname')),zone:t(r.querySelector('.wwhat')),late:t(r.querySelector('.wfor')),level:ico?ico.className.replace('wico','').trim():'',
-	lines:[].map.call(r.querySelectorAll('.wlate .trow'),function(x){var k=x.cloneNode(true);[].forEach.call(k.querySelectorAll('.act,.alt,button'),function(y){y.remove()});return t(k)}),buttons:btns(r)})});
-	var h=g.querySelector('.wgh');out.groups.push({g:g.dataset.g||'',name:h&&h.firstChild?h.firstChild.textContent.trim():'',rows:rows})});
-	[].forEach.call(c.querySelectorAll('#wrows .wrow'),function(r){var go=r.querySelector('[data-wgo]');out.sessions.push({id:r.dataset.id||'',text:t(r.querySelector('.wname')),what:t(r.querySelector('.wwhat')),
-	place:t(r.querySelector('.wwhere')),go:go?go.getAttribute('data-wgo'):''})});
-	return JSON.stringify(out)})()
-	"""
+	// The page's card as JSON. Every old number is taken off first, and each button of a row in view gets "<read>-<n>", so a click can reach
+	// only a button this read numbered. A row that is hidden (another zone) has no number and is not drawn.
+	static func extract(_ read: Int) -> String {
+		"""
+		(function(){var c=document.getElementById('waiting-now');if(!c)return '';var n=0,R='\(read)-';var t=function(x){return x?x.textContent.replace(/\\s+/g,' ').trim():''};
+		[].forEach.call(c.querySelectorAll('[data-nat]'),function(e){e.removeAttribute('data-nat')});
+		var out={lead:t(c.querySelector('h2')),calm:c.classList.contains('calm'),groups:[],sessions:[]};
+		var PART='.wlate .trow,.wfu,.wnote';
+		function btns(root,r){var b=[];[].forEach.call(r.querySelectorAll('.act,.alt'),function(e){if(e.closest('.webonly')||e.closest('[hidden]'))return;
+		var own=e.closest(PART);if(root===r?own:own!==root)return;
+		n++;e.setAttribute('data-nat',R+n);b.push({t:R+n,label:t(e),alt:e.classList.contains('alt')})});return b}
+		function bare(x){var k=x.cloneNode(true);[].forEach.call(k.querySelectorAll('.act,.alt,button'),function(y){y.remove()});return t(k)}
+		[].forEach.call(c.querySelectorAll('#wneeds .wgroup'),function(g){var rows=[];[].forEach.call(g.querySelectorAll('.wneed'),function(r){if(r.hidden)return;
+		var ico=r.querySelector('.wico'),main=btns(r,r),parts=[];
+		[].forEach.call(r.querySelectorAll(PART),function(p){var k=p.classList.contains('wfu')?'followup':p.classList.contains('wnote')?'note':'line';parts.push({kind:k,text:bare(p),buttons:btns(p,r)})});
+		rows.push({text:t(r.querySelector('.wname')),zone:t(r.querySelector('.wwhat')),late:t(r.querySelector('.wfor')),level:ico?ico.className.replace('wico','').trim():'',parts:parts,buttons:main})});
+		var h=g.querySelector('.wgh');out.groups.push({g:g.dataset.g||'',name:h&&h.firstChild?h.firstChild.textContent.trim():'',rows:rows})});
+		[].forEach.call(c.querySelectorAll('#wrows .wrow'),function(r){var go=r.querySelector('[data-wgo]');out.sessions.push({id:r.dataset.id||'',text:t(r.querySelector('.wname')),what:t(r.querySelector('.wwhat')),
+		place:t(r.querySelector('.wwhere')),go:go?go.getAttribute('data-wgo'):''})});
+		return JSON.stringify(out)})()
+		"""
+	}
 
 	func refresh() {
-		read { [weak self] json in self?.apply(json) }
+		reads += 1
+		read(NeedsModel.extract(reads)) { [weak self] json in self?.apply(json) }
+	}
+
+	func buttons(_ list: [[String: Any]]) -> [NeedButton] {
+		list.map { NeedButton(id: $0["t"] as? String ?? "", label: $0["label"] as? String ?? "", alt: $0["alt"] as? Bool ?? false) }
 	}
 
 	func apply(_ json: String) {
@@ -68,15 +91,17 @@ final class NeedsModel: ObservableObject {
 		groups = (d["groups"] as? [[String: Any]] ?? []).map { g in
 			NeedGroup(id: g["g"] as? String ?? "", name: g["name"] as? String ?? "", rows: (g["rows"] as? [[String: Any]] ?? []).enumerated().map { i, r in
 				NeedRow(id: "\(g["g"] as? String ?? "")\(i)", text: r["text"] as? String ?? "", zone: r["zone"] as? String ?? "", late: r["late"] as? String ?? "",
-				        level: r["level"] as? String ?? "", lines: r["lines"] as? [String] ?? [],
-				        buttons: (r["buttons"] as? [[String: Any]] ?? []).map { NeedButton(id: $0["t"] as? Int ?? 0, label: $0["label"] as? String ?? "", alt: $0["alt"] as? Bool ?? false) },
-				        session: nil, place: "")
+				        level: r["level"] as? String ?? "",
+				        parts: (r["parts"] as? [[String: Any]] ?? []).enumerated().map { j, p in
+					        NeedPart(id: j, kind: p["kind"] as? String ?? "line", text: p["text"] as? String ?? "", buttons: buttons(p["buttons"] as? [[String: Any]] ?? []))
+				        },
+				        buttons: buttons(r["buttons"] as? [[String: Any]] ?? []), session: nil, place: "")
 			})
 		}.filter { !$0.rows.isEmpty }
 		sessions = (d["sessions"] as? [[String: Any]] ?? []).map { s in
 			let go = s["go"] as? String ?? ""
 			return NeedRow(id: "s" + (s["id"] as? String ?? ""), text: s["text"] as? String ?? "", zone: s["what"] as? String ?? "", late: "", level: "",
-			               lines: [], buttons: go.isEmpty ? [] : [NeedButton(id: 0, label: "Go to it", alt: false)], session: go.isEmpty ? nil : go, place: s["place"] as? String ?? "")
+			               parts: [], buttons: go.isEmpty ? [] : [NeedButton(id: "go", label: "Go to it", alt: false)], session: go.isEmpty ? nil : go, place: s["place"] as? String ?? "")
 		}
 		loaded = true
 	}
@@ -94,7 +119,7 @@ final class NeedsModel: ObservableObject {
 			out.append("  group: \(g.name) | \(g.rows.count)")
 			for r in g.rows {
 				out.append("    need: \(r.text) | \(r.zone) | \(r.late) | " + r.buttons.map { $0.label }.joined(separator: ", "))
-				for l in r.lines { out.append("      line: " + l) }
+				for p in r.parts { out.append("      \(p.kind): \(p.text) | " + p.buttons.map { $0.label }.joined(separator: ", ")) }
 			}
 		}
 		for s in sessions { out.append("  session: \(s.text) | \(s.zone) | " + (s.buttons.first?.label ?? s.place)) }
@@ -134,7 +159,13 @@ struct NeedRowView: View {
 				}
 				if row.session != nil || row.buttons.isEmpty, !row.place.isEmpty { Text(row.place).font(.caption).foregroundColor(.secondary) }
 			}
-			ForEach(Array(row.lines.enumerated()), id: \.offset) { _, l in Text(l).font(.caption).foregroundColor(.secondary).padding(.leading, 16) }
+			ForEach(row.parts) { p in
+				HStack(spacing: 8) {
+					Text(p.text).font(.caption).foregroundColor(p.kind == "note" ? .primary : .secondary)
+					Spacer()
+					ForEach(p.buttons) { b in Button(b.label) { m.tap(row, b) }.buttonStyle(.link).controlSize(.small) }
+				}.padding(.leading, 16)
+			}
 		}.padding(.vertical, 5)
 	}
 }

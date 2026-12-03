@@ -84,6 +84,11 @@ class TestFields(Case):
         empty = view_sessions.document(self.root, {}, False)
         self.assertEqual((True, [], {}), (empty["cmux"], empty["open"], empty["rows"]))
 
+    def test_a_session_outside_the_workspace_is_not_in_open(self):
+        found = {str(self.root / "Zones/Work/Cedar"): "idle", "/nowhere/else": "working"}
+        doc = view_sessions.document(self.root, found, False)
+        self.assertEqual([[str((self.root / "Zones/Work/Cedar").resolve()), "idle"]], doc["open"])
+
     def test_a_state_that_is_neither_idle_nor_working_is_dropped_as_the_page_dropped_it(self):
         found = {str(self.root / "a"): "sleeping", str(self.root / "b"): "idle"}
         self.assertEqual({str((self.root / "b").resolve()): "idle"}, view_sessions.normalise(found))

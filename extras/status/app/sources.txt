@@ -26,6 +26,7 @@ AppPanel.swift
 AppPreferences.swift
 AppTodo.swift
 AppWork.swift
+AppScan.swift
 AppNeeds.swift
 AppThreads.swift
 OverviewShared.swift

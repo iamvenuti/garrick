@@ -18,6 +18,8 @@ extension StatusApp {
 	}
 
 	func waitingTick() {
+		rescanLaunchers()
+		rescanSessions()
 		guard !waitingRunning, FileManager.default.fileExists(atPath: agentsCheck.path) else { return }
 		waitingRunning = true
 		let p = Process()

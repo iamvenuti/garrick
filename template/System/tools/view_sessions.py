@@ -90,6 +90,12 @@ def place(piece: dict) -> str:
     return "/".join(x for x in (piece["zone"], piece["project"], "" if piece["note"] == piece["hub"] else piece["thread"]) if x)
 
 
+def _under(root: Path, folder: str) -> bool:
+    """Whether a session's folder is the workspace's own or inside it: the document names no folder outside the workspace."""
+    base = os.path.realpath(str(root))
+    return folder == base or folder.startswith(base + os.sep)
+
+
 def document(root, open_: Optional[Dict[str, str]] = None, desk: bool = False, model: Optional[dict] = None) -> dict:
     """SESSIONS for the workspace at `root`. Reads the notes through the view model; never writes. See the module's text."""
     root = Path(root)
@@ -111,4 +117,4 @@ def document(root, open_: Optional[Dict[str, str]] = None, desk: bool = False, m
                         at = place(p) if folder == note.parent else "/".join((p["zone"], p["project"]))
                         rows[at] = "working" if "working" in (state, rows.get(at)) else "idle"
     return {"api": API, "cmux": sessions is not None, "desk": bool(desk),
-            "open": [[k, v] for k, v in sorted((sessions or {}).items())], "rows": dict(sorted(rows.items()))}
+            "open": [[k, v] for k, v in sorted((sessions or {}).items()) if _under(root, k)], "rows": dict(sorted(rows.items()))}

@@ -129,7 +129,7 @@ extension StatusApp {
 			driveSay(["id": id, "ok": true])
 		case "deskstatus":
 			// What `desk.py status --json` printed, as the app reads it.
-			if let text = command["json"] as? String, let found = parseDeskSessions(Data(text.utf8), workspace: workspace) { liveOpenSessions(found) }
+			if let text = command["json"] as? String { deskRead(Data(text.utf8)) }
 			driveSay(["id": id, "ok": true])
 		case "livewake":
 			liveWake()                       // what the Mac waking does

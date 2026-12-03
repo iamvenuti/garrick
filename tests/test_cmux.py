@@ -999,6 +999,14 @@ class DeskVerbTest(CmuxCase):
         self.assertFalse(any(c["password"] for c in self.calls()), "the password reached a call")
         self.assertNotIn("fixture-secret", out + err + json.dumps(self.calls()))
 
+    def test_a_session_with_no_folder_prints_an_empty_folder_and_the_workspace_itself_prints_a_dot(self):
+        nowhere = self.session("a", self.pricing, claude_rows())
+        nowhere["cwd"] = ""
+        self.state({"sessions": [nowhere, self.session("b", self.ws, claude_rows())]})
+        code, out, err = self.run_desk("status", "--json", "--records")
+        self.assertEqual(0, code, err)
+        self.assertEqual({"a": "", "b": "."}, {r["session_id"]: r["folder"] for r in json.loads(out)})
+
     def test_the_arguments_the_app_gives_desk_are_the_records_read(self):
         swift = (REPO / "extras" / "status" / "app" / "AppScan.swift").read_text(encoding="utf-8")
         found = re.search(r'p\.arguments = \[deskScript\.path, "--workspace", workspace\.path, ((?:"[^"]+"(?:, )?)+)\]', swift)

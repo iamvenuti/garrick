@@ -749,7 +749,7 @@ def cmd_status(desk: Desk, a) -> None:
     sessions.sort(key=lambda x: (x.get("workspace_name") or "", tab_label(x)))
     if a.json:
         print(json.dumps([{"session_id": s["session_id"], "agent": s["agent"], "workspace": s.get("workspace_name"),
-                           "tab": tab_label(s), "state": state_of(s), "folder": desk.rel(s["cwd"] or ""),
+                           "tab": tab_label(s), "state": state_of(s), "folder": desk.rel(s["cwd"]) if s["cwd"] else "",
                            "note": thread_note(desk, s)} for s in sessions], indent=1))
         return
     rows = [[s.get("workspace_name") or "-", tab_label(s)[:34], s["agent"], state_of(s), desk.rel(s["cwd"] or "")[:44]]

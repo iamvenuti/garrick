@@ -1511,6 +1511,14 @@ def case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed(d, fx, base)
     assert d.ask("worklist")["marks"] and "working" in d.ask("worklist")["marks"].values(), d.ask("worklist")["marks"]
     d.ask("deskstatus", json="[]")
     d.wait(lambda: not marked(), 10, "the mark to go when the session closes")
+    # A tab with no prompt yet is idle (the page's reading), a tab with no folder has no row, and the workspace itself is a folder.
+    d.ask("deskstatus", json=json.dumps([{"session_id": "x2", "agent": "claude", "tab": "t", "state": "empty", "folder": folder, "note": None},
+                                         {"session_id": "x3", "agent": "claude", "tab": "t", "state": "working", "folder": "", "note": None}]))
+    d.wait(lambda: marked(), 10, "a mark for a tab with no prompt yet")
+    assert set(d.ask("worklist")["marks"].values()) <= {"", "idle"}, "an empty tab, or a tab with no folder, read as working: %r" % d.ask("worklist")["marks"]
+    # A read that gives nothing usable gives the page's own answer back, not the last one for good.
+    d.ask("deskstatus", json="")
+    d.wait(lambda: not marked(), 10, "the mark to go when the desk's read gave nothing")
     time.sleep(2)
     assert notes() == before_notes, "a note or a Todo list was written"
     assert built() == page, "a page build was asked for"

@@ -17,16 +17,24 @@ extension StatusApp {
 	// A cold start, which takes seconds, and every failure keep the notification.
 	// `detail` is the tool's own text behind a plain sentence (#511): the window's toast keeps it as its title, and the
 	// notification line carries the sentence alone.
-	func toast(_ text: String, alsoNotify: Bool = true, detail: String = "") {
-		let quoted = (try? String(data: JSONSerialization.data(withJSONObject: [text, detail]), encoding: .utf8)) ?? "[\"\",\"\"]"
-		web.evaluateJavaScript("""
-			(function(a){var t=document.getElementById('toast');if(!t)return;t.textContent=a[0];t.title=a[1];t.style.opacity=1;
-			setTimeout(function(){t.style.opacity=0},4000)})(\(quoted))
-			""")
+	func toast(_ text: String, alsoNotify: Bool = true, detail: String = "", ok: Bool? = nil, verb: String = "") {
+		sharedState.say(text, detail: detail, ok: ok, verb: verb)      // the one owner of feedback (AppShared.swift): the page and Explore draw it
+		drawFeedback(text, detail)
 		// The toast lives in the window. Asked from the menu, the panel or the
 		// Ask box with the window out of sight, the answer would go unseen, so it
 		// comes as a notification too.
 		if alsoNotify, window == nil || !window.isVisible || !NSApp.isActive { notify(text) }
+	}
+
+	// The toast element of each web view the app has, from the owner's one line: the page's and Explore's say the same.
+	func drawFeedback(_ text: String, _ detail: String) {
+		let quoted = (try? String(data: JSONSerialization.data(withJSONObject: [text, detail]), encoding: .utf8)) ?? "[\"\",\"\"]"
+		let code = """
+			(function(a){var t=document.getElementById('toast');if(!t)return;t.textContent=a[0];t.title=a[1];t.style.opacity=1;
+			clearTimeout(window.GarrickToastTimer);window.GarrickToastTimer=setTimeout(function(){t.style.opacity=0},4000)})(\(quoted))
+			"""
+		web.evaluateJavaScript(code)
+		exploreView?.web.evaluateJavaScript(code)
 	}
 
 	func notify(_ text: String) {
@@ -59,6 +67,9 @@ extension StatusApp {
 		// What is in flight is the app's (AppActions.swift): the page asks it to act and to queue a tick. --check
 		// builds no page of its own, and --drive only counts what would go (unless a case says --worklive).
 		if let work = body["work"] as? [String: Any], !checking || driving { return workMessage(work) }
+		// What the page tells the owner of Find, the zone and the launch choices (AppShared.swift): never a write.
+		if let shared = body["shared"] as? [String: Any], !checking || driving { return sharedMessage(shared, from: "page") }
+		if let open = body["explore"] as? [String: Any], !checking || driving { return exploreMessage(open) }
 		// The page's tab row, and the tab it shows (AppTodo.swift): the app draws the row once it can draw Todo.
 		if body["tabs"] is [Any] { return nativeTodo?.pageTabs(body) ?? () }
 		if let name = body["tab"] as? String { return nativeTodo?.pageTab(name) ?? () }
@@ -220,10 +231,11 @@ extension StatusApp {
 		nativeTodo?.todo.replied(request, said)
 		if toasting && !reading(request) {
 			let line = bandLine(said)
-			toast(line.sentence, detail: line.detail)
+			toast(line.sentence, detail: line.detail, ok: said["ok"] as? Bool, verb: request["verb"] as? String ?? "")
 		}
 		if let both = try? JSONSerialization.data(withJSONObject: [request, said]),
 		   let text = String(data: both, encoding: .utf8) {
+			exploreView?.heard(text, request)
 			web.evaluateJavaScript("(function(a){window.GarrickWorkFlags={swallow:\(settled.swallow),hide:\(settled.hide)};window.GarrickActed&&window.GarrickActed(a[0],a[1])})(\(text))")
 		}
 	}
@@ -273,7 +285,7 @@ extension StatusApp {
 	// set at document start, before the page's own scripts run.
 	func appScript() -> WKUserScript {
 		WKUserScript(source: """
-			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;" : "")\(nativeTodo?.nativeWork.enabled == true ? "window.GarrickWorkList=true;" : "")\(nativeTodo?.nativeWork.threadsDrawn == true ? "window.GarrickThreadsList=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;
+			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;" : "")\(nativeTodo?.nativeWork.enabled == true ? "window.GarrickWorkList=true;" : "")\(nativeTodo?.nativeWork.threadsDrawn == true ? "window.GarrickThreadsList=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
 			(function(i){var r=document.documentElement;r.classList.add('appicons');
 			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(iconJSON));
 			window.addEventListener('error',function(e){try{window.webkit.messageHandlers.garrick.postMessage({pageError:{line:e.lineno||0,

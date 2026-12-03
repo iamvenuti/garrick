@@ -230,6 +230,10 @@ final class NativeWork {
 		threads.ways = work.ways
 		threads.open = work.open
 		threads.say = { [weak self] text in self?.shared.say(text) }
+		shared.watch { [weak self] in
+			self?.work.objectWillChange.send()
+			self?.threads.objectWillChange.send()
+		}
 		work.ways = { [weak self, weak app] request in (self?.shared.launchers.isEmpty == true && self?.shared.noteOffered == false) ? [] : app?.openWays(request) ?? [] }
 		threads.ways = work.ways
 		threads.onSwitch = { [weak self] in self?.tell(); self?.layout() }

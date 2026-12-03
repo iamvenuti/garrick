@@ -2875,13 +2875,13 @@ class TestThePanelSearchesEveryZone(StatusCase):
         self.assertIn("@Published var everywhere: [PanelZone] = []", s)
         listed = s[s.index("func listed() -> [PanelZone]"):s.index("// Return opens the first thread")]
         self.assertIn("guard !query.isEmpty else { return model.zones }", listed)
-        self.assertIn("model.everywhere.filter { !shown($0.rows).isEmpty }", listed)    # only zones with a match
+        self.assertIn("model.everywhere.filter { !shown($0.rows, zone: $0.name).isEmpty }", listed)    # only zones with a match
         self.assertIn("ForEach(listed()) { zone in", s)
         self.assertNotIn("ForEach(model.zones)", s)
         self.assertIn('if !query.isEmpty && listed().isEmpty {', s)
         self.assertIn('Text("Nothing matches")', s)                                    # only when no zone matches
         first = s[s.index("func first() -> (() -> Void)?"):s.index("func awake(")]
-        self.assertIn("let rows = listed().flatMap { shown($0.rows) }", first)         # Return opens a match in any zone
+        self.assertIn("let rows = zones.flatMap { shown($0.rows, zone: $0.name) }", first)         # Return opens a match in any zone
         self.assertIn("m.zones.reduce(0)", s)                                         # the height is the zone in view's
 
 

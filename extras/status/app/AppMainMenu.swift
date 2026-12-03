@@ -80,6 +80,7 @@ extension StatusApp {
 			item("Select All", #selector(NSText.selectAll(_:)), "a"),
 		])
 		sub("View", [
+			item("Explore", #selector(openExplore(_:)), "e"),      // the graph of notes, in a window of its own (AppExplore.swift)
 			item("Reload", #selector(reloadPage(_:)), "r"),
 			item("Rebuild", #selector(rebuildPage(_:)), "r", [.command, .shift]),
 			.separator(),

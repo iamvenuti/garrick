@@ -116,7 +116,7 @@ final class PanelModel: ObservableObject {
 	@Published var awakeHeld = false
 	@Published var awakeTag = 0
 	@Published var display = false
-	@Published var filter = ""
+	@Published var filter = "" { didSet { if filter != oldValue { sharedState.setQuery(filter, from: "panel") } } }   // the owner's (AppShared.swift)
 	@Published var inset = NSEdgeInsets()    // room for the curves that meet the screen's edge, and for the notch
 	@Published var typing = 0                // bumped when the hotkey opens it, to put the cursor in the filter
 	var pickAwake: (Int) -> Void = { _ in }
@@ -203,11 +203,14 @@ struct PanelView: View {
 	var query: String { model.filter.trimmingCharacters(in: .whitespaces).lowercased() }
 
 	// Filtered: a project whose name matches keeps all its threads; otherwise only the threads that match.
-	func shown(_ rows: [PanelRow]) -> [PanelRow] {
+	// The words are the owner's, as the menu's are (AppShared.swift); with nothing to say, a name that holds them.
+	func shown(_ rows: [PanelRow], zone: String = "") -> [PanelRow] {
 		guard !query.isEmpty else { return rows }
+		let owned = sharedState.answers(model.filter) && !zone.isEmpty
 		return rows.compactMap { r in
-			if r.name.lowercased().contains(query) { return r }
-			let t = r.threads.filter { $0.name.lowercased().contains(query) }
+			let own = owned ? sharedState.matches(zone: zone, project: r.name, thread: nil) : r.name.lowercased().contains(query)
+			if own { return r }
+			let t = r.threads.filter { owned ? sharedState.matches(zone: zone, project: r.name, thread: $0.name) : $0.name.lowercased().contains(query) }
 			return t.isEmpty ? nil : PanelRow(id: r.id, name: r.name, acts: r.acts, threads: t, open: r.open, live: r.live)
 		}
 	}
@@ -216,15 +219,21 @@ struct PanelView: View {
 	// zone that has a match, the zone in view first (#338).
 	func listed() -> [PanelZone] {
 		guard !query.isEmpty else { return model.zones }
-		return model.everywhere.filter { !shown($0.rows).isEmpty }
+		return model.everywhere.filter { !shown($0.rows, zone: $0.name).isEmpty }
 	}
 
 	// Return opens the first thread that matches, or the first project, in any zone; with
 	// nothing typed, or nothing matching, nothing happens: the field only finds (#310).
 	func first() -> (() -> Void)? {
 		guard !query.isEmpty else { return nil }
-		let rows = listed().flatMap { shown($0.rows) }
-		if !query.isEmpty, let t = rows.flatMap({ $0.threads }).first(where: { $0.name.lowercased().contains(query) }) { return t.open }
+		let zones = listed()
+		let rows = zones.flatMap { shown($0.rows, zone: $0.name) }
+		let owned = sharedState.answers(model.filter)
+		for z in zones {
+			for r in shown(z.rows, zone: z.name) {
+				if let t = r.threads.first(where: { owned ? sharedState.matches(zone: z.name, project: r.name, thread: $0.name) : $0.name.lowercased().contains(query) }) { return t.open }
+			}
+		}
 		if let open = rows.first?.open { return open }
 		return nil
 	}
@@ -280,7 +289,7 @@ struct PanelView: View {
 							.font(.system(size: 10, weight: .semibold))
 							.foregroundColor(.secondary)
 							.padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 2)
-						let rows = shown(zone.rows)
+						let rows = shown(zone.rows, zone: zone.name)
 						if rows.isEmpty {
 							Text(query.isEmpty ? "No live projects" : "Nothing matches")
 								.font(.system(size: 12)).foregroundColor(.secondary).padding(.horizontal, 8)
@@ -343,8 +352,9 @@ extension StatusApp {
 	// The menu's rows for the panel: the same zones, rows, actions and Keep
 	// awake, each running as its menu item does.
 	func fillPanel(_ m: PanelModel) {
-		let trouble = (menuState?["data"] as? [String: Any])?["trouble"] as? Bool == true
+		let trouble = sharedState.counts.trouble
 		m.trouble = trouble
+		if m.filter != sharedState.query { m.filter = sharedState.query }    // a Find started anywhere shows here too (AppShared.swift)
 		m.old = helper.old ? liveOld : ""
 		m.mark = icon(trouble: trouble, awake: !held.isEmpty)
 		func panelZone(_ z: [String: Any]) -> PanelZone { PanelZone(name: z["z"] as? String ?? "", rows: (z["p"] as? [[String: Any]] ?? []).map(panelRow)) }

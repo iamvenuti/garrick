@@ -1636,6 +1636,210 @@ def case_the_last_releases_app_with_this_page_keeps_the_todo_tab_usable(d, fx, b
     assert len(acts) == 1 and acts[0]["act"]["verb"] in ("todo-done", "todo-undo"), sent
 
 
+# ---- what the surfaces share (S1, AppShared.swift): Find, the counts, an action's feedback, and Explore in a view of its own -------------
+
+def shared(d):
+    return d.ask("shared")
+
+
+def explore_ready(d, seconds=60):
+    """Explore's own view, opened as View > Explore opens it, and waited for until it has said it is up."""
+    assert d.ask("exploreopen").get("ok"), "the app has no Explore view to open"
+    d.wait(lambda: d.ask("explorestate").get("ready"), seconds, "the Explore view")
+    d.wait(lambda: d.ask("explorejs", code="document.readyState==='complete'&&!!window.GarrickGraph&&!!GarrickGraph.cam").get("result") is True, seconds, "the graph to draw")
+
+
+def ejs(d, code):
+    m = d.ask("explorejs", code=code)
+    if m.get("error"):
+        raise AssertionError("the Explore view's script failed: %s" % m["error"])
+    return m.get("result")
+
+
+FIRST_NODE = ("(function(){var n=GarrickGraph.cam.notes().filter(function(x){return x.u})[0];if(!n)return null;"
+              "var p=GarrickGraph.cam.screen(n);return JSON.stringify({u:n.u,pl:n.pl||'',x:p[0],y:p[1]})})()")
+
+
+def case_explore_keeps_its_zone_its_preview_its_open_action_and_its_count_in_its_own_view(d, fx, base):
+    """S1: Explore leaves the Overview and is a view of its own that keeps its zone choice (and where it is saved), its note preview, its open
+    action (recorded, nothing opened) and its count."""
+    assert d.js("window.GarrickExplore===true") is True, "the app does not say it draws Explore"
+    d.wait(lambda: d.js("document.getElementById('graph')===null"), 20, "the Overview to leave its Explore card")
+    other_zone = fx.ws / "Zones" / "Personal" / "Garden bench" / "Garden bench.md"      # a second place to pick: a zone with a note in it
+    other_zone.parent.mkdir(parents=True, exist_ok=True)
+    other_zone.write_text("---\ntype: project\nzone: Personal\nstatus: active\n---\n# Garden bench\n\nAn invented project.\n", encoding="utf-8")
+    fx.build_page()
+    explore_ready(d)
+    # its count: the figure under the graph is what the graph draws
+    said = ejs(d, "document.getElementById('gsum').textContent")
+    m = re.match(r"^(.+) · (\d+) notes?, (\d+) links? · names only$", said or "")
+    assert m, "the count reads %r" % said
+    drawn = int(ejs(d, "GarrickGraph.cam.notes().length"))
+    assert int(m.group(2)) == drawn and drawn > 0, (said, drawn)
+    # its note preview: a note's preview button reads the note through the app and shows it
+    note = json.loads(ejs(d, """(function(){var G=JSON.parse(document.getElementById('graph-data').textContent),z=GarrickGraph.place();
+        var n=G.nodes.filter(function(x){return x.z===z&&x.m!=null&&G.pr[x.z]})[0];if(!n)return 'null';
+        return JSON.stringify({path:G.pr[n.z]+'/'+n.m+'.md',title:n.n})})()"""))
+    assert note, "no note in the zone the view shows"
+    ejs(d, """(function(p,t){var h=document.createElement('div');h.innerHTML=GarrickNote.button(p,t);var b=h.firstChild;document.body.appendChild(b);b.click()})(%s,%s);0""" % (json.dumps(note["path"]), json.dumps(note["title"])))
+    try:
+        d.wait(lambda: (ejs(d, "var b=document.querySelector('dialog.nview[open] .nv-body');b?b.textContent.length:0") or 0) > 0, 60, "the preview to show the note")
+    except AssertionError as e:
+        raise AssertionError("%s; the view says %r (path %s)" % (e, ejs(d, "var s=document.querySelector('.nv-said');s?s.textContent:'no dialog'"), note["path"]))
+    assert ejs(d, "GarrickNote.shown()") is True
+    assert d.js("window.GarrickNote?GarrickNote.shown():false") is False, "the preview opened in the Overview, not in the view"
+    ejs(d, "document.querySelector('dialog.nview [data-nv=close]').click();0")
+    # its zone choice: picked here, kept by the app, shown by the page and the menu, and still chosen after the view loads again
+    options = json.loads(ejs(d, "JSON.stringify([].map.call(document.querySelector('.gzsel').options,function(o){return o.value}))"))
+    here = ejs(d, "GarrickGraph.place()")
+    other = next(o for o in options if o != here)
+    ejs(d, "(function(s){s.value=%s;s.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('.gzsel'));0" % json.dumps(other))
+    d.wait(lambda: shared(d)["place"] == other, 10, "the app to keep the zone")
+    d.wait(lambda: d.js("localStorage.getItem('garrick-graph-place')") == other, 10, "the page to keep the zone")
+    ejs(d, "setTimeout(function(){location.reload()},50);0")
+    d.wait(lambda: ejs(d, "document.readyState==='complete'&&!!window.GarrickGraph?GarrickGraph.place():''") == other, 30, "the view to open on the zone it was left on")
+    assert ejs(d, "GarrickNote.button('Zones/x.md','x')!==''") is True, "after the view loads again the preview is not offered: %s" % ejs(d, "JSON.stringify([window.GarrickReadsNotes,window.GarrickPrefs&&GarrickPrefs.launchers(),window.GarrickShared&&GarrickShared.launch])")
+    # its open action: a double-click on a note asks the app to open that note's file, with the place the page gives it
+    node = json.loads(ejs(d, FIRST_NODE))
+    assert node, "no note with a file in the view"
+    ejs(d, """(function(x,y){var cv=document.getElementById('gcv'),r=cv.getBoundingClientRect();
+        cv.dispatchEvent(new MouseEvent('dblclick',{clientX:r.left+x,clientY:r.top+y,bubbles:true}))})(%s,%s);0""" % (node["x"], node["y"]))
+    d.wait(lambda: d.ask("explorestate")["opened"], 10, "the view to ask the app to open the note")
+    opened = d.ask("explorestate")["opened"][-1]
+    flat = lambda u: u.replace("file:///private/", "file:///").replace("/private/var/", "/var/")
+    assert flat(opened["open"]) == flat(node["u"]), (opened, node)
+
+
+def case_a_request_that_changes_a_thread_is_refused_in_the_explore_view(d, fx, base):
+    """S1: the Explore view never writes. A park or a wake sent from it reaches no script; a note's preview still does."""
+    explore_ready(d)
+    restore, log = recording_stand_in(fx, {"ok": True, "say": "Done.", "outcome": "saved"})
+    try:
+        ejs(d, """(function(h){h.postMessage({act:{verb:'park',zone:'Example',file:'Kestle chair launch/Threads/Launch campaign/Launch campaign.md'}});
+            h.postMessage({act:{verb:'wake',zone:'Example',project:'Kestle chair launch'}});
+            h.postMessage({act:{verb:'note-open',path:'Zones/Example/AGENTS.md'}})})(window.webkit.messageHandlers.garrick);0""")
+        end = time.time() + 30
+        while time.time() < end and not [q for q in requests_of(log) if q.get("verb") == "note-open"]:
+            time.sleep(0.5)
+        verbs = [q.get("verb") for q in requests_of(log)]
+        assert "note-open" in verbs, "the note's opening did not reach the script: %r" % verbs
+        assert "park" not in verbs and "wake" not in verbs, "the Explore view changed a thread: %r" % verbs
+    finally:
+        restore()
+
+
+def case_find_started_in_one_surface_shows_in_each(d, fx, base):
+    """S1: one Find. Typed in the page, it is the query, the results and the selection of the menu and the panel; started in the menu or the
+    panel, it shows in the page; the owner's results are the page's own."""
+    d.wait(lambda: shared(d)["find"]["q"] == "" and d.js("typeof GarrickFind")  == "object", 30, "the page's Find")
+    d.js("(function(){var f=document.getElementById('tfind');f.value='kestle';f.dispatchEvent(new Event('input',{bubbles:true}))})();0")
+    d.wait(lambda: shared(d)["find"]["q"] == "kestle", 10, "the app to hold the query typed in the page")
+    s = shared(d)
+    assert s["find"]["n"] >= 1, s["find"]
+    mine = json.loads(d.js("JSON.stringify(GarrickFind.keys('kestle'))"))
+    assert s["find"]["keys"] == mine, ("the owner's results are not the page's", s["find"]["keys"], mine)
+    lines = d.ask("sharedlines")
+    assert lines["panel"]["filter"] == "kestle" and lines["menu"]["field"] == "kestle", lines
+    # started in the menu
+    d.ask("sharedfind", **{"from": "menu", "text": "stand"})
+    d.wait(lambda: d.js("document.getElementById('tfind').value") == "stand", 10, "the page's box to show what the menu typed")
+    mine = json.loads(d.js("JSON.stringify(GarrickFind.keys('stand'))"))
+    assert shared(d)["find"]["keys"] == mine and mine, (shared(d)["find"], mine)
+    assert d.ask("sharedlines")["panel"]["filter"] == "stand"
+    # started in the panel
+    d.ask("sharedfind", **{"from": "panel", "text": "pitch"})
+    d.wait(lambda: d.js("document.getElementById('tfind').value") == "pitch", 10, "the page's box to show what the panel typed")
+    assert d.ask("sharedlines")["menu"]["field"] == "pitch"
+    # the selection: a result the page moves to is the selection everywhere
+    d.js("(function(){var a=document.querySelector('#tfound-list .sres .t>a');a.dispatchEvent(new FocusEvent('focusin',{bubbles:true}))})();0")
+    d.wait(lambda: shared(d)["find"]["sel"], 10, "the selection")
+    key = shared(d)["find"]["sel"]
+    assert key in shared(d)["find"]["keys"], (key, shared(d)["find"])
+    assert d.js("document.querySelectorAll('#tfound-list .sres[aria-current]').length") == 1
+    # cleared where it was started
+    d.ask("sharedfind", **{"from": "page", "text": ""})
+    d.wait(lambda: d.js("document.getElementById('tfind').value") == "", 10, "the box to clear")
+    lines = d.ask("sharedlines")
+    assert lines["panel"]["filter"] == "" and lines["menu"]["field"] == "", lines
+
+
+def inbox_count_on_the_page(d):
+    return json.loads(d.js("JSON.stringify((JSON.parse(document.getElementById('menu-data').textContent).intake||{}).c)"))
+
+
+def case_the_counts_are_the_same_on_the_page_the_menu_the_panel_and_the_icon(d, fx, base):
+    """S1: the inbox, the questions and the sessions that wait are counted once. With files waiting, the page's figure, the owner's, the menu's,
+    the panel's and the icon's say the same."""
+    inbox = fx.ws / "Zones" / "Example" / "Inbox"
+    inbox.mkdir(exist_ok=True)
+    for n in range(3):
+        (inbox / ("invented-%d.md" % n)).write_text("# Invented %d\n" % n, encoding="utf-8")
+    fx.build_page()
+    d.wait(lambda: inbox_count_on_the_page(d) == 3, 90, "the page that counts the files")
+    d.wait(lambda: shared(d)["counts"]["inbox"] == 3, 60, "the owner to count them")
+    lines = d.ask("sharedlines")
+    assert "3 waiting" in lines["menu"]["inbox"] and "3 waiting" in lines["panel"]["inbox"], lines
+    assert d.ask("sharedlines")["menu"]["context"].startswith("Context") and lines["panel"]["context"].startswith("Context"), lines
+    d.ask("sharedwaiting", rows=[{"id": "s1", "state": "waiting", "where": "desktop", "folder": str(fx.ws), "agent": "claude"}])
+    d.wait(lambda: shared(d)["counts"]["waiting"] == 1, 10, "the owner to count the waiting session")
+
+
+def case_one_actions_feedback_is_the_same_in_the_page_and_the_view(d, fx, base):
+    """S1: an action's feedback has one owner: the same sentence, in the owner, the page and the Explore view."""
+    explore_ready(d)
+    stand_in = {"ok": False, "say": "Nothing was changed: that line is not there any more."}
+    restore, log = recording_stand_in(fx, stand_in)
+    try:
+        d.ask("act", request={"verb": "todo-done", "zone": "Example", "file": "Todo.md", "line": "invented"})
+        d.wait(lambda: shared(d)["feedback"]["seq"] >= 1 and shared(d)["feedback"]["ok"] is False, 30, "the feedback")
+        owner = shared(d)["feedback"]["sentence"]
+        assert owner, shared(d)["feedback"]
+        page = d.js("document.getElementById('toast').textContent")
+        view = ejs(d, "document.getElementById('toast').textContent")
+        assert page == owner == view, (page, owner, view)
+    finally:
+        restore()
+
+
+SHARED_FIVE = ("explore keeps its zone, its preview, its open action and its count in its own view", "a request that changes a thread is refused in the explore view",
+               "find started in one surface shows in each", "the counts are the same on the page, the menu, the panel and the icon",
+               "one action's feedback is the same in the page and the view")
+LAST_RELEASE = "v0.89.1"          # what the shared-state cases call the last release: its app, and its page_action.py
+
+
+def case_the_last_releases_app_with_this_page_keeps_the_explore_card_and_find(d, fx, base):
+    """S1, mixed: the last release's app, which says nothing of drawing Explore or sharing Find, on this page: the Overview keeps its Explore card
+    with its graph, and the Find box finds as it did and tells the app nothing."""
+    assert d.js("typeof window.GarrickExplore") == "undefined" and d.js("typeof window.GarrickShared") == "undefined"
+    assert d.js("document.documentElement.classList.contains('appexplore')") is False
+    assert d.js("(function(){var g=document.getElementById('graph');return !!g&&getComputedStyle(g).display!=='none'})()") is True, "the Explore card is gone"
+    d.wait(lambda: d.js("typeof GarrickGraph==='object'&&!!GarrickGraph.cam&&GarrickGraph.cam.notes().length") or 0, 30, "the card's graph")
+    assert d.js("getComputedStyle(document.getElementById('explore-go')).display") != "none"
+    d.bridge(clear=True)
+    d.js("(function(){var f=document.getElementById('tfind');f.value='kestle';f.dispatchEvent(new Event('input',{bubbles:true}))})();0")
+    assert d.js("document.querySelectorAll('#tfound-list .sres').length") >= 1, "Find found nothing"
+    assert not [m for m in d.bridge() if "shared" in m or "explore" in m], "the page told an app that does not share Find"
+
+
+def case_this_app_with_the_last_releases_page_action_previews_a_note_in_explore(d, fx, base):
+    """S1, mixed: this app with the last release's page_action.py: a note's preview in the Explore view reads the note, and nothing is lost."""
+    script = fx.ws / "System" / "status" / "page_action.py"
+    kept = script.read_text(encoding="utf-8")
+    script.write_text(old_page_action(LAST_RELEASE), encoding="utf-8")
+    try:
+        explore_ready(d)
+        note = json.loads(ejs(d, """(function(){var G=JSON.parse(document.getElementById('graph-data').textContent),z=GarrickGraph.place();
+            var n=G.nodes.filter(function(x){return x.z===z&&x.m!=null&&G.pr[x.z]})[0];if(!n)return 'null';
+            return JSON.stringify({path:G.pr[n.z]+'/'+n.m+'.md',title:n.n})})()"""))
+        ejs(d, """(function(p,t){var h=document.createElement('div');h.innerHTML=GarrickNote.button(p,t);var b=h.firstChild;document.body.appendChild(b);b.click()})(%s,%s);0""" % (json.dumps(note["path"]), json.dumps(note["title"])))
+        d.wait(lambda: (ejs(d, "var b=document.querySelector('dialog.nview[open] .nv-body');b?b.textContent.length:0") or 0) > 0, 90, "the preview to show the note")
+    finally:
+        end = time.time() + 60
+        while time.time() < end and subprocess.run(["pgrep", "-f", str(script)], capture_output=True).returncode == 0:
+            time.sleep(1)
+        script.write_text(kept, encoding="utf-8")
+
+
 for _live in (case_this_app_with_the_last_releases_page_action_ticks_natively,):
     _live.live = True
 
@@ -1691,7 +1895,12 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a line typed in the tab is added", case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date),
          ("every row's action text starts at one place in the native tab", case_every_rows_action_text_starts_at_one_place_in_the_native_tab),
          ("a click on a name of a note that is no hub or thread gives no place", case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place),
-         ("a helper that stops with the tab on gives the page its tab back", case_a_helper_that_stops_with_the_tab_on_gives_the_page_its_tab_back)]
+         ("a helper that stops with the tab on gives the page its tab back", case_a_helper_that_stops_with_the_tab_on_gives_the_page_its_tab_back),
+         ("explore keeps its zone, its preview, its open action and its count in its own view", case_explore_keeps_its_zone_its_preview_its_open_action_and_its_count_in_its_own_view),
+         ("a request that changes a thread is refused in the explore view", case_a_request_that_changes_a_thread_is_refused_in_the_explore_view),
+         ("find started in one surface shows in each", case_find_started_in_one_surface_shows_in_each),
+         ("the counts are the same on the page, the menu, the panel and the icon", case_the_counts_are_the_same_on_the_page_the_menu_the_panel_and_the_icon),
+         ("one action's feedback is the same in the page and the view", case_one_actions_feedback_is_the_same_in_the_page_and_the_view)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):
@@ -1795,6 +2004,8 @@ def main(argv=None) -> int:
     ap.add_argument("--shots", metavar="DIR", help="take the four pictures of the waiting subtitle into DIR, and run no case")
     ap.add_argument("--width-shots", metavar="DIR", help="take the Todo tab at the least width and at 1280, light and dark, into DIR, and run no case")
     ap.add_argument("--mixed", action="store_true", help="run the two mixed-version cases of the app's own Todo tab: this app with v0.88.0's page_action.py, and v0.88.0's app on this page")
+    ap.add_argument("--mixed-shared", action="store_true", help="run the two mixed-version cases of the shared state and Explore's view: the last release's app on this page, and this app with the last release's page_action.py")
+    ap.add_argument("--fail-first", action="store_true", help="run the five cases of the shared state and Explore's view against the last release's app: each must fail there, as its test failed before the work was done")
     ap.add_argument("--front", action="store_true", help="run with a window of another app in front, and fail if a case takes the front or the keys from it")
     ap.add_argument("--keep", action="store_true", help="leave the fixture and the app where they are, and say where")
     args = ap.parse_args(argv)
@@ -1836,6 +2047,42 @@ def main(argv=None) -> int:
                 fx.put(original)
                 if which is None:
                     tree = app_compare.archive_tree("v0.88.0", base / "old-tree")
+                    which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
+                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False))
+                try:
+                    case(d, fx, original)
+                    print("pass  %s" % label)
+                except AssertionError as e:
+                    failed += 1
+                    print("FAIL  %s: %s" % (label, e))
+                finally:
+                    d.close()
+                    wait_for_builds(fx)
+            return 1 if failed else 0
+        if args.fail_first:
+            import app_compare
+            tree = app_compare.archive_tree(LAST_RELEASE, base / "old-tree")
+            which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
+            for name, case in [c for c in CASES if c[0] in SHARED_FIVE]:
+                fx.put(original)
+                d = Drive(which, fx, base / "app-ff.log")
+                try:
+                    case(d, fx, original)
+                    print("PASSED (the case proves nothing)  %s" % name)
+                    failed += 1
+                except Exception as e:
+                    print("failed first, as it must  %s: %s" % (name, str(e)[:120]))
+                finally:
+                    d.close()
+                    wait_for_builds(fx)
+            return 1 if failed else 0
+        if args.mixed_shared:
+            import app_compare
+            for label, case, which in (("the last release's app with this page", case_the_last_releases_app_with_this_page_keeps_the_explore_card_and_find, None),
+                                       ("this app with the last release's page_action.py", case_this_app_with_the_last_releases_page_action_previews_a_note_in_explore, app)):
+                fx.put(original)
+                if which is None:
+                    tree = app_compare.archive_tree(LAST_RELEASE, base / "old-tree")
                     which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
                 d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False))
                 try:

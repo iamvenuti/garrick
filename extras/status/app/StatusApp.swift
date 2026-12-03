@@ -20,6 +20,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var window: NSWindow!
 	var web: WKWebView!
 	var nativeTodo: NativeTodo?       // the app's own Todo tab and tab row (AppTodo.swift), drawn once the page and the helper allow it
+	var exploreView: ExploreWindow?   // Explore, in a web view of its own (AppExplore.swift)
 	var watcher: DispatchSourceFileSystemObject?
 	var shown: Date?
 	var rebuilding = false
@@ -180,6 +181,9 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
 		                  backing: .buffered, defer: false)
 		window.title = "Garrick"
+		sharedState.read = (launch: { [unowned self] in self.readLaunch() }, counts: { [unowned self] in self.readCounts() }, place: { [unowned self] in self.readPlace() })
+		sharedState.send = { [weak self] parts in self?.pushShared(parts) }   // AppShared.swift: what the surfaces share has one owner
+		sharedState.watch("redraw", [.find, .counts, .launch]) { [weak self] in self?.sharedRedraw() }
 		let native = NativeTodo(app: self)
 		nativeTodo = native
 		window.contentView = native.content(web: web)

@@ -14,6 +14,8 @@ AppHotkeys.swift
 AppInbox.swift
 AppKeepAwake.swift
 AppLive.swift
+AppShared.swift
+AppExplore.swift
 AppLinks.swift
 AppMainMenu.swift
 AppMenu.swift

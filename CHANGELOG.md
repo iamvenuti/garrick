@@ -4,6 +4,16 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.89.1] - 2026-12-03
+
+### Upgrading
+
+- A file that shares only an application's install path with a walled zone is no longer held back by the wall check.
+
+### Fixed
+
+- The wall check no longer counts an application's install path, such as `/Applications/Birch Viewer.app/Contents/MacOS/Birch Viewer`, as wording repeated from a walled zone. Only words from one path are left out. A sentence written as several paths in a row, a name joined with hyphens or underscores, and any run of words that reaches outside that one path are still held back, and so is a path into a walled project. Anything else the check holds back is passed with `check.py allow`, from a terminal. (#721)
+
 ## [0.89.0] - 2026-12-02
 
 ### Upgrading

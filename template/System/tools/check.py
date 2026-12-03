@@ -4596,6 +4596,74 @@ def shingles(tokens: List[str]) -> Iterable[int]:
             yield hash(tuple(ids[i:i + SHINGLE]))
 
 
+# A system path is not wording (#721). Every Mac with a browser installed holds its install path word for word, so two
+# files that name it share eight words and no thought. The edge is this and no wider. A run of words is left out only
+# when all of its SHINGLE words come from one token that is a whole path, as SYSTEM_PATH_RE reads it. A token is a
+# whole path when it starts at a `/` or `~/` that opens the token (the start of the text, or after a space, a quote, a bracket, `=`, `:`, `,` or
+# `;`, never after a letter), each of its parts is a system folder of the fixed list below, in its exact case, or one
+# application bundle `Name.app` of one to three plain words (a word is letters and digits only, one token of words(),
+# so a hyphen or an underscore ends the name and the token is wording), and if the path goes on inside the bundle, it is
+# `Contents`, or `Contents/MacOS/Name` with the bundle's own name again, and it ends at the end of the text, a space or
+# a closing mark. Any other part, a user's name, a word, a folder of Windows, a backslash, a relative path, an address,
+# makes the whole token wording as it was. A run that holds one word outside such tokens is counted as it was, however
+# it is spelled; so is a run that crosses from one path to the next (0.88.0, 0.89.1): a sentence that holds `app` and
+# system folder words can be written as several paths in a row, a list of folders or the same bundle twice. Only a run
+# that lies inside one path goes. A name is at most three words, so a run of eight inside one path holds at least two
+# words that are not free: `app`, `contents`, `macos` or a system folder. A quote of eight words of a note cannot sit
+# in it. Only these runs are left out of the index and of the file read, on both sides. The reference rules read paths
+# as before (#424, #436).
+SYSTEM_FOLDERS = ("Applications", "Library", "System", "Users", "Volumes", "Utilities", "Frameworks", "Resources",
+                  "usr", "local", "bin", "sbin", "lib", "opt", "etc", "var", "tmp", "private", "share", "Homebrew",
+                  "homebrew", "Cellar")
+_APP_WORD = r"[A-Za-z0-9]+"
+SYSTEM_PATH_RE = re.compile(
+    r"(?<![^\s\"'`(\[<=:,;{])~?(?=/)"
+    r"(?:/(?:%s))*"
+    r"(?:/(?P<app>%s(?: %s){0,2})\.app(?:/Contents(?:/MacOS/(?P=app))?)?)?"
+    r"/?(?=[\s\"'`)\]>,;:.!?}]|$)" % ("|".join(SYSTEM_FOLDERS), _APP_WORD, _APP_WORD))
+
+
+def path_words(text: str) -> Tuple[List[str], List[Optional[int]]]:
+    """words(text), and for each word where it comes from: None for a word outside a whole system path (see
+    SYSTEM_PATH_RE), else the number of the path token it comes from."""
+    if "/" not in text:
+        found = words(text)
+        return found, [None] * len(found)
+    tokens: List[str] = []
+    marks: List[Optional[int]] = []
+    last = 0
+    number = 0
+    for m in SYSTEM_PATH_RE.finditer(text):
+        if m.end() == m.start():
+            continue
+        for part, mark in ((text[last:m.start()], None), (m.group(0), number)):
+            found = words(part)
+            tokens += found
+            marks += [mark] * len(found)
+        number += 1
+        last = m.end()
+    found = words(text[last:])
+    return tokens + found, marks + [None] * len(found)
+
+
+def _inside_one_path(marks: List[Optional[int]]) -> bool:
+    """True when every mark comes from the same path token."""
+    return marks[0] is not None and all(mark == marks[0] for mark in marks)
+
+
+def wording_shingles(text: str) -> Iterable[int]:
+    """shingles(words(text)), without the runs that lie wholly inside one system path (see path_words)."""
+    tokens, marks = path_words(text)
+    if all(mark is None for mark in marks):
+        yield from shingles(tokens)
+        return
+    content = [is_content(t) for t in tokens]
+    ids = [word_id(t) for t in tokens]
+    for i in range(len(tokens) - SHINGLE + 1):
+        if sum(content[i:i + SHINGLE]) >= MIN_CONTENT_WORDS and not _inside_one_path(marks[i:i + SHINGLE]):
+            yield hash(tuple(ids[i:i + SHINGLE]))
+
+
 HEADING_RE = re.compile(r"(?m)^ {0,3}#{1,6}[ \t].*$")
 
 
@@ -4855,12 +4923,12 @@ def _runs_between_breaks(text: str, resume_rows: bool = True, structure: Optiona
     under_resume = False
     for m in STRUCTURE_RE.finditer(text):
         before = text[last:m.start()]
-        out.update(_resume_runs(before, structure) if under_resume else shingles(words(material(before, structure))))
-        out.update(shingles(words(m.group(0))))
+        out.update(_resume_runs(before, structure) if under_resume else wording_shingles(material(before, structure)))
+        out.update(wording_shingles(m.group(0)))
         last = m.end()
         under_resume = resume_rows and RESUME_HEAD_RE.match(m.group(0)) is not None
     rest = text[last:]
-    out.update(_resume_runs(rest, structure) if under_resume else shingles(words(material(rest, structure))))
+    out.update(_resume_runs(rest, structure) if under_resume else wording_shingles(material(rest, structure)))
     return out
 
 
@@ -4875,11 +4943,11 @@ def _resume_runs(text: str, structure: Optional[TemplateStructure] = None) -> se
     out: set = set()
     last = 0
     for m in RESUME_ROW_RE.finditer(text, 0, stop):
-        out.update(shingles(words(material(text[last:m.start()], structure))))
+        out.update(wording_shingles(material(text[last:m.start()], structure)))
         # A row that is the template's own, cell and all, carries no weight: its words are skipped, not joined to
         # the entry below the table (the label is cut off the cell, so the line test needs the whole line).
         last = m.end() if structure is not None and " ".join(m.group(0).split()) in structure.lines else m.start("cell")
-    out.update(shingles(words(material(text[last:], structure))))
+    out.update(wording_shingles(material(text[last:], structure)))
     return out
 
 
@@ -4896,7 +4964,7 @@ def _checkpoint_runs(block: str, structure: Optional[TemplateStructure] = None) 
     last = 0
     for m in CHECKPOINT_ITEM_RE.finditer(text):
         out.update(_runs_between_breaks(text[last:m.start()], resume_rows=False, structure=structure))
-        out.update(shingles(words(next(g for g in m.groups() if g is not None))))
+        out.update(wording_shingles(next(g for g in m.groups() if g is not None)))
         last = m.end()
     out.update(_runs_between_breaks(text[last:], resume_rows=False, structure=structure))
     return out

@@ -1683,9 +1683,39 @@ def case_one_actions_feedback_is_the_same_in_the_page_and_the_view(d, fx, base):
         restore()
 
 
+def case_the_explore_view_stays_on_its_page_takes_no_find_from_it_and_offers_a_new_session(d, fx, base):
+    """Fix round: a script cannot take Explore's view to another page, the view cannot set what Find looks through or the query, and a new
+    session in Claude or Codex, the card's button, sends the page's own request (and no other button's)."""
+    explore_ready(d)
+    ejs(d, "setTimeout(function(){location.href='https://example.invalid/away'},0);0")
+    d.wait(lambda: [o for o in d.ask("explorestate")["opened"] if "navigation" in o], 20, "the view's navigation to be handed to the app")
+    assert ejs(d, "location.pathname").endswith("/explore.html"), "the view left its page"
+    ejs(d, "window.webkit.messageHandlers.garrick.postMessage({shared:{findData:{items:[]},find:{q:'zzz'}}});0")
+    time.sleep(3)
+    assert shared(d)["find"]["q"] == "", "the view set the Find query"
+    d.ask("sharedfind", **{"from": "page", "text": "kestle"})
+    d.wait(lambda: shared(d)["find"]["n"] >= 1, 10, "Find to look through the page's items")
+    d.ask("explorestate", clear=True)
+    ejs(d, """(function(){var q={verb:'session-url',key:'claude',folder:'/nowhere'},k={verb:'park',zone:'Example'};
+        [q,k].forEach(function(r){var b=document.createElement('button');b.dataset.act=JSON.stringify(r);b.textContent='x';document.body.appendChild(b);b.click()})})();0""")
+    time.sleep(3)
+    verbs = [m["act"]["verb"] for m in d.ask("explorestate", bridge=True)["bridge"] if "act" in m]
+    assert verbs == ["session-url"], verbs
+
+
+def case_a_graph_choice_made_on_the_page_is_read_in_the_explore_view(d, fx, base):
+    """Fix round: the two web views are the app's, and the graph's display choices live in the page's storage. Set one on the page and read it in
+    Explore's view: the docs say whichever this shows."""
+    d.js("localStorage.setItem('garrick-graph-spin','off-from-the-page');0")
+    explore_ready(d)
+    got = ejs(d, "localStorage.getItem('garrick-graph-spin')")
+    assert got == "off-from-the-page", "the view's storage is its own: %r" % got
+
+
 SHARED_FIVE = ("explore keeps its zone, its preview, its open action and its count in its own view", "a request that changes a thread is refused in the explore view",
                "find started in one surface shows in each", "the counts are the same on the page, the menu, the panel and the icon",
-               "one action's feedback is the same in the page and the view")
+               "one action's feedback is the same in the page and the view",
+               "the explore view stays on its page, takes no find from it and offers a new session", "a graph choice made on the page is read in the explore view")
 LAST_RELEASE = "v0.89.1"          # what the shared-state cases call the last release: its app, and its page_action.py
 
 
@@ -1779,7 +1809,9 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a request that changes a thread is refused in the explore view", case_a_request_that_changes_a_thread_is_refused_in_the_explore_view),
          ("find started in one surface shows in each", case_find_started_in_one_surface_shows_in_each),
          ("the counts are the same on the page, the menu, the panel and the icon", case_the_counts_are_the_same_on_the_page_the_menu_the_panel_and_the_icon),
-         ("one action's feedback is the same in the page and the view", case_one_actions_feedback_is_the_same_in_the_page_and_the_view)]
+         ("one action's feedback is the same in the page and the view", case_one_actions_feedback_is_the_same_in_the_page_and_the_view),
+         ("the explore view stays on its page, takes no find from it and offers a new session", case_the_explore_view_stays_on_its_page_takes_no_find_from_it_and_offers_a_new_session),
+         ("a graph choice made on the page is read in the explore view", case_a_graph_choice_made_on_the_page_is_read_in_the_explore_view)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):
@@ -1884,7 +1916,7 @@ def main(argv=None) -> int:
     ap.add_argument("--width-shots", metavar="DIR", help="take the Todo tab at the least width and at 1280, light and dark, into DIR, and run no case")
     ap.add_argument("--mixed", action="store_true", help="run the two mixed-version cases of the app's own Todo tab: this app with v0.88.0's page_action.py, and v0.88.0's app on this page")
     ap.add_argument("--mixed-shared", action="store_true", help="run the two mixed-version cases of the shared state and Explore's view: the last release's app on this page, and this app with the last release's page_action.py")
-    ap.add_argument("--fail-first", action="store_true", help="run the five cases of the shared state and Explore's view against the last release's app: each must fail there, as its test failed before the work was done")
+    ap.add_argument("--fail-first", nargs="?", const="v0.89.1", metavar="REF", help="REF (the last release by default) is the tree whose app the cases run against. Run the five cases of the shared state and Explore's view against the last release's app: each must fail there, as its test failed before the work was done")
     ap.add_argument("--front", action="store_true", help="run with a window of another app in front, and fail if a case takes the front or the keys from it")
     ap.add_argument("--keep", action="store_true", help="leave the fixture and the app where they are, and say where")
     args = ap.parse_args(argv)
@@ -1940,9 +1972,9 @@ def main(argv=None) -> int:
             return 1 if failed else 0
         if args.fail_first:
             import app_compare
-            tree = app_compare.archive_tree(LAST_RELEASE, base / "old-tree")
+            tree = app_compare.archive_tree(args.fail_first, base / "old-tree")
             which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
-            for name, case in [c for c in CASES if c[0] in SHARED_FIVE]:
+            for name, case in [c for c in CASES if c[0] in (SHARED_FIVE if args.fail_first == LAST_RELEASE else SHARED_FIVE[-2:])]:
                 fx.put(original)
                 d = Drive(which, fx, base / "app-ff.log")
                 try:

@@ -127,6 +127,35 @@ class ExploresOwnPage(StatusCase):
         for write in ("'park'", "'wake'", "'rename'", "'todo-", "'delete'", "'move'"):
             self.assertNotIn(write, status.EXPLORE_JS)
 
+    def test_another_out_leaves_a_file_named_explore_alone(self):
+        # X2: the second page is written and removed only beside status.html, the page the app loads
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        mine = elsewhere / "explore.html"
+        mine.write_text("MY OWN FILE\n", encoding="utf-8")
+        for flags in ([], ["--no-graph"]):
+            status.main(["--workspace", str(self.root), "--out", str(elsewhere / "report.html"), *flags])
+            self.assertEqual("MY OWN FILE\n", mine.read_text(encoding="utf-8"), flags)
+
+    def test_the_view_may_send_a_new_session_and_the_app_takes_no_find_from_it(self):
+        # X1, X3 and the new-session buttons: the sources say what the view goes to and what it sends
+        swift = (REPO / "extras" / "status" / "app" / "AppExplore.swift").read_text(encoding="utf-8")
+        self.assertIn('let exploreVerbs = ["note-read", "note-open", "session-url"]', swift)
+        self.assertIn("url.standardizedFileURL.path == explorePage.standardizedFileURL.path", swift)
+        self.assertNotIn(".linkActivated ? .cancel : .allow", swift)
+        shared = (REPO / "extras" / "status" / "app" / "AppShared.swift").read_text(encoding="utf-8")
+        self.assertIn('if surface == "page", let data = m["findData"]', shared)
+        self.assertIn('if surface == "page", let f = m["find"]', shared)
+        self.assertIn("r.verb!=='session-url'", status.EXPLORE_JS)         # the one request the view's buttons send, and no other
+
+    def test_the_view_gives_the_dock_icon_back_and_takes_a_held_page_when_the_preview_closes(self):
+        # C2 and C3
+        swift = (REPO / "extras" / "status" / "app" / "AppExplore.swift").read_text(encoding="utf-8")
+        self.assertIn("func windowWillClose", swift)
+        self.assertIn("NSApp.setActivationPolicy(.accessory)", swift)
+        self.assertIn('if m["idle"] as? Bool == true, again { refresh() }', swift)
+        self.assertIn("{explore:{idle:true}}", status.EXPLORE_JS)
+
     def test_a_build_with_no_graph_makes_no_second_page(self):
         self.page()
         self.assertTrue(status.EXPLORE_BUILT.get("page"))

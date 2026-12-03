@@ -8409,6 +8409,9 @@ window.GarrickSay=say;
 document.addEventListener('click',function(e){if(!host||e.defaultPrevented||e.button!==0)return;
 var a=e.target.closest&&e.target.closest('a[href]');if(!a||!/^file:/i.test(a.getAttribute('href')||''))return;e.preventDefault();
 host.postMessage({open:a.href,place:a.dataset.place||undefined})},true);
+/* A new session in Claude or Codex: the page's own request, which builds a link and writes nothing; any other button's request is the page's, not this view's */
+document.addEventListener('click',function(e){if(!host)return;var b=e.target.closest&&e.target.closest('button[data-act]');if(!b)return;var r;try{r=JSON.parse(b.dataset.act)}catch(x){return}
+if(!r||r.verb!=='session-url')return;e.preventDefault();host.postMessage({act:r});say(b.dataset.say||'')},true);
 /* the ways to open a note's folder, and the phrase to copy: the buttons the card draws, sent as the page sends them */
 document.addEventListener('click',function(e){if(!host)return;var c=e.target.closest&&e.target.closest('button[data-launch]');
 if(c){var m={launch:c.dataset.launch,folder:c.dataset.folder,phrase:c.dataset.phrase||''};if(m.launch==='cmux'){m.cmux=m.folder;m.copy=m.phrase}host.postMessage(m);say(c.dataset.say);return}
@@ -8419,6 +8422,8 @@ window.GarrickSharedSet=function(s,what){window.GarrickShared=s;what=what||[];if
 if(what.indexOf('place')>=0&&window.GarrickGraph&&window.GarrickGraph.set)window.GarrickGraph.set(s.place)};
 /* the app asks the page whether it can be replaced: not while a note is open in the preview */
 window.GarrickExploreBusy=function(){return!!(window.GarrickNote&&window.GarrickNote.shown())};
+/* the app holds a newer page while a note is open: it is told when the note closes, to take it then */
+var wasBusy=false;setInterval(function(){var b=window.GarrickExploreBusy();if(wasBusy&&!b&&host)host.postMessage({explore:{idle:true}});wasBusy=b},700);
 adopt();if(host)host.postMessage({explore:{ready:true}});
 })();
 """
@@ -9392,7 +9397,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     published = publish_page(out, page, generation)   # a build that finishes after a newer one leaves the newer page in place
     # Explore's own page beside it, for an app that draws Explore in a view of its own; with no graph, none is left from an earlier build.
     explore = out.with_name("explore.html")
-    if published:
+    if published and out.name == "status.html":      # only beside the page the app loads: another --out may hold a file of that name that is not ours
         try:
             if EXPLORE_BUILT.get("page"):
                 write_page(explore, EXPLORE_BUILT["page"])

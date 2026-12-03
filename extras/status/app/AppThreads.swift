@@ -1,8 +1,9 @@
 // The Threads card, drawn by the app (0.90.0): every live thread by zone, a project's threads folding under it, with Park and Wake.
 // The facts come from the read helper's `work` document (view_work.document, its `zones`). Park and Wake go through the one owner of what
 // is in flight (AppActions.swift) with the bytes the page's button sends; the row moves at once and the next document confirms it. The page
-// keeps its own card for an app that does not draw this one, and for what this list does not do (search, new project and thread, rename,
-// move, delete, checks): a switch above the list shows the page's card in its place, so the list is in one place at a time.
+// keeps its own card for an app that does not draw this one, and for what this list does not do (new project and thread, rename, move,
+// delete, checks): a switch above the list shows the page's card in its place, so the list is in one place at a time. The search box above
+// the list is the app's one Find (AppShared.swift): it types into that owner and draws the owner's results, so it never holds the page.
 // Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
 
 import AppKit
@@ -33,6 +34,18 @@ struct ThreadZone: Identifiable {
 	var id: String { name }
 }
 
+// The page's words over its search results, and the line under each (FIND_JS `render` and `line`), as two pure functions.
+func threadsFindSaid(ready: Bool, n: Int, live: Int, shown: Int) -> String {
+	guard ready else { return "Search is ready once the page has loaded." }
+	if n == 0 { return "Nothing by that name in any zone, live, parked or finished." }
+	return "\(n) \(n == 1 ? "match" : "matches") in every zone" + (live < n ? ", \(live) live" : "")
+		+ (n > shown ? "; the first \(shown) are shown, so type more of the name" : "")
+}
+
+func threadsFindWhere(kind: String, project: String, name: String, zone: String) -> String {
+	(kind == "p" ? "Project \u{00B7} " : (!project.isEmpty && project != name ? project + " \u{00B7} " : "")) + zone
+}
+
 // MARK: the model
 
 final class ThreadsModel: ObservableObject {
@@ -53,6 +66,39 @@ final class ThreadsModel: ObservableObject {
 	var onSwitch: (() -> Void)?
 	var say: ((String) -> Void)?
 	func set(onPage on: Bool) { onPage = on; defaults.set(on ? "1" : "0", forKey: "threads.page"); onSwitch?() }
+
+	// ---- Search: the app's one Find (AppShared.swift) ----
+	// The query, what Find looks through and its results are the owner's; this list keeps no second copy of them. `query` only lets the box
+	// redraw when the owner's changes (a query typed in the menu or on the page shows here, as one typed here shows there).
+	@Published var query = sharedState.query
+	let findMax = 60                                      // the page's FIND_MAX: results drawn at once
+	func search(_ text: String) { sharedState.setQuery(text, from: "threads") }
+	func readFind() { if query != sharedState.query { query = sharedState.query } }
+	var finding: Bool { !sharedWords(sharedState.query).isEmpty }
+	var findReady: Bool { sharedState.items != nil }
+	var found: [FindHit] { sharedState.hits }
+
+	// What the page says over its results, and under each: the same words (FIND_JS).
+	func findSaid() -> String { threadsFindSaid(ready: findReady, n: found.count, live: found.filter { $0.state == "live" }.count, shown: findMax) }
+	func findWhere(_ h: FindHit) -> String { threadsFindWhere(kind: h.kind, project: h.project, name: h.name, zone: h.zone) }
+
+	// The row a result is, where the document has it: a thread by its zone, project and name.
+	func row(for h: FindHit) -> ThreadRow? {
+		guard h.kind == "t" else { return nil }
+		return zones.first(where: { $0.name == h.zone })?.rows.first(where: { $0.project == h.project && $0.thread == h.name })
+	}
+
+	// The project a result is, where the document has its hub: Resume opens it as the project's own line does.
+	func unit(for h: FindHit) -> ThreadUnit? {
+		guard h.kind == "p", let hub = zones.first(where: { $0.name == h.zone })?.hubs[h.name], hub.hub != nil else { return nil }
+		return ThreadUnit(zone: h.zone, project: h.name, hub: hub.hub, note: hub.note, folder: hub.folder, session: hub.session, verbs: hub.verbs)
+	}
+
+	func findLines() -> [String] {
+		var out = ["  search: " + sharedState.query + " | " + (findReady ? findSaid() : "not ready")]
+		for h in found.prefix(findMax) { out.append("    hit: \(h.kind) \(h.state) \(h.zone) / \(h.project) / \(h.name)") }
+		return out
+	}
 
 	func apply(_ doc: [String: Any]) {
 		var out: [ThreadZone] = []
@@ -187,6 +233,7 @@ final class ThreadsModel: ObservableObject {
 	func lines() -> [String] {
 		var out = ["threads:" + (onPage ? " (the page's card)" : "")]
 		if onPage { return out }
+		if finding { return out + findLines() }          // the zones give way to the results, as the page's card does
 		func row(_ r: ThreadRow, under: String, _ pad: String) -> String {
 			pad + "row: " + r.thread + " | " + under + " | " + (r.days.map { "\($0)d" } ?? "\u{2014}") + (parked(r) || r.chipN == 0 ? "" : " | todo \(r.chipN)")
 		}
@@ -273,9 +320,30 @@ struct ThreadsSectionView: View {
 				Text("Threads").font(.headline)
 				DialogHeadButtons()     // dialogs-0900: New thread and New project, drawn by the app
 				Spacer()
-				Button("Search, new and rename on the page") { m.set(onPage: true) }.controlSize(.small)
+				Button("New, rename, move and delete on the page") { m.set(onPage: true) }.controlSize(.small)
 			}
+			TextField("Find a project or thread", text: Binding(get: { m.query }, set: { m.search($0) }))
+				.textFieldStyle(.roundedBorder).frame(maxWidth: 420)
+				.accessibilityLabel("Find a project or thread by name, in every zone, live, parked or finished")
 			if !m.said.isEmpty { Text(m.said).font(.caption).foregroundColor(.red) }
+			if m.finding {
+				Text(m.findSaid()).font(.caption).foregroundColor(.secondary)
+				ForEach(Array(m.found.prefix(m.findMax)), id: \.key) { h in
+					if let r = m.row(for: h) {
+						ThreadLineView(m: m, row: r, under: m.findWhere(h) + (h.state == "live" ? "" : " \u{00B7} " + h.state))
+					} else {
+						HStack(spacing: 8) {
+							VStack(alignment: .leading, spacing: 1) {
+								Text(h.name).fontWeight(.medium)
+								Text(m.findWhere(h) + (h.state == "live" ? "" : " \u{00B7} " + h.state)).font(.caption).foregroundColor(.secondary)
+							}
+							Spacer()
+							if let u = m.unit(for: h) { WaysButton(title: "Resume", ways: m.ways?(m.request(u)) ?? [], main: { m.resume(u) }).controlSize(.small) }
+						}.padding(.vertical, 3)
+					}
+					Divider()
+				}
+			} else {
 			ForEach(m.zones) { z in
 				let live = m.liveCount(z)
 				HStack(alignment: .firstTextBaseline) {
@@ -291,6 +359,7 @@ struct ThreadsSectionView: View {
 						ForEach(held) { u in ThreadUnitView(m: m, unit: u, held: true); Divider() }
 					}
 				}
+			}
 			}
 		}
 	}

@@ -243,6 +243,7 @@ final class NativeWork {
 			self?.work.objectWillChange.send()
 			self?.threads.objectWillChange.send()
 		}
+		sharedState.watch("threads-find", [.find]) { [weak self] in self?.threads.readFind(); self?.layout() }     // the search box and its results read the one Find
 		work.ways = { [weak self, weak app] request in (self?.shared.launchers.isEmpty == true && self?.shared.noteOffered == false) ? [] : app?.openWays(request) ?? [] }
 		threads.ways = work.ways
 		threads.onSwitch = { [weak self] in self?.tell(); self?.layout() }
@@ -311,7 +312,7 @@ final class NativeWork {
 	func layout() {
 		let shown = enabled && onOverview && (!work.rows.isEmpty || !threads.zones.isEmpty || needs.loaded)
 		pane.isHidden = !shown
-		let units = threads.onPage ? 0 : threads.zones.reduce(0) { $0 + $1.rows.count + 2 }
+		let units = threads.onPage ? 0 : threads.finding ? min(threads.found.count, threads.findMax) * 2 + 2 : threads.zones.reduce(0) { $0 + $1.rows.count + 2 }
 		let want = CGFloat(work.shown.count) * 56 + CGFloat(units) * 26 + 90 + (needs.loaded ? CGFloat(needs.groups.reduce(0) { $0 + $1.rows.count + 1 } + needs.sessions.count) * 34 + 36 : 0)
 		let cap = max((pane.superview?.bounds.height ?? 900) * 0.62, 240)
 		height?.constant = shown ? min(max(want, 120), cap) : 0
@@ -319,6 +320,7 @@ final class NativeWork {
 
 	func state() -> [String: Any] {
 		["enabled": enabled, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage,
-		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened]
+		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened,
+		 "search": ["q": threads.query, "finding": threads.finding, "ready": threads.findReady, "said": threads.findSaid(), "names": threads.found.prefix(threads.findMax).map { $0.name }, "keys": threads.found.prefix(threads.findMax).map { $0.key }, "shownRows": threads.found.prefix(threads.findMax).filter { threads.row(for: $0) != nil }.count] as [String: Any]]
 	}
 }

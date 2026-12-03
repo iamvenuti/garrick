@@ -372,7 +372,21 @@ def case_a_saved_setting_does_not_hold_the_page(d, fx, base):
 
 
 def case_a_search_typed_and_cleared_or_left_does_not_hold_the_page(d, fx, base):
-    """A search box has the page's hold only while it has the keys and text in it: cleared, or left, it lets go."""
+    """A search box has the page's hold only while it has the keys and text in it: cleared, or left, it lets go.
+    The box is the Threads card's, which the app hides while it draws its own list: the case shows the page's card first, by the
+    app's own switch, as a person does."""
+    wait_helper(d)
+    d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
+    # While the app draws its own list the page's card is hidden, and a box that is not shown takes no text: nothing is typed, nothing is held,
+    # and a newer page loads as it does when nothing is typed.
+    d.ask("focus")
+    d.js(HAS_KEYS)
+    hidden = d.js(TYPE)
+    assert hidden == "|0|false", "a hidden search box took text: %r" % hidden
+    settle_page(d, fx, base, "a")
+    d.wait(lambda: d.js(MARK) == "a", 10, "a newer page, with nothing typed")
+    d.ask("worklistact", do="page", on=True)
+    d.wait(lambda: d.js("getComputedStyle(document.getElementById('threads')).display") != "none", 10, "the page's Threads card to show")
     d.ask("focus")                                   # the web view first responder inside the scratch app; the app stays where it is
     d.js(HAS_KEYS)
     typed = d.js(TYPE)
@@ -400,6 +414,7 @@ def case_a_search_typed_and_cleared_or_left_does_not_hold_the_page(d, fx, base):
     d.wait(lambda: d.state()["busy"] is False, 5, "the page to say it is idle, with the keys gone")
     settle_page(d, fx, base, "d")
     d.wait(lambda: d.js(MARK) == "d", 8, "the newest page, with the keys gone")
+    d.ask("worklistact", do="page", on=False)
 
 
 def case_a_refusal_only_says_how_to_see_the_newer_page(d, fx, base):
@@ -1265,6 +1280,51 @@ def case_the_app_draws_your_work_and_the_page_hides_its_card(d, fx, base):
     assert d.ask("worklist")["shown"] is False
 
 
+PAGE_FIND_KEYS = ("(function(q){return JSON.stringify(window.GarrickFind.find(q).map(function(h){return h.z+'\\n'+(h.k==='p'?h.n:h.p)+'\\n'+(h.k==='p'?'':h.n)}))})(%s)")
+
+
+def case_a_search_in_the_apps_threads_list_shows_what_the_pages_search_shows(d, fx, base):
+    """The app's Threads list has a search box. A word typed there gives the results the page's own search gives for it, in the same order
+    and with the same words over them; cleared, the whole list returns; a helper document that lands while a word is typed leaves it be;
+    and the box never holds the page: a newer page loads under a typed word, which stays."""
+    wait_helper(d)
+    d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
+    d.ask("todoact", do="tab", tab="overview")
+    d.wait(lambda: d.ask("worklist")["search"]["ready"], 30, "Find to know what it looks through")
+    items = json.loads(d.js("JSON.stringify(JSON.parse(document.getElementById('find-data').textContent).items.map(function(i){return i.n}))"))
+    word = next(w for n in items for w in re.findall(r"[A-Za-z]{4,}", n))[:4].lower()
+    full = d.ask("worklist", rows=True)["rows"]
+    rows_before = len(d.ask("worklist")["threadRows"])
+    for q in (word, word + "q" * 6):                         # a word with results, and one with none
+        d.ask("worklistact", do="search", text=q)
+        st = d.ask("worklist")["search"]
+        want = json.loads(d.js(PAGE_FIND_KEYS % json.dumps(q)))[:60]
+        assert st["finding"] and st["q"] == q, st
+        assert st["keys"] == want, "the app's results differ from the page's for %r: %r against %r" % (q, st["keys"], want)
+        d.wait(lambda: d.js("document.getElementById('tfound-n').textContent") == d.ask("worklist")["search"]["said"], 10,
+               "the words over the results to be the page's")
+        assert bool(want) == ("match" in st["said"]), st["said"]
+        if not want:
+            assert st["said"] == "Nothing by that name in any zone, live, parked or finished.", st["said"]
+    d.ask("worklistact", do="search", text="")
+    st = d.ask("worklist")
+    assert st["search"]["finding"] is False and st["search"]["keys"] == [], st["search"]
+    assert d.ask("worklist", rows=True)["rows"] == full, "the whole list did not return"
+    # A helper document while a word is typed, and a newer page: the word stays, and the page is not held.
+    d.ask("worklistact", do="search", text=word)
+    zone, project, _ = first_project(d)
+    add_thread(fx, zone, project, "Saved While Typing")
+    d.wait(lambda: len(d.ask("worklist")["threadRows"]) > rows_before, 20, "the helper's new thread")
+    st = d.ask("worklist")["search"]
+    assert st["q"] == word and st["finding"], "the word did not stay: %r" % st
+    before = d.loads()
+    settle_page(d, fx, base, "b")
+    d.wait(lambda: d.js(MARK) == "b", 10, "the newer page, which the app's own box does not hold")
+    assert d.loads() > before
+    assert d.ask("worklist")["search"]["q"] == word, "the page's load took the word"
+    d.ask("worklistact", do="search", text="")
+
+
 def case_park_and_wake_in_the_apps_list_are_the_web_buttons_request(d, fx, base):
     """The app draws the Threads card; Park sends the bytes the page's own button sends (the card's `pa`), the row moves at once, a refusal puts it
     back with the words the reply gave, and Wake is the same request the other way. The page's card is hidden while the list is drawn."""
@@ -1451,6 +1511,14 @@ def case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed(d, fx, base)
     assert d.ask("worklist")["marks"] and "working" in d.ask("worklist")["marks"].values(), d.ask("worklist")["marks"]
     d.ask("deskstatus", json="[]")
     d.wait(lambda: not marked(), 10, "the mark to go when the session closes")
+    # A tab with no prompt yet is idle (the page's reading), a tab with no folder has no row, and the workspace itself is a folder.
+    d.ask("deskstatus", json=json.dumps([{"session_id": "x2", "agent": "claude", "tab": "t", "state": "empty", "folder": folder, "note": None},
+                                         {"session_id": "x3", "agent": "claude", "tab": "t", "state": "working", "folder": "", "note": None}]))
+    d.wait(lambda: marked(), 10, "a mark for a tab with no prompt yet")
+    assert set(d.ask("worklist")["marks"].values()) <= {"", "idle"}, "an empty tab, or a tab with no folder, read as working: %r" % d.ask("worklist")["marks"]
+    # A read that gives nothing usable gives the page's own answer back, not the last one for good.
+    d.ask("deskstatus", json="")
+    d.wait(lambda: not marked(), 10, "the mark to go when the desk's read gave nothing")
     time.sleep(2)
     assert notes() == before_notes, "a note or a Todo list was written"
     assert built() == page, "a page build was asked for"
@@ -2537,6 +2605,7 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the app and the web Overview agree a zone is busy", case_the_app_and_the_web_overview_agree_a_zone_is_busy),
          ("an older app with the new page still acts", case_an_older_app_with_the_new_page_still_acts),
          ("a new app with an older page leaves the page's own state alone", case_a_new_app_with_an_older_page_leaves_the_pages_own_state_alone),
+         ("a search in the apps threads list shows what the pages search shows", case_a_search_in_the_apps_threads_list_shows_what_the_pages_search_shows),
          ("park and wake in the apps list are the web buttons request", case_park_and_wake_in_the_apps_list_are_the_web_buttons_request),
          ("a cmux session reaches the apps lists with no note changed", case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed),
          ("the app draws your work and the page hides its card", case_the_app_draws_your_work_and_the_page_hides_its_card),

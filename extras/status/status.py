@@ -8449,6 +8449,9 @@ GENERATION_META = re.compile(rb'<meta name="garrick-generation" content="([0-9]{
 FIRST_PAINT_JS = ("<script>(function(){var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}"
                   "if(t==='parties')t='questions';if(t&&/^[a-z]{1,20}$/.test(t))document.documentElement.setAttribute('data-tab',t);"
                   "if(window.GarrickTodo)document.documentElement.classList.add('apptodo');"
+                  "if(window.GarrickWorkList)document.documentElement.classList.add('appwork');"
+                  "if(window.GarrickThreadsList)document.documentElement.classList.add('appthreads');"
+                  "if(window.GarrickWaitingList)document.documentElement.classList.add('appwaiting');"
                   "if(window.GarrickExplore)document.documentElement.classList.add('appexplore')})()</script>")
 
 
@@ -8465,6 +8468,9 @@ def first_paint_css(tabs: Tuple[str, ...]) -> str:
     if "todo" in tabs:
         out.append('html.apptodo .bar .tabs{visibility:hidden}html.apptodo #tab-todo{display:none!important}'
                    'html.apptodo[data-tab="todo"] #tab-overview{display:block!important}')
+    # The app draws Your work (`appwork`, from its flag, and toggled live as the helper's list comes and goes): the page's own card is never
+    # shown beside it, so the list is in one place.
+    out.append('html.appwork #your-work{display:none!important}html.appthreads #threads{display:none!important}html.appwaiting #waiting-now{display:none!important}')
     # An app that draws Explore in a view of its own (`appexplore`) has no graph card here (GRAPH_JS takes the element away once the page runs).
     out.append('html.appexplore #graph{display:none!important}')
     return "".join(out)

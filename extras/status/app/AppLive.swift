@@ -360,6 +360,8 @@ extension StatusApp {
 	func liveApplied(_ name: String, changed: Bool) {
 		if name == "menu" { showMenu(composeMenu()) }
 		if name == "todo", let doc = helper.docs["todo"] { nativeTodo?.document(doc) }
+		if name == "work", let doc = helper.docs["work"] { nativeTodo?.nativeWork.document(doc) }
+		nativeTodo?.nativeWork.refreshNeeds()
 		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are.
 		if (changed && name != "check") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
 	}

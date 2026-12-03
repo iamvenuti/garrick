@@ -1202,6 +1202,176 @@ out.push('    row: ['+(r.classList.contains('done')?'x':' ')+'] '+(thr?thr.textC
 return JSON.stringify(out)})()"""
 
 
+def page_rows_of_work(d):
+    """The page's own Your work card (still in its document, never shown beside the app's list) as the lines the app's list says (AppWork.swift lines())."""
+    return json.loads(d.js(PAGE_WORK_LINES)) + json.loads(d.js(PAGE_THREADS_LINES)) + json.loads(d.js(PAGE_NEEDS_LINES))
+
+
+PAGE_NEEDS_LINES = r"""(function(){var c=document.getElementById('waiting-now');if(!c)return JSON.stringify([]);
+var t=function(x){return x?x.textContent.replace(/\s+/g,' ').trim():''};var out=['waiting: '+t(c.querySelector('h2'))];
+[].forEach.call(c.querySelectorAll('#wneeds .wgroup'),function(g){var rows=[].filter.call(g.querySelectorAll('.wneed'),function(r){return !r.hidden});if(!rows.length)return;
+var h=g.querySelector('.wgh');out.push('  group: '+(h&&h.firstChild?h.firstChild.textContent.trim():'')+' | '+rows.length);
+rows.forEach(function(r){out.push('    need: '+t(r.querySelector('.wname'))+' | '+t(r.querySelector('.wwhat'))+' | '+t(r.querySelector('.wfor'))+' | '+[].map.call(r.querySelectorAll('.act,.alt'),t).join(', '));
+[].forEach.call(r.querySelectorAll('.wlate .trow'),function(x){var k=x.cloneNode(true);[].forEach.call(k.querySelectorAll('.act,.alt,button'),function(y){y.remove()});out.push('      line: '+t(k))})})});
+[].forEach.call(c.querySelectorAll('#wrows .wrow'),function(r){var go=r.querySelector('[data-wgo]');out.push('  session: '+t(r.querySelector('.wname'))+' | '+t(r.querySelector('.wwhat'))+' | '+(go?t(go):t(r.querySelector('.wwhere'))))});
+return JSON.stringify(out)})()"""
+
+
+PAGE_THREADS_LINES = r"""(function(){var c=document.getElementById('threads');if(!c)return JSON.stringify(['threads:']);var out=['threads:'];
+var t=function(x){return x?x.textContent.replace(/\s+/g,' ').trim():''};
+function row(r,pad){var ch=r.querySelector('.tchip.todo'),n=ch?(/\d+/.exec(t(ch))||[''])[0]:'';
+out.push(pad+'row: '+t(r.querySelector('.t>a'))+' |  | '+t(r.querySelector(':scope>.num'))+(n?' | todo '+n:''))}
+function emit(box,pad){[].forEach.call(box.children,function(u){if(!u.classList.contains('tunit'))return;var head=u.querySelector(':scope>.thread.proj');
+if(head){out.push(pad+'unit: '+t(head.querySelector('.t>a'))+' | '+t(head.querySelector('.subn')).replace(/ \u00b7 \d+ without a resume block/,''));
+[].forEach.call(u.querySelectorAll(':scope>.subthreads>.thread'),function(r){row(r,pad+'  ')})}else{var r=u.querySelector(':scope>.thread');if(r)row(r,pad)}})}
+[].forEach.call(c.querySelectorAll('details.zone'),function(z){out.push('  zone: '+z.dataset.zone+' | '+t(z.querySelector(':scope>summary .meta')));
+emit(z,'    ');var f=z.querySelector(':scope>details.parked');if(f){out.push('    parked: '+t(f.querySelector(':scope>summary .n')));emit(f,'      ')}});
+return JSON.stringify(out)})()"""
+
+
+PAGE_WORK_LINES = r"""(function(){var c=document.getElementById('your-work');if(!c)return JSON.stringify(['work: none']);
+var rows=[].slice.call(c.querySelectorAll('.yrow')),out=[];
+var n=rows.length,sub=c.querySelector('.sub,.csub,.cardsub');out.push('work: '+n+' piece'+(n===1?'':'s')+', most recent first');
+var t=function(x){return x?x.textContent.replace(/\s+/g,' ').trim():''};
+rows.slice(0,10).forEach(function(r){var nm=r.querySelector('.yline b'),zn=r.querySelector('.yzone'),nx=r.querySelector('.ynext'),mt=r.querySelector('.ymeta'),
+st=r.querySelector('.ystate .st'),w=r.querySelector('.ywait'),ch=r.querySelector('.tchips .chip');
+var next=nx?[].filter.call(nx.childNodes,function(k){return k.nodeType===3||(k.nodeType===1&&k.tagName!=='SMALL')}).map(function(k){return k.textContent}).join('').replace(/\s+/g,' ').trim():'';
+var why='';if(w){var cl=w.cloneNode(true);[].forEach.call(cl.querySelectorAll('.ycue,.yrest'),function(k){k.remove()});why=t(cl)}
+var state=t(st);out.push('  row: '+t(nm)+' | '+t(zn)+' | '+next+' | '+t(mt)+' | '+(state==='Fine'?'':state)+' | '+why+' | '+t(ch))});
+if(n>10){var b=c.querySelector('#yall');out.push('  more: '+(b?b.textContent.trim():''))}
+return JSON.stringify(out)})()"""
+
+
+def case_the_app_draws_your_work_and_the_page_hides_its_card(d, fx, base):
+    """The app draws Your work above the page once the helper has sent its `work` document, the page's own card is hidden (one place, never two),
+    the app's lines are the card's, Resume opens the row, and with the helper gone the page's card comes back."""
+    d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw Your work")
+    d.ask("todoact", do="tab", tab="status")             # on another tab the list is not drawn
+    assert d.ask("worklist")["shown"] is False
+    d.ask("todoact", do="tab", tab="overview")
+    st = d.ask("worklist")
+    assert st["shown"] and st["rows"] > 0 and len(st["ids"]) > 0, st
+    assert d.js("document.documentElement.classList.contains('appwork')") is True
+    assert d.js("getComputedStyle(document.getElementById('your-work')).display") == "none"
+    d.wait(lambda: d.ask("worklist", rows=True)["rows"] == page_rows_of_work(d), 20, "the app's lines to be the page's card")
+    d.ask("worklistact", **{"do": "resume", "row": st["ids"][0]})
+    assert len(d.ask("worklist")["opened"]) == 1
+    d.ask("worklistfeed", off=True)
+    assert d.js("document.documentElement.classList.contains('appwork')") is False
+    assert d.js("getComputedStyle(document.getElementById('your-work')).display") != "none"
+    assert d.ask("worklist")["shown"] is False
+
+
+def case_park_and_wake_in_the_apps_list_are_the_web_buttons_request(d, fx, base):
+    """The app draws the Threads card; Park sends the bytes the page's own button sends (the card's `pa`), the row moves at once, a refusal puts it
+    back with the words the reply gave, and Wake is the same request the other way. The page's card is hidden while the list is drawn."""
+    d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
+    d.ask("todoact", do="tab", tab="overview")
+    assert d.js("document.documentElement.classList.contains('appthreads')") is True
+    assert d.js("getComputedStyle(document.getElementById('threads')).display") == "none"
+    cards = json.loads(d.js("JSON.stringify([].map.call(document.querySelectorAll('.tview .thread[data-card]'),function(r){try{var c=JSON.parse(r.dataset.card);"
+                            "return c.pa&&!c.h?{pa:c.pa,s:c.s}:null}catch(e){return null}}).filter(Boolean))"))
+    pa = next(c["pa"] for c in cards if not c["s"])
+    rows = d.ask("worklist")["threadRows"]
+    row = next(i for i in rows if i.split("\x01")[0] == pa[0] and i.split("\x01")[3] == "Zones/%s/%s" % (pa[0], pa[1]))
+    assert rows[row] is False
+    d.bridge(clear=True)
+    d.ask("worklistact", do="park", row=row)
+    assert d.ask("worklist")["threadRows"][row] is True                     # at once, before any reply
+    sent = [m["act"] for m in d.bridge() if "act" in m]
+    assert len(sent) == 1, sent
+    q = dict(sent[0])
+    q.pop("op", None)
+    assert q == {"verb": "park", "zone": pa[0], "file": pa[1]}, q          # the bytes of the page's button
+    d.ask("reply", request=sent[0], said={"ok": False, "say": "Not now."})
+    d.wait(lambda: d.ask("worklist")["threadRows"][row] is False, 10, "the refused row to come back")
+    assert d.ask("worklist")["said"] == "Not now."
+    parked = [c["pa"] for c in cards if c["s"]]
+    if parked:
+        wid = next(i for i in rows if i.split("\x01")[0] == parked[0][0] and i.split("\x01")[3] == "Zones/%s/%s" % tuple(parked[0]))
+        d.bridge(clear=True)
+        d.ask("worklistact", do="wake", row=wid)
+        assert d.ask("worklist")["threadRows"][wid] is False
+        q = dict([m["act"] for m in d.bridge() if "act" in m][-1])
+        q.pop("op", None)
+        assert q == {"verb": "wake", "zone": parked[0][0], "file": parked[0][1]}, q
+    d.ask("worklistact", do="page", on=True)                                 # the page's card in its place, never both
+    assert d.js("getComputedStyle(document.getElementById('threads')).display") != "none"
+    assert d.ask("worklist")["threadsOnPage"] is True
+    d.ask("worklistact", do="page", on=False)
+
+
+def case_the_app_draws_waiting_on_you_now_and_the_page_hides_its_card(d, fx, base):
+    """The app draws the whole card above the page: the lead sentence, the needs by group (the inbox row among them) and the waiting sessions. The page's
+    own card is hidden while it does, the app's lines are the card's, and a button in the list presses the page's own button; with the helper gone the
+    page's card comes back."""
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+    d.ask("todoact", do="tab", tab="overview")
+    assert d.js("document.documentElement.classList.contains('appwaiting')") is True
+    assert d.js("getComputedStyle(document.getElementById('waiting-now')).display") == "none"
+    d.wait(lambda: d.ask("worklist", rows=True)["rows"] == page_rows_of_work(d), 20, "the app's lines to be the page's card")
+    lines = d.ask("worklist", rows=True)["rows"]
+    assert any(l.startswith("waiting: ") for l in lines), lines
+    needs = [l for l in lines if l.startswith("    need: ")]
+    assert needs, "the fixture's card has no need"
+    pressed = [(l.split(" | ")[0][len("    need: "):], l.split(" | ")[3].split(", ")[0]) for l in needs if l.split(" | ")[3]]
+    assert pressed, "no need has a button"
+    text, label = pressed[0]
+    d.js("window.__nat=[];document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.textContent.trim());e.preventDefault();e.stopPropagation()}},true);0")
+    d.ask("needsact", row=text, label=label)
+    d.wait(lambda: label in json.loads(d.js("JSON.stringify(window.__nat||[])")), 10, "the page's own button to be pressed")
+    assert label in d.ask("worklist")["needsSent"]
+    d.ask("worklistfeed", off=True)
+    assert d.js("document.documentElement.classList.contains('appwaiting')") is False
+    assert d.js("getComputedStyle(document.getElementById('waiting-now')).display") != "none"
+
+
+def case_a_launcher_change_reaches_the_apps_lists(d, fx, base):
+    """What the page says about the launchers (which are on, the default way) reaches the app's lists; a change in the page's storage changes what
+    the list offers, and a cmux session needs no note. The list's own words come from the app's shared state."""
+    d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw its lists")
+    d.js("localStorage.setItem('garrick-default','note');document.dispatchEvent(new Event('change',{bubbles:true}));0")
+    d.wait(lambda: d.ask("worklist")["default"] == "note", 10, "the default way to be the note")
+    d.wait(lambda: d.ask("worklist")["launchers"], 30, "the page's launchers to reach the list")
+    before = d.ask("worklist")["launchers"]
+    off = json.dumps({name: False for name in before} or {"finder": False})
+    d.js("localStorage.setItem('garrick-launchers',JSON.stringify(%s));document.dispatchEvent(new Event('change',{bubbles:true}));0" % off)
+    d.wait(lambda: not d.ask("worklist")["launchers"], 10, "the launchers that are off to leave the list (was %s, now %s, storage %s)"
+           % (before, d.ask("worklist")["launchers"], d.js("localStorage.getItem('garrick-launchers')")))
+    on = json.dumps({name: True for name in before})
+    d.js("localStorage.setItem('garrick-launchers',JSON.stringify(%s));document.dispatchEvent(new Event('change',{bubbles:true}));0" % on)
+    d.wait(lambda: d.ask("worklist")["launchers"] == before, 10, "the launchers that are on again to come back (was %s, now %s)" % (before, d.ask("worklist")["launchers"]))
+
+
+def case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed(d, fx, base):
+    """A session opens in a folder (a fake cmux: the app's minute watch is told what it found) and the rows of the app's Threads list under that
+    folder show it; it closes and the mark goes. No note and no Todo list was written."""
+    wait_helper(d)
+    wait_helper(d, "todo")
+    zone, project, folder = first_project(d)
+    cmux = fx.ws / "System" / "cmux"
+    if not (cmux / "cmuxlib.py").is_file():                 # a session shows where the cmux extra is: the fixture has its library
+        cmux.mkdir(exist_ok=True)
+        shutil.copy(ROOT / "extras" / "cmux" / "cmuxlib.py", cmux / "cmuxlib.py")
+        before = live(d)["identity"]
+        time.sleep(11)
+        d.ask("livekill")
+        d.wait(lambda: not live(d)["running"], 5, "the helper to end")
+        d.ask("liveopen")
+        d.wait(lambda: live(d)["running"] and live(d)["identity"] != before, 30, "a new helper, which sees the cmux library")
+        wait_helper(d, "todo")
+    d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
+    marked = lambda: [i for i, v in d.ask("worklist")["marks"].items() if v]
+    assert not marked(), "a mark before any session"
+    notes = lambda: sorted((str(f), f.stat().st_mtime_ns) for f in (fx.ws / "Zones").rglob("*.md"))
+    before_notes = notes()
+    d.ask("livewatch", rows=[{"id": "s1", "folder": folder, "state": "waiting", "where": "cmux"}])
+    d.wait(lambda: marked(), 10, "a thread row to show the session open under its folder")
+    assert notes() == before_notes, "a note or a Todo list was written"
+    d.ask("livewatch", rows=[])
+    d.wait(lambda: not marked(), 10, "the mark to go with the session")
+
+
 def case_the_app_draws_the_tab_row_and_the_todo_tab(d, fx, base):
     """The app draws the row and Todo; the other tabs stay the page's, chosen from the app's row; the saved tab is kept, and an unknown one opens Overview."""
     st = native_ready(d)
@@ -1791,6 +1961,11 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the app and the web Overview agree a zone is busy", case_the_app_and_the_web_overview_agree_a_zone_is_busy),
          ("an older app with the new page still acts", case_an_older_app_with_the_new_page_still_acts),
          ("a new app with an older page leaves the page's own state alone", case_a_new_app_with_an_older_page_leaves_the_pages_own_state_alone),
+         ("park and wake in the apps list are the web buttons request", case_park_and_wake_in_the_apps_list_are_the_web_buttons_request),
+         ("a cmux session reaches the apps lists with no note changed", case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed),
+         ("the app draws your work and the page hides its card", case_the_app_draws_your_work_and_the_page_hides_its_card),
+         ("the app draws waiting on you now and the page hides its card", case_the_app_draws_waiting_on_you_now_and_the_page_hides_its_card),
+         ("a launcher change reaches the apps lists", case_a_launcher_change_reaches_the_apps_lists),
          ("the app draws the tab row and the todo tab", case_the_app_draws_the_tab_row_and_the_todo_tab),
          ("an older app gets the pages todo tab and row", case_an_older_app_gets_the_pages_todo_tab_and_row),
          ("a page that does not say its tabs keeps its own row", case_a_page_that_does_not_say_its_tabs_keeps_its_own_row),

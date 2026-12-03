@@ -152,6 +152,8 @@ for _key in ("docs/", "docs/using-the-app.md", "extras/status/guide.py", "instal
 for _key, _mods in (("template/System/tools/view_settings.py", ["test_view_settings", "test_view_model", "test_status", "test_settings_ui"]),
                     ("tests/test_view_settings.py", ["test_view_settings"])):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
+TOUCH_MAP["extras/status/app/AppWork.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_first_paint"]
+TOUCH_MAP["extras/status/app/AppNeeds.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_first_paint"]
 for _key in ("template/System/tools/view.py", "extras/status/status.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_settings"]
 # settings-0790 (#673, #674, #675): Settings as one grid, the read guard's list, plain words.
@@ -310,6 +312,13 @@ for _key in ("extras/status/page_action.py", "template/System/tools/scaffold.py"
 for _key in ("template/System/tools/view_menu.py", "template/System/tools/view_todo.py", "template/System/tools/view.py",
              "extras/status/status.py", "tests/contract_fixtures.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_menu", "test_contract_todo"]
+# lists-0900 (L1, 0.90.0): the readers of Overview's lists, held to the page's own rows.
+for _key, _mods in (("template/System/tools/view_work.py", ["test_contract_work"]), ("template/System/tools/view_sessions.py", ["test_contract_sessions", "test_contract_work"]),
+                    ("template/System/tools/view_launchers.py", ["test_contract_launchers"]), ("template/System/tools/view_inbox.py", ["test_contract_inbox", "test_contract_waiting"]),
+                    ("template/System/tools/view_waiting.py", ["test_contract_waiting"])):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods + ["test_live", "test_live_crash"]
+for _key in ("template/System/tools/view.py", "extras/status/status.py", "extras/status/live.py", "tests/contract_fixtures.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_work", "test_contract_sessions", "test_contract_launchers", "test_contract_inbox", "test_contract_waiting"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",

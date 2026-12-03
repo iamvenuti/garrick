@@ -102,11 +102,12 @@ class TestHeld(unittest.TestCase):
 
 
 class TestProtocol(Case):
-    def test_the_first_answer_names_the_protocol_and_an_identity_then_the_four_documents(self):
+    def test_the_first_answer_names_the_protocol_and_an_identity_then_every_document(self):
         docs = self.start().first_docs()
         self.assertEqual(1, docs["hello"]["protocol"])
         self.assertRegex(docs["hello"]["identity"], r"^[0-9a-f]{32}$")
-        for name in ("menu", "todo", "jobs", "check"):
+        self.assertEqual(set(live.DOCUMENTS), set(docs) - {"hello"})
+        for name in live.DOCUMENTS:
             self.assertEqual((docs["hello"]["identity"], 1), (docs[name]["identity"], docs[name]["generation"]), name)
             self.assertIn("built", docs[name])
         self.assertEqual("hello", self.helpers[0].messages[0]["type"])
@@ -386,7 +387,7 @@ class Reread:
         h = self.start()
         h.first_docs()
         h.send({"type": "wake"})
-        for name in ("menu", "todo", "jobs", "check"):
+        for name in live.DOCUMENTS:
             self.assertEqual(2, h.doc(name)["generation"], name)
 
     def test_a_note_changed_while_no_event_came_is_found_after_wake(self):
@@ -489,12 +490,14 @@ class TestWatchers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             ws, jobs = Path(d).resolve() / "w", Path(d).resolve() / "jobs"
             c = live.Classifier(ws, jobs)
-            self.assertEqual({"menu", "todo"}, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
-            self.assertEqual({"menu", "todo"}, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
-            self.assertEqual({"menu", "todo"}, c.kinds(str(ws / "System" / "garrick-checks.json")))
+            notes = {"menu", "todo", "work", "sessions", "inbox", "waiting"}
+            self.assertEqual(notes, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
+            self.assertEqual(notes, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
+            self.assertEqual(notes, c.kinds(str(ws / "System" / "garrick-checks.json")))
             self.assertEqual({"check", "menu"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
+            self.assertEqual({"inbox", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status-inbox.json")))
             self.assertEqual(set(), c.kinds(str(ws / "System" / "generated" / "status.html")))
-            self.assertEqual({"jobs", "menu"}, c.kinds(str(jobs / "gr-a.log")))
+            self.assertEqual({"jobs", "menu", "inbox", "waiting"}, c.kinds(str(jobs / "gr-a.log")))
             self.assertEqual(set(), c.kinds(str(ws / "README.md")))
 
     @unittest.skipUnless(sys.platform == "darwin", "file events through CoreServices are the Mac's")

@@ -58,6 +58,7 @@ extension StatusApp {
 	func pushWaiting() {
 		guard !checking, web != nil, !waitingJSON.isEmpty else { return }
 		web.evaluateJavaScript("window.GarrickWaiting&&window.GarrickWaiting(\(waitingJSON))")
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.nativeTodo?.nativeWork.refreshNeeds() }
 	}
 
 	// Go to it: only a session cmux runs in a tab, and only one the last minute named. Claude's desktop

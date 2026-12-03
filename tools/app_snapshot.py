@@ -299,7 +299,29 @@ def read_todo(d, ws):
     raise Cannot("the Todo tab of %s did not settle" % ws)
 
 
-def read_once(app: Path, ws: Path, base: Path, label: str, todo: bool = False):
+def read_work(d, ws):
+    """(the app's Your work list as lines, the page's own card as the same lines): the list is drawn once the helper has sent its `work`
+    document. Both are read from the one launch."""
+    end = time.time() + 60
+    while time.time() < end and not d.ask("worklist").get("enabled"):
+        time.sleep(0.4)
+    if not d.ask("worklist").get("enabled"):
+        raise Cannot("the app drew no Your work list for %s in 60 seconds" % ws)
+    while time.time() < end and not d.ask("worklist").get("needsDrawn"):      # the card's lines come from the page's card, once it has loaded
+        time.sleep(0.4)
+    if not d.ask("worklist").get("needsDrawn"):
+        raise Cannot("the app drew no Waiting on you now list for %s in 60 seconds" % ws)
+    last = None
+    while time.time() < end + 20:
+        lines = d.ask("worklist", rows=True).get("rows")
+        if lines == last:
+            return lines, app_check.page_rows_of_work(d)
+        last = lines
+        time.sleep(1.5)
+    raise Cannot("the Your work list of %s did not settle" % ws)
+
+
+def read_once(app: Path, ws: Path, base: Path, label: str, todo: bool = False, work: bool = False):
     """(the app's rows, the page's menu message, the Todo comparison or None) from one launch of the app on the workspace."""
     copy = app_compare.retarget(app, ws, base, label)
     fx = Shim(base, ws, label)
@@ -320,7 +342,7 @@ def read_once(app: Path, ws: Path, base: Path, label: str, todo: bool = False):
         rows = settled_rows(d, ws)
         if not isinstance(rows, list):
             raise Cannot("the app answered no rows for %s" % ws)
-        return rows, msg, (read_todo(d, ws) if todo else None)
+        return rows, msg, (read_todo(d, ws) if todo else None), (read_work(d, ws) if work else None)
     finally:
         d.close()
 
@@ -334,6 +356,7 @@ def main(argv=None) -> int:
     ap.add_argument("--app-from", metavar="REV", help="build the app from REV's extras/status instead of this tree: an older app on this tree's pages")
     ap.add_argument("--jobs-from", metavar="DIR", help="DIR/<workspace folder name> is the jobs folder of that workspace, where there is one")
     ap.add_argument("--todo", action="store_true", help="also compare the app's Todo tab with the page's own Todo rows (name, place, action, date, meta line)")
+    ap.add_argument("--work", action="store_true", help="also compare the app's Your work list with the page's own card (name, place, next step, touched, state, reason, chip)")
     ap.add_argument("--keep", action="store_true", help="leave the temporary folder where it is, and say where")
     args = ap.parse_args(argv)
     global JOBS_FROM
@@ -361,10 +384,10 @@ def main(argv=None) -> int:
         for n, s in enumerate(spaces):
             ws = Path(s).resolve()
             seed = ws.name
-            rows, msg, todo = read_once(app, ws, base, "a%d" % n, args.todo)
+            rows, msg, todo, work = read_once(app, ws, base, "a%d" % n, args.todo, args.work)
             rows = normalise(rows, ws)
             if args.twice:
-                again, _, _ = read_once(app, ws, base, "b%d" % n)
+                again = read_once(app, ws, base, "b%d" % n)[0]
                 if normalise(again, ws) != rows:
                     differ += 1
                     print("UNSTABLE   %s: two launches gave different rows" % seed)
@@ -375,6 +398,12 @@ def main(argv=None) -> int:
                 if out:
                     (out / (seed + ".page-todo.txt")).write_text("\n".join(theirs) + "\n", encoding="utf-8")
                 left += [(i, "todo " + a, "todo " + p) for i, a, p in differences(mine, theirs, seed)]
+                rows = rows + mine
+            if work is not None:
+                mine, theirs = normalise(work[0], ws), normalise(work[1], ws)
+                if out:
+                    (out / (seed + ".page-work.txt")).write_text("\n".join(theirs) + "\n", encoding="utf-8")
+                left += [(i, "work " + a, "work " + p) for i, a, p in differences(mine, theirs, seed)]
                 rows = rows + mine
             if out:
                 (out / (seed + ".txt")).write_text("\n".join(rows) + "\n", encoding="utf-8")

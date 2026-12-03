@@ -262,7 +262,7 @@ class TestTheHelperSendsIt(Fixture):
         sys.path.insert(0, str(EXTRA))
         import live
         c = live.Classifier(self.ws, self.jobs)
-        self.assertEqual({"jobs", "menu"}, c.kinds(str(self.jobs / "x.heartbeat.json")))
+        self.assertEqual({"jobs", "menu", "inbox", "waiting"}, c.kinds(str(self.jobs / "x.heartbeat.json")))
         self.assertEqual({"check", "menu"}, c.kinds(str(self.store)))
 
 

@@ -153,6 +153,45 @@ extension StatusApp {
 			if command["rows"] as? Bool == true { said["rows"] = nativeTodo?.todo.lines() ?? [] }
 			if command["doc"] as? Bool == true { said["doc"] = helper.docs["todo"] ?? NSNull() }
 			driveSay(said)
+		case "worklist":
+			// What the app's own Your work list holds (AppWork.swift), for the cases to read; with `rows`, its lines as text.
+			var said = nativeTodo?.nativeWork.state() ?? ["enabled": false]
+			said["id"] = id
+			if command["rows"] as? Bool == true { said["rows"] = snapshotWork() }
+			driveSay(said)
+		case "needsact":
+			// A click on a button of the Waiting on you now list: the row whose text holds `row`, and its button by label.
+			guard let n = nativeTodo?.nativeWork.needs else { return driveSay(["id": id, "error": "no list"]) }
+			let want = command["row"] as? String ?? "", label = command["label"] as? String ?? ""
+			let rows = n.groups.flatMap { $0.rows } + n.sessions
+			guard let r = rows.first(where: { $0.text.contains(want) }), let b = r.buttons.first(where: { $0.label == label }) else { return driveSay(["id": id, "error": "no such button"]) }
+			n.tap(r, b)
+			driveSay(["id": id, "ok": true])
+		case "worklistfeed":
+			// A `work` document as the helper would send it; or, with `off`, the helper gone, so the page's own card is back.
+			if command["off"] as? Bool == true { nativeTodo?.nativeWork.gone() }
+			else if let doc = command["doc"] as? [String: Any] { nativeTodo?.nativeWork.document(doc) }
+			driveSay(["id": id, "ok": true])
+		case "worklistact":
+			// What a person does in the list: Resume a row (`row` is its id), or Show all / Show fewer.
+			guard let n = nativeTodo?.nativeWork else { return driveSay(["id": id, "error": "no list"]) }
+			switch command["do"] as? String ?? "" {
+			case "resume": if let r = n.work.rows.first(where: { $0.id == (command["row"] as? String ?? "") }) { n.work.resume(r) }
+			case "all": n.work.set(all: command["on"] as? Bool ?? true); n.layout()
+			case "park", "wake":
+				// A click on Park or Wake: `row` is a thread's id, or `project` (with `zone`) a project and every thread under it.
+				let zone = command["zone"] as? String ?? ""
+				if let project = command["project"] as? String {
+					guard let z = n.threads.zones.first(where: { $0.name == zone }),
+					      let u = (n.threads.units(z, parked: false) + n.threads.units(z, parked: true)).first(where: { $0.project == project }) else { return driveSay(["id": id, "error": "no such project"]) }
+					n.threads.flip(u)
+				} else if let r = n.threads.zones.flatMap({ $0.rows }).first(where: { $0.id == (command["row"] as? String ?? "") }) {
+					n.threads.flip(r)
+				} else { return driveSay(["id": id, "error": "no such thread"]) }
+			case "page": n.threads.set(onPage: command["on"] as? Bool ?? true)
+			default: return driveSay(["id": id, "error": "unknown action"])
+			}
+			driveSay(["id": id, "ok": true])
 		case "todofeed":
 			// A `todo` document as the helper would send it, for the case of a session that edits Todo.md while a line is typed.
 			if let doc = command["doc"] as? [String: Any] { nativeTodo?.document(doc) }

@@ -80,7 +80,7 @@ class TestCrash(Case):
         fresh = self.start()
         fresh.first_docs()
         self.app_side(held, fresh)
-        self.assertEqual({"menu", "todo", "jobs", "check"}, set(held.docs))
+        self.assertEqual(set(live.DOCUMENTS), set(held.docs))
         self.assertEqual(fresh.messages[0]["identity"], held.identity)
 
     def test_killed_after_some_documents_the_restart_replaces_them_though_its_generations_are_low(self):
@@ -122,7 +122,7 @@ class TestCrash(Case):
         docs = again.first_docs()
         held = live.Held()
         self.app_side(held, again)
-        self.assertEqual(4, len(held.docs))
+        self.assertEqual(len(live.DOCUMENTS), len(held.docs))
         self.assertEqual(docs["hello"]["identity"], held.identity)
 
     def test_an_action_saved_while_no_helper_ran_shows_in_the_first_menu_of_the_next(self):

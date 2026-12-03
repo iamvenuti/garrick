@@ -87,7 +87,8 @@ extension StatusApp {
 		helper.scanning = true
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
-		p.arguments = [deskScript.path, "--workspace", workspace.path, "status", "--json"]
+		// --records: cmux's records on disk only, as the page build reads them. Never its socket, never its password.
+		p.arguments = [deskScript.path, "--workspace", workspace.path, "status", "--json", "--records"]
 		let out = Pipe()
 		p.standardOutput = out
 		p.standardError = FileHandle.nullDevice

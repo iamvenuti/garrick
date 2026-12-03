@@ -14,6 +14,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -970,6 +971,58 @@ class DeskVerbTest(CmuxCase):
             code, _, err = self.run_desk("wrap", "pricing", "--yes")
         self.assertEqual(code, 2)
         self.assertIn("never started", err)
+
+    def run_desk_process(self, *args):
+        done = subprocess.run([sys.executable, str(EXTRA / "desk.py"), "--workspace", str(self.ws), *args],
+                              capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        return done.returncode, done.stdout, done.stderr
+
+    def test_the_apps_read_uses_cmuxs_records_on_disk_and_never_the_socket_or_its_password(self):
+        secret = self.tmp / "jobs" / "cmux-socket.password"
+        write(secret, "fixture-secret\n")
+        secret.chmod(0o600)
+        self.state({"sessions": [self.session("a", self.pricing, claude_rows(done=False)),
+                                 self.session("b", self.work / "Acme Review", claude_rows())]})
+        # The control: the status read as a person runs it asks the socket for the tab names, with the password.
+        code, out, err = self.run_desk_process("status", "--json")
+        self.assertEqual(0, code, err)
+        self.assertIn("list-windows", self.verbs())
+        self.assertTrue(any(c["password"] for c in self.calls()))
+        self.log.unlink()
+        # The app's read: the records, with the password in the file and in the environment both.
+        with patch.dict(os.environ, {"CMUX_SOCKET_PASSWORD": "from-the-environment"}):
+            code, out, err = self.run_desk_process("status", "--json", "--records")
+        self.assertEqual(0, code, err)
+        rows = json.loads(out)
+        self.assertEqual({("a", "working"), ("b", "idle")}, {(r["session_id"], r["state"]) for r in rows})
+        self.assertEqual([["sessions", "list", "--json", "--all"]], [c["argv"] for c in self.calls()])
+        self.assertFalse(any(c["password"] for c in self.calls()), "the password reached a call")
+        self.assertNotIn("fixture-secret", out + err + json.dumps(self.calls()))
+
+    def test_the_arguments_the_app_gives_desk_are_the_records_read(self):
+        swift = (REPO / "extras" / "status" / "app" / "AppScan.swift").read_text(encoding="utf-8")
+        found = re.search(r'p\.arguments = \[deskScript\.path, "--workspace", workspace\.path, ((?:"[^"]+"(?:, )?)+)\]', swift)
+        self.assertTrue(found, "the app's call of desk was not found")
+        args = re.findall(r'"([^"]+)"', found.group(1))
+        self.assertEqual(["status", "--json", "--records"], args)
+        write(self.tmp / "jobs" / "cmux-socket.password", "fixture-secret\n")
+        (self.tmp / "jobs" / "cmux-socket.password").chmod(0o600)
+        self.state({"sessions": [self.session("a", self.pricing, claude_rows())]})
+        code, out, err = self.run_desk_process(*args)
+        self.assertEqual(0, code, err)
+        self.assertEqual([["sessions", "list", "--json", "--all"]], [c["argv"] for c in self.calls()])
+        self.assertFalse(any(c["password"] for c in self.calls()))
+
+    def test_the_records_read_in_the_process_takes_the_password_out_and_reads_no_tab_names(self):
+        write(self.tmp / "jobs" / "cmux-socket.password", "fixture-secret\n")
+        (self.tmp / "jobs" / "cmux-socket.password").chmod(0o600)
+        self.state({"sessions": [self.session("a", self.pricing, claude_rows())]})
+        with patch.dict(os.environ, {"CMUX_SOCKET_PASSWORD": "x"}):
+            code, out, _ = self.run_desk("status", "--json", "--records")
+            self.assertNotIn("CMUX_SOCKET_PASSWORD", os.environ)
+        self.assertEqual(0, code)
+        self.assertEqual(["a"], [r["session_id"] for r in json.loads(out)])
+        self.assertEqual(["sessions"], self.verbs())
 
     def test_status_today_as_json_lists_the_tabs_used_today_with_their_thread_note(self):
         note = "Zones/Work/Acme Review/Threads/Pricing/Pricing.md"

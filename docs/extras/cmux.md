@@ -54,7 +54,7 @@ You need cmux and `python3`. desk lives in your workspace, like the Garrick App,
 
 desk finds the workspace the way the other tools do: `--workspace`, or `GARRICK_WORKSPACE`, or the folder you are in, or `~/Garrick`.
 
-Run `desk status` to check it can see cmux.
+Run `desk status` to check it can see cmux. `desk status --records` reads only cmux's own records on disk, with no tab names, never cmux's socket and never its password: it is how the Mac app finds the sessions that are open, once a minute.
 
 A new tab starts the assistant `agent` names only when its command is installed: on the PATH desk was started with, in the folders the two assistants install to, or as your own shell finds it. When it is not there, desk says so and opens nothing, rather than a tab whose command fails. A wrap sent to a tab is worded for the assistant running in it: `/threads wrap it` for Claude Code, the same request in words for Codex.
 

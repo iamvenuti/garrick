@@ -579,8 +579,9 @@ In the Mac app the graph is not a card on the Overview. *Explore*, in the header
 - **Its note preview.** The magnifier on a note's panel reads the note inside the window, as before, and is off when *Preview* is off under *Opening work*.
 - **Its open action.** Double-clicking a note opens it as a link on the page opens it, in the app you chose.
 - **Its count.** The line under the graph still says how many notes and links the zone has.
+- **Its display choices.** The kinds you show or hide, the mode and the spin are kept where the Overview kept them, so the window opens as you left the graph. The two views share that storage, and the app checks it.
 
-The window never changes your work. Its notes offer no *Park*, *Wake* or *Close session*: they read, preview and open, and the app refuses any other request from it. Its feedback, the line at the foot that says an action worked or failed, is the app's own, so it says what the page says.
+The window never changes your work. Its notes offer no *Park*, *Wake* or *Close session*: they read, preview and open. What it asks of the app is what the card on the Overview asked, with the same checks: to read or open a note, to open a link or a folder, to copy a phrase, to start a new session in Claude or Codex, and to say which zone it shows. The app refuses every other request from it, takes no search from it, and never lets it go to another page: a web link in a previewed note opens in your browser. Its feedback, the line at the foot that says an action worked or failed, is the app's own, so it says what the page says.
 
 ### One owner for what the surfaces share
 

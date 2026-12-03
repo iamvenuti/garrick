@@ -22,7 +22,7 @@ extension StatusApp {
 
 	// Your work as the app draws it (AppWork.swift), as text, for tools/app_snapshot.py --work to hold against the page's own card.
 	func snapshotWork() -> [String] {
-		(nativeTodo?.nativeWork.work.lines() ?? ["work: none"]) + (nativeTodo?.nativeWork.threads.lines() ?? [])
+		(nativeTodo?.nativeWork.work.lines() ?? ["work: none"]) + (nativeTodo?.nativeWork.threads.lines() ?? []) + (nativeTodo?.nativeWork.needs.lines() ?? [])
 	}
 
 	func snapshotActions(_ labels: [(String, Bool)]) -> String {

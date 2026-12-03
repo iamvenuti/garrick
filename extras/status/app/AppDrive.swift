@@ -159,6 +159,14 @@ extension StatusApp {
 			said["id"] = id
 			if command["rows"] as? Bool == true { said["rows"] = snapshotWork() }
 			driveSay(said)
+		case "needsact":
+			// A click on a button of the Waiting on you now list: the row whose text holds `row`, and its button by label.
+			guard let n = nativeTodo?.nativeWork.needs else { return driveSay(["id": id, "error": "no list"]) }
+			let want = command["row"] as? String ?? "", label = command["label"] as? String ?? ""
+			let rows = n.groups.flatMap { $0.rows } + n.sessions
+			guard let r = rows.first(where: { $0.text.contains(want) }), let b = r.buttons.first(where: { $0.label == label }) else { return driveSay(["id": id, "error": "no such button"]) }
+			n.tap(r, b)
+			driveSay(["id": id, "ok": true])
 		case "worklistfeed":
 			// A `work` document as the helper would send it; or, with `off`, the helper gone, so the page's own card is back.
 			if command["off"] as? Bool == true { nativeTodo?.nativeWork.gone() }

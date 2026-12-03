@@ -107,6 +107,7 @@ final class WorkModel: ObservableObject {
 
 	// The list as text, for the snapshot: one line a row, what the page's row says in the same order.
 	func lines() -> [String] {
+		if rows.isEmpty { return ["work: none"] }                                  // no rows: the page builds no card
 		var out = ["work: \(rows.count) piece\(rows.count == 1 ? "" : "s"), most recent first"]
 		for r in shown {
 			let p = r.place
@@ -173,9 +174,14 @@ struct WorkRowView: View {
 struct WorkListView: View {
 	@ObservedObject var m: WorkModel
 	@ObservedObject var threads: ThreadsModel
+	@ObservedObject var needs: NeedsModel
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: 0) {
+				if needs.loaded {
+					NeedsSectionView(m: needs)
+					if !m.rows.isEmpty || !threads.zones.isEmpty { Divider().padding(.vertical, 8) }
+				}
 				if !m.rows.isEmpty { yourWork }
 				if !threads.zones.isEmpty && !threads.onPage {
 					if !m.rows.isEmpty { Divider().padding(.vertical, 8) }
@@ -211,6 +217,9 @@ final class NativeWork {
 	weak var app: StatusApp?
 	let work = WorkModel()
 	let threads = ThreadsModel()
+	let needs = NeedsModel()
+	var needsTimer: Timer?
+	var needsDrawn: Bool { enabled && needs.loaded }
 	var shared: OverviewShared
 	var pane: NSHostingView<WorkListView>!
 	var threadsEnabled = false
@@ -223,7 +232,7 @@ final class NativeWork {
 	init(app: StatusApp) {
 		self.app = app
 		shared = OverviewShared(app: app)
-		pane = NSHostingView(rootView: WorkListView(m: work, threads: threads))
+		pane = NSHostingView(rootView: WorkListView(m: work, threads: threads, needs: needs))
 		pane.isHidden = true
 		work.open = { [weak app] request in _ = app?.openAsRow(request) }
 		work.ways = { [weak app] request in app?.openWays(request) ?? [] }
@@ -237,6 +246,26 @@ final class NativeWork {
 		work.ways = { [weak self, weak app] request in (self?.shared.launchers.isEmpty == true && self?.shared.noteOffered == false) ? [] : app?.openWays(request) ?? [] }
 		threads.ways = work.ways
 		threads.onSwitch = { [weak self] in self?.tell(); self?.layout() }
+		needs.read = { [weak app] done in
+			app?.web?.evaluateJavaScript(NeedsModel.extract) { result, _ in done(result as? String ?? "") }
+		}
+		needs.press = { [weak self] n in
+			self?.app?.web?.evaluateJavaScript("var e=document.querySelector('[data-nat=\"\(n)\"]');e&&e.click()")
+			for after in [1.0, 4.0] { DispatchQueue.main.asyncAfter(deadline: .now() + after) { self?.refreshNeeds() } }
+		}
+		needs.go = { [weak app] id in app?.goToWaiting(id) }
+	}
+
+	// Read the page's card again: when a document arrives, a minute passes, the page is built anew or a button was pressed.
+	func refreshNeeds() {
+		guard enabled else { return }
+		needs.read { [weak self] json in
+			guard let self else { return }
+			let before = self.needsDrawn
+			self.needs.apply(json)
+			if before != self.needsDrawn { self.tell() }
+			self.layout()
+		}
 	}
 
 	func document(_ doc: [String: Any]) {
@@ -247,8 +276,11 @@ final class NativeWork {
 			workActions.nativeZoned += ["park", "wake"].filter { !workActions.nativeZoned.contains($0) }      // the page names them too; the list needs them either way
 			workActions.addNativeVerbs()
 		}
-		guard !enabled, !forcedOff else { tell(); return layout() }
+		guard !enabled, !forcedOff else { refreshNeeds(); tell(); return layout() }
 		enabled = true
+		needsTimer?.invalidate()
+		needsTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refreshNeeds() }
+		refreshNeeds()
 		app?.pushAppState()
 		tell()
 		layout()
@@ -258,6 +290,8 @@ final class NativeWork {
 	func gone() {
 		guard enabled else { return }
 		enabled = false
+		needsTimer?.invalidate()
+		needs.loaded = false
 		work.rows = []
 		threads.zones = []
 		layout()
@@ -267,22 +301,22 @@ final class NativeWork {
 
 	// The page hides its own card while the app draws this one, and shows it again when the app cannot.
 	func tell() {
-		app?.web.evaluateJavaScript("document.documentElement.classList.toggle('appwork',\(enabled));document.documentElement.classList.toggle('appthreads',\(threadsDrawn))")
+		app?.web.evaluateJavaScript("document.documentElement.classList.toggle('appwork',\(enabled));document.documentElement.classList.toggle('appthreads',\(threadsDrawn));document.documentElement.classList.toggle('appwaiting',\(needsDrawn))")
 	}
 
 	func show(_ tab: String) { onOverview = tab == "overview"; layout() }
 
 	func layout() {
-		let shown = enabled && onOverview && (!work.rows.isEmpty || !threads.zones.isEmpty)
+		let shown = enabled && onOverview && (!work.rows.isEmpty || !threads.zones.isEmpty || needs.loaded)
 		pane.isHidden = !shown
 		let units = threads.onPage ? 0 : threads.zones.reduce(0) { $0 + $1.rows.count + 2 }
-		let want = CGFloat(work.shown.count) * 56 + CGFloat(units) * 26 + 90
+		let want = CGFloat(work.shown.count) * 56 + CGFloat(units) * 26 + 90 + (needs.loaded ? CGFloat(needs.groups.reduce(0) { $0 + $1.rows.count + 1 } + needs.sessions.count) * 34 + 36 : 0)
 		let cap = max((pane.superview?.bounds.height ?? 900) * 0.62, 240)
 		height?.constant = shown ? min(max(want, 120), cap) : 0
 	}
 
 	func state() -> [String: Any] {
 		["enabled": enabled, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage,
-		 "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened]
+		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened]
 	}
 }

@@ -36,6 +36,8 @@ class TestFirstPaint(StatusCase):
         head = html[:html.index("<main>")]
         self.assertIn("if(window.GarrickWorkList)document.documentElement.classList.add('appwork')", head)
         self.assertIn("html.appwork #your-work{display:none!important}", head)
+        self.assertIn("if(window.GarrickWaitingList)document.documentElement.classList.add('appwaiting')", head)
+        self.assertIn("html.appwaiting #waiting-now{display:none!important}", head)
         self.assertIn('id="your-work"', html)                 # the card stays in the page, for an app that does not say it draws the list
 
     def test_the_head_script_and_its_rules_come_ahead_of_main(self):

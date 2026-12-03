@@ -1459,7 +1459,7 @@ class TestTheRunTrustsOnlyItsOwnLoggedWrites(EngineCase):
             self.guard.report(event, None, env["GARRICK_ENGINE_WRITES"], "after")
         return reply is None
 
-    def go(self, steps):
+    def go(self, steps, new_in=None):
         """Run the bounded edit with a fake assistant that does `steps(env)`; returns the answer."""
         far = self.far_repo()
         far.write_text("far\n")
@@ -1467,7 +1467,7 @@ class TestTheRunTrustsOnlyItsOwnLoggedWrites(EngineCase):
         self.commit_in(self.personal)
         self.before = self.head()
         run = self.runner("Done.", act=lambda cmd, env: steps(env))
-        return self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", run, self.cap_ok)
+        return self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", run, self.cap_ok, new_in=new_in)
 
     def far(self, name="Other.md"):
         return self.personal / "Home Move" / name
@@ -1512,6 +1512,20 @@ class TestTheRunTrustsOnlyItsOwnLoggedWrites(EngineCase):
         got = self.go(steps)
         self.assertFalse(got["ok"], got)
         self.assertIn("Pricing.md", got["say"])
+        self.assertEqual(self.before, self.head())
+
+    def test_a_new_note_that_has_a_second_name_at_the_end_fails_the_run_and_is_not_committed(self):
+        parts = self.file.parent / "Parts"
+        parts.mkdir()
+        outside = self.root.parent / "second-name-of-a-new-note.md"
+
+        def steps(env):
+            self.guarded_write(env, self.file)
+            self.guarded_write(env, parts / "New.md", "A new note.\n")
+            os.link(str(parts / "New.md"), str(outside))
+        got = self.go(steps, new_in=str(parts.relative_to(self.root)))
+        self.assertFalse(got["ok"], got)
+        self.assertIn("New.md", got["say"])
         self.assertEqual(self.before, self.head())
 
     def test_a_far_file_another_process_deletes_while_the_run_works_fails_it_as_not_told(self):

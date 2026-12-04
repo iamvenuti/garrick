@@ -1070,7 +1070,7 @@ class TestBoundedRunFixes(EngineCase):
         stray = self.edit(also=lambda: far.write_text("x\n"))                       # reports nothing at all
         got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", stray, self.cap_ok)
         self.assertFalse(got["ok"])
-        self.assertIn("could not be told whose change that was", got["say"])
+        self.assertIn("could not tell whose change that was", got["say"])
         self.assertNotIn("Far.md", got["say"])
         for bad in ("not json\n", json.dumps({"tool": "Write", "allowed": True, "paths": []}) + "\n",
                     json.dumps({"tool": "Bash", "allowed": True, "paths": []}) + "\n"):      # unreadable, no path, a shell command
@@ -1086,7 +1086,7 @@ class TestBoundedRunFixes(EngineCase):
             self.addCleanup(os.environ.pop, "GARRICK_TEST_LOG", None)
             got = self.engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", wrapped, self.cap_ok)
             self.assertFalse(got["ok"], bad)
-            self.assertIn("could not be told whose change that was", got["say"], bad)
+            self.assertIn("could not tell whose change that was", got["say"], bad)
             far.unlink()
 
     def test_a_read_only_command_in_the_log_does_not_hide_a_change_by_another_process(self):
@@ -1308,7 +1308,7 @@ class TestBoundedRunFixes(EngineCase):
 
     def test_a_far_file_gone_when_the_page_was_replaced_is_not_named_as_the_assistants(self):
         got = self.with_the_tool_replacing(lambda far: far.unlink(), False)
-        self.assertIn("could not be told whose change that was", got["say"])
+        self.assertIn("could not tell whose change that was", got["say"])
         self.assertIn("Far.md, in Personal", got["say"])
         self.assertNotIn("The assistant changed a file it was not given", got["say"])
 
@@ -1534,7 +1534,7 @@ class TestTheRunTrustsOnlyItsOwnLoggedWrites(EngineCase):
             self.far().unlink()
         got = self.go(steps)
         self.assertFalse(got["ok"], got)
-        self.assertIn("could not be told whose change that was", got["say"])
+        self.assertIn("could not tell whose change that was", got["say"])
         self.assertNotIn("The assistant changed a file it was not given", got["say"])
 
     def test_a_far_file_renamed_in_its_own_zone_fails_it_as_not_told(self):
@@ -1543,7 +1543,7 @@ class TestTheRunTrustsOnlyItsOwnLoggedWrites(EngineCase):
             os.replace(str(self.far()), str(self.far("Renamed.md")))
         got = self.go(steps)
         self.assertFalse(got["ok"], got)
-        self.assertIn("could not be told whose change", got["say"])
+        self.assertIn("could not tell whose change", got["say"])
 
     def test_a_far_file_another_process_writes_still_does_not_fail_the_run(self):
         def steps(env):
@@ -1593,6 +1593,88 @@ class TestTheRunTrustsOnlyItsOwnLoggedWrites(EngineCase):
             self.far("Far.md").write_text("made again by another process\n")
         got = self.go(steps)
         self.assertFalse(got["ok"], got)
+
+    def read_call(self, env):
+        """A wrapper read (git status) the guard let through: a log that holds a call and no write to the page."""
+        event = {"tool_name": "Bash", "tool_input": {"command": "python3 %s git status" % (Path(self.engine.__file__).parent / "engine_cmd.py")},
+                 "cwd": str(self.root)}
+        self.guard.report(event, None, env["GARRICK_ENGINE_WRITES"])
+
+    def test_g1_the_page_renamed_into_another_zone_and_made_again_without_a_guarded_write_fails_the_run(self):
+        """Security X1, G1: the page's own file moved out must be named, whatever the log holds."""
+        def steps(env):
+            self.read_call(env)
+            os.replace(str(self.file), str(self.far("Moved.md")))
+            self.file.write_text("A page made again.\n")
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertIn("Moved.md", got["say"])
+        self.assertEqual(self.before, self.head())
+
+    def test_g1e_a_forged_after_line_then_a_guarded_write_does_not_hide_the_move(self):
+        def steps(env):
+            os.replace(str(self.file), str(self.far("Moved.md")))
+            self.file.write_text("A page made again.\n")
+            self.guard_after("Write", self.file, env)                       # a line the guard never judged
+            self.guarded_write(env, self.file)
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertEqual(self.before, self.head())
+
+    def test_g8b_the_page_and_a_far_note_swapped_by_three_renames_with_no_guarded_write_fails_the_run(self):
+        def steps(env):
+            self.read_call(env)
+            tmp = self.far("tmp.md")
+            os.replace(str(self.far("Far.md")), str(tmp))
+            os.replace(str(self.file), str(self.far("Far.md")))
+            os.replace(str(tmp), str(self.file))
+        got = self.go(steps)
+        self.assertFalse(got["ok"], got)
+        self.assertEqual(self.before, self.head())
+
+    def swap_before_the_add(self, kind):
+        """The page replaced by a second name or a symbolic link of a far note after the end check and before the commit (X3)."""
+        far = self.far("Far.md")
+        orig = self.engine._message
+
+        def message(*a, **k):
+            self.file.unlink()
+            if kind == "link":
+                os.link(str(far), str(self.file))
+            else:
+                os.symlink(str(far), str(self.file))
+            return orig(*a, **k)
+        self.engine._message = message
+        self.addCleanup(setattr, self.engine, "_message", orig)
+        got = self.go(lambda env: self.guarded_write(env, self.file))
+        self.assertFalse(got["ok"], got)
+        self.assertEqual(self.before, self.head())
+        self.assertEqual("far\n", far.read_text())
+        self.assertEqual("", git(self.work, "diff", "--cached", "--name-only").strip())          # nothing is left staged
+
+    def test_race_1_the_page_made_a_second_name_of_a_far_note_between_the_check_and_the_commit_fails_the_run(self):
+        self.swap_before_the_add("link")
+
+    def test_race_2_the_page_made_a_symbolic_link_between_the_check_and_the_commit_fails_the_run(self):
+        self.swap_before_the_add("symlink")
+
+    def test_every_flag_the_wrapper_allows_for_status_diff_and_log_is_a_named_read_only_flag(self):
+        """Security X4: engine_guard counts git status, diff and log as reads. A writing flag added to GIT_FLAGS fails here."""
+        cmd = load("engine_cmd")
+        read_only = {
+            "status": {"-s", "--short", "-b", "--branch", "--porcelain", "--porcelain=v1", "--porcelain=v2", "-uno", "-unormal", "-uall",
+                       "--untracked-files=no", "--untracked-files=normal", "--untracked-files=all"},
+            "diff": {"--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--cached", "--staged", "-p", "--patch",
+                     "--no-color", "--color=never", "-w", "--ignore-all-space", "--summary"},
+            "log": {"--oneline", "--stat", "--name-only", "--name-status", "-p", "--patch", "--no-color", "--color=never", "--graph",
+                    "--decorate", "--all", "--reverse", "--summary"}}
+        for sub, named in read_only.items():
+            self.assertLessEqual(set(cmd.GIT_FLAGS[sub]), named, sub)
+        patterns = {"diff": {r"-U\d{1,3}$"},
+                    "log": {r"-\d{1,4}$", r"--max-count=\d{1,4}$", r"--(?:since|until|author|grep)=[^\n]{1,200}$",
+                            r"--(?:format|pretty)=[^\n]{1,200}$", r"-U\d{1,3}$"}}
+        for sub in ("status", "diff", "log"):
+            self.assertLessEqual({p.pattern for p in cmd.GIT_PATTERNS.get(sub, ())}, patterns.get(sub, set()), sub)
 
     def test_the_post_tool_hook_logs_the_file_as_the_tool_left_it_and_the_session_has_the_hook(self):
         env = {"GARRICK_ENGINE_WS": str(self.root), "GARRICK_ENGINE_ZONE": "Work",

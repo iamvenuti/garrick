@@ -129,7 +129,7 @@ def variant(text: str, mark: str, generation=None) -> str:
 class Drive:
     """One scratch app, started with --drive, and the lines it answers."""
 
-    def __init__(self, app: Path, fx: Fixture, log: Path, live=False):
+    def __init__(self, app: Path, fx: Fixture, log: Path, live=False, lists=False):
         refuse_unless_scratch(app)
         self.app = app
         self.fx = fx
@@ -137,7 +137,7 @@ class Drive:
         self.lines: "Queue[dict]" = Queue()
         self.events = []
         self.log = open(log, "w")
-        self.proc = subprocess.Popen([str(app / "Contents" / "MacOS" / "Garrick"), "--drive", str(fx.base)] + (["--worklive"] if live else []), env=fx.env,
+        self.proc = subprocess.Popen([str(app / "Contents" / "MacOS" / "Garrick"), "--drive", str(fx.base)] + (["--worklive"] if live else []) + (["--worklists"] if lists else []), env=fx.env,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, cwd=str(fx.ws))
         threading.Thread(target=self._read, daemon=True).start()
         if not self._wait(lambda m: m.get("ready"), 60):
@@ -2754,6 +2754,137 @@ def base_dir_of(fx):
 case_the_overview_is_one_surface.seed = "overview"
 
 
+# O1 (0.90.1): the lists are off in a normal launch. The page draws Waiting on you now, Your work and Threads, each with its grip, Move to and Hide;
+# the app asks nothing of the page's cards and reads nothing of them; Park and Wake stay the app's; and what the person did with a card on the page
+# stays after the page is built again. Each runs on a small seed (the fixture) and on the Overview seed of 70 pieces of work.
+def lists_are_off(d, big=False):
+    native_ready(d)
+    wait_helper(d, "work")
+    time.sleep(SETTLE + 1)
+    st = d.ask("worklist")
+    assert st["listsOn"] is False and st["enabled"] is False and st["shown"] is False and st["needsDrawn"] is False, st
+    assert st["needsReads"] == 0, "the app read the page's Waiting on you now card with the lists off: %s" % st["needsReads"]
+    assert st["rows"] == 0 and st["threads"] is False, st
+    assert d.js("['appwork','appthreads','appwaiting'].some(function(c){return document.documentElement.classList.contains(c)})") is False
+    assert d.js("typeof window.GarrickWorkList+typeof window.GarrickThreadsList+typeof window.GarrickWaitingList") == "undefinedundefinedundefined"
+    d.ask("todoact", do="tab", tab="overview")
+    page = json.loads(d.js(OVERVIEW_CARDS))
+    shown = {c["id"]: c for c in page["cards"] if c["shown"]}
+    for need in NAMED_CARDS:
+        assert need in shown, "the page's card %s is not shown (%s)" % (need, sorted(shown))
+        c = shown[need]
+        assert c["grip"] and c["move"] and c["hide"], "the card %s lacks its grip, Move to or Hide: %s" % (need, c)
+    t = tree_of(d)
+    assert not [n for n in t["nodes"] if n["role"] == "lists" and not n["hidden"] and n["height"] > 0.5], "a list box is in the window"
+    assert d.ask("todo")["enabled"] is True                      # the tab row is the app's, and so is the Todo tab
+    d.ask("todoact", do="tab", tab="todo")
+    st2 = d.ask("todo")
+    assert st2["paneShown"] and not st2["webShown"], st2
+    d.ask("todoact", do="tab", tab="overview")
+    if big:
+        assert page["needs"] == G1_NEEDS and ("%d pieces" % G1_WORK) in page["work"], page
+
+
+def case_with_the_lists_off_the_page_draws_its_three_cards(d, fx, base):
+    lists_are_off(d)
+
+
+def case_with_the_lists_off_the_page_draws_its_three_cards_on_70_pieces_of_work(d, fx, base):
+    lists_are_off(d, big=True)
+
+
+case_with_the_lists_off_the_page_draws_its_three_cards_on_70_pieces_of_work.seed = "overview"
+
+def slot_order(d):
+    return json.loads(d.js("JSON.stringify([].map.call(document.querySelectorAll('#tab-overview [data-slot]>.card[id]'),function(c){return c.id+(c.hidden?'!':'')}))"))
+
+
+def case_with_the_lists_off_a_card_dragged_moved_or_hidden_stays_so_after_a_rebuild(d, fx, base):
+    native_ready(d)
+    wait_helper(d, "work")
+    d.ask("todoact", do="tab", tab="overview")
+    time.sleep(SETTLE)
+    order = slot_order(d)
+    assert "threads" in order and "waiting-now" in order and "your-work" in order, order
+    assert d.ask("worklist")["listsOn"] is False
+    # dragged to another place: the last card of the first slot to the front of it, as the grip does it
+    card = d.js("(function(){var s=document.querySelector('#tab-overview [data-slot]');var c=[].filter.call(s.children,function(e){return e.classList.contains('card')&&!e.hidden});return c[c.length-1].id})()")
+    assert card != order[0], (card, order)
+    d.js("(function(id){var g=document.querySelector('#'+id+' .grip'),s=document.getElementById(id).parentNode,dt=new DataTransfer(),"
+         "f=function(t,k){t.dispatchEvent(new DragEvent(k,{bubbles:true,cancelable:true,clientY:1,dataTransfer:dt}))};"
+         "f(g,'dragstart');setTimeout(function(){f(s,'dragover');f(s,'drop');f(g,'dragend')},50);return 0})('%s')" % card)
+    d.wait(lambda: slot_order(d)[0] == card, 10, "the %s card to be dragged to the front" % card)
+    # moved to another tab: one of the three, with the card's own menu; and another hidden, with the card's own button
+    move, hide = [c for c in NAMED_CARDS if c != card][:2]
+    d.js("document.querySelector('#%s .totab').click();0" % move)
+    d.js("(function(){var b=document.querySelector('.moveto [data-to=tab-status]');b&&b.click();return 0})()")
+    d.wait(lambda: d.js("!!document.querySelector('#tab-status #%s')" % move) is True, 10, "%s to be moved to the Status tab" % move)
+    d.js("document.querySelector('#%s .hide').click();0" % hide)
+    assert d.js("document.getElementById('%s').hidden" % hide) is True
+    kept = d.js("localStorage.getItem('garrick-status-layout')")
+    assert kept and '"v":2' in kept, kept
+    for round_ in (1, 2):                                             # the page built again (a rebuild the app loads), and then loaded again by hand
+        before = d.loads()
+        if round_ == 1:
+            settle_page(d, fx, base, "kept")
+        else:
+            d.js("location.reload();0")
+        d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+        d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+        time.sleep(1.0)
+        assert d.js("localStorage.getItem('garrick-status-layout')") == kept
+        assert d.js("document.getElementById('%s').hidden" % hide) is True, "the hidden card came back"
+        assert d.js("!!document.querySelector('#tab-status #%s')" % move) is True, "the moved card is back on the Overview"
+        assert slot_order(d)[0] == card, slot_order(d)
+        st = d.ask("worklist")
+        assert st["listsOn"] is False and st["enabled"] is False and st["needsReads"] == 0, st
+
+
+def case_with_the_lists_off_park_and_wake_are_still_the_apps(d, fx, base):
+    native_ready(d)
+    wait_helper(d, "work")
+    time.sleep(SETTLE)
+    d.ask("todoact", do="tab", tab="overview")
+    assert d.ask("worklist")["listsOn"] is False
+    cards = json.loads(d.js("JSON.stringify([].map.call(document.querySelectorAll('.tview .thread[data-card]'),function(r){try{var c=JSON.parse(r.dataset.card);"
+                            "return c.pa&&!c.h?{pa:c.pa,s:c.s}:null}catch(e){return null}}).filter(Boolean))"))
+    assert cards, "the page's Threads card names no thread to park"
+    pa = next(c["pa"] for c in cards if not c["s"])
+    d.bridge(clear=True)
+    before = d.ask("work")["entries"]
+    d.wait(lambda: d.js("typeof window.GarrickAct") == "function", 20, "the page to have the app's owner")
+    took = d.js("(function(){var r=GarrickAct({verb:'park',zone:%s,file:%s},'Parking\u2026');return r===true})()" % (json.dumps(pa[0]), json.dumps(pa[1])))
+    assert took is True, "the page did not hand Park to the app: the app does not own it"            # the page's Park button: the app owns it, as in v0.90.0
+    d.wait(lambda: d.ask("work")["entries"] == before + 1, 10, "the app's list of requests to hold Park")
+    st = d.ask("work")
+    assert st["entries"] == before + 1 and pa[0] in st["busy"], "the app did not take Park as its own: %s" % st
+    sent = [m["act"] for m in d.bridge() if "act" in m]
+    assert len(sent) == 1 and sent[0]["verb"] == "park" and sent[0]["zone"] == pa[0] and sent[0]["file"] == pa[1], sent
+    d.ask("reply", request=sent[0], said={"ok": False, "say": "Not now."})
+    d.wait(lambda: not d.ask("work")["busy"], 10, "the zone to be free again")
+    parked = [c["pa"] for c in cards if c["s"]]
+    if parked:
+        d.bridge(clear=True)
+        assert d.js("GarrickAct({verb:'wake',zone:%s,file:%s},'Waking\u2026')===true" % (json.dumps(parked[0][0]), json.dumps(parked[0][1]))) is True
+        d.wait(lambda: [m for m in d.bridge() if "act" in m] != [], 10, "the request to reach the bridge")
+        sent = [m["act"] for m in d.bridge() if "act" in m]
+        assert len(sent) == 1 and sent[0]["verb"] == "wake", sent
+        d.ask("reply", request=sent[0], said={"ok": False, "say": "Not now."})
+
+
+# 0.90.1: the app draws no list of its own in a normal launch (#780). These cases are of the lists' own code, which stays for the native Overview of
+# the next release, so each runs with the drive's switch (--worklists), set before the helper's first document; none runs without it.
+for _case in (case_a_search_typed_and_cleared_or_left_does_not_hold_the_page,
+              case_the_app_draws_your_work_and_the_page_hides_its_card,
+              case_a_search_in_the_apps_threads_list_shows_what_the_pages_search_shows,
+              case_park_and_wake_in_the_apps_list_are_the_web_buttons_request,
+              case_the_app_draws_waiting_on_you_now_and_the_page_hides_its_card,
+              case_a_waiting_button_reaches_only_its_own_row,
+              case_a_launcher_change_reaches_the_apps_lists,
+              case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed):
+    _case.lists = True
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -2826,7 +2957,11 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("each dialog the app draws sends the web dialog's request once", case_each_dialog_sends_the_web_dialogs_request_once),
          ("the app's layout dialog asks for its plan first and changes the project only on its confirm", case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only_on_its_confirm),
          ("a held return confirms nothing and a page message does not replace a dialog", case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog),
-         ("the Overview is one surface", case_the_overview_is_one_surface)]
+         ("the Overview is one surface", case_the_overview_is_one_surface),
+         ("with the lists off the page draws its three cards", case_with_the_lists_off_the_page_draws_its_three_cards),
+         ("with the lists off the page draws its three cards on 70 pieces of work", case_with_the_lists_off_the_page_draws_its_three_cards_on_70_pieces_of_work),
+         ("with the lists off a card dragged, moved or hidden stays so after a rebuild", case_with_the_lists_off_a_card_dragged_moved_or_hidden_stays_so_after_a_rebuild),
+         ("with the lists off Park and Wake are still the app's", case_with_the_lists_off_park_and_wake_are_still_the_apps)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):
@@ -2983,7 +3118,7 @@ def main(argv=None) -> int:
                 if which is None:
                     tree = app_compare.archive_tree("v0.88.0", base / "old-tree")
                     which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
-                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False))
+                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False), lists=getattr(case, "lists", False))
                 try:
                     case(d, fx, original)
                     print("pass  %s" % label)
@@ -3019,7 +3154,7 @@ def main(argv=None) -> int:
                 if which is None:
                     tree = app_compare.archive_tree(LAST_RELEASE, base / "old-tree")
                     which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
-                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False))
+                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False), lists=getattr(case, "lists", False))
                 try:
                     case(d, fx, original)
                     print("pass  %s" % label)
@@ -3039,7 +3174,7 @@ def main(argv=None) -> int:
                 if which is None:
                     tree = app_compare.archive_tree(rev, base / ("old-tree-" + rev))
                     which = app_compare.build(tree, fx.ws, base / ("old-app-" + rev), base, "old" + rev)
-                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False))
+                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False), lists=getattr(case, "lists", False))
                 try:
                     case(d, fx, original)
                     print("pass  %s" % label)
@@ -3054,7 +3189,7 @@ def main(argv=None) -> int:
             before = app_compare.build(tree, fx.ws, base / "old-app-fail-first", base, "oldff")
             for name, case in [c for c in CASES if ("dialog" in c[0] or c[0].startswith("the app's rename")) and "older app" not in c[0] and "last release" not in c[0] and c[0] != "a dialog holds the page"]:
                 fx.put(original)
-                d = Drive(before, fx, base / "app-ff.log", live=getattr(case, "live", False))
+                d = Drive(before, fx, base / "app-ff.log", live=getattr(case, "live", False), lists=getattr(case, "lists", False))
                 try:
                     case(d, fx, original)
                     failed += 1
@@ -3089,7 +3224,7 @@ def main(argv=None) -> int:
                 fx.put(original)
             d = None
             try:
-                d = Drive(use_app, use_fx, base / ("app-%d.log" % n), live=getattr(case, "live", False))
+                d = Drive(use_app, use_fx, base / ("app-%d.log" % n), live=getattr(case, "live", False), lists=getattr(case, "lists", False))
                 case(d, use_fx, original)
                 print("pass  %s" % name)
             except AssertionError as e:

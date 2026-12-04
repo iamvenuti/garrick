@@ -268,7 +268,7 @@ class TheWindowHasASmallestWidth(unittest.TestCase):
 
     def test_the_cases_for_it_are_listed_and_the_old_seventeen_are_still_there(self):
         names = [n for n, _ in self.CHECK.CASES]
-        self.assertEqual(73, len(names))     # 63 at the start of 0.90.0, one for the search in the Threads list, eight for the dialogs the app draws, one for the Overview as one surface
+        self.assertEqual(77, len(names))     # 63 at the start of 0.90.0, one for the search in the Threads list, eight for the dialogs the app draws, one for the Overview as one surface
         self.assertIn("the window has a smallest width", names)
         self.assertIn("the menu and the panel say the page's rows", names)
         self.assertEqual("a clock set back does not pass over new pages", names[16])

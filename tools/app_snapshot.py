@@ -330,7 +330,7 @@ def read_once(app: Path, ws: Path, base: Path, label: str, todo: bool = False, w
     fx = Shim(base, ws, label)
     if JOBS_FROM and (Path(JOBS_FROM) / ws.name).is_dir():
         fx.env["GARRICK_JOBS_DIR"] = str(Path(JOBS_FROM) / ws.name)      # the jobs folder the seed's page was built with
-    d = app_check.Drive(copy, fx, fx.base / "app.log")
+    d = app_check.Drive(copy, fx, fx.base / "app.log", lists=work)      # the lists are off in every launch but one driven with the switch (0.90.1): --work needs them
     try:
         msg = None
         end = time.time() + 30

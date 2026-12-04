@@ -2653,6 +2653,18 @@ OVERVIEW_CARDS = ("(function(){var out=[];[].forEach.call(document.querySelector
 NAMED_CARDS = ("waiting-now", "your-work", "threads")
 
 
+def clear_layout(d):
+    """The web view keeps a card's place and what was hidden in its own storage, which a scratch app shares from one run to the next (it is kept by the
+    app's identifier). A case that reads the cards as the build wrote them starts from none, and one that changes them puts none back."""
+    if d.js("localStorage.getItem('garrick-status-layout')") is None:
+        return
+    before = d.loads()
+    d.js("localStorage.removeItem('garrick-status-layout');location.reload();0")
+    d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+    d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+    time.sleep(1.0)
+
+
 def tree_of(d):
     t = d.ask("viewtree")
     if t.get("error") or not t.get("nodes"):
@@ -2660,38 +2672,60 @@ def tree_of(d):
     return t
 
 
-def overview_measures(d):
-    """What the window holds on the Overview, as numbers: the scroll areas, the web view against the tab row, the cards' showings and their grips."""
-    t = tree_of(d)
+def tree_measures(t):
+    """What the window's views say, as numbers, from the drive's `viewtree` answer: the scroll areas, the web view's box against the tab row and the
+    window, the height of the lists' box, and every other visible view that lies over the web view. Pure: tests feed it a tree of their own."""
     nodes = t["nodes"]
     shown = lambda n: not n["hidden"] and n["width"] > 0.5 and n["height"] > 0.5      # noqa: E731
     role = lambda r: [n for n in nodes if n["role"] == r]                              # noqa: E731
     web, tab, lists = role("web"), role("tabrow"), role("lists")
     out = {"window": [t["width"], t["height"]], "scrolls": [(n["class"], round(n["top"]), round(n["height"])) for n in nodes if n["scroll"] and shown(n)],
-           "web": None, "tabrow": None, "gap": None, "lists": None}
+           "web": None, "webbox": None, "tabrow": None, "gap": None, "lists": None, "overlaps": []}
     if web and shown(web[0]):
-        out["web"] = (round(web[0]["top"], 1), round(web[0]["height"], 1))
+        w = web[0]
+        out["web"] = (round(w["top"], 1), round(w["height"], 1))
+        out["webbox"] = (round(w["top"], 1), round(w["top"] + w["height"], 1), round(w["left"], 1), round(w["left"] + w["width"], 1))      # top, bottom, left, right
+        for n in nodes:
+            if n is w or n["depth"] == 0 or n["role"] == "web" or not shown(n):
+                continue
+            across = min(n["top"] + n["height"], w["top"] + w["height"]) - max(n["top"], w["top"])
+            along = min(n["left"] + n["width"], w["left"] + w["width"]) - max(n["left"], w["left"])
+            if across > 1.0 and along > 1.0:
+                out["overlaps"].append((n["class"], n["role"], round(n["top"]), round(n["left"]), round(n["width"]), round(n["height"])))
     if tab and shown(tab[0]):
         out["tabrow"] = (round(tab[0]["top"], 1), round(tab[0]["top"] + tab[0]["height"], 1))
     if out["web"] and out["tabrow"]:
         out["gap"] = round(out["web"][0] - out["tabrow"][1], 1)
     out["lists"] = round(lists[0]["height"], 1) if lists and shown(lists[0]) else 0
-    page = json.loads(d.js(OVERVIEW_CARDS))
-    st = d.ask("worklist")
+    return out
+
+
+def card_showings(page, st, lists_height):
+    """{card id: how many times it is shown}: once for the page's own card when it is displayed, once more for the app's list of the same card when the
+    app draws one in the window (its model says so and its box is on the window)."""
     native = {"waiting-now": bool(st.get("needsDrawn")), "your-work": bool(st.get("enabled")) and st.get("rows", 0) > 0, "threads": bool(st.get("threadsDrawn", st.get("threads")))}
-    if st.get("enabled") is not True:
-        native = {k: False for k in native}
-    if not out["lists"]:
+    if st.get("enabled") is not True or not lists_height:
         native = {k: False for k in native}      # a list that is not on the window is not a showing, whatever the model holds
-    out["page"] = page
-    out["showings"] = {c["id"]: (1 if c["shown"] else 0) + (1 if native.get(c["id"]) else 0) for c in page["cards"]}
-    out["native"] = native
+    return {c["id"]: (1 if c["shown"] else 0) + (1 if native.get(c["id"]) else 0) for c in page["cards"]}, native
+
+
+def overview_measures(d):
+    """What the window holds on the Overview, as numbers: the scroll areas, the web view against the tab row and the window, the cards' showings and their grips."""
+    out = tree_measures(tree_of(d))
+    out["page"] = json.loads(d.js(OVERVIEW_CARDS))
+    st = d.ask("worklist")
+    out["showings"], out["native"] = card_showings(out["page"], st, out["lists"])
     out["state"] = {"enabled": st.get("enabled"), "shown": st.get("shown"), "listsOn": st.get("listsOn")}
     return out
 
 
+G1_SIZE = (1400, 900)
+
+
 def one_surface_faults(m):
     faults = []
+    if abs(m["window"][0] - G1_SIZE[0]) > 1.0 or abs(m["window"][1] - G1_SIZE[1]) > 1.0:
+        faults.append("the window's content is %s points, not %d by %d" % (m["window"], G1_SIZE[0], G1_SIZE[1]))
     if m["web"] is None:
         faults.append("the web view is not in the window's view tree")
     if m["tabrow"] is None:
@@ -2700,6 +2734,14 @@ def one_surface_faults(m):
         faults.append("%d scroll area%s besides the web view: %s" % (len(m["scrolls"]), "" if len(m["scrolls"]) == 1 else "s", m["scrolls"]))
     if m["gap"] is None or abs(m["gap"]) > 1.0:
         faults.append("the web view's top is %s points from the tab row's bottom (web %s, tab row %s)" % (m["gap"], m["web"], m["tabrow"]))
+    if m["webbox"] is not None:
+        top, bottom, left, right = m["webbox"]
+        if abs(bottom - m["window"][1]) > 1.0:
+            faults.append("the web view's bottom is %s, not the window's bottom %s" % (bottom, m["window"][1]))
+        if abs(left) > 1.0 or abs(right - m["window"][0]) > 1.0:
+            faults.append("the web view does not fill the window's width: it runs from %s to %s of %s" % (left, right, m["window"][0]))
+    if m["overlaps"]:
+        faults.append("%d other view%s lie%s over the web view: %s" % (len(m["overlaps"]), "" if len(m["overlaps"]) == 1 else "s", "s" if len(m["overlaps"]) == 1 else "", m["overlaps"][:3]))
     page = m["page"]
     if page["tab"] != "overview":
         faults.append("the page is on %r, not the Overview" % page["tab"])
@@ -2725,24 +2767,36 @@ def case_the_overview_is_one_surface(d, fx, base):
     d.wait(lambda: d.ask("todo").get("enabled"), 90, "the app's tab row")
     d.ask("size", width=1400, height=900, dark=False)
     d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
-    d.js("(function(){var b=document.querySelector('[data-tab=\"overview\"]');b&&b.click();return 0})()")
-    try:
-        d.wait(lambda: d.ask("worklist").get("enabled") is True, 25, "the app's lists")       # an app that draws them does it once its helper has spoken
-    except AssertionError:
-        pass                                                                                   # an app that draws none never does: that is the case's point
+    clear_layout(d)
+    d.js("(function(){var b=document.querySelector('[data-tab=overview]');b&&b.click();return 0})()")
+    wait_helper(d, "work")                  # the helper's document has come: an app that draws lists draws them now, and one that does not, never will
     time.sleep(SETTLE + 2)
     first = overview_measures(d)
     time.sleep(2)
     m = overview_measures(d)
-    if first["gap"] != m["gap"] or first["scrolls"] != m["scrolls"] or first["lists"] != m["lists"]:
+    if any(first[k] != m[k] for k in ("gap", "scrolls", "lists", "webbox", "overlaps", "window")):
         raise AssertionError("the window had not settled: %s then %s" % (first, m))
     shot = Path(G1_SHOT["path"] or (base_dir_of(fx) / "g1.png"))
     shot.parent.mkdir(parents=True, exist_ok=True)
     assert d.ask("windowshot", path=str(shot)).get("ok"), "no picture of the window"
-    print("g1 measures: window %s, web view top/height %s, tab row top/bottom %s, gap %s, lists box %s, scroll areas %s, page cards %s, showings %s, needs %d, %s"
-          % (m["window"], m["web"], m["tabrow"], m["gap"], m["lists"], m["scrolls"], [c["id"] for c in m["page"]["cards"]], m["showings"], m["page"]["needs"], m["page"]["work"]))
+    print("g1 measures: window %s, web view top/height %s (top, bottom, left, right %s), tab row top/bottom %s, gap %s, lists box %s, scroll areas %s, views over the web view %d, page cards %s, showings %s, needs %d, %s"
+          % (m["window"], m["web"], m["webbox"], m["tabrow"], m["gap"], m["lists"], m["scrolls"], len(m["overlaps"]), [c["id"] for c in m["page"]["cards"]], m["showings"], m["page"]["needs"], m["page"]["work"]))
     print("g1 picture: %s" % shot)
     faults = one_surface_faults(m)
+    # The page loaded again (a rebuild the app loads, or a reload): what the app told the page about its cards is gone with the old page, and the window must still
+    # show each card once, once the helper and the app have had their time. A build that hides a card by a class it set on the old page shows it twice here.
+    before = d.loads()
+    d.js("location.reload();0")
+    d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+    d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+    d.js("(function(){var b=document.querySelector('[data-tab=overview]');b&&b.click();return 0})()")
+    time.sleep(SETTLE + 3)
+    again = overview_measures(d)
+    print("g1 measures after the page loaded again: showings %s, scroll areas %s, gap %s, lists box %s, views over the web view %d"
+          % (again["showings"], again["scrolls"], again["gap"], again["lists"], len(again["overlaps"])))
+    shot2 = shot.with_name(shot.stem + "-reloaded" + shot.suffix)
+    d.ask("windowshot", path=str(shot2))
+    faults += ["after the page loaded again: " + f for f in one_surface_faults(again)]
     if faults:
         raise AssertionError("the Overview is not one surface: " + "; ".join(faults))
 
@@ -2758,6 +2812,7 @@ case_the_overview_is_one_surface.seed = "overview"
 # the app asks nothing of the page's cards and reads nothing of them; Park and Wake stay the app's; and what the person did with a card on the page
 # stays after the page is built again. Each runs on a small seed (the fixture) and on the Overview seed of 70 pieces of work.
 def lists_are_off(d, big=False):
+    clear_layout(d)
     native_ready(d)
     wait_helper(d, "work")
     time.sleep(SETTLE + 1)
@@ -2800,6 +2855,14 @@ def slot_order(d):
 
 
 def case_with_the_lists_off_a_card_dragged_moved_or_hidden_stays_so_after_a_rebuild(d, fx, base):
+    clear_layout(d)
+    try:
+        _layout_kept_case(d, fx, base)
+    finally:
+        d.js("localStorage.removeItem('garrick-status-layout');0")          # no layout left for the next case or the next run
+
+
+def _layout_kept_case(d, fx, base):
     native_ready(d)
     wait_helper(d, "work")
     d.ask("todoact", do="tab", tab="overview")

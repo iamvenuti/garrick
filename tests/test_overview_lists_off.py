@@ -153,9 +153,17 @@ class TheCasesWithTheListsOffAreThere(unittest.TestCase):
             self.assertIn(want, src)
 
     def test_the_card_case_drags_moves_hides_and_builds_the_page_again(self):
-        src = inspect.getsource(CHECK.case_with_the_lists_off_a_card_dragged_moved_or_hidden_stays_so_after_a_rebuild)
+        src = inspect.getsource(CHECK._layout_kept_case)
         for want in ("dragstart", "drop", ".totab", ".hide", "settle_page", "location.reload", "garrick-status-layout"):
             self.assertIn(want, src)
+
+    def test_a_case_that_changes_the_layout_puts_none_back_and_one_that_reads_it_starts_from_none(self):
+        outer = inspect.getsource(CHECK.case_with_the_lists_off_a_card_dragged_moved_or_hidden_stays_so_after_a_rebuild)
+        self.assertIn("clear_layout(d)", outer)
+        self.assertIn("finally:", outer)
+        self.assertIn("removeItem('garrick-status-layout')", outer)
+        for fn in (CHECK.case_the_overview_is_one_surface, CHECK.lists_are_off):
+            self.assertIn("clear_layout(d)", inspect.getsource(fn))
 
     def test_the_park_case_hands_the_pages_request_to_the_app_and_expects_it_to_own_it(self):
         src = inspect.getsource(CHECK.case_with_the_lists_off_park_and_wake_are_still_the_apps)

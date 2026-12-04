@@ -164,10 +164,12 @@ class TheSeedIsMadeOfInventedNamesAndHoldsItsNumbers(unittest.TestCase):
             for part in ('class="grip"', 'class="totab"', 'class="hide"'):
                 self.assertIn(part, m.group(0), card)
 
-    def test_it_names_only_invented_people_and_firms(self):
-        text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in self.ws.glob("Zones/*/*/*.md"))
-        for word in ("Thales", "Marco", "Garrick venture"):
-            self.assertNotIn(word, text)
+    def test_it_names_only_invented_projects(self):
+        seed = load("app_seed_overview")
+        hubs = [p.name for p in self.ws.glob("Zones/*/*") if p.is_dir() and (p / (p.name + ".md")).is_file()]
+        self.assertEqual(50, len(hubs))
+        for name in hubs:
+            self.assertTrue(any(name.startswith(stem + " ") for stem in seed.STEMS), name)
 
     def test_the_seed_refuses_a_folder_that_exists(self):
         done = subprocess.run([sys.executable, str(TOOLS / "app_seed_overview.py"), "--target", str(self.ws)], capture_output=True, text=True)

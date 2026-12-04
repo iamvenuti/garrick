@@ -207,6 +207,34 @@ for _key in ("extras/status/app/AppActions.swift", "tests/test_app_actions.py", 
 for _key in ("tools/app_snapshot.py", "tools/app_check.py", "tests/test_app_snapshot.py", "extras/status/app/AppSnapshot.swift",
              "extras/status/app/AppDrive.swift", "extras/status/app/StatusApp.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_snapshot"]
+# overview-0901 (#780): the Overview as one surface, and the lists off in a normal launch.
+for _key in ("tools/app_check.py", "tools/app_seed_overview.py", "extras/status/app/AppDrive.swift", "install.py", "tests/test_overview_surface.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_surface"]
+# reload-0860: the app cases, and the switch the app takes for them.
+for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tests/test_app_check.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# pending-0890 (#759): make-app.sh's fallback SDK, and the update's words for a failed rebuild.
+for _key in ("extras/status/app/make-app.sh", "tests/test_make_app_sdk.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_make_app_sdk"]
+TOUCH_MAP["update.py"] = TOUCH_MAP.get("update.py", []) + ["test_make_app_sdk"]
+# pending-0890 (P1): what is in flight is the app's; the page draws from its snapshot.
+for _key in ("extras/status/status.py", "extras/status/app/AppActions.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppDrive.swift",
+             "extras/status/app/AppWebView.swift", "tests/test_work_snapshot.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_work_snapshot"]
+for _key in ("extras/status/app/AppActions.swift", "tests/test_work_snapshot.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+for _key in ("extras/status/app/AppActions.swift", "tests/test_app_actions.py", "tests/app_actions_harness/Stub.swift", "tests/app_actions_harness/main.swift"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions"]
+# gates-0880: the snapshot of the app's menu and panel, and the window's least width.
+for _key in ("tools/app_snapshot.py", "tools/app_check.py", "tests/test_app_snapshot.py", "extras/status/app/AppSnapshot.swift",
+             "extras/status/app/AppDrive.swift", "extras/status/app/StatusApp.swift"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_snapshot"]
+# overview-0901 (#780): the Overview as one surface, and the lists off in a normal launch.
+for _key in ("tools/app_check.py", "tools/app_seed_overview.py", "extras/status/app/AppDrive.swift", "install.py", "tests/test_overview_surface.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_surface"]
+for _key in ("tools/app_check.py", "tools/app_snapshot.py", "extras/status/app/AppWork.swift", "extras/status/app/AppBridge.swift",
+             "extras/status/app/AppTodo.swift", "tests/test_overview_lists_off.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_lists_off"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]

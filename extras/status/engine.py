@@ -607,14 +607,18 @@ def _far_own(before, after, log: Path, start: Optional[dict] = None) -> Tuple[Li
     ids, suspect = set(wrote["ids"]), set()
     unsure = False
     start = start or {}
+    ids |= {v for v in start.values() if v is not None}     # a file as the run was given it is the run's own: moved out, it is named
     for low, steps in wrote["chain"].items():
         expected, known = start.get(low), low in start
+        last = ""
         for real, ident, phase in steps:
             if phase == "before" and known and ident != expected:
                 unsure = True                            # the call saw another file than the one the run had left there
                 if ident is not None:
                     suspect.add(ident)
-            expected, known = ident, True
+            if phase == "after" and last != "before":
+                unsure = True                            # an "after" line that no "before" line just preceded: not a call the guard judged
+            expected, known, last = ident, True, phase
         now = _identity(steps[-1][0])
         if now is None:
             unsure = True
@@ -787,7 +791,7 @@ def run_bounded(ws, zone, files, request, message="", runner=None, cap=None, new
                                          "The file it was given was put back; the other was left as it is." % ", ".join(
                                              "%s, in %s" % (f.name, _where(ws, f)) for f in far_files[:3]))
                         named_far = " (%s)" % ", ".join("%s, in %s" % (f.name, _where(ws, f)) for f in far_doubt[:3]) if far_doubt else ""
-                        return _fail("A file the assistant was not given changed while it worked, and it could not be told whose change that was%s, "
+                        return _fail("A file the assistant was not given changed while it worked. Garrick could not tell whose change that was%s, "
                                      "so nothing was kept. The file it was given was put back; the other was left as it is." % named_far)
                     return _fail("The assistant changed more than the file, so everything was put back.")
                 if not any(i in _moved(before, after) for i in inner):
@@ -796,6 +800,8 @@ def run_bounded(ws, zone, files, request, message="", runner=None, cap=None, new
             trailer = "%s: %s" % (TRAILER, secrets.token_hex(4))
             problem = pa.commit_refusal(repo)
             code, said = (1, "%s, so nothing was committed" % problem) if problem else pa.git(repo, "add", "--", *named)
+            if code == 0 and request and not all(_one_name(repo / n) for n in named):
+                code, said = 1, "a file was linked or moved while it was being saved"      # checked again, after add and before commit
             if code == 0:
                 code, said = pa.git(repo, "commit", "-q", "-m", "%s\n\n%s" % (line, trailer), "--", *named, timeout=pa.COMMIT_TIMEOUT)
             if code != 0:

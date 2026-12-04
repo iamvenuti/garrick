@@ -285,6 +285,7 @@ struct ThreadLineView: View {
 			Text(row.days.map { "\($0)d" } ?? "\u{2014}").font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing)
 			WaysButton(title: "Resume", ways: m.ways?(m.request(row)) ?? [], main: { m.resume(row) }).controlSize(.small)
 			if row.paFile != nil { Button(m.parked(row) ? "Wake" : "Park") { m.flip(row) }.controlSize(.small) }
+			if !row.held { DialogMenu(zone: row.zone, project: row.project, thread: row.own ? "" : row.thread) }      // AppDialogs.swift: rename and the rest
 		}
 		.padding(.vertical, 3).padding(.leading, indent ? 22 : 0)
 	}
@@ -304,6 +305,7 @@ struct ThreadUnitView: View {
 				Text("\(unit.rows.count) thread\(unit.rows.count == 1 ? "" : "s")").font(.caption).foregroundColor(.secondary)
 				Spacer()
 				if let v = m.verb(for: unit) { Button(v == "wake" ? "Wake" : "Park") { m.flip(unit) }.controlSize(.small) }
+				DialogMenu(zone: unit.zone, project: unit.project, thread: "")      // AppDialogs.swift
 			}.padding(.top, 4)
 			ForEach(unit.rows) { r in ThreadLineView(m: m, row: r, under: unit.project, indent: true) }
 		}
@@ -316,6 +318,7 @@ struct ThreadsSectionView: View {
 		VStack(alignment: .leading, spacing: 6) {
 			HStack(alignment: .firstTextBaseline) {
 				Text("Threads").font(.headline)
+				DialogHeadButtons()     // dialogs-0900: New thread and New project, drawn by the app
 				Spacer()
 				Button("New, rename, move and delete on the page") { m.set(onPage: true) }.controlSize(.small)
 			}

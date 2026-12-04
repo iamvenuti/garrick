@@ -48,6 +48,7 @@ extension StatusApp {
 		guard let command = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any], let op = command["op"] as? String else { return }
 		let id = command["id"] ?? NSNull()
 		if driveShared(op, command, id) { return }          // AppShared.swift's ops
+		if driveDialogs(op, command, id) { return }         // AppDialogs.swift's op
 		switch op {
 		case "js":
 			web.evaluateJavaScript(command["code"] as? String ?? "null") { result, error in

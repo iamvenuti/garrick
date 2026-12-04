@@ -2067,11 +2067,25 @@ var from=d.querySelector('#lay-resume input:checked'),more={op:op2};if(from)more
 host.postMessage({act:Object.assign({},base,more)})}}
 bindGo();look()}
 window.GarrickLayout=layout;
+/* A dialog the app draws itself (window.GarrickDialogs, from the app's first message): the button asks the app and the page draws none. An app that
+   does not say it draws the dialog, and a browser, get the page's own as before. The app reads what the dialog needs back from the page, with
+   GarrickManageRead: the zones' projects and parties, and the card's own data (mg) for the project or thread asked for. */
+/* an app that draws a dialog offers its own Undo for it, so the page keeps none for the same change */
+function drew(k){var L=window.GarrickDialogs;return !!(act&&L&&L.indexOf(k)>=0)}
+function native(kind,mg,more){var L=window.GarrickDialogs;if(!act||!L||L.indexOf(kind)<0)return false;
+host.postMessage({dialog:Object.assign({kind:kind,zone:mg?mg[0]:'',project:mg?mg[1]:'',thread:mg&&mg[2]||''},more||{})});return true}
+window.GarrickManageRead=function(z,p,t){var mg=null;
+[].forEach.call(document.querySelectorAll('[data-card]'),function(e){if(mg)return;var c;try{c=JSON.parse(e.dataset.card)}catch(x){return}
+var m=c&&!c.held&&c.mg;if(m&&m[0]===z&&m[1]===p&&(m[2]||'')===(t||''))mg=m});
+return JSON.stringify({acting:act,zones:D.zones||{},order:zoneNames(),place:zoneOf(),mg:mg})};
+/* the page's own tests for a name close to one already there (Find's), for the app's dialogs */
+window.GarrickManageAlike=function(n){var F=window.GarrickFind;return JSON.stringify(F&&n?F.alike(n).map(function(h){return{n:h.n,k:h.k,p:h.p,z:h.z,s:h.s}}):[])};
+window.GarrickManageSounds=function(n,names){var F=window.GarrickFind;return JSON.stringify(F&&n?(names||[]).filter(function(x){return F.soundsAlike(n,x)}):[])};
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button[data-manage]');if(!b)return;e.preventDefault();e.stopPropagation();
 var mg=null;try{mg=b.dataset.mg?JSON.parse(b.dataset.mg):null}catch(err){}
-var v=b.dataset.manage;if(v==='new-project')newProject();else if(v==='new-thread')newThread(mg);else if(v==='rename'&&mg)rename(mg);else if(v==='move'&&mg&&mg[2])move(mg);else if(v==='delete'&&mg)del(mg);
-else if(v==='layout-split'&&mg&&!mg[2])layout({zone:mg[0],project:mg[1],heading:true});
-else if((v==='layout-join'||v==='layout-mend')&&mg&&!mg[2])layout({zone:mg[0],project:mg[1],join:true})},true);
+var v=b.dataset.manage;if(v==='new-project'){if(!native('new-project',null))newProject()}else if(v==='new-thread'){if(!native('new-thread',mg))newThread(mg)}else if(v==='rename'&&mg){if(!native('rename',mg))rename(mg)}else if(v==='move'&&mg&&mg[2]){if(!native('move',mg))move(mg)}else if(v==='delete'&&mg){if(!native('delete',mg))del(mg)}
+else if(v==='layout-split'&&mg&&!mg[2]){if(!native('layout',mg,{heading:true}))layout({zone:mg[0],project:mg[1],heading:true})}
+else if((v==='layout-join'||v==='layout-mend')&&mg&&!mg[2]){if(!native('layout',mg,{join:true}))layout({zone:mg[0],project:mg[1],join:true})}},true);
 /* the dialogs' project lists follow a rename or a new project at once, as the rows do (#353) */
 function listed(q){var z=D.zones&&D.zones[q.zone];if(!z)return;var l=z.projects||(z.projects=[]);
 if(q.verb==='rename'&&!q.thread){var i=l.indexOf(q.project);if(i>=0&&q.to&&l.indexOf(q.to)<0)l[i]=q.to;l.sort(function(a,b){return a.toLowerCase()<b.toLowerCase()?-1:1})}
@@ -2082,7 +2096,7 @@ if(q.heading)(z.headings||(z.headings=[])).push(q.name)}}
 var prev=window.GarrickActed;window.GarrickActed=function(q,out){
 if(q&&q.verb==='layout'&&q.op&&LAYW[q.op]){var w=LAYW[q.op];delete LAYW[q.op];w(out)}
 if(q&&out&&out.ok)listed(q);
-if(q&&out&&out.ok&&(q.verb==='delete'&&q.confirm||q.verb==='rename'||q.verb==='move')){var m=out.commit?[0,out.commit]:/commit ([0-9a-f]{7,40})/.exec(out.say||'');   /* the reply's commit (#184), or the one it names */
+if(q&&out&&out.ok&&!drew(q.verb)&&(q.verb==='delete'&&q.confirm||q.verb==='rename'||q.verb==='move')){var m=out.commit?[0,out.commit]:/commit ([0-9a-f]{7,40})/.exec(out.say||'');   /* the reply's commit (#184), or the one it names */
 try{localStorage.setItem('garrick-undo',JSON.stringify({zone:q.zone,commit:m?m[1]:'',what:q.verb==='delete'?'Deleted '+q.confirm:q.verb==='move'?'Moved '+q.thread+' to '+q.to:'Renamed '+(q.thread||q.project)+' to '+q.to,until:Date.now()+60000}))}catch(e){}}
 if(prev)return prev(q,out)};
 function offer(){var u=null;try{u=JSON.parse(localStorage.getItem('garrick-undo')||'null')}catch(e){}if(!u||!act||!u.commit||u.until<Date.now())return;
@@ -2148,6 +2162,11 @@ FIND_JS = r"""
 var box=document.getElementById('tfind'),v=box&&box.closest('.tview'),wrap=document.getElementById('tfound'),list=document.getElementById('tfound-list'),
 said=document.getElementById('tfound-n'),D={items:[],zones:{}},MAX=%(max)d,RANK={live:0,parked:1,done:2},KEY='garrick-find';
 try{D=JSON.parse(document.getElementById('find-data').textContent)||D}catch(e){}
+/* In the app the Find is the app's one (AppShared.swift): what is typed here goes to its owner, and what is typed in the menu or the
+   panel comes back here. The app is told what this box looks through, once. A browser, or an app that says no GarrickShared, keeps
+   the box as it always was. */
+var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick,OWNED=!!(host&&window.GarrickShared);
+function tell(m){if(OWNED)host.postMessage({shared:m})}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function rx(u,plain){try{return new RegExp(u,'u')}catch(e){return plain}}
 var SPLIT=rx('[^\\p{L}\\p{N}]+',/[^a-z0-9\u00c0-\u024f]+/),LETTER=rx('\\p{L}',/[a-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f]/);
@@ -2180,7 +2199,7 @@ return'<div class="sres" role="listitem" data-st="'+h.s+'" data-card="'+esc(c)+'
 +(h.s==='live'?'':'<span class="chip">'+h.s+'</span>')+'</div>'}
 function R(){return window.ThreadRows||{bind:function(){},close:function(){}}}
 function keep(q){try{if(q)sessionStorage.setItem(KEY,q);else sessionStorage.removeItem(KEY)}catch(e){}}
-function render(){if(!box)return;var q=box.value,hs=find(q);R().close();keep(q);v.classList.toggle('finding',!!hs);wrap.hidden=!hs;
+function render(quiet){if(!box)return;var q=box.value,hs=find(q);R().close();keep(q);if(quiet!==true)tell({find:{q:q}});v.classList.toggle('finding',!!hs);wrap.hidden=!hs;
 if(!hs){list.innerHTML='';said.textContent='';return}
 list.innerHTML=hs.slice(0,MAX).map(line).join('');[].forEach.call(list.querySelectorAll('.sres'),function(r){R().bind(r)});
 var n=hs.length,l=hs.filter(function(h){return h.s==='live'}).length;
@@ -2202,15 +2221,23 @@ for(i=1;i<=a.length;i++){var cur=[i];for(j=1;j<=b.length;j++)cur.push(Math.min(p
 function alike(a,b){var na=nname(a),nb=nname(b);if(!na||!nb)return false;if(na===nb)return true;var ka=pkey(a),kb=pkey(b);
 if(ka&&(ka===kb||ka.split(' ').join('')===kb.split(' ').join('')))return true;return Math.min(na.length,nb.length)>=4&&dist(na,nb)<=1}
 function plain(h){var c=JSON.parse(cardText(h));return{n:h.it.n,k:h.it.k,p:h.it.k==='p'?'':h.it.p,z:h.it.z,s:h.s,u:c.u||''}}
+/* the key the app's Find names a result by: zone, project and thread, as the owner's results do */
+function rkey(o){return o.kl==='project'?key(o.z,o.n,''):key(o.z,o.p,o.n)}
 window.GarrickFind={find:function(q){var hs=find(q);return hs?hs.map(plain):[]},
+/* the app's Find says what is typed elsewhere: shown here as if typed here (the owner ignores an echo of its own) */
+show:function(q,sel){if(!box)return;if(box.value!==q){box.value=q;render(true)}
+[].forEach.call(list.querySelectorAll('.sres'),function(r){var o=null;try{o=JSON.parse(r.dataset.card)}catch(e){}if(o&&sel&&rkey(o)===sel)r.setAttribute('aria-current','true');else r.removeAttribute('aria-current')})},
+keys:function(q){var hs=find(q);return hs?hs.map(function(h){return rkey(JSON.parse(cardText(h)))}):[]},
 alike:function(name){if(!nname(name))return[];return hits(function(it){return[it.n].concat(it.sp?[it.sp]:[]).some(function(f){return alike(name,f)})?true:null}).map(plain)},
 soundsAlike:alike};
 if(!box||!v||!wrap)return;
-box.addEventListener('input',render);
-box.addEventListener('search',render);
+box.addEventListener('input',function(){render()});
+box.addEventListener('search',function(){render()});
 /* Esc empties the box and puts the card back; with nothing in it, leaves the box. Down and Enter reach the first match. */
 box.addEventListener('keydown',function(e){if(e.key==='Escape'){if(box.value){e.preventDefault();e.stopPropagation();box.value='';render()}else box.blur();return}
 if(e.key!=='ArrowDown'&&e.key!=='Enter')return;var a=list.querySelector('.sres .t>a');if(!a)return;e.preventDefault();if(e.key==='Enter')a.click();else a.focus()});
+/* the result a person moves to is the Find's selection, in every surface */
+list.addEventListener('focusin',function(e){var r=e.target.closest&&e.target.closest('.sres');if(!r)return;try{tell({find:{sel:rkey(JSON.parse(r.dataset.card))}})}catch(x){}});
 list.addEventListener('keydown',function(e){var a=e.target.closest&&e.target.closest('.sres .t>a');if(!a)return;
 var all=[].slice.call(list.querySelectorAll('.sres .t>a')),i=all.indexOf(a);
 if(e.key==='ArrowDown'&&i<all.length-1){e.preventDefault();all[i+1].focus()}else if(e.key==='ArrowUp'){e.preventDefault();(i>0?all[i-1]:box).focus()}
@@ -2229,7 +2256,11 @@ it._own=words([it.n,it.sp].join(' '));it._all=it._own.concat(words([it.k==='p'?'
 if(window.GarrickRedo)renamed(window.GarrickRedo);
 /* drawn again once Park or Wake has moved a row, so a match says what it now is */
 var prev=window.GarrickActed;window.GarrickActed=function(q,out){if(out&&out.ok)renamed(q);var r=prev?prev(q,out):undefined;if(box.value)render();return r};
-var q0=null;try{q0=sessionStorage.getItem(KEY)}catch(e){}if(q0){box.value=q0;render()}
+var q0=null;try{q0=sessionStorage.getItem(KEY)}catch(e){}
+/* what the app already holds is the Find; this window's own, kept for a reload, is told to the app when it has none */
+if(OWNED&&window.GarrickShared.find&&window.GarrickShared.find.q)q0=window.GarrickShared.find.q;
+if(OWNED)tell({findData:D,ready:true});
+if(q0){box.value=q0;render()}
 })();
 """ % {"max": FIND_MAX}
 
@@ -2846,6 +2877,28 @@ sync();document.addEventListener('change',function(){setTimeout(sync,0)},true);
 })();
 """
 
+# What the app's one owner of Find, the zone and feedback says to the page (AppShared.swift): window.GarrickShared at document start and
+# window.GarrickSharedSet(state, parts) on a change. With no app there is no GarrickShared, and nothing here runs. An app that says
+# window.GarrickExplore draws Explore in a view of its own: the head's Explore button opens it, and the Threads card keeps leading with
+# the zone it shows, which the page's own storage holds for the Waiting card and for the menu.
+SHARED_JS = r"""
+(function(){var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;if(!host||!window.GarrickShared)return;
+if(window.GarrickExplore)document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('#explore-go');if(!b)return;
+e.stopPropagation();e.preventDefault();host.postMessage({explore:{open:true}})},true);
+function lead(z){var box=document.querySelector('.tview .zones');if(!box)return;
+var all=[].slice.call(box.children).filter(function(d){return d.matches('details.zone[data-zone]')});
+all.sort(function(a,b){var x=a.dataset.zone,y=b.dataset.zone;return (x===z?0:1)-(y===z?0:1)||x.localeCompare(y)});
+all.forEach(function(d){box.appendChild(d)})}
+function kept(){try{return localStorage.getItem('garrick-graph-place')}catch(e){return null}}
+var placed=kept()||window.GarrickShared.place||'';
+if(window.GarrickExplore)lead(placed||'Work');
+window.GarrickSharedSet=function(s,what){window.GarrickShared=s;what=what||[];
+if(what.indexOf('find')>=0&&s.find&&s.find.from!=='page'&&window.GarrickFind&&window.GarrickFind.show)window.GarrickFind.show(s.find.q,s.find.sel);
+if(what.indexOf('place')>=0&&window.GarrickExplore&&s.place&&s.place!==placed){placed=s.place;
+try{localStorage.setItem('garrick-graph-place',s.place)}catch(e){}lead(s.place);if(window.GarrickWaitingZone)window.GarrickWaitingZone(s.place)}};
+})();
+"""
+
 # Settings' menu rows (Opening work) and Ask box rows (Ask), for any page that carries menu_settings() and
 # askbox_settings() (#682): shown only inside the app, which answers them, and the Ask section with them. Shared with
 # pages built elsewhere, which send the menu's rows their own way.
@@ -3238,6 +3291,10 @@ def short_label(title: str, limit: int = WIKI_LABEL) -> str:
         return title
     cut = title[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-–—")
     return (cut or title[:limit]) + "…"
+
+
+# The card of the Explore view that the last build made (explore_page() puts the page around it), or nothing where it drew no graph.
+EXPLORE_BUILT: Dict[str, str] = {}
 
 
 def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: bool = False, actions: bool = False,
@@ -6263,7 +6320,11 @@ function def(){var d=(shared?shared['default']:local('garrick-default'))||'note'
 function set(on,d){if(shared)shared={launchers:KEYS.filter(function(k){return on[k]!==false}),'default':d||'note'};
 try{localStorage.setItem('garrick-launchers',JSON.stringify(on));localStorage.setItem('garrick-default',d||'note')}catch(e){}}
 function request(){var on=launchers();return{verb:'settings',launchers:KEYS.filter(function(k){return on[k]!==false}),'default':def()}}
-return{launchers:launchers,def:def,set:set,request:request}})();
+/* The app's one owner of the launch choices (AppShared.swift) says what a window holds, for a view that has no Settings of its own (Explore's) */
+function adopt(o){if(!o||!Array.isArray(o.launchers))return;var on={};
+var had=shared&&shared.launchers;KEYS.forEach(function(k){on[k]=o.on&&k in o.on?o.on[k]!==false:k==='note'?o.note!==false:k==='preview'?(had?had.indexOf(k)>=0:true):o.launchers.indexOf(k)>=0});
+shared={launchers:KEYS.filter(function(k){return on[k]!==false}),'default':o.def||'note'}}
+return{launchers:launchers,def:def,set:set,request:request,adopt:adopt}})();
 var Panel=(function(){
 var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -7206,14 +7267,23 @@ window.GarrickNote={button:button,shown:function(){return!!(dlg&&dlg.open)}};
 # an open panel, or the system's reduced-motion setting.
 GRAPH_JS = r"""
 (function(){
+/* An app that draws Explore in a view of its own (window.GarrickExplore, AppExplore.swift) has no graph here: the card goes,
+   and what follows the zone in view (FOLLOW_JS) tells that view, through the app. */
+if(window.GarrickExplore){var gone=document.getElementById('graph');if(gone)gone.remove();var hb=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
+window.GarrickGraph={focus:function(){return false},place:function(){var s=window.GarrickShared;return s&&s.place||''},
+follow:function(z){if(hb)hb.postMessage({shared:{follow:z}});return true}};return}
 var src=document.getElementById('graph-data'),cv=document.getElementById('gcv');if(!src||!cv)return;
 var G=JSON.parse(src.textContent),wrap=cv.parentNode,ctx=cv.getContext('2d'),pop=document.getElementById('gpop');
 var st={get:function(k){try{return localStorage.getItem(k)}catch(e){return null}},set:function(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+var hostX=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var places=[];G.nodes.forEach(function(n){if(places.indexOf(n.z)<0)places.push(n.z)});
 /* which place the graph shows: the one asked for last, else Work when there is one, else the first. All went in #250,
    so a window that stored it, *, falls back too */
-var zsel=st.get('garrick-graph-place');if(places.indexOf(zsel)<0)zsel=places.indexOf('Work')>=0?'Work':places[0]||'';
+var zsel=st.get('garrick-graph-place');
+/* in its own view the zone is the app's (AppShared.swift): the zone the page and the menu show, which a pick here sets */
+if(window.GarrickExploreView&&window.GarrickShared&&window.GarrickShared.place&&places.indexOf(window.GarrickShared.place)>=0)zsel=window.GarrickShared.place;
+if(places.indexOf(zsel)<0)zsel=places.indexOf('Work')>=0?'Work':places[0]||'';
 /* the Threads card leads with the zone the graph shows, the others after it by name; a wiki puts them all by name */
 function leadZone(z){var box=document.querySelector('.tview .zones');if(!box)return;
 var all=[].slice.call(box.children).filter(function(d){return d.matches('details.zone[data-zone]')});
@@ -7410,7 +7480,9 @@ window.GarrickGraph={focus:function(u){if(down)return false;if(!u){if(lit&&hover
 var n=null;V.forEach(function(m){if(m.u===u)n=m});if(!n)return false;lit=hover=n;wake();return true},
 /* the place shown, and showing a zone as the drop-down would, without storing it or reordering the card (#142) */
 cam:{screen:toScreen,world:toWorld,notes:function(){return V}},
-place:function(){return zsel},follow:function(z){if(held||z===zsel||places.indexOf(z)<0)return false;show(z);return true}};
+place:function(){return zsel},follow:function(z){if(held||z===zsel||places.indexOf(z)<0)return false;show(z);return true},
+/* the app says the zone was picked elsewhere (the menu, the panel or the page): shown as a pick is, and stored here */
+set:function(z){if(z===zsel||places.indexOf(z)<0)return false;st.set('garrick-graph-place',z);show(z);if(zsl)zsl.value=z;return true}};
 /* a double-click opens the note over the app's bridge, as every file link goes (#318) */
 cv.addEventListener('dblclick',function(e){var h=at(e),hb=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
 if(!hb||!h.n||!h.n.u)return;if(!/^file:/i.test(h.n.u)){location.href=h.n.u;return}hb.postMessage({open:h.n.u,place:h.n.pl||undefined})});
@@ -7439,7 +7511,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sel&&!(wind
 function redo(){if(sel&&!visible(sel))close();rebuild();alpha=Math.max(alpha,.5);auto=true;wake()}
 function show(z){zsel=z;if(window.GarrickWaitingZone)GarrickWaitingZone(z);ks=kindsFor(z);if(fq)fq.value='';q='';hi=-1;redo()}
 /* a pick is stored, leads the card (#72) and is what a reload opens on */
-var zsl=document.querySelector('.gzsel');if(zsl)zsl.onchange=function(){var z=zsl.value;st.set('garrick-graph-place',z);leadZone(z);if(!cardZone(z))held=true;show(z)};
+var zsl=document.querySelector('.gzsel');if(zsl)zsl.onchange=function(){var z=zsl.value;st.set('garrick-graph-place',z);leadZone(z);if(!cardZone(z))held=true;show(z);
+if(window.GarrickExploreView&&hostX)hostX.postMessage({shared:{place:z}})};
 /* the legend is the filter: a kind's button shows or hides it, kept for the place (#250) */
 document.querySelectorAll('.glegend [data-k]').forEach(function(b){b.onclick=function(){var k=+b.dataset.k;if(ks[k])delete ks[k];else ks[k]=1;keep();redo()}});
 /* Find a note (#250): from the second letter, the notes whose name holds what is typed, whatever its case and accents,
@@ -8327,6 +8400,59 @@ details.wgroup>summary.wgh::before{content:"\25B8";font-size:var(--fs-meta)}deta
 """
 
 
+# ---- Explore, in a web view of its own (AppExplore.swift) -------------------------------------------------------------
+# The same card as the Overview's, with the same script, in a page of its own that only an app that says so loads. It keeps
+# the zone choice, the note preview, the open action and the count; it reads the launch choices, the zone and the feedback
+# from the app's one owner (window.GarrickShared), and it never writes: the notes in it carry no park, wake or close, and
+# the only requests it sends are the note's preview and the note's opening. A browser, or an app that does not say it draws
+# Explore itself, keeps the card on the Overview.
+EXPLORE_CSS = """
+body.explore{margin:0;overflow:hidden}.exview{padding:14px 18px}
+.exview>details.card>summary{pointer-events:none;cursor:default}.exview>details.card>summary .chev{display:none}
+.exview .gwrap{height:calc(100vh - 150px);min-height:340px}
+.exview .gpop{max-height:calc(100% - 20px)}
+"""
+
+EXPLORE_JS = r"""
+(function(){var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick,root=document.documentElement,t=null;
+try{t=localStorage.getItem('garrick-status-theme')}catch(e){}if(t&&t!=='auto')root.setAttribute('data-theme',t);
+var toast=document.getElementById('toast');
+function say(s){if(!toast)return;toast.textContent=s;toast.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(function(){toast.style.opacity=0},2600)}
+window.GarrickSay=say;
+/* a link to a file is the app's to open, as the page's are (#318) */
+document.addEventListener('click',function(e){if(!host||e.defaultPrevented||e.button!==0)return;
+var a=e.target.closest&&e.target.closest('a[href]');if(!a||!/^file:/i.test(a.getAttribute('href')||''))return;e.preventDefault();
+host.postMessage({open:a.href,place:a.dataset.place||undefined})},true);
+/* A new session in Claude or Codex: the page's own request, which builds a link and writes nothing; any other button's request is the page's, not this view's */
+document.addEventListener('click',function(e){if(!host)return;var b=e.target.closest&&e.target.closest('button[data-act]');if(!b)return;var r;try{r=JSON.parse(b.dataset.act)}catch(x){return}
+if(!r||r.verb!=='session-url')return;e.preventDefault();host.postMessage({act:r});say(b.dataset.say||'')},true);
+/* the ways to open a note's folder, and the phrase to copy: the buttons the card draws, sent as the page sends them */
+document.addEventListener('click',function(e){if(!host)return;var c=e.target.closest&&e.target.closest('button[data-launch]');
+if(c){var m={launch:c.dataset.launch,folder:c.dataset.folder,phrase:c.dataset.phrase||''};if(m.launch==='cmux'){m.cmux=m.folder;m.copy=m.phrase}host.postMessage(m);say(c.dataset.say);return}
+var b=e.target.closest&&e.target.closest('button[data-copy]');if(b){host.postMessage({copy:b.dataset.copy});say(b.dataset.say)}});
+/* what the app's owner says: the launch choices the card offers, and the zone the graph shows when it was picked elsewhere */
+function adopt(){var S=window.GarrickShared;if(S&&S.launch&&window.GarrickPrefs&&window.GarrickPrefs.adopt)window.GarrickPrefs.adopt(S.launch)}
+window.GarrickSharedSet=function(s,what){window.GarrickShared=s;what=what||[];if(what.indexOf('launch')>=0)adopt();
+if(what.indexOf('place')>=0&&window.GarrickGraph&&window.GarrickGraph.set)window.GarrickGraph.set(s.place)};
+/* the app asks the page whether it can be replaced: not while a note is open in the preview */
+window.GarrickExploreBusy=function(){return!!(window.GarrickNote&&window.GarrickNote.shown())};
+/* the app holds a newer page while a note is open: it is told when the note closes, to take it then */
+var wasBusy=false;setInterval(function(){var b=window.GarrickExploreBusy();if(wasBusy&&!b&&host)host.postMessage({explore:{idle:true}});wasBusy=b},700);
+adopt();if(host)host.postMessage({explore:{ready:true}});
+})();
+"""
+
+
+def explore_page(card_html: str, launch: Tuple[str, ...], shared: Optional[dict], now: dt.datetime, zones: str) -> str:
+    """The page the app loads in Explore's view: the Explore card, and the scripts it needs, nothing of the Overview."""
+    launch_json = '<script type="application/json" id="launch-settings">%s</script>' % script_json(shared) if shared is not None else ""
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>Explore</title>%s<style>%s</style></head><body class="explore" data-built="%s" data-launchers="%s"><div class="app">'
+            '<main class="exview">%s</main></div>%s<div id="tip" role="tooltip"></div><div id="toast" role="status"></div>%s</body></html>'
+            % (favicon(), CSS + NOTE_CSS + LOOK_CSS + zones + EXPLORE_CSS, now.isoformat(timespec="seconds"), E(",".join(launch)), card_html, launch_json,
+               "".join("<script>%s</script>" % js for js in (PANEL_JS, EXPLORE_JS, NOTE_JS, GRAPH_JS))))
+
+
 GENERATION_NAME = "garrick-generation"
 GENERATION_META = re.compile(rb'<meta name="garrick-generation" content="([0-9]{1,30})">')
 
@@ -8336,7 +8462,11 @@ GENERATION_META = re.compile(rb'<meta name="garrick-generation" content="([0-9]{
 # run, and a saved tab the page has no section for matches no rule, so the Overview shows as it always did.
 FIRST_PAINT_JS = ("<script>(function(){var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}"
                   "if(t==='parties')t='questions';if(t&&/^[a-z]{1,20}$/.test(t))document.documentElement.setAttribute('data-tab',t);"
-                  "if(window.GarrickTodo)document.documentElement.classList.add('apptodo')})()</script>")
+                  "if(window.GarrickTodo)document.documentElement.classList.add('apptodo');"
+                  "if(window.GarrickWorkList)document.documentElement.classList.add('appwork');"
+                  "if(window.GarrickThreadsList)document.documentElement.classList.add('appthreads');"
+                  "if(window.GarrickWaitingList)document.documentElement.classList.add('appwaiting');"
+                  "if(window.GarrickExplore)document.documentElement.classList.add('appexplore')})()</script>")
 
 
 def first_paint_css(tabs: Tuple[str, ...]) -> str:
@@ -8352,6 +8482,11 @@ def first_paint_css(tabs: Tuple[str, ...]) -> str:
     if "todo" in tabs:
         out.append('html.apptodo .bar .tabs{visibility:hidden}html.apptodo #tab-todo{display:none!important}'
                    'html.apptodo[data-tab="todo"] #tab-overview{display:block!important}')
+    # The app draws Your work (`appwork`, from its flag, and toggled live as the helper's list comes and goes): the page's own card is never
+    # shown beside it, so the list is in one place.
+    out.append('html.appwork #your-work{display:none!important}html.appthreads #threads{display:none!important}html.appwaiting #waiting-now{display:none!important}')
+    # An app that draws Explore in a view of its own (`appexplore`) has no graph card here (GRAPH_JS takes the element away once the page runs).
+    out.append('html.appexplore #graph{display:none!important}')
     return "".join(out)
 
 
@@ -8841,6 +8976,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     # window that has opened or shut this card keeps its own choice, as it
     # does for every other fold.
     graph_card = ""
+    EXPLORE_BUILT.clear()
     if show_graph:
         GR = graph(ws, T, link, now, cmux, acting, S, DK, urgent, model)
         GK = [(k, plural(k), c) for k, c in zip(GR["keys"], GR["colors"])]    # each kind as shipped, for Settings (#291)
@@ -8862,16 +8998,20 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
         # a select cannot draw an icon in its options, so the chosen place's icon sits over its left edge
         marks = "".join('<span class="gzi%s" data-z="%s" hidden>%s</span>' % (zone_class(z, ZS), E(z), zone_icon(ZS[z]["icon"]))
                         for z in places if ZS.get(z, {}).get("icon"))
-        graph_card = card("graph", "Explore", "",
-                          '<div class="gwrap"><canvas id="gcv" role="img" aria-label="Graph of the notes in a zone or wiki, and the links between them"></canvas>'
-                          '<div class="gbar"><span class="gzw">' + marks + '<select class="gzsel" aria-label="Place">' + switch + '</select></span>'
-                          '<input type="search" class="gfind" id="gfind" placeholder="Find a note" aria-label="Find a note on the graph" autocomplete="off" spellcheck="false">'
-                          '<button id="gfmore" type="button" hidden></button><button id="gpark" type="button"></button></div>'
-                          '<div class="gbar gcorner"><button id="gspin"></button><button id="gfit">Fit</button></div>'
-                          '<div class="gpop" id="gpop" hidden></div></div>%s<p class="hint gsum" id="gsum">%s, %s · %s · names only</p>'
-                          '<script type="application/json" id="graph-data">%s</script>' % (legend, counted(len(GR["nodes"]), "note"), counted(len(GR["edges"]), "link"),
-                                                                                           counted(core, "project or thread", "projects and threads"), data),
-                          open_=False)
+        def graph_body(graph_data: str) -> str:
+            return ('<div class="gwrap"><canvas id="gcv" role="img" aria-label="Graph of the notes in a zone or wiki, and the links between them"></canvas>'
+                    '<div class="gbar"><span class="gzw">' + marks + '<select class="gzsel" aria-label="Place">' + switch + '</select></span>'
+                    '<input type="search" class="gfind" id="gfind" placeholder="Find a note" aria-label="Find a note on the graph" autocomplete="off" spellcheck="false">'
+                    '<button id="gfmore" type="button" hidden></button><button id="gpark" type="button"></button></div>'
+                    '<div class="gbar gcorner"><button id="gspin"></button><button id="gfit">Fit</button></div>'
+                    '<div class="gpop" id="gpop" hidden></div></div>%s<p class="hint gsum" id="gsum">%s, %s · %s · names only</p>'
+                    '<script type="application/json" id="graph-data">%s</script>' % (legend, counted(len(GR["nodes"]), "note"), counted(len(GR["edges"]), "link"),
+                                                                                     counted(core, "project or thread", "projects and threads"), graph_data))
+        graph_card = card("graph", "Explore", "", graph_body(data), open_=False)
+        # The same card for an app that draws Explore in a view of its own (AppExplore.swift): the view opens notes and sessions and
+        # never writes, so a note carries no request that changes a thread (park, wake, the desk's close). Nothing else differs.
+        read_only = dict(GR, nodes=[{k: v for k, v in n.items() if k not in ("pa", "pp", "dk")} for n in GR["nodes"]])
+        EXPLORE_BUILT["card"] = card("graph", "Explore", "", graph_body(script_json(read_only)), open_=True, fixed=True)
 
     todo_tab = todo_list_card(lists, now.date(), acting, add_projects(T), link, ZS) if lists else ""
     # Four tabs: Overview for where the work stands, Todo for the list, Status
@@ -8977,8 +9117,10 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     # own before the graph's, whose cards offer it. The Guide's pages come last of
     # all, after every script, so reading past them never holds up the tabs that show the work.
     scripts = [RELOAD_JS + PANEL_JS + LAYOUT_JS + JS + PARK_JS + RENAME_JS + TVIEW_JS + TCHIP_JS + TADD_JS + TODO_JS + MENU_SETTINGS_JS + HOME_JS + YOURWORK_JS + JOBS_JS,
-               BUSY_JS, MANAGE_JS, FIND_JS, WORK_JS, WAITING_JS, COMMIT_JS, QUESTION_JS + INBOX_JS, FOLLOWUP_JS, NOTIFY_JS, MEMORY_JS, CHANNELS_JS, RELEASE_JS, USAGE_JS % json.dumps(usage_cards(ws)), SETGUARD_JS, SETRG_JS, SETREMOTE_JS, MENU_JS, CHECKS_JS, queue_mod().QUEUE_JS if queue_view else "", CONTEXT_JS if qdata or 'id="nzone"' in checks_card else "", questions_mod().CX_JS if allowed else "", guide_mod().GUIDE_JS,
+               BUSY_JS, MANAGE_JS, FIND_JS, WORK_JS, WAITING_JS, COMMIT_JS, QUESTION_JS + INBOX_JS, FOLLOWUP_JS, NOTIFY_JS, MEMORY_JS, CHANNELS_JS, RELEASE_JS, USAGE_JS % json.dumps(usage_cards(ws)), SETGUARD_JS, SETRG_JS, SETREMOTE_JS, MENU_JS, SHARED_JS, CHECKS_JS, queue_mod().QUEUE_JS if queue_view else "", CONTEXT_JS if qdata or 'id="nzone"' in checks_card else "", questions_mod().CX_JS if allowed else "", guide_mod().GUIDE_JS,
                NOTE_JS if show_graph else "", GRAPH_JS + FOLLOW_JS if show_graph else ""]
+    if show_graph and EXPLORE_BUILT.get("card"):
+        EXPLORE_BUILT["page"] = explore_page(EXPLORE_BUILT["card"], launch, shared, now, zone_css())
     present = ("overview",) + (("todo",) if todo_tab else ()) + ("status",) + (("questions",) if qdata else ()) + ("guide",)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">%s%s'
             '<title>%s</title>%s<style>%s</style></head><body data-built="%s" data-launchers="%s"%s><div class="app">%s%s</div>%s'
@@ -9273,6 +9415,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     if STARTED is not None and own_stamp() != STARTED:
         return rerun(argv)                    # an update replaced this file meanwhile: the page is the new code's to draw
     published = publish_page(out, page, generation)   # a build that finishes after a newer one leaves the newer page in place
+    # Explore's own page beside it, for an app that draws Explore in a view of its own; with no graph, none is left from an earlier build.
+    explore = out.with_name("explore.html")
+    if published and out.name == "status.html":      # only beside the page the app loads: another --out may hold a file of that name that is not ours
+        try:
+            if EXPLORE_BUILT.get("page"):
+                write_page(explore, EXPLORE_BUILT["page"])
+            else:
+                explore.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            print("status: Explore's page was not written (%s); the Overview's card is unchanged." % e, file=sys.stderr)
     if not published:
         print("status: a newer page was already in place, so this build's page was not put there.", file=sys.stderr)
     if not args.same_flags and published:     # the flags are the page's: a build that lost leaves the winner's                   # a build that used the stored flags leaves them to the build that stored them

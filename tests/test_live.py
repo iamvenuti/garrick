@@ -102,11 +102,12 @@ class TestHeld(unittest.TestCase):
 
 
 class TestProtocol(Case):
-    def test_the_first_answer_names_the_protocol_and_an_identity_then_the_four_documents(self):
+    def test_the_first_answer_names_the_protocol_and_an_identity_then_every_document(self):
         docs = self.start().first_docs()
         self.assertEqual(1, docs["hello"]["protocol"])
         self.assertRegex(docs["hello"]["identity"], r"^[0-9a-f]{32}$")
-        for name in ("menu", "todo", "jobs", "check"):
+        self.assertEqual(set(live.DOCUMENTS), set(docs) - {"hello"})
+        for name in live.DOCUMENTS:
             self.assertEqual((docs["hello"]["identity"], 1), (docs[name]["identity"], docs[name]["generation"]), name)
             self.assertIn("built", docs[name])
         self.assertEqual("hello", self.helpers[0].messages[0]["type"])
@@ -235,6 +236,58 @@ class TestProtocol(Case):
         err = h.get(pred=lambda m: m["type"] == "error")
         self.assertEqual(("bad-input", "sessions"), (err["code"], err["field"]))
         self.assertTrue(h.doc("menu", pred=lambda b: b["launchers"]["drive"])["body"]["launchers"]["drive"])
+
+    def test_a_document_the_app_does_not_draw_is_not_built(self):
+        h = self.start()
+        h.first_docs()
+        h.send({"type": "inputs", "draws": ["menu", "work"]})
+        h.send({"type": "reread"})
+        names = set()
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            try:
+                m = h.get(0.5, lambda m: m.get("type") == "doc")
+            except AssertionError:
+                continue
+            names.add(m["name"])
+        self.assertTrue(names and names <= {"menu", "work"}, names)
+        h.send({"type": "inputs", "draws": ["nothing"]})
+        err = h.get(pred=lambda m: m["type"] == "error")
+        self.assertEqual(("bad-input", "draws"), (err["code"], err["field"]))
+
+    def docs_in(self, h, seconds=2.5):
+        got = []
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            try:
+                m = h.get(0.4, lambda m: m.get("type") == "doc")
+            except AssertionError:
+                continue
+            got.append((m["name"], m["generation"]))
+        return got
+
+    def test_the_same_draws_and_inputs_again_build_nothing_and_raise_no_generation(self):
+        h = self.start()
+        h.first_docs()
+        draws = ["menu", "todo", "work"]
+        h.send({"type": "inputs", "draws": draws})
+        self.docs_in(h)
+        for _ in range(3):
+            h.send({"type": "inputs", "draws": draws})
+        self.assertEqual([], self.docs_in(h), "an inputs message with nothing changed sent a document")
+        h.send({"type": "inputs", "draws": draws, "drive": False, "launchers": []})
+        self.assertEqual([], self.docs_in(h), "the same values again sent a document")
+
+    def test_a_document_newly_drawn_is_built_once_and_one_still_drawn_is_not_built_again(self):
+        h = self.start()
+        h.first_docs()
+        h.send({"type": "inputs", "draws": ["menu"]})
+        self.docs_in(h)
+        h.send({"type": "inputs", "draws": ["menu", "todo"]})
+        got = self.docs_in(h)
+        self.assertEqual(["todo"], [n for n, g in got], got)
+        h.send({"type": "inputs", "draws": ["menu", "todo"]})
+        self.assertEqual([], self.docs_in(h))
 
     def test_when_its_input_closes_it_exits_with_zero_and_says_nothing_more(self):
         h = self.start()
@@ -386,7 +439,7 @@ class Reread:
         h = self.start()
         h.first_docs()
         h.send({"type": "wake"})
-        for name in ("menu", "todo", "jobs", "check"):
+        for name in live.DOCUMENTS:
             self.assertEqual(2, h.doc(name)["generation"], name)
 
     def test_a_note_changed_while_no_event_came_is_found_after_wake(self):
@@ -489,12 +542,14 @@ class TestWatchers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             ws, jobs = Path(d).resolve() / "w", Path(d).resolve() / "jobs"
             c = live.Classifier(ws, jobs)
-            self.assertEqual({"menu", "todo"}, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
-            self.assertEqual({"menu", "todo"}, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
-            self.assertEqual({"menu", "todo"}, c.kinds(str(ws / "System" / "garrick-checks.json")))
+            notes = {"menu", "todo", "work", "sessions", "inbox", "waiting"}
+            self.assertEqual(notes, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
+            self.assertEqual(notes, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
+            self.assertEqual(notes, c.kinds(str(ws / "System" / "garrick-checks.json")))
             self.assertEqual({"check", "menu"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
+            self.assertEqual({"inbox", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status-inbox.json")))
             self.assertEqual(set(), c.kinds(str(ws / "System" / "generated" / "status.html")))
-            self.assertEqual({"jobs", "menu"}, c.kinds(str(jobs / "gr-a.log")))
+            self.assertEqual({"jobs", "menu", "inbox", "waiting"}, c.kinds(str(jobs / "gr-a.log")))
             self.assertEqual(set(), c.kinds(str(ws / "README.md")))
 
     @unittest.skipUnless(sys.platform == "darwin", "file events through CoreServices are the Mac's")

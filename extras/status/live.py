@@ -19,7 +19,8 @@ state file and no log file. It never writes a file. Diagnostics go to standard e
 It never runs `status.py`'s `main`, never replays the outbox, never writes the check's kept result, never starts a release
 check, never opens a socket and never writes a file. For the one rule of a lock it loads the jobs extra's `job.py`, as the page
 does, where that extra is installed. It imports the core readers (`view.py`, `view_menu.py`,
-`view_todo.py`, `view_jobs.py`, `view_app.py`) from the workspace's `System/tools`, else from the folder beside the extra,
+`view_todo.py`, `view_jobs.py`, `view_app.py`, and since 0.90.0 `view_work.py`, `view_sessions.py`, `view_launchers.py`,
+`view_inbox.py` and `view_waiting.py`) from the workspace's `System/tools`, else from the folder beside the extra,
 else from the clone's template, as `status.py` finds them.
 
 ## App to helper
@@ -32,10 +33,11 @@ Every message has a string `type`.
    environment variable `GARRICK_JOBS_DIR`, else this Mac's default folder, as `status.py` does. A message of another type
    before `hello` gets the fatal error `no-hello`. A second `hello` gets the error `bad-hello` and is ignored.
 2. `inputs`: the facts only the app knows. Each is an argument to a reader; the helper never reads them from the Mac.
-   `{"type":"inputs","sessions":{"/abs/folder":"idle"|"working"},"launchers":["finder","cmux"],"drive":false,"warning":{"on":false,"why":[]}}`.
-   `sessions` is the waiting sessions from the app's once-a-minute watch, as `{resolved folder: state}`, or `null` for no
+   `{"type":"inputs","sessions":{"/abs/folder":"idle"|"working"},"launchers":["finder","cmux"],"why":{"claude":"Not installed on this computer"},"waiting":[{...}],"drive":false,"warning":{"on":false,"why":[]}}`.
+   `sessions` is the open sessions as the app finds them (the cmux extra's tabs, once a minute), as `{resolved folder: state}`, or `null` for no
    cmux extra. `launchers` is the keys of the apps that will work on this Mac, in the order the page offers them. `drive` says
-   the desk can act here. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
+   the desk can act here. `why` is the reason each launcher that will not work gives (0.90.0), as `{key: reason}`; `waiting` is the
+   rows the app's once-a-minute watch calls waiting (0.90.0), each an object with an `id`, at most 200. `draws` (0.90.0) names the documents the app draws; one not named is not built, and none is built until it is named (absent: every one). A document is built when it is newly named; the same list again builds nothing. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
    uses it only when it cannot judge for itself.
    A field that is present replaces the value the helper holds; a field that is absent keeps it. Before the first `inputs`
    the helper holds `sessions` null, `launchers` empty, `drive` false and `warning` null. A field of the wrong shape is
@@ -60,7 +62,7 @@ the helper.
 3. `error`: `{"type":"error","code":"...","message":"...","fatal":false}`, with other fields where a code says so. The
    message is a plain sentence: no path, no trace.
 
-After `hello`, the helper sends the four documents, each at generation 1. Then it sends a document when its body differs
+After `hello`, the helper sends every document, each at generation 1. Then it sends a document when its body differs
 from the last body it sent under that name, except after `wake` and `reread`, which always send. A build that fails sends
 the error `build-failed` with the field `document`, and no document: the app keeps what it holds, and the helper tries
 again at the next trigger.
@@ -73,6 +75,11 @@ again at the next trigger.
 | `todo` | The Todo tab's document: `api`, `today`, `zones`; each record with the fields of `view_todo.FIELDS` | `view_todo.tab(root, today)`, `today` from the helper's clock |
 | `jobs` | `{"api":1,"files":[[name,size,mtime]...],"beats":[BEAT...],"locks":{"<job>":LOCK},"warning":WARNING}`: the jobs folder's files, the heartbeats and the lock of each job, as `view_jobs` reads them, and the Status warning by `view_status.verdict` (`null` when it could not be judged) | `view.jobs_reader()`, `view.status_reader()` |
 | `check` | `{"api":1,"kept":null}` or `{"api":1,"kept":{"workspace":"...","at":...,"result":{...}}}`: the check's kept result as written | `view.app_reader().kept_check(System/generated/status.check.json)` |
+| `work` | Your work and the threads by zone (0.90.0): `api`, `today`, `rows`, `zones`, `left`; each record with the fields of `view_work.FIELDS` | `view_work.document(root, today, sessions, drive)` |
+| `sessions` | Which sessions are open, and on which row (0.90.0): `api`, `cmux`, `desk`, `open`, `rows` | `view_sessions.document(root, sessions, drive)` |
+| `launchers` | Which apps a row can be opened in, and why one cannot (0.90.0): `api`, `installed`, `launchers` | `view_launchers.document(inputs.launchers, inputs.why)` |
+| `inbox` | The inbox rows (0.90.0): `api`, `count`, `places`, `text`, `zones`, `act`, `button`, `phrase`, `said`, `run` | `view_inbox.document(root, now, jobs)` |
+| `waiting` | The sessions that wait on the user, and the inbox's row (0.90.0): `api`, `rows`, `needs`, `left`, `lead`, `count` | `view_waiting.document(inputs.waiting, now, inbox)` |
 
 What `trouble` in `menu` says is the core's verdict (`view_status.verdict`): a job is critical, the kept check found errors
 or failed, or the assistant refused a call today. The helper reads the jobs folder, this Mac's launchd agents folder and the
@@ -97,10 +104,11 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 
 | Fact | Source | Reads |
 |---|---|---|
-| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo` |
+| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting` |
+| The inbox run's kept state | `System/generated/status-inbox.json`, watched by that name | `inbox`, `waiting` |
 | The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu` |
-| Jobs, their runs | The jobs folder, outside the workspace | `jobs`, `menu` |
-| Waiting sessions, launchers, desk, warning | `inputs` from the app | `menu` |
+| Jobs, their runs | The jobs folder, outside the workspace | `jobs`, `menu`, `inbox`, `waiting` |
+| Sessions, launchers, desk, warning | `inputs` from the app, which knows what is installed and what is open (0.90.0: no file event stands for them) | `menu`, and `work` and `sessions` for sessions and desk, `launchers` for launchers, `waiting` for the minute watch's rows |
 | What is late | Midnight, by the helper's own timer in local time | everything, sent if changed |
 | The Mac woke | `wake` from the app | everything, always sent |
 
@@ -154,13 +162,16 @@ from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 sys.dont_write_bytecode = True
 
 PROTOCOL = 1
-DOCUMENTS = ("menu", "todo", "jobs", "check")
+DOCUMENTS = ("menu", "todo", "jobs", "check", "work", "sessions", "launchers", "inbox", "waiting")
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
 LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
 MIN_GAP = 1.0                       # at most one build pass a second
 DEBOUNCE = 0.05                     # a burst of events settles before the pass
 TICK = 1.0                          # the poll of the watched trees, and the probe of what exists
 CHECK_NAME = ("System", "generated", "status.check.json")
+INBOX_NAME = ("System", "generated", "status-inbox.json")       # the last background run of Process the Inbox: watched by name (0.90.0)
+KEPT_NAMES = (CHECK_NAME, INBOX_NAME)
+MAX_WAITING = 200                   # the rows of the app's minute watch one `inputs` message may carry
 APP_REPORT = "garrick-app-menu.json"     # what the app leaves in the jobs folder each time it fills its menu: not a change the helper reports
 EXIT_NO_HELLO, EXIT_MISMATCH = 2, 3
 WATCHED = ("Zones", "Wikis", "System")
@@ -285,6 +296,9 @@ class Readers:
         self.jobs = self.view.jobs_reader()
         self.app = self.view.app_reader()
         self.status = self.view.status_reader()
+        for name in ("work", "sessions", "launchers", "inbox", "waiting"):      # 0.90.0: a workspace whose view.py has none builds no such document
+            make = getattr(self.view, name + "_reader", None)
+            setattr(self, name, make() if callable(make) else None)
 
 
 class Inputs:
@@ -293,8 +307,11 @@ class Inputs:
     def __init__(self):
         self.sessions: Optional[Dict[str, str]] = None
         self.launchers: List[str] = []
+        self.why: Dict[str, Optional[str]] = {}
+        self.waiting: List[dict] = []
         self.drive = False
         self.warning: Optional[dict] = None
+        self.draws: Optional[List[str]] = None      # the documents the app draws (0.90.0); None: every one. A document not drawn is not built.
 
     def update(self, message: dict) -> List[str]:
         """Apply the fields of an `inputs` message; the names of the fields that were refused."""
@@ -311,11 +328,29 @@ class Inputs:
                 self.launchers = list(v)
             else:
                 bad.append("launchers")
+        if "why" in message:
+            v = message["why"]
+            if isinstance(v, dict) and all(isinstance(k, str) and (x is None or isinstance(x, str)) for k, x in v.items()):
+                self.why = dict(v)
+            else:
+                bad.append("why")
+        if "waiting" in message:
+            v = message["waiting"]
+            if isinstance(v, list) and len(v) <= MAX_WAITING and all(isinstance(x, dict) and x.get("id") is not None for x in v):
+                self.waiting = [dict(x) for x in v]
+            else:
+                bad.append("waiting")
         if "drive" in message:
             if isinstance(message["drive"], bool):
                 self.drive = message["drive"]
             else:
                 bad.append("drive")
+        if "draws" in message:
+            v = message["draws"]
+            if isinstance(v, list) and all(isinstance(x, str) and x in DOCUMENTS for x in v):
+                self.draws = list(v)
+            else:
+                bad.append("draws")
         if "warning" in message:
             w = message["warning"]
             if w is None or (isinstance(w, dict) and isinstance(w.get("on"), bool) and isinstance(w.get("why"), list)
@@ -407,6 +442,24 @@ class Builder:
     def _check(self) -> dict:
         return {"api": 1, "kept": self.readers.app.kept_check(self.ws.joinpath(*CHECK_NAME))}
 
+    def _work(self) -> dict:
+        i = self.inputs
+        return self.readers.work.document(self.ws, today=self.clock.today(), sessions=i.sessions, desk=i.drive)
+
+    def _sessions(self) -> dict:
+        i = self.inputs
+        return self.readers.sessions.document(self.ws, i.sessions, i.drive)
+
+    def _launchers(self) -> dict:
+        i = self.inputs
+        return self.readers.launchers.document(i.launchers, i.why)
+
+    def _inbox(self) -> dict:
+        return self.readers.inbox.document(self.ws, now=self.clock.now(), jobs=self.jobs)
+
+    def _waiting(self) -> dict:
+        return self.readers.waiting.document(self.inputs.waiting, self.clock.now(), inbox=self._inbox())
+
 
 def canon(body) -> str:
     return json.dumps(body, sort_keys=True, ensure_ascii=True, separators=(",", ":"), default=str)
@@ -418,7 +471,7 @@ def ignored(rel: Tuple[str, ...]) -> bool:
     """Whether a path (its parts below the workspace) is left out of the watch: System/generated, but for the check's kept
     result, and git's object folders."""
     if rel[:2] == ("System", "generated"):
-        return rel != CHECK_NAME
+        return rel not in KEPT_NAMES
     for i in range(len(rel) - 1):
         if rel[i] == ".git" and rel[i + 1] == "objects":
             return True
@@ -435,7 +488,7 @@ class Classifier:
         p = Path(os.path.realpath(path)) if not os.path.isabs(path) else Path(path)
         try:
             rel_jobs = p.relative_to(self.jobs)
-            return {"jobs", "menu"} if rel_jobs is not None else set()
+            return {"jobs", "menu", "inbox", "waiting"} if rel_jobs is not None else set()
         except ValueError:
             pass
         try:
@@ -446,7 +499,9 @@ class Classifier:
             return set()
         if rel == CHECK_NAME:
             return {"check", "menu"}
-        return {"menu", "todo"}
+        if rel == INBOX_NAME:
+            return {"inbox", "waiting"}
+        return {"menu", "todo", "work", "sessions", "inbox", "waiting"}
 
 
 class PollWatcher:
@@ -736,14 +791,14 @@ class Helper:
                 rel = p.relative_to(self.classifier.ws).parts
             except ValueError:
                 return False
-            return bool(rel) and rel[0] in WATCHED and ignored(rel) and not (rel == CHECK_NAME)
+            return bool(rel) and rel[0] in WATCHED and ignored(rel)
 
         def changed(path: str) -> None:
             kinds = self.classifier.kinds(path)
             if kinds:
                 self.events.put(("fs", kinds))
 
-        self.watcher = make_watcher(roots, changed, skip, self.watch_mode, [str(self.classifier.ws.joinpath(*CHECK_NAME))])
+        self.watcher = make_watcher(roots, changed, skip, self.watch_mode, [str(self.classifier.ws.joinpath(*n)) for n in KEPT_NAMES])
 
     # ---- the loop
     def mark(self, names: Iterable[str], force: bool = False) -> None:
@@ -760,11 +815,21 @@ class Helper:
         if kind == "hello":
             self.error("bad-hello", "The hello was already received.")
         elif kind == "inputs":
+            drawn_before = set(self.inputs.draws if self.inputs.draws is not None else DOCUMENTS)
             bad = self.inputs.update(msg)
             for field in bad:
                 self.error("bad-input", "The input %s has the wrong shape." % field, field=field)
-            if len(bad) < len([k for k in msg if k != "type"]):
+            fields = [k for k in msg if k != "type" and k not in bad]
+            if fields:
                 self.mark(["menu"])
+                if {"sessions", "drive"} & set(fields):
+                    self.mark(["work", "sessions"])
+                if {"launchers", "why"} & set(fields):
+                    self.mark(["launchers"])
+                if "waiting" in fields:
+                    self.mark(["waiting"])
+                if "draws" in fields:                  # only a document that is newly drawn is built again; the same list builds nothing
+                    self.mark(set(self.inputs.draws or []) - drawn_before, force=True)
         elif kind == "wake":
             self.mark(DOCUMENTS, force=True)
         elif kind == "reread":
@@ -776,7 +841,8 @@ class Helper:
             self.error("unknown-message", "The helper does not know that message.")
 
     def build_pass(self) -> None:
-        names, forced = [n for n in DOCUMENTS if n in self.dirty], set(self.forced)
+        drawn = self.inputs.draws
+        names, forced = [n for n in DOCUMENTS if n in self.dirty and (drawn is None or n in drawn)], set(self.forced)
         self.dirty.clear()
         self.forced.clear()
         for name in names:

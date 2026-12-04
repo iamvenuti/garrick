@@ -1,0 +1,169 @@
+// Explore, in a web view of its own: the graph of the notes in a zone or a wiki, and the preview of one note. It is web content,
+// the page build's second page (explore.html, beside status.html), drawn here in a window with its own web view. It keeps what the
+// card on the Overview had: the zone choice, the note preview, the open action and the count. It reads the launch choices, the zone
+// and the feedback from the app's one owner (AppShared.swift) and never writes. Its requests to the app are the page's own routes
+// with the page's own checks: the preview of a note, the opening of a note, a new session in Claude or Codex (which builds a link and
+// writes nothing), a link or a folder to open, a phrase to copy, and the zone it shows. The app refuses every other `act`, and takes
+// no Find from this view.
+// Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
+
+import AppKit
+import Foundation
+import WebKit
+
+let explorePage = generated.appendingPathComponent("explore.html")
+
+// What this view may ask the app to do with a request: read a note for the preview, open it, or build the link of a new session in
+// Claude or Codex (nothing is written for it). Nothing that changes the workspace. Only the first two have a reply it draws.
+let exploreVerbs = ["note-read", "note-open", "session-url"]
+let exploreReplied = ["note-read", "note-open"]
+
+final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate {
+	let window: NSWindow
+	let web: WKWebView
+	unowned let app: StatusApp
+	var shown: Date?                       // the modification time of the page on show
+	var loads = 0
+	var ready = false                      // the page has said it is up: it has been told the owner's state
+	var log: [[String: Any]] = []          // --drive: every message the view sent, in order
+	var again = false                      // a newer page is waiting for the preview to close
+	var opened: [[String: Any]] = []       // --drive: what the view asked the app to open, recorded where a case must open nothing
+
+	init(app: StatusApp) {
+		self.app = app
+		let config = WKWebViewConfiguration()
+		config.applicationNameForUserAgent = "GarrickApp"
+		web = WKWebView(frame: .zero, configuration: config)
+		window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+		                  backing: .buffered, defer: false)
+		super.init()
+		config.userContentController.add(self, name: "garrick")
+		config.userContentController.addUserScript(script())
+		web.navigationDelegate = self
+		if #available(macOS 13.3, *) { web.isInspectable = true }
+		window.title = "Explore"
+		window.contentView = web
+		window.contentMinSize = NSSize(width: 520, height: 420)
+		window.isReleasedWhenClosed = false
+		window.delegate = self
+		window.center()
+		window.setFrameAutosaveName("GarrickExplore")
+	}
+
+	// What the view is told before its scripts run: the app (for the ways to open a note), that it reads notes, that it is the
+	// Explore view, and the owner's whole state. Not the page's own flag, GarrickExplore, which tells the Overview to leave its card out.
+	func script() -> WKUserScript {
+		WKUserScript(source: """
+			window.GarrickApp=\(app.appJSON());window.GarrickReads=true;window.GarrickReadsNotes=true;window.GarrickExploreView=true;window.GarrickShared=\(app.sharedText());
+			(function(i){var r=document.documentElement;r.classList.add('appicons');
+			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(app.iconJSON));
+			window.addEventListener('error',function(e){try{window.webkit.messageHandlers.garrick.postMessage({pageError:{line:e.lineno||0,
+			col:e.colno||0,msg:String(e.message||'').replace(/(["'`]).*?\\1/g,'…').slice(0,160)}})}catch(x){}});
+			""", injectionTime: .atDocumentStart, forMainFrameOnly: true)
+	}
+
+	func load() {
+		ready = false
+		loads += 1
+		shown = modified(explorePage)
+		web.configuration.userContentController.removeAllUserScripts()
+		web.configuration.userContentController.addUserScript(script())
+		web.loadFileURL(explorePage, allowingReadAccessTo: generated)
+	}
+
+	// A newer page is taken at once, unless a note is open in the preview: then it waits, as the Overview's reload waits for a dialog.
+	func refresh() {
+		guard FileManager.default.fileExists(atPath: explorePage.path), let now = modified(explorePage), now != shown else { return }
+		web.evaluateJavaScript("window.GarrickExploreBusy?window.GarrickExploreBusy():false") { [weak self] busy, _ in
+			guard let self else { return }
+			if busy as? Bool == true { self.again = true } else { self.again = false; self.load() }
+		}
+	}
+
+	func open() {
+		if shown == nil || modified(explorePage) != shown { load() }
+		NSApp.setActivationPolicy(.regular)
+		if driving { window.orderFrontRegardless() } else { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+	}
+
+	// The zone picked in the menu, the panel or the page, shown as a pick is, and the zone the Threads card follows.
+	func show(zone: String) { web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.set&&window.GarrickGraph.set(\(jsString(zone)))") }
+	func follow(_ zone: String) { web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.follow&&window.GarrickGraph.follow(\(jsString(zone)))") }
+
+	func jsString(_ s: String) -> String {
+		(try? JSONSerialization.data(withJSONObject: [s])).flatMap { String(data: $0, encoding: .utf8) }.map { String($0.dropFirst().dropLast()) } ?? "\"\""
+	}
+
+	// The reply to a request the view sent (a note's preview or its opening), delivered as the page is: to this view's own script.
+	func heard(_ text: String, _ request: [String: Any]) {
+		guard exploreReplied.contains(request["verb"] as? String ?? "") else { return }
+		web.evaluateJavaScript("(function(a){window.GarrickActed&&window.GarrickActed(a[0],a[1])})(\(text))")
+	}
+
+	func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+		guard let body = message.body as? [String: Any] else { return }
+		if driving { log.append(body) }
+		if let m = body["explore"] as? [String: Any] {
+			if m["ready"] as? Bool == true { ready = true; app.pushShared(Set(SharedPart.allCases)) }
+			if m["idle"] as? Bool == true, again { refresh() }           // the preview closed: take the page that was held
+			return
+		}
+		if body["pageError"] != nil { return }
+		guard !checking || driving else { return }
+		if let s = body["shared"] as? [String: Any] { return app.sharedMessage(s, from: "explore") }
+		if let u = body["open"] as? String, let url = URL(string: u) {
+			opened.append(["open": u, "place": body["place"] as? String ?? ""])
+			if !driving { app.follow(url, place: body["place"] as? String) }       // the app's own open handler, as the page's links reach it
+			return
+		}
+		if let text = body["copy"] as? String, !text.isEmpty, body["launch"] == nil { if !driving { app.copyText(text) }; return }
+		if let kind = body["launch"] as? String, let folder = body["folder"] as? String {
+			opened.append(["launch": kind, "folder": folder])
+			if !driving { _ = app.launch(kind, folder, phrase: body["phrase"] as? String ?? "") }
+			return
+		}
+		// Only a note's preview and its opening: a request that changes the workspace is refused here, whatever the page says.
+		if let request = body["act"] as? [String: Any], exploreVerbs.contains(request["verb"] as? String ?? "") { app.act(request) }
+	}
+
+	// A link inside the view is the app's to open, never this view's: the page sends it over the bridge, and nothing here navigates.
+	// As the main view does (AppWebView.swift): this page's own file is the one place the view goes; any other navigation, a click or a
+	// script's, is cancelled and handed to the app's own open, so a web link in a previewed note opens in the browser.
+	func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+		guard let url = action.request.url else { return decisionHandler(.cancel) }
+		if url.isFileURL && url.standardizedFileURL.path == explorePage.standardizedFileURL.path { return decisionHandler(.allow) }
+		decisionHandler(.cancel)
+		if driving { opened.append(["navigation": url.absoluteString]); return }
+		if !checking { app.follow(url) }
+	}
+
+	func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
+		if again { refresh() }
+	}
+
+	// A resident app (the menu bar's icon or the panel) has a Dock icon only while a window is up: the main window's close takes it away, and so does this one's.
+	func windowWillClose(_ note: Notification) {
+		guard app.resident, !app.window.isVisible else { return }
+		NSApp.setActivationPolicy(.accessory)
+	}
+
+	// What --drive and the cases read of this view: whether it is up, how often it loaded, what it sent.
+	func state() -> [String: Any] {
+		["open": window.isVisible, "loads": loads, "ready": ready, "messages": log.count, "title": window.title, "opened": opened]
+	}
+}
+
+extension StatusApp {
+	// The page's message for the view: the head's Explore button opens it.
+	func exploreMessage(_ m: [String: Any]) {
+		if m["open"] as? Bool == true { openExplore(nil) }
+	}
+
+	@objc func openExplore(_ sender: Any?) {
+		guard FileManager.default.fileExists(atPath: explorePage.path) else {
+			return toast("Explore has no page yet. Rebuild the page and try again.")
+		}
+		if exploreView == nil { exploreView = ExploreWindow(app: self) }
+		exploreView?.open()
+	}
+}

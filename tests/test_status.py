@@ -325,7 +325,7 @@ class TestGraph(StatusCase):
         note.write_text(thread_note("Acme Review", "Pricing").replace("title: Pricing", "title: <!--<script>&</script>"))
         html = self.page()
         self.assertNotIn("<!--", html)
-        self.assertEqual(33, html.count("</script>"))         # (#762: the saved tab's script in the head, static; reload-0860: the busy script, static, with no data in it; #682: Settings' table of old anchors; #674: the read guard section's mode script; #651: the count of which cards are opened; #503: the Needs you answers' script; #621: Settings' role choices, and its read guard and machine script; remote access (preview): Settings' Remote access script, static, with no data in it that could close the tag) the Waiting on you now card's script, the Follow-ups row's buttons (#603), the Context card's script, the graph's data, the menu's data, the state the page waits for, the dialogs' data, what the search box looks through, the zone icons Settings offers, the page's, the dialogs', the search box's, the running actions', the notifications', the trouble list's, Memory's, Channels', About Garrick's check for updates, the menu's, the Checks card's, the Guide's, Preview's, the graph's
+        self.assertEqual(34, html.count("</script>"))         # (S1: the script that draws what the app's one owner says; #762: the saved tab's script in the head, static; reload-0860: the busy script, static, with no data in it; #682: Settings' table of old anchors; #674: the read guard section's mode script; #651: the count of which cards are opened; #503: the Needs you answers' script; #621: Settings' role choices, and its read guard and machine script; remote access (preview): Settings' Remote access script, static, with no data in it that could close the tag) the Waiting on you now card's script, the Follow-ups row's buttons (#603), the Context card's script, the graph's data, the menu's data, the state the page waits for, the dialogs' data, what the search box looks through, the zone icons Settings offers, the page's, the dialogs', the search box's, the running actions', the notifications', the trouble list's, Memory's, Channels', About Garrick's check for updates, the menu's, the Checks card's, the Guide's, Preview's, the graph's
         self.assertEqual(html.count("<script"), html.count("</script>"))
         self.assertIn("<!--<script>&</script>", {n["n"] for n in graph_data(html)["nodes"]})
         self.assertTrue(html.rstrip().endswith("</script></body></html>"))
@@ -1511,7 +1511,8 @@ class TestSelfContained(StatusCase):
         self.run_main()
         after = set(str(p.relative_to(self.root)) for p in self.root.rglob("*"))
         self.assertEqual({"System/generated", "System/generated/status.html", "System/generated/status.flags.json",
-                          "System/generated/status.html.generation"},          # the file that numbers the builds, kept beside the page
+                          "System/generated/status.html.generation",          # the file that numbers the builds, kept beside the page
+                          "System/generated/explore.html"},                   # the second page, Explore's own view (S1)
                          after - before)
         self.assertEqual(set(), before - after)
         self.assertEqual([], list(self.jobs.iterdir()))
@@ -3346,9 +3347,9 @@ class TestApp(unittest.TestCase):
         self.assertIn("final class MenuField: NSView, NSSearchFieldDelegate", swift)   # a field at the top of the menu
         fill = swift[swift.index("	func fill(_ menu: NSMenu) {"):swift.index("	func fillRows(")]
         self.assertIn('MenuField("Find a project or thread")', fill)
-        self.assertLess(fill.index("menu.addItem(field)"), fill.index('fillRows(menu, "")'))   # first, above every row
-        self.assertIn("box.changed = { [weak self, weak menu] text in if let self, let menu { self.fillRows(menu, text) } }", fill)
-        self.assertIn('let projects = found(zone["p"] as? [[String: Any]] ?? [], text)', swift)   # it finds as the panel does
+        self.assertLess(fill.index("menu.addItem(field)"), fill.index('fillRows(menu, sharedState.query)'))   # first, above every row; with a Find started elsewhere, filled by it (S1)
+        self.assertIn("box.changed = { [weak self, weak menu] text in\n\t\t\tsharedState.setQuery(text, from: \"menu\")\n\t\t\tif let self, let menu { self.fillRows(menu, text) }\n\t\t}", fill)     # typed here, kept by the one owner (S1)
+        self.assertIn('let projects = found(zone["p"] as? [[String: Any]] ?? [], text, zone: zone["z"] as? String ?? "")', swift)   # it finds as the panel does
         opening = swift[swift.index("	func menuWillOpen(_ menu: NSMenu) {"):]
         opening = opening[:opening.index("\n	}\n")]
         self.assertIn("NSApp.activate()", opening)                                    # the keys reach only an active app

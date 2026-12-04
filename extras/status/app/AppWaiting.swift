@@ -18,6 +18,8 @@ extension StatusApp {
 	}
 
 	func waitingTick() {
+		rescanLaunchers()
+		rescanSessions()
 		guard !waitingRunning, FileManager.default.fileExists(atPath: agentsCheck.path) else { return }
 		waitingRunning = true
 		let p = Process()
@@ -47,6 +49,7 @@ extension StatusApp {
 				self.liveWatched(parsed?["sessions"] as? [[String: Any]] ?? [])
 				self.waitingJSON = parsed == nil ? "" : String(data: data, encoding: .utf8) ?? ""   // only what parsed goes to the page
 				self.pushWaiting()
+				self.sharedRefresh()
 				if changed, self.statusItem != nil { self.showStatusItem() }
 			}
 		}
@@ -57,6 +60,7 @@ extension StatusApp {
 	func pushWaiting() {
 		guard !checking, web != nil, !waitingJSON.isEmpty else { return }
 		web.evaluateJavaScript("window.GarrickWaiting&&window.GarrickWaiting(\(waitingJSON))")
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.nativeTodo?.nativeWork.refreshNeeds() }
 	}
 
 	// Go to it: only a session cmux runs in a tab, and only one the last minute named. Claude's desktop

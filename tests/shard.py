@@ -88,7 +88,7 @@ TOUCH_MAP = {
     "extras/status/dispatcher.py": ["test_telegram"],
     "extras/status/telegram_delivery.py": ["test_telegram"],
     "extras/fetch/telegram_receiver.py": ["test_telegram"],
-    "extras/status/status.py": ["test_status", "test_finding_queue", "test_context_card", "test_status_find", "test_status_finder",
+    "extras/status/status.py": ["test_status", "test_shared_state", "test_finding_queue", "test_context_card", "test_status_find", "test_status_finder",
                                 "test_status_graph_flat", "test_status_graph_ignored",
                                 "test_status_more", "test_status_work", "test_waiting_card", "test_needs_you_rows", "test_threads_card", "test_todo_solo",
                                 "test_overview_work", "test_status_look", "test_settings_ui",
@@ -103,7 +103,7 @@ TOUCH_MAP = {
     "extras/status/settings_guard.py": ["test_settings_ui", "test_settings_actions"],
     "extras/status/settings_help.py": ["test_settings_ui"],
     "extras/status/agents_working.py": ["test_agents_working", "test_waiting_card"],
-    "extras/status/app/": ["test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
+    "extras/status/app/": ["test_shared_state", "test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
     "tests/shard.py": ["test_shard"],
     "tests/acceptance/": ["test_acceptance"],
     "tests/shard-times.json": ["test_shard"],
@@ -152,6 +152,9 @@ for _key in ("docs/", "docs/using-the-app.md", "extras/status/guide.py", "instal
 for _key, _mods in (("template/System/tools/view_settings.py", ["test_view_settings", "test_view_model", "test_status", "test_settings_ui"]),
                     ("tests/test_view_settings.py", ["test_view_settings"])):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
+TOUCH_MAP["extras/status/app/AppWork.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_first_paint"]
+TOUCH_MAP["extras/status/app/AppNeeds.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_first_paint"]
+TOUCH_MAP["extras/status/app/AppScan.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_live"]
 for _key in ("template/System/tools/view.py", "extras/status/status.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_settings"]
 # settings-0790 (#673, #674, #675): Settings as one grid, the read guard's list, plain words.
@@ -225,6 +228,12 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDrive.swif
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_identity"]
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
+# dialogs-0900 (D1): the dialogs the app draws, and the production-identity hold for their requests.
+for _key in ("extras/status/app/AppDialogs.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppDrive.swift", "extras/status/status.py",
+             "tests/test_dialogs_native.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_dialogs_native"]
+for _key in ("extras/status/app/AppDialogs.swift", "extras/status/page_action.py", "tests/test_dialogs_identity.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_dialogs_identity"]
 # swift-0870 (S1): the app is one file for each concern, named in extras/status/app/sources.txt. Each file maps to the
 # modules Garrick.swift maps to, as the list itself and the helper that joins the files for the tests that read them.
 _APP_DIR = Path(__file__).resolve().parent.parent / "extras" / "status" / "app"
@@ -310,6 +319,13 @@ for _key in ("extras/status/page_action.py", "template/System/tools/scaffold.py"
 for _key in ("template/System/tools/view_menu.py", "template/System/tools/view_todo.py", "template/System/tools/view.py",
              "extras/status/status.py", "tests/contract_fixtures.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_menu", "test_contract_todo"]
+# lists-0900 (L1, 0.90.0): the readers of Overview's lists, held to the page's own rows.
+for _key, _mods in (("template/System/tools/view_work.py", ["test_contract_work"]), ("template/System/tools/view_sessions.py", ["test_contract_sessions", "test_contract_work"]),
+                    ("template/System/tools/view_launchers.py", ["test_contract_launchers"]), ("template/System/tools/view_inbox.py", ["test_contract_inbox", "test_contract_waiting"]),
+                    ("template/System/tools/view_waiting.py", ["test_contract_waiting"])):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods + ["test_live", "test_live_crash"]
+for _key in ("template/System/tools/view.py", "extras/status/status.py", "extras/status/live.py", "tests/contract_fixtures.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_work", "test_contract_sessions", "test_contract_launchers", "test_contract_inbox", "test_contract_waiting"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",
@@ -331,7 +347,7 @@ TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_fake_cmux", "test_agents_working", "test_context_card", "test_contract_menu", "test_effort",
     "test_empty_states", "test_finding_queue", "test_needs_you_rows", "test_notifications",
     "test_overview_work", "test_page_hold", "test_page_publication", "test_questions_panel", "test_release",
-    "test_settings_layout", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
+    "test_settings_layout", "test_shared_state", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
     "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
     "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
 

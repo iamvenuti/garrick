@@ -426,7 +426,8 @@ final class DialogModel: ObservableObject, Identifiable {
 	// MARK: the reply
 
 	func replied(_ request: WorkJSON, _ said: WorkJSON) {
-		if request["verb"] as? String == "layout", request["check"] as? Bool == true { return looked(request, said) }
+		if request["verb"] as? String == "layout", let flag = request["check"] as? NSNumber,
+		   CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue { return looked(request, said) }
 		guard case .sending = stage else { return }
 		let verb = request["verb"] as? String ?? ""
 		if undoSent {

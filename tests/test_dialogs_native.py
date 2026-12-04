@@ -81,17 +81,52 @@ class TestTheAppsCodeIsBuiltToShowItsPlanFirst(unittest.TestCase):
 
     def test_one_call_hands_a_request_to_the_owner_of_what_is_in_flight(self):
         self.assertEqual(1, len(re.findall(r"workActions\.act\(", SOURCE)), "a second way to send a request")
-        body = SOURCE[SOURCE.index("func transmit("):]
-        self.assertLess(body.index("workActions.act("), body.index("func replied("))      # and it is inside transmit
+        body = SOURCE[SOURCE.index("private func hand("):]
+        self.assertLess(body.index("workActions.act("), body.index("func replied("))      # and it is inside hand
+        # a verb the owner does not hold as its own is refused before anything is given to it
+        self.assertLess(body.index("workActions.isZoned(q)"), body.index("workActions.act("))
 
-    def test_only_confirm_and_undo_call_it_and_each_takes_what_it_needs(self):
-        calls = [m.start() for m in re.finditer(r"transmit\(", SOURCE)]
-        self.assertEqual(3, len(calls), "transmit is defined once and called by confirm and undo")
+    def test_the_two_hand_overs_take_a_plan_or_a_token_and_no_other_file_can_call_them(self):
+        self.assertIn("fileprivate func transmit(_ plan: ShownPlan) -> String?", SOURCE)
+        self.assertIn("fileprivate func transmit(undo token: UndoToken) -> String?", SOURCE)
+        self.assertIn("fileprivate func look(zone: String, project: String, heading: Bool, op: String)", SOURCE)
+        look = SOURCE[SOURCE.index("fileprivate func look(zone:"):]
+        look = look[:look.index("\n\t}")]
+        self.assertIn('"check": true, "plan": true', look)           # a look is always a look
+        for name in (APP / "sources.txt").read_text(encoding="utf-8").split():
+            if not name.endswith(".swift") or name == "AppDialogs.swift":
+                continue
+            text = (APP / name).read_text(encoding="utf-8")
+            self.assertNotIn("transmit(", text, name)
+            self.assertNotIn("dialogCenter.look(", text, name)
+            self.assertNotIn("dialogCenter.hand(", text, name)
+        self.assertEqual(1, len(re.findall(r"app\?\.act\(", SOURCE)), "the look is the one request that does not go through the owner")
+
+    def test_only_confirm_and_undo_call_a_hand_over_and_each_takes_what_it_needs(self):
         confirm = SOURCE[SOURCE.index("func confirm()"):SOURCE.index("func cancel()")]
         self.assertIn("guard case .plan(let plan) = stage, canConfirm else { return }", confirm)
-        self.assertIn("plan.draft.request", confirm)
+        self.assertIn("center?.transmit(plan)", confirm)
         undo = SOURCE[SOURCE.index("func undo()"):SOURCE.index("// MARK: as text")]
         self.assertIn("guard case .done(let r) = stage, let token = r.undo", undo)
+        self.assertIn("center?.transmit(undo: token)", undo)
+        self.assertEqual(2, len(re.findall(r"center\?\.transmit\(", SOURCE)), "a third caller of a hand-over")
+
+    def test_a_held_return_confirms_nothing(self):
+        view = SOURCE[SOURCE.index("@ViewBuilder var buttons"):]
+        view = view[:view.index("// MARK: the list's entry point")]
+        self.assertNotIn("Button(p.draft.action) { m.confirm() }.keyboardShortcut", view)       # the confirm button has no key of its own
+        self.assertIn('if m.defaultButton == "Cancel"', view)
+        self.assertIn('case .plan: return kind == .delete && !parking ? "Cancel" : ""', SOURCE)
+
+    def test_a_page_message_does_not_replace_a_dialog_on_show(self):
+        self.assertIn("dialogCenter.current == nil", SOURCE[SOURCE.index("func dialogMessage"):])
+
+    def test_back_from_park_instead_asks_for_the_name_again(self):
+        back = SOURCE[SOURCE.index("func back()"):SOURCE.index("// MARK: what the form asks the page")]
+        self.assertIn('f["confirm"] = ""', back)
+
+    def test_layout_undo_reads_the_commit_as_the_page_does(self):
+        self.assertIn('"Changed in commit [0-9a-f]{7,40}"', SOURCE)
 
     def test_a_plan_is_made_only_by_the_engine(self):
         self.assertIn("fileprivate init(_ draft: PlanDraft)", SOURCE)

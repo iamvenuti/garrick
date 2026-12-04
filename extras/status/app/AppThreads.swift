@@ -320,7 +320,7 @@ struct ThreadsSectionView: View {
 				Text("Threads").font(.headline)
 				DialogHeadButtons()     // dialogs-0900: New thread and New project, drawn by the app
 				Spacer()
-				Button("New, rename, move and delete on the page") { m.set(onPage: true) }.controlSize(.small)
+				Button("Checks on the page") { m.set(onPage: true) }.controlSize(.small)
 			}
 			TextField("Find a project or thread", text: Binding(get: { m.query }, set: { m.search($0) }))
 				.textFieldStyle(.roundedBorder).frame(maxWidth: 420)

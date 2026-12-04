@@ -2126,6 +2126,14 @@ def web_dialog(d, mg, kind, fill=None, go=False):
     return text
 
 
+def page_offers_no_undo(d):
+    """The page keeps no Undo of its own for a change the app's dialog made: nothing stored for it, and no bar to press (a second undo of one commit)."""
+    time.sleep(1.5)                                   # the reply reaches the page after the dialog
+    stored = d.js("localStorage.getItem('garrick-undo')")
+    bar = d.js("!!document.getElementById('mg-undo')")
+    assert stored is None and bar is False, "the page offers its own Undo beside the dialog's: %r %r" % (stored, bar)
+
+
 def without_op(q):
     q = dict(q)
     q.pop("op", None)
@@ -2192,6 +2200,7 @@ def case_the_apps_rename_sends_the_web_dialogs_request_once_and_undo_puts_it_bac
         assert wire == {"verb": "rename", "zone": zone, "project": project, "thread": thread, "to": thread + " Two"}, wire
         d.js("window.GarrickDialogs=['rename'];0")
         wait_for_builds(fx)
+        d.js("try{localStorage.removeItem('garrick-undo')}catch(e){};var u=document.getElementById('mg-undo');u&&u.remove();0")       # the page's own dialog stored its Undo; the app's is the one under test
         log.unlink()
         dialog(d, "open", kind="rename", zone=zone, project=project, thread=thread)
         dialog(d, "set", field="name", value=thread + " Two")
@@ -2206,6 +2215,7 @@ def case_the_apps_rename_sends_the_web_dialogs_request_once_and_undo_puts_it_bac
         d.wait(lambda: d.ask("dialog", do="state")["stage"] == "done", 30, "the saved reply")
         st = d.ask("dialog", do="state")
         assert st["result"]["ok"] and st["result"]["undo"], st
+        page_offers_no_undo(d)
         for _ in range(2):
             dialog(d, "undo")
         d.wait(lambda: len(requests_of(log)) >= 2, 30, "the undo request")
@@ -2439,6 +2449,7 @@ def case_each_dialog_sends_the_web_dialogs_request_once(d, fx, base):
             assert wire == spec["request"], (kind, wire, spec["request"])
             wait_for_builds(fx)
             d.js("window.GarrickDialogs=%s;0" % json.dumps(NATIVE_KINDS))
+            d.js("try{localStorage.removeItem('garrick-undo')}catch(e){};var u=document.getElementById('mg-undo');u&&u.remove();0")
             log.unlink()
             dialog(d, "open", kind=kind, **spec["open"])
             for k, v in spec["type"].items():
@@ -2454,6 +2465,7 @@ def case_each_dialog_sends_the_web_dialogs_request_once(d, fx, base):
             d.wait(lambda: d.ask("dialog", do="state")["stage"] == "done", 30, "the saved reply")
             st = d.ask("dialog", do="state")
             assert st["result"]["ok"] and bool(st["result"]["undo"]) == spec["undo"], (kind, st)
+            page_offers_no_undo(d)
             if spec["undo"]:
                 dialog(d, "undo")
                 dialog(d, "undo")
@@ -2461,6 +2473,7 @@ def case_each_dialog_sends_the_web_dialogs_request_once(d, fx, base):
                 time.sleep(1.5)
                 sent = requests_of(log)
                 assert len(sent) == 2 and without_op(sent[1]) == {"verb": "undo", "zone": spec["request"]["zone"], "commit": COMMIT}, (kind, sent)
+                page_offers_no_undo(d)
             dialog(d, "cancel")
             wait_for_builds(fx)
     finally:
@@ -2565,6 +2578,7 @@ def case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_
         d.wait(lambda: d.ask("dialog", do="state")["stage"] == "done", 120, "the change")
         st = d.ask("dialog", do="state")
         assert st["result"]["ok"] and st["result"]["say"] == "Split the project into separate jobs. It was committed." and st["result"]["undo"], st
+        page_offers_no_undo(d)
         time.sleep(1.5)
         changes = [without_op(q) for q in requests_of(log) if not q.get("check")]
         assert changes == [{"verb": "layout", "zone": zone, "project": project, key: True}], changes
@@ -2573,12 +2587,44 @@ def case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_
         d.wait(lambda: [q for q in requests_of(log) if q.get("verb") == "undo"], 60, "the undo")
         time.sleep(1.5)
         assert [without_op(q) for q in requests_of(log) if q.get("verb") == "undo"] == [{"verb": "undo", "zone": zone, "commit": COMMIT}], requests_of(log)
+        page_offers_no_undo(d)
         dialog(d, "cancel")
     finally:
         restore()
 
 
 case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only_on_its_confirm.live = True
+
+
+def case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog(d, fx, base):
+    """A plan that writes has no default key but Delete's, which is Cancel (as the page focuses Cancel); Review is the form's default; and a `dialog` message from the
+    page while a dialog is open changes nothing: the dialog on show stays, at its stage."""
+    restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Done.", "commit": COMMIT})
+    try:
+        native_ready(d)
+        zone, project, thread = dialog_target(d, True)[:3]
+        st = dialog(d, "open", kind="rename", zone=zone, project=project, thread=thread)
+        assert st["default"] == "Review", st
+        dialog(d, "set", field="name", value=thread + " Two")
+        st = dialog(d, "review")
+        assert st["stage"] == "plan" and st["default"] == "", st            # Return confirms nothing on a rename plan
+        shown = st["shown"]
+        st = dialog(d, "frompage", kind="delete", zone=zone, project=project, thread=thread)
+        assert st["kind"] == "rename" and st["stage"] == "plan" and st["shown"] == shown, st      # the page cannot put a Delete under a held key
+        dialog(d, "cancel")
+        st = dialog(d, "open", kind="delete", zone=zone, project=project, thread=thread)
+        assert st["stage"] == "plan" and st["default"] == "Cancel", st       # a thread's Delete opens at its plan, and Return cancels
+        dialog(d, "cancel")
+        st = dialog(d, "frompage", kind="move", zone=zone, project=project, thread=thread)       # with none open the page's message opens one
+        assert st["open"] and st["kind"] == "move", st
+        dialog(d, "cancel")
+        time.sleep(1.5)
+        assert requests_of(log) == [] and dialog(d, "sent")["requests"] == [], "a key or a message wrote"
+    finally:
+        restore()
+
+
+case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog.live = True
 
 
 CASES = [("edit survives a build", case_edit_survives_a_build),
@@ -2651,7 +2697,8 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("this app with the last release's page_action renames and undo puts it back", case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_back),
          ("each dialog the app draws shows its plan before it writes and cancel writes nothing", case_each_dialog_shows_its_plan_before_it_writes_and_cancel_writes_nothing),
          ("each dialog the app draws sends the web dialog's request once", case_each_dialog_sends_the_web_dialogs_request_once),
-         ("the app's layout dialog asks for its plan first and changes the project only on its confirm", case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only_on_its_confirm)]
+         ("the app's layout dialog asks for its plan first and changes the project only on its confirm", case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only_on_its_confirm),
+         ("a held return confirms nothing and a page message does not replace a dialog", case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):

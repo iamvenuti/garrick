@@ -261,6 +261,17 @@ final class DialogModel: ObservableObject, Identifiable {
 
 	var parking = false
 
+	// The button the Return key presses. A plan that writes is never confirmed by a held Return: the delete plan makes Cancel the default, as the
+	// page focuses Cancel there, and the others have none. The form's Review, and Close once it is done, are safe.
+	var defaultButton: String {
+		switch stage {
+		case .form: return "Review"
+		case .plan: return kind == .delete && !parking ? "Cancel" : ""
+		case .done: return "Close"
+		default: return ""
+		}
+	}
+
 	// Delete a project only once its name is typed, as the page's dialog holds its button.
 	var canConfirm: Bool {
 		guard kind == .delete, !parking, !isThread else { return true }
@@ -275,9 +286,7 @@ final class DialogModel: ObservableObject, Identifiable {
 		stage = .looking
 		message = ""
 		lookOp = DialogModel.hex()
-		var q: WorkJSON = ["verb": "layout", "zone": zone, "project": project, "check": true, "plan": true, "op": lookOp]
-		q[layoutHeading ? "heading" : "join"] = true
-		center?.look(q)
+		center?.look(zone: zone, project: project, heading: layoutHeading, op: lookOp)
 	}
 
 	func looked(_ request: WorkJSON, _ said: WorkJSON) {
@@ -346,6 +355,7 @@ final class DialogModel: ObservableObject, Identifiable {
 		message = ""
 		if kind == .delete {
 			parking = false
+			f["confirm"] = ""                       // the name is typed again for the plan it came from
 			if let draft = deleteDraft() { stage = .plan(ShownPlan(draft)) }
 			return
 		}
@@ -401,7 +411,7 @@ final class DialogModel: ObservableObject, Identifiable {
 	func confirm() {
 		guard case .plan(let plan) = stage, canConfirm else { return }
 		if busyRefusal(plan.draft) { return }
-		guard let sent = center?.transmit(plan.draft.request, say: plan.draft.say) else {
+		guard let sent = center?.transmit(plan) else {
 			message = "That was not sent. Try again in a moment."
 			return
 		}
@@ -457,7 +467,10 @@ final class DialogModel: ObservableObject, Identifiable {
 		}
 		if ok, !undoSent, let plan = planSent, plan.draft.undoable {
 			var commit = said["commit"] as? String ?? ""
-			if commit.isEmpty, let r = (said["say"] as? String)?.range(of: "commit [0-9a-f]{7,40}", options: .regularExpression) { commit = String((said["say"] as! String)[r].dropFirst(7)) }
+			// A change of layout names its commit as the page reads it: "Changed in commit <hex>". Any other reply: the first "commit <hex>".
+			let phrase = kind == .layout ? "Changed in commit [0-9a-f]{7,40}" : "commit [0-9a-f]{7,40}"
+			if kind == .layout { commit = "" }
+			if commit.isEmpty, let all = said["say"] as? String, let r = all.range(of: phrase, options: .regularExpression) { commit = String(all[r].split(separator: " ").last ?? "") }
 			if commit.range(of: "^[0-9a-f]{7,40}$", options: .regularExpression) != nil {
 				result.undo = UndoToken(request: ["verb": "undo", "zone": request["zone"] as? String ?? zone, "commit": commit], what: result.say, until: Date().addingTimeInterval(60))
 			}
@@ -481,7 +494,8 @@ final class DialogModel: ObservableObject, Identifiable {
 	func undo() {
 		guard case .done(let r) = stage, let token = r.undo, token.until > Date(), !undoSent else { return }
 		undoSent = true
-		guard center?.transmit(token.request, say: "Undoing\u{2026}", undo: token) != nil else { undoSent = false; return }
+		guard let sent = center?.transmit(undo: token) else { undoSent = false; return }
+		op = sent
 		sentRequest = token.request
 		stage = .sending("Undoing\u{2026}")
 	}
@@ -534,11 +548,18 @@ final class DialogCenter {
 		if workActions.live { workActions.addNativeVerbs() } else { workActions.startNative(zoned: workActions.nativeZoned, ticks: workActions.nativeTicks) }
 	}
 
-	// The single hand-over of a request to the owner of what is in flight. A ShownPlan (or an UndoToken) is what it takes: no other
-	// route in this file calls it. Returns the operation id the request went out with, or nil when the owner took none.
-	@discardableResult
-	func transmit(_ q: WorkJSON, say: String, undo: UndoToken? = nil) -> String? {
+	// The two hand-overs of a request to the owner of what is in flight, and the types are what hold them: one takes a ShownPlan, the other an
+	// UndoToken, and each reads the request from its argument. Neither is callable from another file. Each returns the operation id the request
+	// went out with, or nil when nothing left.
+	fileprivate func transmit(_ plan: ShownPlan) -> String? { hand(plan.draft.request, say: plan.draft.say) }
+
+	fileprivate func transmit(undo token: UndoToken) -> String? { hand(token.request, say: "Undoing\u{2026}") }
+
+	// The one call that gives a request to the owner. A verb the owner does not hold as its own (the list is cut at 100) is refused here, so
+	// "not sent" is only ever said of a request that did not leave.
+	private func hand(_ q: WorkJSON, say: String) -> String? {
 		ready()
+		guard workActions.isZoned(q) else { return nil }
 		let before = workActions.entries.count
 		workActions.act(q, say: say, lines: nil)
 		sent.append(q)
@@ -605,7 +626,10 @@ final class DialogCenter {
 	}
 
 	// The layout dialog's look at its plan: a request that only reads, sent as the page's dialog sends it, outside the owner of what is in flight.
-	func look(_ q: WorkJSON) {
+	// The request is built here and is always a look (check and plan are true), so nothing that writes can be given to it.
+	fileprivate func look(zone: String, project: String, heading: Bool, op: String) {
+		var q: WorkJSON = ["verb": "layout", "zone": zone, "project": project, "check": true, "plan": true, "op": op]
+		q[heading ? "heading" : "join"] = true
 		sent.append(q)
 		app?.act(q)
 	}
@@ -654,7 +678,7 @@ let dialogCenter = DialogCenter()
 extension StatusApp {
 	// A button the page drew was pressed for a dialog the app draws.
 	func dialogMessage(_ d: [String: Any]) {
-		guard let kind = DialogKind(rawValue: d["kind"] as? String ?? "") else { return }
+		guard let kind = DialogKind(rawValue: d["kind"] as? String ?? ""), dialogCenter.current == nil else { return }     // one dialog at a time: a page cannot replace the one on show
 		dialogCenter.open(kind, zone: d["zone"] as? String ?? "", project: d["project"] as? String ?? "", thread: d["thread"] as? String ?? "",
 		                  layout: d["heading"] as? Bool == true ? "split" : d["join"] as? Bool == true ? "join" : nil)
 	}
@@ -779,8 +803,13 @@ struct DialogView: View {
 			} else {
 				Button("Back") { m.back() }
 			}
-			Button("Cancel") { m.cancel() }.keyboardShortcut(.cancelAction)
-			Button(p.draft.action) { m.confirm() }.keyboardShortcut(.defaultAction).disabled(!m.canConfirm)
+			if m.defaultButton == "Cancel" {
+				Button("Cancel") { m.cancel() }.keyboardShortcut(.defaultAction)
+				Button("") { m.cancel() }.keyboardShortcut(.cancelAction).frame(width: 0, height: 0).opacity(0)       // Escape still cancels
+			} else {
+				Button("Cancel") { m.cancel() }.keyboardShortcut(.cancelAction)
+			}
+			Button(p.draft.action) { m.confirm() }.disabled(!m.canConfirm)
 		case .looking, .sending:
 			Button("Close") { m.cancel() }.keyboardShortcut(.cancelAction)
 		case .done(let r):
@@ -835,6 +864,7 @@ extension StatusApp {
 				out["kind"] = m.kind.rawValue
 				out["rows"] = m.lines()
 				out["message"] = m.message
+				out["default"] = m.defaultButton
 				switch m.stage {
 				case .form: out["stage"] = "form"
 				case .looking: out["stage"] = "looking"
@@ -851,6 +881,10 @@ extension StatusApp {
 			guard let kind = DialogKind(rawValue: command["kind"] as? String ?? "") else { driveSay(["id": id, "error": "no such dialog"]); return true }
 			center.open(kind, zone: command["zone"] as? String ?? "", project: command["project"] as? String ?? "", thread: command["thread"] as? String ?? "",
 			            layout: command["layout"] as? String) { _ in said() }
+			return true
+		case "frompage":        // the page's own message, as its click sends it: it opens a dialog only when none is on show
+			dialogMessage(["kind": command["kind"] as? String ?? "", "zone": command["zone"] as? String ?? "", "project": command["project"] as? String ?? "", "thread": command["thread"] as? String ?? ""])
+			DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { said() }
 			return true
 		case "set": center.current?.f[command["field"] as? String ?? ""] = command["value"] as? String ?? ""
 		case "review": center.current?.review()

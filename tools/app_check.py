@@ -84,6 +84,13 @@ class Fixture:
              "--target", str(self.ws)], self.env)
         self.build_page()
 
+    def install_seed(self, name="overview"):
+        """A workspace of a seed of this repository's own (tools/app_seed_overview.py) in place of the example, with its page built."""
+        if name != "overview":
+            raise Cannot("no seed named %s" % name)
+        import app_seed_overview
+        app_seed_overview.make(self.ws, self.env)
+
     @property
     def page(self) -> Path:
         return self.ws / "System" / "generated" / "status.html"
@@ -2630,6 +2637,123 @@ def case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_di
 case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog.live = True
 
 
+# G1 (0.90.1): the Overview is one surface. The window at 1400 by 900 points on a workspace of 70 pieces of work, 17 needs and threads in three zones
+# (tools/app_seed_overview.py). The measures come from the window's views (the drive's `viewtree`) and from the page's own document, never from pixels;
+# the picture is kept for a person to look at. A measure that cannot be read fails the case: it never passes on a guess.
+G1_SHOT = {"path": None}          # where the case saves the window's picture (--g1-shot); a temporary file when it is not named
+G1_NEEDS = 17
+G1_WORK = 70
+OVERVIEW_CARDS = ("(function(){var out=[];[].forEach.call(document.querySelectorAll('#tab-overview details.card'),function(c){"
+                  "var vis=c.getClientRects().length>0&&getComputedStyle(c).visibility!=='hidden'&&!c.closest('[hidden]');"
+                  "var g=function(q){var e=c.querySelector(q);return !!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden'};"
+                  "out.push({id:c.id,shown:vis,grip:g('.tools .grip'),move:g('.tools .totab'),hide:g('.tools .hide')})});"
+                  "return JSON.stringify({tab:document.documentElement.getAttribute('data-tab')||'overview',cards:out,"
+                  "needs:document.querySelectorAll('#waiting-now .wneed').length,"
+                  "work:(function(){var m=document.querySelector('#your-work .meta');return m?m.textContent:''})()})})()")
+NAMED_CARDS = ("waiting-now", "your-work", "threads")
+
+
+def tree_of(d):
+    t = d.ask("viewtree")
+    if t.get("error") or not t.get("nodes"):
+        raise AssertionError("the app gave no view tree (%s)" % (t.get("error") or "no nodes"))
+    return t
+
+
+def overview_measures(d):
+    """What the window holds on the Overview, as numbers: the scroll areas, the web view against the tab row, the cards' showings and their grips."""
+    t = tree_of(d)
+    nodes = t["nodes"]
+    shown = lambda n: not n["hidden"] and n["width"] > 0.5 and n["height"] > 0.5      # noqa: E731
+    role = lambda r: [n for n in nodes if n["role"] == r]                              # noqa: E731
+    web, tab, lists = role("web"), role("tabrow"), role("lists")
+    out = {"window": [t["width"], t["height"]], "scrolls": [(n["class"], round(n["top"]), round(n["height"])) for n in nodes if n["scroll"] and shown(n)],
+           "web": None, "tabrow": None, "gap": None, "lists": None}
+    if web and shown(web[0]):
+        out["web"] = (round(web[0]["top"], 1), round(web[0]["height"], 1))
+    if tab and shown(tab[0]):
+        out["tabrow"] = (round(tab[0]["top"], 1), round(tab[0]["top"] + tab[0]["height"], 1))
+    if out["web"] and out["tabrow"]:
+        out["gap"] = round(out["web"][0] - out["tabrow"][1], 1)
+    out["lists"] = round(lists[0]["height"], 1) if lists and shown(lists[0]) else 0
+    page = json.loads(d.js(OVERVIEW_CARDS))
+    st = d.ask("worklist")
+    native = {"waiting-now": bool(st.get("needsDrawn")), "your-work": bool(st.get("enabled")) and st.get("rows", 0) > 0, "threads": bool(st.get("threadsDrawn", st.get("threads")))}
+    if st.get("enabled") is not True:
+        native = {k: False for k in native}
+    if not out["lists"]:
+        native = {k: False for k in native}      # a list that is not on the window is not a showing, whatever the model holds
+    out["page"] = page
+    out["showings"] = {c["id"]: (1 if c["shown"] else 0) + (1 if native.get(c["id"]) else 0) for c in page["cards"]}
+    out["native"] = native
+    out["state"] = {"enabled": st.get("enabled"), "shown": st.get("shown"), "listsOn": st.get("listsOn")}
+    return out
+
+
+def one_surface_faults(m):
+    faults = []
+    if m["web"] is None:
+        faults.append("the web view is not in the window's view tree")
+    if m["tabrow"] is None:
+        faults.append("the tab row is not in the window's view tree")
+    if m["scrolls"]:
+        faults.append("%d scroll area%s besides the web view: %s" % (len(m["scrolls"]), "" if len(m["scrolls"]) == 1 else "s", m["scrolls"]))
+    if m["gap"] is None or abs(m["gap"]) > 1.0:
+        faults.append("the web view's top is %s points from the tab row's bottom (web %s, tab row %s)" % (m["gap"], m["web"], m["tabrow"]))
+    page = m["page"]
+    if page["tab"] != "overview":
+        faults.append("the page is on %r, not the Overview" % page["tab"])
+    ids = [c["id"] for c in page["cards"]]
+    for need in NAMED_CARDS:
+        if need not in ids:
+            faults.append("the Overview has no card %s" % need)
+    for cid, n in sorted(m["showings"].items()):
+        if n != 1:
+            faults.append("the card %s is shown %d times (the page %d, the app %d)" % (cid, n, 1 if any(c["id"] == cid and c["shown"] for c in page["cards"]) else 0, 1 if m["native"].get(cid) else 0))
+    for c in page["cards"]:
+        if c["shown"] and not (c["grip"] and c["move"] and c["hide"]):
+            faults.append("the card %s lacks its grip, its Move to or its Hide (grip %s, move %s, hide %s)" % (c["id"], c["grip"], c["move"], c["hide"]))
+    if page["needs"] != G1_NEEDS:
+        faults.append("the seed gives %d needs on the page, not %d" % (page["needs"], G1_NEEDS))
+    if "%d pieces" % G1_WORK not in page["work"]:
+        faults.append("the seed gives %r for Your work, not %d pieces" % (page["work"], G1_WORK))
+    return faults
+
+
+def case_the_overview_is_one_surface(d, fx, base):
+    d.ask("todoact", do="tab", tab="overview")
+    d.wait(lambda: d.ask("todo").get("enabled"), 90, "the app's tab row")
+    d.ask("size", width=1400, height=900, dark=False)
+    d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+    d.js("(function(){var b=document.querySelector('[data-tab=\"overview\"]');b&&b.click();return 0})()")
+    try:
+        d.wait(lambda: d.ask("worklist").get("enabled") is True, 25, "the app's lists")       # an app that draws them does it once its helper has spoken
+    except AssertionError:
+        pass                                                                                   # an app that draws none never does: that is the case's point
+    time.sleep(SETTLE + 2)
+    first = overview_measures(d)
+    time.sleep(2)
+    m = overview_measures(d)
+    if first["gap"] != m["gap"] or first["scrolls"] != m["scrolls"] or first["lists"] != m["lists"]:
+        raise AssertionError("the window had not settled: %s then %s" % (first, m))
+    shot = Path(G1_SHOT["path"] or (base_dir_of(fx) / "g1.png"))
+    shot.parent.mkdir(parents=True, exist_ok=True)
+    assert d.ask("windowshot", path=str(shot)).get("ok"), "no picture of the window"
+    print("g1 measures: window %s, web view top/height %s, tab row top/bottom %s, gap %s, lists box %s, scroll areas %s, page cards %s, showings %s, needs %d, %s"
+          % (m["window"], m["web"], m["tabrow"], m["gap"], m["lists"], m["scrolls"], [c["id"] for c in m["page"]["cards"]], m["showings"], m["page"]["needs"], m["page"]["work"]))
+    print("g1 picture: %s" % shot)
+    faults = one_surface_faults(m)
+    if faults:
+        raise AssertionError("the Overview is not one surface: " + "; ".join(faults))
+
+
+def base_dir_of(fx):
+    return fx.base
+
+
+case_the_overview_is_one_surface.seed = "overview"
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -2701,7 +2825,8 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("each dialog the app draws shows its plan before it writes and cancel writes nothing", case_each_dialog_shows_its_plan_before_it_writes_and_cancel_writes_nothing),
          ("each dialog the app draws sends the web dialog's request once", case_each_dialog_sends_the_web_dialogs_request_once),
          ("the app's layout dialog asks for its plan first and changes the project only on its confirm", case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only_on_its_confirm),
-         ("a held return confirms nothing and a page message does not replace a dialog", case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog)]
+         ("a held return confirms nothing and a page message does not replace a dialog", case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog),
+         ("the Overview is one surface", case_the_overview_is_one_surface)]
 
 
 def wait_for_builds(fx: Fixture, seconds=120):
@@ -2809,6 +2934,9 @@ def main(argv=None) -> int:
     ap.add_argument("--mixed-dialogs", action="store_true", help="run the mixed-version cases of the dialogs the app draws: the last release's app and the one before this run's, each on this page, and this app with the last release's page_action.py")
     ap.add_argument("--fail-first", nargs="?", const="v0.89.1", metavar="REF", help="REF (the last release by default) is the tree whose app the cases run against. Run the five cases of the shared state and Explore's view against the last release's app: each must fail there, as its test failed before the work was done")
     ap.add_argument("--front", action="store_true", help="run with a window of another app in front, and fail if a case takes the front or the keys from it")
+    ap.add_argument("--g1-shot", metavar="PATH", help="where the case *the Overview is one surface* saves the window's picture (a temporary file by default)")
+    ap.add_argument("--app-from", metavar="REF", help="run the cases that name a seed on the app of REF (a tag or a commit) instead of this tree's: REF's extras/status is built "
+                    "with this tree's AppDrive.swift laid over it, which adds only the drive's `viewtree` command, so the case can read what REF's window holds")
     ap.add_argument("--keep", action="store_true", help="leave the fixture and the app where they are, and say where")
     args = ap.parse_args(argv)
     if args.list:
@@ -2822,12 +2950,17 @@ def main(argv=None) -> int:
     base = Path(tempfile.mkdtemp(prefix="garrick-app-check-"))
     failed = 0
     front = None
+    G1_SHOT["path"] = args.g1_shot
+    only_seed = bool(chosen) and all(getattr(c, "seed", None) for _, c in chosen) and not (args.shots or args.width_shots or args.mixed or args.mixed_shared or args.mixed_dialogs or args.fail_first)
     try:
         fx = Fixture(base)
-        fx.install()
-        app = fx.build_app(base / "app")
-        refuse_unless_scratch(app)
-        original = fx.page.read_text(encoding="utf-8")
+        if only_seed:
+            app, original = None, ""
+        else:
+            fx.install()
+            app = fx.build_app(base / "app")
+            refuse_unless_scratch(app)
+            original = fx.page.read_text(encoding="utf-8")
         if args.shots:
             d = Drive(app, fx, base / "app-shots.log")
             try:
@@ -2934,12 +3067,30 @@ def main(argv=None) -> int:
             return 1 if failed else 0
         if args.front:
             front = FrontApp(base)
+        seeded = {}
         for n, (name, case) in enumerate(chosen):
-            fx.put(original)
+            use_fx, use_app = fx, app
+            if getattr(case, "seed", None):
+                if case.seed not in seeded:
+                    sfx = Fixture(base / ("seed-" + case.seed))
+                    sfx.install_seed(case.seed)
+                    if args.app_from:
+                        import app_compare
+                        tree = app_compare.archive_tree(args.app_from, base / "old-tree-seed")
+                        shutil.copy(ROOT / "extras" / "status" / "app" / "AppDrive.swift", tree / "AppDrive.swift")
+                        os.environ.setdefault("GARRICK_SWIFT_OPT", "-Onone")
+                        sapp = app_compare.build(tree, sfx.ws, base / "old-app-seed", base, "oldseed")
+                    else:
+                        sapp = sfx.build_app(base / ("app-seed-" + case.seed))
+                    refuse_unless_scratch(sapp)
+                    seeded[case.seed] = (sfx, sapp)
+                use_fx, use_app = seeded[case.seed]
+            else:
+                fx.put(original)
             d = None
             try:
-                d = Drive(app, fx, base / ("app-%d.log" % n), live=getattr(case, "live", False))
-                case(d, fx, original)
+                d = Drive(use_app, use_fx, base / ("app-%d.log" % n), live=getattr(case, "live", False))
+                case(d, use_fx, original)
                 print("pass  %s" % name)
             except AssertionError as e:
                 failed += 1
@@ -2949,7 +3100,7 @@ def main(argv=None) -> int:
             finally:
                 if d:
                     d.close()
-                wait_for_builds(fx)
+                wait_for_builds(use_fx)
             if front and not front.still_in_front():
                 failed += 1
                 print("FAIL  %s: the app in front was put behind" % name)

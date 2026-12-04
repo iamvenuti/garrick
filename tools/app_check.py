@@ -19,6 +19,7 @@ would see it: what is in the field, what is on the screen, how often the page lo
 It exits 0 where every case it ran passed, 1 where one failed, and 2 where it could not run (no Mac, no compiler).
 """
 import argparse
+import hashlib
 import json
 import os
 import plistlib
@@ -3027,6 +3028,13 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("with the lists off Park and Wake are still the app's", case_with_the_lists_off_park_and_wake_are_still_the_apps)]
 
 
+def notes_of(fx: Fixture):
+    """What the fixture's notes hold now, by file. A case may leave one added or changed (a thread started for the helper to find), and the
+    page built at install is then older than the workspace: the helper reads the notes as they are, the page put back says what they were."""
+    return sorted((str(f.relative_to(fx.ws)), hashlib.sha256(f.read_bytes()).hexdigest())
+                  for top in ("Zones", "Wikis") for f in (fx.ws / top).rglob("*.md") if f.is_file())
+
+
 def wait_for_builds(fx: Fixture, seconds=120):
     """A build the closed app started (after a refused action, say) must end before the next case, or the page it
     publishes, numbered later than the next case's own, would stand in its way."""
@@ -3159,6 +3167,7 @@ def main(argv=None) -> int:
             app = fx.build_app(base / "app")
             refuse_unless_scratch(app)
             original = fx.page.read_text(encoding="utf-8")
+            notes = notes_of(fx)
         if args.shots:
             d = Drive(app, fx, base / "app-shots.log")
             try:
@@ -3284,6 +3293,16 @@ def main(argv=None) -> int:
                     seeded[case.seed] = (sfx, sapp)
                 use_fx, use_app = seeded[case.seed]
             else:
+                # A case before this one may have left the fixture's notes changed. The page put back is then built again from the workspace as it
+                # is, before the app starts: a case that holds what the helper reads against the page's card compares two readings of the same files.
+                # A page that was not built again is no case run (Cannot), never a pass.
+                now = notes_of(fx)
+                if now != notes:
+                    fx.put(original)
+                    built = fx.build_page()
+                    if built == original or generation_of(built) <= generation_of(original):
+                        raise Cannot("the fixture's notes changed in an earlier case and its page was not built again")
+                    original, notes = built, now
                 fx.put(original)
             d = None
             try:

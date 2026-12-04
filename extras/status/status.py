@@ -2047,7 +2047,7 @@ else box.innerHTML='<p class="'+(ok?'':'mg-msg bad')+'" role="status">'+esc(line
 r.innerHTML=(refresh?'<button class="act" type="button" data-refresh>Refresh</button>':'')+'<button class="act primary" type="button" data-cancel>Close</button>';
 r.querySelector('[data-cancel]').onclick=function(){d.close()};
 if(refresh)r.querySelector('[data-refresh]').onclick=function(){d.close();host.postMessage({rebuild:true})};
-if(moved&&!drew('layout')){try{localStorage.setItem('garrick-undo',JSON.stringify({zone:o.zone,commit:moved[1],what:line.replace(/\.$/,''),until:Date.now()+60000}))}catch(e){}}}
+if(moved){try{localStorage.setItem('garrick-undo',JSON.stringify({zone:o.zone,commit:moved[1],what:line.replace(/\.$/,''),until:Date.now()+60000}))}catch(e){}}}
 function layout(o){if(!o||!o.zone||!o.project||!(o.heading||o.join)){say('That change needs a project.');return}
 var title=o.heading?'Split '+o.project+' into separate jobs':'Join '+o.project+' into one job',
 base={verb:'layout',zone:o.zone,project:o.project};if(o.heading)base.heading=true;else base.join=true;

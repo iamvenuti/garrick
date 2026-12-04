@@ -48,12 +48,30 @@ def member(source, signature):
     return source[start:source.index("\n\t}\n", start) + 4]
 
 
-def measures(**more):
-    """What a window that is one surface measures: no scroll area, the web view under the tab row, each card shown once, each with its grip."""
+def node(cls, top, height, left=0.0, width=1400.0, role="", depth=1, hidden=False, scroll=False):
+    return {"class": cls, "role": role, "depth": depth, "top": top, "left": left, "width": width, "height": height, "hidden": hidden, "scroll": scroll}
+
+
+def tree(*extra, window=(1400.0, 900.0), web=None, tabrow=None, lists=None):
+    """A window of one surface as the drive's viewtree would say it: the content view, the tab row, a hidden lists box, a hidden Todo tab, the web view
+    from the tab row's bottom to the window's bottom. `extra` nodes are added; `web`, `tabrow` and `lists` replace those nodes (None for the default)."""
+    w, h = window
+    nodes = [node("NSView", 0.0, h, width=w, depth=0),
+             tabrow or node("NSHostingView", 0.0, 36.0, width=w, role="tabrow"),
+             lists or node("NSHostingView", 36.0, 0.0, width=w, role="lists", hidden=True),
+             node("NSHostingView", 36.0, h - 36.0, width=w, role="todo", hidden=True),
+             web or node("WKWebView", 36.0, h - 36.0, width=w, role="web")]
+    return {"width": w, "height": h, "nodes": nodes + list(extra)}
+
+
+def measures(t=None, showings=None, **more):
+    """What a window that is one surface measures: no scroll area, the web view under the tab row and down to the window's bottom, each card shown once, each with its grip."""
+    m = CHECK.tree_measures(t or tree())
     cards = [{"id": i, "shown": True, "grip": True, "move": True, "hide": True} for i in ("waiting-now", "your-work", "threads", "context")]
-    m = {"window": [1400, 900], "scrolls": [], "web": (36.0, 864.0), "tabrow": (0.0, 36.0), "gap": 0.0, "lists": 0,
-         "page": {"tab": "overview", "cards": cards, "needs": 17, "work": "70 pieces, most recent first"},
-         "showings": {c["id"]: 1 for c in cards}, "native": {"waiting-now": False, "your-work": False, "threads": False}, "state": {}}
+    m["page"] = {"tab": "overview", "cards": cards, "needs": 17, "work": "70 pieces, most recent first"}
+    m["showings"] = showings or {c["id"]: 1 for c in cards}
+    m["native"] = {"waiting-now": False, "your-work": False, "threads": False}
+    m["state"] = {}
     m.update(more)
     return m
 
@@ -63,14 +81,14 @@ class TheMeasuresAreHeldAndEachFaultIsNamed(unittest.TestCase):
         self.assertEqual([], CHECK.one_surface_faults(measures()))
 
     def test_a_second_scroll_area_is_a_fault(self):
-        faults = CHECK.one_surface_faults(measures(scrolls=[("NSScrollView", 36, 558)]))
-        self.assertEqual(1, len(faults))
-        self.assertIn("scroll area", faults[0])
+        faults = CHECK.one_surface_faults(measures(tree(node("HostingScrollView", 36.0, 558.0, scroll=True))))
+        self.assertTrue(any("scroll area" in f for f in faults), faults)
 
     def test_a_web_view_lower_than_the_tab_row_is_a_fault_and_one_point_is_not(self):
-        self.assertEqual([], CHECK.one_surface_faults(measures(gap=1.0)))
-        self.assertEqual([], CHECK.one_surface_faults(measures(gap=-1.0)))
-        faults = CHECK.one_surface_faults(measures(gap=558.0, web=(594.0, 306.0)))
+        self.assertEqual([], CHECK.one_surface_faults(measures(tree(web=node("WKWebView", 37.0, 863.0, role="web")))))
+        self.assertEqual([], CHECK.one_surface_faults(measures(tree(web=node("WKWebView", 35.0, 865.0, role="web")))))
+        lower = tree(web=node("WKWebView", 594.0, 306.0, role="web"))
+        faults = CHECK.one_surface_faults(measures(lower))
         self.assertTrue(any("558" in f and "tab row" in f for f in faults), faults)
 
     def test_a_card_shown_twice_or_not_at_all_is_a_fault(self):
@@ -87,9 +105,14 @@ class TheMeasuresAreHeldAndEachFaultIsNamed(unittest.TestCase):
             self.assertTrue(any("your-work" in f and "lacks" in f for f in CHECK.one_surface_faults(m)), lacking)
 
     def test_a_measure_that_cannot_be_read_fails_the_case(self):
-        self.assertTrue(any("web view" in f for f in CHECK.one_surface_faults(measures(web=None, gap=None))))
-        self.assertTrue(any("tab row" in f for f in CHECK.one_surface_faults(measures(tabrow=None, gap=None))))
-        self.assertTrue(CHECK.one_surface_faults(measures(gap=None)))
+        gone = tree()
+        gone["nodes"] = [n for n in gone["nodes"] if n["role"] != "web"]
+        self.assertTrue(any("web view" in f for f in CHECK.one_surface_faults(measures(gone))))
+        gone = tree()
+        gone["nodes"] = [n for n in gone["nodes"] if n["role"] != "tabrow"]
+        self.assertTrue(any("tab row" in f for f in CHECK.one_surface_faults(measures(gone))))
+        hidden = tree(web=node("WKWebView", 36.0, 864.0, role="web", hidden=True))
+        self.assertTrue(any("web view" in f for f in CHECK.one_surface_faults(measures(hidden))))
 
     def test_a_missing_named_card_and_a_page_off_the_overview_are_faults(self):
         m = measures()
@@ -99,6 +122,55 @@ class TheMeasuresAreHeldAndEachFaultIsNamed(unittest.TestCase):
         m = measures()
         m["page"]["tab"] = "todo"
         self.assertTrue(any("not the Overview" in f for f in CHECK.one_surface_faults(m)))
+
+    def test_a_window_that_is_not_1400_by_900_is_a_fault(self):
+        for size in ((1200.0, 800.0), (1400.0, 760.0), (1402.5, 900.0)):
+            faults = CHECK.one_surface_faults(measures(tree(window=size)))
+            self.assertTrue(any("not 1400 by 900" in f for f in faults), (size, faults))
+        self.assertEqual([], CHECK.one_surface_faults(measures(tree(window=(1400.5, 899.5)))))
+
+    def test_a_web_view_that_stops_short_of_the_window_bottom_is_a_fault(self):
+        short = tree(web=node("WKWebView", 36.0, 700.0, role="web"))
+        faults = CHECK.one_surface_faults(measures(short))
+        self.assertTrue(any("bottom" in f for f in faults), faults)
+
+    def test_a_web_view_that_does_not_fill_the_width_is_a_fault(self):
+        for web in (node("WKWebView", 36.0, 864.0, left=0.0, width=1000.0, role="web"), node("WKWebView", 36.0, 864.0, left=120.0, width=1280.0, role="web")):
+            faults = CHECK.one_surface_faults(measures(tree(web=web)))
+            self.assertTrue(any("width" in f for f in faults), faults)
+
+    def test_a_view_over_the_web_view_is_a_fault_whatever_it_is(self):
+        for cover in (node("NSView", 400.0, 200.0, left=100.0, width=300.0), node("NSHostingView", 36.0, 120.0), node("NSVisualEffectView", 800.0, 100.0, width=400.0)):
+            faults = CHECK.one_surface_faults(measures(tree(cover)))
+            self.assertTrue(any("over the web view" in f for f in faults), (cover["class"], faults))
+
+    def test_a_hidden_or_empty_view_or_one_beside_the_web_view_is_no_fault(self):
+        quiet = (node("NSView", 400.0, 200.0, hidden=True), node("NSView", 400.0, 0.0), node("NSView", 0.0, 36.0, width=300.0))
+        self.assertEqual([], CHECK.one_surface_faults(measures(tree(*quiet))))
+
+    def test_a_lists_box_over_the_web_view_is_both_a_scroll_area_and_an_overlap(self):
+        box = node("NSHostingView", 36.0, 558.0, role="lists")
+        faults = CHECK.one_surface_faults(measures(tree(node("HostingScrollView", 36.0, 558.0, depth=2, scroll=True), lists=box)))
+        self.assertTrue(any("scroll area" in f for f in faults), faults)
+        self.assertTrue(any("over the web view" in f for f in faults), faults)
+
+    def test_a_visible_page_card_with_a_drawn_native_list_is_two_showings(self):
+        page = {"cards": [{"id": "waiting-now", "shown": True}, {"id": "your-work", "shown": False}, {"id": "threads", "shown": True}]}
+        state = {"enabled": True, "needsDrawn": True, "rows": 70, "threadsDrawn": False}
+        said, native = CHECK.card_showings(page, state, 558.0)
+        self.assertEqual({"waiting-now": 2, "your-work": 1, "threads": 1}, said)
+        self.assertTrue(native["waiting-now"] and native["your-work"] and not native["threads"])
+        # a model that says it draws, with no box on the window, is no showing; and an app with the lists off draws none
+        self.assertEqual({"waiting-now": 1, "your-work": 0, "threads": 1}, CHECK.card_showings(page, state, 0)[0])
+        self.assertEqual({"waiting-now": 1, "your-work": 0, "threads": 1}, CHECK.card_showings(page, {"enabled": False, "needsDrawn": True, "rows": 70}, 558.0)[0])
+        m = measures(showings=said)
+        self.assertTrue(any("waiting-now" in f and "2 times" in f for f in CHECK.one_surface_faults(m)))
+
+    def test_the_case_waits_for_the_helper_and_swallows_nothing(self):
+        src = inspect.getsource(CHECK.case_the_overview_is_one_surface)
+        self.assertIn('wait_helper(d, "work")', src)
+        self.assertNotIn("except AssertionError", src)
+        self.assertNotIn("pass", src.replace("passes", ""))
 
     def test_the_seed_the_case_names_is_the_seed_it_holds(self):
         self.assertEqual((17, 70), (CHECK.G1_NEEDS, CHECK.G1_WORK))

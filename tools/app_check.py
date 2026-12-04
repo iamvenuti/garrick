@@ -2894,6 +2894,8 @@ def main(argv=None) -> int:
             except AssertionError as e:
                 failed += 1
                 print("FAIL  %s: %s" % (name, e))
+                if os.environ.get("APP_CHECK_TRACE"):
+                    traceback.print_exc()
             finally:
                 if d:
                     d.close()

@@ -228,6 +228,10 @@ final class NativeWork {
 	var enabled = false
 	var forcedOff = false
 	var onOverview = true
+	// 0.90.1: the lists are off in every normal launch (#780): the page draws Waiting on you now, Your work and Threads, with their grip, Move to and Hide.
+	// Only a scratch build that --drive started with --worklists turns them on, for the cases of the lists' own code, which stays for the next release.
+	// A build that is not a scratch build never reads the argument: `driving` is false there.
+	let listsOn = driving && CommandLine.arguments.contains("--worklists")
 
 	init(app: StatusApp) {
 		self.app = app
@@ -260,7 +264,7 @@ final class NativeWork {
 
 	// Read the page's card again: when a document arrives, a minute passes, the page is built anew or a button was pressed.
 	func refreshNeeds() {
-		guard enabled else { return }
+		guard listsOn, enabled else { return }
 		needs.reads += 1
 		needs.read(NeedsModel.extract(needs.reads)) { [weak self] json in
 			guard let self else { return }
@@ -272,6 +276,15 @@ final class NativeWork {
 	}
 
 	func document(_ doc: [String: Any]) {
+		if !listsOn {
+			// Park and Wake stay the app's to do, since the page's Threads card names them too; the lists draw nothing and take nothing of the document.
+			if !threadsEnabled {
+				threadsEnabled = true
+				workActions.nativeZoned += ["park", "wake"].filter { !workActions.nativeZoned.contains($0) }
+				workActions.addNativeVerbs()
+			}
+			return
+		}
 		work.apply(doc)
 		threads.apply(doc)
 		if !threadsEnabled {
@@ -304,6 +317,7 @@ final class NativeWork {
 
 	// The page hides its own card while the app draws this one, and shows it again when the app cannot.
 	func tell() {
+		guard listsOn else { return }              // lists off: the app never asks the page to hide a card
 		app?.web.evaluateJavaScript("document.documentElement.classList.toggle('appwork',\(enabled));document.documentElement.classList.toggle('appthreads',\(threadsDrawn));document.documentElement.classList.toggle('appwaiting',\(needsDrawn))")
 	}
 
@@ -319,7 +333,7 @@ final class NativeWork {
 	}
 
 	func state() -> [String: Any] {
-		["enabled": enabled, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage,
+		["enabled": enabled, "listsOn": listsOn, "needsReads": needs.reads, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage,
 		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened,
 		 "search": ["q": threads.query, "finding": threads.finding, "ready": threads.findReady, "said": threads.findSaid(), "names": threads.found.prefix(threads.findMax).map { $0.name }, "keys": threads.found.prefix(threads.findMax).map { $0.key }, "shownRows": threads.found.prefix(threads.findMax).filter { threads.row(for: $0) != nil }.count] as [String: Any]]
 	}

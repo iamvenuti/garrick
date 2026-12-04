@@ -102,6 +102,54 @@ extension StatusApp {
 			frame.cacheDisplay(in: frame.bounds, to: rep)
 			let png = rep.representation(using: .png, properties: [:])
 			driveSay(["id": id, "ok": (try? png?.write(to: URL(fileURLWithPath: path))) != nil])
+		case "viewtree":
+			// The window's content as the views it holds, for the case *the Overview is one surface* (tools/app_check.py): each view's class, its
+			// place in the content view's own coordinates (top, left, width, height, from the top edge), whether it or a view above it is hidden, and
+			// whether it is a scroll area. The page's web view is one node: what it holds is the page's, and it is the one view that may scroll. A hidden
+			// view is a node and nothing under it. Nothing is drawn or changed.
+			guard let root = window.contentView else { return driveSay(["id": id, "error": "no content view"]) }
+			var roles: [ObjectIdentifier: String] = [ObjectIdentifier(web): "web"]
+			if let n = nativeTodo {
+				roles[ObjectIdentifier(n.bar)] = "tabrow"
+				roles[ObjectIdentifier(n.pane)] = "todo"
+				roles[ObjectIdentifier(n.nativeWork.pane)] = "lists"
+			}
+			var nodes: [[String: Any]] = []
+			func walk(_ v: NSView, _ depth: Int, _ hidden: Bool) {
+				guard nodes.count < 3000 else { return }
+				let r = root.convert(v.bounds, from: v)
+				let top = root.isFlipped ? r.minY : root.bounds.height - r.maxY
+				let hid = hidden || v.isHidden
+				nodes.append(["class": String(describing: type(of: v)), "role": roles[ObjectIdentifier(v)] ?? "", "depth": depth, "top": Double(top), "left": Double(r.minX),
+				              "width": Double(r.width), "height": Double(r.height), "hidden": hid, "scroll": v is NSScrollView])
+				if v is WKWebView || v.isHidden { return }
+				for sub in v.subviews { walk(sub, depth + 1, hid) }
+			}
+			walk(root, 0, false)
+			driveSay(["id": id, "width": Double(root.bounds.width), "height": Double(root.bounds.height), "nodes": nodes])
+		case "windowshot":
+			// The window as `snapshot` draws it, with the page's web view drawn in its place (its own snapshot, asked of WebKit), for the case
+			// *the Overview is one surface* to keep a picture a person can look at. Scratch builds only, as every command here; nothing is shown or changed.
+			guard let path = command["path"] as? String, let frame = window.contentView?.superview,
+			      let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else {
+				return driveSay(["id": id, "error": "no snapshot"])
+			}
+			frame.cacheDisplay(in: frame.bounds, to: rep)
+			let place = frame.convert(web.bounds, from: web)
+			web.takeSnapshot(with: nil) { image, _ in
+				DispatchQueue.main.async {
+					let out = NSImage(size: frame.bounds.size)
+					out.lockFocus()
+					rep.draw(in: frame.bounds)
+					image?.draw(in: place)
+					out.unlockFocus()
+					var ok = false
+					if let tiff = out.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+						ok = (try? png.write(to: URL(fileURLWithPath: path))) != nil
+					}
+					self.driveSay(["id": id, "ok": ok])
+				}
+			}
 		case "rows":
 			// The menu's and the panel's rows as text (AppSnapshot.swift), for tools/app_snapshot.py.
 			driveSay(["id": id, "rows": snapshotRows()])

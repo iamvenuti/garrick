@@ -4,6 +4,21 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.90.1] - 2026-12-04
+
+### Upgrading
+
+- The page draws the Overview again, so you can drag its cards, move them to another tab and hide them. The Mac app still draws the Todo tab and the row of tabs.
+- A new check looks at the Garrick window itself. It makes sure the Overview scrolls as one piece, starts right under the tabs, and shows each card once.
+
+### Changed
+
+- In the Mac app, *Waiting on you now*, *Your work* and *Threads* are the page's cards again, as they were before 0.90.0. 0.90.0 drew them in a box over the page. The Overview then had two scroll areas and the page's heading sat halfway down the window. The needs showed twice, and those cards could not be moved or hidden. *Park* and *Wake* on the Threads card still work through the app. The Threads search box that 0.90.0 added to the app goes with the list. The page's own Threads search is back.
+
+### Fixed
+
+- In the app's layout dialog, a request now counts as a look only when its check flag is really true. Before, the number 1 counted as well.
+
 ## [0.90.0] - 2026-12-04
 
 ### Upgrading

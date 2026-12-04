@@ -2047,7 +2047,7 @@ else box.innerHTML='<p class="'+(ok?'':'mg-msg bad')+'" role="status">'+esc(line
 r.innerHTML=(refresh?'<button class="act" type="button" data-refresh>Refresh</button>':'')+'<button class="act primary" type="button" data-cancel>Close</button>';
 r.querySelector('[data-cancel]').onclick=function(){d.close()};
 if(refresh)r.querySelector('[data-refresh]').onclick=function(){d.close();host.postMessage({rebuild:true})};
-if(moved){try{localStorage.setItem('garrick-undo',JSON.stringify({zone:o.zone,commit:moved[1],what:line.replace(/\.$/,''),until:Date.now()+60000}))}catch(e){}}}
+if(moved&&!drew('layout')){try{localStorage.setItem('garrick-undo',JSON.stringify({zone:o.zone,commit:moved[1],what:line.replace(/\.$/,''),until:Date.now()+60000}))}catch(e){}}}
 function layout(o){if(!o||!o.zone||!o.project||!(o.heading||o.join)){say('That change needs a project.');return}
 var title=o.heading?'Split '+o.project+' into separate jobs':'Join '+o.project+' into one job',
 base={verb:'layout',zone:o.zone,project:o.project};if(o.heading)base.heading=true;else base.join=true;
@@ -2070,6 +2070,8 @@ window.GarrickLayout=layout;
 /* A dialog the app draws itself (window.GarrickDialogs, from the app's first message): the button asks the app and the page draws none. An app that
    does not say it draws the dialog, and a browser, get the page's own as before. The app reads what the dialog needs back from the page, with
    GarrickManageRead: the zones' projects and parties, and the card's own data (mg) for the project or thread asked for. */
+/* an app that draws a dialog offers its own Undo for it, so the page keeps none for the same change */
+function drew(k){var L=window.GarrickDialogs;return !!(act&&L&&L.indexOf(k)>=0)}
 function native(kind,mg,more){var L=window.GarrickDialogs;if(!act||!L||L.indexOf(kind)<0)return false;
 host.postMessage({dialog:Object.assign({kind:kind,zone:mg?mg[0]:'',project:mg?mg[1]:'',thread:mg&&mg[2]||''},more||{})});return true}
 window.GarrickManageRead=function(z,p,t){var mg=null;
@@ -2094,7 +2096,7 @@ if(q.heading)(z.headings||(z.headings=[])).push(q.name)}}
 var prev=window.GarrickActed;window.GarrickActed=function(q,out){
 if(q&&q.verb==='layout'&&q.op&&LAYW[q.op]){var w=LAYW[q.op];delete LAYW[q.op];w(out)}
 if(q&&out&&out.ok)listed(q);
-if(q&&out&&out.ok&&(q.verb==='delete'&&q.confirm||q.verb==='rename'||q.verb==='move')){var m=out.commit?[0,out.commit]:/commit ([0-9a-f]{7,40})/.exec(out.say||'');   /* the reply's commit (#184), or the one it names */
+if(q&&out&&out.ok&&!drew(q.verb)&&(q.verb==='delete'&&q.confirm||q.verb==='rename'||q.verb==='move')){var m=out.commit?[0,out.commit]:/commit ([0-9a-f]{7,40})/.exec(out.say||'');   /* the reply's commit (#184), or the one it names */
 try{localStorage.setItem('garrick-undo',JSON.stringify({zone:q.zone,commit:m?m[1]:'',what:q.verb==='delete'?'Deleted '+q.confirm:q.verb==='move'?'Moved '+q.thread+' to '+q.to:'Renamed '+(q.thread||q.project)+' to '+q.to,until:Date.now()+60000}))}catch(e){}}
 if(prev)return prev(q,out)};
 function offer(){var u=null;try{u=JSON.parse(localStorage.getItem('garrick-undo')||'null')}catch(e){}if(!u||!act||!u.commit||u.until<Date.now())return;

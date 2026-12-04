@@ -57,6 +57,11 @@ REQUESTS = {
     "new-thread": {"verb": "new-thread", "zone": "Work", "project": "Acme Review", "name": "Fresh"},
     "delete": {"verb": "delete", "zone": "Work", "project": "Acme Review", "thread": "Fresh", "confirm": "Fresh"},
     "layout-look": {"verb": "layout", "zone": "Work", "project": "Acme Review", "heading": True, "check": True, "plan": True},
+    # the commit is the zone's last, which the delete above made: a function is called with the test, to name it
+    "undo": lambda test: {"verb": "undo", "zone": "Work", "commit": base.git(test.work, "rev-parse", "HEAD").strip()},
+    "park": {"verb": "park", "zone": "Work", "project": "Acme Review", "thread": "Fresh"},
+    "new-project-party": {"verb": "new-project-party", "zone": "Work", "name": "Gamma", "new_party": "Gamma Works", "party_what": "A made-up customer"},
+    "layout": {"verb": "layout", "zone": "Work", "project": "Acme Review", "heading": True},
 }
 
 
@@ -81,6 +86,14 @@ class TestANativeDialogIsThePages(base.ActionCase):
         shutil.copytree(base.REPO / "template" / "System" / "templates", self.root / "System" / "templates", dirs_exist_ok=True)
         base.git(self.work, "add", "-A")
         base.git(self.work, "commit", "-q", "-m", "templates", "--allow-empty")
+        # A new party is added to the context file at the workspace's top folder, which is a repository of its own, committed on its own.
+        shutil.copy2(base.REPO / "template" / "System" / "context.md", self.root / "System" / "context.md")
+        base.git(self.root, "init", "-q")
+        base.git(self.root, "config", "user.name", "Sam Rivera")
+        base.git(self.root, "config", "user.email", "sam@example.com")
+        (self.root / ".gitignore").write_text("Zones/\nWikis/\n", encoding="utf-8")
+        base.git(self.root, "add", "System/context.md", ".gitignore")
+        base.git(self.root, "commit", "-q", "-m", "context")
 
     def app(self, ident):
         home = Path(self._tmp.name).resolve() / "home"
@@ -101,6 +114,7 @@ class TestANativeDialogIsThePages(base.ActionCase):
     def test_the_apps_own_identity_records_each_dialogs_request_as_the_pages(self):
         for name, request in REQUESTS.items():
             with self.subTest(name):
+                request = request(self) if callable(request) else request
                 out, line = self.send(request, pa.APP_BUNDLE_ID)
                 self.assertTrue(out["ok"], out)
                 self.assertTrue(line.endswith("(page)"), line)
@@ -108,6 +122,7 @@ class TestANativeDialogIsThePages(base.ActionCase):
     def test_a_scratch_apps_identity_is_not_the_page(self):
         for name, request in REQUESTS.items():
             with self.subTest(name):
+                request = request(self) if callable(request) else request
                 out, line = self.send(request, pa.APP_BUNDLE_ID + ".scratch")
                 self.assertIn("(session; --via page did not come from the app)", line)
 

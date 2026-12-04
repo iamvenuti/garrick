@@ -2458,7 +2458,10 @@ def case_each_dialog_sends_the_web_dialogs_request_once(d, fx, base):
                 dialog(d, "review")
             for _ in range(3):
                 dialog(d, "confirm")
-            d.wait(lambda: len(requests_of(log)) >= 1, 30, "the %s request" % kind)
+            try:
+                d.wait(lambda: len(requests_of(log)) >= 1, 30, "the %s request" % kind)
+            except AssertionError:
+                raise AssertionError("no %s request left: dialog %r, sent %r" % (kind, d.ask("dialog", do="state"), dialog(d, "sent")["requests"]))
             time.sleep(1.5)
             sent = requests_of(log)
             assert len(sent) == 1 and without_op(sent[0]) == spec["request"], (kind, sent)

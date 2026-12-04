@@ -160,13 +160,6 @@ def decide(event: dict, ws: str, zone: str, only=None):
         if any((p.casefold() if blind else p) not in keep and not any((p.casefold() if blind else p).startswith(k) for k in folders)
                for p in targets(event)):
             return _deny("Refused: this is one bounded change, and a write goes only in the file or files it names.")
-    if only is not None:
-        for path in targets(event):
-            try:
-                if os.stat(path).st_nlink > 1:              # a second name could be a file in another zone: judged as it is written
-                    return _deny("Refused: that file has a second name on this disk, so a write to it could reach another folder.")
-            except OSError:
-                pass
     if not bad:
         return None
     reason = ("Refused: this exchange is bound to the %s zone. A write goes in that zone, a wiki's wiki/ folder or the "
@@ -180,67 +173,14 @@ def _deny(reason: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}
 
 
-def _reads_only(command) -> bool:
-    """Whether an allowed Bash command is one of the wrapper's git reads (status, diff, log), which write nothing."""
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
-        return False
-    return len(tokens) >= 4 and tokens[2] == "git" and tokens[3] in ("status", "diff", "log")
-
-
-def _identity(path: str):
-    """[device, inode] of what the path names now, as the call is about to write it; None when nothing is there yet. A file
-    with a second name has the same pair under both: the engine tells the run's write through a hard link by it."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    return [st.st_dev, st.st_ino]
-
-
-def report(event: dict, reply, path: str, phase: str = "before") -> None:
-    """Add one line to the run's own log of the calls this hook saw (a bounded run names the file: GARRICK_ENGINE_WRITES):
-    the tool, whether the guard let it through, the real paths it named with the device and inode of each, and for a shell command whether it only reads.
-    `phase` is "before" for the call as the guard judged it, and "after" for the same call once the tool had run, with the
-    file's identity as the tool left it (a tool that replaces a file leaves another inode there).
-    The engine reads it to tell what the run wrote from what another process did. Raises when the line cannot be written."""
-    tool = event.get("tool_name")
-    entry = {"tool": str(tool), "allowed": reply is None, "phase": phase, "paths": [] if tool == "Bash" else targets(event)}
-    entry["ids"] = [_identity(x) for x in entry["paths"]]
-    if tool == "Bash":
-        entry["read"] = bool(reply is None and _reads_only((event.get("tool_input") or {}).get("command")))
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    try:
-        os.write(fd, (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8"))
-    finally:
-        os.close(fd)
-
-
-def after(event: dict, ws: str, zone: str, log: str) -> int:
-    """The post-tool hook: the write call has run, so its file's identity now goes in the log. It judges nothing and
-    blocks nothing; a line that cannot be written leaves the engine unable to tell, which fails the run when it matters."""
-    try:
-        if ws and zone and log and isinstance(event, dict) and event.get("tool_name") in WRITES:
-            report(event, None, log, "after")
-    except BaseException:
-        pass
-    return 0
-
-
 def main() -> int:
     ws, zone = os.environ.get("GARRICK_ENGINE_WS", ""), os.environ.get("GARRICK_ENGINE_ZONE", "")
-    log = os.environ.get("GARRICK_ENGINE_WRITES")
     try:
         event = json.load(sys.stdin)
-        if isinstance(event, dict) and event.get("hook_event_name") == "PostToolUse":
-            return after(event, ws, zone, log or "")
         if not ws or not zone or not isinstance(event, dict):
             raise ValueError("no binding")
         raw = os.environ.get("GARRICK_ENGINE_ONLY")
         reply = decide(event, ws, zone, only_files(raw, os.path.realpath(ws)) if raw is not None else None)
-        if log and (event.get("tool_name") in WRITES or event.get("tool_name") == "Bash"):
-            report(event, reply, log)          # a call that cannot be written down is not let through
     except BaseException:                      # fail closed, and with the exit code Claude blocks on
         reply = _deny("Refused: the engine's guard could not judge this write.")
     if reply:

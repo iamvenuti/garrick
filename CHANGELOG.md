@@ -4,6 +4,33 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-04
+
+### Upgrading
+
+- Explore opens in a window of its own (View, then Explore).
+- The Mac app draws the dialogs that rename, move or delete a project or a thread, start a new one, or split and join a project. The page keeps its own dialogs for a web tab and an older app.
+- The Threads list in the Mac app has a search box of its own.
+- With the cmux extra, the Mac app reads your open sessions from cmux's records on disk. It no longer asks cmux's socket, and it never passes a password.
+
+### Added
+
+- The Mac app draws the dialogs that change a project or a thread: Rename, Move, Delete, New thread, New project, and Split or Join. Each one shows what it will do, in the page's words, before anything is written. Cancel, Escape and closing the dialog send nothing, and Confirm sends the page's own request once. Rename, Move, Delete and Split or Join offer Undo for a minute, while the dialog stays open. New thread and New project have no Undo, and neither does the page's dialog. Delete opens on the list of what goes, and pressing Return there cancels. Split and Join show what moves and what stays, and change the project only on Confirm.
+- A search box in the Mac app's Threads list. It finds what the page's Threads search finds.
+
+### Changed
+
+- The Mac app keeps one copy of what its surfaces share: what you typed in Find, the apps each card offers, the counts on the cards, and the line that says an action worked or failed. The page, the menu, the panel and Explore all read that copy, so they agree. Find in the menu and the panel now matches the start of a word, as the page always has.
+- Explore is its own window. It keeps your zone choice, the note preview, opening a note, and its count. It never changes a file.
+- The Mac app draws Overview's lists itself: Your work, the threads by zone with Park and Wake, and *Waiting on you now* with its inbox rows. The page keeps them for a web tab and an older app.
+- An app installed or removed, and a session that opens or closes, reach the app's lists within a minute, with no page rebuild and no note changed.
+- With the cmux extra, the Mac app reads open sessions from cmux's records on disk only. With an older desk that cannot do this, the app shows the page's answer instead.
+
+### Fixed
+
+- A session tab with no prompt shows its dot. A tab with no folder no longer makes a row of its own. When the app cannot read the sessions, it says what the page says.
+- The live view helper no longer builds a document again when nothing in it changed.
+
 ## [0.89.1] - 2026-12-03
 
 ### Upgrading

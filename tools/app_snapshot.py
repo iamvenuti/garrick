@@ -25,6 +25,9 @@ and panel with this one's. The text holds nothing a run changes (no path, no tim
 is written as <ws>. With --twice each workspace is read by two launches of the app, and the two texts must be equal byte
 for byte. Nothing outside the temporary folder is written; no installed app, no browser, no network.
 
+The snapshot's seeds are the 22 small workspaces the gates make and, since 0.90.1, a 23rd: the Overview seed, 70 pieces of work, 17 needs
+and threads in three zones (`python3 tools/app_seed_overview.py --target DIR`, which builds its page). A long list is what 0.90.0's window got wrong.
+
 Exit status: 0 where every workspace matched, 1 on a difference, 2 where it could not run.
 """
 
@@ -327,7 +330,7 @@ def read_once(app: Path, ws: Path, base: Path, label: str, todo: bool = False, w
     fx = Shim(base, ws, label)
     if JOBS_FROM and (Path(JOBS_FROM) / ws.name).is_dir():
         fx.env["GARRICK_JOBS_DIR"] = str(Path(JOBS_FROM) / ws.name)      # the jobs folder the seed's page was built with
-    d = app_check.Drive(copy, fx, fx.base / "app.log")
+    d = app_check.Drive(copy, fx, fx.base / "app.log", lists=work)      # the lists are off in every launch but one driven with the switch (0.90.1): --work needs them
     try:
         msg = None
         end = time.time() + 30

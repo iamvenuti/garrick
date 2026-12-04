@@ -1271,7 +1271,11 @@ def case_the_app_draws_your_work_and_the_page_hides_its_card(d, fx, base):
     assert st["shown"] and st["rows"] > 0 and len(st["ids"]) > 0, st
     assert d.js("document.documentElement.classList.contains('appwork')") is True
     assert d.js("getComputedStyle(document.getElementById('your-work')).display") == "none"
-    d.wait(lambda: d.ask("worklist", rows=True)["rows"] == page_rows_of_work(d), 20, "the app's lines to be the page's card")
+    try:
+        d.wait(lambda: d.ask("worklist", rows=True)["rows"] == page_rows_of_work(d), 20, "the app's lines to be the page's card")
+    except AssertionError:
+        import difflib
+        raise AssertionError("the lines differ: %s" % list(difflib.unified_diff(page_rows_of_work(d), d.ask("worklist", rows=True)["rows"], "page", "app", lineterm="", n=0))[:12])
     d.ask("worklistact", **{"do": "resume", "row": st["ids"][0]})
     assert len(d.ask("worklist")["opened"]) == 1
     d.ask("worklistfeed", off=True)

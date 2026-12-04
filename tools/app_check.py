@@ -2134,7 +2134,7 @@ def case_the_apps_rename_shows_its_plan_before_it_writes_and_cancel_writes_nothi
     restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Renamed.", "commit": COMMIT})
     try:
         native_ready(d)
-        assert d.js("window.GarrickDialogs") == ["rename"], d.js("window.GarrickDialogs")
+        assert d.js("window.GarrickDialogs") == ["rename", "move", "delete", "new-thread", "new-project", "layout"], d.js("window.GarrickDialogs")
         zone, project, thread = dialog_target(d, True)[:3]
         st = dialog(d, "open", kind="rename", zone=zone, project=project, thread=thread)
         assert st["open"] and st["stage"] == "form" and st["kind"] == "rename", st
@@ -2306,12 +2306,20 @@ def case_an_older_app_with_this_page_keeps_every_dialog_usable_from_the_page(d, 
         zone, project, thread = mg[:3]
         d.bridge(clear=True)
         web_dialog(d, mg, "rename", fill={"mg-name": thread + " Two"}, go=True)
-        d.wait(lambda: len(requests_of(log)) == 1, 30, "the page's own request")
-        time.sleep(1.5)
-        assert [without_op(q) for q in requests_of(log)] == [{"verb": "rename", "zone": zone, "project": project, "thread": thread, "to": thread + " Two"}], requests_of(log)
+        # An older build runs the page_action.py that came with it, not this workspace's stand-in, so what it was sent is read at the bridge,
+        # and that the change was done by the folder.
+        want = {"verb": "rename", "zone": zone, "project": project, "thread": thread, "to": thread + " Two"}
+        d.wait(lambda: [m for m in d.bridge() if isinstance(m.get("act"), dict) and m["act"].get("verb") == "rename"], 30, "the page's own request")
+        sent = [without_op(m["act"]) for m in d.bridge() if isinstance(m.get("act"), dict) and m["act"].get("verb") == "rename"]
+        assert sent == [want], sent
+        folder = fx.ws / "Zones" / zone / project / "Threads"
+        d.wait(lambda: (folder / (thread + " Two")).is_dir(), 90, "the older app to do the rename")
         assert not [m for m in d.bridge() if "dialog" in m], d.bridge()
     finally:
         restore()
+
+
+case_an_older_app_with_this_page_keeps_every_dialog_usable_from_the_page.live = True
 
 
 def dialog_target_page(d):
@@ -2851,6 +2859,21 @@ def main(argv=None) -> int:
                 except AssertionError as e:
                     failed += 1
                     print("FAIL  %s: %s" % (label, e))
+                finally:
+                    d.close()
+                    wait_for_builds(fx)
+            # Fail first: every case of the dialogs, against the app that has none, must fail there (the page has the new buttons; the app has no `dialog` command).
+            tree = app_compare.archive_tree(BEFORE_DIALOGS, base / "old-tree-fail-first")
+            before = app_compare.build(tree, fx.ws, base / "old-app-fail-first", base, "oldff")
+            for name, case in [c for c in CASES if ("dialog" in c[0] or c[0].startswith("the app's rename")) and "older app" not in c[0] and "last release" not in c[0] and c[0] != "a dialog holds the page"]:
+                fx.put(original)
+                d = Drive(before, fx, base / "app-ff.log", live=getattr(case, "live", False))
+                try:
+                    case(d, fx, original)
+                    failed += 1
+                    print("PASSED ON THE OLD APP (should fail)  %s" % name)
+                except (AssertionError, Exception) as e:
+                    print("fails first, as wanted  %s: %s" % (name, str(e)[:80]))
                 finally:
                     d.close()
                     wait_for_builds(fx)

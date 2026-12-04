@@ -2741,7 +2741,7 @@ def one_surface_faults(m):
         if abs(left) > 1.0 or abs(right - m["window"][0]) > 1.0:
             faults.append("the web view does not fill the window's width: it runs from %s to %s of %s" % (left, right, m["window"][0]))
     if m["overlaps"]:
-        faults.append("%d other view%s lie%s over the web view: %s" % (len(m["overlaps"]), "" if len(m["overlaps"]) == 1 else "s", "s" if len(m["overlaps"]) == 1 else "", m["overlaps"]))
+        faults.append("%d other view%s lie%s over the web view: %s" % (len(m["overlaps"]), "" if len(m["overlaps"]) == 1 else "s", "s" if len(m["overlaps"]) == 1 else "", m["overlaps"][:3]))
     page = m["page"]
     if page["tab"] != "overview":
         faults.append("the page is on %r, not the Overview" % page["tab"])
@@ -2779,10 +2779,24 @@ def case_the_overview_is_one_surface(d, fx, base):
     shot = Path(G1_SHOT["path"] or (base_dir_of(fx) / "g1.png"))
     shot.parent.mkdir(parents=True, exist_ok=True)
     assert d.ask("windowshot", path=str(shot)).get("ok"), "no picture of the window"
-    print("g1 measures: window %s, web view top/height %s (top, bottom, left, right %s), tab row top/bottom %s, gap %s, lists box %s, scroll areas %s, views over the web view %s, page cards %s, showings %s, needs %d, %s"
-          % (m["window"], m["web"], m["webbox"], m["tabrow"], m["gap"], m["lists"], m["scrolls"], m["overlaps"], [c["id"] for c in m["page"]["cards"]], m["showings"], m["page"]["needs"], m["page"]["work"]))
+    print("g1 measures: window %s, web view top/height %s (top, bottom, left, right %s), tab row top/bottom %s, gap %s, lists box %s, scroll areas %s, views over the web view %d, page cards %s, showings %s, needs %d, %s"
+          % (m["window"], m["web"], m["webbox"], m["tabrow"], m["gap"], m["lists"], m["scrolls"], len(m["overlaps"]), [c["id"] for c in m["page"]["cards"]], m["showings"], m["page"]["needs"], m["page"]["work"]))
     print("g1 picture: %s" % shot)
     faults = one_surface_faults(m)
+    # The page loaded again (a rebuild the app loads, or a reload): what the app told the page about its cards is gone with the old page, and the window must still
+    # show each card once, once the helper and the app have had their time. A build that hides a card by a class it set on the old page shows it twice here.
+    before = d.loads()
+    d.js("location.reload();0")
+    d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+    d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+    d.js("(function(){var b=document.querySelector('[data-tab=overview]');b&&b.click();return 0})()")
+    time.sleep(SETTLE + 3)
+    again = overview_measures(d)
+    print("g1 measures after the page loaded again: showings %s, scroll areas %s, gap %s, lists box %s, views over the web view %d"
+          % (again["showings"], again["scrolls"], again["gap"], again["lists"], len(again["overlaps"])))
+    shot2 = shot.with_name(shot.stem + "-reloaded" + shot.suffix)
+    d.ask("windowshot", path=str(shot2))
+    faults += ["after the page loaded again: " + f for f in one_surface_faults(again)]
     if faults:
         raise AssertionError("the Overview is not one surface: " + "; ".join(faults))
 

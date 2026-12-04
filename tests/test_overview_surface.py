@@ -166,6 +166,19 @@ class TheMeasuresAreHeldAndEachFaultIsNamed(unittest.TestCase):
         m = measures(showings=said)
         self.assertTrue(any("waiting-now" in f and "2 times" in f for f in CHECK.one_surface_faults(m)))
 
+    def test_a_long_list_of_overlaps_is_named_by_its_count_and_three_of_them(self):
+        many = [node("NSView", 100.0 + i, 20.0) for i in range(40)]
+        faults = [f for f in CHECK.one_surface_faults(measures(tree(*many))) if "over the web view" in f]
+        self.assertEqual(1, len(faults))
+        self.assertIn("40 other views", faults[0])
+        self.assertLess(len(faults[0]), 600)
+
+    def test_the_case_measures_again_after_the_page_loads_again(self):
+        src = inspect.getsource(CHECK.case_the_overview_is_one_surface)
+        self.assertIn("location.reload()", src)
+        self.assertIn("after the page loaded again", src)
+        self.assertGreaterEqual(src.count("overview_measures(d)"), 3)       # twice before, once after
+
     def test_the_case_waits_for_the_helper_and_swallows_nothing(self):
         src = inspect.getsource(CHECK.case_the_overview_is_one_surface)
         self.assertIn('wait_helper(d, "work")', src)

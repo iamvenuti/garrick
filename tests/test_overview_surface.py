@@ -238,6 +238,14 @@ def native_ax(ids=("waiting-now", "your-work", "threads"), lacking=None):
     return out
 
 
+def with_content(items, inset=14.0, width=1200.0):
+    out = list(items)
+    for e in items:
+        if e["ident"].startswith("overview-card-"):
+            out.append(ax("overview-content-" + e["ident"][len("overview-card-"):], e["top"] + 40.0, e["left"] + inset, width - 2 * inset, e["height"] - 50.0))
+    return out
+
+
 def native_measures(t=None, graph=None, **kw):
     t = t or native_tree()
     t = dict(t, ax=kw.pop("ax_list", native_ax()))
@@ -254,7 +262,7 @@ def native_measures(t=None, graph=None, **kw):
 class G2TheNativeOverviewIsMeasured(unittest.TestCase):
     def test_a_native_overview_of_one_scroll_area_under_the_head_has_no_fault(self):
         self.assertEqual([], CHECK.one_surface_faults(native_measures()))
-        self.assertEqual([], CHECK.one_surface_faults(native_measures(native_tree(window=(2560.0, 1440.0))), (2560, 1440)))
+        self.assertEqual([], CHECK.one_surface_faults(native_measures(native_tree(window=(2560.0, 1440.0)), ax_list=[dict(e, left=e["left"] + 580.0) for e in native_ax()]), (2560, 1440)))
 
     def test_without_a_head_the_overview_starts_at_the_tab_rows_bottom(self):
         self.assertEqual([], CHECK.one_surface_faults(native_measures(native_tree(head=False))))
@@ -270,6 +278,17 @@ class G2TheNativeOverviewIsMeasured(unittest.TestCase):
         self.assertTrue(any("web view" in f and "other than the graph card" in f for f in faults), faults)
         ok = native_tree(graphs=[(300.0, 600.0, 100.0, 700.0)])
         self.assertEqual([], CHECK.one_surface_faults(native_measures(ok, graph="on", ax_list=native_ax(("waiting-now", "your-work", "threads", "graph")))))
+
+    def test_n3_a_centred_column_of_1200_whose_cards_content_reaches_the_edge_has_no_fault(self):
+        self.assertEqual([], CHECK.one_surface_faults(native_measures(ax_list=with_content(native_ax()))))
+
+    def test_n3_a_card_wider_than_a_column_a_short_content_and_an_off_centre_column_are_faults(self):
+        wide = [dict(e, width=1300.0, left=50.0) if e["ident"] == "overview-card-threads" else e for e in native_ax()]
+        self.assertTrue(any("more than a column" in f for f in CHECK.one_surface_faults(native_measures(ax_list=wide))))
+        short = CHECK.one_surface_faults(native_measures(ax_list=with_content(native_ax(), inset=60.0)))
+        self.assertTrue(any("does not reach its card's edge" in f for f in short), short)
+        off = [dict(e, left=e["left"] + 40.0) for e in native_ax()]
+        self.assertTrue(any("not centred" in f for f in CHECK.one_surface_faults(native_measures(ax_list=off))))
 
     def test_the_graph_card_is_there_when_on_and_gone_when_off(self):
         ok = native_tree(graphs=[(300.0, 600.0, 100.0, 700.0)])

@@ -178,7 +178,7 @@ struct OverviewCardView<Body: View>: View {
 			.padding(.horizontal, 14).padding(.vertical, 10)
 			if open {
 				Divider()
-				content.padding(14).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("overview-content-" + id)
+				content.padding(14).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("overview-content-" + id).reportFrame("overview-content-" + id)
 			}
 		}
 		.background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))

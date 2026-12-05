@@ -2905,6 +2905,7 @@ def g2_measure_once(d, size, graph):
 
 
 def case_the_overview_is_one_surface(d, fx, base):
+    clear_layout(d)
     sizes = [tuple(int(v) for v in s.split("x")) for s in G2_ONLY["sizes"]] if G2_ONLY["sizes"] else list(G2_SIZES)
     faults = []
     for size in sizes:
@@ -2937,6 +2938,85 @@ def case_the_overview_is_one_surface(d, fx, base):
             faults += found
     if faults:
         raise AssertionError("the Overview is not one surface: " + "; ".join(faults))
+
+
+# N4 (0.91.0): one head. The app draws it under the tab row, above every tab; the page's own is not drawn beside it.
+def head_of(d):
+    return d.ask("todo")["head"]
+
+
+def head_node(d):
+    t = tree_of(d)
+    shown = [n for n in t["nodes"] if n.get("ident") == "app-head" and not n["hidden"] and n["height"] > 0.5]
+    tab = [n for n in t["nodes"] if n["role"] == "tabrow" and not n["hidden"]]
+    assert shown and tab, "the head or the tab row is not in the window's view tree"
+    return shown[0], tab[0]
+
+
+def case_every_tab_shows_the_same_one_head(d, fx, base):
+    """The head is the app's, under the tab row, at one height on every tab; the page's own head is not drawn (no tab shows two)."""
+    native_ready(d)
+    d.ask("size", width=1400, height=900, dark=False)
+    heights = set()
+    for tab in ("overview", "todo", "status", "guide"):
+        d.ask("todoact", do="tab", tab=tab)
+        d.wait(lambda: d.ask("todo")["selected"] == tab, 10, "the tab " + tab)
+        time.sleep(0.5)
+        head, row = head_node(d)
+        assert abs(head["top"] - (row["top"] + row["height"])) <= 1.0, "the head is not under the tab row on %s: %s" % (tab, (head["top"], row["top"] + row["height"]))
+        heights.add(round(head["height"]))
+        assert head_of(d)["shown"] is True, head_of(d)
+        assert d.js("getComputedStyle(document.querySelector('header.bar')).display") == "none", "the page draws its own head on " + tab
+    assert len(heights) == 1, "the head's height changed from tab to tab: %s" % heights
+    assert d.js("document.documentElement.classList.contains('apphead')") is True
+    d.ask("todoact", do="off")
+    d.wait(lambda: d.js("document.documentElement.classList.contains('apphead')") is False, 10, "the page's own head back")
+    assert d.js("getComputedStyle(document.querySelector('header.bar')).display") != "none"
+    assert head_of(d)["shown"] is False
+
+
+def case_the_heads_built_words_follow_the_page_shown(d, fx, base):
+    """Built ... ago says the page's own words for the page shown, and follows a newer page."""
+    native_ready(d)
+    d.wait(lambda: head_of(d)["built"] is not None, 20, "the head to read when the page was built")
+    st = head_of(d)
+    built = d.js("Date.parse(document.body.dataset.built)")
+    assert abs(st["built"] - built) < 1.0, (st["built"], built)
+    assert re.fullmatch(r"(\d+ min ago|\d+ h ago|\d+ days ago|just now)", st["age"]), st["age"]
+    settle_page(d, fx, base, "newer")
+    d.wait(lambda: d.js(MARK) == "newer", 20, "a newer page")
+    d.wait(lambda: abs((head_of(d)["built"] or 0) - d.js("Date.parse(document.body.dataset.built)")) < 1.0, 20, "the head to follow the newer page")
+
+
+def case_the_heads_buttons_refresh_open_the_graph_and_settings(d, fx, base):
+    """Refresh rebuilds; the graph opens Explore; Settings shows the page's dialog over a tab the app draws, and the tab is back when it closes."""
+    native_ready(d)
+    d.ask("todoact", do="tab", tab="todo")
+    d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
+    before = d.loads()
+    d.ask("headact", do="refresh")
+    d.wait(lambda: d.loads() > before, 60, "the page to be built again and loaded")
+    d.ask("headact", do="graph")
+    assert head_of(d)["clicks"][-2:] == ["refresh", "graph"], head_of(d)["clicks"]
+    d.ask("headact", do="settings")
+    st = d.ask("todo")
+    assert st["webShown"] and not st["paneShown"] and head_of(d)["settingsOver"], st
+    d.wait(lambda: d.js("document.getElementById('settings').open===true"), 10, "the page's Settings dialog")
+    d.js("document.getElementById('settings').close();0")
+    d.wait(lambda: head_of(d)["settingsOver"] is False, 10, "the page to say Settings closed")
+    st = d.ask("todo")
+    assert st["paneShown"] and not st["webShown"], st
+
+
+def case_the_heads_theme_buttons_switch_the_app_and_the_page(d, fx, base):
+    """A theme button sets the theme the page keeps, and the head says it; each of the three."""
+    native_ready(d)
+    for t in ("dark", "light", "auto"):
+        d.ask("headact", do="theme", theme=t)
+        d.wait(lambda: head_of(d)["theme"] == t, 5, "the head's theme " + t)
+        want = None if t == "auto" else t
+        assert d.js("document.documentElement.getAttribute('data-theme')") == want, t
+        assert d.js("localStorage.getItem('garrick-status-theme')") == t
 
 
 def base_dir_of(fx):
@@ -3162,7 +3242,11 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("with the lists off the page draws its three cards", case_with_the_lists_off_the_page_draws_its_three_cards),
          ("with the lists off the page draws its three cards on 70 pieces of work", case_with_the_lists_off_the_page_draws_its_three_cards_on_70_pieces_of_work),
          ("with the lists off a card dragged, moved or hidden stays so after a rebuild", case_with_the_lists_off_a_card_dragged_moved_or_hidden_stays_so_after_a_rebuild),
-         ("with the lists off Park and Wake are still the app's", case_with_the_lists_off_park_and_wake_are_still_the_apps)]
+         ("with the lists off Park and Wake are still the app's", case_with_the_lists_off_park_and_wake_are_still_the_apps),
+         ("every tab shows the same one head", case_every_tab_shows_the_same_one_head),
+         ("the head's built words follow the page shown", case_the_heads_built_words_follow_the_page_shown),
+         ("the head's buttons refresh, open the graph and settings", case_the_heads_buttons_refresh_open_the_graph_and_settings),
+         ("the head's theme buttons switch the app and the page", case_the_heads_theme_buttons_switch_the_app_and_the_page)]
 
 
 def notes_of(fx: Fixture):

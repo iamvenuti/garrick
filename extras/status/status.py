@@ -6515,7 +6515,7 @@ function tabsTell(){if(!tabHost||!window.GarrickTabs)return;var rows=[].map.call
 return{t:b.dataset.tab,l:l.trim()||b.dataset.tab,b:c&&!c.hidden?c.textContent.trim():'',w:c?(c.getAttribute('aria-label')||''):'',c:!!(c&&c.classList.contains('crit'))}}),add={};
 document.querySelectorAll('#tadd .ttree').forEach(function(t){add[t.dataset.zone]=[].map.call(t.querySelectorAll('input[type=radio]'),function(i){return i.value}).filter(function(v){return v!=='-'})});
 var ob=document.body.hasAttribute('data-outbox-role'),m=JSON.stringify({tabs:rows,add:add,outbox:ob});if(m===tabSent)return;tabSent=m;tabHost.postMessage({tabs:rows,add:add,outbox:ob})}
-window.GarrickNative=function(on){document.documentElement.classList.toggle('apptodo',!!on);var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(t||'overview');tabsTell()};
+window.GarrickNative=function(on){document.documentElement.classList.toggle('apptodo',!!on);document.documentElement.classList.toggle('apphead',!!on);var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(t||'overview');tabsTell()};
 var tabBar=document.querySelector('.tabs');if(tabBar&&window.MutationObserver)new MutationObserver(function(){clearTimeout(tabsTell.t);tabsTell.t=setTimeout(tabsTell,50)}).observe(tabBar,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','class','aria-label']});
 tabBtns.forEach(function(b){b.onclick=function(){StatusTab(b.dataset.tab)}});
 var tSaved=null;try{tSaved=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(tSaved||'overview');tabsTell();
@@ -6532,7 +6532,7 @@ function sdShut(){sd.close()}
 var sdChanged=false,lpChanged=false,daChanged=false;sd.addEventListener('change',function(){sdChanged=true});
 /* leaving Settings after a change rebuilds the page in the app, so what was chosen shows at once; a change
    to the apps or the zones is saved for every viewer first, through page_action.py, which rebuilds the page after it */
-sd.addEventListener('close',function(){document.body.appendChild(toast);if(!sdChanged||!host)return;
+sd.addEventListener('close',function(){document.body.appendChild(toast);if(host)host.postMessage({settingsClosed:true});if(!sdChanged||!host)return;
 /* Notifications that would be refused stay in the dialog, unsent, with the reason, rather than lost to a rebuild */
 var N=window.GarrickNotify,bad=N&&N.changed()&&N.problem();if(bad){say(bad+' Nothing was saved yet.');return}
 sdChanged=false;var q=sdReq();if(q)host.postMessage({act:q});else host.postMessage({rebuild:true})});
@@ -8463,6 +8463,7 @@ GENERATION_META = re.compile(rb'<meta name="garrick-generation" content="([0-9]{
 FIRST_PAINT_JS = ("<script>(function(){var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}"
                   "if(t==='parties')t='questions';if(t&&/^[a-z]{1,20}$/.test(t))document.documentElement.setAttribute('data-tab',t);"
                   "if(window.GarrickTodo)document.documentElement.classList.add('apptodo');"
+                  "if(window.GarrickHead)document.documentElement.classList.add('apphead');"
                   "if(window.GarrickWorkList)document.documentElement.classList.add('appwork');"
                   "if(window.GarrickThreadsList)document.documentElement.classList.add('appthreads');"
                   "if(window.GarrickWaitingList)document.documentElement.classList.add('appwaiting');"
@@ -8484,6 +8485,9 @@ def first_paint_css(tabs: Tuple[str, ...]) -> str:
                    'html.apptodo[data-tab="todo"] #tab-overview{display:block!important}')
     # The app draws Your work (`appwork`, from its flag, and toggled live as the helper's list comes and goes): the page's own card is never
     # shown beside it, so the list is in one place.
+    # The app draws the head (0.91.0, `apphead`): the page's own head is not drawn beside it, so no tab shows two. Its buttons stay in the page, where the
+    # app reads the theme and the page's own scripts click them.
+    out.append('html.apphead header.bar{display:none!important}')
     out.append('html.appwork #your-work{display:none!important}html.appthreads #threads{display:none!important}html.appwaiting #waiting-now{display:none!important}')
     # An app that draws Explore in a view of its own (`appexplore`) has no graph card here (GRAPH_JS takes the element away once the page runs).
     out.append('html.appexplore #graph{display:none!important}')

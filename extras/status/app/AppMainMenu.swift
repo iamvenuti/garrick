@@ -24,7 +24,10 @@ extension StatusApp {
 
 	@objc func rebuildPage(_ sender: Any?) { freshen(force: true) }
 
-	@objc func openSettings(_ sender: Any?) { web.evaluateJavaScript("window.StatusSettings && window.StatusSettings.open()") }
+	@objc func openSettings(_ sender: Any?) {
+		if let n = nativeTodo, n.enabled { return n.openSettings() }       // the page's own dialog, shown over what the app draws (AppHead.swift)
+		web.evaluateJavaScript("window.StatusSettings && window.StatusSettings.open()")
+	}
 
 	@objc func openInBrowser(_ sender: Any?) { NSWorkspace.shared.open(page) }
 

@@ -1,0 +1,126 @@
+// The head, drawn by the app (0.91.0): the mark, the name and when the page was built, then refresh, the graph, Settings and the theme buttons.
+// It sits under the tab row and above every tab, so no tab draws a head of its own and every tab shows the same one at the same height. The page's
+// own head is not drawn while the app hosts this one (`apphead` on the page's root). The buttons do what the page's did: refresh rebuilds the page,
+// the graph opens Explore (or goes to the card, where the switch says so), Settings opens Settings, and the theme buttons set the theme for the
+// app and the page together.
+// Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
+
+import AppKit
+import SwiftUI
+import WebKit
+
+let headHeight: CGFloat = 58
+
+// The words under the name, as the page's own script says them.
+func headAge(builtMs: Double?, now: Date = Date()) -> String {
+	guard let ms = builtMs else { return "just now" }
+	let hours = (now.timeIntervalSince1970 * 1000 - ms) / 3_600_000
+	if hours < 1 { return "\(max(1, Int((hours * 60).rounded()))) min ago" }
+	if hours < 48 { return "\(Int(hours.rounded())) h ago" }
+	return "\(Int((hours / 24).rounded())) days ago"
+}
+
+final class HeadModel: ObservableObject {
+	@Published var builtMs: Double?
+	@Published var role = ""
+	@Published var theme = "auto"
+	@Published var now = Date()
+	var age: String { headAge(builtMs: builtMs, now: now) }
+	var refresh: () -> Void = {}
+	var graph: () -> Void = {}
+	var settings: () -> Void = {}
+	var choose: (String) -> Void = { _ in }
+	var clicks: [String] = []            // --drive: what the head's buttons were asked, in order
+}
+
+struct HeadView: View {
+	@ObservedObject var m: HeadModel
+	var body: some View {
+		HStack(spacing: 14) {
+			Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
+			VStack(alignment: .leading, spacing: 1) {
+				Text("Garrick").font(.title3.weight(.semibold)).accessibilityIdentifier("head-name")
+				Text("Built \(m.age)" + (m.role.isEmpty ? "" : " · " + m.role)).font(.caption).foregroundColor(.secondary).accessibilityIdentifier("head-built")
+			}
+			Spacer(minLength: 8)
+			button("arrow.clockwise", "Rebuild the page", "head-refresh") { m.clicks.append("refresh"); m.refresh() }
+			button("point.3.connected.trianglepath.dotted", "Explore the graph", "head-graph") { m.clicks.append("graph"); m.graph() }
+			button("gearshape", "Settings", "head-settings") { m.clicks.append("settings"); m.settings() }
+			HStack(spacing: 0) {
+				theme("circle.lefthalf.filled", "auto", "Follow the system")
+				theme("sun.max", "light", "Light")
+				theme("moon", "dark", "Dark")
+			}
+			.overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
+			.accessibilityElement(children: .contain).accessibilityLabel("Theme")
+		}
+		.padding(.horizontal, 20)
+		.frame(height: headHeight)
+		.overlay(Divider(), alignment: .bottom)
+		.accessibilityElement(children: .contain)
+		.accessibilityIdentifier("app-head")
+	}
+
+	func button(_ symbol: String, _ label: String, _ id: String, _ action: @escaping () -> Void) -> some View {
+		Button(action: action) { Image(systemName: symbol).frame(width: 28, height: 24).contentShape(Rectangle()) }
+			.buttonStyle(.plain).help(label).accessibilityLabel(label).accessibilityIdentifier(id)
+	}
+
+	func theme(_ symbol: String, _ value: String, _ label: String) -> some View {
+		Button(action: { m.clicks.append("theme:" + value); m.choose(value) }) {
+			Image(systemName: symbol).frame(width: 28, height: 24)
+				.background(m.theme == value ? Color.accentColor.opacity(0.18) : Color.clear).contentShape(Rectangle())
+		}
+		.buttonStyle(.plain).help(label).accessibilityLabel("Theme: " + label.lowercased()).accessibilityIdentifier("head-theme-" + value)
+		.accessibilityAddTraits(m.theme == value ? [.isSelected, .isButton] : .isButton)
+	}
+}
+
+extension NativeTodo {
+	// What the page says about itself, read after every load: when it was built, the machine's role, the theme it holds. The head says it back.
+	func readHead() {
+		let script = "(function(){var b=document.body&&document.body.dataset.built,r=document.querySelector('.bar .role'),t='auto';try{t=localStorage.getItem('garrick-status-theme')||'auto'}catch(e){}"
+			+ "return JSON.stringify({built:b?Date.parse(b):null,role:r?r.textContent:'',theme:t})})()"
+		app?.web.evaluateJavaScript(script) { [weak self] result, _ in
+			guard let self, let text = result as? String, let data = text.data(using: .utf8),
+			      let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+			let ms = body["built"] as? Double
+			self.headModel.builtMs = (ms?.isNaN ?? true) ? nil : ms
+			self.headModel.role = body["role"] as? String ?? ""
+			let t = body["theme"] as? String ?? "auto"
+			self.headModel.theme = ["auto", "light", "dark"].contains(t) ? t : "auto"
+			if !driving { self.applyAppearance(self.headModel.theme) }
+		}
+	}
+
+	// The theme chosen in the head: the page keeps it in its own storage, as its own buttons do, and the app's views follow it.
+	func chooseTheme(_ t: String) {
+		guard ["auto", "light", "dark"].contains(t) else { return }
+		headModel.theme = t
+		app?.web.evaluateJavaScript("(function(t){var b=document.querySelector('.seg.theme [data-t=\"'+t+'\"]');if(b)b.click();return !!b})('\(t)')")
+		applyAppearance(t)
+	}
+
+	// Settings is the page's dialog, and the page's web view is hidden under a tab the app draws: the view is shown over it while the dialog is open,
+	// and given back when the page says it closed.
+	func openSettings() {
+		settingsOver = true
+		show(tabs.selected)
+		app?.web.evaluateJavaScript("window.StatusSettings&&window.StatusSettings.open()")
+	}
+
+	func settingsClosed() {
+		guard settingsOver else { return }
+		settingsOver = false
+		show(tabs.selected)
+	}
+
+	func applyAppearance(_ t: String) {
+		NSApp.appearance = t == "light" ? NSAppearance(named: .aqua) : t == "dark" ? NSAppearance(named: .darkAqua) : nil
+	}
+
+	func headState() -> [String: Any] {
+		["shown": !head.isHidden, "height": Double(head.frame.height), "age": headModel.age, "built": headModel.builtMs.map { $0 as Any } ?? NSNull(), "theme": headModel.theme,
+		 "clicks": headModel.clicks, "role": headModel.role, "settingsOver": settingsOver]
+	}
+}

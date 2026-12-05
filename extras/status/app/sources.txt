@@ -25,6 +25,8 @@ AppPage.swift
 AppPanel.swift
 AppPreferences.swift
 AppTodo.swift
+AppHead.swift
+AppDriveOverview.swift
 AppWork.swift
 AppScan.swift
 AppNeeds.swift

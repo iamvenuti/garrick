@@ -161,10 +161,11 @@ extension StatusApp {
 	// The stored key alternates, so a second --check shows whether the first
 	// one's write survived the quit.
 	func webView(_ webView: WKWebView, didFinish nav: WKNavigation!) {
-		if driving { loads += 1; liveLearnPage(); return }
+		if driving { loads += 1; liveLearnPage(); nativeTodo?.readHead(); return }
 		guard checking else {
 			pageLoaded = Date()
 			liveLearnPage()
+			nativeTodo?.readHead()
 			pushWaiting()
 			if let asked = settingsAsked {
 				settingsAsked = nil

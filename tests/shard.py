@@ -213,6 +213,10 @@ for _key in ("tools/app_check.py", "tools/app_seed_overview.py", "extras/status/
 for _key in ("tools/app_check.py", "tools/app_snapshot.py", "extras/status/app/AppWork.swift", "extras/status/app/AppBridge.swift",
              "extras/status/app/AppTodo.swift", "tests/test_overview_lists_off.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_lists_off"]
+# overview-0910 (N4): the head the app draws.
+for _key in ("extras/status/app/AppHead.swift", "extras/status/app/AppTodo.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppMainMenu.swift",
+             "extras/status/status.py", "tools/app_check.py", "tests/test_overview_head.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_head"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]

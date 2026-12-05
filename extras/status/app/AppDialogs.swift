@@ -857,6 +857,7 @@ struct DialogHeadButtons: View {
 extension StatusApp {
 	// The commands a case sends to a dialog, as a person would act: open one, type into it, review, confirm, cancel, press Escape, Back, Undo.
 	func driveDialogs(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
+		if driveOverview(op, command, id) { return true }          // AppDriveOverview.swift's ops, reached from here so that AppDrive.swift names none
 		guard op == "dialog" else { return false }
 		let center = dialogCenter
 		func said(_ extra: [String: Any] = [:]) {

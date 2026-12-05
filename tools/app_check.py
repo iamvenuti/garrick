@@ -3016,12 +3016,23 @@ def g2_measure_once(d, size, graph, fx=None):
     return m
 
 
+def app_is_older(said):
+    """Whether the app is one from before 0.91.0, by what its drive answers to `overview`: such an app does not know the command. An app that knows it is
+    held to the native Overview whatever else it answers, an error of its own too. Pure."""
+    return str((said or {}).get("error") or "").startswith("unknown command")
+
+
 def case_the_overview_is_one_surface(d, fx, base):
     clear_layout(d)
+    # An app from before 0.91.0 (--app-from, or a gate's tree of an older release under these tools) has no native Overview and no graph card. It is
+    # measured as the page's own Overview, with no graph state: the case still names 0.90.0's faults there and still passes 0.90.1's page.
+    older = app_is_older(d.ask("overview"))
+    if older:
+        print("g2: this app does not know the Overview's commands, as an app from before 0.91.0: measured as the page's own Overview, no graph card")
     sizes = [tuple(int(v) for v in s.split("x")) for s in G2_ONLY["sizes"]] if G2_ONLY["sizes"] else list(G2_SIZES)
     faults = []
     for size in sizes:
-        for graph in G2_GRAPH:
+        for graph in ((None,) if older else G2_GRAPH):
             m = g2_measure_once(d, size, graph, fx)
             shot = g2_shot(base, fx, size, graph)
             shot.parent.mkdir(parents=True, exist_ok=True)
@@ -3032,7 +3043,7 @@ def case_the_overview_is_one_surface(d, fx, base):
                      m["nativebox"], m["lists"], m["scrolls"], m["webs"], m["graphs"], len(m["overlaps"]), [c["id"] for c in m["page"]["cards"] if c["shown"]],
                      m["axcards"], m["showings"], m["page"]["needs"], m["page"]["work"]))
             print("g2 picture: %s" % shot)
-            found = ["at %dx%d: %s" % (size[0], size[1], f) for f in one_surface_faults(m, size, require_native=True)]
+            found = ["at %dx%d: %s" % (size[0], size[1], f) for f in one_surface_faults(m, size, require_native=not older)]
             # The page loaded again (a rebuild the app loads, or a reload): what the app told the page about its cards is gone with the old page, and the window must still
             # show each card once, once the helper and the app have had their time. A build that hides a card by a class it set on the old page shows it twice here.
             before = d.loads()
@@ -3463,7 +3474,14 @@ def case_a_layout_made_by_the_last_release_survives_the_update(d, fx, base):
         assert "your-work" in st["visible"] or d2.ask("worklist")["rows"] == 0, "the card the old page had put on another tab is lost: %s" % st
         assert d2.js("localStorage.getItem('garrick-status-layout')") == json.dumps(kept, separators=(",", ":")) or d2.js("JSON.parse(localStorage.getItem('garrick-status-layout')).v") == 2
     finally:
+        # No layout left for the next case or the next run: every launch of the scratch app shares the page's storage and the app's own settings.
+        try:
+            d2.ask("overviewact", do="forget")
+            d2.js("localStorage.removeItem('garrick-status-layout');0")
+        except (Cannot, AssertionError):
+            pass
         d2.close()
+        time.sleep(6)                                         # the removal reaches the disk as the old page's write did, some seconds after its app is closed
 
 
 def case_the_pages_own_park_and_wake_buttons_are_still_the_apps(d, fx, base):

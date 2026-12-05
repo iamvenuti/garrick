@@ -62,6 +62,7 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
         names = [n for n, _ in CHECK.CASES]
         for want in ("the app draws the whole Overview and the page's own is back without the helper",
                      "the app draws the whole Overview on 70 pieces of work",
+                     "a card moved, hidden or dragged stays so after a rebuild and a restart",
                      "the page's own Park and Wake buttons are still the app's"):
             self.assertIn(want, names)
         self.assertEqual([], [n for n in names if n.startswith("with the lists off")])

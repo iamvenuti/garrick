@@ -90,6 +90,7 @@ final class OverviewModel: ObservableObject {
 	var copied = 0                                  // Start here's Copy the request, pressed (--drive)
 	var frames: [String: CGRect] = [:]              // --drive: where each card and its grip, Move to and Hide are, in the Overview's own coordinates (the cases measure them)
 	var onCopy: () -> Void = {}
+	@Published var scrollTarget: String?            // the card the view scrolls to (the head's graph button, when the graph is a card)
 	@Published var graphOn = false                  // the graph card is on the Overview (the setting "graph-place" says "overview" and Explore has a page)
 	var graphView: NSView?                          // Explore's web view, the card's content
 	@Published var thought: String?                 // a note typed into the page's old A thought card, still kept in its storage (shown once, at the top)
@@ -139,6 +140,16 @@ final class OverviewModel: ObservableObject {
 		layout.hidden.removeAll { $0 == id }
 		moves.append(["show": id])
 		save()
+	}
+
+	// Reset view in Settings: the page's own storage is cleared by the page, and the app's layout, its note that the page's was read and its folds go too, so
+	// every card is back in its first place, shown and open.
+	func reset() {
+		layout = OverviewLayout()
+		folded = []
+		imported = false
+		for key in ["overview.layout", "overview.imported", "overview.folded"] { defaults.removeObject(forKey: key) }
+		moves.append(["reset": ""])
 	}
 
 	func fold(_ id: String) {
@@ -275,6 +286,7 @@ struct OverviewView: View {
 		GeometryReader { g in
 			let columns = cards("left").isEmpty || cards("right").isEmpty ? false : g.size.width - 2 * overviewPad >= 2 * overviewColumn + overviewGap
 			let span = min(g.size.width - 2 * overviewPad, columns ? 2 * overviewColumn + overviewGap : overviewColumn)
+			ScrollViewReader { proxy in
 			ScrollView {
 				VStack(alignment: .leading, spacing: overviewGap) {
 					if let t = o.thought { ThoughtLeftView(o: o, text: t) }
@@ -290,6 +302,8 @@ struct OverviewView: View {
 				.frame(width: max(span, 0), alignment: .leading)
 				.padding(.vertical, overviewPad)
 				.frame(maxWidth: .infinity)
+			}
+			.onReceive(o.$scrollTarget.compactMap { $0 }) { id in withAnimation { proxy.scrollTo(id, anchor: .top) }; o.scrollTarget = nil }
 			}
 		}
 		.coordinateSpace(name: "overview")

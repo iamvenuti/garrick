@@ -205,7 +205,7 @@ class TheMeasuresAreHeldAndEachFaultIsNamed(unittest.TestCase):
         self.assertIn('"windowshot"', src)       # the picture is taken to be looked at
 
 
-def native_tree(*extra, window=(1400.0, 900.0), head=True, scrolls=None, graphs=(), webs=(), web_hidden=True):
+def native_tree(*extra, window=(1400.0, 900.0), head=True, scrolls=None, graphs=(), webs=(), web_hidden=True, inside=()):
     """A window whose Overview is the app's own (0.91.0): the tab row, the head under it, one scroll area from the head's bottom to the window's bottom, the main
     web view hidden, the graph card's web view (if any) a card on the scroll area."""
     w, h = window
@@ -215,6 +215,7 @@ def native_tree(*extra, window=(1400.0, 900.0), head=True, scrolls=None, graphs=
     if head:
         nodes.append(dict(node("NSHostingView", 36.0, 36.0, width=w), ident="app-head"))
     nodes.append(dict(node("NSScrollView", top, h - top, width=w, scroll=True), ident="overview-scroll"))
+    nodes.extend(inside)                                  # views the scroll area holds (depth over its own)
     nodes.append(node("WKWebView", top, h - top, width=w, role="web", hidden=web_hidden))
     for box in graphs:
         nodes.append(dict(node("WKWebView", box[0], box[1] - box[0], left=box[2], width=box[3] - box[2], depth=3), ident="overview-graph"))
@@ -255,6 +256,9 @@ def native_measures(t=None, graph=None, **kw):
     m["showings"] = {cid: 1 for cid in m["axcards"]}
     m["native"] = {}
     m["graph"] = graph
+    m["visible"] = [cid for cid in m["axcards"] if cid != "graph"]
+    m["hosts"] = [c["box"] for c in m["axcards"].values()]
+    m["page"]["bar"] = False
     m.update(kw)
     return m
 
@@ -264,8 +268,99 @@ class G2TheNativeOverviewIsMeasured(unittest.TestCase):
         self.assertEqual([], CHECK.one_surface_faults(native_measures()))
         self.assertEqual([], CHECK.one_surface_faults(native_measures(native_tree(window=(2560.0, 1440.0)), ax_list=[dict(e, left=e["left"] + 580.0) for e in native_ax()]), (2560, 1440)))
 
-    def test_without_a_head_the_overview_starts_at_the_tab_rows_bottom(self):
-        self.assertEqual([], CHECK.one_surface_faults(native_measures(native_tree(head=False))))
+    def test_without_a_head_the_native_overview_is_a_fault(self):
+        faults = CHECK.one_surface_faults(native_measures(native_tree(head=False)))
+        self.assertTrue(any("no app head" in f for f in faults), faults)
+
+    def test_m4_a_second_head_or_the_pages_own_head_beside_the_apps_is_a_fault(self):
+        faults = CHECK.one_surface_faults(native_measures(heads=2))
+        self.assertTrue(any("2 app heads" in f for f in faults), faults)
+        m = native_measures()
+        m["page"]["bar"] = True
+        self.assertTrue(any("page's own head is shown" in f for f in CHECK.one_surface_faults(m)))
+
+    def test_h1_a_native_window_with_no_card_or_one_card_is_a_fault_with_the_graph_off_or_on(self):
+        for graph in ("off", "on"):
+            ids = () if graph == "off" else ("graph",)
+            m = native_measures(graph=graph, ax_list=native_ax(ids), visible=[])
+            faults = CHECK.one_surface_faults(m)
+            for need in CHECK.NAMED_CARDS:
+                self.assertTrue(any("no card %s" % need in f for f in faults), (graph, need, faults))
+                self.assertTrue(any("card %s is shown 0 times" % need in f for f in faults), (graph, need, faults))
+            one = native_measures(graph=graph, ax_list=native_ax(("waiting-now",) + ids), visible=["waiting-now"])
+            faults = CHECK.one_surface_faults(one)
+            self.assertTrue(any("no card your-work" in f for f in faults) and any("no card threads" in f for f in faults), faults)
+        # the page's hidden cards never stand for the window's own: a page that lists all three, none on the window
+        m = native_measures(ax_list=[], visible=[])
+        m["page"]["cards"] = [{"id": c, "shown": False, "grip": True, "move": True, "hide": True} for c in CHECK.NAMED_CARDS]
+        self.assertTrue(any("no card threads" in f for f in CHECK.one_surface_faults(m)))
+
+    def test_h1_a_card_the_app_lists_and_the_window_lacks_or_the_reverse_is_a_fault_and_an_unread_list_too(self):
+        m = native_measures(visible=["waiting-now", "your-work", "threads", "start"])
+        self.assertTrue(any("card start is shown 0 times" in f for f in CHECK.one_surface_faults(m)))
+        m = native_measures(visible=["waiting-now", "your-work"])
+        self.assertTrue(any("does not list it as shown" in f for f in CHECK.one_surface_faults(m)))
+        m = native_measures(visible=None)
+        self.assertTrue(any("did not say which cards" in f for f in CHECK.one_surface_faults(m)))
+
+    def test_h2_a_card_reported_where_no_view_of_the_window_is_a_fault(self):
+        m = native_measures(hosts=[h for h in native_measures()["hosts"][:2]])
+        faults = CHECK.one_surface_faults(m)
+        self.assertTrue(any("no view of the window is there" in f for f in faults), faults)
+        shifted = native_measures(hosts=[(a + 30.0, b + 30.0, c, d) for a, b, c, d in native_measures()["hosts"]])
+        self.assertTrue(any("no view of the window is there" in f for f in CHECK.one_surface_faults(shifted)))
+        self.assertEqual([], CHECK.one_surface_faults(native_measures(hosts=[(a + 1.0, b + 1.0, c, d) for a, b, c, d in native_measures()["hosts"]])))
+
+    def test_m1_a_card_drawn_twice_native_is_a_fault(self):
+        m = native_measures()
+        m["hosts"] = m["hosts"] + [(5000.0, 5200.0, 100.0, 1300.0)]
+        faults = CHECK.one_surface_faults(m)
+        self.assertTrue(any("a card drawn twice" in f for f in faults), faults)
+        stack = native_measures()
+        stack["hosts"] = stack["hosts"] + [(80.0, 700.0, 100.0, 1300.0)]          # a stack's drop target holds the cards it stacks: no fault
+        self.assertEqual([], CHECK.one_surface_faults(stack))
+        placed = native_measures(places={"top": ["waiting-now"], "left": ["your-work", "threads"], "right": ["threads"]})
+        self.assertTrue(any("threads in 2 places" in f for f in CHECK.one_surface_faults(placed)))
+        self.assertEqual([], CHECK.one_surface_faults(native_measures(places={"top": ["waiting-now"], "left": ["your-work", "threads"], "right": []})))
+
+    def test_m1_the_tree_reads_the_views_around_each_card(self):
+        inside = [node("_PlatformDraggingDestinationView", 100.0, 200.0, left=100.0, width=1200.0, depth=5),
+                  node("_PlatformDraggingDestinationView", 100.0, 200.0, left=100.0, width=1200.0, depth=5)]
+        m = CHECK.tree_measures(native_tree(inside=inside))
+        self.assertEqual([(100.0, 300.0, 100.0, 1300.0)] * 2, m["hosts"])
+
+    def test_m2_a_view_over_the_native_overview_is_a_fault_and_its_own_parts_and_the_head_are_none(self):
+        stray = native_tree(node("NSView", 200.0, 300.0, left=300.0, width=400.0, depth=1))
+        m = CHECK.tree_measures(stray)
+        self.assertEqual(1, len(m["strays"]), m["strays"])
+        faults = CHECK.one_surface_faults(native_measures(stray))
+        self.assertTrue(any("over the native Overview" in f for f in faults), faults)
+        own = native_tree(inside=[node("NSView", 200.0, 300.0, left=300.0, width=400.0, depth=4)])
+        self.assertEqual([], CHECK.tree_measures(own)["strays"])
+        self.assertEqual([], CHECK.tree_measures(native_tree())["strays"])
+
+    def test_m2_a_second_scroll_area_with_the_overviews_own_box_is_a_fault_and_two_tagged_ones_are_two(self):
+        twin = native_tree(node("NSScrollView", 70.0, 830.0, scroll=True, depth=3))
+        faults = CHECK.one_surface_faults(native_measures(twin))
+        self.assertTrue(any("besides the Overview's own" in f for f in faults), faults)
+        tagged = native_tree(dict(node("NSScrollView", 70.0, 830.0, scroll=True, depth=3), ident="overview-scroll"))
+        faults = CHECK.one_surface_faults(native_measures(tagged))
+        self.assertTrue(any("2 native Overview scroll areas" in f for f in faults), faults)
+
+    def test_m3_the_graph_card_web_view_lies_inside_the_graph_card(self):
+        ids = ("waiting-now", "your-work", "threads", "graph")
+        card = [e for e in native_ax(ids) if e["ident"] == "overview-card-graph"][0]
+        top, left = card["top"], card["left"]
+        inside = native_tree(graphs=[(top + 30.0, top + 190.0, left + 10.0, left + 1190.0)])
+        self.assertEqual([], CHECK.one_surface_faults(native_measures(inside, graph="on", ax_list=native_ax(ids))))
+        for box in ((top + 30.0, top + 400.0, left + 10.0, left + 1190.0), (top + 30.0, top + 190.0, left - 80.0, left + 1190.0), (top + 30.0, top + 90.0, left + 10.0, left + 1190.0)):
+            faults = CHECK.one_surface_faults(native_measures(native_tree(graphs=[box]), graph="on", ax_list=native_ax(ids)))
+            self.assertTrue(any("not inside the graph card" in f or "only" in f for f in faults), (box, faults))
+
+    def test_a_0910_build_that_draws_the_pages_overview_fails_where_the_older_pages_pass(self):
+        page = measures()
+        self.assertEqual([], CHECK.one_surface_faults(page))
+        self.assertTrue(any("no native Overview" in f for f in CHECK.one_surface_faults(page, require_native=True)))
 
     def test_a_second_scroll_area_is_a_fault(self):
         faults = CHECK.one_surface_faults(native_measures(native_tree(node("NSScrollView", 200.0, 300.0, scroll=True, depth=3))))
@@ -276,7 +371,7 @@ class G2TheNativeOverviewIsMeasured(unittest.TestCase):
         self.assertTrue(any("page's web view" in f for f in faults), faults)
         faults = CHECK.one_surface_faults(native_measures(native_tree(webs=[(300.0, 600.0, 100.0, 700.0)])))
         self.assertTrue(any("web view" in f and "other than the graph card" in f for f in faults), faults)
-        ok = native_tree(graphs=[(300.0, 600.0, 100.0, 700.0)])
+        ok = native_tree(graphs=[(750.0, 930.0, 110.0, 1290.0)])
         self.assertEqual([], CHECK.one_surface_faults(native_measures(ok, graph="on", ax_list=native_ax(("waiting-now", "your-work", "threads", "graph")))))
 
     def test_n3_a_centred_column_of_1200_whose_cards_content_reaches_the_edge_has_no_fault(self):

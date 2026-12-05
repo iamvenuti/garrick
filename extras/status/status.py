@@ -7192,7 +7192,7 @@ if(before){if(ph.nextSibling!==before)s.insertBefore(ph,before)}else if(s.lastEl
 document.addEventListener('drop',function(e){if(!drag)return;e.preventDefault();if(ph.parentNode)ph.parentNode.insertBefore(drag,ph);end();save()});
 document.addEventListener('dragend',function(){if(drag)end()});
 function end(){document.body.classList.remove('dragging');if(drag)drag.classList.remove('lifted');if(ph.parentNode)ph.parentNode.removeChild(ph);drag=null}
-var r=document.getElementById('reset-view');if(r)r.onclick=function(){try{var ks=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);
+var r=document.getElementById('reset-view');if(r)r.onclick=function(){try{var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;if(h)h.postMessage({resetOverview:true})}catch(x){}try{var ks=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);
 if(k.indexOf('garrick-')===0&&k!=='garrick-status-theme'&&k!=='garrick-launchers')ks.push(k)}ks.forEach(function(k){localStorage.removeItem(k)})}catch(x){}
 try{history.replaceState(null,'',location.pathname+location.search)}catch(x){}location.reload()};
 sync();

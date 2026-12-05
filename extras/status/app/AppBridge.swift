@@ -75,6 +75,7 @@ extension StatusApp {
 		// The page's tab row, and the tab it shows (AppTodo.swift): the app draws the row once it can draw Todo.
 		if body["tabs"] is [Any] { return nativeTodo?.pageTabs(body) ?? () }
 		if let name = body["tab"] as? String { return nativeTodo?.pageTab(name) ?? () }
+		if body["resetOverview"] as? Bool == true { return nativeTodo?.nativeWork.overview.reset() ?? () }      // Reset view in Settings: the app's Overview layout goes too
 		if body["settingsClosed"] as? Bool == true { return nativeTodo?.settingsClosed() ?? () }      // Settings, shown over a tab the app draws, is closed (AppHead.swift)
 		// A case that asked for --worklive also has the page's own requests sent, as an app that is not checking does.
 		if driving, CommandLine.arguments.contains("--worklive"), let request = body["act"] as? [String: Any] { return act(request) }

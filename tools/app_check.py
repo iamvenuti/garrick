@@ -2638,6 +2638,7 @@ OVERVIEW_CARDS = ("(function(){var out=[];[].forEach.call(document.querySelector
                   "var g=function(q){var e=c.querySelector(q);return !!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden'};"
                   "out.push({id:c.id,shown:vis,grip:g('.tools .grip'),move:g('.tools .totab'),hide:g('.tools .hide')})});"
                   "return JSON.stringify({tab:document.documentElement.getAttribute('data-tab')||'overview',cards:out,"
+                  "bar:(function(){var b=document.querySelector('header.bar');return !!b&&b.getClientRects().length>0})(),"
                   "needs:document.querySelectorAll('#waiting-now .wneed').length,"
                   "work:(function(){var m=document.querySelector('#your-work .meta');return m?m.textContent:''})()})})()")
 NAMED_CARDS = ("waiting-now", "your-work", "threads")
@@ -2669,7 +2670,7 @@ def tree_measures(t):
     shown = lambda n: not n["hidden"] and n["width"] > 0.5 and n["height"] > 0.5      # noqa: E731
     role = lambda r: [n for n in nodes if n["role"] == r]                              # noqa: E731
     web, tab, lists = role("web"), role("tabrow"), role("lists")
-    out = {"window": [t["width"], t["height"]], "scrolls": [(n["class"], round(n["top"]), round(n["height"])) for n in nodes if n["scroll"] and shown(n)],
+    out = {"window": [t["width"], t["height"]], "scrolls": [(n["class"], round(n["top"]), round(n["height"])) for n in nodes if n["scroll"] and shown(n) and n.get("ident") != "overview-scroll"],
            "web": None, "webbox": None, "tabrow": None, "gap": None, "lists": None, "overlaps": [],
            "head": None, "nativescroll": 0, "nativebox": None, "graphs": [], "webs": [], "ax": t.get("ax") or []}
     # G2 (0.91.0): the native Overview, the app's head and the graph card are found by the accessibility identifiers the app gives them, so the same read
@@ -2680,9 +2681,35 @@ def tree_measures(t):
         out["head"] = (round(heads[0]["top"], 1), round(heads[0]["top"] + heads[0]["height"], 1))
     natives = [n for n in nodes if ident(n) == "overview-scroll" and shown(n)]
     out["nativescroll"] = len(natives)
+    out["heads"] = len(heads)
+    out["strays"], out["hosts"] = [], []
     if natives:
         n = natives[0]
         out["nativebox"] = (round(n["top"], 1), round(n["top"] + n["height"], 1), round(n["left"], 1), round(n["left"] + n["width"], 1))
+        # M2 (0.91.0 review): any other shown view over the native Overview. Its own ancestors and what it holds are not "other"; the head, the tab row, the
+        # web views and the graph card's are named elsewhere. The hosting view the cards sit in is read for the check that the cards lie inside it.
+        at = nodes.index(n)
+        ancestors, depth = set(), n["depth"]
+        for k in range(at - 1, -1, -1):
+            if nodes[k]["depth"] < depth:
+                ancestors.add(k)
+                depth = nodes[k]["depth"]
+        end = at + 1
+        while end < len(nodes) and nodes[end]["depth"] > n["depth"]:
+            end += 1
+        for k in range(at + 1, end):
+            v = nodes[k]
+            if v["class"] == "_PlatformDraggingDestinationView" and shown(v):          # the AppKit view SwiftUI makes around each card: the window's own box of it
+                out["hosts"].append((round(v["top"], 1), round(v["top"] + v["height"], 1), round(v["left"], 1), round(v["left"] + v["width"], 1)))
+        for k, v in enumerate(nodes):
+            if k == at or k in ancestors or at < k < end or v["depth"] == 0 or not shown(v) or v["scroll"]:
+                continue
+            if ident(v) in ("app-head", "overview-graph") or v["role"] in ("web", "tabrow") or v["class"] in ("WKWebView", "CardWebView"):
+                continue
+            across = min(v["top"] + v["height"], n["top"] + n["height"]) - max(v["top"], n["top"])
+            along = min(v["left"] + v["width"], n["left"] + n["width"]) - max(v["left"], n["left"])
+            if across > 1.0 and along > 1.0:
+                out["strays"].append((v["class"], v["role"], round(v["top"]), round(v["left"]), round(v["width"]), round(v["height"])))
     for n in nodes:
         if n["class"] in ("WKWebView", "CardWebView") and n["role"] != "web" and shown(n):
             box = (round(n["top"], 1), round(n["top"] + n["height"], 1), round(n["left"], 1), round(n["left"] + n["width"], 1))
@@ -2758,7 +2785,11 @@ def overview_measures(d):
         st = {}
     out["showings"], out["native"] = card_showings(out["page"], st, out["lists"])
     if out["nativescroll"]:
-        out["ax"] = d.ask("overview").get("frames") or []
+        out["treeax"] = out["ax"]                         # what the accessibility walk of the window's views says (viewtree)
+        said = d.ask("overview")
+        out["ax"] = said.get("frames") or []        # what the app says its cards' frames are (SwiftUI geometry)
+        out["visible"] = said.get("visible")
+        out["places"] = said.get("places")
     out["axcards"] = ax_cards(out)
     if out["nativescroll"]:
         out["showings"], out["native"] = {}, {}          # the app's own cards are counted from what its views say, below, and nothing else
@@ -2774,23 +2805,53 @@ G1_SIZE = (1400, 900)
 G2_SIZES = ((1400, 900), (2560, 1440))        # G2 (0.91.0): the Overview is measured at both, with the graph card on and off (E1)
 
 
-def one_surface_faults(m, size=G1_SIZE):
+def one_surface_faults(m, size=G1_SIZE, require_native=False):
     """The faults of a window that should be one surface. Two kinds of window pass: the page's (a web view from the tab row, or the head, down to the
     window's bottom, no other scroll area), and the native Overview (one scroll area of the app's own, the main web view hidden, the graph card's web
-    view counted as a card). A reading that is missing is a fault."""
+    view counted as a card). A reading that is missing is a fault. `require_native` (0.91.0 and later) makes the page's own Overview a fault too."""
     faults = []
     native = m.get("nativescroll", 0)
+    if require_native and not native:
+        faults.append("the app draws no native Overview: the page's own is on the window")
     if abs(m["window"][0] - size[0]) > 1.0 or abs(m["window"][1] - size[1]) > 1.0:
         faults.append("the window's content is %s points, not %d by %d" % (m["window"], size[0], size[1]))
     if m["tabrow"] is None:
         faults.append("the tab row is not in the window's view tree")
     ref = m["head"][1] if m.get("head") else (m["tabrow"][1] if m["tabrow"] else None)
+    if native and not m.get("head"):
+        faults.append("the native Overview has no app head over it")
     if m.get("head") and m["tabrow"] and abs(m["head"][0] - m["tabrow"][1]) > 1.0:
         faults.append("the head's top is %s, not the tab row's bottom %s" % (m["head"][0], m["tabrow"][1]))
     if native:
         others = [s for s in m["scrolls"] if not (s[1] == round(m["nativebox"][0]) and s[2] == round(m["nativebox"][1] - m["nativebox"][0]))]
         if native > 1:
             faults.append("%d native Overview scroll areas, not one" % native)
+        if m.get("heads", 1 if m.get("head") else 0) != 1:
+            faults.append("the window holds %d app heads, not one" % m.get("heads", 0))
+        if m["page"].get("bar"):
+            faults.append("the page's own head is shown beside the app's")
+        # H2 and M1 (0.91.0 review): a card's reported frame is checked against the window's own views, the AppKit view around it, so a card that is reported and
+        # not drawn there is a fault, and one drawn twice (two views with one box) is too.
+        for cid, c in sorted((m.get("axcards") or {}).items()):
+            if not any(all(abs(a - b) <= 1.5 for a, b in zip(c["box"], h)) for h in m.get("hosts") or []):
+                faults.append("the card %s is reported at %s and no view of the window is there" % (cid, c["box"]))
+        # A view of the window that holds no reported card and is none (a stack's drop target holds the cards it stacks; a card's own is the card's box) is a card
+        # the app reports once and draws twice. A card the layout lists twice is the same fault, from the model.
+        boxes = [c["box"] for c in (m.get("axcards") or {}).values()]
+        near = lambda a, b: all(abs(x - y) <= 1.5 for x, y in zip(a, b))              # noqa: E731
+        within = lambda a, b: a[0] <= b[0] + 1.5 and a[1] >= b[1] - 1.5 and a[2] <= b[2] + 1.5 and a[3] >= b[3] - 1.5      # noqa: E731
+        for h in m.get("hosts") or []:
+            if not any(near(h, b) or within(h, b) for b in boxes):
+                faults.append("a view of the window at %s is a card the app does not report: a card drawn twice" % (h,))
+        counts = {}
+        for place in (m.get("places") or {}).values():
+            for cid in place:
+                counts[cid] = counts.get(cid, 0) + 1
+        for cid, n in sorted(counts.items()):
+            if n > 1:
+                faults.append("the layout puts the card %s in %d places: a card drawn twice" % (cid, n))
+        if m.get("strays"):
+            faults.append("%d other view%s lie%s over the native Overview: %s" % (len(m["strays"]), "" if len(m["strays"]) == 1 else "s", "s" if len(m["strays"]) == 1 else "", m["strays"][:3]))
         if others:
             faults.append("%d scroll area%s besides the Overview's own: %s" % (len(others), "" if len(others) == 1 else "s", others))
         if m["web"] is not None:
@@ -2823,10 +2884,20 @@ def one_surface_faults(m, size=G1_SIZE):
     page = m["page"]
     if page["tab"] != "overview":
         faults.append("the page is on %r, not the Overview" % page["tab"])
-    ids = [c["id"] for c in page["cards"]] + list(m.get("axcards") or {})
+    ids = list(m.get("axcards") or {}) if native else [c["id"] for c in page["cards"]] + list(m.get("axcards") or {})
     for need in NAMED_CARDS:
         if need not in ids:
             faults.append("the Overview has no card %s" % need)
+    if native:
+        # H1 (0.91.0 review): the window's own cards are what is counted, each of the three named ones and each the app says it shows, once.
+        if m.get("visible") is None:
+            faults.append("the app did not say which cards it shows")
+        for cid in sorted(set(NAMED_CARDS) | set(m.get("visible") or [])):
+            if cid != "graph" and m["showings"].get(cid, 0) == 0:
+                faults.append("the card %s is shown 0 times in the native Overview" % cid)
+        for cid in sorted(m.get("axcards") or {}):
+            if m.get("visible") is not None and cid not in m["visible"] and cid != "graph":
+                faults.append("the card %s is on the window and the app does not list it as shown" % cid)
     for cid, n in sorted(m["showings"].items()):
         if n != 1:
             faults.append("the card %s is shown %d times (the page %d, the app %d)" % (cid, n, 1 if any(c["id"] == cid and c["shown"] for c in page["cards"]) else 0,
@@ -2875,6 +2946,12 @@ def native_card_faults(m):
             faults.append("the graph card is on and the window holds %d graph web views, not one" % len(m.get("graphs") or []))
         if "graph" not in cards:
             faults.append("the graph card is on and no card graph is on the window")
+        elif len(m.get("graphs") or []) == 1:
+            g, box = m["graphs"][0], cards["graph"]["box"]
+            if g[0] < box[0] - 2.0 or g[1] > box[1] + 2.0 or g[2] < box[2] - 2.0 or g[3] > box[3] + 2.0:
+                faults.append("the graph's web view %s is not inside the graph card %s" % (g, box))
+            if g[1] - g[0] < 100.0 or g[3] - g[2] < 200.0:
+                faults.append("the graph's web view is only %.0f by %.0f points" % (g[3] - g[2], g[1] - g[0]))
     elif graph == "off":
         if m.get("graphs"):
             faults.append("the graph card is off and the window holds %d graph web views" % len(m["graphs"]))
@@ -2934,7 +3011,7 @@ def g2_measure_once(d, size, graph, fx=None):
     m = overview_measures(d)
     m["graph"] = graph
     first["graph"] = graph
-    if any(first[k] != m[k] for k in ("gap", "scrolls", "lists", "webbox", "overlaps", "window", "nativebox", "head")):
+    if any(first[k] != m[k] for k in ("gap", "scrolls", "lists", "webbox", "overlaps", "window", "nativebox", "head", "graphs", "axcards", "strays")):
         raise AssertionError("the window had not settled: %s then %s" % (first, m))
     return m
 
@@ -2955,7 +3032,7 @@ def case_the_overview_is_one_surface(d, fx, base):
                      m["nativebox"], m["lists"], m["scrolls"], m["webs"], m["graphs"], len(m["overlaps"]), [c["id"] for c in m["page"]["cards"] if c["shown"]],
                      m["axcards"], m["showings"], m["page"]["needs"], m["page"]["work"]))
             print("g2 picture: %s" % shot)
-            found = ["at %dx%d: %s" % (size[0], size[1], f) for f in one_surface_faults(m, size)]
+            found = ["at %dx%d: %s" % (size[0], size[1], f) for f in one_surface_faults(m, size, require_native=True)]
             # The page loaded again (a rebuild the app loads, or a reload): what the app told the page about its cards is gone with the old page, and the window must still
             # show each card once, once the helper and the app have had their time. A build that hides a card by a class it set on the old page shows it twice here.
             before = d.loads()
@@ -3110,8 +3187,11 @@ def case_the_heads_buttons_refresh_open_the_graph_and_settings(d, fx, base):
     before = d.loads()
     d.ask("headact", do="refresh")
     d.wait(lambda: d.loads() > before, 60, "the page to be built again and loaded")
+    time.sleep(SETTLE + 2)                  # a page that loads again takes the open Settings dialog with it (settingsGone): let the rebuild's loads end first
     d.ask("headact", do="graph")
     assert head_of(d)["clicks"][-2:] == ["refresh", "graph"], head_of(d)["clicks"]
+    d.ask("todoact", do="tab", tab="todo")           # the graph button went to the card, on the Overview: the Settings check is made over the Todo tab, as before
+    d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
     d.ask("headact", do="settings")
     st = d.ask("todo")
     assert st["webShown"] and not st["paneShown"] and head_of(d)["settingsOver"], st
@@ -3195,6 +3275,62 @@ case_the_app_draws_the_whole_overview_on_70_pieces_of_work.seed = "overview"
 
 def card_tops(d):
     return [cid for cid, c in sorted(native_cards(d).items(), key=lambda kv: (kv[1]["box"][0], kv[1]["box"][2]))]
+
+
+def case_settings_left_open_by_a_page_that_loads_again_gives_the_app_its_overview_back(d, fx, base):
+    """Settings is open over the Overview, and the page is loaded again: no `close` comes from the dialog that is gone, and the page's own Overview must not stay over the app's."""
+    overview_ready(d)
+    d.ask("headact", do="settings")
+    d.wait(lambda: head_of(d)["settingsOver"] is True, 10, "Settings to be open over the Overview")
+    assert d.ask("overview")["webShown"] is True
+    before = d.loads()
+    d.js("location.reload();0")
+    d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+    d.wait(lambda: head_of(d)["settingsOver"] is False, 10, "the app to take its Overview back")
+    st = d.ask("overview")
+    assert st["shown"] is True and st["webShown"] is False, st
+
+
+def case_reset_view_clears_the_apps_overview_layout(d, fx, base):
+    """Reset view in Settings (the page's own button) puts the app's cards back as built: the layout, the note that the page's was read, and the folds."""
+    st = overview_ready(d)
+    default_places = st["places"]
+    d.ask("overviewact", do="move", card="threads", to="top", before="waiting-now")
+    d.ask("overviewact", do="hide", card="your-work")
+    d.ask("overviewact", do="fold", card="threads")
+    moved = d.ask("overview")
+    assert moved["places"] != default_places and "your-work" in moved["hidden"] and "threads" in moved["folded"], moved
+    before = d.loads()
+    d.js("(function(){var b=document.getElementById('reset-view');b.click();return 0})()")
+    d.wait(lambda: d.loads() == before + 1, 30, "the page to load again after Reset view")
+    d.wait(lambda: d.ask("overview")["places"] == default_places, 20, "the app's cards to be back in their first places")
+    time.sleep(SETTLE)
+    st = d.ask("overview")
+    assert st["hidden"] == [] and st["folded"] == [] and st["places"] == default_places, st
+    assert set(NAMED_CARDS) <= set(st["visible"]), st["visible"]
+    assert any("reset" in m for m in st["moves"]), st["moves"]
+
+
+def case_the_heads_graph_button_goes_to_the_card_when_there_is_one_else_the_window(d, fx, base):
+    """The head's graph button: with the graph on the Overview and drawn, it shows the Overview and scrolls to the card; with the card off it opens Explore's window."""
+    clear_layout(d)
+    set_graph_place(d, fx, "on")
+    try:
+        overview_ready(d)
+        d.wait(lambda: "graph" in d.ask("overview")["visible"], 60, "the graph card")
+        d.ask("todoact", do="tab", tab="todo")
+        d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
+        d.ask("headact", do="graph")
+        d.wait(lambda: head_of(d).get("graphWent") == "card", 10, "the button to go to the card")
+        d.wait(lambda: d.ask("overview")["shown"], 10, "the Overview to be shown")
+        assert d.ask("explorestate").get("open") is not True, "the window opened as well"
+        set_graph_place(d, fx, "off")
+        d.wait(lambda: "graph" not in d.ask("overview")["visible"], 20, "the card to go")
+        d.ask("headact", do="graph")
+        d.wait(lambda: head_of(d).get("graphWent") == "window", 10, "the button to open the window")
+        d.wait(lambda: d.ask("explorestate").get("open") is True, 20, "Explore's window")
+    finally:
+        set_graph_place(d, fx, None)
 
 
 def case_a_card_moved_hidden_or_dragged_stays_so_after_a_rebuild_and_a_restart(d, fx, base):
@@ -3451,6 +3587,9 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("every tab shows the same one head", case_every_tab_shows_the_same_one_head),
          ("the head's built words follow the page shown", case_the_heads_built_words_follow_the_page_shown),
          ("the head's buttons refresh, open the graph and settings", case_the_heads_buttons_refresh_open_the_graph_and_settings),
+         ("Settings left open by a page that loads again gives the app its Overview back", case_settings_left_open_by_a_page_that_loads_again_gives_the_app_its_overview_back),
+         ("Reset view clears the app's Overview layout", case_reset_view_clears_the_apps_overview_layout),
+         ("the head's graph button goes to the card when there is one, else the window", case_the_heads_graph_button_goes_to_the_card_when_there_is_one_else_the_window),
          ("the head's theme buttons switch the app and the page", case_the_heads_theme_buttons_switch_the_app_and_the_page),
          ("the app draws the whole Overview and the page's own is back without the helper", case_the_app_draws_the_whole_overview),
          ("the app draws the whole Overview on 70 pieces of work", case_the_app_draws_the_whole_overview_on_70_pieces_of_work),

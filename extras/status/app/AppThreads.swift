@@ -14,8 +14,9 @@ import SwiftUI
 struct ThreadRow: Identifiable, Equatable {
 	var zone = "", project = "", thread = "", note = "", folder = "", state = "live"
 	var held = false, own = false, unitSay = ""
-	var days: Int?, chipN = 0, chipLate = 0, late = false, session: String?
+	var days: Int?, chipN = 0, chipLate = 0, chipTip = "", late = false, session: String?
 	var paZone: String?, paFile: String?
+	var tags: [String] = [], resume = false, resumed: String?, say = ""
 	var id: String { zone + "\u{1}" + project + "\u{1}" + thread + "\u{1}" + note }
 	var parked: Bool { state == "parked" }
 }
@@ -46,12 +47,45 @@ func threadsFindWhere(kind: String, project: String, name: String, zone: String)
 	(kind == "p" ? "Project \u{00B7} " : (!project.isEmpty && project != name ? project + " \u{00B7} " : "")) + zone
 }
 
+// The page's name for a project's fold: "sub-" and the zone and project, lower case, each run of other characters one dash (status.py `sid`).
+func threadsFoldId(zone: String, project: String, held: Bool) -> String {
+	let raw = (zone + "-" + project + (held ? "-parked" : "")).lowercased()
+	let dashed = raw.replacingOccurrences(of: #"[^\p{L}\p{N}_]+"#, with: "-", options: .regularExpression)
+	return "sub-" + dashed.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+}
+
+// What a hover card shows, in the page's order (Panel.card): the name, its kind, zone and project, the tags, the state and layout chips, the state and
+// resume line, an open session, the ways to open it and the manage menu. Built by the model; drawn by ThreadCardView; read by the drive.
+struct ThreadCardInfo {
+	var id = "", name = "", kind = "thread", zone = "", project = ""
+	var tags: [String] = [], parked = false, held = false
+	var park: DialogPark?
+	var layout: String?, stateLine = "", session: String?
+	var ways: [OpenWay] = []
+	var items: [DialogItem] = []
+
+	// The card as text, one line each, for the cases.
+	func lines() -> [String] {
+		var out = [name, [kind, zone, project].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")]
+		var chips = tags
+		chips.append(held ? "Parked" : (park != nil ? (parked ? "Parked" : "Active") : ""))
+		if let layout { chips.append(layout) }
+		out.append("chips: " + chips.filter { !$0.isEmpty }.joined(separator: " | "))
+		if !stateLine.isEmpty { out.append(stateLine) }
+		if let session { out.append("Session open in cmux, " + session) }
+		out.append("ways: " + ways.map { $0.label + ($0.isDefault ? " (default)" : "") }.joined(separator: " | "))
+		out.append("menu: " + items.map { $0.label }.joined(separator: " | "))
+		return out
+	}
+}
+
 // MARK: the model
 
 final class ThreadsModel: ObservableObject {
 	@Published var zones: [ThreadZone] = []
 	@Published var overrides: [String: Bool] = [:]        // a request in flight: its key, and whether the rows it names are now parked
 	@Published var said = ""
+	var today = ""
 	@Published var onPage = false                         // 0.91.0: the page's card is not shown on the Overview; the key is kept for the drive's old command
 	var requests: [String: WorkJSON] = [:]                // the same keys: what was sent
 	var ops: [String: String] = [:]                       // the same keys: the operation id the request went out with
@@ -59,6 +93,36 @@ final class ThreadsModel: ObservableObject {
 	var sent: [WorkJSON] = []                             // what Park and Wake sent, for --drive
 	var open: (([String: Any]) -> Void)?
 	var ways: (([String: Any]) -> [OpenWay])?
+	weak var work: WorkModel?                              // Your work's rows hold each piece's open lines, which a row's `todo N` chip lists
+
+	// The card of a row of Your work (new in 0.91.1; the page's rows have none): the thread's own card where the Threads card has the piece, else what the row says.
+	func cardId(work r: WorkRow) -> String { "work\u{1}" + r.id }
+	func card(work r: WorkRow) -> ThreadCardInfo {
+		var c: ThreadCardInfo
+		if let t = zones.first(where: { $0.name == r.zone })?.rows.first(where: { $0.note == r.note }) { c = card(t) }
+		else {
+			c = ThreadCardInfo(id: "", name: r.place.name, kind: "thread", zone: r.zone, project: r.project)
+			c.ways = ways?(["folder": r.folder, "name": r.name, "note": workspace.appendingPathComponent(r.note).path]) ?? []
+		}
+		c.id = cardId(work: r)
+		return c
+	}
+
+	func actions(for r: ThreadRow) -> [WorkAction] { work?.rows.first(where: { $0.note == r.note })?.actions ?? [] }
+
+	// ---- A project's threads fold under its row (0.91.1) ----
+	// Kept as the page keeps it: `garrick-fold-<id>` is "1" when the project is open, and a project with no key starts folded. The id is the page's
+	// own (`sub-<zone>-<project>`, with `-parked` on the Parked fold's), so the two cards name a fold alike.
+	@Published var unfolded: Set<String> = Set(defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("garrick-fold-") && "\($0.value)" == "1" }
+		.map { String($0.key.dropFirst("garrick-fold-".count)) })
+	func foldId(_ u: ThreadUnit, held: Bool) -> String { threadsFoldId(zone: u.zone, project: u.project, held: held) }
+	func isOpen(_ u: ThreadUnit, held: Bool) -> Bool { u.own || unfolded.contains(foldId(u, held: held)) }
+	func fold(_ u: ThreadUnit, held: Bool) {
+		guard !u.own else { return }
+		let id = foldId(u, held: held), now = !unfolded.contains(id)
+		if now { unfolded.insert(id) } else { unfolded.remove(id) }
+		defaults.set(now ? "1" : "0", forKey: "garrick-fold-" + id)
+	}
 
 	func request(_ r: ThreadRow) -> [String: Any] { ["folder": r.folder, "name": r.thread, "note": workspace.appendingPathComponent(r.note).path] }
 	func request(_ u: ThreadUnit) -> [String: Any] { ["folder": u.folder, "name": u.project, "note": workspace.appendingPathComponent(u.note).path] }
@@ -102,6 +166,7 @@ final class ThreadsModel: ObservableObject {
 	}
 
 	func apply(_ doc: [String: Any]) {
+		today = doc["today"] as? String ?? today
 		var out: [ThreadZone] = []
 		for z in doc["zones"] as? [[String: Any]] ?? [] {
 			var zone = ThreadZone(name: z["zone"] as? String ?? "", linked: z["linked"] as? Bool == true, live: z["live"] as? Int ?? 0,
@@ -116,8 +181,9 @@ final class ThreadsModel: ObservableObject {
 						zone.rows.append(ThreadRow(zone: zone.name, project: project, thread: t["thread"] as? String ?? "", note: t["note"] as? String ?? "",
 						                           folder: t["folder"] as? String ?? "", state: t["state"] as? String ?? "live", held: t["held"] as? Bool == true,
 						                           own: u["own"] as? Bool == true, unitSay: u["say"] as? String ?? "", days: t["days"] as? Int,
-						                           chipN: chip?["n"] as? Int ?? 0, chipLate: chip?["late"] as? Int ?? 0, late: t["late"] as? Bool == true,
-						                           session: t["session"] as? String, paZone: pa?.first, paFile: pa?.count == 2 ? pa![1] : nil))
+						                           chipN: chip?["n"] as? Int ?? 0, chipLate: chip?["late"] as? Int ?? 0, chipTip: chip?["tip"] as? String ?? "", late: t["late"] as? Bool == true,
+						                           session: t["session"] as? String, paZone: pa?.first, paFile: pa?.count == 2 ? pa![1] : nil,
+						                           tags: t["party"] as? [String] ?? [], resume: t["resume"] as? Bool == true, resumed: t["resumed"] as? String, say: t["say"] as? String ?? ""))
 					}
 				}
 			}
@@ -185,6 +251,130 @@ final class ThreadsModel: ObservableObject {
 	}
 
 	func liveCount(_ z: ThreadZone) -> Int { z.rows.filter { !parked($0) }.count }
+
+	// MARK: the hover card (0.91.1)
+
+	// A row opens a card after 150 ms on the pointer, or at once on the keyboard's focus, and closes 220 ms after the pointer leaves both the row and the
+	// card (status.py `tOpen`, `tLater`); while one card is open, another row takes over after a dwell of 350 ms, so the pointer can cross rows to reach it.
+	let cardOpenDelay = 0.15, cardCloseDelay = 0.22, cardSwapDelay = 0.35
+	@Published var cardOpen: String?                      // the id of the row whose card is open
+	@Published var offers: [String: [String]] = [:]       // each project's layout switch, as the page's card holds it, read when a row is first drawn or hovered
+	var cardShow: DispatchWorkItem?, cardHide: DispatchWorkItem?
+	var cardOpened = 0                                    // how often a card opened, for --drive
+
+	func rowHover(_ id: String, _ on: Bool) { on ? enter(id) : leave() }
+
+	func enter(_ id: String) {
+		cardShow?.cancel(); cardHide?.cancel()
+		if cardOpen == id { return }
+		let work = DispatchWorkItem { [weak self] in self?.openCard(id) }
+		cardShow = work
+		DispatchQueue.main.asyncAfter(deadline: .now() + (cardOpen == nil ? cardOpenDelay : cardSwapDelay), execute: work)
+	}
+
+	func leave() {
+		cardShow?.cancel(); cardHide?.cancel()
+		let work = DispatchWorkItem { [weak self] in self?.closeCard() }
+		cardHide = work
+		DispatchQueue.main.asyncAfter(deadline: .now() + cardCloseDelay, execute: work)
+	}
+
+	func cardHover(_ on: Bool) { if on { cardShow?.cancel(); cardHide?.cancel() } else { leave() } }
+	func focused(_ id: String) { cardShow?.cancel(); cardHide?.cancel(); openCard(id) }
+
+	func openCard(_ id: String) {
+		cardShow?.cancel(); cardHide?.cancel()
+		guard cardOpen != id else { return }
+		cardOpen = id
+		cardOpened += 1
+	}
+
+	func closeCard() { cardShow?.cancel(); cardHide?.cancel(); if cardOpen != nil { cardOpen = nil } }
+	func closed(_ id: String) { if cardOpen == id { cardOpen = nil } }
+
+	// The layout switch each project's card offers is the page's (GarrickManageRead): asked once for a project, kept until the page changes it.
+	func loadOffers(_ zone: String, _ project: String) {
+		let key = zone + "\u{1}" + project
+		dialogCenter.offers(zone: zone, project: project) { [weak self] list in if self?.offers[key] != list { self?.offers[key] = list } }
+	}
+	func offered(_ zone: String, _ project: String) -> [String] { offers[zone + "\u{1}" + project] ?? [] }
+
+	// Park or Wake, for the menu of a row or a project: the label and what the button did.
+	func park(_ r: ThreadRow) -> DialogPark? { r.paFile == nil ? nil : DialogPark(label: parked(r) ? "Wake" : "Park", run: { self.flip(r) }) }
+	func park(_ u: ThreadUnit) -> DialogPark? { verb(for: u).map { v in DialogPark(label: v == "wake" ? "Wake" : "Park", run: { self.flip(u) }) } }
+
+	func moreItems(_ r: ThreadRow) -> [DialogItem] { r.held ? [] : dialogItems(zone: r.zone, project: r.project, thread: r.own ? "" : r.thread, offers: r.own ? offered(r.zone, r.project) : [], park: park(r)) }
+	func moreItems(_ u: ThreadUnit) -> [DialogItem] { dialogItems(zone: u.zone, project: u.project, thread: "", offers: offered(u.zone, u.project), park: park(u)) }
+
+	// The words the page says for how long ago (`ago`), and the lines under a card's name (`state`, `resume`).
+	func ago(_ d: Int) -> String { d <= 0 ? "today" : d == 1 ? "yesterday" : "\(d) days ago" }
+	func daysSince(_ iso: String?) -> Int? {
+		guard let iso, !today.isEmpty else { return nil }
+		let f = DateFormatter()
+		f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "yyyy-MM-dd"
+		guard let a = f.date(from: iso), let t = f.date(from: today) else { return nil }
+		return Int((t.timeIntervalSince(a) / 86400).rounded())
+	}
+
+	func card(_ r: ThreadRow) -> ThreadCardInfo {
+		var c = ThreadCardInfo(id: r.id, name: r.thread, kind: "thread", zone: r.zone, project: r.project)
+		c.tags = r.tags
+		c.parked = parked(r)
+		c.held = r.held
+		c.park = park(r)
+		var line: [String] = []
+		if r.held { line.append("Parked with its project") } else if let d = r.days { line.append("Touched " + ago(d)) }
+		if !c.parked && !r.held {
+			if !r.resume { line.append("No resume block") }
+			else if let rd = daysSince(r.resumed) { line.append("Resume point dated " + ago(rd)) } else { line.append("Resume point not dated") }
+		}
+		c.stateLine = line.joined(separator: " \u{00B7} ")
+		c.session = r.session
+		c.ways = ways?(request(r)) ?? []
+		c.items = moreItems(r)
+		return c
+	}
+
+	func cardId(_ u: ThreadUnit, held: Bool) -> String { "project\u{1}" + u.id + (held ? "\u{1}parked" : "") }
+
+	func card(_ u: ThreadUnit, held: Bool) -> ThreadCardInfo {
+		var c = ThreadCardInfo(id: cardId(u, held: held), name: u.project, kind: "project", zone: u.zone, project: "")
+		var tags: [String] = []
+		for r in u.rows { for t in r.tags where !tags.contains(t) { tags.append(t) } }
+		c.tags = tags
+		c.parked = held
+		c.park = park(u)
+		c.layout = dialogLayoutChip(offered(u.zone, u.project))
+		if let d = u.newest { c.stateLine = "Touched " + ago(d) }
+		c.session = u.session
+		c.ways = u.hub == nil ? [] : (ways?(request(u)) ?? [])
+		c.items = moreItems(u)
+		return c
+	}
+
+	// A result of Find: the row or the project the document has, else only what the hit says.
+	func card(hit h: FindHit) -> ThreadCardInfo {
+		if let r = row(for: h) { return card(r) }
+		if let u = unit(for: h) {
+			var c = card(u, held: false)
+			c.id = h.key
+			return c
+		}
+		var c = ThreadCardInfo(id: h.key, name: h.name, kind: h.kind == "p" ? "project" : "thread", zone: h.zone, project: h.kind == "p" ? "" : h.project)
+		c.parked = h.state == "parked"
+		return c
+	}
+
+	// The card that is open, as the model builds it: the row, project or result whose id the open card has.
+	func openInfo() -> ThreadCardInfo? {
+		guard let id = cardOpen else { return nil }
+		if id.hasPrefix("work\u{1}") { return work?.rows.first(where: { cardId(work: $0) == id }).map { card(work: $0) } }
+		for z in zones {
+			if let r = z.rows.first(where: { $0.id == id }) { return card(r) }
+			for held in [false, true] { if let u = units(z, parked: held).first(where: { cardId($0, held: held) == id }) { return card(u, held: held) } }
+		}
+		return found.first(where: { $0.key == id }).map { card(hit: $0) }
+	}
 
 	// MARK: acting
 
@@ -265,6 +455,81 @@ final class ThreadsModel: ObservableObject {
 
 // MARK: the view
 
+// The card a row opens (status.py Panel.card): the name and what it is, its chips, its lines, the ways to open it and what can be done to it. It stays
+// open while the pointer is on it. An action closes it as it runs.
+struct ThreadCardView: View {
+	@ObservedObject var m: ThreadsModel
+	var info: ThreadCardInfo
+	var body: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			Text(info.name).font(.headline).lineLimit(2)
+			Text([info.kind, info.zone, info.project].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")).font(.caption).foregroundColor(.secondary)
+			HStack(spacing: 6) {
+				ForEach(info.tags, id: \.self) { t in
+					Text(t).font(.caption).padding(.horizontal, 7).padding(.vertical, 1).overlay(Capsule().stroke(Color.secondary.opacity(0.5)))
+				}
+				if info.held { chip("Parked") }
+				else if let p = info.park { Button(action: { m.closeCard(); p.run() }) { chip(info.parked ? "Parked" : "Active") }.buttonStyle(.plain).help(p.label).accessibilityLabel(p.label) }
+				if let l = info.layout { chip(l) }
+			}
+			if !info.stateLine.isEmpty { Text(info.stateLine).font(.caption).foregroundColor(.secondary) }
+			if let s = info.session {
+				HStack(spacing: 5) {
+					Circle().fill(s == "working" ? Color.blue : Color.green).frame(width: 7, height: 7)
+					Text("Session open in cmux, " + s).font(.caption).foregroundColor(.secondary)
+				}
+			}
+			if !info.ways.isEmpty {
+				Divider()
+				VStack(alignment: .leading, spacing: 2) {
+					ForEach(info.ways) { w in
+						Button(action: { m.closeCard(); w.run() }) { WayLabel(way: w) }.buttonStyle(.plain)
+					}
+				}
+			}
+			if !info.items.isEmpty {
+				Divider()
+				VStack(alignment: .leading, spacing: 2) {
+					ForEach(info.items) { i in
+						if i.dividerBefore && i.id != info.items.first?.id { Divider() }
+						Button(i.label) { m.closeCard(); i.run() }.buttonStyle(.plain).foregroundColor(i.id == "delete" ? .red : .primary)
+					}
+				}
+			}
+		}
+		.padding(12).frame(width: 300, alignment: .leading)
+		.onHover { m.cardHover($0) }
+		.accessibilityElement(children: .contain)
+		.accessibilityLabel("Details of " + info.name)
+	}
+
+	func chip(_ text: String) -> some View {
+		Text(text).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 1).background(Capsule().fill(Color.secondary.opacity(0.16)))
+	}
+}
+
+// A row opens its card on hover (150 ms) and on the keyboard's focus; the card is a popover under the row.
+struct ThreadCardOpens: ViewModifier {
+	@ObservedObject var m: ThreadsModel
+	var id: String
+	var info: () -> ThreadCardInfo
+	var prepare: () -> Void = {}
+	@FocusState private var focused: Bool
+	func body(content: Content) -> some View {
+		content
+			.focusable().focused($focused)
+			.onChange(of: focused) { _, now in if now { prepare(); m.focused(id) } }
+			.onHover { on in if on { prepare() }; m.rowHover(id, on) }
+			.popover(isPresented: Binding(get: { m.cardOpen == id }, set: { if !$0 { m.closed(id) } }), arrowEdge: .bottom) { ThreadCardView(m: m, info: info()) }
+	}
+}
+
+extension View {
+	func threadCard(_ m: ThreadsModel, id: String, prepare: @escaping () -> Void = {}, _ info: @escaping () -> ThreadCardInfo) -> some View {
+		modifier(ThreadCardOpens(m: m, id: id, info: info, prepare: prepare))
+	}
+}
+
 struct ThreadLineView: View {
 	@ObservedObject var m: ThreadsModel
 	var row: ThreadRow
@@ -278,17 +543,18 @@ struct ThreadLineView: View {
 				if !under.isEmpty { Text(under).font(.caption).foregroundColor(.secondary) }
 			}
 			Spacer()
-			if !m.parked(row), row.chipN > 0 {
-				Text("todo \(row.chipN)").font(.caption.weight(.semibold)).padding(.horizontal, 6)
-					.background(Capsule().fill((row.chipLate > 0 ? Color.red : Color.secondary).opacity(0.15)))
-					.foregroundColor(row.chipLate > 0 ? .red : .secondary)
+			if !m.parked(row), row.chipN > 0, let w = m.work {
+				TodoChip(m: w, n: row.chipN, late: row.chipLate, tip: row.chipTip, actions: m.actions(for: row), scope: "thread-" + row.id.replacingOccurrences(of: "\u{1}", with: "/"))
 			}
 			Text(row.days.map { "\($0)d" } ?? "\u{2014}").font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing)
 			WaysButton(title: "Resume", ways: m.ways?(m.request(row)) ?? [], main: { m.resume(row) }).controlSize(.small)
-			if row.paFile != nil { Button(m.parked(row) ? "Wake" : "Park") { m.flip(row) }.controlSize(.small) }
-			if !row.held { DialogMenu(zone: row.zone, project: row.project, thread: row.own ? "" : row.thread) }      // AppDialogs.swift: rename and the rest
+				.accessibilityLabel("Resume " + row.thread).reportFrame("threads-resume-" + row.thread)
+			if !row.held {
+				DialogMenu(items: m.moreItems(row), appeared: { if row.own { m.loadOffers(row.zone, row.project) } }).reportFrame("threads-more-" + row.thread)
+			}      // AppDialogs.swift: Park or Wake, rename and the rest
 		}
 		.padding(.vertical, 3).padding(.leading, indent ? 22 : 0)
+		.threadCard(m, id: row.id, prepare: { if row.own { m.loadOffers(row.zone, row.project) } }) { m.card(row) }
 	}
 }
 
@@ -300,15 +566,27 @@ struct ThreadUnitView: View {
 		if unit.own, let r = unit.rows.first {
 			ThreadLineView(m: m, row: r, under: "")
 		} else {
+			let open = m.isOpen(unit, held: held)
 			HStack(spacing: 8) {
-				Circle().fill(unit.session == "working" ? Color.blue : unit.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
-				Text(unit.project).fontWeight(.semibold)
-				Text("\(unit.rows.count) thread\(unit.rows.count == 1 ? "" : "s")").font(.caption).foregroundColor(.secondary)
+				// The chevron and the name fold or open the threads; Resume and More do not.
+				Button(action: { m.fold(unit, held: held) }) {
+					HStack(spacing: 6) {
+						Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
+						Circle().fill(unit.session == "working" ? Color.blue : unit.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
+						Text(unit.project).fontWeight(.semibold)
+						Text("\(unit.rows.count) thread\(unit.rows.count == 1 ? "" : "s")").font(.caption).foregroundColor(.secondary)
+					}.contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.help(open ? "Fold its threads" : "Show its \(unit.rows.count) thread\(unit.rows.count == 1 ? "" : "s")")
+				.accessibilityLabel((open ? "Fold" : "Show") + " the threads of " + unit.project)
+				.accessibilityIdentifier("threads-fold-" + m.foldId(unit, held: held))
+				.reportFrame("threads-fold-" + m.foldId(unit, held: held))
 				Spacer()
-				if let v = m.verb(for: unit) { Button(v == "wake" ? "Wake" : "Park") { m.flip(unit) }.controlSize(.small) }
-				DialogMenu(zone: unit.zone, project: unit.project, thread: "")      // AppDialogs.swift
+				DialogMenu(items: m.moreItems(unit), appeared: { m.loadOffers(unit.zone, unit.project) }).reportFrame("threads-more-" + unit.project)      // AppDialogs.swift
 			}.padding(.top, 4)
-			ForEach(unit.rows) { r in ThreadLineView(m: m, row: r, under: unit.project, indent: true) }
+			.threadCard(m, id: m.cardId(unit, held: held), prepare: { m.loadOffers(unit.zone, unit.project) }) { m.card(unit, held: held) }
+			if open { ForEach(unit.rows) { r in ThreadLineView(m: m, row: r, under: unit.project, indent: true) } }
 		}
 	}
 }
@@ -340,6 +618,7 @@ struct ThreadsSectionView: View {
 							Spacer()
 							if let u = m.unit(for: h) { WaysButton(title: "Resume", ways: m.ways?(m.request(u)) ?? [], main: { m.resume(u) }).controlSize(.small) }
 						}.padding(.vertical, 3)
+						.threadCard(m, id: h.key, prepare: { if h.kind == "p" { m.loadOffers(h.zone, h.name) } }) { m.card(hit: h) }
 					}
 					Divider()
 				}

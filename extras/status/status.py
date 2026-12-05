@@ -8517,12 +8517,15 @@ var wasBusy=false;setInterval(function(){var b=window.GarrickExploreBusy();if(wa
 adopt();if(host)host.postMessage({explore:{ready:true}});
 /* In the Overview's card a scroll over the graph moves the Overview; over a part that scrolls (the details panel and its linked notes) it moves that part. The
    app cannot see inside the page, so the page says when the pointer is over such a part and whether it is at its top or its bottom (#797). */
-if(window.GarrickExploreCard)(function(){var lastScroll='',cur=null;
+if(window.GarrickExploreCard)(function(){var lastScroll='',cur=null,px=-1,py=-1,again=0;
 function scrollPart(t){for(var e=t;e&&e.nodeType===1&&e!==document.body&&e!==root;e=e.parentNode){var o=getComputedStyle(e).overflowY;
 if((o==='auto'||o==='scroll')&&e.scrollHeight>e.clientHeight+1)return e}return null}
 function tellScroll(t){var p=t&&scrollPart(t);cur=p;var s=p?{over:true,top:p.scrollTop<=0,bottom:p.scrollTop+p.clientHeight>=p.scrollHeight-1}:{over:false},k=JSON.stringify(s);
 if(k===lastScroll)return;lastScroll=k;if(host)host.postMessage({explore:{scroll:s}})}
-document.addEventListener('mousemove',function(e){tellScroll(e.target)},true);
+document.addEventListener('mousemove',function(e){px=e.clientX;py=e.clientY;tellScroll(e.target)},true);
+/* a panel that opens, closes or fills under a pointer that does not move: read again from where the pointer last was */
+function reread(){again=0;if(px>=0)tellScroll(document.elementFromPoint(px,py))}
+new MutationObserver(function(){if(!again)again=requestAnimationFrame(reread)}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','class','style']});
 document.addEventListener('mouseout',function(e){if(!e.relatedTarget)tellScroll(null)},true);
 document.addEventListener('scroll',function(e){if(e.target&&e.target===cur)tellScroll(cur)},true);
 window.GarrickScrollPart=scrollPart})();

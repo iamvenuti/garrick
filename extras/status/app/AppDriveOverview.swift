@@ -32,26 +32,22 @@ extension StatusApp {
 			if let pane = n.nativeWork.pane { find(pane) }
 			let before = Double(scroll?.contentView.bounds.origin.y ?? 0)
 			var made = false
-			var probe: [String: Any] = [:]
 			if dy != 0, let w = card.window, let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0) {
 				let at = NSPoint(x: command["x"] as? Double ?? Double(card.bounds.midX), y: command["y"] as? Double ?? Double(card.bounds.midY))     // the view's own points (the page's, from its top left)
 				let p = card.convert(at, to: nil)
 				let screen = w.convertToScreen(NSRect(origin: p, size: .zero)).origin
 				let top = NSScreen.screens.first?.frame.maxY ?? 0
 				cg.location = CGPoint(x: screen.x, y: top - screen.y)
-				if let ev = NSEvent(cgEvent: cg) {
-					card.scrollWheel(with: ev); made = true
-					var chain: [String] = [], r: NSResponder? = card.nextResponder
-					while let x = r, chain.count < 14 { chain.append(String(describing: type(of: x))); r = x.nextResponder }
-					probe = ["chain": chain, "dy": Double(ev.scrollingDeltaY), "win": ev.window != nil, "precise": ev.hasPreciseScrollingDeltas, "scroll": scroll != nil]
-					if command["direct"] as? Bool == true { scroll?.scrollWheel(with: ev) }
-				}
+				// a gesture's phases, as a trackpad gives them: scroll phase 1 began, 2 changed, 4 ended; momentum phase 1 begin, 2 continue, 3 end
+				if let ph = command["phase"] as? Int { cg.setIntegerValueField(CGEventField(rawValue: 99)!, value: Int64(ph)) }
+				if let mo = command["momentum"] as? Int { cg.setIntegerValueField(CGEventField(rawValue: 123)!, value: Int64(mo)) }
+				if let ev = NSEvent(cgEvent: cg) { card.scrollWheel(with: ev); made = true }
 			}
 			// the answer waits for the scroll to settle
 			DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
 				self.driveSay(["id": id, "made": made, "before": before, "after": Double(scroll?.contentView.bounds.origin.y ?? 0),
 				               "range": Double((scroll?.documentView?.frame.height ?? 0) - (scroll?.contentView.bounds.height ?? 0)), "sent": card.sent,
-				               "probe": probe, "over": card.over, "atTop": card.atTop, "atBottom": card.atBottom])
+				               "over": card.over, "atTop": card.atTop, "atBottom": card.atBottom])
 			}
 			return true
 		}

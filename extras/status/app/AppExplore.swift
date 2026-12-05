@@ -28,6 +28,8 @@ final class CardWebView: WKWebView {
 	var latched: Bool?                             // where the gesture under way goes: true the page, false the Overview
 	var sent: [Bool] = []                          // --drive: where each scroll went (true: the page's part)
 
+	func reset() { over = false; atTop = false; atBottom = false; latched = nil }     // a page that loads again knows nothing of where the pointer was
+
 	func takes(_ event: NSEvent) -> Bool {
 		guard over else { return false }
 		let up = event.scrollingDeltaY > 0         // the content moves down: the part is read toward its top
@@ -38,7 +40,7 @@ final class CardWebView: WKWebView {
 	override func scrollWheel(with event: NSEvent) {
 		if event.phase.contains(.began) || event.phase.contains(.mayBegin) || (event.phase.isEmpty && event.momentumPhase.isEmpty) { latched = takes(event) }
 		let page = latched ?? takes(event)
-		sent.append(page)
+		if driving { sent.append(page) }
 		if page { super.scrollWheel(with: event) } else { nextResponder?.scrollWheel(with: event) }
 		if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) || event.phase.contains(.cancelled) { latched = nil }
 	}
@@ -101,6 +103,7 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 	func load() {
 		ready = false
 		loads += 1
+		(web as? CardWebView)?.reset()
 		shown = modified(explorePage)
 		web.configuration.userContentController.removeAllUserScripts()
 		web.configuration.userContentController.addUserScript(script())

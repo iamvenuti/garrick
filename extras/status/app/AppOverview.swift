@@ -90,6 +90,9 @@ final class OverviewModel: ObservableObject {
 	var copied = 0                                  // Start here's Copy the request, pressed (--drive)
 	var frames: [String: CGRect] = [:]              // --drive: where each card and its grip, Move to and Hide are, in the Overview's own coordinates (the cases measure them)
 	var onCopy: () -> Void = {}
+	@Published var thought: String?                 // a note typed into the page's old A thought card, still kept in its storage (shown once, at the top)
+	var thoughtDone: [String] = []                  // --drive: "copy" or "close", as pressed
+	var onThought: (String) -> Void = { _ in }      // "copy" or "close": the app copies it if asked, and takes the note from the page's storage
 
 	init() {
 		if let saved = OverviewLayout.from(saved: defaults.string(forKey: "overview.layout")) { layout = saved }
@@ -273,6 +276,7 @@ struct OverviewView: View {
 			let span = min(g.size.width - 2 * overviewPad, columns ? 2 * overviewColumn + overviewGap : overviewColumn)
 			ScrollView {
 				VStack(alignment: .leading, spacing: overviewGap) {
+					if let t = o.thought { ThoughtLeftView(o: o, text: t) }
 					stack("top")
 					if columns {
 						HStack(alignment: .top, spacing: overviewGap) { stack("left"); stack("right") }
@@ -329,6 +333,30 @@ struct OverviewView: View {
 				Spacer()
 			}
 		}
+	}
+}
+
+// The page's old A thought card is gone; text still held in its storage is shown once, at the top, with Copy and Close, and either removes it.
+struct ThoughtLeftView: View {
+	@ObservedObject var o: OverviewModel
+	let text: String
+	var body: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			Text("A thought you left on this page.").font(.headline).accessibilityIdentifier("overview-thought-title")
+			Text("The A thought card is gone. This is what you had typed into it, still kept in this app only.")
+			Text(text).textSelection(.enabled).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+				.background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.12)))
+			HStack {
+				Button("Copy") { o.thoughtDone.append("copy"); o.onThought("copy") }.accessibilityIdentifier("overview-thought-copy")
+				Button("Close") { o.thoughtDone.append("close"); o.onThought("close") }.accessibilityIdentifier("overview-thought-close")
+			}
+			Text("Paste it to your assistant and say where it belongs, or make it an action with + Add on the Todo tab. Once copied or closed, it is gone from this app.")
+				.font(.caption).foregroundColor(.secondary)
+		}
+		.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+		.background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
+		.overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.25)))
+		.accessibilityIdentifier("overview-thought")
 	}
 }
 

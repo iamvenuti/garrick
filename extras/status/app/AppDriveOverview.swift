@@ -15,7 +15,8 @@ extension StatusApp {
 			// What the Overview holds: each card's place and whether it is hidden or folded, the order, the moves made, and where the layout came from.
 			var said: [String: Any] = ["id": id, "places": o.layout.places, "hidden": o.layout.hidden, "folded": Array(o.folded).sorted(), "moves": o.moves,
 			                           "imported": o.imported, "copied": o.copied, "saved": defaults.string(forKey: "overview.layout") ?? NSNull(),
-			                           "shown": !n.nativeWork.pane.isHidden, "webShown": !web.isHidden, "drawn": n.nativeWork.enabled, "head": n.headState()]
+			                           "shown": !n.nativeWork.pane.isHidden, "webShown": !web.isHidden, "drawn": n.nativeWork.enabled, "head": n.headState(),
+			                           "thought": o.thought ?? NSNull(), "thoughtDone": o.thoughtDone]
 			said["visible"] = overviewCardIds.filter { cid in
 				switch cid {
 				case "waiting-now": return n.nativeWork.needs.loaded
@@ -49,6 +50,9 @@ extension StatusApp {
 				o.layout = OverviewLayout()
 				o.imported = false
 			case "import": n.nativeWork.importLayout()
+			case "thoughtread": n.nativeWork.readThought()
+			case "thoughtcopy": o.thoughtDone.append("copy"); o.onThought("copy")
+			case "thoughtclose": o.thoughtDone.append("close"); o.onThought("close")
 			case "importtext": o.importPage(command["text"] as? String)
 			case "reload": if let saved = OverviewLayout.from(saved: defaults.string(forKey: "overview.layout")) { o.layout = saved }     // what a restart reads
 			default: driveSay(["id": id, "error": "unknown action"]); return true

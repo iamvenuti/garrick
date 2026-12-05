@@ -3234,6 +3234,31 @@ def case_the_pages_own_park_and_wake_buttons_are_still_the_apps(d, fx, base):
     d.wait(lambda: not d.ask("work")["busy"], 10, "the zone to be free again")
 
 
+def case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview(d, fx, base):
+    """The page's old A thought card is gone; text still held in its storage is shown once at the top of the Overview with Copy and Close, and Close takes it out of the
+    page's storage. Blank text is dropped without being shown. (Copy needs the clipboard, which a case never touches: it is held by the unit test.)"""
+    st = overview_ready(d)
+    try:
+        assert st["thought"] is None, st["thought"]
+        d.js("localStorage.setItem('garrick-thought','   ');0")
+        d.ask("overviewact", do="thoughtread")
+        d.wait(lambda: d.js("localStorage.getItem('garrick-thought')") is None, 10, "the blank note to be dropped")
+        assert d.ask("overview")["thought"] is None
+        d.js("localStorage.setItem('garrick-thought','ring the harbour office on Monday');0")
+        d.ask("overviewact", do="thoughtread")
+        d.wait(lambda: d.ask("overview")["thought"] == "ring the harbour office on Monday", 10, "the note to be shown")
+        d.wait(lambda: any(e["ident"] == "overview-card-waiting-now" for e in d.ask("overview").get("frames") or []), 10, "the cards")
+        assert d.js("localStorage.getItem('garrick-thought')") == "ring the harbour office on Monday", "showing it took it from the page"
+        d.ask("overviewact", do="thoughtclose")
+        d.wait(lambda: d.js("localStorage.getItem('garrick-thought')") is None, 10, "Close to take the note out of the page's storage")
+        assert d.ask("overview")["thought"] is None and d.ask("overview")["thoughtDone"] == ["close"]
+        d.ask("overviewact", do="thoughtread")
+        time.sleep(1)
+        assert d.ask("overview")["thought"] is None, "the note came back"
+    finally:
+        d.js("localStorage.removeItem('garrick-thought');0")
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -3316,7 +3341,8 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a card moved, hidden or dragged stays so after a rebuild and a restart", case_a_card_moved_hidden_or_dragged_stays_so_after_a_rebuild_and_a_restart),
          ("the layout the page kept is read once, and a layout that cannot be read gives the default order", case_the_layout_the_page_kept_is_read_once),
          ("a layout made by the last release survives the update", case_a_layout_made_by_the_last_release_survives_the_update),
-         ("the page's own Park and Wake buttons are still the app's", case_the_pages_own_park_and_wake_buttons_are_still_the_apps)]
+         ("the page's own Park and Wake buttons are still the app's", case_the_pages_own_park_and_wake_buttons_are_still_the_apps),
+         ("a thought left in the page shows once at the top of the Overview", case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview)]
 
 
 def notes_of(fx: Fixture):

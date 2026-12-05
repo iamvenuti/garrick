@@ -58,12 +58,29 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
     def test_one_scroll_area_holds_every_card(self):
         self.assertEqual(1, OVERVIEW.count("ScrollView {"))
 
+    def test_a_thought_the_page_still_holds_is_shown_once_with_copy_and_close(self):
+        self.assertIn("struct ThoughtLeftView", OVERVIEW)
+        self.assertIn("if let t = o.thought { ThoughtLeftView(o: o, text: t) }", OVERVIEW)
+        self.assertIn("localStorage.getItem('garrick-thought')", WORK)
+        self.assertIn("localStorage.removeItem('garrick-thought')", WORK)
+        self.assertIn("NSPasteboard.general.setString(t, forType: .string)", WORK)
+        self.assertNotIn("setItem('garrick-thought'", WORK)
+
+    def test_every_card_the_page_places_on_the_overview_is_drawn(self):
+        status = (ROOT / "extras" / "status" / "status.py").read_text(encoding="utf-8")
+        i = status.index('overview = section("overview"')
+        block = status[i:i + 700]
+        self.assertIn("THOUGHT_LEFT", block)                       # the thought, drawn as ThoughtLeftView
+        for card in ("waiting-now", "your-work", "threads", "start", "graph"):
+            self.assertIn('"%s"' % card, OVERVIEW)
+
     def test_the_cases_are_listed_and_the_lists_off_cases_are_gone(self):
         names = [n for n, _ in CHECK.CASES]
         for want in ("the app draws the whole Overview and the page's own is back without the helper",
                      "the app draws the whole Overview on 70 pieces of work",
                      "a card moved, hidden or dragged stays so after a rebuild and a restart",
-                     "the page's own Park and Wake buttons are still the app's"):
+                     "the page's own Park and Wake buttons are still the app's",
+                     "a thought left in the page shows once at the top of the Overview"):
             self.assertIn(want, names)
         self.assertEqual([], [n for n in names if n.startswith("with the lists off")])
         self.assertFalse(hasattr(CHECK, "lists_are_off"))

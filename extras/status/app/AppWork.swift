@@ -228,6 +228,16 @@ final class NativeWork {
 		threads.ways = work.ways
 		threads.onSwitch = { [weak self] in self?.tell(); self?.layout() }
 		threads.checks = { [weak app] in app?.nativeTodo?.openChecks() }
+		overview.onThought = { [weak self] what in
+			guard let self, let t = self.overview.thought else { return }
+			if what == "copy" {
+				NSPasteboard.general.clearContents()
+				NSPasteboard.general.setString(t, forType: .string)
+				self.shared.say("Copied your thought. It is gone from this app.")
+			}
+			self.app?.web?.evaluateJavaScript("try{localStorage.removeItem('garrick-thought')}catch(e){};0")
+			self.overview.thought = nil
+		}
 		overview.onCopy = { [weak self] in self?.shared.say("Copied the request. Paste it to your assistant.") }
 		needs.read = { [weak app] script, done in
 			app?.web?.evaluateJavaScript(script) { result, _ in done(result as? String ?? "") }
@@ -241,6 +251,19 @@ final class NativeWork {
 	}
 
 	// N2: what the page kept of the layout, read once on the first launch of this release. A page that cannot be asked yet is asked again at its next load.
+	// What the page's old A thought card still holds, shown once at the top of the Overview. Blank text is dropped; nothing else is written to the page's storage.
+	func readThought() {
+		let script = "(function(){try{return localStorage.getItem('garrick-thought')}catch(e){return null}})()"
+		app?.web?.evaluateJavaScript(script) { [weak self] result, error in
+			guard let self, error == nil else { return }
+			guard let t = result as? String else { self.overview.thought = nil; return }
+			if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+				self.app?.web?.evaluateJavaScript("try{localStorage.removeItem('garrick-thought')}catch(e){};0")
+				self.overview.thought = nil
+			} else { self.overview.thought = t }
+		}
+	}
+
 	func importLayout() {
 		guard !overview.imported else { return }
 		let script = "(function(){try{return localStorage.getItem('garrick-status-layout')||''}catch(e){return null}})()"

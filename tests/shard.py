@@ -210,13 +210,14 @@ for _key in ("tools/app_snapshot.py", "tools/app_check.py", "tests/test_app_snap
 # overview-0901 (#780): the Overview as one surface, and the lists off in a normal launch.
 for _key in ("tools/app_check.py", "tools/app_seed_overview.py", "extras/status/app/AppDrive.swift", "install.py", "tests/test_overview_surface.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_surface"]
-for _key in ("tools/app_check.py", "tools/app_snapshot.py", "extras/status/app/AppWork.swift", "extras/status/app/AppBridge.swift",
-             "extras/status/app/AppTodo.swift", "tests/test_overview_lists_off.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_lists_off"]
 # overview-0910 (N4): the head the app draws.
 for _key in ("extras/status/app/AppHead.swift", "extras/status/app/AppTodo.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppMainMenu.swift",
              "extras/status/status.py", "tools/app_check.py", "tests/test_overview_head.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_head"]
+# overview-0910 (N1): the Overview the app draws whole.
+for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppDriveOverview.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppTodo.swift",
+             "extras/status/app/AppBridge.swift", "extras/status/app/AppNeeds.swift", "extras/status/app/AppThreads.swift", "tools/app_check.py", "tests/test_overview_native.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_native"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]

@@ -660,14 +660,12 @@ final class NativeTodo {
 			head.topAnchor.constraint(equalTo: bar.bottomAnchor), head.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			head.trailingAnchor.constraint(equalTo: root.trailingAnchor), headConstraint,
 			list.topAnchor.constraint(equalTo: head.bottomAnchor), list.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-			list.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-			web.topAnchor.constraint(equalTo: list.bottomAnchor), web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			list.trailingAnchor.constraint(equalTo: root.trailingAnchor), list.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+			web.topAnchor.constraint(equalTo: head.bottomAnchor), web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			web.trailingAnchor.constraint(equalTo: root.trailingAnchor), web.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 			pane.topAnchor.constraint(equalTo: head.bottomAnchor), pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
 		// The window's least width is measured on the page (WIDTH_LEAST): the hosting views ask for none of their own.
-		nativeWork.height = list.heightAnchor.constraint(equalToConstant: 0)
-		nativeWork.height.isActive = true
 		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = [] }
 		bar.isHidden = true
 		return root
@@ -728,6 +726,7 @@ final class NativeTodo {
 		head.isHidden = false
 		headConstraint.constant = headHeight
 		readHead()
+		reshow()
 		workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add"], ticks: ["todo-done", "todo-undo"])
 		app?.web.evaluateJavaScript("window.GarrickNative&&GarrickNative(true)")
 		app?.pushAppState()
@@ -740,6 +739,7 @@ final class NativeTodo {
 		head.isHidden = true
 		headConstraint.constant = 0
 		pane.isHidden = true
+		nativeWork.pane.isHidden = true
 		app?.web.isHidden = false
 		barHeight.constant = 0
 		workActions.native = false
@@ -753,11 +753,23 @@ final class NativeTodo {
 		show(name)
 	}
 
+	// The window shows one of three things under the head: the page's web view, the app's Todo tab, or the app's Overview (once its helper's document has come).
+	// Settings is the page's dialog, so while it is open the web view is shown over whichever the app draws.
 	func show(_ name: String) {
 		nativeWork.show(name)
-		let native = enabled && name == "todo"
-		pane.isHidden = !native || settingsOver
-		app?.web.isHidden = native && !settingsOver
+		let todoNative = enabled && name == "todo"
+		let overviewNative = enabled && nativeWork.enabled && name == "overview"
+		pane.isHidden = !todoNative || settingsOver
+		nativeWork.pane.isHidden = !overviewNative || settingsOver
+		app?.web.isHidden = (todoNative || overviewNative) && !settingsOver
+	}
+
+	func reshow() { show(tabs.selected) }
+
+	// The Checks button of the Threads card: the findings sit on the Context tab where the page has one, else on Status.
+	func openChecks() {
+		let names = tabs.items.map { $0.t }
+		choose(names.contains("questions") ? "questions" : "status")
 	}
 
 	// A tab chosen in the app's row: the page is told, which keeps the saved tab as it did, and it says it back.

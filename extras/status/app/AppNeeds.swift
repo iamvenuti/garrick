@@ -56,7 +56,7 @@ final class NeedsModel: ObservableObject {
 	// only a button this read numbered. A row that is hidden (another zone) has no number and is not drawn.
 	static func extract(_ read: Int) -> String {
 		"""
-		(function(){var c=document.getElementById('waiting-now');if(!c)return '';var n=0,R='\(read)-';var t=function(x){return x?x.textContent.replace(/\\s+/g,' ').trim():''};
+		(function(){var c=document.getElementById('waiting-now');if(!c)return '';var n=0,R='\(read)-';var t=function(x){if(!x)return '';var q=[],w=document.createTreeWalker(x,NodeFilter.SHOW_TEXT);while(w.nextNode()){var u=w.currentNode.textContent;if(u.trim())q.push(u)}return q.join(' ').replace(/\\s+/g,' ').replace(/ ([,.;:!?)])/g,'$1').replace(/\\( /g,'(').trim()};
 		[].forEach.call(c.querySelectorAll('[data-nat]'),function(e){e.removeAttribute('data-nat')});
 		var out={lead:t(c.querySelector('h2')),calm:c.classList.contains('calm'),groups:[],sessions:[]};
 		var PART='.wlate .trow,.wfu,.wnote';
@@ -132,7 +132,6 @@ struct NeedsSectionView: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			Text(m.lead).font(.headline).padding(.bottom, m.calm ? 0 : 6)
 			ForEach(m.groups) { g in
 				HStack { Text(g.name).font(.subheadline.bold()); Text("\(g.rows.count)").font(.caption).foregroundColor(.secondary) }.padding(.top, 6)
 				ForEach(g.rows) { r in NeedRowView(m: m, row: r); Divider() }

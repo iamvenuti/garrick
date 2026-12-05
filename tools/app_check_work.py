@@ -279,6 +279,7 @@ def _body_case_hovering_a_row_opens_its_card_with_the_pages_content(d, fx, base)
     d.wait(lambda: d.ask("worklist")["cardOpen"] is not None, 5, "the second thread's card")
     assert "Touched 3 days ago \u00b7 No resume block" in d.ask("worklist")["card"], d.ask("worklist")["card"]
     d.ask("rowact", do="unhover", zone="Work", project="Acme Rollout", thread="Launch")
+    d.wait(lambda: d.ask("worklist")["cardOpen"] is None, 5, "the card to close")
     d.ask("rowact", do="fold", zone="Work", project="Acme Rollout")             # as a first launch has it
     # a row of Your work (new in 0.91.1) opens the same card
     rows = [work_row("Plan", "Acme Rollout", "Plan")]

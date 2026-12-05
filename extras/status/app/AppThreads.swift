@@ -321,7 +321,10 @@ final class ThreadsModel: ObservableObject {
 	func loadOffers(_ zone: String, _ project: String) {
 		let key = zone + "\u{1}" + project
 		if pinned.contains(key) { return }
-		dialogCenter.offers(zone: zone, project: project) { [weak self] list in if self?.offers[key] != list { self?.offers[key] = list } }
+		dialogCenter.offers(zone: zone, project: project) { [weak self] list in
+			if self?.pinned.contains(key) == true { return }
+			if self?.offers[key] != list { self?.offers[key] = list }
+		}
 	}
 	func offered(_ zone: String, _ project: String) -> [String] { offers[zone + "\u{1}" + project] ?? [] }
 

@@ -3074,9 +3074,10 @@ def case_the_graph_card_is_explores_own_view_with_its_grip_move_and_hide(d, fx, 
         d.wait(lambda: d.ask("cardjs", code="document.readyState").get("result") == "complete", 30, "the card's page")
         assert card_js(d, "window.GarrickExploreView===true") is True, "the card's page is not told it is Explore's view"
         assert d.ask("cardjs", code="1")["ready"] is True, "the card's page never said it is up"
-        # the window still opens from the head's graph icon, with the card on the Overview
+        # the head's graph icon goes to the card while there is one (the window opens from it only with the card off: the case below)
         d.ask("headact", do="graph")
-        d.wait(lambda: d.ask("explorestate").get("open") is True, 20, "Explore's window to open")
+        d.wait(lambda: head_of(d).get("graphWent") == "card", 10, "the head's icon to go to the card")
+        assert d.ask("explorestate").get("open") is not True, "the window opened as well"
     finally:
         set_graph_place(d, fx, None)
 
@@ -3345,7 +3346,7 @@ def case_a_card_moved_hidden_or_dragged_stays_so_after_a_rebuild_and_a_restart(d
         want = d.ask("overview")
         assert want["places"]["top"][:2] == ["start", "threads"] and want["places"]["bottom"] == ["your-work"], want["places"]
         assert "waiting-now" in want["hidden"] and "waiting-now" not in want["visible"], want
-        d.wait(lambda: card_tops(d) == ["threads", "your-work"], 10, "the cards to be drawn in their new places (%s)" % card_tops(d))
+        d.wait(lambda: [c for c in card_tops(d) if c != "graph"] == ["threads", "your-work"], 10, "the cards to be drawn in their new places (%s)" % card_tops(d))
         assert any(m.get("hide") == "waiting-now" for m in want["moves"]), want["moves"]
         kept = lambda st: (st["places"], st["hidden"])
         # a rebuild, and a page loaded again

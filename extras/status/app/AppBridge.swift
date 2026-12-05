@@ -289,7 +289,7 @@ extension StatusApp {
 	// set at document start, before the page's own scripts run.
 	func appScript() -> WKUserScript {
 		WKUserScript(source: """
-			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;window.GarrickHead=true;" : "")\(nativeTodo?.nativeWork.enabled == true ? "window.GarrickWorkList=true;" : "")\(nativeTodo?.nativeWork.threadsDrawn == true ? "window.GarrickThreadsList=true;" : "")\(nativeTodo?.nativeWork.needsDrawn == true ? "window.GarrickWaitingList=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
+			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;window.GarrickHead=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
 			window.GarrickDialogs=\(dialogFlags());
 			(function(i){var r=document.documentElement;r.classList.add('appicons');
 			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(iconJSON));

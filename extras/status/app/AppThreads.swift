@@ -52,7 +52,7 @@ final class ThreadsModel: ObservableObject {
 	@Published var zones: [ThreadZone] = []
 	@Published var overrides: [String: Bool] = [:]        // a request in flight: its key, and whether the rows it names are now parked
 	@Published var said = ""
-	@Published var onPage = defaults.string(forKey: "threads.page") == "1"
+	@Published var onPage = false                         // 0.91.0: the page's card is not shown on the Overview; the key is kept for the drive's old command
 	var requests: [String: WorkJSON] = [:]                // the same keys: what was sent
 	var ops: [String: String] = [:]                       // the same keys: the operation id the request went out with
 	var opened: [[String: String]] = []
@@ -65,7 +65,8 @@ final class ThreadsModel: ObservableObject {
 
 	var onSwitch: (() -> Void)?
 	var say: ((String) -> Void)?
-	func set(onPage on: Bool) { onPage = on; defaults.set(on ? "1" : "0", forKey: "threads.page"); onSwitch?() }
+	func set(onPage on: Bool) { onPage = on; onSwitch?() }
+	var checks: (() -> Void)?                             // the Checks button: the page's tab that holds the check's findings
 
 	// ---- Search: the app's one Find (AppShared.swift) ----
 	// The query, what Find looks through and its results are the owner's; this list keeps no second copy of them. `query` only lets the box
@@ -316,15 +317,14 @@ struct ThreadsSectionView: View {
 	@ObservedObject var m: ThreadsModel
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
-			HStack(alignment: .firstTextBaseline) {
-				Text("Threads").font(.headline)
-				DialogHeadButtons()     // dialogs-0900: New thread and New project, drawn by the app
+			HStack(alignment: .firstTextBaseline, spacing: 10) {
+				TextField("Find a project or thread", text: Binding(get: { m.query }, set: { m.search($0) }))
+					.textFieldStyle(.roundedBorder).frame(maxWidth: 420)
+					.accessibilityLabel("Find a project or thread by name, in every zone, live, parked or finished")
+					.accessibilityIdentifier("overview-find")
 				Spacer()
-				Button("Checks on the page") { m.set(onPage: true) }.controlSize(.small)
+				Button("Checks") { m.checks?() }.controlSize(.small).help("Open the findings of the check")
 			}
-			TextField("Find a project or thread", text: Binding(get: { m.query }, set: { m.search($0) }))
-				.textFieldStyle(.roundedBorder).frame(maxWidth: 420)
-				.accessibilityLabel("Find a project or thread by name, in every zone, live, parked or finished")
 			if !m.said.isEmpty { Text(m.said).font(.caption).foregroundColor(.red) }
 			if m.finding {
 				Text(m.findSaid()).font(.caption).foregroundColor(.secondary)

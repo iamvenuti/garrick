@@ -51,7 +51,7 @@ class TheHeadIsTheAppsAndTheOnlyOne(unittest.TestCase):
 
     def test_settings_is_the_pages_dialog_shown_over_a_tab_the_app_draws(self):
         self.assertIn("settingsOver", HEAD)
-        self.assertIn("app?.web.isHidden = native && !settingsOver", TODO)
+        self.assertIn("app?.web.isHidden = (todoNative || overviewNative) && !settingsOver", TODO)
         self.assertIn("settingsClosed", BRIDGE)
         self.assertIn("host.postMessage({settingsClosed:true})", STATUS)
         self.assertIn("n.openSettings()", MENU)

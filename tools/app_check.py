@@ -2716,7 +2716,7 @@ def ax_cards(m):
         ident = e.get("ident", "")
         if e.get("width", 0) <= 0.5 or e.get("height", 0) <= 0.5:
             continue
-        for kind in ("card", "grip", "move", "hide"):
+        for kind in ("card", "grip", "move", "hide", "content"):
             if ident.startswith("overview-%s-" % kind):
                 found.setdefault(ident[len("overview-%s-" % kind):], {})[kind] = e
     out = {}
@@ -2729,6 +2729,9 @@ def ax_cards(m):
         def inside(e, box=box):
             return e is not None and e["top"] >= box[0] - 1.0 and e["top"] + e["height"] <= box[1] + 1.0 and e["left"] >= box[2] - 1.0 and e["left"] + e["width"] <= box[3] + 1.0
         out[cid] = {"box": tuple(round(v, 1) for v in box), "grip": inside(parts.get("grip")), "move": inside(parts.get("move")), "hide": inside(parts.get("hide"))}
+        content = parts.get("content")
+        if content is not None:
+            out[cid]["content"] = (round(content["left"], 1), round(content["left"] + content["width"], 1))
     return out
 
 
@@ -2853,6 +2856,19 @@ def native_card_faults(m):
             faults.append("the card %s lacks its grip, its Move to or its Hide (grip %s, move %s, hide %s)" % (cid, c["grip"], c["move"], c["hide"]))
         if c["box"][2] < left - 1.0 or c["box"][3] > right + 1.0:
             faults.append("the card %s is not inside the Overview's width (%s)" % (cid, c["box"]))
+    # N3 (0.91.0): a column is no wider than 1200 points and is centred; a card's content reaches its card's edge, less its padding (16 points each side at most).
+    side = any(a["box"][2] >= b["box"][3] - 1.0 and a["box"][0] < b["box"][1] and b["box"][0] < a["box"][1] for a in cards.values() for b in cards.values())
+    for cid, c in sorted(cards.items()):
+        if c["box"][3] - c["box"][2] > 1200 + 1.0 and not side:          # with two columns, a card above or below both spans them
+            faults.append("the card %s is %.0f points wide, more than a column's 1200" % (cid, c["box"][3] - c["box"][2]))
+        if c.get("content"):
+            if c["content"][0] - c["box"][2] > 16.0 or c["box"][3] - c["content"][1] > 16.0:
+                faults.append("the card %s's content (%s) does not reach its card's edge (%s)" % (cid, c["content"], c["box"][2:]))
+    if cards:
+        low = min(c["box"][2] for c in cards.values())
+        high = max(c["box"][3] for c in cards.values())
+        if abs((low - left) - (right - high)) > 18.0:          # the scroller takes up to 17 points on the right
+            faults.append("the cards are not centred in the Overview: %.1f points on the left and %.1f on the right" % (low - left, right - high))
     graph = m.get("graph")
     if graph == "on":
         if len(m.get("graphs") or []) != 1:

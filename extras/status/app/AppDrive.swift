@@ -167,7 +167,7 @@ extension StatusApp {
 					let out = NSImage(size: frame.bounds.size)
 					out.lockFocus()
 					rep.draw(in: frame.bounds)
-					image?.draw(in: place)
+					if !self.web.isHidden { image?.draw(in: place) }          // a hidden page is not on the window (the app draws the tab)
 					out.unlockFocus()
 					var ok = false
 					if let tiff = out.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {

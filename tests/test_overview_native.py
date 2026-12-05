@@ -74,6 +74,16 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
         for card in ("waiting-now", "your-work", "threads", "start", "graph"):
             self.assertIn('"%s"' % card, OVERVIEW)
 
+    def test_n3_the_column_is_at_most_1200_points_and_centred_and_two_columns_need_room_for_both(self):
+        self.assertIn("let overviewColumn: CGFloat = 1200", OVERVIEW)
+        self.assertIn("g.size.width - 2 * overviewPad >= 2 * overviewColumn + overviewGap", OVERVIEW)
+        self.assertIn(".frame(maxWidth: .infinity)", OVERVIEW)
+        self.assertIn('.accessibilityIdentifier("overview-content-" + id).reportFrame("overview-content-" + id)', OVERVIEW)
+
+    def test_the_picture_of_the_window_leaves_out_a_page_that_is_not_on_it(self):
+        drive = app_source.read(APP, only="AppDrive.swift")
+        self.assertIn("if !self.web.isHidden { image?.draw(in: place) }", drive)
+
     def test_the_cases_are_listed_and_the_lists_off_cases_are_gone(self):
         names = [n for n, _ in CHECK.CASES]
         for want in ("the app draws the whole Overview and the page's own is back without the helper",

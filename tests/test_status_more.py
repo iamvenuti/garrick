@@ -625,9 +625,8 @@ class TestVaultGraph(StatusCase):
     def test_in_meetings_a_person_and_an_entity_met_together_are_joined(self):
         """#320: in Meetings, entities are hubs too. A person and an entity are
         joined when one meeting page links both, weighed by how many do, and
-        two entities the same way; the people are joined as they were, an
-        entity's own page among what joins them, and the place still opens
-        on its people."""
+        two entities the same way; an entity's own page joins nothing since 0.91.0
+        (E2), and the place still opens on its people."""
         m = self.root / "Wikis" / "Meetings" / "wiki"
         write(m / "people" / "owen-park.md", "---\ntitle: Owen Park\ntype: person\n---\n# Owen Park\n")
         write(m / "people" / "kim-lo.md", "---\ntitle: Kim Lo\ntype: person\n---\n# Kim Lo\n")
@@ -645,7 +644,7 @@ class TestVaultGraph(StatusCase):
         self.assertEqual(("entity", 1), (kind[by["Acme Corp"]["k"]], by["Acme Corp"]["c"]))
         self.assertEqual(2, pair("Dana Whitlock", "Acme Corp"))           # a person and an entity, two meetings
         self.assertEqual(2, pair("Acme Corp", "Birch & Co"))              # two entities
-        self.assertEqual(1, pair("Owen Park", "Kim Lo"))                  # two people, joined by the entity's page, as before
+        self.assertIsNone(pair("Owen Park", "Kim Lo"))                    # an entity's own page is a catalogue of its people and records nothing: it joins no two of them (0.91.0, E2)
         self.assertIsNone(pair("Dana Whitlock", "Owen Park"))
         person = [k for k, said in data["kinds"] if said == "person"]
         self.assertEqual({"Meetings": person}, data["op"])                 # Meetings opens on its people

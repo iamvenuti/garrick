@@ -3238,6 +3238,10 @@ KINDS = [("project", "project", "#e07b39"), ("thread", "thread", "#3d73e0"),
 WIKI_KINDS = ("meeting", "mail", "person", "source", "concept", "entity", "decision")
 HUBS = {"": ("project", "thread"), "Meetings": ("person", "entity"), "*": ("concept", "entity")}
 OPENS = {"Meetings": ("person",)}
+# Two hubs are joined only through a page that records something that happened (0.91.0): a meeting or a mail in Meetings, a source in Knowledge or any other
+# wiki. A catalogue page, one that lists or counts the hubs (an index of domains or entities, log.md, a lint report, a domain page), joins nothing: one such
+# page links every hub, and joining through it would draw every pair.
+RECORDS = {"Meetings": ("meeting", "mail"), "*": ("source",)}
 KIND_FROM_PAGES = 3
 # Colours for the kinds found from pages, after KINDS's: none near a shipped
 # kind's, amber, red or another of these, and each at least 2.9 to 1 against
@@ -3438,18 +3442,18 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
     # In a wiki's core view the hubs are joined when one page links both: two
     # people in the same meeting, a person and the entity met in it (#320),
     # two concepts cited by the same source. The third number is how many
-    # pages do. A page that joins is any not of the kinds the place opens on
-    # (OPENS), or not a hub where it names none: so in Meetings an entity's
-    # page still joins two people, as before entities were hubs.
+    # pages do. A page that joins is one that records something that
+    # happened (RECORDS); a catalogue page joins nothing.
     wikis = {place for place, root, _, _ in notes if root.parent.name != "Zones"}
     opens = {place: {keys.index(k) for k in OPENS[place] if k in keys} for place in wikis if place in OPENS}
+    records = {place: {keys.index(k) for k in RECORDS.get(place, RECORDS["*"]) if k in keys} for place in wikis}
     neighbours: Dict[int, set] = {}
     for a, b in edges:
         neighbours.setdefault(a, set()).add(b)
         neighbours.setdefault(b, set()).add(a)
     co: Dict[Tuple[int, int], int] = {}
     for i, n in enumerate(nodes):
-        if n["z"] not in wikis or (n["k"] in opens[n["z"]] if n["z"] in opens else n["c"]):
+        if n["z"] not in wikis or n["k"] not in records[n["z"]]:
             continue
         hubs = sorted(j for j in neighbours.get(i, ()) if j != i and nodes[j]["c"] and nodes[j]["z"] == n["z"])
         for x in range(len(hubs)):

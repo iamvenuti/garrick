@@ -226,6 +226,9 @@ for _key in ("extras/status/app/AppExplore.swift", "extras/status/app/AppOvervie
              "extras/status/app/AppPage.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppShared.swift", "extras/status/prefs.py",
              "extras/status/page_action.py", "extras/status/status.py", "template/System/tools/operations.py", "tools/app_check.py", "tests/test_graph_place.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_place"]
+# overview-0910 (E2): which pages join two hubs of the graph.
+for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_joins"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]

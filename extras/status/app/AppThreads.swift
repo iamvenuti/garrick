@@ -54,6 +54,8 @@ func threadsFoldId(zone: String, project: String, held: Bool) -> String {
 	return "sub-" + dashed.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
 }
 
+// MARK: the model
+
 // What a hover card shows, in the page's order (Panel.card): the name, its kind, zone and project, the tags, the state and layout chips, the state and
 // resume line, an open session, the ways to open it and the manage menu. Built by the model; drawn by ThreadCardView; read by the drive.
 struct ThreadCardInfo {
@@ -79,8 +81,6 @@ struct ThreadCardInfo {
 	}
 }
 
-// MARK: the model
-
 final class ThreadsModel: ObservableObject {
 	@Published var zones: [ThreadZone] = []
 	@Published var overrides: [String: Bool] = [:]        // a request in flight: its key, and whether the rows it names are now parked
@@ -101,7 +101,7 @@ final class ThreadsModel: ObservableObject {
 		var c: ThreadCardInfo
 		if let t = zones.first(where: { $0.name == r.zone })?.rows.first(where: { $0.note == r.note }) { c = card(t) }
 		else {
-			c = ThreadCardInfo(id: "", name: r.place.name, kind: "thread", zone: r.zone, project: r.project)
+			c = ThreadCardInfo(id: "", name: r.place.name, kind: r.name == r.project ? "project" : "thread", zone: r.zone, project: r.project)
 			c.ways = ways?(["folder": r.folder, "name": r.name, "note": workspace.appendingPathComponent(r.note).path]) ?? []
 		}
 		c.id = cardId(work: r)
@@ -117,6 +117,16 @@ final class ThreadsModel: ObservableObject {
 		.map { String($0.key.dropFirst("garrick-fold-".count)) })
 	func foldId(_ u: ThreadUnit, held: Bool) -> String { threadsFoldId(zone: u.zone, project: u.project, held: held) }
 	func isOpen(_ u: ThreadUnit, held: Bool) -> Bool { u.own || unfolded.contains(foldId(u, held: held)) }
+	// A fold set, or taken away (nil: the page's default, folded), by its zone and project: for --drive, and for Reset view.
+	func setFold(zone: String, project: String, held: Bool, open: Bool?) {
+		let id = threadsFoldId(zone: zone, project: project, held: held)
+		if open == true { unfolded.insert(id) } else { unfolded.remove(id) }
+		if open == nil { defaults.removeObject(forKey: "garrick-fold-" + id) } else { defaults.set(open! ? "1" : "0", forKey: "garrick-fold-" + id) }
+	}
+	func resetFolds() {
+		for id in unfolded { defaults.removeObject(forKey: "garrick-fold-" + id) }
+		unfolded = []
+	}
 	func fold(_ u: ThreadUnit, held: Bool) {
 		guard !u.own else { return }
 		let id = foldId(u, held: held), now = !unfolded.contains(id)
@@ -259,35 +269,50 @@ final class ThreadsModel: ObservableObject {
 	let cardOpenDelay = 0.15, cardCloseDelay = 0.22, cardSwapDelay = 0.35
 	@Published var cardOpen: String?                      // the id of the row whose card is open
 	@Published var offers: [String: [String]] = [:]       // each project's layout switch, as the page's card holds it, read when a row is first drawn or hovered
+	var pinned: Set<String> = []                           // --drive: a project whose switch a case set, which the page's card does not overwrite
 	var cardShow: DispatchWorkItem?, cardHide: DispatchWorkItem?
+	var lastOpenAfter: Double?, lastCloseAfter: Double?       // how long the last card waited to open and to close, as the timers ran (--drive)
+	var closing: Bool { cardHide != nil && cardOpen != nil }
 	var cardOpened = 0                                    // how often a card opened, for --drive
 
 	func rowHover(_ id: String, _ on: Bool) { on ? enter(id) : leave() }
 
 	func enter(_ id: String) {
 		cardShow?.cancel(); cardHide?.cancel()
-		if cardOpen == id { return }
-		let work = DispatchWorkItem { [weak self] in self?.openCard(id) }
+		if cardOpen == id || hushed == id { return }
+		let entered = Date()
+		let work = DispatchWorkItem { [weak self] in self?.lastOpenAfter = Date().timeIntervalSince(entered); self?.cardShow = nil; self?.openCard(id) }
 		cardShow = work
 		DispatchQueue.main.asyncAfter(deadline: .now() + (cardOpen == nil ? cardOpenDelay : cardSwapDelay), execute: work)
 	}
 
 	func leave() {
+		hushed = nil
 		cardShow?.cancel(); cardHide?.cancel()
-		let work = DispatchWorkItem { [weak self] in self?.closeCard() }
+		let left = Date()
+		let work = DispatchWorkItem { [weak self] in self?.lastCloseAfter = Date().timeIntervalSince(left); self?.cardHide = nil; self?.closeCard() }
 		cardHide = work
 		DispatchQueue.main.asyncAfter(deadline: .now() + cardCloseDelay, execute: work)
 	}
 
-	func cardHover(_ on: Bool) { if on { cardShow?.cancel(); cardHide?.cancel() } else { leave() } }
-	func focused(_ id: String) { cardShow?.cancel(); cardHide?.cancel(); openCard(id) }
+	func cardHover(_ on: Bool) { if on { cardShow?.cancel(); cardHide?.cancel(); cardHide = nil } else { leave() } }
+	func focused(_ id: String) { cardShow?.cancel(); cardHide?.cancel(); lastOpenAfter = 0; openCard(id) }
+
+	func escape() { if let id = cardOpen { hushed = id; closeCard() } }
 
 	func openCard(_ id: String) {
 		cardShow?.cancel(); cardHide?.cancel()
-		guard cardOpen != id else { return }
+		guard cardOpen != id, !typing || driving else { return }
 		cardOpen = id
 		cardOpened += 1
 	}
+
+	// A card whose row has gone from the document is closed with it.
+	func dropGoneCard() { if cardOpen != nil && openInfo() == nil { closeCard() } }
+
+	// The Find box, or any field, has the keys: a card that opens then would take them from the person typing.
+	var typing: Bool { NSApp.keyWindow?.firstResponder is NSText }
+	var hushed: String?                                   // a card Escape closed stays shut until the pointer has left its row
 
 	func closeCard() { cardShow?.cancel(); cardHide?.cancel(); if cardOpen != nil { cardOpen = nil } }
 	func closed(_ id: String) { if cardOpen == id { cardOpen = nil } }
@@ -295,7 +320,11 @@ final class ThreadsModel: ObservableObject {
 	// The layout switch each project's card offers is the page's (GarrickManageRead): asked once for a project, kept until the page changes it.
 	func loadOffers(_ zone: String, _ project: String) {
 		let key = zone + "\u{1}" + project
-		dialogCenter.offers(zone: zone, project: project) { [weak self] list in if self?.offers[key] != list { self?.offers[key] = list } }
+		if pinned.contains(key) { return }
+		dialogCenter.offers(zone: zone, project: project) { [weak self] list in
+			if self?.pinned.contains(key) == true { return }
+			if self?.offers[key] != list { self?.offers[key] = list }
+		}
 	}
 	func offered(_ zone: String, _ project: String) -> [String] { offers[zone + "\u{1}" + project] ?? [] }
 
@@ -322,6 +351,7 @@ final class ThreadsModel: ObservableObject {
 		c.parked = parked(r)
 		c.held = r.held
 		c.park = park(r)
+		if r.own { c.layout = dialogLayoutChip(offered(r.zone, r.project)) }          // a project that is its own one thread says what it is, as a project does
 		var line: [String] = []
 		if r.held { line.append("Parked with its project") } else if let d = r.days { line.append("Touched " + ago(d)) }
 		if !c.parked && !r.held {
@@ -333,6 +363,12 @@ final class ThreadsModel: ObservableObject {
 		c.ways = ways?(request(r)) ?? []
 		c.items = moreItems(r)
 		return c
+	}
+
+	// "3 threads", then how many are late and how many have no resume block, as the page's project row says them (parked: neither).
+	func threadsSaid(_ u: ThreadUnit, held: Bool) -> String {
+		let n = u.rows.count
+		return "\(n) thread\(n == 1 ? "" : "s")" + (!held && u.late > 0 ? " \u{00B7} \(u.late) late" : "") + (!held && u.bare > 0 ? " \u{00B7} \(u.bare) without a resume block" : "")
 	}
 
 	func cardId(_ u: ThreadUnit, held: Bool) -> String { "project\u{1}" + u.id + (held ? "\u{1}parked" : "") }
@@ -508,19 +544,27 @@ struct ThreadCardView: View {
 	}
 }
 
-// A row opens its card on hover (150 ms) and on the keyboard's focus; the card is a popover under the row.
+// A row opens its card on hover (150 ms), and from the keyboard on Space or Return; Escape closes it and it stays shut until the pointer has left. A mouse
+// press in the row closes it first, so the press reaches the control under it. It never opens while a field has the keys.
 struct ThreadCardOpens: ViewModifier {
 	@ObservedObject var m: ThreadsModel
 	var id: String
 	var info: () -> ThreadCardInfo
 	var prepare: () -> Void = {}
-	@FocusState private var focused: Bool
 	func body(content: Content) -> some View {
-		content
-			.focusable().focused($focused)
-			.onChange(of: focused) { _, now in if now { prepare(); m.focused(id) } }
+		let base = content
 			.onHover { on in if on { prepare() }; m.rowHover(id, on) }
-			.popover(isPresented: Binding(get: { m.cardOpen == id }, set: { if !$0 { m.closed(id) } }), arrowEdge: .bottom) { ThreadCardView(m: m, info: info()) }
+			.simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in if m.cardOpen != nil { m.closeCard() } })
+			.popover(isPresented: Binding(get: { m.cardOpen == id }, set: { if !$0 { m.closed(id) } }), arrowEdge: .bottom) {
+				ThreadCardView(m: m, info: info())
+			}
+		if #available(macOS 14, *) {
+			base.focusable(interactions: .activate)
+				.onKeyPress(keys: [.space, .return]) { _ in prepare(); m.focused(id); return .handled }
+				.onKeyPress(.escape) { if m.cardOpen == nil { return .ignored }; m.escape(); return .handled }
+		} else {
+			base
+		}
 	}
 }
 
@@ -574,7 +618,7 @@ struct ThreadUnitView: View {
 						Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
 						Circle().fill(unit.session == "working" ? Color.blue : unit.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
 						Text(unit.project).fontWeight(.semibold)
-						Text("\(unit.rows.count) thread\(unit.rows.count == 1 ? "" : "s")").font(.caption).foregroundColor(.secondary)
+						Text(m.threadsSaid(unit, held: held)).font(.caption).foregroundColor(.secondary)
 					}.contentShape(Rectangle())
 				}
 				.buttonStyle(.plain)

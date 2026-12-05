@@ -60,7 +60,9 @@ class TheHoverCardAndThePark(unittest.TestCase):
 
     def test_a_row_opens_its_card_on_hover_and_on_focus(self):
         self.assertIn(".onHover { on in if on { prepare() }; m.rowHover(id, on) }", THREADS)
-        self.assertIn(".onChange(of: focused)", THREADS)
+        self.assertIn(".onKeyPress(keys: [.space, .return])", THREADS)          # the keyboard opens it on a key press, never on focus
+        self.assertNotIn(".focusable()", THREADS)
+        self.assertIn(".onKeyPress(.escape)", THREADS)
 
     def test_the_card_keeps_the_pages_order(self):
         card = THREADS[THREADS.index("struct ThreadCardView"):THREADS.index("// A row opens its card")]
@@ -70,6 +72,9 @@ class TheHoverCardAndThePark(unittest.TestCase):
     def test_no_row_draws_a_park_button_and_park_leads_more(self):
         self.assertNotRegex(THREADS, r'Button\([^)]*"(Park|Wake)"')
         self.assertRegex(DIALOGS, r'if let park \{ out\.append\(DialogItem\(id: "park"')
+
+    def test_a_folded_project_says_what_is_late_in_it(self):
+        self.assertIn("without a resume block", THREADS)
 
     def test_the_resume_menu_draws_the_apps_icon(self):
         self.assertIn("NSWorkspace.shared.icon(forFile: path)", WORK)

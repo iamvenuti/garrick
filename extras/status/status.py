@@ -7332,8 +7332,13 @@ var op=(G.op||{})[z];      /* Meetings opens on its people, though its entities 
 G.nodes.forEach(function(n){if(n.z!==z)return;all[n.k]=1;if(n.c&&(!op||op.indexOf(n.k)>=0))hub[n.k]=1;if(n.k<G.known)model[n.k]=1});
 if(s)try{JSON.parse(s).forEach(function(x){var i=G.keys.indexOf(x);if(i>=0)o[i]=1});return o}catch(e){}
 var pick=m==='all'?all:m==='core'?hub:((G.modes&&G.modes[z])||G.mode)==='all'?model:hub;for(k in pick)return pick;for(k in model)return model;return all}
+/* Whether the parked notes are drawn is a choice for each place, kept like the kinds shown: the legend's Parked button (E3). A page that kept the one choice of the
+   old button reads it as the place's own until the place has one. */
+function parkedMap(){try{var m=JSON.parse(st.get('garrick-graph-parked-for')||'{}');return m&&typeof m==='object'?m:{}}catch(e){return{}}}
+function parkedFor(z){var m=parkedMap();return m[z]===undefined?st.get('garrick-graph-parked')==='1':m[z]===1}
+function setParked(on){var m=parkedMap();m[zsel]=on?1:0;st.set('garrick-graph-parked-for',JSON.stringify(m))}
 function keep(){st.set('garrick-graph-kinds-'+zsel,JSON.stringify(Object.keys(ks).map(function(k){return G.keys[k]})))}
-var ks=kindsFor(zsel),spin=!reduce&&st.get('garrick-graph-spin')!=='0',parked=st.get('garrick-graph-parked')==='1',q='',mt={},hits=[],hi=-1,more={};
+var ks=kindsFor(zsel),spin=!reduce&&st.get('garrick-graph-spin')!=='0',parked=parkedFor(zsel),q='',mt={},hits=[],hi=-1,more={};
 /* Settings › Explore no longer offers Obsidian's graph colours (#292): what a window saved for it is dropped, unread */
 try{localStorage.removeItem('garrick-graph-obsidian')}catch(e){}
 var N=G.nodes,seed=7;function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647}
@@ -7537,11 +7542,11 @@ function glide(tx,ty){var sx=px,sy=py,t0=performance.now();glides++;wake();(func
 pop.addEventListener('click',function(e){if(e.target.closest('.x'))return close();
 /* a linked note not drawn is shown: its place, as following shows one, and its kind (#250) */
 var b=e.target.closest('button[data-i]');if(b){var m=N[+b.dataset.i];if(!visible(m)){if(m.z!==zsel){if(!cardZone(m.z))held=true;show(m.z)}if(!ks[m.k]){ks[m.k]=1;keep()}
-if(m.s&&!parked){parked=true;st.set('garrick-graph-parked','1');parkBtn()}rebuild();alpha=Math.max(alpha,.3)}select(m,true)}});
+if(m.s&&!parked){parked=true;setParked(true);parkBtn()}rebuild();alpha=Math.max(alpha,.3)}select(m,true)}});
 /* Escape closes the card, unless a preview is open over it: that Escape is the preview's (NOTE_JS) */
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sel&&!(window.GarrickNote&&GarrickNote.shown()))close()});
 function redo(){if(sel&&!visible(sel))close();rebuild();alpha=Math.max(alpha,.5);auto=true;wake()}
-function show(z){zsel=z;if(window.GarrickWaitingZone)GarrickWaitingZone(z);ks=kindsFor(z);if(fq)fq.value='';q='';hi=-1;redo()}
+function show(z){zsel=z;if(window.GarrickWaitingZone)GarrickWaitingZone(z);ks=kindsFor(z);parked=parkedFor(z);if(typeof parkBtn==='function')parkBtn();if(fq)fq.value='';q='';hi=-1;redo()}
 /* a pick is stored, leads the card (#72) and is what a reload opens on */
 var zsl=document.querySelector('.gzsel');if(zsl)zsl.onchange=function(){var z=zsl.value;st.set('garrick-graph-place',z);leadZone(z);if(!cardZone(z))held=true;show(z);
 if(window.GarrickExploreView&&hostX)hostX.postMessage({shared:{place:z}})};
@@ -7563,8 +7568,10 @@ if(fm)fm.onclick=function(){Object.keys(more).forEach(function(k){ks[k]=1});keep
 var sp=document.getElementById('gspin');function spinBtn(){sp.textContent=spin?'Pause rotation':'Rotate';sp.disabled=reduce;if(reduce)sp.title='Reduced motion is on'}
 sp.onclick=function(){spin=!spin;st.set('garrick-graph-spin',spin?'1':'0');spinBtn();wake()};spinBtn();
 document.getElementById('gfit').onclick=function(){auto=true;theta=phase=0;wake()};
-var pk=document.getElementById('gpark');function parkBtn(){pk.textContent=parked?'Hide parked':'Show parked';pk.classList.toggle('on',parked)}
-pk.hidden=!N.some(function(n){return n.s});pk.onclick=function(){parked=!parked;st.set('garrick-graph-parked',parked?'1':'0');parkBtn();if(sel&&!visible(sel))close();rebuild();alpha=Math.max(alpha,.5);auto=true;wake()};parkBtn();
+var pk=document.getElementById('gparked');
+function parkBtn(){if(!pk)return;pk.setAttribute('aria-pressed',parked?'true':'false');
+pk.setAttribute('aria-label','Parked notes, '+(parked?'shown. Press to hide them and their links.':'hidden. Press to show them and their links.'))}
+if(pk)pk.onclick=function(){parked=!parked;setParked(parked);parkBtn();if(sel&&!visible(sel))close();rebuild();alpha=Math.max(alpha,.5);auto=true;wake()};parkBtn();
 /* Every note starts near its place's spot, as if everything were drawn, so a
    note that a wider view brings in arrives from where it belongs. */
 size();var A0=spots(N,G.edges);N.forEach(function(n){var a=A0[n.z]||[0,0],t=rnd()*6.2832,d=Math.sqrt(rnd())*room(8);
@@ -9023,7 +9030,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
         legend = "".join('<button type="button" data-k="%d" aria-pressed="true"><i style="background:%s"></i>%s</button>'
                          % (i, GR["colors"][i], E(plural(GR["keys"][i]))) for i, _ in GR["kinds"])
         legend = ('<div class="legend glegend">%s<span><i class="ring" style="border-color:var(--critical)"></i>Next action late'
-                  '</span><span><i style="opacity:.3;background:var(--muted)"></i>Parked</span></div>' % legend)
+                  '</span><button type="button" id="gparked" aria-pressed="false" aria-label="Parked notes, hidden. Press to show them and their links."><i style="background:var(--muted)"></i>Parked</button></div>' % legend)
         data = script_json(GR)
         places = list(dict.fromkeys(n["z"] for n in GR["nodes"]))
         places = sorted(places, key=lambda z: (z != "Work", z not in T, places.index(z)))      # Work, the other zones, then the wikis
@@ -9039,7 +9046,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
             return ('<div class="gwrap"><canvas id="gcv" role="img" aria-label="Graph of the notes in a zone or wiki, and the links between them"></canvas>'
                     '<div class="gbar"><span class="gzw">' + marks + '<select class="gzsel" aria-label="Place">' + switch + '</select></span>'
                     '<input type="search" class="gfind" id="gfind" placeholder="Find a note" aria-label="Find a note on the graph" autocomplete="off" spellcheck="false">'
-                    '<button id="gfmore" type="button" hidden></button><button id="gpark" type="button"></button></div>'
+                    '<button id="gfmore" type="button" hidden></button></div>'
                     '<div class="gbar gcorner"><button id="gspin"></button><button id="gfit">Fit</button></div>'
                     '<div class="gpop" id="gpop" hidden></div></div>%s<p class="hint gsum" id="gsum">%s, %s · %s · names only</p>'
                     '<script type="application/json" id="graph-data">%s</script>' % (legend, counted(len(GR["nodes"]), "note"), counted(len(GR["edges"]), "link"),

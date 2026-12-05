@@ -229,6 +229,9 @@ for _key in ("extras/status/app/AppExplore.swift", "extras/status/app/AppOvervie
 # overview-0910 (E2): which pages join two hubs of the graph.
 for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_joins"]
+# overview-0910 (E3): the legend's Parked square.
+for _key in ("extras/status/status.py", "tests/test_graph_parked.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_parked"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]

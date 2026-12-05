@@ -233,6 +233,9 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppHead.swift
 # overview-0910 (E2): which pages join two hubs of the graph.
 for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_joins"]
+# overview-0910 (E4): a zone's graph is readable.
+for _key in ("extras/status/status.py", "template/System/tools/view.py", "tests/test_graph_readable.py", "tests/test_status_graph_flat.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_readable"]
 # overview-0910 (E3): the legend's Parked square.
 for _key in ("extras/status/status.py", "tests/test_graph_parked.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_parked"]

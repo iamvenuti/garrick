@@ -665,7 +665,7 @@ class TestVaultGraph(StatusCase):
         kit, birch = data["nodes"].index(by["Kit Avery"]), data["nodes"].index(by["Birch & Co"])
         self.assertEqual((1, 1), (by["Kit Avery"]["c"], by["Birch & Co"]["c"]))       # both hubs of Meetings
         self.assertIn([min(kit, birch), max(kit, birch)], [list(e) for e in data["edges"]])
-        self.assertIn("V.every(function(n){return n.c})?G.edges.concat(G.ce||[]):G.edges", status.GRAPH_JS)
+        self.assertIn("hubs?G.edges.concat(G.ce||[]):G.edges", status.GRAPH_JS)
 
     def test_any_note_in_a_project_opens_where_its_card_would(self):
         write(self.root / "Zones" / "Work" / "Acme Review" / "Threads" / "Pricing" / "Call notes.md", "# Call notes\n")

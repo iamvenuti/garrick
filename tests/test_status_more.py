@@ -1201,9 +1201,10 @@ class TestSharedLauncherSettings(StatusCase):
         # Memory or which assistant a cmux tab starts (#279) makes a request; none makes none. The launchers lead
         # it, the zones, the graph's colours and the notifications ride on it, and the desk's choice goes as
         # desk-agent, read from its select. Each change flag is cleared once its part is in the request.
-        self.assertIn("if(!(lpChanged||zChanged||gChanged||daChanged||n||m||rl||uc))return null;\nvar q=lpChanged?GarrickPrefs.request():{verb:'settings'};"
+        self.assertIn("if(!(lpChanged||zChanged||gChanged||daChanged||gpChanged||n||m||rl||uc))return null;\nvar q=lpChanged?GarrickPrefs.request():{verb:'settings'};"
                       "if(zChanged)q.zones=zreq();if(gChanged)q.graph=greq();if(n)q.notifications=N.request();\n"
-                      "if(daChanged){q['desk-agent']=document.getElementById('desk-agent').value;daChanged=false}", status.JS)
+                      "if(daChanged){q['desk-agent']=document.getElementById('desk-agent').value;daChanged=false}\n"
+                      "if(gpChanged){q['graph-place']=document.getElementById('graph-place').value;gpChanged=false}", status.JS)
         self.assertIn("lpChanged=zChanged=gChanged=false;if(n)N.saved();return q}", status.JS)
         self.assertIn("daSel.onchange=function(){daChanged=true;", status.JS)            # set by the select alone
 
@@ -2844,7 +2845,7 @@ class TestSettingsFromTheMenu(unittest.TestCase):
         self.assertLess(show.index("showWindow()"), show.index("openSettings(nil)"))           # the window first, as Open Garrick
         self.assertIn("if pageLoaded != nil && !web.isLoading { openSettings(nil) }", show)
         loaded = s[s.index("func webView(_ webView: WKWebView, didFinish"):]
-        self.assertIn("if -asked.timeIntervalSinceNow < 60 { openSettings(nil) }", loaded[:600])   # a page loading opens it when it has
+        self.assertIn("if -asked.timeIntervalSinceNow < 60 { openSettings(nil) }", loaded[:900])   # a page loading opens it when it has
         self.assertIn("window.StatusSettings && window.StatusSettings.open()", s)              # the same as ⌘,
 
 

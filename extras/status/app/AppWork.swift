@@ -328,9 +328,8 @@ final class NativeWork {
 	func tagScroll() {
 		DispatchQueue.main.async { [weak self] in
 			guard let pane = self?.pane else { return }
-			var found = false
 			func walk(_ v: NSView) {
-				if !found, let s = v as? NSScrollView { s.setAccessibilityIdentifier("overview-scroll"); found = true; return }
+				if let s = v as? NSScrollView { s.setAccessibilityIdentifier("overview-scroll") }     // every one, so a second is counted as a second
 				v.subviews.forEach(walk)
 			}
 			walk(pane)

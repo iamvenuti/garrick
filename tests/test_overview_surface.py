@@ -463,6 +463,36 @@ class G2TheNativeOverviewIsMeasured(unittest.TestCase):
         finally:
             CHECK.G1_SHOT["path"] = old
 
+    def test_only_an_app_that_does_not_know_the_overview_command_is_read_as_older(self):
+        self.assertTrue(CHECK.app_is_older({"id": 3, "error": "unknown command overview"}))
+        for said in ({"id": 3, "error": "no tab"}, {"id": 3, "places": {}, "visible": []}, {"id": 3, "error": None}, {}, None):
+            self.assertFalse(CHECK.app_is_older(said), said)
+
+    def test_this_releases_app_always_knows_the_overview_command(self):
+        # So no window of this release's app, whatever it draws, is read as an older app's: the command is compiled in and reached before the dialogs' own.
+        self.assertIn("AppDriveOverview.swift", app_source.names(APP))
+        self.assertIn("if driveOverview(op, command, id) { return true }", app_source.read(APP, only="AppDialogs.swift"))
+        self.assertIn('guard op == "overview" ||', app_source.read(APP, only="AppDriveOverview.swift"))
+
+    def test_the_case_holds_every_app_but_an_older_one_to_the_native_overview_and_the_graph_states(self):
+        src = inspect.getsource(CHECK.case_the_overview_is_one_surface)
+        self.assertIn('older = app_is_older(d.ask("overview"))', src)
+        self.assertIn("require_native=not older", src)
+        self.assertIn("(None,) if older else G2_GRAPH", src)
+        self.assertNotIn("require_native=False", src)
+
+    def test_an_older_apps_window_is_read_for_0900s_three_faults_and_0901s_page_has_none(self):
+        # What 0.90.0's app showed on the 70-piece seed: the lists' own scroll area over the page, the web view 558 points under the tab row, and, once the
+        # page had loaded again, Waiting on you now twice. 0.90.1's page under the same reading has no fault.
+        box = node("NSHostingView", 36.0, 558.0, role="lists")
+        old = tree(node("HostingScrollView", 36.0, 558.0, depth=2, scroll=True), lists=box, web=node("WKWebView", 594.0, 306.0, role="web"))
+        twice = dict(measures(old)["showings"], **{"waiting-now": 2})
+        faults = CHECK.one_surface_faults(measures(old, showings=twice, native={"waiting-now": True}), require_native=False)
+        for reason in ("scroll area besides the web view", "558.0 points from the tab row's bottom", "the card waiting-now is shown 2 times"):
+            self.assertTrue(any(reason in f for f in faults), (reason, faults))
+        self.assertFalse(any("native Overview" in f for f in faults), faults)
+        self.assertEqual([], CHECK.one_surface_faults(measures(), require_native=False))
+
     def test_the_case_runs_both_sizes_by_default_and_takes_one_by_argument(self):
         src = inspect.getsource(CHECK.case_the_overview_is_one_surface)
         self.assertIn("G2_SIZES", src)

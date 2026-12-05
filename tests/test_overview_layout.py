@@ -10,6 +10,7 @@ Here: that the app reads the page's `garrick-status-layout` once and never write
 """
 
 import importlib.util
+import inspect
 import sys
 import unittest
 from pathlib import Path
@@ -61,6 +62,12 @@ class TheLayoutIsTheAppsAndTheFirstReadIsTheLast(unittest.TestCase):
                      "the layout the page kept is read once, and a layout that cannot be read gives the default order",
                      "a layout made by the last release survives the update"):
             self.assertIn(want, names)
+
+    def test_a_case_that_puts_a_layout_in_the_pages_storage_leaves_none(self):
+        # Every launch of the scratch app shares the page's storage: a layout left there hides a card in the next case's window and stops the next --check.
+        for case in (CHECK.case_the_layout_the_page_kept_is_read_once, CHECK.case_a_layout_made_by_the_last_release_survives_the_update):
+            last = inspect.getsource(case).rsplit("finally:", 1)[-1]
+            self.assertIn("localStorage.removeItem('garrick-status-layout')", last, case.__name__)
 
 
 if __name__ == "__main__":

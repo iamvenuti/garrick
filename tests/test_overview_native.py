@@ -10,7 +10,9 @@ that each card has its grip, Move to and Hide, and that the lists' switch of 0.9
     cd tests && python3 -m unittest test_overview_native
 """
 
+import ast
 import importlib.util
+import inspect
 import sys
 import unittest
 from pathlib import Path
@@ -45,6 +47,14 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
         self.assertNotIn("--worklists", WORK + TODO + BRIDGE)
         self.assertNotIn("toggle('appwork'", WORK)
         self.assertNotIn("--worklists", (ROOT / "tools" / "app_check.py").read_text(encoding="utf-8"))
+
+    def test_no_tool_starts_the_app_with_an_argument_the_drive_does_not_take(self):
+        takes = set(inspect.signature(CHECK.Drive.__init__).parameters)
+        for tool in sorted((ROOT / "tools").glob("*.py")):
+            for node in ast.walk(ast.parse(tool.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) == "Drive":
+                    for k in node.keywords:
+                        self.assertIn(k.arg, takes, "%s line %d" % (tool.name, node.lineno))
 
     def test_every_card_has_a_grip_a_move_to_and_a_hide(self):
         for ident in ("overview-grip-", "overview-move-", "overview-hide-", "overview-card-"):

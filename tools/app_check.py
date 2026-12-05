@@ -3935,5 +3935,11 @@ def main(argv=None) -> int:
     return 1 if failed else 0
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import app_check_work                      # the cases of the Overview's Your work and Threads rows (0.91.1), in a file of their own
+
+app_check_work.attach(globals())
+
+
 if __name__ == "__main__":
     sys.exit(main())

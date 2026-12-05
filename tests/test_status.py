@@ -282,7 +282,7 @@ class TestGraph(StatusCase):
         self.assertIn("></i>Threads</button>", legend)
         self.assertIn("></i>Other notes</button>", legend)
         self.assertIn("Next action late</span>", legend)                   # states, not kinds: no toggle
-        self.assertIn("Parked</span>", legend)
+        self.assertIn("Parked</button>", legend)
         self.assertNotIn("data-m=", html)                                   # the two view buttons are gone
         self.assertNotIn("gseg", html)
         js = status.GRAPH_JS
@@ -303,8 +303,9 @@ class TestGraph(StatusCase):
 
     def test_parked_toggle(self):
         html = self.page()
-        self.assertIn('id="gpark"', html)
-        self.assertIn("garrick-graph-parked", status.GRAPH_JS)
+        self.assertNotIn('id="gpark"', html)                           # Hide parked is gone (0.91.0, E3)
+        self.assertIn('<button type="button" id="gparked" aria-pressed="false" aria-label="Parked notes, hidden.', html)
+        self.assertIn("garrick-graph-parked-for", status.GRAPH_JS)
         self.assertIn("(parked||!n.s)", status.GRAPH_JS)              # hidden unless asked for
         self.assertIn("if(m.s&&!parked){parked=true", status.GRAPH_JS)  # following a link to one shows them
         # Reset view clears every garrick- key but the theme, the toggle among them.

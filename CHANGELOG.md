@@ -4,6 +4,12 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Fixed
+
+- The Mac app's Overview shows two columns from a window about 1184 points wide, not 2464, so *Left column* and *Right column* sit side by side on a laptop; *Move to…* says when the window is too narrow (#790).
+- The graph card shows one *Explore* title: inside the card the page draws the graph and its controls only, and the graph fills the card (#791).
+- In the graph card, scrolling over the details panel or its linked notes moves that part, and the Overview takes over at its end (#797).
+
 ## [0.91.0] - 2026-12-05
 
 ### Upgrading

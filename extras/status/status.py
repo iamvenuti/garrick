@@ -8476,6 +8476,17 @@ body.explore{margin:0;overflow:hidden}.exview{padding:14px 18px}
 .exview>details.card>summary{pointer-events:none;cursor:default}.exview>details.card>summary .chev{display:none}
 .exview .gwrap{height:calc(100vh - 150px);min-height:340px}
 .exview .gpop{max-height:calc(100% - 20px)}
+/* The card of the Overview (the app puts `excard` on <html> before the first paint): the graph and its controls only. The app's card has the title, the
+   frame and the margin already, so the page draws none, and the graph takes the card's whole height, the legend and the counts under it. */
+html.excard,html.excard body.explore{height:100%;background:transparent}
+html.excard .app{min-height:0;height:100%}
+html.excard .exview{padding:0;height:100%}
+html.excard .exview>details.card{border:0;border-radius:0;box-shadow:none;background:transparent;height:100%}
+html.excard .exview>details.card>summary{display:none}
+html.excard .exview>details.card>.body{padding:0;height:100vh;display:flex;flex-direction:column;gap:6px}
+html.excard .exview .gwrap{flex:1 1 0;height:auto;min-height:200px}
+html.excard .exview .gpop{max-height:calc(100vh - 140px)}
+html.excard .exview .glegend,html.excard .exview .gsum{flex:none;margin:0}
 """
 
 EXPLORE_JS = r"""
@@ -8504,6 +8515,17 @@ window.GarrickExploreBusy=function(){return!!(window.GarrickNote&&window.Garrick
 /* the app holds a newer page while a note is open: it is told when the note closes, to take it then */
 var wasBusy=false;setInterval(function(){var b=window.GarrickExploreBusy();if(wasBusy&&!b&&host)host.postMessage({explore:{idle:true}});wasBusy=b},700);
 adopt();if(host)host.postMessage({explore:{ready:true}});
+/* In the Overview's card a scroll over the graph moves the Overview; over a part that scrolls (the details panel and its linked notes) it moves that part. The
+   app cannot see inside the page, so the page says when the pointer is over such a part and whether it is at its top or its bottom (#797). */
+if(window.GarrickExploreCard)(function(){var lastScroll='',cur=null;
+function scrollPart(t){for(var e=t;e&&e.nodeType===1&&e!==document.body&&e!==root;e=e.parentNode){var o=getComputedStyle(e).overflowY;
+if((o==='auto'||o==='scroll')&&e.scrollHeight>e.clientHeight+1)return e}return null}
+function tellScroll(t){var p=t&&scrollPart(t);cur=p;var s=p?{over:true,top:p.scrollTop<=0,bottom:p.scrollTop+p.clientHeight>=p.scrollHeight-1}:{over:false},k=JSON.stringify(s);
+if(k===lastScroll)return;lastScroll=k;if(host)host.postMessage({explore:{scroll:s}})}
+document.addEventListener('mousemove',function(e){tellScroll(e.target)},true);
+document.addEventListener('mouseout',function(e){if(!e.relatedTarget)tellScroll(null)},true);
+document.addEventListener('scroll',function(e){if(e.target&&e.target===cur)tellScroll(cur)},true);
+window.GarrickScrollPart=scrollPart})();
 })();
 """
 

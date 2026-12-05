@@ -3530,6 +3530,128 @@ def case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview(d, fx,
         d.js("localStorage.removeItem('garrick-thought');0")
 
 
+# 0.91.1 (#790, #791, #797): the Overview's two columns on a laptop, one Explore title in the graph card, and the card's own scrolling.
+LAPTOP = (1512, 982)             # a 14-inch laptop's default, in points
+
+
+def card_boxes(d, *ids):
+    c = native_cards(d)
+    missing = [i for i in ids if i not in c]
+    assert not missing, "the cards %s are not drawn (%s)" % (missing, sorted(c))
+    return [c[i]["box"] for i in ids]
+
+
+def case_a_left_and_a_right_card_sit_side_by_side_on_a_laptop_and_stack_when_narrow(d, fx, base):
+    """#790: Left column and Right column show two columns from the width where each is at least 560 points, not from 2 x 1200. At 1512 x 982 two cards share a vertical band;
+    below the width they stack, and the app says so (the Move to menu names the narrow window)."""
+    set_graph_place(d, fx, "on")
+    try:
+        overview_ready(d)
+        d.wait(lambda: "graph" in d.ask("overview")["visible"], 60, "the graph card")
+        d.ask("overviewact", do="move", card="threads", to="left")
+        d.ask("overviewact", do="move", card="graph", to="right")
+        d.ask("size", width=LAPTOP[0], height=LAPTOP[1], dark=False)
+        time.sleep(SETTLE + 1)
+        t, g = card_boxes(d, "threads", "graph")                         # (top, bottom, left, right)
+        assert d.ask("overview")["narrow"] is False, "the app calls a laptop window narrow"
+        assert t[0] < g[1] and g[0] < t[1], "at %dx%d Threads (left) and the graph (right) do not share a vertical band: %s, %s" % (LAPTOP[0], LAPTOP[1], t, g)
+        assert t[3] <= g[2] + 1, "the two columns overlap across: %s, %s" % (t, g)
+        assert t[3] - t[2] >= 560 - 1 and g[3] - g[2] >= 560 - 1, "a column is under 560 points: %s, %s" % (t, g)
+        d.ask("size", width=1100, height=LAPTOP[1], dark=False)
+        time.sleep(SETTLE + 1)
+        t, g = card_boxes(d, "threads", "graph")
+        assert d.ask("overview")["narrow"] is True, "the app does not say the window is too narrow for columns"
+        assert t[1] <= g[0] + 1 or g[1] <= t[0] + 1, "in a narrow window the two cards do not stack: %s, %s" % (t, g)
+    finally:
+        d.ask("size", width=1200, height=800, dark=False)
+        d.ask("overviewact", do="reset")
+        set_graph_place(d, fx, None)
+
+
+PAGE_TITLES = ("(function(){var n=0;[].forEach.call(document.querySelectorAll('h1,h2,h3,h4,summary'),function(e){"
+               "if(e.getClientRects().length&&/^\\s*Explore\\s*$/.test(e.textContent))n++});return n})()")
+
+
+def case_the_graph_card_shows_one_explore_title_and_the_graph_fills_it(d, fx, base):
+    """#791: inside the Overview's graph card the page draws the graph and its controls, no title, margin or frame; the app's card has the one title."""
+    set_graph_place(d, fx, "on")
+    try:
+        overview_ready(d)
+        d.wait(lambda: "graph" in d.ask("overview")["visible"], 60, "the graph card")
+        d.wait(lambda: d.ask("cardjs", code="document.readyState").get("result") == "complete", 30, "the card's page")
+        assert card_js(d, "document.documentElement.classList.contains('excard')") is True, "the page is not told it is in a card"
+        assert card_js(d, PAGE_TITLES) == 0, "the card's page draws its own Explore title"
+        assert card_js(d, "getComputedStyle(document.querySelector('.exview')).paddingTop") == "0px", "the page keeps a margin in the card"
+        assert card_js(d, "getComputedStyle(document.querySelector('.exview>details.card')).borderTopWidth") == "0px", "the page keeps a frame in the card"
+        h = card_js(d, "document.querySelector('.gwrap').getBoundingClientRect().height")
+        total = card_js(d, "window.innerHeight")
+        assert h >= total - 90, "the graph is %s points of the card's %s: it does not fill it (%s)" % (h, total, card_js(d, "JSON.stringify([].map.call(document.querySelectorAll('.exview,.exview>details,.exview>details>.body,.gwrap,.glegend,.gsum'),function(e){var r=e.getBoundingClientRect();return [e.className||e.tagName,Math.round(r.top),Math.round(r.height),getComputedStyle(e).display]}))"))
+        # the card's own title is the Overview's: the card's box holds one
+        assert "graph" in native_cards(d)
+    finally:
+        set_graph_place(d, fx, None)
+
+
+SCROLL_PANEL = ("(function(){var p=document.getElementById('gpop');p.hidden=false;p.innerHTML='<h4>Many links</h4><div class=\"glinks\">'+"
+                "Array.apply(null,Array(90)).map(function(_,i){return '<button type=\"button\"><i></i><span>note '+i+'</span></button>'}).join('')+'</div>';"
+                "p.scrollTop=0;var r=p.getBoundingClientRect();return JSON.stringify({x:r.left+r.width/2,y:r.top+Math.min(r.height,200)/2,h:p.scrollHeight>p.clientHeight})})()")
+
+
+def hover_card(d, x, y, selector=None):
+    """The pointer moved over a point of the card's page: a mouse move on the element there, as the page hears it."""
+    card_js(d, "(function(){var e=document.elementFromPoint(%s,%s);e.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:%s,clientY:%s}));return 0})()" % (x, y, x, y))
+
+
+def case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_overview(d, fx, base):
+    """#797: over a part of the card's page that scrolls, the wheel moves that part; over the graph it moves the Overview; at the part's end it goes on to the Overview."""
+    set_graph_place(d, fx, "on")
+    try:
+        overview_ready(d)
+        d.wait(lambda: "graph" in d.ask("overview")["visible"], 60, "the graph card")
+        d.ask("overviewact", do="move", card="graph", to="top", before="waiting-now")
+        d.ask("size", width=1200, height=700, dark=False)
+        d.wait(lambda: d.ask("cardjs", code="document.readyState").get("result") == "complete", 30, "the card's page")
+        time.sleep(SETTLE + 1)
+        panel = json.loads(card_js(d, SCROLL_PANEL))
+        assert panel["h"], "the panel the case fills does not scroll (%s)" % card_js(d, "(function(){var p=document.getElementById('gpop'),c=getComputedStyle(p);return JSON.stringify([p.hidden,c.display,c.overflowY,c.maxHeight,p.scrollHeight,p.clientHeight,p.getBoundingClientRect().height,p.children.length])})()")
+        gbox = json.loads(card_js(d, "(function(){var r=document.getElementById('gcv').getBoundingClientRect();return JSON.stringify({x:r.left+60,y:r.top+r.height/2})})()"))
+        # over the graph: the Overview moves, the panel does not
+        hover_card(d, gbox["x"], gbox["y"])
+        d.wait(lambda: d.ask("cardwheel", dy=0)["over"] is False, 10, "the app to hear that the pointer is over the graph")
+        before = card_js(d, "document.getElementById('gpop').scrollTop")
+        r = d.ask("cardwheel", dy=-240, x=gbox["x"], y=gbox["y"])
+        assert r["made"] and r["range"] > 50, "the Overview has nothing to scroll, so the case would prove nothing: %s" % r
+        assert r["sent"] and r["sent"][-1] is False, "a scroll over the graph went to the page: %s" % r
+        assert r["after"] > r["before"], "a scroll over the graph did not move the Overview: %s" % r
+        assert card_js(d, "document.getElementById('gpop').scrollTop") == before, "a scroll over the graph moved the panel"
+        # over the panel: the scroll goes to the page, not to the Overview. (A wheel event made by the case has no window, so WebKit itself does not scroll the
+        # panel for it: the panel's own scroll is the page's, and the case holds where the app sends the event and what the page reports.)
+        d.ask("cardwheel", dy=500, x=gbox["x"], y=gbox["y"])                      # the Overview back to the top
+        card_js(d, "document.getElementById('gpop').scrollTop=0")
+        hover_card(d, panel["x"], panel["y"])
+        d.wait(lambda: d.ask("cardwheel", dy=0)["over"] is True and d.ask("cardwheel", dy=0)["atTop"] is True, 10, "the app to hear that the pointer is over the panel, at its top")
+        r = d.ask("cardwheel", dy=-240, x=panel["x"], y=panel["y"])
+        assert r["sent"][-1] is True, "a scroll over the panel did not go to the page: %s" % r
+        assert r["after"] == r["before"], "a scroll over the panel moved the Overview: %s" % r
+        r = d.ask("cardwheel", dy=240, x=panel["x"], y=panel["y"])              # up, at the panel's top: nothing left to scroll there
+        assert r["sent"][-1] is False, "a scroll up at the panel's top did not go on to the Overview: %s" % r
+        # the panel moves under the page's own scroll (what a wheel does to it), and the page tells the app it is at its end
+        card_js(d, "(function(){var p=document.getElementById('gpop');p.scrollTop=p.scrollHeight;return 0})()")
+        d.wait(lambda: d.ask("cardwheel", dy=0)["atBottom"] is True, 10, "the app to hear that the panel is at its end")
+        assert d.ask("cardwheel", dy=0)["atTop"] is False
+        r = d.ask("cardwheel", dy=240, x=panel["x"], y=panel["y"])              # up from the end: the panel's
+        assert r["sent"][-1] is True, "a scroll up from the panel's end did not go to the page: %s" % r
+        r = d.ask("cardwheel", dy=-240, x=panel["x"], y=panel["y"])             # down at the end: the Overview's
+        assert r["sent"][-1] is False, "at the panel's end the scroll did not go on to the Overview: %s" % r
+        assert r["after"] > r["before"], "at the panel's end the Overview did not move: %s" % r
+    finally:
+        d.ask("size", width=1200, height=800, dark=False)
+        d.ask("overviewact", do="reset")
+        set_graph_place(d, fx, None)
+
+
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -3618,7 +3740,10 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the page's own Park and Wake buttons are still the app's", case_the_pages_own_park_and_wake_buttons_are_still_the_apps),
          ("a thought left in the page shows once at the top of the Overview", case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview),
          ("the graph card is Explore's own view with its grip, Move to and Hide", case_the_graph_card_is_explores_own_view_with_its_grip_move_and_hide),
-         ("the graph switch takes the card off and is kept", case_the_graph_switch_takes_the_card_off_and_is_kept)]
+         ("the graph switch takes the card off and is kept", case_the_graph_switch_takes_the_card_off_and_is_kept),
+         ("a left and a right card sit side by side on a laptop and stack when narrow", case_a_left_and_a_right_card_sit_side_by_side_on_a_laptop_and_stack_when_narrow),
+         ("the graph card shows one Explore title and the graph fills it", case_the_graph_card_shows_one_explore_title_and_the_graph_fills_it),
+         ("a scroll over the details panel moves it and over the graph moves the Overview", case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_overview)]
 
 
 def notes_of(fx: Fixture):

@@ -16,6 +16,7 @@ let overviewPlaceWords = ["top": "Top of the Overview", "left": "Left column", "
 let overviewCardIds = ["start", "waiting-now", "your-work", "threads", "graph"]
 let overviewTitles = ["start": "Start here", "waiting-now": "Waiting on you now", "your-work": "Your work", "threads": "Threads", "graph": "Explore"]
 let overviewColumn: CGFloat = 1200          // N3: a column of cards is no wider than this
+let overviewColumnLeast: CGFloat = 560      // and no narrower than this when there are two: a card's row (name, chips, buttons) and a graph stay readable. A 14-inch laptop (1512 points) fits two
 let overviewGap: CGFloat = 16
 let overviewPad: CGFloat = 24
 
@@ -93,6 +94,7 @@ final class OverviewModel: ObservableObject {
 	@Published var scrollTarget: String?            // the card the view scrolls to (the head's graph button, when the graph is a card)
 	@Published var graphOn = false                  // the graph card is on the Overview (the setting "graph-place" says "overview" and Explore has a page)
 	var graphView: NSView?                          // Explore's web view, the card's content
+	@Published var narrow = false                   // the window is too narrow for two columns: Left and Right column stack (the Move to menu says so)
 	@Published var thought: String?                 // a note typed into the page's old A thought card, still kept in its storage (shown once, at the top)
 	var thoughtDone: [String] = []                  // --drive: "copy" or "close", as pressed
 	var onThought: (String) -> Void = { _ in }      // "copy" or "close": the app copies it if asked, and takes the note from the page's storage
@@ -208,10 +210,16 @@ struct OverviewCardView<Body: View>: View {
 			.help("Drag to move").accessibilityLabel("Drag " + title + " to move it").accessibilityIdentifier("overview-grip-" + id).reportFrame("overview-grip-" + id)
 	}
 
+	// Left and Right column only sit side by side from a wider window: the menu says so while the window is narrow.
+	func moveWords(_ p: String) -> String {
+		let w = overviewPlaceWords[p] ?? p
+		return o.narrow && (p == "left" || p == "right") ? w + " (side by side in a wider window)" : w
+	}
+
 	var moveMenu: some View {
 		Menu {
 			ForEach(overviewPlaces, id: \.self) { p in
-				Button(overviewPlaceWords[p] ?? p) { o.move(id, to: p) }
+				Button(moveWords(p)) { o.move(id, to: p) }
 			}
 		} label: { Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").frame(width: 22, height: 20) }
 		.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Move to…")
@@ -284,7 +292,8 @@ struct OverviewView: View {
 
 	var body: some View {
 		GeometryReader { g in
-			let columns = cards("left").isEmpty || cards("right").isEmpty ? false : g.size.width - 2 * overviewPad >= 2 * overviewColumn + overviewGap
+			let fits = g.size.width - 2 * overviewPad >= 2 * overviewColumnLeast + overviewGap
+			let columns = cards("left").isEmpty || cards("right").isEmpty ? false : fits
 			let span = min(g.size.width - 2 * overviewPad, columns ? 2 * overviewColumn + overviewGap : overviewColumn)
 			ScrollViewReader { proxy in
 			ScrollView {
@@ -305,6 +314,8 @@ struct OverviewView: View {
 			}
 			.onReceive(o.$scrollTarget.compactMap { $0 }) { id in withAnimation { proxy.scrollTo(id, anchor: .top) }; o.scrollTarget = nil }
 			}
+			.onAppear { o.narrow = !fits }
+			.onChange(of: fits) { o.narrow = !$0 }
 		}
 		.coordinateSpace(name: "overview")
 		.onPreferenceChange(OverviewFrames.self) { o.frames = $0 }

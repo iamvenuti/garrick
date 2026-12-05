@@ -109,5 +109,36 @@ class TestNamesAreReadableAt1400By900(StatusCase):
             self.assertTrue(abs(((y0 + y1) / 2) - own["y"]) < 3.0, ("a name beside its dot, not above or below", label, own))
 
 
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class TestHubJoinsAreNotFaint(StatusCase):
+    """A hub join (ce) carries its number of pages as its third value; only a faint line (fe) is marked, with a value no weight takes."""
+
+    def test_a_meetings_hubs_view_keeps_its_link_count_and_draws_joins_at_the_normal_alpha(self):
+        m = self.root / "Wikis" / "Meetings" / "wiki"
+        for e in ("acme-corp", "birch-co"):
+            write(m / "entities" / (e + ".md"), "---\ntitle: %s\ntype: entity\n---\n# %s\n" % (e, e))
+        write(m / "sources" / "260401-call.md", "---\ntitle: Call\ntype: meeting\n---\n\n[[acme-corp]] [[birch-co]]\n")
+        data = graph_data(self.page())
+        self.assertTrue(data["ce"], "the seed joins two entities")
+        script = """({gg, els, run}) => { run(5); const s = els.gsum.textContent; return {sum: s, on: gg.cam.notes().map(n => n.i), hubs: gg.cam.notes().every(n => n.c)}; }"""
+        done = subprocess.run(["node", "-e", HARNESS, json.dumps([status.GRAPH_JS, dict(data), {"script": script, "size": [1400, 900], "store": {"garrick-graph-place": "Meetings", "garrick-graph-kinds-Meetings": json.dumps(["entity"])}}])],
+                              capture_output=True, text=True, timeout=300)
+        self.assertEqual(0, done.returncode, done.stderr)
+        got = json.loads(done.stdout)
+        on = set(got["on"])
+        both = lambda e: e[0] in on and e[1] in on                                                    # noqa: E731
+        self.assertTrue(got["hubs"], "the place opens on its hubs, where the joins are drawn")
+        expected = len([e for e in data["edges"] if both(e)]) + len([e for e in data["ce"] if both(e)])
+        self.assertTrue(any(both(e) for e in data["ce"]), "the seed's join is on the graph")
+        self.assertIn(", %d link" % expected, got["sum"])                    # the joins are counted: a faint mark would take them all out
+        self.assertIn("'f'", status.GRAPH_JS)
+        self.assertIn("e[2]==='f'?.2:", status.GRAPH_JS)
+        self.assertNotIn("e[2]?.2:", status.GRAPH_JS)
+        self.assertNotIn("if(e[2])return;", status.GRAPH_JS)
+        self.assertIn("return e[2]==='f'}).length", status.GRAPH_JS)
+        for weight in (1, 2, 7):
+            self.assertNotEqual("f", weight)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7402,14 +7402,14 @@ function visible(n){return!!ks[n.k]&&(parked||!n.s)&&n.z===zsel}
 /* With only hubs drawn, two are joined where one page links both (ce, from graph()); with any other kind drawn, the
    lines are the notes' own links (#250) */
 function rebuild(){V=N.filter(visible);var on={};V.forEach(function(n){on[n.i]=1});var hubs=V.every(function(n){return n.c});E=(hubs?G.edges.concat(G.ce||[]):G.edges).filter(function(e){return on[e[0]]&&on[e[1]]});
-/* a note no link joins has one faint line to its thread or project (fe, from graph()): it shapes the layout and is drawn faint, and is no link */
-if(!hubs)(G.fe||[]).forEach(function(e){if(on[e[0]]&&on[e[1]])E.push([e[0],e[1],1])});
-N.forEach(function(n){n.deg=0});E.forEach(function(e){if(e[2])return;N[e[0]].deg++;N[e[1]].deg++});anchors();
+/* a note no link joins has one faint line to its thread or project (fe, from graph()): it shapes the layout and is drawn faint, and is no link. It is marked 'f', a value no weight takes: a hub join (ce) carries its number of pages as its third value */
+if(!hubs)(G.fe||[]).forEach(function(e){if(on[e[0]]&&on[e[1]])E.push([e[0],e[1],'f'])});
+N.forEach(function(n){n.deg=0});E.forEach(function(e){if(e[2]==='f')return;N[e[0]].deg++;N[e[1]].deg++});anchors();
 /* the legend offers every kind the place has, pressed when shown */
 var have={};N.forEach(function(n){if(n.z===zsel&&(parked||!n.s))have[n.k]=1});
 document.querySelectorAll('.glegend [data-k]').forEach(function(s){var k=+s.dataset.k;s.hidden=!have[k];s.setAttribute('aria-pressed',ks[k]?'true':'false')});
 var zs=document.querySelector('.gzsel');if(zs){zs.value=zsel;zmark(zs)}
-var faint=E.filter(function(e){return e[2]}).length,sum=document.getElementById('gsum');if(sum)sum.textContent=zsel+' · '+V.length+(V.length===1?' note, ':' notes, ')+(E.length-faint)+(E.length-faint===1?' link':' links')+' · names only';seek()}
+var faint=E.filter(function(e){return e[2]==='f'}).length,sum=document.getElementById('gsum');if(sum)sum.textContent=zsel+' · '+V.length+(V.length===1?' note, ':' notes, ')+(E.length-faint)+(E.length-faint===1?' link':' links')+' · names only';seek()}
 /* Every note pushes every other away, which costs the square of the notes a
    step. Past BIG notes a quadtree stands in for each far group by its centre,
    which keeps a step near n log n; near notes still push one by one. */
@@ -7466,7 +7466,7 @@ function draw(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
 var f=sel||hover,near={},M=q?mt:null;if(f){near[f.i]=1;f.adj.forEach(function(i){near[i]=1})}
 var P={};V.forEach(function(n){P[n.i]=toScreen(n)});
 E.forEach(function(e){var a=P[e[0]],b=P[e[1]],hot=f&&(e[0]===f.i||e[1]===f.i);
-ctx.globalAlpha=(f&&!hot||!f&&M&&!(M[e[0]]&&M[e[1]])?.12:e[2]?.2:(N[e[0]].s||N[e[1]].s)?.25:.55);ctx.strokeStyle=hot?C['--accent']:C['--base'];ctx.lineWidth=hot?1.6:1;
+ctx.globalAlpha=(f&&!hot||!f&&M&&!(M[e[0]]&&M[e[1]])?.12:e[2]==='f'?.2:(N[e[0]].s||N[e[1]].s)?.25:.55);ctx.strokeStyle=hot?C['--accent']:C['--base'];ctx.lineWidth=hot?1.6:1;
 ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()});
 var zs=Math.max(.7,Math.min(1.6,scale));
 V.forEach(function(n){var p=P[n.i],r=n.r*zs;ctx.globalAlpha=(f&&!near[n.i]||!f&&M&&!M[n.i]?.15:n.s?.3:1);

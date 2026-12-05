@@ -2,7 +2,7 @@
 
     cd tests && python3 -m unittest test_graph_readable
 
-The instruction file AGENTS.local.md is no node; a note no link joins has one faint line to its thread or project; each name sits on one side of its dot, no two drawn
+The instruction file AGENTS.local.md is no node; a note no link joins has one faint line to its thread or project; each name sits level with its dot, no two drawn
 names overlap and none covers a dot, measured from the names' boxes at 1400 by 900; a note's name is cut to about forty characters and is whole on its card.
 """
 
@@ -105,8 +105,8 @@ class TestNamesAreReadableAt1400By900(StatusCase):
                     continue
                 self.assertGreaterEqual(((nearest_x - d["x"]) ** 2 + (nearest_y - d["y"]) ** 2) ** 0.5, d["r"], ("a name covers a dot", label, d))
             own = dots[label["i"]]
-            self.assertTrue(label["box"][0] >= own["x"] or label["box"][2] <= own["x"], ("a name over its own dot", label, own))
-            self.assertTrue(abs(((y0 + y1) / 2) - own["y"]) < 3.0, ("a name beside its dot, not above or below", label, own))
+            self.assertTrue(x0 >= own["x"] or x1 <= own["x"], ("a name over its own dot", label, own))
+            self.assertTrue(abs(((y0 + y1) / 2) - own["y"]) < 3.0, ("a name level with its dot, not above or below", label, own))
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")

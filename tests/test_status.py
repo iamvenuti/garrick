@@ -282,7 +282,7 @@ class TestGraph(StatusCase):
         self.assertIn("></i>Threads</button>", legend)
         self.assertIn("></i>Other notes</button>", legend)
         self.assertIn("Next action late</span>", legend)                   # states, not kinds: no toggle
-        self.assertIn("Parked</span>", legend)
+        self.assertIn("Parked</button>", legend)
         self.assertNotIn("data-m=", html)                                   # the two view buttons are gone
         self.assertNotIn("gseg", html)
         js = status.GRAPH_JS
@@ -303,8 +303,9 @@ class TestGraph(StatusCase):
 
     def test_parked_toggle(self):
         html = self.page()
-        self.assertIn('id="gpark"', html)
-        self.assertIn("garrick-graph-parked", status.GRAPH_JS)
+        self.assertNotIn('id="gpark"', html)                           # Hide parked is gone (0.91.0, E3)
+        self.assertIn('<button type="button" id="gparked" aria-pressed="false" aria-label="Parked notes, hidden.', html)
+        self.assertIn("garrick-graph-parked-for", status.GRAPH_JS)
         self.assertIn("(parked||!n.s)", status.GRAPH_JS)              # hidden unless asked for
         self.assertIn("if(m.s&&!parked){parked=true", status.GRAPH_JS)  # following a link to one shows them
         # Reset view clears every garrick- key but the theme, the toggle among them.
@@ -373,8 +374,8 @@ class TestGraph(StatusCase):
         # Placed in order: the note in focus, its links, projects, hubs, then every other note drawn, at any zoom (#252).
         self.assertIn("want.push([n===f?0:f&&near[n.i]||M&&M[n.i]?1:n.h?2:n.c&&(!op||op.indexOf(n.k)>=0)?3:4,n])", js)   # a match found as its links are (#250)
         self.assertIn("want.sort(function(a,b){return a[0]-b[0]||b[1].deg-a[1].deg||a[1].i-b[1].i})", js)   # then the most linked
-        self.assertIn("if(free(b)){got=tries[i]", js)                 # below, above, then beside the note
-        self.assertIn("if(got<0&&(n===f||n.h||few&&M[n.i])){got=0", js)   # the focus, projects and a few matches are never left out
+        self.assertIn("if(free(b,n.i)){got=tries[i];box=[q[0],q[1],b]}", js)        # level with the dot, right then left, and left out where both are taken (0.91.0, E4)
+        self.assertIn("if(got<0&&(n===f||few&&M[n.i])){got=0", js)       # the focus and a few matches are never left out; a project is, where it collides
         self.assertIn("return out.reverse()", js)                     # the most wanted is drawn last, on top
 
     def test_large_workspaces_stay_quick(self):
@@ -3172,7 +3173,7 @@ class TestWhatThisMachineHas(StatusCase):
         self.assertIn("if(o.f&&host)chosen().forEach", status.PANEL_JS)
         self.assertIn("window.webkit.messageHandlers.garrick", status.PANEL_JS)
         self.assertIn("if(c&&host){var m={launch:", status.JS)
-        self.assertIn("if(host&&rb)rb.onclick=function(){host.postMessage({rebuild:true})", status.JS)
+        self.assertIn("if(host&&rb)rb.onclick=function(){host.postMessage({rebuild:true,asked:true})", status.JS)
         brand = self.page()
         brand = brand[brand.index('<header class="bar">'):brand.index("</header>")]
         self.assertIn('id="rebuild"', brand)                      # an icon beside the cog: rebuilds in the app

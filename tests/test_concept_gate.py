@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,7 +66,10 @@ class Case(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", msg)
         return self.git("rev-parse", "HEAD")
 
-    def run_check(self, concepts, body, files=None, name="pull_request", payload=None):
+    def run_check(self, concepts, body, files=None, name="pull_request", payload=None, decisions=True):
+        """The check on a pull request whose description is `body`, under the `## Decisions` heading the check needs (`decisions`)."""
+        if decisions and body is not None and payload is None:
+            body = "## Decisions\n\nNone beyond these.\n\n" + body
         self.write("docs/concepts.md", concepts)
         for rel, text in (files or {}).items():
             self.write(rel, text)
@@ -230,7 +234,7 @@ class AgainstTheMergeBase(Case):
         tip = self.commit("main moves on")
         event = self.dir.parent / (self.dir.name + "-mb.json")
         self.addCleanup(lambda: event.exists() and event.unlink())
-        event.write_text(json.dumps({"pull_request": {"body": "", "base": {"sha": tip}, "head": {"sha": head}}}))
+        event.write_text(json.dumps({"pull_request": {"body": "## Decisions\n\nNone.\n", "base": {"sha": tip}, "head": {"sha": head}}}))
         ok, msg = gate.check("pull_request", str(event), self.dir)
         self.assertTrue(ok, msg)
 
@@ -255,13 +259,69 @@ class FailsClosed(Case):
             self.write("docs/concepts.md", BASE + "\n### Cedar\n\nA tree.\n")
             real = self.commit("head")
             event = self.dir / "event.json"
-            event.write_text(json.dumps({"pull_request": {"body": "", "base": {"sha": base or self.base},
+            event.write_text(json.dumps({"pull_request": {"body": "## Decisions\n\nNone.\n", "base": {"sha": base or self.base},
                                                           "head": {"sha": head or real}}}))
             self.assertFalse(gate.check("pull_request", str(event), self.dir)[0], (base, head))
 
-    def test_a_pull_request_with_no_body_and_no_new_concept_passes(self):
-        ok, _ = self.run_check(BASE, None)
-        self.assertTrue(ok)
+    def test_a_pull_request_with_no_body_and_no_new_concept_fails(self):
+        ok, msg = self.run_check(BASE, None)
+        self.assertFalse(ok)
+        self.assertIn("## Decisions", msg)
+
+
+class TheDecisionsSection(Case):
+    """K2 (0.91.0): the check could not fail when a description had no Decisions section. It must."""
+
+    def check(self, body, concepts=BASE):
+        return self.run_check(concepts, body, decisions=False)
+
+    def test_a_description_with_no_decisions_section_is_refused_with_one_plain_line(self):
+        for body in ("", "Fixes wording.", "## What this changes\n\nA fix.\n", "- Cedar: " + COMMENT, None):
+            ok, msg = self.check(body)
+            self.assertFalse(ok, body)
+            self.assertEqual(1, len(msg.splitlines()), body)
+            self.assertIn("no `## Decisions` section", msg)
+
+    def test_with_the_section_it_passes_whether_or_not_a_concept_is_added(self):
+        ok, msg = self.check("## What this changes\n\nA fix.\n\n## Decisions\n\nNo concept is added.\n")
+        self.assertTrue(ok, msg)
+        ok, msg = self.check("## Decisions\n\n- Cedar: " + COMMENT + "\n", BASE + "\n### Cedar\n\nA cedar is a tree.\n")
+        self.assertTrue(ok, msg)
+
+    def test_the_section_is_still_judged_on_its_links(self):
+        ok, msg = self.check("## Decisions\n\nNo concept is added.\n", BASE + "\n### Cedar\n\nA cedar is a tree.\n")
+        self.assertFalse(ok)
+        self.assertIn("Cedar", msg)
+
+    def test_a_heading_with_nothing_under_it_is_not_a_section(self):
+        for body in ("## Decisions", "## Decisions\n\n", "## Decisions\n\n## Changelog\n\nx\n", "## Decisions\n```\n```\n"):
+            self.assertFalse(self.check(body)[0], body)
+
+    def test_a_heading_that_only_starts_with_the_word_is_another_section(self):
+        for body in ("## Decisions made unattended\n\nx\n", "## Decision\n\nx\n", "Decisions\n\nx\n", "**Decisions**\n\nx\n"):
+            self.assertFalse(self.check(body)[0], body)
+
+    def test_a_heading_in_a_code_block_or_a_quote_is_not_a_section(self):
+        for body in ("```\n## Decisions\n\nx\n```\n", "> ## Decisions\n> x\n", "- ## Decisions\n  x\n", "<!--\n## Decisions\nx\n-->\n"):
+            self.assertFalse(self.check(body)[0], body)
+
+    def test_any_level_and_the_case_of_the_word_do_not_matter(self):
+        for body in ("# Decisions\n\nx\n", "### decisions\n\nx\n", "## Decisions ##\n\nx\n", "## Decisions\r\n\r\nx\r\n"):
+            self.assertTrue(self.check(body)[0], body)
+
+    def test_a_subsection_under_it_is_part_of_it(self):
+        self.assertTrue(self.check("## Decisions\n\n### The cut-off\n\nx\n")[0])
+        self.assertFalse(self.check("## Decisions\n\n### The cut-off\n\n## Changelog\n\nx\n")[0])
+
+    def test_the_command_exits_non_zero_without_the_section_and_zero_with_it(self):
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(REPO), stdout=subprocess.PIPE, text=True).stdout.strip()
+        for body, code in (("Fixes wording.", 1), ("## Decisions\n\nNone.\n", 0)):
+            event = self.dir / "event.json"
+            event.write_text(json.dumps({"pull_request": {"body": body, "base": {"sha": head}, "head": {"sha": head}}}))
+            run = subprocess.run([sys.executable, str(REPO / "tests" / "concept_gate.py")], cwd=str(self.dir), stdout=subprocess.PIPE,
+                                 text=True, env=dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(event)))
+            self.assertEqual(code, run.returncode, run.stdout)
+
 
 
 class ThisBranch(unittest.TestCase):
@@ -278,7 +338,7 @@ class ThisBranch(unittest.TestCase):
         for p in sorted((REPO / "docs" / "decisions").glob("*.md")):
             if p.name != "README.md":
                 notes[gate.concept_of(p.read_text(encoding="utf-8"))] = "docs/decisions/" + p.name
-        body = "\n".join("- %s: %s" % (h, notes.get(h, "")) for h in need)
+        body = "## Decisions\n\nNone beyond these.\n\n" + "\n".join("- %s: %s" % (h, notes.get(h, "")) for h in need)
         event = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, str(event), True)
         (event / "e.json").write_text(json.dumps({"pull_request": {"body": body, "base": {"sha": base}, "head": {"sha": head}}}))

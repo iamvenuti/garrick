@@ -1900,14 +1900,18 @@ def save_settings(ws: Path, req: dict) -> str:
     {"ask": false}, Settings › Menu bar › Answer in the Ask box (on unless saved off).
     {"channels": {"telegram": {"autonomy": "act"}}}, Settings › Channels (#571): tier, effort and autonomy of Ask and
     of Telegram; Full is refused for Telegram.
+    {"graph-place": "overview"} or "window", where the Mac app draws Explore's graph: a card on the Overview, or the Explore window only
+    (Settings › Look › The graph); any other value is refused, and prefs.py keeps it beside the other choices.
     {"desk-agent": "claude"} or "codex", which assistant a cmux tab starts,
     is the cmux extra's own setting: the desk writes it in System/desk.json
     (#279), and it is refused without the extra and cmux."""
     if "home" in req:                   # Settings has no Home choice any more (#503): the app opens on the full page, and a stored value is ignored
         raise Refused("there is no home to choose: Garrick opens on the full page")
     if not {"launchers", "zones", "graph", "notifications", "memory", "desk-agent",
-            "release-notice", "release-notice-every", "ask", "channels", "usage-counts"} & set(req):
+            "release-notice", "release-notice-every", "ask", "channels", "usage-counts", "graph-place"} & set(req):
         raise Refused("nothing to save")
+    if "graph-place" in req and req["graph-place"] not in prefs().GRAPH_PLACES:
+        raise Refused("the graph is on the Overview (overview) or in its own window (window), not %r" % (req["graph-place"],))
     if "desk-agent" in req and req["desk-agent"] not in DESK_AGENTS:
         raise Refused("a cmux tab starts %s, not %r" % (" or ".join(DESK_AGENTS), req["desk-agent"]))
     new = {}
@@ -1915,6 +1919,7 @@ def save_settings(ws: Path, req: dict) -> str:
         if not isinstance(req["ask"], bool):
             raise Refused("Ask is on or off")
         new["ask"] = req["ask"]
+    place = req.get("graph-place")      # Settings › Look › The graph (0.91.0): kept beside the other choices, by prefs.py
     if "usage-counts" in req:           # Settings › About Garrick: whether the App counts which cards are opened (#651)
         if not isinstance(req["usage-counts"], bool):
             raise Refused("counting which cards are opened is on or off")
@@ -1977,6 +1982,11 @@ def save_settings(ws: Path, req: dict) -> str:
             keep.save(ws, new)
         except ValueError as e:         # a garrick_lib older than the choice: "not a kept choice: home"
             raise Refused("%s; update Garrick to keep it" % e)
+    if place is not None:
+        try:
+            prefs().save_graph_place(ws, place)
+        except (ValueError, prefs().NoAccessor) as e:
+            raise Refused(str(e))
     if "zones" in new:
         colour = lambda zones, z: zones.get(z, {}).get("color") if isinstance(zones.get(z), dict) else None
         changed = sorted(z for z in set(before) | set(new["zones"]) if colour(before, z) != colour(new["zones"], z))
@@ -6008,7 +6018,8 @@ def finding_move(ws: Path, rel: str) -> str:
             raise Refused("not moved: %s" % (done.get("error") or done.get("skipped") or "history.py moved nothing"))
         try:
             commit_all(zone, [(f, before[f]) for f in writes if f.is_file()],
-                       "%s: older entries of %s moved to history" % (zone.name, note.stem), wall=wall_refusal(ws))
+                       "%s: older entries of %s moved to history\n\n%s: %s" % (zone.name, note.stem, engine_module().TRAILER, os.urandom(4).hex()),
+                       wall=wall_refusal(ws))      # marked as the page's own change, so the queue's Undo can take it back (#763)
         except Refused:
             if folder.is_dir() and not any(folder.iterdir()):
                 folder.rmdir()

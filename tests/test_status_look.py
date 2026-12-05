@@ -958,7 +958,7 @@ class LookItems(unittest.TestCase):
         self.assertEqual("1 project or thread", status.counted(1, "project or thread", "projects and threads"))
         self.assertEqual("idle 1 day", "idle %s" % status.counted(1, "day"))
         self.assertEqual("about 1 minute", "about %s" % status.counted(1, "minute"))
-        self.assertIn("(V.length===1?' note, ':' notes, ')+E.length+(E.length===1?' link':' links')", page_html())
+        self.assertIn("(V.length===1?' note, ':' notes, ')+(E.length-faint)+(E.length-faint===1?' link':' links')", page_html())
 
     def test_the_context_tile_and_caption_say_1_error_not_1_errors(self):
         def check(errors, warnings):

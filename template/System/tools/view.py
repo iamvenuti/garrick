@@ -842,7 +842,7 @@ def git_ignored(root: Path) -> set:
 def graph_records(root: Path, scope: Optional[set] = None) -> dict:
     """Every note in the zones and the wikis, and the [[links]] between them. From a note it keeps its place, its path,
     its `type`, `status`, `updated`, party tags and title; from its body only the targets of its links, resolved to the
-    notes they name. Instructions (AGENTS.md) are not notes, and each zone's Todo.md has the Todo card, so neither is
+    notes they name. Instructions (AGENTS.md and AGENTS.local.md) are not notes, and each zone's Todo.md has the Todo card, so neither is
     listed. A vault's ignore filters (.obsidian/app.json) leave notes out, as Obsidian's graph does. A link to a note is
     `[a, b]`, the indexes of two notes, once.
 
@@ -877,7 +877,7 @@ def graph_records(root: Path, scope: Optional[set] = None) -> dict:
             found_in.append((here, files))
         for here, files in found_in:
             for f in sorted(files):
-                if not f.endswith(".md") or f == "AGENTS.md" or f.startswith((".", "_")):
+                if not f.endswith(".md") or f in ("AGENTS.md", "AGENTS.local.md") or f.startswith((".", "_")):
                     continue
                 if here == str(folder) and (f in ("index.md", "log.md") and folder.name == "wiki"
                                             or f == "Todo.md" and folder.parent.name == "Zones"):

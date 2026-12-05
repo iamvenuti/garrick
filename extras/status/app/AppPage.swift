@@ -41,6 +41,7 @@ extension StatusApp {
 		pageErrors = []
 		web.loadFileURL(page, allowingReadAccessTo: generated)
 		exploreView?.refresh()          // Explore's page is built with this one (AppExplore.swift)
+		exploreCard?.refresh()
 	}
 
 	// A page that is not newer than the one on show is passed over: two builds can finish in the other order from
@@ -116,10 +117,13 @@ extension StatusApp {
 			return
 		}
 		rebuilding = true
+		// Only a person's own Refresh passes --asked; a rebuild the app makes itself never does, and one that keeps the check's result never.
+		let asked = askedNext && !kept
+		askedNext = false
 		window.subtitle = "Rebuilding…"
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
-		p.arguments = [builder.path, "--workspace", workspace.path] + flags + (kept ? ["--reuse-check"] : [])
+		p.arguments = [builder.path, "--workspace", workspace.path] + flags + (kept ? ["--reuse-check"] : []) + (asked ? ["--asked"] : [])
 		p.currentDirectoryURL = workspace
 		p.standardInput = FileHandle.nullDevice     // a build reads nothing; it must not share the app's own input (--drive reads it)
 		p.standardOutput = FileHandle.nullDevice
@@ -161,10 +165,13 @@ extension StatusApp {
 	// The stored key alternates, so a second --check shows whether the first
 	// one's write survived the quit.
 	func webView(_ webView: WKWebView, didFinish nav: WKNavigation!) {
-		if driving { loads += 1; liveLearnPage(); return }
+		if webView === web { nativeTodo?.settingsGone() }          // the page loaded again, not the graph card
+		if driving { loads += 1; liveLearnPage(); nativeTodo?.readHead(); nativeTodo?.nativeWork.importLayout(); nativeTodo?.nativeWork.readThought(); syncGraphCard(); return }
 		guard checking else {
 			pageLoaded = Date()
 			liveLearnPage()
+			nativeTodo?.readHead()
+			nativeTodo?.nativeWork.importLayout(); nativeTodo?.nativeWork.readThought(); syncGraphCard()
 			pushWaiting()
 			if let asked = settingsAsked {
 				settingsAsked = nil

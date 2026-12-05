@@ -7,7 +7,8 @@ from the event payload ($GITHUB_EVENT_PATH) and compares docs/concepts.md at the
 and at its head. A heading that is new, or whose first sentence changed, needs a line in the body that
 names the heading and links its decision: a comment on a Garrick issue, or a file under docs/decisions/
 that the pull request adds or changes and whose `concept:` is the heading's text. Anything the check
-cannot read fails it: no link, no merge. Outside a pull request it passes and says so.
+cannot read fails it: no link, no merge. The description must hold a `## Decisions` section with a line under it, whether or not
+a concept is added; one without it fails. Outside a pull request it passes and says so.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ REPO = Path(__file__).resolve().parent.parent
 CONCEPTS = "docs/concepts.md"
 COMMENT = re.compile(r"https://github\.com/iamvenuti/garrick/issues/\d+#issuecomment-\d+(?![\w-])")
 DECISION = re.compile(r"(?<![\w/.-])docs/decisions/([A-Za-z0-9][A-Za-z0-9._-]*\.md)(?![\w.-])")
+DECISIONS = re.compile(r"^ {0,3}(#{1,6})[ \t]+Decisions[ \t]*(?:#+[ \t]*)?$", re.I)
 SHA = re.compile(r"^[0-9a-fA-F]{7,64}$")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
@@ -156,6 +158,37 @@ def triggered(base: str, head: str) -> list:
     return out
 
 
+def has_decisions(body: str) -> bool:
+    """Whether a pull request's description holds a `## Decisions` section with something written under it.
+
+    A heading named Decisions, of any level, outside a code block and a comment, with at least one line of text before the next heading of the
+    same level or a higher one. A heading that only starts with the word (`Decisions made`) is another section. The section may
+    say that no concept is added: it must be there."""
+    fence, level, found = None, 0, False
+    body = re.sub(r"<!--.*?-->", "", body, flags=re.S)          # a comment is not shown, so a heading in one is none
+    for raw in body.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        m = FENCE.match(raw)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = None
+            elif level and raw.strip():
+                found = True
+            continue
+        if m:
+            fence = m.group(1)
+            continue
+        h = ATX.match(raw)
+        if h:
+            if level and len(h.group(1)) <= level:
+                level = 0
+            if DECISIONS.match(raw):
+                level = len(h.group(1))
+            continue
+        if level and raw.strip():
+            found = True
+    return found
+
+
 def git(*args: str, cwd: Path = REPO) -> str:
     done = subprocess.run(["git", *args], cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if done.returncode:
@@ -235,6 +268,9 @@ def check(event_name: str, event_path: str, cwd: Path = REPO) -> tuple:
             raise Unreadable("The pull request's details are not text.")
         if not SHA.match(base) or not SHA.match(head):
             raise Unreadable("The pull request's commit is not a commit name.")
+        if not has_decisions(body):
+            raise Unreadable("The pull request description has no `## Decisions` section. Add one with a line under it, "
+                             "even to say that no concept is added.")
         # Against where the pull request branched, not the tip of the base: a change made on the base since is not its own.
         base = git("merge-base", base, head, cwd=cwd).strip()
         need = triggered(show(base, CONCEPTS, cwd), show(head, CONCEPTS, cwd))

@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+- In the Mac app, the buttons in *Waiting on you now* (*Open the list*, *Not now*, *Open the threads*, *Process the Inbox*, *See the file*) are real buttons again, one per page button, and a click on a row runs its first button. They were drawn as links, which a screen reader or a button search did not find (#792).
+
 ## [0.91.0] - 2026-12-05
 
 ### Upgrading

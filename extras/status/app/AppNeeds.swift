@@ -111,6 +111,11 @@ final class NeedsModel: ObservableObject {
 		if let s = row.session { go(s) } else { press(b.id) }
 	}
 
+	// A click on the row itself does what its first (main) button does, as a row link would (0.91.1, C3). A row with no button does nothing.
+	func tapRow(_ row: NeedRow) {
+		if let b = row.buttons.first { tap(row, b) }
+	}
+
 	// The card as text: the same lines the page's own card gives (tools/app_check.py PAGE_NEEDS_LINES).
 	func lines() -> [String] {
 		if !loaded { return [] }                          // the page has no card to compare with
@@ -145,6 +150,12 @@ struct NeedRowView: View {
 	@ObservedObject var m: NeedsModel
 	let row: NeedRow
 
+	// A bordered button, as the Your work card's: the accessibility tree has it as a button with the page's label (a link-style button was a link there,
+	// which a tree read for buttons did not find), and its target is the whole control, not the glyphs of its words.
+	func needButton(_ b: NeedButton) -> some View {
+		Button(b.label) { m.tap(row, b) }.buttonStyle(.bordered).controlSize(.small).accessibilityLabel(b.label)
+	}
+
 	var body: some View {
 		VStack(alignment: .leading, spacing: 2) {
 			HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -153,16 +164,15 @@ struct NeedRowView: View {
 				Text(row.zone).font(.caption).foregroundColor(.secondary)
 				if !row.late.isEmpty { Text(row.late).font(.caption).foregroundColor(.secondary) }
 				Spacer()
-				ForEach(row.buttons) { b in
-					Button(b.label) { m.tap(row, b) }.buttonStyle(.link).controlSize(.small)
-				}
+				ForEach(row.buttons) { b in needButton(b) }
 				if row.session != nil || row.buttons.isEmpty, !row.place.isEmpty { Text(row.place).font(.caption).foregroundColor(.secondary) }
 			}
+			.contentShape(Rectangle()).onTapGesture { m.tapRow(row) }
 			ForEach(row.parts) { p in
 				HStack(spacing: 8) {
 					Text(p.text).font(.caption).foregroundColor(p.kind == "note" ? .primary : .secondary)
 					Spacer()
-					ForEach(p.buttons) { b in Button(b.label) { m.tap(row, b) }.buttonStyle(.link).controlSize(.small) }
+					ForEach(p.buttons) { b in needButton(b) }
 				}.padding(.leading, 16)
 			}
 		}.padding(.vertical, 5)

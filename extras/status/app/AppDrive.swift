@@ -153,6 +153,42 @@ extension StatusApp {
 			}
 			walk(root, 0, false)
 			driveSay(["id": id, "width": Double(root.bounds.width), "height": Double(root.bounds.height), "nodes": nodes, "ax": elements])
+		case "axtree":
+			// The window as an assistive client reads it (0.91.1, C3): the app asks its own accessibility tree through the AX API, so a case can say what a person
+			// who cannot see the card is offered: each element's role, label, place and actions. With `press` ({role, label, nth}), the nth element with that role and
+			// label gets the press action a screen reader sends; the answer says the error code (0 is none). Reads only, bar the press.
+			var found: [(AXUIElement, [String: Any])] = []
+			func text(_ e: AXUIElement, _ a: String) -> String {
+				var v: CFTypeRef?
+				return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? (v as? String ?? "") : ""
+			}
+			func axWalk(_ e: AXUIElement, _ depth: Int) {
+				guard depth < 60, found.count < 6000 else { return }
+				var ch: CFTypeRef?
+				guard AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &ch) == .success, let kids = ch as? [AXUIElement] else { return }
+				for k in kids {
+					var item: [String: Any] = ["role": text(k, kAXRoleAttribute), "label": text(k, kAXDescriptionAttribute).isEmpty ? text(k, kAXTitleAttribute) : text(k, kAXDescriptionAttribute),
+					                           "value": text(k, kAXValueAttribute), "ident": text(k, "AXIdentifier")]
+					var pos: CFTypeRef?, size: CFTypeRef?
+					var p = CGPoint.zero, z = CGSize.zero
+					if AXUIElementCopyAttributeValue(k, kAXPositionAttribute as CFString, &pos) == .success, let pv = pos { AXValueGetValue(pv as! AXValue, .cgPoint, &p) }
+					if AXUIElementCopyAttributeValue(k, kAXSizeAttribute as CFString, &size) == .success, let sv = size { AXValueGetValue(sv as! AXValue, .cgSize, &z) }
+					item["x"] = Double(p.x); item["y"] = Double(p.y); item["w"] = Double(z.width); item["h"] = Double(z.height)
+					var acts: CFArray?
+					item["actions"] = AXUIElementCopyActionNames(k, &acts) == .success ? (acts as? [String] ?? []) : []
+					found.append((k, item))
+					axWalk(k, depth + 1)
+				}
+			}
+			axWalk(AXUIElementCreateApplication(getpid()), 0)
+			if let want = command["press"] as? [String: Any] {
+				let role = want["role"] as? String ?? "", label = want["label"] as? String ?? "", nth = want["nth"] as? Int ?? 0
+				let hits = found.filter { ($0.1["role"] as? String) == role && ($0.1["label"] as? String) == label }
+				guard nth < hits.count else { return driveSay(["id": id, "error": "no such element", "count": hits.count]) }
+				driveSay(["id": id, "pressed": Int(AXUIElementPerformAction(hits[nth].0, kAXPressAction as CFString).rawValue), "count": hits.count])
+			} else {
+				driveSay(["id": id, "items": found.map { $0.1 }])
+			}
 		case "windowshot":
 			// The window as `snapshot` draws it, with the page's web view drawn in its place (its own snapshot, asked of WebKit), for the case
 			// *the Overview is one surface* to keep a picture a person can look at. Scratch builds only, as every command here; nothing is shown or changed.

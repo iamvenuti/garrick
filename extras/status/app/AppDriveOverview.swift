@@ -4,10 +4,11 @@
 
 import AppKit
 import SwiftUI
+import WebKit
 
 extension StatusApp {
 	func driveOverview(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
-		guard op == "overview" || op == "overviewact" || op == "headact" || op == "cardjs" else { return false }
+		guard op == "overview" || op == "overviewact" || op == "headact" || op == "cardjs" || op == "cardwheel" else { return false }
 		guard let n = nativeTodo else { driveSay(["id": id, "error": "no tab"]); return true }
 		let o = n.nativeWork.overview
 		if op == "cardjs" {
@@ -19,13 +20,48 @@ extension StatusApp {
 			}
 			return true
 		}
+		if op == "cardwheel" {
+			// A scroll wheel event, as the trackpad makes one, handed to the graph card's view as its window would hand it; and where the Overview's own scroll stands.
+			guard let card = exploreCard?.web as? CardWebView else { driveSay(["id": id, "error": "no graph card"]); return true }
+			let dy = Int32(command["dy"] as? Double ?? Double(command["dy"] as? Int ?? 0))
+			var scroll: NSScrollView?
+			func find(_ v: NSView) {      // the Overview's own scroll area is the tallest one in the pane
+				if let s = v as? NSScrollView, (s.documentView?.frame.height ?? 0) > (scroll?.documentView?.frame.height ?? 0) { scroll = s }
+				for sub in v.subviews where !(sub is WKWebView) { find(sub) }
+			}
+			if let pane = n.nativeWork.pane { find(pane) }
+			let before = Double(scroll?.contentView.bounds.origin.y ?? 0)
+			var made = false
+			var probe: [String: Any] = [:]
+			if dy != 0, let w = card.window, let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0) {
+				let at = NSPoint(x: command["x"] as? Double ?? Double(card.bounds.midX), y: command["y"] as? Double ?? Double(card.bounds.midY))     // the view's own points (the page's, from its top left)
+				let p = card.convert(at, to: nil)
+				let screen = w.convertToScreen(NSRect(origin: p, size: .zero)).origin
+				let top = NSScreen.screens.first?.frame.maxY ?? 0
+				cg.location = CGPoint(x: screen.x, y: top - screen.y)
+				if let ev = NSEvent(cgEvent: cg) {
+					card.scrollWheel(with: ev); made = true
+					var chain: [String] = [], r: NSResponder? = card.nextResponder
+					while let x = r, chain.count < 14 { chain.append(String(describing: type(of: x))); r = x.nextResponder }
+					probe = ["chain": chain, "dy": Double(ev.scrollingDeltaY), "win": ev.window != nil, "precise": ev.hasPreciseScrollingDeltas, "scroll": scroll != nil]
+					if command["direct"] as? Bool == true { scroll?.scrollWheel(with: ev) }
+				}
+			}
+			// the answer waits for the scroll to settle
+			DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+				self.driveSay(["id": id, "made": made, "before": before, "after": Double(scroll?.contentView.bounds.origin.y ?? 0),
+				               "range": Double((scroll?.documentView?.frame.height ?? 0) - (scroll?.contentView.bounds.height ?? 0)), "sent": card.sent,
+				               "probe": probe, "over": card.over, "atTop": card.atTop, "atBottom": card.atBottom])
+			}
+			return true
+		}
 		switch op {
 		case "overview":
 			// What the Overview holds: each card's place and whether it is hidden or folded, the order, the moves made, and where the layout came from.
 			var said: [String: Any] = ["id": id, "places": o.layout.places, "hidden": o.layout.hidden, "folded": Array(o.folded).sorted(), "moves": o.moves,
 			                           "imported": o.imported, "copied": o.copied, "saved": defaults.string(forKey: "overview.layout") ?? NSNull(),
 			                           "shown": !n.nativeWork.pane.isHidden, "webShown": !web.isHidden, "drawn": n.nativeWork.enabled, "head": n.headState(),
-			                           "thought": o.thought ?? NSNull(), "thoughtDone": o.thoughtDone, "graphOn": o.graphOn,
+			                           "thought": o.thought ?? NSNull(), "thoughtDone": o.thoughtDone, "graphOn": o.graphOn, "narrow": o.narrow,
 			                           "graphLoads": exploreCard?.loads ?? 0, "graphPlace": graphPlaceIsOverview() ? "overview" : "window"]
 			said["visible"] = overviewCardIds.filter { cid in
 				switch cid {

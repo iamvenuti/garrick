@@ -96,7 +96,7 @@ extension StatusApp {
 		} else if let folder = body["cmux"] as? String {
 			openInCmux(folder)                 // a page built before Open in Claude and Codex
 		}
-		if body["rebuild"] as? Bool == true { freshen(force: true) }
+		if body["rebuild"] as? Bool == true { if body["asked"] as? Bool == true { askedNext = true }; freshen(force: true) }
 		if let request = body["act"] as? [String: Any] { act(request) }
 	}
 

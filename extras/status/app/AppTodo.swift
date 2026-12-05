@@ -638,7 +638,7 @@ final class NativeTodo {
 		head = NSHostingView(rootView: HeadView(m: headModel))
 		head.isHidden = true
 		head.setAccessibilityIdentifier("app-head")
-		headModel.refresh = { [weak app] in app?.freshen(force: true) }
+		headModel.refresh = { [weak app] in app?.askedNext = true; app?.freshen(force: true) }
 		headModel.graph = { [weak app] in app?.openExplore(nil) }
 		headModel.settings = { [weak self] in self?.openSettings() }
 		headModel.choose = { [weak self] t in self?.chooseTheme(t) }

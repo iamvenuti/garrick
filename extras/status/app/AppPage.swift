@@ -117,10 +117,13 @@ extension StatusApp {
 			return
 		}
 		rebuilding = true
+		// Only a person's own Refresh passes --asked; a rebuild the app makes itself never does, and one that keeps the check's result never.
+		let asked = askedNext && !kept
+		askedNext = false
 		window.subtitle = "Rebuilding…"
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
-		p.arguments = [builder.path, "--workspace", workspace.path] + flags + (kept ? ["--reuse-check"] : [])
+		p.arguments = [builder.path, "--workspace", workspace.path] + flags + (kept ? ["--reuse-check"] : []) + (asked ? ["--asked"] : [])
 		p.currentDirectoryURL = workspace
 		p.standardInput = FileHandle.nullDevice     // a build reads nothing; it must not share the app's own input (--drive reads it)
 		p.standardOutput = FileHandle.nullDevice

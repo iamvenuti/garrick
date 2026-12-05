@@ -4,6 +4,36 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.91.0] - 2026-12-05
+
+### Upgrading
+
+- The Mac app now draws the whole Overview tab itself. It scrolls as one piece, right under the tabs, and every card has its grip, *Move to…* and *Hide*. The first time it opens, the app takes the order of your cards and the cards you hid from the page, and keeps them from then on. *Move to…* now moves a card within the Overview only, so a card you had put on another tab comes back to the Overview.
+- Every tab now has the same head, drawn by the app: the Garrick mark, when the page was built, and the buttons for refresh, the graph, Settings and the theme. The Todo tab used to have none.
+- The graph is back on the Overview as a card of its own. If you prefer it in a window, choose *In its own window* under Settings › Look › *The graph*.
+- When you press Refresh in the Mac app, Garrick now tidies long notes and long Resume here blocks itself. Each change is one commit that you can undo from the Context card. To be asked about each one, as before, set `tidy` to `ask`.
+
+### Added
+
+- The graph card on the Overview. It is the same graph as the Explore window, with its own grip, *Move to…* and *Hide*. Scrolling over it moves the Overview, and a pinch or the graph's own buttons zoom it. At full screen it sits beside the Threads card. The setting `graph-place` in `System/garrick-settings.json` keeps your choice. It accepts `overview` or `window` and refuses anything else.
+- A note you left in the page's thought box shows once at the top of the Overview, with *Copy* and *Close*.
+
+### Changed
+
+- The Overview keeps a readable width in a wide window. Its cards stand in a centred column at most about 1,200 points wide, and in a window wide enough for two columns they stand in two.
+- In the Overview's rows, the words no longer run together, and Resume shows one arrow, not two.
+- The Threads card has its search box again.
+- The graph joins two hubs only through a page that records something that happened: a meeting or a mail in Meetings, or a source in Knowledge. A wiki's index, its log and its lint reports no longer join every pair they list.
+- A zone's graph is easier to read. A note with no links of its own hangs from its thread, or its project, by a faint line, so nothing floats alone. Names no longer sit on top of each other or over a dot: where two would collide, the less important one shows when you point at it or zoom in. Long note names are cut to about forty characters, and the card gives them whole. `AGENTS.local.md` is no longer drawn.
+- The graph's *Hide parked* button is gone. Click the grey *Parked* square in the legend to hide or show parked notes, the same way you click the squares for the other kinds. Each place remembers the choice.
+- Tidy-ups start only from a page build that you ask for. The nightly run, a background job and the app's own rebuilds never start one. If another session has unsaved changes in the same zone or wiki, or the page has changed since Garrick read it, Garrick changes nothing and asks you instead. A long meeting page, a long to-do list and the memory index are still questions.
+
+### Tests
+
+- The check that looks at the window now reads the app's own views too. It runs at 1400 × 900 and at 2560 × 1440, with the graph card on and off.
+- After a case leaves the test workspace's notes changed, the test tool builds the page again before the next case. A build that fails means the case could not run. It never counts as a pass.
+- The pull request check now refuses a description that has no Decisions section.
+
 ## [0.90.1] - 2026-12-04
 
 ### Upgrading

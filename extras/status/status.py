@@ -3322,7 +3322,7 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
     """Every note in the zones and the wikis, and the [[links]] between them.
     From a note it keeps its title, kind, place, party tags and, for a thread,
     how long since it moved; from its body only the targets of its links.
-    Instructions (AGENTS.md) are not notes, and each zone's Todo.md has the
+    Instructions (AGENTS.md and AGENTS.local.md) are not notes, and each zone's Todo.md has the
     Todo card, so neither is drawn. A parked thread, with the notes in
     its folder, and a project with no live thread left, with everything in it,
     are marked `s` and drawn only when the page is asked to show them.
@@ -3399,7 +3399,7 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
             seen = found.setdefault(wiki, {})
             seen[typed] = seen.get(typed, 0) + 1
             typed_at.append((len(nodes), wiki, typed))      # a kind of its own once enough pages share it (#250)
-        nodes.append({"n": short_label(title) if wiki else title, "k": kinds.index(kind), "z": place, "p": project,
+        nodes.append({"n": short_label(title) if wiki or kind == "note" else title, "k": kinds.index(kind), "z": place, "p": project,
                       "t": party, "d": days, "s": 1 if parked else 0,
                       "c": 1 if hub else 0, "h": 1 if kind == "project" else 0,
                       "w": say, "u": link(path), "m": path.relative_to(root).as_posix()[:-3]})
@@ -3407,7 +3407,7 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
             nodes[-1]["pl"] = link.place(path)       # a hub or a thread's note: a double-click opens it as its row (#318)
         if moving and urgent and (place, project, folder_thread) in urgent:
             nodes[-1]["lt"] = 1                  # its next action is late
-        if wiki and nodes[-1]["n"] != title:
+        if (wiki or kind == "note") and nodes[-1]["n"] != title:
             nodes[-1]["N"] = title                   # the whole title, for the card and the tooltip
         if in_zone and project:
             home = root / project / "Threads" / folder_thread if folder_thread else root / project
@@ -3438,6 +3438,25 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
         if found[wiki][typed] >= KIND_FROM_PAGES:
             nodes[i]["k"] = keys.index(typed)
     edges = {tuple(e) for e in found_g["edges"]}
+    # A note in a project that no link joins gets one faint line to its thread's note, else its project's, so a zone's graph has no note adrift (0.91.0, E4).
+    linked = {i for e in edges for i in e}
+    homes: Dict[tuple, int] = {}
+    for i, (place, root, path, _) in enumerate(notes):
+        parts = path.relative_to(root).parts
+        if root.parent.name == "Zones" and len(parts) > 1 and path.stem == parts[0] and len(parts) == 2:
+            homes[(place, parts[0], "")] = i
+        elif root.parent.name == "Zones" and len(parts) > 3 and parts[1] == "Threads" and path.stem == parts[2] and len(parts) == 4:
+            homes[(place, parts[0], parts[2])] = i
+    faint = set()
+    for i, (place, root, path, _) in enumerate(notes):
+        parts = path.relative_to(root).parts
+        if i in linked or root.parent.name != "Zones" or len(parts) < 2 or nodes[i]["k"] != kinds.index("note"):
+            continue
+        home = homes.get((place, parts[0], parts[2])) if len(parts) > 3 and parts[1] == "Threads" else None
+        if home is None:
+            home = homes.get((place, parts[0], ""))
+        if home is not None and home != i:
+            faint.add((min(i, home), max(i, home)))
     used = sorted({n["k"] for n in nodes})        # each kind the legend offers as a filter (#250)
     # In a wiki's core view the hubs are joined when one page links both: two
     # people in the same meeting, a person and the entity met in it (#320),
@@ -3468,6 +3487,7 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
             "modes": {z: "all" if c <= 150 else "core" for z, c in counts.items()},
             "pr": {place: root.relative_to(ws).as_posix() for place, root in places},
             "ce": [[a, b, w] for (a, b), w in sorted(co.items())],
+            "fe": [list(e) for e in sorted(faint)],
             "op": {place: sorted(ks) for place, ks in opens.items()}}
 
 
@@ -7381,13 +7401,15 @@ w.querySelectorAll('.gzi').forEach(function(i){i.hidden=i.dataset.z!==zs.value;o
 function visible(n){return!!ks[n.k]&&(parked||!n.s)&&n.z===zsel}
 /* With only hubs drawn, two are joined where one page links both (ce, from graph()); with any other kind drawn, the
    lines are the notes' own links (#250) */
-function rebuild(){V=N.filter(visible);var on={};V.forEach(function(n){on[n.i]=1});E=(V.every(function(n){return n.c})?G.edges.concat(G.ce||[]):G.edges).filter(function(e){return on[e[0]]&&on[e[1]]});
-N.forEach(function(n){n.deg=0});E.forEach(function(e){N[e[0]].deg++;N[e[1]].deg++});anchors();
+function rebuild(){V=N.filter(visible);var on={};V.forEach(function(n){on[n.i]=1});var hubs=V.every(function(n){return n.c});E=(hubs?G.edges.concat(G.ce||[]):G.edges).filter(function(e){return on[e[0]]&&on[e[1]]});
+/* a note no link joins has one faint line to its thread or project (fe, from graph()): it shapes the layout and is drawn faint, and is no link */
+if(!hubs)(G.fe||[]).forEach(function(e){if(on[e[0]]&&on[e[1]])E.push([e[0],e[1],1])});
+N.forEach(function(n){n.deg=0});E.forEach(function(e){if(e[2])return;N[e[0]].deg++;N[e[1]].deg++});anchors();
 /* the legend offers every kind the place has, pressed when shown */
 var have={};N.forEach(function(n){if(n.z===zsel&&(parked||!n.s))have[n.k]=1});
 document.querySelectorAll('.glegend [data-k]').forEach(function(s){var k=+s.dataset.k;s.hidden=!have[k];s.setAttribute('aria-pressed',ks[k]?'true':'false')});
 var zs=document.querySelector('.gzsel');if(zs){zs.value=zsel;zmark(zs)}
-var sum=document.getElementById('gsum');if(sum)sum.textContent=zsel+' · '+V.length+(V.length===1?' note, ':' notes, ')+E.length+(E.length===1?' link':' links')+' · names only';seek()}
+var faint=E.filter(function(e){return e[2]}).length,sum=document.getElementById('gsum');if(sum)sum.textContent=zsel+' · '+V.length+(V.length===1?' note, ':' notes, ')+(E.length-faint)+(E.length-faint===1?' link':' links')+' · names only';seek()}
 /* Every note pushes every other away, which costs the square of the notes a
    step. Past BIG notes a quadtree stands in for each far group by its centre,
    which keeps a step near n log n; near notes still push one by one. */
@@ -7444,7 +7466,7 @@ function draw(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
 var f=sel||hover,near={},M=q?mt:null;if(f){near[f.i]=1;f.adj.forEach(function(i){near[i]=1})}
 var P={};V.forEach(function(n){P[n.i]=toScreen(n)});
 E.forEach(function(e){var a=P[e[0]],b=P[e[1]],hot=f&&(e[0]===f.i||e[1]===f.i);
-ctx.globalAlpha=(f&&!hot||!f&&M&&!(M[e[0]]&&M[e[1]])?.12:(N[e[0]].s||N[e[1]].s)?.25:.55);ctx.strokeStyle=hot?C['--accent']:C['--base'];ctx.lineWidth=hot?1.6:1;
+ctx.globalAlpha=(f&&!hot||!f&&M&&!(M[e[0]]&&M[e[1]])?.12:e[2]?.2:(N[e[0]].s||N[e[1]].s)?.25:.55);ctx.strokeStyle=hot?C['--accent']:C['--base'];ctx.lineWidth=hot?1.6:1;
 ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()});
 var zs=Math.max(.7,Math.min(1.6,scale));
 V.forEach(function(n){var p=P[n.i],r=n.r*zs;ctx.globalAlpha=(f&&!near[n.i]||!f&&M&&!M[n.i]?.15:n.s?.3:1);
@@ -7452,7 +7474,7 @@ ctx.fillStyle=fill(n);ctx.beginPath();ctx.arc(p[0],p[1],r,0,6.283);ctx.fill();
 var rc=ring(n);if(rc){ctx.strokeStyle=rc;ctx.lineWidth=2.2;ctx.beginPath();ctx.arc(p[0],p[1],r+3.2,0,6.283);ctx.stroke()}
 if(n===sel){ctx.strokeStyle=C['--ink'];ctx.lineWidth=2;ctx.beginPath();ctx.arc(p[0],p[1],r+(rc?6.4:3),0,6.283);ctx.stroke()}});
 ctx.textAlign='left';ctx.textBaseline='top';ctx.lineJoin='round';
-names(P,f,near,zs).forEach(function(l){var n=l.n;ctx.globalAlpha=(f&&!near[n.i]||!f&&M&&!M[n.i]?.2:n.s?.45:1);ctx.font=l.font;
+LAB=names(P,f,near,zs);LAB.forEach(function(l){var n=l.n;ctx.globalAlpha=(f&&!near[n.i]||!f&&M&&!M[n.i]?.2:n.s?.45:1);ctx.font=l.font;
 ctx.strokeStyle=C['--raise'];ctx.lineWidth=3.5;ctx.strokeText(n.n,l.x,l.y);ctx.fillStyle=l.big?C['--ink']:C['--ink2'];ctx.fillText(n.n,l.x,l.y)});
 ctx.globalAlpha=1}
 /* Which names to draw, and where. They are placed most wanted first: the note
@@ -7468,20 +7490,23 @@ ctx.globalAlpha=1}
    with 2,000 notes drawn, a frame took 6.6 ms trying them all and 2.3 ms so,
    and with 650 it was 2.2 ms and 1.6 ms. Zooming in leaves the rest off the
    card, which frees the count for those still on it (#252). */
-var FONT='system-ui,-apple-system,sans-serif';
+var FONT='system-ui,-apple-system,sans-serif',LAB=[];
 function names(P,f,near,zs){var want=[],out=[],cells={},M=q?mt:null,few=M&&hits.length<=20;
 /* a hub of the kinds its place opens on is named before the rest: in Meetings its people, then its entities with the other notes (#320) */
 var op=(G.op||{})[zsel];V.forEach(function(n){want.push([n===f?0:f&&near[n.i]||M&&M[n.i]?1:n.h?2:n.c&&(!op||op.indexOf(n.k)>=0)?3:4,n])});
 want.sort(function(a,b){return a[0]-b[0]||b[1].deg-a[1].deg||a[1].i-b[1].i});
 function each(b,fn){for(var x=Math.floor(b[0]/64);x<=Math.floor(b[2]/64);x++)for(var y=Math.floor(b[1]/64);y<=Math.floor(b[3]/64);y++)if(fn(x+' '+y))return true;return false}
-function free(b){return!each(b,function(k){return(cells[k]||[]).some(function(o){return b[0]<o[2]&&o[0]<b[2]&&b[1]<o[3]&&o[1]<b[3]})})}
+function free(b,id){return!each(b,function(k){return(cells[k]||[]).some(function(o){return o[4]!==id&&b[0]<o[2]&&o[0]<b[2]&&b[1]<o[3]&&o[1]<b[3]})})}
+/* every dot is taken before any name, so a name never covers a dot (E4) */
+V.forEach(function(n){var p=P[n.i];if(p[0]<-200||p[0]>W+200||p[1]<-40||p[1]>H+40)return;var r=n.r*zs*p[3]+(ring(n)?3.2:0)+1,d=[p[0]-r,p[1]-r,p[0]+r,p[1]+r,n.i];
+each(d,function(k){(cells[k]||(cells[k]=[])).push(d)})});
 var tried=0;want.forEach(function(e){var n=e[1],p=P[n.i],big=n.h||n===f;if(p[0]<-200||p[0]>W+200||p[1]<-40||p[1]>H+40||e[0]===4&&++tried>BIG){n.lp=-1;return}
 var font=(big?'600 12px ':'11px ')+FONT,lw=n.tw||(n.tw={});if(lw[font]==null){ctx.font=font;lw[font]=ctx.measureText(n.n).width}
-var w=lw[font],h=big?14:13,r=n.r*zs*p[3]+(ring(n)?6:3),at=[[p[0]-w/2,p[1]+r+1],[p[0]-w/2,p[1]-r-1-h],[p[0]+r+4,p[1]-h/2],[p[0]-r-4-w,p[1]-h/2]],
-tries=n.lp>=0?[n.lp,0,1,2,3]:[0,1,2,3],pad=n.lp>=0?-1:1,got=-1,box=null;
-for(var i=0;i<tries.length&&got<0;i++){var x=Math.max(2,Math.min(W-w-2,at[tries[i]][0])),y=at[tries[i]][1],b=[x-2-pad,y-pad,x+w+2+pad,y+h+pad];
-if(free(b)){got=tries[i];box=[x,y,b]}}
-if(got<0&&(n===f||n.h||few&&M[n.i])){got=0;box=[Math.max(2,Math.min(W-w-2,at[0][0])),at[0][1]];box.push([box[0]-2,box[1],box[0]+w+2,box[1]+h])}
+var w=lw[font],h=big?14:13,r=n.r*zs*p[3]+(ring(n)?6:3),got=-1,box=null,
+/* a name sits on the same side of its dot, the right, or the left where the right is off the card, and is not moved to another when it collides: the less wanted is left out (E4) */
+side=p[0]+r+4+w+2<=W?[p[0]+r+4,p[1]-h/2]:[p[0]-r-4-w,p[1]-h/2];
+if(side[0]>=2){var b=[side[0]-2,side[1],side[0]+w+2,side[1]+h];if(free(b,n.i)){got=side[0]>p[0]?2:3;box=[side[0],side[1],b]}}
+if(got<0&&(n===f||few&&M[n.i])){got=0;box=[Math.max(2,Math.min(W-w-2,p[0]-w/2)),p[1]+r+1];box.push([box[0]-2,box[1],box[0]+w+2,box[1]+h])}
 n.lp=got;if(got<0)return;each(box[2],function(k){(cells[k]||(cells[k]=[])).push(box[2])});out.push({n:n,x:box[0],y:box[1],font:font,big:big})});
 return out.reverse()}
 /* One frame. The loop runs only while something moves: the layout settling,
@@ -7516,7 +7541,8 @@ var lit=null;
 window.GarrickGraph={focus:function(u){if(down)return false;if(!u){if(lit&&hover===lit)hover=null;lit=null;wake();return false}
 var n=null;V.forEach(function(m){if(m.u===u)n=m});if(!n)return false;lit=hover=n;wake();return true},
 /* the place shown, and showing a zone as the drop-down would, without storing it or reordering the card (#142) */
-cam:{screen:toScreen,world:toWorld,notes:function(){return V}},
+cam:{screen:toScreen,world:toWorld,notes:function(){return V},labels:function(){return LAB.map(function(l){return{i:l.n.i,box:[l.x,l.y,l.x+(l.n.tw&&l.n.tw[l.font]||0),l.y+(l.big?14:13)]}})},
+dots:function(){var zs=Math.max(.7,Math.min(1.6,scale));return V.map(function(n){var p=toScreen(n),r=n.r*zs;return{i:n.i,x:p[0],y:p[1],r:r}})}},
 place:function(){return zsel},follow:function(z){if(held||z===zsel||places.indexOf(z)<0)return false;show(z);return true},
 /* the app says the zone was picked elsewhere (the menu, the panel or the page): shown as a pick is, and stored here */
 set:function(z){if(z===zsel||places.indexOf(z)<0)return false;st.set('garrick-graph-place',z);show(z);if(zsl)zsl.value=z;return true}};

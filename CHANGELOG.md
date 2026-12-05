@@ -13,6 +13,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 - In the Mac app, a project's threads fold under its name on the Threads card again, and the fold is kept across launches (#795).
 - In the Mac app, a row of the Threads card opens a hover card again, with the project's *One job* or *Separate jobs*, its resume line, the ways to open it and its menu (#796). The rows of *Your work* open the same card.
 - In the Mac app, *Park* and *Wake* are the first item of a Threads row's *More* menu instead of a button on every row, and the *Resume* menu shows each app's icon (#794).
+- In the Mac app, the buttons in *Waiting on you now* (*Open the list*, *Not now*, *Open the threads*, *Process the Inbox*, *See the file*) are real buttons again, one per page button, and a click on a row runs its first button. They were drawn as links, which a screen reader or a button search did not find (#792).
 
 ## [0.91.0] - 2026-12-05
 

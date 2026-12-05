@@ -3650,6 +3650,68 @@ def case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_o
         set_graph_place(d, fx, None)
 
 
+# C3 (0.91.1): the card's buttons as rendered. The 0.91.0 card drew its buttons link-style, which the accessibility tree has as links: a read for
+# buttons found none in the card, and the cases compared only the lines the model held (PAGE_NEEDS_LINES), never the views.
+def card_buttons_in_the_tree(d):
+    """The AXButton and AXLink elements inside the Waiting on you now card, from the app's own accessibility tree, less the card's own Fold and Hide:
+    [(role, label)]. The card is found by its identifier, and a control counts when it lies inside the card's box."""
+    items = d.ask("axtree")["items"]
+    cards = [e for e in items if e["ident"] == "overview-card-waiting-now"]
+    assert cards, "the accessibility tree has no card for Waiting on you now"
+    c = cards[0]
+    out = []
+    for e in items:
+        if e["role"] not in ("AXButton", "AXLink") or e["w"] <= 0.5 or e["h"] <= 0.5:
+            continue
+        if e["x"] >= c["x"] - 1 and e["x"] + e["w"] <= c["x"] + c["w"] + 1 and e["y"] >= c["y"] - 1 and e["y"] + e["h"] <= c["y"] + c["h"] + 1:
+            out.append((e["role"], e["label"]))
+    return out
+
+
+def page_card_button_labels(lines):
+    """The labels of the buttons the page's own card has, from PAGE_NEEDS_LINES: each need's, and each part's (late action, follow-up, note). Pure."""
+    out = []
+    for l in lines:
+        if l.startswith("    need: "):
+            out += [x for x in l.split(" | ")[3].split(", ") if x]
+        elif l.startswith("      ") and ": " in l:
+            out += [x for x in l.rsplit(" | ", 1)[1].split(", ") if x]
+    return out
+
+
+def case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree(d, fx, base):
+    """Read as a screen reader reads it, the card has one button for each button the page's card has, with the page's label, and no link. A read of the model's
+    lines does not show a button the view draws as something else."""
+    overview_ready(d)
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+    page = json.loads(d.js(PAGE_NEEDS_LINES))
+    lines = [l for l in page if l.startswith("    need: ") or l.startswith("      ")]
+    want = sorted(page_card_button_labels(lines))
+    assert want, "the page's card has no button"
+    got = card_buttons_in_the_tree(d)
+    lead = next(l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("waiting: "))[len("waiting: "):]
+    shown = sorted(label for role, label in got if role == "AXButton" and label not in ("Fold " + lead, "Open " + lead, "Hide " + lead))
+    links = [label for role, label in got if role == "AXLink"]
+    assert not links, "the card has links in the accessibility tree, not buttons: %s" % links
+    assert shown == want, "the card's buttons in the accessibility tree are %s, the page's are %s" % (shown, want)
+
+
+case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree.seed = "overview"
+
+
+def case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab(d, fx, base):
+    """The press a screen reader sends to the button of the late-actions row does what the page's button does: the Todo tab is shown."""
+    overview_ready(d)
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+    d.wait(lambda: any(l.startswith("    need: ") and "Open the list" in l for l in d.ask("worklist", rows=True)["rows"]), 20, "the late-actions row")
+    assert d.ask("todo")["selected"] == "overview"
+    r = d.ask("axtree", press={"role": "AXButton", "label": "Open the list", "nth": 0})
+    assert r.get("pressed") == 0 and r.get("count", 0) >= 1, "no button Open the list in the accessibility tree to press: %s" % r
+    d.wait(lambda: d.ask("todo")["selected"] == "todo", 15, "the Todo tab after Open the list")
+    d.ask("todoact", do="tab", tab="overview")
+
+
+case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab.seed = "overview"
 
 
 CASES = [("edit survives a build", case_edit_survives_a_build),
@@ -3743,7 +3805,9 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the graph switch takes the card off and is kept", case_the_graph_switch_takes_the_card_off_and_is_kept),
          ("a left and a right card sit side by side on a laptop and stack when narrow", case_a_left_and_a_right_card_sit_side_by_side_on_a_laptop_and_stack_when_narrow),
          ("the graph card shows one Explore title and the graph fills it", case_the_graph_card_shows_one_explore_title_and_the_graph_fills_it),
-         ("a scroll over the details panel moves it and over the graph moves the Overview", case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_overview)]
+         ("a scroll over the details panel moves it and over the graph moves the Overview", case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_overview),
+         ("every row of Waiting on you now has the page's buttons in the accessibility tree", case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree),
+         ("Open the list on a late-action row lands on the Todo tab", case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab)]
 
 
 def notes_of(fx: Fixture):

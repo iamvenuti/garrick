@@ -30,6 +30,7 @@ final class HeadModel: ObservableObject {
 	var graph: () -> Void = {}
 	var settings: () -> Void = {}
 	var choose: (String) -> Void = { _ in }
+	var graphWent = ""                   // --drive: where the graph button went last, "card" or "window"
 	var clicks: [String] = []            // --drive: what the head's buttons were asked, in order
 }
 
@@ -84,6 +85,7 @@ extension NativeTodo {
 		app?.web.evaluateJavaScript(script) { [weak self] result, _ in
 			guard let self, let text = result as? String, let data = text.data(using: .utf8),
 			      let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+			self.headModel.now = Date()
 			let ms = body["built"] as? Double
 			self.headModel.builtMs = (ms?.isNaN ?? true) ? nil : ms
 			self.headModel.role = body["role"] as? String ?? ""
@@ -109,6 +111,13 @@ extension NativeTodo {
 		app?.web.evaluateJavaScript("window.StatusSettings&&window.StatusSettings.open()")
 	}
 
+	// A page that loads again has no dialog open, and a helper that goes has none to close: the page's own Overview must not stay over the app's.
+	func settingsGone() {
+		guard settingsOver else { return }
+		settingsOver = false
+		reshow()
+	}
+
 	func settingsClosed() {
 		guard settingsOver else { return }
 		settingsOver = false
@@ -122,6 +131,6 @@ extension NativeTodo {
 
 	func headState() -> [String: Any] {
 		["shown": !head.isHidden, "height": Double(head.frame.height), "age": headModel.age, "built": headModel.builtMs.map { $0 as Any } ?? NSNull(), "theme": headModel.theme,
-		 "clicks": headModel.clicks, "role": headModel.role, "settingsOver": settingsOver]
+		 "clicks": headModel.clicks, "graphWent": headModel.graphWent, "role": headModel.role, "settingsOver": settingsOver]
 	}
 }

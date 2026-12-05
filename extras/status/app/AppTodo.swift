@@ -621,6 +621,7 @@ final class NativeTodo {
 	let headModel = HeadModel()
 	var head: NSHostingView<HeadView>!       // the head under the tab row (AppHead.swift), shown with the row
 	var headConstraint: NSLayoutConstraint!
+	var headTimer: Timer?
 	var settingsOver = false                  // the page's Settings dialog is open over what the app draws
 	var enabled = false             // the app draws the tab row and Todo: only once the page has said it has a tab row and the helper has sent its document
 	var tabsHeard = false           // this page has said which tabs it has
@@ -639,7 +640,7 @@ final class NativeTodo {
 		head.isHidden = true
 		head.setAccessibilityIdentifier("app-head")
 		headModel.refresh = { [weak app] in app?.askedNext = true; app?.freshen(force: true) }
-		headModel.graph = { [weak app] in app?.openExplore(nil) }
+		headModel.graph = { [weak self] in self?.graphButton() }
 		headModel.settings = { [weak self] in self?.openSettings() }
 		headModel.choose = { [weak self] t in self?.chooseTheme(t) }
 		tabs.choose = { [weak self] name in self?.choose(name) }
@@ -726,6 +727,8 @@ final class NativeTodo {
 		head.isHidden = false
 		headConstraint.constant = headHeight
 		readHead()
+		headTimer?.invalidate()
+		headTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.headModel.now = Date() }      // "Built … ago" moves
 		reshow()
 		workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add"], ticks: ["todo-done", "todo-undo"])
 		app?.web.evaluateJavaScript("window.GarrickNative&&GarrickNative(true)")
@@ -734,6 +737,9 @@ final class NativeTodo {
 
 	// An app that draws this tab no more (a test switch, or a rebuilt app with the page's own): the page's Todo tab and row are back.
 	func disable() {
+		settingsOver = false
+		headTimer?.invalidate()
+		headTimer = nil
 		enabled = false
 		bar.isHidden = true
 		head.isHidden = true
@@ -765,6 +771,19 @@ final class NativeTodo {
 	}
 
 	func reshow() { show(tabs.selected) }
+
+	// The head's graph button: the card when the graph is a card on the Overview, else the window. Scrolling to the card shows the Overview first.
+	func graphButton() {
+		let o = nativeWork.overview
+		if graphPlaceIsOverview(), o.graphOn, o.graphView != nil, enabled, nativeWork.enabled {
+			choose("overview")
+			headModel.graphWent = "card"
+			DispatchQueue.main.async { o.scrollTarget = "graph" }
+		} else {
+			headModel.graphWent = "window"
+			app?.openExplore(nil)
+		}
+	}
 
 	// The Checks button of the Threads card: the findings sit on the Context tab where the page has one, else on Status.
 	func openChecks() {

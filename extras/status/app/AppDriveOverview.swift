@@ -50,6 +50,7 @@ extension StatusApp {
 			let card = command["card"] as? String ?? ""
 			switch command["do"] as? String ?? "" {
 			case "move": o.move(card, to: command["to"] as? String ?? "", before: command["before"] as? String)
+			case "reset": o.reset()
 			case "hide": o.hide(card)
 			case "show": o.show(card)
 			case "fold": o.fold(card)

@@ -57,12 +57,24 @@ extension StatusApp {
 	// its bundle. A way with no app that is installed has none.
 	func wayApp(_ a: [String: Any]) -> String? {
 		let k = a["k"] as? String ?? ""
+		// Asked of the system once a minute for each kind of way, so a redraw costs none.
+		let ext = (a["u"] as? String).flatMap { URL(string: $0)?.pathExtension } ?? ""
+		let key = k + "|" + ext
+		if let hit = wayAppCache[key], Date().timeIntervalSince(hit.at) < 60 { return hit.path }
+		let path = wayAppLookup(a, k)
+		wayAppCache[key] = (path, Date())
+		return path
+	}
+
+	func wayAppLookup(_ a: [String: Any], _ k: String) -> String? {
 		let bundles = ["finder": "com.apple.finder", "cmux": cmuxBundle, "codex": codexBundle, "claude": claudeBundle]
 		if k == "note", let u = a["u"] as? String, let url = URL(string: u) { return NSWorkspace.shared.urlForApplication(toOpen: url)?.path }
 		if let id = bundles[k] { return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.path }
 		return nil
 	}
 }
+
+var wayAppCache: [String: (path: String?, at: Date)] = [:]
 
 // MARK: the rows
 
@@ -141,6 +153,7 @@ final class WorkModel: ObservableObject {
 	// A line ticked in the chip's list goes the Todo tab's way: the same model, the same verb (NativeWork sets these).
 	var tick: ((WorkAction) -> Void)?
 	var isDone: ((WorkAction) -> Bool)?
+	var said: (() -> String)?                           // what the Todo tab's model says of a tick it refused
 	func ticked(_ a: WorkAction) -> Bool { isDone?(a) ?? false }
 
 	func set(all on: Bool) { all = on; defaults.set(on ? "1" : "0", forKey: "work.all") }
@@ -203,7 +216,7 @@ struct TodoChip: View {
 		let face = Text("todo \(n)").font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 1)
 			.background(Capsule().fill(color.opacity(0.15))).foregroundColor(color)
 		if actions.isEmpty {
-			face.help(help).reportFrame("todo-chip-" + scope)
+			face.help(help).reportFrame("todo-label-" + scope)
 		} else {
 			Button(action: { shown.toggle() }) { face.contentShape(Capsule()) }
 				.buttonStyle(.plain).help(help)
@@ -246,6 +259,7 @@ struct TodoListView: View {
 					}
 				}
 			}
+			if let refused = m.said?(), !refused.isEmpty { Text(refused).font(.caption).foregroundColor(.red).fixedSize(horizontal: false, vertical: true) }
 		}.padding(12).frame(minWidth: 260, maxWidth: 420, alignment: .leading)
 	}
 }
@@ -353,7 +367,8 @@ final class NativeWork {
 		work.threads = threads
 		// A tick in a chip's list is the Todo tab's own: its model, its verb, its box as clicked.
 		func line(_ a: WorkAction) -> TodoRow { TodoRow(zone: a.zone, file: a.file, key: a.key, text: a.text) }
-		work.tick = { [weak app] a in app?.nativeTodo?.todo.tick(line(a)) }
+		work.tick = { [weak app] a in app?.nativeTodo?.todo.said = ""; app?.nativeTodo?.todo.tick(line(a)) }
+		work.said = { [weak app] in app?.nativeTodo?.todo.said ?? "" }
 		work.isDone = { [weak app] a in app?.nativeTodo?.todo.shownDone(line(a)) ?? false }
 		threads.onSwitch = { [weak self] in self?.tell(); self?.layout() }
 		threads.checks = { [weak app] in app?.nativeTodo?.openChecks() }
@@ -415,10 +430,11 @@ final class NativeWork {
 
 	func document(_ doc: [String: Any]) {
 		if todoWatch == nil, let t = app?.nativeTodo?.todo {        // a box ticked in a chip's list is drawn from the Todo tab's model: redraw with it
-			todoWatch = t.objectWillChange.sink { [weak self] in DispatchQueue.main.async { self?.work.objectWillChange.send() } }
+			todoWatch = t.$overrides.sink { [weak self] _ in DispatchQueue.main.async { self?.work.objectWillChange.send() } }
 		}
 		work.apply(doc)
 		threads.apply(doc)
+		threads.dropGoneCard()
 		if !threadsEnabled {
 			threadsEnabled = true
 			workActions.nativeZoned += ["park", "wake"].filter { !workActions.nativeZoned.contains($0) }      // the page names them too; the list needs them either way
@@ -469,7 +485,7 @@ final class NativeWork {
 	}
 
 	func state() -> [String: Any] {
-		["enabled": enabled, "listsOn": listsOn, "needsReads": needs.reads, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "card": threads.openInfo()?.lines() ?? [],
+		["enabled": enabled, "listsOn": listsOn, "needsReads": needs.reads, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "openAfter": threads.lastOpenAfter ?? NSNull(), "closeAfter": threads.lastCloseAfter ?? NSNull(), "closing": threads.closing, "card": threads.openInfo()?.lines() ?? [],
 		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened,
 		 "search": ["q": threads.query, "finding": threads.finding, "ready": threads.findReady, "said": threads.findSaid(), "names": threads.found.prefix(threads.findMax).map { $0.name }, "keys": threads.found.prefix(threads.findMax).map { $0.key }, "shownRows": threads.found.prefix(threads.findMax).filter { threads.row(for: $0) != nil }.count] as [String: Any]]
 	}

@@ -57,6 +57,9 @@ extension StatusApp {
 		case "offers":
 			// What the page's card offers a project, as the app's card reads it (a case without that project on the page sets it).
 			threads.offers[zone + "\u{1}" + project] = command["value"] as? [String] ?? []
+		case "foldset":
+			// A fold set open or closed, or its key taken away (no `value`): a case starts and ends with the page's default.
+			threads.setFold(zone: zone, project: project, held: command["held"] as? Bool == true, open: command["value"] as? Bool)
 		case "tick":
 			// A tick in a chip's list: the line whose text holds `text`, in a row of Your work.
 			let want = command["text"] as? String ?? ""
@@ -66,7 +69,7 @@ extension StatusApp {
 			// What a chip's list says for a row of Your work (`row` is its id): the chip's words and tooltip, then the list's head and each line.
 			guard let r = n.work.rows.first(where: { $0.id == (command["row"] as? String ?? "") }) else { driveSay(["id": id, "error": "no such row"]); return true }
 			let lines = r.actions.map { ["text": todoSplit($0.text).text, "meta": todoListMeta($0, today: n.work.today), "late": $0.late, "done": n.work.ticked($0)] as [String: Any] }
-			driveSay(["id": id, "chip": "todo \(r.chipN)", "late": r.chipLate, "tip": r.chipTip, "head": todoListHead(r.actions), "lines": lines])
+			driveSay(["id": id, "chip": "todo \(r.chipN)", "late": r.chipLate, "tip": r.chipTip, "head": todoListHead(r.actions), "lines": lines, "said": n.work.said?() ?? ""])
 			return true
 		default: driveSay(["id": id, "error": "unknown action"]); return true
 		}

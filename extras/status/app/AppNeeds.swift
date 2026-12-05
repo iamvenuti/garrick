@@ -12,6 +12,7 @@ struct NeedButton: Identifiable {
 	let id: String          // "<read>-<n>": a number from an older read answers to nothing
 	let label: String
 	let alt: Bool
+	let nav: Bool           // a link on the page (it goes somewhere), not a button (it may write)
 }
 
 // One part of a row that is not its first line: a late action, a follow-up, a note (Committing, a refusal, Undo, a draft), each with its own buttons.
@@ -62,7 +63,7 @@ final class NeedsModel: ObservableObject {
 		var PART='.wlate .trow,.wfu,.wnote';
 		function btns(root,r){var b=[];[].forEach.call(r.querySelectorAll('.act,.alt'),function(e){var hh=e.closest('[hidden]');if(e.closest('.webonly')||(hh&&hh!==c&&c.contains(hh)))return;
 		var own=e.closest(PART);if(root===r?own:own!==root)return;
-		n++;e.setAttribute('data-nat',R+n);b.push({t:R+n,label:t(e),alt:e.classList.contains('alt')})});return b}
+		n++;e.setAttribute('data-nat',R+n);b.push({t:R+n,label:t(e),alt:e.classList.contains('alt'),nav:e.tagName==='A'})});return b}
 		function bare(x){var k=x.cloneNode(true);[].forEach.call(k.querySelectorAll('.act,.alt,button'),function(y){y.remove()});return t(k)}
 		[].forEach.call(c.querySelectorAll('#wneeds .wgroup'),function(g){var rows=[];[].forEach.call(g.querySelectorAll('.wneed'),function(r){if(r.hidden)return;
 		var ico=r.querySelector('.wico'),main=btns(r,r),parts=[];
@@ -81,7 +82,7 @@ final class NeedsModel: ObservableObject {
 	}
 
 	func buttons(_ list: [[String: Any]]) -> [NeedButton] {
-		list.map { NeedButton(id: $0["t"] as? String ?? "", label: $0["label"] as? String ?? "", alt: $0["alt"] as? Bool ?? false) }
+		list.map { NeedButton(id: $0["t"] as? String ?? "", label: $0["label"] as? String ?? "", alt: $0["alt"] as? Bool ?? false, nav: $0["nav"] as? Bool ?? false) }
 	}
 
 	func apply(_ json: String) {
@@ -101,7 +102,7 @@ final class NeedsModel: ObservableObject {
 		sessions = (d["sessions"] as? [[String: Any]] ?? []).map { s in
 			let go = s["go"] as? String ?? ""
 			return NeedRow(id: "s" + (s["id"] as? String ?? ""), text: s["text"] as? String ?? "", zone: s["what"] as? String ?? "", late: "", level: "",
-			               parts: [], buttons: go.isEmpty ? [] : [NeedButton(id: "go", label: "Go to it", alt: false)], session: go.isEmpty ? nil : go, place: s["place"] as? String ?? "")
+			               parts: [], buttons: go.isEmpty ? [] : [NeedButton(id: "go", label: "Go to it", alt: false, nav: false)], session: go.isEmpty ? nil : go, place: s["place"] as? String ?? "")
 		}
 		loaded = true
 	}
@@ -111,9 +112,10 @@ final class NeedsModel: ObservableObject {
 		if let s = row.session { go(s) } else { press(b.id) }
 	}
 
-	// A click on the row itself does what its first (main) button does, as a row link would (0.91.1, C3). A row with no button does nothing.
+	// A click on the row itself does what its first (main) button does only when that button is a link on the page, as a row link would: a button may write
+	// (answer a question, commit, process an inbox), and a stray click on a row must not. Otherwise the row click does nothing; the buttons work as before.
 	func tapRow(_ row: NeedRow) {
-		if let b = row.buttons.first { tap(row, b) }
+		if let b = row.buttons.first, b.nav { tap(row, b) }
 	}
 
 	// The card as text: the same lines the page's own card gives (tools/app_check.py PAGE_NEEDS_LINES).

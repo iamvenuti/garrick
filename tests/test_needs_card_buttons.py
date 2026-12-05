@@ -25,7 +25,13 @@ class TheNeedsCardButtons(unittest.TestCase):
         body = needs[needs.index("func tapRow"):]
         body = body[:body.index("}")]
         self.assertIn("row.buttons.first", body)
+        self.assertIn("b.nav", body)           # a first button that is not a link may write: the row click does nothing
         self.assertIn("tap(row, b)", body)
+
+    def test_the_extract_says_which_buttons_are_links(self):
+        needs = app_source.read(APP, only="AppNeeds.swift")
+        self.assertIn("nav:e.tagName==='A'", needs)
+        self.assertIn('nav: $0["nav"] as? Bool ?? false', needs)
 
     def test_the_cases_read_the_cards_buttons_from_the_accessibility_tree(self):
         self.assertIn("case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree", CHECK)

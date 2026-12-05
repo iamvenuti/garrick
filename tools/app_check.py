@@ -3476,6 +3476,29 @@ def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_o
 case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it.seed = "overview"
 
 
+def case_a_click_on_a_waiting_row_acts_only_when_its_first_button_is_a_link(d, fx, base):
+    """A click on the row itself runs the row's first button only when that button is a link on the page (it goes somewhere). A first button that is a
+    button may write (answer, commit, process an inbox), so a click on its row does nothing; the buttons themselves work as before."""
+    overview_ready(d)
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+    rows = json.loads(d.js("JSON.stringify([].filter.call(document.querySelectorAll('#waiting-now #wneeds .wneed'),function(r){return !r.hidden}).map(function(r){"
+                           "var b=r.querySelector('.act,.alt');return [r.querySelector('.wname').textContent.replace(/\\s+/g,' ').trim(),b?b.tagName:'']}))"))
+    plain = [n for n, tag in rows if tag and tag != "A"]
+    links = [n for n, tag in rows if tag == "A"]
+    assert plain, "the fixture's card has no row whose first button is a button: %s" % rows
+    sent = lambda: d.ask("worklist")["needsSent"]        # noqa: E731
+    before = list(sent())
+    d.ask("needsact", row=plain[0], rowclick=True)
+    time.sleep(1.5)
+    assert sent() == before, "a click on the row %r, whose first button is a button, pressed %s" % (plain[0], sent()[len(before):])
+    if links:
+        d.ask("needsact", row=links[0], rowclick=True)
+        d.wait(lambda: len(sent()) == len(before) + 1, 10, "a click on a row whose first button is a link to press it")
+
+
+case_a_click_on_a_waiting_row_acts_only_when_its_first_button_is_a_link.seed = "overview"
+
+
 def case_a_layout_made_by_the_last_release_survives_the_update(d, fx, base):
     """A layout made in v0.90.1's own app and page (a card hidden, another moved to the Status tab) is read by this app after the update."""
     rev = "v0.90.1"
@@ -3861,6 +3884,7 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a card moved, hidden or dragged stays so after a rebuild and a restart", case_a_card_moved_hidden_or_dragged_stays_so_after_a_rebuild_and_a_restart),
          ("the layout the page kept is read once, and a layout that cannot be read gives the default order", case_the_layout_the_page_kept_is_read_once),
          ("the Waiting card keeps its buttons when the page's saved layout put it on another tab or hid it", case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it),
+         ("a click on a waiting row acts only when its first button is a link", case_a_click_on_a_waiting_row_acts_only_when_its_first_button_is_a_link),
          ("a layout made by the last release survives the update", case_a_layout_made_by_the_last_release_survives_the_update),
          ("the page's own Park and Wake buttons are still the app's", case_the_pages_own_park_and_wake_buttons_are_still_the_apps),
          ("a thought left in the page shows once at the top of the Overview", case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview),

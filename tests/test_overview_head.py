@@ -1,0 +1,74 @@
+"""The head the app draws (0.91.0, N4): what can be held without a window.
+
+The app cases run in a scratch app on a Mac:
+
+    python3 tools/app_check.py --only "head"
+
+Here: that the page does not draw its own head beside the app's, that the head's buttons do what the page's did, and that the head words are the page's.
+
+    cd tests && python3 -m unittest test_overview_head
+"""
+
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+
+import app_source
+
+ROOT = Path(__file__).resolve().parent.parent
+APP = ROOT / "extras" / "status" / "app"
+HEAD = app_source.read(APP, only="AppHead.swift")
+TODO = app_source.read(APP, only="AppTodo.swift")
+BRIDGE = app_source.read(APP, only="AppBridge.swift")
+MENU = app_source.read(APP, only="AppMainMenu.swift")
+STATUS = (ROOT / "extras" / "status" / "status.py").read_text(encoding="utf-8")
+sys.path.insert(0, str(ROOT / "tools"))
+spec = importlib.util.spec_from_file_location("app_check", ROOT / "tools" / "app_check.py")
+CHECK = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(CHECK)
+
+
+class TheHeadIsTheAppsAndTheOnlyOne(unittest.TestCase):
+    def test_the_page_draws_no_head_while_the_app_hosts_one(self):
+        self.assertIn("html.apphead header.bar{display:none!important}", STATUS)
+        self.assertIn("if(window.GarrickHead)document.documentElement.classList.add('apphead')", STATUS)
+        self.assertIn("document.documentElement.classList.toggle('apphead',!!on)", STATUS)
+        self.assertIn("window.GarrickHead=true", BRIDGE)
+
+    def test_the_head_sits_between_the_tab_row_and_every_tab(self):
+        self.assertIn("head.topAnchor.constraint(equalTo: bar.bottomAnchor)", TODO)
+        self.assertIn("pane.topAnchor.constraint(equalTo: head.bottomAnchor)", TODO)
+        self.assertIn("list.topAnchor.constraint(equalTo: head.bottomAnchor)", TODO)
+        self.assertIn('setAccessibilityIdentifier("app-head")', TODO)
+
+    def test_the_buttons_do_what_the_pages_did(self):
+        self.assertIn("app?.freshen(force: true)", TODO)
+        self.assertIn("app?.openExplore(nil)", TODO)
+        self.assertIn("self?.openSettings()", TODO)
+        self.assertIn("'.seg.theme [data-t=", HEAD)
+        self.assertIn("NSApp.appearance", HEAD)
+
+    def test_settings_is_the_pages_dialog_shown_over_a_tab_the_app_draws(self):
+        self.assertIn("settingsOver", HEAD)
+        self.assertIn("app?.web.isHidden = native && !settingsOver", TODO)
+        self.assertIn("settingsClosed", BRIDGE)
+        self.assertIn("host.postMessage({settingsClosed:true})", STATUS)
+        self.assertIn("n.openSettings()", MENU)
+
+    def test_built_words_are_the_pages_words(self):
+        self.assertIn('"just now"', HEAD)
+        self.assertIn("min ago", HEAD)
+        self.assertIn("h ago", HEAD)
+        self.assertIn("days ago", HEAD)
+        self.assertIn("document.body.dataset.built", HEAD)
+
+    def test_the_cases_for_each_part_are_there(self):
+        names = [n for n, _ in CHECK.CASES]
+        for want in ("every tab shows the same one head", "the head's built words follow the page shown",
+                     "the head's buttons refresh, open the graph and settings", "the head's theme buttons switch the app and the page"):
+            self.assertIn(want, names)
+
+
+if __name__ == "__main__":
+    unittest.main()

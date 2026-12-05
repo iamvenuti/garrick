@@ -27,7 +27,7 @@ def tearDownModule():
     fake_cmux.stop()
 
 
-PROBE = """(function(){var t=[].filter.call(document.querySelectorAll('h1,h2,h3,h4,summary'),function(e){return e.getClientRects().length&&/^\\s*Explore\\s*$/.test(e.textContent)}).length;
+PROBE = """(function(){var t=[].filter.call(document.querySelectorAll('h1,h2,h3,h4'),function(e){return e.getClientRects().length&&/^\\s*Explore\\s*$/.test(e.textContent)}).length;
 var w=document.querySelector('.gwrap').getBoundingClientRect(),x=getComputedStyle(document.querySelector('.exview'));
 return JSON.stringify({titles:t,pad:x.paddingTop,wrap:w.height,view:window.innerHeight,frame:getComputedStyle(document.querySelector('.exview>details.card')).borderTopWidth})})()"""
 

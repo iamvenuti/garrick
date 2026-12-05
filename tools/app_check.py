@@ -3689,6 +3689,23 @@ def case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_o
         r = d.ask("cardwheel", dy=-240, x=panel["x"], y=panel["y"])             # down at the end: the Overview's
         assert r["sent"][-1] is False, "at the panel's end the scroll did not go on to the Overview: %s" % r
         assert r["after"] > r["before"], "at the panel's end the Overview did not move: %s" % r
+        # a gesture is decided when it begins and kept to the end of its momentum: one that begins on the graph and moves onto the panel stays the Overview's, and the reverse
+        card_js(d, "document.getElementById('gpop').scrollTop=0")
+        def gesture(start, end):
+            hover_card(d, start["x"], start["y"])
+            d.wait(lambda: d.ask("cardwheel", dy=0)["over"] is (start is panel), 10, "the pointer to be where the gesture begins")
+            n = len(d.ask("cardwheel", dy=0)["sent"])
+            d.ask("cardwheel", dy=-60, x=start["x"], y=start["y"], phase=1)
+            hover_card(d, end["x"], end["y"])
+            d.wait(lambda: d.ask("cardwheel", dy=0)["over"] is (end is panel), 10, "the pointer to cross onto the other part")
+            for dy, phase, momentum in ((-60, 2, 0), (-30, 4, 0), (-20, 0, 1), (-10, 0, 2), (-1, 0, 3)):
+                kw = {"phase": phase} if phase else {"momentum": momentum}
+                r = d.ask("cardwheel", dy=dy, x=end["x"], y=end["y"], **kw)
+            return r["sent"][n:]
+        went = gesture(gbox, panel)
+        assert len(went) >= 5 and went == [False] * len(went), "a gesture that began on the graph switched to the panel half way: %s" % went
+        went = gesture(panel, gbox)
+        assert len(went) >= 5 and went == [True] * len(went), "a gesture that began on the panel switched to the Overview half way: %s" % went
     finally:
         d.ask("size", width=1200, height=800, dark=False)
         d.ask("overviewact", do="reset")

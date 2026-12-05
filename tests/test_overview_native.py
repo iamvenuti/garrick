@@ -86,7 +86,7 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
 
     def test_n3_the_column_is_at_most_1200_points_and_centred_and_two_columns_need_room_for_both(self):
         self.assertIn("let overviewColumn: CGFloat = 1200", OVERVIEW)
-        self.assertIn("g.size.width - 2 * overviewPad >= 2 * overviewColumn + overviewGap", OVERVIEW)
+        self.assertIn("g.size.width - 2 * overviewPad >= 2 * overviewColumnLeast + overviewGap", OVERVIEW)      # 0.91.1 (#790): two columns need 560 points each, the cap stays 1200
         self.assertIn(".frame(maxWidth: .infinity)", OVERVIEW)
         self.assertIn('.accessibilityIdentifier("overview-content-" + id).reportFrame("overview-content-" + id)', OVERVIEW)
 

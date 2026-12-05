@@ -134,7 +134,7 @@ struct WaysButton: View {
 				Menu {
 					ForEach(ways) { w in Button(w.label + (w.isDefault ? " (default)" : "")) { w.run() } }
 				} label: { Image(systemName: "chevron.down") }
-				.menuStyle(.borderlessButton).fixedSize()
+				.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
 			}
 		}
 	}
@@ -171,33 +171,11 @@ struct WorkRowView: View {
 	func tint(_ s: String) -> Color { s == "late" || s == "act" ? .red : s == "look" ? .orange : .secondary }
 }
 
-struct WorkListView: View {
+// The rows of Your work and the control that shows the rest; the card around them (its title, its grip, Move to and Hide) is the Overview's (AppOverview.swift).
+struct WorkSectionView: View {
 	@ObservedObject var m: WorkModel
-	@ObservedObject var threads: ThreadsModel
-	@ObservedObject var needs: NeedsModel
 	var body: some View {
-		ScrollView {
-			VStack(alignment: .leading, spacing: 0) {
-				if needs.loaded {
-					NeedsSectionView(m: needs)
-					if !m.rows.isEmpty || !threads.zones.isEmpty { Divider().padding(.vertical, 8) }
-				}
-				if !m.rows.isEmpty { yourWork }
-				if !threads.zones.isEmpty && !threads.onPage {
-					if !m.rows.isEmpty { Divider().padding(.vertical, 8) }
-					ThreadsSectionView(m: threads)
-				}
-			}
-			.padding(12)
-		}
-	}
-
-	var yourWork: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			HStack(alignment: .firstTextBaseline) {
-				Text("Your work").font(.headline)
-				Text("\(m.rows.count) piece\(m.rows.count == 1 ? "" : "s"), most recent first").font(.caption).foregroundColor(.secondary)
-			}.padding(.bottom, 6)
 			ForEach(m.shown) { r in
 				WorkRowView(m: m, row: r)
 				Divider()
@@ -211,32 +189,30 @@ struct WorkListView: View {
 
 // MARK: in the window
 
-// The pane over the page's web view, under the tab row: shown on the Overview once the helper has sent its document. The page hides its own
-// Your work card as soon as the app says it draws this one (GarrickWorkList), so the list is in one place.
+// The Overview, whole: under the head, over the page's web view, which is hidden on this tab (AppTodo.swift). It is drawn once the helper has sent its document;
+// until then, and whenever the helper is gone, the page's own Overview shows, as before. The page keeps its own cards in its document: Waiting on you now is read
+// from its card and its buttons are pressed there, so one request goes out, the same bytes as the page's.
 final class NativeWork {
 	weak var app: StatusApp?
 	let work = WorkModel()
 	let threads = ThreadsModel()
 	let needs = NeedsModel()
+	let overview = OverviewModel()
 	var needsTimer: Timer?
 	var needsDrawn: Bool { enabled && needs.loaded }
 	var shared: OverviewShared
-	var pane: NSHostingView<WorkListView>!
+	var pane: NSHostingView<OverviewView>!
 	var threadsEnabled = false
-	var threadsDrawn: Bool { enabled && threadsEnabled && !threads.zones.isEmpty && !threads.onPage }
-	var height: NSLayoutConstraint!
+	var threadsDrawn: Bool { enabled && threadsEnabled && !threads.zones.isEmpty }
 	var enabled = false
 	var forcedOff = false
 	var onOverview = true
-	// 0.90.1: the lists are off in every normal launch (#780): the page draws Waiting on you now, Your work and Threads, with their grip, Move to and Hide.
-	// Only a scratch build that --drive started with --worklists turns them on, for the cases of the lists' own code, which stays for the next release.
-	// A build that is not a scratch build never reads the argument: `driving` is false there.
-	let listsOn = driving && CommandLine.arguments.contains("--worklists")
+	let listsOn = true                // the lists are the Overview's own, in every launch (0.91.0); the key stays for an older reader of the state
 
 	init(app: StatusApp) {
 		self.app = app
 		shared = OverviewShared(app: app)
-		pane = NSHostingView(rootView: WorkListView(m: work, threads: threads, needs: needs))
+		pane = NSHostingView(rootView: OverviewView(o: overview, work: work, threads: threads, needs: needs))
 		pane.isHidden = true
 		work.open = { [weak app] request in _ = app?.openAsRow(request) }
 		work.ways = { [weak app] request in app?.openWays(request) ?? [] }
@@ -251,6 +227,18 @@ final class NativeWork {
 		work.ways = { [weak self, weak app] request in (self?.shared.launchers.isEmpty == true && self?.shared.noteOffered == false) ? [] : app?.openWays(request) ?? [] }
 		threads.ways = work.ways
 		threads.onSwitch = { [weak self] in self?.tell(); self?.layout() }
+		threads.checks = { [weak app] in app?.nativeTodo?.openChecks() }
+		overview.onThought = { [weak self] what in
+			guard let self, let t = self.overview.thought else { return }
+			if what == "copy" {
+				NSPasteboard.general.clearContents()
+				NSPasteboard.general.setString(t, forType: .string)
+				self.shared.say("Copied your thought. It is gone from this app.")
+			}
+			self.app?.web?.evaluateJavaScript("try{localStorage.removeItem('garrick-thought')}catch(e){};0")
+			self.overview.thought = nil
+		}
+		overview.onCopy = { [weak self] in self?.shared.say("Copied the request. Paste it to your assistant.") }
 		needs.read = { [weak app] script, done in
 			app?.web?.evaluateJavaScript(script) { result, _ in done(result as? String ?? "") }
 		}
@@ -262,29 +250,41 @@ final class NativeWork {
 		needs.go = { [weak app] id in app?.goToWaiting(id) }
 	}
 
+	// N2: what the page kept of the layout, read once on the first launch of this release. A page that cannot be asked yet is asked again at its next load.
+	// What the page's old A thought card still holds, shown once at the top of the Overview. Blank text is dropped; nothing else is written to the page's storage.
+	func readThought() {
+		let script = "(function(){try{return localStorage.getItem('garrick-thought')}catch(e){return null}})()"
+		app?.web?.evaluateJavaScript(script) { [weak self] result, error in
+			guard let self, error == nil else { return }
+			guard let t = result as? String else { self.overview.thought = nil; return }
+			if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+				self.app?.web?.evaluateJavaScript("try{localStorage.removeItem('garrick-thought')}catch(e){};0")
+				self.overview.thought = nil
+			} else { self.overview.thought = t }
+		}
+	}
+
+	func importLayout() {
+		guard !overview.imported else { return }
+		let script = "(function(){try{return localStorage.getItem('garrick-status-layout')||''}catch(e){return null}})()"
+		app?.web?.evaluateJavaScript(script) { [weak self] result, error in
+			guard let self, error == nil, !self.overview.imported else { return }
+			self.overview.importPage(result as? String ?? "")
+		}
+	}
+
 	// Read the page's card again: when a document arrives, a minute passes, the page is built anew or a button was pressed.
 	func refreshNeeds() {
-		guard listsOn, enabled else { return }
+		guard enabled else { return }
 		needs.reads += 1
 		needs.read(NeedsModel.extract(needs.reads)) { [weak self] json in
 			guard let self else { return }
-			let before = self.needsDrawn
 			self.needs.apply(json)
-			if before != self.needsDrawn { self.tell() }
 			self.layout()
 		}
 	}
 
 	func document(_ doc: [String: Any]) {
-		if !listsOn {
-			// Park and Wake stay the app's to do, since the page's Threads card names them too; the lists draw nothing and take nothing of the document.
-			if !threadsEnabled {
-				threadsEnabled = true
-				workActions.nativeZoned += ["park", "wake"].filter { !workActions.nativeZoned.contains($0) }
-				workActions.addNativeVerbs()
-			}
-			return
-		}
 		work.apply(doc)
 		threads.apply(doc)
 		if !threadsEnabled {
@@ -292,17 +292,17 @@ final class NativeWork {
 			workActions.nativeZoned += ["park", "wake"].filter { !workActions.nativeZoned.contains($0) }      // the page names them too; the list needs them either way
 			workActions.addNativeVerbs()
 		}
-		guard !enabled, !forcedOff else { refreshNeeds(); tell(); return layout() }
+		guard !enabled, !forcedOff else { refreshNeeds(); return layout() }
 		enabled = true
 		needsTimer?.invalidate()
 		needsTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refreshNeeds() }
 		refreshNeeds()
+		importLayout()
 		app?.pushAppState()
-		tell()
 		layout()
 	}
 
-	// The helper is gone: its list is old, so the page's own card comes back.
+	// The helper is gone: its list is old, so the page's own Overview comes back.
 	func gone() {
 		guard enabled else { return }
 		enabled = false
@@ -312,24 +312,28 @@ final class NativeWork {
 		threads.zones = []
 		layout()
 		app?.pushAppState()
-		tell()
 	}
 
-	// The page hides its own card while the app draws this one, and shows it again when the app cannot.
-	func tell() {
-		guard listsOn else { return }              // lists off: the app never asks the page to hide a card
-		app?.web.evaluateJavaScript("document.documentElement.classList.toggle('appwork',\(enabled));document.documentElement.classList.toggle('appthreads',\(threadsDrawn));document.documentElement.classList.toggle('appwaiting',\(needsDrawn))")
-	}
+	func tell() {}              // the page is hidden on this tab, not asked to hide cards one by one (0.91.0)
 
-	func show(_ tab: String) { onOverview = tab == "overview"; layout() }
+	func show(_ tab: String) { onOverview = tab == "overview" }
 
+	// What is on the window follows what the helper and the tab row allow (AppTodo.swift decides, for every tab at once).
 	func layout() {
-		let shown = enabled && onOverview && (!work.rows.isEmpty || !threads.zones.isEmpty || needs.loaded)
-		pane.isHidden = !shown
-		let units = threads.onPage ? 0 : threads.finding ? min(threads.found.count, threads.findMax) * 2 + 2 : threads.zones.reduce(0) { $0 + $1.rows.count + 2 }
-		let want = CGFloat(work.shown.count) * 56 + CGFloat(units) * 26 + 90 + (needs.loaded ? CGFloat(needs.groups.reduce(0) { $0 + $1.rows.count + 1 } + needs.sessions.count) * 34 + 36 : 0)
-		let cap = max((pane.superview?.bounds.height ?? 900) * 0.62, 240)
-		height?.constant = shown ? min(max(want, 120), cap) : 0
+		app?.nativeTodo?.reshow()
+		tagScroll()
+	}
+
+	// The scroll area of the Overview, named for the cases that count them (identifier only; nothing else changes).
+	func tagScroll() {
+		DispatchQueue.main.async { [weak self] in
+			guard let pane = self?.pane else { return }
+			func walk(_ v: NSView) {
+				if let s = v as? NSScrollView { s.setAccessibilityIdentifier("overview-scroll") }     // every one, so a second is counted as a second
+				v.subviews.forEach(walk)
+			}
+			walk(pane)
+		}
 	}
 
 	func state() -> [String: Any] {

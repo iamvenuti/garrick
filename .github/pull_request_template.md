@@ -1,5 +1,9 @@
 ## What this changes
 
+## Decisions
+
+<!-- One line for each concept this adds, naming its decision note. If it adds none, say so here. The check fails an empty section. -->
+
 ## Checks
 
 - [ ] `python3 -m unittest discover -s tests` passes

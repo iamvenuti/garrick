@@ -114,6 +114,30 @@ extension StatusApp {
 				roles[ObjectIdentifier(n.pane)] = "todo"
 				roles[ObjectIdentifier(n.nativeWork.pane)] = "lists"
 			}
+			// What a hosted SwiftUI view says to the accessibility tree (its identifiers and labels, where it sits in the content view's coordinates):
+			// the cases read a card's grip, its Move to and its Hide from it. An element with neither identifier nor label is left out.
+			var elements: [[String: Any]] = []
+			func axWalk(_ e: Any, _ depth: Int) {
+				guard depth < 40, elements.count < 4000, let parent = e as? NSAccessibilityProtocol else { return }
+				let kids: [Any] = parent.accessibilityChildren() ?? []
+				for k in kids {
+					guard let o = k as? NSAccessibilityProtocol else { continue }
+					let ident: String = o.accessibilityIdentifier() ?? ""
+					let label: String = o.accessibilityLabel() ?? ""
+					if !ident.isEmpty || !label.isEmpty {
+						let f: NSRect = o.accessibilityFrame()
+						let r: NSRect = root.convert(window.convertFromScreen(f), from: nil)
+						let top: CGFloat = root.isFlipped ? r.minY : root.bounds.height - r.maxY
+						var item: [String: Any] = ["ident": ident, "label": label]
+						item["top"] = Double(top)
+						item["left"] = Double(r.minX)
+						item["width"] = Double(r.width)
+						item["height"] = Double(r.height)
+						elements.append(item)
+					}
+					axWalk(o, depth + 1)
+				}
+			}
 			var nodes: [[String: Any]] = []
 			func walk(_ v: NSView, _ depth: Int, _ hidden: Bool) {
 				guard nodes.count < 3000 else { return }
@@ -121,12 +145,14 @@ extension StatusApp {
 				let top = root.isFlipped ? r.minY : root.bounds.height - r.maxY
 				let hid = hidden || v.isHidden
 				nodes.append(["class": String(describing: type(of: v)), "role": roles[ObjectIdentifier(v)] ?? "", "depth": depth, "top": Double(top), "left": Double(r.minX),
-				              "width": Double(r.width), "height": Double(r.height), "hidden": hid, "scroll": v is NSScrollView])
+				              "width": Double(r.width), "height": Double(r.height), "hidden": hid, "scroll": v is NSScrollView,
+				              "ident": v.accessibilityIdentifier(), "label": v.accessibilityLabel() ?? ""])
+				if String(describing: type(of: v)).contains("HostingView") && !hid { axWalk(v, 0) }
 				if v is WKWebView || v.isHidden { return }
 				for sub in v.subviews { walk(sub, depth + 1, hid) }
 			}
 			walk(root, 0, false)
-			driveSay(["id": id, "width": Double(root.bounds.width), "height": Double(root.bounds.height), "nodes": nodes])
+			driveSay(["id": id, "width": Double(root.bounds.width), "height": Double(root.bounds.height), "nodes": nodes, "ax": elements])
 		case "windowshot":
 			// The window as `snapshot` draws it, with the page's web view drawn in its place (its own snapshot, asked of WebKit), for the case
 			// *the Overview is one surface* to keep a picture a person can look at. Scratch builds only, as every command here; nothing is shown or changed.
@@ -137,11 +163,20 @@ extension StatusApp {
 			frame.cacheDisplay(in: frame.bounds, to: rep)
 			let place = frame.convert(web.bounds, from: web)
 			web.takeSnapshot(with: nil) { image, _ in
+				// A second web view on the window (the graph's card) is drawn in its place too: WebKit draws it, the window's own snapshot does not.
+				func find(_ v: NSView) -> WKWebView? {
+					if let w = v as? WKWebView, w.accessibilityIdentifier() == "overview-graph", !w.isHidden { return w }
+					for sub in v.subviews where !sub.isHidden { if let w = find(sub) { return w } }
+					return nil
+				}
+				let card = find(frame)
+				let finish: (NSImage?) -> Void = { cardImage in
 				DispatchQueue.main.async {
 					let out = NSImage(size: frame.bounds.size)
 					out.lockFocus()
 					rep.draw(in: frame.bounds)
-					image?.draw(in: place)
+					if !self.web.isHidden { image?.draw(in: place) }          // a hidden page is not on the window (the app draws the tab)
+					if let card, let cardImage { cardImage.draw(in: frame.convert(card.bounds, from: card)) }
 					out.unlockFocus()
 					var ok = false
 					if let tiff = out.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
@@ -149,6 +184,8 @@ extension StatusApp {
 					}
 					self.driveSay(["id": id, "ok": ok])
 				}
+				}
+				if let card { card.takeSnapshot(with: nil) { c, _ in finish(c) } } else { finish(nil) }
 			}
 		case "rows":
 			// The menu's and the panel's rows as text (AppSnapshot.swift), for tools/app_snapshot.py.

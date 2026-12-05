@@ -7,8 +7,10 @@ Invented names only: the zones are Work and Personal, the projects Acme Review a
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import html as htmllib
+import io
 import json
 import os
 import re
@@ -126,7 +128,7 @@ class TestKindTable(unittest.TestCase):
 class TestPlainWording(unittest.TestCase):
     def test_the_kinds_that_have_plain_wording(self):
         """A new kind cannot get plain wording silently: this list is the whole of it."""
-        self.assertEqual(("wall", "note-long", "resume-long", "todo-long", "meeting-long", "hooks-blocked", "fix-failed", "attribution", "correction",
+        self.assertEqual(("wall", "note-long", "resume-long", "todo-long", "meeting-long", "memory-long", "hooks-blocked", "fix-failed", "attribution", "correction",
                           "history-foreign", "history-heading", "history-rule", "wall-template", "parked-pointer"),
                          fq.PLAIN_KINDS)
         self.assertEqual(set(fq.PLAIN_KINDS), set(fq.ANSWERS))
@@ -229,7 +231,7 @@ class TestPlainWording(unittest.TestCase):
         self.assertEqual([("show-both", "look"), ("take-out", "handoff"), ("keep", "allow")], ids["wall"])
         self.assertEqual({"note-long": ("move-older", "preview", "keep", "later", "unkeep", "split", "undo-bounded"), "resume-long": ("keep", "later", "unkeep", "shorten", "undo-bounded"),
                           "todo-long": ("keep", "later", "unkeep", "shorten", "undo-bounded"),
-                          "meeting-long": ("keep", "later", "unkeep", "shorten", "undo-bounded"), "hooks-blocked": (), "fix-failed": ("later", "fix-now", "undo-bounded"),
+                          "meeting-long": ("keep", "later", "unkeep", "shorten", "undo-bounded"), "memory-long": ("later",), "hooks-blocked": (), "fix-failed": ("later", "fix-now", "undo-bounded"),
                           "answers-held": ("later",), "wall": ("take-out", "undo-bounded"),
                           "verdict": ("later",), "decision-review": ("later", "decision-holds"), "other": ("later", "keep", "unkeep", "fix-now", "undo-bounded"),
                           "attribution": ("later",), "correction": ("later", "finish", "undo-bounded"),
@@ -453,6 +455,7 @@ class QueueCase(StatusCase):
         status._NURTURE.clear()
         self.addCleanup(status._NURTURE.clear)
         self.folder = self.root / "System" / "generated" / "nurture"
+        write(self.root / "System" / "garrick-settings.json", '{"tidy": "ask"}')      # these ask the length questions, as before #763
 
     def record(self, standing, back=0):
         day = self.now.date() - dt.timedelta(days=back)
@@ -1659,6 +1662,7 @@ class TestEveryQuestionNamesItsSubject(unittest.TestCase):
             "resume-long": ("Zones/Work/Acme Review/Threads/Pricing/Pricing.md", "Zones/Work/Acme Review/Threads/Terms/Terms.md", RESUME_LINE),
             "todo-long": ("Zones/Work/Todo.md", "Zones/Personal/Todo.md", TODO_LINE),
             "meeting-long": ("Wikis/Meetings/wiki/261012 - One.md", "Wikis/Meetings/wiki/261013 - Two.md", MEETING_LINE),
+            "memory-long": ("System/memory/acme-one/MEMORY.md", "System/memory/acme-two/MEMORY.md", "%(p)s: " + MEMORY_LINE),
             "hooks-blocked": ("Zones/Work", "Zones/Personal", HOOKS_LINE),
             "fix-failed": ("Zones/Work/Acme Review/One.md", "Zones/Work/Acme Review/Two.md", "%(p)s: fixed (held: refused by the wall check)"),
             "attribution": ("Wikis/Meetings/wiki/261012 - One.md", "Wikis/Meetings/wiki/261013 - Two.md", "%(p)s: unfinished: no zone"),
@@ -1677,7 +1681,7 @@ class TestEveryQuestionNamesItsSubject(unittest.TestCase):
             kind = {"wall": "wall", "wall-template": "wall", "hooks-blocked": "judgment", "fix-failed": "mechanical", "parked-pointer": "parked-pointer", "attribution": "attribution",
                     "correction": "correction"}.get(plain, "judgment")
             check = {"note-long": "projects", "resume-long": "resume", "todo-long": "todo", "meeting-long": "meetings",
-                     "hooks-blocked": "zones", "wall": "", "fix-failed": "x", "attribution": "meetings", "correction": "",
+                     "hooks-blocked": "zones", "memory-long": "memory", "wall": "", "fix-failed": "x", "attribution": "meetings", "correction": "",
                      "history-foreign": "threads", "history-heading": "threads", "history-rule": "threads", "wall-template": "", "parked-pointer": "memory"}[plain]
             sentences = []
             for path in (one, two):
@@ -2342,6 +2346,487 @@ class TestAttributionAndCorrection(unittest.TestCase):
                         self.assertEqual("note-open", req["verb"])
                 elif a["action"] == "later":
                     self.assertIn(a["req"]["answer"], fq.VERB_ANSWERS[it["kind"]])
+
+
+MEMORY_LINE = "the memory index it is 9,421 characters, and the most is 8,000"
+
+
+class TestTidyUpsAreNotAsked(TestFindingVerb):
+    """#763: a long page is tidied by Garrick itself, with the user present, and asked only when a try did not do it."""
+
+    def setUp(self):
+        super().setUp()
+        self.note = item("judgment", "projects", self.rel, NOTE_LINE)
+        self.present()
+
+    def present(self):
+        """A build the user asked for, with nobody running it in the background."""
+        patch = mock.patch.dict(os.environ, {fq.TIDY_BUILD: "1"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        for name in ("GARRICK_HEADLESS", "GARRICK_BACKGROUND"):
+            os.environ.pop(name, None)
+
+    def settings(self, **more):
+        write(self.root / "System" / "garrick-settings.json", json.dumps(more))
+
+    def asked(self, *items):
+        return [q for qs in fq.forecast_questions(list(items), set(), self.root).values() for q in qs]
+
+    def others(self):
+        """A resume point, a to-do list and a meeting page that are really there, long as the check says."""
+        write(self.root / "Wikis" / "Meetings" / "wiki" / "261012 - Call.md", "---\ntitle: Call\n---\nlong\n")
+        return [item("judgment", "resume", "Zones/Work/Acme Review/Threads/Pricing/Pricing.md", RESUME_LINE),
+                item("judgment", "todo", "Zones/Work/Todo.md", TODO_LINE),
+                item("judgment", "meetings", "Wikis/Meetings/wiki/261012 - Call.md", MEETING_LINE)]
+
+    def tidy(self, *items):
+        return fq.tidy_run(self.root, list(items), answer=lambda ws, req, today: pa.answer_finding(ws, req, today))
+
+    def test_the_note_and_the_resume_point_are_automatic_and_the_other_length_kinds_are_asked(self):
+        for kind in ("note-long", "resume-long"):
+            self.assertEqual(fq.AUTOMATIC, fq.KIND_CLASS[kind], kind)
+        for kind in ("todo-long", "meeting-long", "memory-long"):             # text that comes in from outside, and an index no edit reaches (X5)
+            self.assertEqual(fq.QUESTION, fq.KIND_CLASS[kind], kind)
+            self.assertIn(kind, fq.PLAIN_KINDS)
+        self.assertEqual({"note-long", "resume-long"}, set(fq.TIDY_ANSWER))
+        self.assertEqual("memory-long", fq.plain_kind(item("judgment", "memory", "/home/jo/memory/MEMORY.md", "%(p)s: " + MEMORY_LINE)))
+
+    def test_the_memory_index_says_what_it_is_in_plain_words(self):
+        q = fq.question(item("judgment", "memory", "/home/jo/memory/MEMORY.md", "%(p)s: " + MEMORY_LINE), "System")
+        self.assertEqual("The memory index of “jo” is longer than it should be: about 9,400 characters.", q["sentence"])
+        shown = " ".join([q["sentence"], q["why"], q["tag"]] + [a["label"] + " " + a["does"] for a in q["answers"]])
+        self.assertNotIn("A check found", shown)
+        self.assertNotIn("`", shown)
+        self.assertNotIn(".py", shown)
+
+    def test_with_default_settings_the_queue_holds_no_length_question_it_tidies_itself(self):
+        resume, todo, meeting = self.others()
+        self.assertEqual([], self.asked(self.note, resume))
+        self.assertEqual({"todo-long", "meeting-long"}, {q["id"] for q in self.asked(todo, meeting)})       # text from outside is never run on its own (X5)
+
+    def test_without_a_build_the_user_asked_for_the_questions_are_asked_as_before(self):
+        """L2: a rebuild nobody asked for tidies nothing, so it hides nothing."""
+        resume = self.others()[0]
+        for env in ({}, {"GARRICK_HEADLESS": "1"}, {"GARRICK_BACKGROUND": "1"}):
+            os.environ.pop(fq.TIDY_BUILD, None)
+            os.environ.pop("GARRICK_HEADLESS", None)
+            os.environ.pop("GARRICK_BACKGROUND", None)
+            if env:
+                os.environ[fq.TIDY_BUILD] = "1"
+                os.environ.update(env)
+            self.assertEqual({"note-long", "resume-long"}, {q["id"] for q in self.asked(self.note, resume)}, env)
+
+    def test_the_memory_index_is_asked_because_no_bounded_edit_reaches_it(self):
+        got = self.asked(item("judgment", "memory", "/home/jo/memory/MEMORY.md", "%(p)s: " + MEMORY_LINE))
+        self.assertEqual(["memory-long"], [q["id"] for q in got])
+
+    def test_tidy_ask_brings_the_questions_back(self):
+        self.settings(tidy="ask")
+        got = self.asked(self.note, *self.others())
+        self.assertEqual({"note-long", "resume-long", "todo-long", "meeting-long"}, {q["id"] for q in got})
+        self.settings(tidy="whatever")                                              # a value not known counts as ask
+        self.assertEqual(4, len(self.asked(self.note, *self.others())))
+
+    def test_a_note_is_tidied_in_one_commit_and_undo_restores_it(self):
+        before, head = self.hub.read_bytes(), int(git(self.work, "rev-list", "--count", "HEAD").strip())
+        rows = self.tidy(self.note)
+        self.assertEqual(1, len(rows))
+        self.assertEqual(head + 1, int(git(self.work, "rev-list", "--count", "HEAD").strip()))            # one commit
+        self.assertEqual("", git(self.work, "status", "--porcelain").strip())
+        self.assertNotEqual(before, self.hub.read_bytes())
+        card = fq.tidied_card(self.root)
+        self.assertIn("Tidied for you", card)
+        self.assertIn("Moved the older entries of Acme Review to history.", card)
+        self.assertNotIn("Zones/Work", re.sub(r'data-[a-z]+="[^"]*"', "", card))                       # no path in what is shown
+        undone = self.ask(kind="note-long", answer="undo-bounded", path=self.rel, commit=rows[0]["commit"], repo=rows[0]["repo"])
+        self.assertTrue(undone["ok"], undone)
+        self.assertEqual(before, self.hub.read_bytes())
+        self.assertEqual("", fq.tidied_card(self.root))                                                 # undone: no longer listed
+
+    def test_a_page_tidied_once_and_still_over_is_asked_not_tried_again(self):
+        self.assertEqual(1, len(self.tidy(self.note)))
+        again = int(git(self.work, "rev-list", "--count", "HEAD").strip())
+        self.assertEqual([], self.tidy(self.note))
+        self.assertEqual(again, int(git(self.work, "rev-list", "--count", "HEAD").strip()))
+        fresh = item("judgment", "projects", self.rel, NOTE_LINE.replace("13731", "9000"))        # the check ran again and says it is still over
+        self.assertEqual(["note-long"], [q["id"] for q in self.asked(fresh)])
+
+    def test_a_page_left_as_it_is_is_never_touched(self):
+        fq.kept_put(self.root, fq.later_key("note-long", self.rel), fq.file_hash(self.root, self.rel))
+        before = self.hub.read_bytes()
+        self.assertEqual([], self.tidy(self.note))
+        self.assertEqual(before, self.hub.read_bytes())
+        self.assertEqual([], self.asked(self.note))
+
+    def test_a_run_with_nobody_watching_trims_nothing(self):
+        before, head = self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()
+        for env in ({"GARRICK_HEADLESS": "1"}, {"GARRICK_BACKGROUND": "1"}):         # C1: a background process is nobody, as a nightly job is
+            with mock.patch.dict(os.environ, env), mock.patch.object(fq, "spawn") as spawn:
+                self.assertEqual([], self.tidy(self.note), env)
+                self.assertFalse(fq.tidy_start(self.root, [self.note]), env)
+            spawn.assert_not_called()
+        os.environ.pop(fq.TIDY_BUILD)                                                # L2: and a build nobody asked for
+        with mock.patch.object(fq, "spawn") as spawn:
+            self.assertEqual([], self.tidy(self.note))
+            self.assertFalse(fq.tidy_start(self.root, [self.note]))
+        spawn.assert_not_called()
+        self.assertEqual((before, head), (self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()))
+
+    def test_tidy_ask_tidies_nothing_and_starts_nothing(self):
+        self.settings(tidy="ask")
+        before = self.hub.read_bytes()
+        with mock.patch.object(fq, "spawn") as spawn:
+            self.assertFalse(fq.tidy_start(self.root, [self.note]))
+        spawn.assert_not_called()
+        self.assertEqual([], self.tidy(self.note))
+        self.assertEqual(before, self.hub.read_bytes())
+
+    def test_with_the_user_present_the_run_starts_in_a_process_of_its_own(self):
+        with mock.patch.object(fq, "spawn") as spawn:
+            self.assertTrue(fq.tidy_start(self.root, [self.note]))
+        cmd = spawn.call_args[0][0]
+        self.assertEqual(["tidy", "--workspace", str(self.root)], cmd[-3:])
+        self.assertTrue(spawn.call_args[1]["start_new_session"])
+
+    def test_a_try_the_wall_check_refuses_is_not_a_row_and_becomes_a_question(self):
+        hook = self.work / ".git" / "hooks" / "pre-commit"
+        hook.write_text("#!/bin/sh\n# Garrick wall check (a stand-in)\necho refused >&2\nexit 1\n")
+        before = self.hub.read_bytes()
+        self.assertEqual([], self.tidy(self.note))
+        self.assertEqual(before, self.hub.read_bytes())
+        self.assertEqual("", fq.tidied_card(self.root))
+        self.assertEqual(["note-long"], [q["id"] for q in self.asked(self.note)])
+
+
+class TestWhatATidyUpMayTouch(TestTidyUpsAreNotAsked):
+    """0.90.0 (#763), walls L3 and security X4, X5: an automatic tidy-up edits the one file of its finding, and only a file nobody asked to keep."""
+
+    def test_a_to_do_list_a_meeting_page_and_the_memory_index_are_never_a_job(self):
+        todo, meeting = self.others()[1:]
+        memory = item("judgment", "memory", "/home/jo/memory/MEMORY.md", "%(p)s: " + MEMORY_LINE)
+        self.assertEqual([], fq.tidy_jobs(self.root, [todo, meeting, memory]))
+        self.assertEqual([], self.tidy(todo, meeting, memory))                  # so no thread note a to-do line links to is ever written
+
+    def test_a_note_in_a_wikis_raw_record_or_outside_the_zones_is_never_a_job(self):
+        write(self.root / "Wikis" / "Meetings" / "raw" / "261012 - Call.md", "A record.\n")
+        for rel in ("Wikis/Meetings/raw/261012 - Call.md", "System/rules.md", "Zones/Work/.git/x.md", "../x.md"):
+            self.assertEqual([], fq.tidy_jobs(self.root, [item("judgment", "projects", rel, NOTE_LINE)]), rel)
+
+    def test_a_job_is_made_for_one_file_and_names_one_path(self):
+        jobs = fq.tidy_jobs(self.root, [self.note, self.others()[0]])
+        self.assertEqual(["note-long", "resume-long"], [j["kind"] for j in jobs])
+        self.assertEqual({self.rel, "Zones/Work/Acme Review/Threads/Pricing/Pricing.md"}, {j["path"] for j in jobs})
+
+
+    def test_another_sessions_unsaved_change_in_the_zone_stops_the_tidy_up_and_it_becomes_a_question(self):
+        """0.91.0 (#763): a tidy-up that meets another session's write writes nothing."""
+        for what in ("a new file", "a change to another note"):
+            if what == "a new file":
+                write(self.work / "Another session.md", "Draft.\n")
+            else:
+                (self.work / "Another session.md").unlink()
+                git(self.work, "checkout", "-q", "--", ".")
+                other = self.work / "Other.md"
+                write(other, "One.\n")
+                git(self.work, "add", "-A")
+                git(self.work, "commit", "-q", "-m", "another note")
+                write(other, "One, and an edit.\n")
+            before, head = self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()
+            self.assertEqual([], self.tidy(self.note), what)
+            self.assertEqual((before, head), (self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()), what)
+            self.assertEqual(["note-long"], [q["id"] for q in self.asked(self.note)], what)
+            self.assertEqual("", fq.tidied_card(self.root), what)
+        self.assertEqual("One, and an edit.\n", (self.work / "Other.md").read_text(encoding="utf-8"))      # their edit is as they left it
+
+    def test_a_change_to_the_page_after_it_was_read_stops_the_tidy_up_and_it_becomes_a_question(self):
+        job = fq.tidy_jobs(self.root, [self.note])[0]
+        self.hub.write_text(self.hub.read_text() + "\nAnother session added this.\n")
+        before, head = self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()
+        with mock.patch.object(fq, "tidy_jobs", return_value=[job]):
+            self.assertEqual([], self.tidy(self.note))
+        self.assertEqual((before, head), (self.hub.read_bytes(), git(self.work, "rev-parse", "HEAD").strip()))
+        self.assertEqual(["note-long"], [q["id"] for q in self.asked(self.note)])
+
+    def test_a_repository_git_cannot_read_stops_the_tidy_up(self):
+        job = fq.tidy_jobs(self.root, [self.note])[0]
+        with mock.patch.object(fq.subprocess, "run", side_effect=OSError("no git")):
+            self.assertEqual("git did not answer", fq.tidy_clear(self.root, job))
+        self.assertEqual("", fq.tidy_clear(self.root, job))
+
+    def test_a_tidy_up_that_stood_aside_is_tried_again_once_the_zone_is_saved_and_the_page_stands_still(self):
+        write(self.work / "Another session.md", "Draft.\n")
+        self.assertEqual([], self.tidy(self.note))
+        (self.work / "Another session.md").unlink()
+        self.hub.write_text(self.hub.read_text().replace("Entry 0", "Entry zero"))        # the page moved on: a state no one has tried
+        git(self.work, "commit", "-qam", "a small edit")
+        self.assertEqual(1, len(self.tidy(self.note)))
+
+
+class TestTheTidyProcess(TestTidyUpsAreNotAsked):
+    """0.90.0 (#763): the process a page build starts, its lock, the commit it records and its source."""
+
+    def test_the_process_as_it_is_started_tidies_a_note_with_the_workspace_as_text(self):
+        """X2: the workspace arrives as text, and the real verb is used."""
+        with mock.patch.object(sys, "stdin", __import__("io").StringIO(json.dumps([self.note]))):
+            self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.root)]))
+        self.assertEqual(1, len(fq.tidy_read(self.root)["done"]))
+        self.assertIn("Tidied for you", fq.tidied_card(self.root))
+        self.assertFalse((self.root / "System" / "generated" / "status-tidy.lock").exists())
+
+    def test_the_process_does_nothing_where_nobody_is_present(self):
+        os.environ.pop(fq.TIDY_BUILD)
+        before = self.hub.read_bytes()
+        with mock.patch.object(sys, "stdin", __import__("io").StringIO(json.dumps([self.note]))):
+            self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.root)]))
+        self.assertEqual(before, self.hub.read_bytes())
+        self.assertFalse((self.root / "System" / "generated" / "status-tidy.lock").exists())
+
+    def test_a_lock_taken_over_from_a_dead_run_is_not_removed_by_the_first_run(self):
+        """C2."""
+        first = fq.tidy_lock(self.root)
+        self.assertTrue(first)
+        self.assertEqual("", fq.tidy_lock(self.root))                                       # held
+        lock = self.root / "System" / "generated" / "status-tidy.lock"
+        old = __import__("time").time() - fq.TIDY_STALE - 5
+        os.utime(str(lock), (old, old))
+        second = fq.tidy_lock(self.root)                                                   # the first run is taken for dead
+        self.assertTrue(second)
+        self.assertNotEqual(first, second)
+        fq.tidy_unlock(self.root, first)                                                   # the first run ends: the second's lock stands
+        self.assertTrue(lock.exists())
+        self.assertEqual("", fq.tidy_lock(self.root))
+        fq.tidy_unlock(self.root, second)
+        self.assertFalse(lock.exists())
+
+    def test_a_run_that_is_alive_keeps_its_lock_fresh_between_jobs(self):
+        token = fq.tidy_lock(self.root)
+        lock = self.root / "System" / "generated" / "status-tidy.lock"
+        old = __import__("time").time() - fq.TIDY_STALE + 60
+        os.utime(str(lock), (old, old))
+        fq.tidy_touch(self.root, token)
+        self.assertGreater(lock.stat().st_mtime, old + 30)
+        fq.tidy_touch(self.root, "someone-else")                                           # not its lock: not touched
+        os.utime(str(lock), (old, old))
+        fq.tidy_touch(self.root, "someone-else")
+        self.assertEqual(int(old), int(lock.stat().st_mtime))
+
+    def test_the_row_holds_the_tidy_ups_own_commit_when_another_session_commits_meanwhile(self):
+        """C3."""
+        def answer(ws, req, today):
+            got = pa.answer_finding(ws, req, today)
+            write(self.work / "Other session.md", "Another session's file.\n")
+            git(self.work, "add", "-A")
+            git(self.work, "commit", "-q", "-m", "another session")
+            return got
+        rows = fq.tidy_run(self.root, [self.note], answer=answer)
+        self.assertEqual(1, len(rows))
+        other = git(self.work, "rev-parse", "HEAD").strip()
+        self.assertNotEqual(other, rows[0]["commit"])
+        self.assertIn("Garrick-Bounded:", git(self.work, "log", "-1", "--format=%B", rows[0]["commit"]))
+        undone = self.ask(kind="note-long", answer="undo-bounded", path=self.rel, commit=rows[0]["commit"], repo=rows[0]["repo"])
+        self.assertTrue(undone["ok"], undone)
+
+    def test_a_row_is_made_only_when_exactly_one_commit_of_the_tidy_up_is_found(self):
+        def answer(ws, req, today):
+            return pa.answer_finding(ws, req, today)
+        with mock.patch.object(fq, "tidy_own_commit", return_value=""):
+            self.assertEqual([], fq.tidy_run(self.root, [self.note], answer=answer))
+
+    def test_only_a_build_the_user_asked_for_starts_a_tidy_up(self):
+        """0.91.0 (#763): the one signal is set by `--asked` and by nothing else, and an environment that holds it already does not count."""
+        for env in ({}, {fq.TIDY_BUILD: "1"}):
+            with mock.patch.dict(os.environ, env):
+                for name in ("GARRICK_HEADLESS", "GARRICK_BACKGROUND"):
+                    os.environ.pop(name, None)
+                self.assertFalse(fq.tidy_build_signal(False), env)                      # the app's own rebuild, a tool's, a build by hand
+                self.assertFalse(fq.tidy_present())
+                self.assertTrue(fq.tidy_build_signal(True))                              # Refresh in the app
+                self.assertTrue(fq.tidy_present())
+
+    def test_no_job_no_nightly_run_no_background_process_and_no_app_rebuild_starts_a_tidy_up(self):
+        cases = {"a headless job": ({"GARRICK_HEADLESS": "1"}, {}),
+                 "a background process": ({"GARRICK_BACKGROUND": "1"}, {}),
+                 "the nightly run": ({}, {"same_flags": True}),
+                 "the app's own rebuild after an action": ({}, {"reuse_check": float("inf")}),
+                 "a burst of requests": ({}, {"settle": 2.0})}
+        before = self.hub.read_bytes()
+        for name, (env, flags) in cases.items():
+            with mock.patch.dict(os.environ, env), mock.patch.object(fq, "spawn") as spawn:
+                self.assertFalse(fq.tidy_build_signal(True, **flags), name)             # even a build that says it was asked for
+                self.assertNotIn(fq.TIDY_BUILD, os.environ, name)
+                self.assertFalse(fq.tidy_start(self.root, [self.note]), name)
+                self.assertEqual([], self.tidy(self.note), name)
+            spawn.assert_not_called()
+        self.assertEqual(before, self.hub.read_bytes())
+
+    def test_status_py_asks_the_signal_with_what_its_command_line_said(self):
+        """The page's one hunk calls tidy_build_signal first: this pins the arguments it gives, by their names."""
+        import inspect
+        self.assertEqual(["asked", "same_flags", "reuse_check", "settle"], list(inspect.signature(fq.tidy_build_signal).parameters))
+
+    def test_a_tidy_up_that_was_made_builds_the_page_again_without_asking_for_another(self):
+        with mock.patch.object(fq, "spawn") as spawn:
+            self.assertTrue(fq.tidy_rebuild(self.root))
+        cmd = spawn.call_args[0][0]
+        self.assertEqual(["--workspace", str(self.root), "--same-flags", "--reuse-check"], cmd[-4:])
+        self.assertTrue(cmd[-5].endswith("status.py"))
+        with mock.patch.object(sys, "stdin", __import__("io").StringIO(json.dumps([self.note]))), mock.patch.object(fq, "spawn") as spawn:
+            self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.root)]))
+        self.assertEqual(1, spawn.call_count)                                           # one tidy-up, one rebuild
+        with mock.patch.object(sys, "stdin", __import__("io").StringIO(json.dumps([self.note]))), mock.patch.object(fq, "spawn") as spawn:
+            self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.root)]))
+        spawn.assert_not_called()                                                      # nothing was tidied the second time
+
+    def test_a_page_tidied_once_stays_out_of_the_queue_in_a_rebuild_nobody_asked_for(self):
+        self.assertEqual(1, len(self.tidy(self.note)))
+        os.environ.pop(fq.TIDY_BUILD)
+        self.assertEqual([], self.asked(self.note))                                     # the card's rebuild: the check's last result, the same finding
+        fresh = item("judgment", "projects", self.rel, NOTE_LINE.replace("13731", "9000"))
+        self.assertEqual(["note-long"], [q["id"] for q in self.asked(fresh)])
+
+    def test_the_main_block_is_the_last_thing_in_the_file(self):
+        """C4: a name defined below it would not exist when the file runs as the tidy process."""
+        source = (Path(fq.__file__)).read_text(encoding="utf-8")
+        block = source.rindex('if __name__ == "__main__":')
+        self.assertNotIn("\ndef ", source[block:])
+        self.assertNotIn("\nclass ", source[block:])
+        self.assertEqual(1, source.count('if __name__ == "__main__":'))
+        self.assertEqual("sys.exit(main())", source[block:].strip().splitlines()[-1].strip())
+
+    def test_a_tidied_page_is_not_asked_again_while_the_check_still_says_what_it_said(self):
+        """C5: the finding is the one the tidy-up was made from, and the check has not run since."""
+        rows = self.tidy(self.note)
+        self.assertEqual(1, len(rows))
+        self.assertEqual([], self.asked(self.note))                                         # the same finding, and the page is as the tidy left it
+        fresh = item("judgment", "projects", self.rel, NOTE_LINE.replace("13731", "9000"))
+        self.assertEqual(["note-long"], [q["id"] for q in self.asked(fresh)])                 # a fresh finding: still over, so asked
+
+
+class TestABoundedTidyUp(TestEveryBoundedAnswer):
+    """#763: the three kinds that are shortened by the bounded edit are one commit with Undo, and a failed run is asked."""
+
+    def setUp(self):
+        super().setUp()
+        self.item = item("judgment", "resume", self.rel, RESUME_LINE)
+        patch = mock.patch.dict(os.environ, {fq.TIDY_BUILD: "1"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        for name in ("GARRICK_HEADLESS", "GARRICK_BACKGROUND"):
+            os.environ.pop(name, None)
+
+    def shorten(self, cmd, env):
+        self.hub.write_text(self.hub.read_text().replace("Under way.", "Going."))
+
+    def tidy(self):
+        return fq.tidy_run(self.root, [self.item], answer=lambda ws, req, today: pa.answer_finding(ws, req, today))
+
+    def test_a_resume_point_is_shortened_in_one_commit_and_undo_restores_it(self):
+        self.with_assistant(self.shorten)
+        before, head = self.hub.read_bytes(), int(git(self.work, "rev-list", "--count", "HEAD").strip())
+        rows = self.tidy()
+        self.assertEqual(1, len(rows))
+        self.assertEqual(head + 1, int(git(self.work, "rev-list", "--count", "HEAD").strip()))
+        self.assertIn("Going.", self.hub.read_text())
+        self.assertIn("Tidied for you", fq.tidied_card(self.root))
+        undone = self.ask(kind="resume-long", answer="undo-bounded", path=self.rel, commit=rows[0]["commit"], repo=rows[0]["repo"])
+        self.assertTrue(undone["ok"], undone)
+        self.assertEqual(before, self.hub.read_bytes())
+
+    def test_a_run_that_changes_nothing_is_asked_afterwards(self):
+        self.with_assistant(lambda cmd, env: None)
+        self.assertEqual([], self.tidy())
+        got = [q["id"] for qs in fq.forecast_questions([self.item], set(), self.root).values() for q in qs]
+        self.assertEqual(["resume-long"], got)
+
+    def test_a_run_that_writes_outside_its_page_keeps_nothing_and_is_asked_afterwards(self):
+        self.with_assistant(lambda cmd, env: (self.shorten(cmd, env), write(self.work / "Elsewhere.md", "x\n")))
+        before = self.hub.read_bytes()
+        self.assertEqual([], self.tidy())
+        self.assertEqual(before, self.hub.read_bytes())
+        self.assertEqual(1, len([q for qs in fq.forecast_questions([self.item], set(), self.root).values() for q in qs]))
+
+
+class TestThePageStartsTheTidyUp(StatusCase):
+    """0.91.0 (#763): status.py sets the one signal from its command line, and a build with no `--asked` starts nothing."""
+
+    def seen(self, *extra, env=None):
+        """What GARRICK_TIDY_BUILD held while the build ran, for `status.py --workspace W *extra`."""
+        got = []
+        mine = Path(self._tmp.name).resolve()
+        for d in ("jobs-here", "claude-here", "agents-here"):
+            (mine / d).mkdir(exist_ok=True)
+
+        def build(*a, **k):
+            got.append(os.environ.get(fq.TIDY_BUILD))
+            return "<html></html>"
+        with mock.patch.dict(os.environ, dict({"GARRICK_JOBS_DIR": str(mine / "jobs-here"), "CLAUDE_CONFIG_DIR": str(mine / "claude-here")}, **(env or {}))), \
+                mock.patch.object(status, "launch_agents", lambda: mine / "agents-here"), \
+                mock.patch.object(status, "launchers_installed", return_value=()), \
+                mock.patch.object(status, "build", build), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            for name in ("GARRICK_HEADLESS", "GARRICK_BACKGROUND"):
+                if not (env or {}).get(name):
+                    os.environ.pop(name, None)
+            status.main(["--workspace", str(self.root), "--out", str(mine / "page.html"), *extra])
+            after = os.environ.get(fq.TIDY_BUILD)
+        return got[0], after
+
+    def test_only_the_refresh_the_user_asked_for_sets_the_signal(self):
+        self.assertEqual(("1", "1"), self.seen("--asked"))
+        self.assertEqual((None, None), self.seen())                                           # the app's launch rebuild, a build by hand
+        self.assertEqual((None, None), self.seen("--asked", "--same-flags"))                  # the nightly run
+        self.assertEqual((None, None), self.seen("--asked", "--reuse-check"))                 # the app's own rebuild after an action
+        self.assertEqual((None, None), self.seen("--asked", env={"GARRICK_HEADLESS": "1"}))    # a job
+        self.assertEqual((None, None), self.seen("--asked", env={"GARRICK_BACKGROUND": "1"}))  # a background process
+
+    def test_a_value_left_in_the_environment_never_counts(self):
+        self.assertEqual((None, None), self.seen(env={fq.TIDY_BUILD: "1"}))
+        self.assertEqual((None, None), self.seen("--same-flags", env={fq.TIDY_BUILD: "1"}))
+
+    def test_asked_is_never_one_of_the_flags_a_later_rebuild_builds_with(self):
+        self.seen("--asked")
+        flags = Path(self._tmp.name).resolve() / "page.html"
+        kept = json.loads(status.flags_file(flags).read_text(encoding="utf-8"))
+        self.assertNotIn("--asked", kept["args"])
+
+    def test_the_card_starts_the_tidy_up_only_through_the_signal(self):
+        items = [item("judgment", "projects", "Zones/Work/Acme Review/Acme Review.md", NOTE_LINE)]
+        with mock.patch.object(fq, "tidy_start", return_value=False) as start:
+            self.assertEqual("", status.tidied_for_you(self.root, fq, items))
+        start.assert_called_once_with(self.root, items)
+        with mock.patch.object(fq, "spawn") as spawn:
+            os.environ.pop(fq.TIDY_BUILD, None)
+            self.assertEqual("", status.tidied_for_you(self.root, fq, items))
+        spawn.assert_not_called()
+
+
+class TestTheAppAsksForATidyUpOnlyOnRefresh(unittest.TestCase):
+    """0.91.0 (#763): of the app's builds, only a person's Refresh passes --asked (needs the Swift patch with it)."""
+
+    def source(self, name):
+        return (Path(status.__file__).parent / "app" / name).read_text(encoding="utf-8")
+
+    def test_the_menu_item_and_the_pages_button_ask_and_no_other_caller_does(self):
+        self.assertIn("askedNext = true; freshen(force: true)", self.source("AppMainMenu.swift"))
+        self.assertIn('if body["asked"] as? Bool == true { askedNext = true }', self.source("AppBridge.swift"))
+        every = "".join(self.source(n) for n in sorted(os.listdir(str(Path(status.__file__).parent / "app"))) if n.endswith(".swift"))
+        self.assertIn("app?.askedNext = true; app?.freshen(force: true)", self.source("AppTodo.swift"))          # the app's own head has the same Refresh (0.91.0, N4)
+        self.assertEqual(3, every.count("askedNext = true"))
+
+    def test_the_flag_is_passed_to_a_build_that_runs_the_check_and_never_to_one_that_keeps_its_result(self):
+        page = self.source("AppPage.swift")
+        self.assertIn("let asked = askedNext && !kept", page)
+        self.assertIn('(kept ? ["--reuse-check"] : []) + (asked ? ["--asked"] : [])', page)
+        self.assertEqual(1, page.count('"--asked"'))
+
+
+for _case, _bases in ((TestTidyUpsAreNotAsked, (TestFindingVerb,)), (TestWhatATidyUpMayTouch, (TestFindingVerb, TestTidyUpsAreNotAsked)),
+                      (TestTheTidyProcess, (TestFindingVerb, TestTidyUpsAreNotAsked)), (TestABoundedTidyUp, (TestEveryBoundedAnswer,))):
+    for _base in _bases:
+        for _name in dir(_base):
+            if _name.startswith("test_") and _name not in vars(_case):
+                setattr(_case, _name, None)         # the base's fixtures, not its tests: they run in their own class
 
 
 if __name__ == "__main__":

@@ -21,6 +21,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var web: WKWebView!
 	var nativeTodo: NativeTodo?       // the app's own Todo tab and tab row (AppTodo.swift), drawn once the page and the helper allow it
 	var exploreView: ExploreWindow?   // Explore, in a web view of its own (AppExplore.swift)
+	var exploreCard: ExploreWindow?   // the same view, drawn as a card of the Overview while the setting says so (AppExplore.swift)
+	var exploreViews: [ExploreWindow] { [exploreView, exploreCard].compactMap { $0 } }
 	var watcher: DispatchSourceFileSystemObject?
 	var shown: Date?
 	var rebuilding = false
@@ -46,6 +48,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	let launched = Date()
 	var again = false                 // a rebuild asked for during one: one more after it
 	var againKept = false             // and whether that one may use the check's kept result
+	var askedNext = false             // a person pressed Refresh: the next build passes --asked, which lets Garrick tidy long notes after it (#763)
 	var hotKey: EventHotKeyRef?
 	var keySpec: [String: Any]?       // the hotkey Settings set, as registered
 	var askKey: EventHotKeyRef?       // the Ask box's, from any app

@@ -36,7 +36,7 @@ Keep commits small, with a subject line that says what changed.
 
 ## A decision note
 
-A pull request that adds a heading to `docs/concepts.md`, or changes the first sentence under one, adds a concept, and a concept is decided before it is built. A check on every pull request (`tests/concept_gate.py`) reads the description and fails the merge when such a heading has no decision note linked. A wording fix below an unchanged first sentence needs nothing.
+A pull request that adds a heading to `docs/concepts.md`, or changes the first sentence under one, adds a concept, and a concept is decided before it is built. A check on every pull request (`tests/concept_gate.py`) reads the description. It fails the merge when the description has no `## Decisions` section with a line under it, and when such a heading has no decision note linked. A wording fix below an unchanged first sentence needs no note, but its description still has the section, with a line that says no concept is added.
 
 A decision note holds four things:
 

@@ -108,6 +108,37 @@ def save(ws: Path, chosen: dict) -> dict:
     return found.save_preferences(ws, chosen)
 
 
+# Where Explore's graph is drawn in the Mac app (0.91.0): on the Overview as a card, or in its own window. Kept in the same settings file, beside the choices
+# above, under "graph-place". The accessor's list of kept choices does not name it, so it is read and written here, with the accessor's own file reader and
+# writer; every other key of the file stays as it is.
+GRAPH_PLACES = ("overview", "window")
+GRAPH_PLACE = "graph-place"
+
+
+def graph_place(ws: Path) -> str:
+    """"overview" (the default), or "window"; any other value, or no file, is the default."""
+    found = lib(ws)
+    try:
+        value = found.read_settings(ws).get(GRAPH_PLACE) if found is not None else None
+    except Exception:
+        value = None
+    return value if value in GRAPH_PLACES else "overview"
+
+
+def save_graph_place(ws: Path, value: str) -> str:
+    """Keep where the graph is drawn, leaving the rest of the file as it is. Only a value of GRAPH_PLACES is written."""
+    if value not in GRAPH_PLACES:
+        raise ValueError("the graph is on the Overview or in its own window, not %r" % (value,))
+    found = lib(ws)
+    if found is None:
+        raise NoAccessor("cannot find System/tools/garrick_lib.py, which keeps the settings")
+    found.migrate_shared_settings(ws)
+    saved = found.read_settings(ws)
+    saved[GRAPH_PLACE] = value
+    found._write_settings(Path(ws), saved)
+    return value
+
+
 def migrate(ws: Path) -> List[str]:
     """Copy anything a Garrick before 0.25.0 left in
     System/generated/status-settings.json into the committed settings file,

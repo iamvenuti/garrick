@@ -853,10 +853,22 @@ class TestShadowGraph(Case):
         args = (self.root, T, link, dt.datetime(2026, 11, 22, 12, 0))
         return self.old_g(*args, **kw), status.graph(*args, **kw)
 
+    def same(self, old, new):
+        """Three named display rules of 0.91.0 sit between the frozen 0.77.0 graph and the page's: a note's long title is cut in a zone too (the whole title is `N`),
+        the faint lines (`fe`) are new, and a hub join (`ce`) is made only through a page that records something that happened (E2), so the new joins are the old ones or fewer."""
+        def rule(g):
+            g = dict(g)
+            fe, ce = g.pop("fe", None), {(a, b): w for a, b, w in g.pop("ce")}
+            g["nodes"] = [dict({k: v for k, v in n.items() if k != "N"}, **({"n": n["N"]} if "N" in n else {})) for n in g["nodes"]]
+            return g, ce
+        (o, oce), (n, nce) = rule(old), rule(new)
+        self.assertEqual(o, n)
+        self.assertTrue(set(nce) <= set(oce) and all(nce[k] <= oce[k] for k in nce), (oce, nce))
+
     def test_the_graph_is_the_old_graph(self):
         self.clean()
         old, new = self.both()
-        self.assertEqual(old, new)
+        self.same(old, new)
         self.assertGreater(len(new["nodes"]), 20)
         self.assertGreater(len(new["edges"]), 5)
 
@@ -864,7 +876,7 @@ class TestShadowGraph(Case):
         self.clean()
         desk = {str(self.root / "Zones" / "Home" / "Cedar"): "cmux"}
         old, new = self.both(cmux=True, actions=True, desk=desk, drive=True, urgent={("Home", "Cedar", "Fence")})
-        self.assertEqual(old, new)
+        self.same(old, new)
         self.assertTrue(any("lt" in n for n in new["nodes"]))
 
     def test_the_fixture_covers_what_the_graph_reads(self):

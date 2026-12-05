@@ -210,9 +210,35 @@ for _key in ("tools/app_snapshot.py", "tools/app_check.py", "tests/test_app_snap
 # overview-0901 (#780): the Overview as one surface, and the lists off in a normal launch.
 for _key in ("tools/app_check.py", "tools/app_seed_overview.py", "extras/status/app/AppDrive.swift", "install.py", "tests/test_overview_surface.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_surface"]
-for _key in ("tools/app_check.py", "tools/app_snapshot.py", "extras/status/app/AppWork.swift", "extras/status/app/AppBridge.swift",
-             "extras/status/app/AppTodo.swift", "tests/test_overview_lists_off.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_lists_off"]
+# overview-0910 (N4): the head the app draws.
+for _key in ("extras/status/app/AppHead.swift", "extras/status/app/AppTodo.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppMainMenu.swift",
+             "extras/status/status.py", "tools/app_check.py", "tests/test_overview_head.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_head"]
+# overview-0910 (N1): the Overview the app draws whole.
+for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppDriveOverview.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppTodo.swift",
+             "extras/status/app/AppBridge.swift", "extras/status/app/AppNeeds.swift", "extras/status/app/AppThreads.swift", "tools/app_check.py", "tests/test_overview_native.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_native"]
+# overview-0910 (N2): where the cards sit is the app's own.
+for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppPage.swift", "tools/app_check.py", "tests/test_overview_layout.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_layout"]
+# overview-0910 (E1): the graph card and its switch.
+for _key in ("extras/status/app/AppExplore.swift", "extras/status/app/AppOverview.swift", "extras/status/app/AppDriveOverview.swift", "extras/status/app/AppHead.swift",
+             "extras/status/app/AppPage.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppShared.swift", "extras/status/prefs.py",
+             "extras/status/page_action.py", "extras/status/status.py", "template/System/tools/operations.py", "tools/app_check.py", "tests/test_graph_place.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_place"]
+# overview-0910 (release review): what the review's fixes hold.
+for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppHead.swift", "extras/status/app/AppOverview.swift", "extras/status/app/AppWork.swift",
+             "tests/test_overview_review.py", "docs/extras/status-page.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_review"]
+# overview-0910 (E2): which pages join two hubs of the graph.
+for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_joins"]
+# overview-0910 (E4): a zone's graph is readable.
+for _key in ("extras/status/status.py", "template/System/tools/view.py", "tests/test_graph_readable.py", "tests/test_status_graph_flat.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_readable"]
+# overview-0910 (E3): the legend's Parked square.
+for _key in ("extras/status/status.py", "tests/test_graph_parked.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_parked"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]

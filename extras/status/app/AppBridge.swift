@@ -34,7 +34,7 @@ extension StatusApp {
 			clearTimeout(window.GarrickToastTimer);window.GarrickToastTimer=setTimeout(function(){t.style.opacity=0},4000)})(\(quoted))
 			"""
 		web.evaluateJavaScript(code)
-		exploreView?.web.evaluateJavaScript(code)
+		exploreViews.forEach { $0.web.evaluateJavaScript(code) }
 	}
 
 	func notify(_ text: String) {
@@ -75,6 +75,8 @@ extension StatusApp {
 		// The page's tab row, and the tab it shows (AppTodo.swift): the app draws the row once it can draw Todo.
 		if body["tabs"] is [Any] { return nativeTodo?.pageTabs(body) ?? () }
 		if let name = body["tab"] as? String { return nativeTodo?.pageTab(name) ?? () }
+		if body["resetOverview"] as? Bool == true { return nativeTodo?.nativeWork.overview.reset() ?? () }      // Reset view in Settings: the app's Overview layout goes too
+		if body["settingsClosed"] as? Bool == true { return nativeTodo?.settingsClosed() ?? () }      // Settings, shown over a tab the app draws, is closed (AppHead.swift)
 		// A case that asked for --worklive also has the page's own requests sent, as an app that is not checking does.
 		if driving, CommandLine.arguments.contains("--worklive"), let request = body["act"] as? [String: Any] { return act(request) }
 		if checking { return heard.append(body.keys.sorted().joined(separator: "+")) }
@@ -95,7 +97,7 @@ extension StatusApp {
 		} else if let folder = body["cmux"] as? String {
 			openInCmux(folder)                 // a page built before Open in Claude and Codex
 		}
-		if body["rebuild"] as? Bool == true { freshen(force: true) }
+		if body["rebuild"] as? Bool == true { if body["asked"] as? Bool == true { askedNext = true }; freshen(force: true) }
 		if let request = body["act"] as? [String: Any] { act(request) }
 	}
 
@@ -238,7 +240,7 @@ extension StatusApp {
 		}
 		if let both = try? JSONSerialization.data(withJSONObject: [request, said]),
 		   let text = String(data: both, encoding: .utf8) {
-			exploreView?.heard(text, request)
+			exploreViews.forEach { $0.heard(text, request) }
 			web.evaluateJavaScript("(function(a){window.GarrickWorkFlags={swallow:\(settled.swallow),hide:\(settled.hide)};window.GarrickActed&&window.GarrickActed(a[0],a[1])})(\(text))")
 		}
 	}
@@ -288,7 +290,7 @@ extension StatusApp {
 	// set at document start, before the page's own scripts run.
 	func appScript() -> WKUserScript {
 		WKUserScript(source: """
-			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;" : "")\(nativeTodo?.nativeWork.enabled == true ? "window.GarrickWorkList=true;" : "")\(nativeTodo?.nativeWork.threadsDrawn == true ? "window.GarrickThreadsList=true;" : "")\(nativeTodo?.nativeWork.needsDrawn == true ? "window.GarrickWaitingList=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
+			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;window.GarrickHead=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
 			window.GarrickDialogs=\(dialogFlags());
 			(function(i){var r=document.documentElement;r.classList.add('appicons');
 			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(iconJSON));

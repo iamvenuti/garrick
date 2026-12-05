@@ -27,7 +27,7 @@ function el(id) {
   const o = { id, textContent: "", hidden: false, innerHTML: "", dataset: {}, attrs: {}, listeners: {},
     classList: { add() {}, remove() {}, toggle() {} },
     setAttribute(k, v) { o.attrs[k] = v; }, addEventListener(t, f) { o.listeners[t] = f; }, querySelector() { return null; },
-    querySelectorAll() { return []; }, setPointerCapture() {}, getBoundingClientRect() { return { left: 0, top: 0, width: 900, height: 600 }; },
+    querySelectorAll() { return []; }, setPointerCapture() {}, getBoundingClientRect() { return { left: 0, top: 0, width: (opts.size || [900, 600])[0], height: (opts.size || [900, 600])[1] }; },
     offsetTop: 0, offsetHeight: 30, parentNode: null };
   return o;
 }

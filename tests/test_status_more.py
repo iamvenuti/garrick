@@ -625,9 +625,8 @@ class TestVaultGraph(StatusCase):
     def test_in_meetings_a_person_and_an_entity_met_together_are_joined(self):
         """#320: in Meetings, entities are hubs too. A person and an entity are
         joined when one meeting page links both, weighed by how many do, and
-        two entities the same way; the people are joined as they were, an
-        entity's own page among what joins them, and the place still opens
-        on its people."""
+        two entities the same way; an entity's own page joins nothing since 0.91.0
+        (E2), and the place still opens on its people."""
         m = self.root / "Wikis" / "Meetings" / "wiki"
         write(m / "people" / "owen-park.md", "---\ntitle: Owen Park\ntype: person\n---\n# Owen Park\n")
         write(m / "people" / "kim-lo.md", "---\ntitle: Kim Lo\ntype: person\n---\n# Kim Lo\n")
@@ -645,7 +644,7 @@ class TestVaultGraph(StatusCase):
         self.assertEqual(("entity", 1), (kind[by["Acme Corp"]["k"]], by["Acme Corp"]["c"]))
         self.assertEqual(2, pair("Dana Whitlock", "Acme Corp"))           # a person and an entity, two meetings
         self.assertEqual(2, pair("Acme Corp", "Birch & Co"))              # two entities
-        self.assertEqual(1, pair("Owen Park", "Kim Lo"))                  # two people, joined by the entity's page, as before
+        self.assertIsNone(pair("Owen Park", "Kim Lo"))                    # an entity's own page is a catalogue of its people and records nothing: it joins no two of them (0.91.0, E2)
         self.assertIsNone(pair("Dana Whitlock", "Owen Park"))
         person = [k for k, said in data["kinds"] if said == "person"]
         self.assertEqual({"Meetings": person}, data["op"])                 # Meetings opens on its people
@@ -666,7 +665,7 @@ class TestVaultGraph(StatusCase):
         kit, birch = data["nodes"].index(by["Kit Avery"]), data["nodes"].index(by["Birch & Co"])
         self.assertEqual((1, 1), (by["Kit Avery"]["c"], by["Birch & Co"]["c"]))       # both hubs of Meetings
         self.assertIn([min(kit, birch), max(kit, birch)], [list(e) for e in data["edges"]])
-        self.assertIn("V.every(function(n){return n.c})?G.edges.concat(G.ce||[]):G.edges", status.GRAPH_JS)
+        self.assertIn("hubs?G.edges.concat(G.ce||[]):G.edges", status.GRAPH_JS)
 
     def test_any_note_in_a_project_opens_where_its_card_would(self):
         write(self.root / "Zones" / "Work" / "Acme Review" / "Threads" / "Pricing" / "Call notes.md", "# Call notes\n")
@@ -1202,9 +1201,10 @@ class TestSharedLauncherSettings(StatusCase):
         # Memory or which assistant a cmux tab starts (#279) makes a request; none makes none. The launchers lead
         # it, the zones, the graph's colours and the notifications ride on it, and the desk's choice goes as
         # desk-agent, read from its select. Each change flag is cleared once its part is in the request.
-        self.assertIn("if(!(lpChanged||zChanged||gChanged||daChanged||n||m||rl||uc))return null;\nvar q=lpChanged?GarrickPrefs.request():{verb:'settings'};"
+        self.assertIn("if(!(lpChanged||zChanged||gChanged||daChanged||gpChanged||n||m||rl||uc))return null;\nvar q=lpChanged?GarrickPrefs.request():{verb:'settings'};"
                       "if(zChanged)q.zones=zreq();if(gChanged)q.graph=greq();if(n)q.notifications=N.request();\n"
-                      "if(daChanged){q['desk-agent']=document.getElementById('desk-agent').value;daChanged=false}", status.JS)
+                      "if(daChanged){q['desk-agent']=document.getElementById('desk-agent').value;daChanged=false}\n"
+                      "if(gpChanged){q['graph-place']=document.getElementById('graph-place').value;gpChanged=false}", status.JS)
         self.assertIn("lpChanged=zChanged=gChanged=false;if(n)N.saved();return q}", status.JS)
         self.assertIn("daSel.onchange=function(){daChanged=true;", status.JS)            # set by the select alone
 
@@ -2845,7 +2845,7 @@ class TestSettingsFromTheMenu(unittest.TestCase):
         self.assertLess(show.index("showWindow()"), show.index("openSettings(nil)"))           # the window first, as Open Garrick
         self.assertIn("if pageLoaded != nil && !web.isLoading { openSettings(nil) }", show)
         loaded = s[s.index("func webView(_ webView: WKWebView, didFinish"):]
-        self.assertIn("if -asked.timeIntervalSinceNow < 60 { openSettings(nil) }", loaded[:600])   # a page loading opens it when it has
+        self.assertIn("if -asked.timeIntervalSinceNow < 60 { openSettings(nil) }", loaded[:900])   # a page loading opens it when it has
         self.assertIn("window.StatusSettings && window.StatusSettings.open()", s)              # the same as ⌘,
 
 

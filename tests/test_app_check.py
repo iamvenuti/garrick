@@ -243,7 +243,34 @@ class TheCasesNeverTakeTheKeys(unittest.TestCase):
 
     def test_there_are_forty_eight_cases(self):
         # 16 at 0.86.0, the clock set back, the smallest width, the snapshot, eleven for the read helper, six for what is in flight, twelve for the app's own Todo tab, five for what the surfaces share and Explore's view, two for the fix round, three for the app's own lists, one for the search in the Threads list, eight for the dialogs the app draws (rename's three, the mixed one, the shared two and the layout one), one for the Overview as one surface and four for the lists off (0.90.1)
-        self.assertEqual(77, len(load().CASES))
+        self.assertEqual(89, len(load().CASES))
+
+
+class TheFixtureIsBuiltAgainWhenItsNotesChange(unittest.TestCase):
+    """K1: a case that leaves a note changed makes the next case start from a page built again; a build that fails is no pass."""
+
+    def test_the_notes_are_read_by_file_and_content(self):
+        import types
+        mod = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            (ws / "Zones" / "Cedar").mkdir(parents=True)
+            (ws / "Wikis").mkdir()
+            note = ws / "Zones" / "Cedar" / "Maple.md"
+            note.write_text("one", encoding="utf-8")
+            fx = types.SimpleNamespace(ws=ws)
+            before = mod.notes_of(fx)
+            self.assertEqual(before, mod.notes_of(fx))
+            note.write_text("two", encoding="utf-8")
+            self.assertNotEqual(before, mod.notes_of(fx))
+            note.write_text("one", encoding="utf-8")
+            (ws / "Wikis" / "Harbour.md").write_text("new", encoding="utf-8")
+            self.assertNotEqual(before, mod.notes_of(fx))
+
+    def test_a_page_not_built_again_makes_the_case_unrunnable(self):
+        text = inspect_source(load().main)
+        self.assertIn("now = notes_of(fx)", text)
+        self.assertIn("raise Cannot(\"the fixture's notes changed in an earlier case and its page was not built again\")", text)
 
 
 def inspect_source(fn):

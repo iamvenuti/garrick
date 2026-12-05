@@ -1292,7 +1292,8 @@ def quick_needs(ws: Path, C: Optional[dict], covered: Dict[str, List[dict]]) -> 
 
 
 def finding_queues(ws: Path, history: List[Tuple[dt.date, dict]], C: Optional[dict], today: dt.date,
-                   said: Callable[[str], Tuple[str, str]], kept_out: Optional[list] = None) -> Optional[Dict[str, List[dict]]]:
+                   said: Callable[[str], Tuple[str, str]], kept_out: Optional[list] = None,
+                   tidy_items: Optional[list] = None) -> Optional[Dict[str, List[dict]]]:
     """{scope: its questions} for every scope that needs the user, from the forecast's findings, each enriched with
     the quick check's text where it has the same path and check (a wall: the same path); None when this page has no
     queue to build, and the card then keeps its Nurture button. Built for every scope at page build, as the findings
@@ -1317,6 +1318,8 @@ def finding_queues(ws: Path, history: List[Tuple[dt.date, dict]], C: Optional[di
                 it["message"] = message
             elif plain in fq.PLAIN_KINDS and it["kind"] != "wall":
                 it["message"] = it["line"][len(it["path"]) + 2:] if it["line"].startswith(it["path"] + ": ") else it["line"]
+        if tidy_items is not None:
+            tidy_items.extend(items)       # what Garrick may tidy up itself after this build (#763)
         hidden = fq.later_hidden(ws, today)
         planner = fq.Planner(ws)           # one plan budget for the whole build
         kept = fq.kept_hashes(ws)
@@ -1333,6 +1336,18 @@ def finding_queues(ws: Path, history: List[Tuple[dt.date, dict]], C: Optional[di
         return queues
     except Exception:
         return None
+
+
+def tidied_for_you(ws: Path, fq, items: list) -> str:
+    """The Context card's *Tidied for you* lines (#763), and, when the build is one the user asked for (`--asked`, see
+    finding_queue.tidy_build_signal), the start of the tidy-ups it finds to make, in a process of their own. "" on any fault."""
+    try:
+        if fq is None:
+            return ""
+        fq.tidy_start(ws, items)          # starts nothing unless this build was asked for, and the setting `tidy` is `auto`
+        return fq.tidied_card(ws)
+    except Exception:
+        return ""
 
 
 def scope_title(scope: str, said: Callable[[str], Tuple[str, str]]) -> str:
@@ -3223,6 +3238,10 @@ KINDS = [("project", "project", "#e07b39"), ("thread", "thread", "#3d73e0"),
 WIKI_KINDS = ("meeting", "mail", "person", "source", "concept", "entity", "decision")
 HUBS = {"": ("project", "thread"), "Meetings": ("person", "entity"), "*": ("concept", "entity")}
 OPENS = {"Meetings": ("person",)}
+# Two hubs are joined only through a page that records something that happened (0.91.0): a meeting or a mail in Meetings, a source in Knowledge or any other
+# wiki. A catalogue page, one that lists or counts the hubs (an index of domains or entities, log.md, a lint report, a domain page), joins nothing: one such
+# page links every hub, and joining through it would draw every pair.
+RECORDS = {"Meetings": ("meeting", "mail"), "*": ("source",)}
 KIND_FROM_PAGES = 3
 # Colours for the kinds found from pages, after KINDS's: none near a shipped
 # kind's, amber, red or another of these, and each at least 2.9 to 1 against
@@ -3303,7 +3322,7 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
     """Every note in the zones and the wikis, and the [[links]] between them.
     From a note it keeps its title, kind, place, party tags and, for a thread,
     how long since it moved; from its body only the targets of its links.
-    Instructions (AGENTS.md) are not notes, and each zone's Todo.md has the
+    Instructions (AGENTS.md and AGENTS.local.md) are not notes, and each zone's Todo.md has the
     Todo card, so neither is drawn. A parked thread, with the notes in
     its folder, and a project with no live thread left, with everything in it,
     are marked `s` and drawn only when the page is asked to show them.
@@ -3380,7 +3399,7 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
             seen = found.setdefault(wiki, {})
             seen[typed] = seen.get(typed, 0) + 1
             typed_at.append((len(nodes), wiki, typed))      # a kind of its own once enough pages share it (#250)
-        nodes.append({"n": short_label(title) if wiki else title, "k": kinds.index(kind), "z": place, "p": project,
+        nodes.append({"n": short_label(title) if wiki or kind == "note" else title, "k": kinds.index(kind), "z": place, "p": project,
                       "t": party, "d": days, "s": 1 if parked else 0,
                       "c": 1 if hub else 0, "h": 1 if kind == "project" else 0,
                       "w": say, "u": link(path), "m": path.relative_to(root).as_posix()[:-3]})
@@ -3388,7 +3407,7 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
             nodes[-1]["pl"] = link.place(path)       # a hub or a thread's note: a double-click opens it as its row (#318)
         if moving and urgent and (place, project, folder_thread) in urgent:
             nodes[-1]["lt"] = 1                  # its next action is late
-        if wiki and nodes[-1]["n"] != title:
+        if (wiki or kind == "note") and nodes[-1]["n"] != title:
             nodes[-1]["N"] = title                   # the whole title, for the card and the tooltip
         if in_zone and project:
             home = root / project / "Threads" / folder_thread if folder_thread else root / project
@@ -3419,22 +3438,41 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
         if found[wiki][typed] >= KIND_FROM_PAGES:
             nodes[i]["k"] = keys.index(typed)
     edges = {tuple(e) for e in found_g["edges"]}
+    # A note in a project that no link joins gets one faint line to its thread's note, else its project's, so a zone's graph has no note adrift (0.91.0, E4).
+    linked = {i for e in edges for i in e}
+    homes: Dict[tuple, int] = {}
+    for i, (place, root, path, _) in enumerate(notes):
+        parts = path.relative_to(root).parts
+        if root.parent.name == "Zones" and len(parts) > 1 and path.stem == parts[0] and len(parts) == 2:
+            homes[(place, parts[0], "")] = i
+        elif root.parent.name == "Zones" and len(parts) > 3 and parts[1] == "Threads" and path.stem == parts[2] and len(parts) == 4:
+            homes[(place, parts[0], parts[2])] = i
+    faint = set()
+    for i, (place, root, path, _) in enumerate(notes):
+        parts = path.relative_to(root).parts
+        if i in linked or root.parent.name != "Zones" or len(parts) < 2 or nodes[i]["k"] != kinds.index("note"):
+            continue
+        home = homes.get((place, parts[0], parts[2])) if len(parts) > 3 and parts[1] == "Threads" else None
+        if home is None:
+            home = homes.get((place, parts[0], ""))
+        if home is not None and home != i:
+            faint.add((min(i, home), max(i, home)))
     used = sorted({n["k"] for n in nodes})        # each kind the legend offers as a filter (#250)
     # In a wiki's core view the hubs are joined when one page links both: two
     # people in the same meeting, a person and the entity met in it (#320),
     # two concepts cited by the same source. The third number is how many
-    # pages do. A page that joins is any not of the kinds the place opens on
-    # (OPENS), or not a hub where it names none: so in Meetings an entity's
-    # page still joins two people, as before entities were hubs.
+    # pages do. A page that joins is one that records something that
+    # happened (RECORDS); a catalogue page joins nothing.
     wikis = {place for place, root, _, _ in notes if root.parent.name != "Zones"}
     opens = {place: {keys.index(k) for k in OPENS[place] if k in keys} for place in wikis if place in OPENS}
+    records = {place: {keys.index(k) for k in RECORDS.get(place, RECORDS["*"]) if k in keys} for place in wikis}
     neighbours: Dict[int, set] = {}
     for a, b in edges:
         neighbours.setdefault(a, set()).add(b)
         neighbours.setdefault(b, set()).add(a)
     co: Dict[Tuple[int, int], int] = {}
     for i, n in enumerate(nodes):
-        if n["z"] not in wikis or (n["k"] in opens[n["z"]] if n["z"] in opens else n["c"]):
+        if n["z"] not in wikis or n["k"] not in records[n["z"]]:
             continue
         hubs = sorted(j for j in neighbours.get(i, ()) if j != i and nodes[j]["c"] and nodes[j]["z"] == n["z"])
         for x in range(len(hubs)):
@@ -3449,6 +3487,7 @@ def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: b
             "modes": {z: "all" if c <= 150 else "core" for z, c in counts.items()},
             "pr": {place: root.relative_to(ws).as_posix() for place, root in places},
             "ce": [[a, b, w] for (a, b), w in sorted(co.items())],
+            "fe": [list(e) for e in sorted(faint)],
             "op": {place: sorted(ks) for place, ks in opens.items()}}
 
 
@@ -4995,14 +5034,25 @@ VIEW = ('<div class="setpart" id="view-settings"><div class="hiddencards" id="hi
                         "folds, graph and filter as built."))
 
 
-def look_settings(zones: str, follow: str, colours: str) -> str:
+def graph_place_settings(ws: Path) -> str:
+    """Settings › Look › The graph (0.91.0): where the Mac app draws Explore's graph, as a card on the Overview (the default) or in the Explore window only.
+    Kept as "graph-place" in the settings file; the page only offers it in the app (the page in a browser draws its own graph card)."""
+    here = prefs().graph_place(ws) if hasattr(prefs(), "graph_place") else "overview"
+    options = "".join('<option value="%s"%s>%s</option>' % (k, " selected" if k == here else "", label)
+                      for k, label in (("overview", "On the Overview"), ("window", "In its own window")))
+    return ('<div class="setpart apponly" id="graphplace-settings">%s</div>'
+            % set_row(row_label("The graph", "Where Explore's graph is drawn.", "graph-place"),
+                      '<select id="graph-place" class="menu-style">%s</select>' % options))
+
+
+def look_settings(zones: str, follow: str, colours: str, place: str = "") -> str:
     """Settings › Look (#682): a colour and an icon for each zone (zone_settings(), in the app only), whether the graph
     follows the zone you read (follow_settings(), with the graph), the graph's colours as a closed fold
     (graph_colour_settings(), in the app only), and Reset view last. Reset view is always there, so no host leaves the
     section with a heading and no row."""
-    return ('<section class="setsec" id="look-settings">%s%s%s%s%s%s</section>'
+    return ('<section class="setsec" id="look-settings">%s%s%s%s%s%s%s</section>'
             % (set_head("Look", "zones", "Colours and icons, so you can tell zones apart."),
-               help_text("zones", "With cmux, the tab of a zone takes the same colour."), zones, follow, colours, VIEW))
+               help_text("zones", "With cmux, the tab of a zone takes the same colour."), zones, place, follow, colours, VIEW))
 
 
 # Settings is one column of seven sections (#682), in the order people come back to them, with the list of them beside it:
@@ -5020,7 +5070,7 @@ SET_ANCHORS = {"launcher-settings": "launcher-settings", "menu-settings": "launc
                "channels-ask": "ask-settings", "channels-telegram": "ask-settings", "channels-held": "ask-settings",
                "notify-settings": "notify-settings", "memory-settings": "memory-settings",
                "walls-settings": "walls-settings", "readguard-settings": "walls-settings",
-               "look-settings": "look-settings", "zone-settings": "look-settings", "follow-settings": "look-settings",
+               "look-settings": "look-settings", "zone-settings": "look-settings", "follow-settings": "look-settings", "graphplace-settings": "look-settings",
                "graph-colour-settings": "look-settings", "view-settings": "look-settings",
                "about-settings": "about-settings", "release-settings": "about-settings", "usage-settings": "about-settings",
                "machine-settings": "about-settings", "preview-settings": "about-settings", "remote-settings": "remote-settings"}
@@ -5055,7 +5105,7 @@ def settings(ws: Path, installed: Tuple[str, ...] = (), zones: Tuple[str, ...] =
                 walls_settings(ws, None, data),
                 remote_settings(ws, data),
                 look_settings(zone_settings(list(zones), styles or {}), follow_settings() if graph else "",
-                              graph_colour_settings(kinds or [], kind_styles or {}) if graph else ""),
+                              graph_colour_settings(kinds or [], kind_styles or {}) if graph else "", graph_place_settings(ws)),
                 about_garrick(release_number(ws, data), ws, data, machine_settings(ws, data), preview_section(preview_flags(ws, data)))]
     helper = settings_mod("settings_help")          # a "?" on each setting row, beside its section's (#621)
     sections = [h for h in sections if h]
@@ -6466,7 +6516,7 @@ window.GarrickCopy=put;window.GarrickSay=say;      /* what HOME_JS copies the th
 var ASKS={claude:'Claude',codex:'Codex',cmux:'cmux'};
 window.GarrickAssistant=function(){var P=window.GarrickPrefs,on=P?P.launchers():{},d=P?P.def():'note';
 var a=(document.body.dataset.launchers||'').split(',').filter(function(k){return ASKS[k]&&on[k]!==false});return a.indexOf(d)>=0?d:a[0]||null};
-var rb=document.getElementById('rebuild');if(host&&rb)rb.onclick=function(){host.postMessage({rebuild:true});say('Rebuilding…')};
+var rb=document.getElementById('rebuild');if(host&&rb)rb.onclick=function(){host.postMessage({rebuild:true,asked:true});say('Rebuilding…')};
 document.addEventListener('click',function(e){var t=e.target.closest?e.target:null;if(!t)return;
 /* An action (the page's or the desk's): the app runs page_action.py, then rebuilds the page.
    One with data-confirm asks for a second click within four seconds; one with data-expect
@@ -6515,7 +6565,7 @@ function tabsTell(){if(!tabHost||!window.GarrickTabs)return;var rows=[].map.call
 return{t:b.dataset.tab,l:l.trim()||b.dataset.tab,b:c&&!c.hidden?c.textContent.trim():'',w:c?(c.getAttribute('aria-label')||''):'',c:!!(c&&c.classList.contains('crit'))}}),add={};
 document.querySelectorAll('#tadd .ttree').forEach(function(t){add[t.dataset.zone]=[].map.call(t.querySelectorAll('input[type=radio]'),function(i){return i.value}).filter(function(v){return v!=='-'})});
 var ob=document.body.hasAttribute('data-outbox-role'),m=JSON.stringify({tabs:rows,add:add,outbox:ob});if(m===tabSent)return;tabSent=m;tabHost.postMessage({tabs:rows,add:add,outbox:ob})}
-window.GarrickNative=function(on){document.documentElement.classList.toggle('apptodo',!!on);var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(t||'overview');tabsTell()};
+window.GarrickNative=function(on){document.documentElement.classList.toggle('apptodo',!!on);document.documentElement.classList.toggle('apphead',!!on);var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(t||'overview');tabsTell()};
 var tabBar=document.querySelector('.tabs');if(tabBar&&window.MutationObserver)new MutationObserver(function(){clearTimeout(tabsTell.t);tabsTell.t=setTimeout(tabsTell,50)}).observe(tabBar,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','class','aria-label']});
 tabBtns.forEach(function(b){b.onclick=function(){StatusTab(b.dataset.tab)}});
 var tSaved=null;try{tSaved=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(tSaved||'overview');tabsTell();
@@ -6529,19 +6579,20 @@ StatusTab(sec.id.slice(4));if(!a.closest('nav')){e.preventDefault();var c=el.clo
    (⌘,) calls StatusSettings.open(). */
 var sd=document.getElementById('settings');
 function sdShut(){sd.close()}
-var sdChanged=false,lpChanged=false,daChanged=false;sd.addEventListener('change',function(){sdChanged=true});
+var sdChanged=false,lpChanged=false,daChanged=false,gpChanged=false;sd.addEventListener('change',function(){sdChanged=true});
 /* leaving Settings after a change rebuilds the page in the app, so what was chosen shows at once; a change
    to the apps or the zones is saved for every viewer first, through page_action.py, which rebuilds the page after it */
-sd.addEventListener('close',function(){document.body.appendChild(toast);if(!sdChanged||!host)return;
+sd.addEventListener('close',function(){document.body.appendChild(toast);if(host)host.postMessage({settingsClosed:true});if(!sdChanged||!host)return;
 /* Notifications that would be refused stay in the dialog, unsent, with the reason, rather than lost to a rebuild */
 var N=window.GarrickNotify,bad=N&&N.changed()&&N.problem();if(bad){say(bad+' Nothing was saved yet.');return}
 sdChanged=false;var q=sdReq();if(q)host.postMessage({act:q});else host.postMessage({rebuild:true})});
 /* What Settings has to save, as one request: the apps, the zones, the graph's colours, the notifications,
    Memory, each only when it changed. null when there is nothing. */
 function sdReq(){var N=window.GarrickNotify,n=!!(N&&N.changed()),M=window.GarrickMemory,m=!!(M&&M.changed()),R=window.GarrickRelease,rl=!!(R&&R.changed()),U=window.GarrickUsage,uc=!!(U&&U.changed());
-if(!(lpChanged||zChanged||gChanged||daChanged||n||m||rl||uc))return null;
+if(!(lpChanged||zChanged||gChanged||daChanged||gpChanged||n||m||rl||uc))return null;
 var q=lpChanged?GarrickPrefs.request():{verb:'settings'};if(zChanged)q.zones=zreq();if(gChanged)q.graph=greq();if(n)q.notifications=N.request();
 if(daChanged){q['desk-agent']=document.getElementById('desk-agent').value;daChanged=false}
+if(gpChanged){q['graph-place']=document.getElementById('graph-place').value;gpChanged=false}
 if(m){q.memory=M.request();M.saved()}
 if(rl){var rq=R.request();q['release-notice']=rq.on;q['release-notice-every']=rq.every;R.saved()}
 if(uc){q['usage-counts']=U.request();U.saved()}
@@ -6589,6 +6640,7 @@ say((c.checked?'Showing ':'Hiding ')+c.closest('.launcher-row').querySelector('s
 /* which assistant a cmux tab starts (#279): shown while Open in cmux is on, saved through the desk when Settings closes */
 var daSel=document.getElementById('desk-agent');function daRow(){var r=document.getElementById('desk-agent-row'),c=sd.querySelector('input[data-launcher="cmux"]');
 if(r)r.style.display=!c||c.disabled||!c.checked?'none':''}daRow();if(daSel)daSel.onchange=function(){daChanged=true;say('A cmux tab now starts '+daSel.options[daSel.selectedIndex].text+'.')};
+var gpSel=document.getElementById('graph-place');if(gpSel)gpSel.onchange=function(){gpChanged=true;say('The graph is now '+gpSel.options[gpSel.selectedIndex].text.toLowerCase()+'.')};
 /* Settings › Zones: each row draws its zone as chosen; every zone's choice goes with the request when Settings closes */
 var zChanged=false,zIcons={};try{zIcons=JSON.parse(document.getElementById('zone-icons').textContent)}catch(e){}
 function zpick(r,k){return r.querySelector(k).value}
@@ -7160,7 +7212,7 @@ if(before){if(ph.nextSibling!==before)s.insertBefore(ph,before)}else if(s.lastEl
 document.addEventListener('drop',function(e){if(!drag)return;e.preventDefault();if(ph.parentNode)ph.parentNode.insertBefore(drag,ph);end();save()});
 document.addEventListener('dragend',function(){if(drag)end()});
 function end(){document.body.classList.remove('dragging');if(drag)drag.classList.remove('lifted');if(ph.parentNode)ph.parentNode.removeChild(ph);drag=null}
-var r=document.getElementById('reset-view');if(r)r.onclick=function(){try{var ks=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);
+var r=document.getElementById('reset-view');if(r)r.onclick=function(){try{var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;if(h)h.postMessage({resetOverview:true})}catch(x){}try{var ks=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);
 if(k.indexOf('garrick-')===0&&k!=='garrick-status-theme'&&k!=='garrick-launchers')ks.push(k)}ks.forEach(function(k){localStorage.removeItem(k)})}catch(x){}
 try{history.replaceState(null,'',location.pathname+location.search)}catch(x){}location.reload()};
 sync();
@@ -7300,8 +7352,13 @@ var op=(G.op||{})[z];      /* Meetings opens on its people, though its entities 
 G.nodes.forEach(function(n){if(n.z!==z)return;all[n.k]=1;if(n.c&&(!op||op.indexOf(n.k)>=0))hub[n.k]=1;if(n.k<G.known)model[n.k]=1});
 if(s)try{JSON.parse(s).forEach(function(x){var i=G.keys.indexOf(x);if(i>=0)o[i]=1});return o}catch(e){}
 var pick=m==='all'?all:m==='core'?hub:((G.modes&&G.modes[z])||G.mode)==='all'?model:hub;for(k in pick)return pick;for(k in model)return model;return all}
+/* Whether the parked notes are drawn is a choice for each place, kept like the kinds shown: the legend's Parked button (E3). A page that kept the one choice of the
+   old button reads it as the place's own until the place has one. */
+function parkedMap(){try{var m=JSON.parse(st.get('garrick-graph-parked-for')||'{}');return m&&typeof m==='object'?m:{}}catch(e){return{}}}
+function parkedFor(z){var m=parkedMap();return m[z]===undefined?st.get('garrick-graph-parked')==='1':m[z]===1}
+function setParked(on){var m=parkedMap();m[zsel]=on?1:0;st.set('garrick-graph-parked-for',JSON.stringify(m))}
 function keep(){st.set('garrick-graph-kinds-'+zsel,JSON.stringify(Object.keys(ks).map(function(k){return G.keys[k]})))}
-var ks=kindsFor(zsel),spin=!reduce&&st.get('garrick-graph-spin')!=='0',parked=st.get('garrick-graph-parked')==='1',q='',mt={},hits=[],hi=-1,more={};
+var ks=kindsFor(zsel),spin=!reduce&&st.get('garrick-graph-spin')!=='0',parked=parkedFor(zsel),q='',mt={},hits=[],hi=-1,more={};
 /* Settings › Explore no longer offers Obsidian's graph colours (#292): what a window saved for it is dropped, unread */
 try{localStorage.removeItem('garrick-graph-obsidian')}catch(e){}
 var N=G.nodes,seed=7;function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647}
@@ -7344,13 +7401,15 @@ w.querySelectorAll('.gzi').forEach(function(i){i.hidden=i.dataset.z!==zs.value;o
 function visible(n){return!!ks[n.k]&&(parked||!n.s)&&n.z===zsel}
 /* With only hubs drawn, two are joined where one page links both (ce, from graph()); with any other kind drawn, the
    lines are the notes' own links (#250) */
-function rebuild(){V=N.filter(visible);var on={};V.forEach(function(n){on[n.i]=1});E=(V.every(function(n){return n.c})?G.edges.concat(G.ce||[]):G.edges).filter(function(e){return on[e[0]]&&on[e[1]]});
-N.forEach(function(n){n.deg=0});E.forEach(function(e){N[e[0]].deg++;N[e[1]].deg++});anchors();
+function rebuild(){V=N.filter(visible);var on={};V.forEach(function(n){on[n.i]=1});var hubs=V.every(function(n){return n.c});E=(hubs?G.edges.concat(G.ce||[]):G.edges).filter(function(e){return on[e[0]]&&on[e[1]]});
+/* a note no link joins has one faint line to its thread or project (fe, from graph()): it shapes the layout and is drawn faint, and is no link. It is marked 'f', a value no weight takes: a hub join (ce) carries its number of pages as its third value */
+if(!hubs)(G.fe||[]).forEach(function(e){if(on[e[0]]&&on[e[1]])E.push([e[0],e[1],'f'])});
+N.forEach(function(n){n.deg=0});E.forEach(function(e){if(e[2]==='f')return;N[e[0]].deg++;N[e[1]].deg++});anchors();
 /* the legend offers every kind the place has, pressed when shown */
 var have={};N.forEach(function(n){if(n.z===zsel&&(parked||!n.s))have[n.k]=1});
 document.querySelectorAll('.glegend [data-k]').forEach(function(s){var k=+s.dataset.k;s.hidden=!have[k];s.setAttribute('aria-pressed',ks[k]?'true':'false')});
 var zs=document.querySelector('.gzsel');if(zs){zs.value=zsel;zmark(zs)}
-var sum=document.getElementById('gsum');if(sum)sum.textContent=zsel+' · '+V.length+(V.length===1?' note, ':' notes, ')+E.length+(E.length===1?' link':' links')+' · names only';seek()}
+var faint=E.filter(function(e){return e[2]==='f'}).length,sum=document.getElementById('gsum');if(sum)sum.textContent=zsel+' · '+V.length+(V.length===1?' note, ':' notes, ')+(E.length-faint)+(E.length-faint===1?' link':' links')+' · names only';seek()}
 /* Every note pushes every other away, which costs the square of the notes a
    step. Past BIG notes a quadtree stands in for each far group by its centre,
    which keeps a step near n log n; near notes still push one by one. */
@@ -7407,7 +7466,7 @@ function draw(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
 var f=sel||hover,near={},M=q?mt:null;if(f){near[f.i]=1;f.adj.forEach(function(i){near[i]=1})}
 var P={};V.forEach(function(n){P[n.i]=toScreen(n)});
 E.forEach(function(e){var a=P[e[0]],b=P[e[1]],hot=f&&(e[0]===f.i||e[1]===f.i);
-ctx.globalAlpha=(f&&!hot||!f&&M&&!(M[e[0]]&&M[e[1]])?.12:(N[e[0]].s||N[e[1]].s)?.25:.55);ctx.strokeStyle=hot?C['--accent']:C['--base'];ctx.lineWidth=hot?1.6:1;
+ctx.globalAlpha=(f&&!hot||!f&&M&&!(M[e[0]]&&M[e[1]])?.12:e[2]==='f'?.2:(N[e[0]].s||N[e[1]].s)?.25:.55);ctx.strokeStyle=hot?C['--accent']:C['--base'];ctx.lineWidth=hot?1.6:1;
 ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()});
 var zs=Math.max(.7,Math.min(1.6,scale));
 V.forEach(function(n){var p=P[n.i],r=n.r*zs;ctx.globalAlpha=(f&&!near[n.i]||!f&&M&&!M[n.i]?.15:n.s?.3:1);
@@ -7415,7 +7474,7 @@ ctx.fillStyle=fill(n);ctx.beginPath();ctx.arc(p[0],p[1],r,0,6.283);ctx.fill();
 var rc=ring(n);if(rc){ctx.strokeStyle=rc;ctx.lineWidth=2.2;ctx.beginPath();ctx.arc(p[0],p[1],r+3.2,0,6.283);ctx.stroke()}
 if(n===sel){ctx.strokeStyle=C['--ink'];ctx.lineWidth=2;ctx.beginPath();ctx.arc(p[0],p[1],r+(rc?6.4:3),0,6.283);ctx.stroke()}});
 ctx.textAlign='left';ctx.textBaseline='top';ctx.lineJoin='round';
-names(P,f,near,zs).forEach(function(l){var n=l.n;ctx.globalAlpha=(f&&!near[n.i]||!f&&M&&!M[n.i]?.2:n.s?.45:1);ctx.font=l.font;
+LAB=names(P,f,near,zs);LAB.forEach(function(l){var n=l.n;ctx.globalAlpha=(f&&!near[n.i]||!f&&M&&!M[n.i]?.2:n.s?.45:1);ctx.font=l.font;
 ctx.strokeStyle=C['--raise'];ctx.lineWidth=3.5;ctx.strokeText(n.n,l.x,l.y);ctx.fillStyle=l.big?C['--ink']:C['--ink2'];ctx.fillText(n.n,l.x,l.y)});
 ctx.globalAlpha=1}
 /* Which names to draw, and where. They are placed most wanted first: the note
@@ -7431,20 +7490,23 @@ ctx.globalAlpha=1}
    with 2,000 notes drawn, a frame took 6.6 ms trying them all and 2.3 ms so,
    and with 650 it was 2.2 ms and 1.6 ms. Zooming in leaves the rest off the
    card, which frees the count for those still on it (#252). */
-var FONT='system-ui,-apple-system,sans-serif';
+var FONT='system-ui,-apple-system,sans-serif',LAB=[];
 function names(P,f,near,zs){var want=[],out=[],cells={},M=q?mt:null,few=M&&hits.length<=20;
 /* a hub of the kinds its place opens on is named before the rest: in Meetings its people, then its entities with the other notes (#320) */
 var op=(G.op||{})[zsel];V.forEach(function(n){want.push([n===f?0:f&&near[n.i]||M&&M[n.i]?1:n.h?2:n.c&&(!op||op.indexOf(n.k)>=0)?3:4,n])});
 want.sort(function(a,b){return a[0]-b[0]||b[1].deg-a[1].deg||a[1].i-b[1].i});
 function each(b,fn){for(var x=Math.floor(b[0]/64);x<=Math.floor(b[2]/64);x++)for(var y=Math.floor(b[1]/64);y<=Math.floor(b[3]/64);y++)if(fn(x+' '+y))return true;return false}
-function free(b){return!each(b,function(k){return(cells[k]||[]).some(function(o){return b[0]<o[2]&&o[0]<b[2]&&b[1]<o[3]&&o[1]<b[3]})})}
+function free(b,id){return!each(b,function(k){return(cells[k]||[]).some(function(o){return o[4]!==id&&b[0]<o[2]&&o[0]<b[2]&&b[1]<o[3]&&o[1]<b[3]})})}
+/* every dot is taken before any name, so a name never covers a dot (E4) */
+V.forEach(function(n){var p=P[n.i];if(p[0]<-200||p[0]>W+200||p[1]<-40||p[1]>H+40)return;var r=n.r*zs*p[3]+(ring(n)?3.2:0)+1,d=[p[0]-r,p[1]-r,p[0]+r,p[1]+r,n.i];
+each(d,function(k){(cells[k]||(cells[k]=[])).push(d)})});
 var tried=0;want.forEach(function(e){var n=e[1],p=P[n.i],big=n.h||n===f;if(p[0]<-200||p[0]>W+200||p[1]<-40||p[1]>H+40||e[0]===4&&++tried>BIG){n.lp=-1;return}
 var font=(big?'600 12px ':'11px ')+FONT,lw=n.tw||(n.tw={});if(lw[font]==null){ctx.font=font;lw[font]=ctx.measureText(n.n).width}
-var w=lw[font],h=big?14:13,r=n.r*zs*p[3]+(ring(n)?6:3),at=[[p[0]-w/2,p[1]+r+1],[p[0]-w/2,p[1]-r-1-h],[p[0]+r+4,p[1]-h/2],[p[0]-r-4-w,p[1]-h/2]],
-tries=n.lp>=0?[n.lp,0,1,2,3]:[0,1,2,3],pad=n.lp>=0?-1:1,got=-1,box=null;
-for(var i=0;i<tries.length&&got<0;i++){var x=Math.max(2,Math.min(W-w-2,at[tries[i]][0])),y=at[tries[i]][1],b=[x-2-pad,y-pad,x+w+2+pad,y+h+pad];
-if(free(b)){got=tries[i];box=[x,y,b]}}
-if(got<0&&(n===f||n.h||few&&M[n.i])){got=0;box=[Math.max(2,Math.min(W-w-2,at[0][0])),at[0][1]];box.push([box[0]-2,box[1],box[0]+w+2,box[1]+h])}
+var w=lw[font],h=big?14:13,r=n.r*zs*p[3]+(ring(n)?6:3),got=-1,box=null,
+/* a name sits level with its dot, to the right or to the left, and keeps the side it had while that stays free, so names do not hop as the graph moves; it is never above or below, and it is left out where neither side is free: the less wanted of two that would meet (E4) */
+at=[[p[0]+r+4,p[1]-h/2],[p[0]-r-4-w,p[1]-h/2]],tries=n.lp===1?[1,0]:[0,1];
+for(var i=0;i<tries.length&&got<0;i++){var q=at[tries[i]];if(q[0]<2||q[0]+w+2>W)continue;var b=[q[0]-2,q[1],q[0]+w+2,q[1]+h];if(free(b,n.i)){got=tries[i];box=[q[0],q[1],b]}}
+if(got<0&&(n===f||few&&M[n.i])){got=0;box=[Math.max(2,Math.min(W-w-2,p[0]-w/2)),p[1]+r+1];box.push([box[0]-2,box[1],box[0]+w+2,box[1]+h])}
 n.lp=got;if(got<0)return;each(box[2],function(k){(cells[k]||(cells[k]=[])).push(box[2])});out.push({n:n,x:box[0],y:box[1],font:font,big:big})});
 return out.reverse()}
 /* One frame. The loop runs only while something moves: the layout settling,
@@ -7479,7 +7541,8 @@ var lit=null;
 window.GarrickGraph={focus:function(u){if(down)return false;if(!u){if(lit&&hover===lit)hover=null;lit=null;wake();return false}
 var n=null;V.forEach(function(m){if(m.u===u)n=m});if(!n)return false;lit=hover=n;wake();return true},
 /* the place shown, and showing a zone as the drop-down would, without storing it or reordering the card (#142) */
-cam:{screen:toScreen,world:toWorld,notes:function(){return V}},
+cam:{screen:toScreen,world:toWorld,notes:function(){return V},labels:function(){return LAB.map(function(l){return{i:l.n.i,box:[l.x,l.y,l.x+(l.n.tw&&l.n.tw[l.font]||0),l.y+(l.big?14:13)]}})},
+dots:function(){var zs=Math.max(.7,Math.min(1.6,scale));return V.map(function(n){var p=toScreen(n),r=n.r*zs;return{i:n.i,x:p[0],y:p[1],r:r}})}},
 place:function(){return zsel},follow:function(z){if(held||z===zsel||places.indexOf(z)<0)return false;show(z);return true},
 /* the app says the zone was picked elsewhere (the menu, the panel or the page): shown as a pick is, and stored here */
 set:function(z){if(z===zsel||places.indexOf(z)<0)return false;st.set('garrick-graph-place',z);show(z);if(zsl)zsl.value=z;return true}};
@@ -7505,11 +7568,11 @@ function glide(tx,ty){var sx=px,sy=py,t0=performance.now();glides++;wake();(func
 pop.addEventListener('click',function(e){if(e.target.closest('.x'))return close();
 /* a linked note not drawn is shown: its place, as following shows one, and its kind (#250) */
 var b=e.target.closest('button[data-i]');if(b){var m=N[+b.dataset.i];if(!visible(m)){if(m.z!==zsel){if(!cardZone(m.z))held=true;show(m.z)}if(!ks[m.k]){ks[m.k]=1;keep()}
-if(m.s&&!parked){parked=true;st.set('garrick-graph-parked','1');parkBtn()}rebuild();alpha=Math.max(alpha,.3)}select(m,true)}});
+if(m.s&&!parked){parked=true;setParked(true);parkBtn()}rebuild();alpha=Math.max(alpha,.3)}select(m,true)}});
 /* Escape closes the card, unless a preview is open over it: that Escape is the preview's (NOTE_JS) */
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sel&&!(window.GarrickNote&&GarrickNote.shown()))close()});
 function redo(){if(sel&&!visible(sel))close();rebuild();alpha=Math.max(alpha,.5);auto=true;wake()}
-function show(z){zsel=z;if(window.GarrickWaitingZone)GarrickWaitingZone(z);ks=kindsFor(z);if(fq)fq.value='';q='';hi=-1;redo()}
+function show(z){zsel=z;if(window.GarrickWaitingZone)GarrickWaitingZone(z);ks=kindsFor(z);parked=parkedFor(z);if(typeof parkBtn==='function')parkBtn();if(fq)fq.value='';q='';hi=-1;redo()}
 /* a pick is stored, leads the card (#72) and is what a reload opens on */
 var zsl=document.querySelector('.gzsel');if(zsl)zsl.onchange=function(){var z=zsl.value;st.set('garrick-graph-place',z);leadZone(z);if(!cardZone(z))held=true;show(z);
 if(window.GarrickExploreView&&hostX)hostX.postMessage({shared:{place:z}})};
@@ -7531,8 +7594,10 @@ if(fm)fm.onclick=function(){Object.keys(more).forEach(function(k){ks[k]=1});keep
 var sp=document.getElementById('gspin');function spinBtn(){sp.textContent=spin?'Pause rotation':'Rotate';sp.disabled=reduce;if(reduce)sp.title='Reduced motion is on'}
 sp.onclick=function(){spin=!spin;st.set('garrick-graph-spin',spin?'1':'0');spinBtn();wake()};spinBtn();
 document.getElementById('gfit').onclick=function(){auto=true;theta=phase=0;wake()};
-var pk=document.getElementById('gpark');function parkBtn(){pk.textContent=parked?'Hide parked':'Show parked';pk.classList.toggle('on',parked)}
-pk.hidden=!N.some(function(n){return n.s});pk.onclick=function(){parked=!parked;st.set('garrick-graph-parked',parked?'1':'0');parkBtn();if(sel&&!visible(sel))close();rebuild();alpha=Math.max(alpha,.5);auto=true;wake()};parkBtn();
+var pk=document.getElementById('gparked');
+function parkBtn(){if(!pk)return;pk.setAttribute('aria-pressed',parked?'true':'false');
+pk.setAttribute('aria-label','Parked notes, '+(parked?'shown. Press to hide them and their links.':'hidden. Press to show them and their links.'))}
+if(pk)pk.onclick=function(){parked=!parked;setParked(parked);parkBtn();if(sel&&!visible(sel))close();rebuild();alpha=Math.max(alpha,.5);auto=true;wake()};parkBtn();
 /* Every note starts near its place's spot, as if everything were drawn, so a
    note that a wider view brings in arrives from where it belongs. */
 size();var A0=spots(N,G.edges);N.forEach(function(n){var a=A0[n.z]||[0,0],t=rnd()*6.2832,d=Math.sqrt(rnd())*room(8);
@@ -8463,6 +8528,7 @@ GENERATION_META = re.compile(rb'<meta name="garrick-generation" content="([0-9]{
 FIRST_PAINT_JS = ("<script>(function(){var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}"
                   "if(t==='parties')t='questions';if(t&&/^[a-z]{1,20}$/.test(t))document.documentElement.setAttribute('data-tab',t);"
                   "if(window.GarrickTodo)document.documentElement.classList.add('apptodo');"
+                  "if(window.GarrickHead)document.documentElement.classList.add('apphead');"
                   "if(window.GarrickWorkList)document.documentElement.classList.add('appwork');"
                   "if(window.GarrickThreadsList)document.documentElement.classList.add('appthreads');"
                   "if(window.GarrickWaitingList)document.documentElement.classList.add('appwaiting');"
@@ -8484,6 +8550,9 @@ def first_paint_css(tabs: Tuple[str, ...]) -> str:
                    'html.apptodo[data-tab="todo"] #tab-overview{display:block!important}')
     # The app draws Your work (`appwork`, from its flag, and toggled live as the helper's list comes and goes): the page's own card is never
     # shown beside it, so the list is in one place.
+    # The app draws the head (0.91.0, `apphead`): the page's own head is not drawn beside it, so no tab shows two. Its buttons stay in the page, where the
+    # app reads the theme and the page's own scripts click them.
+    out.append('html.apphead header.bar{display:none!important}')
     out.append('html.appwork #your-work{display:none!important}html.appthreads #threads{display:none!important}html.appwaiting #waiting-now{display:none!important}')
     # An app that draws Explore in a view of its own (`appexplore`) has no graph card here (GRAPH_JS takes the element away once the page runs).
     out.append('html.appexplore #graph{display:none!important}')
@@ -8853,7 +8922,8 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     history, said_scope = debt_history(ws, now.date())
     listed = bool(C) and not C.get("failed") and not C.get("pending")
     keeps: list = []        # the findings the user left as it is, for Kept by you (#535)
-    queues = finding_queues(ws, history, C, now.date(), said_scope, keeps)
+    tidy_items: list = []
+    queues = finding_queues(ws, history, C, now.date(), said_scope, keeps, tidy_items)
     fq = None
     if queues is not None or qdata:
         try:
@@ -8877,7 +8947,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     checks_card = card("checks", "Context", ("no result yet" if C.get("pending") else "did not run") if C and C.get("failed") else found,
                        need_lines(ws, history, said_scope, queues, qdata, failed=queues_failed and queues is not None,
                                   clean=listed and not found)
-                       + kept_by_you(allowed, said_scope, keeps) + debt_line(history) + override_note(ws, wall_place(queues)) + (listed_kept if listed else body),
+                       + kept_by_you(allowed, said_scope, keeps) + tidied_for_you(ws, fq, tidy_items) + debt_line(history) + override_note(ws, wall_place(queues)) + (listed_kept if listed else body),
                        chip=trend_chip(trend_word(history, now.date())))
     queue_view = fq.dialog(str(ws), {sc: qs for sc, qs in queues.items() if qs}, queue_names, now.date().isoformat(), work_places) if fq else ""
 
@@ -8986,7 +9056,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
         legend = "".join('<button type="button" data-k="%d" aria-pressed="true"><i style="background:%s"></i>%s</button>'
                          % (i, GR["colors"][i], E(plural(GR["keys"][i]))) for i, _ in GR["kinds"])
         legend = ('<div class="legend glegend">%s<span><i class="ring" style="border-color:var(--critical)"></i>Next action late'
-                  '</span><span><i style="opacity:.3;background:var(--muted)"></i>Parked</span></div>' % legend)
+                  '</span><button type="button" id="gparked" aria-pressed="false" aria-label="Parked notes, hidden. Press to show them and their links."><i style="background:var(--muted)"></i>Parked</button></div>' % legend)
         data = script_json(GR)
         places = list(dict.fromkeys(n["z"] for n in GR["nodes"]))
         places = sorted(places, key=lambda z: (z != "Work", z not in T, places.index(z)))      # Work, the other zones, then the wikis
@@ -9002,7 +9072,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
             return ('<div class="gwrap"><canvas id="gcv" role="img" aria-label="Graph of the notes in a zone or wiki, and the links between them"></canvas>'
                     '<div class="gbar"><span class="gzw">' + marks + '<select class="gzsel" aria-label="Place">' + switch + '</select></span>'
                     '<input type="search" class="gfind" id="gfind" placeholder="Find a note" aria-label="Find a note on the graph" autocomplete="off" spellcheck="false">'
-                    '<button id="gfmore" type="button" hidden></button><button id="gpark" type="button"></button></div>'
+                    '<button id="gfmore" type="button" hidden></button></div>'
                     '<div class="gbar gcorner"><button id="gspin"></button><button id="gfit">Fit</button></div>'
                     '<div class="gpop" id="gpop" hidden></div></div>%s<p class="hint gsum" id="gsum">%s, %s · %s · names only</p>'
                     '<script type="application/json" id="graph-data">%s</script>' % (legend, counted(len(GR["nodes"]), "note"), counted(len(GR["edges"]), "link"),
@@ -9360,7 +9430,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                     "page, whatever its age, and never run the check: a tool's rebuild. The value is accepted and ignored")
     ap.add_argument("--same-flags", action="store_true", help="build with the page flags the last build stored, as a tool's "
                     "rebuild does; not with --no-cmux, --no-graph, --also or --moved")
+    ap.add_argument("--asked", action="store_true", help="a person asked for this build (the app's Refresh): Garrick may then tidy "
+                    "long notes itself after it. Never with --same-flags, --reuse-check or --settle, and never in a headless job")
     args = ap.parse_args(argv)
+    os.environ.pop("GARRICK_TIDY_BUILD", None)        # the one signal that a tidy-up may start is set below, by this build alone
+    try:
+        queue_mod().tidy_build_signal(args.asked, args.same_flags, args.reuse_check, args.settle)
+    except Exception:                                  # no queue module: no tidy-up, as the card goes without a queue
+        pass
     given = ["--" + k.replace("_", "-") for k in PAGE_FLAGS if getattr(args, k)]
     if args.same_flags and given:
         ap.error("--same-flags builds with the flags the last build stored; leave out %s" % ", ".join(given))

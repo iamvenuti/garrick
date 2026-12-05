@@ -618,6 +618,11 @@ final class NativeTodo {
 	var bar: NSHostingView<TabRowView>!
 	var pane: NSHostingView<TodoTabView>!
 	var barHeight: NSLayoutConstraint!
+	let headModel = HeadModel()
+	var head: NSHostingView<HeadView>!       // the head under the tab row (AppHead.swift), shown with the row
+	var headConstraint: NSLayoutConstraint!
+	var headTimer: Timer?
+	var settingsOver = false                  // the page's Settings dialog is open over what the app draws
 	var enabled = false             // the app draws the tab row and Todo: only once the page has said it has a tab row and the helper has sent its document
 	var tabsHeard = false           // this page has said which tabs it has
 	var haveDocument = false
@@ -631,6 +636,13 @@ final class NativeTodo {
 		bar = NSHostingView(rootView: TabRowView(tabs: tabs))
 		pane = NSHostingView(rootView: TodoTabView(m: todo))
 		pane.isHidden = true
+		head = NSHostingView(rootView: HeadView(m: headModel))
+		head.isHidden = true
+		head.setAccessibilityIdentifier("app-head")
+		headModel.refresh = { [weak app] in app?.askedNext = true; app?.freshen(force: true) }
+		headModel.graph = { [weak self] in self?.graphButton() }
+		headModel.settings = { [weak self] in self?.openSettings() }
+		headModel.choose = { [weak self] t in self?.chooseTheme(t) }
 		tabs.choose = { [weak self] name in self?.choose(name) }
 		todo.open = { [weak app] url, place in app?.follow(url, place: place) }
 		workActions.onChange = { [weak self] in self?.todo.changed(); self?.nativeWork.threads.changed(); self?.tabs.todoLate = self?.todo.late ?? 0 }
@@ -640,21 +652,22 @@ final class NativeTodo {
 	func content(web: WKWebView) -> NSView {
 		let root = NSView()
 		let list = nativeWork.pane!
-		for v in [bar!, list, web, pane!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+		for v in [bar!, head!, list, web, pane!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
 		barHeight = bar.heightAnchor.constraint(equalToConstant: 0)
+		headConstraint = head.heightAnchor.constraint(equalToConstant: 0)
 		NSLayoutConstraint.activate([
 			bar.topAnchor.constraint(equalTo: root.topAnchor), bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			bar.trailingAnchor.constraint(equalTo: root.trailingAnchor), barHeight,
-			list.topAnchor.constraint(equalTo: bar.bottomAnchor), list.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-			list.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-			web.topAnchor.constraint(equalTo: list.bottomAnchor), web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			head.topAnchor.constraint(equalTo: bar.bottomAnchor), head.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			head.trailingAnchor.constraint(equalTo: root.trailingAnchor), headConstraint,
+			list.topAnchor.constraint(equalTo: head.bottomAnchor), list.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			list.trailingAnchor.constraint(equalTo: root.trailingAnchor), list.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+			web.topAnchor.constraint(equalTo: head.bottomAnchor), web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			web.trailingAnchor.constraint(equalTo: root.trailingAnchor), web.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-			pane.topAnchor.constraint(equalTo: bar.bottomAnchor), pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			pane.topAnchor.constraint(equalTo: head.bottomAnchor), pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
 		// The window's least width is measured on the page (WIDTH_LEAST): the hosting views ask for none of their own.
-		nativeWork.height = list.heightAnchor.constraint(equalToConstant: 0)
-		nativeWork.height.isActive = true
-		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = [] }
+		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = [] }
 		bar.isHidden = true
 		return root
 	}
@@ -711,6 +724,12 @@ final class NativeTodo {
 		enabled = true
 		bar.isHidden = false
 		barHeight.constant = 36
+		head.isHidden = false
+		headConstraint.constant = headHeight
+		readHead()
+		headTimer?.invalidate()
+		headTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.headModel.now = Date() }      // "Built … ago" moves
+		reshow()
 		workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add"], ticks: ["todo-done", "todo-undo"])
 		app?.web.evaluateJavaScript("window.GarrickNative&&GarrickNative(true)")
 		app?.pushAppState()
@@ -718,9 +737,15 @@ final class NativeTodo {
 
 	// An app that draws this tab no more (a test switch, or a rebuilt app with the page's own): the page's Todo tab and row are back.
 	func disable() {
+		settingsOver = false
+		headTimer?.invalidate()
+		headTimer = nil
 		enabled = false
 		bar.isHidden = true
+		head.isHidden = true
+		headConstraint.constant = 0
 		pane.isHidden = true
+		nativeWork.pane.isHidden = true
 		app?.web.isHidden = false
 		barHeight.constant = 0
 		workActions.native = false
@@ -734,11 +759,36 @@ final class NativeTodo {
 		show(name)
 	}
 
+	// The window shows one of three things under the head: the page's web view, the app's Todo tab, or the app's Overview (once its helper's document has come).
+	// Settings is the page's dialog, so while it is open the web view is shown over whichever the app draws.
 	func show(_ name: String) {
 		nativeWork.show(name)
-		let native = enabled && name == "todo"
-		pane.isHidden = !native
-		app?.web.isHidden = native
+		let todoNative = enabled && name == "todo"
+		let overviewNative = enabled && nativeWork.enabled && name == "overview"
+		pane.isHidden = !todoNative || settingsOver
+		nativeWork.pane.isHidden = !overviewNative || settingsOver
+		app?.web.isHidden = (todoNative || overviewNative) && !settingsOver
+	}
+
+	func reshow() { show(tabs.selected) }
+
+	// The head's graph button: the card when the graph is a card on the Overview, else the window. Scrolling to the card shows the Overview first.
+	func graphButton() {
+		let o = nativeWork.overview
+		if graphPlaceIsOverview(), o.graphOn, o.graphView != nil, enabled, nativeWork.enabled {
+			choose("overview")
+			headModel.graphWent = "card"
+			DispatchQueue.main.async { o.scrollTarget = "graph" }
+		} else {
+			headModel.graphWent = "window"
+			app?.openExplore(nil)
+		}
+	}
+
+	// The Checks button of the Threads card: the findings sit on the Context tab where the page has one, else on Status.
+	func openChecks() {
+		let names = tabs.items.map { $0.t }
+		choose(names.contains("questions") ? "questions" : "status")
 	}
 
 	// A tab chosen in the app's row: the page is told, which keeps the saved tab as it did, and it says it back.
@@ -752,7 +802,7 @@ final class NativeTodo {
 	func state() -> [String: Any] {
 		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "badge": tabs.todoLate, "zone": todo.current?.name ?? "",
 		 "draft": todo.draft, "field": todo.fieldAppeared, "selectedRow": todo.selected ?? NSNull(), "said": todo.said, "busy": todo.busy,
-		 "paneShown": !pane.isHidden, "webShown": !(app?.web.isHidden ?? false), "opened": todo.opened,
+		 "paneShown": !pane.isHidden, "head": headState(), "webShown": !(app?.web.isHidden ?? false), "opened": todo.opened,
 		 "overrides": todo.overrides.mapValues { $0 as Any }, "native": workActions.native,
 		 "queued": workActions.queue.count, "textX": Array(Set(todo.textX.values.map { Int($0.rounded()) })).sorted(), "textRows": todo.textX.count, "ids": todo.zones.flatMap { $0.groups.flatMap { $0.rows } + $0.done }.map { $0.id }]
 	}

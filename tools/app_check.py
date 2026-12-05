@@ -3081,6 +3081,138 @@ def card_tops(d):
     return [cid for cid, c in sorted(native_cards(d).items(), key=lambda kv: (kv[1]["box"][0], kv[1]["box"][2]))]
 
 
+def case_a_card_moved_hidden_or_dragged_stays_so_after_a_rebuild_and_a_restart(d, fx, base):
+    st = overview_ready(d)
+    try:
+        assert st["places"]["top"][:3] == ["start", "waiting-now", "your-work"] and st["places"]["left"] == ["threads"], st["places"]
+        # dragged: a card dropped before another is a move before it
+        d.ask("overviewact", do="move", card="threads", to="top", before="waiting-now")
+        # Move to…: one card to the bottom; hidden: another
+        d.ask("overviewact", do="move", card="your-work", to="bottom")
+        d.ask("overviewact", do="hide", card="waiting-now")
+        want = d.ask("overview")
+        assert want["places"]["top"][:2] == ["start", "threads"] and want["places"]["bottom"] == ["your-work"], want["places"]
+        assert "waiting-now" in want["hidden"] and "waiting-now" not in want["visible"], want
+        d.wait(lambda: card_tops(d) == ["threads", "your-work"], 10, "the cards to be drawn in their new places (%s)" % card_tops(d))
+        assert any(m.get("hide") == "waiting-now" for m in want["moves"]), want["moves"]
+        kept = lambda st: (st["places"], st["hidden"])
+        # a rebuild, and a page loaded again
+        for how in ("build", "reload"):
+            before = d.loads()
+            if how == "build":
+                settle_page(d, fx, base, "kept")
+            else:
+                d.js("location.reload();0")
+            d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+            time.sleep(SETTLE)
+            assert kept(d.ask("overview")) == kept(want), "the layout changed after a %s: %s" % (how, d.ask("overview")["places"])
+        assert d.ask("overview")["webShown"] is False
+        # a restart of the app: the layout is the app's own, and is read from its settings
+        d.close()
+        d2 = Drive(d.app, fx, fx.base / "app-restart.log")
+        try:
+            native_ready(d2)
+            wait_helper(d2, "work")
+            d2.ask("todoact", do="tab", tab="overview")
+            d2.wait(lambda: d2.ask("overview")["shown"], 60, "the Overview after the restart")
+            assert kept(d2.ask("overview")) == kept(want), "the layout changed after a restart: %s" % d2.ask("overview")["places"]
+            d2.ask("overviewact", do="show", card="waiting-now")
+            assert "waiting-now" not in d2.ask("overview")["hidden"]
+            d2.ask("overviewact", do="forget")
+        finally:
+            d2.close()
+    finally:
+        try:
+            d.ask("overviewact", do="forget")
+        except Exception:
+            pass
+
+
+def case_the_layout_the_page_kept_is_read_once(d, fx, base):
+    """The first launch reads the page's `garrick-status-layout` once: the order, the tab and the hidden cards. Absent, another version or not JSON: the default order,
+    and nothing else is lost. Nothing is written back to the page's storage."""
+    native_ready(d)
+    wait_helper(d, "work")
+    default = {"top": ["start", "waiting-now", "your-work"], "left": ["threads"], "right": ["graph"], "bottom": []}
+    page = json.dumps({"v": 2, "c": {"top": ["your-work", "waiting-now"], "left": ["threads"], "right": [], "bottom": [], "status-left": ["checks"], "status-right": ["start"]}, "h": ["threads"]})
+    def read(text):
+        d.ask("overviewact", do="forget")
+        if text is None:
+            d.js("localStorage.removeItem('garrick-status-layout');0")
+        else:
+            d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(text))
+        d.ask("overviewact", do="import")
+        if text:
+            d.wait(lambda: d.ask("overview")["imported"], 10, "the page's layout to be read")      # a page with nothing kept says nothing, and the app asks again at its next load
+        else:
+            time.sleep(1.5)
+        return d.ask("overview")
+    try:
+        st = read(page)
+        assert st["places"]["top"] == ["your-work", "waiting-now", "start"] and st["places"]["left"] == ["threads"], st["places"]
+        assert st["hidden"] == ["threads"], st["hidden"]             # the order, the hidden card, and a card the page had on another tab is back at its default place
+        assert d.js("localStorage.getItem('garrick-status-layout')") == page, "the page's key was written"
+        d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(json.dumps({"v": 2, "c": {"top": ["threads"]}, "h": []})))
+        d.ask("overviewact", do="import")
+        time.sleep(1)
+        assert d.ask("overview")["hidden"] == ["threads"], "the page's layout was read a second time"
+        d.ask("overviewact", do="reload")
+        assert d.ask("overview")["places"]["top"] == ["your-work", "waiting-now", "start"], "the layout read was not kept in the app's own settings"
+        for text in (None, "", json.dumps({"v": 1, "c": {"top": ["threads"]}, "h": ["your-work"]}), "this is not json", json.dumps([1, 2, 3])):
+            st = read(text)
+            assert st["places"] == default and st["hidden"] == [], (text, st["places"], st["hidden"])
+            assert st["head"]["shown"] is True and d.ask("todo")["enabled"], "something else was lost"
+    finally:
+        d.ask("overviewact", do="forget")
+        d.js("localStorage.removeItem('garrick-status-layout');0")
+
+
+def case_a_layout_made_by_the_last_release_survives_the_update(d, fx, base):
+    """A layout made in v0.90.1's own app and page (a card hidden, another moved to the Status tab) is read by this app after the update."""
+    rev = "v0.90.1"
+    if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", rev + "^{commit}"], capture_output=True).returncode:
+        raise Cannot("%s is not in this clone: fetch the tags to run this case." % rev)
+    work = fx.base / "update-from-layout"
+    release = work / "release"
+    release.mkdir(parents=True)
+    git = subprocess.Popen(["git", "-C", str(ROOT), "archive", rev], stdout=subprocess.PIPE)
+    subprocess.run(["tar", "-x", "-C", str(release)], stdin=git.stdout, check=True)
+    git.stdout.close()
+    git.wait()
+    old = Fixture(work)
+    run([sys.executable, str(release / "install.py"), "--config", str(release / "examples" / "acme.json"), "--example", "--target", str(old.ws)], old.env)
+    old.build_page()
+    old_app = old.build_app(work / "old-app")
+    d1 = Drive(old_app, old, work / "old.log")
+    try:
+        d1.js("localStorage.removeItem('garrick-status-layout');0")
+        d1.js("document.querySelector('#threads .hide').click();0")
+        d1.js("document.querySelector('#your-work .totab').click();0")
+        d1.js("(function(){var b=document.querySelector('.moveto [data-to=tab-status]');b&&b.click();return 0})()")
+        d1.wait(lambda: d1.js("!!document.querySelector('#tab-status #your-work')") is True, 10, "Your work on the Status tab")
+        kept = json.loads(d1.js("localStorage.getItem('garrick-status-layout')"))
+        assert kept["v"] == 2 and "threads" in kept["h"], kept
+    finally:
+        d1.close()
+    run([sys.executable, str(ROOT / "install.py"), "--update", str(old.ws), "--apply"], old.env)
+    new_app = old.build_app(work / "new-app")
+    d.ask("overviewact", do="forget")                         # the scratch app's settings are shared by every run: the new app has not read a layout yet
+    time.sleep(6)                                             # the old page's storage reaches the disk some seconds after its app is closed; a person's update comes long after
+    d2 = Drive(new_app, old, work / "new.log")
+    try:
+        native_ready(d2)
+        wait_helper(d2, "work")
+        d2.ask("todoact", do="tab", tab="overview")
+        d2.wait(lambda: d2.ask("overview")["imported"] and d2.ask("overview")["shown"], 90, "the new app to read the old layout and draw the Overview")
+        st = d2.ask("overview")
+        assert "threads" in st["hidden"] and "threads" not in st["visible"], "the old layout was not read (the page's storage holds %r): hidden %s, saved %s" % (
+            d2.js("localStorage.getItem('garrick-status-layout')"), st["hidden"], st["saved"])
+        assert "your-work" in st["visible"] or d2.ask("worklist")["rows"] == 0, "the card the old page had put on another tab is lost: %s" % st
+        assert d2.js("localStorage.getItem('garrick-status-layout')") == json.dumps(kept, separators=(",", ":")) or d2.js("JSON.parse(localStorage.getItem('garrick-status-layout')).v") == 2
+    finally:
+        d2.close()
+
+
 def case_the_pages_own_park_and_wake_buttons_are_still_the_apps(d, fx, base):
     native_ready(d)
     wait_helper(d, "work")
@@ -3181,6 +3313,9 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the head's theme buttons switch the app and the page", case_the_heads_theme_buttons_switch_the_app_and_the_page),
          ("the app draws the whole Overview and the page's own is back without the helper", case_the_app_draws_the_whole_overview),
          ("the app draws the whole Overview on 70 pieces of work", case_the_app_draws_the_whole_overview_on_70_pieces_of_work),
+         ("a card moved, hidden or dragged stays so after a rebuild and a restart", case_a_card_moved_hidden_or_dragged_stays_so_after_a_rebuild_and_a_restart),
+         ("the layout the page kept is read once, and a layout that cannot be read gives the default order", case_the_layout_the_page_kept_is_read_once),
+         ("a layout made by the last release survives the update", case_a_layout_made_by_the_last_release_survives_the_update),
          ("the page's own Park and Wake buttons are still the app's", case_the_pages_own_park_and_wake_buttons_are_still_the_apps)]
 
 

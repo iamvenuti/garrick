@@ -218,6 +218,9 @@ for _key in ("extras/status/app/AppHead.swift", "extras/status/app/AppTodo.swift
 for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppDriveOverview.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppTodo.swift",
              "extras/status/app/AppBridge.swift", "extras/status/app/AppNeeds.swift", "extras/status/app/AppThreads.swift", "tools/app_check.py", "tests/test_overview_native.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_native"]
+# overview-0910 (N2): where the cards sit is the app's own.
+for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppPage.swift", "tools/app_check.py", "tests/test_overview_layout.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_layout"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]

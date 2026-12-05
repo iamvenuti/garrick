@@ -1233,7 +1233,7 @@ var t=function(x){return x?x.textContent.replace(/\s+/g,' ').trim():''};var out=
 [].forEach.call(c.querySelectorAll('#wneeds .wgroup'),function(g){var rows=[].filter.call(g.querySelectorAll('.wneed'),function(r){return !r.hidden});if(!rows.length)return;
 var h=g.querySelector('.wgh');out.push('  group: '+(h&&h.firstChild?h.firstChild.textContent.trim():'')+' | '+rows.length);
 var PART='.wlate .trow,.wfu,.wnote';
-var labels=function(r,p){return [].filter.call(r.querySelectorAll('.act,.alt'),function(e){if(e.closest('.webonly')||e.closest('[hidden]'))return false;var o=e.closest(PART);return p?o===p:!o}).map(t).join(', ')};
+var labels=function(r,p){return [].filter.call(r.querySelectorAll('.act,.alt'),function(e){var hh=e.closest('[hidden]');if(e.closest('.webonly')||(hh&&hh!==c&&c.contains(hh)))return false;var o=e.closest(PART);return p?o===p:!o}).map(t).join(', ')};
 var bare=function(x){var k=x.cloneNode(true);[].forEach.call(k.querySelectorAll('.act,.alt,button'),function(y){y.remove()});return t(k)};
 rows.forEach(function(r){out.push('    need: '+t(r.querySelector('.wname'))+' | '+t(r.querySelector('.wwhat'))+' | '+t(r.querySelector('.wfor'))+' | '+labels(r,null));
 [].forEach.call(r.querySelectorAll(PART),function(p){out.push('      '+(p.classList.contains('wfu')?'followup':p.classList.contains('wnote')?'note':'line')+': '+bare(p)+' | '+labels(r,p))})})});
@@ -3431,6 +3431,51 @@ def case_the_layout_the_page_kept_is_read_once(d, fx, base):
         d.js("localStorage.removeItem('garrick-status-layout');0")
 
 
+def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it(d, fx, base):
+    """A layout the page kept before 0.91.0 can put Waiting on you now on the Status tab, or hide it in the page. The page's own card then sits under a hidden
+    tab, and the app, which keeps the page on the Overview, reads it there: its buttons are still the card's, so the app's card still has each of them
+    (the extract once dropped a button under any hidden ancestor, the card's own tab among them, and the press refused the click)."""
+    overview_ready(d)
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+
+    def page_labels():
+        page = json.loads(d.js(PAGE_NEEDS_LINES))
+        return sorted(page_card_button_labels([l for l in page if l.startswith("    need: ") or l.startswith("      ")]))
+    default = page_labels()
+    assert default, "the page's card has no button with the default layout"
+
+    def chosen(label):
+        lead = next((l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("waiting: ")), "waiting: ")[len("waiting: "):]
+        return sorted(lb for role, lb in card_buttons_in_the_tree(d) if role == "AXButton" and lb not in ("Fold " + lead, "Open " + lead, "Hide " + lead))
+    try:
+        # The app reads the page's layout once, and takes a hidden card as hidden in its own Overview too; so the hidden layout is set after the app has its own,
+        # and only the page's copy of it is read again (a person who hid the card in the page before the app, and showed it in the app).
+        for name, layout, imp in (("the card on the Status tab", {"v": 2, "c": {"status-left": ["waiting-now"]}, "h": []}, True),
+                                  ("the card hidden in the page", {"v": 2, "c": {}, "h": ["waiting-now"]}, False)):
+            if imp:
+                d.ask("overviewact", do="forget")
+            d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(json.dumps(layout)))
+            before = d.loads()
+            d.js("location.reload();0")
+            d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+            d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+            if imp:
+                d.ask("overviewact", do="import")
+            d.ask("todoact", do="tab", tab="overview")
+            d.wait(lambda: d.ask("overview")["shown"] and d.ask("worklist").get("needsDrawn") and "waiting-now" in d.ask("overview")["visible"], 60, "the app's Overview with the card (%s)" % name)
+            assert page_labels() == default, "%s: the page's card has %s, not %s" % (name, page_labels(), default)
+            try:
+                d.wait(lambda: chosen(name) == default, 30, "the card's buttons (%s)" % name)
+            except AssertionError:
+                raise AssertionError("%s: the card's buttons in the accessibility tree are %s, the page's are %s" % (name, chosen(name), default))
+    finally:
+        d.ask("overviewact", do="forget")
+        d.js("localStorage.removeItem('garrick-status-layout');0")
+
+
+case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it.seed = "overview"
+
+
 def case_a_layout_made_by_the_last_release_survives_the_update(d, fx, base):
     """A layout made in v0.90.1's own app and page (a card hidden, another moved to the Status tab) is read by this app after the update."""
     rev = "v0.90.1"
@@ -3798,6 +3843,7 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the app draws the whole Overview on 70 pieces of work", case_the_app_draws_the_whole_overview_on_70_pieces_of_work),
          ("a card moved, hidden or dragged stays so after a rebuild and a restart", case_a_card_moved_hidden_or_dragged_stays_so_after_a_rebuild_and_a_restart),
          ("the layout the page kept is read once, and a layout that cannot be read gives the default order", case_the_layout_the_page_kept_is_read_once),
+         ("the Waiting card keeps its buttons when the page's saved layout put it on another tab or hid it", case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it),
          ("a layout made by the last release survives the update", case_a_layout_made_by_the_last_release_survives_the_update),
          ("the page's own Park and Wake buttons are still the app's", case_the_pages_own_park_and_wake_buttons_are_still_the_apps),
          ("a thought left in the page shows once at the top of the Overview", case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview),

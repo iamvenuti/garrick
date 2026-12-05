@@ -244,7 +244,7 @@ final class NativeWork {
 		}
 		needs.press = { [weak self] token in
 			guard token.range(of: "^[0-9]+-[0-9]+$", options: .regularExpression) != nil else { return }
-			self?.app?.web?.evaluateJavaScript("var e=document.querySelector('[data-nat=\"\(token)\"]');e&&!e.closest('[hidden]')&&e.click()")
+			self?.app?.web?.evaluateJavaScript("var e=document.querySelector('[data-nat=\"\(token)\"]'),c=document.getElementById('waiting-now'),h=e&&e.closest('[hidden]');e&&!(h&&c&&h!==c&&c.contains(h))&&e.click()")
 			for after in [1.0, 4.0] { DispatchQueue.main.asyncAfter(deadline: .now() + after) { self?.refreshNeeds() } }
 		}
 		needs.go = { [weak app] id in app?.goToWaiting(id) }

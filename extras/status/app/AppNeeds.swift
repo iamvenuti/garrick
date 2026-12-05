@@ -60,7 +60,7 @@ final class NeedsModel: ObservableObject {
 		[].forEach.call(c.querySelectorAll('[data-nat]'),function(e){e.removeAttribute('data-nat')});
 		var out={lead:t(c.querySelector('h2')),calm:c.classList.contains('calm'),groups:[],sessions:[]};
 		var PART='.wlate .trow,.wfu,.wnote';
-		function btns(root,r){var b=[];[].forEach.call(r.querySelectorAll('.act,.alt'),function(e){if(e.closest('.webonly')||e.closest('[hidden]'))return;
+		function btns(root,r){var b=[];[].forEach.call(r.querySelectorAll('.act,.alt'),function(e){var hh=e.closest('[hidden]');if(e.closest('.webonly')||(hh&&hh!==c&&c.contains(hh)))return;
 		var own=e.closest(PART);if(root===r?own:own!==root)return;
 		n++;e.setAttribute('data-nat',R+n);b.push({t:R+n,label:t(e),alt:e.classList.contains('alt')})});return b}
 		function bare(x){var k=x.cloneNode(true);[].forEach.call(k.querySelectorAll('.act,.alt,button'),function(y){y.remove()});return t(k)}

@@ -4,6 +4,13 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Fixed
+
+- In the Mac app, the Overview's *todo* chip is a button again, on *Your work* and on the Threads card: red when a line is late, with its tooltip, and a click lists the piece's open lines with boxes to tick (#793).
+- In the Mac app, a project's threads fold under its name on the Threads card again, and the fold is kept across launches (#795).
+- In the Mac app, a row of the Threads card opens a hover card again, with the project's *One job* or *Separate jobs*, its resume line, the ways to open it and its menu (#796). The rows of *Your work* open the same card.
+- In the Mac app, *Park* and *Wake* are the first item of a Threads row's *More* menu instead of a button on every row, and the *Resume* menu shows each app's icon (#794).
+
 ## [0.91.0] - 2026-12-05
 
 ### Upgrading

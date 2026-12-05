@@ -374,7 +374,7 @@ class TestGraph(StatusCase):
         # Placed in order: the note in focus, its links, projects, hubs, then every other note drawn, at any zoom (#252).
         self.assertIn("want.push([n===f?0:f&&near[n.i]||M&&M[n.i]?1:n.h?2:n.c&&(!op||op.indexOf(n.k)>=0)?3:4,n])", js)   # a match found as its links are (#250)
         self.assertIn("want.sort(function(a,b){return a[0]-b[0]||b[1].deg-a[1].deg||a[1].i-b[1].i})", js)   # then the most linked
-        self.assertIn("if(free(b,n.i)){got=side[0]>p[0]?2:3", js)        # beside the dot, on one side, and left out where that is taken (0.91.0, E4)
+        self.assertIn("if(free(b,n.i)){got=tries[i];box=[q[0],q[1],b]}", js)        # level with the dot, right then left, and left out where both are taken (0.91.0, E4)
         self.assertIn("if(got<0&&(n===f||few&&M[n.i])){got=0", js)       # the focus and a few matches are never left out; a project is, where it collides
         self.assertIn("return out.reverse()", js)                     # the most wanted is drawn last, on top
 

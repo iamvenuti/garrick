@@ -7503,9 +7503,9 @@ each(d,function(k){(cells[k]||(cells[k]=[])).push(d)})});
 var tried=0;want.forEach(function(e){var n=e[1],p=P[n.i],big=n.h||n===f;if(p[0]<-200||p[0]>W+200||p[1]<-40||p[1]>H+40||e[0]===4&&++tried>BIG){n.lp=-1;return}
 var font=(big?'600 12px ':'11px ')+FONT,lw=n.tw||(n.tw={});if(lw[font]==null){ctx.font=font;lw[font]=ctx.measureText(n.n).width}
 var w=lw[font],h=big?14:13,r=n.r*zs*p[3]+(ring(n)?6:3),got=-1,box=null,
-/* a name sits on the same side of its dot, the right, or the left where the right is off the card, and is not moved to another when it collides: the less wanted is left out (E4) */
-side=p[0]+r+4+w+2<=W?[p[0]+r+4,p[1]-h/2]:[p[0]-r-4-w,p[1]-h/2];
-if(side[0]>=2){var b=[side[0]-2,side[1],side[0]+w+2,side[1]+h];if(free(b,n.i)){got=side[0]>p[0]?2:3;box=[side[0],side[1],b]}}
+/* a name sits level with its dot, to the right or to the left, and keeps the side it had while that stays free, so names do not hop as the graph moves; it is never above or below, and it is left out where neither side is free: the less wanted of two that would meet (E4) */
+at=[[p[0]+r+4,p[1]-h/2],[p[0]-r-4-w,p[1]-h/2]],tries=n.lp===1?[1,0]:[0,1];
+for(var i=0;i<tries.length&&got<0;i++){var q=at[tries[i]];if(q[0]<2||q[0]+w+2>W)continue;var b=[q[0]-2,q[1],q[0]+w+2,q[1]+h];if(free(b,n.i)){got=tries[i];box=[q[0],q[1],b]}}
 if(got<0&&(n===f||few&&M[n.i])){got=0;box=[Math.max(2,Math.min(W-w-2,p[0]-w/2)),p[1]+r+1];box.push([box[0]-2,box[1],box[0]+w+2,box[1]+h])}
 n.lp=got;if(got<0)return;each(box[2],function(k){(cells[k]||(cells[k]=[])).push(box[2])});out.push({n:n,x:box[0],y:box[1],font:font,big:big})});
 return out.reverse()}

@@ -21,6 +21,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var web: WKWebView!
 	var nativeTodo: NativeTodo?       // the app's own Todo tab and tab row (AppTodo.swift), drawn once the page and the helper allow it
 	var exploreView: ExploreWindow?   // Explore, in a web view of its own (AppExplore.swift)
+	var exploreCard: ExploreWindow?   // the same view, drawn as a card of the Overview while the setting says so (AppExplore.swift)
+	var exploreViews: [ExploreWindow] { [exploreView, exploreCard].compactMap { $0 } }
 	var watcher: DispatchSourceFileSystemObject?
 	var shown: Date?
 	var rebuilding = false

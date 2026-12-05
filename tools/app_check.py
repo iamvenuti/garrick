@@ -2684,7 +2684,7 @@ def tree_measures(t):
         n = natives[0]
         out["nativebox"] = (round(n["top"], 1), round(n["top"] + n["height"], 1), round(n["left"], 1), round(n["left"] + n["width"], 1))
     for n in nodes:
-        if n["class"] == "WKWebView" and n["role"] != "web" and shown(n):
+        if n["class"] in ("WKWebView", "CardWebView") and n["role"] != "web" and shown(n):
             box = (round(n["top"], 1), round(n["top"] + n["height"], 1), round(n["left"], 1), round(n["left"] + n["width"], 1))
             (out["graphs"] if ident(n) == "overview-graph" else out["webs"]).append(box)
     out["webshown"] = bool(web and shown(web[0]))
@@ -2886,7 +2886,7 @@ def native_card_faults(m):
 
 
 G2_ONLY = {"sizes": None}        # --g2-size WxH, repeatable: the sizes the case measures (both by default)
-G2_GRAPH = (None,)               # the graph card's states the case runs with; E1 makes it ("on", "off")
+G2_GRAPH = ("on", "off")         # the graph card's states the case runs with (E1); a run against an older app that has no such setting names (None,)
 
 
 def g2_shot(base, fx, size, graph, tail=""):
@@ -2899,7 +2899,25 @@ def g2_shot(base, fx, size, graph, tail=""):
     return Path(given) / name if given else base_dir_of(fx) / name
 
 
-def g2_measure_once(d, size, graph):
+def set_graph_place(d, fx, graph):
+    """The setting "graph-place" in the scratch workspace's settings file, as the Settings row keeps it, and the app told to read it (what it does when Settings closes
+    or a page loads). graph is "on" (overview), "off" (window) or None (the file as it was)."""
+    path = fx.ws / "System" / "garrick-settings.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if graph is None:
+        data.pop("graph-place", None)
+    else:
+        data["graph-place"] = "overview" if graph == "on" else "window"
+    path.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    d.ask("overviewact", do="graphsync")
+
+
+def g2_measure_once(d, size, graph, fx=None):
+    if graph is not None and fx is not None:
+        set_graph_place(d, fx, graph)
     d.ask("todoact", do="tab", tab="overview")
     d.wait(lambda: d.ask("todo").get("enabled"), 90, "the app's tab row")
     d.ask("size", width=size[0], height=size[1], dark=False)
@@ -2907,6 +2925,9 @@ def g2_measure_once(d, size, graph):
     clear_layout(d)
     d.js("(function(){var b=document.querySelector('[data-tab=overview]');b&&b.click();return 0})()")
     wait_helper(d, "work")                  # the helper's document has come: an app that draws lists draws them now, and one that does not, never will
+    if graph == "on" and fx is not None:
+        d.wait(lambda: any(e["ident"] == "overview-card-graph" for e in d.ask("overview").get("frames") or []), 60, "the graph card to be drawn")
+        d.wait(lambda: d.ask("overview")["graphLoads"] >= 1, 60, "the graph's page to load in the card")
     time.sleep(SETTLE + 2)
     first = overview_measures(d)
     time.sleep(2)
@@ -2924,7 +2945,7 @@ def case_the_overview_is_one_surface(d, fx, base):
     faults = []
     for size in sizes:
         for graph in G2_GRAPH:
-            m = g2_measure_once(d, size, graph)
+            m = g2_measure_once(d, size, graph, fx)
             shot = g2_shot(base, fx, size, graph)
             shot.parent.mkdir(parents=True, exist_ok=True)
             assert d.ask("windowshot", path=str(shot)).get("ok"), "no picture of the window"
@@ -2950,8 +2971,87 @@ def case_the_overview_is_one_surface(d, fx, base):
             d.ask("windowshot", path=str(g2_shot(base, fx, size, graph, "-reloaded")))
             found += ["at %dx%d after the page loaded again: %s" % (size[0], size[1], f) for f in one_surface_faults(again, size)]
             faults += found
+    set_graph_place(d, fx, None)
     if faults:
         raise AssertionError("the Overview is not one surface: " + "; ".join(faults))
+
+
+# E1 (0.91.0): the graph card, and the switch that takes it off the Overview.
+def card_js(d, code):
+    m = d.ask("cardjs", code=code)
+    assert not m.get("error"), m
+    return m["result"]
+
+
+def case_the_graph_card_is_explores_own_view_with_its_grip_move_and_hide(d, fx, base):
+    clear_layout(d)
+    set_graph_place(d, fx, "on")
+    try:
+        overview_ready(d)
+        d.wait(lambda: d.ask("overview")["graphLoads"] >= 1, 60, "the graph's page to load in the card")
+        d.wait(lambda: "graph" in native_cards(d), 30, "the graph card to be drawn")
+        c = native_cards(d)["graph"]
+        assert c["grip"] and c["move"] and c["hide"], c
+        assert d.ask("overview")["graphOn"] is True and "graph" in d.ask("overview")["visible"]
+        # Explore's own page, in the view mode the window has, and its message that it is up
+        d.wait(lambda: d.ask("cardjs", code="document.readyState").get("result") == "complete", 30, "the card's page")
+        assert card_js(d, "window.GarrickExploreView===true") is True, "the card's page is not told it is Explore's view"
+        assert d.ask("cardjs", code="1")["ready"] is True, "the card's page never said it is up"
+        # the window still opens from the head's graph icon, with the card on the Overview
+        d.ask("headact", do="graph")
+        d.wait(lambda: d.ask("explorestate").get("open") is True, 20, "Explore's window to open")
+    finally:
+        set_graph_place(d, fx, None)
+
+
+def case_the_graph_switch_takes_the_card_off_and_is_kept(d, fx, base):
+    """Settings › Look › The graph, as the page sends it (`settings` with graph-place): In its own window takes the card away and the head's icon still opens the window;
+    the choice is in the settings file, and a page built again, an app started again and a Settings that saves another choice leave it as it was."""
+    clear_layout(d)
+    set_graph_place(d, fx, None)
+    path = fx.ws / "System" / "garrick-settings.json"
+    try:
+        st = overview_ready(d)
+        d.wait(lambda: "graph" in d.ask("overview")["visible"], 60, "the graph card (the default is the Overview)")
+        assert d.js("(function(){var s=document.getElementById('graph-place');return s?s.value:null})()") == "overview", "Settings has no graph row, or it is not On the Overview"
+        # the page's own Settings row, as a person sets it, and what closing Settings sends
+        d.js("(function(){var s=document.getElementById('graph-place');s.value='window';s.dispatchEvent(new Event('change',{bubbles:true}));return 0})()")
+        # the verb itself, in the scratch workspace's own page_action.py (a scratch app takes no request from the page: page_route), as the page's Settings sends it
+        code = ("import sys,pathlib;sys.path.insert(0,sys.argv[1]);import page_action as p;ws=pathlib.Path(sys.argv[2]);"
+                "print(p.save_settings(ws,{'verb':'settings','graph-place':sys.argv[3]}))")
+        out = run([sys.executable, "-c", code, str(fx.ws / "System" / "status"), str(fx.ws), "window"], fx.env, cwd=str(fx.ws))
+        assert "Settings saved" in (out or ""), out
+        d.wait(lambda: json.loads(path.read_text(encoding="utf-8")).get("graph-place") == "window", 30, "the choice to be kept in the settings file")
+        d.ask("overviewact", do="graphsync")
+        d.wait(lambda: "graph" not in d.ask("overview")["visible"] and d.ask("overview")["graphOn"] is False, 20, "the card to go")
+        assert "graph" not in native_cards(d) and not tree_measures(tree_of(d))["graphs"]
+        d.ask("headact", do="graph")
+        d.wait(lambda: d.ask("explorestate").get("open") is True, 20, "the window to open from the head's icon")
+        # a page built again and an app started again
+        before = d.loads()
+        d.js("location.reload();0")
+        d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+        time.sleep(SETTLE)
+        assert d.ask("overview")["graphOn"] is False, "a rebuild put the card back"
+        d.close()
+        d2 = Drive(d.app, fx, fx.base / "app-graph.log")
+        try:
+            native_ready(d2)
+            wait_helper(d2, "work")
+            d2.ask("todoact", do="tab", tab="overview")
+            d2.wait(lambda: d2.ask("overview")["shown"], 60, "the Overview after the restart")
+            time.sleep(SETTLE)
+            assert d2.ask("overview")["graphOn"] is False and d2.ask("overview")["graphPlace"] == "window", "the restart put the card back"
+        finally:
+            d2.close()
+        assert json.loads(path.read_text(encoding="utf-8")).get("graph-place") == "window"
+    finally:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data.pop("graph-place", None)
+            path.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        except (OSError, ValueError):
+            pass
 
 
 # N4 (0.91.0): one head. The app draws it under the tab row, above every tab; the page's own is not drawn beside it.
@@ -3358,7 +3458,9 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the layout the page kept is read once, and a layout that cannot be read gives the default order", case_the_layout_the_page_kept_is_read_once),
          ("a layout made by the last release survives the update", case_a_layout_made_by_the_last_release_survives_the_update),
          ("the page's own Park and Wake buttons are still the app's", case_the_pages_own_park_and_wake_buttons_are_still_the_apps),
-         ("a thought left in the page shows once at the top of the Overview", case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview)]
+         ("a thought left in the page shows once at the top of the Overview", case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview),
+         ("the graph card is Explore's own view with its grip, Move to and Hide", case_the_graph_card_is_explores_own_view_with_its_grip_move_and_hide),
+         ("the graph switch takes the card off and is kept", case_the_graph_switch_takes_the_card_off_and_is_kept)]
 
 
 def notes_of(fx: Fixture):

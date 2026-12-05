@@ -1,5 +1,5 @@
 // The Overview, drawn whole by the app (0.91.0): one scroll area under the head, the cards in the order the person chose, each with its grip, Move to and Hide.
-// The cards are Waiting on you now, Your work, Threads and, where the page has nothing yet, Start here (the graph's card is AppGraphCard.swift). Their facts are
+// The cards are Waiting on you now, Your work, Threads and, where the page has nothing yet, Start here (the graph's card is Explore's own web view, AppExplore.swift: ExploreWindow(card: true)). Their facts are
 // the read helper's `work` document and the page's own Waiting on you now card, as 0.90.0 read them; the page is not shown on this tab.
 // Where each card sits and which are hidden is the app's own: it is kept in the app's settings, read once from the page's old storage on the first launch of
 // this release (N2), and never written back there.
@@ -90,6 +90,8 @@ final class OverviewModel: ObservableObject {
 	var copied = 0                                  // Start here's Copy the request, pressed (--drive)
 	var frames: [String: CGRect] = [:]              // --drive: where each card and its grip, Move to and Hide are, in the Overview's own coordinates (the cases measure them)
 	var onCopy: () -> Void = {}
+	@Published var graphOn = false                  // the graph card is on the Overview (the setting "graph-place" says "overview" and Explore has a page)
+	var graphView: NSView?                          // Explore's web view, the card's content
 	@Published var thought: String?                 // a note typed into the page's old A thought card, still kept in its storage (shown once, at the top)
 	var thoughtDone: [String] = []                  // --drive: "copy" or "close", as pressed
 	var onThought: (String) -> Void = { _ in }      // "copy" or "close": the app copies it if asked, and takes the note from the page's storage
@@ -254,7 +256,6 @@ struct OverviewView: View {
 	@ObservedObject var work: WorkModel
 	@ObservedObject var threads: ThreadsModel
 	@ObservedObject var needs: NeedsModel
-	var graph: (() -> AnyView)?
 
 	func shown(_ id: String) -> Bool {
 		if o.layout.hidden.contains(id) { return false }
@@ -263,7 +264,7 @@ struct OverviewView: View {
 		case "your-work": return !work.rows.isEmpty
 		case "threads": return !threads.zones.isEmpty
 		case "start": return work.rows.isEmpty && threads.zones.isEmpty
-		case "graph": return graph != nil
+		case "graph": return o.graphOn && o.graphView != nil
 		default: return false
 		}
 	}
@@ -314,7 +315,7 @@ struct OverviewView: View {
 		case "start":
 			OverviewCardView(o: o, id: id, title: "Start here", meta: "nothing is set up yet, and nothing needs to be") { StartHereView(o: o) }
 		case "graph":
-			OverviewCardView(o: o, id: id, title: "Explore") { graph?() ?? AnyView(EmptyView()) }
+			OverviewCardView(o: o, id: id, title: "Explore") { GraphHost(view: o.graphView).frame(height: overviewGraphHeight) }
 		default:
 			EmptyView()
 		}
@@ -337,6 +338,15 @@ struct OverviewView: View {
 }
 
 // The page's old A thought card is gone; text still held in its storage is shown once, at the top, with Copy and Close, and either removes it.
+// Explore's web view as the content of the graph card. Its scroll goes to the Overview (CardWebView); the card is as tall as a graph needs to be read.
+let overviewGraphHeight: CGFloat = 560
+
+struct GraphHost: NSViewRepresentable {
+	let view: NSView?
+	func makeNSView(context: Context) -> NSView { view ?? NSView() }
+	func updateNSView(_ v: NSView, context: Context) {}
+}
+
 struct ThoughtLeftView: View {
 	@ObservedObject var o: OverviewModel
 	let text: String

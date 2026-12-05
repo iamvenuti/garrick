@@ -7,23 +7,33 @@ import SwiftUI
 
 extension StatusApp {
 	func driveOverview(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
-		guard op == "overview" || op == "overviewact" || op == "headact" else { return false }
+		guard op == "overview" || op == "overviewact" || op == "headact" || op == "cardjs" else { return false }
 		guard let n = nativeTodo else { driveSay(["id": id, "error": "no tab"]); return true }
 		let o = n.nativeWork.overview
+		if op == "cardjs" {
+			// A script run in the graph card's web view, and what its page says of itself: a case reads that it is Explore's own page, in its own mode.
+			guard let card = exploreCard else { driveSay(["id": id, "error": "no graph card"]); return true }
+			card.web.evaluateJavaScript(command["code"] as? String ?? "null") { result, error in
+				let said: Any = (result.flatMap { JSONSerialization.isValidJSONObject([$0]) ? $0 : "\($0)" }) ?? NSNull()
+				self.driveSay(["id": id, "result": said, "error": error.map { "\($0)" } ?? NSNull(), "loads": card.loads, "ready": card.ready])
+			}
+			return true
+		}
 		switch op {
 		case "overview":
 			// What the Overview holds: each card's place and whether it is hidden or folded, the order, the moves made, and where the layout came from.
 			var said: [String: Any] = ["id": id, "places": o.layout.places, "hidden": o.layout.hidden, "folded": Array(o.folded).sorted(), "moves": o.moves,
 			                           "imported": o.imported, "copied": o.copied, "saved": defaults.string(forKey: "overview.layout") ?? NSNull(),
 			                           "shown": !n.nativeWork.pane.isHidden, "webShown": !web.isHidden, "drawn": n.nativeWork.enabled, "head": n.headState(),
-			                           "thought": o.thought ?? NSNull(), "thoughtDone": o.thoughtDone]
+			                           "thought": o.thought ?? NSNull(), "thoughtDone": o.thoughtDone, "graphOn": o.graphOn,
+			                           "graphLoads": exploreCard?.loads ?? 0, "graphPlace": graphPlaceIsOverview() ? "overview" : "window"]
 			said["visible"] = overviewCardIds.filter { cid in
 				switch cid {
 				case "waiting-now": return n.nativeWork.needs.loaded
 				case "your-work": return !n.nativeWork.work.rows.isEmpty
 				case "threads": return !n.nativeWork.threads.zones.isEmpty
 				case "start": return n.nativeWork.work.rows.isEmpty && n.nativeWork.threads.zones.isEmpty
-				default: return n.nativeWork.pane.rootView.graph != nil
+				default: return o.graphOn && o.graphView != nil
 				}
 			}.filter { !o.layout.hidden.contains($0) }
 			// Each card's box and its grip, Move to and Hide, from the top of the content view, as the accessibility tree would give them where it shows them.
@@ -51,6 +61,7 @@ extension StatusApp {
 				o.imported = false
 			case "import": n.nativeWork.importLayout()
 			case "thoughtread": n.nativeWork.readThought()
+			case "graphsync": syncGraphCard()
 			case "thoughtcopy": o.thoughtDone.append("copy"); o.onThought("copy")
 			case "thoughtclose": o.thoughtDone.append("close"); o.onThought("close")
 			case "importtext": o.importPage(command["text"] as? String)

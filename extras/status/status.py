@@ -4995,14 +4995,25 @@ VIEW = ('<div class="setpart" id="view-settings"><div class="hiddencards" id="hi
                         "folds, graph and filter as built."))
 
 
-def look_settings(zones: str, follow: str, colours: str) -> str:
+def graph_place_settings(ws: Path) -> str:
+    """Settings › Look › The graph (0.91.0): where the Mac app draws Explore's graph, as a card on the Overview (the default) or in the Explore window only.
+    Kept as "graph-place" in the settings file; the page only offers it in the app (the page in a browser draws its own graph card)."""
+    here = prefs().graph_place(ws) if hasattr(prefs(), "graph_place") else "overview"
+    options = "".join('<option value="%s"%s>%s</option>' % (k, " selected" if k == here else "", label)
+                      for k, label in (("overview", "On the Overview"), ("window", "In its own window")))
+    return ('<div class="setpart apponly" id="graphplace-settings">%s</div>'
+            % set_row(row_label("The graph", "Where Explore's graph is drawn.", "graph-place"),
+                      '<select id="graph-place" class="menu-style">%s</select>' % options))
+
+
+def look_settings(zones: str, follow: str, colours: str, place: str = "") -> str:
     """Settings › Look (#682): a colour and an icon for each zone (zone_settings(), in the app only), whether the graph
     follows the zone you read (follow_settings(), with the graph), the graph's colours as a closed fold
     (graph_colour_settings(), in the app only), and Reset view last. Reset view is always there, so no host leaves the
     section with a heading and no row."""
-    return ('<section class="setsec" id="look-settings">%s%s%s%s%s%s</section>'
+    return ('<section class="setsec" id="look-settings">%s%s%s%s%s%s%s</section>'
             % (set_head("Look", "zones", "Colours and icons, so you can tell zones apart."),
-               help_text("zones", "With cmux, the tab of a zone takes the same colour."), zones, follow, colours, VIEW))
+               help_text("zones", "With cmux, the tab of a zone takes the same colour."), zones, place, follow, colours, VIEW))
 
 
 # Settings is one column of seven sections (#682), in the order people come back to them, with the list of them beside it:
@@ -5020,7 +5031,7 @@ SET_ANCHORS = {"launcher-settings": "launcher-settings", "menu-settings": "launc
                "channels-ask": "ask-settings", "channels-telegram": "ask-settings", "channels-held": "ask-settings",
                "notify-settings": "notify-settings", "memory-settings": "memory-settings",
                "walls-settings": "walls-settings", "readguard-settings": "walls-settings",
-               "look-settings": "look-settings", "zone-settings": "look-settings", "follow-settings": "look-settings",
+               "look-settings": "look-settings", "zone-settings": "look-settings", "follow-settings": "look-settings", "graphplace-settings": "look-settings",
                "graph-colour-settings": "look-settings", "view-settings": "look-settings",
                "about-settings": "about-settings", "release-settings": "about-settings", "usage-settings": "about-settings",
                "machine-settings": "about-settings", "preview-settings": "about-settings", "remote-settings": "remote-settings"}
@@ -5055,7 +5066,7 @@ def settings(ws: Path, installed: Tuple[str, ...] = (), zones: Tuple[str, ...] =
                 walls_settings(ws, None, data),
                 remote_settings(ws, data),
                 look_settings(zone_settings(list(zones), styles or {}), follow_settings() if graph else "",
-                              graph_colour_settings(kinds or [], kind_styles or {}) if graph else ""),
+                              graph_colour_settings(kinds or [], kind_styles or {}) if graph else "", graph_place_settings(ws)),
                 about_garrick(release_number(ws, data), ws, data, machine_settings(ws, data), preview_section(preview_flags(ws, data)))]
     helper = settings_mod("settings_help")          # a "?" on each setting row, beside its section's (#621)
     sections = [h for h in sections if h]
@@ -6529,7 +6540,7 @@ StatusTab(sec.id.slice(4));if(!a.closest('nav')){e.preventDefault();var c=el.clo
    (⌘,) calls StatusSettings.open(). */
 var sd=document.getElementById('settings');
 function sdShut(){sd.close()}
-var sdChanged=false,lpChanged=false,daChanged=false;sd.addEventListener('change',function(){sdChanged=true});
+var sdChanged=false,lpChanged=false,daChanged=false,gpChanged=false;sd.addEventListener('change',function(){sdChanged=true});
 /* leaving Settings after a change rebuilds the page in the app, so what was chosen shows at once; a change
    to the apps or the zones is saved for every viewer first, through page_action.py, which rebuilds the page after it */
 sd.addEventListener('close',function(){document.body.appendChild(toast);if(host)host.postMessage({settingsClosed:true});if(!sdChanged||!host)return;
@@ -6539,9 +6550,10 @@ sdChanged=false;var q=sdReq();if(q)host.postMessage({act:q});else host.postMessa
 /* What Settings has to save, as one request: the apps, the zones, the graph's colours, the notifications,
    Memory, each only when it changed. null when there is nothing. */
 function sdReq(){var N=window.GarrickNotify,n=!!(N&&N.changed()),M=window.GarrickMemory,m=!!(M&&M.changed()),R=window.GarrickRelease,rl=!!(R&&R.changed()),U=window.GarrickUsage,uc=!!(U&&U.changed());
-if(!(lpChanged||zChanged||gChanged||daChanged||n||m||rl||uc))return null;
+if(!(lpChanged||zChanged||gChanged||daChanged||gpChanged||n||m||rl||uc))return null;
 var q=lpChanged?GarrickPrefs.request():{verb:'settings'};if(zChanged)q.zones=zreq();if(gChanged)q.graph=greq();if(n)q.notifications=N.request();
 if(daChanged){q['desk-agent']=document.getElementById('desk-agent').value;daChanged=false}
+if(gpChanged){q['graph-place']=document.getElementById('graph-place').value;gpChanged=false}
 if(m){q.memory=M.request();M.saved()}
 if(rl){var rq=R.request();q['release-notice']=rq.on;q['release-notice-every']=rq.every;R.saved()}
 if(uc){q['usage-counts']=U.request();U.saved()}
@@ -6589,6 +6601,7 @@ say((c.checked?'Showing ':'Hiding ')+c.closest('.launcher-row').querySelector('s
 /* which assistant a cmux tab starts (#279): shown while Open in cmux is on, saved through the desk when Settings closes */
 var daSel=document.getElementById('desk-agent');function daRow(){var r=document.getElementById('desk-agent-row'),c=sd.querySelector('input[data-launcher="cmux"]');
 if(r)r.style.display=!c||c.disabled||!c.checked?'none':''}daRow();if(daSel)daSel.onchange=function(){daChanged=true;say('A cmux tab now starts '+daSel.options[daSel.selectedIndex].text+'.')};
+var gpSel=document.getElementById('graph-place');if(gpSel)gpSel.onchange=function(){gpChanged=true;say('The graph is now '+gpSel.options[gpSel.selectedIndex].text.toLowerCase()+'.')};
 /* Settings › Zones: each row draws its zone as chosen; every zone's choice goes with the request when Settings closes */
 var zChanged=false,zIcons={};try{zIcons=JSON.parse(document.getElementById('zone-icons').textContent)}catch(e){}
 function zpick(r,k){return r.querySelector(k).value}

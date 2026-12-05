@@ -113,6 +113,7 @@ extension NativeTodo {
 		guard settingsOver else { return }
 		settingsOver = false
 		show(tabs.selected)
+		app?.syncGraphCard()
 	}
 
 	func applyAppearance(_ t: String) {

@@ -212,7 +212,7 @@ final class NativeWork {
 	init(app: StatusApp) {
 		self.app = app
 		shared = OverviewShared(app: app)
-		pane = NSHostingView(rootView: OverviewView(o: overview, work: work, threads: threads, needs: needs, graph: nil))
+		pane = NSHostingView(rootView: OverviewView(o: overview, work: work, threads: threads, needs: needs))
 		pane.isHidden = true
 		work.open = { [weak app] request in _ = app?.openAsRow(request) }
 		work.ways = { [weak app] request in app?.openWays(request) ?? [] }

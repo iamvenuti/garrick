@@ -221,6 +221,11 @@ for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppDriveO
 # overview-0910 (N2): where the cards sit is the app's own.
 for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppPage.swift", "tools/app_check.py", "tests/test_overview_layout.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_layout"]
+# overview-0910 (E1): the graph card and its switch.
+for _key in ("extras/status/app/AppExplore.swift", "extras/status/app/AppOverview.swift", "extras/status/app/AppDriveOverview.swift", "extras/status/app/AppHead.swift",
+             "extras/status/app/AppPage.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppShared.swift", "extras/status/prefs.py",
+             "extras/status/page_action.py", "extras/status/status.py", "template/System/tools/operations.py", "tools/app_check.py", "tests/test_graph_place.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_place"]
 # reload-0860 (V2): the page is published in order.
 for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]

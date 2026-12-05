@@ -41,6 +41,7 @@ extension StatusApp {
 		pageErrors = []
 		web.loadFileURL(page, allowingReadAccessTo: generated)
 		exploreView?.refresh()          // Explore's page is built with this one (AppExplore.swift)
+		exploreCard?.refresh()
 	}
 
 	// A page that is not newer than the one on show is passed over: two builds can finish in the other order from
@@ -161,12 +162,12 @@ extension StatusApp {
 	// The stored key alternates, so a second --check shows whether the first
 	// one's write survived the quit.
 	func webView(_ webView: WKWebView, didFinish nav: WKNavigation!) {
-		if driving { loads += 1; liveLearnPage(); nativeTodo?.readHead(); nativeTodo?.nativeWork.importLayout(); nativeTodo?.nativeWork.readThought(); return }
+		if driving { loads += 1; liveLearnPage(); nativeTodo?.readHead(); nativeTodo?.nativeWork.importLayout(); nativeTodo?.nativeWork.readThought(); syncGraphCard(); return }
 		guard checking else {
 			pageLoaded = Date()
 			liveLearnPage()
 			nativeTodo?.readHead()
-			nativeTodo?.nativeWork.importLayout(); nativeTodo?.nativeWork.readThought()
+			nativeTodo?.nativeWork.importLayout(); nativeTodo?.nativeWork.readThought(); syncGraphCard()
 			pushWaiting()
 			if let asked = settingsAsked {
 				settingsAsked = nil

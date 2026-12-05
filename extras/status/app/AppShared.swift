@@ -262,7 +262,7 @@ extension StatusApp {
 		let names = parts.map { "\"" + $0.rawValue + "\"" }.sorted().joined(separator: ",")
 		let call = "window.GarrickSharedSet&&window.GarrickSharedSet(\(sharedText()),[\(names)])"
 		web?.evaluateJavaScript(call)
-		exploreView?.web.evaluateJavaScript(call)
+		exploreViews.forEach { $0.web.evaluateJavaScript(call) }
 	}
 
 	// What the page and the Explore view tell the owner: the query typed in the Find box, the result chosen, what Find looks
@@ -275,7 +275,7 @@ extension StatusApp {
 			if f.keys.contains("sel") { sharedState.select(f["sel"] as? String) }
 		}
 		if let z = m["place"] as? String, !z.isEmpty { setPlace(z, from: surface) }
-		if let z = m["follow"] as? String, surface == "page" { exploreView?.follow(z) }
+		if let z = m["follow"] as? String, surface == "page" { exploreViews.forEach { $0.follow(z) } }
 		if m["ready"] as? Bool == true { pushShared(Set(SharedPart.allCases)) }
 	}
 
@@ -286,7 +286,7 @@ extension StatusApp {
 		if var m = menuState { m["place"] = zone; menuState = m }
 		helper.page?["place"] = zone
 		sharedRefresh()
-		if surface == "page" { exploreView?.show(zone: zone) }
+		if surface == "page" { exploreViews.forEach { $0.show(zone: zone) } }
 	}
 
 	// The lines the cases and the snapshot read: the owner's whole state, one fact a line.

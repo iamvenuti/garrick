@@ -34,7 +34,7 @@ extension StatusApp {
 			clearTimeout(window.GarrickToastTimer);window.GarrickToastTimer=setTimeout(function(){t.style.opacity=0},4000)})(\(quoted))
 			"""
 		web.evaluateJavaScript(code)
-		exploreView?.web.evaluateJavaScript(code)
+		exploreViews.forEach { $0.web.evaluateJavaScript(code) }
 	}
 
 	func notify(_ text: String) {
@@ -239,7 +239,7 @@ extension StatusApp {
 		}
 		if let both = try? JSONSerialization.data(withJSONObject: [request, said]),
 		   let text = String(data: both, encoding: .utf8) {
-			exploreView?.heard(text, request)
+			exploreViews.forEach { $0.heard(text, request) }
 			web.evaluateJavaScript("(function(a){window.GarrickWorkFlags={swallow:\(settled.swallow),hide:\(settled.hide)};window.GarrickActed&&window.GarrickActed(a[0],a[1])})(\(text))")
 		}
 	}

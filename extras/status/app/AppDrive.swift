@@ -163,11 +163,20 @@ extension StatusApp {
 			frame.cacheDisplay(in: frame.bounds, to: rep)
 			let place = frame.convert(web.bounds, from: web)
 			web.takeSnapshot(with: nil) { image, _ in
+				// A second web view on the window (the graph's card) is drawn in its place too: WebKit draws it, the window's own snapshot does not.
+				func find(_ v: NSView) -> WKWebView? {
+					if let w = v as? WKWebView, w.accessibilityIdentifier() == "overview-graph", !w.isHidden { return w }
+					for sub in v.subviews where !sub.isHidden { if let w = find(sub) { return w } }
+					return nil
+				}
+				let card = find(frame)
+				let finish: (NSImage?) -> Void = { cardImage in
 				DispatchQueue.main.async {
 					let out = NSImage(size: frame.bounds.size)
 					out.lockFocus()
 					rep.draw(in: frame.bounds)
 					if !self.web.isHidden { image?.draw(in: place) }          // a hidden page is not on the window (the app draws the tab)
+					if let card, let cardImage { cardImage.draw(in: frame.convert(card.bounds, from: card)) }
 					out.unlockFocus()
 					var ok = false
 					if let tiff = out.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
@@ -175,6 +184,8 @@ extension StatusApp {
 					}
 					self.driveSay(["id": id, "ok": ok])
 				}
+				}
+				if let card { card.takeSnapshot(with: nil) { c, _ in finish(c) } } else { finish(nil) }
 			}
 		case "rows":
 			// The menu's and the panel's rows as text (AppSnapshot.swift), for tools/app_snapshot.py.

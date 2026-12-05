@@ -18,6 +18,17 @@ let explorePage = generated.appendingPathComponent("explore.html")
 let exploreVerbs = ["note-read", "note-open", "session-url"]
 let exploreReplied = ["note-read", "note-open"]
 
+// The graph as a card of the Overview: a scroll over it moves the Overview, not the graph. A pinch, and the card's own buttons, zoom it.
+final class CardWebView: WKWebView {
+	override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
+}
+
+// Where the graph is drawn: "overview" (a card, the default) or "window" (the Explore window only), kept as "graph-place" in the settings file.
+func graphPlaceIsOverview() -> Bool {
+	guard let data = try? Data(contentsOf: settingsFile), let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return true }
+	return saved["graph-place"] as? String != "window"
+}
+
 final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate {
 	let window: NSWindow
 	let web: WKWebView
@@ -29,11 +40,14 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 	var again = false                      // a newer page is waiting for the preview to close
 	var opened: [[String: Any]] = []       // --drive: what the view asked the app to open, recorded where a case must open nothing
 
-	init(app: StatusApp) {
+	let card: Bool                         // the view is a card of the Overview (E1), not the Explore window: its window is never shown
+
+	init(app: StatusApp, card: Bool = false) {
 		self.app = app
+		self.card = card
 		let config = WKWebViewConfiguration()
 		config.applicationNameForUserAgent = "GarrickApp"
-		web = WKWebView(frame: .zero, configuration: config)
+		web = card ? CardWebView(frame: .zero, configuration: config) : WKWebView(frame: .zero, configuration: config)
 		window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable],
 		                  backing: .buffered, defer: false)
 		super.init()
@@ -42,9 +56,10 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 		web.navigationDelegate = self
 		if #available(macOS 13.3, *) { web.isInspectable = true }
 		window.title = "Explore"
+		window.isReleasedWhenClosed = false
+		if card { return }                  // the card's view is drawn in the Overview; this window is only the place its owner stands
 		window.contentView = web
 		window.contentMinSize = NSSize(width: 520, height: 420)
-		window.isReleasedWhenClosed = false
 		window.delegate = self
 		window.center()
 		window.setFrameAutosaveName("GarrickExplore")
@@ -154,6 +169,24 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 }
 
 extension StatusApp {
+	// The graph's card follows the setting: made and loaded while it says "overview" and the page has an Explore page, taken away when it says "window".
+	func syncGraphCard() {
+		guard let n = nativeTodo else { return }
+		let o = n.nativeWork.overview
+		if graphPlaceIsOverview() && FileManager.default.fileExists(atPath: explorePage.path) {
+			if exploreCard == nil { exploreCard = ExploreWindow(app: self, card: true) }
+			if let c = exploreCard, c.shown == nil || modified(explorePage) != c.shown { c.load() }
+			exploreCard?.web.setAccessibilityIdentifier("overview-graph")
+			o.graphView = exploreCard?.web
+			o.graphOn = true
+		} else {
+			o.graphOn = false
+			o.graphView = nil
+			exploreCard = nil
+		}
+		n.nativeWork.layout()
+	}
+
 	// The page's message for the view: the head's Explore button opens it.
 	func exploreMessage(_ m: [String: Any]) {
 		if m["open"] as? Bool == true { openExplore(nil) }

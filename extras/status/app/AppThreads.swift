@@ -269,6 +269,7 @@ final class ThreadsModel: ObservableObject {
 	let cardOpenDelay = 0.15, cardCloseDelay = 0.22, cardSwapDelay = 0.35
 	@Published var cardOpen: String?                      // the id of the row whose card is open
 	@Published var offers: [String: [String]] = [:]       // each project's layout switch, as the page's card holds it, read when a row is first drawn or hovered
+	var pinned: Set<String> = []                           // --drive: a project whose switch a case set, which the page's card does not overwrite
 	var cardShow: DispatchWorkItem?, cardHide: DispatchWorkItem?
 	var lastOpenAfter: Double?, lastCloseAfter: Double?       // how long the last card waited to open and to close, as the timers ran (--drive)
 	var closing: Bool { cardHide != nil && cardOpen != nil }
@@ -319,6 +320,7 @@ final class ThreadsModel: ObservableObject {
 	// The layout switch each project's card offers is the page's (GarrickManageRead): asked once for a project, kept until the page changes it.
 	func loadOffers(_ zone: String, _ project: String) {
 		let key = zone + "\u{1}" + project
+		if pinned.contains(key) { return }
 		dialogCenter.offers(zone: zone, project: project) { [weak self] list in if self?.offers[key] != list { self?.offers[key] = list } }
 	}
 	func offered(_ zone: String, _ project: String) -> [String] { offers[zone + "\u{1}" + project] ?? [] }

@@ -56,6 +56,7 @@ extension StatusApp {
 			return true
 		case "offers":
 			// What the page's card offers a project, as the app's card reads it (a case without that project on the page sets it).
+			threads.pinned.insert(zone + "\u{1}" + project)
 			threads.offers[zone + "\u{1}" + project] = command["value"] as? [String] ?? []
 		case "foldset":
 			// A fold set open or closed, or its key taken away (no `value`): a case starts and ends with the page's default.

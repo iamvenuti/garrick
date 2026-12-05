@@ -3172,7 +3172,7 @@ class TestWhatThisMachineHas(StatusCase):
         self.assertIn("if(o.f&&host)chosen().forEach", status.PANEL_JS)
         self.assertIn("window.webkit.messageHandlers.garrick", status.PANEL_JS)
         self.assertIn("if(c&&host){var m={launch:", status.JS)
-        self.assertIn("if(host&&rb)rb.onclick=function(){host.postMessage({rebuild:true})", status.JS)
+        self.assertIn("if(host&&rb)rb.onclick=function(){host.postMessage({rebuild:true,asked:true})", status.JS)
         brand = self.page()
         brand = brand[brand.index('<header class="bar">'):brand.index("</header>")]
         self.assertIn('id="rebuild"', brand)                      # an icon beside the cog: rebuilds in the app

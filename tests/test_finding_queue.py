@@ -7,8 +7,10 @@ Invented names only: the zones are Work and Personal, the projects Acme Review a
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import html as htmllib
+import io
 import json
 import os
 import re
@@ -2743,6 +2745,80 @@ class TestABoundedTidyUp(TestEveryBoundedAnswer):
         self.assertEqual([], self.tidy())
         self.assertEqual(before, self.hub.read_bytes())
         self.assertEqual(1, len([q for qs in fq.forecast_questions([self.item], set(), self.root).values() for q in qs]))
+
+
+class TestThePageStartsTheTidyUp(StatusCase):
+    """0.91.0 (#763): status.py sets the one signal from its command line, and a build with no `--asked` starts nothing."""
+
+    def seen(self, *extra, env=None):
+        """What GARRICK_TIDY_BUILD held while the build ran, for `status.py --workspace W *extra`."""
+        got = []
+        mine = Path(self._tmp.name).resolve()
+        for d in ("jobs-here", "claude-here", "agents-here"):
+            (mine / d).mkdir(exist_ok=True)
+
+        def build(*a, **k):
+            got.append(os.environ.get(fq.TIDY_BUILD))
+            return "<html></html>"
+        with mock.patch.dict(os.environ, dict({"GARRICK_JOBS_DIR": str(mine / "jobs-here"), "CLAUDE_CONFIG_DIR": str(mine / "claude-here")}, **(env or {}))), \
+                mock.patch.object(status, "launch_agents", lambda: mine / "agents-here"), \
+                mock.patch.object(status, "launchers_installed", return_value=()), \
+                mock.patch.object(status, "build", build), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            for name in ("GARRICK_HEADLESS", "GARRICK_BACKGROUND"):
+                if not (env or {}).get(name):
+                    os.environ.pop(name, None)
+            status.main(["--workspace", str(self.root), "--out", str(mine / "page.html"), *extra])
+            after = os.environ.get(fq.TIDY_BUILD)
+        return got[0], after
+
+    def test_only_the_refresh_the_user_asked_for_sets_the_signal(self):
+        self.assertEqual(("1", "1"), self.seen("--asked"))
+        self.assertEqual((None, None), self.seen())                                           # the app's launch rebuild, a build by hand
+        self.assertEqual((None, None), self.seen("--asked", "--same-flags"))                  # the nightly run
+        self.assertEqual((None, None), self.seen("--asked", "--reuse-check"))                 # the app's own rebuild after an action
+        self.assertEqual((None, None), self.seen("--asked", env={"GARRICK_HEADLESS": "1"}))    # a job
+        self.assertEqual((None, None), self.seen("--asked", env={"GARRICK_BACKGROUND": "1"}))  # a background process
+
+    def test_a_value_left_in_the_environment_never_counts(self):
+        self.assertEqual((None, None), self.seen(env={fq.TIDY_BUILD: "1"}))
+        self.assertEqual((None, None), self.seen("--same-flags", env={fq.TIDY_BUILD: "1"}))
+
+    def test_asked_is_never_one_of_the_flags_a_later_rebuild_builds_with(self):
+        self.seen("--asked")
+        flags = Path(self._tmp.name).resolve() / "page.html"
+        kept = json.loads(status.flags_file(flags).read_text(encoding="utf-8"))
+        self.assertNotIn("--asked", kept["args"])
+
+    def test_the_card_starts_the_tidy_up_only_through_the_signal(self):
+        items = [item("judgment", "projects", "Zones/Work/Acme Review/Acme Review.md", NOTE_LINE)]
+        with mock.patch.object(fq, "tidy_start", return_value=False) as start:
+            self.assertEqual("", status.tidied_for_you(self.root, fq, items))
+        start.assert_called_once_with(self.root, items)
+        with mock.patch.object(fq, "spawn") as spawn:
+            os.environ.pop(fq.TIDY_BUILD, None)
+            self.assertEqual("", status.tidied_for_you(self.root, fq, items))
+        spawn.assert_not_called()
+
+
+class TestTheAppAsksForATidyUpOnlyOnRefresh(unittest.TestCase):
+    """0.91.0 (#763): of the app's builds, only a person's Refresh passes --asked (needs the Swift patch with it)."""
+
+    def source(self, name):
+        return (Path(status.__file__).parent / "app" / name).read_text(encoding="utf-8")
+
+    def test_the_menu_item_and_the_pages_button_ask_and_no_other_caller_does(self):
+        self.assertIn("askedNext = true; freshen(force: true)", self.source("AppMainMenu.swift"))
+        self.assertIn('if body["asked"] as? Bool == true { askedNext = true }', self.source("AppBridge.swift"))
+        every = "".join(self.source(n) for n in sorted(os.listdir(str(Path(status.__file__).parent / "app"))) if n.endswith(".swift"))
+        self.assertIn("app?.askedNext = true; app?.freshen(force: true)", self.source("AppTodo.swift"))          # the app's own head has the same Refresh (0.91.0, N4)
+        self.assertEqual(3, every.count("askedNext = true"))
+
+    def test_the_flag_is_passed_to_a_build_that_runs_the_check_and_never_to_one_that_keeps_its_result(self):
+        page = self.source("AppPage.swift")
+        self.assertIn("let asked = askedNext && !kept", page)
+        self.assertIn('(kept ? ["--reuse-check"] : []) + (asked ? ["--asked"] : [])', page)
+        self.assertEqual(1, page.count('"--asked"'))
 
 
 for _case, _bases in ((TestTidyUpsAreNotAsked, (TestFindingVerb,)), (TestWhatATidyUpMayTouch, (TestFindingVerb, TestTidyUpsAreNotAsked)),

@@ -64,6 +64,16 @@ class TheHoverCardAndThePark(unittest.TestCase):
         self.assertNotIn(".focusable()", THREADS)
         self.assertIn(".onKeyPress(.escape)", THREADS)
 
+    def test_the_card_is_never_a_transient_popover_and_the_row_does_not_close_it_on_a_press(self):
+        # A transient popover (SwiftUI's .popover) is closed by the first press outside it, and the press that closes it is lost: the first click on a
+        # row's Resume chevron, chip or More only closed the card. The app shows and closes the card itself.
+        card = THREADS[THREADS.index("struct ThreadCardOpens"):THREADS.index("extension View {\n\tfunc threadCard")]
+        self.assertNotIn(".popover(", card)
+        self.assertNotIn("simultaneousGesture", card)
+        self.assertIn("popover.behavior = .applicationDefined", card)
+        self.assertIn("ThreadCardAnchor(open: m.cardOpen == id", card)
+        self.assertNotIn("makeKey", card)
+
     def test_the_card_keeps_the_pages_order(self):
         card = THREADS[THREADS.index("struct ThreadCardView"):THREADS.index("// A row opens its card")]
         order = [card.index(w) for w in ("info.name", "info.kind", "info.tags", "info.stateLine", "info.session", "info.ways", "info.items")]

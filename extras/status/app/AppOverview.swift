@@ -314,8 +314,7 @@ struct OverviewView: View {
 			}
 			.onReceive(o.$scrollTarget.compactMap { $0 }) { id in withAnimation { proxy.scrollTo(id, anchor: .top) }; o.scrollTarget = nil }
 			}
-			.onAppear { o.narrow = !fits }
-			.onChange(of: fits) { o.narrow = !$0 }
+			.task(id: fits) { o.narrow = !fits }      // on appear and on each change; onChange(of:perform:) is deprecated on macOS 14 and the type check fails on it
 		}
 		.coordinateSpace(name: "overview")
 		.onPreferenceChange(OverviewFrames.self) { o.frames = $0 }

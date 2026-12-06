@@ -394,7 +394,7 @@ def set_default(d, way):
 
 def button_labels(d):
     """The word on each row's button, read from the window's accessibility tree: {row: word}. The name each button carries is `<word> <name>`."""
-    tree = d.ask("viewtree").get("elements") or []
+    tree = d.ask("viewtree").get("ax") or []
     out = {}
     for e in tree:
         m = re.match(r"^(Reveal|Resume|Open) (.+)$", e.get("label", ""))
@@ -464,7 +464,7 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
         tree = ax(d)
         assert not [k for k in tree if k.startswith("threads-more-")], "a row has More: %s" % sorted(k for k in tree if "more" in k)
         assert "threads-menu-Plan" in tree and "threads-menu-Acme Rollout" in tree and "threads-menu-Birch Fence" in tree, sorted(tree)[:50]
-        names = [(e.get("label", ""), e.get("ident", "")) for e in d.ask("viewtree").get("elements") or []]
+        names = [(e.get("label", ""), e.get("ident", "")) for e in d.ask("viewtree").get("ax") or []]
         assert not [n for n in names if n[0] == "Checks" or n[1] == "Checks"], "the Threads card has a Checks button"
         assert not [n for n in names if n[0] == "More"], "a row has More"
     finally:

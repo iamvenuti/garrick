@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.91.1] - 2026-12-06
+
 ### Fixed
 
 - The Mac app's Overview shows two columns from a window about 1184 points wide, not 2464, so *Left column* and *Right column* sit side by side on a laptop; *Move to…* says when the window is too narrow (#790).
@@ -14,7 +16,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 - In the Mac app, a row of the Threads card opens a hover card again, with the project's *One job* or *Separate jobs*, its resume line, the ways to open it and its menu (#796). The rows of *Your work* open the same card.
 - In the Mac app, one click on a row's *Resume* menu, its todo chip or *More* acts while the row's hover card is open; the first click no longer only closes the card (#796).
 - In the Mac app, *Park* and *Wake* are the first item of a Threads row's *More* menu instead of a button on every row, and the *Resume* menu shows each app's icon (#794).
-- In the Mac app, *Waiting on you now* shows its buttons again (*Open the list*, *Not now*, *Open the threads*, *Process the Inbox*, *See the file*), and a click on a row runs its first button. They were lost when the page's own saved layout had the card on another tab or hidden, and they were drawn as links, which a screen reader or a button search did not find (#792).
+- In the Mac app, *Waiting on you now* shows its buttons again (*Open the list*, *Not now*, *Open the threads*, *Process the Inbox*, *See the file*), and a click on a row opens what its first button opens when that button is a link; a row whose first button changes something does nothing on a click. They were lost when the page's own saved layout had the card on another tab or hidden, and they were drawn as links, which a screen reader or a button search did not find (#792).
 
 ## [0.91.0] - 2026-12-05
 

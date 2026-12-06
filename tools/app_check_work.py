@@ -407,6 +407,8 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
     """Finder as the default: every row's button says Reveal; cmux: Resume; the note: Open; the tooltip names the app. The chevron opens one menu that lists the
     ways and then what the card lists, in the same order, for a thread, a one-job project and a separate-jobs project; Delete is last and set apart. No row has
     More and the card has no Checks button."""
+    d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw its lists")
+    d.wait(lambda: d.ask("worklist")["launchers"], 30, "the page's launchers to reach the list")
     apps = Path(tempfile.mkdtemp(prefix="garrick-apps-"))
     try:
         d.ask("launcherfolders", folders=[str(apps)])

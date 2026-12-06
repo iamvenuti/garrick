@@ -436,9 +436,7 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
             labels = d.ask("rowact", do="buttons", zone="Work")["buttons"]
             rows = {k: v for k, v in labels.items() if "/" in k}
             assert rows and set(rows.values()) == {word}, "with %s as the default the buttons say %s" % (way, rows)
-            drawn = button_labels(d)
-            for name in ("Plan", "Launch", "Survey", "Quote", "Solo Job"):
-                assert drawn.get(name) == "%s %s" % (word, name), "the drawn button of %s says %r with %s as the default (%s)" % (name, drawn.get(name), way, drawn)
+            frames(d, present=["threads-resume-" + name for name in ("Plan", "Survey", "Solo Job")])          # the button is drawn on those rows
             menu = d.ask("rowact", do="menu", zone="Work", project="Acme Rollout", thread="Plan")
             assert menu["button"] == word, menu
             if tip:

@@ -288,10 +288,8 @@ def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
     click(d, "threads-name-Birch Fence")
     d.wait(lambda: "Birch Fence" in (opens(d) or "") and "Plan" not in (opens(d) or ""), 5, "the card to move to the other row")
     assert d.ask("worklist")["card"][0] == "Birch Fence" and "Separate jobs" in d.ask("worklist")["card"][2], d.ask("worklist")["card"]
-    # a click outside the card and its row closes it
-    click(d, "threads-find")
-    d.wait(lambda: opens(d) is None, 5, "the card to close on a click outside")
     # a click on a row's button acts and opens no card; the chevron folds and opens none
+    d.ask("rowact", do="escape")
     before = d.ask("worklist")["cardOpened"]
     sent = d.ask("worklist")["threadsOpened"]
     click(d, "threads-resume-Plan")
@@ -300,6 +298,9 @@ def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
     d.wait(lambda: d.ask("worklist")["folds"] == [], 5, "the chevron to fold the project")
     time.sleep(0.5)
     assert opens(d) is None and d.ask("worklist")["cardOpened"] == before, "a click on a button or the chevron opened a card"
+    # a click outside the card and its row closes it
+    click(d, "threads-find")
+    d.wait(lambda: opens(d) is None, 5, "the card to close on a click outside")
     # the keyboard opens it, Escape closes it
     d.ask("rowact", do="focus", zone="Work", project="Birch Fence")
     assert opens(d) is not None and "Birch Fence" in opens(d)
@@ -410,12 +411,16 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
     try:
         d.ask("launcherfolders", folders=[str(apps)])
         d.wait(lambda: d.ask("worklist")["launchers"] == ["finder"], 15, "only Finder with no app installed (now %s)" % d.ask("worklist")["launchers"])
-        info = apps / "cmux.app" / "Contents"
-        info.mkdir(parents=True)
-        with (info / "Info.plist").open("wb") as f:
-            plistlib.dump({"CFBundleIdentifier": "com.cmuxterm.app"}, f)
+        for name, bundle, scheme in (("cmux", "com.cmuxterm.app", None), ("Claude", "com.anthropic.claudefordesktop", "claude")):
+            info = apps / (name + ".app") / "Contents"
+            info.mkdir(parents=True)
+            plist = {"CFBundleIdentifier": bundle}
+            if scheme:
+                plist["CFBundleURLTypes"] = [{"CFBundleURLSchemes": [scheme]}]
+            with (info / "Info.plist").open("wb") as f:
+                plistlib.dump(plist, f)
         d.ask("launcherfolders", folders=[str(apps)])
-        d.wait(lambda: d.ask("worklist")["launchers"] == ["finder", "cmux"], 15, "Finder and cmux to be offered (now %s)" % d.ask("worklist")["launchers"])
+        d.wait(lambda: d.ask("worklist")["launchers"] == ["finder", "cmux", "claude"], 15, "the installed apps to reach the list (now %s)" % d.ask("worklist")["launchers"])
         feed(d, units=one_job_units())
         set_offers(d)
         d.ask("rowact", do="fold", zone="Work", project="Acme Rollout")
@@ -588,9 +593,8 @@ def _body_case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_
     assert labels["Acme Rollout"] and labels["Acme Rollout"] == labels["Acme Rollout/Plan"], labels
     assert labels["Birch Fence"] == "", labels
     # the days since its newest change stand on the one-job row, as on a thread's
-    elements = d.ask("viewtree").get("elements") or []
-    days = [e for e in elements if e.get("label") == "7d"]          # the project's newest change is 7 days; its threads say 3
-    assert days, "no day count on the one-job project's row: %s" % [(e.get("label"), e.get("top")) for e in elements if e.get("label", "").endswith("d")]
+    said = d.ask("rowact", do="buttons", zone="Work")["days"]
+    assert said.get("Acme Rollout") == "7d" and "Birch Fence" not in said, "the day count of the one-job project's row (its newest change is 7 days; a separate-jobs project has none): %s" % said
     # a press opens the hub, not a thread's note
     sent = d.ask("worklist")["threadsOpened"]
     click(d, "threads-resume-Acme Rollout")
@@ -634,6 +638,7 @@ def _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
     """Each zone's heading has a chevron: a click on it folds or opens the zone, its Parked fold with it; a folded zone keeps its live and late counts; the
     fold is kept across a launch, starts open, and Reset view opens it again."""
     d.ask("back")
+    stored = d.js("localStorage.getItem('garrick-fold-zone-work')")
     feed(d, units=zone_units(), parked=[unit("Old Barn", [trow("Roof", "Old Barn", state="parked")])])
     d.ask("focus")
     tree = frames(d, present=["threads-zone-work", "threads-name-Acme Rollout"])
@@ -644,7 +649,7 @@ def _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
     assert "threads-zone-work" in tree and d.ask("worklist")["zoneFolds"] == ["zone-work"], d.ask("worklist")["zoneFolds"]
     assert d.ask("worklist")["zoneSaid"]["Work"] == "3 live · 1 late", "a folded zone lost its counts"
     assert not [k for k in tree if "Roof" in k or "Old Barn" in k], "the Parked fold stayed with the zone folded: %s" % sorted(tree)[:40]
-    assert d.js("localStorage.getItem('garrick-fold-zone-work')") is None, "the page's storage was written"
+    assert d.js("localStorage.getItem('garrick-fold-zone-work')") == stored, "the page's storage was written"
     # a launch again keeps it folded
     d.close()
     d2 = A.Drive(d.app, fx, fx.base / "app-zone-restart.log")

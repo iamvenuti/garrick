@@ -199,6 +199,8 @@ final class ThreadsModel: ObservableObject {
 	@Published var zonesFolded: Set<String> = Set(defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("garrick-fold-zone-") && "\($0.value)" == "0" }
 		.map { String($0.key.dropFirst("garrick-fold-".count)) })
 	func zoneId(_ zone: String) -> String { threadsZoneId(zone) }
+	// The days a row says since its note moved: "3d", or a dash where it has no date.
+	func daysSaid(_ days: Int?) -> String { days.map { "\($0)d" } ?? "\u{2014}" }
 	func isFolded(zone: String) -> Bool { zonesFolded.contains(zoneId(zone)) }
 	func foldZone(_ zone: String) { setZone(zone, folded: !isFolded(zone: zone)) }
 	// A zone folded or opened; opening takes its key away, so a launch again starts open. For --drive and for the heading.
@@ -777,7 +779,7 @@ struct ThreadLineView: View {
 			if !m.parked(row), row.chipN > 0, let w = m.work {
 				TodoChip(m: w, n: row.chipN, late: row.chipLate, tip: row.chipTip, actions: m.actions(for: row), scope: "thread-" + row.id.replacingOccurrences(of: "\u{1}", with: "/"))
 			}
-			Text(row.days.map { "\($0)d" } ?? "\u{2014}").font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing)
+			Text(m.daysSaid(row.days)).font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing)
 			RowOpenButton(info: info, name: row.thread, ident: row.thread, main: { m.resume(row) }, appeared: { if row.own { m.loadOffers(row.zone, row.project) } })
 		}
 		.padding(.vertical, 3).padding(.leading, indent ? 22 : 0)
@@ -814,7 +816,7 @@ struct ThreadUnitView: View {
 				// A project set to one job keeps its resume point in the hub: it has the button and the days since its newest change, and the button opens the hub.
 				// A project set to separate jobs has no resume point of its own, so it has the menu alone.
 				let button = m.showsButton(unit)
-				if button { Text(unit.newest.map { "\($0)d" } ?? "\u{2014}").font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing) }
+				if button { Text(m.daysSaid(unit.newest)).font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing) }
 				RowOpenButton(info: info, name: unit.project, ident: unit.project, main: button ? { m.resume(unit) } : nil, appeared: { m.loadOffers(unit.zone, unit.project) })
 			}.padding(.top, 4)
 			.threadCard(m, id: m.cardId(unit, held: held), prepare: { m.loadOffers(unit.zone, unit.project) }) { m.card(unit, held: held) }

@@ -83,18 +83,19 @@ extension StatusApp {
 			return true
 		case "buttons":
 			// The word on each row's button, by row (`Project/Thread`, or `Project` for a project's own row; none for a project with no button), as the rows are drawn now.
-			var out: [String: String] = [:]
+			var out: [String: String] = [:], days: [String: String] = [:]
 			for z in threads.zones where z.name == zone {
 				for held in [false, true] {
 					for u in threads.units(z, parked: held) {
 						if u.own, let r = u.rows.first { out[u.project + "/" + r.thread] = threads.card(r).buttonLabel; continue }
 						threads.loadOffers(zone, u.project)
 						out[u.project] = threads.showsButton(u) ? threads.card(u, held: held).buttonLabel : ""
+						if threads.showsButton(u) { days[u.project] = threads.daysSaid(u.newest) }
 						for r in u.rows { out[u.project + "/" + r.thread] = threads.card(r).buttonLabel }
 					}
 				}
 			}
-			driveSay(["id": id, "buttons": out])
+			driveSay(["id": id, "buttons": out, "days": days])
 			return true
 		case "offers":
 			// What the page's card offers a project, as the app's card reads it (a case without that project on the page sets it).

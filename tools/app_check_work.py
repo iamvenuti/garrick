@@ -302,9 +302,9 @@ def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
     click(d, "threads-find")
     d.wait(lambda: opens(d) is None, 5, "the card to close on a click outside")
     # the keyboard opens it, Escape closes it
-    said = d.ask("rowact", do="focus", zone="Work", project="Birch Fence")
+    said = d.ask("rowact", do="focus", zone="Work", project="Acme Rollout", thread="Plan")
     assert said.get("ok"), said
-    d.wait(lambda: opens(d) is not None and "Birch Fence" in opens(d), 5, "the card to open on the focused row")
+    d.wait(lambda: opens(d) is not None and "Plan" in opens(d), 5, "the card to open on the focused row (open: %s)" % opens(d))
     d.ask("rowact", do="escape")
     assert opens(d) is None, "Escape did not close the card"
     # a row of Your work (new in 0.91.1) opens the same card

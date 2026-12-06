@@ -1625,7 +1625,7 @@ class TestThreadCards(StatusCase):
         self.assertIn(".tcard{position:fixed", status.CSS)
         self.assertNotRegex(status.CSS, r"\.tcard\{[^}]*position:absolute")
         self.assertIn("y=b.bottom-1", status.JS)           # overlaps its row by a pixel
-        self.assertIn("350", status.JS)                     # the dwell before another row takes over
+        self.assertNotIn("350", status.JS[status.JS.index("A thread's card:"):status.JS.index("window.ThreadRows")])      # no dwell: a click moves the card
         self.assertIn("tc.addEventListener('mouseenter'", status.JS)
         self.assertIn("'focusin'", status.JS)
         self.assertIn("'Escape'", status.JS)
@@ -2011,7 +2011,7 @@ class TestLaunchers(StatusCase):
         self.assertIn('value="cmux" disabled', dialog)                            # not installed: no default either
         self.assertIn('id="close-settings"', dialog[:dialog.index("<h2")])          # the close box, top right
         self.assertNotIn(">Done<", dialog)
-        self.assertIn("e.target.closest('.thread .t>a,.sres .t>a')", status.PANEL_JS)   # a click on a thread, or a match for one, follows the default
+        self.assertIn("e.target.closest('.thread:not(.proj) .t>a,.sres .t>a')", status.PANEL_JS)   # a click on a thread, or a match for one, follows the default; a project's name opens its card
 
     def test_which_assistant_a_cmux_tab_starts(self):
         # #279: under Open in cmux, read from and saved to the desk's own setting, only where cmux can open

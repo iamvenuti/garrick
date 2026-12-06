@@ -299,7 +299,12 @@ struct WorkRowView: View {
 				}
 				if !row.why.isEmpty { Text(row.why).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail) }
 			}.frame(width: 190, alignment: .leading)
-			WaysButton(title: "Resume", ways: m.ways?(m.request(row)) ?? [], main: { m.resume(row) }).accessibilityLabel("Resume " + p.name)
+			if let t = m.threads {
+				RowOpenButton(info: t.card(work: row), name: p.name, ident: "work-" + row.id, main: { m.resume(row) })
+			} else {
+				let ways = m.ways?(m.request(row)) ?? []
+				WaysButton(title: threadButtonLabel(ways.first(where: { $0.isDefault })), ways: ways, main: { m.resume(row) })
+			}
 		}
 		.padding(.vertical, 8)
 		.modifier(WorkCard(m: m, row: row))
@@ -372,7 +377,6 @@ final class NativeWork {
 		work.said = { [weak app] in app?.nativeTodo?.todo.said ?? "" }
 		work.isDone = { [weak app] a in app?.nativeTodo?.todo.shownDone(line(a)) ?? false }
 		threads.onSwitch = { [weak self] in self?.tell(); self?.layout() }
-		threads.checks = { [weak app] in app?.nativeTodo?.openChecks() }
 		overview.onThought = { [weak self] what in
 			guard let self, let t = self.overview.thought else { return }
 			if what == "copy" {
@@ -486,7 +490,7 @@ final class NativeWork {
 	}
 
 	func state() -> [String: Any] {
-		["enabled": enabled, "listsOn": listsOn, "needsReads": needs.reads, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "openAfter": threads.lastOpenAfter ?? NSNull(), "closeAfter": threads.lastCloseAfter ?? NSNull(), "closing": threads.closing, "card": threads.openInfo()?.lines() ?? [],
+		["enabled": enabled, "listsOn": listsOn, "needsReads": needs.reads, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "threadsOpened": threads.opened.count, "lit": threads.lit ?? NSNull(), "overCard": threads.overCard, "card": threads.openInfo()?.lines() ?? [], "cardEntries": threads.openInfo()?.entryWords() ?? [],
 		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened,
 		 "search": ["q": threads.query, "finding": threads.finding, "ready": threads.findReady, "said": threads.findSaid(), "names": threads.found.prefix(threads.findMax).map { $0.name }, "keys": threads.found.prefix(threads.findMax).map { $0.key }, "shownRows": threads.found.prefix(threads.findMax).filter { threads.row(for: $0) != nil }.count] as [String: Any]]
 	}

@@ -31,12 +31,12 @@ class AProjectsThreadsFold(unittest.TestCase):
         self.assertRegex(THREADS, r"func isOpen\(_ u: ThreadUnit, held: Bool\) -> Bool \{ u\.own \|\|")
         self.assertRegex(THREADS, r"func fold\(_ u: ThreadUnit, held: Bool\) \{\s*guard !u\.own")
 
-    def test_the_name_and_the_chevron_are_one_button_and_resume_and_more_are_not_in_it(self):
+    def test_the_chevron_alone_folds_and_the_name_opens_the_card(self):
         body = THREADS[THREADS.index("struct ThreadUnitView"):]
         button = body[body.index("Button(action: { m.fold(unit, held: held) })"):body.index(".buttonStyle(.plain)")]
         self.assertIn("chevron.right", button)
-        self.assertIn("Text(unit.project)", button)
-        self.assertNotIn("DialogMenu", button)
+        self.assertNotIn("Text(unit.project)", button)             # a click on the name is a click on the row, which opens the card
+        self.assertNotIn("RowOpenButton", button)
 
 
 class TheTodoChipIsAControl(unittest.TestCase):
@@ -55,14 +55,28 @@ class TheTodoChipIsAControl(unittest.TestCase):
 
 
 class TheHoverCardAndThePark(unittest.TestCase):
-    def test_the_delays_are_the_pages(self):
-        self.assertRegex(THREADS, r"cardOpenDelay = 0\.15, cardCloseDelay = 0\.22, cardSwapDelay = 0\.35")
+    def test_no_timer_opens_or_closes_a_card(self):
+        for gone in ("cardOpenDelay", "cardCloseDelay", "cardSwapDelay", "DispatchWorkItem", "asyncAfter", "cardShow", "cardHide"):
+            self.assertNotIn(gone, THREADS)
+        self.assertNotIn("m.rowHover(id, on) }\n\t\t\t.background(ThreadCardAnchor", THREADS)
 
-    def test_a_row_opens_its_card_on_hover_and_on_focus(self):
-        self.assertIn(".onHover { on in if on { prepare() }; m.rowHover(id, on) }", THREADS)
+    def test_a_row_opens_its_card_on_a_click_and_on_a_key_and_hover_only_lights_it(self):
+        card = THREADS[THREADS.index("struct ThreadCardOpens"):THREADS.index("extension View {\n\tfunc threadCard")]
+        self.assertIn(".onTapGesture { prepare(); m.rowClick(id) }", card)
+        self.assertIn(".onHover { on in hover = on; m.rowHover(id, on) }", card)
+        self.assertNotIn("openCard", card[:card.index(".onKeyPress")].replace("m.rowClick", ""))        # hover reaches no opener
+        self.assertRegex(THREADS, r"func rowHover\(_ id: String, _ on: Bool\) \{ if on \{ lit = id \} else if lit == id \{ lit = nil \} \}")
         self.assertIn(".onKeyPress(keys: [.space, .return])", THREADS)          # the keyboard opens it on a key press, never on focus
         self.assertNotIn(".focusable()", THREADS)
         self.assertIn(".onKeyPress(.escape)", THREADS)
+
+    def test_a_press_outside_the_card_and_its_row_and_escape_close_it(self):
+        anchor = THREADS[THREADS.index("struct ThreadCardAnchor"):]
+        self.assertIn("addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown])", anchor)
+        self.assertIn("e.keyCode == 53", anchor)
+        self.assertIn("e.window === pop.contentViewController?.view.window", anchor)           # on the card
+        self.assertIn("view.bounds.contains(view.convert(e.locationInWindow, from: nil))", anchor)       # on its row
+        self.assertIn("NSEvent.removeMonitor(monitor)", anchor)
 
     def test_the_card_is_never_a_transient_popover_and_the_row_does_not_close_it_on_a_press(self):
         # A transient popover (SwiftUI's .popover) is closed by the first press outside it, and the press that closes it is lost: the first click on a
@@ -75,11 +89,11 @@ class TheHoverCardAndThePark(unittest.TestCase):
         self.assertNotIn("makeKey", card)
 
     def test_the_card_keeps_the_pages_order(self):
-        card = THREADS[THREADS.index("struct ThreadCardView"):THREADS.index("// A row opens its card")]
-        order = [card.index(w) for w in ("info.name", "info.kind", "info.tags", "info.stateLine", "info.session", "info.ways", "info.items")]
+        card = THREADS[THREADS.index("struct ThreadCardView"):THREADS.index("struct ThreadCardOpens")]
+        order = [card.index(w) for w in ("info.name", "info.kind", "info.tags", "info.stateLine", "info.session", "info.entries")]
         self.assertEqual(sorted(order), order)
 
-    def test_no_row_draws_a_park_button_and_park_leads_more(self):
+    def test_no_row_draws_a_park_button_and_park_leads_what_can_be_done(self):
         self.assertNotRegex(THREADS, r'Button\([^)]*"(Park|Wake)"')
         self.assertRegex(DIALOGS, r'if let park \{ out\.append\(DialogItem\(id: "park"')
 
@@ -88,7 +102,43 @@ class TheHoverCardAndThePark(unittest.TestCase):
 
     def test_the_resume_menu_draws_the_apps_icon(self):
         self.assertIn("NSWorkspace.shared.icon(forFile: path)", WORK)
-        self.assertIn("Button(action: w.run) { WayLabel(way: w) }", WORK)
+        self.assertIn("case .way(let w): WayLabel(way: w)", THREADS)
+
+
+class OneButtonAndOneMenu(unittest.TestCase):
+    """0.91.2, T2 (#807): the row's button is named after the default way, and the card and the chevron menu draw one list."""
+
+    def test_the_card_and_the_menu_draw_the_same_entries_and_nothing_else(self):
+        card = THREADS[THREADS.index("struct ThreadCardView"):THREADS.index("struct ThreadCardOpens")]
+        menu = THREADS[THREADS.index("struct RowOpenButton"):THREADS.index("struct ThreadLineView")]
+        self.assertIn("ForEach(info.entries)", card)
+        self.assertIn("let entries = info.entries", menu)
+        self.assertIn("ForEach(entries)", menu)
+        for part in (card, menu):
+            self.assertNotIn("info.ways", part)
+            self.assertNotIn("info.items", part)
+            self.assertNotIn("moreItems", part)
+        # the one list is built once, from the way list and the item list, with a divider before what is set apart
+        self.assertRegex(THREADS, r"var entries: \[ThreadEntry\] \{\s*var out: \[ThreadEntry\] = ways\.map \{ \.way\(\$0\) \}")
+        self.assertIn("(i.dividerBefore || afterWays)", THREADS)
+
+    def test_the_button_is_named_from_the_default_way(self):
+        self.assertIn("var buttonLabel: String { threadButtonLabel(defaultWay) }", THREADS)
+        body = THREADS[THREADS.index("func threadButtonLabel"):THREADS.index("// The tooltip names the app")]
+        self.assertIn('case "finder": return "Reveal"', body)
+        self.assertIn('case "cmux", "claude", "codex", nil: return "Resume"', body)
+        self.assertIn('default: return "Open"', body)
+        self.assertIn('case "finder": return "Reveal in Finder"', THREADS)
+
+    def test_no_row_has_more_and_the_card_has_no_checks_button(self):
+        for name, text in (("threads", THREADS), ("work", WORK), ("dialogs", DIALOGS)):
+            self.assertNotIn('Menu("More")', text, name)
+            self.assertNotIn("DialogMenu", text, name)
+            self.assertNotIn('Button("Checks")', text, name)
+        self.assertNotIn("threads-more-", THREADS)
+
+    def test_delete_stays_behind_its_own_dialog(self):
+        self.assertRegex(DIALOGS, r'DialogItem\(id: "delete", label: "Delete\\u\{2026\}", dividerBefore: true\) \{ dialogCenter\.open\(\.delete')
 
 
 if __name__ == "__main__":

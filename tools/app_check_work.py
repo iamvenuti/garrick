@@ -517,6 +517,59 @@ def case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons(d, fx, bas
 
 case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons.seed = "overview"
 
+# ---- T5: the graph card's details panel -------------------------------------------------------------------------------------
+
+PANEL_FILL = ("var p=d.getElementById('gpop');p.hidden=false;p.innerHTML='<h4>Many links</h4><div class=\"glinks\">'+"
+              "Array.apply(null,Array(90)).map(function(_,i){return '<button type=\"button\"><i></i><span>note '+i+'</span></button>'}).join('')+'</div>';")
+
+
+def panel_in_frame(d, width, height):
+    """The card's own page in a frame of `width` x `height`, a node's panel filled with many links: where the panel sits against the graph (`gwrap`)."""
+    A.card_js(d, "(function(){var old=document.getElementById('t5');if(old)old.remove();var f=document.createElement('iframe');f.id='t5';"
+               "f.style.cssText='position:fixed;left:0;top:0;border:0;z-index:99;width:%dpx;height:%dpx';"
+               "f.srcdoc=document.documentElement.outerHTML.replace(/<script[\\s\\S]*?<\\/script>/g,'');document.body.appendChild(f);return 0})()" % (width, height))
+    d.wait(lambda: A.card_js(d, "(function(){var f=document.getElementById('t5');return !!f.contentDocument&&f.contentDocument.readyState==='complete'&&!!f.contentDocument.getElementById('gpop')})()") is True,
+           20, "the frame's page")
+    return json.loads(A.card_js(d, "(function(){var f=document.getElementById('t5'),d=f.contentDocument;" + PANEL_FILL +
+                             "var w=d.querySelector('.gwrap').getBoundingClientRect(),r=p.getBoundingClientRect();"
+                             "return JSON.stringify({gw:w.width,gh:w.height,gl:w.left,gt:w.top,pl:r.left-w.left,pt:r.top-w.top,pw:r.width,ph:r.height,scrolls:p.scrollHeight>p.clientHeight,"
+                             "excard:d.documentElement.classList.contains('excard')})})()"))
+
+
+def case_the_graph_cards_details_panel_leaves_at_least_half_the_graph_visible(d, fx, base):
+    """#806: a node's panel sits at the right, at most 264 points and half the graph's width, as high as the graph less its margins, and scrolls inside; where the
+    graph is under about 520 points wide it is a bottom sheet at most 45% high. The card's own page is drawn at 700 x 440 and at 400 wide in a frame; the
+    card in the window is read as it stands."""
+    A.set_graph_place(d, fx, "on")
+    try:
+        A.overview_ready(d)
+        d.wait(lambda: "graph" in d.ask("overview")["visible"], 60, "the graph card")
+        d.wait(lambda: d.ask("cardjs", code="document.readyState").get("result") == "complete", 30, "the card's page")
+        d.ask("size", width=1200, height=800, dark=False)
+        time.sleep(A.SETTLE + 1)
+        got = json.loads(A.card_js(d, "(function(){var d=document;" + PANEL_FILL + "var w=d.querySelector('.gwrap').getBoundingClientRect(),r=p.getBoundingClientRect();"
+                                    "return JSON.stringify({gw:w.width,gh:w.height,pl:r.left-w.left,pw:r.width,ph:r.height,scrolls:p.scrollHeight>p.clientHeight})})()"))
+        assert got["pw"] <= 264.5 and got["pw"] <= got["gw"] / 2 + 0.5, "the panel in the card is %s wide on a graph %s wide" % (got["pw"], got["gw"])
+        assert got["pl"] + got["pw"] >= got["gw"] - 12, "the panel is not at the right of the graph: %s" % got
+        assert got["ph"] <= got["gh"] - 19, "the panel is taller than the graph less its margins: %s" % got
+        assert got["scrolls"] is True, "the panel does not scroll inside: %s" % got
+        assert (got["gw"] - got["pw"]) * got["gh"] >= got["gw"] * got["gh"] / 2, "the panel covers more than half the graph: %s" % got
+        wide = panel_in_frame(d, 700, 440)
+        assert wide["excard"] is True, wide
+        assert wide["pw"] <= 264.5 and wide["pw"] <= wide["gw"] / 2 + 0.5 and wide["gw"] - wide["pw"] >= wide["gw"] / 2, "at 700 x 440 the panel is %s on a graph %s wide" % (wide["pw"], wide["gw"])
+        assert wide["pl"] + wide["pw"] >= wide["gw"] - 12 and wide["ph"] <= wide["gh"] - 19 and wide["scrolls"], wide
+        narrow = panel_in_frame(d, 400, 440)
+        assert narrow["ph"] <= narrow["gh"] * 0.45 + 0.5, "at 400 wide the sheet is %s of %s high" % (narrow["ph"], narrow["gh"])
+        assert narrow["pt"] + narrow["ph"] >= narrow["gh"] - 12, "at 400 wide the panel is not a bottom sheet: %s" % narrow
+        assert narrow["scrolls"] is True, narrow
+    finally:
+        try:
+            A.card_js(d, "(function(){var f=document.getElementById('t5');if(f)f.remove();return 0})()")
+        finally:
+            d.ask("size", width=1200, height=800, dark=False)
+            A.set_graph_place(d, fx, None)
+
+
 def _body_case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base):
     """The first click on a row's todo chip acts while the row's card is open: the card does not take it. A real mouse-down and mouse-up go through the
     window's event queue, as the mouse sends them, because a transient popover closes on the first press outside it and the app never sees that press."""
@@ -564,5 +617,6 @@ CASES = [("a project's threads fold under its row and the fold is kept", case_a_
          ("a click opens a row's card and hover only lights it", case_a_click_opens_a_rows_card_and_hover_only_lights_it),
          ("on the page a click opens a row's card and resting the pointer opens none", case_on_the_page_a_click_opens_a_rows_card_and_resting_the_pointer_opens_none),
          ("one click on a row's chip acts while its card is open", case_one_click_on_a_rows_chip_acts_while_its_card_is_open),
+         ("the graph card's details panel leaves at least half the graph visible", case_the_graph_cards_details_panel_leaves_at_least_half_the_graph_visible),
          ("the row's button is named after the default way and has one menu", case_the_rows_button_is_named_after_the_default_way_and_has_one_menu),
          ("the menu leads with the ways and Resume shows the apps' icons", case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons)]

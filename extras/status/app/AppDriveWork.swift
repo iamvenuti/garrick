@@ -97,6 +97,9 @@ extension StatusApp {
 			// What the page's card offers a project, as the app's card reads it (a case without that project on the page sets it).
 			threads.pinned.insert(zone + "\u{1}" + project)
 			threads.offers[zone + "\u{1}" + project] = command["value"] as? [String] ?? []
+		case "zonefold":
+			// A click on a zone's chevron or its name; with `value` true or false, the zone folded or opened as it is set.
+			if let v = command["value"] as? Bool { threads.setZone(zone, folded: v) } else { threads.foldZone(zone) }
 		case "foldset":
 			// A fold set open or closed, or its key taken away (no `value`): a case starts and ends with the page's default.
 			threads.setFold(zone: zone, project: project, held: command["held"] as? Bool == true, open: command["value"] as? Bool)

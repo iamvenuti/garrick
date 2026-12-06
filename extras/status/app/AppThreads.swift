@@ -54,6 +54,12 @@ func threadsFoldId(zone: String, project: String, held: Bool) -> String {
 	return "sub-" + dashed.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
 }
 
+// A zone's fold id: "zone-" and the zone's name as the page's `<details id="zone-work">` has it, lower case, each run of other characters one dash.
+func threadsZoneId(_ zone: String) -> String {
+	let dashed = zone.lowercased().replacingOccurrences(of: #"[^\p{L}\p{N}_]+"#, with: "-", options: .regularExpression)
+	return "zone-" + dashed.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+}
+
 // MARK: the model
 
 // What a hover card shows, in the page's order (Panel.card): the name, its kind, zone and project, the tags, the state and layout chips, the state and
@@ -187,8 +193,19 @@ final class ThreadsModel: ObservableObject {
 	// ---- A project's threads fold under its row (0.91.1) ----
 	// Kept as the page keeps it: `garrick-fold-<id>` is "1" when the project is open, and a project with no key starts folded. The id is the page's
 	// own (`sub-<zone>-<project>`, with `-parked` on the Parked fold's), so the two cards name a fold alike.
-	@Published var unfolded: Set<String> = Set(defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("garrick-fold-") && "\($0.value)" == "1" }
+	@Published var unfolded: Set<String> = Set(defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("garrick-fold-sub-") && "\($0.value)" == "1" }
 		.map { String($0.key.dropFirst("garrick-fold-".count)) })
+	// A zone's fold (0.91.2): `garrick-fold-zone-<zone>` is "0" while the zone is folded; a zone with no key is open, as a first launch has it.
+	@Published var zonesFolded: Set<String> = Set(defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("garrick-fold-zone-") && "\($0.value)" == "0" }
+		.map { String($0.key.dropFirst("garrick-fold-".count)) })
+	func zoneId(_ zone: String) -> String { threadsZoneId(zone) }
+	func isFolded(zone: String) -> Bool { zonesFolded.contains(zoneId(zone)) }
+	func foldZone(_ zone: String) { setZone(zone, folded: !isFolded(zone: zone)) }
+	// A zone folded or opened; opening takes its key away, so a launch again starts open. For --drive and for the heading.
+	func setZone(_ zone: String, folded: Bool) {
+		let id = zoneId(zone)
+		if folded { zonesFolded.insert(id); defaults.set("0", forKey: "garrick-fold-" + id) } else { zonesFolded.remove(id); defaults.removeObject(forKey: "garrick-fold-" + id) }
+	}
 	func foldId(_ u: ThreadUnit, held: Bool) -> String { threadsFoldId(zone: u.zone, project: u.project, held: held) }
 	func isOpen(_ u: ThreadUnit, held: Bool) -> Bool { u.own || unfolded.contains(foldId(u, held: held)) }
 	// A fold set, or taken away (nil: the page's default, folded), by its zone and project: for --drive, and for Reset view.
@@ -200,6 +217,8 @@ final class ThreadsModel: ObservableObject {
 	func resetFolds() {
 		for id in unfolded { defaults.removeObject(forKey: "garrick-fold-" + id) }
 		unfolded = []
+		for id in zonesFolded { defaults.removeObject(forKey: "garrick-fold-" + id) }
+		zonesFolded = []
 	}
 	func fold(_ u: ThreadUnit, held: Bool) {
 		guard !u.own else { return }
@@ -334,6 +353,12 @@ final class ThreadsModel: ObservableObject {
 	}
 
 	func liveCount(_ z: ThreadZone) -> Int { z.rows.filter { !parked($0) }.count }
+
+	// What a zone's heading says, folded or open: how many are live, how many of those are late, how many are done (the page's `meta`).
+	func zoneSaid(_ z: ThreadZone) -> String {
+		let late = z.rows.filter { !parked($0) && $0.late }.count
+		return "\(liveCount(z)) live" + (late > 0 ? " \u{00B7} \(late) late" : "") + (z.done > 0 ? " \u{00B7} \(z.done) done" : "")
+	}
 
 	// MARK: the details card (0.91.2)
 
@@ -830,18 +855,27 @@ struct ThreadsSectionView: View {
 				}
 			} else {
 			ForEach(m.zones) { z in
-				let live = m.liveCount(z)
-				HStack(alignment: .firstTextBaseline) {
-					Text(z.name).font(.subheadline.weight(.bold))
-					Text("\(live) live").font(.caption).foregroundColor(.secondary)
-				}.padding(.top, 6)
-				let units = m.units(z, parked: false)
-				if units.isEmpty { Text("No live threads.").font(.caption).foregroundColor(.secondary) }
-				ForEach(units) { u in ThreadUnitView(m: m, unit: u, held: false); Divider() }
-				let held = m.units(z, parked: true)
-				if !held.isEmpty {
-					DisclosureGroup("Parked (\(held.reduce(0) { $0 + $1.rows.count }))") {
-						ForEach(held) { u in ThreadUnitView(m: m, unit: u, held: true); Divider() }
+				let folded = m.isFolded(zone: z.name)
+				Button(action: { m.foldZone(z.name) }) {
+					HStack(alignment: .firstTextBaseline, spacing: 6) {
+						Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(folded ? 0 : 90)).frame(width: 12)
+						Text(z.name).font(.subheadline.weight(.bold))
+						Text(m.zoneSaid(z)).font(.caption).foregroundColor(.secondary)
+					}.contentShape(Rectangle())
+				}
+				.buttonStyle(.plain).padding(.top, 6)
+				.help(folded ? "Show the threads of " + z.name : "Fold " + z.name)
+				.accessibilityLabel((folded ? "Show" : "Fold") + " the zone " + z.name)
+				.accessibilityIdentifier("threads-" + m.zoneId(z.name)).reportFrame("threads-" + m.zoneId(z.name))
+				if !folded {
+					let units = m.units(z, parked: false)
+					if units.isEmpty { Text("No live threads.").font(.caption).foregroundColor(.secondary) }
+					ForEach(units) { u in ThreadUnitView(m: m, unit: u, held: false); Divider() }
+					let held = m.units(z, parked: true)
+					if !held.isEmpty {
+						DisclosureGroup("Parked (\(held.reduce(0) { $0 + $1.rows.count }))") {
+							ForEach(held) { u in ThreadUnitView(m: m, unit: u, held: true); Divider() }
+						}
 					}
 				}
 			}

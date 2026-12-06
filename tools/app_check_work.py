@@ -619,6 +619,78 @@ def case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d
 case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none.seed = "overview"
 
 
+# ---- T4: a zone folds from its heading --------------------------------------------------------------------------------------
+
+def zone_units():
+    late = trow("Late One", "Acme Rollout", late=True)
+    return [unit("Acme Rollout", [trow("Plan", "Acme Rollout"), late]), unit("Birch Fence", [trow("Survey", "Birch Fence")])]
+
+
+def clean_zones(d):
+    d.ask("rowact", do="zonefold", zone="Work", value=False)
+
+
+def _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
+    """Each zone's heading has a chevron: a click on it folds or opens the zone, its Parked fold with it; a folded zone keeps its live and late counts; the
+    fold is kept across a launch, starts open, and Reset view opens it again."""
+    d.ask("back")
+    feed(d, units=zone_units(), parked=[unit("Old Barn", [trow("Roof", "Old Barn", state="parked")])])
+    d.ask("focus")
+    tree = frames(d, present=["threads-zone-work", "threads-name-Acme Rollout"])
+    assert d.ask("worklist")["zoneFolds"] == [] and "threads-name-Birch Fence" in tree, "a zone does not start open"
+    assert d.ask("worklist")["zoneSaid"]["Work"] == "3 live · 1 late", d.ask("worklist")["zoneSaid"]
+    click(d, "threads-zone-work")                                  # a click on the heading folds the zone
+    tree = frames(d, absent=["threads-name-Acme Rollout", "threads-name-Birch Fence"], what="the zone's rows to go")
+    assert "threads-zone-work" in tree and d.ask("worklist")["zoneFolds"] == ["zone-work"], d.ask("worklist")["zoneFolds"]
+    assert d.ask("worklist")["zoneSaid"]["Work"] == "3 live · 1 late", "a folded zone lost its counts"
+    assert not [k for k in tree if "Roof" in k or "Old Barn" in k], "the Parked fold stayed with the zone folded: %s" % sorted(tree)[:40]
+    assert d.js("localStorage.getItem('garrick-fold-zone-work')") is None, "the page's storage was written"
+    # a launch again keeps it folded
+    d.close()
+    d2 = A.Drive(d.app, fx, fx.base / "app-zone-restart.log")
+    try:
+        A.native_ready(d2)
+        A.wait_helper(d2, "work")
+        d2.ask("todoact", do="tab", tab="overview")
+        d2.wait(lambda: d2.ask("overview")["shown"], 60, "the Overview after the restart")
+        feed(d2, units=zone_units())
+        frames(d2, present=["threads-zone-work"])
+        assert d2.ask("worklist")["zoneFolds"] == ["zone-work"], "the fold was not kept across a launch: %s" % d2.ask("worklist")["zoneFolds"]
+        assert "threads-name-Acme Rollout" not in ax(d2), "the zone shows its rows after a launch"
+        d2.ask("rowact", do="zonefold", zone="Work")                # a click again opens it
+        frames(d2, present=["threads-name-Acme Rollout"])
+        assert d2.ask("worklist")["zoneFolds"] == []
+        # Reset view opens a folded zone
+        d2.ask("rowact", do="zonefold", zone="Work", value=True)
+        frames(d2, absent=["threads-name-Acme Rollout"])
+        d2.js("window.webkit.messageHandlers.garrick.postMessage({resetOverview:true});0")
+        d2.wait(lambda: d2.ask("worklist")["zoneFolds"] == [], 10, "Reset view to open the zone")
+        frames(d2, present=["threads-name-Acme Rollout"])
+    finally:
+        try:
+            d2.ask("rowact", do="zonefold", zone="Work", value=False)
+            clean_folds(d2)
+        finally:
+            d2.close()
+
+
+def case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
+    try:
+        ready(d)
+        clean_folds(d)
+        clean_zones(d)
+        _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base)
+    finally:
+        try:
+            clean_zones(d)
+            clean_folds(d)
+        except Exception:
+            pass
+
+
+case_a_zone_folds_from_its_heading_and_the_fold_is_kept.seed = "overview"
+
+
 def _body_case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base):
     """The first click on a row's todo chip acts while the row's card is open: the card does not take it. A real mouse-down and mouse-up go through the
     window's event queue, as the mouse sends them, because a transient popover closes on the first press outside it and the app never sees that press."""
@@ -668,5 +740,6 @@ CASES = [("a project's threads fold under its row and the fold is kept", case_a_
          ("one click on a row's chip acts while its card is open", case_one_click_on_a_rows_chip_acts_while_its_card_is_open),
          ("the graph card's details panel leaves at least half the graph visible", case_the_graph_cards_details_panel_leaves_at_least_half_the_graph_visible),
          ("a one-job project has the button and a separate-jobs project has none", case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none),
+         ("a zone folds from its heading and the fold is kept", case_a_zone_folds_from_its_heading_and_the_fold_is_kept),
          ("the row's button is named after the default way and has one menu", case_the_rows_button_is_named_after_the_default_way_and_has_one_menu),
          ("the menu leads with the ways and Resume shows the apps' icons", case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons)]

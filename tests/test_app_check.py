@@ -243,7 +243,7 @@ class TheCasesNeverTakeTheKeys(unittest.TestCase):
 
     def test_there_are_forty_eight_cases(self):
         # 16 at 0.86.0, the clock set back, the smallest width, the snapshot, eleven for the read helper, six for what is in flight, twelve for the app's own Todo tab, five for what the surfaces share and Explore's view, two for the fix round, three for the app's own lists, one for the search in the Threads list, eight for the dialogs the app draws (rename's three, the mixed one, the shared two and the layout one), one for the Overview as one surface and four for the lists off (0.90.1), three for the columns, the graph card's title and its scrolling (0.91.1), five for Your work and the Threads rows (0.91.1: the fold, the todo chip, the hover card, Park in More), four for the buttons of Waiting on you now
-        self.assertEqual(105, len(load().CASES))
+        self.assertEqual(106, len(load().CASES))
 
 
 class TheFixtureIsBuiltAgainWhenItsNotesChange(unittest.TestCase):

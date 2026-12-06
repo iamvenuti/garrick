@@ -6462,7 +6462,7 @@ function menu(o){var mid=shut(o),m=window.GarrickManage?GarrickManage(o,mid):'';
 function card(o,row,pre){return head(o,row)+acts(o,pre)+menu(o)}
 /* what clicking a thread's name does, on its row or among what the search box found (.sres): its own link,
    unless Settings picked an app the Mac app can open it in */
-document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('.thread .t>a,.sres .t>a');if(!a||!host)return;
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('.thread:not(.proj) .t>a,.sres .t>a');if(!a||!host)return;
 var d=GarrickPrefs.def();if(!d||d==='note'||chosen().indexOf(d)<0)return;
 var row=a.closest('.thread,.sres'),o;try{o=JSON.parse(row.dataset.card)}catch(x){return}if(!o.f)return;
 e.preventDefault();e.stopPropagation();if(d==='cmux'&&o.dk){if(o.f&&window.GarrickExpect)GarrickExpect('live:'+o.f);host.postMessage({act:deskReq(o,'open')});return}
@@ -6496,7 +6496,7 @@ var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHand
    a handler that took the click first, such as a thread's name opening its default, keeps it. The attribute as
    written is read, never a.href, which resolves "#checks" against the page into a file link of its own. */
 document.addEventListener('click',function(e){if(!host||e.defaultPrevented||e.button!==0)return;
-var a=e.target.closest&&e.target.closest('a[href]');if(!a||!/^file:/i.test(a.getAttribute('href')||''))return;e.preventDefault();
+var a=e.target.closest&&e.target.closest('a[href]');if(!a||!/^file:/i.test(a.getAttribute('href')||'')||a.closest('.thread.proj>.t'))return;e.preventDefault();
 host.postMessage({open:a.href,place:a.dataset.place||undefined})},true);
 /* A drifted file's line in Needs attention (#323) leads to the row of its thread, or of its project where the thread
    has none on the card: on its tab, its folds open, scrolled to and with its card open, as a match found opens.
@@ -6668,35 +6668,36 @@ sd.querySelectorAll('.gkrow').forEach(function(r){r.querySelector('.zcol').oncha
 var gReset=document.getElementById('graph-reset');if(gReset)gReset.onclick=function(){sd.querySelectorAll('.gkrow').forEach(function(r){var s=r.querySelector('.zcol');s.value='';gdot(r);zface(r.querySelector('.zbtn'),s)});
 gChanged=sdChanged=true;say('Every kind of note back to its default colour.')};
 function greq(){var o={};sd.querySelectorAll('.gkrow').forEach(function(r){var c=zpick(r,'.zcol');if(c)o[r.dataset.kind]=c});return o}
-/* A thread's card: opens under its row on hover, or on focus from the keyboard,
-   with what the graph panel shows for that note. It is fixed, so a scrolled
-   page cannot push it out of view, and overlaps its row by a pixel, so the
-   pointer never falls into a gap on the way in. While one is open, another
-   row takes over only after a dwell, so the pointer can cross rows to reach it. */
-var tc=document.createElement('div'),tRow=null,tHide=0,tShow=0,tQuiet=false;tc.className='tcard';tc.id='tcard';tc.hidden=true;
+/* A thread's card: opens under its row on a click, or on Space or Return from the keyboard (#803), with what the graph panel shows for that
+   note. A second click on its row, Escape, or a click outside the card and its row closes it; a click on another row moves it there. Hover
+   only lights the row's node in the graph: there is no timer. The card is fixed, so a scrolled page cannot push it out of view, and overlaps
+   its row by a pixel. */
+var tc=document.createElement('div'),tRow=null;tc.className='tcard';tc.id='tcard';tc.hidden=true;
 function tPlace(){if(!tRow)return;var b=tRow.getBoundingClientRect();if(b.bottom<0||b.top>innerHeight){tClose();return}
 var w=tc.offsetWidth,h=tc.offsetHeight,x=Math.min(b.right-w,innerWidth-w-8),y=b.bottom-1;if(y+h>innerHeight-8&&b.top-h+1>=8)y=b.top-h+1;
 tc.style.left=Math.max(8,x)+'px';tc.style.top=Math.max(8,y)+'px'}
-function tOpen(row){clearTimeout(tHide);clearTimeout(tShow);if(tRow!==row){var o;try{o=JSON.parse(row.dataset.card)}catch(x){return}
+function tOpen(row){if(tRow!==row){var o;try{o=JSON.parse(row.dataset.card)}catch(x){return}
 if(tRow)tRow.classList.remove('on');tRow=row;row.classList.add('on');tc.innerHTML=Panel.card(o,1);tc.setAttribute('aria-label',o.n);
 row.parentNode.insertBefore(tc,row.nextSibling)}tc.hidden=false;tPlace()}
-function tClose(){clearTimeout(tShow);clearTimeout(tHide);if(tRow)tRow.classList.remove('on');tRow=null;tc.hidden=true;dark()}
-function tLater(){clearTimeout(tShow);clearTimeout(tHide);tHide=setTimeout(tClose,220)}
+function tClose(){if(tRow)tRow.classList.remove('on');tRow=null;tc.hidden=true;dark()}
 /* the row's node in the graph, lit while the row is hovered or has the focus (#62); GarrickGraph is there only with the graph */
 function light(row){var g=window.GarrickGraph,o;if(!g)return;try{o=JSON.parse(row.dataset.card)}catch(x){return}g.focus(o.u)}
 function dark(){if(window.GarrickGraph)GarrickGraph.focus(null)}
 /* a row whose todo or check list is open (TCHIP_JS) keeps its card shut, so the list can be read and ticked */
 function listing(row){return!!row.querySelector('.tpop:not([hidden])')}
-function bindRow(row){
-row.addEventListener('mouseenter',function(){light(row);clearTimeout(tHide);clearTimeout(tShow);if(listing(row)||tRow===row&&!tc.hidden)return;tShow=setTimeout(function(){tOpen(row)},tRow&&!tc.hidden?350:150)});
-row.addEventListener('mouseleave',function(){dark();tLater()});
-row.addEventListener('focusin',function(){light(row);if(tQuiet){tQuiet=false;return}if(listing(row))return;tOpen(row)});
-row.addEventListener('click',function(e){if(e.target.closest('a,button,.tpop'))return;if(tRow===row&&!tc.hidden)tClose();else tOpen(row)})}
+/* a click on a row opens its card, but not one on its button, its chevron or its todo chip; on a project row the name is the row's too */
+function onRow(e,row){var c=e.target.closest('a,button,.tpop');return!c||(c.tagName==='A'&&row.classList.contains('proj')&&!!c.closest('.t'))}
+function bindRow(row){row.tabIndex=0;
+row.addEventListener('mouseenter',function(){light(row)});
+row.addEventListener('mouseleave',dark);
+row.addEventListener('focusin',function(){light(row)});
+row.addEventListener('keydown',function(e){if(e.target!==row||(e.key!==' '&&e.key!=='Enter')||listing(row))return;e.preventDefault();tOpen(row)});
+row.addEventListener('click',function(e){if(!onRow(e,row))return;if(e.target.closest('a'))e.preventDefault();if(tRow===row&&!tc.hidden)tClose();else if(!listing(row))tOpen(row)})}
 document.querySelectorAll('.thread[data-card]').forEach(bindRow);
-tc.addEventListener('mouseenter',function(){clearTimeout(tHide);clearTimeout(tShow)});tc.addEventListener('mouseleave',tLater);
+tc.addEventListener('mouseenter',function(){if(tRow)light(tRow)});tc.addEventListener('mouseleave',dark);
+document.addEventListener('click',function(e){if(tRow&&!tc.hidden&&!tc.contains(e.target)&&!tRow.contains(e.target))tClose()});
 document.addEventListener('focusin',function(e){if(tRow&&!tRow.contains(e.target)&&!tc.contains(e.target))tClose()});
-document.addEventListener('keydown',function(e){if(e.key!=='Escape'||!tRow)return;var r=tRow,back=tc.contains(document.activeElement);tClose();
-if(back){var a=r.querySelector('a');if(a){tQuiet=true;a.focus()}}});
+document.addEventListener('keydown',function(e){if(e.key!=='Escape'||!tRow)return;var r=tRow;tClose();r.focus()});
 window.addEventListener('scroll',function(){if(tRow)requestAnimationFrame(tPlace)},{passive:true});window.addEventListener('resize',function(){if(tRow)tPlace()});
 /* what PARK_JS needs of the list: a row's card and fold, bound as these are */
 window.ThreadRows={bind:bindRow,chev:chev,close:tClose};
@@ -8497,7 +8498,7 @@ function say(s){if(!toast)return;toast.textContent=s;toast.style.opacity=1;clear
 window.GarrickSay=say;
 /* a link to a file is the app's to open, as the page's are (#318) */
 document.addEventListener('click',function(e){if(!host||e.defaultPrevented||e.button!==0)return;
-var a=e.target.closest&&e.target.closest('a[href]');if(!a||!/^file:/i.test(a.getAttribute('href')||''))return;e.preventDefault();
+var a=e.target.closest&&e.target.closest('a[href]');if(!a||!/^file:/i.test(a.getAttribute('href')||'')||a.closest('.thread.proj>.t'))return;e.preventDefault();
 host.postMessage({open:a.href,place:a.dataset.place||undefined})},true);
 /* A new session in Claude or Codex: the page's own request, which builds a link and writes nothing; any other button's request is the page's, not this view's */
 document.addEventListener('click',function(e){if(!host)return;var b=e.target.closest&&e.target.closest('button[data-act]');if(!b)return;var r;try{r=JSON.parse(b.dataset.act)}catch(x){return}

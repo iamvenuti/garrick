@@ -2223,9 +2223,9 @@ class TestRowsLightTheGraph(StatusCase):
             self.assertTrue(nodes[card["u"]]["h"], project)                              # a project row: its hub
 
     def test_rows_reach_the_graph_only_through_its_one_way_in(self):
-        self.assertIn("row.addEventListener('mouseenter',function(){light(row);", status.JS)
-        self.assertIn("row.addEventListener('mouseleave',function(){dark();tLater()});", status.JS)
-        self.assertIn("row.addEventListener('focusin',function(){light(row);", status.JS)
+        self.assertIn("row.addEventListener('mouseenter',function(){light(row)});", status.JS)
+        self.assertIn("row.addEventListener('mouseleave',dark);", status.JS)
+        self.assertIn("row.addEventListener('focusin',function(){light(row)});", status.JS)
         self.assertIn("tc.hidden=true;dark()}", status.JS)                               # the card closing puts it back
         self.assertIn("var g=window.GarrickGraph,o;if(!g)return;", status.JS)            # no graph, nothing to light
         self.assertNotIn("window.GarrickGraph={", self.page(show_graph=False))         # with --no-graph, no way in

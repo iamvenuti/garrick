@@ -824,7 +824,7 @@ struct DialogView: View {
 // MARK: the list's entry point
 
 // The menu a row of the Threads list offers, and the buttons at the head of the list: each opens a dialog, and nothing more.
-// One item of a row's manage menu, as More and the hover card both list it: Park or Wake first, then what the page's card offers, in its order.
+// One item of a row's manage menu, as the chevron menu and the details card both list it: Park or Wake first, then what the page's card offers, in its order.
 struct DialogItem: Identifiable {
 	var id: String
 	var label: String
@@ -869,20 +869,6 @@ func dialogItems(zone: String, project: String, thread: String, offers: [String]
 func dialogLayoutChip(_ offers: [String]) -> String? {
 	if offers.contains("split") || offers.contains("mend") { return "One job" }
 	return offers.contains("join") ? "Separate jobs" : nil
-}
-
-struct DialogMenu: View {
-	var items: [DialogItem]
-	var appeared: () -> Void = {}
-	var body: some View {
-		Menu("More") {
-			ForEach(items) { i in
-				if i.dividerBefore { Divider() }
-				Button(i.label, action: i.run)
-			}
-		}.menuStyle(BorderlessButtonMenuStyle()).fixedSize().controlSize(.small)
-		.onAppear(perform: appeared)
-	}
 }
 
 // The buttons at the head of the Threads list: the two dialogs that start from no row.

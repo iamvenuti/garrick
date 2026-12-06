@@ -66,6 +66,24 @@ struct ThreadCardInfo {
 	var ways: [OpenWay] = []
 	var items: [DialogItem] = []
 
+	// The one list of entries (0.91.2): the ways to open it, the default marked, then what can be done to it, Delete set apart at the end. The details card
+	// and the row's chevron menu both draw this list and nothing else, so they cannot differ.
+	var entries: [ThreadEntry] {
+		var out: [ThreadEntry] = ways.map { .way($0) }
+		var afterWays = !ways.isEmpty
+		for i in items {
+			if (i.dividerBefore || afterWays) && !out.isEmpty { out.append(.divider(i.id)) }
+			afterWays = false
+			out.append(.item(i))
+		}
+		return out
+	}
+
+	// The row's button: named after the default way, which the same list marks.
+	var defaultWay: OpenWay? { ways.first(where: { $0.isDefault }) }
+	var buttonLabel: String { threadButtonLabel(defaultWay) }
+	var buttonHelp: String { threadButtonHelp(defaultWay) }
+
 	// The card as text, one line each, for the cases.
 	func lines() -> [String] {
 		var out = [name, [kind, zone, project].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")]
@@ -79,7 +97,63 @@ struct ThreadCardInfo {
 		out.append("menu: " + items.map { $0.label }.joined(separator: " | "))
 		return out
 	}
+
+	// What the chevron menu lists, as words: the same entries the card draws, a divider as "-".
+	func entryWords() -> [String] { entries.map { $0.words } }
 }
+
+// One line of the list a row's card and its chevron menu share.
+enum ThreadEntry: Identifiable {
+	case way(OpenWay), item(DialogItem), divider(String)
+	var id: String {
+		switch self {
+		case .way(let w): return "way-" + w.id
+		case .item(let i): return "item-" + i.id
+		case .divider(let k): return "divider-" + k
+		}
+	}
+	var words: String {
+		switch self {
+		case .way(let w): return w.title
+		case .item(let i): return i.label
+		case .divider: return "-"
+		}
+	}
+	// What choosing it does. The delete item opens its own confirm dialog; no entry writes without one it had before.
+	func run() {
+		switch self {
+		case .way(let w): w.run()
+		case .item(let i): i.run()
+		case .divider: break
+		}
+	}
+}
+
+// The row's button is named after the default way to open it (Settings): Reveal for Finder, Resume for a session (cmux, Claude, Codex), Open for any other way.
+// With no way at all it keeps the word it always had.
+func threadButtonLabel(_ w: OpenWay?) -> String {
+	switch w?.k {
+	case "finder": return "Reveal"
+	case "cmux", "claude", "codex", nil: return "Resume"
+	default: return "Open"
+	}
+}
+
+// The tooltip names the app: "Reveal in Finder", "Resume in cmux", "Open the note in TextEdit".
+func threadButtonHelp(_ w: OpenWay?) -> String {
+	guard let w else { return "Resume" }
+	switch w.k {
+	case "finder": return "Reveal in Finder"
+	case "cmux": return "Resume in cmux"
+	case "claude": return "Resume in Claude"
+	case "codex": return "Resume in Codex"
+	default:
+		if let app = w.app { return w.k == "note" ? "Open the note in " + wayAppName(app) : "Open in " + wayAppName(app) }
+		return w.label
+	}
+}
+
+func wayAppName(_ path: String) -> String { URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent }
 
 final class ThreadsModel: ObservableObject {
 	@Published var zones: [ThreadZone] = []
@@ -140,7 +214,6 @@ final class ThreadsModel: ObservableObject {
 	var onSwitch: (() -> Void)?
 	var say: ((String) -> Void)?
 	func set(onPage on: Bool) { onPage = on; onSwitch?() }
-	var checks: (() -> Void)?                             // the Checks button: the page's tab that holds the check's findings
 
 	// ---- Search: the app's one Find (AppShared.swift) ----
 	// The query, what Find looks through and its results are the owner's; this list keeps no second copy of them. `query` only lets the box
@@ -262,47 +335,29 @@ final class ThreadsModel: ObservableObject {
 
 	func liveCount(_ z: ThreadZone) -> Int { z.rows.filter { !parked($0) }.count }
 
-	// MARK: the hover card (0.91.1)
+	// MARK: the details card (0.91.2)
 
-	// A row opens a card after 150 ms on the pointer, or at once on the keyboard's focus, and closes 220 ms after the pointer leaves both the row and the
-	// card (status.py `tOpen`, `tLater`); while one card is open, another row takes over after a dwell of 350 ms, so the pointer can cross rows to reach it.
-	let cardOpenDelay = 0.15, cardCloseDelay = 0.22, cardSwapDelay = 0.35
+	// A row opens its card only when asked (#803): a click on the row (never on its button, chevron or todo chip) or Space or Return from the keyboard. A second
+	// click on the same row, Escape, or a click outside the card and its row closes it; a click on another row moves the card there. Hovering only lights the row:
+	// there is no timer. The card stays while the pointer is on it, as any window does.
 	@Published var cardOpen: String?                      // the id of the row whose card is open
-	@Published var offers: [String: [String]] = [:]       // each project's layout switch, as the page's card holds it, read when a row is first drawn or hovered
+	@Published var offers: [String: [String]] = [:]       // each project's layout switch, as the page's card holds it, read when a row is first drawn
 	var pinned: Set<String> = []                           // --drive: a project whose switch a case set, which the page's card does not overwrite
-	var cardShow: DispatchWorkItem?, cardHide: DispatchWorkItem?
-	var lastOpenAfter: Double?, lastCloseAfter: Double?       // how long the last card waited to open and to close, as the timers ran (--drive)
-	var closing: Bool { cardHide != nil && cardOpen != nil }
+	var lit: String?                                      // the row the pointer is on, for --drive: it lights, and nothing opens
+	var overCard = false                                  // the pointer is on the card (--drive)
 	var cardOpened = 0                                    // how often a card opened, for --drive
 
-	func rowHover(_ id: String, _ on: Bool) { on ? enter(id) : leave() }
+	func rowHover(_ id: String, _ on: Bool) { if on { lit = id } else if lit == id { lit = nil } }
+	func cardHover(_ on: Bool) { overCard = on }
 
-	func enter(_ id: String) {
-		cardShow?.cancel(); cardHide?.cancel()
-		if cardOpen == id || hushed == id { return }
-		let entered = Date()
-		let work = DispatchWorkItem { [weak self] in self?.lastOpenAfter = Date().timeIntervalSince(entered); self?.cardShow = nil; self?.openCard(id) }
-		cardShow = work
-		DispatchQueue.main.asyncAfter(deadline: .now() + (cardOpen == nil ? cardOpenDelay : cardSwapDelay), execute: work)
-	}
-
-	func leave() {
-		hushed = nil
-		cardShow?.cancel(); cardHide?.cancel()
-		let left = Date()
-		let work = DispatchWorkItem { [weak self] in self?.lastCloseAfter = Date().timeIntervalSince(left); self?.cardHide = nil; self?.closeCard() }
-		cardHide = work
-		DispatchQueue.main.asyncAfter(deadline: .now() + cardCloseDelay, execute: work)
-	}
-
-	func cardHover(_ on: Bool) { if on { cardShow?.cancel(); cardHide?.cancel(); cardHide = nil } else { leave() } }
-	func focused(_ id: String) { cardShow?.cancel(); cardHide?.cancel(); lastOpenAfter = 0; openCard(id) }
-
-	func escape() { if let id = cardOpen { hushed = id; closeCard() } }
+	// A click on a row: opens its card, or closes it when it is the card that is open.
+	func rowClick(_ id: String) { if cardOpen == id { closeCard() } else { openCard(id) } }
+	// Space or Return on a row: opens its card.
+	func focused(_ id: String) { openCard(id) }
+	func escape() { closeCard() }
 
 	func openCard(_ id: String) {
-		cardShow?.cancel(); cardHide?.cancel()
-		guard cardOpen != id, !typing || driving else { return }
+		guard cardOpen != id else { return }
 		cardOpen = id
 		cardOpened += 1
 	}
@@ -310,11 +365,7 @@ final class ThreadsModel: ObservableObject {
 	// A card whose row has gone from the document is closed with it.
 	func dropGoneCard() { if cardOpen != nil && openInfo() == nil { closeCard() } }
 
-	// The Find box, or any field, has the keys: a card that opens then would take them from the person typing.
-	var typing: Bool { NSApp.keyWindow?.firstResponder is NSText }
-	var hushed: String?                                   // a card Escape closed stays shut until the pointer has left its row
-
-	func closeCard() { cardShow?.cancel(); cardHide?.cancel(); if cardOpen != nil { cardOpen = nil } }
+	func closeCard() { if cardOpen != nil { cardOpen = nil } }
 	func closed(_ id: String) { if cardOpen == id { cardOpen = nil } }
 
 	// The layout switch each project's card offers is the page's (GarrickManageRead): asked once for a project, kept until the page changes it.
@@ -411,6 +462,9 @@ final class ThreadsModel: ObservableObject {
 		}
 		return found.first(where: { $0.key == id }).map { card(hit: $0) }
 	}
+
+	// A project's own row has the button when it is one job with threads of its own (0.91.2, T3); a project set to separate jobs has none.
+	func showsButton(_ u: ThreadUnit) -> Bool { false }
 
 	// MARK: acting
 
@@ -515,26 +569,18 @@ struct ThreadCardView: View {
 					Text("Session open in cmux, " + s).font(.caption).foregroundColor(.secondary)
 				}
 			}
-			if !info.ways.isEmpty {
+			if !info.entries.isEmpty {
 				Divider()
 				VStack(alignment: .leading, spacing: 2) {
-					ForEach(info.ways) { w in
-						Button(action: { m.closeCard(); w.run() }) { WayLabel(way: w) }.buttonStyle(.plain)
-					}
-				}
-			}
-			if !info.items.isEmpty {
-				Divider()
-				VStack(alignment: .leading, spacing: 2) {
-					ForEach(info.items) { i in
-						if i.dividerBefore && i.id != info.items.first?.id { Divider() }
-						Button(i.label) { m.closeCard(); i.run() }.buttonStyle(.plain).foregroundColor(i.id == "delete" ? .red : .primary)
+					ForEach(info.entries) { e in
+						if case .divider = e { Divider() }
+						else { Button(action: { m.closeCard(); e.run() }) { ThreadEntryLabel(entry: e) }.buttonStyle(.plain) }
 					}
 				}
 			}
 		}
 		.padding(12).frame(width: 300, alignment: .leading)
-		.onHover { m.cardHover($0) }
+		.onHover { m.cardHover($0) }          // the pointer on the card is noted; nothing times out
 		.accessibilityElement(children: .contain)
 		.accessibilityLabel("Details of " + info.name)
 	}
@@ -544,17 +590,21 @@ struct ThreadCardView: View {
 	}
 }
 
-// A row opens its card on hover (150 ms), and from the keyboard on Space or Return; Escape closes it and it stays shut until the pointer has left. It never
-// opens while a field has the keys. The card is a popover that the app shows and closes itself (`.applicationDefined`), never SwiftUI's `.popover`, which is
-// transient: AppKit closes a transient popover on the first press outside it, and a press in the row's own Resume, chip or More must act on that press.
+// A row opens its card on a click and from the keyboard on Space or Return; Escape closes it. Hover only lights the row. The card is a popover that the app shows
+// and closes itself (`.applicationDefined`), never SwiftUI's `.popover`, which is transient: AppKit closes a transient popover on the first press outside it, and
+// a press in the row's own button, chip or chevron must act on that press.
 struct ThreadCardOpens: ViewModifier {
 	@ObservedObject var m: ThreadsModel
 	var id: String
 	var info: () -> ThreadCardInfo
 	var prepare: () -> Void = {}
+	@State private var hover = false
 	func body(content: Content) -> some View {
 		let base = content
-			.onHover { on in if on { prepare() }; m.rowHover(id, on) }
+			.contentShape(Rectangle())
+			.onTapGesture { prepare(); m.rowClick(id) }
+			.onHover { on in hover = on; m.rowHover(id, on) }
+			.background(RoundedRectangle(cornerRadius: 5).fill(hover || m.cardOpen == id ? Color.secondary.opacity(0.10) : Color.clear))
 			.background(ThreadCardAnchor(open: m.cardOpen == id, close: { m.closed(id) }, card: { ThreadCardView(m: m, info: info()) }))
 		if #available(macOS 14, *) {
 			base.focusable(interactions: .activate)
@@ -566,7 +616,8 @@ struct ThreadCardOpens: ViewModifier {
 	}
 }
 
-// The card's popover, anchored on the row's own box. It never takes the keys (the Find box keeps them) and it takes no press that is not on it.
+// The card's popover, anchored on the row's own box. It never takes the keys (the Find box keeps them) and it takes no press that is not on it. While it is open,
+// a press outside the card and its row closes it, and so does Escape.
 struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 	var open: Bool
 	var close: () -> Void
@@ -581,7 +632,25 @@ struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 
 	final class Coordinator: NSObject, NSPopoverDelegate {
 		var close: () -> Void = {}
-		func popoverDidClose(_ notification: Notification) { close() }
+		var monitor: Any?
+		weak var anchor: Anchor?
+		func popoverDidClose(_ notification: Notification) { unwatch(); close() }
+		func watch() {
+			unwatch()
+			monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
+				guard let self, let view = self.anchor, let pop = view.popover else { return e }
+				if e.type == .keyDown {
+					if e.keyCode == 53 { self.close(); return nil }
+					return e
+				}
+				if e.window === pop.contentViewController?.view.window { return e }                       // on the card
+				if e.window === view.window, view.bounds.contains(view.convert(e.locationInWindow, from: nil)) { return e }      // on its row
+				self.close()
+				return e
+			}
+		}
+		func unwatch() { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
+		deinit { unwatch() }
 	}
 
 	func makeCoordinator() -> Coordinator { Coordinator() }
@@ -589,6 +658,7 @@ struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 
 	func updateNSView(_ view: Anchor, context: Context) {
 		context.coordinator.close = close
+		context.coordinator.anchor = view
 		if open {
 			if let host = view.host { host.rootView = card() }
 			if view.popover?.isShown == true { return }
@@ -600,8 +670,9 @@ struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 			popover.delegate = context.coordinator
 			view.host = host
 			view.popover = popover
-			if view.window != nil { popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY) }
+			if view.window != nil { popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY); context.coordinator.watch() }
 		} else if let popover = view.popover {
+			context.coordinator.unwatch()
 			view.popover = nil
 			view.host = nil
 			popover.delegate = nil
@@ -610,6 +681,7 @@ struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 	}
 
 	static func dismantleNSView(_ view: Anchor, coordinator: Coordinator) {
+		coordinator.unwatch()
 		view.popover?.delegate = nil
 		view.popover?.close()
 		view.popover = nil
@@ -622,28 +694,66 @@ extension View {
 	}
 }
 
+// How an entry reads in the card and in the chevron menu: a way with its app's icon, an item as its words; Delete in red.
+struct ThreadEntryLabel: View {
+	var entry: ThreadEntry
+	var body: some View {
+		switch entry {
+		case .way(let w): WayLabel(way: w)
+		case .item(let i): Text(i.label).foregroundColor(i.id == "delete" ? .red : .primary)
+		case .divider: EmptyView()
+		}
+	}
+}
+
+// The end of a row (0.91.2): the button named after the default way to open it, and one chevron menu with every entry the row's card lists. A row with no
+// button (a project set to separate jobs) has the chevron alone.
+struct RowOpenButton: View {
+	var info: ThreadCardInfo
+	var name: String
+	var ident: String
+	var main: (() -> Void)?
+	var appeared: () -> Void = {}
+	var body: some View {
+		HStack(spacing: 0) {
+			if let main {
+				Button(info.buttonLabel, action: main).help(info.buttonHelp)
+					.accessibilityLabel(info.buttonLabel + " " + name).accessibilityIdentifier("threads-resume-" + ident).reportFrame("threads-resume-" + ident)
+			}
+			let entries = info.entries
+			if !entries.isEmpty {
+				Menu {
+					ForEach(entries) { e in
+						if case .divider = e { Divider() } else { Button(action: e.run) { ThreadEntryLabel(entry: e) } }
+					}
+				} label: { Image(systemName: "chevron.down") }
+				.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+				.help("Ways to open " + name + " and what can be done to it").accessibilityLabel("Menu of " + name)
+				.accessibilityIdentifier("threads-menu-" + ident).reportFrame("threads-menu-" + ident)
+			}
+		}.controlSize(.small).onAppear(perform: appeared)
+	}
+}
+
 struct ThreadLineView: View {
 	@ObservedObject var m: ThreadsModel
 	var row: ThreadRow
 	var under: String
 	var indent = false
 	var body: some View {
+		let info = m.card(row)
 		HStack(spacing: 8) {
 			Circle().fill(row.session == "working" ? Color.blue : row.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
 			VStack(alignment: .leading, spacing: 1) {
 				Text(row.thread).fontWeight(.medium)
 				if !under.isEmpty { Text(under).font(.caption).foregroundColor(.secondary) }
-			}
+			}.reportFrame("threads-name-" + row.thread)
 			Spacer()
 			if !m.parked(row), row.chipN > 0, let w = m.work {
 				TodoChip(m: w, n: row.chipN, late: row.chipLate, tip: row.chipTip, actions: m.actions(for: row), scope: "thread-" + row.id.replacingOccurrences(of: "\u{1}", with: "/"))
 			}
 			Text(row.days.map { "\($0)d" } ?? "\u{2014}").font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing)
-			WaysButton(title: "Resume", ways: m.ways?(m.request(row)) ?? [], main: { m.resume(row) }).controlSize(.small)
-				.accessibilityLabel("Resume " + row.thread).reportFrame("threads-resume-" + row.thread)
-			if !row.held {
-				DialogMenu(items: m.moreItems(row), appeared: { if row.own { m.loadOffers(row.zone, row.project) } }).reportFrame("threads-more-" + row.thread)
-			}      // AppDialogs.swift: Park or Wake, rename and the rest
+			RowOpenButton(info: info, name: row.thread, ident: row.thread, main: { m.resume(row) }, appeared: { if row.own { m.loadOffers(row.zone, row.project) } })
 		}
 		.padding(.vertical, 3).padding(.leading, indent ? 22 : 0)
 		.threadCard(m, id: row.id, prepare: { if row.own { m.loadOffers(row.zone, row.project) } }) { m.card(row) }
@@ -659,23 +769,24 @@ struct ThreadUnitView: View {
 			ThreadLineView(m: m, row: r, under: "")
 		} else {
 			let open = m.isOpen(unit, held: held)
+			let info = m.card(unit, held: held)
 			HStack(spacing: 8) {
-				// The chevron and the name fold or open the threads; Resume and More do not.
+				// The chevron folds or opens the threads; a click on the name opens the card, as a click on any part of the row does.
 				Button(action: { m.fold(unit, held: held) }) {
-					HStack(spacing: 6) {
-						Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
-						Circle().fill(unit.session == "working" ? Color.blue : unit.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
-						Text(unit.project).fontWeight(.semibold)
-						Text(m.threadsSaid(unit, held: held)).font(.caption).foregroundColor(.secondary)
-					}.contentShape(Rectangle())
+					Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0)).frame(width: 16, height: 18).contentShape(Rectangle())
 				}
 				.buttonStyle(.plain)
 				.help(open ? "Fold its threads" : "Show its \(unit.rows.count) thread\(unit.rows.count == 1 ? "" : "s")")
 				.accessibilityLabel((open ? "Fold" : "Show") + " the threads of " + unit.project)
 				.accessibilityIdentifier("threads-fold-" + m.foldId(unit, held: held))
 				.reportFrame("threads-fold-" + m.foldId(unit, held: held))
+				HStack(spacing: 6) {
+					Circle().fill(unit.session == "working" ? Color.blue : unit.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
+					Text(unit.project).fontWeight(.semibold)
+					Text(m.threadsSaid(unit, held: held)).font(.caption).foregroundColor(.secondary)
+				}.reportFrame("threads-name-" + unit.project)
 				Spacer()
-				DialogMenu(items: m.moreItems(unit), appeared: { m.loadOffers(unit.zone, unit.project) }).reportFrame("threads-more-" + unit.project)      // AppDialogs.swift
+				RowOpenButton(info: info, name: unit.project, ident: unit.project, main: nil, appeared: { m.loadOffers(unit.zone, unit.project) })
 			}.padding(.top, 4)
 			.threadCard(m, id: m.cardId(unit, held: held), prepare: { m.loadOffers(unit.zone, unit.project) }) { m.card(unit, held: held) }
 			if open { ForEach(unit.rows) { r in ThreadLineView(m: m, row: r, under: unit.project, indent: true) } }
@@ -691,9 +802,8 @@ struct ThreadsSectionView: View {
 				TextField("Find a project or thread", text: Binding(get: { m.query }, set: { m.search($0) }))
 					.textFieldStyle(.roundedBorder).frame(maxWidth: 420)
 					.accessibilityLabel("Find a project or thread by name, in every zone, live, parked or finished")
-					.accessibilityIdentifier("overview-find")
+					.accessibilityIdentifier("overview-find").reportFrame("threads-find")
 				Spacer()
-				Button("Checks") { m.checks?() }.controlSize(.small).help("Open the findings of the check")
 			}
 			if !m.said.isEmpty { Text(m.said).font(.caption).foregroundColor(.red) }
 			if m.finding {
@@ -708,7 +818,7 @@ struct ThreadsSectionView: View {
 								Text(m.findWhere(h) + (h.state == "live" ? "" : " \u{00B7} " + h.state)).font(.caption).foregroundColor(.secondary)
 							}
 							Spacer()
-							if let u = m.unit(for: h) { WaysButton(title: "Resume", ways: m.ways?(m.request(u)) ?? [], main: { m.resume(u) }).controlSize(.small) }
+							if let u = m.unit(for: h) { RowOpenButton(info: m.card(hit: h), name: h.name, ident: h.name, main: { m.resume(u) }) }
 						}.padding(.vertical, 3)
 						.threadCard(m, id: h.key, prepare: { if h.kind == "p" { m.loadOffers(h.zone, h.name) } }) { m.card(hit: h) }
 					}

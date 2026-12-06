@@ -18,12 +18,13 @@ extension StatusApp {
 			guard let z = threads.zones.first(where: { $0.name == zone }),
 			      let u = threads.units(z, parked: held).first(where: { $0.project == project }) else { driveSay(["id": id, "error": "no such project"]); return true }
 			threads.fold(u, held: held)
-		case "hover", "unhover", "focus", "cardhover", "cardleave":
-			// What the pointer does over a row (its id from `zone`, `project` and `thread`, or `key` for a result of Find), over its card, and the keyboard's focus.
+		case "hover", "unhover", "tap", "focus", "escape", "cardhover", "cardleave":
+			// What a person does at a row (its id from `zone`, `project` and `thread`, or `key` for a result of Find, or `work` for a row of Your work): the pointer on it
+			// (`hover`) or off it (`unhover`), which only light it; a click on it (`tap`); Space or Return (`focus`); Escape; and the pointer on or off its card.
 			var rowId = command["key"] as? String ?? ""
 			if let w = command["work"] as? String { rowId = threads.cardId(work: WorkRow(id: w)) }
-			let overCard = ["cardhover", "cardleave"].contains(command["do"] as? String ?? "")
-			if rowId.isEmpty && !overCard {
+			let noRow = ["cardhover", "cardleave", "escape"].contains(command["do"] as? String ?? "")
+			if rowId.isEmpty && !noRow {
 				let thread = command["thread"] as? String ?? ""
 				guard let z = threads.zones.first(where: { $0.name == zone }) else { driveSay(["id": id, "error": "no such zone"]); return true }
 				if thread.isEmpty, let u = threads.units(z, parked: false).first(where: { $0.project == project }), !u.own { rowId = threads.cardId(u, held: false) }
@@ -33,7 +34,9 @@ extension StatusApp {
 			switch command["do"] as? String ?? "" {
 			case "hover": threads.rowHover(rowId, true)
 			case "unhover": threads.rowHover(rowId, false)
+			case "tap": threads.rowClick(rowId)
 			case "focus": threads.focused(rowId)
+			case "escape": threads.escape()
 			case "cardhover": threads.cardHover(true)
 			default: threads.cardHover(false)
 			}
@@ -56,20 +59,39 @@ extension StatusApp {
 			// How often a chip's button took a click, and what windows the app has besides its own (a card or a list that is drawn as a window of its own).
 			driveSay(["id": id, "taps": n.work.chipTaps, "windows": NSApp.windows.filter { $0.isVisible && $0 !== window }.map { "\(type(of: $0))" },
 			          "all": NSApp.windows.map { "\(type(of: $0)) visible=\($0.isVisible) \($0.frame)" }]); return true
-		case "more", "ways":
-			// What a row's More menu holds (`more`), or its Resume menu (`ways`): its words, whether each is the default, and the app whose icon it draws.
+		case "menu", "ways":
+			// What a row's chevron menu holds (`menu`): the entries the row's card lists, in one list, with the button's word and tooltip; or its ways to open
+			// (`ways`): the words, whether each is the default and the app whose icon it draws. A row is a thread (`thread`), a project, or a row of Your work (`work`).
 			let thread = command["thread"] as? String ?? ""
-			guard let z = threads.zones.first(where: { $0.name == zone }) else { driveSay(["id": id, "error": "no such zone"]); return true }
-			let unit = thread.isEmpty ? threads.units(z, parked: false).first(where: { $0.project == project && !$0.own }) : nil
-			let row = z.rows.first(where: { $0.project == project && ($0.thread == thread || (thread.isEmpty && $0.own)) })
-			if command["do"] as? String == "more" {
-				if let unit { threads.loadOffers(zone, project); driveSay(["id": id, "items": threads.moreItems(unit).map { $0.label }]) }
-				else if let row { driveSay(["id": id, "items": threads.moreItems(row).map { $0.label }]) }
-				else { driveSay(["id": id, "error": "no such row"]) }
-			} else {
-				let list: [OpenWay] = row.map { threads.ways?(threads.request($0)) ?? [] } ?? (unit.map { threads.ways?(threads.request($0)) ?? [] } ?? [])
-				driveSay(["id": id, "ways": list.map { ["label": $0.label, "title": $0.title, "default": $0.isDefault, "k": $0.k, "app": $0.app ?? NSNull()] as [String: Any] }])
+			var info: ThreadCardInfo?
+			if let w = command["work"] as? String, let r = n.work.rows.first(where: { $0.id == w }) { info = threads.card(work: r) }
+			else {
+				guard let z = threads.zones.first(where: { $0.name == zone }) else { driveSay(["id": id, "error": "no such zone"]); return true }
+				let held = command["held"] as? Bool == true
+				if thread.isEmpty, let u = threads.units(z, parked: held).first(where: { $0.project == project && !$0.own }) { threads.loadOffers(zone, project); info = threads.card(u, held: held) }
+				else if let r = z.rows.first(where: { $0.project == project && ($0.thread == thread || (thread.isEmpty && $0.own)) }) { info = threads.card(r) }
 			}
+			guard let info else { driveSay(["id": id, "error": "no such row"]); return true }
+			if command["do"] as? String == "menu" {
+				driveSay(["id": id, "entries": info.entryWords(), "button": info.buttonLabel, "help": info.buttonHelp, "card": info.lines()])
+			} else {
+				driveSay(["id": id, "ways": info.ways.map { ["label": $0.label, "title": $0.title, "default": $0.isDefault, "k": $0.k, "app": $0.app ?? NSNull()] as [String: Any] }])
+			}
+			return true
+		case "buttons":
+			// The word on each row's button, by row (`Project/Thread`, or `Project` for a project's own row; none for a project with no button), as the rows are drawn now.
+			var out: [String: String] = [:]
+			for z in threads.zones where z.name == zone {
+				for held in [false, true] {
+					for u in threads.units(z, parked: held) {
+						if u.own, let r = u.rows.first { out[u.project + "/" + r.thread] = threads.card(r).buttonLabel; continue }
+						threads.loadOffers(zone, u.project)
+						out[u.project] = threads.showsButton(u) ? threads.card(u, held: held).buttonLabel : ""
+						for r in u.rows { out[u.project + "/" + r.thread] = threads.card(r).buttonLabel }
+					}
+				}
+			}
+			driveSay(["id": id, "buttons": out])
 			return true
 		case "offers":
 			// What the page's card offers a project, as the app's card reads it (a case without that project on the page sets it).

@@ -409,6 +409,8 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
     More and the card has no Checks button."""
     d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw its lists")
     d.wait(lambda: d.ask("worklist")["launchers"], 30, "the page's launchers to reach the list")
+    kept = d.js("localStorage.getItem('garrick-launchers')")
+    d.js("localStorage.setItem('garrick-launchers',JSON.stringify({cmux:true,claude:true,codex:true}));document.dispatchEvent(new Event('change',{bubbles:true}));0")
     apps = Path(tempfile.mkdtemp(prefix="garrick-apps-"))
     try:
         d.ask("launcherfolders", folders=[str(apps)])
@@ -467,7 +469,8 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
         assert not [n for n in names if n[0] == "More"], "a row has More"
     finally:
         try:
-            d.js("localStorage.removeItem('garrick-default');document.dispatchEvent(new Event('change',{bubbles:true}));0")
+            d.js("localStorage.removeItem('garrick-default');localStorage.%s;document.dispatchEvent(new Event('change',{bubbles:true}));0"
+                 % ("removeItem('garrick-launchers')" if kept is None else "setItem('garrick-launchers'," + json.dumps(kept) + ")"))
         finally:
             d.ask("launcherfolders", folders=None)
             shutil.rmtree(apps, ignore_errors=True)

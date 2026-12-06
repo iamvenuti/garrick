@@ -628,8 +628,8 @@ struct ThreadCardOpens: ViewModifier {
 	@State private var hover = false
 	func body(content: Content) -> some View {
 		// The row is one plain button that opens its card; the controls inside it (its button, chevron, chip) take their own presses first.
-		let base = content
-			.background(Button(action: { prepare(); m.rowClick(id) }) { Color.clear.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityHidden(true))
+		let base = Button(action: { prepare(); m.rowClick(id) }) { content.contentShape(Rectangle()).accessibilityElement(children: .contain) }
+			.buttonStyle(.plain)
 			.onHover { on in hover = on; m.rowHover(id, on) }
 			.background(RoundedRectangle(cornerRadius: 5).fill(hover || m.cardOpen == id ? Color.secondary.opacity(0.10) : Color.clear))
 			.background(ThreadCardAnchor(open: m.cardOpen == id, close: { m.closed(id) }, card: { ThreadCardView(m: m, info: info()) }))

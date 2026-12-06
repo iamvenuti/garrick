@@ -62,7 +62,7 @@ class TheHoverCardAndThePark(unittest.TestCase):
 
     def test_a_row_opens_its_card_on_a_click_and_on_a_key_and_hover_only_lights_it(self):
         card = THREADS[THREADS.index("struct ThreadCardOpens"):THREADS.index("extension View {\n\tfunc threadCard")]
-        self.assertIn("Button(action: { prepare(); m.rowClick(id) }) { Color.clear.contentShape(Rectangle())", card)          # a plain button behind the row: a click reaches it, the controls above it take their own presses first, and they stay in the accessibility tree
+        self.assertIn("Button(action: { prepare(); m.rowClick(id) }) { content.contentShape(Rectangle())", card)          # one plain button: a synthetic or real click reaches it, and the controls inside take their own presses first
         self.assertNotIn(".onTapGesture", card)
         self.assertIn(".onHover { on in hover = on; m.rowHover(id, on) }", card)
         self.assertNotIn("openCard", card[:card.index(".onKeyPress")].replace("m.rowClick", ""))        # hover reaches no opener

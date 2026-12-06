@@ -4215,6 +4215,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_check_work                      # the cases of the Overview's Your work and Threads rows (0.91.1), in a file of their own
 
 app_check_work.attach(globals())
+import app_check_todo                      # the cases of the Todo tab's Threaded view (0.91.2), in a file of their own
+
+app_check_todo.attach(globals())
 
 
 if __name__ == "__main__":

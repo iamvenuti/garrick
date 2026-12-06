@@ -1,0 +1,188 @@
+"""App cases of the Todo tab's Threaded view (0.91.2): one list with heading rows and no box, the room a line takes, and the fold a project keeps.
+
+tools/app_check.py attaches them: `attach(module)` hands this file its helpers and adds the cases to CASES. Each case feeds the app a `todo` document of its own
+(as the helper would send it, invented names only) and reads what the window's accessibility tree says: where each heading and each line is drawn.
+"""
+import time
+
+A = None          # tools/app_check.py, as the run loaded it
+ZONE = "Work"
+PROJECT = "Acme Rollout"
+
+
+class _Names:
+    """The names of tools/app_check.py, read as attributes whichever way the file was loaded."""
+
+    def __init__(self, names):
+        self._names = names
+
+    def __getattr__(self, name):
+        try:
+            return self._names[name]
+        except KeyError:
+            raise AttributeError(name)
+
+
+def attach(names):
+    global A
+    A = _Names(names)
+    names["CASES"].extend((name, case) for name, case in CASES)
+
+
+# ---- the document the app is fed ----------------------------------------------------------------------------------
+
+def line(n, text, thread="", project=PROJECT, section="Next", source="", **kw):
+    """One action as the helper sends it: `source` is the trailing `· [[Name]]` the tab takes off the text and shows on the line's second line."""
+    row = {"file": "Todo.md", "key": "%016x" % n, "section": section, "text": text + (" · [[%s]]" % source if source else ""), "label": thread or None,
+           "project": project, "tname": thread, "unsure": False, "note": None, "when": None, "late": False, "done": False, "waiting": section == "Waiting on",
+           "priority": None, "also": []}
+    row.update(kw)
+    return row
+
+
+def doc(rows, zone=ZONE):
+    return {"today": "2026-12-05", "zones": [{"zone": zone, "file": "Todo.md", "groups": [{"name": "Next", "rows": list(rows)}], "done": [],
+                                               "open": len(rows), "late": sum(1 for r in rows if r["late"]), "undated": sum(1 for r in rows if not r["when"])}]}
+
+
+def two_threads():
+    """A project with two threads and no lines of its own: three lines under each thread, one of them waiting on someone, one named by another source."""
+    return [line(1, "Draft the notice", "Plan", source="Plan"), line(2, "Book the room", "Plan", source="Plan"),
+            line(3, "Ask Birch for the figures", "Plan", section="Waiting on", source="Plan"),
+            line(4, "Send the invitations", "Launch", source="Plan"), line(5, "Order the banners", "Launch", source="Launch"),
+            line(6, "Check the stock", "Launch", late=True, when="2026-12-01", source="Launch")]
+
+
+def open_threaded(d, rows):
+    """The Todo tab, Threaded view, on a document of the case's own."""
+    A.native_ready(d)
+    d.ask("todofold", do="threaded")
+    d.ask("todofeed", doc=doc(rows))
+    d.ask("todoact", do="zone", zone=ZONE)
+    d.ask("todoact", do="tab", tab="todo")
+    d.wait(lambda: d.ask("todo")["paneShown"] and d.ask("todo")["selected"] == "todo", 20, "the Todo tab")
+
+
+def drawn(d):
+    """What the Todo tab's Threaded view has drawn, by name: {ident: {top, left, width, height, text}} in the window, from the view's own geometry (the drive's
+    `todomarks`; the accessibility tree does not show a hosted scroll area's views)."""
+    return {e["ident"]: e for e in d.ask("todomarks").get("marks") or []}
+
+
+def wait_drawn(d, ident_prefix, count, what):
+    d.wait(lambda: len([k for k in drawn(d) if k.startswith(ident_prefix)]) >= count, 15, what)
+    return drawn(d)
+
+
+def clean(d):
+    """The view as a case finds it: flat, the project open and no key kept."""
+    d.ask("todofold", do="clear", zone=ZONE, project=PROJECT)
+    d.ask("todofold", do="flat")
+
+
+# ---- the Threaded view is one list ---------------------------------------------------------------------------------
+
+def case_the_threaded_todo_view_is_one_list_with_headings_and_no_box(d, fx, base):
+    """A project with two threads and no lines of its own: one project heading, two thread headings, each thread indented under the project and its lines under it,
+    flush with the add line (no box padding around them), and no line says its thread's name again."""
+    try:
+        open_threaded(d, two_threads())
+        tree = wait_drawn(d, "todo-line-", 6, "the six lines")
+        projects = [k for k in tree if k.startswith("todo-project-")]
+        threads = [k for k in tree if k.startswith("todo-thread-")]
+        assert projects == ["todo-project-" + PROJECT], "one project heading wanted, drawn: %s" % projects
+        assert sorted(threads) == ["todo-thread-Launch", "todo-thread-Plan"], "two thread headings wanted, drawn: %s" % threads
+        head = tree["todo-project-" + PROJECT]
+        add = tree["todo-add"]
+        assert abs(head["left"] - add["left"]) < 1.5, "the project heading is not flush with the add line: the list is boxed (%s, %s)" % (head["left"], add["left"])
+        for name in ("Plan", "Launch"):
+            th = tree["todo-thread-" + name]
+            assert th["left"] > head["left"] + 8, "thread %s is not indented under its project (%s, %s)" % (name, th["left"], head["left"])
+            assert th["top"] > head["top"], "thread %s is above its project" % name
+        for key in (1, 2, 3):
+            assert tree["todo-line-%016x" % key]["left"] > tree["todo-thread-Plan"]["left"], "line %d is not indented under its thread" % key
+        # the second line says only what the heading does not: no thread name, no leading "·", the section as a chip
+        metas = {k: v["text"] for k, v in tree.items() if k.startswith("todo-meta-")}
+        for key, label in metas.items():
+            assert "·" not in label, "a second line starts with a dot: %r" % label
+        words = " ".join(metas.values())
+        assert metas.get("todo-meta-%016x" % 3, "").split() == ["Waiting", "on"], "the waiting line's second line is not its chip alone: %s" % metas
+        assert "Plan" in metas.get("todo-meta-%016x" % 4, ""), "a line whose source is not its heading does not name it: %s" % metas
+        assert "todo-meta-%016x" % 1 not in metas and "todo-meta-%016x" % 5 not in metas, "a line that has nothing to say has a second line: %s" % metas
+        assert "Launch" not in words, "a line repeats its thread's name: %s" % metas
+    finally:
+        clean(d)
+
+
+# ---- the room a line takes -------------------------------------------------------------------------------------------
+
+def case_a_tall_window_shows_at_least_twelve_one_line_actions_in_the_threaded_todo_view(d, fx, base):
+    """A window 1,400 points high shows at least twelve one-line actions, each about 30 points, in a list at most about 900 points wide and centred."""
+    rows = [line(n, "Action number %d" % n, "Plan" if n % 2 else "Launch", source="Plan" if n % 2 else "Launch") for n in range(1, 21)]
+    try:
+        open_threaded(d, rows)
+        got = d.ask("size", width=1280, height=1400, dark=False)
+        assert got["height"] >= 1390, "the window is %r high, not 1400" % got.get("height")
+        tree = wait_drawn(d, "todo-line-", 12, "twelve lines")
+        tree = drawn(d)
+        view = tree["todo-scroll"]
+        lines = [v for k, v in tree.items() if k.startswith("todo-line-")]
+        shown = [l for l in lines if l["top"] >= view["top"] and l["top"] + l["height"] <= view["top"] + view["height"]]
+        assert len(shown) >= 12, "%d lines fit a list %d high, not twelve" % (len(shown), view["height"])
+        tall = [l["height"] for l in lines if l["height"] > 36]
+        assert not tall, "a one-line action takes more than 36 points: %s" % tall
+        add = tree["todo-add"]
+        assert add["width"] <= 900 + 1, "the list is %d wide, over 900" % add["width"]
+        column = tree["todo-column"]
+        assert column["width"] <= 932 + 1, "the list column is %d wide, over 932" % column["width"]
+        centre = column["left"] + column["width"] / 2
+        assert abs(centre - got["width"] / 2) < 2, "the list is not centred: its middle is %s, the window's %s" % (centre, got["width"] / 2)
+    finally:
+        d.ask("size", width=1280, height=800, dark=False)
+        clean(d)
+
+
+# ---- the fold ----------------------------------------------------------------------------------------------------------
+
+def case_a_projects_fold_in_the_threaded_todo_view_survives_a_relaunch(d, fx, base):
+    """A click on a project's heading folds it, its lines and threads leave the list, and its count stays; after a launch again it is still folded; a click opens it."""
+    rows = two_threads()
+    d2 = None
+    try:
+        open_threaded(d, rows)
+        wait_drawn(d, "todo-line-", 6, "the lines")
+        assert d.ask("todo")["folds"] == [], d.ask("todo")["folds"]
+        d.ask("todofold", do="toggle", zone=ZONE, project=PROJECT)
+        d.wait(lambda: not [k for k in drawn(d) if k.startswith("todo-line-") or k.startswith("todo-thread-")], 10, "the project's lines and threads to leave")
+        assert "todo-project-" + PROJECT in drawn(d), "the folded project has no heading"
+        assert d.ask("todo")["folds"] == ["%s-%s" % (ZONE, PROJECT)], d.ask("todo")["folds"]
+        assert drawn(d)["todo-project-" + PROJECT]["text"] == "%s 6 1 late" % PROJECT, "a folded project lost its counts: %s" % drawn(d)["todo-project-" + PROJECT]
+        assert d.js("localStorage.getItem('garrick-todo-fold-%s-%s')" % (ZONE, PROJECT)) is None, "the page's storage was written"
+        d.close()
+        d2 = A.Drive(d.app, fx, fx.base / "app-todo-fold-restart.log")
+        A.native_ready(d2)
+        d2.ask("todofeed", doc=doc(rows))
+        d2.ask("todoact", do="zone", zone=ZONE)
+        d2.ask("todoact", do="tab", tab="todo")
+        d2.wait(lambda: d2.ask("todo")["paneShown"], 20, "the Todo tab after the launch")
+        time.sleep(0.5)
+        assert d2.ask("todo")["folds"] == ["%s-%s" % (ZONE, PROJECT)], "the fold was not kept across a launch: %s" % d2.ask("todo")["folds"]
+        d2.wait(lambda: "todo-project-" + PROJECT in drawn(d2), 15, "the project's heading")
+        assert not [k for k in drawn(d2) if k.startswith("todo-line-")], "the project is open after a launch"
+        d2.ask("todofold", do="toggle", zone=ZONE, project=PROJECT)
+        d2.wait(lambda: len([k for k in drawn(d2) if k.startswith("todo-line-")]) == 6, 15, "the lines to come back")
+        assert d2.ask("todo")["folds"] == []
+    finally:
+        for drive in (d2, d):
+            if drive:
+                try:
+                    clean(drive)
+                except Exception:
+                    pass
+        if d2:
+            d2.close()
+
+
+CASES = [("the threaded todo view is one list with headings and no box", case_the_threaded_todo_view_is_one_list_with_headings_and_no_box),
+         ("a tall window shows at least twelve one-line actions in the threaded todo view", case_a_tall_window_shows_at_least_twelve_one_line_actions_in_the_threaded_todo_view),
+         ("a project's fold in the threaded todo view survives a relaunch", case_a_projects_fold_in_the_threaded_todo_view_survives_a_relaunch)]

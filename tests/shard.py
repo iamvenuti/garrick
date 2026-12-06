@@ -258,6 +258,10 @@ for _key in ("extras/status/status.py", "tools/first_paint.py", "tests/test_todo
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDrive.swift", "extras/status/app/AppBridge.swift", "extras/status/status.py",
              "extras/status/page_action.py", "tests/test_todo_identity.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_identity"]
+# todo-0912 (D1, #805): the Todo tab's Threaded view as one list.
+for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDriveTodo.swift", "extras/status/app/AppDrive.swift", "tools/app_check_todo.py", "tools/app_check.py",
+             "tests/test_todo_threaded.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_threaded"]
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
 # dialogs-0900 (D1): the dialogs the app draws, and the production-identity hold for their requests.

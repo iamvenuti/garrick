@@ -464,7 +464,7 @@ final class ThreadsModel: ObservableObject {
 	}
 
 	// A project's own row has the button when it is one job with threads of its own (0.91.2, T3); a project set to separate jobs has none.
-	func showsButton(_ u: ThreadUnit) -> Bool { false }
+	func showsButton(_ u: ThreadUnit) -> Bool { !u.own && u.hub != nil && dialogLayoutChip(offered(u.zone, u.project)) == "One job" }
 
 	// MARK: acting
 
@@ -786,7 +786,11 @@ struct ThreadUnitView: View {
 					Text(m.threadsSaid(unit, held: held)).font(.caption).foregroundColor(.secondary)
 				}.reportFrame("threads-name-" + unit.project)
 				Spacer()
-				RowOpenButton(info: info, name: unit.project, ident: unit.project, main: nil, appeared: { m.loadOffers(unit.zone, unit.project) })
+				// A project set to one job keeps its resume point in the hub: it has the button and the days since its newest change, and the button opens the hub.
+				// A project set to separate jobs has no resume point of its own, so it has the menu alone.
+				let button = m.showsButton(unit)
+				if button { Text(unit.newest.map { "\($0)d" } ?? "\u{2014}").font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing) }
+				RowOpenButton(info: info, name: unit.project, ident: unit.project, main: button ? { m.resume(unit) } : nil, appeared: { m.loadOffers(unit.zone, unit.project) })
 			}.padding(.top, 4)
 			.threadCard(m, id: m.cardId(unit, held: held), prepare: { m.loadOffers(unit.zone, unit.project) }) { m.card(unit, held: held) }
 			if open { ForEach(unit.rows) { r in ThreadLineView(m: m, row: r, under: unit.project, indent: true) } }

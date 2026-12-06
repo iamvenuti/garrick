@@ -570,6 +570,55 @@ def case_the_graph_cards_details_panel_leaves_at_least_half_the_graph_visible(d,
             A.set_graph_place(d, fx, None)
 
 
+# ---- T3: a project set to one job has the button ----------------------------------------------------------------------------
+
+def _body_case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d, fx, base):
+    """A project set to one job, with threads, has the button and its day count on its row, and a press opens the hub's resume point; a project set to
+    separate jobs has the chevron menu and no button."""
+    d.ask("back")
+    feed(d, units=one_job_units())
+    d.ask("focus")
+    set_offers(d)
+    frames(d, present=["threads-menu-Birch Fence", "threads-resume-Acme Rollout", "threads-resume-Solo Job"], what="the one-job project's button")
+    tree = ax(d)
+    assert "threads-resume-Birch Fence" not in tree, "a project set to separate jobs has a button: %s" % sorted(k for k in tree if "Birch" in k)
+    assert "threads-menu-Birch Fence" in tree, "a project set to separate jobs has no menu"
+    labels = d.ask("rowact", do="buttons", zone="Work")["buttons"]
+    assert labels["Acme Rollout"] and labels["Acme Rollout"] == labels["Acme Rollout/Plan"], labels
+    assert labels["Birch Fence"] == "", labels
+    # the days since its newest change stand on the one-job row, as on a thread's
+    elements = d.ask("viewtree").get("elements") or []
+    button = [e for e in elements if e.get("ident") == "threads-resume-Acme Rollout"][0]
+    days = [e for e in elements if e.get("label") == "3d" and abs(e["top"] - button["top"]) < 12]
+    assert days, "no day count on the one-job project's row: %s" % [(e.get("label"), e.get("top")) for e in elements if e.get("label", "").endswith("d")]
+    # a press opens the hub, not a thread's note
+    sent = d.ask("worklist")["threadsOpened"]
+    click(d, "threads-resume-Acme Rollout")
+    d.wait(lambda: d.ask("worklist")["threadsOpened"] == sent + 1, 5, "the button to take the click")
+    opened = d.ask("worklist")["threadsOpenedLast"]
+    assert opened["note"].endswith("/Zones/Work/Acme Rollout/Acme Rollout.md") and opened["name"] == "Acme Rollout", opened
+    # the page's switch decides: with the project changed to separate jobs the button goes, and back
+    d.ask("rowact", do="offers", zone="Work", project="Acme Rollout", value=["join"])
+    frames(d, absent=["threads-resume-Acme Rollout"], what="the button to go when the project is separate jobs")
+    d.ask("rowact", do="offers", zone="Work", project="Acme Rollout", value=["split"])
+    frames(d, present=["threads-resume-Acme Rollout"], what="the button to come back")
+
+
+def case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d, fx, base):
+    try:
+        ready(d)
+        clean_folds(d)
+        _body_case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d, fx, base)
+    finally:
+        try:
+            clean_folds(d)
+        except Exception:
+            pass
+
+
+case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none.seed = "overview"
+
+
 def _body_case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base):
     """The first click on a row's todo chip acts while the row's card is open: the card does not take it. A real mouse-down and mouse-up go through the
     window's event queue, as the mouse sends them, because a transient popover closes on the first press outside it and the app never sees that press."""
@@ -618,5 +667,6 @@ CASES = [("a project's threads fold under its row and the fold is kept", case_a_
          ("on the page a click opens a row's card and resting the pointer opens none", case_on_the_page_a_click_opens_a_rows_card_and_resting_the_pointer_opens_none),
          ("one click on a row's chip acts while its card is open", case_one_click_on_a_rows_chip_acts_while_its_card_is_open),
          ("the graph card's details panel leaves at least half the graph visible", case_the_graph_cards_details_panel_leaves_at_least_half_the_graph_visible),
+         ("a one-job project has the button and a separate-jobs project has none", case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none),
          ("the row's button is named after the default way and has one menu", case_the_rows_button_is_named_after_the_default_way_and_has_one_menu),
          ("the menu leads with the ways and Resume shows the apps' icons", case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons)]

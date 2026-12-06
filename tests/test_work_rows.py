@@ -137,6 +137,11 @@ class OneButtonAndOneMenu(unittest.TestCase):
             self.assertNotIn('Button("Checks")', text, name)
         self.assertNotIn("threads-more-", THREADS)
 
+    def test_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(self):
+        self.assertIn('func showsButton(_ u: ThreadUnit) -> Bool { !u.own && u.hub != nil && dialogLayoutChip(offered(u.zone, u.project)) == "One job" }', THREADS)
+        self.assertIn("main: button ? { m.resume(unit) } : nil", THREADS)          # the hub's resume point
+        self.assertIn("let button = m.showsButton(unit)", THREADS)
+
     def test_delete_stays_behind_its_own_dialog(self):
         self.assertRegex(DIALOGS, r'DialogItem\(id: "delete", label: "Delete\\u\{2026\}", dividerBefore: true\) \{ dialogCenter\.open\(\.delete')
 

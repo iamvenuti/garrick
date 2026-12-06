@@ -528,7 +528,7 @@ def panel_in_frame(d, width, height):
     """The card's own page in a frame of `width` x `height`, a node's panel filled with many links: where the panel sits against the graph (`gwrap`)."""
     A.card_js(d, "(function(){var old=document.getElementById('t5');if(old)old.remove();var f=document.createElement('iframe');f.id='t5';"
                "f.style.cssText='position:fixed;left:0;top:0;border:0;z-index:99;width:%dpx;height:%dpx';"
-               "f.srcdoc=document.documentElement.outerHTML.replace(/<script[\\s\\S]*?<\\/script>/g,'');document.body.appendChild(f);return 0})()" % (width, height))
+               "document.body.appendChild(f);var c=f.contentDocument;c.open();c.write(document.documentElement.outerHTML.replace(/<script[\\s\\S]*?<\\/script>/g,''));c.close();return 0})()" % (width, height))
     d.wait(lambda: A.card_js(d, "(function(){var f=document.getElementById('t5');return !!f.contentDocument&&f.contentDocument.readyState==='complete'&&!!f.contentDocument.getElementById('gpop')})()") is True,
            20, "the frame's page")
     return json.loads(A.card_js(d, "(function(){var f=document.getElementById('t5'),d=f.contentDocument;" + PANEL_FILL +

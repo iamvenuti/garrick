@@ -345,7 +345,50 @@ def case_park_is_the_first_item_of_more_and_resume_shows_the_apps_icons(d, fx, b
 
 case_park_is_the_first_item_of_more_and_resume_shows_the_apps_icons.seed = "overview"
 
+def _body_case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base):
+    """The first click on a row's todo chip acts while the row's card is open: the card does not take it. A real mouse-down and mouse-up go through the
+    window's event queue, as the mouse sends them, because a transient popover closes on the first press outside it and the app never sees that press."""
+    d.ask("back")
+    rows = chip_rows()
+    feed(d, rows=rows, units=card_units())
+    frames(d, present=["todo-chip-pw-plan"])
+    d.ask("focus")
+    key = d.ask("state")["key"]
+    d.ask("rowact", do="hover", work="pw-plan")
+    d.wait(lambda: d.ask("worklist")["cardOpen"] is not None, 5, "the Your work row's card")
+    try:
+        d.wait(lambda: d.ask("rowact", do="taps")["windows"], 5, "the card to be drawn on the screen")
+    except AssertionError:
+        raise AssertionError("no card on the screen: %s" % d.ask("rowact", do="taps")["all"])
+    assert d.ask("state")["key"] == key, "the card took the key window from the window it opened over"
+    before = d.ask("rowact", do="taps")["taps"]
+    d.ask("rowact", do="click", ident="todo-chip-pw-plan")
+    try:
+        d.wait(lambda: d.ask("rowact", do="taps")["taps"] > before, 5, "the chip to take the click")
+    except AssertionError:
+        raise AssertionError("the first click on the chip did not reach it while the card was open (taps %s, windows %s)" % (before, d.ask("rowact", do="taps")["windows"]))
+    assert d.ask("rowact", do="taps")["taps"] == before + 1, "one click, not more, reached the chip"
+    d.ask("rowact", do="unhover", work="pw-plan")
+    d.wait(lambda: d.ask("worklist")["cardOpen"] is None, 5, "the card to close")
+
+
+def case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base):
+    try:
+        ready(d)
+        clean_folds(d)
+        _body_case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base)
+    finally:
+        try:
+            d.ask("rowact", do="unhover", work="pw-plan")
+            clean_folds(d)
+        except Exception:
+            pass
+
+
+case_one_click_on_a_rows_chip_acts_while_its_card_is_open.seed = "overview"
+
 CASES = [("a project's threads fold under its row and the fold is kept", case_a_projects_threads_fold_under_its_row_and_the_fold_is_kept),
          ("the todo chip is a button that lists its lines and ticks them", case_the_todo_chip_is_a_button_that_lists_its_lines_and_ticks_them),
          ("hovering a row opens its card with the page's content", case_hovering_a_row_opens_its_card_with_the_pages_content),
+         ("one click on a row's chip acts while its card is open", case_one_click_on_a_rows_chip_acts_while_its_card_is_open),
          ("Park is the first item of More and Resume shows the apps' icons", case_park_is_the_first_item_of_more_and_resume_shows_the_apps_icons)]

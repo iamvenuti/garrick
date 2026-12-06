@@ -127,6 +127,7 @@ final class WorkModel: ObservableObject {
 	@Published var rows: [WorkRow] = []
 	@Published var today = ""
 	@Published var all = defaults.string(forKey: "work.all") == "1"
+	var chipTaps = 0                                    // how often a chip's button took a click (--drive)
 	var opened: [[String: String]] = []                 // what a Resume asked to open (--drive records, and opens nothing)
 	var open: (([String: Any]) -> Void)?
 	var ways: (([String: Any]) -> [OpenWay])?
@@ -218,7 +219,7 @@ struct TodoChip: View {
 		if actions.isEmpty {
 			face.help(help).reportFrame("todo-label-" + scope)
 		} else {
-			Button(action: { shown.toggle() }) { face.contentShape(Capsule()) }
+			Button(action: { m.chipTaps += 1; shown.toggle() }) { face.contentShape(Capsule()) }
 				.buttonStyle(.plain).help(help)
 				.accessibilityLabel("todo \(n)" + (late > 0 ? ", \(late) late" : ""))
 				.accessibilityIdentifier("todo-chip-" + scope).reportFrame("todo-chip-" + scope)

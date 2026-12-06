@@ -544,8 +544,9 @@ struct ThreadCardView: View {
 	}
 }
 
-// A row opens its card on hover (150 ms), and from the keyboard on Space or Return; Escape closes it and it stays shut until the pointer has left. A mouse
-// press in the row closes it first, so the press reaches the control under it. It never opens while a field has the keys.
+// A row opens its card on hover (150 ms), and from the keyboard on Space or Return; Escape closes it and it stays shut until the pointer has left. It never
+// opens while a field has the keys. The card is a popover that the app shows and closes itself (`.applicationDefined`), never SwiftUI's `.popover`, which is
+// transient: AppKit closes a transient popover on the first press outside it, and a press in the row's own Resume, chip or More must act on that press.
 struct ThreadCardOpens: ViewModifier {
 	@ObservedObject var m: ThreadsModel
 	var id: String
@@ -554,10 +555,7 @@ struct ThreadCardOpens: ViewModifier {
 	func body(content: Content) -> some View {
 		let base = content
 			.onHover { on in if on { prepare() }; m.rowHover(id, on) }
-			.simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in if m.cardOpen != nil { m.closeCard() } })
-			.popover(isPresented: Binding(get: { m.cardOpen == id }, set: { if !$0 { m.closed(id) } }), arrowEdge: .bottom) {
-				ThreadCardView(m: m, info: info())
-			}
+			.background(ThreadCardAnchor(open: m.cardOpen == id, close: { m.closed(id) }, card: { ThreadCardView(m: m, info: info()) }))
 		if #available(macOS 14, *) {
 			base.focusable(interactions: .activate)
 				.onKeyPress(keys: [.space, .return]) { _ in prepare(); m.focused(id); return .handled }
@@ -565,6 +563,56 @@ struct ThreadCardOpens: ViewModifier {
 		} else {
 			base
 		}
+	}
+}
+
+// The card's popover, anchored on the row's own box. It never takes the keys (the Find box keeps them) and it takes no press that is not on it.
+struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
+	var open: Bool
+	var close: () -> Void
+	var card: () -> Card
+
+	final class Anchor: NSView {
+		var popover: NSPopover?
+		var host: NSHostingController<Card>?
+		override var isFlipped: Bool { false }
+		override func hitTest(_ point: NSPoint) -> NSView? { nil }          // a box to anchor on, never a target
+	}
+
+	final class Coordinator: NSObject, NSPopoverDelegate {
+		var close: () -> Void = {}
+		func popoverDidClose(_ notification: Notification) { close() }
+	}
+
+	func makeCoordinator() -> Coordinator { Coordinator() }
+	func makeNSView(context: Context) -> Anchor { Anchor() }
+
+	func updateNSView(_ view: Anchor, context: Context) {
+		context.coordinator.close = close
+		if open {
+			if let host = view.host { host.rootView = card() }
+			if view.popover?.isShown == true { return }
+			let host = NSHostingController(rootView: card())
+			if #available(macOS 13, *) { host.sizingOptions = [.preferredContentSize] }
+			let popover = NSPopover()
+			popover.behavior = .applicationDefined
+			popover.contentViewController = host
+			popover.delegate = context.coordinator
+			view.host = host
+			view.popover = popover
+			if view.window != nil { popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY) }
+		} else if let popover = view.popover {
+			view.popover = nil
+			view.host = nil
+			popover.delegate = nil
+			popover.close()
+		}
+	}
+
+	static func dismantleNSView(_ view: Anchor, coordinator: Coordinator) {
+		view.popover?.delegate = nil
+		view.popover?.close()
+		view.popover = nil
 	}
 }
 

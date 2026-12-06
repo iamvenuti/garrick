@@ -39,6 +39,23 @@ extension StatusApp {
 			}
 			driveSay(["id": id, "ok": true, "row": rowId])
 			return true
+		case "click":
+			// A real click, as AppKit has it from the mouse: a mouse-down and a mouse-up in the window's queue at the middle of a view the Overview reports (`ident`).
+			// The app's own event loop takes them, so a transient popover that watches for a press outside it sees this one.
+			guard let r = n.overview.frames[command["ident"] as? String ?? ""], let content = window.contentView, let pane = n.pane else { driveSay(["id": id, "error": "no such view"]); return true }
+			let origin = content.convert(pane.bounds, from: pane)
+			let y = content.isFlipped ? origin.minY + r.midY : origin.maxY - r.midY
+			let at = content.convert(NSPoint(x: origin.minX + r.midX, y: y), to: nil)
+			let before = n.work.chipTaps
+			for (type, number) in [(NSEvent.EventType.leftMouseDown, 1), (.leftMouseUp, 2)] {
+				if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+				                              context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) { NSApp.postEvent(e, atStart: false) }
+			}
+			driveSay(["id": id, "ok": true, "taps": before]); return true
+		case "taps":
+			// How often a chip's button took a click, and what windows the app has besides its own (a card or a list that is drawn as a window of its own).
+			driveSay(["id": id, "taps": n.work.chipTaps, "windows": NSApp.windows.filter { $0.isVisible && $0 !== window }.map { "\(type(of: $0))" },
+			          "all": NSApp.windows.map { "\(type(of: $0)) visible=\($0.isVisible) \($0.frame)" }]); return true
 		case "more", "ways":
 			// What a row's More menu holds (`more`), or its Resume menu (`ways`): its words, whether each is the default, and the app whose icon it draws.
 			let thread = command["thread"] as? String ?? ""

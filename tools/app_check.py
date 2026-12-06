@@ -1233,7 +1233,7 @@ var t=function(x){return x?x.textContent.replace(/\s+/g,' ').trim():''};var out=
 [].forEach.call(c.querySelectorAll('#wneeds .wgroup'),function(g){var rows=[].filter.call(g.querySelectorAll('.wneed'),function(r){return !r.hidden});if(!rows.length)return;
 var h=g.querySelector('.wgh');out.push('  group: '+(h&&h.firstChild?h.firstChild.textContent.trim():'')+' | '+rows.length);
 var PART='.wlate .trow,.wfu,.wnote';
-var labels=function(r,p){return [].filter.call(r.querySelectorAll('.act,.alt'),function(e){if(e.closest('.webonly')||e.closest('[hidden]'))return false;var o=e.closest(PART);return p?o===p:!o}).map(t).join(', ')};
+var labels=function(r,p){return [].filter.call(r.querySelectorAll('.act,.alt'),function(e){var hh=e.closest('[hidden]');if(e.closest('.webonly')||(hh&&hh!==c&&c.contains(hh)))return false;var o=e.closest(PART);return p?o===p:!o}).map(t).join(', ')};
 var bare=function(x){var k=x.cloneNode(true);[].forEach.call(k.querySelectorAll('.act,.alt,button'),function(y){y.remove()});return t(k)};
 rows.forEach(function(r){out.push('    need: '+t(r.querySelector('.wname'))+' | '+t(r.querySelector('.wwhat'))+' | '+t(r.querySelector('.wfor'))+' | '+labels(r,null));
 [].forEach.call(r.querySelectorAll(PART),function(p){out.push('      '+(p.classList.contains('wfu')?'followup':p.classList.contains('wnote')?'note':'line')+': '+bare(p)+' | '+labels(r,p))})})});
@@ -3431,6 +3431,74 @@ def case_the_layout_the_page_kept_is_read_once(d, fx, base):
         d.js("localStorage.removeItem('garrick-status-layout');0")
 
 
+def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it(d, fx, base):
+    """A layout the page kept before 0.91.0 can put Waiting on you now on the Status tab, or hide it in the page. The page's own card then sits under a hidden
+    tab, and the app, which keeps the page on the Overview, reads it there: its buttons are still the card's, so the app's card still has each of them
+    (the extract once dropped a button under any hidden ancestor, the card's own tab among them, and the press refused the click)."""
+    overview_ready(d)
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+
+    def page_labels():
+        page = json.loads(d.js(PAGE_NEEDS_LINES))
+        return sorted(page_card_button_labels([l for l in page if l.startswith("    need: ") or l.startswith("      ")]))
+    default = page_labels()
+    assert default, "the page's card has no button with the default layout"
+
+    def chosen(label):
+        lead = next((l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("waiting: ")), "waiting: ")[len("waiting: "):]
+        return sorted(lb for role, lb in card_buttons_in_the_tree(d) if role == "AXButton" and lb not in ("Fold " + lead, "Open " + lead, "Hide " + lead))
+    try:
+        # The app reads the page's layout once, and takes a hidden card as hidden in its own Overview too; so the hidden layout is set after the app has its own,
+        # and only the page's copy of it is read again (a person who hid the card in the page before the app, and showed it in the app).
+        for name, layout, imp in (("the card on the Status tab", {"v": 2, "c": {"status-left": ["waiting-now"]}, "h": []}, True),
+                                  ("the card hidden in the page", {"v": 2, "c": {}, "h": ["waiting-now"]}, False)):
+            if imp:
+                d.ask("overviewact", do="forget")
+            d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(json.dumps(layout)))
+            before = d.loads()
+            d.js("location.reload();0")
+            d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+            d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+            if imp:
+                d.ask("overviewact", do="import")
+            d.ask("todoact", do="tab", tab="overview")
+            d.wait(lambda: d.ask("overview")["shown"] and d.ask("worklist").get("needsDrawn") and "waiting-now" in d.ask("overview")["visible"], 60, "the app's Overview with the card (%s)" % name)
+            assert page_labels() == default, "%s: the page's card has %s, not %s" % (name, page_labels(), default)
+            try:
+                d.wait(lambda: chosen(name) == default, 30, "the card's buttons (%s)" % name)
+            except AssertionError:
+                raise AssertionError("%s: the card's buttons in the accessibility tree are %s, the page's are %s" % (name, chosen(name), default))
+    finally:
+        d.ask("overviewact", do="forget")
+        d.js("localStorage.removeItem('garrick-status-layout');0")
+
+
+case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it.seed = "overview"
+
+
+def case_a_click_on_a_waiting_row_acts_only_when_its_first_button_is_a_link(d, fx, base):
+    """A click on the row itself runs the row's first button only when that button is a link on the page (it goes somewhere). A first button that is a
+    button may write (answer, commit, process an inbox), so a click on its row does nothing; the buttons themselves work as before."""
+    overview_ready(d)
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+    rows = json.loads(d.js("JSON.stringify([].filter.call(document.querySelectorAll('#waiting-now #wneeds .wneed'),function(r){return !r.hidden}).map(function(r){"
+                           "var b=r.querySelector('.act,.alt');return [r.querySelector('.wname').textContent.replace(/\\s+/g,' ').trim(),b?b.tagName:'']}))"))
+    plain = [n for n, tag in rows if tag and tag != "A"]
+    links = [n for n, tag in rows if tag == "A"]
+    assert plain, "the fixture's card has no row whose first button is a button: %s" % rows
+    sent = lambda: d.ask("worklist")["needsSent"]        # noqa: E731
+    before = list(sent())
+    d.ask("needsact", row=plain[0], rowclick=True)
+    time.sleep(1.5)
+    assert sent() == before, "a click on the row %r, whose first button is a button, pressed %s" % (plain[0], sent()[len(before):])
+    if links:
+        d.ask("needsact", row=links[0], rowclick=True)
+        d.wait(lambda: len(sent()) == len(before) + 1, 10, "a click on a row whose first button is a link to press it")
+
+
+case_a_click_on_a_waiting_row_acts_only_when_its_first_button_is_a_link.seed = "overview"
+
+
 def case_a_layout_made_by_the_last_release_survives_the_update(d, fx, base):
     """A layout made in v0.90.1's own app and page (a card hidden, another moved to the Status tab) is read by this app after the update."""
     rev = "v0.90.1"
@@ -3530,6 +3598,207 @@ def case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview(d, fx,
         d.js("localStorage.removeItem('garrick-thought');0")
 
 
+# 0.91.1 (#790, #791, #797): the Overview's two columns on a laptop, one Explore title in the graph card, and the card's own scrolling.
+LAPTOP = (1512, 982)             # a 14-inch laptop's default, in points
+
+
+def card_boxes(d, *ids):
+    c = native_cards(d)
+    missing = [i for i in ids if i not in c]
+    assert not missing, "the cards %s are not drawn (%s)" % (missing, sorted(c))
+    return [c[i]["box"] for i in ids]
+
+
+def case_a_left_and_a_right_card_sit_side_by_side_on_a_laptop_and_stack_when_narrow(d, fx, base):
+    """#790: Left column and Right column show two columns from the width where each is at least 560 points, not from 2 x 1200. At 1512 x 982 two cards share a vertical band;
+    below the width they stack, and the app says so (the Move to menu names the narrow window)."""
+    set_graph_place(d, fx, "on")
+    try:
+        overview_ready(d)
+        d.wait(lambda: "graph" in d.ask("overview")["visible"], 60, "the graph card")
+        d.ask("overviewact", do="move", card="threads", to="left")
+        d.ask("overviewact", do="move", card="graph", to="right")
+        d.ask("size", width=LAPTOP[0], height=LAPTOP[1], dark=False)
+        time.sleep(SETTLE + 1)
+        t, g = card_boxes(d, "threads", "graph")                         # (top, bottom, left, right)
+        assert d.ask("overview")["narrow"] is False, "the app calls a laptop window narrow"
+        assert t[0] < g[1] and g[0] < t[1], "at %dx%d Threads (left) and the graph (right) do not share a vertical band: %s, %s" % (LAPTOP[0], LAPTOP[1], t, g)
+        assert t[3] <= g[2] + 1, "the two columns overlap across: %s, %s" % (t, g)
+        assert t[3] - t[2] >= 560 - 1 and g[3] - g[2] >= 560 - 1, "a column is under 560 points: %s, %s" % (t, g)
+        d.ask("size", width=1100, height=LAPTOP[1], dark=False)
+        time.sleep(SETTLE + 1)
+        t, g = card_boxes(d, "threads", "graph")
+        assert d.ask("overview")["narrow"] is True, "the app does not say the window is too narrow for columns"
+        assert t[1] <= g[0] + 1 or g[1] <= t[0] + 1, "in a narrow window the two cards do not stack: %s, %s" % (t, g)
+    finally:
+        d.ask("size", width=1200, height=800, dark=False)
+        d.ask("overviewact", do="reset")
+        set_graph_place(d, fx, None)
+
+
+PAGE_TITLES = ("(function(){var n=0;[].forEach.call(document.querySelectorAll('h1,h2,h3,h4,summary'),function(e){"
+               "if(e.getClientRects().length&&/^\\s*Explore\\s*$/.test(e.textContent))n++});return n})()")
+
+
+def case_the_graph_card_shows_one_explore_title_and_the_graph_fills_it(d, fx, base):
+    """#791: inside the Overview's graph card the page draws the graph and its controls, no title, margin or frame; the app's card has the one title."""
+    set_graph_place(d, fx, "on")
+    try:
+        overview_ready(d)
+        d.wait(lambda: "graph" in d.ask("overview")["visible"], 60, "the graph card")
+        d.wait(lambda: d.ask("cardjs", code="document.readyState").get("result") == "complete", 30, "the card's page")
+        assert card_js(d, "document.documentElement.classList.contains('excard')") is True, "the page is not told it is in a card"
+        assert card_js(d, PAGE_TITLES) == 0, "the card's page draws its own Explore title"
+        assert card_js(d, "getComputedStyle(document.querySelector('.exview')).paddingTop") == "0px", "the page keeps a margin in the card"
+        assert card_js(d, "getComputedStyle(document.querySelector('.exview>details.card')).borderTopWidth") == "0px", "the page keeps a frame in the card"
+        h = card_js(d, "document.querySelector('.gwrap').getBoundingClientRect().height")
+        total = card_js(d, "window.innerHeight")
+        assert h >= total - 90, "the graph is %s points of the card's %s: it does not fill it (%s)" % (h, total, card_js(d, "JSON.stringify([].map.call(document.querySelectorAll('.exview,.exview>details,.exview>details>.body,.gwrap,.glegend,.gsum'),function(e){var r=e.getBoundingClientRect();return [e.className||e.tagName,Math.round(r.top),Math.round(r.height),getComputedStyle(e).display]}))"))
+        # the card's own title is the Overview's: the card's box holds one
+        assert "graph" in native_cards(d)
+    finally:
+        set_graph_place(d, fx, None)
+
+
+SCROLL_PANEL = ("(function(){var p=document.getElementById('gpop');p.hidden=false;p.innerHTML='<h4>Many links</h4><div class=\"glinks\">'+"
+                "Array.apply(null,Array(90)).map(function(_,i){return '<button type=\"button\"><i></i><span>note '+i+'</span></button>'}).join('')+'</div>';"
+                "p.scrollTop=0;var r=p.getBoundingClientRect();return JSON.stringify({x:r.left+r.width/2,y:r.top+Math.min(r.height,200)/2,h:p.scrollHeight>p.clientHeight})})()")
+
+
+def hover_card(d, x, y, selector=None):
+    """The pointer moved over a point of the card's page: a mouse move on the element there, as the page hears it."""
+    card_js(d, "(function(){var e=document.elementFromPoint(%s,%s);e.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:%s,clientY:%s}));return 0})()" % (x, y, x, y))
+
+
+def case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_overview(d, fx, base):
+    """#797: over a part of the card's page that scrolls, the wheel moves that part; over the graph it moves the Overview; at the part's end it goes on to the Overview."""
+    set_graph_place(d, fx, "on")
+    try:
+        overview_ready(d)
+        d.wait(lambda: "graph" in d.ask("overview")["visible"], 60, "the graph card")
+        d.ask("overviewact", do="move", card="graph", to="top", before="waiting-now")
+        d.ask("size", width=1200, height=700, dark=False)
+        d.wait(lambda: d.ask("cardjs", code="document.readyState").get("result") == "complete", 30, "the card's page")
+        time.sleep(SETTLE + 1)
+        panel = json.loads(card_js(d, SCROLL_PANEL))
+        assert panel["h"], "the panel the case fills does not scroll (%s)" % card_js(d, "(function(){var p=document.getElementById('gpop'),c=getComputedStyle(p);return JSON.stringify([p.hidden,c.display,c.overflowY,c.maxHeight,p.scrollHeight,p.clientHeight,p.getBoundingClientRect().height,p.children.length])})()")
+        gbox = json.loads(card_js(d, "(function(){var r=document.getElementById('gcv').getBoundingClientRect();return JSON.stringify({x:r.left+60,y:r.top+r.height/2})})()"))
+        # over the graph: the Overview moves, the panel does not
+        hover_card(d, gbox["x"], gbox["y"])
+        d.wait(lambda: d.ask("cardwheel", dy=0)["over"] is False, 10, "the app to hear that the pointer is over the graph")
+        before = card_js(d, "document.getElementById('gpop').scrollTop")
+        r = d.ask("cardwheel", dy=-240, x=gbox["x"], y=gbox["y"])
+        assert r["made"] and r["range"] > 50, "the Overview has nothing to scroll, so the case would prove nothing: %s" % r
+        assert r["sent"] and r["sent"][-1] is False, "a scroll over the graph went to the page: %s" % r
+        assert r["after"] > r["before"], "a scroll over the graph did not move the Overview: %s" % r
+        assert card_js(d, "document.getElementById('gpop').scrollTop") == before, "a scroll over the graph moved the panel"
+        # over the panel: the scroll goes to the page, not to the Overview. (A wheel event made by the case has no window, so WebKit itself does not scroll the
+        # panel for it: the panel's own scroll is the page's, and the case holds where the app sends the event and what the page reports.)
+        d.ask("cardwheel", dy=500, x=gbox["x"], y=gbox["y"])                      # the Overview back to the top
+        card_js(d, "document.getElementById('gpop').scrollTop=0")
+        hover_card(d, panel["x"], panel["y"])
+        d.wait(lambda: d.ask("cardwheel", dy=0)["over"] is True and d.ask("cardwheel", dy=0)["atTop"] is True, 10, "the app to hear that the pointer is over the panel, at its top")
+        r = d.ask("cardwheel", dy=-240, x=panel["x"], y=panel["y"])
+        assert r["sent"][-1] is True, "a scroll over the panel did not go to the page: %s" % r
+        assert r["after"] == r["before"], "a scroll over the panel moved the Overview: %s" % r
+        r = d.ask("cardwheel", dy=240, x=panel["x"], y=panel["y"])              # up, at the panel's top: nothing left to scroll there
+        assert r["sent"][-1] is False, "a scroll up at the panel's top did not go on to the Overview: %s" % r
+        # the panel moves under the page's own scroll (what a wheel does to it), and the page tells the app it is at its end
+        card_js(d, "(function(){var p=document.getElementById('gpop');p.scrollTop=p.scrollHeight;return 0})()")
+        d.wait(lambda: d.ask("cardwheel", dy=0)["atBottom"] is True, 10, "the app to hear that the panel is at its end")
+        assert d.ask("cardwheel", dy=0)["atTop"] is False
+        r = d.ask("cardwheel", dy=240, x=panel["x"], y=panel["y"])              # up from the end: the panel's
+        assert r["sent"][-1] is True, "a scroll up from the panel's end did not go to the page: %s" % r
+        r = d.ask("cardwheel", dy=-240, x=panel["x"], y=panel["y"])             # down at the end: the Overview's
+        assert r["sent"][-1] is False, "at the panel's end the scroll did not go on to the Overview: %s" % r
+        assert r["after"] > r["before"], "at the panel's end the Overview did not move: %s" % r
+        # a gesture is decided when it begins and kept to the end of its momentum: one that begins on the graph and moves onto the panel stays the Overview's, and the reverse
+        card_js(d, "document.getElementById('gpop').scrollTop=0")
+        def gesture(start, end):
+            hover_card(d, start["x"], start["y"])
+            d.wait(lambda: d.ask("cardwheel", dy=0)["over"] is (start is panel), 10, "the pointer to be where the gesture begins")
+            n = len(d.ask("cardwheel", dy=0)["sent"])
+            d.ask("cardwheel", dy=-60, x=start["x"], y=start["y"], phase=1)
+            hover_card(d, end["x"], end["y"])
+            d.wait(lambda: d.ask("cardwheel", dy=0)["over"] is (end is panel), 10, "the pointer to cross onto the other part")
+            for dy, phase, momentum in ((-60, 2, 0), (-30, 4, 0), (-20, 0, 1), (-10, 0, 2), (-1, 0, 3)):
+                kw = {"phase": phase} if phase else {"momentum": momentum}
+                r = d.ask("cardwheel", dy=dy, x=end["x"], y=end["y"], **kw)
+            return r["sent"][n:]
+        went = gesture(gbox, panel)
+        assert len(went) >= 5 and went == [False] * len(went), "a gesture that began on the graph switched to the panel half way: %s" % went
+        went = gesture(panel, gbox)
+        assert len(went) >= 5 and went == [True] * len(went), "a gesture that began on the panel switched to the Overview half way: %s" % went
+    finally:
+        d.ask("size", width=1200, height=800, dark=False)
+        d.ask("overviewact", do="reset")
+        set_graph_place(d, fx, None)
+
+
+# C3 (0.91.1): the card's buttons as rendered. The 0.91.0 card drew its buttons link-style, which the accessibility tree has as links: a read for
+# buttons found none in the card, and the cases compared only the lines the model held (PAGE_NEEDS_LINES), never the views.
+def card_buttons_in_the_tree(d):
+    """The AXButton and AXLink elements inside the Waiting on you now card, from the app's own accessibility tree, less the card's own Fold and Hide:
+    [(role, label)]. The card is found by its identifier, and a control counts when it lies inside the card's box."""
+    items = d.ask("axtree")["items"]
+    cards = [e for e in items if e["ident"] == "overview-card-waiting-now"]
+    assert cards, "the accessibility tree has no card for Waiting on you now"
+    c = cards[0]
+    out = []
+    for e in items:
+        if e["role"] not in ("AXButton", "AXLink") or e["w"] <= 0.5 or e["h"] <= 0.5:
+            continue
+        if e["x"] >= c["x"] - 1 and e["x"] + e["w"] <= c["x"] + c["w"] + 1 and e["y"] >= c["y"] - 1 and e["y"] + e["h"] <= c["y"] + c["h"] + 1:
+            out.append((e["role"], e["label"]))
+    return out
+
+
+def page_card_button_labels(lines):
+    """The labels of the buttons the page's own card has, from PAGE_NEEDS_LINES: each need's, and each part's (late action, follow-up, note). Pure."""
+    out = []
+    for l in lines:
+        if l.startswith("    need: "):
+            out += [x for x in l.split(" | ")[3].split(", ") if x]
+        elif l.startswith("      ") and ": " in l:
+            out += [x for x in l.rsplit(" | ", 1)[1].split(", ") if x]
+    return out
+
+
+def case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree(d, fx, base):
+    """Read as a screen reader reads it, the card has one button for each button the page's card has, with the page's label, and no link. A read of the model's
+    lines does not show a button the view draws as something else."""
+    overview_ready(d)
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+    page = json.loads(d.js(PAGE_NEEDS_LINES))
+    lines = [l for l in page if l.startswith("    need: ") or l.startswith("      ")]
+    want = sorted(page_card_button_labels(lines))
+    assert want, "the page's card has no button"
+    got = card_buttons_in_the_tree(d)
+    lead = next(l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("waiting: "))[len("waiting: "):]
+    shown = sorted(label for role, label in got if role == "AXButton" and label not in ("Fold " + lead, "Open " + lead, "Hide " + lead))
+    links = [label for role, label in got if role == "AXLink"]
+    assert not links, "the card has links in the accessibility tree, not buttons: %s" % links
+    assert shown == want, "the card's buttons in the accessibility tree are %s, the page's are %s" % (shown, want)
+
+
+case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree.seed = "overview"
+
+
+def case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab(d, fx, base):
+    """The press a screen reader sends to the button of the late-actions row does what the page's button does: the Todo tab is shown."""
+    overview_ready(d)
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+    d.wait(lambda: any(l.startswith("    need: ") and "Open the list" in l for l in d.ask("worklist", rows=True)["rows"]), 20, "the late-actions row")
+    assert d.ask("todo")["selected"] == "overview"
+    r = d.ask("axtree", press={"role": "AXButton", "label": "Open the list", "nth": 0})
+    assert r.get("pressed") == 0 and r.get("count", 0) >= 1, "no button Open the list in the accessibility tree to press: %s" % r
+    d.wait(lambda: d.ask("todo")["selected"] == "todo", 15, "the Todo tab after Open the list")
+    d.ask("todoact", do="tab", tab="overview")
+
+
+case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab.seed = "overview"
+
+
 CASES = [("edit survives a build", case_edit_survives_a_build),
          ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
          ("one click sends one request", case_one_click_one_request),
@@ -3614,11 +3883,18 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("the app draws the whole Overview on 70 pieces of work", case_the_app_draws_the_whole_overview_on_70_pieces_of_work),
          ("a card moved, hidden or dragged stays so after a rebuild and a restart", case_a_card_moved_hidden_or_dragged_stays_so_after_a_rebuild_and_a_restart),
          ("the layout the page kept is read once, and a layout that cannot be read gives the default order", case_the_layout_the_page_kept_is_read_once),
+         ("the Waiting card keeps its buttons when the page's saved layout put it on another tab or hid it", case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it),
+         ("a click on a waiting row acts only when its first button is a link", case_a_click_on_a_waiting_row_acts_only_when_its_first_button_is_a_link),
          ("a layout made by the last release survives the update", case_a_layout_made_by_the_last_release_survives_the_update),
          ("the page's own Park and Wake buttons are still the app's", case_the_pages_own_park_and_wake_buttons_are_still_the_apps),
          ("a thought left in the page shows once at the top of the Overview", case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview),
          ("the graph card is Explore's own view with its grip, Move to and Hide", case_the_graph_card_is_explores_own_view_with_its_grip_move_and_hide),
-         ("the graph switch takes the card off and is kept", case_the_graph_switch_takes_the_card_off_and_is_kept)]
+         ("the graph switch takes the card off and is kept", case_the_graph_switch_takes_the_card_off_and_is_kept),
+         ("a left and a right card sit side by side on a laptop and stack when narrow", case_a_left_and_a_right_card_sit_side_by_side_on_a_laptop_and_stack_when_narrow),
+         ("the graph card shows one Explore title and the graph fills it", case_the_graph_card_shows_one_explore_title_and_the_graph_fills_it),
+         ("a scroll over the details panel moves it and over the graph moves the Overview", case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_overview),
+         ("every row of Waiting on you now has the page's buttons in the accessibility tree", case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree),
+         ("Open the list on a late-action row lands on the Todo tab", case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab)]
 
 
 def notes_of(fx: Fixture):
@@ -3933,6 +4209,12 @@ def main(argv=None) -> int:
         else:
             shutil.rmtree(base, ignore_errors=True)
     return 1 if failed else 0
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import app_check_work                      # the cases of the Overview's Your work and Threads rows (0.91.1), in a file of their own
+
+app_check_work.attach(globals())
 
 
 if __name__ == "__main__":

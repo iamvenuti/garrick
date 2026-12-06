@@ -1,0 +1,81 @@
+"""Explore's page inside the Overview's card (0.91.1, #791 and #797): in card mode the page draws the graph and its controls and nothing
+else, and tells the app when the pointer is over a part of it that scrolls. The app's side is held by tools/app_check.py.
+
+    cd tests && python3 -m unittest test_explore_card
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+from test_status import StatusCase, status  # noqa: E402
+import fake_cmux  # noqa: E402
+
+TOOLS = Path(__file__).resolve().parent.parent / "tools"
+
+
+def setUpModule():
+    fake_cmux.start()
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
+PROBE = """(function(){var t=[].filter.call(document.querySelectorAll('h1,h2,h3,h4'),function(e){return e.getClientRects().length&&/^\\s*Explore\\s*$/.test(e.textContent)}).length;
+var w=document.querySelector('.gwrap').getBoundingClientRect(),x=getComputedStyle(document.querySelector('.exview'));
+return JSON.stringify({titles:t,pad:x.paddingTop,wrap:w.height,view:window.innerHeight,frame:getComputedStyle(document.querySelector('.exview>details.card')).borderTopWidth})})()"""
+
+
+class ExploreCardMode(StatusCase):
+    def page(self, **kw):
+        super().page(**kw)
+        return status.EXPLORE_BUILT["page"]
+
+    def test_the_rules_for_the_card_hide_the_title_the_frame_and_the_margin(self):
+        css = status.EXPLORE_CSS
+        for rule in ("html.excard .exview{padding:0", "html.excard .exview>details.card>summary{display:none}", "border:0", ".gwrap{flex:1 1 0"):
+            self.assertIn(rule, css)
+
+    def test_the_window_has_no_card_rules_applied_without_the_class(self):
+        page = self.page()
+        self.assertNotIn('class="excard"', page)                      # the app sets it, before the first paint, as a user script
+        self.assertIn(".exview>details.card>summary{pointer-events:none", page)
+
+    def test_the_page_tells_the_app_when_the_pointer_is_over_a_part_that_scrolls(self):
+        js = status.EXPLORE_JS
+        self.assertIn("window.GarrickExploreCard", js)
+        for part in ("explore:{scroll:s}", "scrollHeight>e.clientHeight", "'mousemove'", "top:p.scrollTop<=0"):
+            self.assertIn(part, js)
+
+    def test_in_a_headless_shell_the_card_draws_one_graph_and_no_title(self):
+        sys.path.insert(0, str(TOOLS))
+        import render
+        try:
+            render.find_browser()
+        except render.NoBrowser:
+            self.skipTest("no headless shell")
+        import first_paint
+        page = Path(self._tmp.name) / "explore.html"
+        page.write_text(self.page(), encoding="utf-8")
+        with first_paint.Browser() as b:
+            b.before("document.documentElement.classList.add('excard');window.GarrickExploreCard=true")
+            b.load(page.as_uri(), 900, 640)
+            card = json.loads(b.eval(PROBE))
+        with first_paint.Browser() as b:
+            b.load(page.as_uri(), 900, 640)
+            window = json.loads(b.eval(PROBE))
+        self.assertEqual(0, card["titles"], card)
+        self.assertEqual("0px", card["pad"])
+        self.assertEqual("0px", card["frame"])
+        self.assertGreater(card["wrap"], card["view"] - 100, "the graph does not fill the card: %s" % card)
+        self.assertEqual(1, window["titles"], "the Explore window keeps its title: %s" % window)
+
+
+if __name__ == "__main__":
+    unittest.main()

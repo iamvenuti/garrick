@@ -102,8 +102,12 @@ class TheGraphCardIsExploresOwnView(unittest.TestCase):
     def test_a_scroll_over_the_card_moves_the_overview(self):
         explore = self.source("AppExplore.swift")
         self.assertIn("final class CardWebView: WKWebView", explore)
-        self.assertIn("override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }", explore)
-        self.assertNotIn("magnif", explore.lower().split("final class cardwebview")[1].split("}")[0])      # a pinch is left to the web view
+        body = explore.split("final class CardWebView: WKWebView")[1].split("// Where the graph is drawn")[0]
+        self.assertIn("override func scrollWheel(with event: NSEvent)", body)
+        self.assertIn("nextResponder?.scrollWheel(with: event)", body)            # the Overview takes a scroll over the graph, and at a part's end
+        self.assertIn("super.scrollWheel(with: event)", body)                    # a part of the page that scrolls takes its own (#797)
+        self.assertIn("latched = takes(event)", body)                            # chosen when a gesture begins, kept to its momentum's end
+        self.assertNotIn("magnif", body.lower())      # a pinch is left to the web view
 
     def test_the_card_follows_the_setting_and_the_default_is_the_overview(self):
         explore = self.source("AppExplore.swift")

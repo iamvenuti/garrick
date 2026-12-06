@@ -824,21 +824,64 @@ struct DialogView: View {
 // MARK: the list's entry point
 
 // The menu a row of the Threads list offers, and the buttons at the head of the list: each opens a dialog, and nothing more.
+// One item of a row's manage menu, as More and the hover card both list it: Park or Wake first, then what the page's card offers, in its order.
+struct DialogItem: Identifiable {
+	var id: String
+	var label: String
+	var dividerBefore = false
+	var run: () -> Void
+}
+
+// Park or Wake, for the row the menu is of: its label and what it does. A row that has no verb (held with its project, or no hub) passes none.
+struct DialogPark {
+	var label: String
+	var run: () -> Void
+}
+
+// The items a row's menu holds, by what the page offers for it: Park or Wake, New thread here (a project), Rename, Move (a thread), the layout switch (a
+// project: Split or Join, by what the project is now), and Delete last, set apart. `offers` is what the page's card holds for the project.
+func dialogItems(zone: String, project: String, thread: String, offers: [String], park: DialogPark?) -> [DialogItem] {
+	var out: [DialogItem] = []
+	if let park { out.append(DialogItem(id: "park", label: park.label, run: park.run)) }
+	if thread.isEmpty && nativeDialogKinds.contains(.newThread) {
+		out.append(DialogItem(id: "new", label: "New thread here") { dialogCenter.open(.newThread, zone: zone, project: project, thread: "") })
+	}
+	if nativeDialogKinds.contains(.rename) {
+		out.append(DialogItem(id: "rename", label: "Rename\u{2026}") { dialogCenter.open(.rename, zone: zone, project: project, thread: thread) })
+	}
+	if !thread.isEmpty && nativeDialogKinds.contains(.move) {
+		out.append(DialogItem(id: "move", label: "Move\u{2026}") { dialogCenter.open(.move, zone: zone, project: project, thread: thread) })
+	}
+	if thread.isEmpty && nativeDialogKinds.contains(.layout) && offers.contains("split") {
+		out.append(DialogItem(id: "split", label: "Split into separate jobs\u{2026}") { dialogCenter.open(.layout, zone: zone, project: project, thread: "", layout: "split") })
+	}
+	if thread.isEmpty && nativeDialogKinds.contains(.layout) && (offers.contains("join") || offers.contains("mend")) {
+		out.append(DialogItem(id: "join", label: "Join into one job\u{2026}") { dialogCenter.open(.layout, zone: zone, project: project, thread: "", layout: "join") })
+	}
+	if nativeDialogKinds.contains(.delete) {
+		out.append(DialogItem(id: "delete", label: "Delete\u{2026}", dividerBefore: true) { dialogCenter.open(.delete, zone: zone, project: project, thread: thread) })
+	}
+	if out.count > 1, park != nil { out[1].dividerBefore = true }          // Park or Wake stands apart from the rest, above Rename and the others
+	return out
+}
+
+// What a project is now, as the page's layout chip says it (GarrickLayoutChip): from the switch its card offers.
+func dialogLayoutChip(_ offers: [String]) -> String? {
+	if offers.contains("split") || offers.contains("mend") { return "One job" }
+	return offers.contains("join") ? "Separate jobs" : nil
+}
+
 struct DialogMenu: View {
-	var zone: String
-	var project: String
-	var thread: String
-	@State private var offers: [String] = []
+	var items: [DialogItem]
+	var appeared: () -> Void = {}
 	var body: some View {
 		Menu("More") {
-			if thread.isEmpty && nativeDialogKinds.contains(.layout) && offers.contains("split") { Button("Split into separate jobs\u{2026}") { dialogCenter.open(.layout, zone: zone, project: project, thread: "", layout: "split") } }
-			if thread.isEmpty && nativeDialogKinds.contains(.layout) && (offers.contains("join") || offers.contains("mend")) { Button("Join into one job\u{2026}") { dialogCenter.open(.layout, zone: zone, project: project, thread: "", layout: "join") } }
-			if thread.isEmpty && nativeDialogKinds.contains(.newThread) { Button("New thread here") { dialogCenter.open(.newThread, zone: zone, project: project, thread: "") } }
-			if nativeDialogKinds.contains(.rename) { Button("Rename\u{2026}") { dialogCenter.open(.rename, zone: zone, project: project, thread: thread) } }
-			if !thread.isEmpty && nativeDialogKinds.contains(.move) { Button("Move\u{2026}") { dialogCenter.open(.move, zone: zone, project: project, thread: thread) } }
-			if nativeDialogKinds.contains(.delete) { Divider(); Button("Delete\u{2026}") { dialogCenter.open(.delete, zone: zone, project: project, thread: thread) } }
+			ForEach(items) { i in
+				if i.dividerBefore { Divider() }
+				Button(i.label, action: i.run)
+			}
 		}.menuStyle(BorderlessButtonMenuStyle()).fixedSize().controlSize(.small)
-		.onAppear { if thread.isEmpty { dialogCenter.offers(zone: zone, project: project) { offers = $0 } } }
+		.onAppear(perform: appeared)
 	}
 }
 
@@ -857,6 +900,7 @@ struct DialogHeadButtons: View {
 extension StatusApp {
 	// The commands a case sends to a dialog, as a person would act: open one, type into it, review, confirm, cancel, press Escape, Back, Undo.
 	func driveDialogs(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
+		if driveWork(op, command, id) { return true }          // AppDriveWork.swift: what a person does on a row
 		if driveOverview(op, command, id) { return true }          // AppDriveOverview.swift's ops, reached from here so that AppDrive.swift names none
 		guard op == "dialog" else { return false }
 		let center = dialogCenter

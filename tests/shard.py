@@ -287,12 +287,15 @@ for _key in ("tests/test_app_live.py", "extras/status/live.py", "tests/live_case
 # links-0890 (#747): the links that open Obsidian, found by check.py, rewritten by nurture, offered once by the update.
 for _key in ("template/System/tools/check.py", "template/System/tools/nurture.py", "update.py", "tests/test_obsidian_links.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_obsidian_links"]
+# explore card (#791, #797): the Explore page in the Overview's card.
+for _key in ("extras/status/status.py", "extras/status/app/AppExplore.swift", "tests/test_explore_card.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_explore_card"]
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
     "test_cleanroom_worktree", "test_demo", "test_example", "test_git_env", "test_install",
     "test_jobs", "test_onboarding", "test_rules_map", "test_setup",
-    "test_layout", "test_layout_control",
+    "test_layout", "test_layout_control", "test_needs_card_buttons",
     "test_party_flags", "test_checkpoint", "test_cmux", "test_cmux_sidebar", "test_decide", "test_executor",
     "test_fetch", "test_knowledge_skill", "test_lib", "test_meetings", "test_memory_canary",
     "test_mod", "test_nested_checkout", "test_open_sections",

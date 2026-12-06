@@ -18,9 +18,32 @@ let explorePage = generated.appendingPathComponent("explore.html")
 let exploreVerbs = ["note-read", "note-open", "session-url"]
 let exploreReplied = ["note-read", "note-open"]
 
-// The graph as a card of the Overview: a scroll over it moves the Overview, not the graph. A pinch, and the card's own buttons, zoom it.
+// The graph as a card of the Overview: a scroll over the graph moves the Overview, not the graph (a pinch, and the card's own buttons, zoom it). A scroll over a
+// part of the page that scrolls (the details panel and its linked notes, an open zone list) moves that part, and the Overview takes it over at the part's end.
+// The page says, over the bridge, whether the pointer is over such a part and whether it is at its top or its bottom. The choice is made when a gesture
+// begins and kept to its last momentum event, so a gesture that began on the graph never turns into a scroll of the panel half way, nor the other way.
 final class CardWebView: WKWebView {
-	override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
+	var over = false                               // the pointer is over a part of the page that scrolls
+	var atTop = false, atBottom = false            // and that part is at its top, at its bottom
+	var latched: Bool?                             // where the gesture under way goes: true the page, false the Overview
+	var sent: [Bool] = []                          // --drive: where each scroll went (true: the page's part)
+
+	func reset() { over = false; atTop = false; atBottom = false; latched = nil }     // a page that loads again knows nothing of where the pointer was
+
+	func takes(_ event: NSEvent) -> Bool {
+		guard over else { return false }
+		let up = event.scrollingDeltaY > 0         // the content moves down: the part is read toward its top
+		if event.scrollingDeltaY == 0 { return true }
+		return !(up ? atTop : atBottom)
+	}
+
+	override func scrollWheel(with event: NSEvent) {
+		if event.phase.contains(.began) || event.phase.contains(.mayBegin) || (event.phase.isEmpty && event.momentumPhase.isEmpty) { latched = takes(event) }
+		let page = latched ?? takes(event)
+		if driving { sent.append(page) }
+		if page { super.scrollWheel(with: event) } else { nextResponder?.scrollWheel(with: event) }
+		if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) || event.phase.contains(.cancelled) { latched = nil }
+	}
 }
 
 // Where the graph is drawn: "overview" (a card, the default) or "window" (the Explore window only), kept as "graph-place" in the settings file.
@@ -69,7 +92,7 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 	// Explore view, and the owner's whole state. Not the page's own flag, GarrickExplore, which tells the Overview to leave its card out.
 	func script() -> WKUserScript {
 		WKUserScript(source: """
-			window.GarrickApp=\(app.appJSON());window.GarrickReads=true;window.GarrickReadsNotes=true;window.GarrickExploreView=true;window.GarrickShared=\(app.sharedText());
+			\(card ? "document.documentElement.classList.add('excard');window.GarrickExploreCard=true;" : "")window.GarrickApp=\(app.appJSON());window.GarrickReads=true;window.GarrickReadsNotes=true;window.GarrickExploreView=true;window.GarrickShared=\(app.sharedText());
 			(function(i){var r=document.documentElement;r.classList.add('appicons');
 			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(app.iconJSON));
 			window.addEventListener('error',function(e){try{window.webkit.messageHandlers.garrick.postMessage({pageError:{line:e.lineno||0,
@@ -80,6 +103,7 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 	func load() {
 		ready = false
 		loads += 1
+		(web as? CardWebView)?.reset()
 		shown = modified(explorePage)
 		web.configuration.userContentController.removeAllUserScripts()
 		web.configuration.userContentController.addUserScript(script())
@@ -121,6 +145,9 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 		if let m = body["explore"] as? [String: Any] {
 			if m["ready"] as? Bool == true { ready = true; app.pushShared(Set(SharedPart.allCases)) }
 			if m["idle"] as? Bool == true, again { refresh() }           // the preview closed: take the page that was held
+			if let sc = m["scroll"] as? [String: Any], let cw = web as? CardWebView {      // the pointer is over a part that scrolls, or is not
+				cw.over = sc["over"] as? Bool == true; cw.atTop = sc["top"] as? Bool == true; cw.atBottom = sc["bottom"] as? Bool == true
+			}
 			return
 		}
 		if body["pageError"] != nil { return }

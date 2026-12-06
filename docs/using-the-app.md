@@ -10,7 +10,7 @@ Below it are two cards. *Waiting on you now* lists what needs you, worst first, 
 
 ## Resume a piece of work
 
-Find the row in *Your work* and press *Resume*. The arrow beside it lists other ways to open the same work. You choose the usual one in Settings, under *Opening work*.
+Find the row in *Your work* and press *Resume*. The arrow beside it lists other ways to open the same work, each with the icon of its app. The *todo* chip on a row opens that piece's open actions, so you can tick them there. On the *Threads* card, a project's threads fold under its name, and resting the pointer on a row opens a card with its details and what you can do to it, *Park* included. You choose the usual one in Settings, under *Opening work*.
 
 *Claude* and *Codex* each open a new session in their own app, in the folder of that work, with a short request typed in. The request is not sent. Read it, then press Enter. Your assistant reads the work's resume point and tells you where you left off.
 

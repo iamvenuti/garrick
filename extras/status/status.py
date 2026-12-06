@@ -8486,7 +8486,11 @@ html.excard .exview>details.card{border:0;border-radius:0;box-shadow:none;backgr
 html.excard .exview>details.card>summary{display:none}
 html.excard .exview>details.card>.body{padding:0;height:100vh;display:flex;flex-direction:column;gap:6px}
 html.excard .exview .gwrap{flex:1 1 0;height:auto;min-height:200px}
-html.excard .exview .gpop{max-height:calc(100vh - 140px)}
+/* A node's details panel in the card (#806): at the right of the graph, 264 points at most and never more than half its width, as high as the graph less its
+   margins, scrolling inside; where the graph is under about 520 points wide, a bottom sheet no taller than 45% of it, so the top half stays in view. Both rules
+   name the card's panel, so the narrow-page sheet and the window's own panel are as they were. */
+html.excard .exview .gpop{left:auto;right:10px;top:10px;bottom:auto;width:min(264px,50%);max-height:calc(100% - 20px)}
+@media (max-width:520px){html.excard .exview .gpop{left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:45%}}
 html.excard .exview .glegend,html.excard .exview .gsum{flex:none;margin:0}
 """
 

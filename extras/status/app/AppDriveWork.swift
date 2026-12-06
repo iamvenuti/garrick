@@ -50,9 +50,12 @@ extension StatusApp {
 			let y = content.isFlipped ? origin.minY + r.midY : origin.maxY - r.midY
 			let at = content.convert(NSPoint(x: origin.minX + r.midX, y: y), to: nil)
 			let before = n.work.chipTaps
+			// The press and the release are 60 ms apart, as a hand's are: a tap gesture on a row that holds its own buttons waits for the release of a press it saw.
 			for (type, number) in [(NSEvent.EventType.leftMouseDown, 1), (.leftMouseUp, 2)] {
-				if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-				                              context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) { NSApp.postEvent(e, atStart: false) }
+				DispatchQueue.main.asyncAfter(deadline: .now() + (number == 1 ? 0 : 0.06)) {
+					if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: self.window.windowNumber,
+					                              context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) { NSApp.postEvent(e, atStart: false) }
+				}
 			}
 			driveSay(["id": id, "ok": true, "taps": before]); return true
 		case "taps":
@@ -80,23 +83,27 @@ extension StatusApp {
 			return true
 		case "buttons":
 			// The word on each row's button, by row (`Project/Thread`, or `Project` for a project's own row; none for a project with no button), as the rows are drawn now.
-			var out: [String: String] = [:]
+			var out: [String: String] = [:], days: [String: String] = [:]
 			for z in threads.zones where z.name == zone {
 				for held in [false, true] {
 					for u in threads.units(z, parked: held) {
 						if u.own, let r = u.rows.first { out[u.project + "/" + r.thread] = threads.card(r).buttonLabel; continue }
 						threads.loadOffers(zone, u.project)
 						out[u.project] = threads.showsButton(u) ? threads.card(u, held: held).buttonLabel : ""
+						if threads.showsButton(u) { days[u.project] = threads.daysSaid(u.newest) }
 						for r in u.rows { out[u.project + "/" + r.thread] = threads.card(r).buttonLabel }
 					}
 				}
 			}
-			driveSay(["id": id, "buttons": out])
+			driveSay(["id": id, "buttons": out, "days": days])
 			return true
 		case "offers":
 			// What the page's card offers a project, as the app's card reads it (a case without that project on the page sets it).
 			threads.pinned.insert(zone + "\u{1}" + project)
 			threads.offers[zone + "\u{1}" + project] = command["value"] as? [String] ?? []
+		case "zonefold":
+			// A click on a zone's chevron or its name; with `value` true or false, the zone folded or opened as it is set.
+			if let v = command["value"] as? Bool { threads.setZone(zone, folded: v) } else { threads.foldZone(zone) }
 		case "foldset":
 			// A fold set open or closed, or its key taken away (no `value`): a case starts and ends with the page's default.
 			threads.setFold(zone: zone, project: project, held: command["held"] as? Bool == true, open: command["value"] as? Bool)

@@ -62,7 +62,8 @@ class TheHoverCardAndThePark(unittest.TestCase):
 
     def test_a_row_opens_its_card_on_a_click_and_on_a_key_and_hover_only_lights_it(self):
         card = THREADS[THREADS.index("struct ThreadCardOpens"):THREADS.index("extension View {\n\tfunc threadCard")]
-        self.assertIn(".onTapGesture { prepare(); m.rowClick(id) }", card)
+        self.assertIn("Button(action: { prepare(); m.rowClick(id) }) { content.contentShape(Rectangle())", card)          # one plain button: a synthetic or real click reaches it, and the controls inside take their own presses first
+        self.assertNotIn(".onTapGesture", card)
         self.assertIn(".onHover { on in hover = on; m.rowHover(id, on) }", card)
         self.assertNotIn("openCard", card[:card.index(".onKeyPress")].replace("m.rowClick", ""))        # hover reaches no opener
         self.assertRegex(THREADS, r"func rowHover\(_ id: String, _ on: Bool\) \{ if on \{ lit = id \} else if lit == id \{ lit = nil \} \}")
@@ -136,6 +137,21 @@ class OneButtonAndOneMenu(unittest.TestCase):
             self.assertNotIn("DialogMenu", text, name)
             self.assertNotIn('Button("Checks")', text, name)
         self.assertNotIn("threads-more-", THREADS)
+
+    def test_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(self):
+        self.assertIn('func showsButton(_ u: ThreadUnit) -> Bool { !u.own && u.hub != nil && dialogLayoutChip(offered(u.zone, u.project)) == "One job" }', THREADS)
+        self.assertIn("main: button ? { m.resume(unit) } : nil", THREADS)          # the hub's resume point
+        self.assertIn("let button = m.showsButton(unit)", THREADS)
+
+    def test_a_zone_folds_from_its_heading_and_the_fold_is_kept_and_reset(self):
+        self.assertIn('"garrick-fold-" + id', THREADS)
+        self.assertIn('hasPrefix("garrick-fold-zone-") && "\\($0.value)" == "0"', THREADS)        # folded is "0"; no key is open
+        self.assertIn("Button(action: { m.foldZone(z.name) })", THREADS)
+        self.assertIn("if !folded {", THREADS)                                       # the zone's units and its Parked fold go together
+        self.assertIn("m.zoneSaid(z)", THREADS)                                       # a folded zone keeps its live and late counts
+        reset = THREADS[THREADS.index("func resetFolds()"):][:400]
+        self.assertIn("zonesFolded = []", reset)
+        self.assertIn('hasPrefix("garrick-fold-sub-")', THREADS)                      # a zone's key is never read as a project's fold
 
     def test_delete_stays_behind_its_own_dialog(self):
         self.assertRegex(DIALOGS, r'DialogItem\(id: "delete", label: "Delete\\u\{2026\}", dividerBefore: true\) \{ dialogCenter\.open\(\.delete')

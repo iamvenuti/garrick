@@ -50,9 +50,12 @@ extension StatusApp {
 			let y = content.isFlipped ? origin.minY + r.midY : origin.maxY - r.midY
 			let at = content.convert(NSPoint(x: origin.minX + r.midX, y: y), to: nil)
 			let before = n.work.chipTaps
+			// The press and the release are 60 ms apart, as a hand's are: a tap gesture on a row that holds its own buttons waits for the release of a press it saw.
 			for (type, number) in [(NSEvent.EventType.leftMouseDown, 1), (.leftMouseUp, 2)] {
-				if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-				                              context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) { NSApp.postEvent(e, atStart: false) }
+				DispatchQueue.main.asyncAfter(deadline: .now() + (number == 1 ? 0 : 0.06)) {
+					if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: self.window.windowNumber,
+					                              context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) { NSApp.postEvent(e, atStart: false) }
+				}
 			}
 			driveSay(["id": id, "ok": true, "taps": before]); return true
 		case "taps":

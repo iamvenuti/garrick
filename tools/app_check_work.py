@@ -6,6 +6,7 @@ accessibility tree and the app's own state say.
 """
 import json
 import plistlib
+import re
 import shutil
 import tempfile
 import time
@@ -335,7 +336,7 @@ case_a_click_opens_a_rows_card_and_hover_only_lights_it.seed = "overview"
 # ---- T1, on the page: the same rule in the page's own Threads card --------------------------------------------------------
 
 PAGE_ROW = "document.querySelector('.thread:not(.proj)[data-card]')"
-PAGE_CARD = "document.getElementById('tcard').hidden"
+PAGE_CARD = "(function(){var c=document.getElementById('tcard');return!c||c.hidden})()"          # the card is made when a first row opens it
 
 
 def page_event(d, code):
@@ -345,7 +346,7 @@ def page_event(d, code):
 def case_on_the_page_a_click_opens_a_rows_card_and_resting_the_pointer_opens_none(d, fx, base):
     """The page's own card: the pointer rests on a row for a second and no card opens; a click opens it and a second click closes it; a click outside the
     card and its row, and Escape, close it; a click on another row moves the card there."""
-    d.wait(lambda: d.js("!!document.getElementById('tcard')&&!!" + PAGE_ROW), 60, "the page's Threads card")
+    d.wait(lambda: d.js("!!" + PAGE_ROW), 60, "the page's Threads card")
     try:
         page_event(d, "r.dispatchEvent(new MouseEvent('mouseenter',{bubbles:false}))")
         time.sleep(1.0)
@@ -374,7 +375,7 @@ def case_on_the_page_a_click_opens_a_rows_card_and_resting_the_pointer_opens_non
 
 def one_job_units():
     """A one-job project with two threads, a separate-jobs project with two, and a project that is its own one thread."""
-    return [unit("Acme Rollout", [trow("Plan", "Acme Rollout"), trow("Launch", "Acme Rollout")]),
+    return [unit("Acme Rollout", [trow("Plan", "Acme Rollout"), trow("Launch", "Acme Rollout")], newest=7),
             unit("Birch Fence", [trow("Survey", "Birch Fence"), trow("Quote", "Birch Fence")]),
             unit("Solo Job", [trow("Solo Job", "Solo Job")], own=True)]
 
@@ -395,9 +396,9 @@ def button_labels(d):
     tree = d.ask("viewtree").get("elements") or []
     out = {}
     for e in tree:
-        ident, label = e.get("ident", ""), e.get("label", "")
-        if ident.startswith("threads-resume-"):
-            out[ident[len("threads-resume-"):]] = label
+        m = re.match(r"^(Reveal|Resume|Open) (.+)$", e.get("label", ""))
+        if m:
+            out[m.group(2)] = e["label"]
     return out
 
 
@@ -588,8 +589,7 @@ def _body_case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_
     assert labels["Birch Fence"] == "", labels
     # the days since its newest change stand on the one-job row, as on a thread's
     elements = d.ask("viewtree").get("elements") or []
-    button = [e for e in elements if e.get("ident") == "threads-resume-Acme Rollout"][0]
-    days = [e for e in elements if e.get("label") == "3d" and abs(e["top"] - button["top"]) < 12]
+    days = [e for e in elements if e.get("label") == "7d"]          # the project's newest change is 7 days; its threads say 3
     assert days, "no day count on the one-job project's row: %s" % [(e.get("label"), e.get("top")) for e in elements if e.get("label", "").endswith("d")]
     # a press opens the hub, not a thread's note
     sent = d.ask("worklist")["threadsOpened"]

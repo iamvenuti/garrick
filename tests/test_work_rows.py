@@ -62,7 +62,8 @@ class TheHoverCardAndThePark(unittest.TestCase):
 
     def test_a_row_opens_its_card_on_a_click_and_on_a_key_and_hover_only_lights_it(self):
         card = THREADS[THREADS.index("struct ThreadCardOpens"):THREADS.index("extension View {\n\tfunc threadCard")]
-        self.assertIn(".onTapGesture { prepare(); m.rowClick(id) }", card)
+        self.assertIn("Button(action: { prepare(); m.rowClick(id) }) { content.contentShape(Rectangle())", card)          # one plain button: a synthetic or real click reaches it, and the controls inside take their own presses first
+        self.assertNotIn(".onTapGesture", card)
         self.assertIn(".onHover { on in hover = on; m.rowHover(id, on) }", card)
         self.assertNotIn("openCard", card[:card.index(".onKeyPress")].replace("m.rowClick", ""))        # hover reaches no opener
         self.assertRegex(THREADS, r"func rowHover\(_ id: String, _ on: Bool\) \{ if on \{ lit = id \} else if lit == id \{ lit = nil \} \}")

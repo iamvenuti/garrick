@@ -58,6 +58,15 @@ extension StatusApp {
 				}
 			}
 			driveSay(["id": id, "ok": true, "taps": before]); return true
+		case "escapekey":
+			// The Escape key as the keyboard gives it: a key-down and a key-up in the window's queue, which the app's own event loop takes, so a monitor of key presses sees it.
+			for (type, number) in [(NSEvent.EventType.keyDown, 1), (.keyUp, 2)] {
+				DispatchQueue.main.asyncAfter(deadline: .now() + (number == 1 ? 0 : 0.05)) {
+					if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: self.window.windowNumber,
+					                            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(e, atStart: false) }
+				}
+			}
+			driveSay(["id": id, "ok": true]); return true
 		case "taps":
 			// How often a chip's button took a click, and what windows the app has besides its own (a card or a list that is drawn as a window of its own).
 			driveSay(["id": id, "taps": n.work.chipTaps, "windows": NSApp.windows.filter { $0.isVisible && $0 !== window }.map { "\(type(of: $0))" },

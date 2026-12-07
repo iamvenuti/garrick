@@ -73,7 +73,7 @@ class TheHoverCardAndThePark(unittest.TestCase):
 
     def test_a_press_outside_the_card_and_its_row_and_escape_close_it(self):
         anchor = THREADS[THREADS.index("struct ThreadCardAnchor"):]
-        self.assertIn("addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown])", anchor)
+        self.assertIn("addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel])", anchor)
         self.assertIn("e.keyCode == 53", anchor)
         self.assertIn("e.window === pop.contentViewController?.view.window", anchor)           # on the card
         self.assertIn("view.bounds.contains(view.convert(e.locationInWindow, from: nil))", anchor)       # on its row
@@ -152,6 +152,23 @@ class OneButtonAndOneMenu(unittest.TestCase):
         reset = THREADS[THREADS.index("func resetFolds()"):][:400]
         self.assertIn("zonesFolded = []", reset)
         self.assertIn('hasPrefix("garrick-fold-sub-")', THREADS)                      # a zone's key is never read as a project's fold
+
+    def test_the_open_card_closes_on_a_scroll_a_hidden_pane_a_gone_row_and_a_chosen_entry(self):
+        self.assertIn(".keyDown, .scrollWheel]", THREADS)                             # the monitor hears a scroll
+        self.assertIn("func readFind() { if query != sharedState.query { closeCard();", THREADS)        # a new Find query takes the card with the rows
+        self.assertIn("Button(role: e.isDelete ? .destructive : nil, action: { closeCard(); e.run() })", THREADS)
+        self.assertIn("closeCard: { m.closeCard() }", THREADS)
+        work = WORK
+        self.assertIn("if pane.isHidden { threads.closeCard() }", work)
+        self.assertIn("threads.refreshOffers()", work)                                  # a split or a join the page made reaches the row's button
+
+    def test_a_found_project_has_the_button_only_as_a_one_job_project_does(self):
+        self.assertIn('main: h.kind == "p" && !m.showsButton(u) ? nil : { m.resume(u) }', THREADS)
+
+    def test_a_one_job_project_row_on_the_page_has_the_button(self):
+        page = (ROOT / "extras/status/status.py").read_text()
+        self.assertIn('one_job = bool(items[0]["hub"]) and any(x in kept_layout for x in ("split", "mend"))', page)
+        self.assertIn("function oneWord(){", page)
 
     def test_delete_stays_behind_its_own_dialog(self):
         self.assertRegex(DIALOGS, r'DialogItem\(id: "delete", label: "Delete\\u\{2026\}", dividerBefore: true\) \{ dialogCenter\.open\(\.delete')

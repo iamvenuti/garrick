@@ -242,8 +242,8 @@ final class ThreadsModel: ObservableObject {
 	// redraw when the owner's changes (a query typed in the menu or on the page shows here, as one typed here shows there).
 	@Published var query = sharedState.query
 	let findMax = 60                                      // the page's FIND_MAX: results drawn at once
-	func search(_ text: String) { sharedState.setQuery(text, from: "threads") }
-	func readFind() { if query != sharedState.query { query = sharedState.query } }
+	func search(_ text: String) { closeCard(); sharedState.setQuery(text, from: "threads") }
+	func readFind() { if query != sharedState.query { closeCard(); query = sharedState.query } }          // a new query takes the rows, and with them the card
 	var finding: Bool { !sharedWords(sharedState.query).isEmpty }
 	var findReady: Bool { sharedState.items != nil }
 	var found: [FindHit] { sharedState.hits }
@@ -721,7 +721,6 @@ struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 
 	static func dismantleNSView(_ view: Anchor, coordinator: Coordinator) {
 		coordinator.unwatch()
-		if view.popover != nil { coordinator.close() }          // its row has gone from the list: the card goes with it, and does not come back with the row
 		view.popover?.delegate = nil
 		view.popover?.close()
 		view.popover = nil

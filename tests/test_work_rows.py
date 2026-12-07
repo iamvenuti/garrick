@@ -155,7 +155,7 @@ class OneButtonAndOneMenu(unittest.TestCase):
 
     def test_the_open_card_closes_on_a_scroll_a_hidden_pane_a_gone_row_and_a_chosen_entry(self):
         self.assertIn(".keyDown, .scrollWheel]", THREADS)                             # the monitor hears a scroll
-        self.assertIn("if view.popover != nil { coordinator.close() }", THREADS)        # a row that goes takes its card with it
+        self.assertIn("func readFind() { if query != sharedState.query { closeCard();", THREADS)        # a new Find query takes the card with the rows
         self.assertIn("Button(role: e.isDelete ? .destructive : nil, action: { closeCard(); e.run() })", THREADS)
         self.assertIn("closeCard: { m.closeCard() }", THREADS)
         work = WORK

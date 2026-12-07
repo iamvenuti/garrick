@@ -398,6 +398,7 @@ def case_on_the_page_a_one_job_projects_row_has_the_button(d, fx, base):
             assert got == word, "with %s as the default the button says %r, not %r" % (way, got, word)
         d.js("(function(){document.querySelector('.thread.proj .rbtn').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return 0})()")
         assert d.js(PAGE_CARD) is True, "the button opened the card"
+        d.js("(function(){document.querySelector('.thread.proj .rbtn').scrollIntoView({block:'center'});return 0})()")
         d.js("(function(){document.querySelector('.thread.proj .rbtn').closest('.thread').querySelector('.t>a').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return 0})()")
         assert d.js(PAGE_CARD) is False, "a click on the project's name did not open its card (card: %s)" % d.js("(function(){var c=document.getElementById('tcard');return c?c.outerHTML.slice(0,200):'none'})()")
     finally:

@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.91.2] - 2026-12-06
+
 ### Changed
 
 - In the Mac app, each row of the Threads card has one button, named after your default way to open it (*Reveal* for Finder, *Resume* for cmux, Claude and Codex, *Open* for anything else), one menu behind its chevron in place of *More*, and a details card that opens on a click, not when the pointer rests on the row (#807, #803).

@@ -4230,6 +4230,7 @@ def pill(state: str, extra: str = "") -> str:
             'stroke-linecap="round" stroke-linejoin="round">%s</svg>%s</span>' % (cls, " " + extra if extra else "", _PILL_PATHS[icon], word))
 
 
+RBTN = '<button type="button" class="act rbtn">Resume</button>'      # a one-job project's button; PANEL_JS words it after the default way
 CHEV = '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
 
@@ -6070,6 +6071,7 @@ td{padding:6px;border-bottom:1px solid var(--grid)}tr:last-child td{border-botto
 .act:hover{color:var(--ink);border-color:var(--base)}.act.wide{display:block;width:100%;padding:8px;font-size:var(--fs-meta)}
 .parked>summary{display:flex;align-items:center;gap:6px;padding:8px 0 4px;font-size:var(--fs-meta);color:var(--muted)}.parked>summary .n{margin-left:auto}
 .parked .chev{width:13px;height:13px}.parked .thread{opacity:.8}
+.thread.proj .rbtn{flex:none;margin-left:8px}
 .pchev{box-sizing:border-box;width:16px;border:0;background:none;padding:0 3px 0 0;margin:0;cursor:pointer;color:var(--muted);line-height:0;vertical-align:-2px}
 .pchev .chev{width:14px;height:14px}.pchev[aria-expanded="true"] .chev{transform:rotate(90deg)}
 /* a project with no chevron keeps its room, so every name starts in one column */
@@ -6467,7 +6469,19 @@ var d=GarrickPrefs.def();if(!d||d==='note'||chosen().indexOf(d)<0)return;
 var row=a.closest('.thread,.sres'),o;try{o=JSON.parse(row.dataset.card)}catch(x){return}if(!o.f)return;
 e.preventDefault();e.stopPropagation();if(d==='cmux'&&o.dk){if(o.f&&window.GarrickExpect)GarrickExpect('live:'+o.f);host.postMessage({act:deskReq(o,'open')});return}
 host.postMessage({launch:d,folder:o.f,phrase:phrase(o)})},true);
-return{esc:esc,acts:acts,head:head,menu:menu,card:card,opener:opener}})();
+/* The button on a one-job project's row (#804, #807): the hub's resume point with the default way, worded as the app words it: Reveal for Finder,
+   Resume for cmux, Claude and Codex, Open for the note. */
+function oneWord(){var d=GarrickPrefs.def();return d==='finder'?'Reveal':d==='cmux'||d==='claude'||d==='codex'?'Resume':'Open'}
+function oneTip(){var d=GarrickPrefs.def();return d==='finder'?'Reveal in Finder':d==='cmux'?'Resume in cmux':d==='claude'?'Resume in Claude':d==='codex'?'Resume in Codex':'Open the note'}
+function oneWords(root){(root||document).querySelectorAll('.rbtn').forEach(function(b){b.textContent=oneWord();b.title=oneTip();b.setAttribute('aria-label',oneTip()+': '+(b.closest('.thread').querySelector('.t>a')||{textContent:''}).textContent)})}
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.rbtn');if(!b)return;
+var row=b.closest('.thread'),a=row&&row.querySelector('.t>a'),o;try{o=JSON.parse(row.dataset.card)}catch(x){return}e.preventDefault();e.stopPropagation();
+var d=GarrickPrefs.def();
+if(host&&d&&d!=='note'&&o.f&&chosen().indexOf(d)>=0){if(d==='cmux'&&o.dk){if(window.GarrickExpect)GarrickExpect('live:'+o.f);host.postMessage({act:deskReq(o,'open')});return}
+host.postMessage({launch:d,folder:o.f,phrase:phrase(o)});return}
+if(host)host.postMessage({open:a.href,place:a.dataset.place||undefined});else window.open(a.href)},true);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){oneWords()});else oneWords();
+return{esc:esc,acts:acts,head:head,menu:menu,card:card,opener:opener,oneWords:oneWords}})();
 """
 
 JS = r"""
@@ -6506,7 +6520,7 @@ var g;try{g=JSON.parse(a.dataset.go)}catch(x){return}var row=document.getElement
 e.preventDefault();e.stopPropagation();var sec=row.closest('section.tab');if(sec&&window.StatusTab)StatusTab(sec.id.slice(4));
 for(var d=row.closest('details');d;d=d.parentNode&&d.parentNode.closest?d.parentNode.closest('details'):null)d.open=true;
 var sub=row.closest('.subthreads');if(sub&&sub.hidden){var b=document.querySelector('.pchev[data-sub="'+sub.id+'"]');if(b)b.click();else sub.hidden=false}
-row.scrollIntoView({block:'center'});var l=row.querySelector('.t>a');if(l)l.focus({preventScroll:true})},true);
+row.scrollIntoView({block:'center'});var l=row.querySelector('.t>a');if(l)l.focus({preventScroll:true});if(window.ThreadRows&&ThreadRows.open)ThreadRows.open(row)},true);
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.attn [data-reveal]');if(!b||!host)return;
 var q;try{q=JSON.parse(b.dataset.reveal)}catch(x){return}host.postMessage({reveal:q});say('Showing both copies in Finder…')});
 function put(text){if(!host)return Promise.resolve();host.postMessage({copy:text});return Promise.resolve()}
@@ -6677,9 +6691,9 @@ function tPlace(){if(!tRow)return;var b=tRow.getBoundingClientRect();if(b.bottom
 var w=tc.offsetWidth,h=tc.offsetHeight,x=Math.min(b.right-w,innerWidth-w-8),y=b.bottom-1;if(y+h>innerHeight-8&&b.top-h+1>=8)y=b.top-h+1;
 tc.style.left=Math.max(8,x)+'px';tc.style.top=Math.max(8,y)+'px'}
 function tOpen(row){if(tRow!==row){var o;try{o=JSON.parse(row.dataset.card)}catch(x){return}
-if(tRow)tRow.classList.remove('on');tRow=row;row.classList.add('on');tc.innerHTML=Panel.card(o,1);tc.setAttribute('aria-label',o.n);
+if(tRow){tRow.classList.remove('on');tRow.setAttribute('aria-expanded','false')}tRow=row;row.classList.add('on');row.setAttribute('aria-expanded','true');tc.innerHTML=Panel.card(o,1);tc.setAttribute('aria-label',o.n);
 row.parentNode.insertBefore(tc,row.nextSibling)}tc.hidden=false;tPlace()}
-function tClose(){if(tRow)tRow.classList.remove('on');tRow=null;tc.hidden=true;dark()}
+function tClose(){if(tRow){tRow.classList.remove('on');tRow.setAttribute('aria-expanded','false')}tRow=null;tc.hidden=true;dark()}
 /* the row's node in the graph, lit while the row is hovered or has the focus (#62); GarrickGraph is there only with the graph */
 function light(row){var g=window.GarrickGraph,o;if(!g)return;try{o=JSON.parse(row.dataset.card)}catch(x){return}g.focus(o.u)}
 function dark(){if(window.GarrickGraph)GarrickGraph.focus(null)}
@@ -6687,8 +6701,8 @@ function dark(){if(window.GarrickGraph)GarrickGraph.focus(null)}
 function listing(row){return!!row.querySelector('.tpop:not([hidden])')}
 /* a click on a row opens its card, but not one on its button, its chevron or its todo chip; on a project row the name is the row's too */
 function onRow(e,row){var c=e.target.closest('a,button,.tpop');return!c||(c.tagName==='A'&&row.classList.contains('proj')&&!!c.closest('.t'))}
-function bindRow(row){row.tabIndex=0;
-row.addEventListener('mouseenter',function(){light(row)});
+function bindRow(row){row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-expanded','false');
+row.addEventListener('mouseenter',function(){light(row);if(row.querySelector('.rbtn'))Panel.oneWords(row)});
 row.addEventListener('mouseleave',dark);
 row.addEventListener('focusin',function(){light(row)});
 row.addEventListener('keydown',function(e){if(e.target!==row||(e.key!==' '&&e.key!=='Enter')||listing(row))return;e.preventDefault();tOpen(row)});
@@ -6700,7 +6714,7 @@ document.addEventListener('focusin',function(e){if(tRow&&!tRow.contains(e.target
 document.addEventListener('keydown',function(e){if(e.key!=='Escape'||!tRow)return;var r=tRow;tClose();r.focus()});
 window.addEventListener('scroll',function(){if(tRow)requestAnimationFrame(tPlace)},{passive:true});window.addEventListener('resize',function(){if(tRow)tPlace()});
 /* what PARK_JS needs of the list: a row's card and fold, bound as these are */
-window.ThreadRows={bind:bindRow,chev:chev,close:tClose};
+window.ThreadRows={bind:bindRow,chev:chev,close:tClose,open:tOpen};
 })();
 """
 
@@ -8895,11 +8909,14 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
                     max(3.0, min(100.0, (newest if newest is not None else 60) / 60 * 100)))
             bare = 0 if parked else sum(1 for r in items if not r.get("resume"))
             late = 0 if parked else sum(1 for r in items if r.get("late"))
+            kept_layout = T[zone].get("projects", {}).get(project, {}).get("layout") or []
+            one_job = bool(items[0]["hub"]) and any(x in kept_layout for x in ("split", "mend"))      # a project set to one job: its hub is its resume point
             head = ('<div class="thread proj" data-ok="%d" data-card="%s" data-r="%s" id="%s"><div class="t"><button type="button" class="pchev" data-sub="%s" '
-                    'aria-expanded="false" title="Show its %d thread%s">%s</button><a href="%s">%s</a>%s</div>'
+                    'aria-expanded="false" title="Show its %d thread%s">%s</button><a href="%s">%s</a>%s%s</div>'
                     '<span class="cnt muted subn mu">%d thread%s%s%s</span>%s<span class="num muted mu" style="text-align:right" title="%s">%s</span>%s</div>'
                     % (0 if k else 1, E(project_card(zone, project, items, newest)), touched(*items), row_anchor(zone, project), sid, n, "" if n == 1 else "s", CHEV,
                        E(hub_link), E(project), live_dot(session_in(S, (items[0]["hub"] or items[0]["note"]).parent), "the project"),
+                       RBTN if one_job else "",
                        n, "" if n == 1 else "s", " · %d late" % late if late else "",
                        " · %d without a resume block" % bare if bare else "", bar, E(age_said(newest, "its newest thread")),
                        "%dd" % newest if newest is not None else "—", EV.cells(total) if EV else ""))

@@ -3833,7 +3833,8 @@ class TestDriftRows(StatusCase):
         self.assertIn("document.getElementById(g.row)||document.getElementById(g.up)", go)
         self.assertIn("StatusTab(sec.id.slice(4))", go)
         self.assertIn(".pchev[data-sub=", go)                    # a thread folded under its project is unfolded
-        self.assertIn("l.focus({preventScroll:true})", go)       # and its card opens, as focus opens it
+        self.assertIn("l.focus({preventScroll:true})", go)
+        self.assertIn("ThreadRows.open(row)", go)                # and its card opens: focus only lights the row now, a click or a key opens it
         self.assertIn("host.postMessage({reveal:q})", go)
 
     def test_the_app_shows_only_the_two_copies_drift_json_names(self):

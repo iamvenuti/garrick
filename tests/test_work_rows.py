@@ -153,6 +153,23 @@ class OneButtonAndOneMenu(unittest.TestCase):
         self.assertIn("zonesFolded = []", reset)
         self.assertIn('hasPrefix("garrick-fold-sub-")', THREADS)                      # a zone's key is never read as a project's fold
 
+    def test_the_open_card_closes_on_a_scroll_a_hidden_pane_a_gone_row_and_a_chosen_entry(self):
+        self.assertIn(".keyDown, .scrollWheel]", THREADS)                             # the monitor hears a scroll
+        self.assertIn("if view.popover != nil { coordinator.close() }", THREADS)        # a row that goes takes its card with it
+        self.assertIn("Button(role: e.isDelete ? .destructive : nil, action: { closeCard(); e.run() })", THREADS)
+        self.assertIn("closeCard: { m.closeCard() }", THREADS)
+        work = WORK
+        self.assertIn("if pane.isHidden { threads.closeCard() }", work)
+        self.assertIn("threads.refreshOffers()", work)                                  # a split or a join the page made reaches the row's button
+
+    def test_a_found_project_has_the_button_only_as_a_one_job_project_does(self):
+        self.assertIn('main: h.kind == "p" && !m.showsButton(u) ? nil : { m.resume(u) }', THREADS)
+
+    def test_a_one_job_project_row_on_the_page_has_the_button(self):
+        page = (ROOT / "extras/status/status.py").read_text()
+        self.assertIn('one_job = bool(items[0]["hub"]) and any(x in kept_layout for x in ("split", "mend"))', page)
+        self.assertIn("function oneWord(){", page)
+
     def test_delete_stays_behind_its_own_dialog(self):
         self.assertRegex(DIALOGS, r'DialogItem\(id: "delete", label: "Delete\\u\{2026\}", dividerBefore: true\) \{ dialogCenter\.open\(\.delete')
 

@@ -300,7 +300,7 @@ struct WorkRowView: View {
 				if !row.why.isEmpty { Text(row.why).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail) }
 			}.frame(width: 190, alignment: .leading)
 			if let t = m.threads {
-				RowOpenButton(info: t.card(work: row), name: p.name, ident: "work-" + row.id, main: { m.resume(row) })
+				RowOpenButton(info: t.card(work: row), name: p.name, ident: "work-" + row.id, main: { m.resume(row) }, closeCard: { t.closeCard() })
 			} else {
 				let ways = m.ways?(m.request(row)) ?? []
 				WaysButton(title: threadButtonLabel(ways.first(where: { $0.isDefault })), ways: ways, main: { m.resume(row) })
@@ -440,6 +440,7 @@ final class NativeWork {
 		work.apply(doc)
 		threads.apply(doc)
 		threads.dropGoneCard()
+		threads.refreshOffers()
 		if !threadsEnabled {
 			threadsEnabled = true
 			workActions.nativeZoned += ["park", "wake"].filter { !workActions.nativeZoned.contains($0) }      // the page names them too; the list needs them either way
@@ -469,11 +470,12 @@ final class NativeWork {
 
 	func tell() {}              // the page is hidden on this tab, not asked to hide cards one by one (0.91.0)
 
-	func show(_ tab: String) { onOverview = tab == "overview" }
+	func show(_ tab: String) { onOverview = tab == "overview"; if !onOverview { threads.closeCard() } }
 
 	// What is on the window follows what the helper and the tab row allow (AppTodo.swift decides, for every tab at once).
 	func layout() {
 		app?.nativeTodo?.reshow()
+		if pane.isHidden { threads.closeCard() }          // Settings or another tab covers the Overview: no card stays up over it
 		tagScroll()
 	}
 

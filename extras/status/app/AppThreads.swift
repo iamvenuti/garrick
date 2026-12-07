@@ -109,6 +109,7 @@ struct ThreadCardInfo {
 }
 
 // One line of the list a row's card and its chevron menu share.
+extension ThreadEntry { var isDelete: Bool { if case .item(let i) = self { return i.id == "delete" }; return false } }
 enum ThreadEntry: Identifiable {
 	case way(OpenWay), item(DialogItem), divider(String)
 	var id: String {
@@ -404,6 +405,13 @@ final class ThreadsModel: ObservableObject {
 			if self?.offers[key] != list { self?.offers[key] = list }
 		}
 	}
+	// The switch of a project can change under the row (a split or a join, a page built again): a document asks again for every project already asked of.
+	func refreshOffers() {
+		for key in Array(offers.keys) where !pinned.contains(key) {
+			let p = key.components(separatedBy: "\u{1}")
+			if p.count == 2 { loadOffers(p[0], p[1]) }
+		}
+	}
 	func offered(_ zone: String, _ project: String) -> [String] { offers[zone + "\u{1}" + project] ?? [] }
 
 	// Park or Wake, for the menu of a row or a project: the label and what the button did.
@@ -664,10 +672,14 @@ struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 		func popoverDidClose(_ notification: Notification) { unwatch(); close() }
 		func watch() {
 			unwatch()
-			monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
+			monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { [weak self] e in
 				guard let self, let view = self.anchor, let pop = view.popover else { return e }
 				if e.type == .keyDown {
 					if e.keyCode == 53 { self.close(); return nil }
+					return e
+				}
+				if e.type == .scrollWheel {          // the list moves under the card: a scroll inside the card is the card's own
+					if e.window !== pop.contentViewController?.view.window { self.close() }
 					return e
 				}
 				if e.window === pop.contentViewController?.view.window { return e }                       // on the card
@@ -709,6 +721,7 @@ struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 
 	static func dismantleNSView(_ view: Anchor, coordinator: Coordinator) {
 		coordinator.unwatch()
+		if view.popover != nil { coordinator.close() }          // its row has gone from the list: the card goes with it, and does not come back with the row
 		view.popover?.delegate = nil
 		view.popover?.close()
 		view.popover = nil
@@ -741,17 +754,18 @@ struct RowOpenButton: View {
 	var ident: String
 	var main: (() -> Void)?
 	var appeared: () -> Void = {}
+	var closeCard: () -> Void = {}          // an entry chosen here closes the row's open card first, as an entry in the card does
 	var body: some View {
 		HStack(spacing: 0) {
 			if let main {
-				Button(info.buttonLabel, action: main).help(info.buttonHelp)
+				Button(info.buttonLabel, action: { closeCard(); main() }).help(info.buttonHelp)
 					.accessibilityLabel(info.buttonLabel + " " + name).accessibilityIdentifier("threads-resume-" + ident).reportFrame("threads-resume-" + ident)
 			}
 			let entries = info.entries
 			if !entries.isEmpty {
 				Menu {
 					ForEach(entries) { e in
-						if case .divider = e { Divider() } else { Button(action: e.run) { ThreadEntryLabel(entry: e) } }
+						if case .divider = e { Divider() } else { Button(role: e.isDelete ? .destructive : nil, action: { closeCard(); e.run() }) { ThreadEntryLabel(entry: e) } }
 					}
 				} label: { Image(systemName: "chevron.down") }
 				.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -780,7 +794,7 @@ struct ThreadLineView: View {
 				TodoChip(m: w, n: row.chipN, late: row.chipLate, tip: row.chipTip, actions: m.actions(for: row), scope: "thread-" + row.id.replacingOccurrences(of: "\u{1}", with: "/"))
 			}
 			Text(m.daysSaid(row.days)).font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing)
-			RowOpenButton(info: info, name: row.thread, ident: row.thread, main: { m.resume(row) }, appeared: { if row.own { m.loadOffers(row.zone, row.project) } })
+			RowOpenButton(info: info, name: row.thread, ident: row.thread, main: { m.resume(row) }, appeared: { if row.own { m.loadOffers(row.zone, row.project) } }, closeCard: { m.closeCard() })
 		}
 		.padding(.vertical, 3).padding(.leading, indent ? 22 : 0)
 		.threadCard(m, id: row.id, prepare: { if row.own { m.loadOffers(row.zone, row.project) } }) { m.card(row) }
@@ -817,7 +831,7 @@ struct ThreadUnitView: View {
 				// A project set to separate jobs has no resume point of its own, so it has the menu alone.
 				let button = m.showsButton(unit)
 				if button { Text(m.daysSaid(unit.newest)).font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing) }
-				RowOpenButton(info: info, name: unit.project, ident: unit.project, main: button ? { m.resume(unit) } : nil, appeared: { m.loadOffers(unit.zone, unit.project) })
+				RowOpenButton(info: info, name: unit.project, ident: unit.project, main: button ? { m.resume(unit) } : nil, appeared: { m.loadOffers(unit.zone, unit.project) }, closeCard: { m.closeCard() })
 			}.padding(.top, 4)
 			.threadCard(m, id: m.cardId(unit, held: held), prepare: { m.loadOffers(unit.zone, unit.project) }) { m.card(unit, held: held) }
 			if open { ForEach(unit.rows) { r in ThreadLineView(m: m, row: r, under: unit.project, indent: true) } }
@@ -849,7 +863,8 @@ struct ThreadsSectionView: View {
 								Text(m.findWhere(h) + (h.state == "live" ? "" : " \u{00B7} " + h.state)).font(.caption).foregroundColor(.secondary)
 							}
 							Spacer()
-							if let u = m.unit(for: h) { RowOpenButton(info: m.card(hit: h), name: h.name, ident: h.name, main: { m.resume(u) }) }
+							if let u = m.unit(for: h) { RowOpenButton(info: m.card(hit: h), name: h.name, ident: h.name, main: h.kind == "p" && !m.showsButton(u) ? nil : { m.resume(u) },
+																		appeared: { if h.kind == "p" { m.loadOffers(h.zone, h.name) } }, closeCard: { m.closeCard() }) }
 						}.padding(.vertical, 3)
 						.threadCard(m, id: h.key, prepare: { if h.kind == "p" { m.loadOffers(h.zone, h.name) } }) { m.card(hit: h) }
 					}

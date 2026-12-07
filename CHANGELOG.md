@@ -6,12 +6,13 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ### Changed
 
-- Each row of the Threads card has one button, named after your default way to open it (*Reveal* for Finder, *Resume* for cmux, Claude and Codex, *Open* for anything else), one menu behind its chevron in place of *More*, and a details card that opens on a click, not when the pointer rests on the row (#807, #803).
+- In the Mac app, each row of the Threads card has one button, named after your default way to open it (*Reveal* for Finder, *Resume* for cmux, Claude and Codex, *Open* for anything else), one menu behind its chevron in place of *More*, and a details card that opens on a click, not when the pointer rests on the row (#807, #803).
 - The Threads card has no *Checks* button; the findings are on the Context tab (#807).
-- A project set to one job has the button and its day count on its own row, and the button opens the hub's resume point (#804).
-- Each zone on the Threads card folds from its heading and stays folded after a relaunch (#802).
+- On the page's Threads card, a row's card opens on a click and a click on a project's name opens its card, not its hub; a project set to one job has the same named button after its name, which opens the hub (#803, #804).
+- In the Mac app, a project set to one job has the button and its day count on its own row, and the button opens the hub's resume point (#804).
+- In the Mac app, each zone on the Threads card folds from its heading and stays folded after a relaunch (#802).
 - In the graph card, a node's details panel sits at the right and leaves at least half the graph in view (#806).
-- The Todo tab's Threaded view is one list, with projects and threads as headings, no boxes, and no thread name repeated under its lines (#805).
+- The Mac app's Todo tab shows its Threaded view as one list, with projects and threads as headings, no boxes, and no thread name repeated under its lines (#805).
 
 ## [0.91.1] - 2026-12-06
 

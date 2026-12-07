@@ -1176,6 +1176,8 @@ for _live in (case_a_reply_that_never_comes_ends_lost_and_the_zone_is_free, case
 def native_ready(d, seconds=90):
     """The app draws the tab row and Todo once the helper has sent its `todo` document and the page has said which tabs it has."""
     d.wait(lambda: d.ask("todo").get("enabled"), seconds, "the app to draw the tab row and the Todo tab")
+    d.ask("todofold", do="flat")          # a case before this one may have left the Threaded view saved; an app without the command answers an error, which is fine
+    d.ask("todofold", do="show", value="all")
     return d.ask("todo")
 
 
@@ -4215,6 +4217,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_check_work                      # the cases of the Overview's Your work and Threads rows (0.91.1), in a file of their own
 
 app_check_work.attach(globals())
+import app_check_todo                      # the cases of the Todo tab's Threaded view (0.91.2), in a file of their own
+
+app_check_todo.attach(globals())
 
 
 if __name__ == "__main__":

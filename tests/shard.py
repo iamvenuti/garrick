@@ -218,6 +218,10 @@ for _key in ("extras/status/app/AppHead.swift", "extras/status/app/AppTodo.swift
 for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppDriveOverview.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppTodo.swift",
              "extras/status/app/AppBridge.swift", "extras/status/app/AppNeeds.swift", "extras/status/app/AppThreads.swift", "tools/app_check.py", "tests/test_overview_native.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_native"]
+# threads-0912: the source pins of the Threads card, its row's button and menu, and the zone fold.
+for _key in ("extras/status/app/AppThreads.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppDialogs.swift", "extras/status/app/AppDriveWork.swift",
+             "extras/status/status.py", "tools/app_check_work.py", "tests/test_work_rows.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_work_rows"]
 # overview-0910 (N2): where the cards sit is the app's own.
 for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppPage.swift", "tools/app_check.py", "tests/test_overview_layout.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_layout"]
@@ -258,6 +262,10 @@ for _key in ("extras/status/status.py", "tools/first_paint.py", "tests/test_todo
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDrive.swift", "extras/status/app/AppBridge.swift", "extras/status/status.py",
              "extras/status/page_action.py", "tests/test_todo_identity.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_identity"]
+# todo-0912 (D1, #805): the Todo tab's Threaded view as one list.
+for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDriveTodo.swift", "extras/status/app/AppDrive.swift", "tools/app_check_todo.py", "tools/app_check.py",
+             "tests/test_todo_threaded.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_threaded"]
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
 # dialogs-0900 (D1): the dialogs the app draws, and the production-identity hold for their requests.

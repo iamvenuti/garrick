@@ -49,6 +49,7 @@ extension StatusApp {
 		let id = command["id"] ?? NSNull()
 		if driveShared(op, command, id) { return }          // AppShared.swift's ops
 		if driveDialogs(op, command, id) { return }         // AppDialogs.swift's op
+		if driveTodo(op, command, id) { return }            // AppDriveTodo.swift's op: the Threaded view's folds
 		switch op {
 		case "js":
 			web.evaluateJavaScript(command["code"] as? String ?? "null") { result, error in

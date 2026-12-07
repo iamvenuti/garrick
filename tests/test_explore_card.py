@@ -42,6 +42,16 @@ class ExploreCardMode(StatusCase):
         for rule in ("html.excard .exview{padding:0", "html.excard .exview>details.card>summary{display:none}", "border:0", ".gwrap{flex:1 1 0"):
             self.assertIn(rule, css)
 
+    def test_the_details_panel_in_the_card_sits_at_the_right_and_never_covers_more_than_half(self):
+        # #806: the card's panel is its own rule, at the right, 264 points or half the graph's width, as high as the graph less its margins; the narrow-page
+        # sheet (`.gpop` at 820 points) no longer decides it, and a graph under about 520 points wide gets a bottom sheet of 45% at most.
+        css = status.EXPLORE_CSS
+        self.assertIn("html.excard .exview .gpop{left:auto;right:10px;top:10px;bottom:auto;width:min(264px,50%);max-height:calc(100% - 20px)}", css)
+        self.assertIn("@media (max-width:520px){html.excard .exview .gpop{left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:45%}}", css)
+        self.assertNotIn("calc(100vh - 140px)", css)                 # the height that lifted the narrow rule's cap
+        self.assertIn(".exview .gpop{max-height:calc(100% - 20px)}", css)           # Explore's own window is as it was
+        self.assertLess(css.index("html.excard .exview .gpop{left:auto"), css.index("@media (max-width:520px)"))
+
     def test_the_window_has_no_card_rules_applied_without_the_class(self):
         page = self.page()
         self.assertNotIn('class="excard"', page)                      # the app sets it, before the first paint, as a user script

@@ -1,11 +1,16 @@
-"""App cases of the Overview's Your work and Threads rows (0.91.1): the fold under a project's row, the todo chip, the hover card, the menus.
+"""App cases of the Overview's Your work and Threads rows (0.91.1): the fold under a project's row, the todo chip, the card a click opens, the button and its menu.
 
 tools/app_check.py attaches them: `attach(module)` hands this file its helpers and adds the cases to CASES. Each case feeds the app a `work` document
 of its own (as the helper would send it, invented names only), so what a row shows does not depend on the fixture's notes, and reads what the window's
 accessibility tree and the app's own state say.
 """
 import json
+import plistlib
+import re
+import shutil
+import tempfile
 import time
+from pathlib import Path
 
 A = None          # tools/app_check.py, as the run loaded it
 
@@ -99,6 +104,7 @@ def clean_folds(d):
     for project in ("Acme Rollout", "Birch Fence", "Old Barn"):
         for held in (False, True):
             d.ask("rowact", do="foldset", zone="Work", project=project, held=held)
+    clean_zones(d)          # a zone's fold, too: one left folded would take every later Threads case's rows
 
 
 def settled(d, test, what, seconds=5):
@@ -225,7 +231,7 @@ def case_the_todo_chip_is_a_button_that_lists_its_lines_and_ticks_them(d, fx, ba
 case_the_todo_chip_is_a_button_that_lists_its_lines_and_ticks_them.seed = "overview"
 
 
-# ---- C7: the hover card ----------------------------------------------------------------------------------------------
+# ---- T1: a click opens the card ---------------------------------------------------------------------------------------------
 
 def card_units():
     plan = trow("Plan", "Acme Rollout", resumed="2026-12-01", session="idle")
@@ -233,70 +239,268 @@ def card_units():
             unit("Birch Fence", [trow("Survey", "Birch Fence"), trow("Quote", "Birch Fence")])]
 
 
-def _body_case_hovering_a_row_opens_its_card_with_the_pages_content(d, fx, base):
-    """A project row and a thread row open a card after 150 ms on the pointer, or at once on the keyboard's focus, and close 220 ms after the pointer
-    leaves; the card says what the page's does, in its order, and its actions are the row's."""
+def opens(d):
+    return d.ask("worklist")["cardOpen"]
+
+
+def click(d, ident):
+    """A real click, through the window's event queue, on the view the Overview reports under `ident`."""
+    d.ask("rowact", do="click", ident=ident)
+
+
+def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
+    """The pointer rests on a row for a second and no card opens; a click on the row opens its card and a second click closes it; a click on its button,
+    its chevron or a click elsewhere never opens one; a click on another row moves the card; Space or Return opens it and Escape closes it. The card says what
+    the page's does, in its order."""
+    d.ask("back")
     feed(d, units=card_units())
+    d.ask("focus")                       # the window takes the clicks as the key window does
     d.ask("rowact", do="offers", zone="Work", project="Acme Rollout", value=["split"])
     d.ask("rowact", do="offers", zone="Work", project="Birch Fence", value=["join"])
     d.ask("rowact", do="fold", zone="Work", project="Acme Rollout")
-    frames(d, present=["threads-more-Acme Rollout"])
-    st = d.ask("worklist")
-    assert st["cardOpen"] is None and st["cardOpened"] == 0, st["cardOpen"]
-    # a project: the pointer arrives; the card opens once the delay the timer ran has passed (measured by the app, not by this case's own clock)
-    d.ask("rowact", do="hover", zone="Work", project="Acme Rollout")
-    d.wait(lambda: d.ask("worklist")["cardOpen"] is not None, 5, "the project's card")
-    assert 0.14 <= d.ask("worklist")["openAfter"] < 1.0, d.ask("worklist")["openAfter"]
+    frames(d, present=["threads-menu-Acme Rollout", "threads-name-Acme Rollout", "threads-name-Plan", "threads-name-Birch Fence", "threads-resume-Plan", "threads-find"])
+    assert opens(d) is None and d.ask("worklist")["cardOpened"] == 0
+    # the pointer rests on a project row and on a thread row for a second: nothing opens (a stretch of time is the point: the old card opened after 150 ms)
+    for args in (dict(project="Acme Rollout"), dict(project="Acme Rollout", thread="Plan")):
+        d.ask("rowact", do="hover", zone="Work", **args)
+        time.sleep(1.0)
+        st = d.ask("worklist")
+        assert st["cardOpen"] is None and st["cardOpened"] == 0, "the pointer resting on %s opened a card: %s" % (args, st["cardOpen"])
+        assert st["lit"] is not None, "the row under the pointer is not lit"
+        d.ask("rowact", do="unhover", zone="Work", **args)
+    # a click on the project's name opens its card, a second click closes it
+    click(d, "threads-name-Acme Rollout")
+    d.wait(lambda: opens(d) is not None, 5, "the card to open on a click")
     card = d.ask("worklist")["card"]
     assert card[0] == "Acme Rollout" and card[1] == "project \u00b7 Work", card
     assert card[2] == "chips: acme | Active | One job", card
     assert card[3] == "Touched yesterday" and card[4] == "Session open in cmux, working", card
     assert card[-1] == "menu: Park | New thread here | Rename\u2026 | Split into separate jobs\u2026 | Delete\u2026", card
     assert card[-2].startswith("ways: "), card
-    # the pointer moves onto the card: it stays past the closing delay; off it, it goes
-    d.ask("rowact", do="unhover", zone="Work", project="Acme Rollout")
-    assert d.ask("worklist")["closing"] is True, "the pointer left the row and no closing was waiting"
-    d.ask("rowact", do="cardhover")
-    assert d.ask("worklist")["closing"] is False and d.ask("worklist")["cardOpen"] is not None, "the pointer on the card did not hold it open"
-    d.ask("rowact", do="cardleave")
-    d.wait(lambda: d.ask("worklist")["cardOpen"] is None, 5, "the card to close")
-    assert 0.21 <= d.ask("worklist")["closeAfter"] < 1.5, d.ask("worklist")["closeAfter"]
-    # the other kind of project, and a thread
-    d.ask("rowact", do="focus", zone="Work", project="Birch Fence")             # the keyboard: at once
-    assert "Separate jobs" in d.ask("worklist")["card"][2], d.ask("worklist")["card"]
-    assert d.ask("worklist")["card"][-1] == "menu: Park | New thread here | Rename\u2026 | Join into one job\u2026 | Delete\u2026", d.ask("worklist")["card"]
-    d.ask("rowact", do="unhover", zone="Work", project="Birch Fence")
-    d.wait(lambda: d.ask("worklist")["cardOpen"] is None, 5, "the card to close")
-    d.ask("rowact", do="hover", zone="Work", project="Acme Rollout", thread="Plan")
-    d.wait(lambda: d.ask("worklist")["cardOpen"] is not None, 5, "the thread's card")
+    click(d, "threads-name-Acme Rollout")
+    d.wait(lambda: opens(d) is None, 5, "the card to close on a second click")
+    # a thread row, then another row: the card moves
+    click(d, "threads-name-Plan")
+    d.wait(lambda: opens(d) is not None, 5, "the thread's card")
     card = d.ask("worklist")["card"]
     assert card[0] == "Plan" and card[1] == "thread \u00b7 Work \u00b7 Acme Rollout", card
     assert "Touched 3 days ago \u00b7 Resume point dated 4 days ago" in card, card
     assert "Session open in cmux, idle" in card and card[-1] == "menu: Park | Rename\u2026 | Move\u2026 | Delete\u2026", card
-    d.ask("rowact", do="unhover", zone="Work", project="Acme Rollout", thread="Plan")
-    d.wait(lambda: d.ask("worklist")["cardOpen"] is None, 5, "the card to close")
-    d.ask("rowact", do="hover", zone="Work", project="Acme Rollout", thread="Launch")
-    d.wait(lambda: d.ask("worklist")["cardOpen"] is not None, 5, "the second thread's card")
-    assert "Touched 3 days ago \u00b7 No resume block" in d.ask("worklist")["card"], d.ask("worklist")["card"]
-    d.ask("rowact", do="unhover", zone="Work", project="Acme Rollout", thread="Launch")
-    d.wait(lambda: d.ask("worklist")["cardOpen"] is None, 5, "the card to close")
-    d.ask("rowact", do="fold", zone="Work", project="Acme Rollout")             # as a first launch has it
+    click(d, "threads-name-Birch Fence")
+    d.wait(lambda: "Birch Fence" in (opens(d) or "") and "Plan" not in (opens(d) or ""), 5, "the card to move to the other row")
+    assert d.ask("worklist")["card"][0] == "Birch Fence" and "Separate jobs" in d.ask("worklist")["card"][2], d.ask("worklist")["card"]
+    # Escape, as a key press through the window, closes the card the click opened
+    d.ask("rowact", do="escapekey")
+    d.wait(lambda: opens(d) is None, 5, "a real Escape key to close the card")
+    # a click on a row's button acts and opens no card; the chevron folds and opens none
+    before = d.ask("worklist")["cardOpened"]
+    sent = d.ask("worklist")["threadsOpened"]
+    click(d, "threads-resume-Plan")
+    d.wait(lambda: d.ask("worklist")["threadsOpened"] == sent + 1, 5, "the button to take the click")
+    click(d, "threads-fold-sub-work-acme-rollout")
+    d.wait(lambda: d.ask("worklist")["folds"] == [], 5, "the chevron to fold the project")
+    time.sleep(0.5)
+    assert opens(d) is None and d.ask("worklist")["cardOpened"] == before, "a click on a button or the chevron opened a card"
+    # a click outside the card and its row closes a card a real click opened
+    click(d, "threads-name-Birch Fence")
+    d.wait(lambda: opens(d) is not None, 5, "a real click to open a card before the click outside")
+    click(d, "threads-find")
+    d.wait(lambda: opens(d) is None, 5, "the card to close on a real click outside")
+    # the keyboard opens it, Escape closes it
+    d.ask("rowact", do="fold", zone="Work", project="Acme Rollout")
+    frames(d, present=["threads-name-Plan"])
+    d.ask("rowact", do="focus", zone="Work", project="Acme Rollout", thread="Plan")
+    d.wait(lambda: opens(d) is not None and "Plan" in opens(d), 5, "the card to open on the focused row (open: %s)" % opens(d))
+    d.wait(lambda: "_NSPopoverWindow" in d.ask("rowact", do="taps")["windows"], 5, "the card to be drawn before the key")
+    d.ask("rowact", do="escapekey")
+    d.wait(lambda: opens(d) is None, 5, "a real Escape key to close the card the keyboard opened")
     # a row of Your work (new in 0.91.1) opens the same card
     rows = [work_row("Plan", "Acme Rollout", "Plan")]
     rows[0]["note"] = "Zones/Work/Acme Rollout/Threads/Plan/Plan.md"
     feed(d, rows=rows, units=card_units())
-    d.ask("rowact", do="hover", work="pw-plan")
-    d.wait(lambda: d.ask("worklist")["cardOpen"] is not None, 5, "the Your work row's card")
+    d.ask("rowact", do="tap", work="pw-plan")
+    d.wait(lambda: opens(d) is not None, 5, "the Your work row's card")
     card = d.ask("worklist")["card"]
     assert card[0] == "Plan" and "Resume point dated 4 days ago" in card[3], card
-    d.ask("rowact", do="unhover", work="pw-plan")
+    d.ask("rowact", do="tap", work="pw-plan")
+    assert opens(d) is None
 
 
-def case_hovering_a_row_opens_its_card_with_the_pages_content(d, fx, base):
+def case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
     try:
         ready(d)
         clean_folds(d)
-        _body_case_hovering_a_row_opens_its_card_with_the_pages_content(d, fx, base)
+        _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base)
+    finally:
+        try:
+            d.ask("rowact", do="escape")
+            clean_folds(d)
+        except Exception:
+            pass
+
+
+case_a_click_opens_a_rows_card_and_hover_only_lights_it.seed = "overview"
+
+
+# ---- T1, on the page: the same rule in the page's own Threads card --------------------------------------------------------
+
+PAGE_ROW = "document.querySelector('.thread:not(.proj)[data-card]')"
+PAGE_CARD = "(function(){var c=document.getElementById('tcard');return!c||c.hidden})()"          # the card is made when a first row opens it
+
+
+def page_event(d, code):
+    d.js("(function(){var r=%s;%s;return 0})()" % (PAGE_ROW, code))
+
+
+def case_on_the_page_a_click_opens_a_rows_card_and_resting_the_pointer_opens_none(d, fx, base):
+    """The page's own card: the pointer rests on a row for a second and no card opens; a click opens it and a second click closes it; a click outside the
+    card and its row, and Escape, close it; a click on another row moves the card there."""
+    d.wait(lambda: d.js("!!" + PAGE_ROW), 60, "the page's Threads card")
+    try:
+        page_event(d, "r.dispatchEvent(new MouseEvent('mouseenter',{bubbles:false}))")
+        time.sleep(1.0)
+        assert d.js(PAGE_CARD) is True, "the pointer resting on a row opened its card"
+        page_event(d, "r.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+        assert d.js(PAGE_CARD) is False and d.js("%s.classList.contains('on')" % PAGE_ROW) is True, "a click on the row did not open its card"
+        page_event(d, "r.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+        assert d.js(PAGE_CARD) is True, "a second click did not close the card"
+        page_event(d, "r.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+        d.js("(function(){document.body.dispatchEvent(new MouseEvent('click',{bubbles:true}));return 0})()")
+        assert d.js(PAGE_CARD) is True, "a click outside the card and its row did not close it"
+        page_event(d, "r.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+        d.js("(function(){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return 0})()")
+        assert d.js(PAGE_CARD) is True, "Escape did not close the card"
+        # Space on the focused row opens it
+        page_event(d, "r.focus();r.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}))")
+        assert d.js(PAGE_CARD) is False, "Space on the row did not open its card"
+        # a click on another row moves the card
+        d.js("(function(){var rs=document.querySelectorAll('.thread:not(.proj)[data-card]');rs[rs.length-1].dispatchEvent(new MouseEvent('click',{bubbles:true}));return 0})()")
+        assert d.js(PAGE_CARD) is False and d.js("%s.classList.contains('on')" % PAGE_ROW) is False, "a click on another row did not move the card"
+    finally:
+        d.js("(function(){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return 0})()")
+
+
+def case_on_the_page_a_one_job_projects_row_has_the_button(d, fx, base):
+    """The page's project row of a project set to one job has a button named after the default way, Reveal, Resume or Open, that opens no card; a project set
+    to separate jobs, and a thread, have none; a click on the project's name opens its card."""
+    d.wait(lambda: d.js("!!document.querySelector('.thread.proj[data-card]')"), 60, "the page's project rows")
+    kept = d.js("localStorage.getItem('garrick-default')")
+    try:
+        found = d.js("JSON.stringify([].map.call(document.querySelectorAll('.thread.proj'),function(r){var b=r.querySelector('.rbtn');return[r.querySelector('.t>a').textContent,b?b.textContent:null]}))")
+        rows = json.loads(found)
+        with_button = [r for r in rows if r[1]]
+        assert with_button, "no project row of the page has the button (rows: %s)" % rows
+        assert not d.js("!!document.querySelector('.thread:not(.proj) .rbtn')"), "a thread's row has the button"
+        for way, word in (("finder", "Reveal"), ("cmux", "Resume"), ("note", "Open")):
+            d.js("localStorage.setItem('garrick-default',%s);0" % json.dumps(way))
+            d.js("(function(){var r=document.querySelector('.thread.proj .rbtn').closest('.thread');r.dispatchEvent(new MouseEvent('mouseenter',{bubbles:false}));return 0})()")
+            got = d.js("document.querySelector('.thread.proj .rbtn').textContent")
+            if way == "cmux" and got == "Open":
+                continue          # the page has cmux only where it is installed; the word then follows the note
+            assert got == word, "with %s as the default the button says %r, not %r" % (way, got, word)
+        d.js("(function(){document.querySelector('.thread.proj .rbtn').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return 0})()")
+        assert d.js(PAGE_CARD) is True, "the button opened the card"
+        d.js("(function(){var rs=[].slice.call(document.querySelectorAll('.thread.proj .rbtn')).map(function(b){return b.closest('.thread')}),r=rs.filter(function(r){var t=r.getBoundingClientRect().top;return t>=0&&t<innerHeight-60})[0]||rs[0];r.id='t0912';r.style.cssText='position:fixed;top:20px;left:20px;width:600px;background:#fff;z-index:50';return 0})()")
+        d.js("(function(){document.getElementById('t0912').querySelector('.t>a').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return 0})()")
+        assert d.js(PAGE_CARD) is False, "a click on the project's name did not open its card (%s)" % d.js("(function(){var r=document.getElementById('t0912'),b=r.getBoundingClientRect(),c=document.getElementById('tcard');return JSON.stringify({top:b.top,bottom:b.bottom,h:innerHeight,on:r.classList.contains('on'),card:c?c.getAttribute('aria-label'):null,listing:!!r.querySelector('.tpop:not([hidden])'),name:r.querySelector('.t>a').textContent})})()")
+    finally:
+        d.js("(function(){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));var k=%s;if(k===null)localStorage.removeItem('garrick-default');else localStorage.setItem('garrick-default',k);return 0})()" % json.dumps(kept))
+
+
+
+# ---- T2: one button named after the default way, and one menu ---------------------------------------------------------
+
+def one_job_units():
+    """A one-job project with two threads, a separate-jobs project with two, and a project that is its own one thread."""
+    return [unit("Acme Rollout", [trow("Plan", "Acme Rollout"), trow("Launch", "Acme Rollout")], newest=7),
+            unit("Birch Fence", [trow("Survey", "Birch Fence"), trow("Quote", "Birch Fence")]),
+            unit("Solo Job", [trow("Solo Job", "Solo Job")], own=True)]
+
+
+def set_offers(d):
+    d.ask("rowact", do="offers", zone="Work", project="Acme Rollout", value=["split"])          # one job
+    d.ask("rowact", do="offers", zone="Work", project="Birch Fence", value=["join"])            # separate jobs
+    d.ask("rowact", do="offers", zone="Work", project="Solo Job", value=["split"])
+
+
+def set_default(d, way):
+    d.js("localStorage.setItem('garrick-default',%s);document.dispatchEvent(new Event('change',{bubbles:true}));0" % json.dumps(way))
+    d.wait(lambda: d.ask("worklist")["default"] == way, 10, "the default way to be " + way)
+
+
+def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d, fx, base):
+    """Finder as the default: every row's button says Reveal; cmux: Resume; the note: Open; the tooltip names the app. The chevron opens one menu that lists the
+    ways and then what the card lists, in the same order, for a thread, a one-job project and a separate-jobs project; Delete is last and set apart. No row has
+    More and the card has no Checks button."""
+    d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw its lists")
+    d.wait(lambda: d.ask("worklist")["launchers"], 30, "the page's launchers to reach the list")
+    kept = d.js("localStorage.getItem('garrick-launchers')")
+    d.js("localStorage.setItem('garrick-launchers',JSON.stringify({cmux:true,claude:true,codex:true}));document.dispatchEvent(new Event('change',{bubbles:true}));0")
+    apps = Path(tempfile.mkdtemp(prefix="garrick-apps-"))
+    try:
+        d.ask("launcherfolders", folders=[str(apps)])
+        d.wait(lambda: d.ask("worklist")["launchers"] == ["finder"], 15, "only Finder with no app installed (now %s)" % d.ask("worklist")["launchers"])
+        for name, bundle, scheme in (("cmux", "com.cmuxterm.app", None), ("Claude", "com.anthropic.claudefordesktop", "claude")):
+            info = apps / (name + ".app") / "Contents"
+            info.mkdir(parents=True)
+            plist = {"CFBundleIdentifier": bundle}
+            if scheme:
+                plist["CFBundleURLTypes"] = [{"CFBundleURLSchemes": [scheme]}]
+            with (info / "Info.plist").open("wb") as f:
+                plistlib.dump(plist, f)
+        d.ask("launcherfolders", folders=[str(apps)])
+        d.wait(lambda: d.ask("worklist")["launchers"] == ["finder", "cmux", "claude"], 15, "the installed apps to reach the list (now %s)" % d.ask("worklist")["launchers"])
+        feed(d, units=one_job_units())
+        set_offers(d)
+        d.ask("rowact", do="fold", zone="Work", project="Acme Rollout")
+        d.ask("rowact", do="fold", zone="Work", project="Birch Fence")
+        frames(d, present=["threads-resume-Plan", "threads-resume-Survey", "threads-resume-Solo Job"])
+        # the button's word follows the default way, on every row
+        for way, word, tip in (("finder", "Reveal", "Reveal in Finder"), ("cmux", "Resume", "Resume in cmux"), ("note", "Open", None)):
+            set_default(d, way)
+            labels = d.ask("rowact", do="buttons", zone="Work")["buttons"]
+            rows = {k: v for k, v in labels.items() if "/" in k}
+            assert rows and set(rows.values()) == {word}, "with %s as the default the buttons say %s" % (way, rows)
+            frames(d, present=["threads-resume-" + name for name in ("Plan", "Survey", "Solo Job")])          # the button is drawn on those rows
+            menu = d.ask("rowact", do="menu", zone="Work", project="Acme Rollout", thread="Plan")
+            assert menu["button"] == word, menu
+            if tip:
+                assert menu["help"] == tip, menu["help"]
+            else:
+                assert menu["help"].startswith("Open the note"), menu["help"]
+        # one menu: the ways, the default marked, then what the card lists; Delete last behind a divider
+        set_default(d, "finder")
+        for kind, args in (("a thread", dict(project="Acme Rollout", thread="Plan")), ("a one-job project", dict(project="Acme Rollout")),
+                           ("a separate-jobs project", dict(project="Birch Fence"))):
+            menu = d.ask("rowact", do="menu", zone="Work", **args)
+            entries = menu["entries"]
+            assert entries[-1] == "Delete\u2026" and entries[-2] == "-", "Delete is not set apart at the end of the menu of %s: %s" % (kind, entries)
+            assert any(e.endswith(" (default)") for e in entries[:3]), "no way is marked default in the menu of %s: %s" % (kind, entries)
+            assert "Reveal in Finder (default)" in entries, entries
+            assert entries.index("Park") > entries.index("Reveal in Finder (default)"), entries
+            d.ask("rowact", do="tap", zone="Work", **args)
+            d.wait(lambda: d.ask("worklist")["cardOpen"] is not None, 5, "the card of " + kind)
+            assert d.ask("worklist")["cardEntries"] == entries, "the card of %s lists %s, the menu %s" % (kind, d.ask("worklist")["cardEntries"], entries)
+            d.ask("rowact", do="tap", zone="Work", **args)
+            d.wait(lambda: d.ask("worklist")["cardOpen"] is None, 5, "the card of %s to close" % kind)
+        # no More on any row, no Checks in the card, a menu on every row
+        tree = ax(d)
+        assert not [k for k in tree if k.startswith("threads-more-")], "a row has More: %s" % sorted(k for k in tree if "more" in k)
+        assert "threads-menu-Plan" in tree and "threads-menu-Acme Rollout" in tree and "threads-menu-Birch Fence" in tree, sorted(tree)[:50]
+    finally:
+        try:
+            d.js("localStorage.removeItem('garrick-default');localStorage.%s;document.dispatchEvent(new Event('change',{bubbles:true}));0"
+                 % ("removeItem('garrick-launchers')" if kept is None else "setItem('garrick-launchers'," + json.dumps(kept) + ")"))
+        finally:
+            d.ask("launcherfolders", folders=None)
+            shutil.rmtree(apps, ignore_errors=True)
+
+
+def case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d, fx, base):
+    try:
+        ready(d)
+        clean_folds(d)
+        _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d, fx, base)
     finally:
         try:
             clean_folds(d)
@@ -304,24 +508,23 @@ def case_hovering_a_row_opens_its_card_with_the_pages_content(d, fx, base):
             pass
 
 
-case_hovering_a_row_opens_its_card_with_the_pages_content.seed = "overview"
+case_the_rows_button_is_named_after_the_default_way_and_has_one_menu.seed = "overview"
 
 
-# ---- C5: Park and Wake live in More, and Resume shows each app's icon ---------------------------------------------------
-
-def _body_case_park_is_the_first_item_of_more_and_resume_shows_the_apps_icons(d, fx, base):
-    """A row has no Park button: Park is the first item of its More menu (Wake on a parked row); a way of the Resume menu that opens in an app has that
-    app's icon, one that opens in none has none, and the default keeps its words."""
+def _body_case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons(d, fx, base):
+    """A row has no Park button: Park is the first thing of its menu after the ways (Wake on a parked row); a way that opens in an app has that app's icon, one
+    that opens in none has none, and the default keeps its words."""
     feed(d, units=card_units(), parked=[unit("Old Barn", [trow("Roof", "Old Barn", state="parked")])])
     d.ask("rowact", do="fold", zone="Work", project="Acme Rollout")
-    tree = frames(d, present=["threads-resume-Plan", "threads-more-Plan", "threads-more-Acme Rollout"])
-    assert "threads-resume-Plan" in tree and "threads-more-Plan" in tree and "threads-more-Acme Rollout" in tree, sorted(tree)[:40]
+    tree = frames(d, present=["threads-resume-Plan", "threads-menu-Plan", "threads-menu-Acme Rollout"])
     assert not [k for k in tree if "park" in k.lower() or "wake" in k.lower()], "a Park or Wake button is drawn on a row: %s" % sorted(tree)
     d.ask("rowact", do="offers", zone="Work", project="Acme Rollout", value=[])
-    assert d.ask("rowact", do="more", zone="Work", project="Acme Rollout")["items"][0] == "Park", "Park is not first in the project's More"
-    assert d.ask("rowact", do="more", zone="Work", project="Acme Rollout", thread="Plan")["items"][:2] == ["Park", "Rename\u2026"]
+    project = d.ask("rowact", do="menu", zone="Work", project="Acme Rollout")["entries"]
+    thread = d.ask("rowact", do="menu", zone="Work", project="Acme Rollout", thread="Plan")["entries"]
+    assert [e for e in project if e not in ("-",) and not e.endswith(")") and "Open" not in e and "Reveal" not in e][0] == "Park", project
+    assert thread[thread.index("Park") + 1:thread.index("Park") + 3] == ["-", "Rename\u2026"], thread
     ways = d.ask("rowact", do="ways", zone="Work", project="Acme Rollout", thread="Plan")["ways"]
-    assert ways, "the Resume menu has no way: the fixture has no launcher on"
+    assert ways, "the menu has no way: the fixture has no launcher on"
     assert sum(1 for w in ways if w["default"]) == 1 and all(w["title"].endswith(" (default)") == w["default"] for w in ways), ways
     for w in ways:
         if w["k"] == "finder":
@@ -331,11 +534,11 @@ def _body_case_park_is_the_first_item_of_more_and_resume_shows_the_apps_icons(d,
     d.ask("rowact", do="fold", zone="Work", project="Acme Rollout")
 
 
-def case_park_is_the_first_item_of_more_and_resume_shows_the_apps_icons(d, fx, base):
+def case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons(d, fx, base):
     try:
         ready(d)
         clean_folds(d)
-        _body_case_park_is_the_first_item_of_more_and_resume_shows_the_apps_icons(d, fx, base)
+        _body_case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons(d, fx, base)
     finally:
         try:
             clean_folds(d)
@@ -343,7 +546,179 @@ def case_park_is_the_first_item_of_more_and_resume_shows_the_apps_icons(d, fx, b
             pass
 
 
-case_park_is_the_first_item_of_more_and_resume_shows_the_apps_icons.seed = "overview"
+case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons.seed = "overview"
+
+# ---- T5: the graph card's details panel -------------------------------------------------------------------------------------
+
+PANEL_FILL = ("var p=d.getElementById('gpop');p.hidden=false;p.innerHTML='<h4>Many links</h4><div class=\"glinks\">'+"
+              "Array.apply(null,Array(90)).map(function(_,i){return '<button type=\"button\"><i></i><span>note '+i+'</span></button>'}).join('')+'</div>';")
+
+
+def panel_in_frame(d, width, height):
+    """The card's own page in a frame of `width` x `height`, a node's panel filled with many links: where the panel sits against the graph (`gwrap`)."""
+    A.card_js(d, "(function(){var old=document.getElementById('t5');if(old)old.remove();var f=document.createElement('iframe');f.id='t5';"
+               "f.style.cssText='position:fixed;left:0;top:0;border:0;z-index:99;width:%dpx;height:%dpx';"
+               "document.body.appendChild(f);var c=f.contentDocument;c.open();c.write(document.documentElement.outerHTML.replace(/<script[\\s\\S]*?<\\/script>/g,''));c.close();return 0})()" % (width, height))
+    d.wait(lambda: A.card_js(d, "(function(){var f=document.getElementById('t5');return !!f.contentDocument&&f.contentDocument.readyState==='complete'&&!!f.contentDocument.getElementById('gpop')})()") is True,
+           20, "the frame's page")
+    return json.loads(A.card_js(d, "(function(){var f=document.getElementById('t5'),d=f.contentDocument;" + PANEL_FILL +
+                             "var w=d.querySelector('.gwrap').getBoundingClientRect(),r=p.getBoundingClientRect();"
+                             "return JSON.stringify({gw:w.width,gh:w.height,gl:w.left,gt:w.top,pl:r.left-w.left,pt:r.top-w.top,pw:r.width,ph:r.height,scrolls:p.scrollHeight>p.clientHeight,"
+                             "excard:d.documentElement.classList.contains('excard')})})()"))
+
+
+def case_the_graph_cards_details_panel_leaves_at_least_half_the_graph_visible(d, fx, base):
+    """#806: a node's panel sits at the right, at most 264 points and half the graph's width, as high as the graph less its margins, and scrolls inside; where the
+    graph is under about 520 points wide it is a bottom sheet at most 45% high. The card's own page is drawn at 700 x 440 and at 400 wide in a frame; the
+    card in the window is read as it stands."""
+    A.set_graph_place(d, fx, "on")
+    try:
+        A.overview_ready(d)
+        d.wait(lambda: "graph" in d.ask("overview")["visible"], 60, "the graph card")
+        d.wait(lambda: d.ask("cardjs", code="document.readyState").get("result") == "complete", 30, "the card's page")
+        d.ask("size", width=1200, height=800, dark=False)
+        time.sleep(A.SETTLE + 1)
+        got = json.loads(A.card_js(d, "(function(){var d=document;" + PANEL_FILL + "var w=d.querySelector('.gwrap').getBoundingClientRect(),r=p.getBoundingClientRect();"
+                                    "return JSON.stringify({gw:w.width,gh:w.height,pl:r.left-w.left,pw:r.width,ph:r.height,scrolls:p.scrollHeight>p.clientHeight})})()"))
+        assert got["pw"] <= 264.5 and got["pw"] <= got["gw"] / 2 + 0.5, "the panel in the card is %s wide on a graph %s wide" % (got["pw"], got["gw"])
+        assert got["pl"] + got["pw"] >= got["gw"] - 12, "the panel is not at the right of the graph: %s" % got
+        assert got["ph"] <= got["gh"] - 19, "the panel is taller than the graph less its margins: %s" % got
+        assert got["scrolls"] is True, "the panel does not scroll inside: %s" % got
+        assert (got["gw"] - got["pw"]) * got["gh"] >= got["gw"] * got["gh"] / 2, "the panel covers more than half the graph: %s" % got
+        wide = panel_in_frame(d, 700, 440)
+        assert wide["excard"] is True, wide
+        assert wide["pw"] <= 264.5 and wide["pw"] <= wide["gw"] / 2 + 0.5 and wide["gw"] - wide["pw"] >= wide["gw"] / 2, "at 700 x 440 the panel is %s on a graph %s wide" % (wide["pw"], wide["gw"])
+        assert wide["pl"] + wide["pw"] >= wide["gw"] - 12 and wide["ph"] <= wide["gh"] - 19 and wide["scrolls"], wide
+        narrow = panel_in_frame(d, 400, 440)
+        assert narrow["ph"] <= narrow["gh"] * 0.45 + 0.5, "at 400 wide the sheet is %s of %s high" % (narrow["ph"], narrow["gh"])
+        assert narrow["pt"] + narrow["ph"] >= narrow["gh"] - 12, "at 400 wide the panel is not a bottom sheet: %s" % narrow
+        assert narrow["scrolls"] is True, narrow
+    finally:
+        try:
+            A.card_js(d, "(function(){var f=document.getElementById('t5');if(f)f.remove();return 0})()")
+        finally:
+            d.ask("size", width=1200, height=800, dark=False)
+            A.set_graph_place(d, fx, None)
+
+
+# ---- T3: a project set to one job has the button ----------------------------------------------------------------------------
+
+def _body_case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d, fx, base):
+    """A project set to one job, with threads, has the button and its day count on its row, and a press opens the hub's resume point; a project set to
+    separate jobs has the chevron menu and no button."""
+    d.ask("back")
+    feed(d, units=one_job_units())
+    d.ask("focus")
+    set_offers(d)
+    frames(d, present=["threads-menu-Birch Fence", "threads-resume-Acme Rollout", "threads-resume-Solo Job"], what="the one-job project's button")
+    tree = ax(d)
+    assert "threads-resume-Birch Fence" not in tree, "a project set to separate jobs has a button: %s" % sorted(k for k in tree if "Birch" in k)
+    assert "threads-menu-Birch Fence" in tree, "a project set to separate jobs has no menu"
+    labels = d.ask("rowact", do="buttons", zone="Work")["buttons"]
+    assert labels["Acme Rollout"] and labels["Acme Rollout"] == labels["Acme Rollout/Plan"], labels
+    assert labels["Birch Fence"] == "", labels
+    # the days since its newest change stand on the one-job row, as on a thread's
+    said = d.ask("rowact", do="buttons", zone="Work")["days"]
+    assert said.get("Acme Rollout") == "7d" and "Birch Fence" not in said, "the day count of the one-job project's row (its newest change is 7 days; a separate-jobs project has none): %s" % said
+    # a press opens the hub, not a thread's note
+    sent = d.ask("worklist")["threadsOpened"]
+    click(d, "threads-resume-Acme Rollout")
+    d.wait(lambda: d.ask("worklist")["threadsOpened"] == sent + 1, 5, "the button to take the click")
+    opened = d.ask("worklist")["threadsOpenedLast"]
+    assert opened["note"].endswith("/Zones/Work/Acme Rollout/Acme Rollout.md") and opened["name"] == "Acme Rollout", opened
+    # the page's switch decides: with the project changed to separate jobs the button goes, and back
+    d.ask("rowact", do="offers", zone="Work", project="Acme Rollout", value=["join"])
+    frames(d, absent=["threads-resume-Acme Rollout"], what="the button to go when the project is separate jobs")
+    d.ask("rowact", do="offers", zone="Work", project="Acme Rollout", value=["split"])
+    frames(d, present=["threads-resume-Acme Rollout"], what="the button to come back")
+
+
+def case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d, fx, base):
+    try:
+        ready(d)
+        clean_folds(d)
+        _body_case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d, fx, base)
+    finally:
+        try:
+            clean_folds(d)
+        except Exception:
+            pass
+
+
+case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none.seed = "overview"
+
+
+# ---- T4: a zone folds from its heading --------------------------------------------------------------------------------------
+
+def zone_units():
+    late = trow("Late One", "Acme Rollout", late=True)
+    return [unit("Acme Rollout", [trow("Plan", "Acme Rollout"), late]), unit("Birch Fence", [trow("Survey", "Birch Fence")])]
+
+
+def clean_zones(d):
+    d.ask("rowact", do="zonefold", zone="Work", value=False)
+
+
+def _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
+    """Each zone's heading has a chevron: a click on it folds or opens the zone, its Parked fold with it; a folded zone keeps its live and late counts; the
+    fold is kept across a launch, starts open, and Reset view opens it again."""
+    d.ask("back")
+    stored = d.js("localStorage.getItem('garrick-fold-zone-work')")
+    feed(d, units=zone_units(), parked=[unit("Old Barn", [trow("Roof", "Old Barn", state="parked")])])
+    d.ask("focus")
+    tree = frames(d, present=["threads-zone-work", "threads-name-Acme Rollout"])
+    assert d.ask("worklist")["zoneFolds"] == [] and "threads-name-Birch Fence" in tree, "a zone does not start open"
+    assert d.ask("worklist")["zoneSaid"]["Work"] == "3 live · 1 late", d.ask("worklist")["zoneSaid"]
+    click(d, "threads-zone-work")                                  # a click on the heading folds the zone
+    tree = frames(d, absent=["threads-name-Acme Rollout", "threads-name-Birch Fence"], what="the zone's rows to go")
+    assert "threads-zone-work" in tree and d.ask("worklist")["zoneFolds"] == ["zone-work"], d.ask("worklist")["zoneFolds"]
+    assert d.ask("worklist")["zoneSaid"]["Work"] == "3 live · 1 late", "a folded zone lost its counts"
+    assert d.js("localStorage.getItem('garrick-fold-zone-work')") == stored, "the page's storage was written"
+    # a launch again keeps it folded
+    d.close()
+    d2 = A.Drive(d.app, fx, fx.base / "app-zone-restart.log")
+    try:
+        A.native_ready(d2)
+        A.wait_helper(d2, "work")
+        d2.ask("todoact", do="tab", tab="overview")
+        d2.wait(lambda: d2.ask("overview")["shown"], 60, "the Overview after the restart")
+        feed(d2, units=zone_units())
+        frames(d2, present=["threads-zone-work"])
+        assert d2.ask("worklist")["zoneFolds"] == ["zone-work"], "the fold was not kept across a launch: %s" % d2.ask("worklist")["zoneFolds"]
+        assert "threads-name-Acme Rollout" not in ax(d2), "the zone shows its rows after a launch"
+        d2.ask("rowact", do="zonefold", zone="Work")                # a click again opens it
+        frames(d2, present=["threads-name-Acme Rollout"])
+        assert d2.ask("worklist")["zoneFolds"] == []
+        # Reset view opens a folded zone
+        d2.ask("rowact", do="zonefold", zone="Work", value=True)
+        frames(d2, absent=["threads-name-Acme Rollout"])
+        d2.js("window.webkit.messageHandlers.garrick.postMessage({resetOverview:true});0")
+        d2.wait(lambda: d2.ask("worklist")["zoneFolds"] == [], 10, "Reset view to open the zone")
+        frames(d2, present=["threads-name-Acme Rollout"])
+    finally:
+        try:
+            d2.ask("rowact", do="zonefold", zone="Work", value=False)
+            clean_folds(d2)
+        finally:
+            d2.close()
+
+
+def case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
+    try:
+        ready(d)
+        clean_folds(d)
+        clean_zones(d)
+        _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base)
+    finally:
+        try:
+            clean_zones(d)
+            clean_folds(d)
+        except Exception:
+            pass
+
+
+case_a_zone_folds_from_its_heading_and_the_fold_is_kept.seed = "overview"
+
 
 def _body_case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base):
     """The first click on a row's todo chip acts while the row's card is open: the card does not take it. A real mouse-down and mouse-up go through the
@@ -354,7 +729,7 @@ def _body_case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base)
     frames(d, present=["todo-chip-pw-plan"])
     d.ask("focus")
     key = d.ask("state")["key"]
-    d.ask("rowact", do="hover", work="pw-plan")
+    d.ask("rowact", do="tap", work="pw-plan")
     d.wait(lambda: d.ask("worklist")["cardOpen"] is not None, 5, "the Your work row's card")
     try:
         d.wait(lambda: d.ask("rowact", do="taps")["windows"], 5, "the card to be drawn on the screen")
@@ -368,7 +743,7 @@ def _body_case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base)
     except AssertionError:
         raise AssertionError("the first click on the chip did not reach it while the card was open (taps %s, windows %s)" % (before, d.ask("rowact", do="taps")["windows"]))
     assert d.ask("rowact", do="taps")["taps"] == before + 1, "one click, not more, reached the chip"
-    d.ask("rowact", do="unhover", work="pw-plan")
+    d.ask("rowact", do="escape")
     d.wait(lambda: d.ask("worklist")["cardOpen"] is None, 5, "the card to close")
 
 
@@ -379,7 +754,7 @@ def case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base):
         _body_case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base)
     finally:
         try:
-            d.ask("rowact", do="unhover", work="pw-plan")
+            d.ask("rowact", do="escape")
             clean_folds(d)
         except Exception:
             pass
@@ -389,6 +764,12 @@ case_one_click_on_a_rows_chip_acts_while_its_card_is_open.seed = "overview"
 
 CASES = [("a project's threads fold under its row and the fold is kept", case_a_projects_threads_fold_under_its_row_and_the_fold_is_kept),
          ("the todo chip is a button that lists its lines and ticks them", case_the_todo_chip_is_a_button_that_lists_its_lines_and_ticks_them),
-         ("hovering a row opens its card with the page's content", case_hovering_a_row_opens_its_card_with_the_pages_content),
+         ("a click opens a row's card and hover only lights it", case_a_click_opens_a_rows_card_and_hover_only_lights_it),
+         ("on the page a click opens a row's card and resting the pointer opens none", case_on_the_page_a_click_opens_a_rows_card_and_resting_the_pointer_opens_none),
+         ("on the page a one-job project's row has the button", case_on_the_page_a_one_job_projects_row_has_the_button),
          ("one click on a row's chip acts while its card is open", case_one_click_on_a_rows_chip_acts_while_its_card_is_open),
-         ("Park is the first item of More and Resume shows the apps' icons", case_park_is_the_first_item_of_more_and_resume_shows_the_apps_icons)]
+         ("the graph card's details panel leaves at least half the graph visible", case_the_graph_cards_details_panel_leaves_at_least_half_the_graph_visible),
+         ("a one-job project has the button and a separate-jobs project has none", case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none),
+         ("a zone folds from its heading and the fold is kept", case_a_zone_folds_from_its_heading_and_the_fold_is_kept),
+         ("the row's button is named after the default way and has one menu", case_the_rows_button_is_named_after_the_default_way_and_has_one_menu),
+         ("the menu leads with the ways and Resume shows the apps' icons", case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons)]

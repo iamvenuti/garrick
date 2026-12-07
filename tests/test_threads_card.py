@@ -112,7 +112,7 @@ class Card(unittest.TestCase):
     def test_the_thread_count_is_a_cell_of_its_own_before_the_bar_and_goes_with_it(self):
         head = re.search(r'<div class="thread proj".*?</div><span class="cnt[^"]*">[^<]*</span>(.*?)</div>', self.zones, re.S)
         self.assertTrue(head, self.zones[:400])
-        self.assertRegex(self.zones, r'<div class="t"><button type="button" class="pchev"[^>]*>.*?</button><a href="[^"]*">[^<]*</a></div><span class="cnt muted subn mu">\d+ threads?')
+        self.assertRegex(self.zones, r'<div class="t"><button type="button" class="pchev"[^>]*>.*?</button><a href="[^"]*">[^<]*</a>(?:<button type="button" class="act rbtn">[^<]*</button>)?</div><span class="cnt muted subn mu">\d+ threads?')
         self.assertTrue(head.group(1).lstrip().startswith(('<div class="fresh age mu"', '<span class="mu"')))      # then the bar
         self.assertIn("grid-template-columns:minmax(0,1fr) auto 70px 34px", rule(status.CSS, ".thread.proj"))
         self.assertIn("text-align:right", rule(status.CSS, ".thread .cnt"))

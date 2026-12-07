@@ -18,12 +18,13 @@ extension StatusApp {
 			guard let z = threads.zones.first(where: { $0.name == zone }),
 			      let u = threads.units(z, parked: held).first(where: { $0.project == project }) else { driveSay(["id": id, "error": "no such project"]); return true }
 			threads.fold(u, held: held)
-		case "hover", "unhover", "focus", "cardhover", "cardleave":
-			// What the pointer does over a row (its id from `zone`, `project` and `thread`, or `key` for a result of Find), over its card, and the keyboard's focus.
+		case "hover", "unhover", "tap", "focus", "escape", "cardhover", "cardleave":
+			// What a person does at a row (its id from `zone`, `project` and `thread`, or `key` for a result of Find, or `work` for a row of Your work): the pointer on it
+			// (`hover`) or off it (`unhover`), which only light it; a click on it (`tap`); Space or Return (`focus`); Escape; and the pointer on or off its card.
 			var rowId = command["key"] as? String ?? ""
 			if let w = command["work"] as? String { rowId = threads.cardId(work: WorkRow(id: w)) }
-			let overCard = ["cardhover", "cardleave"].contains(command["do"] as? String ?? "")
-			if rowId.isEmpty && !overCard {
+			let noRow = ["cardhover", "cardleave", "escape"].contains(command["do"] as? String ?? "")
+			if rowId.isEmpty && !noRow {
 				let thread = command["thread"] as? String ?? ""
 				guard let z = threads.zones.first(where: { $0.name == zone }) else { driveSay(["id": id, "error": "no such zone"]); return true }
 				if thread.isEmpty, let u = threads.units(z, parked: false).first(where: { $0.project == project }), !u.own { rowId = threads.cardId(u, held: false) }
@@ -33,7 +34,9 @@ extension StatusApp {
 			switch command["do"] as? String ?? "" {
 			case "hover": threads.rowHover(rowId, true)
 			case "unhover": threads.rowHover(rowId, false)
+			case "tap": threads.rowClick(rowId)
 			case "focus": threads.focused(rowId)
+			case "escape": threads.escape()
 			case "cardhover": threads.cardHover(true)
 			default: threads.cardHover(false)
 			}
@@ -47,34 +50,69 @@ extension StatusApp {
 			let y = content.isFlipped ? origin.minY + r.midY : origin.maxY - r.midY
 			let at = content.convert(NSPoint(x: origin.minX + r.midX, y: y), to: nil)
 			let before = n.work.chipTaps
+			// The press and the release are 60 ms apart, as a hand's are: a tap gesture on a row that holds its own buttons waits for the release of a press it saw.
 			for (type, number) in [(NSEvent.EventType.leftMouseDown, 1), (.leftMouseUp, 2)] {
-				if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-				                              context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) { NSApp.postEvent(e, atStart: false) }
+				DispatchQueue.main.asyncAfter(deadline: .now() + (number == 1 ? 0 : 0.06)) {
+					if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: self.window.windowNumber,
+					                              context: nil, eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) { NSApp.postEvent(e, atStart: false) }
+				}
 			}
 			driveSay(["id": id, "ok": true, "taps": before]); return true
+		case "escapekey":
+			// The Escape key as the keyboard gives it: a key-down and a key-up in the window's queue, which the app's own event loop takes, so a monitor of key presses sees it.
+			for (type, number) in [(NSEvent.EventType.keyDown, 1), (.keyUp, 2)] {
+				DispatchQueue.main.asyncAfter(deadline: .now() + (number == 1 ? 0 : 0.05)) {
+					if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: self.window.windowNumber,
+					                            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(e, atStart: false) }
+				}
+			}
+			driveSay(["id": id, "ok": true]); return true
 		case "taps":
 			// How often a chip's button took a click, and what windows the app has besides its own (a card or a list that is drawn as a window of its own).
 			driveSay(["id": id, "taps": n.work.chipTaps, "windows": NSApp.windows.filter { $0.isVisible && $0 !== window }.map { "\(type(of: $0))" },
 			          "all": NSApp.windows.map { "\(type(of: $0)) visible=\($0.isVisible) \($0.frame)" }]); return true
-		case "more", "ways":
-			// What a row's More menu holds (`more`), or its Resume menu (`ways`): its words, whether each is the default, and the app whose icon it draws.
+		case "menu", "ways":
+			// What a row's chevron menu holds (`menu`): the entries the row's card lists, in one list, with the button's word and tooltip; or its ways to open
+			// (`ways`): the words, whether each is the default and the app whose icon it draws. A row is a thread (`thread`), a project, or a row of Your work (`work`).
 			let thread = command["thread"] as? String ?? ""
-			guard let z = threads.zones.first(where: { $0.name == zone }) else { driveSay(["id": id, "error": "no such zone"]); return true }
-			let unit = thread.isEmpty ? threads.units(z, parked: false).first(where: { $0.project == project && !$0.own }) : nil
-			let row = z.rows.first(where: { $0.project == project && ($0.thread == thread || (thread.isEmpty && $0.own)) })
-			if command["do"] as? String == "more" {
-				if let unit { threads.loadOffers(zone, project); driveSay(["id": id, "items": threads.moreItems(unit).map { $0.label }]) }
-				else if let row { driveSay(["id": id, "items": threads.moreItems(row).map { $0.label }]) }
-				else { driveSay(["id": id, "error": "no such row"]) }
-			} else {
-				let list: [OpenWay] = row.map { threads.ways?(threads.request($0)) ?? [] } ?? (unit.map { threads.ways?(threads.request($0)) ?? [] } ?? [])
-				driveSay(["id": id, "ways": list.map { ["label": $0.label, "title": $0.title, "default": $0.isDefault, "k": $0.k, "app": $0.app ?? NSNull()] as [String: Any] }])
+			var info: ThreadCardInfo?
+			if let w = command["work"] as? String, let r = n.work.rows.first(where: { $0.id == w }) { info = threads.card(work: r) }
+			else {
+				guard let z = threads.zones.first(where: { $0.name == zone }) else { driveSay(["id": id, "error": "no such zone"]); return true }
+				let held = command["held"] as? Bool == true
+				if thread.isEmpty, let u = threads.units(z, parked: held).first(where: { $0.project == project && !$0.own }) { threads.loadOffers(zone, project); info = threads.card(u, held: held) }
+				else if let r = z.rows.first(where: { $0.project == project && ($0.thread == thread || (thread.isEmpty && $0.own)) }) { info = threads.card(r) }
 			}
+			guard let info else { driveSay(["id": id, "error": "no such row"]); return true }
+			if command["do"] as? String == "menu" {
+				driveSay(["id": id, "entries": info.entryWords(), "button": info.buttonLabel, "help": info.buttonHelp, "card": info.lines()])
+			} else {
+				driveSay(["id": id, "ways": info.ways.map { ["label": $0.label, "title": $0.title, "default": $0.isDefault, "k": $0.k, "app": $0.app ?? NSNull()] as [String: Any] }])
+			}
+			return true
+		case "buttons":
+			// The word on each row's button, by row (`Project/Thread`, or `Project` for a project's own row; none for a project with no button), as the rows are drawn now.
+			var out: [String: String] = [:], days: [String: String] = [:]
+			for z in threads.zones where z.name == zone {
+				for held in [false, true] {
+					for u in threads.units(z, parked: held) {
+						if u.own, let r = u.rows.first { out[u.project + "/" + r.thread] = threads.card(r).buttonLabel; continue }
+						threads.loadOffers(zone, u.project)
+						out[u.project] = threads.showsButton(u) ? threads.card(u, held: held).buttonLabel : ""
+						if threads.showsButton(u) { days[u.project] = threads.daysSaid(u.newest) }
+						for r in u.rows { out[u.project + "/" + r.thread] = threads.card(r).buttonLabel }
+					}
+				}
+			}
+			driveSay(["id": id, "buttons": out, "days": days])
 			return true
 		case "offers":
 			// What the page's card offers a project, as the app's card reads it (a case without that project on the page sets it).
 			threads.pinned.insert(zone + "\u{1}" + project)
 			threads.offers[zone + "\u{1}" + project] = command["value"] as? [String] ?? []
+		case "zonefold":
+			// A click on a zone's chevron or its name; with `value` true or false, the zone folded or opened as it is set.
+			if let v = command["value"] as? Bool { threads.setZone(zone, folded: v) } else { threads.foldZone(zone) }
 		case "foldset":
 			// A fold set open or closed, or its key taken away (no `value`): a case starts and ends with the page's default.
 			threads.setFold(zone: zone, project: project, held: command["held"] as? Bool == true, open: command["value"] as? Bool)

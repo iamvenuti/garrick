@@ -103,10 +103,14 @@ final class TodoModel: ObservableObject {
 	@Published var dating: Set<String> = []           // lines whose date was just set and wait for their new key
 	@Published var said = ""
 	@Published var busy: [String] = []
+	// The projects the Threaded view has folded, as `<zone>-<project>`: kept as `garrick-todo-fold-<zone>-<project>` ("0" is folded; no key, or "1", is open).
+	@Published var folded: Set<String> = Set(defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("garrick-todo-fold-") && "\($0.value)" == "0" }
+		.map { String($0.key.dropFirst("garrick-todo-fold-".count)) })
 	@Published var targets: [String: [String]] = [:]  // the threads and projects a new line can go to, as the page lists them
 	var fieldAppeared = 0                             // how often the draft field was made: a document must not make it again
 	var seenBack = 0, seenToast = 0
 	var seenEnds: [String] = []
+	var marks: [String: TodoMark] = [:]                // where the Threaded view drew its headings and lines (not published: a measure, not a state)
 	var textX: [String: CGFloat] = [:]                // where each row's action text starts, as drawn (not published: a measure, not a state)
 	var opened: [[String: String]] = []               // what a click on a name asked to open (--drive records, and opens nothing)
 	var open: ((URL, String?) -> Void)?
@@ -125,6 +129,16 @@ final class TodoModel: ObservableObject {
 	func choose(zone z: String) { zone = z; defaults.set(z, forKey: "todo.zone") }
 	func set(filter f: String) { filter = f; defaults.set(f, forKey: "todo.filter") }
 	func set(sort s: String) { sort = s; defaults.set(s, forKey: "todo.sort") }
+	func foldId(_ zone: String, _ project: String) -> String { zone + "-" + project }
+	func isOpen(_ zone: String, _ project: String) -> Bool { !folded.contains(foldId(zone, project)) }
+	// A click on a project's chevron or its name; `open` (a drive's) sets it, and `nil` with `clear` takes the key away.
+	func fold(_ zone: String, _ project: String, open: Bool? = nil, clear: Bool = false) {
+		let id = foldId(zone, project)
+		if clear { folded.remove(id); defaults.removeObject(forKey: "garrick-todo-fold-" + id); return }
+		let now = open ?? !isOpen(zone, project)
+		if now { folded.remove(id) } else { folded.insert(id) }
+		defaults.set(now ? "1" : "0", forKey: "garrick-todo-fold-" + id)
+	}
 	func set(threaded t: Bool) { threaded = t; defaults.set(t ? "threaded" : "flat", forKey: "todo.view") }
 
 	// A document from the helper: the lists change, and nothing the person is typing does.
@@ -366,6 +380,7 @@ struct TodoRowView: View {
 	let row: TodoRow
 	let showName: Bool
 	var tag = false          // the Threaded view: the section a line sits in (Inbox or Waiting on) says itself, as the page's tag does
+	var heading: String?     // the Threaded view's line under a heading: its second line says only what that heading does not
 
 	var body: some View {
 		let p = row.place
@@ -387,12 +402,13 @@ struct TodoRowView: View {
 				Spacer(minLength: 0)
 			}
 		}
-		.padding(.vertical, 8).padding(.horizontal, 8)
+		.padding(.vertical, heading == nil ? 8 : 5).padding(.horizontal, 8)
 		.background(RoundedRectangle(cornerRadius: 8).fill(m.selected == row.id ? Color.accentColor.opacity(0.14) : Color.clear))
 		.contentShape(Rectangle())
 		.onTapGesture { m.selected = row.id }
 		.opacity(m.dating.contains(row.id) ? 0.6 : 1)
 		.accessibilityElement(children: .contain)
+		.todoMark(heading == nil ? "" : "todo-line-" + row.key, row.text)
 	}
 
 	func box(_ done: Bool) -> some View {
@@ -421,12 +437,42 @@ struct TodoRowView: View {
 	func words(_ done: Bool) -> some View {
 		VStack(alignment: .leading, spacing: 3) {
 			Text(row.text).strikethrough(done).foregroundColor(done ? .secondary : .primary).fixedSize(horizontal: false, vertical: true)
-			let meta = metaLine
-			if !meta.isEmpty { Text(meta).font(.caption).foregroundColor(.secondary) }
+			if let h = heading { threadedMeta(h) } else {
+				let meta = metaLine
+				if !meta.isEmpty { Text(meta).font(.caption).foregroundColor(.secondary) }
+			}
 		}
 		.background(GeometryReader { g in
 			Color.clear.modifier(MeasureX(x: g.frame(in: .named("todotab")).minX) { m.textX[row.id] = $0 })
 		})
+	}
+
+	// The Threaded view's second line: the source when it is not the heading's name, then the section as a small chip, then priority and "also in N more".
+	// Nothing to say, no line. No leading "·".
+	var threadedRest: [String] {
+		var rest: [String] = []
+		if row.priority == "🔺" || row.priority == "⏫" { rest.append((row.priority == "🔺" ? "highest" : "high") + " priority") }
+		if row.also > 0 { rest.append("also in \(row.also) more") }
+		if row.file != "Todo.md" { rest.append("in the thread note") }
+		return rest
+	}
+
+	@ViewBuilder func threadedMeta(_ heading: String) -> some View {
+		let source = row.source.lowercased() == heading.lowercased() ? "" : row.source
+		let section = (row.file == "Todo.md" && !row.done && ["Inbox", "Waiting on"].contains(row.section)) ? row.section : ""
+		let rest = threadedRest
+		if !source.isEmpty || !section.isEmpty || !rest.isEmpty {
+			HStack(spacing: 8) {
+				if !source.isEmpty { Text(source) }
+				if !section.isEmpty {
+					Text(section).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 1)
+						.background(Capsule().fill(Color.secondary.opacity(0.18)))
+				}
+				if !rest.isEmpty { Text(rest.joined(separator: "   ")) }
+			}
+			.font(.caption).foregroundColor(.secondary)
+			.todoMark("todo-meta-" + row.key, ([source] + (section.isEmpty ? [] : [section]) + rest).filter { !$0.isEmpty }.joined(separator: " "))
+		}
 	}
 
 	var metaLine: String {
@@ -483,6 +529,22 @@ func todoDateChoices(today: String) -> [(String, String, String)] {
 	return out
 }
 
+// Where the Threaded view drew each heading, line and second line, in the tab's own coordinates, with the words it drew: the cases measure them (--drive todomarks).
+struct TodoMark: Equatable { var rect: CGRect; var text: String }
+struct TodoMarks: PreferenceKey {
+	static var defaultValue: [String: TodoMark] = [:]
+	static func reduce(value: inout [String: TodoMark], nextValue: () -> [String: TodoMark]) { value.merge(nextValue()) { $1 } }
+}
+extension View {
+	func todoMark(_ id: String, _ text: String = "") -> some View {
+		background(GeometryReader { g in
+			Color.clear.preference(key: TodoMarks.self, value: id.isEmpty ? [:] : [id: TodoMark(rect: g.frame(in: .named("todowin")), text: text)])
+		})
+	}
+}
+
+let todoThreadedWidth: CGFloat = 932        // 900 points of list and the 16 of padding each side
+
 struct TodoTabView: View {
 	@ObservedObject var m: TodoModel
 	var body: some View {
@@ -502,24 +564,23 @@ struct TodoTabView: View {
 						summary(z)
 						addLine(z)
 						if m.threaded {
-							let t = m.threads(z)
-							ForEach(t.projects, id: \.name) { p in
-								VStack(alignment: .leading, spacing: 8) {
-									group(p.name, p.own, empty: "", tag: true, count: p.own.count + p.threads.reduce(0) { $0 + $1.rows.count })
-									ForEach(p.threads, id: \.name) { th in group(th.name, th.rows, empty: "", tag: true) }.padding(.leading, 16)
-								}
-							}
-							if !t.loose.isEmpty { group("No thread", t.loose, empty: "", tag: true) }
+							threadedList(z)
 						} else {
 							ForEach(z.groups) { g in group(g.name, m.shown(g.rows), empty: g.name == "Inbox" ? "Inbox clear." : "") }
+							if !z.done.isEmpty { group("Done today", m.shown(z.done), empty: "") }
 						}
-						if !z.done.isEmpty { group("Done today", m.shown(z.done), empty: "") }
 					}
 				}
 				.padding(16)
+				.frame(maxWidth: m.threaded ? todoThreadedWidth : .infinity, alignment: .leading)   // the Threaded view is one list a person can read: about 900 points, centred
+				.todoMark("todo-column")
+				.frame(maxWidth: .infinity)
 				.coordinateSpace(name: "todotab")
 			}
+			.todoMark("todo-scroll")
 		}
+		.coordinateSpace(name: "todowin")
+		.onPreferenceChange(TodoMarks.self) { m.marks = $0 }
 	}
 
 	var zonePicker: some View {
@@ -577,7 +638,7 @@ struct TodoTabView: View {
 	func addLine(_ z: TodoZone) -> some View {
 		HStack(spacing: 8) {
 			TextField("Add an action to \(z.name)", text: $m.draft, onCommit: { m.add() })
-				.textFieldStyle(.roundedBorder).onAppear { m.fieldAppeared += 1 }
+				.textFieldStyle(.roundedBorder).todoMark("todo-add").onAppear { m.fieldAppeared += 1 }
 			Picker("Thread", selection: $m.target) {
 				Text("No thread").tag("-")
 				ForEach(m.targets[z.name] ?? [], id: \.self) { Text($0.replacingOccurrences(of: "/", with: " / ")).tag($0) }
@@ -589,6 +650,69 @@ struct TodoTabView: View {
 			Button("Add") { m.add() }.disabled(m.draft.trimmingCharacters(in: .whitespaces).isEmpty || z.file == nil)
 		}
 		.labelsHidden()
+	}
+
+	// The Threaded view, drawn as one list with no box: a heading row for each project (chevron, name, count, late count; the chevron folds it), a smaller heading for
+	// each thread indented under it, the lines indented under their heading, a project's own lines first, a hairline between lines and none after the last.
+	func threadedList(_ z: TodoZone) -> some View {
+		let t = m.threads(z)
+		let done = m.shown(z.done)
+		return VStack(alignment: .leading, spacing: 0) {
+			// A heading with nothing under it (a *Show* filter took its lines) is not drawn.
+			ForEach(t.projects.filter { !($0.own.isEmpty && $0.threads.allSatisfy { $0.rows.isEmpty }) }, id: \.name) { p in
+				let all = p.own + p.threads.flatMap { $0.rows }
+				let open = m.isOpen(z.name, p.name)
+				heading(p.name, rows: all, kind: "project", open: open, fold: { m.fold(z.name, p.name) })
+				if open {
+					lines(p.own, heading: p.name, indent: 18)
+					ForEach(p.threads.filter { !$0.rows.isEmpty }, id: \.name) { th in
+						heading(th.name, rows: th.rows, kind: "thread", open: nil, fold: nil)
+						lines(th.rows, heading: th.name, indent: 44)
+					}
+				}
+			}
+			if !t.loose.isEmpty {
+				let open = m.isOpen(z.name, "No thread")
+				heading("No thread", rows: t.loose, kind: "project", open: open, fold: { m.fold(z.name, "No thread") })
+				if open { lines(t.loose, heading: "No thread", indent: 18) }
+			}
+			if !done.isEmpty {
+				let open = m.isOpen(z.name, "Done today")
+				heading("Done today", rows: done, kind: "project", open: open, fold: { m.fold(z.name, "Done today") })
+				if open { lines(done, heading: nil, indent: 18) }
+			}
+		}
+	}
+
+	@ViewBuilder func heading(_ name: String, rows: [TodoRow], kind: String, open: Bool?, fold: (() -> Void)?) -> some View {
+		let late = rows.filter { $0.late }.count
+		let isProject = kind == "project"
+		let words = "\(name) \(rows.count)" + (late > 0 ? " \(late) late" : "")
+		let label = HStack(spacing: 6) {
+			if let open { Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary).frame(width: 12) }
+			Text(name).font(isProject ? .headline : .subheadline.weight(.semibold))
+			Text("\(rows.count)").foregroundColor(.secondary).font(.caption)
+			if late > 0 { Text("\(late) late").font(.caption.weight(.semibold)).foregroundColor(.red) }
+			Spacer(minLength: 0)
+		}
+		.todoMark("todo-" + kind + "-" + name, words)
+		.padding(.top, isProject ? 14 : 8).padding(.bottom, 4).padding(.leading, isProject ? 0 : 26)
+		.contentShape(Rectangle())
+		if let fold {
+			Button(action: fold) { label }.buttonStyle(.plain)
+				.accessibilityLabel("\(name), \(rows.count) actions" + (late > 0 ? ", \(late) late" : ""))
+				.accessibilityValue(open == true ? "open" : "folded")
+		} else {
+			label.accessibilityElement(children: .combine)
+		}
+	}
+
+	// The lines under a heading: a hairline between two lines only.
+	@ViewBuilder func lines(_ rows: [TodoRow], heading: String?, indent: CGFloat) -> some View {
+		ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+			if i > 0 { Divider().padding(.leading, indent + 8) }
+			TodoRowView(m: m, row: r, showName: heading == nil, tag: heading != nil, heading: heading).padding(.leading, indent)
+		}
 	}
 
 	func group(_ name: String, _ rows: [TodoRow], empty: String, tag: Bool = false, count: Int? = nil) -> some View {
@@ -804,6 +928,6 @@ final class NativeTodo {
 		 "draft": todo.draft, "field": todo.fieldAppeared, "selectedRow": todo.selected ?? NSNull(), "said": todo.said, "busy": todo.busy,
 		 "paneShown": !pane.isHidden, "head": headState(), "webShown": !(app?.web.isHidden ?? false), "opened": todo.opened,
 		 "overrides": todo.overrides.mapValues { $0 as Any }, "native": workActions.native,
-		 "queued": workActions.queue.count, "textX": Array(Set(todo.textX.values.map { Int($0.rounded()) })).sorted(), "textRows": todo.textX.count, "ids": todo.zones.flatMap { $0.groups.flatMap { $0.rows } + $0.done }.map { $0.id }]
+		 "queued": workActions.queue.count, "textX": Array(Set(todo.textX.values.map { Int($0.rounded()) })).sorted(), "textRows": todo.textX.count, "folds": todo.folded.sorted(), "ids": todo.zones.flatMap { $0.groups.flatMap { $0.rows } + $0.done }.map { $0.id }]
 	}
 }

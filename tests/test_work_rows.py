@@ -39,6 +39,21 @@ class AProjectsThreadsFold(unittest.TestCase):
         self.assertNotIn("RowOpenButton", button)
 
 
+class AZoneAndALoneProjectLookTheirPart(unittest.TestCase):
+    def test_a_project_that_is_its_own_thread_lines_up_with_the_projects(self):
+        body = THREADS[THREADS.index("struct ThreadUnitView"):]
+        self.assertIn('ThreadLineView(m: m, row: r, under: "", project: true)', body)
+        line = THREADS[THREADS.index("struct ThreadLineView"):THREADS.index("struct ThreadUnitView")]
+        self.assertIn(".foregroundColor(.secondary.opacity(0.35)).frame(width: 16, height: 18)", line)   # the fold's chevron, greyed, in the fold's width
+
+    def test_a_zone_heading_has_its_icon_in_its_colour_from_settings(self):
+        self.assertIn('saved?["zones"]', THREADS)
+        self.assertIn("askZoneColour($0)", THREADS)
+        self.assertIn("Text(z.name).font(.title3.weight(.semibold))", THREADS)
+        for icon in ("briefcase", "house", "flask", "rocket", "book", "globe", "heart", "star", "leaf", "wrench", "chart", "shield"):
+            self.assertIn('"%s": [' % icon, THREADS)                                   # every icon the page offers (status.py ZONE_ICONS)
+
+
 class TheTodoChipIsAControl(unittest.TestCase):
     def test_the_chip_is_a_button_that_opens_a_list_and_the_row_no_longer_joins_it_to_the_why(self):
         self.assertIn("struct TodoChip: View", WORK)

@@ -656,14 +656,16 @@ struct TodoTabView: View {
 	// each thread indented under it, the lines indented under their heading, a project's own lines first, a hairline between lines and none after the last.
 	func threadedList(_ z: TodoZone) -> some View {
 		let t = m.threads(z)
+		let done = m.shown(z.done)
 		return VStack(alignment: .leading, spacing: 0) {
-			ForEach(t.projects, id: \.name) { p in
+			// A heading with nothing under it (a *Show* filter took its lines) is not drawn.
+			ForEach(t.projects.filter { !($0.own.isEmpty && $0.threads.allSatisfy { $0.rows.isEmpty }) }, id: \.name) { p in
 				let all = p.own + p.threads.flatMap { $0.rows }
 				let open = m.isOpen(z.name, p.name)
 				heading(p.name, rows: all, kind: "project", open: open, fold: { m.fold(z.name, p.name) })
 				if open {
 					lines(p.own, heading: p.name, indent: 18)
-					ForEach(p.threads, id: \.name) { th in
+					ForEach(p.threads.filter { !$0.rows.isEmpty }, id: \.name) { th in
 						heading(th.name, rows: th.rows, kind: "thread", open: nil, fold: nil)
 						lines(th.rows, heading: th.name, indent: 44)
 					}
@@ -674,10 +676,10 @@ struct TodoTabView: View {
 				heading("No thread", rows: t.loose, kind: "project", open: open, fold: { m.fold(z.name, "No thread") })
 				if open { lines(t.loose, heading: "No thread", indent: 18) }
 			}
-			if !z.done.isEmpty {
+			if !done.isEmpty {
 				let open = m.isOpen(z.name, "Done today")
-				heading("Done today", rows: z.done, kind: "project", open: open, fold: { m.fold(z.name, "Done today") })
-				if open { lines(m.shown(z.done), heading: nil, indent: 18) }
+				heading("Done today", rows: done, kind: "project", open: open, fold: { m.fold(z.name, "Done today") })
+				if open { lines(done, heading: nil, indent: 18) }
 			}
 		}
 	}

@@ -3,6 +3,7 @@
 tools/app_check.py attaches them: `attach(module)` hands this file its helpers and adds the cases to CASES. Each case feeds the app a `todo` document of its own
 (as the helper would send it, invented names only) and reads what the window's accessibility tree says: where each heading and each line is drawn.
 """
+import subprocess
 import time
 
 A = None          # tools/app_check.py, as the run loaded it
@@ -29,6 +30,12 @@ def attach(names):
     names["CASES"].extend((name, case) for name, case in CASES)
 
 
+def scrub_defaults():
+    """The scratch app's saved view, filter and fold of the Todo tab taken away, for a case whose second launch could not be made: no later case starts from them."""
+    for key in ("todo.view", "todo.filter", "garrick-todo-fold-%s-%s" % (ZONE, PROJECT)):
+        subprocess.run(["defaults", "delete", "local.garrick.status.scratch", key], capture_output=True)
+
+
 # ---- the document the app is fed ----------------------------------------------------------------------------------
 
 def line(n, text, thread="", project=PROJECT, section="Next", source="", **kw):
@@ -40,8 +47,8 @@ def line(n, text, thread="", project=PROJECT, section="Next", source="", **kw):
     return row
 
 
-def doc(rows, zone=ZONE):
-    return {"today": "2026-12-05", "zones": [{"zone": zone, "file": "Todo.md", "groups": [{"name": "Next", "rows": list(rows)}], "done": [],
+def doc(rows, zone=ZONE, done=()):
+    return {"today": "2026-12-05", "zones": [{"zone": zone, "file": "Todo.md", "groups": [{"name": "Next", "rows": list(rows)}], "done": list(done),
                                                "open": len(rows), "late": sum(1 for r in rows if r["late"]), "undated": sum(1 for r in rows if not r["when"])}]}
 
 
@@ -53,11 +60,11 @@ def two_threads():
             line(6, "Check the stock", "Launch", late=True, when="2026-12-01", source="Launch")]
 
 
-def open_threaded(d, rows):
+def open_threaded(d, rows, done=()):
     """The Todo tab, Threaded view, on a document of the case's own."""
     A.native_ready(d)
     d.ask("todofold", do="threaded")
-    d.ask("todofeed", doc=doc(rows))
+    d.ask("todofeed", doc=doc(rows, done=done))
     d.ask("todoact", do="zone", zone=ZONE)
     d.ask("todoact", do="tab", tab="todo")
     d.wait(lambda: d.ask("todo")["paneShown"] and d.ask("todo")["selected"] == "todo", 20, "the Todo tab")
@@ -77,6 +84,7 @@ def wait_drawn(d, ident_prefix, count, what):
 def clean(d):
     """The view as a case finds it: flat, the project open and no key kept."""
     d.ask("todofold", do="clear", zone=ZONE, project=PROJECT)
+    d.ask("todofold", do="show", value="all")
     d.ask("todofold", do="flat")
 
 
@@ -86,9 +94,9 @@ def case_the_threaded_todo_view_is_one_list_with_headings_and_no_box(d, fx, base
     """A project with two threads and no lines of its own: one project heading, two thread headings, each thread indented under the project and its lines under it,
     flush with the add line (no box padding around them), and no line says its thread's name again."""
     try:
-        open_threaded(d, two_threads())
+        open_threaded(d, two_threads(), done=[line(9, "Sent the minutes", "Plan", done=True), line(10, "Paid the hall", "Launch", done=True)])
         tree = wait_drawn(d, "todo-line-", 6, "the six lines")
-        projects = [k for k in tree if k.startswith("todo-project-")]
+        projects = [k for k in tree if k.startswith("todo-project-") and k != "todo-project-Done today"]
         threads = [k for k in tree if k.startswith("todo-thread-")]
         assert projects == ["todo-project-" + PROJECT], "one project heading wanted, drawn: %s" % projects
         assert sorted(threads) == ["todo-thread-Launch", "todo-thread-Plan"], "two thread headings wanted, drawn: %s" % threads
@@ -110,6 +118,14 @@ def case_the_threaded_todo_view_is_one_list_with_headings_and_no_box(d, fx, base
         assert "Plan" in metas.get("todo-meta-%016x" % 4, ""), "a line whose source is not its heading does not name it: %s" % metas
         assert "todo-meta-%016x" % 1 not in metas and "todo-meta-%016x" % 5 not in metas, "a line that has nothing to say has a second line: %s" % metas
         assert "Launch" not in words, "a line repeats its thread's name: %s" % metas
+        assert tree["todo-project-Done today"]["text"] == "Done today 2", "Done today does not count its lines: %s" % tree["todo-project-Done today"]
+        # Show: Late keeps only the headings that have a line under them, and Done today counts what it lists
+        d.ask("todofold", do="show", value="late")
+        d.wait(lambda: len([k for k in drawn(d) if k.startswith("todo-line-")]) == 1, 15, "only the late line")
+        tree = drawn(d)
+        heads = sorted(k for k in tree if (k.startswith("todo-project-") or k.startswith("todo-thread-")))
+        assert heads == ["todo-project-" + PROJECT, "todo-thread-Launch"], "a heading with nothing under it is drawn under Show: Late: %s" % heads
+        assert tree["todo-project-" + PROJECT]["text"] == "%s 1 1 late" % PROJECT, tree["todo-project-" + PROJECT]
     finally:
         clean(d)
 
@@ -161,6 +177,7 @@ def case_a_projects_fold_in_the_threaded_todo_view_survives_a_relaunch(d, fx, ba
         d.close()
         d2 = A.Drive(d.app, fx, fx.base / "app-todo-fold-restart.log")
         A.native_ready(d2)
+        d2.ask("todofold", do="threaded")          # native_ready puts the Flat view back, as every other case wants it
         d2.ask("todofeed", doc=doc(rows))
         d2.ask("todoact", do="zone", zone=ZONE)
         d2.ask("todoact", do="tab", tab="todo")
@@ -181,6 +198,8 @@ def case_a_projects_fold_in_the_threaded_todo_view_survives_a_relaunch(d, fx, ba
                     pass
         if d2:
             d2.close()
+        else:
+            scrub_defaults()
 
 
 CASES = [("the threaded todo view is one list with headings and no box", case_the_threaded_todo_view_is_one_list_with_headings_and_no_box),

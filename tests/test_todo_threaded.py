@@ -45,6 +45,13 @@ class TheThreadedViewIsOneList(unittest.TestCase):
         self.assertIn('kind: "thread", open: nil, fold: nil', body)
         self.assertRegex(body, r"lines\(p\.own, heading: p\.name, indent: 18\)\s+ForEach\(p\.threads")
 
+    def test_a_heading_with_nothing_under_it_is_not_drawn_and_done_today_counts_what_it_lists(self):
+        body = self.body()
+        self.assertIn("$0.own.isEmpty && $0.threads.allSatisfy { $0.rows.isEmpty }", body)
+        self.assertIn("p.threads.filter { !$0.rows.isEmpty }", body)
+        self.assertIn("let done = m.shown(z.done)", body)
+        self.assertIn('heading("Done today", rows: done,', body)
+
     def test_a_hairline_sits_between_lines_only(self):
         lines = TODO[TODO.index("func lines("):TODO.index("func group(")]
         self.assertIn("if i > 0 { Divider()", lines)

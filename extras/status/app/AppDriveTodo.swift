@@ -23,6 +23,7 @@ extension StatusApp {
 		switch command["do"] as? String ?? "" {
 		case "toggle": todo.fold(zone, project)                 // a click on a project's chevron or its name
 		case "clear": todo.fold(zone, project, clear: true)     // the default again: open, no key kept
+		case "show": todo.set(filter: command["value"] as? String ?? "all")     // the Show picker: all, late or nodate
 		case "threaded", "flat": todo.set(threaded: command["do"] as? String == "threaded")     // the Threaded or the Flat view, as the picker sets it
 		default: driveSay(["id": id, "error": "unknown action"]); return true
 		}

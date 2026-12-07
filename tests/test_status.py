@@ -1588,7 +1588,7 @@ class TestThreadCards(StatusCase):
         start = html.index('<div class="zones">')
         block = html[start:html.index('<p class="hint gsum', start)]
         self.assertEqual(set(re.findall(r'<button type="button" class="(\w+)"', block)), {"pchev"})   # only the folds of a project's threads
-        self.assertEqual(block.count("<button"), block.count('class="pchev"'))
+        self.assertEqual(block.count("<button"), block.count('class="pchev"') + block.count('class="act rbtn"'))      # and the button of a project set to one job
         self.assertNotIn("data-tip", block)
         self.assertEqual({("Acme Review", "Pricing"), ("Birch Entry", "Market Sizing")}, set(cards(html)))
 

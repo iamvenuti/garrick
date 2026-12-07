@@ -310,6 +310,7 @@ def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
     said = d.ask("rowact", do="focus", zone="Work", project="Acme Rollout", thread="Plan")
     assert said.get("ok"), said
     d.wait(lambda: opens(d) is not None and "Plan" in opens(d), 5, "the card to open on the focused row (open: %s)" % opens(d))
+    d.wait(lambda: "_NSPopoverWindow" in d.ask("rowact", do="taps")["windows"], 5, "the card to be drawn before the key")
     d.ask("rowact", do="escapekey")
     d.wait(lambda: opens(d) is None, 5, "a real Escape key to close the card the keyboard opened")
     # a row of Your work (new in 0.91.1) opens the same card
@@ -400,7 +401,7 @@ def case_on_the_page_a_one_job_projects_row_has_the_button(d, fx, base):
         assert d.js(PAGE_CARD) is True, "the button opened the card"
         d.js("(function(){document.querySelector('.thread.proj .rbtn').scrollIntoView({block:'center'});return 0})()")
         d.js("(function(){document.querySelector('.thread.proj .rbtn').closest('.thread').querySelector('.t>a').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return 0})()")
-        assert d.js(PAGE_CARD) is False, "a click on the project's name did not open its card (card: %s)" % d.js("(function(){var c=document.getElementById('tcard');return c?c.outerHTML.slice(0,200):'none'})()")
+        assert d.js(PAGE_CARD) is False, "a click on the project's name did not open its card (%s)" % d.js("(function(){var r=document.querySelector('.thread.proj .rbtn').closest('.thread'),b=r.getBoundingClientRect(),c=document.getElementById('tcard');return JSON.stringify({top:b.top,bottom:b.bottom,h:innerHeight,on:r.classList.contains('on'),card:c?c.getAttribute('aria-label'):null,listing:!!r.querySelector('.tpop:not([hidden])'),name:r.querySelector('.t>a').textContent})})()")
     finally:
         d.js("(function(){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));var k=%s;if(k===null)localStorage.removeItem('garrick-default');else localStorage.setItem('garrick-default',k);return 0})()" % json.dumps(kept))
 

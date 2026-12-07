@@ -73,7 +73,7 @@ class TheHoverCardAndThePark(unittest.TestCase):
 
     def test_a_press_outside_the_card_and_its_row_and_escape_close_it(self):
         anchor = THREADS[THREADS.index("struct ThreadCardAnchor"):]
-        self.assertIn("addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown])", anchor)
+        self.assertIn("addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel])", anchor)
         self.assertIn("e.keyCode == 53", anchor)
         self.assertIn("e.window === pop.contentViewController?.view.window", anchor)           # on the card
         self.assertIn("view.bounds.contains(view.convert(e.locationInWindow, from: nil))", anchor)       # on its row

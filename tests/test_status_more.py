@@ -2223,7 +2223,7 @@ class TestRowsLightTheGraph(StatusCase):
             self.assertTrue(nodes[card["u"]]["h"], project)                              # a project row: its hub
 
     def test_rows_reach_the_graph_only_through_its_one_way_in(self):
-        self.assertIn("row.addEventListener('mouseenter',function(){light(row)});", status.JS)
+        self.assertIn("row.addEventListener('mouseenter',function(){light(row);if(row.querySelector('.rbtn'))Panel.oneWords(row)});", status.JS)
         self.assertIn("row.addEventListener('mouseleave',dark);", status.JS)
         self.assertIn("row.addEventListener('focusin',function(){light(row)});", status.JS)
         self.assertIn("tc.hidden=true;dark()}", status.JS)                               # the card closing puts it back

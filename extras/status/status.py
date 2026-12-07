@@ -6473,13 +6473,13 @@ host.postMessage({launch:d,folder:o.f,phrase:phrase(o)})},true);
    Resume for cmux, Claude and Codex, Open for the note. */
 function oneWord(){var d=GarrickPrefs.def();return d==='finder'?'Reveal':d==='cmux'||d==='claude'||d==='codex'?'Resume':'Open'}
 function oneTip(){var d=GarrickPrefs.def();return d==='finder'?'Reveal in Finder':d==='cmux'?'Resume in cmux':d==='claude'?'Resume in Claude':d==='codex'?'Resume in Codex':'Open the note'}
-function oneWords(root){(root||document).querySelectorAll('.rbtn').forEach(function(b){b.textContent=oneWord();b.title=oneTip();b.setAttribute('aria-label',oneTip()+': '+(b.closest('.thread').querySelector('.t>a')||{textContent:''}).textContent)})}
+function oneWords(root){var r=root||document;if(!r.querySelectorAll)return;r.querySelectorAll('.rbtn').forEach(function(b){b.textContent=oneWord();b.title=oneTip();b.setAttribute('aria-label',oneTip()+': '+(b.closest('.thread').querySelector('.t>a')||{textContent:''}).textContent)})}
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.rbtn');if(!b)return;
 var row=b.closest('.thread'),a=row&&row.querySelector('.t>a'),o;try{o=JSON.parse(row.dataset.card)}catch(x){return}e.preventDefault();e.stopPropagation();
 var d=GarrickPrefs.def();
 if(host&&d&&d!=='note'&&o.f&&chosen().indexOf(d)>=0){if(d==='cmux'&&o.dk){if(window.GarrickExpect)GarrickExpect('live:'+o.f);host.postMessage({act:deskReq(o,'open')});return}
 host.postMessage({launch:d,folder:o.f,phrase:phrase(o)});return}
-if(host)host.postMessage({open:a.href,place:a.dataset.place||undefined});else window.open(a.href)},true);
+if(host){host.postMessage({open:a.href,place:a.dataset.place||undefined});return}window.open(a.href)},true);
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){oneWords()});else oneWords();
 return{esc:esc,acts:acts,head:head,menu:menu,card:card,opener:opener,oneWords:oneWords}})();
 """

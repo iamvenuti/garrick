@@ -242,7 +242,7 @@ final class ThreadsModel: ObservableObject {
 	// redraw when the owner's changes (a query typed in the menu or on the page shows here, as one typed here shows there).
 	@Published var query = sharedState.query
 	let findMax = 60                                      // the page's FIND_MAX: results drawn at once
-	func search(_ text: String) { closeCard(); sharedState.setQuery(text, from: "threads") }
+	func search(_ text: String) { if text != query { closeCard() }; sharedState.setQuery(text, from: "threads") }
 	func readFind() { if query != sharedState.query { closeCard(); query = sharedState.query } }          // a new query takes the rows, and with them the card
 	var finding: Bool { !sharedWords(sharedState.query).isEmpty }
 	var findReady: Bool { sharedState.items != nil }

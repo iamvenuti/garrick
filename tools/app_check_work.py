@@ -400,7 +400,7 @@ def case_on_the_page_a_one_job_projects_row_has_the_button(d, fx, base):
             assert got == word, "with %s as the default the button says %r, not %r" % (way, got, word)
         d.js("(function(){document.querySelector('.thread.proj .rbtn').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return 0})()")
         assert d.js(PAGE_CARD) is True, "the button opened the card"
-        d.js("(function(){var rs=[].slice.call(document.querySelectorAll('.thread.proj .rbtn')).map(function(b){return b.closest('.thread')}),r=rs.filter(function(r){var t=r.getBoundingClientRect().top;return t>=0&&t<innerHeight-60})[0]||rs[0];r.id='t0912';r.scrollIntoView({block:'center'});return 0})()")
+        d.js("(function(){var rs=[].slice.call(document.querySelectorAll('.thread.proj .rbtn')).map(function(b){return b.closest('.thread')}),r=rs.filter(function(r){var t=r.getBoundingClientRect().top;return t>=0&&t<innerHeight-60})[0]||rs[0];r.id='t0912';r.style.cssText='position:fixed;top:20px;left:20px;width:600px;background:#fff;z-index:50';return 0})()")
         d.js("(function(){document.getElementById('t0912').querySelector('.t>a').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return 0})()")
         assert d.js(PAGE_CARD) is False, "a click on the project's name did not open its card (%s)" % d.js("(function(){var r=document.getElementById('t0912'),b=r.getBoundingClientRect(),c=document.getElementById('tcard');return JSON.stringify({top:b.top,bottom:b.bottom,h:innerHeight,on:r.classList.contains('on'),card:c?c.getAttribute('aria-label'):null,listing:!!r.querySelector('.tpop:not([hidden])'),name:r.querySelector('.t>a').textContent})})()")
     finally:

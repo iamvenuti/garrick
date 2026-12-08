@@ -376,6 +376,14 @@ for _key, _mods in (("template/System/tools/view_context.py", ["test_contract_co
                     ("template/System/tools/view.py", ["test_contract_context"]), ("extras/status/status.py", ["test_contract_context"]),
                     ("tests/test_finding_queue.py", ["test_contract_context"]), ("extras/status/page_action.py", ["test_contract_context"])):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
+# context-0920 (C2, #811): the Context queue the app draws, held to the page's own markup, and the page's own queue hidden beside it.
+for _key in ("extras/status/app/AppContext.swift", "extras/status/app/AppDriveContext.swift", "extras/status/app/AppActions.swift", "extras/status/app/AppTodo.swift",
+             "extras/status/app/AppBridge.swift", "extras/status/app/AppLive.swift", "extras/status/app/AppPage.swift", "extras/status/app/AppDialogs.swift",
+             "extras/status/app/sources.txt", "extras/status/status.py", "extras/status/finding_queue.py", "tools/app_check_context.py", "tools/app_check.py",
+             "tests/context_seeds.py", "tests/test_context_native.py", "docs/extras/status-page.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_native"]
+for _key in ("extras/status/app/AppContext.swift", "extras/status/app/AppDriveContext.swift", "tools/app_check_context.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",

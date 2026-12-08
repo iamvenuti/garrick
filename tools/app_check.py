@@ -4223,6 +4223,9 @@ app_check_todo.attach(globals())
 import app_check_threads                   # the cases of the Threads card's lone project, zone headings and first paint (0.92.0), in a file of their own
 
 app_check_threads.attach(globals())
+import app_check_context                   # the cases of the Context queue the app draws (0.92.0), in a file of their own
+
+app_check_context.attach(globals())
 
 
 if __name__ == "__main__":

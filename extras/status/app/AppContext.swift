@@ -1,0 +1,1041 @@
+// The Context queue, drawn by the app (0.92.0, C2): the questions the helper's `context` document holds (view_context.py), one place at a time, one
+// question at a time, with the answers in the order the page drew them and the recommended one marked. An answer sends the request the page's button
+// sent, through the one owner of what is in flight (AppActions.swift), and the reply is read here as the page's queue read it. The page keeps the rest of
+// its Context tab (context lines, kept by you, tidied for you) under this pane; its own queue is hidden while this pane draws it, and is the page's again
+// whenever the pane does not (no readable document, no tab, a helper that is gone).
+// Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
+
+import AppKit
+import SwiftUI
+import WebKit
+
+typealias CtxJSON = [String: Any]
+
+// MARK: the document
+
+struct CtxFallback {
+	var id = "", label = "", does = "", forId = ""
+	var send: CtxJSON = [:]
+}
+
+struct CtxAnswer {
+	var id = "", label = "", does = "", action = "", gate = ""
+	var pageOnly = false
+	var send: CtxJSON = [:]
+	var fallback: CtxFallback?
+}
+
+struct CtxField {
+	var req: CtxJSON = [:]
+	var prefix = "", placeholder = ""
+	var first = false, hidden = false
+}
+
+struct CtxQuestion: Identifiable {
+	var key = "", gk = "", kind = "", scope = "", tag = "", isPrivate = false, subject = "", sentence = "", why = "", details = "", detailsLabel = "Details"
+	var path = "", wiki = "", file = "", wallfile = "", fh = "", recommended = ""
+	var answers: [CtxAnswer] = []
+	var field: CtxField?
+	var freePrefix: String?, freePlaceholder = ""
+	var id: String { gk }
+}
+
+struct CtxScope: Identifiable {
+	var scope = "", name = "", work = ""
+	var questions: [CtxQuestion] = []
+	var id: String { scope }
+	// About how long a place takes: two minutes a wall finding and one a judgment call, rounded up to a multiple of five, at least five (status.py's minutes_for).
+	var minutes: Int {
+		let walls = questions.filter { $0.kind == "wall" }.count
+		let raw = walls * 2 + (questions.count - walls)
+		return max(5, ((raw + 4) / 5) * 5)
+	}
+}
+
+private func ctxText(_ d: CtxJSON, _ k: String) -> String { d[k] as? String ?? "" }
+
+func ctxParse(_ doc: CtxJSON) -> (readable: Bool, scopes: [CtxScope]) {
+	guard doc["api"] as? Int == 1, doc["readable"] as? Bool == true else { return (false, []) }
+	var out: [CtxScope] = []
+	for s in doc["scopes"] as? [CtxJSON] ?? [] {
+		var scope = CtxScope(scope: ctxText(s, "scope"), name: ctxText(s, "name"), work: ctxText(s, "work"))
+		for q in s["questions"] as? [CtxJSON] ?? [] {
+			var question = CtxQuestion(key: ctxText(q, "key"), gk: ctxText(q, "gk"), kind: ctxText(q, "kind"), scope: ctxText(q, "scope"), tag: ctxText(q, "tag"),
+			                           isPrivate: q["private"] as? Bool == true, subject: ctxText(q, "subject"), sentence: ctxText(q, "sentence"), why: ctxText(q, "why"),
+			                           details: ctxText(q, "details"), detailsLabel: ctxText(q, "details_label").isEmpty ? "Details" : ctxText(q, "details_label"),
+			                           path: ctxText(q, "path"), wiki: ctxText(q, "wiki"), file: ctxText(q, "file"), wallfile: ctxText(q, "wallfile"), fh: ctxText(q, "fh"),
+			                           recommended: ctxText(q, "recommended"))
+			for a in q["answers"] as? [CtxJSON] ?? [] {
+				var answer = CtxAnswer(id: ctxText(a, "id"), label: ctxText(a, "label"), does: ctxText(a, "does"), action: ctxText(a, "action"), gate: ctxText(a, "gate"),
+				                       pageOnly: a["page_only"] as? Bool == true, send: a["send"] as? CtxJSON ?? [:])
+				if let f = a["fallback"] as? CtxJSON {
+					answer.fallback = CtxFallback(id: ctxText(f, "id"), label: ctxText(f, "label"), does: ctxText(f, "does"), forId: ctxText(f, "for"), send: f["send"] as? CtxJSON ?? [:])
+				}
+				question.answers.append(answer)
+			}
+			if let f = q["field"] as? CtxJSON {
+				let send = f["send"] as? CtxJSON ?? [:]
+				question.field = CtxField(req: send["req"] as? CtxJSON ?? [:], prefix: ctxText(send, "prefix"), placeholder: ctxText(f, "placeholder"),
+				                          first: f["first"] as? Bool == true, hidden: f["hidden"] as? Bool == true)
+			}
+			if let f = q["free"] as? CtxJSON { question.freePrefix = ctxText(f, "prefix"); question.freePlaceholder = ctxText(f, "placeholder") }
+			scope.questions.append(question)
+		}
+		out.append(scope)
+	}
+	return (true, out)
+}
+
+// MARK: the state of a place being gone through
+
+struct CtxSaid { var text = "", bad = false, detail = "", again: (() -> Void)? }
+struct CtxRefusal { var say = "", id = "", cant = false, phrase = "" }
+struct CtxPend { var key = "", id = "", bounded = false, phrase = "" }
+struct CtxJob { var req: CtxJSON, key: String, id: String, phrase: String }
+struct CtxChain { var on: CtxJob?, list: [CtxJob] = [] }
+struct CtxLast { var scope = "", text = "", at = Date(); var undo: CtxJSON?; var show: String?; var fail = false }
+struct CtxText { var where_ = "", before = "", run = "", after = "" }
+
+// The tally's lines, in the order the summary says them.
+let ctxLines: [(String, String)] = [("done", "done"), ("handed", "handed to your assistant"), ("opened", "opened"), ("later", "put off to next week"),
+                                   ("kept", "left as it is"), ("skipped", "skipped")]
+let ctxHanded = 86400.0
+
+enum CtxRowKind { case field, answer, fallback, free }
+
+struct CtxRow: Identifiable {
+	var id: String
+	var n: Int
+	var kind: CtxRowKind
+	var answer: CtxAnswer?
+	var fallback: CtxFallback?
+	var visible = true
+	var enabled = true
+	var recommended = false
+}
+
+final class ContextModel: ObservableObject {
+	@Published var tick = 0
+	var scopes: [CtxScope] = []
+	var readable = false
+	var loaded = false
+	var current: String?
+	var cache: [String: CtxQuestion] = [:]
+	var order: [String] = []
+	var scopeName: [String: String] = [:], scopeWork: [String: String] = [:]
+	var gone: Set<String> = [], skip: Set<String> = [], busy: Set<String> = [], skipShown: Set<String> = [], revealed: Set<String> = []
+	var refused: [String: CtxRefusal] = [:]
+	var said: [String: CtxSaid] = [:]
+	var tally: [String: Int] = [:]
+	var taken: [String: (n: Int, work: String)] = [:]
+	var pend: CtxPend?
+	var last: CtxLast?
+	var handed: [String: Date] = [:]
+	var chain: [String: CtxChain] = [:]
+	var field: [String: String] = [:], free: [String: String] = [:], day: [String: Date] = [:]
+	var hiddenIds: [String: Set<String>] = [:]
+	// A wall question: the file the page's look named, the words of both files while they are shown, and what the user must have seen.
+	var looked: Set<String> = [], checked: Set<String> = []
+	var lookId: [String: String] = [:], wallFile: [String: String] = [:]
+	var named: [String: (sentence: String, why: String, details: String)] = [:]
+	var texts: [String: [CtxText]] = [:]
+	var seen: [String: (id: String, blob: String)] = [:]
+	var placed: [String: CtxJSON] = [:]
+	var checking: Set<String> = []
+	var textsFor: String?
+	var today = ""
+
+	// What the app gives this model.
+	var send: (CtxJSON) -> Void = { _ in }
+	var handoffPhrase: (String) -> Void = { _ in }
+	var boundedOK: () -> Bool = { true }
+	var onChange: (() -> Void)?
+	var height: ((CGFloat) -> Void)?          // tells the window how tall the pane's content is
+	var sent: [CtxJSON] = []                 // --drive: what was sent, as the cases read it
+	var handedOver: [String] = []            // --drive: what was handed to the assistant
+
+	init() { resetTally() }
+
+	// Every answer, refusal, look and job of the session forgotten, as a new launch has them (--drive: a case starts from nothing).
+	func reset() {
+		current = nil; order = []; cache = [:]
+		gone = []; skip = []; busy = []; skipShown = []; revealed = []
+		refused = [:]; said = [:]; taken = [:]; pend = nil; last = nil; handed = [:]; chain = [:]
+		field = [:]; free = [:]; day = [:]; hiddenIds = [:]
+		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil
+		sent = []; handedOver = []
+		resetTally()
+		redraw()
+	}
+
+	func resetTally() { tally = [:]; for l in ctxLines { tally[l.0] = 0 } }
+	func redraw() { tick += 1; onChange?() }
+
+	// MARK: the document
+
+	func apply(_ doc: CtxJSON) {
+		let parsed = ctxParse(doc)
+		readable = parsed.readable
+		scopes = parsed.scopes.filter { !$0.questions.isEmpty }
+		today = doc["today"] as? String ?? ""
+		loaded = true
+		for s in scopes {
+			scopeName[s.scope] = s.name
+			scopeWork[s.scope] = s.work
+			for q in s.questions {
+				cache[q.gk] = q
+				if s.scope == current && !order.contains(q.gk) { order.append(q.gk) }
+			}
+		}
+		redraw()
+		advance()
+	}
+
+	func withdraw() {
+		scopes = []
+		readable = false
+		loaded = false
+		current = nil
+		redraw()
+	}
+
+	func inDocument(_ gk: String) -> Bool { scopes.contains { s in s.questions.contains { $0.gk == gk } } }
+
+	// MARK: reading the session
+
+	func question(_ gk: String) -> CtxQuestion? { cache[gk] }
+	func everyQuestion() -> [CtxQuestion] { order.compactMap { cache[$0] } }
+
+	func isHanded(_ q: CtxQuestion) -> Bool {
+		guard !q.fh.isEmpty, let t = handed[q.gk + "|" + q.fh] else { return false }
+		return Date().timeIntervalSince(t) < ctxHanded
+	}
+
+	func pending(_ scope: String?) -> [CtxQuestion] {
+		guard let scope else { return [] }
+		let list: [CtxQuestion] = scope == current ? everyQuestion() : (scopes.first { $0.scope == scope }?.questions ?? [])
+		return list.filter { !gone.contains($0.gk) && !skip.contains($0.gk) && !busy.contains($0.gk) && !isHanded($0) && inDocument($0.gk) }
+	}
+
+	var currentQuestion: CtxQuestion? { pending(current).first }
+	var running: Int { busy.count }
+
+	func summary() -> String {
+		var p: [String] = []
+		for l in ctxLines { if (tally[l.0] ?? 0) > 0 { p.append("\(tally[l.0] ?? 0) \(l.1)") } }
+		if running > 0 { p.append("\(running) working in the background") }
+		return p.isEmpty ? "Nothing answered." : p.joined(separator: ", ")
+	}
+
+	// The next place that has something left, other than this one.
+	func nextScope() -> CtxScope? { scopes.first { $0.scope != current && !pending($0.scope).isEmpty } }
+
+	func effective(_ q: CtxQuestion) -> CtxQuestion {
+		var out = q
+		if let n = named[q.gk] {
+			if !n.sentence.isEmpty { out.sentence = n.sentence }
+			if !n.why.isEmpty { out.why = n.why }
+			if !n.details.isEmpty { out.details = n.details }
+		}
+		if let f = wallFile[q.gk] { out.wallfile = f }
+		return out
+	}
+
+	// Every row of a question in the order the page numbered them: its own field first or last, each answer (and the answer that stands in for it),
+	// and the line that tells Garrick something else. A hidden row keeps its number, as the page's markup did.
+	func rows(_ q: CtxQuestion) -> [CtxRow] {
+		var out: [CtxRow] = []
+		var n = 0
+		func field() {
+			guard let f = q.field else { return }
+			n += 1
+			out.append(CtxRow(id: "field", n: n, kind: .field, visible: !f.hidden || revealed.contains(q.gk)))
+		}
+		if let f = q.field, f.first { field() }
+		let refusal = refused[q.gk]
+		for a in q.answers {
+			n += 1
+			var visible = true
+			if a.gate == "look" && q.kind == "wall" && !looked.contains(q.gk) { visible = false }
+			if a.gate == "seen" && seen[q.gk] == nil { visible = false }
+			if hiddenIds[q.gk]?.contains(a.id) == true { visible = false }
+			let cant = refusal?.cant == true && a.fallback != nil
+			if cant { visible = false }
+			let refusedThis = refusal?.id == a.id
+			out.append(CtxRow(id: a.id, n: n, kind: .answer, answer: a, visible: visible, enabled: !refusedThis,
+			                  recommended: !q.recommended.isEmpty && a.id == q.recommended && !refusedThis && !cant))
+			if let fb = a.fallback {
+				n += 1
+				out.append(CtxRow(id: fb.id, n: n, kind: .fallback, fallback: fb, visible: cant, enabled: true, recommended: cant))
+			}
+		}
+		if let f = q.field, !f.first { field() }
+		if q.freePrefix != nil {
+			n += 1
+			out.append(CtxRow(id: "free", n: n, kind: .free))
+		}
+		return out
+	}
+
+	// MARK: moving through the questions
+
+	func open(_ scope: String) {
+		guard let s = scopes.first(where: { $0.scope == scope }) else { return }
+		current = scope
+		resetTally()
+		gone = []; skip = []; skipShown = []; refused = [:]; said = [:]; pend = nil
+		order = s.questions.map { $0.gk }
+		for q in s.questions { cache[q.gk] = q }
+		clearTexts()
+		redraw()
+		advance()
+	}
+
+	// What the page's show() did after each change: the words of the files go with the question, and a wall question looks for its file.
+	func advance() {
+		guard current != nil else { return }
+		let q = currentQuestion
+		if textsFor != q?.gk { clearTexts() }
+		textsFor = q?.gk
+		if let q, q.kind == "wall" { lookup(q) }
+		redraw()
+	}
+
+	func clearTexts() {
+		texts = [:]
+		seen = [:]
+		textsFor = nil
+	}
+
+	func close() {
+		workIn()
+		current = nil
+		clearTexts()
+		placed = [:]
+		redraw()
+	}
+
+	func goOn(_ scope: String) {
+		guard scopes.contains(where: { $0.scope == scope }) else { return }
+		current = scope
+		resetTally()
+		gone = []; skip = []; skipShown = []; refused = [:]; said = [:]; pend = nil
+		order = scopes.first { $0.scope == scope }?.questions.map { $0.gk } ?? []
+		clearTexts()
+		advance()
+	}
+
+	// Closing the queue works in the answers it took: one request that names the place, to the assistant, for each place that took an answer.
+	func workIn() {
+		let sent = taken
+		taken = [:]
+		for (_, t) in sent where t.n > 0 && !t.work.isEmpty { handoffPhrase(t.work) }
+	}
+
+	func finish(_ q: CtxQuestion, _ kind: String) {
+		gone.insert(q.gk)
+		tally[kind, default: 0] += 1
+		pend = nil
+		if kind == "handed" {
+			if !q.fh.isEmpty { handed[q.gk + "|" + q.fh] = Date() }
+			setLast("Handed to your assistant: \u{201C}\(q.subject.isEmpty ? "this" : q.subject)\u{201D}.")
+		} else {
+			clearLast()
+		}
+		said[q.gk] = nil
+		advance()
+	}
+
+	func setLast(_ text: String, undo: CtxJSON? = nil, show: String? = nil) {
+		last = CtxLast(scope: current ?? "", text: text, at: Date(), undo: undo, show: show, fail: false)
+		redraw()
+	}
+
+	func clearLast() { last = nil }
+
+	func out(_ q: CtxQuestion, _ text: String, bad: Bool = false, detail: String = "", again: (() -> Void)? = nil) {
+		said[q.gk] = text.isEmpty && detail.isEmpty ? nil : CtxSaid(text: text, bad: bad, detail: detail, again: again)
+		redraw()
+	}
+
+	// MARK: pressing an answer
+
+	func skipIt(_ q: CtxQuestion) {
+		skip.insert(q.gk)
+		tally["skipped", default: 0] += 1
+		pend = nil
+		clearLast()
+		advance()
+	}
+
+	// A press on an answer (or on the answer that stands in for one). `words` and `until` are what the question's own field and its day hold.
+	func press(_ q0: CtxQuestion, answer id: String) {
+		let q = effective(q0)
+		var d: CtxJSON = [:]
+		var gate = ""
+		if let a = q.answers.first(where: { $0.id == id }) { d = a.send; gate = a.gate }
+		else if let f = q.answers.compactMap({ $0.fallback }).first(where: { $0.id == id }) { d = f.send }
+		else { return }
+		let act = d["a"] as? String ?? ""
+		let req = d["req"] as? CtxJSON
+		// An answer that waits on the page's look, or on both texts, is refused until it has them: the gate is the page's own.
+		if gate == "look" && !looked.contains(q.gk) { return }
+		if gate == "seen" && seen[q.gk] == nil { return }
+		// a second press while the first answer is still out sends nothing: one answer, one request
+		if let p = pend, p.key == q.gk, act != "reveal", !(act == "handoff" && !(req != nil && boundedOK())) { return }
+		switch act {
+		case "handoff":
+			let phrase = d["phrase"] as? String ?? ""
+			if let req, boundedOK() {
+				refused[q.gk] = nil
+				busy.insert(q.gk)
+				chain[current ?? "", default: CtxChain()].list.append(CtxJob(req: req, key: q.gk, id: d["id"] as? String ?? id, phrase: phrase))
+				pump(current ?? "")
+				pend = nil
+				clearLast()
+				advance()
+				return
+			}
+			handoffPhrase(phrase)
+			finish(q, "handed")
+		case "reveal":
+			revealed.insert(q.gk)
+			redraw()
+		case "look":
+			guard let lid = lookId[q.gk] else { out(q, "Garrick has not found the file yet.", bad: true); return }
+			out(q, "Reading both files…")
+			var r = req ?? [:]
+			r["path"] = q.wallfile
+			r["id"] = lid
+			send(r)
+		case "allow":
+			guard let sn = seen[q.gk], !sn.blob.isEmpty else { return }
+			pend = CtxPend(key: q.gk, id: "keep")
+			var r = req ?? [:]
+			r["path"] = q.wallfile
+			r["id"] = sn.id
+			r["blob"] = sn.blob
+			send(r)
+		case "open":
+			for r in d["reqs"] as? [CtxJSON] ?? [] { send(r) }
+			finish(q, "opened")
+		default:
+			var r = req ?? [:]
+			if act == "words" {
+				let w = (field[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+				if w.isEmpty { out(q, "Say it in your own words first.", bad: true); return }
+				r["words"] = w
+			}
+			if act == "day" {
+				guard let picked = day[q.gk] else { out(q, "Pick the day to come back on.", bad: true); return }
+				let v = ctxDay(picked)
+				if v <= today { out(q, "Pick a day after today.", bad: true); return }
+				r["until"] = v
+			}
+			pend = CtxPend(key: q.gk, id: d["id"] as? String ?? id)
+			send(r)
+		}
+	}
+
+	// Return in a question's own field: its words go as the field's own request.
+	func answerWords(_ q: CtxQuestion) {
+		guard let f = q.field else { return }
+		let w = (field[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+		if w.isEmpty { return }
+		pend = CtxPend(key: q.gk, id: "answer")
+		var r = f.req
+		r["words"] = w
+		send(r)
+	}
+
+	// Return in the line that tells Garrick something else: the words, behind the question's prefix, go to the assistant.
+	func answerFree(_ q: CtxQuestion) {
+		let w = (free[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+		guard let prefix = q.freePrefix, !w.isEmpty else { return }
+		handoffPhrase(prefix + w)
+		finish(q, "handed")
+	}
+
+	func tryAgain(_ q: CtxQuestion) {
+		guard let f = refused[q.gk], !f.phrase.isEmpty else { return }
+		handoffPhrase(f.phrase)
+		refused[q.gk] = nil
+		finish(q, "handed")
+	}
+
+	func undo() {
+		guard let u = last?.undo else { return }
+		send(u)
+	}
+
+	func showLast() {
+		guard let p = last?.show else { return }
+		send(["verb": "note-open", "path": p])
+	}
+
+	// MARK: bounded edits in the background
+
+	func pump(_ scope: String) {
+		guard var c = chain[scope], c.on == nil, !c.list.isEmpty else { return }
+		let job = c.list.removeFirst()
+		c.on = job
+		chain[scope] = c
+		send(job.req)
+	}
+
+	// MARK: a wall question
+
+	func lookup(_ q0: CtxQuestion) {
+		let q = effective(q0)
+		guard q.kind == "wall", !checked.contains(q.gk), let scope = current else { return }
+		checked.insert(q.gk)
+		out(q, "Checking the file…")
+		var req: CtxJSON = ["verb": "walls-look", "place": scope]
+		if !q.wallfile.isEmpty { req["path"] = q.wallfile }
+		else {
+			if let res = placed[scope] { looked(req, res); return }
+			if checking.contains(scope) { return }
+			checking.insert(scope)
+		}
+		send(req)
+	}
+
+	func wallQuestion(_ path: String) -> CtxQuestion? {
+		guard current != nil else { return nil }
+		return everyQuestion().map { effective($0) }.first { $0.kind == "wall" && $0.wallfile == path }
+	}
+
+	func nothing(_ q: CtxQuestion, _ res: CtxJSON?) {
+		hiddenIds[q.gk, default: []].insert("show-both")
+		if res?["ok"] as? Bool == true { out(q, res?["say"] as? String ?? "The check finds nothing to take out in this file now."); return }
+		failed(q, res?["say"] as? String ?? "The check could not run, so nothing can be taken out from here.") { [weak self] in
+			self?.checked.remove(q.gk)
+			if let s = self?.current { self?.placed[s] = nil }
+			self?.lookup(q)
+		}
+	}
+
+	func nameIt(_ q: CtxQuestion, _ f: CtxJSON) {
+		wallFile[q.gk] = f["path"] as? String ?? ""
+		lookId[q.gk] = f["id"] as? String ?? ""
+		named[q.gk] = (f["sentence"] as? String ?? "", f["why"] as? String ?? "", f["details"] as? String ?? "")
+		looked.insert(q.gk)
+		out(q, "")
+	}
+
+	func looked(_ req: CtxJSON, _ res: CtxJSON?) {
+		guard let scope = current else { return }
+		if req["path"] == nil {
+			checking.remove(scope)
+			placed[scope] = res ?? [:]
+			var by: [String: CtxJSON] = [:]
+			for f in (res?["ok"] as? Bool == true ? res?["findings"] as? [CtxJSON] : nil) ?? [] {
+				let k = f["key"] as? String ?? ""
+				if by[k] == nil || (f["rule"] as? String == "wording" && by[k]?["rule"] as? String != "wording") { by[k] = f }
+			}
+			for q0 in everyQuestion() where q0.kind == "wall" && checked.contains(q0.gk) && effective(q0).wallfile.isEmpty && lookId[q0.gk] == nil {
+				if let f = by[q0.key] { nameIt(q0, f) } else { nothing(q0, res) }
+			}
+			redraw()
+			return
+		}
+		guard let q = wallQuestion(req["path"] as? String ?? "") else { return }
+		if res == nil || res?["ok"] as? Bool != true {
+			failed(q, res?["say"] as? String ?? "That could not be shown.") { [weak self] in
+				self?.out(q, "Checking the file\u{2026}")
+				self?.send(req)
+			}
+			return
+		}
+		guard let res else { return }
+		if req["id"] == nil {
+			let f = res["findings"] as? [CtxJSON] ?? []
+			if f.isEmpty { nothing(q, res); return }
+			nameIt(q, f.first { $0["rule"] as? String == "wording" } ?? f[0])
+			redraw()
+			return
+		}
+		guard let a = res["a"] as? CtxJSON, let b = res["b"] as? CtxJSON else { out(q, res["say"] as? String ?? "Nothing to show for this one.", bad: true); return }
+		func block(_ t: CtxJSON) -> CtxText { CtxText(where_: t["where"] as? String ?? "", before: t["before"] as? String ?? "", run: t["run"] as? String ?? "", after: t["after"] as? String ?? "") }
+		texts[q.gk] = [block(a), block(b)]
+		seen[q.gk] = (req["id"] as? String ?? "", res["blob"] as? String ?? "")
+		out(q, "")
+		redraw()
+	}
+
+	func allowed(_ req: CtxJSON, _ res: CtxJSON?) {
+		pend = nil
+		guard let q = wallQuestion(req["path"] as? String ?? "") else { return }
+		if res?["ok"] as? Bool == true { finish(q, "done"); return }
+		failed(q, res?["say"] as? String ?? "That did not work.")
+	}
+
+	func failed(_ q: CtxQuestion, _ raw: String, again: (() -> Void)? = nil) {
+		out(q, raw.isEmpty ? "That did not work." : raw, bad: true, again: again)
+	}
+
+	// MARK: the reply to a request
+
+	func replied(_ q: CtxJSON, _ res: CtxJSON) {
+		let verb = q["verb"] as? String ?? ""
+		let answer = q["answer"] as? String ?? ""
+		if verb == "walls-look" { looked(q, res); return }
+		if verb == "walls-allow" { allowed(q, res); return }
+		if verb == "finding" && (answer == "undo-bounded" || answer.hasPrefix("unkeep")) {
+			if last != nil {
+				let ok = res["ok"] as? Bool == true && res["plain"] == nil
+				last?.text = ok ? (["Undone: the page is as it was.", "Undone. Garrick asks again when the page is built.", "It was not left as it is."].contains(res["say"] as? String ?? "") ? res["say"] as? String ?? "Undone." : "Undone.") : "The change was not undone."
+				last?.fail = !ok
+				last?.undo = nil
+				last?.at = Date()
+			}
+			redraw()
+			return
+		}
+		var job: CtxJob?
+		var jobScope = ""
+		if verb == "finding" {
+			for (k, c) in chain where job == nil {
+				if let on = c.on, on.req["kind"] as? String == q["kind"] as? String, on.req["path"] as? String == q["path"] as? String, on.req["answer"] as? String == answer {
+					job = on
+					jobScope = k
+				}
+			}
+		}
+		if let job {
+			chain[jobScope]?.on = nil
+			busy.remove(job.key)
+			let same = current == jobScope
+			if same, let je = cache[job.key] {
+				if res["ok"] as? Bool == true {
+					gone.insert(job.key)
+					tally["done", default: 0] += 1
+					setLast(res["say"] as? String ?? "", undo: res["undo"] as? CtxJSON, show: q["path"] as? String)
+				} else if res["unavailable"] as? Bool == true {
+					handoffPhrase(job.phrase)
+					finish(je, "handed")
+				} else {
+					refused[job.key] = CtxRefusal(say: res["say"] as? String ?? "That did not work.", id: job.id, cant: false, phrase: job.phrase)
+					refusalShown(je)
+				}
+			}
+			pump(jobScope)
+			if same { advance() }
+			return
+		}
+		let ask = verb.hasPrefix("question-")
+		guard (verb == "finding" || ask), let scope = current else { return }
+		let p = pend
+		pend = nil
+		let el = everyQuestion().first { x in
+			if let p, !p.key.isEmpty { return x.gk == p.key }
+			if ask { return x.wiki == q["wiki"] as? String && x.file == q["file"] as? String }
+			return x.kind == q["kind"] as? String && x.path == q["path"] as? String
+		}
+		guard let el else { return }
+		if res["ok"] as? Bool == true {
+			if verb == "question-answer" || verb == "question-decide" {
+				let was = taken[scope] ?? (0, scopeWork[scope] ?? "")
+				taken[scope] = (was.n + 1, was.work)
+			}
+			if answer == "preview" {
+				said[el.gk] = CtxSaid(text: res["say"] as? String ?? "", bad: false, detail: res["detail"] as? String ?? "")
+				redraw()
+			} else if answer == "later" || verb == "question-later" {
+				finish(el, "later")
+			} else if answer.hasPrefix("keep") {
+				finish(el, "kept")
+				if let u = res["undo"] as? CtxJSON { setLast(res["say"] as? String ?? "", undo: u) }
+			} else {
+				finish(el, "done")
+			}
+		} else {
+			let say = res["say"] as? String ?? "That did not work."
+			let cant = say.range(of: "^nothing (can move|is old enough)", options: [.regularExpression, .caseInsensitive]) != nil
+			refused[el.gk] = CtxRefusal(say: say, id: p?.id ?? answer, cant: cant)
+			refusalShown(el)
+		}
+	}
+
+	func refusalShown(_ q: CtxQuestion) {
+		guard let f = refused[q.gk] else { return }
+		out(q, f.say, bad: true)
+		skipShown.insert(q.gk)
+	}
+
+	// The reply to every request a question sent is read here; a request the model did not send is passed over.
+	func state() -> CtxJSON {
+		let q = currentQuestion.map { effective($0) }
+		let list: [CtxJSON] = q.map { cq in rows(cq).map { r -> CtxJSON in
+			["id": r.id, "n": r.n, "kind": "\(r.kind)", "visible": r.visible, "enabled": r.enabled, "recommended": r.recommended,
+			 "label": r.answer?.label ?? r.fallback?.label ?? "", "does": r.answer?.does ?? r.fallback?.does ?? ""]
+		} } ?? []
+		return ["readable": readable, "scopes": scopes.map { ["scope": $0.scope, "name": $0.name, "n": $0.questions.count, "minutes": $0.minutes] as CtxJSON },
+		        "current": current ?? NSNull(), "question": q?.gk ?? NSNull(), "kind": q?.kind ?? NSNull(), "sentence": q?.sentence ?? NSNull(), "rows": list,
+		        "tally": tally, "summary": summary(), "busy": busy.sorted(), "refused": refused.mapValues { $0.say }, "said": said.mapValues { $0.text },
+		        "left": pending(current).map { $0.gk }, "total": order.count, "taken": taken.mapValues { $0.n },
+		        "skipShown": skipShown.sorted(), "last": last.map { ["text": $0.text, "undo": $0.undo != nil, "show": $0.show ?? "", "fail": $0.fail] as CtxJSON } ?? NSNull(),
+		        "texts": q.flatMap { texts[$0.gk] }?.map { ["where": $0.where_, "before": $0.before, "run": $0.run, "after": $0.after] } ?? [],
+		        "sent": sent, "handedOver": handedOver]
+	}
+}
+
+// Words with a run in bold: the words both files share, or the lead of an answer's explanation.
+func ctxMarked(_ lead: String, _ run: String, _ rest: String) -> AttributedString {
+	var out = AttributedString(lead)
+	if !lead.isEmpty && run.isEmpty { out.inlinePresentationIntent = .stronglyEmphasized }
+	var mid = AttributedString(run)
+	mid.inlinePresentationIntent = .stronglyEmphasized
+	out += mid
+	out += AttributedString(rest)
+	return out
+}
+
+func ctxDay(_ d: Date) -> String {
+	let f = DateFormatter()
+	f.locale = Locale(identifier: "en_US_POSIX")
+	f.dateFormat = "yyyy-MM-dd"
+	return f.string(from: d)
+}
+
+// MARK: the view
+
+struct CtxHeight: PreferenceKey {
+	static var defaultValue: CGFloat = 0
+	static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+struct ContextPaneView: View {
+	@ObservedObject var m: ContextModel
+	var body: some View {
+		let _ = m.tick
+		ScrollView {
+			VStack(alignment: .leading, spacing: 10) { content }
+				.padding(14)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.background(GeometryReader { g in Color.clear.preference(key: CtxHeight.self, value: g.size.height) })
+		}
+		.onPreferenceChange(CtxHeight.self) { h in m.height?(h) }
+	}
+
+	@ViewBuilder var content: some View {
+		if m.current == nil {
+			ContextPlaces(m: m)
+		} else {
+			ContextSession(m: m)
+		}
+	}
+}
+
+struct ContextPlaces: View {
+	@ObservedObject var m: ContextModel
+	var body: some View {
+		let n = m.scopes.count
+		Text(verbatim: "\(n) place\(n == 1 ? " needs" : "s need") you.").font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-places")
+		ForEach(m.scopes) { s in
+			HStack(spacing: 12) {
+				HStack(spacing: 0) {
+					Text(verbatim: s.name).fontWeight(.semibold)
+					Text(verbatim: ": \(s.questions.count) question\(s.questions.count == 1 ? "" : "s") \u{00B7} about \(s.minutes) minute\(s.minutes == 1 ? "" : "s")")
+				}
+				.font(.callout)
+				Spacer()
+				Button("Go through them") { m.open(s.scope) }.buttonStyle(.borderedProminent).controlSize(.small)
+					.accessibilityIdentifier("ctx-open-" + s.scope)
+			}
+			.padding(.vertical, 4)
+			Divider()
+		}
+	}
+}
+
+struct ContextSession: View {
+	@ObservedObject var m: ContextModel
+	var body: some View {
+		let q = m.currentQuestion.map { m.effective($0) }
+		let name = m.scopeName[m.current ?? ""] ?? m.current ?? ""
+		HStack {
+			Text(verbatim: name).font(.caption).foregroundColor(.secondary)
+			if let q {
+				let total = max(m.order.count, 1), left = m.pending(m.current).count, k = total - left + 1
+				ProgressView(value: Double(k), total: Double(total)).frame(maxWidth: .infinity)
+				Text(verbatim: "\(k) of \(total)").font(.caption).foregroundColor(.secondary).accessibilityIdentifier("ctx-progress")
+				Color.clear.frame(width: 0, height: 0).id(q.gk)
+			} else { Spacer() }
+			Button("Close") { m.close() }.controlSize(.small).accessibilityIdentifier("ctx-close")
+		}
+		if let l = m.last, l.scope == (m.current ?? "") {
+			HStack(spacing: 8) {
+				Text(verbatim: l.text).font(.callout).foregroundColor(l.fail ? .red : .primary)
+				if l.undo != nil { Button("Undo") { m.undo() }.controlSize(.small).accessibilityIdentifier("ctx-undo") }
+				if l.show != nil { Button("Show me") { m.showLast() }.controlSize(.small).accessibilityIdentifier("ctx-show") }
+			}
+			.accessibilityIdentifier("ctx-last")
+		}
+		if let q { ContextQuestionView(m: m, q: q) } else { ContextDone(m: m, name: name) }
+	}
+}
+
+struct ContextDone: View {
+	@ObservedObject var m: ContextModel
+	var name: String
+	var body: some View {
+		VStack(spacing: 6) {
+			Text(verbatim: "\(name) is done.").font(.title3.weight(.semibold)).accessibilityIdentifier("ctx-done")
+			Text(verbatim: m.summary()).font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-summary")
+			HStack {
+				if let next = m.nextScope() { Button("Go on to \(next.name)") { m.goOn(next.scope) }.buttonStyle(.borderedProminent).accessibilityIdentifier("ctx-next") }
+				Button("Back to the overview") { m.close() }.accessibilityIdentifier("ctx-back")
+			}
+			.padding(.top, 6)
+		}
+		.frame(maxWidth: .infinity)
+		.padding(.vertical, 14)
+	}
+}
+
+struct ContextQuestionView: View {
+	@ObservedObject var m: ContextModel
+	var q: CtxQuestion
+	var body: some View {
+		VStack(alignment: .leading, spacing: 6) {
+			Text(verbatim: q.tag.uppercased()).font(.caption.weight(.semibold)).foregroundColor(q.isPrivate ? .red : .secondary).accessibilityIdentifier("ctx-tag")
+			Text(verbatim: q.sentence).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-sentence")
+			if !q.why.isEmpty { Text(verbatim: q.why).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+			VStack(spacing: 7) {
+				ForEach(m.rows(q)) { r in
+					if r.visible || r.kind == .free { ContextRowView(m: m, q: q, r: r) }
+				}
+			}
+			if let texts = m.texts[q.gk], !texts.isEmpty {
+				VStack(alignment: .leading, spacing: 8) {
+					ForEach(Array(texts.enumerated()), id: \.offset) { _, t in
+						VStack(alignment: .leading, spacing: 3) {
+							Text(verbatim: t.where_).font(.caption).foregroundColor(.secondary)
+							Text(ctxMarked(t.before, t.run, t.after)).font(.caption)
+						}
+						.padding(8).frame(maxWidth: .infinity, alignment: .leading)
+						.background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+						.overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
+					}
+				}
+				.accessibilityIdentifier("ctx-texts")
+			}
+			if let s = m.said[q.gk] {
+				HStack(spacing: 8) {
+					Text(verbatim: s.text).font(.callout).foregroundColor(s.bad ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
+					if let again = s.again { Button("Try again") { again() }.controlSize(.small) }
+				}
+				.accessibilityIdentifier("ctx-said")
+				if !s.detail.isEmpty { Text(verbatim: s.detail).font(.caption.monospaced()).textSelection(.enabled) }
+			}
+			if let f = m.refused[q.gk], !f.phrase.isEmpty {
+				Button("Try with my assistant") { m.tryAgain(q) }.controlSize(.small).accessibilityIdentifier("ctx-try")
+			}
+			if m.skipShown.contains(q.gk) {
+				Button("Skip for now") { m.skipIt(q) }.controlSize(.small).accessibilityIdentifier("ctx-skip")
+			}
+			DisclosureGroup(q.detailsLabel) {
+				Text(verbatim: q.details).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+			}
+			.font(.caption).foregroundColor(.secondary)
+		}
+		.id(q.gk)
+	}
+}
+
+struct ContextRowView: View {
+	@ObservedObject var m: ContextModel
+	var q: CtxQuestion
+	var r: CtxRow
+
+	var badge: some View {
+		Text(verbatim: "\(r.n)").font(.caption.weight(.semibold))
+			.frame(width: 22, height: 22)
+			.background(RoundedRectangle(cornerRadius: 6).fill(r.recommended ? Color.accentColor : Color.secondary.opacity(0.18)))
+			.foregroundColor(r.recommended ? .white : .secondary)
+	}
+
+	func words(_ label: String, _ does: String) -> some View {
+		VStack(alignment: .leading, spacing: 2) {
+			Text(verbatim: label)
+			Text(ctxMarked(r.recommended ? "Recommended. " : "", "", does)).font(.caption).foregroundColor(.secondary)
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.multilineTextAlignment(.leading)
+	}
+
+	var body: some View {
+		switch r.kind {
+		case .answer:
+			let a = r.answer!
+			if a.send["a"] as? String == "day" {
+				HStack(alignment: .top, spacing: 10) {
+					badge
+					VStack(alignment: .leading, spacing: 6) {
+						words(a.label, a.does)
+						HStack {
+							DatePicker("Come back on", selection: Binding(get: { m.day[q.gk] ?? Date() }, set: { m.day[q.gk] = $0; m.redraw() }), displayedComponents: .date).labelsHidden()
+							Button("Put off") { m.press(q, answer: a.id) }.controlSize(.small).accessibilityIdentifier("ctx-answer-" + a.id)
+						}
+					}
+				}
+				.padding(10).modifier(CtxOption(on: r.recommended))
+			} else {
+				Button(action: { m.press(q, answer: a.id) }) {
+					HStack(alignment: .top, spacing: 10) { badge; words(a.label, a.does) }
+						.padding(10).modifier(CtxOption(on: r.recommended)).contentShape(Rectangle())
+				}
+				.buttonStyle(.plain).disabled(!r.enabled).opacity(r.enabled ? 1 : 0.55)
+				.accessibilityIdentifier("ctx-answer-" + a.id)
+			}
+		case .fallback:
+			let f = r.fallback!
+			Button(action: { m.press(q, answer: f.id) }) {
+				HStack(alignment: .top, spacing: 10) { badge; words(f.label, f.does) }
+					.padding(10).modifier(CtxOption(on: true)).contentShape(Rectangle())
+			}
+			.buttonStyle(.plain).accessibilityIdentifier("ctx-answer-" + f.id)
+		case .field:
+			HStack(spacing: 10) {
+				badge
+				TextField(q.field?.placeholder ?? "", text: Binding(get: { m.field[q.gk] ?? "" }, set: { m.field[q.gk] = $0 }))
+					.textFieldStyle(.plain).onSubmit { m.answerWords(q) }.accessibilityIdentifier("ctx-field")
+			}
+			.padding(10).modifier(CtxOption(on: false))
+		case .free:
+			HStack(spacing: 10) {
+				badge
+				TextField(q.freePlaceholder, text: Binding(get: { m.free[q.gk] ?? "" }, set: { m.free[q.gk] = $0 }))
+					.textFieldStyle(.plain).onSubmit { m.answerFree(q) }.accessibilityIdentifier("ctx-free")
+			}
+			.padding(10).modifier(CtxOption(on: false))
+		}
+	}
+}
+
+struct CtxOption: ViewModifier {
+	var on: Bool
+	func body(content: Content) -> some View {
+		content
+			.background(RoundedRectangle(cornerRadius: 10).fill(on ? Color.accentColor.opacity(0.08) : Color(nsColor: .controlBackgroundColor)))
+			.overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color.accentColor : Color.secondary.opacity(0.25)))
+	}
+}
+
+// MARK: in the window
+
+final class NativeContext {
+	weak var app: StatusApp?
+	let model = ContextModel()
+	var pane: NSHostingView<ContextPaneView>!
+	var heightConstraint: NSLayoutConstraint!
+	var enabled = false             // the app draws the queue: a readable document, the page's Context tab, the tab row
+	var forcedOff = false           // the drive's switch: an app that does not draw the queue, as a test has it
+	var frozen = false              // the drive's switch: a document of the helper's is passed over, so a case's own document stays
+	var onTab = false
+	var content: CGFloat = 0
+
+	init(app: StatusApp) {
+		self.app = app
+		pane = NSHostingView(rootView: ContextPaneView(m: model))
+		pane.isHidden = true
+		pane.setAccessibilityIdentifier("app-context")
+		model.height = { [weak self] h in self?.measured(h) }
+		model.send = { [weak self] request in self?.send(request) }
+		model.handoffPhrase = { [weak self] phrase in self?.handoff(phrase) }
+		model.boundedOK = { askOn() }
+	}
+
+	// A request leaves through the one owner of what is in flight (AppActions.swift), as every request of a native tab does.
+	func send(_ request: [String: Any]) {
+		model.sent.append(request)
+		workActions.app = app
+		workActions.act(request, say: "", lines: nil)
+	}
+
+	// The assistant the page's `GarrickAssistant()` names: the default way where it is on and installed, else the first that is; none, and the request is copied.
+	func assistant() -> String? {
+		guard let app else { return nil }
+		let l = app.readLaunch()
+		let ways = l.launchers.filter { ["claude", "codex", "cmux"].contains($0) }
+		return ways.contains(l.def) ? l.def : ways.first
+	}
+
+	func handoff(_ phrase: String) {
+		guard let app else { return }
+		model.handedOver.append(phrase)
+		if driving { return }                    // --drive opens nothing and copies nothing; the case reads what was handed over
+		if let way = assistant() {
+			app.launch(way, workspace.path, phrase: phrase)
+		} else {
+			app.copyText(phrase)
+			app.toast("Copied \u{201C}\(phrase)\u{201D}. Paste it to your assistant.", alsoNotify: false)
+		}
+	}
+
+	func measured(_ h: CGFloat) {
+		content = h
+		guard heightConstraint != nil else { return }
+		let want = pane.isHidden ? 0 : h
+		if heightConstraint.constant != want { heightConstraint.constant = want }
+	}
+
+	// The helper's `context` document.
+	func document(_ doc: [String: Any]) {
+		if frozen { return }
+		feed(doc)
+	}
+
+	func feed(_ doc: [String: Any]) {
+		model.apply(doc)
+		refresh()
+	}
+
+	func gone() {
+		if frozen { return }
+		model.withdraw()
+		refresh()
+	}
+
+	// Whether the app draws the queue now: a readable document that holds a question, the page's Context tab, the tab row that the app draws.
+	func refresh() {
+		guard let todo = app?.nativeTodo else { return }
+		let has = todo.enabled && !forcedOff && model.readable && !model.scopes.isEmpty && todo.tabs.items.contains { $0.t == "questions" }
+		if has != enabled {
+			enabled = has
+			app?.web.evaluateJavaScript("window.GarrickContextNative&&GarrickContextNative(\(has))")
+			app?.pushAppState()
+		}
+		show(todo.tabs.selected)
+	}
+
+	func show(_ name: String) {
+		let on = enabled && name == "questions" && app?.nativeTodo?.settingsOver != true
+		onTab = on
+		pane.isHidden = !on
+		heightConstraint?.constant = on ? content : 0
+	}
+
+	// A press on a link the page draws that names a place (the wall overrides' line): the queue of that place opens in the pane.
+	func openFromPage(_ m: [String: Any]) {
+		guard enabled, let scope = m["open"] as? String else { return }
+		app?.nativeTodo?.choose("questions")
+		model.open(scope)
+	}
+
+	// The page loaded: its flag is set again, which a page of the app's own scripts does at its start.
+	func syncPage() {
+		guard enabled else { return }
+		app?.web.evaluateJavaScript("window.GarrickContextNative&&GarrickContextNative(true)")
+	}
+
+	func state() -> [String: Any] {
+		var s = model.state()
+		s["enabled"] = enabled
+		s["paneShown"] = !pane.isHidden
+		s["height"] = Int(content)
+		return s
+	}
+}
+

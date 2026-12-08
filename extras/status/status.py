@@ -1481,13 +1481,17 @@ var sel=document.getElementById('nzone'),sum=document.getElementById('nsum'),tn=
 var lines=[].slice.call(card.querySelectorAll('.need[data-scope]'));
 function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);sessionStorage.setItem(k,v)}catch(e){return null}}
 /* The Zone menu filters the lines; a kept file with no zone shows under All places only. Each line is one place's own, so what shows is a place's count or nothing, and a number for the tab is a single place's, never a sum */
-function apply(){var z=sel?sel.value:'*';card.querySelectorAll('.kept[data-scope]').forEach(function(k){k.hidden=!(z==='*'||k.dataset.scope===z)});var shown=lines.filter(function(l){var on=z==='*'||l.dataset.scope===z;l.hidden=!on;return on});
+function appq(){return document.documentElement.classList.contains('appcontext')}
+/* while the app draws the queue its Zone menu is hidden, so a zone kept from before filters nothing: all places show */
+function apply(){var z=sel&&!appq()?sel.value:'*';card.querySelectorAll('.kept[data-scope]').forEach(function(k){k.hidden=!(z==='*'||k.dataset.scope===z)});var shown=lines.filter(function(l){var on=z==='*'||l.dataset.scope===z;l.hidden=!on;return on});
 if(sum&&sum.dataset.some)sum.textContent=shown.length+' place'+(shown.length===1?' needs you.':'s need you.');
 if(tn){var c=z!=='*'&&shown.length&&shown[0].dataset.n!=='0'?+shown[0].dataset.n:0,w=c+(c===1?' question to answer':' questions to answer');
 tn.textContent=c||'';tn.hidden=!c;tn.setAttribute('aria-label',c?w:'');if(c)tn.title=w;else tn.removeAttribute('title')}}
 if(sel){var k=ss(KEY);if(k&&lines.some(function(l){return l.dataset.scope===k}))sel.value=k;
 sel.onchange=function(){ss(KEY,sel.value);apply()}}
-apply();
+apply();window.GarrickContextRefresh=apply;
+/* a queue of the page's that restore() opened at load, while the app draws the queue, is closed again: an open modal dialog makes the rest of the page inert even when it is hidden */
+if(appq())setTimeout(function(){if(window.GarrickContextNative)GarrickContextNative(true)},0);
 window.GarrickQuestions={open:function(){if(window.StatusTab)StatusTab('questions');window.scrollTo(0,0);var b=card.querySelector('.need:not([hidden]) [data-qopen]');if(b)b.focus()}};
 /* while the app draws the queue, the two requests of a wall question are the app's own and their replies are not the page's to read */
 var acted=window.GarrickActed;window.GarrickActed=function(q,res){
@@ -6586,7 +6590,9 @@ function tabsTell(){if(!tabHost||!window.GarrickTabs)return;var rows=[].map.call
 return{t:b.dataset.tab,l:l.trim()||b.dataset.tab,b:c&&!c.hidden?c.textContent.trim():'',w:c?(c.getAttribute('aria-label')||''):'',c:!!(c&&c.classList.contains('crit'))}}),add={};
 document.querySelectorAll('#tadd .ttree').forEach(function(t){add[t.dataset.zone]=[].map.call(t.querySelectorAll('input[type=radio]'),function(i){return i.value}).filter(function(v){return v!=='-'})});
 var ob=document.body.hasAttribute('data-outbox-role'),m=JSON.stringify({tabs:rows,add:add,outbox:ob});if(m===tabSent)return;tabSent=m;tabHost.postMessage({tabs:rows,add:add,outbox:ob})}
-window.GarrickContextNative=function(on){document.documentElement.classList.toggle('appcontext',!!on)};
+window.GarrickContextNative=function(on){document.documentElement.classList.toggle('appcontext',!!on);
+if(on){var d=document.getElementById('queue');if(d&&d.open){try{d.close()}catch(e){}}try{sessionStorage.removeItem('garrick-queue')}catch(e){}}
+if(window.GarrickContextRefresh)GarrickContextRefresh()};
 window.GarrickNative=function(on){document.documentElement.classList.toggle('apptodo',!!on);document.documentElement.classList.toggle('apphead',!!on);var t=null;try{t=localStorage.getItem('garrick-tab')}catch(e){}StatusTab(t||'overview');tabsTell()};
 var tabBar=document.querySelector('.tabs');if(tabBar&&window.MutationObserver)new MutationObserver(function(){clearTimeout(tabsTell.t);tabsTell.t=setTimeout(tabsTell,50)}).observe(tabBar,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','class','aria-label']});
 tabBtns.forEach(function(b){b.onclick=function(){StatusTab(b.dataset.tab)}});

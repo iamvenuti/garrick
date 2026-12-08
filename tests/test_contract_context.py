@@ -213,7 +213,9 @@ class Agreement(unittest.TestCase):
         places = {"Zones/Work": "Work"}
         page = parse(fq.dialog("/w", by, names, "2026-11-22", places))
         doc = fq.document(by, names, places, "2026-11-22")
-        self.assertEqual([s["scope"] for s in page], [s["scope"] for s in doc["scopes"]])
+        self.assertEqual(sorted(s["scope"] for s in page), sorted(s["scope"] for s in doc["scopes"]))
+        self.assertEqual(sorted((s["scope"] for s in doc["scopes"]), key=fq.scope_order), [s["scope"] for s in doc["scopes"]])      # the card's order
+        page = sorted(page, key=lambda s: fq.scope_order(s["scope"]))
         for p, d in zip(page, doc["scopes"]):
             self.assertEqual((p["name"], p["work"]), (d["name"], d["work"]))
             self.assertEqual(len(p["questions"]), len(d["questions"]))
@@ -415,6 +417,7 @@ class OnAWorkspace(QueueCase):
         page = parse(queue)
         self.assertTrue(doc["readable"])
         self.assertEqual(["Wikis/Meetings", "Zones/Work"], sorted(s["scope"] for s in page))
+        page = sorted(page, key=lambda s: fq.scope_order(s["scope"]))
         self.assertEqual([s["scope"] for s in page], [s["scope"] for s in doc["scopes"]])
         for p, d in zip(page, doc["scopes"]):
             self.assertEqual((p["name"], p["work"]), (d["name"], d["work"]))
@@ -425,24 +428,80 @@ class OnAWorkspace(QueueCase):
         self.assertEqual(["wall", "note-long", "resume-long", "todo-long", "other"], kinds["Zones/Work"])
         self.assertEqual(["attribution", "meeting-long"], sorted(kinds["Wikis/Meetings"]))
 
-    def test_a_wall_in_the_document_carries_no_words_of_the_other_zone(self):
+    def words_in(self, doc):
+        """Where the other zone's repeated words stand in a document: the names of the fields."""
+        found = []
+        for sc in doc["scopes"]:
+            for q in sc["questions"]:
+                for name, value in q.items():
+                    if seeds.REPEATED in json.dumps(value):
+                        found.append((q["kind"], name))
+        return found
+
+    def test_an_unlisted_wall_carries_no_path_and_no_words(self):
         _, doc = self.both()
-        text = json.dumps(doc)
-        self.assertNotIn(seeds.REPEATED, text.replace(htmllib.escape(seeds.REPEATED), ""))
         wall = next(q for s in doc["scopes"] for q in s["questions"] if q["kind"] == "wall")
-        self.assertTrue(wall["private"])
-        self.assertEqual("", wall["recommended"])
+        self.assertEqual(("", True, ""), (wall["path"], wall["private"], wall["recommended"]))
+        self.assertNotIn(seeds.REPEATED, json.dumps(doc))
         self.assertEqual(["show-both", "take-out", "keep"], [a["id"] for a in wall["answers"]])
         self.assertEqual(["", "look", "seen"], [a["gate"] for a in wall["answers"]])
 
-    def test_no_queue_the_page_could_build_is_unreadable_not_empty(self):
-        # no Nurture record at all: the page has no queue (it keeps its Nurture button), and the document says it cannot be read
+    def test_a_listed_walls_words_are_in_details_and_nowhere_else(self):
+        """The page held the check's message, which quotes the words, under Details. The document holds them there and in no other field."""
+        self.quick({"check": "walls", "severity": "error", "path": seeds.DECK, "message": "repeats eight or more words from Personal: '%s'" % seeds.REPEATED})
+        self.record(self.standing())
+        self.page()
+        self.kept()
+        doc = fq.build_document(self.root, status, self.now)
+        self.assertEqual([("wall", "details")], self.words_in(doc))
+        wall = next(q for s in doc["scopes"] for q in s["questions"] if q["kind"] == "wall")
+        self.assertNotEqual("", wall["path"])
+        self.assertIn(seeds.REPEATED, wall["details"])
+
+    def test_no_nurture_record_and_no_wiki_question_is_unreadable_not_empty(self):
         queues, _, _ = fq.queues_of(self.root, status, self.now)
-        self.assertEqual({}, queues)
+        self.assertIsNone(queues)
+        doc = fq.build_document(self.root, status, self.now)
+        self.assertEqual((False, []), (doc["readable"], doc["scopes"]))
+
+    def test_a_record_that_leaves_nothing_to_ask_is_readable_and_empty(self):
+        self.record([])
         doc = fq.build_document(self.root, status, self.now)
         self.assertEqual((True, []), (doc["readable"], doc["scopes"]))
-        broken = fq.unreadable("2026-11-22")
-        self.assertEqual((False, []), (broken["readable"], broken["scopes"]))
+
+    def test_the_places_are_in_the_cards_order_not_the_findings(self):
+        standing = [{"kind": "attribution", "check": "meetings", "path": "Wikis/Meetings/wiki/261013 - Other call.md",
+                     "line": "Wikis/Meetings/wiki/261013 - Other call.md: unfinished: no zone or parties; ask which"}] + super().standing()
+        self.record(standing)
+        self.page()
+        self.kept()
+        doc = fq.build_document(self.root, status, self.now)
+        self.assertEqual(["Zones/Work", "Wikis/Meetings"], [s["scope"] for s in doc["scopes"]])
+
+    def test_an_unchanged_long_note_is_not_planned_again(self):
+        self.record(self.standing())
+        self.page()
+        self.kept()
+        runs = []
+        planner = status.queue_mod().Planner      # the copy the page's own functions build the queue with
+        real = planner.run
+        planner.run = lambda self_, rel: (runs.append(rel), real(self_, rel))[1]
+        self.addCleanup(setattr, planner, "run", real)
+        plans = {}
+        first = fq.build_document(self.root, status, self.now, plans=plans)
+        n = len(runs)
+        self.assertGreaterEqual(n, 1)
+        again = fq.build_document(self.root, status, self.now, plans=plans)
+        self.assertEqual(n, len(runs), "an unchanged note was planned again")
+        self.assertEqual(first, again)
+        note = self.root / seeds.HUB
+        note.write_text(note.read_text(encoding="utf-8") + "\nMore words.\n", encoding="utf-8")
+        fq.build_document(self.root, status, self.now, plans=plans)
+        self.assertGreater(len(runs), n, "a changed note was not planned again")
+        k = len(runs)
+        fq.build_document(self.root, status, self.now)           # with no plans kept, as a page build: every build plans
+        fq.build_document(self.root, status, self.now)
+        self.assertGreaterEqual(len(runs), k + 2)
 
     def test_building_it_writes_nothing_and_runs_no_tidy_up(self):
         import live_case

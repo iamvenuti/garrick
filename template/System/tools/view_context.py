@@ -48,8 +48,12 @@ The document (every field name is stable)
 page's look at a wall's file, `seen` waits until both texts were shown and stays hidden till then). A `page_only` answer is
 never sent from Ask or from a session.
 
-Walls. The document holds what the page's queue held and no more: a question is in the queue of its own place, and a wall's words are
-never in it (the page's look reads them when the question opens, and drops them when it closes).
+Walls. The document holds what the page's queue held and no more: a question is in the queue of its own place. An unlisted wall
+(one the last Nurture run holds and the quick check does not list) has no path and no words. A listed wall carries the check's own
+message in `details`, as the page held it under *Details*, and that message quotes the words the two files share: `details` is the
+one field that may hold them, and the page's look reads them again when the question opens. A queue with no Nurture record and no
+question of a wiki is `readable: false`, since the page says nothing then; a record that leaves nothing to ask is readable and empty.
+The places are in the card's order (zones first, by name, then the wikis), not the dialog's.
 """
 from __future__ import annotations
 

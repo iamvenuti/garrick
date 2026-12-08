@@ -23,6 +23,8 @@ final class AppActions {
 	// hello or not, with the page's default numbers, and each change is also handed to `onChange`. A page that loads does not stop it.
 	var native = false
 	var onChange: (() -> Void)?
+	// The Context tab's queue (AppContext.swift) reads the reply to every request it sent; every other reply it passes over.
+	var onReply: ((WorkJSON, WorkJSON) -> Void)?
 	var live: Bool { active || native }
 	// Test switch, for --drive only: the page is not told this app owns what is in flight, as an older app does not.
 	var withheld = false
@@ -417,6 +419,7 @@ final class AppActions {
 	// What the page did with a reply to an action of a zone: the entry it belongs to is settled here, once. A reply for an
 	// entry already settled or given up finds none, and is handed on as the page's other scripts always had it.
 	func replied(_ q: WorkJSON, _ out: WorkJSON) -> Reply {
+		onReply?(q, out)
 		var flags = Reply()
 		guard live, isZoned(q), let verb = q["verb"] as? String, let zone = q["zone"] as? String else { return flags }
 		let qop = q["op"] as? String ?? ""

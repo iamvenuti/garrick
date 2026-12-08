@@ -4220,6 +4220,9 @@ app_check_work.attach(globals())
 import app_check_todo                      # the cases of the Todo tab's Threaded view (0.91.2), in a file of their own
 
 app_check_todo.attach(globals())
+import app_check_context                   # the cases of the Context queue the app draws (0.92.0), in a file of their own
+
+app_check_context.attach(globals())
 
 
 if __name__ == "__main__":

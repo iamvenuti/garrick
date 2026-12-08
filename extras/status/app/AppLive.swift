@@ -368,6 +368,7 @@ extension StatusApp {
 		if name == "menu" { showMenu(composeMenu()) }
 		if name == "todo", let doc = helper.docs["todo"] { nativeTodo?.document(doc) }
 		if name == "work", let doc = helper.docs["work"] { nativeTodo?.nativeWork.document(doc) }
+		if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }
 		nativeTodo?.nativeWork.refreshNeeds()
 		if name == "launchers" { showMenu(composeMenu()) }
 		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are. The launchers are
@@ -440,7 +441,7 @@ extension StatusApp {
 			sessions = helper.open ?? found                 // what the desk lists now, once read; else what the page said
 		}
 		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy, "drive": data?["dk"] as? Int == 1,
-		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers"]]
+		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context"]]
 	}
 
 	func liveSendInputs() {

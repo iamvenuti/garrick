@@ -75,6 +75,7 @@ extension StatusApp {
 		// The page's tab row, and the tab it shows (AppTodo.swift): the app draws the row once it can draw Todo.
 		if body["tabs"] is [Any] { return nativeTodo?.pageTabs(body) ?? () }
 		if let name = body["tab"] as? String { return nativeTodo?.pageTab(name) ?? () }
+		if let c = body["context"] as? [String: Any] { return nativeTodo?.context.openFromPage(c) ?? () }      // a link the page draws that names a place (AppContext.swift)
 		if body["resetOverview"] as? Bool == true { nativeTodo?.nativeWork.threads.resetFolds(); return nativeTodo?.nativeWork.overview.reset() ?? () }      // Reset view in Settings: the app's Overview layout goes too
 		if body["settingsClosed"] as? Bool == true { return nativeTodo?.settingsClosed() ?? () }      // Settings, shown over a tab the app draws, is closed (AppHead.swift)
 		// A case that asked for --worklive also has the page's own requests sent, as an app that is not checking does.
@@ -290,7 +291,7 @@ extension StatusApp {
 	// set at document start, before the page's own scripts run.
 	func appScript() -> WKUserScript {
 		WKUserScript(source: """
-			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;window.GarrickHead=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
+			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;window.GarrickHead=true;" : "")\(nativeTodo?.context.enabled == true ? "window.GarrickContext=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
 			window.GarrickDialogs=\(dialogFlags());
 			(function(i){var r=document.documentElement;r.classList.add('appicons');
 			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(iconJSON));

@@ -450,7 +450,7 @@ final class ThreadsModel: ObservableObject {
 			if p.count == 2 { loadOffers(p[0], p[1]) }
 		}
 	}
-	// The page finished loading (0.92.0): a row drawn before that asked a page that had no answer yet, so it holds none, or never asked at all. Ask again for every
+	// The page finished loading (0.92.0): a row drawn before that asked a page that had no answer yet, so it holds none, or never asked at all. Send the request once more for every
 	// project shown, as well as every project already asked of. The web view says so itself (`isLoading` goes false), so no other file is touched.
 	func watchPage() {
 		guard pageWatch == nil, let web = dialogCenter.app?.web else { return }

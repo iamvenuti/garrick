@@ -478,6 +478,40 @@ class OnAWorkspace(QueueCase):
         doc = fq.build_document(self.root, status, self.now)
         self.assertEqual(["Zones/Work", "Wikis/Meetings"], [s["scope"] for s in doc["scopes"]])
 
+    def test_a_kept_plan_is_made_again_when_the_settings_or_the_day_change(self):
+        self.record(self.standing())
+        self.page()
+        self.kept()
+        runs = []
+        planner = status.queue_mod().Planner
+        real = planner.run
+        planner.run = lambda self_, rel: (runs.append(rel), real(self_, rel))[1]
+        self.addCleanup(setattr, planner, "run", real)
+        plans = {}
+        fq.build_document(self.root, status, self.now, plans=plans)
+        n = len(runs)
+        fq.build_document(self.root, status, self.now, plans=plans)
+        self.assertEqual(n, len(runs))
+        settings = self.root / "System" / "garrick-settings.json"
+        settings.write_text(settings.read_text(encoding="utf-8").rstrip()[:-1] + ', "note-max-words": 3000}', encoding="utf-8")
+        fq.build_document(self.root, status, self.now, plans=plans)
+        self.assertGreater(len(runs), n, "a changed settings file did not plan the note again")
+        k = len(runs)
+        from unittest import mock
+        tomorrow = dt.date.today() + dt.timedelta(days=1)
+        with mock.patch.object(fq.dt, "date", wraps=dt.date) as d:
+            d.today.return_value = tomorrow
+            fq.build_document(self.root, status, self.now, plans=plans)
+        self.assertGreater(len(runs), k, "a new day did not plan the note again")
+
+    def test_the_page_queue_does_nothing_while_the_app_draws_it(self):
+        js = fq.QUEUE_JS
+        guard = "(document.documentElement&&document.documentElement.classList.contains('appcontext'))"
+        restore = js[js.index("function restore(){"):]
+        self.assertTrue(restore.startswith("function restore(){if(%s){st.del(KEY);return}" % guard))
+        reply = js[js.index("window.GarrickActed=function(q,res){"):]
+        self.assertTrue(reply.startswith("window.GarrickActed=function(q,res){\nif(%s){if(prev)return prev(q,res);return}" % guard))
+
     def test_an_unchanged_long_note_is_not_planned_again(self):
         self.record(self.standing())
         self.page()

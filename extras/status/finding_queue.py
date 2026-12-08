@@ -501,11 +501,18 @@ class Planner:
         self.cache: Dict[str, dict] = {}
 
     def stamp(self, rel: str):
-        try:
-            st = self.ws.joinpath(rel).stat()
-            return (rel, st.st_size, st.st_mtime_ns)
-        except (OSError, ValueError):
+        """What a kept plan was made from: the note (path, size, mtime), and what history.py's plan also reads: today's date, the settings file
+        and the tool itself."""
+        def of(*parts):
+            try:
+                st = self.ws.joinpath(*parts).stat()
+                return (st.st_size, st.st_mtime_ns)
+            except (OSError, ValueError):
+                return None
+        note = of(rel)
+        if note is None:
             return None
+        return (rel, note, dt.date.today().isoformat(), of("System", "garrick-settings.json"), of(*HISTORY_TOOL))
 
     def run(self, rel: str) -> Optional[dict]:
         tool = self.ws.joinpath(*HISTORY_TOOL)
@@ -2039,7 +2046,7 @@ function open(scope){var s=all().filter(function(x){return x.dataset.scope===sco
 cur=s;tally=fresh();gone={};notes={};skip={};refused={};pend=null;if(!dlg.open)dlg.showModal();show()}
 /* The app rebuilds the page after an answer that changed something and reloads it: the queue comes back where it was, and an
    answer sent just before the reload is counted from what the new page shows */
-function restore(){var r=null;try{r=JSON.parse(st.get(KEY)||'null')}catch(e){}if(!r||Date.now()-r.t>9e5){st.del(KEY);return}
+function restore(){if((document.documentElement&&document.documentElement.classList.contains('appcontext'))){st.del(KEY);return}var r=null;try{r=JSON.parse(st.get(KEY)||'null')}catch(e){}if(!r||Date.now()-r.t>9e5){st.del(KEY);return}
 taken=r.taken||{};var s=r.scope&&all().filter(function(x){return x.dataset.scope===r.scope})[0];
 if(!s){workIn(true);return}
 cur=s;gone=r.gone||{};tally=Object.assign(fresh(),r.tally||{});notes=r.notes||{};skip={};refused={};pend=null;
@@ -2119,6 +2126,7 @@ window.GarrickHanded=function(p){if(keptReqs()[p])drop(p)};
 dlg.addEventListener('close',function(){workIn(false)});
 dlg.addEventListener('close',function(){clearTexts();placed={}});
 var prev=window.GarrickActed;window.GarrickActed=function(q,res){
+if((document.documentElement&&document.documentElement.classList.contains('appcontext'))){if(prev)return prev(q,res);return}
 if(q&&q.verb==='walls-look'){looked(q,res);return}
 if(q&&q.verb==='walls-allow'){allowed(q,res);return}
 if(q&&q.verb==='finding'&&(q.answer==='undo-bounded'||/^unkeep/.test(q.answer||''))){var o=hand();if(o.last){var u=undone(res);o.last.text=u.text;if(u.fail)o.last.fail=u.fail;else delete o.last.fail;o.last.undo=null;o.last.t=Date.now();putHand(o)}showLast();return}

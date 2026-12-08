@@ -369,6 +369,13 @@ for _key, _mods in (("template/System/tools/view_work.py", ["test_contract_work"
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods + ["test_live", "test_live_crash"]
 for _key in ("template/System/tools/view.py", "extras/status/status.py", "extras/status/live.py", "tests/contract_fixtures.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_work", "test_contract_sessions", "test_contract_launchers", "test_contract_inbox", "test_contract_waiting"]
+# questions-0920 (C1, #811): the Context queue's questions as one document, held to the page's own queue.
+for _key, _mods in (("template/System/tools/view_context.py", ["test_contract_context", "test_live", "test_live_crash"]),
+                    ("tests/test_contract_context.py", ["test_contract_context"]), ("tests/context_seeds.py", ["test_contract_context"]),
+                    ("extras/status/finding_queue.py", ["test_contract_context"]), ("extras/status/live.py", ["test_contract_context"]),
+                    ("template/System/tools/view.py", ["test_contract_context"]), ("extras/status/status.py", ["test_contract_context"]),
+                    ("tests/test_finding_queue.py", ["test_contract_context"]), ("extras/status/page_action.py", ["test_contract_context"])):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",

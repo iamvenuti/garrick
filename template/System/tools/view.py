@@ -1108,6 +1108,12 @@ def waiting_reader():
     return _sibling("view_waiting.py", "garrick_view_waiting")
 
 
+def context_reader():
+    """The reader of the Context queue's questions (`view_context`, 0.92.0). The questions are the status extra's: the read helper gives
+    the reader a source, and with none it says the queue cannot be read."""
+    return _sibling("view_context.py", "garrick_view_context")
+
+
 def main(argv=None) -> int:
     import argparse
     import json

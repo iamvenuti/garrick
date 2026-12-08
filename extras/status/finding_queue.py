@@ -1650,6 +1650,34 @@ def E(s) -> str:
     return html.escape(str(s), quote=True)
 
 
+def answer_data(q: dict, a: dict) -> dict:
+    """What an answer's button carries and sends (the page's `data-fa`): its action and id, and, by action, the phrase handed to the
+    assistant, the request, or the requests. The one place that says it: the page's markup and the document of the questions both read it."""
+    data = {"a": a["action"], "id": a["id"]}
+    if a["action"] == "handoff":
+        data["phrase"] = a["phrase"]
+        if a.get("req"):
+            data["req"] = a["req"]                      # a bounded edit: the app asks the engine, or hands the phrase over when Ask is off
+    elif a["action"] == "open":
+        data["reqs"] = a["reqs"]
+    elif a["action"] != "reveal":
+        data["req"] = a["req"]
+    return data
+
+
+def answer_gate(q: dict, a: dict) -> str:
+    """What an answer waits for before it may be pressed: "look" (a wall's Take it out waits for the page's look to name the file) or
+    "seen" (The words are mine waits until both texts were shown, and is hidden till then) or "" (#548, #550)."""
+    if q["id"] == "wall" and a["id"] == "take-out":
+        return "look"
+    return "seen" if a["action"] == "allow" else ""
+
+
+def field_data(field: dict) -> dict:
+    """What a question's field of its own carries (the page's `data-ans`)."""
+    return {"req": field["req"], "prefix": field["prefix"]}
+
+
 def question_html(q: dict) -> str:
     rec = q["recommended"]
     field = q.get("field")
@@ -1658,7 +1686,7 @@ def question_html(q: dict) -> str:
     def field_row() -> str:
         nonlocal n
         n += 1
-        data = {"req": field["req"], "prefix": field["prefix"]}
+        data = field_data(field)
         return ('<label class="opt other" data-ansrow%s><span class="n">%d</span><input type="text" maxlength="2000" autocomplete="off" '
                 'data-ans="%s" placeholder="%s" aria-label="%s"></label>'
                 % (" hidden" if field["hidden"] else "", n, E(json.dumps(data, sort_keys=True)), E(field["placeholder"]), E(field["placeholder"])))
@@ -1666,19 +1694,10 @@ def question_html(q: dict) -> str:
         opts += field_row()
     for a in q["answers"]:
         n += 1
-        data = {"a": a["action"], "id": a["id"]}
-        if a["action"] == "handoff":
-            data["phrase"] = a["phrase"]
-            if a.get("req"):
-                data["req"] = a["req"]                      # a bounded edit: the app asks the engine, or hands the phrase over when Ask is off
-        elif a["action"] == "open":
-            data["reqs"] = a["reqs"]
-        elif a["action"] != "reveal":
-            data["req"] = a["req"]
-        wall = q["id"] == "wall"
+        data = answer_data(q, a)
         hosted = a["action"] != "handoff"
         # a wall's Take it out waits for the page's look to name the file, and The words are mine for the texts (#548, #550)
-        gate = (" data-needlook" if wall and a["id"] == "take-out" else " data-needseen hidden" if a["action"] == "allow" else "")
+        gate = {"look": " data-needlook", "seen": " data-needseen hidden", "": ""}[answer_gate(q, a)]
         text = "%s<small>%s%s</small>" % (E(a["label"]), '<b class="recd">Recommended.</b> ' if a["id"] == rec else "", E(a["does"]))
         if a["action"] == "day":      # Later with its day: the day is picked in the answer itself, the button puts it off
             opts += ('<div class="opt later tacts" data-id="%s"><span class="n">%d</span><span>%s<span class="lrow"><input type="date" data-day '
@@ -1714,6 +1733,110 @@ def question_html(q: dict) -> str:
             '<details class="qdet"><summary>%s</summary><code>%s</code><pre class="qout" hidden></pre></details></div>'
             % (q["key"], E(q["id"]), E(q["path"]), E(q.get("gk") or q["key"]), where, " private" if q["id"] in ("wall", "wall-template") else "", E(q["tag"]), E(q["sentence"]),
                '<div class="why">%s</div>' % E(q["why"]) if q["why"] else "", opts, E(q.get("details_label") or "Details"), E(q["details"])))
+
+
+# ---- the document (0.92.0, C1, #811) -------------------------------------------------------------------------------
+# The queue as one document, drawn from the same question dicts the page's markup is. `view_context.py` in the core names its fields
+# (`view_context.FIELDS`) and hands it to the Mac app's read helper; this module only builds it. Nothing here is a second reading of a
+# finding: a question's answers, their order, the recommended one and what each sends are the dicts' own.
+
+CONTEXT_LEFT = ("context lines", "kept by you", "tidied for you")      # what the page's Context card still draws beside the queue
+
+
+PAGE_ONLY_VERBS = ("walls-look", "walls-allow")             # page_action.py's PAGE_ONLY, for the two a queue's answers send
+PAGE_ONLY_FINDING = ("keep", "unkeep", "decision-holds")      # page_action.py's PAGE_ONLY_ANSWERS: the answers of `finding` only the user's own press sends
+
+
+def page_only(send: dict) -> bool:
+    """Whether the request an answer sends is one only the user's own press sends, never Ask or a session: page_action.py refuses it to
+    both (PAGE_ONLY, PAGE_ONLY_ANSWERS). A test holds this to page_action.py's own refusal."""
+    req = send.get("req")
+    if not isinstance(req, dict):
+        return False
+    if req.get("verb") in PAGE_ONLY_VERBS:
+        return True
+    return req.get("verb") == "finding" and re.sub(r"-[0-9a-f]{6}$", "", str(req.get("answer"))) in PAGE_ONLY_FINDING
+
+
+def answer_document(q: dict, a: dict) -> dict:
+    """One answer: what the button says, the one it is recommended by, and what it sends (`send` is the page's `data-fa`, as it is).
+    `page_only`: the user's own press alone sends it, or it waits on a gate."""
+    gate = answer_gate(q, a)
+    send = answer_data(q, a)
+    out = {"id": a["id"], "label": a["label"], "does": a["does"], "action": a["action"], "recommended": bool(q["recommended"]) and a["id"] == q["recommended"],
+           "send": send, "gate": gate, "page_only": page_only(send) or bool(gate), "fallback": None}
+    fb = a.get("fallback")
+    if fb:
+        out["fallback"] = {"id": fb["id"], "label": fb["label"], "does": fb["does"], "for": a["id"],
+                           "send": dict({"a": "handoff", "id": fb["id"], "phrase": fb["phrase"]}, **({"req": fb["req"]} if fb.get("req") else {}))}
+    return out
+
+
+def question_document(q: dict) -> dict:
+    """One question: its kind, scope and subject, its words, its answers in the order the page draws them, the one recommended, the field
+    of its own (where it has one) and whether it keeps the free-text line."""
+    field = q.get("field")
+    return {"key": q["key"], "gk": q.get("gk") or q["key"], "kind": q["id"], "scope": q.get("scope") or "", "tag": q["tag"], "private": q["id"] in ("wall", "wall-template"),
+            "subject": q.get("subject") or "", "sentence": q["sentence"], "why": q["why"], "details": q["details"],
+            "details_label": q.get("details_label") or "Details", "path": q["path"], "wiki": q.get("wiki") or "", "file": q.get("file") or "",
+            "wallfile": q.get("wallfile") or "", "fh": q.get("fh") or "", "recommended": q["recommended"],
+            "answers": [answer_document(q, a) for a in q["answers"]],
+            "field": ({"send": field_data(field), "placeholder": field["placeholder"], "first": bool(field["first"]), "hidden": bool(field["hidden"])}
+                      if field else None),
+            "free": {"prefix": q["free"], "placeholder": FREE} if q.get("free") else None}
+
+
+def document(queues: Dict[str, List[dict]], names: Dict[str, str], places: Optional[Dict[str, str]], today: str) -> dict:
+    """The queue's document, in the page's own order: each scope that holds a question, then its questions. `names` and `places` are
+    what `dialog()` is given."""
+    scopes = []
+    for scope, qs in queues.items():
+        if not qs:
+            continue
+        phrase = (places or {}).get(scope, "")
+        scopes.append({"scope": scope, "name": names.get(scope, scope), "work": "work in the answers in %s" % phrase if phrase else "",
+                       "questions": [question_document(q) for q in qs]})
+    return {"api": 1, "today": today, "readable": True, "scopes": scopes, "left": list(CONTEXT_LEFT)}
+
+
+def unreadable(today: str) -> dict:
+    """The document of a queue that cannot be read: no scope and no question, and `readable` false, so that an app never takes "no
+    queue" for "nothing needs you"."""
+    return {"api": 1, "today": today, "readable": False, "scopes": [], "left": list(CONTEXT_LEFT)}
+
+
+def queues_of(ws, S, now: dt.datetime, C="kept") -> Tuple[Optional[Dict[str, List[dict]]], Dict[str, str], Dict[str, str]]:
+    """The queue as `status.build()` draws it, from the same functions: (queues, names, places), or (None, {}, {}) where this page would
+    have no queue. `S` is the status module. `C` is the check's result; "kept" reads the kept one (never runs the check, as the helper
+    never does), and a build that has no kept result says none yet, as a build asked to reuse it does."""
+    ws = Path(ws)
+    today = now.date()
+    getattr(S, "_SAID", {}).clear()                 # what status.build() clears first: what nurture.py says and reads, it reads afresh
+    getattr(S, "_NURTURE", {}).pop(ws, None)
+    link = S.Links(ws)
+    if C == "kept":
+        C = S.check(ws, S.check_file(ws / "System" / "generated" / "status.html"), 1, now)
+    qdata = S.questions_data(ws, C, today, link)
+    history, said_scope = S.debt_history(ws, today)
+    queues = S.finding_queues(ws, history, C, today, said_scope, [], [])
+    asked = asked_questions(qdata, later_hidden(ws, today)) if qdata else {}
+    places = {sc: S.work_place(sc, said_scope) for sc in ["Wikis/Knowledge"] + ["Zones/" + z for z in (qdata or {}).get("buckets", {})]} if qdata else {}
+    if qdata:
+        for sc, held in held_answers(ws, places, {sc: S.answered_in(qdata, sc) for sc in places}, later_hidden(ws, today)).items():
+            asked.setdefault(sc, []).extend(held)
+    if qdata and (queues is not None or any(asked.values())):
+        queues = with_asked(queues if queues is not None else {}, asked)
+    if queues is None:
+        return None, {}, {}
+    return queues, {sc: S.scope_title(sc, said_scope) for sc in queues}, places
+
+
+def build_document(ws, S, now: dt.datetime, C="kept") -> dict:
+    """The queue's document for a workspace, as the read helper sends it. A queue this page could not build is `unreadable`, never empty."""
+    queues, names, places = queues_of(ws, S, now, C)
+    if queues is None:
+        return unreadable(now.date().isoformat())
+    return document({sc: qs for sc, qs in queues.items() if qs}, names, places, now.date().isoformat())
 
 
 def dialog(root: str, queues: Dict[str, List[dict]], names: Dict[str, str], today: str = "", places: Optional[Dict[str, str]] = None) -> str:

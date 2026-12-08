@@ -32,6 +32,7 @@ extension StatusApp {
 			switch command["do"] as? String ?? "" {
 			case "open": m.open(command["scope"] as? String ?? "")
 			case "close": m.close()
+			case "key": if !m.key(text) { driveSay(["id": id, "error": "no key"]); return true }
 			case "reset": m.reset()
 			case "goon": if let s = m.nextScope() { m.goOn(s.scope) } else { driveSay(["id": id, "error": "no next place"]); return true }
 			case "press":

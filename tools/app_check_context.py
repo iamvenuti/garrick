@@ -147,10 +147,10 @@ def case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_documen
         feed(d, doc)
         st = d.wait(lambda: state(d)["enabled"], 20, "the app to draw the queue") or state(d)
         st = state(d)
-        want = [{"scope": s["scope"], "name": s["name"], "n": len(s["questions"])} for s in doc["scopes"]]
+        want = [{"scope": s["scope"], "name": s["name"], "n": len(s["questions"])} for s in sorted(doc["scopes"], key=lambda s: ({"Zones": 0, "Wikis": 1}.get(s["scope"].split("/")[0], 2), s["scope"].lower()))]
         got = [{k: s[k] for k in ("scope", "name", "n")} for s in st["scopes"]]
         assert got == want, "the places are not the document's, in its order: %s, not %s" % (got, want)
-        for s, doc_s in zip(st["scopes"], doc["scopes"]):
+        for s, doc_s in zip(st["scopes"], sorted(doc["scopes"], key=lambda s: ({"Zones": 0, "Wikis": 1}.get(s["scope"].split("/")[0], 2), s["scope"].lower()))):
             walls = sum(1 for q in doc_s["questions"] if q["kind"] == "wall")
             raw = walls * 2 + (len(doc_s["questions"]) - walls)
             assert s["minutes"] == max(5, -(-raw // 5) * 5), "%s says about %s minutes" % (s["name"], s["minutes"])
@@ -158,10 +158,10 @@ def case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_documen
         d.wait(lambda: state(d)["paneShown"] and d.ask("todo")["selected"] == "questions", 15, "the queue on the Context tab")
         assert d.ask("todo")["webShown"], "the page's own Context card is not shown beside the queue"
         st = open_scope(d)
-        first = doc["scopes"][0]["questions"][0]
+        first = [s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"][0]
         assert st["current"] == "Zones/Work" and st["question"] == first["gk"], "the first question is %r, not the document's %r" % (st["question"], first["gk"])
         assert st["sentence"] == first["sentence"], "the sentence is %r" % st["sentence"]
-        assert st["total"] == len(doc["scopes"][0]["questions"]), "the place has %s questions to the app, %s in the document" % (st["total"], len(doc["scopes"][0]["questions"]))
+        assert st["total"] == len([s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"]), "the place has %s questions to the app, %s in the document" % (st["total"], len([s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"]))
         d.ask("todoact", do="tab", tab="overview")
         d.wait(lambda: not state(d)["paneShown"], 15, "the queue to leave the other tabs")
     finally:
@@ -501,6 +501,218 @@ def case_the_helper_is_asked_for_the_context_document(d, fx, base):
         clean(d)
 
 
+# ---- the fix round after the release review (0.92.0) --------------------------------------------------------------------
+
+def empty_doc():
+    """A readable document that names no place: nothing needs the user now."""
+    return {"api": 1, "today": TODAY, "readable": True, "scopes": [], "left": []}
+
+
+def case_a_page_queue_left_open_when_the_app_takes_over_is_closed_and_the_page_takes_clicks(d, fx, base):
+    """The page's own queue is open (a modal dialog) when the helper's document arrives: it is closed and forgotten, so a button of the page outside it takes a click
+    again. An open modal dialog makes the rest of the page inert even when it is hidden."""
+    fq, seeds, vc = modules()
+    doc = whole_queue(fq, seeds, vc)
+    probe = ("(function(){var b=document.getElementById('case-btn');var r=document.elementFromPoint(12,12);"
+             "var q=document.getElementById('queue');return JSON.stringify({hit:!!r&&r.id==='case-btn',open:!!(q&&q.open),kept:sessionStorage.getItem('garrick-queue')})})()")
+    try:
+        A.native_ready(d)
+        d.js("(function(){var b=document.createElement('button');b.id='case-btn';b.type='button';b.textContent='x';b.style.cssText='position:fixed;left:0;top:0;width:40px;height:40px;z-index:99999';document.body.appendChild(b);"
+             "var q=document.getElementById('queue');if(!q){q=document.createElement('dialog');q.id='queue';q.textContent='queue';document.body.appendChild(q)}"
+             "q.showModal();sessionStorage.setItem('garrick-queue','{\"t\":'+Date.now()+'}');return 1})()")
+        assert not json.loads(d.js(probe))["hit"], "the case's page queue is not modal"
+        feed(d, doc)
+        d.wait(lambda: not json.loads(d.js(probe))["open"], 20, "the page's queue to be closed when the app takes over")
+        got = json.loads(d.js(probe))
+        assert got["hit"], "a button of the page cannot take a click after the app took over: %s" % got
+        assert got["kept"] is None, "the page keeps its queue's place for the next load: %s" % got
+    finally:
+        d.js("(function(){var b=document.getElementById('case-btn');if(b)b.remove();return 0})()")
+        clean(d)
+
+
+def case_answering_the_last_question_keeps_the_queue_until_it_is_closed_and_works_in_what_it_took(d, fx, base):
+    """The document that follows the last answer names no place. The pane stays on its done screen, closing it works in the answers, and leaving the Context tab
+    first does the same. The next document that brings questions back opens at the places, not in the old place."""
+    fq, seeds, vc = modules()
+    q = fq.wiki_question(seeds.wiki_q())
+    fq.settle({"Zones/Work": [q]})
+    one = one_place(fq, vc, q)
+    try:
+        A.native_ready(d)
+        for leave in ("close", "tab"):
+            d.ask("contextact", do="reset")
+            feed(d, one)
+            d.ask("todoact", do="tab", tab="questions")
+            open_scope(d)
+            d.ask("contextact", do="field", text="Greta Hale")
+            press(d, "decide")
+            sent = acts(d)
+            reply(d, sent[0], ok=True, say="Decided.")
+            feed(d, empty_doc())
+            st = state(d)
+            assert st["paneShown"] and st["current"] == "Zones/Work" and st["question"] is None, "the done screen went with the last question: %s" % {k: st[k] for k in ("paneShown", "current", "question")}
+            assert st["handedOver"] == [], "the answers were worked in before the queue could be closed: %s" % st["handedOver"]
+            if leave == "close":
+                d.ask("contextact", do="close")
+            else:
+                d.ask("todoact", do="tab", tab="overview")
+            d.wait(lambda: state(d)["handedOver"] == ["work in the answers in Work"], 10, "the answers to be worked in (%s)" % leave)
+            assert state(d)["current"] is None, "the old place stays open: %s" % state(d)["current"]
+            feed(d, one)
+            assert state(d)["current"] is None, "questions that come back open in the old place"
+    finally:
+        clean(d)
+
+
+def case_closing_while_a_wall_question_checks_the_file_asks_again_when_it_opens_again(d, fx, base):
+    """A wall question's look that is still out when the queue closes is dropped; the next opening asks again, and the late reply does not name the file."""
+    fq, seeds, vc = modules()
+    named = fq.question(seeds.wall(), "Zones/Work")
+    fq.settle({"Zones/Work": [named]})
+    deck = named["wallfile"]
+    look = {"verb": "walls-look", "place": "Zones/Work", "path": deck}
+    try:
+        A.native_ready(d)
+        feed(d, one_place(fq, vc, named))
+        open_scope(d)
+        assert acts(d) == [look], "no look at the first opening"
+        d.ask("contextact", do="close")
+        reply(d, look, ok=True, findings=[{"key": named["key"], "path": deck, "id": "f1", "rule": "wording"}])
+        open_scope(d)
+        assert acts(d) == [look], "the look is not asked again after a close during it"
+        reply(d, look, ok=True, findings=[{"key": named["key"], "path": deck, "id": "f1", "rule": "wording"}])
+        assert "take-out" in visible_ids(state(d)), "the question never names its file: %s" % visible_ids(state(d))
+    finally:
+        clean(d)
+
+
+def case_what_a_look_taught_is_forgotten_when_the_question_leaves_the_document(d, fx, base):
+    """A wall question that left the document and came back looks again, and shows nothing from the first look."""
+    fq, seeds, vc = modules()
+    named = fq.question(seeds.wall(), "Zones/Work")
+    other = fq.question(seeds.plain_item("fix-failed", "Zones/Work/Acme Review/One.md"), "Zones/Work")
+    fq.settle({"Zones/Work": [named, other]})
+    deck = named["wallfile"]
+    look = {"verb": "walls-look", "place": "Zones/Work", "path": deck}
+    both = vc.normalise(fq.document({"Zones/Work": [named, other]}, {"Zones/Work": "Work"}, {"Zones/Work": "Work"}, TODAY), TODAY)
+    only = vc.normalise(fq.document({"Zones/Work": [other]}, {"Zones/Work": "Work"}, {"Zones/Work": "Work"}, TODAY), TODAY)
+    try:
+        A.native_ready(d)
+        feed(d, both)
+        open_scope(d)
+        reply(d, acts(d)[0], ok=True, findings=[{"key": named["key"], "path": deck, "id": "f1", "rule": "wording", "sentence": "Monday's words."}])
+        feed(d, only)
+        feed(d, both)
+        st = state(d)
+        assert acts(d) == [look], "the question looks again after it left the document and came back"
+        assert st["sentence"] != "Monday's words.", "the first look's sentence stays: %r" % st["sentence"]
+    finally:
+        clean(d)
+
+
+def case_the_numbers_of_the_answers_are_the_pages_and_the_keys_pick_by_them(d, fx, base):
+    """The answer that stands in for another has that answer's number; the visible answers are numbered without a gap. 1 to 9 press the visible answer with that
+    number, Return the recommended one, Escape closes the queue; a number never presses the answer that needs a day."""
+    fq, seeds, vc = modules()
+    q = fq.question(seeds.plain_item("note-long"), "Zones/Work", seeds.PLAN_MOVES)
+    fq.settle({"Zones/Work": [q]})
+    sends, order, gated, page = markup_of(fq, q)
+    try:
+        A.native_ready(d)
+        feed(d, one_place(fq, vc, q))
+        st = open_scope(d)
+        shown = [r for r in st["rows"] if r["visible"] and r["kind"] == "answer"]
+        assert [r["n"] for r in shown] == list(range(1, len(shown) + 1)), "the numbers skip: %s" % [(r["id"], r["n"]) for r in st["rows"]]
+        stand = {r["id"]: r for r in st["rows"]}
+        assert stand["split"]["n"] == stand["move-older"]["n"], "the stand-in has its own number: %s" % [(r["id"], r["n"]) for r in st["rows"]]
+        d.ask("bridge", clear=True)
+        second = shown[1]["id"]
+        if sends[second]["a"] != "day":
+            d.ask("contextact", do="key", text="2")
+            assert acts(d) == ([sends[second]["req"]] if sends[second].get("req") else []), "key 2 did not press %s" % second
+        d.ask("contextact", do="reset")
+        feed(d, one_place(fq, vc, q))
+        open_scope(d)
+        d.ask("bridge", clear=True)
+        rec = [r["id"] for r in state(d)["rows"] if r["recommended"]][0]
+        d.ask("contextact", do="key", text="return")
+        assert acts(d) == ([sends[rec]["req"]] if sends[rec].get("req") else []), "Return did not press the recommended answer %s" % rec
+        d.ask("contextact", do="reset")
+        feed(d, one_place(fq, vc, q))
+        open_scope(d)
+        wq = fq.wiki_question(seeds.wiki_q())
+        fq.settle({"Zones/Work": [wq]})
+        d.ask("contextact", do="reset")
+        feed(d, one_place(fq, vc, wq))
+        open_scope(d)
+        wsends = markup_of(fq, wq)[0]
+        days = [r for r in state(d)["rows"] if wsends.get(r["id"], {}).get("a") == "day" and r["visible"]]
+        assert days, "the wiki question has no answer that needs a day"
+        d.ask("bridge", clear=True)
+        got = d.ask("contextact", do="key", text=str(days[0]["n"]))
+        assert got.get("error") and not acts(d), "a number pressed the answer that needs a day: %s" % got
+        d.ask("contextact", do="key", text="escape")
+        assert state(d)["current"] is None, "Escape did not close the queue"
+        assert d.ask("contextact", do="key", text="3").get("error"), "a key did something with no queue open"
+    finally:
+        clean(d)
+
+
+def case_undo_is_pressed_once_a_refusal_has_a_sentence_and_the_day_starts_tomorrow(d, fx, base):
+    """Undo goes with the press; a reply that says it cannot tell is told so. A refused answer is said in the reply's own plain sentence, its raw words under Details.
+    The day's answer, pressed with no day picked, puts the answer off to tomorrow."""
+    fq, seeds, vc = modules()
+    one = fq.question(seeds.plain_item("fix-failed", "Zones/Work/Acme Review/One.md"), "Zones/Work")
+    two = fq.question(seeds.plain_item("note-long"), "Zones/Work", seeds.PLAN_MOVES)
+    fq.settle({"Zones/Work": [one, two]})
+    wq = fq.wiki_question(seeds.wiki_q())
+    fq.settle({"Zones/Work": [wq]})
+    day_id = [k for k, v in markup_of(fq, wq)[0].items() if v["a"] == "day"]
+    assert day_id, "the wiki question has no answer that needs a day"
+    try:
+        A.native_ready(d)
+        feed(d, vc.normalise(fq.document({"Zones/Work": [one, two]}, {"Zones/Work": "Work"}, {"Zones/Work": "Work"}, TODAY), TODAY))
+        open_scope(d)
+        press(d, "fix-now")
+        job = acts(d)[0]
+        reply(d, job, ok=True, say="Shortened it.", undo={"verb": "finding", "kind": "fix-failed", "path": job["path"], "answer": "undo-bounded"}, commit=True)
+        d.ask("contextact", do="undo")
+        undo = acts(d)
+        assert state(d)["last"]["undo"] is False, "Undo can be pressed again before the reply"
+        d.ask("contextact", do="undo")
+        assert not acts(d), "a second Undo sent another request"
+        reply(d, undo[0], ok=False, say="raw", plain={"code": "unknown", "band": "We cannot tell."})
+        assert state(d)["last"]["text"] == "We cannot tell whether this was undone.", state(d)["last"]
+        d.ask("contextact", do="reset")
+        feed(d, one_place(fq, vc, wq))
+        open_scope(d)
+        d.ask("bridge", clear=True)
+        d.ask("contextact", do="day", text="")
+        press(d, day_id[0])
+        sent = acts(d)
+        assert sent and sent[0].get("until", "") > TODAY, "the day's answer sent %s with no day picked" % sent
+    finally:
+        clean(d)
+
+
+def case_the_places_are_listed_zones_first_by_name_then_the_wikis(d, fx, base):
+    """The document may list a wiki's place before a zone's; the pane lists the zones first, as the page's card does."""
+    fq, seeds, vc = modules()
+    w = fq.wiki_question(seeds.wiki_q())
+    z = fq.question(seeds.plain_item("fix-failed", "Zones/Work/Acme Review/One.md"), "Zones/Work")
+    fq.settle({"Wikis/Meetings": [w], "Zones/Work": [z]})
+    doc = vc.normalise(fq.document({"Wikis/Meetings": [w], "Zones/Work": [z]}, {"Wikis/Meetings": "The Meetings wiki", "Zones/Work": "Work"},
+                                   {"Wikis/Meetings": "Meetings", "Zones/Work": "Work"}, TODAY), TODAY)
+    try:
+        A.native_ready(d)
+        feed(d, doc)
+        got = [s["scope"] for s in state(d)["scopes"]]
+        assert got == ["Zones/Work", "Wikis/Meetings"], "the places are listed %s" % got
+    finally:
+        clean(d)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -509,4 +721,11 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("a refused answer stays open and the one that stands in for it takes its place", case_a_refused_answer_stays_open_and_the_one_that_stands_in_for_it_takes_its_place),
          ("a bounded edit runs in the background one at a time and can be undone", case_a_bounded_edit_runs_in_the_background_one_at_a_time_and_can_be_undone),
          ("the page's own queue is hidden while the app draws it and is the page's again when it does not", case_the_pages_own_queue_is_hidden_while_the_app_draws_it_and_is_the_pages_again_when_it_does_not),
-         ("the helper is asked for the context document", case_the_helper_is_asked_for_the_context_document)]
+         ("the helper is asked for the context document", case_the_helper_is_asked_for_the_context_document),
+         ("a page queue left open when the app takes over is closed and the page takes clicks", case_a_page_queue_left_open_when_the_app_takes_over_is_closed_and_the_page_takes_clicks),
+         ("answering the last question keeps the queue until it is closed and works in what it took", case_answering_the_last_question_keeps_the_queue_until_it_is_closed_and_works_in_what_it_took),
+         ("closing while a wall question checks the file asks again when it opens again", case_closing_while_a_wall_question_checks_the_file_asks_again_when_it_opens_again),
+         ("what a look taught is forgotten when the question leaves the document", case_what_a_look_taught_is_forgotten_when_the_question_leaves_the_document),
+         ("the numbers of the answers are the page's and the keys pick by them", case_the_numbers_of_the_answers_are_the_pages_and_the_keys_pick_by_them),
+         ("undo is pressed once, a refusal has a sentence and the day starts tomorrow", case_undo_is_pressed_once_a_refusal_has_a_sentence_and_the_day_starts_tomorrow),
+         ("the places are listed zones first by name then the wikis", case_the_places_are_listed_zones_first_by_name_then_the_wikis)]

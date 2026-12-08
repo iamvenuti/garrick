@@ -89,7 +89,7 @@ func ctxParse(_ doc: CtxJSON) -> (readable: Bool, scopes: [CtxScope]) {
 // MARK: the state of a place being gone through
 
 struct CtxSaid { var text = "", bad = false, detail = "", again: (() -> Void)? }
-struct CtxRefusal { var say = "", id = "", cant = false, phrase = "" }
+struct CtxRefusal { var say = "", id = "", cant = false, phrase = "", band = "" }
 struct CtxPend { var key = "", id = "", bounded = false, phrase = "" }
 struct CtxJob { var req: CtxJSON, key: String, id: String, phrase: String }
 struct CtxChain { var on: CtxJob?, list: [CtxJob] = [] }
@@ -149,7 +149,9 @@ final class ContextModel: ObservableObject {
 	var send: (CtxJSON) -> Void = { _ in }
 	var handoffPhrase: (String) -> Void = { _ in }
 	var boundedOK: () -> Bool = { true }
+	var band: ([String: Any]) -> String = { _ in "" }         // the sentence a refusal is told in; the reply's own words go under Details
 	var onChange: (() -> Void)?
+	var closed: (() -> Void)?                // the queue was closed: the app looks again at whether it draws one
 	var height: ((CGFloat) -> Void)?          // tells the window how tall the pane's content is
 	var sent: [CtxJSON] = []                 // --drive: what was sent, as the cases read it
 	var handedOver: [String] = []            // --drive: what was handed to the assistant
@@ -176,9 +178,16 @@ final class ContextModel: ObservableObject {
 	func apply(_ doc: CtxJSON) {
 		let parsed = ctxParse(doc)
 		readable = parsed.readable
-		scopes = parsed.scopes.filter { !$0.questions.isEmpty }
+		scopes = parsed.scopes.filter { !$0.questions.isEmpty }.sorted { ctxScopeOrder($0.scope) < ctxScopeOrder($1.scope) }
 		today = doc["today"] as? String ?? ""
 		loaded = true
+		// What a look at a wall file taught is that question's as it stood: a question that left the document, or came back changed, looks again.
+		var now: [String: CtxQuestion] = [:]
+		for s in scopes { for q in s.questions { now[q.gk] = q } }
+		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(Set(hiddenIds.keys)) {
+			if let q = now[gk], let old = cache[gk], old.details == q.details, old.fh == q.fh { continue }
+			forgetLook(gk)
+		}
 		for s in scopes {
 			scopeName[s.scope] = s.name
 			scopeWork[s.scope] = s.work
@@ -195,8 +204,25 @@ final class ContextModel: ObservableObject {
 		scopes = []
 		readable = false
 		loaded = false
+		workIn()
 		current = nil
+		forgetUnanswered()
+		clearTexts()
 		redraw()
+	}
+
+	// A wall question's look, forgotten: the next time it is up, it looks again.
+	func forgetLook(_ gk: String) {
+		looked.remove(gk); checked.remove(gk); lookId[gk] = nil; wallFile[gk] = nil; named[gk] = nil
+		texts[gk] = nil; seen[gk] = nil; hiddenIds[gk] = nil
+		if textsFor == gk { textsFor = nil }
+	}
+
+	// A look that has not been answered when the queue closes, the helper stops or another place opens is never answered to a question that is up: it is asked again.
+	func forgetUnanswered() {
+		for gk in checked where lookId[gk] == nil { checked.remove(gk) }
+		checking = []
+		placed = [:]
 	}
 
 	func inDocument(_ gk: String) -> Bool { scopes.contains { s in s.questions.contains { $0.gk == gk } } }
@@ -265,7 +291,6 @@ final class ContextModel: ObservableObject {
 			out.append(CtxRow(id: a.id, n: n, kind: .answer, answer: a, visible: visible, enabled: !refusedThis,
 			                  recommended: !q.recommended.isEmpty && a.id == q.recommended && !refusedThis && !cant))
 			if let fb = a.fallback {
-				n += 1
 				out.append(CtxRow(id: fb.id, n: n, kind: .fallback, fallback: fb, visible: cant, enabled: true, recommended: cant))
 			}
 		}
@@ -287,6 +312,7 @@ final class ContextModel: ObservableObject {
 		order = s.questions.map { $0.gk }
 		for q in s.questions { cache[q.gk] = q }
 		clearTexts()
+		forgetUnanswered()
 		redraw()
 		advance()
 	}
@@ -311,8 +337,9 @@ final class ContextModel: ObservableObject {
 		workIn()
 		current = nil
 		clearTexts()
-		placed = [:]
+		forgetUnanswered()
 		redraw()
+		closed?()
 	}
 
 	func goOn(_ scope: String) {
@@ -322,6 +349,7 @@ final class ContextModel: ObservableObject {
 		gone = []; skip = []; skipShown = []; refused = [:]; said = [:]; pend = nil
 		order = scopes.first { $0.scope == scope }?.questions.map { $0.gk } ?? []
 		clearTexts()
+		forgetUnanswered()
 		advance()
 	}
 
@@ -422,13 +450,12 @@ final class ContextModel: ObservableObject {
 		default:
 			var r = req ?? [:]
 			if act == "words" {
-				let w = (field[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+				let w = String((field[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
 				if w.isEmpty { out(q, "Say it in your own words first.", bad: true); return }
 				r["words"] = w
 			}
 			if act == "day" {
-				guard let picked = day[q.gk] else { out(q, "Pick the day to come back on.", bad: true); return }
-				let v = ctxDay(picked)
+				let v = ctxDay(day[q.gk] ?? ctxTomorrow())
 				if v <= today { out(q, "Pick a day after today.", bad: true); return }
 				r["until"] = v
 			}
@@ -440,7 +467,7 @@ final class ContextModel: ObservableObject {
 	// Return in a question's own field: its words go as the field's own request.
 	func answerWords(_ q: CtxQuestion) {
 		guard let f = q.field else { return }
-		let w = (field[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+		let w = String((field[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
 		if w.isEmpty { return }
 		pend = CtxPend(key: q.gk, id: "answer")
 		var r = f.req
@@ -450,10 +477,27 @@ final class ContextModel: ObservableObject {
 
 	// Return in the line that tells Garrick something else: the words, behind the question's prefix, go to the assistant.
 	func answerFree(_ q: CtxQuestion) {
-		let w = (free[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+		let w = String((free[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
 		guard let prefix = q.freePrefix, !w.isEmpty else { return }
 		handoffPhrase(prefix + w)
 		finish(q, "handed")
+	}
+
+	// The keys of the queue, as the page had them: 1 to 9 pick the visible answer that carries that number, Return the recommended one, Escape closes the queue.
+	// A number never picks the answer that needs a day, and never the field or the free line: those need the words or the day first.
+	@discardableResult func key(_ k: String) -> Bool {
+		guard current != nil else { return false }
+		if k == "escape" { close(); return true }
+		guard let q0 = currentQuestion else { return false }
+		let q = effective(q0)
+		let list = rows(q).filter { $0.visible && $0.enabled && ($0.kind == .answer || $0.kind == .fallback) }
+		let row: CtxRow?
+		if k == "return" { row = list.first { $0.recommended } }
+		else if let n = Int(k), (1...9).contains(n) { row = list.first { $0.n == n } }
+		else { row = nil }
+		guard let row, row.answer?.send["a"] as? String != "day" else { return false }
+		press(q0, answer: row.id)
+		return true
 	}
 
 	func tryAgain(_ q: CtxQuestion) {
@@ -465,6 +509,8 @@ final class ContextModel: ObservableObject {
 
 	func undo() {
 		guard let u = last?.undo else { return }
+		last?.undo = nil                       // one press: the button goes with it, and the reply says how it went
+		redraw()
 		send(u)
 	}
 
@@ -524,9 +570,14 @@ final class ContextModel: ObservableObject {
 	}
 
 	func looked(_ req: CtxJSON, _ res: CtxJSON?) {
-		guard let scope = current else { return }
+		// the reply is filed under the place that asked, not the one that is open when it comes
+		let scope = req["place"] as? String ?? current ?? ""
 		if req["path"] == nil {
 			checking.remove(scope)
+			if scope != current {
+				for s in scopes where s.scope == scope { for q in s.questions where lookId[q.gk] == nil { checked.remove(q.gk) } }
+				return
+			}
 			placed[scope] = res ?? [:]
 			var by: [String: CtxJSON] = [:]
 			for f in (res?["ok"] as? Bool == true ? res?["findings"] as? [CtxJSON] : nil) ?? [] {
@@ -584,7 +635,9 @@ final class ContextModel: ObservableObject {
 		if verb == "finding" && (answer == "undo-bounded" || answer.hasPrefix("unkeep")) {
 			if last != nil {
 				let ok = res["ok"] as? Bool == true && res["plain"] == nil
-				last?.text = ok ? (["Undone: the page is as it was.", "Undone. Garrick asks again when the page is built.", "It was not left as it is."].contains(res["say"] as? String ?? "") ? res["say"] as? String ?? "Undone." : "Undone.") : "The change was not undone."
+				let code = (res["plain"] as? CtxJSON)?["code"] as? String ?? ""
+				let unsure = ["unknown", "lost", "unrecorded"].contains(code)
+				last?.text = ok ? (["Undone: the page is as it was.", "Undone. Garrick asks again when the page is built.", "It was not left as it is."].contains(res["say"] as? String ?? "") ? res["say"] as? String ?? "Undone." : "Undone.") : (unsure ? "We cannot tell whether this was undone." : "The change was not undone.")
 				last?.fail = !ok
 				last?.undo = nil
 				last?.at = Date()
@@ -615,7 +668,7 @@ final class ContextModel: ObservableObject {
 					handoffPhrase(job.phrase)
 					finish(je, "handed")
 				} else {
-					refused[job.key] = CtxRefusal(say: res["say"] as? String ?? "That did not work.", id: job.id, cant: false, phrase: job.phrase)
+					refused[job.key] = CtxRefusal(say: res["say"] as? String ?? "That did not work.", id: job.id, cant: false, phrase: job.phrase, band: band(res))
 					refusalShown(je)
 				}
 			}
@@ -652,14 +705,15 @@ final class ContextModel: ObservableObject {
 		} else {
 			let say = res["say"] as? String ?? "That did not work."
 			let cant = say.range(of: "^nothing (can move|is old enough)", options: [.regularExpression, .caseInsensitive]) != nil
-			refused[el.gk] = CtxRefusal(say: say, id: p?.id ?? answer, cant: cant)
+			refused[el.gk] = CtxRefusal(say: say, id: p?.id ?? answer, cant: cant, band: cant ? say : band(res))
 			refusalShown(el)
 		}
 	}
 
 	func refusalShown(_ q: CtxQuestion) {
 		guard let f = refused[q.gk] else { return }
-		out(q, f.say, bad: true)
+		let line = f.band.isEmpty ? f.say : f.band
+		out(q, line, bad: true, detail: line == f.say ? "" : f.say)
 		skipShown.insert(q.gk)
 	}
 
@@ -691,6 +745,14 @@ func ctxMarked(_ lead: String, _ run: String, _ rest: String) -> AttributedStrin
 	return out
 }
 
+// Zones first, by name, then the wikis, then the rest: the card's order of the places.
+func ctxScopeOrder(_ scope: String) -> String {
+	let k = scope.hasPrefix("Zones/") ? "0" : scope.hasPrefix("Wikis/") ? "1" : "2"
+	return k + scope.lowercased()
+}
+
+func ctxTomorrow() -> Date { Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date() }
+
 func ctxDay(_ d: Date) -> String {
 	let f = DateFormatter()
 	f.locale = Locale(identifier: "en_US_POSIX")
@@ -707,6 +769,7 @@ struct CtxHeight: PreferenceKey {
 
 struct ContextPaneView: View {
 	@ObservedObject var m: ContextModel
+	@FocusState private var onPane: Bool
 	var body: some View {
 		let _ = m.tick
 		ScrollView {
@@ -722,7 +785,14 @@ struct ContextPaneView: View {
 		if m.current == nil {
 			ContextPlaces(m: m)
 		} else {
+			// Keys, as the page's queue had them: the focus starts on the queue, so 1 to 9, Return and Escape reach it; a field that has the focus keeps its own keys.
 			ContextSession(m: m)
+				.focusable().focusEffectDisabled().focused($onPane)
+				.onKeyPress(.escape) { m.key("escape") ? .handled : .ignored }
+				.onKeyPress(.return) { m.key("return") ? .handled : .ignored }
+				.onKeyPress(characters: .decimalDigits, phases: .down) { p in m.key(p.characters) ? .handled : .ignored }
+				.onAppear { onPane = true }
+				.onChange(of: m.currentQuestion?.gk) { _, _ in onPane = true }
 		}
 	}
 }
@@ -875,7 +945,7 @@ struct ContextRowView: View {
 					VStack(alignment: .leading, spacing: 6) {
 						words(a.label, a.does)
 						HStack {
-							DatePicker("Come back on", selection: Binding(get: { m.day[q.gk] ?? Date() }, set: { m.day[q.gk] = $0; m.redraw() }), displayedComponents: .date).labelsHidden()
+							DatePicker("Come back on", selection: Binding(get: { m.day[q.gk] ?? ctxTomorrow() }, set: { m.day[q.gk] = $0; m.redraw() }), displayedComponents: .date).labelsHidden()
 							Button("Put off") { m.press(q, answer: a.id) }.controlSize(.small).accessibilityIdentifier("ctx-answer-" + a.id)
 						}
 					}
@@ -945,11 +1015,13 @@ final class NativeContext {
 		model.send = { [weak self] request in self?.send(request) }
 		model.handoffPhrase = { [weak self] phrase in self?.handoff(phrase) }
 		model.boundedOK = { askOn() }
+		model.closed = { [weak self] in self?.refresh() }
+		model.band = { [weak self] r in self?.app?.bandLine(r).sentence ?? "" }
 	}
 
 	// A request leaves through the one owner of what is in flight (AppActions.swift), as every request of a native tab does.
 	func send(_ request: [String: Any]) {
-		model.sent.append(request)
+		if driving { model.sent.append(request) }
 		workActions.app = app
 		workActions.act(request, say: "", lines: nil)
 	}
@@ -964,8 +1036,7 @@ final class NativeContext {
 
 	func handoff(_ phrase: String) {
 		guard let app else { return }
-		model.handedOver.append(phrase)
-		if driving { return }                    // --drive opens nothing and copies nothing; the case reads what was handed over
+		if driving { model.handedOver.append(phrase); return }                    // --drive opens nothing and copies nothing; the case reads what was handed over
 		if let way = assistant() {
 			app.launch(way, workspace.path, phrase: phrase)
 		} else {
@@ -1001,7 +1072,9 @@ final class NativeContext {
 	// Whether the app draws the queue now: a readable document that holds a question, the page's Context tab, the tab row that the app draws.
 	func refresh() {
 		guard let todo = app?.nativeTodo else { return }
-		let has = todo.enabled && !forcedOff && model.readable && !model.scopes.isEmpty && todo.tabs.items.contains { $0.t == "questions" }
+		// A place that is open keeps the pane drawn while the document no longer lists it: the last answer's "done" stays until the queue is closed.
+		let has = todo.enabled && !forcedOff && model.readable && (!model.scopes.isEmpty || model.current != nil) && todo.tabs.items.contains { $0.t == "questions" }
+		if !has && model.current != nil { model.close() }
 		if has != enabled {
 			enabled = has
 			app?.web.evaluateJavaScript("window.GarrickContextNative&&GarrickContextNative(\(has))")
@@ -1013,6 +1086,8 @@ final class NativeContext {
 	func show(_ name: String) {
 		let on = enabled && name == "questions" && app?.nativeTodo?.settingsOver != true
 		onTab = on
+		// The queue cannot be closed from a tab that is not shown: what it took is worked in now, and the next opening starts at the places.
+		if !on && model.current != nil && !model.taken.isEmpty { model.close() }
 		pane.isHidden = !on
 		heightConstraint?.constant = on ? content : 0
 	}

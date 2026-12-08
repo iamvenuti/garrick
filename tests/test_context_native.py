@@ -58,7 +58,7 @@ class TestThePage(StatusCase):
             self.assertNotIn(kept, rule, "the rule hides more of the Context card than the queue: %s" % kept)
 
     def test_the_pages_own_queue_stays_in_the_page(self):
-        self.assertIn("window.GarrickContextNative=function(on){document.documentElement.classList.toggle('appcontext',!!on)}", self.page())
+        self.assertIn("window.GarrickContextNative=function(on){document.documentElement.classList.toggle('appcontext',!!on);", self.page())
         for needle in ('data-qopen="Zones/Work"', 'id="queue"', 'data-fa='):
             if needle not in self.page():
                 self.skipTest("the fixture has no queue to look at (%s)" % needle)
@@ -67,6 +67,15 @@ class TestThePage(StatusCase):
         js = status.CONTEXT_JS
         self.assertIn("document.documentElement.classList.contains('appcontext')&&q&&(q.verb==='walls-look'||q.verb==='walls-allow')", js)
         self.assertIn("h.postMessage({context:{open:go}})", status.CHECKS_JS)
+
+    def test_the_apps_queue_closes_the_pages_and_the_zone_menu_filters_nothing_while_it_is_hidden(self):
+        # the page's queue, open when the app takes over, is closed and its place forgotten; a zone kept from before is not read while the menu is hidden
+        js = status.CONTEXT_JS
+        page = status.FIRST_PAINT_JS + js
+        self.assertIn("if(d&&d.open){try{d.close()}catch(e){}}try{sessionStorage.removeItem('garrick-queue')}catch(e){}", self.page())
+        self.assertIn("var z=sel&&!appq()?sel.value:'*';", js)
+        self.assertIn("GarrickContextNative(true)", js)
+        self.assertTrue(page)
 
 
 class TestTheCasesReadThePage(unittest.TestCase):
@@ -99,7 +108,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(9, len(cases.CASES))
+        self.assertEqual(16, len(cases.CASES))
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -131,7 +140,7 @@ class TestTheApp(unittest.TestCase):
         self.assertIn('window.GarrickContext=true;', self.swift)
         self.assertIn("window.GarrickContextNative&&GarrickContextNative(", self.context)
         # an unreadable document, or none, draws nothing: the page's queue stays
-        self.assertIn("model.readable && !model.scopes.isEmpty", self.context)
+        self.assertIn("model.readable && (!model.scopes.isEmpty || model.current != nil)", self.context)
         self.assertIn("let has = todo.enabled && !forcedOff &&", self.context)
 
     def test_the_words_of_a_wall_are_held_in_memory_only(self):

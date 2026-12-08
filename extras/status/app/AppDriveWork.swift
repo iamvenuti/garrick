@@ -110,6 +110,22 @@ extension StatusApp {
 			// What the page's card offers a project, as the app's card reads it (a case without that project on the page sets it).
 			threads.pinned.insert(zone + "\u{1}" + project)
 			threads.offers[zone + "\u{1}" + project] = command["value"] as? [String] ?? []
+		case "zonelook":
+			// A zone heading's look, as the app has read it from Settings › Look (0.92.0): the colour's name and the SF Symbol, or none.
+			let look = threads.zoneLooks[zone]
+			driveSay(["id": id, "colour": look?.colour ?? NSNull(), "symbol": look?.symbol ?? NSNull(), "looks": threads.zoneLooks.count])
+			return true
+		case "offersread":
+			// What the app holds for a project's layout switch, and how often the page has finished loading since the app began to watch it (0.92.0). Asks nothing.
+			let key = zone + "\u{1}" + project
+			driveSay(["id": id, "held": threads.offers[key] != nil, "value": threads.offers[key] ?? [], "pageLoads": threads.pageLoads])
+			return true
+		case "offersreset":
+			// The project as a row not yet drawn leaves it: nothing held, and not pinned by a case.
+			threads.pinned.remove(zone + "\u{1}" + project)
+			threads.offers[zone + "\u{1}" + project] = nil
+		case "offersask":
+			threads.loadOffers(zone, project)
 		case "zonefold":
 			// A click on a zone's chevron or its name; with `value` true or false, the zone folded or opened as it is set.
 			if let v = command["value"] as? Bool { threads.setZone(zone, folded: v) } else { threads.foldZone(zone) }

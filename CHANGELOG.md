@@ -4,6 +4,11 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Fixed
+
+- In the Mac app's Threads card, a project that is its own one thread now lines up with the other projects: it has the fold's chevron, greyed, since it has no threads to show, and its name in the projects' weight. Before, its name started at the chevron's place.
+- In the Mac app's Threads card, each zone's heading has the icon and colour chosen in Settings › Look, the icon in the colour as on the page, and the zone's name at title size, larger than its projects' names.
+
 ## [0.91.2] - 2026-12-06
 
 ### Changed

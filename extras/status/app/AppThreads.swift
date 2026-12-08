@@ -8,6 +8,7 @@
 
 import AppKit
 import SwiftUI
+import WebKit
 
 // MARK: the rows
 
@@ -61,6 +62,37 @@ func threadsZoneId(_ zone: String) -> String {
 }
 
 // MARK: the model
+
+// A zone's look from Settings › Zones, as the page reads it (status.py zone_styles): its colour by one of cmux's names, matched whatever its case, and its
+// icon by one of the page's names, drawn here as the SF Symbol nearest to it (the first this Mac has). An unknown colour or icon is dropped.
+let zoneSymbols: [String: [String]] = [
+	"briefcase": ["briefcase"], "house": ["house"], "flask": ["flask", "testtube.2"], "rocket": ["rocket", "paperplane"],
+	"book": ["book"], "globe": ["globe"], "heart": ["heart"], "star": ["star"], "leaf": ["leaf"],
+	"wrench": ["wrench.adjustable", "wrench"], "chart": ["chart.bar"], "shield": ["shield"],
+]
+
+struct ZoneLook: Equatable {
+	var colour: String?                                   // the cmux name, as askZoneInks keys it
+	var symbol: String?
+}
+
+func zoneLooks(_ saved: [String: Any]?) -> [String: ZoneLook] {
+	guard let zones = saved?["zones"] as? [String: Any] else { return [:] }
+	var out: [String: ZoneLook] = [:]
+	for (zone, given) in zones {
+		guard let g = given as? [String: Any] else { continue }
+		let colour = (g["color"] as? String).flatMap { c in askZoneInks.keys.first { $0.lowercased() == c.lowercased() } }
+		let symbol = (g["icon"] as? String).flatMap { zoneSymbols[$0] }?.first { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }
+		if colour != nil || symbol != nil { out[zone] = ZoneLook(colour: colour, symbol: symbol) }
+	}
+	return out
+}
+
+func readZoneLooks() -> [String: ZoneLook] {
+	guard let data = try? Data(contentsOf: settingsFile) else { return [:] }
+	return zoneLooks((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])
+}
+
 
 // What a hover card shows, in the page's order (Panel.card): the name, its kind, zone and project, the tags, the state and layout chips, the state and
 // resume line, an open session, the ways to open it and the manage menu. Built by the model; drawn by ThreadCardView; read by the drive.
@@ -167,6 +199,9 @@ final class ThreadsModel: ObservableObject {
 	@Published var overrides: [String: Bool] = [:]        // a request in flight: its key, and whether the rows it names are now parked
 	@Published var said = ""
 	var today = ""
+	var pageWatch: NSKeyValueObservation?                 // the page's web view finishing a load: see watchPage
+	var pageLoads = 0                                     // how often it did, for the drive
+	@Published var zoneLooks: [String: ZoneLook] = [:]   // each zone's colour and icon from Settings › Zones, read with each document
 	@Published var onPage = false                         // 0.91.0: the page's card is not shown on the Overview; the key is kept for the drive's old command
 	var requests: [String: WorkJSON] = [:]                // the same keys: what was sent
 	var ops: [String: String] = [:]                       // the same keys: the operation id the request went out with
@@ -272,6 +307,9 @@ final class ThreadsModel: ObservableObject {
 
 	func apply(_ doc: [String: Any]) {
 		today = doc["today"] as? String ?? today
+		watchPage()
+		let looks = readZoneLooks()
+		if looks != zoneLooks { zoneLooks = looks }
 		var out: [ThreadZone] = []
 		for z in doc["zones"] as? [[String: Any]] ?? [] {
 			var zone = ThreadZone(name: z["zone"] as? String ?? "", linked: z["linked"] as? Bool == true, live: z["live"] as? Int ?? 0,
@@ -411,6 +449,19 @@ final class ThreadsModel: ObservableObject {
 			let p = key.components(separatedBy: "\u{1}")
 			if p.count == 2 { loadOffers(p[0], p[1]) }
 		}
+	}
+	// The page finished loading (0.92.0): a row drawn before that asked a page that had no answer yet, so it holds none, or never asked at all. Ask again for every
+	// project shown, as well as every project already asked of. The web view says so itself (`isLoading` goes false), so no other file is touched.
+	func watchPage() {
+		guard pageWatch == nil, let web = dialogCenter.app?.web else { return }
+		pageWatch = web.observe(\.isLoading, options: [.new]) { [weak self] _, change in
+			if change.newValue == false { DispatchQueue.main.async { self?.pageLoaded() } }
+		}
+	}
+	func pageLoaded() {
+		pageLoads += 1
+		refreshOffers()
+		for z in zones { for held in [false, true] { for u in units(z, parked: held) { loadOffers(u.zone, u.project) } } }
 	}
 	func offered(_ zone: String, _ project: String) -> [String] { offers[zone + "\u{1}" + project] ?? [] }
 
@@ -780,14 +831,23 @@ struct ThreadLineView: View {
 	var row: ThreadRow
 	var under: String
 	var indent = false
+	var project = false                                   // a project that is its own one thread, drawn among the projects
 	var body: some View {
 		let info = m.card(row)
 		HStack(spacing: 8) {
-			Circle().fill(row.session == "working" ? Color.blue : row.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
-			VStack(alignment: .leading, spacing: 1) {
-				Text(row.thread).fontWeight(.medium)
-				if !under.isEmpty { Text(under).font(.caption).foregroundColor(.secondary) }
-			}.reportFrame("threads-name-" + row.thread)
+			// In a project row's place it has the fold's chevron, greyed, since it has no threads to show: its name starts where the others' do.
+			if project {
+				Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary.opacity(0.35)).frame(width: 16, height: 18)
+					.help("No threads to show: the project is its one thread").accessibilityHidden(true)
+					.reportFrame("threads-lone-chevron-" + row.thread)
+			}
+			HStack(spacing: project ? 6 : 8) {
+				Circle().fill(row.session == "working" ? Color.blue : row.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
+				VStack(alignment: .leading, spacing: 1) {
+					Text(row.thread).fontWeight(project ? .semibold : .medium)
+					if !under.isEmpty { Text(under).font(.caption).foregroundColor(.secondary) }
+				}.reportFrame("threads-name-" + row.thread)
+			}
 			Spacer()
 			if !m.parked(row), row.chipN > 0, let w = m.work {
 				TodoChip(m: w, n: row.chipN, late: row.chipLate, tip: row.chipTip, actions: m.actions(for: row), scope: "thread-" + row.id.replacingOccurrences(of: "\u{1}", with: "/"))
@@ -795,7 +855,7 @@ struct ThreadLineView: View {
 			Text(m.daysSaid(row.days)).font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing)
 			RowOpenButton(info: info, name: row.thread, ident: row.thread, main: { m.resume(row) }, appeared: { if row.own { m.loadOffers(row.zone, row.project) } }, closeCard: { m.closeCard() })
 		}
-		.padding(.vertical, 3).padding(.leading, indent ? 22 : 0)
+		.padding(.vertical, 3).padding(.top, project ? 1 : 0).padding(.leading, indent ? 22 : 0)
 		.threadCard(m, id: row.id, prepare: { if row.own { m.loadOffers(row.zone, row.project) } }) { m.card(row) }
 	}
 }
@@ -806,7 +866,7 @@ struct ThreadUnitView: View {
 	var held: Bool
 	var body: some View {
 		if unit.own, let r = unit.rows.first {
-			ThreadLineView(m: m, row: r, under: "")
+			ThreadLineView(m: m, row: r, under: "", project: true)
 		} else {
 			let open = m.isOpen(unit, held: held)
 			let info = m.card(unit, held: held)
@@ -872,14 +932,22 @@ struct ThreadsSectionView: View {
 			} else {
 			ForEach(m.zones) { z in
 				let folded = m.isFolded(zone: z.name)
+				let look = m.zoneLooks[z.name]
 				Button(action: { m.foldZone(z.name) }) {
-					HStack(alignment: .firstTextBaseline, spacing: 6) {
-						Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(folded ? 0 : 90)).frame(width: 12)
-						Text(z.name).font(.subheadline.weight(.bold))
-						Text(m.zoneSaid(z)).font(.caption).foregroundColor(.secondary)
+					HStack(alignment: .firstTextBaseline, spacing: 7) {
+						Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(folded ? 0 : 90)).frame(width: 16)
+						// The zone's colour is on its icon alone, as on the page: the name stays in the card's ink.
+						if let s = look?.symbol {
+							Image(systemName: s).font(.title3.weight(.medium)).foregroundColor(look?.colour.map { Color(askZoneColour($0)) } ?? .primary)
+								.accessibilityHidden(true).reportFrame("threads-zone-icon-" + z.name)
+						} else if let c = look?.colour {
+							Circle().fill(Color(askZoneColour(c))).frame(width: 9, height: 9).accessibilityHidden(true)
+						}
+						Text(z.name).font(.title3.weight(.semibold))
+						Text(m.zoneSaid(z)).font(.subheadline).foregroundColor(.secondary)
 					}.contentShape(Rectangle())
 				}
-				.buttonStyle(.plain).padding(.top, 6)
+				.buttonStyle(.plain).padding(.top, 10).padding(.bottom, 2)
 				.help(folded ? "Show the threads of " + z.name : "Fold " + z.name)
 				.accessibilityLabel((folded ? "Show" : "Fold") + " the zone " + z.name)
 				.accessibilityIdentifier("threads-" + m.zoneId(z.name)).reportFrame("threads-" + m.zoneId(z.name))

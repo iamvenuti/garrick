@@ -220,7 +220,7 @@ for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppDriveO
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_overview_native"]
 # threads-0912: the source pins of the Threads card, its row's button and menu, and the zone fold.
 for _key in ("extras/status/app/AppThreads.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppDialogs.swift", "extras/status/app/AppDriveWork.swift",
-             "extras/status/status.py", "tools/app_check_work.py", "tests/test_work_rows.py"):
+             "extras/status/status.py", "tools/app_check_work.py", "tools/app_check_threads.py", "tests/test_work_rows.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_work_rows"]
 # overview-0910 (N2): where the cards sit is the app's own.
 for _key in ("extras/status/app/AppOverview.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppPage.swift", "tools/app_check.py", "tests/test_overview_layout.py"):

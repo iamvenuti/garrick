@@ -54,6 +54,23 @@ class AZoneAndALoneProjectLookTheirPart(unittest.TestCase):
             self.assertIn('"%s": [' % icon, THREADS)                                   # every icon the page offers (status.py ZONE_ICONS)
 
 
+class TheCardAsksAgainWhenThePageHasLoaded(unittest.TestCase):
+    def test_the_app_asks_for_every_shown_projects_layout_when_the_page_finishes_loading(self):
+        self.assertIn("web.observe(\\.isLoading", THREADS)                                  # the web view says so itself: no other file is touched
+        self.assertIn("change.newValue == false", THREADS)
+        body = THREADS[THREADS.index("func pageLoaded()"):]
+        body = body[:body.index("\n\t}\n")]
+        self.assertIn("refreshOffers()", body)                                             # every project already asked of
+        self.assertIn("loadOffers(u.zone, u.project)", body)                               # and every project shown, asked of or not
+        self.assertIn("watchPage()", THREADS[THREADS.index("func apply(_ doc"):])           # watched from the first document, once
+
+    def test_the_cases_for_the_card_are_in_the_module_of_their_own(self):
+        cases = (ROOT / "tools" / "app_check_threads.py").read_text(encoding="utf-8")
+        for name in ("lines up with the other projects", "zone heading shows the icon and colour", "button is right on the first paint"):
+            self.assertIn(name, cases)
+        self.assertIn("app_check_threads.attach(globals())", (ROOT / "tools" / "app_check.py").read_text(encoding="utf-8"))
+
+
 class TheTodoChipIsAControl(unittest.TestCase):
     def test_the_chip_is_a_button_that_opens_a_list_and_the_row_no_longer_joins_it_to_the_why(self):
         self.assertIn("struct TodoChip: View", WORK)

@@ -8,6 +8,7 @@
 
 import AppKit
 import SwiftUI
+import WebKit
 
 // MARK: the rows
 
@@ -198,6 +199,8 @@ final class ThreadsModel: ObservableObject {
 	@Published var overrides: [String: Bool] = [:]        // a request in flight: its key, and whether the rows it names are now parked
 	@Published var said = ""
 	var today = ""
+	var pageWatch: NSKeyValueObservation?                 // the page's web view finishing a load: see watchPage
+	var pageLoads = 0                                     // how often it did, for the drive
 	@Published var zoneLooks: [String: ZoneLook] = [:]   // each zone's colour and icon from Settings › Zones, read with each document
 	@Published var onPage = false                         // 0.91.0: the page's card is not shown on the Overview; the key is kept for the drive's old command
 	var requests: [String: WorkJSON] = [:]                // the same keys: what was sent
@@ -304,6 +307,7 @@ final class ThreadsModel: ObservableObject {
 
 	func apply(_ doc: [String: Any]) {
 		today = doc["today"] as? String ?? today
+		watchPage()
 		let looks = readZoneLooks()
 		if looks != zoneLooks { zoneLooks = looks }
 		var out: [ThreadZone] = []
@@ -445,6 +449,19 @@ final class ThreadsModel: ObservableObject {
 			let p = key.components(separatedBy: "\u{1}")
 			if p.count == 2 { loadOffers(p[0], p[1]) }
 		}
+	}
+	// The page finished loading (0.92.0): a row drawn before that asked a page that had no answer yet, so it holds none, or never asked at all. Ask again for every
+	// project shown, as well as every project already asked of. The web view says so itself (`isLoading` goes false), so no other file is touched.
+	func watchPage() {
+		guard pageWatch == nil, let web = dialogCenter.app?.web else { return }
+		pageWatch = web.observe(\.isLoading, options: [.new]) { [weak self] _, change in
+			if change.newValue == false { DispatchQueue.main.async { self?.pageLoaded() } }
+		}
+	}
+	func pageLoaded() {
+		pageLoads += 1
+		refreshOffers()
+		for z in zones { for held in [false, true] { for u in units(z, parked: held) { loadOffers(u.zone, u.project) } } }
 	}
 	func offered(_ zone: String, _ project: String) -> [String] { offers[zone + "\u{1}" + project] ?? [] }
 
@@ -822,6 +839,7 @@ struct ThreadLineView: View {
 			if project {
 				Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary.opacity(0.35)).frame(width: 16, height: 18)
 					.help("No threads to show: the project is its one thread").accessibilityHidden(true)
+					.reportFrame("threads-lone-chevron-" + row.thread)
 			}
 			HStack(spacing: project ? 6 : 8) {
 				Circle().fill(row.session == "working" ? Color.blue : row.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)

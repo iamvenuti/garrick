@@ -32,6 +32,30 @@ extension StatusApp {
 			switch command["do"] as? String ?? "" {
 			case "open": m.open(command["scope"] as? String ?? "")
 			case "close": m.close()
+			case "focus":
+				// The keyboard goes to the question's own field (`field`), the free line (`free`) or the queue itself (`pane`), as a click or Tab would put it.
+				func fields(_ v: NSView) -> [NSTextField] { (v as? NSTextField).map { [$0] } ?? [] + v.subviews.flatMap { fields($0) } }
+				let all = fields(n.pane)
+				let want = text == "free" ? "ctx-free" : "ctx-field"
+				if text == "pane" { window.makeFirstResponder(n.pane) }
+				else if let f = all.first(where: { $0.accessibilityIdentifier() == want }) ?? (text == "free" ? all.last : all.first) { window.makeFirstResponder(f) }
+				else { driveSay(["id": id, "error": "no such field", "n": all.count]); return true }
+				driveSay(["id": id, "ok": true, "typing": window.firstResponder is NSTextView]); return true
+			case "keys":
+				// Real key events, as the keyboard gives them: a key-down and a key-up in the window's queue for each character; "\r" is Return.
+				let codes: [Character: UInt16] = ["1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25, "\r": 36]
+				var at = 0.0
+				for ch in text {
+					guard let code = codes[ch] else { continue }
+					for type in [NSEvent.EventType.keyDown, .keyUp] {
+						DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+							if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: self.window.windowNumber,
+							                            context: nil, characters: String(ch), charactersIgnoringModifiers: String(ch), isARepeat: false, keyCode: code) { NSApp.postEvent(e, atStart: false) }
+						}
+						at += 0.05
+					}
+				}
+				driveSay(["id": id, "ok": true, "after": at]); return true
 			case "key": if !m.key(text) { driveSay(["id": id, "error": "no key"]); return true }
 			case "reset": m.reset()
 			case "goon": if let s = m.nextScope() { m.goOn(s.scope) } else { driveSay(["id": id, "error": "no next place"]); return true }

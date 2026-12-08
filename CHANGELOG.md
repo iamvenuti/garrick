@@ -4,10 +4,17 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Changed
+
+- The Mac app draws the Context tab's queue of questions itself, with the page's questions and answers in the page's order and the recommended answer marked; each answer sends the request the page's button sent (#811).
+- The answers that need the page's checks first (*Look*, *The words are mine*) wait for those checks in the app as well, and Ask and a session still cannot send them (#811).
+- While the app draws the queue, the page's Context tab does not show it; the page shows it again when the app cannot draw it (#811).
+
 ### Fixed
 
-- In the Mac app's Threads card, a project that is its own one thread now lines up with the other projects: it has the fold's chevron, greyed, since it has no threads to show, and its name in the projects' weight. Before, its name started at the chevron's place.
-- In the Mac app's Threads card, each zone's heading has the icon and colour chosen in Settings › Look, the icon in the colour as on the page, and the zone's name at title size, larger than its projects' names.
+- In the Mac app's Threads card, a project that is its own one thread lines up with the other projects: it has the fold's chevron, greyed because there are no threads to show, and its name in the projects' weight. Before, its name started where the chevron is (#812).
+- In the Mac app's Threads card, each zone's heading has the icon and colour chosen in Settings › Look, the icon drawn in the colour as on the page, and the zone's name at title size, larger than its projects' names (#812).
+- In the Mac app, a project set to one job has the right button once the page has loaded, without waiting for the next change to your notes (#813).
 
 ## [0.91.2] - 2026-12-06
 

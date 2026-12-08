@@ -444,6 +444,14 @@ class OnAWorkspace(QueueCase):
         broken = fq.unreadable("2026-11-22")
         self.assertEqual((False, []), (broken["readable"], broken["scopes"]))
 
+    def test_building_it_writes_nothing_and_runs_no_tidy_up(self):
+        import live_case
+        self.both()
+        before = live_case.listing(self.root)
+        for _ in range(2):
+            fq.build_document(self.root, status, self.now)
+        self.assertEqual(before, live_case.listing(self.root))
+
     def test_the_helper_builds_it_from_the_workspaces_readers(self):
         import live
         self.both()

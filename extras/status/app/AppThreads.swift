@@ -460,7 +460,8 @@ final class ThreadsModel: ObservableObject {
 	}
 	func pageLoaded() {
 		pageLoads += 1
-		refreshOffers()
+		let looks = readZoneLooks()                       // Settings › Look saved: the page loads, and the headings follow without a new document
+		if looks != zoneLooks { zoneLooks = looks }
 		for z in zones { for held in [false, true] { for u in units(z, parked: held) { loadOffers(u.zone, u.project) } } }
 	}
 	func offered(_ zone: String, _ project: String) -> [String] { offers[zone + "\u{1}" + project] ?? [] }

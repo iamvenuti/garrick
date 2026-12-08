@@ -60,8 +60,9 @@ class TheCardAsksAgainWhenThePageHasLoaded(unittest.TestCase):
         self.assertIn("change.newValue == false", THREADS)
         body = THREADS[THREADS.index("func pageLoaded()"):]
         body = body[:body.index("\n\t}\n")]
-        self.assertIn("refreshOffers()", body)                                             # every project already asked of
-        self.assertIn("loadOffers(u.zone, u.project)", body)                               # and every project shown, asked of or not
+        self.assertNotIn("refreshOffers()", body)                                          # one ask for each project, not two (L9)
+        self.assertIn("loadOffers(u.zone, u.project)", body)                               # every project shown, asked of or not
+        self.assertIn("readZoneLooks()", body)                                             # a saved setting loads the page: the zones' looks are read again (L8)
         self.assertIn("watchPage()", THREADS[THREADS.index("func apply(_ doc"):])           # watched from the first document, once
 
     def test_the_cases_for_the_card_are_in_the_module_of_their_own(self):

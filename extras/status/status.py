@@ -1466,7 +1466,7 @@ var n=isNaN(t0)?0:over.filter(function(x){return Date.parse(x)>t0}).length;
 if(n){note.textContent='';var go=note.dataset.go;
 if(go){var a=document.createElement('a');a.href='#';a.setAttribute('data-qopen',go);a.setAttribute('data-seen','');a.textContent=say(t0,n);note.appendChild(a);
 /* while the app draws the queue, the link opens the app's, never the page's */
-a.addEventListener('click',function(e){var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
+if(a.addEventListener)a.addEventListener('click',function(e){var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
 if(h&&document.documentElement.classList.contains('appcontext')){e.preventDefault();e.stopPropagation();seen();h.postMessage({context:{open:go}})}})}else note.textContent=say(t0,n);
 note.hidden=false}
 else st.set(KEY,new Date().toISOString())}

@@ -83,6 +83,14 @@ def _body_a_zone_heading_shows_the_icon_and_colour_set_in_settings(d, fx, base):
         look = d.ask("rowact", do="zonelook", zone="Work")
         assert look["colour"] == "Blue" and look["symbol"] == "briefcase", look                    # matched whatever the case; the icon as an SF Symbol
         assert d.ask("rowact", do="zonelook", zone="Birch").get("symbol") is None, "an unknown icon was kept"
+        # Settings › Look saved again: the page loads, with no new document, and the heading follows
+        path.write_text(json.dumps({"zones": {"Work": {"color": "green", "icon": "house"}}}), encoding="utf-8")
+        loads = d.loads()
+        d.js("location.reload();0")
+        d.wait(lambda: d.loads() > loads, 60, "the page to load again")
+        d.wait(lambda: d.ask("rowact", do="zonelook", zone="Work").get("colour") == "Green", 10,
+               "the heading to follow the saved look when the page loaded (%s)" % d.ask("rowact", do="zonelook", zone="Work"))
+        assert d.ask("rowact", do="zonelook", zone="Work")["symbol"] == "house"
         tree = W.frames(d, present=["threads-zone-work", "threads-zone-icon-Work"])
         icon, head = tree["threads-zone-icon-Work"], tree["threads-zone-work"]
         assert icon["width"] > 8 and head["left"] <= icon["left"] < head["left"] + head["width"], "the icon is not in the heading: %s in %s" % (icon, head)

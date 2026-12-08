@@ -149,6 +149,7 @@ final class ContextModel: ObservableObject {
 	var send: (CtxJSON) -> Void = { _ in }
 	var handoffPhrase: (String) -> Void = { _ in }
 	var boundedOK: () -> Bool = { true }
+	var typing: () -> Bool = { false }        // the keyboard is in a text field of the window
 	var band: ([String: Any]) -> String = { _ in "" }         // the sentence a refusal is told in; the reply's own words go under Details
 	var onChange: (() -> Void)?
 	var closed: (() -> Void)?                // the queue was closed: the app looks again at whether it draws one
@@ -486,7 +487,7 @@ final class ContextModel: ObservableObject {
 	// The keys of the queue, as the page had them: 1 to 9 pick the visible answer that carries that number, Return the recommended one, Escape closes the queue.
 	// A number never picks the answer that needs a day, and never the field or the free line: those need the words or the day first.
 	@discardableResult func key(_ k: String) -> Bool {
-		guard current != nil else { return false }
+		guard current != nil, !typing() else { return false }       // a key typed in a field is the field's own
 		if k == "escape" { close(); return true }
 		guard let q0 = currentQuestion else { return false }
 		let q = effective(q0)
@@ -730,7 +731,7 @@ final class ContextModel: ObservableObject {
 		        "left": pending(current).map { $0.gk }, "total": order.count, "taken": taken.mapValues { $0.n },
 		        "skipShown": skipShown.sorted(), "last": last.map { ["text": $0.text, "undo": $0.undo != nil, "show": $0.show ?? "", "fail": $0.fail] as CtxJSON } ?? NSNull(),
 		        "texts": q.flatMap { texts[$0.gk] }?.map { ["where": $0.where_, "before": $0.before, "run": $0.run, "after": $0.after] } ?? [],
-		        "sent": sent, "handedOver": handedOver]
+		        "free": currentQuestion.map { free[$0.gk] ?? "" } ?? "", "sent": sent, "handedOver": handedOver]
 	}
 }
 
@@ -1015,6 +1016,7 @@ final class NativeContext {
 		model.send = { [weak self] request in self?.send(request) }
 		model.handoffPhrase = { [weak self] phrase in self?.handoff(phrase) }
 		model.boundedOK = { askOn() }
+		model.typing = { [weak self] in self?.pane.window?.firstResponder is NSTextView }
 		model.closed = { [weak self] in self?.refresh() }
 		model.band = { [weak self] r in self?.app?.bandLine(r).sentence ?? "" }
 	}
@@ -1087,7 +1089,7 @@ final class NativeContext {
 		let on = enabled && name == "questions" && app?.nativeTodo?.settingsOver != true
 		onTab = on
 		// The queue cannot be closed from a tab that is not shown: what it took is worked in now, and the next opening starts at the places.
-		if !on && model.current != nil && !model.taken.isEmpty { model.close() }
+		if !on && model.current != nil && !model.taken.isEmpty && app?.nativeTodo?.settingsOver != true { model.close() }
 		pane.isHidden = !on
 		heightConstraint?.constant = on ? content : 0
 	}

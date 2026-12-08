@@ -713,6 +713,45 @@ def case_the_places_are_listed_zones_first_by_name_then_the_wikis(d, fx, base):
         clean(d)
 
 
+def case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard(d, fx, base):
+    """Real key events in the window: with the keyboard in the free line, "12" is typed into the line and presses no answer, and Return sends the line's words, not
+    the recommended answer; with no field focused, a real "1" presses the answer numbered 1."""
+    fq, seeds, vc = modules()
+    q = fq.question(seeds.plain_item("note-long"), "Zones/Work", seeds.PLAN_MOVES)
+    fq.settle({"Zones/Work": [q]})
+    sends, order, gated, page = markup_of(fq, q)
+    try:
+        A.native_ready(d)
+        feed(d, one_place(fq, vc, q))
+        d.ask("todoact", do="tab", tab="questions")
+        open_scope(d)
+        d.ask("bridge", clear=True)
+        got = d.ask("contextact", do="focus", text="free")
+        assert got.get("typing"), "the free line did not take the keyboard: %s" % got
+        d.ask("contextact", do="keys", text="12")
+        time.sleep(1.5)
+        assert state(d)["free"] == "12", "the free line holds %r after typing; sent %s; handed %s; resp %s" % (state(d)["free"], acts(d, clear=False), state(d)["handedOver"], got)
+        assert not acts(d), "a digit typed in the free line pressed an answer"
+        assert state(d)["handedOver"] == [] and state(d)["tally"]["done"] == 0, "a digit typed in the free line answered the question"
+        d.ask("contextact", do="keys", text="\r")
+        d.wait(lambda: state(d)["handedOver"], 10, "Return in the free line to send its words")
+        assert not acts(d), "Return in the free line pressed the recommended answer: %s" % acts(d)
+        assert "12" in state(d)["handedOver"][-1], "Return did not send the line's words: %s" % state(d)["handedOver"]
+        # no field focused: a real 1 presses the answer numbered 1
+        d.ask("contextact", do="reset")
+        feed(d, one_place(fq, vc, q))
+        st = open_scope(d)
+        first = [r["id"] for r in st["rows"] if r["visible"] and r["kind"] == "answer" and r["n"] == 1][0]
+        d.ask("bridge", clear=True)
+        d.ask("contextact", do="focus", text="pane")
+        d.ask("contextact", do="keys", text="1")
+        d.wait(lambda: acts(d, clear=False), 10, "a real 1 to press the first answer")
+        want = [sends[first]["req"]] if sends[first].get("req") else []
+        assert want and acts(d) == want, "a real 1 sent %s, the first answer %s sends %s" % (acts(d, clear=False), first, want)
+    finally:
+        clean(d)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -728,4 +767,5 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("what a look taught is forgotten when the question leaves the document", case_what_a_look_taught_is_forgotten_when_the_question_leaves_the_document),
          ("the numbers of the answers are the page's and the keys pick by them", case_the_numbers_of_the_answers_are_the_pages_and_the_keys_pick_by_them),
          ("undo is pressed once, a refusal has a sentence and the day starts tomorrow", case_undo_is_pressed_once_a_refusal_has_a_sentence_and_the_day_starts_tomorrow),
-         ("the places are listed zones first by name then the wikis", case_the_places_are_listed_zones_first_by_name_then_the_wikis)]
+         ("the places are listed zones first by name then the wikis", case_the_places_are_listed_zones_first_by_name_then_the_wikis),
+         ("real keys reach the queue only when no field has the keyboard", case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard)]

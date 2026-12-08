@@ -9,6 +9,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 - The Mac app draws the Context tab's queue of questions itself, with the page's questions and answers in the page's order and the recommended answer marked; each answer sends the request the page's button sent (#811).
 - The answers that need the page's checks first (*Look*, *The words are mine*) wait for those checks in the app as well, and Ask and a session still cannot send them (#811).
 - While the app draws the queue, the page's Context tab does not show it; the page shows it again when the app cannot draw it (#811).
+- The app's queue keeps the page's keys (1 to 9 pick an answer, Return takes the recommended one, Escape closes the queue) but has no Zone menu; while the app draws the queue, a zone picked earlier in the page's menu filters nothing (#811).
+- After the last answer, the app's queue stays on its done screen until you close it; closing it, or leaving the Context tab, passes the answers on to your assistant (#811).
 
 ### Fixed
 

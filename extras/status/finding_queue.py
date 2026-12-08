@@ -67,6 +67,7 @@ HOLDS = "decision-holds"      # *It still holds* on a decision to review (#542):
 LATER_FILE = ("System", "generated", "status-later.json")
 HISTORY_TOOL = ("System", "tools", "history.py")
 PLAN_TIMEOUT = 15         # seconds one history.py plan may take while the page builds
+KEPT_PLANS = 500          # the helper's plans kept across builds; past this they are dropped and made again
 PLAN_BUDGET = 60          # seconds all the plans of one build may take together; the ones after count as "nothing moves"
 
 # The kinds with plain wording, in the order a queue asks them (a wall first, always). The mechanical kind is not among them:
@@ -493,9 +494,18 @@ class Planner:
     count as "nothing moves". PLAN_BUDGET bounds the whole build: once it is spent, every plan after is "nothing moves"
     without running anything."""
 
+    kept: Optional[dict] = None     # the read helper's plans across builds, by (path, size, mtime); None for a page build, which keeps none
+
     def __init__(self, ws, budget: float = PLAN_BUDGET, timeout: float = PLAN_TIMEOUT):
         self.ws, self.end, self.timeout = Path(ws), time.monotonic() + budget, timeout
         self.cache: Dict[str, dict] = {}
+
+    def stamp(self, rel: str):
+        try:
+            st = self.ws.joinpath(rel).stat()
+            return (rel, st.st_size, st.st_mtime_ns)
+        except (OSError, ValueError):
+            return None
 
     def run(self, rel: str) -> Optional[dict]:
         tool = self.ws.joinpath(*HISTORY_TOOL)
@@ -513,6 +523,10 @@ class Planner:
     def plan(self, rel: str) -> dict:
         """{moves, before, after, still_over, case}: case is "" when entries would move, else a key of NO_MOVE."""
         if rel in self.cache:
+            return self.cache[rel]
+        stamp = self.stamp(rel) if Planner.kept is not None else None
+        if stamp is not None and stamp in Planner.kept:
+            self.cache[rel] = Planner.kept[stamp]
             return self.cache[rel]
         data = self.run(rel)
         out = {"moves": 0, "before": 0, "after": 0, "still_over": False, "case": "unknown", "skipped": ""}
@@ -533,6 +547,10 @@ class Planner:
             elif data is not None:
                 out["case"] = ""
         self.cache[rel] = out
+        if stamp is not None and out["case"] != "unknown":      # a plan that could not be made (a slow tool, a spent budget) is asked again
+            if len(Planner.kept) >= KEPT_PLANS:
+                Planner.kept.clear()
+            Planner.kept[stamp] = out
         return out
 
 
@@ -1786,11 +1804,17 @@ def question_document(q: dict) -> dict:
             "free": {"prefix": q["free"], "placeholder": FREE} if q.get("free") else None}
 
 
+def scope_order(scope: str) -> Tuple[int, str]:
+    """Zones first, by name, then the wikis, then System: status.py's own order of the card's lines."""
+    return (0 if scope.startswith("Zones/") else 1 if scope.startswith("Wikis/") else 2, scope.casefold())
+
+
 def document(queues: Dict[str, List[dict]], names: Dict[str, str], places: Optional[Dict[str, str]], today: str) -> dict:
     """The queue's document, in the page's own order: each scope that holds a question, then its questions. `names` and `places` are
     what `dialog()` is given."""
     scopes = []
-    for scope, qs in queues.items():
+    for scope in sorted(queues, key=scope_order):      # the card's order (zones first, by name, then the wikis); the dialog keeps its own
+        qs = queues[scope]
         if not qs:
             continue
         phrase = (places or {}).get(scope, "")
@@ -1805,11 +1829,24 @@ def unreadable(today: str) -> dict:
     return {"api": 1, "today": today, "readable": False, "scopes": [], "left": list(CONTEXT_LEFT)}
 
 
-def queues_of(ws, S, now: dt.datetime, C="kept") -> Tuple[Optional[Dict[str, List[dict]]], Dict[str, str], Dict[str, str]]:
+def queues_of(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = None) -> Tuple[Optional[Dict[str, List[dict]]], Dict[str, str], Dict[str, str]]:
     """The queue as `status.build()` draws it, from the same functions: (queues, names, places), or (None, {}, {}) where this page would
     have no queue. `S` is the status module. `C` is the check's result; "kept" reads the kept one (never runs the check, as the helper
-    never does), and a build that has no kept result says none yet, as a build asked to reuse it does."""
+    never does), and a build that has no kept result says none yet, as a build asked to reuse it does. `plans` is the helper's plans
+    across builds: a long note that did not change (path, size, modification time) is not planned again with `history.py dry-run`.
+
+    One difference from the page: a build the user asked for hides the questions Garrick is about to tidy itself (tidy `auto`);
+    this reads no such signal, so while a tidy-up runs the document may still list one, until the file has changed."""
     ws = Path(ws)
+    planner = S.queue_mod().Planner      # the module status.py builds the queue with: it loads its own copy of this file
+    planner.kept = plans
+    try:
+        return _queues_of(ws, S, now, C)
+    finally:
+        planner.kept = None
+
+
+def _queues_of(ws, S, now: dt.datetime, C):
     today = now.date()
     getattr(S, "_SAID", {}).clear()                 # what status.build() clears first: what nurture.py says and reads, it reads afresh
     getattr(S, "_NURTURE", {}).pop(ws, None)
@@ -1824,6 +1861,8 @@ def queues_of(ws, S, now: dt.datetime, C="kept") -> Tuple[Optional[Dict[str, Lis
     if qdata:
         for sc, held in held_answers(ws, places, {sc: S.answered_in(qdata, sc) for sc in places}, later_hidden(ws, today)).items():
             asked.setdefault(sc, []).extend(held)
+    if not history and not any(asked.values()):
+        return None, {}, {}              # no Nurture record and no question of a wiki: the page says nothing, as it would be guessing; so does the document
     if qdata and (queues is not None or any(asked.values())):
         queues = with_asked(queues if queues is not None else {}, asked)
     if queues is None:
@@ -1831,9 +1870,9 @@ def queues_of(ws, S, now: dt.datetime, C="kept") -> Tuple[Optional[Dict[str, Lis
     return queues, {sc: S.scope_title(sc, said_scope) for sc in queues}, places
 
 
-def build_document(ws, S, now: dt.datetime, C="kept") -> dict:
+def build_document(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = None) -> dict:
     """The queue's document for a workspace, as the read helper sends it. A queue this page could not build is `unreadable`, never empty."""
-    queues, names, places = queues_of(ws, S, now, C)
+    queues, names, places = queues_of(ws, S, now, C, plans)
     if queues is None:
         return unreadable(now.date().isoformat())
     return document({sc: qs for sc, qs in queues.items() if qs}, names, places, now.date().isoformat())

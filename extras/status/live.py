@@ -17,7 +17,10 @@ state file and no log file. It never writes a file. Diagnostics go to standard e
 ## What the helper never does
 
 It never runs `status.py`'s `main`, never replays the outbox, never writes the check's kept result, never starts a release
-check, never opens a socket and never writes a file. For the one rule of a lock it loads the jobs extra's `job.py`, as the page
+check, never opens a socket and never writes a file. One thing it does start (0.92.0): the `context`
+document, built only while the app names it in `draws`, runs `System/tools/history.py dry-run` (read only, a plan, 15 s at most, 60 s for a
+build) for each long note the queue asks about. The plans are kept across builds by the note's path, size and modification time, so
+a note that did not change is not planned again. For the one rule of a lock it loads the jobs extra's `job.py`, as the page
 does, where that extra is installed. It imports the core readers (`view.py`, `view_menu.py`,
 `view_todo.py`, `view_jobs.py`, `view_app.py`, and since 0.90.0 `view_work.py`, `view_sessions.py`, `view_launchers.py`,
 `view_inbox.py`, `view_waiting.py` and, since 0.92.0, `view_context.py`) from the workspace's `System/tools`, else from the folder beside the extra,
@@ -386,6 +389,7 @@ class Builder:
     def __init__(self, ws: Path, jobs: Path, readers: Readers, inputs: Inputs, clock: Clock):
         self.ws, self.jobs, self.readers, self.inputs, self.clock = ws, jobs, readers, inputs, clock
         self._holder = False
+        self.plans: dict = {}       # the Context queue's long-note plans across builds, by path, size and mtime (0.92.0)
 
     def build(self, name: str) -> dict:
         return getattr(self, "_" + name)()
@@ -481,7 +485,7 @@ class Builder:
         here = Path(__file__).resolve().parent
         fq = self.sibling("garrick_live_finding_queue", here / "finding_queue.py")
         status = self.sibling("garrick_live_status", here / "status.py")
-        return fq.build_document(root, status, self.clock.now())
+        return fq.build_document(root, status, self.clock.now(), plans=self.plans)
 
     def sibling(self, key: str, path: Path):
         """A module beside this file, loaded once and never run: `status.py`'s `main` is never called here."""

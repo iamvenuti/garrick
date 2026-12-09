@@ -1,0 +1,100 @@
+// --drive, the commands for the Context queue the app draws (tools/app_check_context.py): feed it a `context` document as the helper would send it, read what it
+// holds, and act as a person does at it (open a place, press an answer, type in a field, skip, close). A file of its own so that the other drive files, which the
+// cases lay over an older release's app, name nothing only this release has.
+// Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
+
+import AppKit
+import SwiftUI
+
+extension StatusApp {
+	func driveContext(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
+		switch op {
+		case "context":
+			var said = nativeTodo?.context.state() ?? ["enabled": false]
+			said["id"] = id
+			driveSay(said)
+			return true
+		case "contextfeed":
+			// A `context` document as the helper would send it; or, with `off`, the helper gone, so the page's own queue is back.
+			guard let n = nativeTodo?.context else { driveSay(["id": id, "error": "no queue"]); return true }
+			if let frozen = command["frozen"] as? Bool { n.frozen = frozen }
+			if command["forced"] as? Bool == true { n.forcedOff = true }
+			if command["forced"] as? Bool == false { n.forcedOff = false }
+			if command["off"] as? Bool == true { let held = n.frozen; n.frozen = false; n.gone(); n.frozen = held }
+			else if let doc = command["doc"] as? [String: Any] { n.feed(doc) }
+			else { n.refresh() }
+			driveSay(["id": id, "ok": true])
+			return true
+		case "contextact":
+			guard let n = nativeTodo?.context else { driveSay(["id": id, "error": "no queue"]); return true }
+			let m = n.model
+			let text = command["text"] as? String ?? ""
+			switch command["do"] as? String ?? "" {
+			case "open": m.open(command["scope"] as? String ?? "")
+			case "close": m.close()
+			case "focus":
+				// The keyboard goes to the question's own field (`field`), the free line (`free`) or the queue itself (`pane`), as a click or Tab would put it.
+				func fields(_ v: NSView) -> [NSTextField] { (v as? NSTextField).map { [$0] } ?? [] + v.subviews.flatMap { fields($0) } }
+				let all = fields(n.pane)
+				let want = text == "free" ? "ctx-free" : "ctx-field"
+				if text == "pane" { window.makeFirstResponder(n.pane) }
+				else if let f = all.first(where: { $0.accessibilityIdentifier() == want }) ?? (text == "free" ? all.last : all.first) { window.makeFirstResponder(f) }
+				else { driveSay(["id": id, "error": "no such field", "n": all.count]); return true }
+				driveSay(["id": id, "ok": true, "typing": window.firstResponder is NSTextView]); return true
+			case "keys":
+				// Real key events, as the keyboard gives them: a key-down and a key-up in the window's queue for each character; "\r" is Return.
+				let codes: [Character: UInt16] = ["1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25, "\r": 36]
+				var at = 0.0
+				for ch in text {
+					guard let code = codes[ch] else { continue }
+					for type in [NSEvent.EventType.keyDown, .keyUp] {
+						DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+							if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: self.window.windowNumber,
+							                            context: nil, characters: String(ch), charactersIgnoringModifiers: String(ch), isARepeat: false, keyCode: code) { NSApp.postEvent(e, atStart: false) }
+						}
+						at += 0.05
+					}
+				}
+				driveSay(["id": id, "ok": true, "after": at]); return true
+			case "pagetab": nativeTodo?.pageTab(text)         // the tab the page says, as the bridge hands it over
+			case "chooseandlate":
+				// "chosen|late": the app chooses a tab and, in the same turn (before the page can say it back), the page says an older one, as the race does.
+				let names = text.components(separatedBy: "|")
+				if names.count == 2 { nativeTodo?.choose(names[0]); nativeTodo?.pageTab(names[1]) }
+			case "key": if !m.key(text) { driveSay(["id": id, "error": "no key"]); return true }
+			case "reset": m.reset()
+			case "goon": if let s = m.nextScope() { m.goOn(s.scope) } else { driveSay(["id": id, "error": "no next place"]); return true }
+			case "press":
+				guard let q = m.currentQuestion else { driveSay(["id": id, "error": "no question"]); return true }
+				let wanted = command["answer"] as? String ?? ""
+				// What a press does is what the button does: an answer that is not drawn (a gate, a refusal) cannot be pressed.
+				guard let row = m.rows(m.effective(q)).first(where: { $0.id == wanted && $0.kind != .field && $0.kind != .free }), row.visible, row.enabled else {
+					driveSay(["id": id, "error": "no such answer", "rows": m.rows(m.effective(q)).filter { $0.visible }.map { $0.id }]); return true
+				}
+				m.press(q, answer: wanted)
+			case "field": if let q = m.currentQuestion { m.field[q.gk] = text }
+			case "submit": if let q = m.currentQuestion { m.answerWords(m.effective(q)) }
+			case "free": if let q = m.currentQuestion { m.free[q.gk] = text }
+			case "submitfree": if let q = m.currentQuestion { m.answerFree(m.effective(q)) }
+			case "day":
+				if let q = m.currentQuestion {
+					let f = DateFormatter()
+					f.locale = Locale(identifier: "en_US_POSIX")
+					f.dateFormat = "yyyy-MM-dd"
+					m.day[q.gk] = f.date(from: text)
+				}
+			case "skip":
+				guard let q = m.currentQuestion, m.skipShown.contains(q.gk) else { driveSay(["id": id, "error": "no skip shown"]); return true }
+				m.skipIt(q)
+			case "try": if let q = m.currentQuestion { m.tryAgain(q) }
+			case "undo": m.undo()
+			case "show": m.showLast()
+			default: driveSay(["id": id, "error": "unknown action"]); return true
+			}
+			m.redraw()
+			driveSay(["id": id, "ok": true])
+			return true
+		default: return false
+		}
+	}
+}

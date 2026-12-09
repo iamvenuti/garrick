@@ -166,6 +166,7 @@ extension StatusApp {
 	// one's write survived the quit.
 	func webView(_ webView: WKWebView, didFinish nav: WKNavigation!) {
 		if webView === web { nativeTodo?.settingsGone() }          // the page loaded again, not the graph card
+		nativeTodo?.context.syncPage()
 		if driving { loads += 1; liveLearnPage(); nativeTodo?.readHead(); nativeTodo?.nativeWork.importLayout(); nativeTodo?.nativeWork.readThought(); syncGraphCard(); return }
 		guard checking else {
 			pageLoaded = Date()

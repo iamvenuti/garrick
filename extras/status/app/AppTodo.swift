@@ -892,7 +892,14 @@ final class NativeTodo {
 	}
 
 	// The page says which tab it shows, and the app's row follows it.
+	// A tab the app chose itself is said back by the page. Until it is said back (for a moment only), a different tab the page says is an older one that was
+	// still on its way: it never overwrites the app's choice. A tab the user picks on the page after that moment, or the one the app asked for, goes through.
+	var awaiting: (name: String, until: Date)?
 	func pageTab(_ name: String) {
+		if let a = awaiting {
+			awaiting = nil
+			if a.until > Date() && a.name != name { awaiting = a; return }
+		}
 		tabs.selected = name
 		show(name)
 	}
@@ -932,6 +939,7 @@ final class NativeTodo {
 
 	// A tab chosen in the app's row: the page is told, which keeps the saved tab as it did, and it says it back.
 	func choose(_ name: String) {
+		awaiting = (name, Date().addingTimeInterval(0.6))
 		tabs.selected = name
 		show(name)
 		let quoted = (try? String(data: JSONSerialization.data(withJSONObject: [name]), encoding: .utf8)) ?? "[\"overview\"]"

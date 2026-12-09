@@ -333,6 +333,9 @@ def case_closing_the_queue_works_in_the_answers_it_took_and_only_those(d, fx, ba
     try:
         A.native_ready(d)
         feed(d, one_place(fq, vc, q))
+        # On the Context tab, as a person answers: off it, show() closes a queue that holds answers (H2), and the read below would race it.
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d)["paneShown"] and d.ask("todo")["selected"] == "questions", 15, "the queue on the Context tab")
         open_scope(d)
         d.ask("contextact", do="close")
         assert state(d)["handedOver"] == [], "a queue that took no answer handed something over: %s" % state(d)["handedOver"]
@@ -351,6 +354,7 @@ def case_closing_the_queue_works_in_the_answers_it_took_and_only_those(d, fx, ba
         d.ask("contextact", do="close")
         assert state(d)["handedOver"] == ["work in the answers in Work"], "a second close handed the request over again"
     finally:
+        d.ask("todoact", do="tab", tab="overview")
         clean(d)
 
 

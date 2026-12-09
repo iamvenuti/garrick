@@ -1619,6 +1619,7 @@ def case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts_the_box_b
     restore, log = recording_stand_in(fx, {"ok": False, "outcome": "refused", "say": sentence})
     try:
         native_ready(d)
+        d.js("window.TodoZone&&TodoZone('Example');0")             # the page keeps its zone from one run to the next; choose it, as the case below does
         rows = zone_rows(d)
         assert len(rows) >= 3, rows
         (z, f, k1), (_, f2, k2) = rows[0], rows[1]

@@ -1290,6 +1290,21 @@ def case_the_app_draws_your_work_and_the_page_hides_its_card(d, fx, base):
     assert d.ask("worklist")["shown"] is False
 
 
+def case_a_late_tab_from_the_page_does_not_overwrite_the_tab_the_app_chose(d, fx, base):
+    """The app chooses a tab and tells the page, which says it back. A tab the page said before it heard that, arriving after the app's choice, is older: the app
+    stays on the tab it chose and the page's web view does not come back over its Overview. A tab the user picks on the page afterwards still wins."""
+    d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw Your work")
+    d.ask("todoact", do="tab", tab="status")
+    d.ask("contextact", do="chooseandlate", text="overview|status")        # the app chooses the Overview; the page's older "status" lands in the same turn
+    st = d.ask("todo")
+    assert st["selected"] == "overview", "a late tab from the page put the app on %r after it chose the Overview" % st["selected"]
+    assert d.ask("overview")["webShown"] is False, "the page's web view came back over the app's Overview"
+    time.sleep(0.8)                                              # the moment in which the page says the tab back is over
+    d.ask("contextact", do="pagetab", text="status")            # the user picks Status on the page itself
+    assert d.ask("todo")["selected"] == "status", "a tab the user picked on the page did not win"
+    d.ask("todoact", do="tab", tab="overview")
+
+
 PAGE_FIND_KEYS = ("(function(q){return JSON.stringify(window.GarrickFind.find(q).map(function(h){return h.z+'\\n'+(h.k==='p'?h.n:h.p)+'\\n'+(h.k==='p'?'':h.n)}))})(%s)")
 
 
@@ -1604,6 +1619,7 @@ def case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts_the_box_b
     restore, log = recording_stand_in(fx, {"ok": False, "outcome": "refused", "say": sentence})
     try:
         native_ready(d)
+        d.js("window.TodoZone&&TodoZone('Example');0")             # the page keeps its zone from one run to the next; choose it, as the case below does
         rows = zone_rows(d)
         assert len(rows) >= 3, rows
         (z, f, k1), (_, f2, k2) = rows[0], rows[1]
@@ -3841,6 +3857,7 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("park and wake in the apps list are the web buttons request", case_park_and_wake_in_the_apps_list_are_the_web_buttons_request),
          ("a cmux session reaches the apps lists with no note changed", case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed),
          ("the app draws your work and the page hides its card", case_the_app_draws_your_work_and_the_page_hides_its_card),
+         ("a late tab from the page does not overwrite the tab the app chose", case_a_late_tab_from_the_page_does_not_overwrite_the_tab_the_app_chose),
          ("the app draws waiting on you now and the page hides its card", case_the_app_draws_waiting_on_you_now_and_the_page_hides_its_card),
          ("a waiting button reaches only its own row", case_a_waiting_button_reaches_only_its_own_row),
          ("a launcher change reaches the apps lists", case_a_launcher_change_reaches_the_apps_lists),
@@ -4220,6 +4237,12 @@ app_check_work.attach(globals())
 import app_check_todo                      # the cases of the Todo tab's Threaded view (0.91.2), in a file of their own
 
 app_check_todo.attach(globals())
+import app_check_threads                   # the cases of the Threads card's lone project, zone headings and first paint (0.92.0), in a file of their own
+
+app_check_threads.attach(globals())
+import app_check_context                   # the cases of the Context queue the app draws (0.92.0), in a file of their own
+
+app_check_context.attach(globals())
 
 
 if __name__ == "__main__":

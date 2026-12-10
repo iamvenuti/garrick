@@ -289,6 +289,27 @@ class TestProtocol(Case):
         h.send({"type": "inputs", "draws": ["menu", "todo"]})
         self.assertEqual([], self.docs_in(h))
 
+    def test_the_context_document_is_built_only_for_an_app_that_names_it(self):
+        """0.92.0 (C1): an app that sends no `draws`, or a list without `context`, never gets the Context queue's document."""
+        h = self.start()
+        first = h.first_docs()
+        self.assertNotIn("context", first)
+        h.send({"type": "reread"})
+        h.send({"type": "wake"})
+        self.assertNotIn("context", [n for n, g in self.docs_in(h)])
+        h.send({"type": "inputs", "draws": ["menu", "todo"]})
+        h.send({"type": "reread"})
+        self.assertNotIn("context", [n for n, g in self.docs_in(h)])
+        h.send({"type": "inputs", "draws": ["menu", "todo", "context"]})
+        got = h.doc("context")
+        self.assertEqual((1, 1, ["context lines", "kept by you", "tidied for you"]), (got["generation"], got["body"]["api"], got["body"]["left"]))
+        self.assertIn("readable", got["body"])
+        self.assertEqual({"api", "today", "readable", "scopes", "left"}, set(got["body"]))
+        h.send({"type": "inputs", "draws": ["menu", "todo", "context"]})
+        self.assertEqual([], self.docs_in(h), "the same list again built a document")
+        h.send({"type": "reread", "documents": ["context"]})
+        self.assertEqual([("context", 2)], self.docs_in(h))
+
     def test_when_its_input_closes_it_exits_with_zero_and_says_nothing_more(self):
         h = self.start()
         h.first_docs()
@@ -542,11 +563,13 @@ class TestWatchers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             ws, jobs = Path(d).resolve() / "w", Path(d).resolve() / "jobs"
             c = live.Classifier(ws, jobs)
-            notes = {"menu", "todo", "work", "sessions", "inbox", "waiting"}
+            notes = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context"}
             self.assertEqual(notes, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
             self.assertEqual(notes, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
             self.assertEqual(notes, c.kinds(str(ws / "System" / "garrick-checks.json")))
-            self.assertEqual({"check", "menu"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
+            self.assertEqual({"check", "menu", "context"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
+            for name in ("status-later.json", "status-answers.json", "status-tidy.json", "nurture/2026-11-22.json"):      # what the Context queue is made of (0.92.0)
+                self.assertEqual({"context"}, c.kinds(str(ws / "System" / "generated" / name)), name)
             self.assertEqual({"inbox", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status-inbox.json")))
             self.assertEqual(set(), c.kinds(str(ws / "System" / "generated" / "status.html")))
             self.assertEqual({"jobs", "menu", "inbox", "waiting"}, c.kinds(str(jobs / "gr-a.log")))

@@ -67,6 +67,7 @@ HOLDS = "decision-holds"      # *It still holds* on a decision to review (#542):
 LATER_FILE = ("System", "generated", "status-later.json")
 HISTORY_TOOL = ("System", "tools", "history.py")
 PLAN_TIMEOUT = 15         # seconds one history.py plan may take while the page builds
+KEPT_PLANS = 500          # the helper's plans kept across builds; past this they are dropped and made again
 PLAN_BUDGET = 60          # seconds all the plans of one build may take together; the ones after count as "nothing moves"
 
 # The kinds with plain wording, in the order a queue asks them (a wall first, always). The mechanical kind is not among them:
@@ -493,9 +494,25 @@ class Planner:
     count as "nothing moves". PLAN_BUDGET bounds the whole build: once it is spent, every plan after is "nothing moves"
     without running anything."""
 
+    kept: Optional[dict] = None     # the read helper's plans across builds, by (path, size, mtime); None for a page build, which keeps none
+
     def __init__(self, ws, budget: float = PLAN_BUDGET, timeout: float = PLAN_TIMEOUT):
         self.ws, self.end, self.timeout = Path(ws), time.monotonic() + budget, timeout
         self.cache: Dict[str, dict] = {}
+
+    def stamp(self, rel: str):
+        """What a kept plan was made from: the note (path, size, mtime), and what history.py's plan also reads: today's date, the settings file
+        and the tool itself."""
+        def of(*parts):
+            try:
+                st = self.ws.joinpath(*parts).stat()
+                return (st.st_size, st.st_mtime_ns)
+            except (OSError, ValueError):
+                return None
+        note = of(rel)
+        if note is None:
+            return None
+        return (rel, note, dt.date.today().isoformat(), of("System", "garrick-settings.json"), of(*HISTORY_TOOL))
 
     def run(self, rel: str) -> Optional[dict]:
         tool = self.ws.joinpath(*HISTORY_TOOL)
@@ -513,6 +530,10 @@ class Planner:
     def plan(self, rel: str) -> dict:
         """{moves, before, after, still_over, case}: case is "" when entries would move, else a key of NO_MOVE."""
         if rel in self.cache:
+            return self.cache[rel]
+        stamp = self.stamp(rel) if Planner.kept is not None else None
+        if stamp is not None and stamp in Planner.kept:
+            self.cache[rel] = Planner.kept[stamp]
             return self.cache[rel]
         data = self.run(rel)
         out = {"moves": 0, "before": 0, "after": 0, "still_over": False, "case": "unknown", "skipped": ""}
@@ -533,6 +554,10 @@ class Planner:
             elif data is not None:
                 out["case"] = ""
         self.cache[rel] = out
+        if stamp is not None and out["case"] != "unknown":      # a plan that could not be made (a slow tool, a spent budget) is asked again
+            if len(Planner.kept) >= KEPT_PLANS:
+                Planner.kept.clear()
+            Planner.kept[stamp] = out
         return out
 
 
@@ -1650,6 +1675,34 @@ def E(s) -> str:
     return html.escape(str(s), quote=True)
 
 
+def answer_data(q: dict, a: dict) -> dict:
+    """What an answer's button carries and sends (the page's `data-fa`): its action and id, and, by action, the phrase handed to the
+    assistant, the request, or the requests. The one place that says it: the page's markup and the document of the questions both read it."""
+    data = {"a": a["action"], "id": a["id"]}
+    if a["action"] == "handoff":
+        data["phrase"] = a["phrase"]
+        if a.get("req"):
+            data["req"] = a["req"]                      # a bounded edit: the app asks the engine, or hands the phrase over when Ask is off
+    elif a["action"] == "open":
+        data["reqs"] = a["reqs"]
+    elif a["action"] != "reveal":
+        data["req"] = a["req"]
+    return data
+
+
+def answer_gate(q: dict, a: dict) -> str:
+    """What an answer waits for before it may be pressed: "look" (a wall's Take it out waits for the page's look to name the file) or
+    "seen" (The words are mine waits until both texts were shown, and is hidden till then) or "" (#548, #550)."""
+    if q["id"] == "wall" and a["id"] == "take-out":
+        return "look"
+    return "seen" if a["action"] == "allow" else ""
+
+
+def field_data(field: dict) -> dict:
+    """What a question's field of its own carries (the page's `data-ans`)."""
+    return {"req": field["req"], "prefix": field["prefix"]}
+
+
 def question_html(q: dict) -> str:
     rec = q["recommended"]
     field = q.get("field")
@@ -1658,7 +1711,7 @@ def question_html(q: dict) -> str:
     def field_row() -> str:
         nonlocal n
         n += 1
-        data = {"req": field["req"], "prefix": field["prefix"]}
+        data = field_data(field)
         return ('<label class="opt other" data-ansrow%s><span class="n">%d</span><input type="text" maxlength="2000" autocomplete="off" '
                 'data-ans="%s" placeholder="%s" aria-label="%s"></label>'
                 % (" hidden" if field["hidden"] else "", n, E(json.dumps(data, sort_keys=True)), E(field["placeholder"]), E(field["placeholder"])))
@@ -1666,19 +1719,10 @@ def question_html(q: dict) -> str:
         opts += field_row()
     for a in q["answers"]:
         n += 1
-        data = {"a": a["action"], "id": a["id"]}
-        if a["action"] == "handoff":
-            data["phrase"] = a["phrase"]
-            if a.get("req"):
-                data["req"] = a["req"]                      # a bounded edit: the app asks the engine, or hands the phrase over when Ask is off
-        elif a["action"] == "open":
-            data["reqs"] = a["reqs"]
-        elif a["action"] != "reveal":
-            data["req"] = a["req"]
-        wall = q["id"] == "wall"
+        data = answer_data(q, a)
         hosted = a["action"] != "handoff"
         # a wall's Take it out waits for the page's look to name the file, and The words are mine for the texts (#548, #550)
-        gate = (" data-needlook" if wall and a["id"] == "take-out" else " data-needseen hidden" if a["action"] == "allow" else "")
+        gate = {"look": " data-needlook", "seen": " data-needseen hidden", "": ""}[answer_gate(q, a)]
         text = "%s<small>%s%s</small>" % (E(a["label"]), '<b class="recd">Recommended.</b> ' if a["id"] == rec else "", E(a["does"]))
         if a["action"] == "day":      # Later with its day: the day is picked in the answer itself, the button puts it off
             opts += ('<div class="opt later tacts" data-id="%s"><span class="n">%d</span><span>%s<span class="lrow"><input type="date" data-day '
@@ -1714,6 +1758,131 @@ def question_html(q: dict) -> str:
             '<details class="qdet"><summary>%s</summary><code>%s</code><pre class="qout" hidden></pre></details></div>'
             % (q["key"], E(q["id"]), E(q["path"]), E(q.get("gk") or q["key"]), where, " private" if q["id"] in ("wall", "wall-template") else "", E(q["tag"]), E(q["sentence"]),
                '<div class="why">%s</div>' % E(q["why"]) if q["why"] else "", opts, E(q.get("details_label") or "Details"), E(q["details"])))
+
+
+# ---- the document (0.92.0, C1, #811) -------------------------------------------------------------------------------
+# The queue as one document, drawn from the same question dicts the page's markup is. `view_context.py` in the core names its fields
+# (`view_context.FIELDS`) and hands it to the Mac app's read helper; this module only builds it. Nothing here is a second reading of a
+# finding: a question's answers, their order, the recommended one and what each sends are the dicts' own.
+
+CONTEXT_LEFT = ("context lines", "kept by you", "tidied for you")      # what the page's Context card still draws beside the queue
+
+
+PAGE_ONLY_VERBS = ("walls-look", "walls-allow")             # page_action.py's PAGE_ONLY, for the two a queue's answers send
+PAGE_ONLY_FINDING = ("keep", "unkeep", "decision-holds")      # page_action.py's PAGE_ONLY_ANSWERS: the answers of `finding` only the user's own press sends
+
+
+def page_only(send: dict) -> bool:
+    """Whether the request an answer sends is one only the user's own press sends, never Ask or a session: page_action.py refuses it to
+    both (PAGE_ONLY, PAGE_ONLY_ANSWERS). A test holds this to page_action.py's own refusal."""
+    req = send.get("req")
+    if not isinstance(req, dict):
+        return False
+    if req.get("verb") in PAGE_ONLY_VERBS:
+        return True
+    return req.get("verb") == "finding" and re.sub(r"-[0-9a-f]{6}$", "", str(req.get("answer"))) in PAGE_ONLY_FINDING
+
+
+def answer_document(q: dict, a: dict) -> dict:
+    """One answer: what the button says, the one it is recommended by, and what it sends (`send` is the page's `data-fa`, as it is).
+    `page_only`: the user's own press alone sends it, or it waits on a gate."""
+    gate = answer_gate(q, a)
+    send = answer_data(q, a)
+    out = {"id": a["id"], "label": a["label"], "does": a["does"], "action": a["action"], "recommended": bool(q["recommended"]) and a["id"] == q["recommended"],
+           "send": send, "gate": gate, "page_only": page_only(send) or bool(gate), "fallback": None}
+    fb = a.get("fallback")
+    if fb:
+        out["fallback"] = {"id": fb["id"], "label": fb["label"], "does": fb["does"], "for": a["id"],
+                           "send": dict({"a": "handoff", "id": fb["id"], "phrase": fb["phrase"]}, **({"req": fb["req"]} if fb.get("req") else {}))}
+    return out
+
+
+def question_document(q: dict) -> dict:
+    """One question: its kind, scope and subject, its words, its answers in the order the page draws them, the one recommended, the field
+    of its own (where it has one) and whether it keeps the free-text line."""
+    field = q.get("field")
+    return {"key": q["key"], "gk": q.get("gk") or q["key"], "kind": q["id"], "scope": q.get("scope") or "", "tag": q["tag"], "private": q["id"] in ("wall", "wall-template"),
+            "subject": q.get("subject") or "", "sentence": q["sentence"], "why": q["why"], "details": q["details"],
+            "details_label": q.get("details_label") or "Details", "path": q["path"], "wiki": q.get("wiki") or "", "file": q.get("file") or "",
+            "wallfile": q.get("wallfile") or "", "fh": q.get("fh") or "", "recommended": q["recommended"],
+            "answers": [answer_document(q, a) for a in q["answers"]],
+            "field": ({"send": field_data(field), "placeholder": field["placeholder"], "first": bool(field["first"]), "hidden": bool(field["hidden"])}
+                      if field else None),
+            "free": {"prefix": q["free"], "placeholder": FREE} if q.get("free") else None}
+
+
+def scope_order(scope: str) -> Tuple[int, str]:
+    """Zones first, by name, then the wikis, then System: status.py's own order of the card's lines."""
+    return (0 if scope.startswith("Zones/") else 1 if scope.startswith("Wikis/") else 2, scope.casefold())
+
+
+def document(queues: Dict[str, List[dict]], names: Dict[str, str], places: Optional[Dict[str, str]], today: str) -> dict:
+    """The queue's document, in the page's own order: each scope that holds a question, then its questions. `names` and `places` are
+    what `dialog()` is given."""
+    scopes = []
+    for scope in sorted(queues, key=scope_order):      # the card's order (zones first, by name, then the wikis); the dialog keeps its own
+        qs = queues[scope]
+        if not qs:
+            continue
+        phrase = (places or {}).get(scope, "")
+        scopes.append({"scope": scope, "name": names.get(scope, scope), "work": "work in the answers in %s" % phrase if phrase else "",
+                       "questions": [question_document(q) for q in qs]})
+    return {"api": 1, "today": today, "readable": True, "scopes": scopes, "left": list(CONTEXT_LEFT)}
+
+
+def unreadable(today: str) -> dict:
+    """The document of a queue that cannot be read: no scope and no question, and `readable` false, so that an app never takes "no
+    queue" for "nothing needs you"."""
+    return {"api": 1, "today": today, "readable": False, "scopes": [], "left": list(CONTEXT_LEFT)}
+
+
+def queues_of(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = None) -> Tuple[Optional[Dict[str, List[dict]]], Dict[str, str], Dict[str, str]]:
+    """The queue as `status.build()` draws it, from the same functions: (queues, names, places), or (None, {}, {}) where this page would
+    have no queue. `S` is the status module. `C` is the check's result; "kept" reads the kept one (never runs the check, as the helper
+    never does), and a build that has no kept result says none yet, as a build asked to reuse it does. `plans` is the helper's plans
+    across builds: a long note that did not change (path, size, modification time) is not planned again with `history.py dry-run`.
+
+    One difference from the page: a build the user asked for hides the questions Garrick is about to tidy itself (tidy `auto`);
+    this reads no such signal, so while a tidy-up runs the document may still list one, until the file has changed."""
+    ws = Path(ws)
+    planner = S.queue_mod().Planner      # the module status.py builds the queue with: it loads its own copy of this file
+    planner.kept = plans
+    try:
+        return _queues_of(ws, S, now, C)
+    finally:
+        planner.kept = None
+
+
+def _queues_of(ws, S, now: dt.datetime, C):
+    today = now.date()
+    getattr(S, "_SAID", {}).clear()                 # what status.build() clears first: what nurture.py says and reads, it reads afresh
+    getattr(S, "_NURTURE", {}).pop(ws, None)
+    link = S.Links(ws)
+    if C == "kept":
+        C = S.check(ws, S.check_file(ws / "System" / "generated" / "status.html"), 1, now)
+    qdata = S.questions_data(ws, C, today, link)
+    history, said_scope = S.debt_history(ws, today)
+    queues = S.finding_queues(ws, history, C, today, said_scope, [], [])
+    asked = asked_questions(qdata, later_hidden(ws, today)) if qdata else {}
+    places = {sc: S.work_place(sc, said_scope) for sc in ["Wikis/Knowledge"] + ["Zones/" + z for z in (qdata or {}).get("buckets", {})]} if qdata else {}
+    if qdata:
+        for sc, held in held_answers(ws, places, {sc: S.answered_in(qdata, sc) for sc in places}, later_hidden(ws, today)).items():
+            asked.setdefault(sc, []).extend(held)
+    if not history and not any(asked.values()):
+        return None, {}, {}              # no Nurture record and no question of a wiki: the page says nothing, as it would be guessing; so does the document
+    if qdata and (queues is not None or any(asked.values())):
+        queues = with_asked(queues if queues is not None else {}, asked)
+    if queues is None:
+        return None, {}, {}
+    return queues, {sc: S.scope_title(sc, said_scope) for sc in queues}, places
+
+
+def build_document(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = None) -> dict:
+    """The queue's document for a workspace, as the read helper sends it. A queue this page could not build is `unreadable`, never empty."""
+    queues, names, places = queues_of(ws, S, now, C, plans)
+    if queues is None:
+        return unreadable(now.date().isoformat())
+    return document({sc: qs for sc, qs in queues.items() if qs}, names, places, now.date().isoformat())
 
 
 def dialog(root: str, queues: Dict[str, List[dict]], names: Dict[str, str], today: str = "", places: Optional[Dict[str, str]] = None) -> str:
@@ -1877,7 +2046,7 @@ function open(scope){var s=all().filter(function(x){return x.dataset.scope===sco
 cur=s;tally=fresh();gone={};notes={};skip={};refused={};pend=null;if(!dlg.open)dlg.showModal();show()}
 /* The app rebuilds the page after an answer that changed something and reloads it: the queue comes back where it was, and an
    answer sent just before the reload is counted from what the new page shows */
-function restore(){var r=null;try{r=JSON.parse(st.get(KEY)||'null')}catch(e){}if(!r||Date.now()-r.t>9e5){st.del(KEY);return}
+function restore(){if((document.documentElement&&document.documentElement.classList.contains('appcontext'))){st.del(KEY);return}var r=null;try{r=JSON.parse(st.get(KEY)||'null')}catch(e){}if(!r||Date.now()-r.t>9e5){st.del(KEY);return}
 taken=r.taken||{};var s=r.scope&&all().filter(function(x){return x.dataset.scope===r.scope})[0];
 if(!s){workIn(true);return}
 cur=s;gone=r.gone||{};tally=Object.assign(fresh(),r.tally||{});notes=r.notes||{};skip={};refused={};pend=null;
@@ -1957,6 +2126,7 @@ window.GarrickHanded=function(p){if(keptReqs()[p])drop(p)};
 dlg.addEventListener('close',function(){workIn(false)});
 dlg.addEventListener('close',function(){clearTexts();placed={}});
 var prev=window.GarrickActed;window.GarrickActed=function(q,res){
+if((document.documentElement&&document.documentElement.classList.contains('appcontext'))){if(prev)return prev(q,res);return}
 if(q&&q.verb==='walls-look'){looked(q,res);return}
 if(q&&q.verb==='walls-allow'){allowed(q,res);return}
 if(q&&q.verb==='finding'&&(q.answer==='undo-bounded'||/^unkeep/.test(q.answer||''))){var o=hand();if(o.last){var u=undone(res);o.last.text=u.text;if(u.fail)o.last.fail=u.fail;else delete o.last.fail;o.last.undo=null;o.last.t=Date.now();putHand(o)}showLast();return}

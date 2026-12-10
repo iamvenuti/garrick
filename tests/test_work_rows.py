@@ -39,6 +39,39 @@ class AProjectsThreadsFold(unittest.TestCase):
         self.assertNotIn("RowOpenButton", button)
 
 
+class AZoneAndALoneProjectLookTheirPart(unittest.TestCase):
+    def test_a_project_that_is_its_own_thread_lines_up_with_the_projects(self):
+        body = THREADS[THREADS.index("struct ThreadUnitView"):]
+        self.assertIn('ThreadLineView(m: m, row: r, under: "", project: true)', body)
+        line = THREADS[THREADS.index("struct ThreadLineView"):THREADS.index("struct ThreadUnitView")]
+        self.assertIn(".foregroundColor(.secondary.opacity(0.35)).frame(width: 16, height: 18)", line)   # the fold's chevron, greyed, in the fold's width
+
+    def test_a_zone_heading_has_its_icon_in_its_colour_from_settings(self):
+        self.assertIn('saved?["zones"]', THREADS)
+        self.assertIn("askZoneColour($0)", THREADS)
+        self.assertIn("Text(z.name).font(.title3.weight(.semibold))", THREADS)
+        for icon in ("briefcase", "house", "flask", "rocket", "book", "globe", "heart", "star", "leaf", "wrench", "chart", "shield"):
+            self.assertIn('"%s": [' % icon, THREADS)                                   # every icon the page offers (status.py ZONE_ICONS)
+
+
+class TheCardAsksAgainWhenThePageHasLoaded(unittest.TestCase):
+    def test_the_app_asks_for_every_shown_projects_layout_when_the_page_finishes_loading(self):
+        self.assertIn("web.observe(\\.isLoading", THREADS)                                  # the web view says so itself: no other file is touched
+        self.assertIn("change.newValue == false", THREADS)
+        body = THREADS[THREADS.index("func pageLoaded()"):]
+        body = body[:body.index("\n\t}\n")]
+        self.assertNotIn("refreshOffers()", body)                                          # one ask for each project, not two (L9)
+        self.assertIn("loadOffers(u.zone, u.project)", body)                               # every project shown, asked of or not
+        self.assertIn("readZoneLooks()", body)                                             # a saved setting loads the page: the zones' looks are read again (L8)
+        self.assertIn("watchPage()", THREADS[THREADS.index("func apply(_ doc"):])           # watched from the first document, once
+
+    def test_the_cases_for_the_card_are_in_the_module_of_their_own(self):
+        cases = (ROOT / "tools" / "app_check_threads.py").read_text(encoding="utf-8")
+        for name in ("lines up with the other projects", "zone heading shows the icon and colour", "button is right on the first paint"):
+            self.assertIn(name, cases)
+        self.assertIn("app_check_threads.attach(globals())", (ROOT / "tools" / "app_check.py").read_text(encoding="utf-8"))
+
+
 class TheTodoChipIsAControl(unittest.TestCase):
     def test_the_chip_is_a_button_that_opens_a_list_and_the_row_no_longer_joins_it_to_the_why(self):
         self.assertIn("struct TodoChip: View", WORK)

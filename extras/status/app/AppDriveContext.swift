@@ -20,6 +20,7 @@ extension StatusApp {
 			if let frozen = command["frozen"] as? Bool { n.frozen = frozen }
 			if command["forced"] as? Bool == true { n.forcedOff = true }
 			if command["forced"] as? Bool == false { n.forcedOff = false }
+			if let none = command["noAssistant"] as? Bool { n.driveNoAssistant = none }
 			if command["off"] as? Bool == true { let held = n.frozen; n.frozen = false; n.gone(); n.frozen = held }
 			else if let doc = command["doc"] as? [String: Any] { n.feed(doc) }
 			else { n.refresh() }
@@ -38,6 +39,12 @@ extension StatusApp {
 				let all = fields(n.pane)
 				let want = text == "free" ? "ctx-free" : "ctx-field"
 				if text == "pane" { window.makeFirstResponder(n.pane) }
+				else if text == "picker" {
+					func pickers(_ v: NSView) -> [NSDatePicker] { (v as? NSDatePicker).map { [$0] } ?? [] + v.subviews.flatMap { pickers($0) } }
+					guard let p = pickers(n.pane).first else { driveSay(["id": id, "error": "no day picker"]); return true }
+					window.makeFirstResponder(p)
+					driveSay(["id": id, "ok": true, "picker": window.firstResponder is NSDatePicker, "typing": window.firstResponder is NSTextView]); return true
+				}
 				else if let f = all.first(where: { $0.accessibilityIdentifier() == want }) ?? (text == "free" ? all.last : all.first) { window.makeFirstResponder(f) }
 				else { driveSay(["id": id, "error": "no such field", "n": all.count]); return true }
 				driveSay(["id": id, "ok": true, "typing": window.firstResponder is NSTextView]); return true
@@ -63,6 +70,9 @@ extension StatusApp {
 				if names.count == 2 { nativeTodo?.choose(names[0]); nativeTodo?.pageTab(names[1]) }
 			case "key": if !m.key(text) { driveSay(["id": id, "error": "no key"]); return true }
 			case "reset": m.reset()
+			case "kept": m.keptCheck(text)                  // the kept check result's stamp, as the `check` document says it
+			case "copyheld": m.copyHeldPhrase(text)         // the button on the held words
+			case "dismissheld": m.dismissHeld(text)
 			case "goon": if let s = m.nextScope() { m.goOn(s.scope) } else { driveSay(["id": id, "error": "no next place"]); return true }
 			case "press":
 				guard let q = m.currentQuestion else { driveSay(["id": id, "error": "no question"]); return true }

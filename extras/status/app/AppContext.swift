@@ -149,13 +149,20 @@ final class ContextModel: ObservableObject {
 	var send: (CtxJSON) -> Void = { _ in }
 	var handoffPhrase: (String) -> Void = { _ in }
 	var boundedOK: () -> Bool = { true }
-	var typing: () -> Bool = { false }        // the keyboard is in a text field of the window
+	var typing: () -> Bool = { false }        // the keyboard is in a text field of the window, or the pane is not shown: the queue takes no key then
+	var shown: () -> Bool = { true }          // the pane is on the screen: a change of question asks for the keyboard only then
+	var focusTick = 0                        // the pane is shown again: the view asks for the keyboard once more
 	var band: ([String: Any]) -> String = { _ in "" }         // the sentence a refusal is told in; the reply's own words go under Details
 	var onChange: (() -> Void)?
 	var closed: (() -> Void)?                // the queue was closed: the app looks again at whether it draws one
 	var height: ((CGFloat) -> Void)?          // tells the window how tall the pane's content is
 	var sent: [CtxJSON] = []                 // --drive: what was sent, as the cases read it
 	var handedOver: [String] = []            // --drive: what was handed to the assistant
+	var keptStamp: String?                   // the kept check result as the last `check` document stamped it
+	var handoffWork: ((String) -> Void)?     // the request that closing the queue sends: to the assistant, or, with none switched on, held on the pane
+	var copyHeld: (String) -> Void = { _ in }
+	var held: [String] = []                  // the closing request that no assistant took: shown on the pane with a button, copied only when it is pressed
+	var unreadable = 0                       // the unreadable documents in a row
 
 	init() { resetTally() }
 
@@ -166,7 +173,7 @@ final class ContextModel: ObservableObject {
 		refused = [:]; said = [:]; taken = [:]; pend = nil; last = nil; handed = [:]; chain = [:]
 		field = [:]; free = [:]; day = [:]; hiddenIds = [:]
 		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil
-		sent = []; handedOver = []
+		sent = []; handedOver = []; held = []; unreadable = 0; keptStamp = nil
 		resetTally()
 		redraw()
 	}
@@ -178,6 +185,10 @@ final class ContextModel: ObservableObject {
 
 	func apply(_ doc: CtxJSON) {
 		let parsed = ctxParse(doc)
+		// One unreadable document does not end an open queue, with its tally and its place: a second one in a row does.
+		if parsed.readable { unreadable = 0 }
+		else if current != nil && unreadable == 0 { unreadable = 1; return }
+		else { unreadable += 1 }
 		readable = parsed.readable
 		scopes = parsed.scopes.filter { !$0.questions.isEmpty }.sorted { ctxScopeOrder($0.scope) < ctxScopeOrder($1.scope) }
 		today = doc["today"] as? String ?? ""
@@ -217,6 +228,17 @@ final class ContextModel: ObservableObject {
 		looked.remove(gk); checked.remove(gk); lookId[gk] = nil; wallFile[gk] = nil; named[gk] = nil
 		texts[gk] = nil; seen[gk] = nil; hiddenIds[gk] = nil
 		if textsFor == gk { textsFor = nil }
+	}
+
+	// The kept check result changed (its stamp, from the `check` document): every look at a wall file is of the old result, and is forgotten.
+	func keptCheck(_ stamp: String) {
+		let before = keptStamp
+		keptStamp = stamp
+		guard let before, before != stamp else { return }
+		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(Set(hiddenIds.keys)) { forgetLook(gk) }
+		placed = [:]; checking = []                     // the old result's reply to a look is no answer to the next one
+		redraw()
+		advance()
 	}
 
 	// A look that has not been answered when the queue closes, the helper stops or another place opens is never answered to a question that is up: it is asked again.
@@ -358,7 +380,27 @@ final class ContextModel: ObservableObject {
 	func workIn() {
 		let sent = taken
 		taken = [:]
-		for (_, t) in sent where t.n > 0 && !t.work.isEmpty { handoffPhrase(t.work) }
+		for (_, t) in sent where t.n > 0 && !t.work.isEmpty { (handoffWork ?? handoffPhrase)(t.work) }
+	}
+
+	// No assistant is switched on: the closing request stays on the pane with a button. Nothing is copied until the button is pressed.
+	func hold(_ phrase: String) {
+		if !held.contains(phrase) { held.append(phrase) }
+		redraw()
+	}
+
+	func copyHeldPhrase(_ phrase: String) {
+		guard held.contains(phrase) else { return }
+		held.removeAll { $0 == phrase }
+		copyHeld(phrase)
+		redraw()
+		closed?()
+	}
+
+	func dismissHeld(_ phrase: String) {
+		held.removeAll { $0 == phrase }
+		redraw()
+		closed?()
 	}
 
 	func finish(_ q: CtxQuestion, _ kind: String) {
@@ -567,6 +609,7 @@ final class ContextModel: ObservableObject {
 		lookId[q.gk] = f["id"] as? String ?? ""
 		named[q.gk] = (f["sentence"] as? String ?? "", f["why"] as? String ?? "", f["details"] as? String ?? "")
 		looked.insert(q.gk)
+		hiddenIds[q.gk]?.remove("show-both")             // a second look that names a finding shows both texts again
 		out(q, "")
 	}
 
@@ -731,7 +774,7 @@ final class ContextModel: ObservableObject {
 		        "left": pending(current).map { $0.gk }, "total": order.count, "taken": taken.mapValues { $0.n },
 		        "skipShown": skipShown.sorted(), "last": last.map { ["text": $0.text, "undo": $0.undo != nil, "show": $0.show ?? "", "fail": $0.fail] as CtxJSON } ?? NSNull(),
 		        "texts": q.flatMap { texts[$0.gk] }?.map { ["where": $0.where_, "before": $0.before, "run": $0.run, "after": $0.after] } ?? [],
-		        "free": currentQuestion.map { free[$0.gk] ?? "" } ?? "", "sent": sent, "handedOver": handedOver]
+		        "free": currentQuestion.map { free[$0.gk] ?? "" } ?? "", "sent": sent, "handedOver": handedOver, "held": held]
 	}
 }
 
@@ -792,8 +835,9 @@ struct ContextPaneView: View {
 				.onKeyPress(.escape) { m.key("escape") ? .handled : .ignored }
 				.onKeyPress(.return) { m.key("return") ? .handled : .ignored }
 				.onKeyPress(characters: .decimalDigits, phases: .down) { p in m.key(p.characters) ? .handled : .ignored }
-				.onAppear { onPane = true }
-				.onChange(of: m.currentQuestion?.gk) { _, _ in onPane = true }
+				.onAppear { if m.shown() { onPane = true } }
+				.onChange(of: m.currentQuestion?.gk) { _, _ in if m.shown() { onPane = true } }
+				.onChange(of: m.focusTick) { _, _ in if m.shown() { onPane = true } }
 		}
 	}
 }
@@ -802,7 +846,22 @@ struct ContextPlaces: View {
 	@ObservedObject var m: ContextModel
 	var body: some View {
 		let n = m.scopes.count
-		Text(verbatim: "\(n) place\(n == 1 ? " needs" : "s need") you.").font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-places")
+		// The closing request that no assistant took: its words stay here, and the clipboard is replaced only when the button is pressed.
+		ForEach(m.held, id: \.self) { phrase in
+			VStack(alignment: .leading, spacing: 6) {
+				Text(verbatim: "No assistant is switched on, so nothing was sent. Paste this to yours:").font(.callout).foregroundColor(.secondary)
+				Text(verbatim: phrase).font(.callout).textSelection(.enabled).accessibilityIdentifier("ctx-held")
+				HStack(spacing: 8) {
+					Button("Copy it") { m.copyHeldPhrase(phrase) }.buttonStyle(.borderedProminent).controlSize(.small).accessibilityIdentifier("ctx-held-copy")
+					Button("Dismiss") { m.dismissHeld(phrase) }.controlSize(.small).accessibilityIdentifier("ctx-held-dismiss")
+				}
+			}
+			.padding(.vertical, 4)
+			Divider()
+		}
+		if n > 0 || m.held.isEmpty {
+			Text(verbatim: "\(n) place\(n == 1 ? " needs" : "s need") you.").font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-places")
+		}
 		ForEach(m.scopes) { s in
 			HStack(spacing: 12) {
 				HStack(spacing: 0) {
@@ -1003,6 +1062,7 @@ final class NativeContext {
 	var heightConstraint: NSLayoutConstraint!
 	var enabled = false             // the app draws the queue: a readable document, the page's Context tab, the tab row
 	var forcedOff = false           // the drive's switch: an app that does not draw the queue, as a test has it
+	var driveNoAssistant = false    // the drive's switch: an app with no assistant switched on, as a case has it
 	var frozen = false              // the drive's switch: a document of the helper's is passed over, so a case's own document stays
 	var onTab = false
 	var content: CGFloat = 0
@@ -1015,8 +1075,16 @@ final class NativeContext {
 		model.height = { [weak self] h in self?.measured(h) }
 		model.send = { [weak self] request in self?.send(request) }
 		model.handoffPhrase = { [weak self] phrase in self?.handoff(phrase) }
+		model.handoffWork = { [weak self] phrase in self?.handoffWork(phrase) }
+		model.copyHeld = { [weak self] phrase in self?.copyHeld(phrase) }
 		model.boundedOK = { askOn() }
-		model.typing = { [weak self] in self?.pane.window?.firstResponder is NSTextView }
+		// A hidden pane takes no key (Settings can sit over an open queue); a text field and the day picker of Later keep the keys typed in them.
+		model.typing = { [weak self] in
+			guard let self, !self.pane.isHidden else { return true }
+			let r = self.pane.window?.firstResponder
+			return r is NSTextView || r is NSDatePicker
+		}
+		model.shown = { [weak self] in !(self?.pane.isHidden ?? true) }
 		model.closed = { [weak self] in self?.refresh() }
 		model.band = { [weak self] r in self?.app?.bandLine(r).sentence ?? "" }
 	}
@@ -1047,6 +1115,20 @@ final class NativeContext {
 		}
 	}
 
+	// What closing the queue sends. With no assistant switched on, it is no request to copy: the words stay on the pane with a button, and the clipboard is left alone
+	// until the button is pressed. --drive with `noAssistant` is an app with none, as a case has it; it opens nothing.
+	func handoffWork(_ phrase: String) {
+		if driving && !driveNoAssistant { model.handedOver.append(phrase); return }
+		if !driveNoAssistant, assistant() != nil { handoff(phrase); return }
+		model.hold(phrase)
+	}
+
+	func copyHeld(_ phrase: String) {
+		guard let app else { return }
+		app.copyText(phrase)
+		app.toast("Copied \u{201C}\(phrase)\u{201D}. Paste it to your assistant.", alsoNotify: false)
+	}
+
 	func measured(_ h: CGFloat) {
 		content = h
 		guard heightConstraint != nil else { return }
@@ -1075,7 +1157,7 @@ final class NativeContext {
 	func refresh() {
 		guard let todo = app?.nativeTodo else { return }
 		// A place that is open keeps the pane drawn while the document no longer lists it: the last answer's "done" stays until the queue is closed.
-		let has = todo.enabled && !forcedOff && model.readable && (!model.scopes.isEmpty || model.current != nil) && todo.tabs.items.contains { $0.t == "questions" }
+		let has = todo.enabled && !forcedOff && ((model.readable && (!model.scopes.isEmpty || model.current != nil)) || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
 		if !has && model.current != nil { model.close() }
 		if has != enabled {
 			enabled = has
@@ -1090,8 +1172,10 @@ final class NativeContext {
 		onTab = on
 		// The queue cannot be closed from a tab that is not shown: what it took is worked in now, and the next opening starts at the places.
 		if !on && model.current != nil && !model.taken.isEmpty && app?.nativeTodo?.settingsOver != true { model.close() }
+		let wasHidden = pane.isHidden
 		pane.isHidden = !on
 		heightConstraint?.constant = on ? content : 0
+		if on && wasHidden && model.current != nil { model.focusTick += 1; model.redraw() }
 	}
 
 	// A press on a link the page draws that names a place (the wall overrides' line): the queue of that place opens in the pane.

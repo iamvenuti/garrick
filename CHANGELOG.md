@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-10
+
 ### Changed
 
 - The Mac app draws the Context tab's queue of questions itself, with the page's questions and answers in the page's order and the recommended answer marked; each answer sends the request the page's button sent (#811).

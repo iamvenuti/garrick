@@ -149,7 +149,9 @@ final class ContextModel: ObservableObject {
 	var send: (CtxJSON) -> Void = { _ in }
 	var handoffPhrase: (String) -> Void = { _ in }
 	var boundedOK: () -> Bool = { true }
-	var typing: () -> Bool = { false }        // the keyboard is in a text field of the window
+	var typing: () -> Bool = { false }        // the keyboard is in a text field of the window, or the pane is not shown: the queue takes no key then
+	var shown: () -> Bool = { true }          // the pane is on the screen: a change of question asks for the keyboard only then
+	var focusTick = 0                        // the pane is shown again: the view asks for the keyboard once more
 	var band: ([String: Any]) -> String = { _ in "" }         // the sentence a refusal is told in; the reply's own words go under Details
 	var onChange: (() -> Void)?
 	var closed: (() -> Void)?                // the queue was closed: the app looks again at whether it draws one
@@ -792,8 +794,9 @@ struct ContextPaneView: View {
 				.onKeyPress(.escape) { m.key("escape") ? .handled : .ignored }
 				.onKeyPress(.return) { m.key("return") ? .handled : .ignored }
 				.onKeyPress(characters: .decimalDigits, phases: .down) { p in m.key(p.characters) ? .handled : .ignored }
-				.onAppear { onPane = true }
-				.onChange(of: m.currentQuestion?.gk) { _, _ in onPane = true }
+				.onAppear { if m.shown() { onPane = true } }
+				.onChange(of: m.currentQuestion?.gk) { _, _ in if m.shown() { onPane = true } }
+				.onChange(of: m.focusTick) { _, _ in if m.shown() { onPane = true } }
 		}
 	}
 }
@@ -1016,7 +1019,12 @@ final class NativeContext {
 		model.send = { [weak self] request in self?.send(request) }
 		model.handoffPhrase = { [weak self] phrase in self?.handoff(phrase) }
 		model.boundedOK = { askOn() }
-		model.typing = { [weak self] in self?.pane.window?.firstResponder is NSTextView }
+		// A hidden pane takes no key (Settings can sit over an open queue); a text field keeps the keys typed in it.
+		model.typing = { [weak self] in
+			guard let self, !self.pane.isHidden else { return true }
+			return self.pane.window?.firstResponder is NSTextView
+		}
+		model.shown = { [weak self] in !(self?.pane.isHidden ?? true) }
 		model.closed = { [weak self] in self?.refresh() }
 		model.band = { [weak self] r in self?.app?.bandLine(r).sentence ?? "" }
 	}
@@ -1090,8 +1098,10 @@ final class NativeContext {
 		onTab = on
 		// The queue cannot be closed from a tab that is not shown: what it took is worked in now, and the next opening starts at the places.
 		if !on && model.current != nil && !model.taken.isEmpty && app?.nativeTodo?.settingsOver != true { model.close() }
+		let wasHidden = pane.isHidden
 		pane.isHidden = !on
 		heightConstraint?.constant = on ? content : 0
+		if on && wasHidden && model.current != nil { model.focusTick += 1 }
 	}
 
 	// A press on a link the page draws that names a place (the wall overrides' line): the queue of that place opens in the pane.

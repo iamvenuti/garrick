@@ -625,6 +625,8 @@ def case_the_numbers_of_the_answers_are_the_pages_and_the_keys_pick_by_them(d, f
     try:
         A.native_ready(d)
         feed(d, one_place(fq, vc, q))
+        d.ask("todoact", do="tab", tab="questions")      # the pane is shown: a hidden one takes no key (0.92.1)
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
         st = open_scope(d)
         shown = [r for r in st["rows"] if r["visible"] and r["kind"] == "answer"]
         assert [r["n"] for r in shown] == list(range(1, len(shown) + 1)), "the numbers skip: %s" % [(r["id"], r["n"]) for r in st["rows"]]
@@ -756,6 +758,39 @@ def case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard(d, fx, ba
         clean(d)
 
 
+def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
+    """N7, with real key events. Settings open over a queue that holds answers: the pane is hidden, and a digit takes no answer (neither a real one nor the queue's own key)."""
+    fq, seeds, vc = modules()
+    q = fq.question(seeds.plain_item("note-long"), "Zones/Work", seeds.PLAN_MOVES)
+    fq.settle({"Zones/Work": [q]})
+    try:
+        A.native_ready(d)
+        # (a) Settings over an open queue
+        feed(d, one_place(fq, vc, q))
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+        open_scope(d)
+        d.ask("contextact", do="focus", text="pane")
+        d.ask("headact", do="settings")
+        d.wait(lambda: not state(d)["paneShown"], 15, "Settings to hide the pane")
+        assert state(d)["current"] == "Zones/Work", "Settings closed the queue: %s" % state(d)["current"]
+        d.ask("bridge", clear=True)
+        d.ask("contextact", do="keys", text="1")
+        time.sleep(1.2)
+        got = d.ask("contextact", do="key", text="1")
+        time.sleep(0.3)
+        st = state(d)
+        assert "error" in got and not acts(d), "a digit took an answer of a queue that is hidden: %s, sent %s" % (got, acts(d, clear=False))
+        assert st["tally"]["done"] == 0 and st["handedOver"] == [] and st["taken"] == {}, "a hidden queue took an answer: %s" % {k: st[k] for k in ("tally", "taken", "handedOver")}
+        d.ask("headact", do="closesettings")
+        d.wait(lambda: state(d)["paneShown"], 15, "the pane to come back")
+    finally:
+        d.ask("headact", do="closesettings")
+        clean(d)
+
+
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -772,4 +807,5 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("the numbers of the answers are the page's and the keys pick by them", case_the_numbers_of_the_answers_are_the_pages_and_the_keys_pick_by_them),
          ("undo is pressed once, a refusal has a sentence and the day starts tomorrow", case_undo_is_pressed_once_a_refusal_has_a_sentence_and_the_day_starts_tomorrow),
          ("the places are listed zones first by name then the wikis", case_the_places_are_listed_zones_first_by_name_then_the_wikis),
-         ("real keys reach the queue only when no field has the keyboard", case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard)]
+         ("real keys reach the queue only when no field has the keyboard", case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard),
+         ("a hidden queue and the day's picker take no keys", case_a_hidden_queue_and_the_days_picker_take_no_keys)]

@@ -1172,10 +1172,15 @@ final class NativeContext {
 		onTab = on
 		// The queue cannot be closed from a tab that is not shown: what it took is worked in now, and the next opening starts at the places.
 		if !on && model.current != nil && !model.taken.isEmpty && app?.nativeTodo?.settingsOver != true { model.close() }
-		let wasHidden = pane.isHidden
 		pane.isHidden = !on
 		heightConstraint?.constant = on ? content : 0
-		if on && wasHidden && model.current != nil { model.focusTick += 1; model.redraw() }
+	}
+
+	// The user's own return to the pane (Settings closed, the tab chosen): the queue takes the keyboard back. A page that loads again under Settings is no return.
+	func userBack() {
+		guard !pane.isHidden, model.current != nil else { return }
+		model.focusTick += 1
+		model.redraw()
 	}
 
 	// A press on a link the page draws that names a place (the wall overrides' line): the queue of that place opens in the pane.

@@ -794,8 +794,14 @@ def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
         st = state(d)
         assert "error" in got and not acts(d), "a digit took an answer of a queue that is hidden: %s, sent %s" % (got, acts(d, clear=False))
         assert st["tally"]["done"] == 0 and st["handedOver"] == [] and st["taken"] == {}, "a hidden queue took an answer: %s" % {k: st[k] for k in ("tally", "taken", "handedOver")}
-        d.ask("headact", do="closesettings")
-        d.wait(lambda: state(d)["paneShown"], 15, "the pane to come back")
+        # the page loads again under Settings: no act of the user, so the queue does not take the keyboard, and a digit is not its
+        d.ask("headact", do="settingsgone")
+        d.wait(lambda: state(d)["paneShown"], 15, "the pane to come back when the page loads again")
+        d.ask("bridge", clear=True)
+        d.ask("contextact", do="keys", text="1")
+        time.sleep(1.2)
+        st = state(d)
+        assert not acts(d) and st["tally"]["done"] == 0 and st["taken"] == {}, "a page that loaded again under Settings gave the queue the keyboard: sent %s" % acts(d, clear=False)
         # (b) the day picker of Later, on a wiki question
         d.ask("contextact", do="reset")
         feed(d, one_place(fq, vc, wiki))

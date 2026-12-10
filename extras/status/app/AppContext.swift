@@ -236,6 +236,7 @@ final class ContextModel: ObservableObject {
 		keptStamp = stamp
 		guard let before, before != stamp else { return }
 		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(Set(hiddenIds.keys)) { forgetLook(gk) }
+		placed = [:]; checking = []                     // the old result's reply to a look is no answer to the next one
 		redraw()
 		advance()
 	}

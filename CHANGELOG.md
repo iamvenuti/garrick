@@ -8,9 +8,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 - In the Mac app, no key reaches the Context queue while it is hidden, under Settings for example, or while you type a day into the date picker of *Later*.
 - With no assistant switched on, closing the Context queue keeps the words for your assistant on the pane, with *Copy it* and *Dismiss*, and your clipboard changes only when you press *Copy it*.
-- An open Context queue stays open when one document from the helper cannot be read; it closes on a second one in a row, or when the helper stops.
+- An open Context queue stays open when one document from the helper cannot be read; it closes on a second one in a row, when no readable one follows within 30 seconds, or when the helper stops.
 - A wall question looks at its file again when the check's kept result changes, and *Show me both texts* comes back when the new look names a finding.
-- With `tidy` on `auto`, the Context queue, in the app and on the page, does not ask about a long note or a long Resume here block while Garrick is tidying it.
 
 ### Changed
 

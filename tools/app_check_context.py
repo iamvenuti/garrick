@@ -800,15 +800,19 @@ def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
         d.ask("contextact", do="reset")
         feed(d, one_place(fq, vc, wiki))
         open_scope(d)
+        d.ask("contextact", do="field", text="Greta Hale")         # the words are in: the answer numbered 1 is on offer, so a key that reached it would press it
         d.ask("bridge", clear=True)
         got = d.ask("contextact", do="focus", text="picker")
         assert got.get("picker"), "the day picker did not take the keyboard: %s" % got
-        d.ask("contextact", do="keys", text="15\r")
+        on_offer = [r for r in state(d)["rows"] if r["visible"] and r["enabled"] and r["kind"] == "answer" and r["id"] != "later"]
+        assert on_offer, "no answer is on offer to a number: %s" % [(r["id"], r["kind"], r["n"], r["enabled"]) for r in state(d)["rows"]]
+        n = on_offer[0]["n"]
+        d.ask("contextact", do="keys", text="15\r%d" % n)         # a day, Return, and the number of an answer: the picker's, every one
         time.sleep(1.5)
         st = state(d)
         assert not acts(d), "15 and Return typed in the day picker sent a request: %s" % acts(d, clear=False)
         assert st["tally"]["done"] == 0 and st["handedOver"] == [] and st["question"] is not None, "15 and Return typed in the day picker answered the question: %s" % st["tally"]
-        got = d.ask("contextact", do="key", text="1")
+        got = d.ask("contextact", do="key", text=str(n))
         assert "error" in got and not acts(d), "the queue's own key pressed an answer while the day picker had the keyboard: %s, sent %s" % (got, acts(d, clear=False))
     finally:
         d.ask("headact", do="closesettings")

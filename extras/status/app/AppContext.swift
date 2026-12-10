@@ -158,6 +158,10 @@ final class ContextModel: ObservableObject {
 	var height: ((CGFloat) -> Void)?          // tells the window how tall the pane's content is
 	var sent: [CtxJSON] = []                 // --drive: what was sent, as the cases read it
 	var handedOver: [String] = []            // --drive: what was handed to the assistant
+	var handoffWork: ((String) -> Void)?     // the request that closing the queue sends: to the assistant, or, with none switched on, held on the pane
+	var copyHeld: (String) -> Void = { _ in }
+	var held: [String] = []                  // the closing request that no assistant took: shown on the pane with a button, copied only when it is pressed
+	var unreadable = 0                       // the unreadable documents in a row
 
 	init() { resetTally() }
 
@@ -168,7 +172,7 @@ final class ContextModel: ObservableObject {
 		refused = [:]; said = [:]; taken = [:]; pend = nil; last = nil; handed = [:]; chain = [:]
 		field = [:]; free = [:]; day = [:]; hiddenIds = [:]
 		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil
-		sent = []; handedOver = []
+		sent = []; handedOver = []; held = []; unreadable = 0
 		resetTally()
 		redraw()
 	}
@@ -180,6 +184,10 @@ final class ContextModel: ObservableObject {
 
 	func apply(_ doc: CtxJSON) {
 		let parsed = ctxParse(doc)
+		// One unreadable document does not end an open queue, with its tally and its place: a second one in a row does.
+		if parsed.readable { unreadable = 0 }
+		else if current != nil && unreadable == 0 { unreadable = 1; return }
+		else { unreadable += 1 }
 		readable = parsed.readable
 		scopes = parsed.scopes.filter { !$0.questions.isEmpty }.sorted { ctxScopeOrder($0.scope) < ctxScopeOrder($1.scope) }
 		today = doc["today"] as? String ?? ""
@@ -360,7 +368,27 @@ final class ContextModel: ObservableObject {
 	func workIn() {
 		let sent = taken
 		taken = [:]
-		for (_, t) in sent where t.n > 0 && !t.work.isEmpty { handoffPhrase(t.work) }
+		for (_, t) in sent where t.n > 0 && !t.work.isEmpty { (handoffWork ?? handoffPhrase)(t.work) }
+	}
+
+	// No assistant is switched on: the closing request stays on the pane with a button. Nothing is copied until the button is pressed.
+	func hold(_ phrase: String) {
+		if !held.contains(phrase) { held.append(phrase) }
+		redraw()
+	}
+
+	func copyHeldPhrase(_ phrase: String) {
+		guard held.contains(phrase) else { return }
+		held.removeAll { $0 == phrase }
+		copyHeld(phrase)
+		redraw()
+		closed?()
+	}
+
+	func dismissHeld(_ phrase: String) {
+		held.removeAll { $0 == phrase }
+		redraw()
+		closed?()
 	}
 
 	func finish(_ q: CtxQuestion, _ kind: String) {
@@ -733,7 +761,7 @@ final class ContextModel: ObservableObject {
 		        "left": pending(current).map { $0.gk }, "total": order.count, "taken": taken.mapValues { $0.n },
 		        "skipShown": skipShown.sorted(), "last": last.map { ["text": $0.text, "undo": $0.undo != nil, "show": $0.show ?? "", "fail": $0.fail] as CtxJSON } ?? NSNull(),
 		        "texts": q.flatMap { texts[$0.gk] }?.map { ["where": $0.where_, "before": $0.before, "run": $0.run, "after": $0.after] } ?? [],
-		        "free": currentQuestion.map { free[$0.gk] ?? "" } ?? "", "sent": sent, "handedOver": handedOver]
+		        "free": currentQuestion.map { free[$0.gk] ?? "" } ?? "", "sent": sent, "handedOver": handedOver, "held": held]
 	}
 }
 
@@ -805,7 +833,22 @@ struct ContextPlaces: View {
 	@ObservedObject var m: ContextModel
 	var body: some View {
 		let n = m.scopes.count
-		Text(verbatim: "\(n) place\(n == 1 ? " needs" : "s need") you.").font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-places")
+		// The closing request that no assistant took: its words stay here, and the clipboard is replaced only when the button is pressed.
+		ForEach(m.held, id: \.self) { phrase in
+			VStack(alignment: .leading, spacing: 6) {
+				Text(verbatim: "No assistant is switched on, so nothing was sent. Paste this to yours:").font(.callout).foregroundColor(.secondary)
+				Text(verbatim: phrase).font(.callout).textSelection(.enabled).accessibilityIdentifier("ctx-held")
+				HStack(spacing: 8) {
+					Button("Copy it") { m.copyHeldPhrase(phrase) }.buttonStyle(.borderedProminent).controlSize(.small).accessibilityIdentifier("ctx-held-copy")
+					Button("Dismiss") { m.dismissHeld(phrase) }.controlSize(.small).accessibilityIdentifier("ctx-held-dismiss")
+				}
+			}
+			.padding(.vertical, 4)
+			Divider()
+		}
+		if n > 0 || m.held.isEmpty {
+			Text(verbatim: "\(n) place\(n == 1 ? " needs" : "s need") you.").font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-places")
+		}
 		ForEach(m.scopes) { s in
 			HStack(spacing: 12) {
 				HStack(spacing: 0) {
@@ -1006,6 +1049,7 @@ final class NativeContext {
 	var heightConstraint: NSLayoutConstraint!
 	var enabled = false             // the app draws the queue: a readable document, the page's Context tab, the tab row
 	var forcedOff = false           // the drive's switch: an app that does not draw the queue, as a test has it
+	var driveNoAssistant = false    // the drive's switch: an app with no assistant switched on, as a case has it
 	var frozen = false              // the drive's switch: a document of the helper's is passed over, so a case's own document stays
 	var onTab = false
 	var content: CGFloat = 0
@@ -1018,6 +1062,8 @@ final class NativeContext {
 		model.height = { [weak self] h in self?.measured(h) }
 		model.send = { [weak self] request in self?.send(request) }
 		model.handoffPhrase = { [weak self] phrase in self?.handoff(phrase) }
+		model.handoffWork = { [weak self] phrase in self?.handoffWork(phrase) }
+		model.copyHeld = { [weak self] phrase in self?.copyHeld(phrase) }
 		model.boundedOK = { askOn() }
 		// A hidden pane takes no key (Settings can sit over an open queue); a text field and the day picker of Later keep the keys typed in them.
 		model.typing = { [weak self] in
@@ -1056,6 +1102,20 @@ final class NativeContext {
 		}
 	}
 
+	// What closing the queue sends. With no assistant switched on, it is no request to copy: the words stay on the pane with a button, and the clipboard is left alone
+	// until the button is pressed. --drive with `noAssistant` is an app with none, as a case has it; it opens nothing.
+	func handoffWork(_ phrase: String) {
+		if driving && !driveNoAssistant { model.handedOver.append(phrase); return }
+		if !driveNoAssistant, assistant() != nil { handoff(phrase); return }
+		model.hold(phrase)
+	}
+
+	func copyHeld(_ phrase: String) {
+		guard let app else { return }
+		app.copyText(phrase)
+		app.toast("Copied \u{201C}\(phrase)\u{201D}. Paste it to your assistant.", alsoNotify: false)
+	}
+
 	func measured(_ h: CGFloat) {
 		content = h
 		guard heightConstraint != nil else { return }
@@ -1084,7 +1144,7 @@ final class NativeContext {
 	func refresh() {
 		guard let todo = app?.nativeTodo else { return }
 		// A place that is open keeps the pane drawn while the document no longer lists it: the last answer's "done" stays until the queue is closed.
-		let has = todo.enabled && !forcedOff && model.readable && (!model.scopes.isEmpty || model.current != nil) && todo.tabs.items.contains { $0.t == "questions" }
+		let has = todo.enabled && !forcedOff && ((model.readable && (!model.scopes.isEmpty || model.current != nil)) || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
 		if !has && model.current != nil { model.close() }
 		if has != enabled {
 			enabled = has

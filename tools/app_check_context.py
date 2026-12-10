@@ -758,6 +758,16 @@ def case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard(d, fx, ba
         clean(d)
 
 
+def clipboard():
+    import subprocess
+    return subprocess.run(["pbpaste"], capture_output=True).stdout.decode("utf-8", "replace")
+
+
+def set_clipboard(text):
+    import subprocess
+    subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True)
+
+
 def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
     """N7 and N6, with real key events. Settings open over a queue that holds answers: the pane is hidden, and a digit takes no answer (neither a real one nor the
     queue's own key). On a wiki question, with the keyboard in the day picker of Later, "15" and Return are the picker's: no answer is taken, no request leaves."""
@@ -805,6 +815,85 @@ def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
         clean(d)
 
 
+def case_with_no_assistant_the_words_stay_on_the_pane_with_a_button_and_the_clipboard_is_left_alone(d, fx, base):
+    """Closing a queue that took an answer, with no assistant switched on: the words of the request stay on the pane with a button, nothing is copied, and the
+    clipboard is replaced only when the button is pressed. With an assistant, the request goes to it, as before."""
+    fq, seeds, vc = modules()
+    q = fq.wiki_question(seeds.wiki_q())
+    fq.settle({"Zones/Work": [q]})
+    words = "work in the answers in Work"
+    saved = clipboard()
+    marker = "case marker %d" % time.time()
+    try:
+        A.native_ready(d)
+        feed(d, one_place(fq, vc, q))
+        d.ask("contextfeed", noAssistant=True)
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+        open_scope(d)
+        d.ask("contextact", do="field", text="Greta Hale")
+        press(d, "decide")
+        sent = acts(d)
+        reply(d, sent[0], ok=True, say="Decided.")
+        set_clipboard(marker)
+        d.ask("contextact", do="close")
+        st = state(d)
+        assert st.get("held") == [words], "the words of the request are not on the pane: held %s, handed over %s" % (st.get("held"), st["handedOver"])
+        assert st["handedOver"] == [] and st["current"] is None, "the request went somewhere with no assistant switched on: %s" % st["handedOver"]
+        assert st["paneShown"], "the pane is not drawn, so the words are not shown"
+        time.sleep(0.5)
+        assert clipboard() == marker, "closing the queue replaced the clipboard: %r" % clipboard()
+        d.ask("contextact", do="copyheld", text=words)
+        assert clipboard() == words, "the button did not copy the words: %r" % clipboard()
+        assert state(d)["held"] == [], "the words stay after the button was pressed"
+    finally:
+        set_clipboard(saved)
+        d.ask("contextfeed", noAssistant=False)
+        clean(d)
+
+
+def case_one_unreadable_document_keeps_an_open_queue_and_a_second_in_a_row_closes_it(d, fx, base):
+    """A queue that is open keeps its tally and its place through one document the app cannot read; the second one in a row closes it, and works in the answers it
+    took, as a stopped helper does."""
+    fq, seeds, vc = modules()
+    q = fq.wiki_question(seeds.wiki_q())
+    other = fq.wiki_question(seeds.wiki_q(file="questions/261105 - Second owner.md", title="Who owns the second renewal?"))
+    fq.settle({"Zones/Work": [q, other]})
+    bad = {"api": 1, "today": TODAY, "readable": False, "scopes": [], "left": []}
+    good = one_place(fq, vc, q)
+    try:
+        A.native_ready(d)
+        feed(d, one_place_of(fq, vc, [q, other]))
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+        open_scope(d)
+        d.ask("contextact", do="field", text="Greta Hale")
+        press(d, "decide")
+        sent = acts(d)
+        reply(d, sent[0], ok=True, say="Decided.")
+        before = state(d)
+        assert before["tally"]["done"] == 1 and before["taken"] == {"Zones/Work": 1}, before["tally"]
+        d.ask("contextfeed", doc=bad)
+        st = state(d)
+        assert st["current"] == "Zones/Work" and st["paneShown"], "one unreadable document closed the queue: %s" % st["current"]
+        assert st["tally"] == before["tally"] and st["question"] == before["question"] and st["total"] == before["total"], "the tally or the place went: %s" % st["tally"]
+        assert st["handedOver"] == [], "one unreadable document handed the answers over: %s" % st["handedOver"]
+        d.ask("contextfeed", doc=one_place_of(fq, vc, [q, other]))
+        d.ask("contextfeed", doc=bad)
+        assert state(d)["current"] == "Zones/Work", "an unreadable document after a readable one closed the queue"
+        d.ask("contextfeed", doc=bad)
+        st = state(d)
+        assert st["current"] is None, "a second unreadable document in a row left the queue open"
+        assert st["handedOver"] == ["work in the answers in Work"], "closing on it did not work in the answers: %s" % st["handedOver"]
+    finally:
+        clean(d)
+
+
+def one_place_of(fq, vc, qs, scope="Zones/Work", name="Work", work="Work"):
+    """The helper's document for a queue of several questions of one place."""
+    return vc.normalise(fq.document({scope: qs}, {scope: name}, {scope: work}, TODAY), TODAY)
+
+
 
 
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
@@ -824,4 +913,6 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("undo is pressed once, a refusal has a sentence and the day starts tomorrow", case_undo_is_pressed_once_a_refusal_has_a_sentence_and_the_day_starts_tomorrow),
          ("the places are listed zones first by name then the wikis", case_the_places_are_listed_zones_first_by_name_then_the_wikis),
          ("real keys reach the queue only when no field has the keyboard", case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard),
-         ("a hidden queue and the day's picker take no keys", case_a_hidden_queue_and_the_days_picker_take_no_keys)]
+         ("a hidden queue and the day's picker take no keys", case_a_hidden_queue_and_the_days_picker_take_no_keys),
+         ("with no assistant the words stay on the pane with a button and the clipboard is left alone", case_with_no_assistant_the_words_stay_on_the_pane_with_a_button_and_the_clipboard_is_left_alone),
+         ("one unreadable document keeps an open queue and a second in a row closes it", case_one_unreadable_document_keeps_an_open_queue_and_a_second_in_a_row_closes_it)]

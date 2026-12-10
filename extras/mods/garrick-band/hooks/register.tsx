@@ -762,7 +762,9 @@ export function wrapFault(reason: string, answer: string, rewrote: boolean, ques
   return null
 }
 
-const STATUS_COLOR: Record<string, string> = { active: 'green', parked: 'yellow', done: 'gray' }
+// Active says nothing: nearly every session is in a live thread. Parked and
+// done name themselves; any other word shows in grey.
+const STATUS_COLOR: Record<string, string> = { parked: 'yellow', done: 'gray' }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -954,7 +956,7 @@ export const register: Register = on => {
             <Text bold color="#3d73e0">Garrick</Text>
             <Text dimColor> · </Text>
             <Text bold>{current.where}</Text>
-            {current.status && <Text color={STATUS_COLOR[current.status] ?? 'gray'}> {current.status}</Text>}
+            {current.status && current.status !== 'active' && <Text color={STATUS_COLOR[current.status] ?? 'gray'}> {current.status}</Text>}
             {percent !== null && <Text dimColor> · </Text>}
             {percent !== null && (
               <Text {...(percent > FULL ? { color: 'red' } : { dimColor: true })}>{percent}%</Text>

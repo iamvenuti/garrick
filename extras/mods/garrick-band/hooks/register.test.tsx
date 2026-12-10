@@ -206,7 +206,9 @@ describe('context used', () => {
     expect(sixty?.text).toBe('60%')
     expect(sixty?.props.dimColor).toBe(true)
     expect(sixty?.props.color).toBeUndefined()
-    expect(await (await $.ui.mount({ ...BAND, surface: 'terminal' })).find({ text: /active · 60%/ })).toBeDefined()
+    const line = await (await $.ui.mount({ ...BAND, surface: 'terminal' })).find({ text: /Acme/ })
+    expect(line).toBeDefined()
+    expect(await (await $.ui.mount({ ...BAND, surface: 'terminal' })).find({ text: /active/ })).toBeUndefined()
 
     at.percent = 61
     await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' })
@@ -214,6 +216,34 @@ describe('context used', () => {
     expect(over?.text).toBe('61%')
     expect(over?.props.color).toBe('red')
     expect(over?.props.dimColor).toBeFalsy()
+  })
+
+  // The status word: none for active, the word in its colour for parked and
+  // done, grey for any other word, nothing when the note has none.
+  const statusWord = async ($: any, on: any, status: string | null) => {
+    usage(on, { percent: 60 })
+    await inThread($, on, status === null ? NOTE.replace('status: active\n', '') : NOTE.replace('status: active', `status: ${status}`))
+    const m = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    return { m, word: await m.find({ type: 'Text', text: status === null ? /^ (active|parked|done)$/ : new RegExp(`^ ${status}$`) }) }
+  }
+  test('active names no status and the line reads Acme · 60%', async ($, on) => {
+    const { m, word } = await statusWord($, on, 'active')
+    expect(word).toBeUndefined()
+    expect(await m.find({ text: /Acme/ })).toBeDefined()
+    expect(await m.find({ text: /active/ })).toBeUndefined()
+    expect(await m.find({ type: 'Text', text: /^60%$/ })).toBeDefined()
+  })
+  test('parked shows its word in yellow', async ($, on) => {
+    expect((await statusWord($, on, 'parked')).word?.props.color).toBe('yellow')
+  })
+  test('done shows its word in grey', async ($, on) => {
+    expect((await statusWord($, on, 'done')).word?.props.color).toBe('gray')
+  })
+  test('an unknown status shows in grey', async ($, on) => {
+    expect((await statusWord($, on, 'paused')).word?.props.color).toBe('gray')
+  })
+  test('a note with no status shows none', async ($, on) => {
+    expect((await statusWord($, on, null)).word).toBeUndefined()
   })
 
   test('nothing while the API has no figure', async ($, on) => {

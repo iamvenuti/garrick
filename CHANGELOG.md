@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.92.1] - 2026-12-11
+
 ### Fixed
 
 - In the Mac app, no key reaches the Context queue while it is hidden, under Settings for example, or while you type a day into the date picker of *Later*.

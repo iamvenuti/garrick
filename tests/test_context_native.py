@@ -108,7 +108,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(21, len(cases.CASES))
+        self.assertEqual(22, len(cases.CASES))
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 

@@ -369,6 +369,8 @@ extension StatusApp {
 		if name == "todo", let doc = helper.docs["todo"] { nativeTodo?.document(doc) }
 		if name == "work", let doc = helper.docs["work"] { nativeTodo?.nativeWork.document(doc) }
 		if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }
+		// The kept check result's stamp: a look at a wall file is of one result, and a new result forgets it (a question that names no finding by its own words).
+		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
 		nativeTodo?.nativeWork.refreshNeeds()
 		if name == "launchers" { showMenu(composeMenu()) }
 		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are. The launchers are

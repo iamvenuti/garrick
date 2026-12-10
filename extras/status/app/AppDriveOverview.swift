@@ -110,6 +110,7 @@ extension StatusApp {
 			case "settings": n.headModel.clicks.append("settings"); n.headModel.settings()
 			case "theme": n.headModel.clicks.append("theme:" + (command["theme"] as? String ?? "")); n.chooseTheme(command["theme"] as? String ?? "")
 			case "closesettings": n.settingsClosed()
+			case "settingsgone": n.settingsGone()           // the page loads again under Settings: no act of the user
 			default: driveSay(["id": id, "error": "unknown action"]); return true
 			}
 			driveSay(["id": id, "ok": true])

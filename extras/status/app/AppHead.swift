@@ -122,6 +122,7 @@ extension NativeTodo {
 		guard settingsOver else { return }
 		settingsOver = false
 		show(tabs.selected)
+		context.userBack()
 		app?.syncGraphCard()
 	}
 

@@ -625,6 +625,8 @@ def case_the_numbers_of_the_answers_are_the_pages_and_the_keys_pick_by_them(d, f
     try:
         A.native_ready(d)
         feed(d, one_place(fq, vc, q))
+        d.ask("todoact", do="tab", tab="questions")      # the pane is shown: a hidden one takes no key (0.92.1)
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
         st = open_scope(d)
         shown = [r for r in st["rows"] if r["visible"] and r["kind"] == "answer"]
         assert [r["n"] for r in shown] == list(range(1, len(shown) + 1)), "the numbers skip: %s" % [(r["id"], r["n"]) for r in st["rows"]]
@@ -756,6 +758,220 @@ def case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard(d, fx, ba
         clean(d)
 
 
+def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
+    """N7 and N6, with real key events. Settings open over a queue that holds answers: the pane is hidden, and a digit takes no answer (neither a real one nor the
+    queue's own key). On a wiki question, with the keyboard in the day picker of Later, "15" and Return are the picker's: no answer is taken, no request leaves."""
+    fq, seeds, vc = modules()
+    q = fq.question(seeds.plain_item("note-long"), "Zones/Work", seeds.PLAN_MOVES)
+    wiki = fq.wiki_question(seeds.wiki_q())
+    fq.settle({"Zones/Work": [q, wiki]})
+    try:
+        A.native_ready(d)
+        # (a) Settings over an open queue
+        feed(d, one_place(fq, vc, q))
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+        open_scope(d)
+        d.ask("contextact", do="focus", text="pane")
+        d.ask("headact", do="settings")
+        d.wait(lambda: not state(d)["paneShown"], 15, "Settings to hide the pane")
+        assert state(d)["current"] == "Zones/Work", "Settings closed the queue: %s" % state(d)["current"]
+        d.ask("bridge", clear=True)
+        d.ask("contextact", do="keys", text="1")
+        time.sleep(1.2)
+        got = d.ask("contextact", do="key", text="1")
+        time.sleep(0.3)
+        st = state(d)
+        assert "error" in got and not acts(d), "a digit took an answer of a queue that is hidden: %s, sent %s" % (got, acts(d, clear=False))
+        assert st["tally"]["done"] == 0 and st["handedOver"] == [] and st["taken"] == {}, "a hidden queue took an answer: %s" % {k: st[k] for k in ("tally", "taken", "handedOver")}
+        # the page loads again under Settings: no act of the user, so the queue does not take the keyboard, and a digit is not its
+        d.ask("headact", do="settingsgone")
+        d.wait(lambda: state(d)["paneShown"], 15, "the pane to come back when the page loads again")
+        d.ask("bridge", clear=True)
+        d.ask("contextact", do="keys", text="1")
+        time.sleep(1.2)
+        st = state(d)
+        assert not acts(d) and st["tally"]["done"] == 0 and st["taken"] == {}, "a page that loaded again under Settings gave the queue the keyboard: sent %s" % acts(d, clear=False)
+        # (b) the day picker of Later, on a wiki question
+        d.ask("contextact", do="reset")
+        feed(d, one_place(fq, vc, wiki))
+        open_scope(d)
+        d.ask("contextact", do="field", text="Greta Hale")         # the words are in: the answer numbered 1 is on offer, so a key that reached it would press it
+        d.ask("bridge", clear=True)
+        got = d.ask("contextact", do="focus", text="picker")
+        assert got.get("picker"), "the day picker did not take the keyboard: %s" % got
+        on_offer = [r for r in state(d)["rows"] if r["visible"] and r["enabled"] and r["kind"] == "answer" and r["id"] != "later"]
+        assert on_offer, "no answer is on offer to a number: %s" % [(r["id"], r["kind"], r["n"], r["enabled"]) for r in state(d)["rows"]]
+        n = on_offer[0]["n"]
+        d.ask("contextact", do="keys", text="15\r%d" % n)         # a day, Return, and the number of an answer: the picker's, every one
+        time.sleep(1.5)
+        st = state(d)
+        assert not acts(d), "15 and Return typed in the day picker sent a request: %s" % acts(d, clear=False)
+        assert st["tally"]["done"] == 0 and st["handedOver"] == [] and st["question"] is not None, "15 and Return typed in the day picker answered the question: %s" % st["tally"]
+        got = d.ask("contextact", do="key", text=str(n))
+        assert "error" in got and not acts(d), "the queue's own key pressed an answer while the day picker had the keyboard: %s, sent %s" % (got, acts(d, clear=False))
+    finally:
+        d.ask("headact", do="closesettings")
+        clean(d)
+
+
+def case_with_no_assistant_the_words_stay_on_the_pane_with_a_button_and_the_clipboard_is_left_alone(d, fx, base):
+    """Closing a queue that took an answer, with no assistant switched on: the words of the request stay on the pane with a button, nothing is copied, and the
+    clipboard is replaced only when the button is pressed. With an assistant, the request goes to it, as before."""
+    fq, seeds, vc = modules()
+    q = fq.wiki_question(seeds.wiki_q())
+    fq.settle({"Zones/Work": [q]})
+    words = "work in the answers in Work"
+    try:
+        A.native_ready(d)
+        feed(d, one_place(fq, vc, q))
+        d.ask("contextfeed", noAssistant=True)
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+        open_scope(d)
+        d.ask("contextact", do="field", text="Greta Hale")
+        press(d, "decide")
+        sent = acts(d)
+        reply(d, sent[0], ok=True, say="Decided.")
+        count = state(d)["changeCount"]
+        d.ask("contextact", do="close")
+        st = state(d)
+        assert st.get("held") == [words], "the words of the request are not on the pane: held %s, handed over %s" % (st.get("held"), st["handedOver"])
+        assert st["handedOver"] == [] and st["current"] is None, "the request went somewhere with no assistant switched on: %s" % st["handedOver"]
+        assert st["paneShown"], "the pane is not drawn, so the words are not shown"
+        time.sleep(0.5)
+        assert state(d)["changeCount"] == count and st["copied"] == [], "closing the queue wrote the clipboard: %s" % st["copied"]
+        d.ask("contextact", do="copyheld", text=words)
+        st = state(d)
+        assert st["copied"] == [words], "the button did not copy the words: %s" % st["copied"]
+        assert st["held"] == [], "the words stay after the button was pressed"
+        assert st["changeCount"] == count, "--drive wrote this Mac's clipboard"
+    finally:
+        d.ask("contextfeed", noAssistant=False)
+        clean(d)
+
+
+def case_one_unreadable_document_keeps_an_open_queue_and_a_second_in_a_row_closes_it(d, fx, base):
+    """A queue that is open keeps its tally and its place through one document the app cannot read; the second one in a row closes it, and works in the answers it
+    took, as a stopped helper does."""
+    fq, seeds, vc = modules()
+    q = fq.wiki_question(seeds.wiki_q())
+    other = fq.wiki_question(seeds.wiki_q(file="questions/261105 - Second owner.md", title="Who owns the second renewal?"))
+    fq.settle({"Zones/Work": [q, other]})
+    bad = {"api": 1, "today": TODAY, "readable": False, "scopes": [], "left": []}
+    good = one_place(fq, vc, q)
+    try:
+        A.native_ready(d)
+        feed(d, one_place_of(fq, vc, [q, other]))
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+        open_scope(d)
+        d.ask("contextact", do="field", text="Greta Hale")
+        press(d, "decide")
+        sent = acts(d)
+        reply(d, sent[0], ok=True, say="Decided.")
+        before = state(d)
+        assert before["tally"]["done"] == 1 and before["taken"] == {"Zones/Work": 1}, before["tally"]
+        d.ask("contextfeed", doc=bad)
+        st = state(d)
+        assert st["current"] == "Zones/Work" and st["paneShown"], "one unreadable document closed the queue: %s" % st["current"]
+        assert st["tally"] == before["tally"] and st["question"] == before["question"] and st["total"] == before["total"], "the tally or the place went: %s" % st["tally"]
+        assert st["handedOver"] == [], "one unreadable document handed the answers over: %s" % st["handedOver"]
+        d.ask("contextfeed", doc=one_place_of(fq, vc, [q, other]))
+        d.ask("contextfeed", doc=bad)
+        assert state(d)["current"] == "Zones/Work", "an unreadable document after a readable one closed the queue"
+        d.ask("contextfeed", doc=bad)
+        st = state(d)
+        assert st["current"] is None, "a second unreadable document in a row left the queue open"
+        assert st["handedOver"] == ["work in the answers in Work"], "closing on it did not work in the answers: %s" % st["handedOver"]
+    finally:
+        clean(d)
+
+
+def case_one_unreadable_document_that_no_readable_one_follows_closes_the_queue_after_the_wait(d, fx, base):
+    """The passed-over document is not kept for ever: with no readable one after it within the wait (shortened here, 30 seconds in the app), the queue gives way as v0.92.0
+    gave way at once, and works in the answers it took."""
+    fq, seeds, vc = modules()
+    q = fq.wiki_question(seeds.wiki_q())
+    other = fq.wiki_question(seeds.wiki_q(file="questions/261105 - Second owner.md", title="Who owns the second renewal?"))
+    fq.settle({"Zones/Work": [q, other]})
+    bad = {"api": 1, "today": TODAY, "readable": False, "scopes": [], "left": []}
+    try:
+        A.native_ready(d)
+        d.ask("contextfeed", unreadableWait=2.0)
+        feed(d, one_place_of(fq, vc, [q, other]))
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+        open_scope(d)
+        d.ask("contextact", do="field", text="Greta Hale")
+        press(d, "decide")
+        reply(d, acts(d)[0], ok=True, say="Decided.")
+        d.ask("contextfeed", doc=bad)
+        assert state(d)["current"] == "Zones/Work", "one unreadable document closed the queue at once"
+        d.wait(lambda: state(d)["current"] is None, 15, "the queue to give way when no readable document follows")
+        st = state(d)
+        assert st["handedOver"] == ["work in the answers in Work"] and not st["readable"], "the queue stayed readable or did not work in the answers: %s" % st["handedOver"]
+        # a readable document inside the wait keeps it open
+        d.ask("contextact", do="reset")
+        feed(d, one_place_of(fq, vc, [q, other]))
+        open_scope(d)
+        d.ask("contextfeed", doc=bad)
+        feed(d, one_place_of(fq, vc, [q, other]))
+        time.sleep(3.0)
+        assert state(d)["current"] == "Zones/Work", "a readable document did not keep the passed-over queue open"
+    finally:
+        d.ask("contextfeed", unreadableWait=30.0)
+        clean(d)
+
+
+def one_place_of(fq, vc, qs, scope="Zones/Work", name="Work", work="Work"):
+    """The helper's document for a queue of several questions of one place."""
+    return vc.normalise(fq.document({scope: qs}, {scope: name}, {scope: work}, TODAY), TODAY)
+
+
+def kept_check(d, stamp, at=None):
+    """The helper's `check` document, as the app takes it: the kept check result stamped by what it holds."""
+    held = d.ask("live")["held"].get("check", 0)
+    ident = d.ask("live")["identity"]
+    d.ask("livefeed", message={"type": "doc", "name": "check", "identity": ident, "generation": max(held, 10 ** 6) + 1 + int(time.time()) % 1000,
+                               "built": "2026-12-05T09:00:00", "body": {"api": 1, "kept": {"workspace": "x", "at": at if at is not None else stamp, "result": {"findings": stamp}}}})
+
+
+def case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes(d, fx, base):
+    """An unlisted wall question's words are the same whatever the finding. A wall that answered "nothing to take out" shows Show me both texts again when a new kept
+    check result names a finding."""
+    fq, seeds, vc = modules()
+    unlisted = fq.question(seeds.item("wall", "", seeds.DECK, seeds.WALL_LINE), "Zones/Work")
+    fq.settle({"Zones/Work": [unlisted]})
+    place_look = {"verb": "walls-look", "place": "Zones/Work"}
+    try:
+        A.native_ready(d)
+        d.wait(lambda: d.ask("live").get("running"), 60, "the helper")
+        kept_check(d, 1)
+        feed(d, one_place(fq, vc, unlisted))
+        open_scope(d)
+        assert acts(d) == [place_look], "no look at the first opening"
+        reply(d, place_look, ok=True, findings=[])
+        time.sleep(0.3)
+        assert "show-both" not in visible_ids(state(d)), "Show me both texts is shown after a look that found nothing: %s" % visible_ids(state(d))
+        kept_check(d, 1, at=99)                # the check ran again with the same result: only its time is new
+        time.sleep(0.5)
+        assert acts(d) == [], "a new time on the same result sent another look: %s" % acts(d, clear=False)
+        kept_check(d, 2)
+        time.sleep(0.5)
+        assert acts(d) == [place_look], "the question does not look again when the kept check result changes"
+        reply(d, place_look, ok=True, findings=[{"key": unlisted["key"], "path": seeds.DECK, "id": "f1", "rule": "wording", "sentence": "Monday's words."}])
+        time.sleep(0.3)
+        st = state(d)
+        assert "show-both" in visible_ids(st) or "take-out" in visible_ids(st), "the second look's finding does not show the answers again: %s" % visible_ids(st)
+        assert "show-both" in [r["id"] for r in st["rows"] if r["visible"]], "Show me both texts is not shown again: %s" % [(r["id"], r["visible"]) for r in st["rows"]]
+    finally:
+        clean(d)
+
+
+case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes.live = True
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -772,4 +988,9 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("the numbers of the answers are the page's and the keys pick by them", case_the_numbers_of_the_answers_are_the_pages_and_the_keys_pick_by_them),
          ("undo is pressed once, a refusal has a sentence and the day starts tomorrow", case_undo_is_pressed_once_a_refusal_has_a_sentence_and_the_day_starts_tomorrow),
          ("the places are listed zones first by name then the wikis", case_the_places_are_listed_zones_first_by_name_then_the_wikis),
-         ("real keys reach the queue only when no field has the keyboard", case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard)]
+         ("real keys reach the queue only when no field has the keyboard", case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard),
+         ("a hidden queue and the day's picker take no keys", case_a_hidden_queue_and_the_days_picker_take_no_keys),
+         ("with no assistant the words stay on the pane with a button and the clipboard is left alone", case_with_no_assistant_the_words_stay_on_the_pane_with_a_button_and_the_clipboard_is_left_alone),
+         ("one unreadable document keeps an open queue and a second in a row closes it", case_one_unreadable_document_keeps_an_open_queue_and_a_second_in_a_row_closes_it),
+         ("one unreadable document that no readable one follows closes the queue after the wait", case_one_unreadable_document_that_no_readable_one_follows_closes_the_queue_after_the_wait),
+         ("a look at a wall file is forgotten when the kept check result changes", case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes)]

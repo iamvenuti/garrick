@@ -942,6 +942,7 @@ final class NativeTodo {
 		awaiting = (name, Date().addingTimeInterval(0.6))
 		tabs.selected = name
 		show(name)
+		context.userBack()
 		let quoted = (try? String(data: JSONSerialization.data(withJSONObject: [name]), encoding: .utf8)) ?? "[\"overview\"]"
 		app?.web.evaluateJavaScript("(function(a){window.StatusTab&&StatusTab(a[0])})(\(quoted))")
 	}

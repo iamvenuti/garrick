@@ -537,54 +537,6 @@ class OnAWorkspace(QueueCase):
         fq.build_document(self.root, status, self.now)
         self.assertGreaterEqual(len(runs), k + 2)
 
-    def kinds_of(self, doc, page):
-        """The kinds each place lists, by the helper's document and by the page's own queue."""
-        return ({s["scope"]: [q["kind"] for q in s["questions"]] for s in doc["scopes"]},
-                {s["scope"]: [q["kind"] for q in s["questions"]] for s in parse(page)})
-
-    def test_with_tidy_on_auto_a_held_tidy_lock_hides_the_tidy_kinds_from_the_helper_and_the_page(self):
-        """L2 (0.92.0 review): while a tidy-up runs (`status-tidy.lock` held), a long note's and a long resume's question are not asked, as an asked page build does not
-        ask them. With the lock free, both list them. A lock nobody has touched for TIDY_STALE seconds is a dead run's, and hides nothing."""
-        import os
-        import time
-        (self.root / "System" / "garrick-settings.json").write_text('{"tidy": "auto"}', encoding="utf-8")
-        self.record(self.standing())
-        lock = self.root.joinpath(*fq.TIDY_LOCK)
-        tidy_kinds = set(fq.TIDY_KINDS)
-
-        def both():
-            html = self.page()
-            self.kept()
-            return self.kinds_of(fq.build_document(self.root, status, self.now), self.view(html))
-
-        doc_free, page_free = both()
-        self.assertTrue(tidy_kinds <= set(doc_free["Zones/Work"]), "the free lock hides a tidy kind from the document: %s" % doc_free)
-        self.assertTrue(tidy_kinds <= set(page_free["Zones/Work"]), "the free lock hides a tidy kind from the page: %s" % page_free)
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text("123.abc", encoding="ascii")
-        self.addCleanup(lambda: lock.exists() and lock.unlink())
-        doc_held, page_held = both()
-        # what a page build the user asked for leaves out is what the lock leaves out: a long note whose plan moves nothing is still asked
-        lock.unlink()
-        from unittest import mock
-        with mock.patch.dict(os.environ, {fq.TIDY_BUILD: "1"}), mock.patch.object(fq, "spawn") as spawn:      # nothing is tidied: only what is asked is read
-            doc_asked, page_asked = both()
-        self.assertEqual([], spawn.mock_calls)
-        lock.write_text("123.abc", encoding="ascii")
-        self.assertIn("resume-long", doc_free["Zones/Work"])
-        self.assertNotIn("resume-long", doc_asked["Zones/Work"], "the asked page build does not hide a long resume: the test proves nothing")
-        self.assertEqual(doc_asked, doc_held, "a held lock hides other than an asked build does, in the document")
-        self.assertEqual(page_asked, page_held, "a held lock hides other than an asked build does, on the page")
-        old = time.time() - fq.TIDY_STALE - 5
-        os.utime(str(lock), (old, old))
-        doc_stale, page_stale = both()
-        self.assertEqual((doc_free, page_free), (doc_stale, page_stale), "a stale lock hides a question")
-        lock.unlink()
-        (self.root / "System" / "garrick-settings.json").write_text('{"tidy": "ask"}', encoding="utf-8")
-        lock.write_text("123.abc", encoding="ascii")
-        doc_ask, page_ask = both()
-        self.assertEqual((doc_free, page_free), (doc_ask, page_ask), "with tidy on ask a held lock hides a question")
-
     def test_building_it_writes_nothing_and_runs_no_tidy_up(self):
         import live_case
         self.both()

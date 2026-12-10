@@ -162,7 +162,10 @@ final class ContextModel: ObservableObject {
 	var handoffWork: ((String) -> Void)?     // the request that closing the queue sends: to the assistant, or, with none switched on, held on the pane
 	var copyHeld: (String) -> Void = { _ in }
 	var held: [String] = []                  // the closing request that no assistant took: shown on the pane with a button, copied only when it is pressed
-	var unreadable = 0                       // the unreadable documents in a row
+	var unreadable = 0                       // the unreadable documents in a row: 1 is one passed over, 2 or more is the queue given up
+	var unreadableWait: TimeInterval = 30    // how long one unreadable document is passed over with no readable one after it (--drive may shorten it)
+	var passTimer: DispatchWorkItem?
+	var copied: [String] = []                // --drive: what the button copied
 
 	init() { resetTally() }
 
@@ -173,7 +176,7 @@ final class ContextModel: ObservableObject {
 		refused = [:]; said = [:]; taken = [:]; pend = nil; last = nil; handed = [:]; chain = [:]
 		field = [:]; free = [:]; day = [:]; hiddenIds = [:]
 		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil
-		sent = []; handedOver = []; held = []; unreadable = 0; keptStamp = nil
+		sent = []; handedOver = []; held = []; unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
 		resetTally()
 		redraw()
 	}
@@ -186,8 +189,15 @@ final class ContextModel: ObservableObject {
 	func apply(_ doc: CtxJSON) {
 		let parsed = ctxParse(doc)
 		// One unreadable document does not end an open queue, with its tally and its place: a second one in a row does.
-		if parsed.readable { unreadable = 0 }
-		else if current != nil && unreadable == 0 { unreadable = 1; return }
+		if parsed.readable { unreadable = 0; passTimer?.cancel(); passTimer = nil }
+		else if current != nil && unreadable == 0 {
+			// passed over: the queue stays as it was for a short while, and gives way as v0.92.0 did if no readable document comes
+			unreadable = 1
+			let w = DispatchWorkItem { [weak self] in self?.giveUp() }
+			passTimer = w
+			DispatchQueue.main.asyncAfter(deadline: .now() + unreadableWait, execute: w)
+			return
+		}
 		else { unreadable += 1 }
 		readable = parsed.readable
 		scopes = parsed.scopes.filter { !$0.questions.isEmpty }.sorted { ctxScopeOrder($0.scope) < ctxScopeOrder($1.scope) }
@@ -356,7 +366,19 @@ final class ContextModel: ObservableObject {
 		textsFor = nil
 	}
 
+	// The unreadable document that was passed over is applied: the queue cannot be read, as v0.92.0 had it at once.
+	func giveUp() {
+		passTimer?.cancel(); passTimer = nil
+		guard unreadable == 1 else { return }
+		unreadable = 2
+		readable = false
+		scopes = []
+		redraw()
+		closed?()
+	}
+
 	func close() {
+		if unreadable == 1 { passTimer?.cancel(); passTimer = nil; unreadable = 2; readable = false; scopes = [] }
 		workIn()
 		current = nil
 		clearTexts()
@@ -774,7 +796,7 @@ final class ContextModel: ObservableObject {
 		        "left": pending(current).map { $0.gk }, "total": order.count, "taken": taken.mapValues { $0.n },
 		        "skipShown": skipShown.sorted(), "last": last.map { ["text": $0.text, "undo": $0.undo != nil, "show": $0.show ?? "", "fail": $0.fail] as CtxJSON } ?? NSNull(),
 		        "texts": q.flatMap { texts[$0.gk] }?.map { ["where": $0.where_, "before": $0.before, "run": $0.run, "after": $0.after] } ?? [],
-		        "free": currentQuestion.map { free[$0.gk] ?? "" } ?? "", "sent": sent, "handedOver": handedOver, "held": held]
+		        "free": currentQuestion.map { free[$0.gk] ?? "" } ?? "", "sent": sent, "handedOver": handedOver, "held": held, "copied": copied]
 	}
 }
 
@@ -1121,10 +1143,13 @@ final class NativeContext {
 		if driving && !driveNoAssistant { model.handedOver.append(phrase); return }
 		if !driveNoAssistant, assistant() != nil { handoff(phrase); return }
 		model.hold(phrase)
+		// The pane is not what the user is looking at: say where the words wait. Nothing is copied.
+		if !onTab || pane.isHidden { app?.toast("Nothing was sent. The words for your assistant wait on the Context tab.", alsoNotify: false) }
 	}
 
 	func copyHeld(_ phrase: String) {
 		guard let app else { return }
+		if driving { model.copied.append(phrase); return }                         // --drive copies nothing; the case reads what the button copied
 		app.copyText(phrase)
 		app.toast("Copied \u{201C}\(phrase)\u{201D}. Paste it to your assistant.", alsoNotify: false)
 	}
@@ -1157,8 +1182,10 @@ final class NativeContext {
 	func refresh() {
 		guard let todo = app?.nativeTodo else { return }
 		// A place that is open keeps the pane drawn while the document no longer lists it: the last answer's "done" stays until the queue is closed.
-		let has = todo.enabled && !forcedOff && ((model.readable && (!model.scopes.isEmpty || model.current != nil)) || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
-		if !has && model.current != nil { model.close() }
+		// The queue is closed on the old condition (a readable document, a place open); held words only keep the pane drawn.
+		let readableQueue = todo.enabled && !forcedOff && model.readable && (!model.scopes.isEmpty || model.current != nil) && todo.tabs.items.contains { $0.t == "questions" }
+		let has = todo.enabled && !forcedOff && (model.readable && (!model.scopes.isEmpty || model.current != nil) || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
+		if !readableQueue && model.current != nil { model.close() }
 		if has != enabled {
 			enabled = has
 			app?.web.evaluateJavaScript("window.GarrickContextNative&&GarrickContextNative(\(has))")
@@ -1172,10 +1199,15 @@ final class NativeContext {
 		onTab = on
 		// The queue cannot be closed from a tab that is not shown: what it took is worked in now, and the next opening starts at the places.
 		if !on && model.current != nil && !model.taken.isEmpty && app?.nativeTodo?.settingsOver != true { model.close() }
-		let wasHidden = pane.isHidden
 		pane.isHidden = !on
 		heightConstraint?.constant = on ? content : 0
-		if on && wasHidden && model.current != nil { model.focusTick += 1; model.redraw() }
+	}
+
+	// The user's own return to the pane (Settings closed, the tab chosen): the queue takes the keyboard back. A page that loads again under Settings is no return.
+	func userBack() {
+		guard !pane.isHidden, model.current != nil else { return }
+		model.focusTick += 1
+		model.redraw()
 	}
 
 	// A press on a link the page draws that names a place (the wall overrides' line): the queue of that place opens in the pane.

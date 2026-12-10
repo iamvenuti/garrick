@@ -1092,8 +1092,7 @@ def forecast_questions(items: List[dict], hidden: set, ws=None, planner=None, ke
         planner = Planner(ws)
     kept = kept or {}
     auto = ws is not None and tidy_mode(ws) == "auto"       # with no workspace, or `tidy` on `ask`, today's questions stand
-    # A build nobody asked for tidies nothing, so it hides no page that is still to be tidied; while a tidy-up runs (its lock is held) the page is about to be, and is hidden.
-    here = auto and (tidy_present() or tidy_locked(ws))
+    here = auto and tidy_present()      # a build nobody asked for tidies nothing, so it hides no page that is still to be tidied
     tried = tidy_tried(ws) if here else {}
     done = tidy_read(ws)["done"] if auto else []
     walled = {str(i["path"]) for i in items if plain_kind(i) in ("wall", "wall-template")}       # a page with a wall finding has no question of its own
@@ -1421,15 +1420,6 @@ var prev=window.GarrickActed;window.GarrickActed=function(q,res){
 if(q&&q.verb==='finding'&&q.answer==='undo-bounded'&&res&&res.ok){[].forEach.call(box.querySelectorAll('.cxa-row'),function(r){if(r.getAttribute('data-path')===q.path&&r.getAttribute('data-commit')===q.commit)r.remove()});
 var n=box.querySelectorAll('.cxa-row').length;box.dataset.n=n;var kn=box.querySelector('.kn');if(kn)kn.textContent='Tidied for you · '+n;if(!n)box.remove()}
 if(prev)return prev(q,res)}})();"""
-
-
-def tidy_locked(ws) -> bool:
-    """Whether a tidy run holds `status-tidy.lock` now. The rule is `tidy_lock`'s: a lock not touched for TIDY_STALE seconds is a dead run's, which the next run takes
-    over, so it does not count here, and no question is hidden for ever by a lock nobody will remove."""
-    try:
-        return time.time() - Path(str(ws)).joinpath(*TIDY_LOCK).stat().st_mtime < TIDY_STALE
-    except OSError:
-        return False
 
 
 def tidy_lock(ws) -> str:
@@ -1852,8 +1842,8 @@ def queues_of(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = None) -
     never does), and a build that has no kept result says none yet, as a build asked to reuse it does. `plans` is the helper's plans
     across builds: a long note that did not change (path, size, modification time) is not planned again with `history.py dry-run`.
 
-    A build the user asked for hides the questions Garrick is about to tidy itself (tidy `auto`). This reads no such signal; it hides them while a tidy-up
-    runs, that is while `status-tidy.lock` is held and fresh, as the page does for any build then."""
+    One difference from the page: a build the user asked for hides the questions Garrick is about to tidy itself (tidy `auto`);
+    this reads no such signal, so while a tidy-up runs the document may still list one, until the file has changed."""
     ws = Path(ws)
     planner = S.queue_mod().Planner      # the module status.py builds the queue with: it loads its own copy of this file
     planner.kept = plans

@@ -12,6 +12,7 @@ extension StatusApp {
 		case "context":
 			var said = nativeTodo?.context.state() ?? ["enabled": false]
 			said["id"] = id
+			said["changeCount"] = NSPasteboard.general.changeCount         // read only: a case sees whether anything wrote the clipboard
 			driveSay(said)
 			return true
 		case "contextfeed":
@@ -21,6 +22,7 @@ extension StatusApp {
 			if command["forced"] as? Bool == true { n.forcedOff = true }
 			if command["forced"] as? Bool == false { n.forcedOff = false }
 			if let none = command["noAssistant"] as? Bool { n.driveNoAssistant = none }
+			if let wait = command["unreadableWait"] as? Double { n.model.unreadableWait = wait }
 			if command["off"] as? Bool == true { let held = n.frozen; n.frozen = false; n.gone(); n.frozen = held }
 			else if let doc = command["doc"] as? [String: Any] { n.feed(doc) }
 			else { n.refresh() }

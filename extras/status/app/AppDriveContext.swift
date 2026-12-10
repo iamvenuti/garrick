@@ -38,6 +38,12 @@ extension StatusApp {
 				let all = fields(n.pane)
 				let want = text == "free" ? "ctx-free" : "ctx-field"
 				if text == "pane" { window.makeFirstResponder(n.pane) }
+				else if text == "picker" {
+					func pickers(_ v: NSView) -> [NSDatePicker] { (v as? NSDatePicker).map { [$0] } ?? [] + v.subviews.flatMap { pickers($0) } }
+					guard let p = pickers(n.pane).first else { driveSay(["id": id, "error": "no day picker"]); return true }
+					window.makeFirstResponder(p)
+					driveSay(["id": id, "ok": true, "picker": window.firstResponder is NSDatePicker, "typing": window.firstResponder is NSTextView]); return true
+				}
 				else if let f = all.first(where: { $0.accessibilityIdentifier() == want }) ?? (text == "free" ? all.last : all.first) { window.makeFirstResponder(f) }
 				else { driveSay(["id": id, "error": "no such field", "n": all.count]); return true }
 				driveSay(["id": id, "ok": true, "typing": window.firstResponder is NSTextView]); return true

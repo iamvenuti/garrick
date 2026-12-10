@@ -1019,10 +1019,11 @@ final class NativeContext {
 		model.send = { [weak self] request in self?.send(request) }
 		model.handoffPhrase = { [weak self] phrase in self?.handoff(phrase) }
 		model.boundedOK = { askOn() }
-		// A hidden pane takes no key (Settings can sit over an open queue); a text field keeps the keys typed in it.
+		// A hidden pane takes no key (Settings can sit over an open queue); a text field and the day picker of Later keep the keys typed in them.
 		model.typing = { [weak self] in
 			guard let self, !self.pane.isHidden else { return true }
-			return self.pane.window?.firstResponder is NSTextView
+			let r = self.pane.window?.firstResponder
+			return r is NSTextView || r is NSDatePicker
 		}
 		model.shown = { [weak self] in !(self?.pane.isHidden ?? true) }
 		model.closed = { [weak self] in self?.refresh() }

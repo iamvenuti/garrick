@@ -759,10 +759,12 @@ def case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard(d, fx, ba
 
 
 def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
-    """N7, with real key events. Settings open over a queue that holds answers: the pane is hidden, and a digit takes no answer (neither a real one nor the queue's own key)."""
+    """N7 and N6, with real key events. Settings open over a queue that holds answers: the pane is hidden, and a digit takes no answer (neither a real one nor the
+    queue's own key). On a wiki question, with the keyboard in the day picker of Later, "15" and Return are the picker's: no answer is taken, no request leaves."""
     fq, seeds, vc = modules()
     q = fq.question(seeds.plain_item("note-long"), "Zones/Work", seeds.PLAN_MOVES)
-    fq.settle({"Zones/Work": [q]})
+    wiki = fq.wiki_question(seeds.wiki_q())
+    fq.settle({"Zones/Work": [q, wiki]})
     try:
         A.native_ready(d)
         # (a) Settings over an open queue
@@ -784,6 +786,20 @@ def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
         assert st["tally"]["done"] == 0 and st["handedOver"] == [] and st["taken"] == {}, "a hidden queue took an answer: %s" % {k: st[k] for k in ("tally", "taken", "handedOver")}
         d.ask("headact", do="closesettings")
         d.wait(lambda: state(d)["paneShown"], 15, "the pane to come back")
+        # (b) the day picker of Later, on a wiki question
+        d.ask("contextact", do="reset")
+        feed(d, one_place(fq, vc, wiki))
+        open_scope(d)
+        d.ask("bridge", clear=True)
+        got = d.ask("contextact", do="focus", text="picker")
+        assert got.get("picker"), "the day picker did not take the keyboard: %s" % got
+        d.ask("contextact", do="keys", text="15\r")
+        time.sleep(1.5)
+        st = state(d)
+        assert not acts(d), "15 and Return typed in the day picker sent a request: %s" % acts(d, clear=False)
+        assert st["tally"]["done"] == 0 and st["handedOver"] == [] and st["question"] is not None, "15 and Return typed in the day picker answered the question: %s" % st["tally"]
+        got = d.ask("contextact", do="key", text="1")
+        assert "error" in got and not acts(d), "the queue's own key pressed an answer while the day picker had the keyboard: %s, sent %s" % (got, acts(d, clear=False))
     finally:
         d.ask("headact", do="closesettings")
         clean(d)

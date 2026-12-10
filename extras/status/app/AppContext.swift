@@ -1174,7 +1174,7 @@ final class NativeContext {
 		let wasHidden = pane.isHidden
 		pane.isHidden = !on
 		heightConstraint?.constant = on ? content : 0
-		if on && wasHidden && model.current != nil { model.focusTick += 1 }
+		if on && wasHidden && model.current != nil { model.focusTick += 1; model.redraw() }
 	}
 
 	// A press on a link the page draws that names a place (the wall overrides' line): the queue of that place opens in the pane.

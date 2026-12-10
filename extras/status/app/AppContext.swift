@@ -158,6 +158,7 @@ final class ContextModel: ObservableObject {
 	var height: ((CGFloat) -> Void)?          // tells the window how tall the pane's content is
 	var sent: [CtxJSON] = []                 // --drive: what was sent, as the cases read it
 	var handedOver: [String] = []            // --drive: what was handed to the assistant
+	var keptStamp: String?                   // the kept check result as the last `check` document stamped it
 	var handoffWork: ((String) -> Void)?     // the request that closing the queue sends: to the assistant, or, with none switched on, held on the pane
 	var copyHeld: (String) -> Void = { _ in }
 	var held: [String] = []                  // the closing request that no assistant took: shown on the pane with a button, copied only when it is pressed
@@ -172,7 +173,7 @@ final class ContextModel: ObservableObject {
 		refused = [:]; said = [:]; taken = [:]; pend = nil; last = nil; handed = [:]; chain = [:]
 		field = [:]; free = [:]; day = [:]; hiddenIds = [:]
 		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil
-		sent = []; handedOver = []; held = []; unreadable = 0
+		sent = []; handedOver = []; held = []; unreadable = 0; keptStamp = nil
 		resetTally()
 		redraw()
 	}
@@ -227,6 +228,16 @@ final class ContextModel: ObservableObject {
 		looked.remove(gk); checked.remove(gk); lookId[gk] = nil; wallFile[gk] = nil; named[gk] = nil
 		texts[gk] = nil; seen[gk] = nil; hiddenIds[gk] = nil
 		if textsFor == gk { textsFor = nil }
+	}
+
+	// The kept check result changed (its stamp, from the `check` document): every look at a wall file is of the old result, and is forgotten.
+	func keptCheck(_ stamp: String) {
+		let before = keptStamp
+		keptStamp = stamp
+		guard let before, before != stamp else { return }
+		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(Set(hiddenIds.keys)) { forgetLook(gk) }
+		redraw()
+		advance()
 	}
 
 	// A look that has not been answered when the queue closes, the helper stops or another place opens is never answered to a question that is up: it is asked again.
@@ -597,6 +608,7 @@ final class ContextModel: ObservableObject {
 		lookId[q.gk] = f["id"] as? String ?? ""
 		named[q.gk] = (f["sentence"] as? String ?? "", f["why"] as? String ?? "", f["details"] as? String ?? "")
 		looked.insert(q.gk)
+		hiddenIds[q.gk]?.remove("show-both")             // a second look that names a finding shows both texts again
 		out(q, "")
 	}
 

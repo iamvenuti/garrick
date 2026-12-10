@@ -70,6 +70,7 @@ extension StatusApp {
 				if names.count == 2 { nativeTodo?.choose(names[0]); nativeTodo?.pageTab(names[1]) }
 			case "key": if !m.key(text) { driveSay(["id": id, "error": "no key"]); return true }
 			case "reset": m.reset()
+			case "kept": m.keptCheck(text)                  // the kept check result's stamp, as the `check` document says it
 			case "copyheld": m.copyHeldPhrase(text)         // the button on the held words
 			case "dismissheld": m.dismissHeld(text)
 			case "goon": if let s = m.nextScope() { m.goOn(s.scope) } else { driveSay(["id": id, "error": "no next place"]); return true }

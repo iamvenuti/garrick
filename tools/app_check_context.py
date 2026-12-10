@@ -894,6 +894,44 @@ def one_place_of(fq, vc, qs, scope="Zones/Work", name="Work", work="Work"):
     return vc.normalise(fq.document({scope: qs}, {scope: name}, {scope: work}, TODAY), TODAY)
 
 
+def kept_check(d, stamp):
+    """The helper's `check` document, as the app takes it: the kept check result stamped by what it holds."""
+    held = d.ask("live")["held"].get("check", 0)
+    ident = d.ask("live")["identity"]
+    d.ask("livefeed", message={"type": "doc", "name": "check", "identity": ident, "generation": max(held, 10 ** 6) + 1 + int(time.time()) % 1000,
+                               "built": "2026-12-05T09:00:00", "body": {"api": 1, "kept": {"workspace": "x", "at": stamp, "result": {"findings": stamp}}}})
+
+
+def case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes(d, fx, base):
+    """An unlisted wall question's words are the same whatever the finding. A wall that answered "nothing to take out" shows Show me both texts again when a new kept
+    check result names a finding."""
+    fq, seeds, vc = modules()
+    unlisted = fq.question(seeds.item("wall", "", seeds.DECK, seeds.WALL_LINE), "Zones/Work")
+    fq.settle({"Zones/Work": [unlisted]})
+    place_look = {"verb": "walls-look", "place": "Zones/Work"}
+    try:
+        A.native_ready(d)
+        d.wait(lambda: d.ask("live").get("running"), 60, "the helper")
+        kept_check(d, 1)
+        feed(d, one_place(fq, vc, unlisted))
+        open_scope(d)
+        assert acts(d) == [place_look], "no look at the first opening"
+        reply(d, place_look, ok=True, findings=[])
+        time.sleep(0.3)
+        assert "show-both" not in visible_ids(state(d)), "Show me both texts is shown after a look that found nothing: %s" % visible_ids(state(d))
+        kept_check(d, 2)
+        time.sleep(0.5)
+        assert acts(d) == [place_look], "the question does not look again when the kept check result changes"
+        reply(d, place_look, ok=True, findings=[{"key": unlisted["key"], "path": seeds.DECK, "id": "f1", "rule": "wording", "sentence": "Monday's words."}])
+        time.sleep(0.3)
+        st = state(d)
+        assert "show-both" in visible_ids(st) or "take-out" in visible_ids(st), "the second look's finding does not show the answers again: %s" % visible_ids(st)
+        assert "show-both" in [r["id"] for r in st["rows"] if r["visible"]], "Show me both texts is not shown again: %s" % [(r["id"], r["visible"]) for r in st["rows"]]
+    finally:
+        clean(d)
+
+
+case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes.live = True
 
 
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
@@ -915,4 +953,5 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("real keys reach the queue only when no field has the keyboard", case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard),
          ("a hidden queue and the day's picker take no keys", case_a_hidden_queue_and_the_days_picker_take_no_keys),
          ("with no assistant the words stay on the pane with a button and the clipboard is left alone", case_with_no_assistant_the_words_stay_on_the_pane_with_a_button_and_the_clipboard_is_left_alone),
-         ("one unreadable document keeps an open queue and a second in a row closes it", case_one_unreadable_document_keeps_an_open_queue_and_a_second_in_a_row_closes_it)]
+         ("one unreadable document keeps an open queue and a second in a row closes it", case_one_unreadable_document_keeps_an_open_queue_and_a_second_in_a_row_closes_it),
+         ("a look at a wall file is forgotten when the kept check result changes", case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes)]

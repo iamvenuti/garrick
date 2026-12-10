@@ -1143,13 +1143,15 @@ final class NativeContext {
 		if driving && !driveNoAssistant { model.handedOver.append(phrase); return }
 		if !driveNoAssistant, assistant() != nil { handoff(phrase); return }
 		model.hold(phrase)
+		// The pane is not what the user is looking at: say where the words wait. Nothing is copied.
+		if !onTab || pane.isHidden { app?.toast("Nothing was sent. The words for your assistant wait on the Context tab.", alsoNotify: false) }
 	}
 
 	func copyHeld(_ phrase: String) {
 		guard let app else { return }
+		if driving { model.copied.append(phrase); return }                         // --drive copies nothing; the case reads what the button copied
 		app.copyText(phrase)
 		app.toast("Copied \u{201C}\(phrase)\u{201D}. Paste it to your assistant.", alsoNotify: false)
-		if driving { model.copied.append(phrase); return }                         // --drive copies nothing; the case reads what the button copied
 	}
 
 	func measured(_ h: CGFloat) {

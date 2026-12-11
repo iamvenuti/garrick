@@ -297,22 +297,59 @@ def steps(ws: Path, cfg: Dict[str, Any], host: str) -> List[Dict[str, Any]]:
             "done": ready, "note": prog["say"] if prog["state"] in ("running", "failed") else
             ("The service software has a newer version to install." if runtime_python() is not None and not ready else "")},
            {"key": "address", "text": "Your address is set", "done": bool(cfg["address"]["url"])},
-           _service_step(cfg),
+           _service_step(cfg, ws),
            {"key": "assistant", "text": "An assistant is connected", "done": bool(grants(ws))}]
     return out
 
 
 NOT_RUNNING = "The service is not running. Turn remote access off and on again."
+BEFORE_UPDATE = "The service runs the software from before the update. Choose Pause, then Resume."
 
 
-def _service_step(cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _service_step(cfg: Optional[Dict[str, Any]] = None, ws: Optional[Path] = None) -> Dict[str, Any]:
     """"The service starts when you log in": done when the service is running (launchd holds the job and says `state = running`), not when the
     file is there or the job is loaded (#822). While remote access is on, a start-up file whose service is not running says so; a paused one
     is not expected to run, and says nothing."""
     step = {"key": "service", "text": "The service starts when you log in", "done": _agent_running()}
     if not step["done"] and (cfg or settings())["status"] == "on" and _agent_written():
         step["note"] = NOT_RUNNING
+    elif step["done"] and ws is not None and _older_than_files(ws):
+        step["note"] = BEFORE_UPDATE
     return step
+
+
+def _last_start() -> Optional[float]:
+    """When the service last wrote its `service started` line, from the tail of its own log; None where that cannot be told."""
+    try:
+        path = home() / LOG_FILE
+        with open(str(path), "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - 65536))
+            lines = handle.read().decode("utf-8", "replace").splitlines()
+        for text in reversed(lines):
+            try:
+                row = json.loads(text)
+                if row.get("tool") == "service" and row.get("outcome") == "started":
+                    return dt.datetime.fromisoformat(str(row["t"])).timestamp()
+            except (ValueError, TypeError, KeyError, AttributeError):
+                continue
+    except OSError:
+        pass
+    return None
+
+
+def _older_than_files(ws: Path) -> bool:
+    """Whether a program file of the extra in this workspace is newer than the service's last start: an update copied it and left the running
+    service on the old code. False wherever either time is not known."""
+    try:
+        started = _last_start()
+        if started is None:
+            return False
+        folder = (Path(ws) / "System" / "remote").resolve()
+        newest = max((p.stat().st_mtime for p in folder.rglob("*.py") if "tests" not in p.relative_to(folder).parts), default=0.0)
+        return newest > started + 1
+    except Exception:
+        return False
 
 
 def _agent_running() -> bool:

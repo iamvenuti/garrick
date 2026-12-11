@@ -1,0 +1,25 @@
+{
+  "owner": {
+    "name": "Jo Okafor",
+    "description": "Independent logistics advisor: client reviews in one practice, board advice in another, and a venture of their own."
+  },
+  "zones": [
+    {"name": "Work", "holds": "Client engagements"},
+    {"name": "Advisory", "holds": "Board advice, under its own confidences"},
+    {"name": "Ventures", "holds": "Jo's own ventures, published openly", "new-parties": "open"}
+  ],
+  "parties": [
+    {"name": "Acme Corp", "what": "Client. Freight-lane pilot and warehousing review", "zone": "Work", "tag": "acme", "domains": ["acmecorp.example"]},
+    {"name": "Northwind Ltd", "what": "Board advice to its chair", "zone": "Advisory", "tag": "northwind", "domains": ["northwind.example"]},
+    {"name": "Kiln", "what": "Jo's own venture: a route-planning app", "zone": "Ventures", "tag": "kiln", "walled": false}
+  ],
+  "people": [
+    {"name": "Dana Whitlock", "party": "acme", "role": "Head of procurement; sponsor of the pilot"},
+    {"name": "Priya Nandakumar", "party": "acme", "role": "Logistics lead"},
+    {"name": "Hal Brennan", "party": "northwind", "role": "Chair"}
+  ],
+  "aliases": [
+    {"heard": "dana whitlaw", "means": "Dana Whitlock"}
+  ],
+  "allow-commands": true
+}

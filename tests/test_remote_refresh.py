@@ -143,7 +143,8 @@ function El(tag){var e={tagName:tag,children:[],dataset:{},className:'',hidden:f
  set:function(v){this.text=String(v);this.children=[]}});return e}
 var els={};['remote-settings','remote-said','remote-pill','remote-steps','remote-address'].forEach(function(id){els[id]=El('x');els[id].id=id});
 els['remote-address'].appendChild(El('b'));
-var posted=[];
+var posted=[];var io=null;
+global.IntersectionObserver=function(cb){io=cb;this.observe=function(){}};
 global.window={webkit:{messageHandlers:{garrick:{postMessage:function(m){posted.push(m)}}}}};
 global.document={getElementById:function(id){return els[id]||els['remote-settings'].children.filter(function(c){return c.id===id})[0]||null},createElement:function(t){return El(t)},createTextNode:function(t){var n=El('#text');n.text=t;return n}};
 var sec=els['remote-settings'];sec.dataset.state=STATE;
@@ -214,6 +215,31 @@ class PageScript(unittest.TestCase):
         self.assertEqual(stays["posted"], 0)
         opened = run_page("on", "window.GarrickActed({verb:'machine-role',role:'roaming'},{ok:true,say:'x',remote_view:%s});out.push(snap())" % still)[0]
         self.assertEqual(opened["posted"], 1)                                        # drawn as on, now roaming and still on: the panel is rebuilt
+
+    LIST = ("{installed:true,status:'on',refusal:'',steps:[],address:{},pairing:{request:'bb22'},"
+            "requests:[{id:'aa11',name:'Maple phone',started:'less than a minute ago'},{id:'bb22',name:'Cedar tablet',started:'2 minutes ago'}]}")
+    BOX = "els['remote-requests']=El('div');els['remote-requests'].id='remote-requests';"
+
+    def test_the_waiting_list_is_drawn_again_from_the_view_in_the_reply(self):
+        got = run_page("on", self.BOX + "window.GarrickActed({verb:'remote',action:'pair'},{ok:true,say:'x',code:'123456',seconds:300,remote_view:%s});"
+                       "out.push(els['remote-requests'].textContent);"
+                       "window.GarrickActed({verb:'remote',action:'pair'},{ok:true,say:'x',remote_view:{installed:true,status:'on',refusal:'',steps:[],address:{},requests:[]}});"
+                       "out.push(els['remote-requests'].textContent)" % self.LIST)
+        self.assertIn("Sign-in aa11. Started less than a minute ago.", got[0])
+        self.assertIn("Cedar tablet", got[0])
+        self.assertIn("Pick the sign-in you started", got[0])
+        self.assertEqual(got[1], "No sign-in was waiting when this page was last refreshed. Start one in your assistant, then choose Show a code.")
+
+    def test_opening_the_section_asks_for_the_waiting_list_and_the_reply_draws_it(self):
+        got = run_page("on", self.BOX + "io([{isIntersecting:false}]);out.push(posted.length);io([{isIntersecting:true}]);out.push(JSON.stringify(posted));"
+                       "window.GarrickActed({verb:'remote',action:'waiting'},{ok:true,say:'up to date',remote_view:%s});out.push(els['remote-requests'].textContent);"
+                       "out.push(els['remote-said'].textContent)" % self.LIST)
+        self.assertEqual(got[0], 0)
+        self.assertEqual(json.loads(got[1]), [{"act": {"verb": "remote", "action": "waiting"}}])
+        self.assertIn("Maple phone", got[2])
+        self.assertEqual(got[3], "")                                                      # a read says nothing in the panel's own line
+        off = run_page("off", "io([{isIntersecting:true}]);out.push(posted.length)")
+        self.assertEqual(off[0], 0)                                                      # no list is shown while off: nothing to ask for
 
     def test_a_reply_with_no_view_leaves_the_panel_as_the_script_set_it(self):
         got = run_page("off", "window.GarrickActed({verb:'remote',action:'enable'},{ok:true,say:'x'});out.push(snap())")[0]

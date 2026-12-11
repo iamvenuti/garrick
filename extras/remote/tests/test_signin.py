@@ -45,6 +45,10 @@ class Case(ServiceCase):
     def grant_id(self):
         return self.store.listing()[0]["id"]
 
+    def queue(self, n, tag="q"):
+        """n waiting requests from n different clients (one client's newer request replaces its older one, #827), as sign-in links."""
+        return ["%s/consent?p=%s" % (self.served.url, self.store.put_pending({"client": "%s%d" % (tag, i), "name": "Phone %d" % i})) for i in range(n)]
+
 
 class Credentials(Case):
     def test_a_call_with_no_token_is_refused_on_every_revision(self):
@@ -375,6 +379,39 @@ class Consent(Case):
         self.assertEqual(r.status_code, 403)
         self.assertIsNotNone(self.store.get_pending(pid))
 
+    def test_a_new_sign_in_from_a_client_replaces_its_older_waiting_ones_and_no_one_elses(self):
+        """#827: one live request per client."""
+        self.raw.register()
+        first = self.raw.authorize()
+        other = Raw(self.served, self)
+        other.register(client_name="Other phone")
+        theirs = other.authorize()
+        second = self.raw.authorize()
+        pid = lambda r: parse_qs(urlsplit(r.headers["location"]).query)["p"][0]
+        self.assertIsNone(self.store.get_pending(pid(first)))
+        self.assertIsNotNone(self.store.get_pending(pid(second)))
+        self.assertIsNotNone(self.store.get_pending(pid(theirs)))
+        self.assertEqual(sorted(r["name"] for r in self.store.waiting_requests()), ["Other phone", "Test phone"])
+
+    def test_a_request_a_live_code_was_made_for_is_not_replaced_by_a_new_one(self):
+        self.raw.register()
+        first = self.raw.authorize()
+        pid = parse_qs(urlsplit(first.headers["location"]).query)["p"][0]
+        code = self.act.run(self.ws, {"action": "pair", "request": request_of(pid)})["code"]
+        self.raw.authorize()                                                            # a second request arrives while the owner is typing
+        self.assertIsNotNone(self.store.get_pending(pid))
+        self.assertEqual(self.raw.consent(first, code=code).status_code, 302)
+
+    def test_a_wrong_code_keeps_its_request_for_its_five_tries(self):
+        self.raw.register()
+        a = self.raw.authorize()
+        pid = parse_qs(urlsplit(a.headers["location"]).query)["p"][0]
+        self.act.run(self.ws, {"action": "pair", "request": request_of(pid)})
+        for _ in range(4):
+            self.assertEqual(self.raw.consent(a, code="000000").status_code, 400)
+            self.assertIsNotNone(self.store.get_pending(pid))
+        self.assertEqual(len(self.store.waiting_requests()), 1)
+
 
 class Flood(Case):
     def test_a_flood_of_registrations_is_slowed_then_refused_and_the_service_stays_up(self):
@@ -444,16 +481,13 @@ class Hardening(Case):
         self.assertNotIn("logo_uri", kept)
 
     def test_the_waiting_sign_in_requests_are_capped_and_the_oldest_goes_first(self):
-        self.raw.register()
-        seen = []
-        for _ in range(55):
-            seen.append(self.raw.authorize())
-        self.assertTrue(all("/consent?p=" in r.headers["location"] for r in seen))              # every new one is kept
+        seen = self.queue(55)
+        self.assertTrue(all("/consent?p=" in r for r in seen))                                  # every new one is kept
         self.assertEqual(len(self.store.peek()["pending"]), self.store.MAX_PENDING)
-        self.assertEqual(self.raw.http.get(seen[0].headers["location"]).status_code, 400)       # the oldest ran out
-        self.assertEqual(self.raw.http.get(seen[4].headers["location"]).status_code, 400)
-        self.assertEqual(self.raw.http.get(seen[5].headers["location"]).status_code, 200)
-        self.assertEqual(self.raw.http.get(seen[-1].headers["location"]).status_code, 200)
+        self.assertEqual(self.raw.http.get(seen[0]).status_code, 400)                           # the oldest ran out
+        self.assertEqual(self.raw.http.get(seen[4]).status_code, 400)
+        self.assertEqual(self.raw.http.get(seen[5]).status_code, 200)
+        self.assertEqual(self.raw.http.get(seen[-1]).status_code, 200)
 
     def test_rows_saved_without_an_id_are_not_held_and_the_oldest_goes(self):
         self.raw.register()
@@ -462,8 +496,7 @@ class Hardening(Case):
         with self.store.txn() as db:
             del db["pending"][pid]["rid"]                                              # a row an older Garrick saved
             db["pairing"] = {self.store.sha("123456"): {"expires": time.time() + 300}}  # and a live code that names no request
-        for _ in range(self.store.MAX_PENDING):
-            self.raw.authorize()
+        self.queue(self.store.MAX_PENDING)
         self.assertEqual(self.raw.http.get(first.headers["location"]).status_code, 400)
         self.assertEqual(len(self.store.peek()["pending"]), self.store.MAX_PENDING)
 
@@ -473,13 +506,13 @@ class Hardening(Case):
         rid = next(iter(self.store.peek()["pending"].values()))["rid"]
         with self.store.txn() as db:
             db["pairing"] = {self.store.sha("123456"): {"expires": time.time() + 300, "request": rid}}
-        newer = [self.raw.authorize() for _ in range(52)]
-        self.assertTrue(all("/consent?p=" in r.headers["location"] for r in newer))
+        newer = self.queue(52)
+        self.assertTrue(all("/consent?p=" in r for r in newer))
         self.assertEqual(self.raw.http.get(mine.headers["location"]).status_code, 200)
         self.assertEqual(len(self.store.peek()["pending"]), self.store.MAX_PENDING)
         with self.store.txn() as db:                                                           # code gone: it is the oldest, so it goes
             db["pairing"] = {}
-        self.raw.authorize()
+        self.queue(1, "late")
         self.assertEqual(self.raw.http.get(mine.headers["location"]).status_code, 400)
 
     def test_a_long_state_or_challenge_is_refused(self):
@@ -603,13 +636,11 @@ class CodeForOneRequest(Case):
         code = self.act.run(self.ws, {"action": "pair", "request": self.rid(owner)})["code"]
         limits = mod("limits")
         floods = []
-        for i in range(limits.CONSENT_FLOOD_CEILING // limits.CONSENT_TRIES_PER_REQUEST + 1):
-            self.raw.register(client_name="Flood %d" % i)
-            floods.append(self.raw.authorize())
+        floods = self.queue(limits.CONSENT_FLOOD_CEILING // limits.CONSENT_TRIES_PER_REQUEST + 1, "flood")
         wrong = "000000" if code != "000000" else "111111"
-        for response in floods:
+        for link in floods:
             for _ in range(limits.CONSENT_TRIES_PER_REQUEST):
-                self.store.check_pairing_code(wrong, request=self.rid(response))
+                self.store.check_pairing_code(wrong, request=self.rid_of(parse_qs(urlsplit(link).query)["p"][0]))
         self.assertGreater(self.store.consent_locked(), 0)                          # the ceiling is reached
         self.raw.register(client_name="Late stranger")
         late = self.raw.authorize()

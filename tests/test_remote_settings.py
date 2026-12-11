@@ -151,6 +151,31 @@ class States(Case):
         self.state.set_status("on")
         self.assertTrue(self.go({"verb": "machine-role", "role": "solo", "name": "mini"})["ok"])
 
+    def test_the_waiting_read_and_show_a_code_answer_with_the_list_as_it_is_now(self):
+        """#827: opening the section and Show a code both get the waiting list in the reply."""
+        self.install()
+        self.turn_on()
+        self.store.put_pending({"client": "c1", "name": "Maple phone"})
+        first = self.go({"verb": "remote", "action": "waiting"})
+        self.assertTrue(first["ok"], first)
+        self.assertEqual(["Maple phone"], [r["name"] for r in first["remote_view"]["requests"]])
+        self.store.put_pending({"client": "c1", "name": "Maple phone"})                  # a new sign-in from the same client replaces the old
+        self.store.put_pending({"client": "c2", "name": "Cedar tablet"})
+        again = self.go({"verb": "remote", "action": "waiting"})
+        self.assertEqual(["Maple phone", "Cedar tablet"], [r["name"] for r in again["remote_view"]["requests"]])
+        shown = self.go({"verb": "remote", "action": "pair", "request": again["remote_view"]["requests"][1]["id"]})
+        self.assertTrue(shown["ok"], shown)
+        self.assertEqual(2, len(shown["remote_view"]["requests"]))
+        self.assertEqual(again["remote_view"]["requests"][1]["id"], shown["remote_view"]["pairing"]["request"])
+
+    def test_the_waiting_read_changes_nothing_and_needs_the_extra(self):
+        self.assertFalse(self.go({"verb": "remote", "action": "waiting"})["ok"])            # not installed
+        self.install()
+        self.turn_on()
+        before = (self.state.settings(), self.store.peek())
+        self.assertTrue(self.go({"verb": "remote", "action": "waiting"})["ok"])
+        self.assertEqual(before, (self.state.settings(), self.store.peek()))
+
     def test_without_the_extra_the_role_dialog_is_not_held_back(self):
         out = self.go({"verb": "machine-role", "role": "roaming", "name": "laptop", "server": "mini"})
         self.assertTrue(out["ok"], out)

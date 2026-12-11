@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from remote_fixture import mod  # noqa: E402
-from service_fixture import Raw, ServiceCase  # noqa: E402
+from service_fixture import Raw, ServiceCase, request_of  # noqa: E402
 
 
 class Stub:
@@ -310,7 +310,7 @@ class Consent(Case):
         self.assertEqual(page.headers["x-frame-options"], "DENY")
         self.assertIn("frame-ancestors 'none'", page.headers["content-security-policy"])
         self.assertEqual(page.headers["cache-control"], "no-store")
-        self.assertEqual(page.headers["referrer-policy"], "no-referrer")
+        self.assertEqual(page.headers["referrer-policy"], "same-origin")      # a browser then posts the page's own origin, not "null" (#825)
 
     def test_an_unknown_or_expired_sign_in_link_says_start_again(self):
         self.assertEqual(self.raw.http.get("/consent?p=nonsense").status_code, 400)
@@ -323,6 +323,57 @@ class Consent(Case):
         code = self.act.run(self.ws, {"action": "pair"})["code"]
         r = self.raw.http.post("/consent", data={"p": pid, "code": code, "read": "1"}, headers={"Origin": "https://evil.example.test"})
         self.assertEqual(r.status_code, 403)
+
+    def _post_with(self, origin):
+        self.raw.register()
+        a = self.raw.authorize()
+        pid = parse_qs(urlsplit(a.headers["location"]).query)["p"][0]
+        code = self.act.run(self.ws, {"action": "pair", "request": request_of(pid)})["code"]
+        headers = {} if origin is None else {"Origin": origin}
+        r = self.raw.http.post("/consent", data={"p": pid, "code": code, "read": "1"}, headers=headers)
+        return r, code
+
+    def _log(self):
+        path = self.state.home() / self.state.LOG_FILE
+        return path.read_text() if path.exists() else ""
+
+    def test_a_browsers_post_under_the_pages_own_policy_passes_and_null_or_foreign_is_refused(self):
+        """#825: the page says `same-origin`, so a browser sends the issuer's origin. `null` is what `no-referrer` made it send."""
+        self.raw.register()
+        page = self.raw.http.get(self.raw.authorize().headers["location"])
+        policy = page.headers["referrer-policy"]
+        self.assertEqual(policy, "same-origin")
+        # what a browser sends with the form's POST under that policy: the page's own origin; under no-referrer: "null"
+        sent = {"same-origin": self.served.url, "no-referrer": "null"}[policy]
+        ok, _ = self._post_with(sent)
+        self.assertEqual(ok.status_code, 302, ok.text)
+        self.assertIn("code=", ok.headers["location"])
+        self.assertEqual(ok.headers["referrer-policy"], "no-referrer")          # the redirect away keeps the strict policy
+        for bad in ("null", "https://evil.example.test"):
+            r, _ = self._post_with(bad)
+            self.assertEqual(r.status_code, 403, bad)
+            self.assertIn("That did not come from this page", r.text)
+
+    def test_a_refused_post_leaves_one_line_with_the_reason_and_never_the_code(self):
+        self.raw.register()
+        before = self._log().count("consent:")
+        r, code = self._post_with("null")
+        self.assertEqual(r.status_code, 403)
+        r2, code2 = self._post_with("https://evil.example.test")
+        text = self._log()
+        lines = [json.loads(l) for l in text.splitlines() if "consent:" in l]
+        self.assertEqual([l["tool"] for l in lines][before:], ["consent:origin-null", "consent:origin-foreign"])
+        self.assertTrue(all(l["outcome"] == "refused" for l in lines))
+        for secret in (code, code2, "evil.example"):
+            self.assertNotIn(secret, text)
+
+    def test_a_refused_post_does_not_cancel_the_waiting_sign_in(self):
+        self.raw.register()
+        a = self.raw.authorize()
+        pid = parse_qs(urlsplit(a.headers["location"]).query)["p"][0]
+        r = self.raw.http.post("/consent", data={"p": pid, "code": "123456", "read": "1"}, headers={"Origin": "null"})
+        self.assertEqual(r.status_code, 403)
+        self.assertIsNotNone(self.store.get_pending(pid))
 
 
 class Flood(Case):

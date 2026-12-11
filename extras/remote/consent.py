@@ -7,7 +7,7 @@ tries: the fifth wrong code closes that request, and the others stay open. A flo
 request that no code was made for then takes no code for fifteen minutes. A request with a code is outside the ceiling.
 
 The name on the page is the client's own word, so it is shown as text only, cut short, and never as markup. The page is never framed,
-sends no referrer and is never cached. The words are plain: no path, no key, no command.
+sends a referrer only to its own origin (so the form's post carries that origin, which `answer()` checks) and is never cached. The words are plain: no path, no key, no command.
 
 Runs in the extra's own runtime.
 """
@@ -25,6 +25,7 @@ sys.dont_write_bytecode = True
 
 HEADERS = {"Cache-Control": "no-store", "Pragma": "no-cache", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
            "X-Content-Type-Options": "nosniff"}
+PAGE_HEADERS = dict(HEADERS, **{"Referrer-Policy": "same-origin"})       # the page and its form: a browser posts the page's own origin, never "null" (#825)
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; "
        "form-action 'self' https://claude.ai https://claude.com http://127.0.0.1:* http://localhost:*")
 LOOK = ("body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}"
@@ -37,7 +38,7 @@ LOOK = ("body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:2rem aut
 def page(body: str, status: int = 200) -> Response:
     text = ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<title>Connect an assistant</title><style>%s</style></head><body>%s</body></html>" % (LOOK, body))
-    return HTMLResponse(text, status_code=status, headers=dict(HEADERS, **{"Content-Security-Policy": CSP}))
+    return HTMLResponse(text, status_code=status, headers=dict(PAGE_HEADERS, **{"Content-Security-Policy": CSP}))
 
 
 def minutes(seconds: int) -> str:
@@ -86,8 +87,16 @@ def locked(seconds: int) -> Response:
                 % minutes(seconds), 429)
 
 
-def routes(provider, store, clock: Callable[[], float], origin: str):
-    """The two handlers of the consent page: (show, answer)."""
+def routes(provider, store, clock: Callable[[], float], origin: str, log: Callable[[str], None] = None):
+    """The two handlers of the consent page: (show, answer). `log(reason)` is told why a post was refused: a short word, never the code."""
+
+    def said(reason: str) -> None:
+        try:
+            if log:
+                log(reason)
+        except Exception:
+            pass                                         # a log that cannot be written never stops an answer
+
 
     async def show(request: Request) -> Response:
         pid = request.query_params.get("p", "")
@@ -100,14 +109,17 @@ def routes(provider, store, clock: Callable[[], float], origin: str):
     async def answer(request: Request) -> Response:
         sent = request.headers.get("origin")
         if sent and sent.rstrip("/") != origin.rstrip("/") and urlsplit(sent).hostname not in ("127.0.0.1", "localhost"):
+            said("origin-null" if sent.strip().lower() == "null" else "origin-foreign")
             return page("<h1>That did not come from this page</h1>", 403)
         data = await request.form()
         pid, code = str(data.get("p") or ""), str(data.get("code") or "")
         row = store.get_pending(pid, clock())
         if not row:
+            said("gone")
             return GONE
         wait = store.consent_locked(clock(), str(row.get("rid") or ""))
         if wait:
+            said("locked")
             return locked(wait)
         classes = [c for c in ("read", "write") if data.get(c)]
         reader = bool(data.get("reader"))
@@ -120,7 +132,9 @@ def routes(provider, store, clock: Callable[[], float], origin: str):
         if not store.check_pairing_code(code, clock(), str(row.get("rid") or "")):
             wait = store.consent_locked(clock(), str(row.get("rid") or ""))
             if store.get_pending(pid, clock()) is None:
+                said("closed")
                 return CLOSED                            # the fifth wrong code closed this request
+            said("locked" if wait else "wrong-code")
             return locked(wait) if wait else page(form(pid, row["name"], "That code is not right, or it has run out.", age(row, clock()), str(row.get("rid") or "")), 400)
         target = provider.finish(pid, classes, "reader" if reader else "")
         if target is None:

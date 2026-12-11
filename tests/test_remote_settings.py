@@ -159,14 +159,14 @@ class States(Case):
         first = self.go({"verb": "remote", "action": "waiting"})
         self.assertTrue(first["ok"], first)
         self.assertEqual(["Maple phone"], [r["name"] for r in first["remote_view"]["requests"]])
-        self.store.put_pending({"client": "c1", "name": "Maple phone"})                  # a new sign-in from the same client replaces the old
+        self.store.put_pending({"client": "c1", "name": "Maple phone"})                  # a newer one from the same client does not replace it
         self.store.put_pending({"client": "c2", "name": "Cedar tablet"})
         again = self.go({"verb": "remote", "action": "waiting"})
-        self.assertEqual(["Maple phone", "Cedar tablet"], [r["name"] for r in again["remote_view"]["requests"]])
-        shown = self.go({"verb": "remote", "action": "pair", "request": again["remote_view"]["requests"][1]["id"]})
+        self.assertEqual(["Maple phone", "Maple phone", "Cedar tablet"], [r["name"] for r in again["remote_view"]["requests"]])
+        shown = self.go({"verb": "remote", "action": "pair", "request": again["remote_view"]["requests"][2]["id"]})
         self.assertTrue(shown["ok"], shown)
-        self.assertEqual(2, len(shown["remote_view"]["requests"]))
-        self.assertEqual(again["remote_view"]["requests"][1]["id"], shown["remote_view"]["pairing"]["request"])
+        self.assertEqual(3, len(shown["remote_view"]["requests"]))
+        self.assertEqual(again["remote_view"]["requests"][2]["id"], shown["remote_view"]["pairing"]["request"])
 
     def test_the_waiting_read_changes_nothing_and_needs_the_extra(self):
         self.assertFalse(self.go({"verb": "remote", "action": "waiting"})["ok"])            # not installed

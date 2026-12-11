@@ -407,16 +407,11 @@ def prune_zones(gid: str, known) -> None:
 def put_pending(data: Dict[str, Any], now: Optional[float] = None) -> Optional[str]:
     """Keep a sign-in request while the owner decides, and give it a short random id of its own (`rid`) for Settings to name it by. When 50
     already wait, the oldest goes and this one stays, so a flood of new sign-ins cannot shut the owner out. The request that a live pairing
-    code was made for is never the one that goes. A new request from a client replaces that client's older waiting ones, so the list holds one
-    live request per client (#827); the one a live code was made for stays, so that a request from elsewhere cannot cancel the owner's sign-in."""
+    code was made for is never the one that goes."""
     now = time.time() if now is None else now
     pid = secrets.token_urlsafe(32)
     with txn(now) as db:
         held = {v.get("request") for v in db["pairing"].values() if isinstance(v, dict)} - {None, ""}
-        client = data.get("client")
-        if client:
-            for key in [k for k, v in db["pending"].items() if isinstance(v, dict) and v.get("client") == client and v.get("rid") not in held]:
-                del db["pending"][key]
         while len(db["pending"]) >= MAX_PENDING:
             order = sorted(((float(v.get("made", 0)) if isinstance(v, dict) else 0.0), k) for k, v in db["pending"].items()
                            if not (isinstance(v, dict) and v.get("rid") in held))

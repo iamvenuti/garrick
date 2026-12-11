@@ -241,6 +241,14 @@ class PageScript(unittest.TestCase):
         off = run_page("off", "io([{isIntersecting:true}]);out.push(posted.length)")
         self.assertEqual(off[0], 0)                                                      # no list is shown while off: nothing to ask for
 
+    def test_the_app_treats_the_waiting_read_as_a_read(self):
+        """#827: opening the section asks, and a read gets no toast and no rebuild of the page it asks from (AppBridge.swift `reading`)."""
+        src = (REPO / "extras" / "status" / "app" / "AppBridge.swift").read_text(encoding="utf-8")
+        body = src[src.index("func reading("):src.index("func rebuilds(")]
+        self.assertIn('request["verb"] as? String == "remote", request["action"] as? String == "waiting"', body)
+        self.assertIn("{ return true }", body[body.index('"waiting"'):][:200])
+        self.assertNotIn('"remote"', body.replace('request["verb"] as? String == "remote", request["action"] as? String == "waiting"', ""))   # no other remote action is a read
+
     def test_a_reply_with_no_view_leaves_the_panel_as_the_script_set_it(self):
         got = run_page("off", "window.GarrickActed({verb:'remote',action:'enable'},{ok:true,say:'x'});out.push(snap())")[0]
         self.assertEqual(got["state"], "on")

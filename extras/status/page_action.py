@@ -7142,8 +7142,6 @@ def deliver(run, req, out: dict, outcome: str, why: str) -> dict:
         reply["failure"] = named        # the row of FAILURES the refusal named, which the record's reply drops
     if key and outcome == "saved":
         reply["new_key"] = key          # in the reply whether the record could keep it or not
-    if isinstance(out, dict) and isinstance(out.get("remote_view"), dict):
-        reply["remote_view"] = out["remote_view"]       # the panel read again after the action, which the record's reply drops (#822)
     return reply
 
 

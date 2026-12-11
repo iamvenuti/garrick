@@ -85,6 +85,7 @@ def _grants(rows: List[dict], notice: str) -> str:
     return '<ul class="rgrants" id="remote-grants">%s</ul>' % items
 
 
+STILL_ON = "Remote access is still on. Turn it off: a laptop copy cannot serve it."
 REQUEST_NONE = "No sign-in was waiting when this page was last refreshed. Start one in your assistant, then choose Show a code."
 
 
@@ -122,7 +123,11 @@ def section(v: dict, h: Dict[str, Callable], workspace: str) -> str:
         return '<section class="setsec" id="remote-settings" data-state="missing">%s%s%s</section>' % (head, tail, body)
     state = v["status"]
     if v.get("refusal"):
-        body = row(label("Remote access", E(v["refusal"]), "", "remote-refused"), '<span class="st idle">Cannot be turned on</span>')
+        if state in ("on", "paused"):                  # a laptop copy that is still serving (set from a shell): say so, and offer the one way out (#826)
+            body = row(label("Remote access", E(STILL_ON), "", "remote-refused"), '<span class="st idle">Cannot be turned on</span>')
+            body += ('<div class="rroam apponly" id="remote-roam"><button class="act sm" type="button" data-raction="off">Turn off</button></div>')
+        else:
+            body = row(label("Remote access", E(v["refusal"]), "", "remote-refused"), '<span class="st idle">Cannot be turned on</span>')
         return '<section class="setsec" id="remote-settings" data-state="refused">%s%s%s</section>' % (head, tail, body)
     addr = v["address"]
     own = addr.get("adapter") == "own"
@@ -182,6 +187,7 @@ CSS = r"""
 #remote-settings[data-state="refused"] .rbtns,#remote-settings[data-state="refused"] .rcode,#remote-settings[data-state="refused"] .remotesteps,
 #remote-settings[data-state="refused"] .rgrants,#remote-settings[data-state="refused"] .rdetails,#remote-settings[data-state="refused"] #remote-nogrants,
 #remote-settings[data-state="refused"] #remote-waiting,#remote-settings[data-state="refused"] #remote-locked{display:none}
+#remote-settings .rroam{margin:.5rem 0}
 #remote-settings .rrequests{display:none;margin:.5rem 0}
 #remote-settings[data-state="on"] .rrequests{display:block}
 #remote-settings .rreqs{list-style:none;margin:.3rem 0;padding:0;display:grid;gap:4px}
@@ -208,7 +214,9 @@ list.forEach(function(x){var li=document.createElement('li'),sp=document.createE
 sp.className='rstep';sp.textContent=x.done?'Done':'To do';li.appendChild(sp);li.appendChild(document.createTextNode(' '+x.text));
 if(x.note){var sm=document.createElement('small');sm.textContent=x.note;li.appendChild(document.createTextNode(' '));li.appendChild(sm)}ol.appendChild(li)})}
 function reread(v){if(!v||typeof v!=='object'||v.installed===false)return;
-if(drawn==='refused'){if(!v.refusal&&host)host.postMessage({rebuild:true});return}
+var still=!!v.refusal&&(v.status==='on'||v.status==='paused');
+if(drawn==='refused'){if((!v.refusal||still!==!!document.getElementById('remote-roam'))&&host)host.postMessage({rebuild:true});return}
+if(still){if(host)host.postMessage({rebuild:true});return}
 var note=document.getElementById('remote-refusal');
 if(v.refusal){setState('refused');if(!note){note=document.createElement('p');note.className='hint bad';note.id='remote-refusal';sec.appendChild(note)}note.textContent=String(v.refusal);note.hidden=false;return}
 if(note)note.hidden=true;

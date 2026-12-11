@@ -100,6 +100,21 @@ class Refresh(sa.SettingsCase):
         self.assertTrue(out["ok"], out)
         self.assertNotIn("remote_view", out)
 
+    def test_a_laptop_copy_is_refused_while_remote_access_is_on_or_paused_and_the_service_is_not_touched(self):
+        status = FAKE.replace('return {"installed": True,', 'return {"installed": True, "status": Path(ws, "System", "remote", "status.txt").read_text().strip(),')
+        self.install(status)
+        remote = self.root / "System" / "remote"
+        for state in ("on", "paused"):
+            (remote / "status.txt").write_text(state)
+            out = self.go({"verb": "machine-role", "role": "roaming", "name": "laptop", "server": "mini"})
+            self.assertFalse(out["ok"], out)
+            self.assertEqual("Turn remote access off first. A laptop copy cannot serve it.", out["say"])
+            self.assertEqual(state, out["remote_view"]["status"])
+            self.assertFalse((remote / "last.json").exists())                          # no remote action ran
+            self.assertFalse((self.home / ".config" / "garrick" / "machine.json").exists())   # no role was written
+        (remote / "status.txt").write_text("off")
+        self.assertTrue(self.go({"verb": "machine-role", "role": "roaming", "name": "laptop", "server": "mini"})["ok"])
+
     def test_no_other_verb_carries_it(self):
         self.install()
         out = self.go({"verb": "read-guard", "mode": "warn"})
@@ -173,7 +188,7 @@ class PageScript(unittest.TestCase):
         self.assertEqual(len(got["steps"]), 2)
 
     def test_a_role_change_that_refuses_closes_the_open_panel_and_one_that_allows_opens_it(self):
-        refused = "{installed:true,status:'on',refusal:'This computer is set up as a roaming computer.',steps:[],address:{}}"
+        refused = "{installed:true,status:'off',refusal:'This computer is set up as a roaming computer.',steps:[],address:{}}"
         got = run_page("on", "window.GarrickActed({verb:'machine-role',role:'roaming'},{ok:true,say:'x',remote_view:%s});out.push(snap());"
                              "window.GarrickActed({verb:'machine-role',role:'server'},{ok:true,say:'x',remote_view:%s});out.push(snap())" % (refused, self.VIEW))
         self.assertEqual(got[0]["state"], "refused")
@@ -188,6 +203,17 @@ class PageScript(unittest.TestCase):
         self.assertEqual(got["posted"], 1)
         again = run_page("refused", "window.GarrickActed({verb:'machine-role',role:'roaming'},{ok:true,say:'x',remote_view:{installed:true,refusal:'x',steps:[]}});out.push(snap())")[0]
         self.assertEqual(again["posted"], 0)
+
+    def test_a_panel_that_says_still_on_is_rebuilt_when_turned_off_and_left_alone_while_it_still_serves(self):
+        roam = "sec.children.push({id:'remote-roam',children:[]});"
+        still = "{installed:true,status:'on',refusal:'This computer is set up as a roaming computer.',steps:[],address:{}}"
+        off = "{installed:true,status:'off',refusal:'This computer is set up as a roaming computer.',steps:[],address:{}}"
+        done = run_page("refused", roam + "window.GarrickActed({verb:'remote',action:'off'},{ok:true,say:'x',remote_view:%s});out.push(snap())" % off)[0]
+        self.assertEqual(done["posted"], 1)                                          # turned off: the plain refusal is drawn
+        stays = run_page("refused", roam + "window.GarrickActed({verb:'remote',action:'pause'},{ok:true,say:'x',remote_view:%s});out.push(snap())" % still)[0]
+        self.assertEqual(stays["posted"], 0)
+        opened = run_page("on", "window.GarrickActed({verb:'machine-role',role:'roaming'},{ok:true,say:'x',remote_view:%s});out.push(snap())" % still)[0]
+        self.assertEqual(opened["posted"], 1)                                        # drawn as on, now roaming and still on: the panel is rebuilt
 
     def test_a_reply_with_no_view_leaves_the_panel_as_the_script_set_it(self):
         got = run_page("off", "window.GarrickActed({verb:'remote',action:'enable'},{ok:true,say:'x'});out.push(snap())")[0]

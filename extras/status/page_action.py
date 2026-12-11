@@ -2103,6 +2103,9 @@ def refused_with_view(ws: Path, mod, say: str) -> Refused:
     return err
 
 
+ROAMING_WHILE_SERVING = "Turn remote access off first. A laptop copy cannot serve it."
+
+
 def set_machine_role(ws: Path, req: dict) -> dict:
     """Settings › This machine: write the role of this computer, as `machine.py set` does, no more. `role` is one of
     solo, server, roaming; `name` is this computer's name and `server` the home server's, both optional except that a
@@ -2123,6 +2126,11 @@ def set_machine_role(ws: Path, req: dict) -> dict:
         server = ""                     # only a laptop copy has a server to name
     if mod is None or not callable(getattr(mod, "write", None)):
         raise fails("role-tool", "System/tools/machine.py is not there, or is older than this page")
+    if role == "roaming":
+        remote = remote_module(ws)
+        view = remote_view(ws, remote) if remote is not None else None
+        if isinstance(view, dict) and view.get("status") in ("on", "paused"):
+            raise refused_with_view(ws, remote, ROAMING_WHILE_SERVING)      # a laptop copy cannot serve: nothing is written, the service is not touched (#826)
     try:
         kept = mod.read()
         where = mod.write(role, name or kept.get("name") or "", server, kept.get("workspace") or "", kept.get("peers") or [])

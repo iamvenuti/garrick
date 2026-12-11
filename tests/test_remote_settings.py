@@ -33,6 +33,8 @@ class Case(SettingsCase):
         base = Path(self._tmp.name).resolve()
         os.environ["GARRICK_REMOTE_HOME"] = str(base / "remote-state")
         self.addCleanup(os.environ.pop, "GARRICK_REMOTE_HOME", None)
+        os.environ["GARRICK_REMOTE_LAUNCHCTL"] = str(base / "no-launchctl-here")         # a test never reaches this Mac's own launchd
+        self.addCleanup(os.environ.pop, "GARRICK_REMOTE_LAUNCHCTL", None)
         for name in list(sys.modules):
             if name.startswith("garrick_remote_") or name == "garrick_settings_remote_state":
                 del sys.modules[name]

@@ -149,7 +149,8 @@ async def fetch_document(url: str) -> bytes:
 
 def document_client(url: str, raw: bytes) -> Optional[GarrickClient]:
     """Check a client ID metadata document and make the client from it, or None. The document must be small, say it is for this
-    very address, name only return addresses the allow-list holds, and ask for no secret."""
+    very address, name only return addresses the allow-list holds, and ask for no secret. It may list grant types the service never offers;
+    they are left out of the client."""
     if len(raw) > CIMD_MAX_BYTES:
         return None
     try:
@@ -163,8 +164,8 @@ def document_client(url: str, raw: bytes) -> Optional[GarrickClient]:
         return None
     if doc.get("token_endpoint_auth_method") not in (None, "none") or "client_secret" in doc:
         return None
-    grants = doc.get("grant_types")
-    if grants is not None and (not isinstance(grants, list) or not set(grants) <= set(GRANTS)):
+    grants = doc.get("grant_types")      # a grant type the service does not offer is ignored: the client below gets GRANTS and no more (#821)
+    if grants is not None and (not isinstance(grants, list) or "authorization_code" not in grants):
         return None
     return GarrickClient.model_validate({
         "client_id": url, "client_name": clean_name(doc.get("client_name")), "redirect_uris": uris,

@@ -70,7 +70,7 @@ class RemoteCase(unittest.TestCase):
         self._env = dict(os.environ)
         os.environ["HOME"] = str(self.home)
         os.environ["GARRICK_REMOTE_HOME"] = str(self.state_dir)
-        os.environ.pop("GARRICK_REMOTE_LAUNCHCTL", None)
+        os.environ["GARRICK_REMOTE_LAUNCHCTL"] = str(base / "no-launchctl-here")         # a test never reaches this Mac's own launchd
         os.environ["GARRICK_REMOTE_RELAY_CLI"] = str(base / "no-relay-here")          # a test never reaches this Mac's own relay
         self.addCleanup(self._restore)
         self.state, self.store = mod("state"), mod("store")

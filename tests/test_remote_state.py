@@ -27,7 +27,10 @@ class Case(RemoteCase):
         self.la = mod("launchagent")
         self.calls = []
         fake = self.home / "launchctl"
-        fake.write_text("#!/bin/sh\necho \"$@\" >> %s\nexit 0\n" % (self.home / "launchctl.log"), encoding="utf-8")
+        mark = self.home / "launchctl.loaded"             # what launchd has loaded: bootstrap sets it, bootout clears it, print reads it
+        fake.write_text("#!/bin/sh\necho \"$@\" >> %s\ncase \"$1\" in\n  print) [ -f %s ] && { echo \"\tpath = $(cat %s)\"; exit 0; }; exit 113;;\n"
+                        "  bootstrap) echo \"$3\" > %s; exit 0;;\n  bootout) rm -f %s; exit 0;;\nesac\nexit 0\n"
+                        % (self.home / "launchctl.log", mark, mark, mark, mark), encoding="utf-8")
         fake.chmod(0o755)
         os.environ["GARRICK_REMOTE_LAUNCHCTL"] = str(fake)
 

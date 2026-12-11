@@ -250,6 +250,11 @@ _DO: Dict[str, Callable[[Path, Dict[str, Any]], Dict[str, Any]]] = {
     "enable": _enable, "pause": _pause, "resume": _resume, "off": _off, "pair": _pair, "zone": _zone, "revoke": _revoke}
 
 
+def view(ws) -> Dict[str, Any]:
+    """What Settings shows of remote access now: state.py's own view. Settings' page action reads it again after an action (#822)."""
+    return _sib("state").view(Path(ws))
+
+
 def run(ws, req) -> Dict[str, Any]:
     """Do one action of remote access. Never raises: a stop is {"ok": False, "say": a plain sentence} and changes nothing it did not say."""
     try:

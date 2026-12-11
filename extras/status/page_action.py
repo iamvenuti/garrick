@@ -2055,10 +2055,23 @@ def remote_module(ws: Path):
         return None
 
 
+def remote_view(ws: Path, mod=None):
+    """What Settings › Remote access shows now, read again after an action (#822): the extra's own view, or None where the extra has none, does
+    not read, or is not installed. The panel draws it in place, so it never keeps a step or a refusal from before the action."""
+    try:
+        mod = mod or remote_module(ws)
+        read = getattr(mod, "view", None) if mod is not None else None
+        got = read(ws) if callable(read) else None
+        return got if isinstance(got, dict) and got.get("installed") is not False else None
+    except Exception:
+        return None
+
+
 def remote_access(ws: Path, req: dict) -> dict:
     """Settings › Remote access: one of enable, pause, resume, off, pair, zone, revoke, done by the extra's own
     settings_actions.run(ws, req) -> dict. Only the app's bridge sends it (PAGE_ONLY), so no remote caller, session or
-    ask box turns remote access on, widens a grant's reach or reads a pairing code. Without the extra it refuses."""
+    ask box turns remote access on, widens a grant's reach or reads a pairing code. Without the extra it refuses.
+    The reply carries `remote_view`, the panel read again after the action, a refusal's too."""
     action = req.get("action")
     if not isinstance(action, str) or action not in REMOTE_ACTIONS:
         raise Refused("Remote access does not know that action.")
@@ -2070,12 +2083,24 @@ def remote_access(ws: Path, req: dict) -> dict:
     except Refused:
         raise
     except Exception as e:
-        raise Refused("Remote access could not do that: %s." % type(e).__name__)
+        raise refused_with_view(ws, mod, "Remote access could not do that: %s." % type(e).__name__)
     if not isinstance(got, dict) or not isinstance(got.get("say"), str):
-        raise Refused("Remote access gave no answer.")
+        raise refused_with_view(ws, mod, "Remote access gave no answer.")
     if got.get("ok") is False:
-        raise Refused(got["say"])
-    return {k: v for k, v in got.items() if k != "ok"}
+        raise refused_with_view(ws, mod, got["say"])
+    out = {k: v for k, v in got.items() if k != "ok"}
+    fresh = remote_view(ws, mod)
+    if fresh is not None:
+        out["remote_view"] = fresh
+    return out
+
+
+def refused_with_view(ws: Path, mod, say: str) -> Refused:
+    err = Refused(say)
+    fresh = remote_view(ws, mod)
+    if fresh is not None:
+        err.reply = {"remote_view": fresh}
+    return err
 
 
 def set_machine_role(ws: Path, req: dict) -> dict:
@@ -2107,7 +2132,11 @@ def set_machine_role(ws: Path, req: dict) -> dict:
         raise fails("role-name", str(e))
     say = {"solo": "This computer is now one computer.", "server": "This computer is now the home server.",
            "roaming": "This computer is now a laptop copy of %s." % server}[role]
-    return {"say": say, "logged": "%s (%s)" % (say, where)}
+    out = {"say": say, "logged": "%s (%s)" % (say, where)}
+    fresh = remote_view(ws)             # the role decides whether remote access may be turned on: the open panel is read again (#822)
+    if fresh is not None:
+        out["remote_view"] = fresh
+    return out
 
 
 def guard_hooks():
@@ -7113,6 +7142,8 @@ def deliver(run, req, out: dict, outcome: str, why: str) -> dict:
         reply["failure"] = named        # the row of FAILURES the refusal named, which the record's reply drops
     if key and outcome == "saved":
         reply["new_key"] = key          # in the reply whether the record could keep it or not
+    if isinstance(out, dict) and isinstance(out.get("remote_view"), dict):
+        reply["remote_view"] = out["remote_view"]       # the panel read again after the action, which the record's reply drops (#822)
     return reply
 
 

@@ -30,6 +30,7 @@ class FakeLaunchd:
         self.left = 0
         self.fail_bootstraps = fail_bootstraps
         self.path = loaded_from            # the plist the loaded job runs, or None
+        self.running = True                # launchd holds the job, and its service runs (False: it exited cleanly, `state = not running`)
         self.sleeps = []
 
     def verbs(self):
@@ -49,7 +50,7 @@ class FakeLaunchd:
                     self.left -= 1
                     if self.left == 0:
                         self.path = None
-                return SimpleNamespace(returncode=0, stdout="gui/501/garrick.remote = {\n\tstate = running\n\tpath = %s\n}\n" % (self.path or "gone"), stderr="")
+                return SimpleNamespace(returncode=0, stdout="gui/501/garrick.remote = {\n\tstate = %s\n\tpath = %s\n}\n" % ("running" if self.running else "not running", self.path or "gone"), stderr="")
             if verb == "bootout":
                 if self.path is not None:
                     self.left = self.lingers + 1 if self.lingers else 0
@@ -61,6 +62,7 @@ class FakeLaunchd:
                     self.fail_bootstraps = max(0, self.fail_bootstraps - 1)
                     return SimpleNamespace(returncode=5, stdout="", stderr="Bootstrap failed: 5: Input/output error")
                 self.path = argv[3]
+                self.running = True
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
@@ -98,7 +100,7 @@ class Loading(Case):
         self.install()
         self.assertEqual(self.fake.count("bootstrap"), 2)              # tried, retried
         self.assertLessEqual(self.fake.count("print"), self.la.BOOTOUT_POLLS + 1)
-        self.assertLessEqual(sum(self.fake.sleeps), 5 + 1 + 0.01)
+        self.assertLessEqual(sum(self.fake.sleeps), 8 + 1 + 0.01)
 
     def test_a_failed_bootstrap_is_tried_once_more_after_one_second(self):
         self.fake.fail_bootstraps = 1
@@ -175,6 +177,52 @@ class AlreadyRunning(Case):
         self.assertTrue(self.install(python="/y/other-python3")["ok"])
         self.assertEqual(self.fake.count("bootout"), 1)
 
+    def test_a_job_that_is_loaded_but_not_running_is_replaced(self):
+        self.assertTrue(self.install()["ok"])
+        self.fake.running = False                                              # the service exited cleanly; launchd still holds the job
+        self.fake.calls.clear()
+        self.assertEqual(self.install(), {"ok": True})
+        self.assertEqual(self.fake.count("bootout"), 1)
+        self.assertEqual(self.fake.count("bootstrap"), 1)
+        self.assertTrue(self.fake.running)
+
+    def test_a_restart_replaces_a_job_that_runs_this_plist(self):
+        self.assertTrue(self.install()["ok"])
+        self.fake.calls.clear()
+        self.assertTrue(self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.logs, runner=self.fake, restart=True)["ok"])
+        self.assertEqual(self.fake.count("bootout"), 1)
+        self.assertEqual(self.fake.count("bootstrap"), 1)
+
+    def test_the_plist_gives_a_service_five_seconds_to_stop_and_the_wait_is_longer(self):
+        self.install()
+        import plistlib
+        self.assertEqual(plistlib.loads(self.la.plist_path().read_bytes())["ExitTimeOut"], 5)
+        self.assertGreaterEqual(self.la.BOOTOUT_POLLS * self.la.BOOTOUT_STEP, 8)
+
+    def test_remove_waits_for_an_install_under_way(self):
+        import threading as th
+        order = []
+        self.fake.lingers = 0
+        real = self.fake.__call__
+
+        def slow(argv, **kw):
+            if argv[1] == "bootstrap":
+                order.append("bootstrap")
+                gate.set()
+                import time as t
+                t.sleep(0.3)
+            return real(argv, **kw)
+        gate = th.Event()
+        t1 = th.Thread(target=lambda: self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.logs, runner=slow))
+        t1.start()
+        gate.wait(10)
+        self.assertTrue(self.la.remove(runner=self.fake, log_dir=self.logs))
+        order.append("removed")
+        t1.join(10)
+        self.assertEqual(order, ["bootstrap", "removed"])
+        self.assertIsNone(self.fake.path)                                      # the remove came after the install, so nothing stays loaded
+        self.assertFalse(self.la.plist_path().exists())
+
     def test_a_job_that_is_not_loaded_is_loaded_even_when_the_file_is_there(self):
         self.assertTrue(self.install()["ok"])
         self.fake.path = None
@@ -196,6 +244,71 @@ class AlreadyRunning(Case):
         odd.path = str(self.la.plist_path())
         self.assertTrue(self.install(fake=odd)["ok"])
         self.assertEqual(odd.count("bootout"), 1)                            # when unsure: the restart path, never a silent stale job
+
+
+class Restarts(Case):
+    """What starts the service again: a Resume after a clean exit, a changed address and the end of a set-up (H1). Only Check the address again
+    with the same address, and a Turn on that finds the service running, leave it alone."""
+
+    def setUp(self):
+        super().setUp()
+        self.act = mod("settings_actions")
+        runtime = self.state.runtime_dir()
+        (runtime / "python" / "bin").mkdir(parents=True)
+        (runtime / "python" / "bin" / "python3").write_text("#!/bin/sh\n", encoding="utf-8")
+        (runtime / "ready.json").write_text('{"ok": true, "lock": "%s"}' % self.state.lock_hash(), encoding="utf-8")
+        real = self.la._run
+        self.la._run = self.fake
+        self.addCleanup(lambda: setattr(self.la, "_run", real))
+        self.turn_on()
+
+    def run_act(self, action, **kw):
+        return self.act.run(self.ws, dict(kw, action=action))
+
+    def test_resume_after_the_service_exited_cleanly_starts_it(self):
+        self.assertTrue(self.act.start_if_on(self.ws)["ok"])
+        self.run_act("pause")
+        self.fake.running = False                       # the Mac restarted while paused: the service saw "paused" and left
+        self.fake.calls.clear()
+        out = self.run_act("resume")
+        self.assertEqual(out["say"], "Remote access is on again.")
+        self.assertTrue(self.fake.running)
+        self.assertEqual(self.fake.count("bootstrap"), 1)
+
+    def test_resume_restarts_even_a_service_that_runs(self):
+        self.act.start_if_on(self.ws)
+        self.run_act("pause")
+        self.fake.calls.clear()
+        self.run_act("resume")
+        self.assertEqual(self.fake.count("bootout"), 1)        # new software or code is picked up
+        self.assertEqual(self.fake.count("bootstrap"), 1)
+
+    def test_a_changed_address_restarts_the_service_and_the_same_address_does_not(self):
+        self.act.start_if_on(self.ws)
+        self.fake.calls.clear()
+        out = self.run_act("enable", adapter="own", address="https://home.example.test")      # the address in place
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(set(self.fake.verbs()), {"print"})
+        self.fake.calls.clear()
+        out = self.run_act("enable", adapter="own", address="https://other.example.test")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.fake.count("bootout"), 1)
+        self.assertEqual(self.fake.count("bootstrap"), 1)
+        self.assertEqual(self.state.address()["url"], "https://other.example.test")
+
+    def test_turn_on_that_finds_the_service_not_running_starts_it(self):
+        self.act.start_if_on(self.ws)
+        self.fake.running = False
+        self.fake.calls.clear()
+        self.assertTrue(self.run_act("enable", adapter="own", address="https://home.example.test")["ok"])
+        self.assertTrue(self.fake.running)
+
+    def test_the_end_of_a_setup_restarts_the_service(self):
+        self.act.start_if_on(self.ws)
+        self.fake.calls.clear()
+        self.assertTrue(self.act.start_if_on(self.ws, restart=True)["ok"])
+        self.assertEqual(self.fake.count("bootstrap"), 1)
+        self.assertIn("start_if_on(Path(args.workspace), restart=True)", (Path(self.la.__file__).parent / "setup_runtime.py").read_text(encoding="utf-8"))
 
 
 class AtOnce(Case):

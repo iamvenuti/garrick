@@ -65,7 +65,7 @@ def make_plist(workspace: Path, python: Path, service: Path, log_dir: Path) -> d
     if os.environ.get("HOME"):
         env["HOME"] = os.environ["HOME"]
     out = {"Label": LABEL, "ProgramArguments": program(workspace, python, service), "RunAtLoad": True,
-           "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 30,
+           "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 30, "ExitTimeOut": 5,
            "StandardOutPath": str(log_dir / "launchd.out"), "StandardErrorPath": str(log_dir / "launchd.err")}
     if env:
         out["EnvironmentVariables"] = env
@@ -82,12 +82,13 @@ def pause(seconds: float) -> None:
     time.sleep(seconds)
 
 
-BOOTOUT_POLLS = 20          # after a bootout, `launchctl print` is asked this often ...
-BOOTOUT_STEP = 0.25         # ... this many seconds apart: five seconds at most
+BOOTOUT_POLLS = 32          # after a bootout, `launchctl print` is asked this often ...
+BOOTOUT_STEP = 0.25         # ... this many seconds apart: eight seconds at most, longer than the five (ExitTimeOut) a service gets to stop
 BOOTSTRAP_RETRY = 1.0       # a failed bootstrap is tried once more after this many seconds
 LOG_NAME = "launchctl.json"
 LOCK_NAME = "install.lock"
 PATH_LINE = re.compile(r"^\s*path\s*=\s*(.+?)\s*$", re.M)
+STATE_LINE = re.compile(r"^\s*state\s*=\s*(.+?)\s*$", re.M)
 
 
 def _call(runner: Callable, *args: str):
@@ -105,12 +106,18 @@ def _print(runner: Callable):
     return out if code == 0 else None
 
 
+def _running(shown: Optional[str]) -> bool:
+    """Does launchd say the service runs (`state = running`)? A job it holds whose service has exited says `state = not running`. Anything
+    else, including a text that does not read, is no."""
+    return shown is not None and any(found == "running" for found in STATE_LINE.findall(shown))
+
+
 def _runs(shown: Optional[str], path: Path) -> bool:
-    """Does the loaded job run this very file? Only when launchd names the path and it is ours. Anything else, including a text that does
-    not read, is no."""
+    """Does the loaded job run this very file, and is its service running? Only when launchd names the path and it is ours, and says the
+    service runs. Anything else, including a text that does not read, is no: the job is then replaced."""
     if shown is None:
         return False
-    return any(found == str(path) for found in PATH_LINE.findall(shown))
+    return _running(shown) and any(found == str(path) for found in PATH_LINE.findall(shown))
 
 
 def _note_failure(log_dir: Path, what: str, code: int, stderr: str) -> None:
@@ -149,10 +156,12 @@ def _one_at_a_time(log_dir: Path):
             handle.close()
 
 
-def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner: Optional[Callable] = None) -> dict:
+def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner: Optional[Callable] = None, restart: bool = False) -> dict:
     """Write the agent and load it. {"ok": True} or {"ok": False, "say": plain sentence}.
 
-    A job that already runs this very file, unchanged, is left alone, so that Check the address again never stops a running service. Otherwise
+    A job that already runs this very file, unchanged, with its service running, is left alone, so that Check the address again never stops a
+    running service. `restart` skips that rule: a changed address, a Resume and the end of a set-up start the service again, since a running
+    service serves the address and the software it was started with, and one that exited cleanly is not started by launchd. Otherwise
     the stale job is unloaded, the install waits until launchd no longer finds it (bootout returns before the job is gone, and a bootstrap
     right after it fails), then loads the agent, and loads it once more after a second if that fails. A failed call leaves its return code and
     error text in `log_dir/launchctl.json`."""
@@ -167,7 +176,7 @@ def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner:
             same = path.is_file() and path.read_bytes() == data
         except OSError:
             same = False
-        if same and _runs(_print(runner), path):
+        if same and not restart and _runs(_print(runner), path):
             return {"ok": True}
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -193,18 +202,25 @@ def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner:
     return {"ok": True}
 
 
-def remove(runner: Optional[Callable] = None) -> bool:
-    """Unload the agent and remove its file. True when nothing is left."""
-    _call(runner or _run, "bootout", _domain() + "/" + LABEL)
-    try:
-        plist_path().unlink()
-    except FileNotFoundError:
-        pass
-    except OSError:
-        return False
+def remove(runner: Optional[Callable] = None, log_dir: Optional[Path] = None) -> bool:
+    """Unload the agent and remove its file. True when nothing is left. With the service's logs folder it takes its turn with an install, so a
+    Turn off never lands inside one."""
+    with (_one_at_a_time(log_dir) if log_dir is not None else contextlib.nullcontext()):
+        _call(runner or _run, "bootout", _domain() + "/" + LABEL)
+        try:
+            plist_path().unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
     return True
 
 
 def loaded(runner: Optional[Callable] = None) -> bool:
-    """Is the job loaded in launchd now? `written()` only says the file is there."""
+    """Is the job loaded in launchd now? `written()` only says the file is there. A loaded job may have no service running: see `running()`."""
     return _print(runner or _run) is not None
+
+
+def running(runner: Optional[Callable] = None) -> bool:
+    """Is the service running now: the job is loaded and launchd says `state = running`."""
+    return _running(_print(runner or _run))

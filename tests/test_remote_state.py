@@ -27,7 +27,10 @@ class Case(RemoteCase):
         self.la = mod("launchagent")
         self.calls = []
         fake = self.home / "launchctl"
-        fake.write_text("#!/bin/sh\necho \"$@\" >> %s\nexit 0\n" % (self.home / "launchctl.log"), encoding="utf-8")
+        mark = self.home / "launchctl.loaded"             # what launchd has loaded: bootstrap sets it, bootout clears it, print reads it
+        fake.write_text("#!/bin/sh\necho \"$@\" >> %s\ncase \"$1\" in\n  print) [ -f %s ] && { echo \"\tstate = running\"; echo \"\tpath = $(cat %s)\"; exit 0; }; exit 113;;\n"
+                        "  bootstrap) echo \"$3\" > %s; exit 0;;\n  bootout) rm -f %s; exit 0;;\nesac\nexit 0\n"
+                        % (self.home / "launchctl.log", mark, mark, mark, mark), encoding="utf-8")
         fake.chmod(0o755)
         os.environ["GARRICK_REMOTE_LAUNCHCTL"] = str(fake)
 
@@ -286,6 +289,56 @@ class View(Case):
         self.turn_on()
         self.assertTrue({s["key"]: s["done"] for s in self.state.view(self.ws)["steps"]}["address"])
         self.assertEqual(v["label"], "Preview")
+
+    def service_step(self):
+        return {s["key"]: s for s in self.state.view(self.ws)["steps"]}["service"]
+
+    def test_the_service_step_is_done_only_when_the_job_is_loaded(self):
+        self.assertTrue(self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")["ok"])
+        step = self.service_step()
+        self.assertTrue(step["done"])
+        self.assertNotIn("note", step)
+
+    def test_a_file_with_no_job_behind_it_is_not_done_and_says_so(self):
+        self.state.set_status("on")
+        self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")
+        (self.home / "launchctl.loaded").unlink()                                   # launchd lost the job; the file stays
+        self.assertTrue(self.la.written())
+        step = self.service_step()
+        self.assertFalse(step["done"])
+        self.assertEqual(step["note"], "The service is not running. Turn remote access off and on again.")
+
+    def test_a_loaded_job_that_is_not_running_is_not_done_and_says_so(self):
+        self.state.set_status("on")
+        self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")
+        (self.home / "launchctl.log").unlink()
+        script = (self.home / "launchctl").read_text()
+        (self.home / "launchctl").write_text(script.replace("state = running", "state = not running"), encoding="utf-8")
+        step = self.service_step()
+        self.assertFalse(step["done"])
+        self.assertEqual(step["note"], "The service is not running. Turn remote access off and on again.")
+
+    def test_a_paused_service_has_no_note(self):
+        self.state.set_status("on")
+        self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")
+        (self.home / "launchctl.loaded").unlink()
+        self.state.set_status("paused")
+        step = self.service_step()
+        self.assertFalse(step["done"])
+        self.assertNotIn("note", step)
+
+    def test_no_file_and_no_job_is_not_done_and_has_no_note(self):
+        step = self.service_step()
+        self.assertFalse(step["done"])
+        self.assertNotIn("note", step)
+
+    def test_a_launchctl_that_cannot_be_run_is_not_done(self):
+        os.environ["GARRICK_REMOTE_LAUNCHCTL"] = str(self.home / "no-launchctl-here")
+        self.la.plist_path().parent.mkdir(parents=True)
+        self.la.plist_path().write_text("x", encoding="utf-8")
+        self.state.set_status("on")
+        self.assertFalse(self.service_step()["done"])
+        self.assertIn("note", self.service_step())
 
     def test_the_view_holds_no_secret(self):
         self.turn_on()

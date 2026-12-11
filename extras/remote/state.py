@@ -297,14 +297,34 @@ def steps(ws: Path, cfg: Dict[str, Any], host: str) -> List[Dict[str, Any]]:
             "done": ready, "note": prog["say"] if prog["state"] in ("running", "failed") else
             ("The service software has a newer version to install." if runtime_python() is not None and not ready else "")},
            {"key": "address", "text": "Your address is set", "done": bool(cfg["address"]["url"])},
-           {"key": "service", "text": "The service starts when you log in", "done": _agent_loaded()},
+           _service_step(cfg),
            {"key": "assistant", "text": "An assistant is connected", "done": bool(grants(ws))}]
     return out
 
 
-def _agent_loaded() -> bool:
+NOT_RUNNING = "The service is not running. Turn remote access off and on again."
+
+
+def _service_step(cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """"The service starts when you log in": done when the service is running (launchd holds the job and says `state = running`), not when the
+    file is there or the job is loaded (#822). While remote access is on, a start-up file whose service is not running says so; a paused one
+    is not expected to run, and says nothing."""
+    step = {"key": "service", "text": "The service starts when you log in", "done": _agent_running()}
+    if not step["done"] and (cfg or settings())["status"] == "on" and _agent_written():
+        step["note"] = NOT_RUNNING
+    return step
+
+
+def _agent_running() -> bool:
     try:
-        return sibling("launchagent").written()
+        return bool(sibling("launchagent").running())
+    except Exception:
+        return False
+
+
+def _agent_written() -> bool:
+    try:
+        return bool(sibling("launchagent").written())
     except Exception:
         return False
 

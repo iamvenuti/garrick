@@ -53,8 +53,9 @@ def _no(say: str) -> Dict[str, Any]:
 
 # --------------------------------------------------------------------------- starting the service
 
-def start_if_on(ws: Path) -> Dict[str, Any]:
-    """Load the start-up agent when remote access is on, the software is installed and an address is set. Otherwise nothing."""
+def start_if_on(ws: Path, restart: bool = False) -> Dict[str, Any]:
+    """Load the start-up agent when remote access is on, the software is installed and an address is set. Otherwise nothing. A service that
+    runs is left alone unless `restart`: a changed address, a Resume and the end of a set-up start it again."""
     st, la = _sib("state"), _sib("launchagent")
     if st.status() != "on":
         return {"ok": False, "say": "Remote access is not on."}
@@ -63,7 +64,7 @@ def start_if_on(ws: Path) -> Dict[str, Any]:
         return {"ok": False, "say": "The service software is not installed yet."}
     if not st.address()["url"]:
         return {"ok": False, "say": "Remote access has no address yet."}
-    return la.install(Path(ws), python, Path(ws) / "System" / "remote" / "service.py", st.home() / "logs")
+    return la.install(Path(ws), python, Path(ws) / "System" / "remote" / "service.py", st.home() / "logs", restart=restart)
 
 
 def _setup_started(ws: Path) -> bool:
@@ -98,9 +99,11 @@ def _enable(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     else:
         result = ad.relay_setup(cfg["port"])
     said = []
+    moved = False                                      # a running service serves the address it was started with: a changed one restarts it
     if result["ok"]:
         change = st.set_address(result["url"], adapter, trust_forwarded=_flag(req.get("trust_forwarded")))
         if change["changed"]:
+            moved = True
             said.append(ad.CHANGED)
     else:
         return _no(result["say"])                      # no address, or a relay that cannot publish: nothing is turned on
@@ -109,7 +112,7 @@ def _enable(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
         said.append("Setting up the service software. This takes a few minutes." if _setup_started(ws)
                     else "The service software could not be set up here.")
     else:
-        started = start_if_on(ws)
+        started = start_if_on(ws, restart=moved)
         if not started["ok"] and result["ok"]:
             said.append(started["say"])
     if not said:
@@ -136,7 +139,7 @@ def _resume(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     if not st.runtime_current():                       # missing, or older than this release's lock: set it up first
         return {"ok": True, "say": "Remote access is on again. Setting up the service software first. This takes a few minutes."
                 if _setup_started(ws) else "Remote access is on again. The service software could not be set up here."}
-    started = start_if_on(ws)
+    started = start_if_on(ws, restart=True)             # a service that exited while paused is started, and one that runs picks up new software
     return {"ok": True, "say": "Remote access is on again." if started["ok"] else "Remote access is on again. " + started["say"]}
 
 
@@ -144,7 +147,7 @@ def _off(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     st, la, ad, store = _sib("state"), _sib("launchagent"), _sib("address"), _sib("store")
     cfg = st.settings()
     st.set_status("off")
-    la.remove()
+    la.remove(log_dir=st.home() / "logs")
     if cfg["address"]["adapter"] == "relay":
         ad.relay_stop(cfg["port"])
     with store.txn() as db:
@@ -248,6 +251,11 @@ def _revoke(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
 
 _DO: Dict[str, Callable[[Path, Dict[str, Any]], Dict[str, Any]]] = {
     "enable": _enable, "pause": _pause, "resume": _resume, "off": _off, "pair": _pair, "zone": _zone, "revoke": _revoke}
+
+
+def view(ws) -> Dict[str, Any]:
+    """What Settings shows of remote access now: state.py's own view. Settings' page action reads it again after an action (#822)."""
+    return _sib("state").view(Path(ws))
 
 
 def run(ws, req) -> Dict[str, Any]:

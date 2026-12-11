@@ -178,6 +178,10 @@ CSS = r"""
 #remote-settings[data-state="paused"] button.r-paused{display:inline-block}
 #remote-settings[data-state="off"] .rsetup.r-off{display:grid}
 #remote-settings .rbtns button[hidden]{display:none}
+#remote-settings[data-state="refused"] .rsetup,#remote-settings[data-state="refused"] .raddr,#remote-settings[data-state="refused"] .rrequests,
+#remote-settings[data-state="refused"] .rbtns,#remote-settings[data-state="refused"] .rcode,#remote-settings[data-state="refused"] .remotesteps,
+#remote-settings[data-state="refused"] .rgrants,#remote-settings[data-state="refused"] .rdetails,#remote-settings[data-state="refused"] #remote-nogrants,
+#remote-settings[data-state="refused"] #remote-waiting,#remote-settings[data-state="refused"] #remote-locked{display:none}
 #remote-settings .rrequests{display:none;margin:.5rem 0}
 #remote-settings[data-state="on"] .rrequests{display:block}
 #remote-settings .rreqs{list-style:none;margin:.3rem 0;padding:0;display:grid;gap:4px}
@@ -186,7 +190,8 @@ CSS = r"""
 
 JS = r"""
 (function(){var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick,sec=document.getElementById('remote-settings');
-if(!sec||!sec.dataset.state||sec.dataset.state==='missing'||sec.dataset.state==='refused')return;
+if(!sec||!sec.dataset.state||sec.dataset.state==='missing')return;
+var drawn=sec.dataset.state;
 var said=document.getElementById('remote-said'),pending=null,tick=null;
 function tell(t,bad,code){if(!said)return;said.hidden=false;said.className='hint rsaid'+(bad?' bad':'');
 if(window.GarrickFailClear)GarrickFailClear(said);
@@ -196,7 +201,19 @@ function send(q){if(!host||pending)return false;pending=q;host.postMessage({act:
 var ad=document.getElementById('remote-adapter'),own=document.getElementById('remote-own'),url=document.getElementById('remote-url');
 function adapter(){if(own)own.hidden=!ad||ad.value!=='own'}
 if(ad){ad.onchange=adapter;adapter()}
-function setState(s){sec.dataset.state=s;var p=document.getElementById('remote-pill');if(p){p.textContent={off:'Off',on:'On',paused:'Paused'}[s];p.className='st '+(s==='on'?'good':'idle')}}
+function setState(s){sec.dataset.state=s;var p=document.getElementById('remote-pill');if(p){p.textContent={off:'Off',on:'On',paused:'Paused',refused:'Cannot be turned on'}[s]||'';p.className='st '+(s==='on'?'good':'idle')}}
+/* the panel as the Mac reads it after the action (#822): steps, switch, address and a refusal drawn in place, so none from before it stays */
+function steps(list){var ol=document.getElementById('remote-steps');if(!ol||!list)return;ol.textContent='';
+list.forEach(function(x){var li=document.createElement('li'),sp=document.createElement('span');li.dataset.step=x.key;li.dataset.done=x.done?'true':'false';
+sp.className='rstep';sp.textContent=x.done?'Done':'To do';li.appendChild(sp);li.appendChild(document.createTextNode(' '+x.text));
+if(x.note){var sm=document.createElement('small');sm.textContent=x.note;li.appendChild(document.createTextNode(' '));li.appendChild(sm)}ol.appendChild(li)})}
+function reread(v){if(!v||typeof v!=='object'||v.installed===false)return;
+if(drawn==='refused'){if(!v.refusal&&host)host.postMessage({rebuild:true});return}
+var note=document.getElementById('remote-refusal');
+if(v.refusal){setState('refused');if(!note){note=document.createElement('p');note.className='hint bad';note.id='remote-refusal';sec.appendChild(note)}note.textContent=String(v.refusal);note.hidden=false;return}
+if(note)note.hidden=true;
+if(v.status==='off'||v.status==='on'||v.status==='paused')setState(v.status);
+steps(v.steps);var a=document.getElementById('remote-address'),b=a&&a.querySelector('b');if(b&&v.address&&v.address.url)b.textContent=v.address.url}
 function showCode(code,secs){var box=document.getElementById('remote-code');if(!box)return;box.hidden=false;box.querySelector('.rdigits').textContent=code;
 var left=secs||300;clearInterval(tick);tick=setInterval(function(){left--;if(left<=0){clearInterval(tick);box.hidden=true;box.querySelector('.rdigits').textContent=''}},1000)}
 var awaiting=null;
@@ -225,7 +242,9 @@ else if(a==='pair'&&out.code)showCode(out.code,out.seconds);
 else if(a==='revoke'){var g=sec.querySelector('.rgrant[data-grant="'+q.grant+'"]');if(g)g.remove()}
 else if(a==='zone')closeNotice()}
 else if(q.action==='zone'&&awaiting){awaiting.box.checked=!awaiting.box.checked;closeNotice()}
+if(out.remote_view)reread(out.remote_view);
 return}
+if(q&&q.verb==='machine-role'&&out&&out.remote_view)reread(out.remote_view);
 if(prev)return prev(q,out)};
 })();
 """

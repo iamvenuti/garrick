@@ -211,7 +211,7 @@ def main(argv: Optional[list] = None) -> int:
     if args.then_start and args.workspace:
         try:
             act = _state().sibling("settings_actions")
-            act.start_if_on(Path(args.workspace))
+            act.start_if_on(Path(args.workspace), restart=True)
         except Exception:
             pass
     return 0

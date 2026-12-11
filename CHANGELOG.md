@@ -4,6 +4,15 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.92.2] - 2026-12-11
+
+### Fixed
+
+- Remote access signs Claude in again: Garrick no longer refuses a client document that lists a grant type it does not offer, and the client still gets only Garrick's own (#821). If the service already runs, choose Pause and then Resume once after the update, or log in again.
+- Turning remote access on leaves its service running: Garrick waits for an old copy to stop before it starts the new one, tries once more if the start fails, and keeps the last failure in `logs/launchctl.json` (#822).
+- *Check the address again* no longer stops a service that is running for the same address; a new address, Resume and a new service software restart it (#822).
+- The Remote access panel ticks "The service starts when you log in" only while the service runs, says when it does not, and reads its state again after Turn on, Turn off, *Check the address again* and a change of this computer's role (#822).
+
 ## [0.92.1] - 2026-12-11
 
 ### Fixed

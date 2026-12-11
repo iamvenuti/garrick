@@ -766,6 +766,55 @@ class Documents(Case):
         self.assertEqual(meta["issuer"].rstrip("/"), self.served.url)
 
 
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+class ClaudeDocument(ServiceCase):
+    """Claude's own client document, as published on 11 December 2026: three grant types, one of them (jwt-bearer) that the service never
+    offers (#821). The sign-in goes through the provider and the service, not only through document_client()."""
+
+    URL = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+    CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+
+    def served_with(self, raw_bytes):
+        async def fetch(url):
+            return raw_bytes
+        served = self.serve(Stub, fetch=fetch)
+        served.__enter__()
+        self.addCleanup(lambda: served.__exit__(None, None, None))
+        raw = Raw(served, self, redirect=self.CALLBACK)
+        raw.client_id = self.URL
+        return raw
+
+    def test_the_published_document_has_the_extra_grant_type(self):
+        doc = json.loads((FIXTURES / "claude-client-metadata.json").read_bytes())
+        self.assertEqual(doc["client_id"], self.URL)
+        self.assertIn("urn:ietf:params:oauth:grant-type:jwt-bearer", doc["grant_types"])
+
+    def test_a_sign_in_with_claudes_published_document_goes_through_end_to_end(self):
+        raw = self.served_with((FIXTURES / "claude-client-metadata.json").read_bytes())
+        a = raw.authorize()
+        self.assertEqual(a.status_code, 302, a.text)
+        self.assertIn("/consent?p=", a.headers["location"])     # the consent page, not an invalid_client error
+        c = raw.consent(a)
+        code = parse_qs(urlsplit(c.headers["location"]).query)["code"][0]
+        t = raw.token(code)
+        self.assertEqual(t.status_code, 200, t.text)
+        self.assertEqual(raw.mcp(t.json()["access_token"]).status_code, 200)
+
+    def test_the_client_it_makes_is_offered_only_the_grants_the_service_has(self):
+        client = mod("provider").document_client(self.URL, (FIXTURES / "claude-client-metadata.json").read_bytes())
+        self.assertEqual(list(client.grant_types), ["authorization_code", "refresh_token"])
+
+    def test_a_document_with_a_grant_list_that_lacks_authorization_code_is_refused(self):
+        doc = json.loads((FIXTURES / "claude-client-metadata.json").read_bytes())
+        p = mod("provider")
+        for grants in (["refresh_token"], [], "authorization_code", {"authorization_code": 1}, ["urn:ietf:params:oauth:grant-type:jwt-bearer"]):
+            self.assertIsNone(p.document_client(self.URL, json.dumps(dict(doc, grant_types=grants)).encode()), grants)
+        gone = {k: v for k, v in doc.items() if k != "grant_types"}
+        self.assertIsNotNone(p.document_client(self.URL, json.dumps(gone).encode()))
+
+
 class Logs(Case):
     def test_no_token_code_or_text_reaches_the_log(self):
         tokens = self.raw.sign_in()

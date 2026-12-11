@@ -156,7 +156,7 @@ def run_page(state, scenario):
 class PageScript(unittest.TestCase):
     VIEW = ("{installed:true,status:'on',refusal:'',address:{url:'https://mcp.acme.example'},"
             "steps:[{key:'on',text:'Remote access is turned on',done:true},"
-            "{key:'service',text:'The service starts when you log in',done:false,note:'The service is not running. Choose Turn on again.'}]}")
+            "{key:'service',text:'The service starts when you log in',done:false,note:'The service is not running. Turn remote access off and on again.'}]}")
 
     def test_after_an_action_the_steps_come_from_the_view_not_from_before_it(self):
         for action in ("enable", "off"):
@@ -164,7 +164,7 @@ class PageScript(unittest.TestCase):
                 got = run_page("off", "window.GarrickActed({verb:'remote',action:'%s'},{ok:true,say:'x',remote_view:%s});out.push(snap())" % (action, self.VIEW))[0]
                 self.assertEqual(got["state"], "on")
                 self.assertEqual(got["steps"][0], "true:Done Remote access is turned on")
-                self.assertEqual(got["steps"][1], "false:To do The service starts when you log in The service is not running. Choose Turn on again.")
+                self.assertEqual(got["steps"][1], "false:To do The service starts when you log in The service is not running. Turn remote access off and on again.")
                 self.assertEqual(got["address"], "https://mcp.acme.example")
 
     def test_a_refusal_in_the_reply_still_redraws_the_panel(self):

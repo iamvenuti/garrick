@@ -297,14 +297,33 @@ def steps(ws: Path, cfg: Dict[str, Any], host: str) -> List[Dict[str, Any]]:
             "done": ready, "note": prog["say"] if prog["state"] in ("running", "failed") else
             ("The service software has a newer version to install." if runtime_python() is not None and not ready else "")},
            {"key": "address", "text": "Your address is set", "done": bool(cfg["address"]["url"])},
-           {"key": "service", "text": "The service starts when you log in", "done": _agent_loaded()},
+           _service_step(),
            {"key": "assistant", "text": "An assistant is connected", "done": bool(grants(ws))}]
     return out
 
 
+NOT_RUNNING = "The service is not running. Choose Turn on again."
+
+
+def _service_step() -> Dict[str, Any]:
+    """"The service starts when you log in": done when launchd has the job loaded, not when the file is there (#822). A file with no job
+    behind it says so."""
+    step = {"key": "service", "text": "The service starts when you log in", "done": _agent_loaded()}
+    if not step["done"] and _agent_written():
+        step["note"] = NOT_RUNNING
+    return step
+
+
 def _agent_loaded() -> bool:
     try:
-        return sibling("launchagent").written()
+        return bool(sibling("launchagent").loaded())
+    except Exception:
+        return False
+
+
+def _agent_written() -> bool:
+    try:
+        return bool(sibling("launchagent").written())
     except Exception:
         return False
 

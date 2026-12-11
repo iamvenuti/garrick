@@ -290,6 +290,35 @@ class View(Case):
         self.assertTrue({s["key"]: s["done"] for s in self.state.view(self.ws)["steps"]}["address"])
         self.assertEqual(v["label"], "Preview")
 
+    def service_step(self):
+        return {s["key"]: s for s in self.state.view(self.ws)["steps"]}["service"]
+
+    def test_the_service_step_is_done_only_when_the_job_is_loaded(self):
+        self.assertTrue(self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")["ok"])
+        step = self.service_step()
+        self.assertTrue(step["done"])
+        self.assertNotIn("note", step)
+
+    def test_a_file_with_no_job_behind_it_is_not_done_and_says_so(self):
+        self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")
+        (self.home / "launchctl.loaded").unlink()                                   # launchd lost the job; the file stays
+        self.assertTrue(self.la.written())
+        step = self.service_step()
+        self.assertFalse(step["done"])
+        self.assertEqual(step["note"], "The service is not running. Choose Turn on again.")
+
+    def test_no_file_and_no_job_is_not_done_and_has_no_note(self):
+        step = self.service_step()
+        self.assertFalse(step["done"])
+        self.assertNotIn("note", step)
+
+    def test_a_launchctl_that_cannot_be_run_is_not_done(self):
+        os.environ["GARRICK_REMOTE_LAUNCHCTL"] = str(self.home / "no-launchctl-here")
+        self.la.plist_path().parent.mkdir(parents=True)
+        self.la.plist_path().write_text("x", encoding="utf-8")
+        self.assertFalse(self.service_step()["done"])
+        self.assertIn("note", self.service_step())
+
     def test_the_view_holds_no_secret(self):
         self.turn_on()
         code, _ = self.store.make_pairing_code()

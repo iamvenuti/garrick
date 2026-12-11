@@ -8,7 +8,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ### Fixed
 
-- Remote access sign-in works in a real browser: the consent page lets the browser send its own origin with the form, so *Connect* no longer answers "That did not come from this page", and a post from another site or with no origin is still refused (#825). If the service already runs, choose Pause and then Resume once after the update, or log in again; the Remote access panel says so while the service runs the older software.
+- Remote access sign-in works in a real browser: the consent page lets the browser send its own origin with the form, so *Connect* no longer answers "That did not come from this page", and a post from another site, or with the origin `null`, is still refused (#825). If the service already runs, choose Pause and then Resume once after the update, or log in again; the Remote access panel says so while the service runs the older software.
 - The consent page writes one line to the service log for each post it refuses, with the reason and never the code (#825).
 - While remote access is on or paused, *This computer* refuses to become a laptop copy and says to turn remote access off first; a laptop copy that is still on says so, with *Turn off* (#826).
 - The waiting sign-ins in Settings are read again when the Remote access section opens and after *Show a code*, so a new sign-in shows without closing Settings (#827).

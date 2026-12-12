@@ -109,7 +109,7 @@ final class SettingsModel: ObservableObject {
 	func enqueue(_ request: SetJSON, back: SetJSON? = nil) {
 		let verb = request["verb"] as? String ?? ""
 		guard SettingsModel.serial.contains(verb), request["action"] as? String != "waiting" else { send(request); return }
-		if flying != nil, Date().timeIntervalSince(flyStart) > 120 { flying = nil }
+		unstick()
 		let f = Flight(request: request, back: back)
 		if flying == nil && waiting.isEmpty { return fly(f) }
 		if let key = section(request), let i = waiting.lastIndex(where: { section($0.request) == key }) {
@@ -143,6 +143,16 @@ final class SettingsModel: ObservableObject {
 	}
 
 	func abandon() { flying = nil; waiting = []; late = nil }
+
+	// A request with no reply after longer than the slowest commit the helper allows (five minutes) is given up: the next waiting one leaves, or the latest document is shown.
+	static let flightLimit: TimeInterval = 330
+
+	func unstick() {
+		guard flying != nil, Date().timeIntervalSince(flyStart) > SettingsModel.flightLimit else { return }
+		flying = nil
+		if !waiting.isEmpty { fly(waiting.removeFirst()) }
+		else if let l = late { late = nil; doc = l }
+	}
 
 	// MARK: Opening work
 
@@ -557,7 +567,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 
 	func feed(_ doc: SetJSON) {
 		model.readable = doc["api"] as? Int == 1
-		if model.readable { if model.busy { model.late = doc } else { model.doc = doc } }
+		if model.readable { model.unstick(); if model.busy { model.late = doc } else { model.doc = doc } }
 		model.appv = app?.appState() ?? model.appv
 		refresh()
 	}

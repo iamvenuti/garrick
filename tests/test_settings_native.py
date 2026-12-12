@@ -121,6 +121,21 @@ class TestTheApp(unittest.TestCase):
             self.assertNotIn("page_action", re.sub(r"//.*", "", text), name)
             self.assertNotIn("Process(", text, name)
 
+    def test_a_request_with_no_reply_is_given_up_after_the_slowest_commit_and_the_next_leaves(self):
+        """N1: a save the helper never answers must not stop every later one. The limit is past the helper's commit timeout, and giving up sends the next waiting request or shows the latest document."""
+        sys.path.insert(0, str(REPO / "extras" / "status"))
+        import page_action
+        model = self.read("AppSettings.swift")
+        limit = float(re.search(r"static let flightLimit: TimeInterval = (\d+)", model).group(1))
+        self.assertGreater(limit, page_action.BEFORE_CLOCK["COMMIT_TIMEOUT"])
+        body = re.search(r"func unstick\(\) \{(.*?)\n\t\}", model, re.S).group(1)
+        self.assertIn("fly(waiting.removeFirst())", body)
+        self.assertIn("doc = l", body)
+        enqueue = re.search(r"func enqueue\(.*?\n\t\}", model, re.S).group(0)
+        self.assertIn("unstick()", enqueue)
+        self.assertNotIn("flying = nil", enqueue)
+        self.assertRegex(model, r"model\.unstick\(\); if model\.busy")
+
     def test_the_scratch_app_never_registers_a_login_item(self):
         prefs = self.read("AppPreferences.swift")
         self.assertIn('request["login"] as? Bool, driving', prefs)

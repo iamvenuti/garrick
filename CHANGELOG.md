@@ -4,6 +4,18 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Changed
+
+- In the Mac app, Settings opens in a window of its own, from the app menu or with ⌘,, and the app draws every section itself; the page's Settings dialog stays for a browser.
+- The app keeps the menu bar, style, login, shortcut, Ask and dictation choices in its own settings, and reads Garrick's settings again after a save the helper cannot see, such as a role, the read guard or remote access.
+- Settings › Notifications says when notifications are not set up yet, in the app and on the page.
+
+### Fixed
+
+- While remote access is on or paused, a refused change of *This computer* to a laptop copy says why, beside the role and in the toast, in place of "This did not finish." (#830).
+- With no assistant switched on, a Context queue that gives way, on a lasting fault or when the helper stops, shows the words it held for your assistant, or says where they are.
+- Words for your assistant that the Context queue could not hand over are kept through a quit, for this workspace only, and shown again at the next start until you copy or dismiss them.
+
 ## [0.92.3] - 2026-12-12
 
 ### Fixed

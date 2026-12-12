@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-12
+
 ### Changed
 
 - In the Mac app, Settings opens in a window of its own, from the app menu or with ⌘,, and the app draws every section itself; the page's Settings dialog stays for a browser.

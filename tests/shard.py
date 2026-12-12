@@ -386,6 +386,14 @@ for _key in ("extras/status/app/AppContext.swift", "extras/status/app/AppDriveCo
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_native"]
 for _key in ("extras/status/app/AppContext.swift", "extras/status/app/AppDriveContext.swift", "tools/app_check_context.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# settings-native-0930 (S3, S4): Settings drawn by the app, held to the page's own markup and the app's source.
+for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppDriveSettings.swift", "extras/status/app/AppLive.swift",
+             "extras/status/app/AppBridge.swift", "extras/status/app/AppPreferences.swift", "extras/status/app/AppHead.swift", "extras/status/app/AppMainMenu.swift",
+             "extras/status/app/AppPage.swift", "extras/status/app/StatusApp.swift", "extras/status/app/AppDialogs.swift", "extras/status/app/sources.txt",
+             "extras/status/status.py", "tools/app_check_settings.py", "tools/app_check.py", "tests/test_settings_native.py", "docs/extras/status-page.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_native"]
+for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppDriveSettings.swift", "tools/app_check_settings.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",

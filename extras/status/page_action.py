@@ -2136,7 +2136,9 @@ def set_machine_role(ws: Path, req: dict) -> dict:
         remote = remote_module(ws)
         view = remote_view(ws, remote) if remote is not None else None
         if isinstance(view, dict) and view.get("status") in ("on", "paused"):
-            raise refused_with_view(ws, remote, ROAMING_WHILE_SERVING)      # a laptop copy cannot serve: nothing is written, the service is not touched (#826)
+            err = refused_with_view(ws, remote, ROAMING_WHILE_SERVING)      # a laptop copy cannot serve: nothing is written, the service is not touched (#826)
+            err.reply = dict(err.reply or {}, failure="role-remote")        # its own row: the line a person sees is the sentence (#830)
+            raise err
     try:
         kept = mod.read()
         where = mod.write(role, name or kept.get("name") or "", server, kept.get("workspace") or "", kept.get("peers") or [])
@@ -6864,6 +6866,7 @@ FAILURES = (
      "Open Settings and choose Show why."),
     ("role-tool", "The role was not changed: this Garrick has no tool to set it. Update Garrick, then try again.", "Show why", "why",
      "Open Settings and choose Show why."),
+    ("role-remote", ROAMING_WHILE_SERVING, "Show why", "why", ""),
     ("role-write", "The role was not changed: this computer's settings folder could not be written.", "Try again", "retry",
      "Open Settings and choose Try again."),
     ("guard-value", "The read guard was not changed: one of its choices is not one it takes.", "Show why", "why",

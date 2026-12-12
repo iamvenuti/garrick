@@ -6590,6 +6590,7 @@ function tabsTell(){if(!tabHost||!window.GarrickTabs)return;var rows=[].map.call
 return{t:b.dataset.tab,l:l.trim()||b.dataset.tab,b:c&&!c.hidden?c.textContent.trim():'',w:c?(c.getAttribute('aria-label')||''):'',c:!!(c&&c.classList.contains('crit'))}}),add={};
 document.querySelectorAll('#tadd .ttree').forEach(function(t){add[t.dataset.zone]=[].map.call(t.querySelectorAll('input[type=radio]'),function(i){return i.value}).filter(function(v){return v!=='-'})});
 var ob=document.body.hasAttribute('data-outbox-role'),m=JSON.stringify({tabs:rows,add:add,outbox:ob});if(m===tabSent)return;tabSent=m;tabHost.postMessage({tabs:rows,add:add,outbox:ob})}
+window.GarrickSettingsNative=function(on){document.documentElement.classList.toggle('appsettings',!!on)};
 window.GarrickContextNative=function(on){document.documentElement.classList.toggle('appcontext',!!on);
 if(on){var d=document.getElementById('queue');if(d&&d.open){try{d.close()}catch(e){}}try{sessionStorage.removeItem('garrick-queue')}catch(e){}}
 if(window.GarrickContextRefresh)GarrickContextRefresh()};
@@ -6649,7 +6650,10 @@ snav.addEventListener('click',function(e){var a=e.target.closest('a[data-setgo]'
    opens the section that holds those rows now, and scrolls to the rows where their part is shown (#682): SET_ANCHORS. */
 var snAt={};try{snAt=JSON.parse(document.getElementById('settings-anchors').textContent)}catch(e){}
 function snFind(id){id=String(id||'').replace(/^#/,'');var s=snAt[id]&&document.getElementById(snAt[id]);return s?{s:s,at:document.getElementById(id)}:null}
-window.StatusSettings={open:function(at){var f=snFind(at);if(!sd.open){sd.appendChild(toast);sd.showModal();snHold=null;snSync()}
+window.StatusSettings={open:function(at){var f=snFind(at);
+/* the app draws Settings in a window of its own (0.93.0): this dialog is not opened, and the app is told which section was asked for */
+if(document.documentElement.classList.contains('appsettings')&&host){host.postMessage({settings:{open:f?f.s.id:''}});return}
+if(!sd.open){sd.appendChild(toast);sd.showModal();snHold=null;snSync()}
 if(f)snGo(f.s,f.at)},anchors:snAt};
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-setopen],a[href^="#"]');if(!a||sd.contains(a))return;
 var id=a.dataset.setopen||a.getAttribute('href');if(!snFind(id))return;e.preventDefault();window.StatusSettings.open(id)});
@@ -8591,6 +8595,7 @@ FIRST_PAINT_JS = ("<script>(function(){var t=null;try{t=localStorage.getItem('ga
                   "if(window.GarrickThreadsList)document.documentElement.classList.add('appthreads');"
                   "if(window.GarrickWaitingList)document.documentElement.classList.add('appwaiting');"
                   "if(window.GarrickContext)document.documentElement.classList.add('appcontext');"
+                  "if(window.GarrickSettings)document.documentElement.classList.add('appsettings');"
                   "if(window.GarrickExplore)document.documentElement.classList.add('appexplore')})()</script>")
 
 
@@ -8615,6 +8620,8 @@ def first_paint_css(tabs: Tuple[str, ...]) -> str:
     # The app draws the Context queue (`appcontext`, 0.92.0): the places that need the user and the button into each queue are the app's, so the page's own lines
     # and dialog are not shown beside them. What else the Context card holds (context lines, kept by you, tidied for you) is the page's, and stays.
     out.append('html.appcontext #checks .nhead,html.appcontext #checks .need[data-scope],html.appcontext dialog#queue{display:none!important}')
+    # The app draws Settings in a window of its own (`appsettings`, 0.93.0): the page's dialog is never shown beside it, and is the page's again when the app does not draw it.
+    out.append('html.appsettings dialog#settings{display:none!important}')
     out.append('html.appwork #your-work{display:none!important}html.appthreads #threads{display:none!important}html.appwaiting #waiting-now{display:none!important}')
     # An app that draws Explore in a view of its own (`appexplore`) has no graph card here (GRAPH_JS takes the element away once the page runs).
     out.append('html.appexplore #graph{display:none!important}')

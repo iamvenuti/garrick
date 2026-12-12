@@ -386,6 +386,14 @@ for _key in ("extras/status/app/AppContext.swift", "extras/status/app/AppDriveCo
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_native"]
 for _key in ("extras/status/app/AppContext.swift", "extras/status/app/AppDriveContext.swift", "tools/app_check_context.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# settings-native-0930 (S3, S4): Settings drawn by the app, held to the page's own markup and the app's source.
+for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppDriveSettings.swift", "extras/status/app/AppLive.swift",
+             "extras/status/app/AppBridge.swift", "extras/status/app/AppPreferences.swift", "extras/status/app/AppHead.swift", "extras/status/app/AppMainMenu.swift",
+             "extras/status/app/AppPage.swift", "extras/status/app/StatusApp.swift", "extras/status/app/AppDialogs.swift", "extras/status/app/sources.txt",
+             "extras/status/status.py", "tools/app_check_settings.py", "tools/app_check.py", "tests/test_settings_native.py", "docs/extras/status-page.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_native"]
+for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppDriveSettings.swift", "tools/app_check_settings.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",
@@ -410,6 +418,21 @@ TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_settings_layout", "test_shared_state", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
     "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
     "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
+
+# settings-0930 (S4, #830): a role change refused while remote access is on or paused, as the reply the app's toast reads.
+for _key in ("extras/status/page_action.py", "extras/status/settings_remote.py", "tests/test_role_refusal.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_role_refusal"]
+
+# settings-0930 (S1): the settings document, held to the page's own dialog, and served by the helper only to an app that names it.
+for _key in ("template/System/tools/view_settings.py", "extras/status/live.py", "extras/status/status.py", "extras/status/prefs.py",
+             "template/System/tools/view.py", "tests/test_contract_settings.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_settings"]
+
+# settings-0930 (S2): every control of Settings, held at the file or service its action verb saves to.
+for _key in ("extras/status/page_action.py", "extras/status/channels.py", "extras/status/settings_guard.py", "extras/status/prefs.py",
+             "extras/remote/settings_actions.py", "extras/cmux/desk.py", "template/System/tools/notifications.py", "template/System/tools/fade.py",
+             "template/System/tools/machine.py", "tests/test_settings_destinations.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_destinations"]
 
 
 def touched(files, names=None):

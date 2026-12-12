@@ -111,6 +111,16 @@ class TestTheApp(unittest.TestCase):
         self.assertIn('request["login"] as? Bool, driving', prefs)
 
 
+class TestNoLeftovers(unittest.TestCase):
+    def test_no_backup_file_is_in_the_repository(self):
+        """L7: a `.bak` left by an edit (tests/test_app_snapshot.py.bak was one) would go out in garrick.zip."""
+        found = []
+        for root, dirs, files in __import__("os").walk(REPO):
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "__pycache__")]
+            found += [str(Path(root, f).relative_to(REPO)) for f in files if f.endswith((".bak", ".orig", ".rej"))]
+        self.assertEqual([], found)
+
+
 class TestTheDocs(unittest.TestCase):
     def test_the_page_says_the_app_draws_settings(self):
         text = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")

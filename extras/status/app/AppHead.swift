@@ -106,6 +106,7 @@ extension NativeTodo {
 	// Settings is the page's dialog, and the page's web view is hidden under a tab the app draws: the view is shown over it while the dialog is open,
 	// and given back when the page says it closed.
 	func openSettings() {
+		if nativeSettings.enabled { return nativeSettings.open() }       // Settings, drawn by the app in a window of its own (AppSettings.swift)
 		settingsOver = true
 		show(tabs.selected)
 		app?.web.evaluateJavaScript("window.StatusSettings&&window.StatusSettings.open()")

@@ -32,7 +32,7 @@ from typing import Dict, Iterable, List, Optional
 sys.dont_write_bytecode = True
 
 API = 1
-PARTS = ("desk", "flags", "release", "usage", "walls", "notifications", "channels", "memory", "guard", "machine", "remote")
+PARTS = ("desk", "flags", "release", "usage", "walls", "notifications", "channels", "memory", "guard", "machine", "remote", "choices")
 HERE = Path(__file__).resolve().parent
 DESK_AGENTS = ("claude", "codex")
 
@@ -221,7 +221,17 @@ def notifications(root: Path, jobs: Optional[Dict[str, dict]] = None) -> Optiona
         cfg = lib.settings(root)
     except Exception:
         return None
-    return {"settings": cfg, "tell": [[e, label] for e, label in lib.TELL], "after_max": lib.AFTER_MAX, "own_way": own_way(lib, jobs)}
+    return {"settings": cfg, "tell": [[e, label] for e, label in lib.TELL], "after_max": lib.AFTER_MAX, "own_way": own_way(lib, jobs),
+            "notify_set_up": notify_set_up(lib, root)}
+
+
+def notify_set_up(lib, root: Path) -> bool:
+    """Whether notifications are set up for an assistant on this computer, as the page's rows say it ("Not set up yet"): notifications.py's
+    hooks(), only looking, names one as "on". False where it cannot say."""
+    try:
+        return any(str(v).startswith("on") for v in lib.hooks(Path(root)).values())
+    except Exception:
+        return False
 
 
 def machine(root: Path, extras: Optional[Path]) -> dict:
@@ -364,6 +374,38 @@ def remote(root: Path) -> dict:
         return {"installed": False, "name": "Remote access", "label": "Preview"}
 
 
+def choices(root: Path, extras: Optional[Path] = None) -> dict:
+    """The choices Opening work and Look keep in System/garrick-settings.json, as saved and with nothing checked against a list of
+    apps, colours or icons (those lists are the drawer's): `launchers` (the apps on each card: a dict of name to on or off, or a list
+    of the names on, or None when nothing is saved; the 0.79.0 two-row form read as one row), `default` (what a click on a thread
+    does, or None), `zones` (a zone's colour and icon, strings only), `graph` (a kind's colour, strings only) and `graph_place`
+    ("overview", or "window"). The page drew these from the same file, in its own script and not from this document (#650)."""
+    lib = prefs_lib(root)
+    try:
+        saved = lib.preferences(root) if lib is not None else {}
+        raw = lib.read_settings(root) if lib is not None and callable(getattr(lib, "read_settings", None)) else {}
+    except Exception:
+        saved, raw = {}, {}
+    on, default = saved.get("launchers"), saved.get("default")
+    merged = getattr(_extra(extras, "prefs"), "launchers_merged", None)       # the status extra's own reading of the 0.79.0 rows
+    if callable(merged):
+        try:
+            on, default = merged(on, default)
+        except Exception:
+            pass
+    zones = {}
+    for zone, given in (saved.get("zones") if isinstance(saved.get("zones"), dict) else {}).items():
+        if isinstance(given, dict):
+            style = {k: v for k, v in given.items() if k in ("color", "icon") and isinstance(v, str) and v}
+            if style:
+                zones[str(zone)] = style
+    graph = saved.get("graph")
+    graph = {str(k): v for k, v in graph.items() if isinstance(v, str) and v} if isinstance(graph, dict) else {}
+    place = raw.get("graph-place")
+    return {"launchers": on if isinstance(on, (dict, list)) else None, "default": default if isinstance(default, str) else None,
+            "zones": zones, "graph": graph, "graph_place": place if place in ("overview", "window") else "overview"}
+
+
 # --------------------------------------------------------------------------- the document
 
 def read(root, extras: Optional[Path] = None, jobs: Optional[Dict[str, dict]] = None, only: Optional[Iterable[str]] = None) -> dict:
@@ -395,4 +437,6 @@ def read(root, extras: Optional[Path] = None, jobs: Optional[Dict[str, dict]] = 
         out["read_guard"] = guard(root, extras)
     if "remote" in parts:
         out["remote"] = remote(root)
+    if "choices" in parts:
+        out.update(choices(root, extras))
     return out

@@ -1,0 +1,1262 @@
+"""App cases of the Settings the app draws (0.93.0, S3, S4): the window ⌘, opens, the eight sections read from the helper's `settings` document, the request each control
+sends, the role refusal beside the role, and what the app keeps for itself, checked in the scratch app's own defaults.
+
+tools/app_check.py attaches them: `attach(names)` hands this file its helpers and adds the cases to CASES. Each case feeds the app a `settings` document of its own (the
+core's `view_settings.read` of the fixture workspace, with values changed so that none is a default; invented names only) and acts as a person does: ⌘, opens the window,
+a press on a control is the press a screen reader sends (the accessibility tree), a menu or a typed field is set through the model's own method. What a control must send is
+held against the page's own: for the notices, the older pages and the apps on each card, the page's dialog (hidden while the app draws Settings) is set to the same values
+and its own script says its request; for the rest the request is the one the page's script builds, written out here.
+
+An accessibility read, a pointer or a key is posted only with the lid open (`ioreg ... AppleClamshellState` says No) and the scratch app the front app of its own events: a case
+that cannot be judged says "not run: lid closed" and counts as run, never as a pass (it raises Cannot).
+"""
+import copy
+import json
+import os
+import plistlib
+import re
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+A = None          # tools/app_check.py, as the run loaded it
+ROOT = Path(__file__).resolve().parent.parent
+SCRATCH = "local.garrick.status.scratch"
+LEAST = 640       # settingsWidthLeast in AppSettings.swift: the window's least width, in points
+SIZES = (LEAST, 1280)
+SHOTS = {"dir": os.environ.get("APP_CHECK_SETTINGS_SHOTS")}
+WINDOW = {}       # the Settings window's content area as the last accessibility read gave it (x, y, w, h), in screen points
+sys.path[:0] = [str(ROOT / "extras" / "status"), str(ROOT / "template" / "System" / "tools")]
+
+
+class _Names:
+    """The names of tools/app_check.py, read as attributes whichever way the file was loaded."""
+
+    def __init__(self, names):
+        self._names = names
+
+    def __getattr__(self, name):
+        try:
+            return self._names[name]
+        except KeyError:
+            raise AttributeError(name)
+
+
+def traced(case):
+    """A case that says where it failed, when the run asks for it (APP_CHECK_TRACE=1): an assertion's message is not always the place."""
+    import functools
+    import traceback
+
+    @functools.wraps(case)
+    def run(d, fx, base):
+        try:
+            return case(d, fx, base)
+        except Exception:
+            if os.environ.get("APP_CHECK_TRACE"):
+                sys.stderr.write(traceback.format_exc())
+            raise
+    return run
+
+
+def attach(names):
+    global A
+    A = _Names(names)
+    names["CASES"].extend((name, traced(case)) for name, case in CASES)
+
+
+# ---- the screen -------------------------------------------------------------------------------------------------------
+
+def lid_open():
+    """Whether the lid is open: an accessibility read, a pointer or a key is judged only then."""
+    try:
+        out = subprocess.run("ioreg -r -k AppleClamshellState -d 4 | grep AppleClamshellState", shell=True, capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return "Yes" not in out
+
+
+def need_screen():
+    if not lid_open():
+        raise A.Cannot("not run: lid closed (an accessibility read of the Settings window is not judged with the lid shut)")
+
+
+# ---- the documents the app is fed -------------------------------------------------------------------------------------
+
+@contextmanager
+def fixture_home(fx):
+    """The core's readers see the fixture's home folder, never this Mac's: its settings, its assistants' hook files, its remote state."""
+    keep = {k: os.environ.get(k) for k in ("HOME", "GARRICK_REMOTE_HOME", "GARRICK_REMOTE_LAUNCHCTL", "GARRICK_DESK_CONFIG")}
+    os.environ["HOME"] = str(fx.home)
+    os.environ["GARRICK_REMOTE_HOME"] = str(fx.base / "remote-state")
+    os.environ["GARRICK_REMOTE_LAUNCHCTL"] = str(fx.base / "no-launchctl-here")
+    os.environ.pop("GARRICK_DESK_CONFIG", None)
+    try:
+        yield
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def seed(fx, **over):
+    """The helper's `settings` document for the fixture workspace, with every value changed from its default so that a control that shows the default shows a fault."""
+    import view_settings
+    with fixture_home(fx):
+        doc = view_settings.read(fx.ws, ROOT / "extras" / "status", {})
+    doc = json.loads(json.dumps(doc))
+    doc["launchers"] = {"note": True, "preview": False, "finder": True, "cmux": False, "codex": False, "claude": True}
+    doc["default"] = "finder"
+    doc["desk_agent"] = "codex"
+    doc["zones"] = {"Work": {"color": "Teal", "icon": "briefcase"}, "Personal": {"color": "Rose"}}
+    doc["graph"] = {"project": "Teal", "thread": "Indigo"}
+    doc["graph_place"] = "window"
+    n = doc["notifications"]["settings"]
+    n["tell"].update({"needs-you": False, "finished": True, "todo-summary": False, "context-summary": True, "job-failed": False, "release": True})
+    n["after"], n["quiet"], n["morning"] = 7, {"on": True, "from": "21:30", "to": "06:45"}, "each"
+    ch = doc["channels"]
+    ch["settings"]["ask"] = {"tier": "opus", "effort": "high", "autonomy": "full"}
+    ch["settings"]["telegram"] = {"tier": "haiku", "effort": "low", "autonomy": "read"}
+    ch["telegram"] = {"state": "running", "said": "", "last": ""}
+    ch["held"] = [{"what": "send a note to Acme", "where": "mail", "channel": "ask", "hours_left": 5}]
+    mem = doc["memory"]["settings"]
+    mem["wikis"] = {"Meetings": False, "Knowledge": True}
+    mem["kinds"]["meetings"].update({"dormant": 5, "archived": 14})
+    mem["kinds"]["newsletters"].update({"dormant": 4, "archived": 10})
+    mem["kinds"]["reports"].update({"dormant": 20, "archived": None})
+    mem["pins"] = {"thread": False, "project": True, "todo": False, "pinned": True}
+    mem["wake"], mem["reach"], mem["nightly"] = False, "working", {"on": False, "min": 25}
+    doc["memory"]["counts"]["Knowledge"].update({"working": 12, "dormant": 3, "to_dormant": 2})
+    doc["release"].update({"number": "0.93.0", "notice_on": True, "notice_every": 7})
+    doc["notifications"]["notify_set_up"] = False
+    doc["usage_counts"] = False
+    doc["read_guard"]["state"].update({"mode": "warn", "cross": "ask", "would": {"Work": [{"when": "2026-12-10T09:05:00", "tool": "mcp__Mail__search", "session": "s1"},
+                                                                                           {"when": "2026-12-10T09:00:00", "tool": "Read", "decision": "deny", "session": "s1"}]}})
+    doc["read_guard"]["state"]["services"] = [{"name": "Gmail", "choice": "check", "patterns": ["mcp__Gmail__*"], "unmatched": []},
+                                              {"name": "Acme Calendar", "choice": "", "patterns": [], "unmatched": []}]
+    doc["flags"] = {"effort": False}
+    doc["walls"]["flags"] = {"Work": True, "Personal": True, "Example": False}
+    for k, v in over.items():
+        doc[k] = v
+    return doc
+
+
+def remote_view(status="on", **over):
+    """What `view_settings.remote()` says of the extra, for a connection with one walled zone and one open one; invented names."""
+    v = {"installed": True, "name": "Remote access", "label": "Preview", "status": status, "port": 8123, "notice": "Turning on {zone} lets this assistant read what it holds.",
+         "address": {"adapter": "relay", "url": "https://relay.acme.example/a1"}, "pairing": {"waiting": True, "locked": False, "request": ""},
+         "requests": [{"id": "r1", "name": "Acme phone", "started": "10:02"}, {"id": "r2", "name": "Birch tablet", "started": "10:07"}],
+         "steps": [{"key": "pick", "done": True, "text": "Choose how your assistant reaches this Mac", "note": ""}, {"key": "code", "done": False, "text": "Show a code", "note": "Once, for five minutes"}],
+         "grants": [{"id": "g1", "name": "Acme phone", "classes": ["read", "write"], "kind": "", "created": "2026-12-01", "last_used": "2026-12-09", "writes": [],
+                     "reach": [{"zone": "Work", "walled": True, "read": False, "write": False, "since": ""}, {"zone": "Example", "walled": False, "read": True, "write": True, "since": ""}],
+                     "reach_note": ""}],
+         "limits": {"calls_per_minute": 60, "records_per_day": 5000, "body_kb": 256}}
+    v.update(over)
+    return v
+
+
+# ---- what a person does ------------------------------------------------------------------------------------------------
+
+def feed(d, doc, **kw):
+    """The settings document as the helper would send it. The helper's own is passed over while a case runs, so a case's stays."""
+    d.ask("settingsfeed", frozen=True, forced=False, doc=doc, **kw)
+
+
+def state(d):
+    return d.ask("settings")
+
+
+def sent(d, clear=True):
+    """The requests the controls sent since the last read, in order (the owner's own read of what runs is not one)."""
+    got = [r for r in state(d)["sent"] if r.get("verb") != "operations" and "reread" not in r and r.get("action") != "waiting"]
+    if clear:
+        d.ask("settingsfeed", clear=True, frozen=True)
+    return got
+
+
+def rereads(d):
+    return [r for r in state(d)["sent"] if "reread" in r]
+
+
+def view(d, section, width=1280, height=800, dark=False):
+    d.ask("settingsact", do="open", text=section)
+    d.ask("settingsact", do="section", text=section)
+    d.ask("settingsact", do="size", width=width, height=height, dark=dark)
+    time.sleep(0.5)
+
+
+def ax(d):
+    """The elements of the Settings window by identifier."""
+    need_screen()
+    got = d.ask("settingsax")
+    if os.environ.get("APP_CHECK_TRACE") and not got["items"]:
+        sys.stderr.write("ax: %s\n" % {k: v for k, v in got.items() if k != "items"})
+    if not got.get("trusted", True) and not got["items"]:
+        raise A.Cannot("not run: the scratch app has no accessibility permission, so its tree is not read")
+    WINDOW.update(got.get("win") or {})
+    return {i["ident"]: i for i in got["items"]}
+
+
+def ax_wait(d, ident, seconds=10):
+    end = time.time() + seconds
+    items = {}
+    while time.time() < end:
+        items = ax(d)
+        if ident in items:
+            return items
+        time.sleep(0.3)
+    tree = d.ask("settingstree").get("tree") if not items else ""
+    raise AssertionError("the Settings window has no %s (it has %s)%s" % (ident, sorted(items)[:30], ("; the tree: " + " / ".join(tree)) if tree else ""))
+
+
+def pick(d, control, title):
+    """A menu chosen through the control itself: the item with this title is selected in the pop-up button and its action sent, as a click on the item does."""
+    got = d.ask("settingsact", do="set", control=control, title=title)
+    assert got.get("ok"), "the menu %s did not take %r: %s" % (control, title, got)
+    time.sleep(0.3)
+
+
+def typed(d, control, value):
+    """A field typed in and left with the keyboard, through the field itself (its own editor and its own end of editing)."""
+    got = d.ask("settingsact", do="set", control=control, value=value)
+    assert got.get("ok"), "the field %s did not take %r: %s" % (control, value, got)
+    time.sleep(0.3)
+
+
+def press(d, ident):
+    got = d.ask("settingspress", ident=ident)
+    assert got.get("pressed") == 0, "the press on %s did not land: %s" % (ident, got)
+    time.sleep(0.3)
+
+
+def val(items, ident):
+    assert ident in items, "no %s in the Settings window (it has %s)" % (ident, sorted(items)[:40])
+    it = items[ident]
+    return it["value"] if (it["value"] or it["role"] not in ("AXStaticText", "AXHeading", "AXGroup")) else it["label"]
+
+
+def txt(it):
+    """What an element says: its value, or its label for a text the tree gives no value."""
+    return it["value"] or it["label"]
+
+
+def on(items, ident):
+    return val(items, ident) in ("1", "true", "True")
+
+
+def each_view(d, section, check, shot=None, doc=None):
+    """The section at the least width and at 1280, light and dark: `check(items)` holds at each. With a `shot` name and a folder asked for, a picture of it."""
+    for width in SIZES:
+        for dark in (False, True):
+            view(d, section, width, 800, dark)
+            items = ax_wait(d, "set-heading")
+            check(items)
+            st = state(d)
+            assert st["width"] >= LEAST - 1, "the window is %s wide, less than its least %s" % (st["width"], LEAST)
+            held_inside(items, width)
+            if shot and SHOTS["dir"] and width == 1280:
+                shoot(d, shot, dark)
+    view(d, section, 1280, 800, False)
+
+
+def held_inside(items, width):
+    """No element of the section draws past the window's sides: a row that does not fit at the least width is clipped there, and a label that clips is unread."""
+    w = WINDOW
+    assert w.get("w"), "the accessibility read did not say where the window is"
+    out = []
+    for ident, it in items.items():
+        if it["w"] <= 0 or ident in ("app-settings",):
+            continue
+        if it["x"] < w["x"] - 1 or it["x"] + it["w"] > w["x"] + w["w"] + 1:
+            out.append((ident, round(it["x"] - w["x"]), round(it["w"]), round(w["w"])))
+    assert not out, "elements outside the window at %d: %s" % (width, out[:8])
+
+
+def shoot(d, name, dark):
+    folder = Path(SHOTS["dir"])
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / ("Settings, %s - %s - 1280.png" % (name, "dark" if dark else "light"))
+    got = d.ask("settingsshot", path=str(path))
+    assert got.get("ok"), "no picture of %s: %s" % (name, got)
+
+
+def headings(items):
+    return txt(items.get("set-heading", {"value": "", "label": ""}))
+
+
+def clean(d):
+    try:
+        d.ask("settingsact", do="close")
+        d.ask("settingsfeed", frozen=False, forced=False, off=True, clear=True)
+        d.ask("bridge", clear=True)
+    except Exception:
+        pass
+
+
+def page_words(d, section_id):
+    """The page's own dialog, one section: its text as the page says it (the dialog is hidden while the app draws Settings, and its words are still in the page)."""
+    return d.js("(function(){var s=document.getElementById(%s);return s?s.textContent.replace(/\\s+/g,' '):null})()" % json.dumps(section_id)) or ""
+
+
+def norm(text):
+    return re.sub(r"\s+", " ", text.replace("’", "'").replace("“", '"').replace("”", '"')).strip()
+
+
+PAGE_SLABS = ("(function(id){var s=document.getElementById(id);if(!s)return null;var out=[];s.querySelectorAll('.slab').forEach(function(e){if(e.closest('[hidden]'))return;"
+              "var sp=e.querySelector('label>span')||e.querySelector('b')||e,small=sp.querySelector('small'),main='';"
+              "sp.childNodes.forEach(function(n){if(n.nodeType===3)main+=n.textContent});"
+              "out.push([main.replace(/\\s+/g,' ').trim(),small?small.textContent.replace(/\\s+/g,' ').trim():''])});return out})(%s)")
+
+
+def words_are_the_pages(d, items, section_id, skip=(), page_skip=()):
+    """The words, both ways. Every name and line the window draws is in the page's section, word for word (`skip` names the few the window says in its own way);
+    and every row label and its line that the page's section has is in the window (`page_skip` names the few the page has that the window has no use for)."""
+    page = norm(page_words(d, section_id))
+    assert page, "the page has no section %s" % section_id
+    missing = []
+    for ident, it in items.items():
+        if not (ident.startswith("set-label-") or ident.startswith("set-hint-") or ident.startswith("set-lede") or ident.startswith("set-note-") or ident == "set-heading"):
+            continue
+        text = norm(txt(it))
+        if text and text not in page and not any(s in text for s in skip):
+            missing.append((ident, text))
+    assert not missing, "words the page's section %s does not have: %s" % (section_id, missing[:8])
+    corpus = " | ".join(norm(txt(it)) for it in items.values())
+    rows = d.js(PAGE_SLABS % json.dumps(section_id)) or []
+    lacking = []
+    for main, small in rows:
+        for text in (norm(main), norm(small)):
+            if text and text not in corpus and not any(k in text for k in page_skip):
+                lacking.append(text)
+    assert not lacking, "words the page's section %s has and the window does not: %s" % (section_id, lacking[:10])
+
+
+# ---- ⌘, and the page's dialog ---------------------------------------------------------------------------------------------
+
+def case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut(d, fx, base):
+    """⌘, is the menu's key equivalent: it opens the app's Settings window, not the page's dialog, which is hidden while the app draws Settings. A page link that
+    asks for Settings tells the app, and the dialog does not open. Without a helper's document (or with the app told not to draw it) the page's dialog is the page's again."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        st = state(d)
+        assert st["enabled"] and st["pageHidden"] and not st["open"], st
+        assert d.js("document.documentElement.classList.contains('appsettings')") is True, "the page was not told the app draws Settings"
+        assert d.js("getComputedStyle(document.getElementById('settings')).display") == "none", "the page's dialog is not hidden"
+        d.ask("settingsact", do="key", text="cmd-,")
+        end = time.time() + 10
+        while time.time() < end and not state(d)["open"]:
+            time.sleep(0.2)
+        st = state(d)
+        assert st["open"], "⌘, did not open the Settings window: %s" % st
+        assert d.js("document.getElementById('settings').open") is False, "the page's dialog opened too"
+        d.ask("settingsact", do="close")
+        assert not state(d)["open"]
+        # a link of the page that asks for Settings: the app is told, and the dialog stays shut
+        d.ask("bridge", clear=True)
+        d.js("window.StatusSettings.open('#remote-settings')")
+        time.sleep(0.5)
+        assert d.js("document.getElementById('settings').open") is False, "the page opened its own dialog"
+        told = [m["settings"] for m in d.bridge() if "settings" in m]
+        assert told and told[0].get("open") == "remote-settings", "the page did not tell the app which section: %s" % told
+        end = time.time() + 10
+        while time.time() < end and not state(d)["open"]:
+            time.sleep(0.2)
+        st = state(d)
+        assert st["open"] and st["section"] == "remote", "the window did not open at Remote access: %s" % st
+        d.ask("settingsact", do="close")
+        # the helper's document gone: the page's dialog is back
+        d.ask("settingsfeed", off=True)
+        assert not state(d)["enabled"] and not state(d)["pageHidden"], state(d)
+        assert d.js("document.documentElement.classList.contains('appsettings')") is False
+        d.js("window.StatusSettings.open()")
+        time.sleep(0.4)
+        assert d.js("document.getElementById('settings').open") is True, "the page's dialog does not open when the app draws none"
+        d.js("document.getElementById('settings').close()")
+    finally:
+        clean(d)
+
+
+# ---- Opening work -------------------------------------------------------------------------------------------------------
+
+def fake_apps(folder, *which):
+    """Apps the window can see in a folder of the case's own: a cmux and a Claude as the scan reads them (a bundle id and, for Claude, its URL scheme)."""
+    table = {"cmux": ("cmux", "com.cmuxterm.app", None), "claude": ("Claude", "com.anthropic.claudefordesktop", "claude")}
+    for key in which:
+        name, bundle, scheme = table[key]
+        info = folder / (name + ".app") / "Contents"
+        info.mkdir(parents=True, exist_ok=True)
+        plist = {"CFBundleIdentifier": bundle}
+        if scheme:
+            plist["CFBundleURLTypes"] = [{"CFBundleURLSchemes": [scheme]}]
+        with (info / "Info.plist").open("wb") as f:
+            plistlib.dump(plist, f)
+
+
+def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d, fx, base):
+    """Opening work: the apps on each card, the default, the assistant in a new cmux tab, and the menu's rows, as the document and the app say them; an app that is not
+    here says why on its row; a press on a box or a Default sends the request the page sends (`GarrickPrefs.request()` says it, set to the same values). Unticking the app
+    that is the Default moves the Default to the note, as the page does, and a box that is off cannot be the Default."""
+    need_screen()
+    empty = fx.base / "no-apps"
+    empty.mkdir(exist_ok=True)
+    d.ask("launcherfolders", folders=[str(empty)])
+    try:
+        doc = seed(fx)
+        feed(d, doc)
+
+        def check(items):
+            assert val(items, "set-heading") == "Opening work", val(items, "set-heading")
+            for k, want in (("note", True), ("preview", False), ("finder", True), ("cmux", False), ("codex", False), ("claude", True)):
+                assert on(items, "set-launch-" + k) == want, "the box of %s says %s, the document says %s" % (k, on(items, "set-launch-" + k), want)
+            for k in ("note", "finder", "cmux", "codex", "claude"):
+                assert on(items, "set-default-" + k) == (k == "finder"), "the Default of %s" % k
+            for k in ("cmux", "codex", "claude"):
+                assert "set-hint-launch-" + k in items and txt(items["set-hint-launch-" + k]) == "Not installed on this computer", "no reason on %s: %s" % (k, items.get("set-hint-launch-" + k))
+                assert not items["set-launch-" + k]["enabled"], "the box of %s is not greyed out" % k
+            assert not items["set-default-cmux"]["enabled"] and not items["set-default-codex"]["enabled"]
+            assert "set-desk-agent" not in items, "the assistant of a new cmux tab is drawn while cmux is off"
+            assert val(items, "set-menu-show") in ("0", "1")
+            assert "set-menu-hotkey" in items and "set-menu-login" in items
+        each_view(d, "launchers", check, shot="Opening work")
+        items = ax(d)
+        words_are_the_pages(d, items, "launcher-settings", skip=("Opens the menu from any app", "Not installed on this computer", "Off. Switch on Garrick"),
+                            page_skip=("Not installed", "Assistant in a new cmux tab", "A tab that is open keeps its own",
+                                       "Opens a new session on the thread. You press Enter."))     # the window says why an app is not here, in that line's place
+        sent(d)
+        press(d, "set-launch-preview")
+        got = sent(d)
+        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "finder"}
+        assert got == [want], "the request is %s, not %s" % (got, want)
+        d.js("GarrickPrefs.set({note:true,preview:true,finder:true,cmux:false,codex:false,claude:true},'finder')")
+        assert json.loads(d.js("JSON.stringify(GarrickPrefs.request())")) == want, "the page's request differs"
+        press(d, "set-default-note")
+        got = sent(d)
+        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "note"}
+        assert got == [want], "the request is %s, not %s" % (got, want)
+        items = ax(d)
+        assert on(items, "set-launch-preview") and on(items, "set-default-note") and not on(items, "set-default-finder"), "the window did not follow the change"
+        # M3: unticking the app that is the Default moves the Default to the note, as the page does; the page's own request says the same
+        press(d, "set-default-finder")
+        sent(d)
+        press(d, "set-launch-finder")
+        got = sent(d)
+        want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "note"}
+        assert got == [want], "unticking the default sent %s, not %s" % (got, want)
+        d.js("GarrickPrefs.set({note:true,preview:true,finder:false,cmux:false,codex:false,claude:true},'note')")
+        assert json.loads(d.js("JSON.stringify(GarrickPrefs.request())")) == want, "the page's request differs"
+        items = ax(d)
+        assert on(items, "set-default-note") and not items["set-default-finder"]["enabled"], "a box that is off can still be the Default"
+        assert "Clicking a thread now opens the note." in txt(items["set-note-launch"]), items.get("set-note-launch")
+        # the assistant of a new cmux tab shows only while cmux is installed and ticked, and is chosen through its menu
+        apps = fx.base / "some-apps"
+        apps.mkdir(exist_ok=True)
+        fake_apps(apps, "cmux", "claude")
+        d.ask("launcherfolders", folders=[str(apps)])
+        view(d, "launchers")
+        items = ax(d)
+        assert "set-desk-agent" not in items, "the assistant of a new cmux tab is drawn while cmux is not ticked"
+        press(d, "set-launch-cmux")
+        sent(d)
+        items = ax_wait(d, "set-desk-agent")
+        pick(d, "desk-agent", "Claude Code")
+        assert sent(d) == [{"verb": "settings", "desk-agent": "claude"}]
+        press(d, "set-default-cmux")
+        assert sent(d)[-1]["default"] == "cmux"
+    finally:
+        d.ask("launcherfolders", folders=None)
+        clean(d)
+
+
+def case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain(d, fx, base):
+    """The menu's rows on Opening work and the Ask box's shortcut: Show the menu, its shortcut and Clear, the Finder button, and the Ask box's shortcut with Clear are
+    pressed and typed as a person does (a shortcut by a key sent to its field), and each is kept in the scratch app's own settings, never sent to page_action.py. The app
+    takes no system-wide key under --drive, and Open in Finder's pane is not opened."""
+    need_screen()
+    subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+    try:
+        feed(d, seed(fx))
+        view(d, "launchers")
+        items = ax_wait(d, "set-menu-hotkey")
+        sent(d)
+        before = on(items, "set-menu-show")
+        press(d, "set-menu-show")
+        time.sleep(0.5)
+        assert state(d)["app"]["menubar"] is (not before), "Show the menu did not change what the app keeps: %s" % state(d)["app"].get("menubar")
+        press(d, "set-menu-show")
+        assert state(d)["app"]["menubar"] is before
+        # a key sent to the field is taken as the shortcut (⌘⇧K), shown in the field and kept
+        d.ask("settingsact", do="keyevent", ident="set-menu-hotkey", code="KeyK", mods=["cmd", "shift"])
+        time.sleep(0.5)
+        assert scratch_default("hotkey") is not None and "KeyK" in scratch_default("hotkey"), "the shortcut was not kept: %s" % scratch_default("hotkey")
+        items = ax_wait(d, "set-menu-hotkey")
+        assert "K" in val(items, "set-menu-hotkey"), "the field does not show the shortcut: %r" % val(items, "set-menu-hotkey")
+        press(d, "set-menu-hotkey-clear")
+        time.sleep(0.4)
+        assert "KeyK" not in (scratch_default("hotkey") or ""), "Clear did not clear the shortcut"
+        # a plain key is refused with the page's sentence, and nothing is kept
+        d.ask("settingsact", do="keyevent", ident="set-menu-hotkey", code="KeyK", mods=[])
+        time.sleep(0.3)
+        assert "Use \u2318, \u2303 or \u2325 with the key." in txt(ax(d)["set-hint-menu-hotkey"]), txt(ax(d)["set-hint-menu-hotkey"])
+        # the Finder button hands the pane to the app, which opens none under --drive
+        if "set-menu-finder" in ax(d):
+            press(d, "set-menu-finder")
+            assert "finder-extensions" in state(d)["opened"], state(d)["opened"]
+        # the Ask box's shortcut and Clear, on the Ask section
+        view(d, "ask")
+        ax_wait(d, "set-menu-askkey")
+        d.ask("settingsact", do="keyevent", ident="set-menu-askkey", code="KeyJ", mods=["ctrl", "cmd"])
+        time.sleep(0.5)
+        assert "KeyJ" in (scratch_default("askHotkey") or ""), "the Ask shortcut was not kept: %s" % scratch_default("askHotkey")
+        press(d, "set-menu-askkey-clear")
+        time.sleep(0.4)
+        assert "KeyJ" not in (scratch_default("askHotkey") or "")
+        assert [r for r in sent(d) if r.get("verb") == "page_action"] == [], "a choice of the app's own was sent"
+    finally:
+        subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+        clean(d)
+
+
+# ---- Ask ----------------------------------------------------------------------------------------------------------------
+
+def case_settings_ask_reads_the_document_and_sends_the_pages_request(d, fx, base):
+    """Ask: the Ask box, Answers and how far it may go for Ask and for Telegram, what waits for your yes, and Set up Telegram; each request is the page's."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+
+        def check(items):
+            assert val(items, "set-heading") == "Ask"
+            assert on(items, "set-ch-ask-fuller") and not on(items, "set-ch-ask-faster"), "Ask's Answers is not Fuller"
+            assert on(items, "set-ch-telegram-faster") and not on(items, "set-ch-telegram-fuller"), "Telegram's Answers is not Faster"
+            assert val(items, "set-ch-ask-autonomy") == "full" and val(items, "set-ch-telegram-autonomy") == "read"
+            assert "set-note-held" in items and txt(items["set-note-held"]) == "Nothing runs until you say so:"
+        each_view(d, "ask", check, shot="Ask")
+        items = ax(d)
+        words_are_the_pages(d, items, "ask-settings", skip=("Telegram is not connected", "Nothing runs until you say so"), page_skip=("Telegram is not connected", "Dictation shortcut"))      # the shortcut row is drawn only for the dictation app
+        sent(d)
+        press(d, "set-ch-ask-faster")
+        press(d, "set-ch-telegram-fuller")
+        pick(d, "ch-telegram-autonomy", "Act")
+        pick(d, "ch-ask-autonomy", "Read")
+        press(d, "set-menu-ask")
+        got = sent(d)
+        want = [{"verb": "channel-answers", "channel": "ask", "answers": "faster"}, {"verb": "channel-answers", "channel": "telegram", "answers": "fuller"},
+                {"verb": "settings", "channels": {"telegram": {"autonomy": "act"}}}, {"verb": "settings", "channels": {"ask": {"autonomy": "read"}}},
+                {"verb": "settings", "ask": False}]
+        assert got == want, "the requests are %s, not %s" % (got, want)
+        # Telegram is not set up: its choices are greyed out and the button hands the words to the assistant
+        doc = seed(fx)
+        doc["channels"]["telegram"] = {"state": "off", "said": "", "last": ""}
+        feed(d, doc)
+        items = ax_wait(d, "set-telegram-setup")
+        assert not items["set-ch-telegram-faster"]["enabled"], "Telegram's Answers is not greyed out while it is not set up"
+        press(d, "set-telegram-setup")
+        assert state(d)["handed"][-1:] == ["set up Telegram"], state(d)["handed"]
+    finally:
+        clean(d)
+
+
+# ---- Notifications ------------------------------------------------------------------------------------------------------
+
+def page_notify_request(d, tell, after, quiet, morning):
+    """The page's own request for these values: its dialog is set to them and its script says it."""
+    js = ("(function(){var t=%s;document.querySelectorAll('#notify-settings [data-nt]').forEach(function(c){c.checked=!!t[c.dataset.nt]});"
+          "document.getElementById('n-after').value=%d;document.getElementById('n-quiet').checked=%s;document.getElementById('n-from').value=%s;"
+          "document.getElementById('n-to').value=%s;var mo=document.getElementById('n-morning');if(mo)mo.value=%s;return JSON.stringify(GarrickNotify.request())})()"
+          % (json.dumps(tell), after, "true" if quiet["on"] else "false", json.dumps(quiet["from"]), json.dumps(quiet["to"]), json.dumps(morning)))
+    return json.loads(d.js(js))
+
+
+def case_settings_notifications_read_the_document_and_send_the_pages_request(d, fx, base):
+    """Notifications: the six switches, the minutes, quiet hours and the morning summary; a change sends the page's whole notifications request."""
+    need_screen()
+    try:
+        doc = seed(fx)
+        feed(d, doc)
+        tell = doc["notifications"]["settings"]["tell"]
+
+        def check(items):
+            assert val(items, "set-heading") == "Notifications"
+            for e in ("needs-you", "finished", "todo-summary", "context-summary", "job-failed", "release"):
+                assert on(items, "set-nt-" + e) == tell[e], "the switch %s says %s, the document %s" % (e, on(items, "set-nt-" + e), tell[e])
+            assert val(items, "set-n-after") == "7" and val(items, "set-n-from") == "21:30" and val(items, "set-n-to") == "06:45"
+            assert on(items, "set-n-quiet") and val(items, "set-n-morning") == "each"
+        each_view(d, "notify", check, shot="Notifications")
+        items = ax(d)
+        words_are_the_pages(d, items, "notify-settings", page_skip=("Turn on Check for updates, in About.",))      # the page's own fixture has the update notice off
+        # the hint "Not set up yet" is the document's own answer: shown while notifications are not set up for an assistant here, gone when they are
+        assert doc["notifications"]["notify_set_up"] is False
+        assert txt(items["set-hint-nt-finished"]) == "Not set up yet. Ask your assistant to set up notifications." == txt(items["set-hint-nt-needs-you"])
+        done = copy.deepcopy(doc)
+        done["notifications"]["notify_set_up"] = True
+        feed(d, done)
+        items = ax_wait(d, "set-nt-finished")
+        assert "set-hint-nt-finished" not in items and "set-hint-nt-needs-you" not in items, "the hint stays after notifications are set up"
+        feed(d, doc)
+        ax_wait(d, "set-hint-nt-finished")
+        sent(d)
+        press(d, "set-nt-finished")
+        typed(d, "n-after", 12)
+        press(d, "set-n-quiet")
+        typed(d, "n-from", "20:00")
+        typed(d, "n-to", "08:15")
+        pick(d, "n-morning", "One for all zones")
+        got = sent(d)
+        assert len(got) == 6, got
+        want_tell = dict(tell, finished=False)
+        want = page_notify_request(d, want_tell, 12, {"on": False, "from": "20:00", "to": "08:15"}, "all")
+        assert got[-1] == {"verb": "settings", "notifications": want}, "the request is %s, the page's is %s" % (got[-1], want)
+        # a time the page would refuse is said and not sent
+        typed(d, "n-from", "25:99")
+        assert sent(d) == [] and "notify" in state(d)["bad"], "a time that is no time was sent"
+    finally:
+        clean(d)
+
+
+# ---- Older pages --------------------------------------------------------------------------------------------------------
+
+def page_memory_request(d, cfg):
+    """The page's own request for these values: its dialog is set to them and its script says it."""
+    js = ("(function(){var c=%s,sec=document.getElementById('memory-settings');"
+          "sec.querySelectorAll('[data-mwikion]').forEach(function(e){e.checked=!!c.wikis[e.dataset.mwikion]});"
+          "sec.querySelectorAll('[data-mpin]').forEach(function(e){e.checked=!!c.pins[e.dataset.mpin]});"
+          "sec.querySelectorAll('.mkind').forEach(function(f){var k=c.kinds[f.dataset.mkind],q=function(n){return f.querySelector('[data-mk=\"'+n+'\"]')};"
+          "q('dormant').value=k.dormant;q('never').checked=k.archived===null;q('archived').disabled=k.archived===null;q('archived').value=k.archived===null?k.dormant:k.archived});"
+          "document.getElementById('m-wake').checked=!!c.wake;document.getElementById('m-reach').checked=c.reach!=='working';"
+          "document.getElementById('m-night').checked=!!c.nightly.on;document.getElementById('m-min').value=c.nightly.min;"
+          "return JSON.stringify(GarrickMemory.request())})()" % json.dumps(cfg))
+    return json.loads(d.js(js))
+
+
+def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx, base):
+    """Older pages: each wiki's switch, each kind's months and Never archive, what keeps a page working, the three more choices and the morning summary's number."""
+    need_screen()
+    try:
+        doc = seed(fx)
+        feed(d, doc)
+        cfg = doc["memory"]["settings"]
+
+        def check(items):
+            assert val(items, "set-heading") == "Older pages"
+            assert not on(items, "set-mem-wiki-Meetings") and on(items, "set-mem-wiki-Knowledge")
+            assert val(items, "set-mem-meetings-dormant") == "5" and val(items, "set-mem-meetings-archived") == "14"
+            assert on(items, "set-mem-reports-never") and not on(items, "set-mem-meetings-never")
+            assert val(items, "set-mem-reports-dormant") == "20"
+            assert "set-memory-count-Knowledge" in items and txt(items["set-memory-count-Knowledge"]) == "Knowledge: 12 working · 3 dormant. 2 pages would move.", items.get("set-memory-count-Knowledge")
+        each_view(d, "memory", check, shot="Older pages")
+        # the closed fold is opened for the pins, as a person opens it
+        d.ask("settingsact", do="fold", text="memory-more")
+        ax_wait(d, "set-mem-pin-todo")
+        items = ax(d)
+        words_are_the_pages(d, items, "memory-settings", skip=("pages would move",),
+                            page_skip=("Tell me in the morning summary when or more pages are due",))      # the page's sentence runs around its number field; the window says it in two parts
+        assert items["set-mem-reports-archived"]["enabled"] is False, "Archived after takes a number while Never archive is ticked"
+        assert items["set-mem-meetings-archived"]["enabled"] is True
+        sent(d)
+        press(d, "set-mem-wiki-Meetings")
+        press(d, "set-mem-reports-never")
+        typed(d, "mem-meetings-dormant", 9)
+        typed(d, "mem-meetings-archived", 16)
+        press(d, "set-mem-pin-todo")
+        press(d, "set-m-wake")
+        press(d, "set-m-reach")
+        press(d, "set-m-night")
+        typed(d, "m-min", 30)
+        got = sent(d)
+        assert len(got) == 9, got
+        cfg2 = copy.deepcopy(cfg)
+        cfg2["wikis"]["Meetings"] = True
+        cfg2["kinds"]["reports"]["archived"] = max(cfg2["kinds"]["reports"]["dormant"], 12)
+        cfg2["kinds"]["meetings"].update({"dormant": 9, "archived": 16})
+        cfg2["pins"]["todo"] = True
+        cfg2["wake"], cfg2["reach"], cfg2["nightly"] = True, "dormant", {"on": True, "min": 30}
+        want = page_memory_request(d, cfg2)
+        assert got[-1] == {"verb": "settings", "memory": want}, "the request is %s, the page's is %s" % (got[-1], want)
+        press(d, "set-mem-review-Knowledge")
+        assert state(d)["handed"][-1:] == ["what would fade in Knowledge"], state(d)["handed"]
+    finally:
+        clean(d)
+
+
+# ---- Walls --------------------------------------------------------------------------------------------------------------
+
+def case_settings_walls_reads_the_document_and_sends_the_pages_request(d, fx, base):
+    """Walls: each zone's flag and Change…, the read guard's three choices, Across a wall under On, the connected services under Watch and On; each request is the page's."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+
+        def check(items):
+            assert val(items, "set-heading") == "Walls"
+            assert val(items, "set-wall-state-Work") == "Walled" and val(items, "set-wall-state-Example") == "Open"
+            assert on(items, "set-rg-mode-warn") and not on(items, "set-rg-mode-off") and not on(items, "set-rg-mode-enforce")
+            assert "set-rg-cross-ask" not in items, "Across a wall is drawn under Watch"
+            assert "set-rg-seen" in items and "it would have stopped 2 reads in Work sessions." in txt(items["set-rg-seen"]), items.get("set-rg-seen")
+        each_view(d, "walls", check, shot="Walls")
+        items = ax(d)
+        words_are_the_pages(d, items, "walls-settings", skip=("Nothing runs",), page_skip=("Not decided",))
+        # Show: the list behind it, a time, the tool and the decision, for each zone
+        assert not any(i.startswith("set-rg-seen") and "mcp__Mail__search" in txt(items[i]) for i in items)
+        press(d, "set-rg-show")
+        end = time.time() + 5
+        listed = ""
+        while time.time() < end and "mcp__Mail__search" not in listed:
+            time.sleep(0.3)
+            listed = " ".join(txt(it) for it in ax(d).values())
+        assert "Work sessions" in listed and "10 Dec 09:05, mcp__Mail__search, would ask you" in listed, "Show did not list what the log holds: %s" % listed[-400:]
+        press(d, "set-rg-show")
+        sent(d)
+        press(d, "set-wall-change-Work")
+        assert state(d)["handed"][-1:] == ["Make Work open"], state(d)["handed"]
+        press(d, "set-rg-mode-enforce")
+        items = ax_wait(d, "set-rg-cross-deny")
+        assert on(items, "set-rg-cross-ask"), "Across a wall does not show what the document keeps"
+        press(d, "set-rg-cross-deny")
+        got = sent(d)
+        want = [{"verb": "read-guard", "mode": "enforce"}, {"verb": "read-guard", "cross": "deny"}]
+        assert got == want, "the requests are %s, not %s" % (got, want)
+        # a connected service: Leave it sends the page's request for it
+        d.ask("settingsact", do="fold", text="rg-services")
+        ax_wait(d, "set-svc-Gmail-leave")
+        press(d, "set-svc-Gmail-leave")
+        press(d, "set-svc-Acme Calendar-check")
+        typed(d, "rg-add-name", "Birch Mail")
+        press(d, "set-rg-add")
+        assert sent(d) == [{"verb": "connected-service", "service": "Gmail", "choice": "leave"}, {"verb": "connected-service", "service": "Acme Calendar", "choice": "check"},
+                           {"verb": "connected-service", "service": "Birch Mail", "choice": "check", "add": True}]
+        # the walls change what is saved outside the workspace: the app asks for the document again once the reply says it saved
+        d.ask("reply", request={"verb": "read-guard", "mode": "enforce"}, said={"ok": True, "say": "Saved."})
+        time.sleep(0.2)
+        assert rereads(d), "no `reread` for settings after a read guard change"
+    finally:
+        clean(d)
+
+
+# ---- Remote access ------------------------------------------------------------------------------------------------------
+
+def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_requests(d, fx, base):
+    """Remote access: not installed, then installed and on: the address, the waiting sign-ins, the steps, the connection and what it may reach. Each of the seven actions sends the
+    page's request: enable, pause, resume, off, pair, zone and revoke."""
+    need_screen()
+    try:
+        feed(d, seed(fx, remote={"installed": False, "name": "Remote access", "label": "Preview"}))
+        view(d, "remote")
+        items = ax_wait(d, "set-remote-add")
+        assert val(items, "set-remote-state") == "Not installed"
+        words_are_the_pages(d, items, "remote-settings", page_skip=("Not installed",))
+        press(d, "set-remote-add")
+        assert state(d)["handed"][-1].startswith("copy the folder extras/remote of my Garrick download"), state(d)["handed"]
+        feed(d, seed(fx, remote=remote_view("on")))
+
+        def check(items):
+            assert val(items, "set-heading") == "Remote access" and val(items, "set-remote-state").lower() == "on"
+            assert "Your address: https://relay.acme.example/a1" == val(items, "set-remote-address")
+            assert "set-remote-pair" in items and "set-remote-pause" in items and "set-remote-off" in items and "set-remote-enable" not in items
+            assert "set-remote-revoke-g1" in items and "set-remote-request-r1" in items
+        each_view(d, "remote", check, shot="Remote access")
+        sent(d)
+        press(d, "set-remote-pause")
+        press(d, "set-remote-off")
+        press(d, "set-remote-revoke-g1")
+        press(d, "set-remote-request-r2")
+        press(d, "set-remote-pair")
+        got = sent(d)
+        want = [{"verb": "remote", "action": "pause"}, {"verb": "remote", "action": "off"}, {"verb": "remote", "action": "revoke", "grant": "g1"},
+                {"verb": "remote", "action": "pair", "request": "r2"}]
+        assert got[:3] == want[:3] and got[-1] == want[3], "the requests are %s" % got
+        # turning a walled zone on shows its notice first and sends nothing until the yes; turning it off goes at once
+        d.ask("settingsact", do="fold", text="reach-g1")
+        ax_wait(d, "set-remote-g1-Work-read")
+        press(d, "set-remote-g1-Work-read")
+        assert sent(d) == [], "a walled zone was turned on without its notice"
+        press(d, "set-remote-confirm")
+        assert sent(d) == [{"verb": "remote", "action": "zone", "grant": "g1", "zone": "Work", "read": True, "write": False, "acknowledged": True}]
+        # the Write box asks too, and Cancel on the notice sends nothing and takes the question away
+        press(d, "set-remote-g1-Work-write")
+        assert sent(d) == [], "Write was turned on without its notice"
+        press(d, "set-remote-cancel")
+        assert sent(d) == [] and "set-remote-confirm" not in ax(d), "Cancel left the notice or sent a request"
+        press(d, "set-remote-g1-Work-write")
+        press(d, "set-remote-confirm")
+        assert sent(d) == [{"verb": "remote", "action": "zone", "grant": "g1", "zone": "Work", "read": False, "write": True, "acknowledged": True}]
+        # a zone turned off goes at once, with no notice
+        on_view = remote_view("on")
+        on_view["grants"][0]["reach"][0].update({"read": True, "write": False, "since": "2026-12-08"})
+        feed(d, seed(fx, remote=on_view))
+        ax_wait(d, "set-remote-g1-Work-read")
+        press(d, "set-remote-g1-Work-read")
+        assert sent(d) == [{"verb": "remote", "action": "zone", "grant": "g1", "zone": "Work", "read": False, "write": False, "acknowledged": False}]
+        feed(d, seed(fx, remote=remote_view("on")))
+        ax_wait(d, "set-remote-recheck")
+        press(d, "set-remote-recheck")
+        assert sent(d) == [{"verb": "remote", "action": "enable", "adapter": "relay"}], "Check the address again did not send the saved way"
+        feed(d, seed(fx, remote=remote_view("paused")))
+        ax_wait(d, "set-remote-resume")
+        press(d, "set-remote-resume")
+        assert sent(d) == [{"verb": "remote", "action": "resume"}]
+        feed(d, seed(fx, remote=remote_view("off")))
+        ax_wait(d, "set-remote-enable")
+        press(d, "set-remote-enable")
+        assert sent(d) == [{"verb": "remote", "action": "enable", "adapter": "relay"}]
+    finally:
+        clean(d)
+
+
+# ---- Look ---------------------------------------------------------------------------------------------------------------
+
+def case_settings_look_reads_the_document_and_sends_the_pages_request(d, fx, base):
+    """Look: a colour and an icon for each zone, where the graph is drawn, the graph's colours and Reset colours; each request is the page's."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+
+        def check(items):
+            assert val(items, "set-heading") == "Look"
+            assert val(items, "set-zone-color-Work") == "Teal" and val(items, "set-zone-icon-Work") == "briefcase"
+            assert val(items, "set-zone-color-Personal") == "Rose" and val(items, "set-zone-color-Example") == ""
+            assert val(items, "set-graph-place") == "window"
+        each_view(d, "look", check, shot="Look")
+        items = ax(d)
+        words_are_the_pages(d, items, "look-settings")
+        sent(d)
+        pick(d, "zone-color-Example", "Blue")
+        pick(d, "zone-icon-Work", "Rocket")
+        pick(d, "graph-place", "On the Overview")
+        d.ask("settingsact", do="fold", text="graph-colours")
+        ax_wait(d, "set-graph-color-meeting")
+        pick(d, "graph-color-meeting", "Green")
+        press(d, "set-graph-reset")
+        got = sent(d)
+        want = [{"verb": "settings", "zones": {"Example": {"color": "Blue"}, "Personal": {"color": "Rose"}, "Work": {"color": "Teal", "icon": "briefcase"}}},
+                {"verb": "settings", "zones": {"Example": {"color": "Blue"}, "Personal": {"color": "Rose"}, "Work": {"color": "Teal", "icon": "rocket"}}},
+                {"verb": "settings", "graph-place": "overview"},
+                {"verb": "settings", "graph": {"project": "Teal", "thread": "Indigo", "meeting": "Green"}},
+                {"verb": "settings", "graph": {}}]
+        assert got == want, "the requests are %s, not %s" % (got, want)
+        # the two that the page keeps in its own storage: the press reaches the page's own control
+        # the control may load the page again, which takes a counter in the page with it: the count goes in session storage
+        hook = "sessionStorage.setItem('rv','0');document.getElementById('reset-view').addEventListener('click',function(){sessionStorage.setItem('rv',String(+sessionStorage.getItem('rv')+1))});0"
+        d.js(hook)
+        press(d, "set-reset-view")
+        end = time.time() + 8
+        while time.time() < end and d.js("sessionStorage.getItem('rv')") != "1":
+            time.sleep(0.2)
+        assert d.js("sessionStorage.getItem('rv')") == "1", "Reset view did not reach the page's control: %s" % d.js("sessionStorage.getItem('rv')")
+        d.js("sessionStorage.removeItem('rv');0")
+        was = d.js("document.getElementById('graph-follow').checked")
+        press(d, "set-graph-follow")
+        end = time.time() + 5
+        while time.time() < end and d.js("document.getElementById('graph-follow').checked") is was:
+            time.sleep(0.2)
+        assert d.js("document.getElementById('graph-follow').checked") is (not was), "the page's own box did not follow the press"
+        assert state(d)["followsPage"] is (not was), "the window does not show what the page keeps"
+        assert sent(d) == [], "the two controls of the page's own storage sent a request"
+    finally:
+        clean(d)
+
+
+# ---- About and This computer --------------------------------------------------------------------------------------------
+
+def case_settings_about_reads_the_document_and_sends_the_pages_request(d, fx, base):
+    """About: the release, Check for updates and how often, the count of cards, This computer with its role, the links and the preview features."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+
+        def check(items):
+            assert val(items, "set-heading") == "About" and val(items, "set-version") == "Garrick 0.93.0"
+            assert on(items, "set-rel-on") and val(items, "set-rel-every") == "7" and not on(items, "set-usage-on")
+            assert val(items, "set-machine-role-said") == "One computer"
+        each_view(d, "about", check, shot="About")
+        items = ax(d)
+        words_are_the_pages(d, items, "about-settings", skip=("Garrick 0.93.0",))
+        sent(d)
+        pick(d, "rel-every", "Daily")
+        press(d, "set-rel-on")
+        assert not ax(d)["set-rel-every"]["enabled"], "How often is open while Check for updates is off"
+        press(d, "set-usage-on")
+        press(d, "set-rel-check")
+        got = sent(d)
+        want = [{"verb": "settings", "release-notice": True, "release-notice-every": 1}, {"verb": "settings", "release-notice": False, "release-notice-every": 1},
+                {"verb": "settings", "usage-counts": True}, {"verb": "release-check"}]
+        assert got == want, "the requests are %s, not %s" % (got, want)
+        press(d, "set-link-Report a bug")
+        assert state(d)["opened"][-1].startswith("https://github.com/iamvenuti/garrick/issues/new?template=bug.yml"), state(d)["opened"]
+        # the role: Change… opens the three choices; a laptop copy needs the home server's name
+        press(d, "set-role-change")
+        ax_wait(d, "set-role-yes")
+        press(d, "set-role-pick-roaming")
+        press(d, "set-role-yes")
+        assert sent(d) == [], "a laptop copy was sent with no home server named"
+        assert "set-role-error" in ax(d), "no sentence says a laptop copy needs the home server's name"
+        typed(d, "role-server", "mini")
+        typed(d, "role-name", "laptop")
+        press(d, "set-role-yes")
+        assert sent(d) == [{"verb": "machine-role", "role": "roaming", "name": "laptop", "server": "mini"}]
+        # Cancel takes the choices away and sends nothing
+        press(d, "set-role-change")
+        ax_wait(d, "set-role-no")
+        press(d, "set-role-no")
+        assert sent(d) == [] and "set-role-yes" not in ax(d), "Cancel left the choices or sent a request"
+    finally:
+        clean(d)
+
+
+def case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role(d, fx, base):
+    """S4: with remote access on, a role change to a laptop copy is refused by page_action.py itself (its reply is read from the real script, with a fake service), and the
+    section shows "Turn remote access off first. A laptop copy cannot serve it." beside the role, not "This did not finish."."""
+    need_screen()
+    sentence = "Turn remote access off first. A laptop copy cannot serve it."
+    reply = refused_reply(fx, base)
+    try:
+        feed(d, seed(fx, remote=remote_view("on")))
+        view(d, "about")
+        ax_wait(d, "set-role-change")
+        press(d, "set-role-change")
+        ax_wait(d, "set-role-yes")
+        press(d, "set-role-pick-roaming")
+        d.ask("settingsact", do="set", control="role-server", value="mini")
+        press(d, "set-role-yes")
+        got = sent(d)
+        assert got == [{"verb": "machine-role", "role": "roaming", "server": "mini"}], got
+        d.ask("reply", request=got[0], said=reply)
+        time.sleep(0.4)
+
+        def check(items):
+            assert val(items, "set-hint-machine-role") == sentence, "the line beside the role is %r" % val(items, "set-hint-machine-role")
+            assert "did not finish" not in val(items, "set-hint-machine-role").lower()
+            assert val(items, "set-machine-role-said") == "One computer", "the role changed though the change was refused"
+        each_view(d, "about", check, shot="About, role refused")
+        assert rereads(d), "the app did not read the document again after the refusal"
+    finally:
+        clean(d)
+
+
+def refused_reply(fx, base):
+    """What page_action.py answers to a role change to a laptop copy while remote access serves, in the shape tests/test_role_refusal.py pins from the real script
+    (a fake service, a fixture home): the sentence is the reply's `say` and its plain row's band, and the panel's view comes back."""
+    sentence = "Turn remote access off first. A laptop copy cannot serve it."
+    return {"ok": False, "say": sentence, "failure": "role-remote", "plain": {"say": sentence, "band": sentence, "code": "role-remote"}, "remote_view": remote_view("on")}
+
+
+def scratch_default(key):
+    """One value of the scratch app's own settings domain (never this Mac's): what the app kept for itself."""
+    out = subprocess.run(["defaults", "read", SCRATCH, key], capture_output=True, text=True)
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def case_settings_the_app_keeps_its_own_choices_in_its_own_domain(d, fx, base):
+    """The menu bar item, its style, open at login, the Ask box's close keys and the dictation choice are the app's own: a control on the Opening work and Ask sections keeps
+    each in the scratch app's settings domain (`local.garrick.status.scratch`, never this Mac's) and sends nothing to page_action.py. Each is chosen or pressed through the
+    control itself (a menu by its item, a box by a press). Open at login is kept, and the scratch app never registers itself among this Mac's login items; a dictation key is
+    typed as a shortcut, and no permission is asked for under --drive."""
+    need_screen()
+    subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+    try:
+        feed(d, seed(fx))
+        view(d, "launchers")
+        ax_wait(d, "set-menu-style")
+        sent(d)
+        pick(d, "menu-style", "Panel from the left")
+        press(d, "set-menu-login")
+        time.sleep(0.5)
+        assert scratch_default("menuStyle") == "left", "the style was not kept in the scratch domain: %s" % scratch_default("menuStyle")
+        assert state(d)["app"]["style"] == "left" and state(d)["app"]["login"] in (True, 1), state(d)["app"]
+        view(d, "ask")
+        ax_wait(d, "set-menu-askclose-click")
+        press(d, "set-menu-askclose-click")
+        pick(d, "menu-dictation", "My dictation app")
+        time.sleep(0.5)
+        assert scratch_default("askClose") == "both", "the Ask box's close keys were not kept: %s" % scratch_default("askClose")
+        assert scratch_default("askDictation") == "key", scratch_default("askDictation")
+        ax_wait(d, "set-menu-dictkey")
+        d.ask("settingsact", do="keyevent", ident="set-menu-dictkey", code="KeyD", mods=["alt"])
+        time.sleep(0.5)
+        assert "KeyD" in (scratch_default("askDictationKey") or ""), "the dictation key was not kept: %s" % scratch_default("askDictationKey")
+        press(d, "set-menu-dictkey-clear")
+        time.sleep(0.3)
+        assert scratch_default("askDictationKey") is None
+        pick(d, "menu-dictation", "macOS Dictation")
+        time.sleep(0.4)
+        assert scratch_default("askDictation") == "macos", scratch_default("askDictation")
+        assert state(d)["app"]["askclose"] == "both" and state(d)["app"]["dictation"] == "macos", state(d)["app"]
+        assert sent(d) == [], "a choice of the app's own was sent to page_action.py: %s" % sent(d, clear=False)
+        items = ax(d)
+        assert on(items, "set-menu-askclose-esc") and on(items, "set-menu-askclose-click"), "the window does not show both close keys"
+    finally:
+        subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+        clean(d)
+
+
+def case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed(d, fx, base):
+    """A number typed in a field is kept when the window is closed with the keyboard still in the field, as the page's dialog kept it when it closed: the request is
+    sent once, with the typed value, and no field is left holding the keyboard."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "notify")
+        ax_wait(d, "set-n-after")
+        sent(d)
+        got = d.ask("settingsact", do="type", ident="set-n-after", text="9")
+        assert got.get("editing"), "the field was not being typed in: %s" % got
+        assert sent(d, clear=False) == [], "a request was sent before the field ended"
+        d.ask("settingsact", do="close")
+        time.sleep(0.4)
+        got = sent(d)
+        assert len(got) == 1 and got[0]["verb"] == "settings" and got[0]["notifications"]["after"] == 9, "closing did not keep the typed number: %s" % got
+        st = state(d)
+        assert not st["open"] and not st["typing"], st
+    finally:
+        clean(d)
+
+
+# ---- the update's answers (H2) -------------------------------------------------------------------------------------------
+
+NEWER = {"ok": True, "release": {"state": "newer", "line": "Garrick 0.94.0 is out. You have 0.93.0.", "url": "https://github.com/iamvenuti/garrick/releases/tag/v0.94.0",
+                                 "asked": "2026-12-12T09:41:00"}}
+
+
+def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report(d, fx, base):
+    """H2: Update now meets Garrick files with changes not committed. The window lists them by repository and offers the page's three answers; each answer sends the page's
+    request (`held`), and the report of an update that finished (files replaced and added, the .new files, what is left, what the check found) and of one that waits
+    (the wall step's text) is drawn in the page's words. Not now takes the offer away, and a press on Check for updates is not open while an answer is awaited."""
+    need_screen()
+    page_js = (ROOT / "extras" / "status" / "status.py").read_text(encoding="utf-8")
+    try:
+        feed(d, seed(fx))
+        view(d, "about")
+        ax_wait(d, "set-rel-check")
+        sent(d)
+        press(d, "set-rel-check")
+        assert sent(d) == [{"verb": "release-check"}]
+        assert not ax(d)["set-rel-check"]["enabled"], "Check for updates is open while its answer is awaited"
+        d.ask("reply", request={"verb": "release-check"}, said=NEWER)
+        items = ax_wait(d, "set-rel-update")
+        assert "Asked at" in txt(items["set-hint-rel-check"]) and txt(items["set-hint-rel-check"]).startswith("Garrick 0.94.0 is out."), txt(items["set-hint-rel-check"])
+        assert items["set-rel-check"]["enabled"]
+        press(d, "set-rel-later")
+        assert "set-rel-update" not in ax(d), "Not now left the offer"
+        press(d, "set-rel-check")
+        d.ask("reply", request={"verb": "release-check"}, said=NEWER)
+        ax_wait(d, "set-rel-update")
+        sent(d)
+        press(d, "set-rel-update")
+        assert sent(d) == [{"verb": "release-update"}]
+        held = {"ok": True, "release": {"state": "held", "line": "2 Garrick files have changes not committed. Nothing was updated yet.",
+                                        "uncommitted": [{"path": "System/rules.md", "repo": "."}, {"path": "AGENTS.md", "repo": "Zones/Work"}]}}
+        d.ask("reply", request={"verb": "release-update"}, said=held)
+
+        def check(items):
+            assert txt(items["set-rep-line"]) == "2 Garrick files have changes not committed. Nothing was updated yet."
+            assert txt(items["set-rep-files-0"]) == "\u2022 System/rules.md (the workspace)" and txt(items["set-rep-files-1"]) == "\u2022 AGENTS.md (Zones/Work)", \
+                (txt(items.get("set-rep-files-0", {"value": "", "label": ""})))
+            for ident in ("set-rel-commit", "set-rel-rest", "set-rel-cancel"):
+                assert ident in items, "the answer %s is not drawn: %s" % (ident, sorted(i for i in items if "rel" in i or "rep" in i))
+        each_view(d, "about", check, shot="About, update held")
+        corpus = " ".join(txt(i) for i in ax(d).values())
+        for phrase in ("These files, by repository:", "Commit these and update", "Update the rest"):
+            assert phrase in page_js and phrase in corpus, "the page's words %r are not both in the page and in the window" % phrase
+        press(d, "set-rel-rest")
+        assert sent(d) == [{"verb": "release-update", "held": "rest"}], "Update the rest sent %s" % sent(d, clear=False)
+        done = {"ok": True, "release": {"state": "updated", "line": "Garrick 0.94.0 is installed.", "url": "https://github.com/iamvenuti/garrick/releases/tag/v0.94.0",
+                                        "replaced": 12, "added": 3, "new": ["System/rules.md"], "split": ["AGENTS.md"], "skipped": [["System/old.md", "not a Garrick file"]],
+                                        "then": ["Say merge the update"], "problems": ["one check warned"]}}
+        d.ask("reply", request={"verb": "release-update", "held": "rest"}, said=done)
+        items = ax_wait(d, "set-rep-counts")
+        assert txt(items["set-rep-counts"]) == "12 files replaced, 3 added."
+        corpus = " ".join(txt(i) for i in items.values())
+        for phrase in ("System/rules.md.new", "AGENTS.md", "System/old.md: not a Garrick file", "Say \u201cmerge the update\u201d to your assistant.", "Left for you:", "The check found:",
+                       "one check warned"):
+            assert phrase in corpus, "%r is not in the report: %s" % (phrase, corpus[-500:])
+        for phrase in ("Written as .new beside the file you changed. Merge each, then remove the .new.", "Instruction files you changed, left as they are (Split):", "Skipped:",
+                       "Left for you:", "The check found:", "\\u201cmerge the update\\u201d to your assistant."):
+            assert phrase in page_js, "the page does not say %r" % phrase
+        # an update that waits shows the text of the wall step; Commit these and update sends the other answer
+        d.ask("reply", request={"verb": "release-update"}, said={"ok": True, "release": {"state": "waits", "line": "A step waits for your yes.", "text": "The wall step: nothing installed."}})
+        items = ax_wait(d, "set-rep-text")
+        assert txt(items["set-rep-text"]) == "The wall step: nothing installed."
+        d.ask("reply", request={"verb": "release-update"}, said=held)
+        ax_wait(d, "set-rel-commit")
+        sent(d)
+        press(d, "set-rel-commit")
+        assert sent(d) == [{"verb": "release-update", "held": "commit"}]
+        d.ask("reply", request={"verb": "release-update", "held": "commit"}, said=held)
+        ax_wait(d, "set-rel-cancel")
+        press(d, "set-rel-cancel")
+        assert "set-rel-commit" not in ax(d) and txt(ax(d)["set-hint-rel-check"]) == "Nothing was changed."
+    finally:
+        clean(d)
+
+
+# ---- Remote access with its own address (H1) ------------------------------------------------------------------------------
+
+def own_view(status="off"):
+    return remote_view(status, address={"adapter": "own", "url": "https://mcp.birch.example"})
+
+
+def case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_relay(d, fx, base):
+    """H1: on a Mac set up with an address of its own, the window shows that way and the address, and Turn on and Check the address again send `adapter: own` with that address
+    (what the page's menu and field send), not a relay. A menu pick of the other way and a typed address are sent as picked; nothing is sent with a relay the person did not choose."""
+    need_screen()
+    try:
+        d.ask("settingsact", do="close")            # a menu pick of an earlier case is forgotten with its window
+        time.sleep(0.5)
+        feed(d, seed(fx, remote=own_view("off")))
+        view(d, "remote")
+        items = ax_wait(d, "set-remote-enable")
+        assert val(items, "set-remote-adapter") == "own", "the menu does not show the saved way: %r" % val(items, "set-remote-adapter")
+        assert val(items, "set-remote-url") == "https://mcp.birch.example", "the field does not show the saved address: %r" % val(items, "set-remote-url")
+        sent(d)
+        press(d, "set-remote-enable")
+        want = {"verb": "remote", "action": "enable", "adapter": "own", "address": "https://mcp.birch.example"}
+        assert sent(d) == [want], "Turn on sent %s" % sent(d, clear=False)
+        # the page's own request for the same document
+        d.js("(function(){var a=document.getElementById('remote-adapter'),u=document.getElementById('remote-url');if(a)a.value='own';if(u)u.value='https://mcp.birch.example';0})()")
+        feed(d, seed(fx, remote=own_view("on")))
+        ax_wait(d, "set-remote-recheck")
+        press(d, "set-remote-recheck")
+        assert sent(d) == [want], "Check the address again sent %s" % sent(d, clear=False)
+        # a typed address replaces it; the menu then shows the other way and sends it
+        feed(d, seed(fx, remote=own_view("off")))
+        ax_wait(d, "set-remote-url")
+        typed(d, "remote-url", "https://mcp.acme.example")
+        press(d, "set-remote-enable")
+        assert sent(d) == [dict(want, address="https://mcp.acme.example")]
+        pick(d, "remote-adapter", "Through a relay")
+        press(d, "set-remote-enable")
+        assert sent(d) == [{"verb": "remote", "action": "enable", "adapter": "relay"}]
+        items = ax(d)
+        assert val(items, "set-remote-adapter") == "relay" and "set-remote-url" not in items, "the menu springs back to the saved way"
+        if SHOTS["dir"]:
+            feed(d, seed(fx, remote=own_view("off")))
+            for dark in (False, True):
+                view(d, "remote", 1280, 800, dark)
+                ax_wait(d, "set-remote-url")
+                shoot(d, "Remote access, own address", dark)
+    finally:
+        clean(d)
+
+
+# ---- the page's dialog open when the app takes Settings over (M1) -----------------------------------------------------------
+
+def case_settings_taken_over_while_the_pages_dialog_is_open_closes_it_and_opens_the_window(d, fx, base):
+    """M1: the page's Settings dialog is open when the helper's first document arrives. The dialog is closed through its own close path (it saves, and says it closed) and the
+    window opens where the dialog was; the page takes clicks again, and nothing is left hidden over it."""
+    need_screen()
+    try:
+        d.ask("settingsfeed", frozen=False, forced=False, off=True, clear=True)
+        assert d.js("document.documentElement.classList.contains('appsettings')") is False
+        d.js("window.StatusSettings.open('#remote-settings');0")
+        time.sleep(0.5)
+        assert d.js("document.getElementById('settings').open") is True, "the page's dialog did not open with no document"
+        d.ask("settingsfeed", frozen=True, forced=False, doc=seed(fx))
+        end = time.time() + 10
+        while time.time() < end and not state(d)["open"]:
+            time.sleep(0.2)
+        st = state(d)
+        assert st["open"] and st["section"] == "remote", "the window did not open at the section the dialog was at: %s" % st
+        assert d.js("document.getElementById('settings').open") is False, "the page's dialog is still open (hidden)"
+        assert d.js("document.querySelector('dialog[open]')") is None, "a modal dialog still blocks the page"
+    finally:
+        clean(d)
+
+
+# ---- one request at a time (M2) --------------------------------------------------------------------------------------------
+
+def case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change(d, fx, base):
+    """M2: a second change made while the first is in flight waits for the reply, and a third change to the same section replaces the second (each carries the whole section).
+    A refusal of the one in flight puts back the document as it was before that change, drops what waited, and a refusal never restores another request's older copy."""
+    need_screen()
+    try:
+        doc = seed(fx)
+        feed(d, doc)
+        d.ask("settingsfeed", hold=True, clear=True)
+        view(d, "notify")
+        ax_wait(d, "set-nt-finished")
+        press(d, "set-nt-finished")
+        press(d, "set-nt-needs-you")
+        typed(d, "n-after", 12)
+        st = state(d)
+        assert len(sent(d, clear=False)) == 1, "a second request left while the first was in flight: %s" % sent(d, clear=False)
+        first = sent(d, clear=False)[0]
+        assert st["inFlight"] == first and len(st["waiting"]) == 1, "the second and third changes are not one waiting request: %s" % st["waiting"]
+        queued = st["waiting"][0]["notifications"]
+        assert queued["tell"]["needs-you"] is True and queued["after"] == 12 and queued["tell"]["finished"] is False, "the waiting request is not the newest whole section: %s" % queued
+        d.ask("reply", request=first, said={"ok": True, "say": "Saved."})
+        time.sleep(0.4)
+        got = sent(d, clear=False)
+        assert len(got) == 2 and got[1]["notifications"] == queued, "the waiting request did not leave once the first was answered: %s" % got
+        assert state(d)["waiting"] == []
+        # the second is refused: the document goes back to what it was before that change (the first change stays), and nothing else is restored
+        d.ask("reply", request=got[1], said={"ok": False, "say": "That did not work."})
+        time.sleep(0.4)
+        items = ax_wait(d, "set-nt-finished")
+        assert not on(items, "set-nt-finished"), "the first change, which was saved, was undone"
+        assert val(items, "set-n-after") == "7", "the refused change stayed: %s" % val(items, "set-n-after")
+        assert not on(items, "set-nt-needs-you"), "the refused change stayed"
+        assert state(d)["inFlight"] is None or state(d)["inFlight"] == {}, state(d)["inFlight"]
+        # a change after a refusal leaves at once (nothing is left in flight)
+        sent(d)
+        press(d, "set-nt-needs-you")
+        assert len(sent(d, clear=False)) == 1
+    finally:
+        d.ask("settingsfeed", hold=False)
+        clean(d)
+
+
+# ---- the window's own lifecycle (L1, L4, L6) ------------------------------------------------------------------------------
+
+def case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes(d, fx, base):
+    """L1: opening the window asks for the document again, so a file changed outside the app (a role set from a shell) shows. L6: a number typed in a field when the helper goes (the
+    window closes unasked) is kept and sent, not lost. L4: a shortcut field that has the keyboard hands the app's hot keys back when the window stops being the key window."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        d.ask("settingsact", do="close")
+        sent(d)
+        d.ask("settingsact", do="open", text="notify")
+        time.sleep(0.4)
+        assert rereads(d), "opening the window did not ask for the document again"
+        ax_wait(d, "set-n-after")
+        got = d.ask("settingsact", do="type", ident="set-n-after", text="11")
+        assert got.get("editing"), got
+        d.ask("settingsfeed", off=True)
+        time.sleep(0.5)
+        sends = [r for r in state(d)["sent"] if r.get("verb") == "settings"]
+        assert sends and sends[-1]["notifications"]["after"] == 11, "the typed number was lost when the window closed unasked: %s" % state(d)["sent"]
+        assert not state(d)["open"]
+        feed(d, seed(fx))
+        view(d, "launchers")
+        ax_wait(d, "set-menu-hotkey")
+        d.ask("settingsact", do="focus", ident="set-menu-hotkey")
+        assert state(d)["app"].get("recording") is True, "the shortcut field does not hold the keyboard: %s" % state(d)["app"]
+        d.ask("settingsact", do="resign")
+        assert state(d)["app"].get("recording") is False, "the app's hot keys stay off after the window stops being the key window"
+    finally:
+        clean(d)
+
+
+CASES = [
+    ("Settings opens with ⌘, in a window of its own and the page's dialog stays shut", case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut),
+    ("Settings, Opening work, is read from the document and sends the page's request", case_settings_opening_work_reads_the_document_and_sends_the_pages_request),
+    ("Settings, Ask, is read from the document and sends the page's request", case_settings_ask_reads_the_document_and_sends_the_pages_request),
+    ("Settings, Notifications, are read from the document and send the page's request", case_settings_notifications_read_the_document_and_send_the_pages_request),
+    ("Settings, Older pages, are read from the document and send the page's request", case_settings_older_pages_read_the_document_and_send_the_pages_request),
+    ("Settings, Walls, is read from the document and sends the page's request", case_settings_walls_reads_the_document_and_sends_the_pages_request),
+    ("Settings, Remote access, draws the extra's state and sends the seven requests", case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_requests),
+    ("Settings, Look, is read from the document and sends the page's request", case_settings_look_reads_the_document_and_sends_the_pages_request),
+    ("Settings, About, is read from the document and sends the page's request", case_settings_about_reads_the_document_and_sends_the_pages_request),
+    ("Settings, the app keeps its own choices in its own domain", case_settings_the_app_keeps_its_own_choices_in_its_own_domain),
+    ("Settings closed while a field is typed in keeps what was typed", case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed),
+    ("Settings, Opening work's menu rows and shortcuts are the app's own and keep in its own domain", case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain),
+    ("Settings, Update now draws the held files, the three answers and the report", case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report),
+    ("Settings, Remote access with an address of its own sends that way and never a relay", case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_relay),
+    ("Settings taken over while the page's dialog is open closes it and opens the window", case_settings_taken_over_while_the_pages_dialog_is_open_closes_it_and_opens_the_window),
+    ("Settings, saves leave one at a time and a refusal puts back only its own change", case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change),
+    ("Settings, the window reads the document when it opens and keeps a typed field when the helper goes", case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes),
+    ("Settings, a role change refused while remote access serves says its sentence beside the role", case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role),
+]

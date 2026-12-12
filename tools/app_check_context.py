@@ -1048,6 +1048,37 @@ def case_a_queue_that_gives_way_when_the_helper_stops_with_no_assistant_shows_th
         clean(d)
 
 
+def case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again(d, fx, base):
+    """With no assistant switched on, the words held when the Context tab is left stay kept in the app's own settings (nothing in the workspace): a quit and a start
+    again, and the tab opened, shows them with Copy it and Dismiss. Dismiss, or Copy it, removes them for good."""
+    fq, seeds, vc = modules()
+    d2 = None
+    try:
+        _took_an_answer_with_no_assistant(d, fq, seeds, vc)
+        d.ask("todoact", do="tab", tab="overview")
+        d.wait(lambda: not state(d)["paneShown"], 15, "the Context tab to be left")
+        assert state(d).get("held") == [WORDS], "leaving the tab did not hold the words: %s" % state(d).get("held")
+        d.close()
+        d2 = A.Drive(d.app, fx, fx.base / "app-restart-context.log")
+        A.native_ready(d2)
+        A.wait_helper(d2, "work")
+        d2.ask("todoact", do="tab", tab="questions")
+        d2.wait(lambda: state(d2)["paneShown"], 30, "the Context tab after the restart")
+        st = state(d2)
+        assert st.get("held") == [WORDS], "the held words did not survive the quit: %s" % st.get("held")
+        assert st["copied"] == [] and st["handedOver"] == [], "the restart sent or copied the words"
+        d2.ask("contextact", do="dismissheld", text=WORDS)
+        assert state(d2)["held"] == []
+    finally:
+        if d2 is not None:
+            try:
+                d2.ask("contextact", do="reset")        # the held words are the app's own setting: nothing is left for the next case or run
+            finally:
+                d2.close()
+        else:
+            clean(d)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -1072,4 +1103,5 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("a look at a wall file is forgotten when the kept check result changes", case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes),
          ("a queue that gives way on two unreadable documents with no assistant shows the held words", case_a_queue_that_gives_way_on_two_unreadable_documents_with_no_assistant_shows_the_held_words),
          ("a queue that gives way on the wait with no assistant shows the held words", case_a_queue_that_gives_way_on_the_wait_with_no_assistant_shows_the_held_words),
-         ("a queue that gives way when the helper stops with no assistant shows the held words", case_a_queue_that_gives_way_when_the_helper_stops_with_no_assistant_shows_the_held_words)]
+         ("a queue that gives way when the helper stops with no assistant shows the held words", case_a_queue_that_gives_way_when_the_helper_stops_with_no_assistant_shows_the_held_words),
+         ("words held when the tab is left are kept through a quit and shown when the tab is opened again", case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again)]

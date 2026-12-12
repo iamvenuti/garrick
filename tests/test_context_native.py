@@ -108,7 +108,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(25, len(cases.CASES))
+        self.assertEqual(26, len(cases.CASES))
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -144,8 +144,17 @@ class TestTheApp(unittest.TestCase):
         self.assertIn("let has = todo.enabled && !forcedOff &&", self.context)
 
     def test_the_words_of_a_wall_are_held_in_memory_only(self):
+        # The one thing the queue keeps is the closing request no assistant took ("work in the answers in <place>"), under one key of the app's own settings (0.93.0).
+        kept = [l for l in self.context.splitlines() if "defaults.set" in l or "UserDefaults" in l or "defaults.removeObject" in l or "defaults.stringArray" in l]
+        self.assertEqual(2, len(kept), kept)
+        for l in kept:
+            self.assertIn("kContextHeld", l)
+        rest = "\n".join(l for l in self.context.splitlines() if l not in kept)
         for forbidden in ("defaults.set", "UserDefaults", "write(to", "FileManager", "NSPasteboard"):
-            self.assertNotIn(forbidden, self.context, forbidden)
+            self.assertNotIn(forbidden, rest, forbidden)
+
+    def test_the_words_no_assistant_took_are_kept_with_the_apps_settings(self):
+        self.assertIn("model.held = defaults.stringArray(forKey: kContextHeld) ?? []", self.context)
 
     def test_a_close_is_worked_out_before_the_pane_is_drawn(self):
         body = self.context.split("func refresh() {", 1)[1].split("func show(", 1)[0]

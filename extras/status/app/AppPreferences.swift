@@ -45,7 +45,10 @@ extension StatusApp {
 				if on { freshen(force: true) }
 			}
 		}
-		if let on = request["login"] as? Bool {
+		if let on = request["login"] as? Bool, driving {
+			defaults.set(on, forKey: "driveLogin")        // --drive: the scratch app never puts itself among this Mac's login items
+			toast(on ? "Garrick opens when you log in." : "Garrick no longer opens at login.")
+		} else if let on = request["login"] as? Bool {
 			if #available(macOS 13, *) {
 				let service = SMAppService.mainApp
 				do {

@@ -25,6 +25,7 @@ extension StatusApp {
 	@objc func rebuildPage(_ sender: Any?) { askedNext = true; freshen(force: true) }
 
 	@objc func openSettings(_ sender: Any?) {
+		if nativeSettings.enabled { return nativeSettings.open() }       // Settings, drawn by the app in a window of its own (AppSettings.swift)
 		if let n = nativeTodo, n.enabled { return n.openSettings() }       // the page's own dialog, shown over what the app draws (AppHead.swift)
 		web.evaluateJavaScript("window.StatusSettings && window.StatusSettings.open()")
 	}

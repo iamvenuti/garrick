@@ -1,0 +1,121 @@
+"""Settings drawn by the app (0.93.0, S3, S4): the page's side and the app's source, held where no Mac is needed.
+
+    cd tests && python3 -m unittest test_settings_native
+
+The cases that run the app (tools/app_check_settings.py) need a Mac and are run by tools/app_check.py. Held here:
+
+    the page     an app that draws Settings hides the page's dialog from the first paint, and the page's dialog is in the page, whole, for an app that does not;
+                 a link of the page that asks for Settings tells the app which section
+    the cases    every case is registered once, and each drive command a case sends is one the app answers
+    the app      the helper is asked for the `settings` document; a control sends through the one owner of what is in flight and never straight to the script;
+                 every file of the window is in sources.txt
+    the docs     the page of the status docs says what the app draws
+"""
+from __future__ import annotations
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+import fake_cmux  # noqa: E402
+from test_status import StatusCase, status  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+APP = REPO / "extras" / "status" / "app"
+sys.path.insert(0, str(REPO / "tools"))
+
+
+def setUpModule():
+    fake_cmux.start()
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
+class TestThePage(StatusCase):
+    def test_the_dialog_is_hidden_for_an_app_that_draws_settings_and_only_then(self):
+        css = status.first_paint_css({"launchers": {}}) if hasattr(status, "first_paint_css") else ""
+        self.assertTrue(css)
+        src = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
+        self.assertIn("html.appsettings dialog#settings{display:none!important}", src)
+        self.assertIn("if(window.GarrickSettings)document.documentElement.classList.add('appsettings');", src)
+        self.assertIn("window.GarrickSettingsNative=function(on)", src)
+        self.assertIn("html.appsettings dialog#settings{display:none!important}", css)      # the rule is in the first paint, and acts only under the class
+
+    def test_a_page_that_asks_for_settings_tells_the_app_which_section(self):
+        src = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
+        self.assertIn("host.postMessage({settings:{open:f?f.s.id:''}})", src)
+
+
+class TestTheCases(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import app_check_settings as cases
+        cls.cases = cases
+
+    def test_the_cases_are_registered(self):
+        self.assertEqual(11, len(self.cases.CASES))
+        self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
+
+    def test_every_section_has_a_case(self):
+        names = " ".join(n for n, _ in self.cases.CASES)
+        for word in ("Opening work", "Ask", "Notifications", "Older pages", "Walls", "Remote access", "Look", "About", "⌘,", "typed in",
+                     "its own domain"):
+            self.assertIn(word, names)
+
+    def test_each_drive_command_a_case_sends_is_answered_by_the_app(self):
+        src = (REPO / "tools" / "app_check_settings.py").read_text(encoding="utf-8")
+        drive = (APP / "AppDriveSettings.swift").read_text(encoding="utf-8")
+        for op in set(re.findall(r'd\.ask\("(settings[a-z]*)"', src)):
+            self.assertIn('case "%s"' % op, drive, op)
+        for do in set(re.findall(r'do="([a-z]+)"', src)):
+            if do in ("open", "close", "section", "size", "key", "type", "set", "fold"):
+                self.assertIn('case "%s"' % do, drive, do)
+
+    def test_each_control_a_case_sets_by_name_is_one_the_app_sets(self):
+        src = (REPO / "tools" / "app_check_settings.py").read_text(encoding="utf-8")
+        drive = (APP / "AppDriveSettings.swift").read_text(encoding="utf-8")
+        for control in set(re.findall(r'control="([a-z0-9-]+)"', src)):
+            named = '"%s"' % control in drive or any(control.startswith(p) and ('hasPrefix("%s")' % p) in drive for p in ("ch-", "mem-", "zone-color-", "zone-icon-", "graph-color-", "desk-agent"))
+            self.assertTrue(named, control)
+
+
+class TestTheApp(unittest.TestCase):
+    def read(self, name):
+        return (APP / name).read_text(encoding="utf-8")
+
+    def test_the_window_files_are_in_sources(self):
+        sources = self.read("sources.txt").split()
+        for name in ("AppSettings.swift", "AppSettingsViews.swift", "AppDriveSettings.swift"):
+            self.assertIn(name, sources)
+
+    def test_the_helper_is_asked_for_the_settings_document(self):
+        live = self.read("AppLive.swift")
+        self.assertIn('"context", "settings"]', live)
+        self.assertIn('nativeSettings.document(doc)', live)
+
+    def test_a_control_sends_through_the_one_owner_of_what_is_in_flight(self):
+        model = self.read("AppSettings.swift")
+        self.assertIn("workActions.act(request", model)
+        for name in ("AppSettings.swift", "AppSettingsViews.swift"):
+            text = self.read(name)
+            self.assertNotIn("page_action", re.sub(r"//.*", "", text), name)
+            self.assertNotIn("Process(", text, name)
+
+    def test_the_scratch_app_never_registers_a_login_item(self):
+        prefs = self.read("AppPreferences.swift")
+        self.assertIn('request["login"] as? Bool, driving', prefs)
+
+
+class TestTheDocs(unittest.TestCase):
+    def test_the_page_says_the_app_draws_settings(self):
+        text = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        self.assertIn("Settings window", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -773,6 +773,7 @@ def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
         d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
         open_scope(d)
         d.ask("contextact", do="focus", text="pane")
+        d.ask("settingsfeed", forced=True)             # 0.93.0: the page's own dialog, as when the app draws no Settings
         d.ask("headact", do="settings")
         d.wait(lambda: not state(d)["paneShown"], 15, "Settings to hide the pane")
         assert state(d)["current"] == "Zones/Work", "Settings closed the queue: %s" % state(d)["current"]

@@ -415,6 +415,11 @@ TOUCH_MAP["tests/fake_cmux.py"] = [
 for _key in ("extras/status/page_action.py", "extras/status/settings_remote.py", "tests/test_role_refusal.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_role_refusal"]
 
+# settings-0930 (S1): the settings document, held to the page's own dialog, and served by the helper only to an app that names it.
+for _key in ("template/System/tools/view_settings.py", "extras/status/live.py", "extras/status/status.py", "extras/status/prefs.py",
+             "template/System/tools/view.py", "tests/test_contract_settings.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_settings"]
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

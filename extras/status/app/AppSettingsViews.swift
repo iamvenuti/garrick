@@ -996,9 +996,7 @@ struct RemoteSettingsView: View {
 				VStack(alignment: .leading, spacing: 4) {
 					HStack {
 						Text(g["name"] as? String ?? "").bold()
-						Text(((g["kind"] as? String) == "reader" ? "reads in every zone you give it, and never writes" : classes.contains("write") ? "can read and write" : "can read")
-						     + ". Connected \(g["created"] as? String ?? "")" + ((g["last_used"] as? String).flatMap { $0.isEmpty ? nil : ", last used " + $0 } ?? ", not used yet") + ".")
-							.font(.caption).foregroundColor(.secondary)
+						Text(grantLine(g, classes)).font(.caption).foregroundColor(.secondary)
 						Spacer()
 						Act(id: "remote-revoke-" + id, title: "Revoke") { m.remote("revoke", ["grant": id]) }
 					}
@@ -1007,6 +1005,17 @@ struct RemoteSettingsView: View {
 				}.padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
 			}
 		}
+	}
+
+	func grantLine(_ g: SetJSON, _ classes: [String]) -> String {
+		let reader: Bool = (g["kind"] as? String) == "reader"
+		var what: String = "can read"
+		if reader { what = "reads in every zone you give it, and never writes" }
+		else if classes.contains("write") { what = "can read and write" }
+		let made: String = g["created"] as? String ?? ""
+		let used: String = g["last_used"] as? String ?? ""
+		let tail: String = used.isEmpty ? ", not used yet" : ", last used " + used
+		return what + ". Connected " + made + tail + "."
 	}
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {

@@ -337,6 +337,7 @@ TOUCH_MAP["extras/remote/"] = ["test_remote_state", "test_remote_runtime", "test
 for _key in ("extras/status/settings_remote.py", "template/System/tools/view_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_settings", "test_remote_imports", "test_remote_refresh"]
 TOUCH_MAP["extras/status/page_action.py"] = TOUCH_MAP.get("extras/status/page_action.py", []) + ["test_remote_refresh"]
+TOUCH_MAP["extras/status/app/AppBridge.swift"] = TOUCH_MAP.get("extras/status/app/AppBridge.swift", []) + ["test_remote_refresh"]       # the waiting read is a read (#827)
 for _key in ("extras/status/status.py",):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_settings"]
 # app-0830 (#711): empty states and counts, on the built page.

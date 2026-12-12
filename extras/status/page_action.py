@@ -2035,6 +2035,7 @@ def machine_lib(ws: Path):
 
 
 REMOTE_ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke")
+REMOTE_READS = ("waiting",)       # asks for the panel as it is now, and changes nothing: opening Settings › Remote access reads the waiting sign-ins again (#827)
 REMOTE_NOT_INSTALLED = "Remote access is not installed."
 
 
@@ -2073,11 +2074,16 @@ def remote_access(ws: Path, req: dict) -> dict:
     ask box turns remote access on, widens a grant's reach or reads a pairing code. Without the extra it refuses.
     The reply carries `remote_view`, the panel read again after the action, a refusal's too."""
     action = req.get("action")
-    if not isinstance(action, str) or action not in REMOTE_ACTIONS:
+    if not isinstance(action, str) or action not in REMOTE_ACTIONS + REMOTE_READS:
         raise Refused("Remote access does not know that action.")
     mod = remote_module(ws)
     if mod is None:
         raise Refused(REMOTE_NOT_INSTALLED)
+    if action in REMOTE_READS:
+        fresh = remote_view(ws, mod)
+        if fresh is None:
+            raise Refused("Remote access gave no answer.")
+        return {"say": "The waiting sign-ins are up to date.", "remote_view": fresh}
     try:
         got = mod.run(ws, dict(req))
     except Refused:
@@ -2103,6 +2109,9 @@ def refused_with_view(ws: Path, mod, say: str) -> Refused:
     return err
 
 
+ROAMING_WHILE_SERVING = "Turn remote access off first. A laptop copy cannot serve it."
+
+
 def set_machine_role(ws: Path, req: dict) -> dict:
     """Settings › This machine: write the role of this computer, as `machine.py set` does, no more. `role` is one of
     solo, server, roaming; `name` is this computer's name and `server` the home server's, both optional except that a
@@ -2123,6 +2132,11 @@ def set_machine_role(ws: Path, req: dict) -> dict:
         server = ""                     # only a laptop copy has a server to name
     if mod is None or not callable(getattr(mod, "write", None)):
         raise fails("role-tool", "System/tools/machine.py is not there, or is older than this page")
+    if role == "roaming":
+        remote = remote_module(ws)
+        view = remote_view(ws, remote) if remote is not None else None
+        if isinstance(view, dict) and view.get("status") in ("on", "paused"):
+            raise refused_with_view(ws, remote, ROAMING_WHILE_SERVING)      # a laptop copy cannot serve: nothing is written, the service is not touched (#826)
     try:
         kept = mod.read()
         where = mod.write(role, name or kept.get("name") or "", server, kept.get("workspace") or "", kept.get("peers") or [])

@@ -85,6 +85,7 @@ def _grants(rows: List[dict], notice: str) -> str:
     return '<ul class="rgrants" id="remote-grants">%s</ul>' % items
 
 
+STILL_ON = "Remote access is still on. Turn it off: a laptop copy cannot serve it."
 REQUEST_NONE = "No sign-in was waiting when this page was last refreshed. Start one in your assistant, then choose Show a code."
 
 
@@ -122,7 +123,11 @@ def section(v: dict, h: Dict[str, Callable], workspace: str) -> str:
         return '<section class="setsec" id="remote-settings" data-state="missing">%s%s%s</section>' % (head, tail, body)
     state = v["status"]
     if v.get("refusal"):
-        body = row(label("Remote access", E(v["refusal"]), "", "remote-refused"), '<span class="st idle">Cannot be turned on</span>')
+        if state in ("on", "paused"):                  # a laptop copy that is still serving (set from a shell): say so, and offer the one way out (#826)
+            body = row(label("Remote access", E(STILL_ON), "", "remote-refused"), '<span class="st idle">Cannot be turned on</span>')
+            body += ('<div class="rroam apponly" id="remote-roam"><button class="act sm" type="button" data-raction="off">Turn off</button></div>')
+        else:
+            body = row(label("Remote access", E(v["refusal"]), "", "remote-refused"), '<span class="st idle">Cannot be turned on</span>')
         return '<section class="setsec" id="remote-settings" data-state="refused">%s%s%s</section>' % (head, tail, body)
     addr = v["address"]
     own = addr.get("adapter") == "own"
@@ -182,6 +187,7 @@ CSS = r"""
 #remote-settings[data-state="refused"] .rbtns,#remote-settings[data-state="refused"] .rcode,#remote-settings[data-state="refused"] .remotesteps,
 #remote-settings[data-state="refused"] .rgrants,#remote-settings[data-state="refused"] .rdetails,#remote-settings[data-state="refused"] #remote-nogrants,
 #remote-settings[data-state="refused"] #remote-waiting,#remote-settings[data-state="refused"] #remote-locked{display:none}
+#remote-settings .rroam{margin:.5rem 0}
 #remote-settings .rrequests{display:none;margin:.5rem 0}
 #remote-settings[data-state="on"] .rrequests{display:block}
 #remote-settings .rreqs{list-style:none;margin:.3rem 0;padding:0;display:grid;gap:4px}
@@ -208,15 +214,31 @@ list.forEach(function(x){var li=document.createElement('li'),sp=document.createE
 sp.className='rstep';sp.textContent=x.done?'Done':'To do';li.appendChild(sp);li.appendChild(document.createTextNode(' '+x.text));
 if(x.note){var sm=document.createElement('small');sm.textContent=x.note;li.appendChild(document.createTextNode(' '));li.appendChild(sm)}ol.appendChild(li)})}
 function reread(v){if(!v||typeof v!=='object'||v.installed===false)return;
-if(drawn==='refused'){if(!v.refusal&&host)host.postMessage({rebuild:true});return}
+var still=!!v.refusal&&(v.status==='on'||v.status==='paused');
+if(drawn==='refused'){if((!v.refusal||still!==!!document.getElementById('remote-roam'))&&host)host.postMessage({rebuild:true});return}
+if(still){if(host)host.postMessage({rebuild:true});return}
 var note=document.getElementById('remote-refusal');
 if(v.refusal){setState('refused');if(!note){note=document.createElement('p');note.className='hint bad';note.id='remote-refusal';sec.appendChild(note)}note.textContent=String(v.refusal);note.hidden=false;return}
 if(note)note.hidden=true;
 if(v.status==='off'||v.status==='on'||v.status==='paused')setState(v.status);
-steps(v.steps);var a=document.getElementById('remote-address'),b=a&&a.querySelector('b');if(b&&v.address&&v.address.url)b.textContent=v.address.url}
+requests(v);steps(v.steps);var a=document.getElementById('remote-address'),b=a&&a.querySelector('b');if(b&&v.address&&v.address.url)b.textContent=v.address.url}
+/* the waiting sign-ins as the Mac reads them (#827): the list is drawn again, and the one picked stays picked while it still waits */
+function requests(v){var box=document.getElementById('remote-requests');if(!box||!Array.isArray(v.requests))return;
+var pick=sec.querySelector&&sec.querySelector('input[name=remote-request]:checked'),keep=pick?pick.value:((v.pairing&&v.pairing.request)||'');
+box.textContent='';var list=v.requests,many=list.length>1,p=document.createElement('p');p.className='hint';
+if(!list.length){p.id='remote-norequests';p.textContent='No sign-in was waiting when this page was last refreshed. Start one in your assistant, then choose Show a code.';box.appendChild(p);return}
+p.textContent=(many?'Pick the sign-in you started, then choose Show a code.':'Choose Show a code for this sign-in.')+' The sign-in number must match the one on the sign-in page. This list is as of the last refresh.';
+box.appendChild(p);var ul=document.createElement('ul');ul.className='rreqs';ul.id='remote-reqlist';
+list.forEach(function(r){var li=document.createElement('li'),lab=document.createElement('label'),b=document.createElement('b'),sm=document.createElement('small');
+li.className='rreq';li.dataset.request=r.id;lab.className='rchk';
+if(many){var radio=document.createElement('input');radio.type='radio';radio.name='remote-request';radio.value=r.id;radio.checked=(r.id===keep);lab.appendChild(radio);lab.appendChild(document.createTextNode(' '))}
+b.textContent=r.name;sm.textContent='Sign-in '+r.id+'. Started '+r.started+'.';lab.appendChild(b);lab.appendChild(document.createTextNode(' '));lab.appendChild(sm);li.appendChild(lab);ul.appendChild(li)});
+box.appendChild(ul)}
 function showCode(code,secs){var box=document.getElementById('remote-code');if(!box)return;box.hidden=false;box.querySelector('.rdigits').textContent=code;
 var left=secs||300;clearInterval(tick);tick=setInterval(function(){left--;if(left<=0){clearInterval(tick);box.hidden=true;box.querySelector('.rdigits').textContent=''}},1000)}
 var awaiting=null;
+/* opening Settings › Remote access reads the waiting sign-ins again, so a new one shows with no reopen (#827) */
+if(typeof IntersectionObserver==='function'&&host){new IntersectionObserver(function(es){if(es.some(function(e){return e.isIntersecting})&&sec.dataset.state==='on')send({verb:'remote',action:'waiting'})}).observe(sec)}
 sec.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
 if(b.dataset.raction){var q={verb:'remote',action:b.dataset.raction};
 if(q.action==='pair'&&sec.querySelector('#remote-requests')){var pick=sec.querySelector('input[name=remote-request]:checked'),one=sec.querySelectorAll('#remote-reqlist .rreq');
@@ -236,6 +258,7 @@ send({verb:'remote',action:'zone',grant:li.dataset.grant,zone:li.dataset.zone,re
 write:li.querySelector('[data-rr=write]').checked,acknowledged:false})});
 var prev=window.GarrickActed;window.GarrickActed=function(q,out){
 if(q&&q.verb==='remote'){pending=null;var none=!out,odd=!none&&/^(unknown|lost|crashed)$/.test(String((out.plain&&out.plain.code)||out.outcome||''));
+if(q.action==='waiting'){if(out&&out.remote_view)reread(out.remote_view);return}
 out=out||{ok:false,say:'That did not work.'};tell(out.say,!out.ok,none?'lost':odd?'unknown':'remote');
 if(out.ok){var a=q.action;if(a==='enable'||a==='resume')setState('on');else if(a==='pause')setState('paused');else if(a==='off')setState('off');
 else if(a==='pair'&&out.code)showCode(out.code,out.seconds);

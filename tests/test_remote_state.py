@@ -6,6 +6,8 @@ Standard library only. The fake home, the fake state folder and a fake launchctl
 """
 from __future__ import annotations
 
+import datetime as dt
+import json
 import os
 import stat
 import subprocess
@@ -298,6 +300,33 @@ class View(Case):
         step = self.service_step()
         self.assertTrue(step["done"])
         self.assertNotIn("note", step)
+
+    def started_at(self, when):
+        """The service log's `service started` line, at `when` (epoch seconds)."""
+        self.state.ensure_home()
+        line = json.dumps({"t": dt.datetime.fromtimestamp(when).astimezone().isoformat(timespec="seconds"), "tool": "service", "grant": "-",
+                           "outcome": "started", "ms": 0})
+        (self.state.home() / self.state.LOG_FILE).write_text(line + "\n", encoding="utf-8")
+
+    def test_a_running_service_older_than_the_files_says_to_pause_and_resume(self):
+        """#825: an update copies new files and leaves a running service on the old code."""
+        self.state.set_status("on")
+        self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")
+        newest = max(p.stat().st_mtime for p in (self.ws / "System" / "remote").resolve().rglob("*.py") if "tests" not in p.parts)
+        self.started_at(newest - 3600)
+        step = self.service_step()
+        self.assertTrue(step["done"])
+        self.assertEqual(step["note"], "The service runs the software from before the update. Choose Pause, then Resume.")
+        self.started_at(newest + 3600)                                                  # started after the files: no note
+        self.assertNotIn("note", self.service_step())
+
+    def test_with_no_start_line_or_an_unreadable_one_there_is_no_staleness_note(self):
+        self.state.set_status("on")
+        self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")
+        self.assertNotIn("note", self.service_step())                                   # no log
+        self.state.ensure_home()
+        (self.state.home() / self.state.LOG_FILE).write_text("not json\n" + json.dumps({"t": "yesterday", "tool": "service", "outcome": "started"}) + "\n")
+        self.assertNotIn("note", self.service_step())                                   # unsure: no note
 
     def test_a_file_with_no_job_behind_it_is_not_done_and_says_so(self):
         self.state.set_status("on")

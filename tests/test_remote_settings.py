@@ -46,6 +46,10 @@ class Case(SettingsCase):
     def install(self):
         (self.root / "System" / "remote").symlink_to(EXTRA)
 
+    def go(self, req):
+        pa = sys.modules["page_action"] if "page_action" in sys.modules else __import__("page_action")
+        return pa.perform(self.root, req, pa.ops_lib(self.root), via="page")[0]
+
     def draw(self):
         data = status.settings_data(self.root)
         return status.remote_settings(self.root, data)
@@ -104,6 +108,77 @@ class States(Case):
         self.assertIn('data-state="refused"', out)
         self.assertIn("roaming", out)
         self.assertNotIn("data-raction", out)
+
+    def test_a_laptop_copy_that_is_still_serving_says_so_and_offers_turn_off(self):
+        self.install()
+        self.turn_on()
+        self.role("roaming")
+        for state in ("on", "paused"):
+            self.state.set_status(state)
+            out = self.draw()
+            self.assertIn('data-state="refused"', out)
+            self.assertIn("Remote access is still on. Turn it off: a laptop copy cannot serve it.", out)
+            self.assertNotIn("Remote access is on.", out)
+            self.assertIn("Cannot be turned on", out)
+            self.assertEqual(1, out.count('data-raction="off"'))
+            self.assertEqual(1, out.count("Turn off<"))
+            self.assertNotIn('data-raction="enable"', out)
+        self.state.set_status("off")
+        plain = self.draw()                                                         # off: the plain refusal, with no switch
+        self.assertNotIn("still on", plain)
+        self.assertNotIn("data-raction", plain)
+
+    def test_the_role_dialog_refuses_a_laptop_copy_while_remote_access_is_on_or_paused(self):
+        """#826: nothing is written and the service is left as it was; the reply carries the panel as it stands."""
+        self.install()
+        self.turn_on()
+        self.role("server", name="mini")
+        before = (self.home / ".config" / "garrick" / "machine.json").read_text()
+        for state in ("on", "paused"):
+            self.state.set_status(state)
+            out = self.go({"verb": "machine-role", "role": "roaming", "name": "laptop", "server": "mini"})
+            self.assertFalse(out["ok"], out)
+            self.assertEqual("Turn remote access off first. A laptop copy cannot serve it.", out["say"])
+            self.assertEqual(before, (self.home / ".config" / "garrick" / "machine.json").read_text())
+            self.assertEqual(state, self.state.settings()["status"])                     # the service switch is untouched
+            self.assertEqual(state, out["remote_view"]["status"])
+        self.state.set_status("off")
+        again = self.go({"verb": "machine-role", "role": "roaming", "name": "laptop", "server": "mini"})
+        self.assertTrue(again["ok"], again)
+        self.assertEqual("roaming", again["remote_view"]["role"])
+        back = self.go({"verb": "machine-role", "role": "server", "name": "mini"})        # the other roles are never refused
+        self.assertTrue(back["ok"], back)
+        self.state.set_status("on")
+        self.assertTrue(self.go({"verb": "machine-role", "role": "solo", "name": "mini"})["ok"])
+
+    def test_the_waiting_read_and_show_a_code_answer_with_the_list_as_it_is_now(self):
+        """#827: opening the section and Show a code both get the waiting list in the reply."""
+        self.install()
+        self.turn_on()
+        self.store.put_pending({"client": "c1", "name": "Maple phone"})
+        first = self.go({"verb": "remote", "action": "waiting"})
+        self.assertTrue(first["ok"], first)
+        self.assertEqual(["Maple phone"], [r["name"] for r in first["remote_view"]["requests"]])
+        self.store.put_pending({"client": "c1", "name": "Maple phone"})                  # a newer one from the same client does not replace it
+        self.store.put_pending({"client": "c2", "name": "Cedar tablet"})
+        again = self.go({"verb": "remote", "action": "waiting"})
+        self.assertEqual(["Maple phone", "Maple phone", "Cedar tablet"], [r["name"] for r in again["remote_view"]["requests"]])
+        shown = self.go({"verb": "remote", "action": "pair", "request": again["remote_view"]["requests"][2]["id"]})
+        self.assertTrue(shown["ok"], shown)
+        self.assertEqual(3, len(shown["remote_view"]["requests"]))
+        self.assertEqual(again["remote_view"]["requests"][2]["id"], shown["remote_view"]["pairing"]["request"])
+
+    def test_the_waiting_read_changes_nothing_and_needs_the_extra(self):
+        self.assertFalse(self.go({"verb": "remote", "action": "waiting"})["ok"])            # not installed
+        self.install()
+        self.turn_on()
+        before = (self.state.settings(), self.store.peek())
+        self.assertTrue(self.go({"verb": "remote", "action": "waiting"})["ok"])
+        self.assertEqual(before, (self.state.settings(), self.store.peek()))
+
+    def test_without_the_extra_the_role_dialog_is_not_held_back(self):
+        out = self.go({"verb": "machine-role", "role": "roaming", "name": "laptop", "server": "mini"})
+        self.assertTrue(out["ok"], out)
 
     def test_the_lock_line_says_a_flood_never_locks_the_sign_in_the_owner_started(self):
         import time

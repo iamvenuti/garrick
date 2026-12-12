@@ -275,7 +275,7 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         store.touch(session.grant_id, clock())
         return session
 
-    show, answer = consent.routes(provider, store, clock, issuer)
+    show, answer = consent.routes(provider, store, clock, issuer, lambda why: logs.write("consent:" + why, "-", "refused"))
     server.custom_route("/consent", ["GET"])(show)
     server.custom_route("/consent", ["POST"])(answer)
 

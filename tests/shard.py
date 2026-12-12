@@ -411,6 +411,10 @@ TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
     "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
 
+# settings-0930 (S4, #830): a role change refused while remote access is on or paused, as the reply the app's toast reads.
+for _key in ("extras/status/page_action.py", "extras/status/settings_remote.py", "tests/test_role_refusal.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_role_refusal"]
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

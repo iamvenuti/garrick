@@ -666,6 +666,7 @@ Two Settings actions name their failure, since each leaves a place outside the w
 | The role was not changed: a laptop copy needs the name of the home server. | *Show why* |
 | The role was not changed: a computer's name is letters, numbers, dots, dashes and underscores. | *Show why* |
 | The role was not changed: this Garrick has no tool to set it. Update Garrick, then try again. | *Show why* |
+| Turn remote access off first. A laptop copy cannot serve it. | *Show why* |
 | The role was not changed: this computer's settings folder could not be written. | *Try again* |
 | The read guard was not changed: one of its choices is not one it takes. | *Show why* |
 | The read guard was not changed: no assistant is set up on this computer. | *Show why* |

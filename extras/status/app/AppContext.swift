@@ -1184,8 +1184,9 @@ final class NativeContext {
 		// A place that is open keeps the pane drawn while the document no longer lists it: the last answer's "done" stays until the queue is closed.
 		// The queue is closed on the old condition (a readable document, a place open); held words only keep the pane drawn.
 		let readableQueue = todo.enabled && !forcedOff && model.readable && (!model.scopes.isEmpty || model.current != nil) && todo.tabs.items.contains { $0.t == "questions" }
-		let has = todo.enabled && !forcedOff && (model.readable && (!model.scopes.isEmpty || model.current != nil) || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
 		if !readableQueue && model.current != nil { model.close() }
+		// Worked out after the close: closing a queue with no assistant switched on holds its words, and they keep the pane drawn (a queue that gave way shows them).
+		let has = todo.enabled && !forcedOff && (model.readable && (!model.scopes.isEmpty || model.current != nil) || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
 		if has != enabled {
 			enabled = has
 			app?.web.evaluateJavaScript("window.GarrickContextNative&&GarrickContextNative(\(has))")

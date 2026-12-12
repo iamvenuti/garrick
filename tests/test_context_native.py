@@ -108,7 +108,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(22, len(cases.CASES))
+        self.assertEqual(25, len(cases.CASES))
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -146,6 +146,10 @@ class TestTheApp(unittest.TestCase):
     def test_the_words_of_a_wall_are_held_in_memory_only(self):
         for forbidden in ("defaults.set", "UserDefaults", "write(to", "FileManager", "NSPasteboard"):
             self.assertNotIn(forbidden, self.context, forbidden)
+
+    def test_a_close_is_worked_out_before_the_pane_is_drawn(self):
+        body = self.context.split("func refresh() {", 1)[1].split("func show(", 1)[0]
+        self.assertLess(body.index("model.close()"), body.index("let has ="), "the pane is decided before the queue is closed, so the words it holds do not count")
 
 
 class TestTheDocs(unittest.TestCase):

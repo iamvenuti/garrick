@@ -1132,6 +1132,8 @@ def case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_
         items = ax(d)
         assert val(items, "set-remote-adapter") == "relay" and "set-remote-url" not in items, "the menu springs back to the saved way"
         if SHOTS["dir"]:
+            d.ask("settingsact", do="close")        # the relay picked above is kept until the window closes
+            time.sleep(0.5)
             feed(d, seed(fx, remote=own_view("off")))
             for dark in (False, True):
                 view(d, "remote", 1280, 800, dark)

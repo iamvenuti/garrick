@@ -60,6 +60,26 @@ class TestTheRoleRefusal(Case):
         self.assertTrue(out["ok"], out)
         self.assertNotIn("plain", out)
 
+    def test_a_second_read_of_the_view_that_fails_still_gives_the_sentence(self):
+        """L5: the view is read twice (to see the status, then for the reply). When the second read gives none, the refusal has no reply of its own and the
+        sentence still comes back, not a crash row."""
+        self.install()
+        self.turn_on()
+        self.role("server", name="mini")
+        self.state.set_status("on")
+        real = tpa.pa.remote_view
+        calls = []
+
+        def view(ws, mod=None):
+            calls.append(1)
+            return real(ws, mod) if len(calls) == 1 else None
+        with mock.patch.object(tpa.pa, "remote_view", side_effect=view):
+            out = self.run_main({"verb": "machine-role", "role": "roaming", "name": "laptop", "server": "mini"})
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(SENTENCE, out["say"])
+        self.assertEqual(SENTENCE, out["plain"]["band"], out)
+        self.assertEqual("role-remote", out["plain"]["code"])
+
 
 if __name__ == "__main__":
     unittest.main()

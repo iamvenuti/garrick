@@ -2137,7 +2137,7 @@ def set_machine_role(ws: Path, req: dict) -> dict:
         view = remote_view(ws, remote) if remote is not None else None
         if isinstance(view, dict) and view.get("status") in ("on", "paused"):
             err = refused_with_view(ws, remote, ROAMING_WHILE_SERVING)      # a laptop copy cannot serve: nothing is written, the service is not touched (#826)
-            err.reply = dict(err.reply or {}, failure="role-remote")        # its own row: the line a person sees is the sentence (#830)
+            err.reply = dict(getattr(err, "reply", None) or {}, failure="role-remote")        # its own row: the line a person sees is the sentence (#830)
             raise err
     try:
         kept = mod.read()

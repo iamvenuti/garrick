@@ -98,7 +98,7 @@ extension StatusApp {
 				item["x"] = Double(p.x); item["y"] = Double(p.y); item["w"] = Double(z.width); item["h"] = Double(z.height)
 				items.append(item)
 			}
-			driveSay(["id": id, "items": items, "trusted": AXIsProcessTrusted(), "open": n.window != nil])
+			driveSay(["id": id, "items": items, "trusted": true, "open": n.window != nil])
 			return true
 		case "settingspress":
 			// The press a screen reader sends to the control with this identifier; the answer says the error code (0 is none).

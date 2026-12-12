@@ -420,6 +420,12 @@ for _key in ("template/System/tools/view_settings.py", "extras/status/live.py", 
              "template/System/tools/view.py", "tests/test_contract_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_settings"]
 
+# settings-0930 (S2): every control of Settings, held at the file or service its action verb saves to.
+for _key in ("extras/status/page_action.py", "extras/status/channels.py", "extras/status/settings_guard.py", "extras/status/prefs.py",
+             "extras/remote/settings_actions.py", "extras/cmux/desk.py", "template/System/tools/notifications.py", "template/System/tools/fade.py",
+             "template/System/tools/machine.py", "tests/test_settings_destinations.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_destinations"]
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

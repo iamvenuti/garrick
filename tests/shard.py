@@ -411,6 +411,21 @@ TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
     "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
 
+# settings-0930 (S4, #830): a role change refused while remote access is on or paused, as the reply the app's toast reads.
+for _key in ("extras/status/page_action.py", "extras/status/settings_remote.py", "tests/test_role_refusal.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_role_refusal"]
+
+# settings-0930 (S1): the settings document, held to the page's own dialog, and served by the helper only to an app that names it.
+for _key in ("template/System/tools/view_settings.py", "extras/status/live.py", "extras/status/status.py", "extras/status/prefs.py",
+             "template/System/tools/view.py", "tests/test_contract_settings.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_settings"]
+
+# settings-0930 (S2): every control of Settings, held at the file or service its action verb saves to.
+for _key in ("extras/status/page_action.py", "extras/status/channels.py", "extras/status/settings_guard.py", "extras/status/prefs.py",
+             "extras/remote/settings_actions.py", "extras/cmux/desk.py", "template/System/tools/notifications.py", "template/System/tools/fade.py",
+             "template/System/tools/machine.py", "tests/test_settings_destinations.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_destinations"]
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

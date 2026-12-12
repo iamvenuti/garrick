@@ -58,13 +58,13 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(12, len(self.cases.CASES))
+        self.assertEqual(18, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
 
     def test_every_section_has_a_case(self):
         names = " ".join(n for n, _ in self.cases.CASES)
         for word in ("Opening work", "Ask", "Notifications", "Older pages", "Walls", "Remote access", "Look", "About", "role change refused", "⌘,", "typed in",
-                     "its own domain"):
+                     "its own domain", "Update now", "address of its own", "page's dialog is open", "one at a time", "reads the document when it opens"):
             self.assertIn(word, names)
 
     def test_each_drive_command_a_case_sends_is_answered_by_the_app(self):
@@ -76,12 +76,27 @@ class TestTheCases(unittest.TestCase):
             if do in ("open", "close", "section", "size", "key", "type", "set", "fold"):
                 self.assertIn('case "%s"' % do, drive, do)
 
-    def test_each_control_a_case_sets_by_name_is_one_the_app_sets(self):
+    def test_each_control_a_case_sets_through_is_one_the_window_draws(self):
+        """A menu or a field a case sets is set through the control itself (the pop-up button or the text field with that identifier), so it must be one the views draw by that
+        id; the drive never calls the model's own method for it."""
         src = (REPO / "tools" / "app_check_settings.py").read_text(encoding="utf-8")
+        views = (APP / "AppSettingsViews.swift").read_text(encoding="utf-8")
         drive = (APP / "AppDriveSettings.swift").read_text(encoding="utf-8")
-        for control in set(re.findall(r'control="([a-z0-9-]+)"', src)):
-            named = '"%s"' % control in drive or any(control.startswith(p) and ('hasPrefix("%s")' % p) in drive for p in ("ch-", "mem-", "zone-color-", "zone-icon-", "graph-color-", "desk-agent"))
-            self.assertTrue(named, control)
+        self.assertNotIn("settingsSet", drive)
+        self.assertNotIn("m.setDesk", drive)
+        for call, name in re.findall(r'\b(pick|typed)\(d, "([a-z0-9-]+)"', src):
+            ident = name
+            drawn = ('id: "%s"' % ident) in views or ('id: "ch-\\(c)-%s"' % ident.split("-")[-1]) in views or any(
+                ('id: "%s' % pre) in views for pre in ("mem-\\(kind)-", "zone-color-", "zone-icon-", "graph-color-", "ch-\\(c)-", "mem-wiki-", "mem-pin-")
+                if ident.startswith(pre.split("\\")[0]))
+            self.assertTrue(drawn, "%s(%s)" % (call, ident))
+
+    def test_a_case_that_presses_does_not_set_the_model(self):
+        """M6: `settingsact set` goes through the accessibility tree or the control's own action."""
+        drive = (APP / "AppDriveSettings.swift").read_text(encoding="utf-8")
+        self.assertIn("pop.selectItem(withTitle: title)", drive)
+        self.assertIn("NSApp.sendAction(action, to: pop.target, from: pop)", drive)
+        self.assertIn("editor.insertText(typed", drive)
 
 
 class TestTheApp(unittest.TestCase):

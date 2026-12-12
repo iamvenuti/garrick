@@ -108,7 +108,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(26, len(cases.CASES))
+        self.assertEqual(27, len(cases.CASES))
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -148,13 +148,30 @@ class TestTheApp(unittest.TestCase):
         kept = [l for l in self.context.splitlines() if "defaults.set" in l or "UserDefaults" in l or "defaults.removeObject" in l or "defaults.stringArray" in l]
         self.assertEqual(2, len(kept), kept)
         for l in kept:
-            self.assertIn("kContextHeld", l)
+            self.assertIn('kContextHeld + "." + liveScope', l)          # one key for each workspace, as every other value the app keeps
         rest = "\n".join(l for l in self.context.splitlines() if l not in kept)
         for forbidden in ("defaults.set", "UserDefaults", "write(to", "FileManager", "NSPasteboard"):
             self.assertNotIn(forbidden, rest, forbidden)
 
     def test_the_words_no_assistant_took_are_kept_with_the_apps_settings(self):
-        self.assertIn("model.held = defaults.stringArray(forKey: kContextHeld) ?? []", self.context)
+        self.assertIn('defaults.stringArray(forKey: kContextHeld + "." + liveScope) ?? []).filter { $0.hasPrefix(heldPrefix) }', self.context)
+
+    def test_only_the_closing_request_is_ever_held_and_never_a_finding_s_words(self):
+        """M5: `hold(` has one caller, and it passes the closing request the document names (`t.work`); a text that does not start with "work in the answers in " is
+        refused when held and dropped when read back, so no finding's words reach the app's settings."""
+        callers = [l.strip() for l in self.context.splitlines() if "model.hold(" in l]
+        self.assertEqual(["model.hold(phrase)"], callers)
+        self.assertEqual(1, self.context.count("(handoffWork ?? handoffPhrase)("))
+        self.assertIn("(handoffWork ?? handoffPhrase)(t.work)", self.context)
+        self.assertIn('guard phrase.hasPrefix(heldPrefix) else { return }', self.context)
+        self.assertIn('let heldPrefix = "work in the answers in "', self.context)
+        # the words the document names are that closing request
+        self.assertIn('"work in the answers in %s" % phrase', (REPO / "extras" / "status" / "finding_queue.py").read_text(encoding="utf-8"))
+
+    def test_held_words_go_when_handed_over_dismissed_copied_or_no_longer_waiting(self):
+        self.assertIn("if model.held.contains(phrase) { model.held.removeAll { $0 == phrase }; model.heldChanged?(model.held) }", self.context)
+        self.assertIn("model.earlier.subtract(model.scopes.map { $0.work })", self.context)
+        self.assertIn("Kept from an earlier run.", self.context)
 
     def test_a_close_is_worked_out_before_the_pane_is_drawn(self):
         body = self.context.split("func refresh() {", 1)[1].split("func show(", 1)[0]

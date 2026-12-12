@@ -8,6 +8,9 @@ import SwiftUI
 
 // MARK: building blocks
 
+// A field that still has the keyboard keeps what was typed when a control is used: a click on a button does not take the keyboard from it, so the field is ended first.
+func endTyping() { NSApp.keyWindow?.makeFirstResponder(nil) }
+
 struct SetHelp: View {
 	let id: String
 	@Binding var open: Bool
@@ -112,7 +115,7 @@ struct Check: View {
 	var disabled = false
 	let set: (Bool) -> Void
 	var body: some View {
-		Toggle("", isOn: Binding(get: { on }, set: { set($0) })).toggleStyle(.checkbox).labelsHidden().disabled(disabled)
+		Toggle("", isOn: Binding(get: { on }, set: { endTyping(); set($0) })).toggleStyle(.checkbox).labelsHidden().disabled(disabled)
 			.accessibilityLabel(label).accessibilityIdentifier("set-" + id).accessibilityValue(on ? "1" : "0")
 	}
 }
@@ -125,8 +128,8 @@ struct Radio: View {
 	var disabled = false
 	let set: () -> Void
 	var body: some View {
-		Button { set() } label: {
-			HStack(alignment: .top, spacing: 8) {
+		Button { endTyping(); set() } label: {
+		HStack(alignment: .top, spacing: 8) {
 				Image(systemName: on ? "largecircle.fill.circle" : "circle").foregroundColor(on ? .accentColor : .secondary)
 				VStack(alignment: .leading, spacing: 1) {
 					Text(title).bold()
@@ -141,19 +144,51 @@ struct Radio: View {
 	}
 }
 
-struct Menu1: View {
+// A menu of choices as a pop-up button of the system's own, so that it is one control with an identifier a screen reader and a case can reach: the choice's value is the
+// accessibility value, the item's title is what is drawn.
+struct Menu1: NSViewRepresentable {
 	let id: String
 	let label: String
 	let value: String
 	let options: [(String, String)]
 	var disabled = false
 	let set: (String) -> Void
-	var body: some View {
-		Picker("", selection: Binding(get: { value }, set: { set($0) })) {
-			ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
+
+	func makeNSView(context: Context) -> NSPopUpButton {
+		let p = NSPopUpButton(frame: .zero, pullsDown: false)
+		p.target = context.coordinator
+		p.action = #selector(Coordinator.chosen(_:))
+		p.setAccessibilityIdentifier("set-" + id)
+		p.setAccessibilityLabel(label)
+		p.setContentHuggingPriority(.required, for: .horizontal)
+		p.setContentCompressionResistancePriority(.required, for: .horizontal)
+		return p
+	}
+
+	func updateNSView(_ p: NSPopUpButton, context: Context) {
+		context.coordinator.parent = self
+		if p.itemTitles != options.map({ $0.1 }) {
+			p.removeAllItems()
+			for o in options {
+				let item = NSMenuItem(title: o.1, action: nil, keyEquivalent: "")
+				item.representedObject = o.0
+				p.menu?.addItem(item)
+			}
 		}
-		.labelsHidden().pickerStyle(.menu).fixedSize().disabled(disabled)
-		.accessibilityLabel(label).accessibilityIdentifier("set-" + id).accessibilityValue(value)
+		if let i = options.firstIndex(where: { $0.0 == value }) { p.selectItem(at: i) } else { p.select(nil) }
+		p.isEnabled = !disabled
+		p.setAccessibilityValue(value)
+	}
+
+	func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+	final class Coordinator: NSObject {
+		var parent: Menu1
+		init(_ p: Menu1) { parent = p }
+		@objc func chosen(_ sender: NSPopUpButton) {
+			guard let v = sender.selectedItem?.representedObject as? String else { return }
+			parent.set(v)
+		}
 	}
 }
 
@@ -163,7 +198,7 @@ struct Act: View {
 	var disabled = false
 	let run: () -> Void
 	var body: some View {
-		Button(title) { run() }.disabled(disabled).accessibilityIdentifier("set-" + id)
+		Button(title) { endTyping(); run() }.disabled(disabled).accessibilityIdentifier("set-" + id)
 	}
 }
 
@@ -364,21 +399,22 @@ struct LaunchersSettingsView: View {
 						if k == "preview" {
 							Color.clear.frame(width: 90, height: 1)
 						} else {
-							Radio(id: "default-" + k, title: "Default", on: m.launchDefault() == k, disabled: off != nil) { m.setDefault(k) }.frame(width: 90)
+							Radio(id: "default-" + k, title: "Default", on: m.launchDefault() == k, disabled: off != nil || !m.launchOn(k)) { m.setDefault(k) }.frame(width: 90)
 						}
 					}
 				}
-				if k == "cmux" && off == nil {
+				if k == "cmux" && off == nil && m.launchOn("cmux") {
 					SRow("desk-agent", "Assistant in a new cmux tab", hint: "A tab that is open keeps its own.") {
 						Menu1(id: "desk-agent", label: "Assistant in a new cmux tab", value: m.str(["desk_agent"], "claude"),
 						      options: [("claude", "Claude Code"), ("codex", "Codex")]) { m.setDesk($0) }
 					}
 				}
 			}
+			Note(id: "launch", text: m.said["launch"] ?? "")
 			MenuRowsView(m: m)
-		}
-	}
-}
+			}
+			}
+			}
 
 struct MenuRowsView: View {
 	@ObservedObject var m: SettingsModel
@@ -567,7 +603,8 @@ struct NotifySettingsView: View {
 				Text("Tell me when").font(.callout).foregroundColor(.secondary)
 				ForEach(tell.filter { own[$0.0] == nil }, id: \.0) { e, label in
 					let off = e == "release" && !releaseOn
-					SRow("nt-" + e, label, hint: off ? "Turn on Check for updates, in About." : "", help: e == "needs-you" ? "A session waits for your permission, your answer or your approval. You get one notification for each wait." : "") {
+					let unset = ["needs-you", "finished"].contains(e) && !m.bool(["notifications", "notify_set_up"], true)
+					SRow("nt-" + e, label, hint: unset ? "Not set up yet. Ask your assistant to set up notifications." : off ? "Turn on Check for updates, in About." : "", help: e == "needs-you" ? "A session waits for your permission, your answer or your approval. You get one notification for each wait." : "") {
 						HStack(spacing: 6) {
 							if e == "finished" {
 								Text("after")
@@ -653,7 +690,7 @@ struct MemorySettingsView: View {
 							EntryField(id: "mem-\(kind)-archived", text: String(never ? dormant : m.int(["memory", "settings", "kinds", kind, "archived"], 12)), width: 52,
 							           typing: { m.typing = $0 }) { m.setMonths(kind, "archived", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
 							Text("months")
-						}.opacity(never ? 0.5 : 1)
+						}.opacity(never ? 0.5 : 1).disabled(never)
 					}
 					SRow("mem-\(kind)-never", "Never archive") {
 						Check(id: "mem-\(kind)-never", label: "\(kind): never archived", on: never) { m.setNever(kind, $0) }
@@ -684,7 +721,7 @@ struct MemorySettingsView: View {
 				SRow("m-reach", "A search also reads dormant pages", help: "On, answers also use dormant pages. Off, answers are quicker and stay on recent work.") {
 					Check(id: "m-reach", label: "A search also reads dormant pages", on: m.str(["memory", "settings", "reach"], "dormant") != "working") { m.setReach($0) }
 				}
-				SRow("m-night", "Tell me in the morning summary when pages are due") {
+				SRow("m-night", "Tell me in the morning summary when") {
 					HStack(spacing: 6) {
 						EntryField(id: "m-min", text: String(m.int(["memory", "settings", "nightly", "min"], 10)), width: 52, typing: { m.typing = $0 }) {
 							m.setNightlyMin(Int($0.trimmingCharacters(in: .whitespaces)) ?? m.int(["memory", "settings", "nightly", "min"], 10))
@@ -732,43 +769,33 @@ struct WallsSettingsView: View {
 		}
 	}
 
-	func fold(_ items: [SetJSON]) -> [(kind: String, count: Int)] {
-		var groups: [String: (kind: String, count: Int)] = [:]
-		var order: [String] = []
-		for i in items {
-			let kind: String
-			if (i["file"] as? String).map({ !$0.isEmpty }) == true { kind = "file" }
-			else if (i["outside"] as? Bool) == true || (i["outside"] as? String).map({ !$0.isEmpty }) == true { kind = "outside" }
-			else if (i["source"] as? String).map({ !$0.isEmpty }) == true || (i["tool"] as? String ?? "").hasPrefix("mcp__") { kind = "mail" }
-			else { kind = "old" }
-			func s(_ k: String) -> String { "\(i[k] ?? "")" }
-			let key: String
-			switch kind {
-			case "file": key = [kind, s("session"), s("file")].joined(separator: "|")
-			case "outside": key = [kind, s("session"), s("id")].joined(separator: "|")
-			case "mail": key = [kind, s("session"), s("tool"), s("held_zone")].joined(separator: "|")
-			default: key = [kind, s("id"), s("tool")].joined(separator: "|")
-			}
-			if groups[key] == nil { order.append(key); groups[key] = (kind, 0) }
-			groups[key]?.count += 1
+	// The sentence under Watch, as the page says it (settings_guard.py's would_lines): one line, or one for each zone when more than one zone is in the log.
+	func would() -> [String] {
+		let would = m.value(["read_guard", "state", "would"]) as? [String: Any] ?? [:]
+		func said(_ n: Int) -> String { n == 0 ? "no reads" : n == 1 ? "1 read" : "\(n) reads" }
+		let zones = would.keys.sorted { $0.lowercased() < $1.lowercased() }
+		if zones.count <= 1 {
+			let n = zones.reduce(0) { $0 + ((would[$1] as? [SetJSON])?.count ?? 0) }
+			return ["In the last 7 days it would have stopped \(said(n))" + (zones.first.map { " in \($0) sessions" } ?? "") + "."]
 		}
-		return order.compactMap { groups[$0] }
+		return zones.map { "In \($0) sessions, in the last 7 days it would have stopped \(said((would[$0] as? [SetJSON])?.count ?? 0))." }
 	}
 
-	func would() -> [String] {
-		func plural(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+	// The list behind Show: what the log holds for each zone, a time, the tool and the decision, newest first, at most fifty for each zone.
+	func shown() -> [(zone: String, rows: [String])] {
 		let would = m.value(["read_guard", "state", "would"]) as? [String: Any] ?? [:]
-		if would.isEmpty { return ["In the last 7 days it would have stopped nothing."] }
-		return would.keys.sorted().map { zone in
-			let items = would[zone] as? [SetJSON] ?? []
-			let groups = fold(items)
-			let files = groups.filter { $0.kind != "mail" }.count, results = groups.filter { $0.kind == "mail" }.count
-			let sessions = Set(items.compactMap { $0["session"] as? String }.filter { !$0.isEmpty }).count
-			var parts: [String] = []
-			if files > 0 { parts.append(plural(files, "file", "files")) }
-			if results > 0 { parts.append(plural(results, "mail or calendar result", "mail or calendar results")) }
-			let what = parts.joined(separator: " and ")
-			return "In the last 7 days it would have stopped \(what)\(sessions > 0 ? " across " + plural(sessions, "session", "sessions") : "") in \(zone)."
+		let parse = DateFormatter()
+		parse.locale = Locale(identifier: "en_US_POSIX"); parse.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+		let show = DateFormatter()
+		show.locale = Locale(identifier: "en_US_POSIX"); show.dateFormat = "dd MMM HH:mm"
+		return would.keys.sorted { $0.lowercased() < $1.lowercased() }.map { zone in
+			let rows: [String] = (would[zone] as? [SetJSON] ?? []).prefix(50).map { i in
+				let when: String = (i["when"] as? String).flatMap { parse.date(from: String($0.prefix(19))) }.map { show.string(from: $0) } ?? ""
+				let tool: String = i["tool"] as? String ?? ""
+				let what: String = (i["decision"] as? String) == "deny" ? "would be stopped" : "would ask you"
+				return when + ", " + tool + ", " + what
+			}
+			return (zone, rows)
 		}
 	}
 
@@ -786,9 +813,21 @@ struct WallsSettingsView: View {
 				}
 			}
 			if mode == "warn" {
-				VStack(alignment: .leading, spacing: 2) {
-					ForEach(would(), id: \.self) { Text($0).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
-				}.accessibilityIdentifier("set-rg-seen")
+			let hasList = !(m.value(["read_guard", "state", "would"]) as? [String: Any] ?? [:]).isEmpty
+			VStack(alignment: .leading, spacing: 2) {
+			ForEach(would(), id: \.self) { Text($0).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+			}.accessibilityIdentifier("set-rg-seen")
+			if hasList { Act(id: "rg-show", title: "Show") { if m.folds.contains("rg-list") { m.folds.remove("rg-list") } else { m.folds.insert("rg-list") } } }
+			if hasList && m.folds.contains("rg-list") {
+			VStack(alignment: .leading, spacing: 6) {
+			ForEach(shown(), id: \.zone) { z in
+			VStack(alignment: .leading, spacing: 1) {
+			Text(z.zone + " sessions").bold().font(.callout).accessibilityIdentifier("set-rg-zone-" + z.zone)
+			ForEach(Array(z.rows.enumerated()), id: \.offset) { i, r in Text(r).font(.caption).foregroundColor(.secondary).accessibilityIdentifier("set-rg-row-\(z.zone)-\(i)") }
+			}
+			}
+			}
+			}
 			}
 			if st["unreadable"] as? Bool == true {
 				Note(id: "rg-unreadable", text: "Garrick cannot read your settings file. The mail and calendar check treats the read guard as On until it reads again.", bad: true)
@@ -834,7 +873,7 @@ struct WallsSettingsView: View {
 				}
 				HStack {
 					Text("Add a service")
-					TextField("The name of the service", text: $m.serviceName).frame(width: 190).accessibilityIdentifier("set-rg-add-name")
+					EntryField(id: "rg-add-name", text: m.serviceName, placeholder: "The name of the service", width: 190, typing: { m.typing = $0 }) { m.serviceName = $0 }
 					Act(id: "rg-add", title: "Add") { addService() }
 				}
 				Text("A mail or calendar search can return messages from every zone. Garrick takes out what sits behind another wall before your assistant sees it.")
@@ -900,20 +939,21 @@ struct RemoteSettingsView: View {
 		}
 		if state == "off" {
 			SRow("remote-adapter", "How will your assistant reach this Mac?") {
-				Menu1(id: "remote-adapter", label: "How will your assistant reach this Mac?", value: m.adapter == "relay" && own ? "own" : m.adapter,
-				      options: [("relay", "Through a relay"), ("own", "Through an address I already have")]) { m.adapter = $0 }
-			}
-			if (m.adapter == "own") || own {
-				SRow("remote-url", "Your address") {
-					TextField("https://mcp.your-name.example", text: $m.remoteUrl).frame(width: 240).accessibilityIdentifier("set-remote-url")
+				Menu1(id: "remote-adapter", label: "How will your assistant reach this Mac?", value: m.adapter ?? (own ? "own" : "relay"),
+				options: [("relay", "Through a relay"), ("own", "Through an address I already have")]) { m.adapter = $0 }
 				}
-			}
+				if (m.adapter ?? (own ? "own" : "relay")) == "own" {
+				SRow("remote-url", "Your address") {
+				EntryField(id: "remote-url", text: m.remoteUrl ?? (own ? (addr["url"] as? String ?? "") : ""), placeholder: "https://mcp.your-name.example", width: 240,
+				typing: { m.typing = $0 }) { m.remoteUrl = $0 }
+				}
+				}
 		}
 		if let url = addr["url"] as? String, !url.isEmpty { Text("Your address: \(url)").bold().accessibilityIdentifier("set-remote-address") }
 		if state == "on" { requests(v) }
 		HStack {
-			if state == "off" { Act(id: "remote-enable", title: "Turn on") { enable() } }
-			if state == "on" { Act(id: "remote-recheck", title: "Check the address again") { enable() } }
+			if state == "off" { Act(id: "remote-enable", title: "Turn on") { enable(v) } }
+			if state == "on" { Act(id: "remote-recheck", title: "Check the address again") { enable(v) } }
 			if state == "on" { Act(id: "remote-pause", title: "Pause") { m.remote("pause") } }
 			if state == "paused" { Act(id: "remote-resume", title: "Resume") { m.remote("resume") } }
 			if state == "on" { Act(id: "remote-pair", title: "Show a code") { pair(v) } }
@@ -938,10 +978,14 @@ struct RemoteSettingsView: View {
 		}
 	}
 
-	func enable() {
-		var extra: SetJSON = ["adapter": m.adapter]
-		if m.adapter == "own" { extra["address"] = m.remoteUrl.trimmingCharacters(in: .whitespaces) }
-		m.remote("enable", extra)
+	// What the request carries is what the menu shows: the choice the person made, else the one saved. An address left as it was is the saved one.
+	func enable(_ v: SetJSON) {
+	let addr = v["address"] as? SetJSON ?? [:]
+	let saved = addr["adapter"] as? String == "own"
+	let way = m.adapter ?? (saved ? "own" : "relay")
+	var extra: SetJSON = ["adapter": way]
+	if way == "own" { extra["address"] = (m.remoteUrl ?? (saved ? addr["url"] as? String ?? "" : "")).trimmingCharacters(in: .whitespaces) }
+	m.remote("enable", extra)
 	}
 
 	func pair(_ v: SetJSON) {
@@ -1149,15 +1193,16 @@ struct AboutSettingsView: View {
 				.accessibilityIdentifier("set-version")
 			ForEach(rel["stale"] as? [String] ?? [], id: \.self) { Text($0).font(.callout).foregroundColor(.secondary) }
 			SRow("rel-check", "Look for a newer Garrick now", hint: m.said["release"] ?? "", bad: m.bad.contains("release")) {
-				Act(id: "rel-check", title: "Check for updates") { m.checkRelease() }
+				Act(id: "rel-check", title: "Check for updates", disabled: m.asking) { m.checkRelease() }
 			}
 			if let r = m.release, r["state"] as? String == "newer" {
 				HStack {
 					if let url = r["url"] as? String { Act(id: "rel-notes", title: "Release notes") { m.openPage(url) } }
-					Act(id: "rel-update", title: "Update now") { m.release = nil; m.said["release"] = "Updating\u{2026} this takes a minute."; m.send(["verb": "release-update"]) }
+					Act(id: "rel-update", title: "Update now", disabled: m.asking) { m.update() }
 					Act(id: "rel-later", title: "Not now") { m.release = nil }
-				}
-			}
+					}
+					}
+					if let r = m.report { UpdateReport(m: m, r: r) }
 			SRow("rel-on", "Check for updates", help: "Garrick looks at its public release page. It sends nothing about your work, and it never updates without you.") {
 				HStack(spacing: 8) {
 					Check(id: "rel-on", label: "Check for updates", on: m.bool(["release", "notice_on"])) { m.setRelease(on: $0) }
@@ -1197,10 +1242,10 @@ struct AboutSettingsView: View {
 					Radio(id: "role-pick-" + r.0, title: r.1, line: r.2, on: m.pick == r.0) { m.pick = r.0; m.roleError = "" }
 				}
 				if m.pick != "solo" {
-					HStack { Text("This computer's name (optional)"); TextField("laptop", text: $m.pickName).frame(width: 160).accessibilityIdentifier("set-role-name") }
+					HStack { Text("This computer's name (optional)"); EntryField(id: "role-name", text: m.pickName, placeholder: "laptop", width: 160, typing: { m.typing = $0 }) { m.pickName = $0 } }
 				}
 				if m.pick == "roaming" {
-					HStack { Text("The home server's name"); TextField("mini", text: $m.pickServer).frame(width: 160).accessibilityIdentifier("set-role-server") }
+					HStack { Text("The home server's name"); EntryField(id: "role-server", text: m.pickServer, placeholder: "mini", width: 160, typing: { m.typing = $0 }) { m.pickServer = $0 } }
 				}
 				Text(AboutSettingsView.changes[m.pick] ?? "").font(.callout)
 				Text("This changes this computer only. Nothing in your workspace changes, and the other computer keeps its own role.").font(.caption).foregroundColor(.secondary)
@@ -1224,5 +1269,65 @@ struct AboutSettingsView: View {
 				}
 			}.padding(.top, 4)
 		}
+	}
+}
+
+// What an update said when it did not simply finish, in the words the page's report uses: the files that have changes not committed and the three answers,
+// the wall step shown before anything was installed, the files replaced and the ones left beside the person's own, what is left, what the check found.
+struct UpdateReport: View {
+	@ObservedObject var m: SettingsModel
+	let r: SetJSON
+
+	func list(_ id: String, _ head: String, _ items: [String]) -> some View {
+		VStack(alignment: .leading, spacing: 2) {
+			if !items.isEmpty {
+				Text(head).font(.callout).accessibilityIdentifier("set-rep-\(id)-head")
+				ForEach(Array(items.enumerated()), id: \.offset) { i, x in Text("\u{2022} " + x).font(.callout).foregroundColor(.secondary).accessibilityIdentifier("set-rep-\(id)-\(i)") }
+				}
+				}
+	}
+
+	func names(_ key: String) -> [String] { (r[key] as? [String]) ?? [] }
+
+	func files() -> [String] {
+		(r["uncommitted"] as? [SetJSON] ?? []).map { x in
+			let repo: String = x["repo"] as? String ?? ""
+			return (x["path"] as? String ?? "") + " (" + (repo == "." ? "the workspace" : repo) + ")"
+		}
+	}
+
+	func skipped() -> [String] { (r["skipped"] as? [[Any]] ?? []).map { x in "\(x.first ?? ""): \(x.last ?? "")" } }
+
+	func counts() -> String {
+		let replaced: Int = (r["replaced"] as? NSNumber)?.intValue ?? 0
+		let added: Int = (r["added"] as? NSNumber)?.intValue ?? 0
+		return "\(replaced) file\(replaced == 1 ? "" : "s") replaced, \(added) added."
+	}
+
+	var body: some View {
+		let state: String = r["state"] as? String ?? ""
+		VStack(alignment: .leading, spacing: 6) {
+			Text(r["line"] as? String ?? "").font(.callout).accessibilityIdentifier("set-rep-line")
+			if state == "held" {
+				list("files", "These files, by repository:", files())
+				HStack {
+					Act(id: "rel-commit", title: "Commit these and update", disabled: m.asking) { m.update(held: "commit") }
+					Act(id: "rel-rest", title: "Update the rest", disabled: m.asking) { m.update(held: "rest") }
+					Act(id: "rel-cancel", title: "Cancel") { m.report = nil; m.said["release"] = "Nothing was changed." }
+				}
+			}
+			if state == "updated" { Text(counts()).font(.callout).accessibilityIdentifier("set-rep-counts") }
+			if state == "waits", let text = r["text"] as? String, !text.isEmpty {
+				Text(text).font(.system(.caption, design: .monospaced)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-text")
+			}
+			list("new", "Written as .new beside the file you changed. Merge each, then remove the .new.", names("new").map { $0 + ".new" })
+			if !names("new").isEmpty || !names("split").isEmpty {
+				Text("Say \u{201C}merge the update\u{201D} to your assistant.").font(.callout).accessibilityIdentifier("set-rep-merge")
+			}
+			list("split", "Instruction files you changed, left as they are (Split):", names("split"))
+			list("skipped", "Skipped:", skipped())
+			list("then", "Left for you:", names("then"))
+			list("problems", "The check found:", names("problems"))
+		}.padding(10).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.4)))
 	}
 }

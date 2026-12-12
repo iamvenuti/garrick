@@ -18,7 +18,11 @@ extension StatusApp {
 			said["handed"] = m.handed
 			said["opened"] = m.opened
 			said["followsPage"] = m.follows
-			said["app"] = m.appv.mapValues { $0 is NSNull ? "none" : $0 }
+			said["inFlight"] = m.flying?.request ?? NSNull()
+			said["waiting"] = m.waiting.map { $0.request }
+			var kept = m.appv.mapValues { $0 is NSNull ? "none" : $0 }
+			kept["recording"] = recording
+			said["app"] = kept
 			driveSay(said)
 			return true
 		case "settingsfeed":
@@ -26,6 +30,7 @@ extension StatusApp {
 			if let frozen = command["frozen"] as? Bool { n.frozen = frozen }
 			if let forced = command["forced"] as? Bool { n.forcedOff = forced }
 			if command["clear"] as? Bool == true { m.sent = []; m.handed = []; m.opened = [] }
+			if let hold = command["hold"] as? Bool { m.hold = hold; if !hold { m.abandon() } }
 			if command["off"] as? Bool == true { let held = n.frozen; n.frozen = false; n.gone(); n.frozen = held }
 			else if let doc = command["doc"] as? [String: Any] { n.feed(doc) }
 			else { n.refresh() }
@@ -64,6 +69,13 @@ extension StatusApp {
 				editor.insertText(text, replacementRange: editor.selectedRange())
 				driveSay(["id": id, "ok": true, "editing": field.currentEditor() != nil, "typing": m.typing]); return true
 			case "commit": n.window?.makeFirstResponder(nil)
+			case "focus":
+				// The keyboard goes to the field with this identifier, as a click on it does.
+				guard let w = n.window, let field = driveField(w.contentView, command["ident"] as? String ?? "") else { driveSay(["id": id, "error": "no such field"]); return true }
+				w.makeFirstResponder(field)
+			case "resign":
+				// The window stops being the key window: what its delegate does then (a shortcut field gives the app's hot keys back).
+				if let w = n.window { n.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: w)) }
 			case "keyevent":
 				// A real key to the recorder field in focus: its code and modifiers (cmd, ctrl, alt, shift).
 				guard let w = n.window, let field = driveField(w.contentView, command["ident"] as? String ?? "") else { driveSay(["id": id, "error": "no such field"]); return true }
@@ -77,7 +89,23 @@ extension StatusApp {
 				if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
 				                            context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: vk) { w.sendEvent(e) }
 			case "set":
-				guard settingsSet(command["control"] as? String ?? "", command["value"]) else { driveSay(["id": id, "error": "no such control"]); return true }
+			// A menu is chosen and a field is typed in through the control itself, as a person does: the model is not called.
+			guard let w = n.window else { driveSay(["id": id, "error": "no window"]); return true }
+			let ident = "set-" + (command["control"] as? String ?? "")
+			if let title = command["title"] as? String {
+			guard let pop = drivePopup(w.contentView, ident) else { driveSay(["id": id, "error": "no such menu", "views": driveViews(w.contentView)]); return true }
+			guard pop.itemTitles.contains(title) else { driveSay(["id": id, "error": "no such choice", "titles": pop.itemTitles]); return true }
+			pop.selectItem(withTitle: title)
+			if let action = pop.action { NSApp.sendAction(action, to: pop.target, from: pop) }
+			} else {
+			guard let field = driveField(w.contentView, ident) else { driveSay(["id": id, "error": "no such field", "views": driveViews(w.contentView)]); return true }
+			w.makeFirstResponder(field)
+			guard let editor = field.currentEditor() as? NSTextView else { driveSay(["id": id, "error": "no editor"]); return true }
+			editor.selectAll(nil)
+			let typed: String = (command["value"] as? String) ?? (command["value"] as? NSNumber)?.stringValue ?? ""
+			editor.insertText(typed, replacementRange: editor.selectedRange())
+			w.makeFirstResponder(nil)
+			}
 			default: driveSay(["id": id, "error": "unknown action"]); return true
 			}
 			driveSay(["id": id, "ok": true])
@@ -98,7 +126,26 @@ extension StatusApp {
 				item["x"] = Double(p.x); item["y"] = Double(p.y); item["w"] = Double(z.width); item["h"] = Double(z.height)
 				items.append(item)
 			}
-			driveSay(["id": id, "items": items, "trusted": true, "open": n.window != nil])
+			// The window's content area, in the same coordinates (the top left of the main screen), so that a case can hold every element inside it.
+			var win: [String: Double] = [:]
+			if let w = n.window, let main = NSScreen.screens.first {
+				let r = w.convertToScreen(w.contentLayoutRect)
+				win = ["x": Double(r.minX), "y": Double(main.frame.height - r.maxY), "w": Double(r.width), "h": Double(r.height)]
+			}
+			driveSay(["id": id, "items": items, "trusted": true, "open": n.window != nil, "win": win])
+			return true
+		case "settingstree":
+			var lines: [String] = []
+			var wt: CFTypeRef?
+			let err = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &wt)
+			lines.append("err=\(err.rawValue) windows=\((wt as? [AXUIElement])?.count ?? -1) nsWindows=\(NSApp.windows.map { "\($0.identifier?.rawValue ?? "?"):\($0.isVisible)" })")
+			for w in (wt as? [AXUIElement] ?? []).prefix(4) {
+				var ch: CFTypeRef?
+				let e = AXUIElementCopyAttributeValue(w, kAXChildrenAttribute as CFString, &ch)
+				let kids = (ch as? [AXUIElement]) ?? []
+				lines.append("window role=\(axText(w, kAXRoleAttribute)) title=\(axText(w, kAXTitleAttribute)) err=\(e.rawValue) kids=" + kids.prefix(6).map { axText($0, kAXRoleAttribute) + ":" + axText($0, "AXIdentifier") }.joined(separator: ","))
+			}
+			driveSay(["id": id, "tree": lines])
 			return true
 		case "settingspress":
 			// The press a screen reader sends to the control with this identifier; the answer says the error code (0 is none).
@@ -157,41 +204,26 @@ extension StatusApp {
 		return found
 	}
 
+	func drivePopup(_ root: NSView?, _ ident: String) -> NSPopUpButton? {
+		guard let root else { return nil }
+		if let p = root as? NSPopUpButton, p.accessibilityIdentifier() == ident { return p }
+		for v in root.subviews { if let p = drivePopup(v, ident) { return p } }
+		return nil
+	}
+
+	// What the window's views are called, when a case names one that is not there: the class and identifier of each control.
+	func driveViews(_ root: NSView?) -> [String] {
+		guard let root else { return [] }
+		var out: [String] = []
+		if root is NSControl || root is NSPopUpButton { out.append("\(type(of: root)):\(root.accessibilityIdentifier()):\(root.accessibilityLabel() ?? "")") }
+		for v in root.subviews { out += driveViews(v) }
+		return out
+	}
+
 	func driveField(_ root: NSView?, _ ident: String) -> NSTextField? {
 		guard let root else { return nil }
 		if let f = root as? NSTextField, f.accessibilityIdentifier() == ident { return f }
 		for v in root.subviews { if let f = driveField(v, ident) { return f } }
 		return nil
-	}
-
-	// A control a press does not reach: a menu or a typed field is set as its binding sets it, through the model's own method.
-	func settingsSet(_ control: String, _ value: Any?) -> Bool {
-		let m = nativeSettings.model
-		let s = value as? String ?? "", b = value as? Bool ?? false, i = (value as? NSNumber)?.intValue ?? 0
-		if control.hasPrefix("desk-agent") { m.setDesk(s); return true }
-		if control.hasPrefix("menu-style") { m.tell(["style": s]); return true }
-		if control.hasPrefix("menu-dictation") { m.tell(["dictation": s]); return true }
-		if control == "menu-login" { m.tell(["login": b]); return true }
-		if control == "menu-show" { m.tell(["menubar": b]); return true }
-		if control == "menu-ask" { m.setAsk(b); return true }
-		if control.hasPrefix("ch-"), control.hasSuffix("-autonomy") { m.setAutonomy(String(control.dropFirst(3).dropLast(9)), s); return true }
-		if control.hasPrefix("ch-"), control.hasSuffix("-answers") { m.setAnswers(String(control.dropFirst(3).dropLast(8)), s); return true }
-		if control == "n-morning" { m.setMorning(s); return true }
-		if control == "n-after" { m.setAfter(i); return true }
-		if control == "n-from" { m.setQuietTime("from", s); return true }
-		if control == "n-to" { m.setQuietTime("to", s); return true }
-		if control == "m-min" { m.setNightlyMin(i); return true }
-		if control.hasPrefix("mem-"), control.hasSuffix("-dormant") { m.setMonths(String(control.dropFirst(4).dropLast(8)), "dormant", i); return true }
-		if control.hasPrefix("mem-"), control.hasSuffix("-archived") { m.setMonths(String(control.dropFirst(4).dropLast(9)), "archived", i); return true }
-		if control.hasPrefix("zone-color-") { m.setZone(String(control.dropFirst(11)), "color", s); return true }
-		if control.hasPrefix("zone-icon-") { m.setZone(String(control.dropFirst(10)), "icon", s); return true }
-		if control.hasPrefix("graph-color-") { m.setGraph(String(control.dropFirst(12)), s); return true }
-		if control == "graph-place" { m.setPlace(s); return true }
-		if control == "rel-every" { m.setRelease(every: Int(s) ?? i); return true }
-		if control == "remote-adapter" { m.adapter = s; return true }
-		if control == "remote-url" { m.remoteUrl = s; return true }
-		if control == "role-name" { m.pickName = s; return true }
-		if control == "role-server" { m.pickServer = s; return true }
-		return false
 	}
 }

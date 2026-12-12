@@ -1067,6 +1067,7 @@ def case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_
         d2.wait(lambda: state(d2)["paneShown"], 30, "the Context tab after the restart")
         st = state(d2)
         assert st.get("held") == [WORDS], "the held words did not survive the quit: %s" % st.get("held")
+        assert st.get("earlier") == [WORDS], "the words read back are not said to be kept from an earlier run: %s" % st.get("earlier")
         assert st["copied"] == [] and st["handedOver"] == [], "the restart sent or copied the words"
         d2.ask("contextact", do="dismissheld", text=WORDS)
         assert state(d2)["held"] == []
@@ -1078,6 +1079,21 @@ def case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_
                 d2.close()
         else:
             clean(d)
+
+
+def case_a_helper_that_stops_with_words_held_says_nothing_was_sent(d, fx, base):
+    """With no assistant switched on, a helper that is gone while the queue is open closes it, holds the closing words and says so in a toast, so a person who
+    looks away is not left thinking the work was handed over."""
+    fq, seeds, vc = modules()
+    try:
+        _took_an_answer_with_no_assistant(d, fq, seeds, vc)
+        d.ask("contextfeed", helperGone=True)
+        st = state(d)
+        assert st.get("held") == [WORDS], "the words are not held: %s" % st.get("held")
+        assert "Nothing was sent" in (st.get("toast") or ""), "no toast said nothing was sent: %r" % st.get("toast")
+    finally:
+        d.ask("contextfeed", noAssistant=False)
+        clean(d)
 
 
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
@@ -1105,4 +1121,5 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("a queue that gives way on two unreadable documents with no assistant shows the held words", case_a_queue_that_gives_way_on_two_unreadable_documents_with_no_assistant_shows_the_held_words),
          ("a queue that gives way on the wait with no assistant shows the held words", case_a_queue_that_gives_way_on_the_wait_with_no_assistant_shows_the_held_words),
          ("a queue that gives way when the helper stops with no assistant shows the held words", case_a_queue_that_gives_way_when_the_helper_stops_with_no_assistant_shows_the_held_words),
+         ("a helper that stops with words held says nothing was sent", case_a_helper_that_stops_with_words_held_says_nothing_was_sent),
          ("words held when the tab is left are kept through a quit and shown when the tab is opened again", case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again)]

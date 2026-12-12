@@ -45,12 +45,20 @@ final class SettingsModel: ObservableObject {
 	@Published var why: [String: String] = [:]
 	@Published var showList = false
 	@Published var serviceName = ""
-	@Published var remoteUrl = ""
-	@Published var adapter = "relay"
+	@Published var remoteUrl: String?                 // remote access: the address as typed; nil until typed, so the saved one shows
+	@Published var adapter: String?                   // remote access: the choice as picked; nil until picked, so the saved one shows
+	@Published var report: SetJSON?                   // About: the report of an update that held, waits, stopped or finished, as the page draws it
 	@Published var remotePick = ""
 	@Published var typing = false
+	@Published var asking = false                     // About: Check for updates or Update now is waiting for its answer
 
-	var undo: SetJSON?
+	// What is in flight: one request at a time leaves for page_action.py, so two saves never read and write the same file together; the next waits for the reply.
+	struct Flight { var request: SetJSON; var back: SetJSON? }
+	var flying: Flight?
+	var waiting: [Flight] = []
+	var flyStart = Date()
+	var hold = false                                  // --drive: a request stays in flight until the case answers it
+	var late: SetJSON?                                // a document that came while a save was in flight: read when it settles
 	var sent: [SetJSON] = []                          // --drive: what the controls sent
 	var handed: [String] = []                         // --drive: what was handed to the assistant
 	var opened: [String] = []                         // --drive: what was opened in the browser
@@ -88,10 +96,53 @@ final class SettingsModel: ObservableObject {
 
 	// A change is made in the document at once and sent; a refusal puts it back (replied).
 	func save(_ request: SetJSON, _ edit: () -> Void) {
-		undo = doc
+		let back = doc
 		edit()
-		send(request)
+		enqueue(request, back: back)
 	}
+
+	static let serial = ["settings", "channel-answers", "read-guard", "connected-service", "machine-role", "remote"]
+
+	var busy: Bool { flying != nil || !waiting.isEmpty }
+
+	// A request that writes leaves when nothing else is in flight; otherwise it waits. A whole-section request replaces the newest one waiting for the same section.
+	func enqueue(_ request: SetJSON, back: SetJSON? = nil) {
+		let verb = request["verb"] as? String ?? ""
+		guard SettingsModel.serial.contains(verb), request["action"] as? String != "waiting" else { send(request); return }
+		if flying != nil, Date().timeIntervalSince(flyStart) > 120 { flying = nil }
+		let f = Flight(request: request, back: back)
+		if flying == nil && waiting.isEmpty { return fly(f) }
+		if let key = section(request), let i = waiting.lastIndex(where: { section($0.request) == key }) {
+			waiting[i] = Flight(request: request, back: waiting[i].back)
+		} else { waiting.append(f) }
+	}
+
+	func section(_ r: SetJSON) -> String? {
+		guard r["verb"] as? String == "settings" else { return nil }
+		let keys = r.keys.filter { $0 != "verb" }.sorted()
+		return keys == ["channels"] ? nil : keys.joined(separator: "|")
+	}
+
+	func fly(_ f: Flight) {
+		flying = f
+		flyStart = Date()
+		send(f.request)
+		if driving && !hold && !CommandLine.arguments.contains("--worklive") { settle(f.request, ok: true) }
+	}
+
+	// The reply to the request in flight: the next one leaves; a refusal puts the document back as it was before that change and drops what waited behind it.
+	func settle(_ request: SetJSON, ok: Bool) {
+		guard let f = flying, NSDictionary(dictionary: f.request).isEqual(to: request) else { return }
+		flying = nil
+		if !ok {
+			if let back = f.back { doc = back }
+			waiting = []
+		}
+		if !waiting.isEmpty { fly(waiting.removeFirst()) }
+		else if let l = late { late = nil; doc = l }
+	}
+
+	func abandon() { flying = nil; waiting = []; late = nil }
 
 	// MARK: Opening work
 
@@ -116,11 +167,15 @@ final class SettingsModel: ObservableObject {
 		var map: [String: Bool] = [:]
 		for key in launchKeys { map[key] = launchOn(key) }
 		map[k] = on
-		let def = launchDefault()
-		save(launchRequest(map, def)) { put(["launchers"], map) }
+		let moved = !on && launchDefault() == k
+		let def = moved ? "note" : launchDefault()
+		said["launch"] = moved ? "Clicking a thread now opens the note." : nil
+		save(launchRequest(map, def)) { put(["launchers"], map); if moved { put(["default"], def) } }
 	}
 
 	func setDefault(_ k: String) {
+		guard launchOn(k) else { return }
+		said["launch"] = nil
 		var map: [String: Bool] = [:]
 		for key in launchKeys { map[key] = launchOn(key) }
 		save(launchRequest(map, k)) { put(["default"], k) }
@@ -191,9 +246,9 @@ final class SettingsModel: ObservableObject {
 	}
 
 	func saveNotify(_ edit: () -> Void) {
-		undo = doc
+		let back = doc
 		edit()
-		send(["verb": "settings", "notifications": notifyRequest()])
+		enqueue(["verb": "settings", "notifications": notifyRequest()], back: back)
 	}
 
 	func setNotify(_ e: String, _ on: Bool) { saveNotify { put(["notifications", "settings", "tell", e], on) } }
@@ -229,9 +284,9 @@ final class SettingsModel: ObservableObject {
 	}
 
 	func saveMemory(_ edit: () -> Void) {
-		undo = doc
+		let back = doc
 		edit()
-		send(["verb": "settings", "memory": memoryRequest()])
+		enqueue(["verb": "settings", "memory": memoryRequest()], back: back)
 	}
 
 	func setWiki(_ w: String, _ on: Bool) { saveMemory { put(["memory", "settings", "wikis", w], on) } }
@@ -272,8 +327,7 @@ final class SettingsModel: ObservableObject {
 	func remote(_ action: String, _ extra: SetJSON = [:]) {
 		var out: SetJSON = ["verb": "remote", "action": action]
 		for (k, v) in extra { out[k] = v }
-		undo = nil
-		send(out)
+		enqueue(out, back: nil)
 	}
 
 	// MARK: Look
@@ -299,13 +353,13 @@ final class SettingsModel: ObservableObject {
 	}
 
 	func setZone(_ zone: String, _ key: String, _ v: String) {
-		undo = doc
+		let back = doc
 		var styles = dict("zones")
 		var s = styles[zone] as? [String: String] ?? [:]
 		if v.isEmpty { s[key] = nil } else { s[key] = v }
 		styles[zone] = s
 		doc["zones"] = styles
-		send(["verb": "settings", "zones": zonesRequest()])
+		enqueue(["verb": "settings", "zones": zonesRequest()], back: back)
 	}
 
 	func graphRequest() -> SetJSON {
@@ -315,17 +369,17 @@ final class SettingsModel: ObservableObject {
 	}
 
 	func setGraph(_ kind: String, _ v: String) {
-		undo = doc
+		let back = doc
 		var g = dict("graph")
 		if v.isEmpty { g[kind] = nil } else { g[kind] = v }
 		doc["graph"] = g
-		send(["verb": "settings", "graph": graphRequest()])
+		enqueue(["verb": "settings", "graph": graphRequest()], back: back)
 	}
 
 	func resetGraph() {
-		undo = doc
+		let back = doc
 		doc["graph"] = [String: Any]()
-		send(["verb": "settings", "graph": [String: Any]()])
+		enqueue(["verb": "settings", "graph": [String: Any]()], back: back)
 	}
 
 	func setPlace(_ v: String) { save(["verb": "settings", "graph-place": v]) { put(["graph_place"], v) } }
@@ -360,13 +414,36 @@ final class SettingsModel: ObservableObject {
 		if pick == "roaming" { out["server"] = server }
 		rolePanel = false
 		said["role"] = nil; bad.remove("role")
-		send(out)
+		enqueue(out, back: nil)
 	}
 
 	func checkRelease() {
-		release = nil
+		release = nil; report = nil; asking = true
 		said["release"] = "Asking GitHub\u{2026}"; bad.remove("release")
 		send(["verb": "release-check"])
+	}
+
+	// The time the answer was asked, as the page says it after the line: " Asked at 09:41." (empty where the reply has none).
+	static func askedAt(_ r: SetJSON) -> String {
+		guard let text = r["asked"] as? String, !text.isEmpty else { return "" }
+		let plain = ISO8601DateFormatter(), fine = ISO8601DateFormatter()
+		fine.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+		// A time with no offset is the computer's own time, as the page's Date reads it.
+		let naive = DateFormatter()
+		naive.locale = Locale(identifier: "en_US_POSIX"); naive.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+		guard let d = fine.date(from: text) ?? plain.date(from: text) ?? naive.date(from: String(text.prefix(19))) else { return "" }
+		let f = DateFormatter()
+		f.dateStyle = .none; f.timeStyle = .short
+		return " Asked at " + f.string(from: d) + "."
+	}
+
+	// Update now, with the answer to the files that have changes not committed ("commit" or "rest"), or none.
+	func update(held answer: String? = nil) {
+		var out: SetJSON = ["verb": "release-update"]
+		if let answer { out["held"] = answer }
+		release = nil; report = nil; asking = true
+		said["release"] = "Updating\u{2026} this takes a minute."; bad.remove("release")
+		send(out)
 	}
 
 	// MARK: replies
@@ -377,18 +454,29 @@ final class SettingsModel: ObservableObject {
 		let ok = reply["ok"] as? Bool == true
 		let plain = (reply["plain"] as? SetJSON)?["band"] as? String
 		let line = ok ? (reply["say"] as? String ?? "") : (plain ?? reply["say"] as? String ?? "That did not work.")
+		if verb == "release-check" || verb == "release-update" { asking = false }
 		func tellPart(_ part: String) { said[part] = line; if ok { bad.remove(part) } else { bad.insert(part) } }
 		switch verb {
 		case "machine-role": tellPart("role")
 		case "read-guard", "connected-service": tellPart("guard")
 		case "release-check":
-			if ok, let r = reply["release"] as? SetJSON { release = r; said["release"] = r["line"] as? String ?? ""; bad.remove("release") } else { tellPart("release") }
+			if ok, let r = reply["release"] as? SetJSON {
+				release = r; report = nil
+				said["release"] = (r["line"] as? String ?? "") + SettingsModel.askedAt(r); bad.remove("release")
+			} else { tellPart("release") }
 		case "release-update":
-			if ok, let r = reply["release"] as? SetJSON { release = nil; said["release"] = r["line"] as? String ?? ""; bad.remove("release") } else { tellPart("release") }
+			if ok, let r = reply["release"] as? SetJSON {
+				release = nil; said["release"] = r["line"] as? String ?? ""; bad.remove("release")
+				report = ["updated", "stopped", "waits", "held"].contains(r["state"] as? String ?? "") ? r : nil
+			} else { report = nil; tellPart("release") }
 		case "remote":
 			if request["action"] as? String == "waiting" { break }
 			tellPart("remote")
-			if ok, request["action"] as? String == "pair", let c = reply["code"] as? String { code = c }
+			if ok, request["action"] as? String == "pair", let c = reply["code"] as? String {
+				code = c
+				// The code works once, for five minutes: it goes off the window as it does off the page.
+				DispatchQueue.main.asyncAfter(deadline: .now() + 300) { [weak self] in if self?.code == c { self?.code = "" } }
+			}
 			if ok, request["action"] as? String == "zone" { zonePending = nil }
 			if !ok, request["action"] as? String == "zone" { zonePending = nil }
 		case "settings", "channel-answers":
@@ -396,10 +484,7 @@ final class SettingsModel: ObservableObject {
 		default: break
 		}
 		if let view = reply["remote_view"] as? SetJSON { doc["remote"] = view }
-		if !ok, let back = undo, ["settings", "channel-answers", "machine-role", "read-guard", "connected-service"].contains(verb) {
-			doc = back
-			undo = nil
-		}
+		if SettingsModel.serial.contains(verb) { settle(request, ok: ok) }
 		objectWillChange.send()
 	}
 }
@@ -472,7 +557,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 
 	func feed(_ doc: SetJSON) {
 		model.readable = doc["api"] as? Int == 1
-		if model.readable { model.doc = doc }
+		if model.readable { if model.busy { model.late = doc } else { model.doc = doc } }
 		model.appv = app?.appState() ?? model.appv
 		refresh()
 	}
@@ -480,6 +565,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	func gone() {
 		if frozen { return }
 		model.readable = false
+		model.abandon()
 		refresh()
 	}
 
@@ -490,8 +576,10 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 			shown = on
 			app?.web.evaluateJavaScript("window.GarrickSettingsNative&&GarrickSettingsNative(\(on))")
 			app?.pushAppState()
+			// The page's dialog was open when the app took Settings over: the page closes it (and saves it), and the window opens where it was.
+			if on, app?.nativeTodo?.settingsOver == true { app?.nativeTodo?.settingsClosed(); open() }
 		}
-		if !on, let w = window, w.isVisible { w.close() }
+		if !on, let w = window, w.isVisible { w.makeFirstResponder(nil); w.close() }
 	}
 
 	func syncPage() {
@@ -514,6 +602,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		scan()
 		model.appv = app?.appState() ?? model.appv
 		readPage()
+		reread()
 		if window == nil {
 			let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620), styleMask: [.titled, .closable, .miniaturizable, .resizable],
 			                 backing: .buffered, defer: false)
@@ -549,7 +638,14 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		return true
 	}
 
+	// A shortcut field keeps the app's own hot keys off only while the window is the one being typed in.
+	func windowDidResignKey(_ notification: Notification) {
+		if app?.recording == true { appSet(["recording": false]) }
+	}
+
 	func windowWillClose(_ notification: Notification) {
+		// Opened over a main window that is shut, in menu-bar mode: the Dock icon goes with the window, as it does with the main window's.
+		if !driving, let a = app, a.resident, !a.window.isVisible { NSApp.setActivationPolicy(.accessory) }
 		model.typing = false
 		model.rolePanel = false
 		model.zonePending = nil

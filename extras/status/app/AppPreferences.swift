@@ -74,7 +74,9 @@ extension StatusApp {
 		if let choice = request["askclose"] as? String { setAskClose(choice) }
 		if let mode = request["dictation"] as? String { setDictation(Dictation(rawValue: mode) ?? .off) }
 		if let key = request["dictationkey"] { setDictationKey(key as? [String: Any]) }
-		if request["finder"] as? String == "settings" { openExtensionSettings() }
+		if request["finder"] as? String == "settings" {
+			if driving { nativeSettings.model.opened.append("finder-extensions") } else { openExtensionSettings() }      // --drive opens no pane of this Mac's System Settings
+		}
 		pushAppState()
 	}
 }

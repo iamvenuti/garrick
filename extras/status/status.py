@@ -6590,7 +6590,10 @@ function tabsTell(){if(!tabHost||!window.GarrickTabs)return;var rows=[].map.call
 return{t:b.dataset.tab,l:l.trim()||b.dataset.tab,b:c&&!c.hidden?c.textContent.trim():'',w:c?(c.getAttribute('aria-label')||''):'',c:!!(c&&c.classList.contains('crit'))}}),add={};
 document.querySelectorAll('#tadd .ttree').forEach(function(t){add[t.dataset.zone]=[].map.call(t.querySelectorAll('input[type=radio]'),function(i){return i.value}).filter(function(v){return v!=='-'})});
 var ob=document.body.hasAttribute('data-outbox-role'),m=JSON.stringify({tabs:rows,add:add,outbox:ob});if(m===tabSent)return;tabSent=m;tabHost.postMessage({tabs:rows,add:add,outbox:ob})}
-window.GarrickSettingsNative=function(on){document.documentElement.classList.toggle('appsettings',!!on)};
+window.GarrickSettingsNative=function(on){var r=document.documentElement,was=r.classList.contains('appsettings');r.classList.toggle('appsettings',!!on);
+/* the app takes Settings over while the dialog is open: it is closed by its own close path (so it saves and says it closed), and the window opens where it was */
+if(on&&!was){var d=document.getElementById('settings');if(d&&d.open){var a=d.querySelector('.setnav a[aria-current]'),at=a?a.dataset.setgo:'';try{d.close()}catch(e){}
+var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;if(h)h.postMessage({settings:{open:at||''}})}}};
 window.GarrickContextNative=function(on){document.documentElement.classList.toggle('appcontext',!!on);
 if(on){var d=document.getElementById('queue');if(d&&d.open){try{d.close()}catch(e){}}try{sessionStorage.removeItem('garrick-queue')}catch(e){}}
 if(window.GarrickContextRefresh)GarrickContextRefresh()};

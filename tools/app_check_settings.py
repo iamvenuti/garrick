@@ -680,6 +680,103 @@ def case_settings_about_reads_the_document_and_sends_the_pages_request(d, fx, ba
         clean(d)
 
 
+def case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role(d, fx, base):
+    """S4: with remote access on, a role change to a laptop copy is refused by page_action.py itself (its reply is read from the real script, with a fake service), and the
+    section shows "Turn remote access off first. A laptop copy cannot serve it." beside the role, not "This did not finish."."""
+    need_screen()
+    sentence = "Turn remote access off first. A laptop copy cannot serve it."
+    reply = refused_reply(fx, base)
+    try:
+        feed(d, seed(fx, remote=remote_view("on")))
+        view(d, "about")
+        ax_wait(d, "set-role-change")
+        press(d, "set-role-change")
+        ax_wait(d, "set-role-yes")
+        press(d, "set-role-pick-roaming")
+        d.ask("settingsact", do="set", control="role-server", value="mini")
+        press(d, "set-role-yes")
+        got = sent(d)
+        assert got == [{"verb": "machine-role", "role": "roaming", "server": "mini"}], got
+        d.ask("reply", request=got[0], said=reply)
+        time.sleep(0.4)
+
+        def check(items):
+            assert val(items, "set-hint-machine-role") == sentence, "the line beside the role is %r" % val(items, "set-hint-machine-role")
+            assert "did not finish" not in val(items, "set-hint-machine-role").lower()
+            assert val(items, "set-machine-role-said") == "One computer", "the role changed though the change was refused"
+        each_view(d, "about", check, shot="About, role refused")
+        assert rereads(d), "the app did not read the document again after the refusal"
+    finally:
+        clean(d)
+
+
+def refused_reply(fx, base):
+    """What page_action.py answers to a role change to a laptop copy while remote access serves, in the shape tests/test_role_refusal.py pins from the real script
+    (a fake service, a fixture home): the sentence is the reply's `say` and its plain row's band, and the panel's view comes back."""
+    sentence = "Turn remote access off first. A laptop copy cannot serve it."
+    return {"ok": False, "say": sentence, "failure": "role-remote", "plain": {"say": sentence, "band": sentence, "code": "role-remote"}, "remote_view": remote_view("on")}
+
+
+def scratch_default(key):
+    """One value of the scratch app's own settings domain (never this Mac's): what the app kept for itself."""
+    out = subprocess.run(["defaults", "read", SCRATCH, key], capture_output=True, text=True)
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def case_settings_the_app_keeps_its_own_choices_in_its_own_domain(d, fx, base):
+    """The menu bar item, its style, open at login, the Ask box's close keys and the dictation choice are the app's own: a control on the Opening work and Ask sections keeps
+    each in the scratch app's settings domain (`local.garrick.status.scratch`, never this Mac's) and sends nothing to page_action.py. Open at login is kept, and the scratch
+    app never registers itself among this Mac's login items."""
+    need_screen()
+    subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+    try:
+        feed(d, seed(fx))
+        view(d, "launchers")
+        ax_wait(d, "set-menu-style")
+        sent(d)
+        d.ask("settingsact", do="set", control="menu-style", value="left")
+        d.ask("settingsact", do="set", control="menu-login", value=True)
+        time.sleep(0.5)
+        assert scratch_default("menuStyle") == "left", "the style was not kept in the scratch domain: %s" % scratch_default("menuStyle")
+        assert state(d)["app"]["style"] == "left" and state(d)["app"]["login"] in (True, 1), state(d)["app"]
+        view(d, "ask")
+        ax_wait(d, "set-menu-askclose-click")
+        press(d, "set-menu-askclose-click")
+        d.ask("settingsact", do="set", control="menu-dictation", value="macos")
+        time.sleep(0.5)
+        assert scratch_default("askClose") == "both", "the Ask box's close keys were not kept: %s" % scratch_default("askClose")
+        assert scratch_default("askDictation") == "macos", scratch_default("askDictation")
+        assert state(d)["app"]["askclose"] == "both" and state(d)["app"]["dictation"] == "macos", state(d)["app"]
+        assert sent(d) == [], "a choice of the app's own was sent to page_action.py: %s" % sent(d, clear=False)
+        items = ax(d)
+        assert on(items, "set-menu-askclose-esc") and on(items, "set-menu-askclose-click"), "the window does not show both close keys"
+    finally:
+        subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+        clean(d)
+
+
+def case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed(d, fx, base):
+    """A number typed in a field is kept when the window is closed with the keyboard still in the field, as the page's dialog kept it when it closed: the request is
+    sent once, with the typed value, and no field is left holding the keyboard."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "notify")
+        ax_wait(d, "set-n-after")
+        sent(d)
+        got = d.ask("settingsact", do="type", ident="set-n-after", text="9")
+        assert got.get("editing"), "the field was not being typed in: %s" % got
+        assert sent(d, clear=False) == [], "a request was sent before the field ended"
+        d.ask("settingsact", do="close")
+        time.sleep(0.4)
+        got = sent(d)
+        assert len(got) == 1 and got[0]["verb"] == "settings" and got[0]["notifications"]["after"] == 9, "closing did not keep the typed number: %s" % got
+        st = state(d)
+        assert not st["open"] and not st["typing"], st
+    finally:
+        clean(d)
+
+
 CASES = [
     ("Settings opens with ⌘, in a window of its own and the page's dialog stays shut", case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut),
     ("Settings, Opening work, is read from the document and sends the page's request", case_settings_opening_work_reads_the_document_and_sends_the_pages_request),
@@ -692,4 +789,5 @@ CASES = [
     ("Settings, About, is read from the document and sends the page's request", case_settings_about_reads_the_document_and_sends_the_pages_request),
     ("Settings, the app keeps its own choices in its own domain", case_settings_the_app_keeps_its_own_choices_in_its_own_domain),
     ("Settings closed while a field is typed in keeps what was typed", case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed),
+    ("Settings, a role change refused while remote access serves says its sentence beside the role", case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role),
 ]

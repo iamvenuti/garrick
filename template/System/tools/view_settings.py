@@ -221,7 +221,17 @@ def notifications(root: Path, jobs: Optional[Dict[str, dict]] = None) -> Optiona
         cfg = lib.settings(root)
     except Exception:
         return None
-    return {"settings": cfg, "tell": [[e, label] for e, label in lib.TELL], "after_max": lib.AFTER_MAX, "own_way": own_way(lib, jobs)}
+    return {"settings": cfg, "tell": [[e, label] for e, label in lib.TELL], "after_max": lib.AFTER_MAX, "own_way": own_way(lib, jobs),
+            "notify_set_up": notify_set_up(lib, root)}
+
+
+def notify_set_up(lib, root: Path) -> bool:
+    """Whether notifications are set up for an assistant on this computer, as the page's rows say it ("Not set up yet"): notifications.py's
+    hooks(), only looking, names one as "on". False where it cannot say."""
+    try:
+        return any(str(v).startswith("on") for v in lib.hooks(Path(root)).values())
+    except Exception:
+        return False
 
 
 def machine(root: Path, extras: Optional[Path]) -> dict:

@@ -215,6 +215,21 @@ class TestEachSectionIsInTheDocument(Seeded):
         self.assertIn("todo-summary", doc["notifications"]["own_way"])               # a job sends that notice its own way: the page says so
         self.assertIn(status.NT_MORNING_LINE, d.text("notify-settings"))
 
+    def test_notifications_say_whether_they_are_set_up(self):
+        """The window's "Not set up yet" hint reads `notify_set_up`: the page's own answer for the workspace, before and after the hooks are installed."""
+        self.seed()
+        import notifications
+        home = self.base / "notify-home"
+        (home / ".claude").mkdir(parents=True)
+        with mock.patch.object(Path, "home", return_value=home):
+            before = self.doc()["notifications"]["notify_set_up"]
+            self.assertIs(False, before)
+            self.assertIs(before, status.notify_set_up(self.root))
+            notifications.hooks(self.root, install=True)
+            after = self.doc()["notifications"]["notify_set_up"]
+            self.assertIs(True, after)
+            self.assertIs(after, status.notify_set_up(self.root))
+
     def test_older_pages(self):
         self.seed()
         d, doc = self.dialog(), self.doc()

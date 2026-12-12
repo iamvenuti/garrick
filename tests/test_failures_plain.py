@@ -59,6 +59,7 @@ LIST = {
     "role-server": ("Settings, This machine: page_action.py set_machine_role()", "TestSettingsRows"),
     "role-name": ("Settings, This machine: page_action.py set_machine_role()", "TestSettingsRows"),
     "role-tool": ("Settings, This machine: page_action.py set_machine_role()", "TestSettingsRows"),
+    "role-remote": ("Settings, This computer: page_action.py set_machine_role(), while remote access is on or paused", "TestSettingsRows"),
     "role-write": ("Settings, This machine: page_action.py set_machine_role()", "TestSettingsRows"),
     "guard-value": ("Settings, read guard: page_action.py set_read_guard()", "TestSettingsRows"),
     "guard-assistant": ("Settings, read guard: settings_guard.py", "TestSettingsRows"),

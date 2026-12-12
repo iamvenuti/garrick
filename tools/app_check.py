@@ -3212,6 +3212,7 @@ def case_the_heads_built_words_follow_the_page_shown(d, fx, base):
 def case_the_heads_buttons_refresh_open_the_graph_and_settings(d, fx, base):
     """Refresh rebuilds; the graph opens Explore; Settings shows the page's dialog over a tab the app draws, and the tab is back when it closes."""
     native_ready(d)
+    d.ask("settingsfeed", forced=True)             # 0.93.0: the app draws Settings in a window of its own; the page's dialog is checked with that turned off
     d.ask("todoact", do="tab", tab="todo")
     d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
     before = d.loads()
@@ -3310,6 +3311,7 @@ def card_tops(d):
 def case_settings_left_open_by_a_page_that_loads_again_gives_the_app_its_overview_back(d, fx, base):
     """Settings is open over the Overview, and the page is loaded again: no `close` comes from the dialog that is gone, and the page's own Overview must not stay over the app's."""
     overview_ready(d)
+    d.ask("settingsfeed", forced=True)             # 0.93.0: the page's own dialog, as when the app draws no Settings
     d.ask("headact", do="settings")
     d.wait(lambda: head_of(d)["settingsOver"] is True, 10, "Settings to be open over the Overview")
     assert d.ask("overview")["webShown"] is True
@@ -4027,6 +4029,7 @@ def main(argv=None) -> int:
     ap.add_argument("--mixed-shared", action="store_true", help="run the two mixed-version cases of the shared state and Explore's view: the last release's app on this page, and this app with the last release's page_action.py")
     ap.add_argument("--mixed-dialogs", action="store_true", help="run the mixed-version cases of the dialogs the app draws: the last release's app and the one before this run's, each on this page, and this app with the last release's page_action.py")
     ap.add_argument("--fail-first", nargs="?", const="v0.89.1", metavar="REF", help="REF (the last release by default) is the tree whose app the cases run against. Run the five cases of the shared state and Explore's view against the last release's app: each must fail there, as its test failed before the work was done")
+    ap.add_argument("--fail-first-settings", metavar="REF", help="run the cases of the Settings the app draws (0.93.0) against the app of REF, the tree before the work: each must fail there")
     ap.add_argument("--front", action="store_true", help="run with a window of another app in front, and fail if a case takes the front or the keys from it")
     ap.add_argument("--g1-shot", metavar="PATH", help="where the case *the Overview is one surface* saves its pictures, one per size and graph state: a folder, or a path ending .png taken as a stem (a temporary folder by default)")
     ap.add_argument("--g2-size", action="append", default=[], metavar="WxH", help="the size the case *the Overview is one surface* measures, such as 1400x900 (repeatable; 1400x900 and 2560x1440 by default)")
@@ -4096,6 +4099,23 @@ def main(argv=None) -> int:
             tree = app_compare.archive_tree(args.fail_first, base / "old-tree")
             which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
             for name, case in [c for c in CASES if c[0] in (SHARED_FIVE if args.fail_first == LAST_RELEASE else SHARED_FIVE[-2:])]:
+                fx.put(original)
+                d = Drive(which, fx, base / "app-ff.log")
+                try:
+                    case(d, fx, original)
+                    print("PASSED (the case proves nothing)  %s" % name)
+                    failed += 1
+                except Exception as e:
+                    print("failed first, as it must  %s: %s" % (name, str(e)[:120]))
+                finally:
+                    d.close()
+                    wait_for_builds(fx)
+            return 1 if failed else 0
+        if args.fail_first_settings:
+            import app_compare
+            tree = app_compare.archive_tree(args.fail_first_settings, base / "old-tree")
+            which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
+            for name, case in [c for c in CASES if c[0].startswith("Settings")]:
                 fx.put(original)
                 d = Drive(which, fx, base / "app-ff.log")
                 try:
@@ -4243,6 +4263,9 @@ app_check_threads.attach(globals())
 import app_check_context                   # the cases of the Context queue the app draws (0.92.0), in a file of their own
 
 app_check_context.attach(globals())
+import app_check_settings                  # the cases of the Settings the app draws (0.93.0), in a file of their own
+
+app_check_settings.attach(globals())
 
 
 if __name__ == "__main__":

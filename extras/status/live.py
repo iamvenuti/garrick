@@ -40,7 +40,7 @@ Every message has a string `type`.
    `sessions` is the open sessions as the app finds them (the cmux extra's tabs, once a minute), as `{resolved folder: state}`, or `null` for no
    cmux extra. `launchers` is the keys of the apps that will work on this Mac, in the order the page offers them. `drive` says
    the desk can act here. `why` is the reason each launcher that will not work gives (0.90.0), as `{key: reason}`; `waiting` is the
-   rows the app's once-a-minute watch calls waiting (0.90.0), each an object with an `id`, at most 200. `draws` (0.90.0) names the documents the app draws; one not named is not built, and none is built until it is named (absent: every one but `context`, which only a list that names it gets, 0.92.0). A document is built when it is newly named; the same list again builds nothing. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
+   rows the app's once-a-minute watch calls waiting (0.90.0), each an object with an `id`, at most 200. `draws` (0.90.0) names the documents the app draws; one not named is not built, and none is built until it is named (absent: every one but `context` and `settings`, which only a list that names them gets, 0.92.0 and 0.93.0). A document is built when it is newly named; the same list again builds nothing. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
    uses it only when it cannot judge for itself.
    A field that is present replaces the value the helper holds; a field that is absent keeps it. Before the first `inputs`
    the helper holds `sessions` null, `launchers` empty, `drive` false and `warning` null. A field of the wrong shape is
@@ -84,6 +84,7 @@ again at the next trigger.
 | `inbox` | The inbox rows (0.90.0): `api`, `count`, `places`, `text`, `zones`, `act`, `button`, `phrase`, `said`, `run` | `view_inbox.document(root, now, jobs)` |
 | `waiting` | The sessions that wait on the user, and the inbox's row (0.90.0): `api`, `rows`, `needs`, `left`, `lead`, `count` | `view_waiting.document(inputs.waiting, now, inbox)` |
 | `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`; each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
+| `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`. Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
 
 What `trouble` in `menu` says is the core's verdict (`view_status.verdict`): a job is critical, the kept check found errors
 or failed, or the assistant refused a call today. The helper reads the jobs folder, this Mac's launchd agents folder and the
@@ -108,7 +109,7 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 
 | Fact | Source | Reads |
 |---|---|---|
-| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context` |
+| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context`, and `settings` for a path under `System/` |
 | The queue's own files (0.92.0) | `System/generated/status-later.json`, `status-answers.json`, `status-tidy.json`, watched by name, and the Nurture records in `System/generated/nurture/`, watched as a folder | `context` |
 | The inbox run's kept state | `System/generated/status-inbox.json`, watched by that name | `inbox`, `waiting` |
 | The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context` |
@@ -168,7 +169,7 @@ sys.dont_write_bytecode = True
 
 PROTOCOL = 1
 DOCUMENTS = ("menu", "todo", "jobs", "check", "work", "sessions", "launchers", "inbox", "waiting")
-NAMED_ONLY = ("context",)           # 0.92.0: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
+NAMED_ONLY = ("context", "settings")      # 0.92.0, 0.93.0: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
 ALL = DOCUMENTS + NAMED_ONLY
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
 LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
@@ -481,6 +482,18 @@ class Builder:
             return {"api": 1, "today": self.clock.today().isoformat(), "readable": False, "scopes": [], "left": ["context lines", "kept by you", "tidied for you"]}
         return reader.document(self.ws, self.clock.today(), source=self.context_source)
 
+    def _settings(self) -> dict:
+        """What Settings shows (0.93.0, S1), as the core's `view_settings.read` reads it: the choices, the notices, the channels, the
+        fade settings, the walls, the read guard, remote access, this computer's role. The reads are the page's own and write nothing.
+        This Mac's launchd agents are read for the notice rows, as the page reads them, through the folder the helper's HOME names."""
+        jobs = {}
+        try:
+            here = Path(__file__).resolve().parent
+            jobs = self.sibling("garrick_live_status", here / "status.py").launchd_jobs()
+        except Exception:
+            jobs = {}
+        return self.readers.view.settings(self.ws, Path(__file__).resolve().parent, jobs)
+
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent
         fq = self.sibling("garrick_live_finding_queue", here / "finding_queue.py")
@@ -544,7 +557,8 @@ class Classifier:
             return {"inbox", "waiting"}
         if rel in QUEUE_NAMES or rel[:3] == NURTURE_DIR:
             return {"context"}
-        return {"menu", "todo", "work", "sessions", "inbox", "waiting", "context"}
+        kinds = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context"}
+        return kinds | {"settings"} if rel[0] == "System" else kinds       # a choice is kept under System/; a note never changes Settings (0.93.0)
 
 
 class PollWatcher:

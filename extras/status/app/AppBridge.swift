@@ -76,6 +76,7 @@ extension StatusApp {
 		if body["tabs"] is [Any] { return nativeTodo?.pageTabs(body) ?? () }
 		if let name = body["tab"] as? String { return nativeTodo?.pageTab(name) ?? () }
 		if let c = body["context"] as? [String: Any] { return nativeTodo?.context.openFromPage(c) ?? () }      // a link the page draws that names a place (AppContext.swift)
+		if let s = body["settings"] as? [String: Any] { return nativeSettings.openFromPage(s) }      // a link or a button of the page that names Settings (AppSettings.swift)
 		if body["resetOverview"] as? Bool == true { nativeTodo?.nativeWork.threads.resetFolds(); return nativeTodo?.nativeWork.overview.reset() ?? () }      // Reset view in Settings: the app's Overview layout goes too
 		if body["settingsClosed"] as? Bool == true { return nativeTodo?.settingsClosed() ?? () }      // Settings, shown over a tab the app draws, is closed (AppHead.swift)
 		// A case that asked for --worklive also has the page's own requests sent, as an app that is not checking does.
@@ -237,6 +238,7 @@ extension StatusApp {
 		let settled = workActions.replied(request, said)
 		nativeTodo?.todo.replied(request, said)
 		dialogCenter.replied(request, said)     // the dialog that sent it hears the reply (AppDialogs.swift)
+		nativeSettings.replied(request, said)   // Settings, drawn by the app, hears the reply to a request it sent (AppSettings.swift)
 		if toasting && !reading(request) {
 			let line = bandLine(said)
 			toast(line.sentence, detail: line.detail, ok: said["ok"] as? Bool, verb: request["verb"] as? String ?? "")
@@ -270,7 +272,8 @@ extension StatusApp {
 	// before it runs, and again whenever one changes.
 	func appState() -> [String: Any] {
 		var login: Any = NSNull()             // null: this macOS cannot add a login item this way
-		if #available(macOS 13, *) { login = SMAppService.mainApp.status == .enabled }
+		if driving { login = defaults.bool(forKey: "driveLogin") }          // --drive: never the real login items (AppPreferences.swift)
+		else if #available(macOS 13, *) { login = SMAppService.mainApp.status == .enabled }
 		return ["menubar": defaults.bool(forKey: kMenuBar), "style": savedEdge()?.rawValue ?? "icon", "login": login,
 		        "hotkey": defaults.dictionary(forKey: kHotkey)?["label"] as? String ?? "",
 		        "askhotkey": askSpec()?["label"] as? String ?? "",
@@ -293,7 +296,7 @@ extension StatusApp {
 	// set at document start, before the page's own scripts run.
 	func appScript() -> WKUserScript {
 		WKUserScript(source: """
-			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;window.GarrickHead=true;" : "")\(nativeTodo?.context.enabled == true ? "window.GarrickContext=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
+			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;window.GarrickHead=true;" : "")\(nativeTodo?.context.enabled == true ? "window.GarrickContext=true;" : "")\(nativeSettings.enabled ? "window.GarrickSettings=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
 			window.GarrickDialogs=\(dialogFlags());
 			(function(i){var r=document.documentElement;r.classList.add('appicons');
 			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(iconJSON));

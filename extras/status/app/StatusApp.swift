@@ -278,6 +278,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	// Garrick brings it, then Settings, as ⌘, opens it. A page not loaded yet, or
 	// reloaded by the rebuild that coming forward can start, opens it once loaded.
 	@objc func showSettings(_ sender: Any? = nil) {
+		if nativeSettings.enabled { return nativeSettings.open() }       // Settings, drawn by the app: its window comes forward, not the page's
 		showWindow()
 		settingsAsked = Date()
 		if pageLoaded != nil && !web.isLoading { openSettings(nil) }

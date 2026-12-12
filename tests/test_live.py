@@ -566,7 +566,7 @@ class TestWatchers(unittest.TestCase):
             notes = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context"}
             self.assertEqual(notes, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
             self.assertEqual(notes, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
-            self.assertEqual(notes, c.kinds(str(ws / "System" / "garrick-checks.json")))
+            self.assertEqual(notes | {"settings"}, c.kinds(str(ws / "System" / "garrick-checks.json")))      # 0.93.0: a path under System/ also builds Settings
             self.assertEqual({"check", "menu", "context"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
             for name in ("status-later.json", "status-answers.json", "status-tidy.json", "nurture/2026-11-22.json"):      # what the Context queue is made of (0.92.0)
                 self.assertEqual({"context"}, c.kinds(str(ws / "System" / "generated" / name)), name)

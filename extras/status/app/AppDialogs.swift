@@ -888,6 +888,7 @@ extension StatusApp {
 	func driveDialogs(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
 		if driveWork(op, command, id) { return true }          // AppDriveWork.swift: what a person does on a row
 		if driveContext(op, command, id) { return true }       // AppDriveContext.swift: the Context queue the app draws
+		if driveSettings(op, command, id) { return true }      // AppDriveSettings.swift: the Settings the app draws
 		if driveOverview(op, command, id) { return true }          // AppDriveOverview.swift's ops, reached from here so that AppDrive.swift names none
 		guard op == "dialog" else { return false }
 		let center = dialogCenter

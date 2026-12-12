@@ -142,6 +142,7 @@ extension StatusApp {
 			default: break
 			}
 		}
+		if driving { return noErr }                          // --drive never takes a system-wide key: a case on this Mac would also pass on one and fail on another
 		listenForHotKeys()
 		let id = EventHotKeyID(signature: OSType(0x4752_4B53), id: n)   // 'GRKS'
 		return RegisterEventHotKey(UInt32(vk), mods, id, GetApplicationEventTarget(), 0, &ref)

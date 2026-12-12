@@ -85,7 +85,7 @@ extension StatusApp {
 		case .off: toast("The Ask box starts no dictation.")
 		case .macos: toast("The Ask box starts macOS Dictation when it opens.")
 		case .fn, .fn2, .key:
-			let trusted = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+			let trusted = driving || AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)   // --drive never raises the permission prompt
 			if !trusted { keySaid["dictation"] = "Allow Garrick in System Settings › Privacy & Security › Accessibility, so it can press the key." }
 			toast(keySaid["dictation"] ?? "The Ask box presses your dictation key when it opens.")
 		}

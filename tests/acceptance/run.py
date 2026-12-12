@@ -619,7 +619,7 @@ class Run:
                "context.md holds none and is %d characters; check.py is clean" % (len(before), len(in_names), size))
 
     HOOK_NAMES = ("zone_guard.py", "read_guard.py", "parked_hint.py", "waiting_hook.py", "README.md")
-    KEPT_WALK = 20          # how many release tags, newest first from the previous one, the search for a kept download looks at
+    KEPT_WALK = 40          # how many release tags, newest first from the previous one, the search for a kept download looks at
 
     def kept_source(self, start):
         """The release the kept download of the hooks step comes from: the newest of the KEPT_WALK release tags from `start` back

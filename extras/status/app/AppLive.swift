@@ -286,7 +286,7 @@ extension StatusApp {
 				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, the page's rows are.
 				helper.fatal = code
 				helper.docs = [:]
-				nativeTodo?.helperGone()
+				nativeTodo?.helperGone(); nativeSettings.gone()
 				defaults.removeObject(forKey: kLiveDocs)
 				defaults.removeObject(forKey: kLiveDigests)
 				showMenu(composeMenu())
@@ -307,7 +307,7 @@ extension StatusApp {
 		showMenu(composeMenu())            // the rows stay, now with a note that they may be old
 		// The app's Todo tab shows no old list: a helper not running a few seconds on gives the page its own tab back.
 		DispatchQueue.main.asyncAfter(deadline: .now() + liveTodoGrace) { [weak self] in
-			if let self, !helper.running { nativeTodo?.helperGone() }
+			if let self, !helper.running { nativeTodo?.helperGone(); nativeSettings.gone() }
 		}
 		liveSchedule()
 	}
@@ -369,6 +369,7 @@ extension StatusApp {
 		if name == "todo", let doc = helper.docs["todo"] { nativeTodo?.document(doc) }
 		if name == "work", let doc = helper.docs["work"] { nativeTodo?.nativeWork.document(doc) }
 		if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }
+		if name == "settings", let doc = helper.docs["settings"] { nativeSettings.document(doc) }      // Settings, drawn by the app (AppSettings.swift)
 		// The kept check result's stamp: a look at a wall file is of one result, and a new result forgets it (a question that names no finding by its own words).
 		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
 		nativeTodo?.nativeWork.refreshNeeds()
@@ -443,7 +444,7 @@ extension StatusApp {
 			sessions = helper.open ?? found                 // what the desk lists now, once read; else what the page said
 		}
 		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy, "drive": data?["dk"] as? Int == 1,
-		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context"]]
+		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings"]]
 	}
 
 	func liveSendInputs() {

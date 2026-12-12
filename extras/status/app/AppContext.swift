@@ -161,6 +161,7 @@ final class ContextModel: ObservableObject {
 	var keptStamp: String?                   // the kept check result as the last `check` document stamped it
 	var handoffWork: ((String) -> Void)?     // the request that closing the queue sends: to the assistant, or, with none switched on, held on the pane
 	var copyHeld: (String) -> Void = { _ in }
+	var heldChanged: (([String]) -> Void)?   // the held words changed: the app keeps them in its own settings, so that a quit does not lose them
 	var held: [String] = []                  // the closing request that no assistant took: shown on the pane with a button, copied only when it is pressed
 	var unreadable = 0                       // the unreadable documents in a row: 1 is one passed over, 2 or more is the queue given up
 	var unreadableWait: TimeInterval = 30    // how long one unreadable document is passed over with no readable one after it (--drive may shorten it)
@@ -176,7 +177,7 @@ final class ContextModel: ObservableObject {
 		refused = [:]; said = [:]; taken = [:]; pend = nil; last = nil; handed = [:]; chain = [:]
 		field = [:]; free = [:]; day = [:]; hiddenIds = [:]
 		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil
-		sent = []; handedOver = []; held = []; unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
+		sent = []; handedOver = []; held = []; heldChanged?([]); unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
 		resetTally()
 		redraw()
 	}
@@ -408,12 +409,14 @@ final class ContextModel: ObservableObject {
 	// No assistant is switched on: the closing request stays on the pane with a button. Nothing is copied until the button is pressed.
 	func hold(_ phrase: String) {
 		if !held.contains(phrase) { held.append(phrase) }
+		heldChanged?(held)
 		redraw()
 	}
 
 	func copyHeldPhrase(_ phrase: String) {
 		guard held.contains(phrase) else { return }
 		held.removeAll { $0 == phrase }
+		heldChanged?(held)
 		copyHeld(phrase)
 		redraw()
 		closed?()
@@ -421,6 +424,7 @@ final class ContextModel: ObservableObject {
 
 	func dismissHeld(_ phrase: String) {
 		held.removeAll { $0 == phrase }
+		heldChanged?(held)
 		redraw()
 		closed?()
 	}
@@ -1077,6 +1081,8 @@ struct CtxOption: ViewModifier {
 
 // MARK: in the window
 
+let kContextHeld = "context.held"          // the words held for an assistant that was not switched on, as the app's settings keep them
+
 final class NativeContext {
 	weak var app: StatusApp?
 	let model = ContextModel()
@@ -1108,6 +1114,9 @@ final class NativeContext {
 		}
 		model.shown = { [weak self] in !(self?.pane.isHidden ?? true) }
 		model.closed = { [weak self] in self?.refresh() }
+		// The words no assistant took are the app's own setting (no new place in the workspace); a start reads them back and the Context tab shows them.
+		model.held = defaults.stringArray(forKey: kContextHeld) ?? []
+		model.heldChanged = { words in if words.isEmpty { defaults.removeObject(forKey: kContextHeld) } else { defaults.set(words, forKey: kContextHeld) } }
 		model.band = { [weak self] r in self?.app?.bandLine(r).sentence ?? "" }
 	}
 
@@ -1184,8 +1193,9 @@ final class NativeContext {
 		// A place that is open keeps the pane drawn while the document no longer lists it: the last answer's "done" stays until the queue is closed.
 		// The queue is closed on the old condition (a readable document, a place open); held words only keep the pane drawn.
 		let readableQueue = todo.enabled && !forcedOff && model.readable && (!model.scopes.isEmpty || model.current != nil) && todo.tabs.items.contains { $0.t == "questions" }
-		let has = todo.enabled && !forcedOff && (model.readable && (!model.scopes.isEmpty || model.current != nil) || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
 		if !readableQueue && model.current != nil { model.close() }
+		// Worked out after the close: closing a queue with no assistant switched on holds its words, and they keep the pane drawn (a queue that gave way shows them).
+		let has = todo.enabled && !forcedOff && (model.readable && (!model.scopes.isEmpty || model.current != nil) || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
 		if has != enabled {
 			enabled = has
 			app?.web.evaluateJavaScript("window.GarrickContextNative&&GarrickContextNative(\(has))")

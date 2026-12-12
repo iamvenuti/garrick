@@ -972,6 +972,113 @@ def case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes(d
 case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes.live = True
 
 
+WORDS = "work in the answers in Work"
+
+
+def _took_an_answer_with_no_assistant(d, fq, seeds, vc):
+    """A queue of two questions with one answer taken, in an app with no assistant switched on, on the Context tab. Returns the two questions."""
+    q = fq.wiki_question(seeds.wiki_q())
+    other = fq.wiki_question(seeds.wiki_q(file="questions/261105 - Second owner.md", title="Who owns the second renewal?"))
+    fq.settle({"Zones/Work": [q, other]})
+    A.native_ready(d)
+    d.ask("contextfeed", noAssistant=True)
+    feed(d, one_place_of(fq, vc, [q, other]))
+    d.ask("todoact", do="tab", tab="questions")
+    d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+    open_scope(d)
+    d.ask("contextact", do="field", text="Greta Hale")
+    press(d, "decide")
+    reply(d, acts(d)[0], ok=True, say="Decided.")
+    assert state(d)["taken"] == {"Zones/Work": 1}, state(d)["taken"]
+    return q, other
+
+
+def _the_words_are_on_the_pane(d, how):
+    st = state(d)
+    assert st["current"] is None, "the queue stayed open (%s)" % how
+    assert st.get("held") == [WORDS], "the words are not held after the queue gave way (%s): held %s, handed over %s" % (how, st.get("held"), st["handedOver"])
+    assert st["enabled"] and st["paneShown"], "the pane is not drawn, so the held words show no Copy it or Dismiss (%s): enabled %s, shown %s" % (how, st["enabled"], st["paneShown"])
+    assert st["handedOver"] == [] and st["copied"] == [], "the words went somewhere on their own (%s)" % how
+
+
+def case_a_queue_that_gives_way_on_two_unreadable_documents_with_no_assistant_shows_the_held_words(d, fx, base):
+    """With no assistant switched on, a queue that gives way on a second unreadable document in a row keeps its pane drawn, with the held words and their two buttons."""
+    fq, seeds, vc = modules()
+    bad = {"api": 1, "today": TODAY, "readable": False, "scopes": [], "left": []}
+    try:
+        _took_an_answer_with_no_assistant(d, fq, seeds, vc)
+        d.ask("contextfeed", doc=bad)
+        assert state(d)["current"] == "Zones/Work", "one unreadable document closed the queue"
+        d.ask("contextfeed", doc=bad)
+        _the_words_are_on_the_pane(d, "two unreadable documents")
+        d.ask("contextact", do="dismissheld", text=WORDS)
+        assert state(d)["held"] == [], "Dismiss left the words"
+    finally:
+        d.ask("contextfeed", noAssistant=False)
+        clean(d)
+
+
+def case_a_queue_that_gives_way_on_the_wait_with_no_assistant_shows_the_held_words(d, fx, base):
+    """With no assistant switched on, a passed-over unreadable document that no readable one follows within the wait closes the queue, and the held words are shown."""
+    fq, seeds, vc = modules()
+    bad = {"api": 1, "today": TODAY, "readable": False, "scopes": [], "left": []}
+    try:
+        d.ask("contextfeed", unreadableWait=2.0)
+        _took_an_answer_with_no_assistant(d, fq, seeds, vc)
+        d.ask("contextfeed", doc=bad)
+        assert state(d)["current"] == "Zones/Work", "one unreadable document closed the queue at once"
+        d.wait(lambda: state(d)["current"] is None, 15, "the queue to give way when no readable document follows")
+        _the_words_are_on_the_pane(d, "the wait")
+        d.ask("contextact", do="copyheld", text=WORDS)
+        assert state(d)["copied"] == [WORDS] and state(d)["held"] == [], "Copy it did not copy the words and clear them"
+    finally:
+        d.ask("contextfeed", unreadableWait=30.0, noAssistant=False)
+        clean(d)
+
+
+def case_a_queue_that_gives_way_when_the_helper_stops_with_no_assistant_shows_the_held_words(d, fx, base):
+    """With no assistant switched on, a queue whose helper stops (its document is withdrawn) closes, and the held words are shown."""
+    fq, seeds, vc = modules()
+    try:
+        _took_an_answer_with_no_assistant(d, fq, seeds, vc)
+        d.ask("contextfeed", off=True)
+        _the_words_are_on_the_pane(d, "the helper stopping")
+    finally:
+        d.ask("contextfeed", noAssistant=False)
+        clean(d)
+
+
+def case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again(d, fx, base):
+    """With no assistant switched on, the words held when the Context tab is left stay kept in the app's own settings (nothing in the workspace): a quit and a start
+    again, and the tab opened, shows them with Copy it and Dismiss. Dismiss, or Copy it, removes them for good."""
+    fq, seeds, vc = modules()
+    d2 = None
+    try:
+        _took_an_answer_with_no_assistant(d, fq, seeds, vc)
+        d.ask("todoact", do="tab", tab="overview")
+        d.wait(lambda: not state(d)["paneShown"], 15, "the Context tab to be left")
+        assert state(d).get("held") == [WORDS], "leaving the tab did not hold the words: %s" % state(d).get("held")
+        d.close()
+        d2 = A.Drive(d.app, fx, fx.base / "app-restart-context.log")
+        A.native_ready(d2)
+        A.wait_helper(d2, "work")
+        d2.ask("todoact", do="tab", tab="questions")
+        d2.wait(lambda: state(d2)["paneShown"], 30, "the Context tab after the restart")
+        st = state(d2)
+        assert st.get("held") == [WORDS], "the held words did not survive the quit: %s" % st.get("held")
+        assert st["copied"] == [] and st["handedOver"] == [], "the restart sent or copied the words"
+        d2.ask("contextact", do="dismissheld", text=WORDS)
+        assert state(d2)["held"] == []
+    finally:
+        if d2 is not None:
+            try:
+                d2.ask("contextact", do="reset")        # the held words are the app's own setting: nothing is left for the next case or run
+            finally:
+                d2.close()
+        else:
+            clean(d)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -993,4 +1100,8 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("with no assistant the words stay on the pane with a button and the clipboard is left alone", case_with_no_assistant_the_words_stay_on_the_pane_with_a_button_and_the_clipboard_is_left_alone),
          ("one unreadable document keeps an open queue and a second in a row closes it", case_one_unreadable_document_keeps_an_open_queue_and_a_second_in_a_row_closes_it),
          ("one unreadable document that no readable one follows closes the queue after the wait", case_one_unreadable_document_that_no_readable_one_follows_closes_the_queue_after_the_wait),
-         ("a look at a wall file is forgotten when the kept check result changes", case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes)]
+         ("a look at a wall file is forgotten when the kept check result changes", case_a_look_at_a_wall_file_is_forgotten_when_the_kept_check_result_changes),
+         ("a queue that gives way on two unreadable documents with no assistant shows the held words", case_a_queue_that_gives_way_on_two_unreadable_documents_with_no_assistant_shows_the_held_words),
+         ("a queue that gives way on the wait with no assistant shows the held words", case_a_queue_that_gives_way_on_the_wait_with_no_assistant_shows_the_held_words),
+         ("a queue that gives way when the helper stops with no assistant shows the held words", case_a_queue_that_gives_way_when_the_helper_stops_with_no_assistant_shows_the_held_words),
+         ("words held when the tab is left are kept through a quit and shown when the tab is opened again", case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again)]

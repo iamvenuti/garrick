@@ -646,6 +646,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	func windowWillClose(_ notification: Notification) {
 		// Opened over a main window that is shut, in menu-bar mode: the Dock icon goes with the window, as it does with the main window's.
 		if !driving, let a = app, a.resident, !a.window.isVisible { NSApp.setActivationPolicy(.accessory) }
+		model.adapter = nil; model.remoteUrl = nil          // a pick that was never sent is forgotten with the window: the next one shows the saved way
 		model.typing = false
 		model.rolePanel = false
 		model.zonePending = nil

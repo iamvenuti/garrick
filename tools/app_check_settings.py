@@ -1103,6 +1103,8 @@ def case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_
     (what the page's menu and field send), not a relay. A menu pick of the other way and a typed address are sent as picked; nothing is sent with a relay the person did not choose."""
     need_screen()
     try:
+        d.ask("settingsact", do="close")            # a menu pick of an earlier case is forgotten with its window
+        time.sleep(0.5)
         feed(d, seed(fx, remote=own_view("off")))
         view(d, "remote")
         items = ax_wait(d, "set-remote-enable")

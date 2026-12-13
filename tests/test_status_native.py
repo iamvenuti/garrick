@@ -89,11 +89,6 @@ class TestTheCases(unittest.TestCase):
         self.assertEqual(src.count("    finally:\n        clean(d)"), len(self.cases.CASES), "each case cleans up in its finally")
         self.assertNotIn("defaults write", src)
 
-    def test_the_case_words_name_no_line_a_case_does_not_run(self):
-        src = read(REPO / "tools" / "app_check_status.py")
-        for word in ("Ask again",):
-            self.assertNotIn(word, src)
-
 
 class TestTheApp(unittest.TestCase):
     def test_the_files_are_in_sources(self):

@@ -106,7 +106,7 @@ def case_the_threaded_todo_view_is_one_list_with_headings_and_no_box(d, fx, base
         assert abs(head["left"] - (add["left"] + 16)) < 1.5, "the project heading is not one step in from the add line's edge (%s, %s)" % (head["left"], add["left"])
         for name in ("Plan", "Launch"):
             th = tree["todo-thread-" + name]
-            assert th["left"] > head["left"] + 2, "thread %s is not indented under its project (%s, %s)" % (name, th["left"], head["left"])
+            assert th["left"] >= head["left"] + 6, "thread %s does not start one indent step right of its project's heading (%s, %s)" % (name, th["left"], head["left"])
             assert th["top"] > head["top"], "thread %s is above its project" % name
         lefts = {round(tree["todo-line-%016x" % key]["left"]) for key in (1, 2, 3, 4, 5, 6)}
         assert len(lefts) == 1, "the lines of one level are not at one x: %s" % lefts

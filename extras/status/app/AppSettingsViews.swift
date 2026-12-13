@@ -1049,10 +1049,19 @@ struct WallsSettingsView: View {
 			}
 			if mode == "warn" {
 			let hasList = !(m.value(["read_guard", "state", "would"]) as? [String: Any] ?? [:]).isEmpty
-			VStack(alignment: .leading, spacing: 2) {
-			ForEach(would(), id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true) }
+			// The count line is set apart from the choices above it, and *Show* follows it on the same line (the page's own line); under it only where the row is too narrow.
+			let countLine = VStack(alignment: .leading, spacing: 2) {
+				ForEach(would(), id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true) }
 			}.accessibilityIdentifier("set-rg-seen")
-			if hasList { Act(id: "rg-show", title: "Show") { if m.folds.contains("rg-list") { m.folds.remove("rg-list") } else { m.folds.insert("rg-list") } } }
+			let showButton = Act(id: "rg-show", title: "Show") { if m.folds.contains("rg-list") { m.folds.remove("rg-list") } else { m.folds.insert("rg-list") } }
+			Group {
+				if hasList {
+					ViewThatFits(in: .horizontal) {
+						HStack(alignment: .firstTextBaseline, spacing: 12) { countLine; showButton }
+						VStack(alignment: .leading, spacing: 6) { countLine; showButton }
+					}
+				} else { countLine }
+			}.padding(.top, PageMeasure.groupGap - 6)
 			if hasList && m.folds.contains("rg-list") {
 			VStack(alignment: .leading, spacing: 6) {
 			ForEach(shown(), id: \.zone) { z in

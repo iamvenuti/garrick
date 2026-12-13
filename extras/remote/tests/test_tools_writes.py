@@ -220,11 +220,28 @@ class TestTheEffectIsTheRightOne(WritesCase):
         source = (Path(__file__).resolve().parents[3] / "template" / "System" / "tools" / "scaffold.py").read_text(encoding="utf-8")
         import ast
         core = {}
-        for name in ("CHECKPOINT_ITEM_FIELDS", "CHECKPOINT_NEEDS"):
-            body = re.search(r"(?m)^%s = (\{.*?^\})" % name, source, re.S).group(1)
+        for name in ("CHECKPOINT_ITEM_FIELDS", "CHECKPOINT_NEEDS", "CHECKPOINT_DATED"):
+            body = re.search(r"(?m)^%s = (\{[^\n]*\}$|\{.*?^\})" % name, source, re.S).group(1)
             core[name] = ast.literal_eval(body)
         self.assertEqual(core["CHECKPOINT_ITEM_FIELDS"], {k: v[0] for k, v in shape.KINDS.items()})
         self.assertEqual(core["CHECKPOINT_NEEDS"], {k: v[1] for k, v in shape.KINDS.items()})
+        self.assertEqual(core["CHECKPOINT_DATED"], shape.DATED)                                   # M3: the third table
+
+    def test_a_dated_item_without_said_or_with_a_bad_day_is_refused_at_prepare(self):             # M3, #833
+        before = self.commits()
+        for item, word in (({"kind": "deadline", "date": "2026-12-18"}, "the words the date was given in"),
+                           ({"kind": "action", "text": "check the call counts", "date": "2026-12-18"}, "the words the date was given in"),
+                           ({"kind": "deadline", "date": "next Friday", "said": "by Friday"}, "YYYY-MM-DD"),
+                           ({"kind": "action", "text": "check the call counts", "date": "2026-02-30", "said": "by then"}, "YYYY-MM-DD"),
+                           ({"kind": "deadline", "said": "by Friday"}, "needs date")):
+            out = self.w.prepare("checkpoint", "Work", project="Acme Review", thread="Pricing", items=[item])
+            self.assertEqual("not_prepared", out["error"], item)
+            self.assertIn(word, out["say"].replace("also needs said", "the words the date was given in"), item)
+        ok = self.w.prepare("checkpoint", "Work", project="Acme Review", thread="Pricing",
+                            items=[{"kind": "deadline", "date": "2026-12-18", "said": "by Friday the 18th"},
+                                   {"kind": "action", "text": "check the call counts"}])
+        self.assertNotIn("error", ok, ok)
+        self.assertEqual(before, self.commits())
 
     def test_a_refused_item_names_the_kinds_and_the_fields_of_its_kind(self):                     # #833
         import tools.checkpoint_shape as shape

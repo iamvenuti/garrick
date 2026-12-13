@@ -1,8 +1,11 @@
 """checkpoint_shape.py: what a checkpoint item looks like, in the words the tool text and a refusal give (#833).
 
-The table is a copy of scaffold.py's CHECKPOINT_ITEM_FIELDS and CHECKPOINT_NEEDS, which the core keeps and enforces; a test holds the two
+The table is a copy of scaffold.py's CHECKPOINT_ITEM_FIELDS, CHECKPOINT_NEEDS and CHECKPOINT_DATED, which the core keeps and enforces; a test holds the two
 equal. This module only lets the assistant see the shape at prepare, where a second try costs nothing. It reads nothing outside the request.
 """
+
+import datetime
+import re
 
 KINDS = {                 # kind: (the fields it takes, the sources it needs: a name, or a tuple of names for one of several)
     "made": (("path", "at"), ("path",)),
@@ -13,6 +16,8 @@ KINDS = {                 # kind: (the fields it takes, the sources it needs: a 
     "deadline": (("date", "said", "at"), ("date",)),
     "incomplete": (("text", "at"), ("text",)),
 }
+DATED = {"action": "said", "deadline": "said"}        # a kind that carries a date, and the field the date is sourced from
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 EXAMPLE = '{"kind": "decided", "said": "Act six is done", "by": "user"}'
 KIND_WORDS = ", ".join(KINDS)
 
@@ -22,11 +27,20 @@ DESCRIPTION = (
     "made (path of a file that exists; at), decided (said; by, at), considering (text or said; at), "
     "next (text; said, by, at), action (text; said, date as YYYY-MM-DD, at), deadline (date as YYYY-MM-DD; said, at), "
     "incomplete (text; at). The field before the semicolon is the one the kind needs. Every field is one line of text. "
+    "A date must be a real day as YYYY-MM-DD, and an item with a date also carries `said`, the words the date was given in. "
     "Example: %s." % EXAMPLE)
 
 
 def _needs(kind: str) -> str:
     return " and ".join(" or ".join(n) if isinstance(n, tuple) else n for n in KINDS[kind][1])
+
+
+def _day(text: str) -> bool:
+    try:
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
 
 
 def refusal(items) -> str:
@@ -45,4 +59,11 @@ def refusal(items) -> str:
             names = (need,) if isinstance(need, str) else need
             if not any(isinstance(item.get(k), str) and item.get(k).strip() for k in names):
                 return "Item %d is a %s item, which needs %s and takes %s." % (n, kind, _needs(kind), ", ".join(takes))
+        date = str(item.get("date") or "").strip() if isinstance(item.get("date"), (str, type(None))) else "?"
+        if kind in DATED and (date or kind == "deadline"):
+            if not ISO_DATE.match(date) or not _day(date):
+                return "Item %d is a %s item: its date must be a real day as YYYY-MM-DD." % (n, kind)
+            said = item.get(DATED[kind])
+            if not (isinstance(said, str) and said.strip()):
+                return "Item %d is a %s item with a date, so it also needs %s, the words the date was given in." % (n, kind, DATED[kind])
     return ""

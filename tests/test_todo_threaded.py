@@ -118,6 +118,11 @@ class ALineIsOneLine(unittest.TestCase):
         self.assertEqual(1, TODO.count('var greySeparator: String { "   ·  " }'))
         self.assertNotIn('"· "', re.sub(r"//.*", "", row))
 
+    def test_the_name_that_opens_a_note_is_drawn_as_a_link_not_as_grey_words(self):          # L8
+        row = self.row()
+        self.assertIn("for run in tail.runs where run.link != nil { tail[run.range].foregroundColor = Color.accentColor }", row)
+        self.assertLess(row.index("tail.foregroundColor = PageMeasure.muted"), row.index("tail[run.range].foregroundColor"), "the grey is set after the link's colour and takes it back")
+
     def test_a_thread_is_said_after_the_words_only_where_no_heading_says_it(self):
         self.assertIn("if place && !p.name.isEmpty && !sameName { out.append((p.name, opens)) }", self.row())
 

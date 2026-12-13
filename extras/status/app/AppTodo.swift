@@ -480,6 +480,7 @@ struct TodoRowView: View {
 				tail.append(piece)
 			}
 			tail.foregroundColor = PageMeasure.muted
+			for run in tail.runs where run.link != nil { tail[run.range].foregroundColor = Color.accentColor }          // the name that opens the note looks like a link (L8)
 			text.append(tail)
 		}
 		return Text(text).font(PageMeasure.font(PageMeasure.body)).fixedSize(horizontal: false, vertical: true)

@@ -255,7 +255,7 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     options = ClientRegistrationOptions(enabled=True, valid_scopes=list(provider_mod.SCOPES), default_scopes=["read"])
     server = MCPServer(
         "garrick", instructions="Garrick's workspace, read and written for its owner. It answers only inside what the owner allowed. "
-        "Call places first. Every later call sends the handle that the last answer gave; a call without one is refused, and the chat starts again.",
+        "Call places first. Every later call sends the handle that the last answer gave; a call without one is refused, and the answer says to call places first.",
         auth_server_provider=provider,
         auth=AuthSettings(issuer_url=AnyHttpUrl(issuer), resource_server_url=AnyHttpUrl(resource), validate_token_resource=True,
                           client_registration_options=options, revocation_options=RevocationOptions(enabled=True)))

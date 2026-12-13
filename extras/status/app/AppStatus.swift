@@ -39,6 +39,8 @@ final class StatusModel: ObservableObject {
 	@Published var contextTab = false         // the page has a Context tab: the findings are there, and this tab does not draw the check
 	var send: ((StJSON) -> Void)?
 	var sent: [StJSON] = []                   // --drive: what was sent
+	var revealed: [StJSON] = []               // --drive: the rows *Show both* asked Finder to show
+	var reveal: ((StJSON) -> Void)?
 	var marks: [String: StMark] = [:]         // --drive: where each named view is drawn, from the top of the pane
 
 	func part(_ key: String) -> StJSON? { doc[key] as? StJSON }
@@ -47,6 +49,7 @@ final class StatusModel: ObservableObject {
 	var check: StJSON? { part("check") }
 	var repos: [StJSON] { doc["repos"] as? [StJSON] ?? [] }
 	var wikis: [StJSON] { doc["wikis"] as? [StJSON] ?? [] }
+	var drift: [StJSON] { doc["drift"] as? [StJSON] ?? [] }       // published files that differ from their shared copy
 	func rows(_ key: String) -> [StJSON] { jobs[key] as? [StJSON] ?? [] }
 
 	func key(for request: StJSON) -> String {
@@ -61,6 +64,13 @@ final class StatusModel: ObservableObject {
 		busy.insert(k)
 		sent.append(request)
 		send?(request)
+	}
+
+	// *Show both*: the page's request, {zone, project, thread, file}, as its button posts it to the host.
+	func showBoth(_ request: StJSON) {
+		revealed.append(request)
+		if driving { return }                  // a case records the request and opens no Finder window
+		reveal?(request)
 	}
 
 	func replied(_ request: StJSON, _ reply: StJSON) {
@@ -357,6 +367,20 @@ struct StReposCard: View {
 		let changed = m.repos.filter { ($0["dirty"] as? Int ?? 0) > 0 }.count
 		let rows = m.repos.filter { !m.attention || !stFlag($0, "ok") }
 		StCard(m: m, id: "repos", title: "Repositories", meta: changed > 0 ? "\(changed) with changes" : "") {
+			// A published file that differs from its shared copy, above the repositories as the page lists it. *Show both* sends the page's own request: the four names
+			// the page's button carries, to the one owner of the Finder windows (AppLinks.swift `revealBoth`), which finds the two copies itself from drift.json.
+			ForEach(Array(m.drift.enumerated()), id: \.offset) { i, f in
+				HStack(alignment: .top, spacing: 10) {
+					Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.caption)
+					Text(stText(f, "text")).font(.callout).fixedSize(horizontal: false, vertical: true).stMark("drift-\(i)", stText(f, "text"))
+					Spacer(minLength: 8)
+					if let reveal = f["reveal"] as? StJSON {
+						Button("Show both") { m.showBoth(reveal) }.controlSize(.small).accessibilityIdentifier("status-showboth-\(i)")
+							.help("Show the copy here and the shared copy in Finder, each in its own window")
+					}
+				}
+				.accessibilityElement(children: .contain).accessibilityIdentifier("status-drift-\(i)")
+			}
 			if m.repos.isEmpty { Text("No git repositories found.").foregroundColor(.secondary) }
 			ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
 				VStack(alignment: .leading, spacing: 4) {
@@ -428,6 +452,7 @@ final class NativeStatus {
 	var frozen = false                   // the drive's switch: a document of the helper's is passed over, so a case's own stays
 	var shown = false                    // the page has been told the app draws Status
 	var onTab = false
+	var tabOverride: Bool?               // the drive's switch: whether the page has a Context tab, as a case has it
 	var rereadAt = Date.distantPast
 	var timer: Timer?
 	var later: Timer?
@@ -437,6 +462,7 @@ final class NativeStatus {
 		pane.isHidden = true
 		pane.setAccessibilityIdentifier("app-status")
 		model.send = { [weak self] request in self?.send(request) }
+		model.reveal = { [weak self] row in self?.app?.revealBoth(row) }
 	}
 
 	// Whether the app draws Status now: a readable document of this release, the app's tab row, and no switch against it.
@@ -490,7 +516,7 @@ final class NativeStatus {
 
 	// The page is told whether the app draws Status, which hides its own tab.
 	func refresh() {
-		model.contextTab = app?.nativeTodo?.tabs.items.contains { $0.t == "questions" } ?? false
+		model.contextTab = tabOverride ?? (app?.nativeTodo?.tabs.items.contains { $0.t == "questions" } ?? false)
 		let on = enabled
 		if on != shown {
 			shown = on
@@ -528,7 +554,7 @@ final class NativeStatus {
 		        "jobs": (model.rows("garrick") + model.rows("yours")).map { $0.stName }, "calls": (model.calls?["rows"] as? [StJSON] ?? []).map { $0["job"] as? String ?? "" },
 		        "check": (model.check?["meta"] as? String) ?? NSNull(), "kept": (model.check?["kept"] as? String) ?? NSNull(),
 		        "findings": (model.check?["findings"] as? [StJSON] ?? []).map { ["shown": $0["shown"] as? String ?? "", "request": $0["request"] ?? NSNull()] as [String: Any] },
-		        "repos": model.repos.map { $0["name"] as? String ?? "" }, "wikis": model.wikis.map { $0["name"] as? String ?? "" }, "sent": model.sent,
+		        "drift": model.drift.map { $0["text"] as? String ?? "" }, "revealed": model.revealed, "repos": model.repos.map { $0["name"] as? String ?? "" }, "wikis": model.wikis.map { $0["name"] as? String ?? "" }, "sent": model.sent,
 		        "meters": (model.calls?["meters"] as? [StJSON] ?? []).count, "doc": doc.isEmpty ? NSNull() : true]
 	}
 }

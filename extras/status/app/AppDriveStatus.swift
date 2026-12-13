@@ -20,7 +20,8 @@ extension StatusApp {
 			// A `status` document as the helper would send it; or, with `off`, the helper gone, so the page's own tab is back.
 			if let frozen = command["frozen"] as? Bool { n.frozen = frozen }
 			if let forced = command["forced"] as? Bool { n.forcedOff = forced }
-			if command["clear"] as? Bool == true { m.sent = []; m.busy = [] }
+			if let tab = command["contextTab"] as? Bool { n.tabOverride = tab }
+			if command["clear"] as? Bool == true { m.sent = []; m.busy = []; m.revealed = []; m.attention = false; m.open = []; m.shut = []; n.tabOverride = nil }
 			if command["off"] as? Bool == true { let held = n.frozen; n.frozen = false; n.gone(); n.frozen = held }
 			else if let doc = command["doc"] as? [String: Any] { n.feed(doc) }
 			else { n.refresh() }
@@ -32,7 +33,11 @@ extension StatusApp {
 			case "tab":
 				nativeTodo?.tabs.selected = "status"
 				nativeTodo?.reshow()
-			case "run": m.press(["verb": "run", "job": text])
+			case "run":
+				// Only a job whose row has *Run now*: the model is pressed with the row's own request, never one the drive makes up.
+				let rows = m.rows("garrick") + m.rows("yours")
+				guard let request = rows.first(where: { $0.stName == text })?["run"] as? [String: Any] else { driveSay(["id": id, "error": "no Run now"]); return true }
+				m.press(request)
 			case "fix":
 				// The Fix button of the finding at index `text`: the request the document gives it, as the click sends it.
 				let findings = m.check?["findings"] as? [[String: Any]] ?? []
@@ -49,6 +54,23 @@ extension StatusApp {
 			}
 			driveSay(["id": id, "ok": true, "open": m.open.sorted(), "busy": m.busy.sorted()])
 			return true
+		case "statusax":
+			// The controls of the Status pane as the accessibility tree has them: identifier, role, value, label, whether each is enabled.
+			var items: [[String: Any]] = []
+			for k in statusElements() {
+				var en: CFTypeRef?
+				items.append(["ident": axText(k, "AXIdentifier"), "role": axText(k, kAXRoleAttribute), "value": axText(k, kAXValueAttribute),
+				              "label": axText(k, kAXDescriptionAttribute).isEmpty ? axText(k, kAXTitleAttribute) : axText(k, kAXDescriptionAttribute),
+				              "enabled": AXUIElementCopyAttributeValue(k, kAXEnabledAttribute as CFString, &en) == .success ? (en as? Bool ?? true) : true])
+			}
+			driveSay(["id": id, "items": items, "trusted": AXIsProcessTrusted()])
+			return true
+		case "statuspress":
+			// The press a screen reader sends to the control with this identifier: *Run now*, *Fix*, a job's name, the switch, *Show both*. The answer says the error code (0 is none).
+			guard let want = command["ident"] as? String else { driveSay(["id": id, "error": "no ident"]); return true }
+			guard let hit = statusElements().first(where: { axText($0, "AXIdentifier") == want }) else { driveSay(["id": id, "error": "no such element"]); return true }
+			driveSay(["id": id, "pressed": Int(AXUIElementPerformAction(hit, kAXPressAction as CFString).rawValue)])
+			return true
 		case "statusmarks":
 			// Where each named view is, in the pane's own coordinates (the top is the top of the scrolled content), and the words it drew.
 			guard n.enabled || !n.pane.isHidden else { driveSay(["id": id, "error": "no tab"]); return true }
@@ -58,5 +80,31 @@ extension StatusApp {
 			return true
 		default: return false
 		}
+	}
+
+	// The controls of the Status pane with an identifier of ours, through the AX API: the walk starts at the group named "app-status" and never goes into a web area.
+	func statusElements() -> [AXUIElement] {
+		var found: [AXUIElement] = []
+		var wt: CFTypeRef?
+		guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &wt) == .success, let windows = wt as? [AXUIElement] else { return found }
+		func collect(_ e: AXUIElement, _ depth: Int) {
+			guard depth < 60, found.count < 4000 else { return }
+			var ch: CFTypeRef?
+			guard AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &ch) == .success, let kids = ch as? [AXUIElement] else { return }
+			for k in kids {
+				if axText(k, "AXIdentifier").hasPrefix("status-") { found.append(k) }
+				collect(k, depth + 1)
+			}
+		}
+		func find(_ e: AXUIElement, _ depth: Int) -> Bool {
+			guard depth < 12 else { return false }
+			if axText(e, "AXIdentifier") == "app-status" { collect(e, 0); return true }
+			if axText(e, kAXRoleAttribute) == "AXWebArea" { return false }
+			var ch: CFTypeRef?
+			guard AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &ch) == .success, let kids = ch as? [AXUIElement] else { return false }
+			return kids.contains { find($0, depth + 1) }
+		}
+		for w in windows where find(w, 0) { break }
+		return found
 	}
 }

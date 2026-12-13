@@ -87,9 +87,10 @@ def finding(path, fixable=True):
             "request": {"verb": "fix", "zone": zone, "file": rest} if fixable else None}
 
 
-def doc(failed=1, check=None, repos=None, wikis=None, jobs=None, **over):
+def doc(failed=1, check=None, repos=None, wikis=None, jobs=None, drift=None, **over):
     garrick = [job("brief", garrick=True), job("digest", garrick=True, cells=("good", "warning", "good"))]
-    yours = jobs if jobs is not None else [job("acme-export", ok=False, word="Act now", pill="act", say="failed (exit 1)", tip="Failed (exit 1) at 06:00", cells=("good", "critical", "critical"), took=44)]
+    yours = jobs if jobs is not None else [job("acme-export", ok=False, word="Act now", pill="act", say="failed (exit 1)", tip="Failed (exit 1) at 06:00", cells=("good", "critical", "critical"), took=44),
+                                           job("birch-sync", run=False, schedule="hourly")]
     body = {"api": 1, "readable": True, "now": NOW, "warning": {"on": bool(failed), "why": ["job-critical"] if failed else []},
             "jobs": {"present": True, "failed": failed, "late": 0, "garrick": garrick, "yours": yours},
             "calls": calls(),
@@ -102,16 +103,22 @@ def doc(failed=1, check=None, repos=None, wikis=None, jobs=None, **over):
                                                       {"name": "Personal", "ok": True, "pill": "good", "word": "Fine", "said": "all committed", "tip": "last commit 2 h ago", "dirty": 0, "groups": [], "folder": "Zones/Personal"}],
             "wikis": wikis if wikis is not None else [{"name": "Meetings", "newest": "18 Nov 2026 · Acme kick-off", "when": "2026-11-18", "title": "Acme kick-off"},
                                                       {"name": "Knowledge", "newest": "nothing logged yet", "when": None, "title": ""}],
-            "left": ["notices"]}
+            "drift": drift if drift is not None else [{"text": "Acme Review: 261007 - Business case.xlsx: the shared copy changed on 30 Oct, after the copy here (7 Oct)",
+                                                       "reveal": {"zone": "Work", "project": "Acme Review", "thread": "", "file": "261007 - Business case.xlsx"}},
+                                                      {"text": "Acme Review, Pricing: Rates.csv is missing", "reveal": None}],
+            "left": ["release notice"]}
     body.update(over)
     return body
 
 
 # ---- what a person does ---------------------------------------------------------------------------------------------------
 
-def feed(d, body, **kw):
-    """The status document as the helper would send it. The helper's own is passed over while a case runs, so a case's stays."""
+def feed(d, body, context_tab=None, **kw):
+    """The status document as the helper would send it. The helper's own is passed over while a case runs, so a case's stays. `context_tab` says whether the page has a Context
+    tab, which decides whether the tab draws the check: False seeds a page with none (the Checks card and *Fix* are drawn), True one with it, None leaves it to the window."""
     A.native_ready(d)
+    if context_tab is not None:
+        kw["contextTab"] = context_tab
     d.ask("statusfeed", frozen=True, forced=False, doc=body, **kw)
     d.ask("statusact", do="tab")
 
@@ -167,6 +174,20 @@ def shoot(d, dark):
     assert got.get("ok"), "no picture of the Status tab: %s" % got
 
 
+def controls(d):
+    """The Status pane's controls as the accessibility tree has them, by identifier."""
+    got = d.ask("statusax")
+    assert got.get("trusted"), "no accessibility trust for the scratch app: %s" % {k: v for k, v in got.items() if k != "items"}
+    return {i["ident"]: i for i in got["items"]}
+
+
+def press(d, ident):
+    """The press a screen reader sends to the control with this identifier: the control's own action, not the model."""
+    got = d.ask("statuspress", ident=ident)
+    assert got.get("pressed") == 0, "the press on %s did not land: %s" % (ident, got)
+    time.sleep(0.3)
+
+
 def acts(d, verb):
     """What the bridge was asked to send since the last read, for one verb."""
     return [m["act"] for m in d.ask("bridge", clear=True)["messages"] if isinstance(m.get("act"), dict) and m["act"].get("verb") == verb]
@@ -174,7 +195,7 @@ def acts(d, verb):
 
 def clean(d):
     try:
-        d.ask("statusfeed", frozen=False, forced=False, off=True, clear=True)
+        d.ask("statusfeed", frozen=False, forced=False, off=True, clear=True)       # clear also puts the attention switch, the open panels and the Context tab override back
         d.ask("bridge", clear=True)
     except Exception:
         pass
@@ -192,12 +213,14 @@ def case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden(d, fx, base)
         assert st["enabled"] and st["shown"] and st["readable"], st
         assert d.js("document.documentElement.classList.contains('appstatus')") is True, "the page was not told the app draws Status"
         assert d.js("getComputedStyle(document.getElementById('tab-status')).display") == "none", "the page's own Status tab is not hidden"
-        assert st["jobs"] == ["brief", "digest", "acme-export"] and st["repos"] == ["Work", "Personal"] and st["wikis"] == ["Meetings", "Knowledge"], st
+        assert st["jobs"] == ["brief", "digest", "acme-export", "birch-sync"] and st["repos"] == ["Work", "Personal"] and st["wikis"] == ["Meetings", "Knowledge"], st
+        cards = ["jobs", "calls"] + ([] if st["contextTab"] else ["checks"]) + ["repos", "wikis"]       # the findings are on the Context tab when the page has one
 
         def check(m, got):
-            for card in ("jobs", "calls", "checks", "repos", "wikis"):
+            for card in cards:
                 assert "card-" + card in m, "no %s card (it has %s)" % (card, sorted(k for k in m if k.startswith("card-")))
-            order = [m["card-" + c]["top"] for c in ("jobs", "calls", "checks", "repos", "wikis")]
+            assert ("card-checks" in m) != st["contextTab"], "the Checks card is drawn %s a Context tab" % ("beside" if st["contextTab"] else "with no")
+            order = [m["card-" + c]["top"] for c in cards]
             assert order == sorted(order), "the cards are not in the page's order: %s" % order
         at_each_size(d, check, shot="Status")
         d.ask("statusfeed", off=True)
@@ -211,10 +234,11 @@ def case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden(d, fx, base)
 
 def case_status_a_failed_job_says_so_and_run_now_sends_the_pages_request(d, fx, base):
     """A failed job is red with its word and its line, its meta says how many failed, a press on its name opens its panel, and *Run now* sends the page's request
-    ({"verb":"run","job":name}) once: a second press with no answer sends nothing. A job that is running has no button."""
+    ({"verb":"run","job":name}) once: a second press with no answer sends nothing. All of it is pressed through the control, as a screen reader presses it. A job with no
+    *Run now* in the document has no button, and the drive refuses to run it."""
     need_screen()
     try:
-        feed(d, doc())
+        feed(d, doc(), context_tab=False)
 
         def check(m, got):
             assert "job-acme-export" in m and "job-pill-acme-export" in m, "the failed job is not drawn: %s" % sorted(m)[:12]
@@ -223,69 +247,131 @@ def case_status_a_failed_job_says_so_and_run_now_sends_the_pages_request(d, fx, 
         at_each_size(d, check)
         st = state(d)
         assert st["failed"] == 1 and st["late"] == 0, st
+        c = controls(d)
+        assert c["status-run-acme-export"]["role"] == "AXButton" and c["status-run-acme-export"]["enabled"], "no live Run now on the failed job: %s" % c.get("status-run-acme-export")
+        assert "status-run-birch-sync" not in c, "a job with no Run now in the document has the button"
+        got = d.ask("statusact", do="run", text="birch-sync")
+        assert got.get("error") == "no Run now", "the drive ran a job the document gives no Run now: %s" % got
         d.ask("bridge", clear=True)
-        d.ask("statusact", do="run", text="acme-export")
-        d.ask("statusact", do="run", text="acme-export")       # no answer yet: nothing more is sent
+        press(d, "status-run-acme-export")
         asked = acts(d, "run")
         assert asked == [{"verb": "run", "job": "acme-export"}], "Run now did not send the page's request once: %s" % asked
         assert state(d)["busy"] == ["run:acme-export"], state(d)
+        assert not controls(d)["status-run-acme-export"]["enabled"], "Run now stays pressable while its request has no answer"
+        d.ask("statuspress", ident="status-run-acme-export")          # a press of a button with no answer: nothing more is sent
+        assert acts(d, "run") == [], "a second press sent a second request"
         d.ask("statusact", do="answer", request={"verb": "run", "job": "acme-export"}, reply={"ok": True})
         assert state(d)["busy"] == [], "the reply did not free the button"
-        d.ask("statusact", do="open", text="acme-export")
+        assert controls(d)["status-run-acme-export"]["enabled"]
+        press(d, "status-job-acme-export")
         assert state(d)["open"] == ["acme-export"], "a press on the name did not open the panel"
-        d.ask("statusact", do="open", text="acme-export")
+        assert controls(d)["status-job-acme-export"]["value"] in ("1", "true"), "the name does not say its panel is open"
+        press(d, "status-job-acme-export")
         assert state(d)["open"] == []
-        d.ask("statusact", do="only", on=True)
-        assert state(d)["attention"] is True
-        d.ask("statusact", do="only", on=False)
+        # the attention switch: the jobs that are fine go, the one that failed stays, and the switch put back brings them again
+        press(d, "status-only")
+        assert state(d)["attention"] is True, "a press on the switch did not turn it on"
+        time.sleep(0.5)
+        m, got = marks(d)
+        assert "job-acme-export" in m and "job-brief" not in m and "job-digest" not in m, "the fine jobs are still drawn beside the switch: %s" % sorted(k for k in m if k.startswith("job-") and "-" not in k[4:])
+        press(d, "status-only")
+        assert state(d)["attention"] is False
+        time.sleep(0.5)
+        assert "job-brief" in marks(d)[0], "the fine jobs did not come back"
     finally:
         clean(d)
 
 
 def case_status_an_old_check_result_says_how_old_it_is(d, fx, base):
-    """A check result kept twenty days ago says so in the card, beside the counts the page gives; no result yet and a check that did not run say the page's words; a page with a
-    Context tab leaves the findings to that tab and draws no Checks card."""
+    """A check result kept twenty days ago says so in the card, beside the counts the page gives (the age line is read from the accessibility tree); no result yet and a
+    check that did not run say the page's words; a page with a Context tab leaves the findings to that tab and draws no Checks card."""
     need_screen()
     try:
-        feed(d, doc())
+        feed(d, doc(), context_tab=False)
         st = state(d)
-        assert st["check"] == "2 errors · 1 warning", st
+        assert st["check"] == "2 errors \u00b7 1 warning", st
         assert st["kept"].startswith("As the check found it 20 days ago"), st
+        said = controls(d).get("status-kept")
+        assert said is not None and "20 days ago" in (said["value"] or said["label"]), "the age line is not drawn: %s" % said
 
         def check(m, got):
-            assert ("card-checks" in m) != state(d)["contextTab"], "the Checks card is drawn %s a Context tab" % ("beside" if state(d)["contextTab"] else "with no")
+            assert "card-checks" in m, "the Checks card is not drawn with no Context tab"
         at_each_size(d, check)
         for words, meta in (("No check result yet. A build by hand, on schedule or by the app runs the check and keeps it.", "no result yet"),
                             ("The check did not run. Run python3 System/tools/check.py to see why.", "did not run")):
             d.ask("statusfeed", frozen=True, doc=doc(check={"present": True, "state": "pending", "errors": 0, "warnings": 0, "meta": meta, "kept": "", "words": words, "findings": []}))
             assert state(d)["check"] == meta and state(d)["findings"] == [], state(d)
-            assert ("card-checks" in marks(d)[0]) != state(d)["contextTab"]
+            assert "card-checks" in marks(d)[0] and "status-kept" not in controls(d), "the card is missing, or says an age for a check that kept no result"
         d.ask("statusfeed", frozen=True, doc=doc())
-        assert state(d)["contextTab"] == ("questions" in d.ask("todo").get("tabs", [])), "the card does not follow the page's tab row"
+    finally:
+        clean(d)
+
+
+def case_status_with_a_context_tab_there_is_no_checks_card(d, fx, base):
+    """The findings are on the Context tab when the page has one: the Status tab draws every other card, and no Checks card, no age line and no *Fix*."""
+    need_screen()
+    try:
+        feed(d, doc(), context_tab=True)
+        assert state(d)["contextTab"] is True, state(d)
+
+        def check(m, got):
+            assert "card-checks" not in m and "card-jobs" in m and "card-repos" in m, "the cards are not the ones a page with a Context tab has: %s" % sorted(k for k in m if k.startswith("card-"))
+        at_each_size(d, check)
+        c = controls(d)
+        assert not [i for i in c if i.startswith(("status-fix-", "status-finding-", "status-kept"))], "the check is drawn beside a Context tab: %s" % sorted(c)
     finally:
         clean(d)
 
 
 def case_status_fix_sends_the_pages_request(d, fx, base):
-    """*Fix* is drawn for an error the check's table explains and the Nurture fix can mend, and sends the page's own request: {"verb":"fix","zone":Z,"file":F}, the one the page's
-    check chip builds. An error with no mechanical fix has no button."""
+    """*Fix* is drawn for an error the check's table explains and the Nurture fix can mend, and sends the page's own request, pressed through the control: {"verb":"fix",
+    "zone":Z,"file":F}, the one the page's check chip builds. An error with no mechanical fix has no button."""
     need_screen()
     try:
-        feed(d, doc())
+        feed(d, doc(), context_tab=False)
         st = state(d)
         assert [f["shown"] for f in st["findings"]] == ["Pricing.md", "Birch Entry.md"], st["findings"]
         assert st["findings"][0]["request"] == {"verb": "fix", "zone": "Work", "file": "Acme Review/Threads/Pricing/Pricing.md"}, st["findings"][0]
         assert st["findings"][1]["request"] is None, st["findings"][1]
+        c = controls(d)
+        assert c["status-fix-0"]["role"] == "AXButton" and c["status-fix-0"]["enabled"], "no live Fix on the finding that can be mended: %s" % c.get("status-fix-0")
+        assert "status-fix-1" not in c, "a finding with no fix has a Fix"
         d.ask("bridge", clear=True)
-        d.ask("statusact", do="fix", text="0")
-        d.ask("statusact", do="fix", text="0")
+        press(d, "status-fix-0")
         asked = acts(d, "fix")
         want = json.loads(json.dumps({"verb": "fix", "zone": "Work", "file": "Acme Review/Threads/Pricing/Pricing.md"}))      # as status.py's check chip says it
         assert asked == [want], "Fix did not send the page's request once: %s" % asked
+        assert not controls(d)["status-fix-0"]["enabled"], "Fix stays pressable while its request has no answer"
+        d.ask("statuspress", ident="status-fix-0")
+        assert acts(d, "fix") == [], "a second press sent a second request"
         got = d.ask("statusact", do="fix", text="1")
         assert got.get("error") == "no Fix", "a finding with no fix has a Fix: %s" % got
         d.ask("statusact", do="answer", request=want, reply={"ok": True})
         assert state(d)["busy"] == []
+        assert controls(d)["status-fix-0"]["enabled"]
+    finally:
+        clean(d)
+
+
+def case_status_show_both_is_drawn_for_a_drifted_file_and_asks_for_the_pages_reveal(d, fx, base):
+    """A published file that differs from its shared copy is listed above the repositories, as the page lists it, with *Show both* when the document names both copies. A press
+    on it asks for the page's own reveal ({zone, project, thread, file}); a row with no pair has no button. The case opens no Finder window."""
+    need_screen()
+    try:
+        feed(d, doc(), context_tab=False)
+        st = state(d)
+        assert st["drift"] == ["Acme Review: 261007 - Business case.xlsx: the shared copy changed on 30 Oct, after the copy here (7 Oct)", "Acme Review, Pricing: Rates.csv is missing"], st["drift"]
+
+        def check(m, got):
+            assert "drift-0" in m and "drift-1" in m, "a drifted file is not listed: %s" % sorted(k for k in m if k.startswith("drift"))
+            assert m["card-repos"]["top"] < m["drift-0"]["top"] < m["drift-1"]["top"], "the list is not in the Repositories card, in the document's order"
+        at_each_size(d, check)
+        c = controls(d)
+        assert c["status-showboth-0"]["role"] == "AXButton", "no Show both on the drifted file: %s" % c.get("status-showboth-0")
+        assert "status-showboth-1" not in c, "a file with no pair of copies has Show both"
+        press(d, "status-showboth-0")
+        got = state(d)["revealed"]
+        assert got == [{"zone": "Work", "project": "Acme Review", "thread": "", "file": "261007 - Business case.xlsx"}], "Show both did not ask for the page's reveal: %s" % got
     finally:
         clean(d)
 
@@ -320,6 +406,8 @@ CASES = [
     ("Status is drawn by the app and the page's own tab is hidden", case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden),
     ("Status, a failed job says so and Run now sends the page's request", case_status_a_failed_job_says_so_and_run_now_sends_the_pages_request),
     ("Status, an old check result says how old it is", case_status_an_old_check_result_says_how_old_it_is),
+    ("Status, with a Context tab there is no Checks card", case_status_with_a_context_tab_there_is_no_checks_card),
     ("Status, Fix sends the page's request", case_status_fix_sends_the_pages_request),
+    ("Status, Show both is drawn for a drifted file and asks for the page's reveal", case_status_show_both_is_drawn_for_a_drifted_file_and_asks_for_the_pages_reveal),
     ("Status, the calls card is the cut-down one", case_status_the_calls_card_is_the_cut_down_one),
 ]

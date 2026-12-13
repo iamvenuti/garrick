@@ -64,10 +64,10 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(5, len(self.cases.CASES))
+        self.assertEqual(7, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
         names = " ".join(n for n, _ in self.cases.CASES)
-        for word in ("failed job", "old check result", "Fix", "calls card", "page's own tab is hidden"):
+        for word in ("failed job", "old check result", "Fix", "calls card", "page's own tab is hidden", "Show both", "Context tab"):
             self.assertIn(word, names)
 
     def test_each_drive_command_a_case_sends_is_answered_by_the_app(self):
@@ -83,6 +83,16 @@ class TestTheCases(unittest.TestCase):
         self.assertIn('{"verb": "run", "job": "acme-export"}', src)
         self.assertIn('"verb": "fix", "zone": "Work"', src)
         self.assertIn('m["act"]', src)
+
+    def test_the_buttons_and_the_switch_are_pressed_through_the_control_not_the_model(self):          # M8
+        src = read(REPO / "tools" / "app_check_status.py")
+        for ident in ("status-run-acme-export", "status-fix-0", "status-job-acme-export", "status-only", "status-showboth-0"):
+            self.assertIn('press(d, "%s")' % ident, src, ident)
+        self.assertNotIn('do="open"', src)
+        self.assertNotIn('do="only"', src)
+        drive = read(APP / "AppDriveStatus.swift")
+        self.assertIn("AXUIElementPerformAction(hit, kAXPressAction", drive)
+        self.assertIn('"no Run now"', drive, "the drive refuses to run a job whose row has no Run now")
 
     def test_a_case_leaves_nothing_of_its_own_in_the_scratch_app(self):
         src = read(REPO / "tools" / "app_check_status.py")
@@ -114,6 +124,15 @@ class TestTheApp(unittest.TestCase):
         self.assertIn('if let request = f["request"] as? StJSON', model)
         self.assertIn("m.press(run)", model)
         self.assertIn("m.press(request)", model)
+
+    def test_show_both_is_drawn_for_each_drifted_file_and_asks_for_the_pages_reveal(self):          # M5
+        model = read(APP / "AppStatus.swift")
+        self.assertIn('doc["drift"] as? [StJSON]', model)
+        self.assertIn('Button("Show both") { m.showBoth(reveal) }', model)
+        self.assertIn("self?.app?.revealBoth(row)", model, "the one owner of the Finder windows, which the page's own button reaches through the bridge")
+        self.assertIn("if driving { return }", model, "a case opens no Finder window")
+        bridge = read(APP / "AppBridge.swift")
+        self.assertIn('body["reveal"] as? [String: Any] { return revealBoth(row) }', bridge)
 
     def test_the_helper_is_never_used_to_write(self):
         code = re.sub(r"//.*", "", read(APP / "AppStatus.swift") + read(APP / "AppDriveStatus.swift"))

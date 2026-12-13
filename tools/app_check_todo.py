@@ -230,7 +230,7 @@ def case_the_todo_tab_has_one_zone_control_at_twenty_zones(d, fx, base):
         # one control: the menu button and the element inside it share one identifier; a button or a segment for each zone would bring twenty
         assert zone and {i["ident"] for i in zone} == {"todo-zone"} and len(zone) <= 2, "the zone control is not one control: %s" % [(i["ident"], i["role"]) for i in zone]
         assert zone[0]["value"] == "Zone 07", "the zone control does not say the chosen zone: %s" % zone[0]
-        assert len([i for i in items if i["role"] == "AXPopUpButton" or i["ident"] == "todo-zone"]) == 1, items
+        assert len([i for i in zone if i["role"] == "AXMenuButton"]) <= 2 and not [i for i in items if i["role"] in ("AXRadioButton", "AXPopUpButton") and i["ident"].startswith("todo-zone")], items
     finally:
         d.ask("todoact", do="zone", zone=ZONE)
         clean(d)

@@ -38,6 +38,20 @@ def page_shot(page, width, height, theme, view, path, tab="todo", zone="Example"
         close()
 
 
+GROUND = {"light": (244, 242, 237), "dark": (15, 15, 14)}       # the page's --page in each theme: the shorter picture of a pair is followed by it
+
+
+def seed_jobs(fx):
+    """Four jobs in the fixture's jobs folder, two of Garrick's and two of the user's, one of them failed (a heartbeat each), and the page built again with them."""
+    import json
+    folder = fx.home / "jobs"
+    folder.mkdir(exist_ok=True)
+    when = time.strftime("%Y-%m-%d %H:%M:%S")
+    for name, code in (("gr-brief", 0), ("gr-digest", 0), ("acme-export", 1), ("birch-sync", 0)):
+        (folder / ("%s.heartbeat.json" % name)).write_text(json.dumps({"job": name, "exit": code, "finished": when}), encoding="utf-8")
+    fx.build_page()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
@@ -45,7 +59,7 @@ def main(argv=None):
     ap.add_argument("--height", type=int, default=820)
     ap.add_argument("--theme", nargs="+", default=["light"], choices=["light", "dark"])
     ap.add_argument("--view", nargs="+", default=["flat", "threaded"], choices=["flat", "threaded"])
-    ap.add_argument("--tab", nargs="+", default=["todo"], choices=["todo", "overview", "context"], help="the Todo tab (each view), or the Overview or Context tab (the window's whole picture)")
+    ap.add_argument("--tab", nargs="+", default=["todo"], choices=["todo", "overview", "context", "status"], help="the Todo tab (each view), or the Overview, Context or Status tab (the window's whole picture)")
     a = ap.parse_args(argv)
     import app_check
     out = Path(a.out)
@@ -54,6 +68,8 @@ def main(argv=None):
     try:
         fx = app_check.Fixture(base)
         fx.install()
+        if "status" in a.tab:
+            seed_jobs(fx)              # the same jobs for the window (the helper's own document) and the page (built now): one workspace on both sides
         app = fx.build_app(base / "app")
         app_check.refuse_unless_scratch(app)
         d = app_check.Drive(app, fx, base / "app.log")
@@ -76,7 +92,7 @@ def main(argv=None):
                         raise render.RenderError("no picture of the tab: %s" % got)
                     page_shot(str(fx.page), a.width, a.height, theme, view, page, tab)
                     name = ("Todo, %s" % view.capitalize()) if tab == "todo" else tab.capitalize()
-                    P.put_beside(win, page, out / ("%s - pair - %s.png" % (name, theme)))
+                    P.put_beside(win, page, out / ("%s - pair - %s.png" % (name, theme)), fill=GROUND[theme])
         finally:
             d.ask("todofold", do="flat")
             d.close()

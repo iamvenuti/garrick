@@ -29,8 +29,8 @@ import render  # noqa: E402
 # The window's section ids, by the page's.
 WINDOW_ID = {"opening": "launchers", "ask": "ask", "notify": "notify", "memory": "memory", "walls": "walls", "remote": "remote", "look": "look", "about": "about"}
 NAMES = {"opening": "Opening work", "ask": "Ask", "notify": "Notifications", "memory": "Older pages", "walls": "Walls", "remote": "Remote access", "look": "Look", "about": "About"}
-# The section of the page that a section of the window is put beside. Ask has no section of its own on the page: its pair is the page's Notifications.
-BESIDE = {"ask": "notify"}
+# The section of the page that a section of the window is put beside: the page's section of the same name (the page's dialog lists Ask too).
+BESIDE = {}
 
 SECTIONS = [("opening", "launcher-settings", "Opening work"), ("ask", "ask-settings", "Ask"), ("notify", "notify-settings", "Notifications"),
             ("memory", "memory-settings", "Older pages"), ("walls", "walls-settings", "Walls"), ("remote", "remote-settings", "Remote access"),
@@ -159,7 +159,7 @@ def dialog_shot(cdp, session, sid, path):
     Path(path).write_bytes(base64.b64decode(data))
 
 
-def put_beside(left, right, path, label=("window", "page")):
+def put_beside(left, right, path, label=("window", "page"), fill=(128, 128, 128)):
     """Two pictures side by side, top aligned, a gap between them (Pillow, which a development machine has)."""
     from PIL import Image
     a, b = Image.open(left).convert("RGB"), Image.open(right).convert("RGB")
@@ -167,7 +167,7 @@ def put_beside(left, right, path, label=("window", "page")):
         scale = a.width / b.width
         b = b.resize((a.width, round(b.height * scale)))
     gap = 24
-    out = Image.new("RGB", (a.width + gap + b.width, max(a.height, b.height)), (128, 128, 128))
+    out = Image.new("RGB", (a.width + gap + b.width, max(a.height, b.height)), fill)      # the shorter picture is followed by `fill`: pass the theme's ground, never white
     out.paste(a, (0, 0))
     out.paste(b, (a.width + gap, 0))
     out.save(path)

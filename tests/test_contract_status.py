@@ -372,6 +372,37 @@ class TestTheRepositoriesAndTheWikis(Seeded):
         self.assertEqual("nothing logged yet", want["Knowledge"])
 
 
+class TestTheDriftedFiles(Seeded):
+    """M5: a published file that differs from its shared copy is in the document with the request Show both sends, as the page lists it above its Repositories card."""
+
+    FILES = ({"zone": "Work", "project": "Acme Review", "file": "261007 - Business case.xlsx", "state": "drifted",
+              "here": "Zones/Work/Acme Review/Deliverables/261007 - Business case.xlsx", "shared": "Zones/Work/.shared/team/Acme/Business case.xlsx",
+              "here_changed": "2026-10-07", "shared_changed": "2026-10-30", "newer": "shared"},
+             {"zone": "Work", "project": "Acme Review", "thread": "Pricing", "file": "Rates.csv", "state": "missing"},
+             {"zone": "Work", "project": "Birch Entry", "file": "Old.docx", "state": "unread"})
+
+    def test_each_drifted_row_says_what_the_page_says_with_the_pages_show_both_request(self):
+        write(self.ws / "System" / "generated" / "drift.json", json.dumps({"files": list(self.FILES)}))
+        page = self.build()
+        notices = page[page.index('<div class="attn" id="notices">'):]
+        notices = notices[:notices.index("</details>")]
+        rows = re.findall(r'<a href="[^"]*" data-go="[^"]*">.*?<span>(.*?)</span></a>(?:<button[^>]*data-reveal="([^"]*)")?', notices)
+        page_rows = [{"text": htmllib.unescape(t), "reveal": json.loads(htmllib.unescape(r)) if r else None} for t, r in rows]
+        self.assertEqual(3, len(page_rows), notices)
+        doc = self.document(drifted=status.drifted(self.ws))
+        self.assertEqual(page_rows, doc["drift"])
+        self.assertEqual({"zone": "Work", "project": "Acme Review", "thread": "", "file": "261007 - Business case.xlsx"}, doc["drift"][0]["reveal"])
+        self.assertEqual([None, None], [r["reveal"] for r in doc["drift"][1:]], "only a file with both copies named offers Show both")
+        self.assertEqual(["release notice"], doc["left"])
+
+    def test_without_drift_the_document_lists_none_and_a_reader_is_never_given_a_path(self):
+        self.assertEqual([], self.document()["drift"])
+        doc = self.document(drifted=status.drifted(self.ws))
+        self.assertEqual([], doc["drift"])
+        rows = view.status_reader().drift_rows([{"text": "x", "both": True, "zone": "Work", "project": "P", "ledger": "T", "file": "f.docx", "here": "/etc/passwd", "shared": "/x"}])
+        self.assertEqual([{"text": "x", "reveal": {"zone": "Work", "project": "P", "thread": "T", "file": "f.docx"}}], rows)
+
+
 class TestTheDocument(Seeded):
     def test_the_dot_is_the_one_rule_the_menu_uses(self):
         self.keep({"errors": 1})
@@ -386,7 +417,7 @@ class TestTheDocument(Seeded):
         self.assertEqual(before, snapshot(self.base))
         self.assertEqual(doc, json.loads(json.dumps(doc)))
         self.assertEqual((1, True), (doc["api"], doc["readable"]))
-        self.assertEqual(["notices"], doc["left"], "what the page shows that the document does not carry is named")
+        self.assertEqual(["release notice"], doc["left"], "what the page shows that the document does not carry is named")
 
     def test_a_part_that_cannot_be_read_is_empty_never_made_up(self):
         empty = view.status_reader().document(self.base / "nowhere", self.base / "no-jobs", NOW, self.base / "no-agents")
@@ -409,7 +440,8 @@ class TestTheHelpersOwnGlue(Seeded):
         with mock.patch.object(builder.clock, "now", return_value=NOW):
             body = builder._status()
             want = view.status_reader().document(self.ws, self.jobs, NOW, self.agents, builder.holder(), self.agent,
-                                                 view.build(self.ws, only=("repos", "wikis")), self.explain, status.plain_title)
+                                                 view.build(self.ws, only=("repos", "wikis")), self.explain, status.plain_title,
+                                                 drifted=status.drifted(self.ws))
         self.assertEqual(want, body)
         self.assertTrue(body["readable"])
         self.assertTrue(body["jobs"]["garrick"] and body["jobs"]["yours"], "no jobs")
@@ -464,7 +496,7 @@ class TestTheHelperServesItOnlyWhenTheAppDrawsIt(unittest.TestCase):
         h.send({"type": "inputs", "draws": ["menu", "todo", "status"]})
         got = h.doc("status")
         self.assertEqual((1, 1, True), (got["generation"], got["body"]["api"], got["body"]["readable"]))
-        self.assertEqual({"api", "readable", "now", "warning", "jobs", "calls", "check", "repos", "wikis", "left"}, set(got["body"]))
+        self.assertEqual({"api", "readable", "now", "warning", "jobs", "calls", "check", "repos", "wikis", "drift", "left"}, set(got["body"]))
         h.send({"type": "inputs", "draws": ["menu", "todo", "status"]})
         self.assertEqual([], self.docs_in(h), "the same list again built a document")
         h.send({"type": "reread", "documents": ["status"]})
@@ -477,7 +509,8 @@ class TestTheHelperServesItOnlyWhenTheAppDrawsIt(unittest.TestCase):
         body = h.doc("status")["body"]
         self.assertEqual({"on": False, "why": []}, body["warning"])
         self.assertEqual([], body["jobs"]["garrick"] + body["jobs"]["yours"])
-        self.assertEqual(["notices"], body["left"])
+        self.assertEqual(["release notice"], body["left"])
+        self.assertEqual([], body["drift"])
 
     def test_the_watch_never_builds_it_for_a_note(self):
         sys.path.insert(0, str(EXTRA))

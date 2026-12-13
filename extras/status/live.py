@@ -521,8 +521,9 @@ class Builder:
             said = status.explained(finding)
             return dict(said, fixed_by=status.nurture_fix(ws, finding)) if said else None
         model = self.readers.view.build(ws, only=("repos", "wikis"))
+        more = {"drifted": status.drifted(ws)} if hasattr(reader, "drift_rows") else {}      # a reader of this release; an older one draws no drift
         return reader.document(ws, self.jobs, self.clock.now(), Path.home() / "Library" / "LaunchAgents", self.holder(), status.load_agent(ws), model, explain,
-                               status.plain_title)
+                               status.plain_title, **more)
 
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent

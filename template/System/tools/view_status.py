@@ -365,7 +365,7 @@ CHANGE_KINDS = (("conflicted", "conflicted"), ("staged", "staged"), ("unstaged",
 # Status in words (#551): the only five the page says, by the state they stand for.
 PILL_WORDS = {"good": "Fine", "look": "Look soon", "late": "Late", "act": "Act now", "wait": "Waiting"}
 STATE_PILL = {"good": "good", "warning": "look", "critical": "act", "none": "wait"}
-LEFT = ("notices",)           # what the page's Status tab shows that this document does not carry: the release notice and a drifted file
+LEFT = ("release notice",)    # what the page's Status tab shows that this document does not carry: the newer-Garrick notice (a drifted file is in `drift`)
 
 
 def garrick_job(label: Optional[str], name: Optional[str] = None) -> bool:
@@ -779,11 +779,25 @@ def wiki_rows(model: Optional[dict], plain: Optional[Callable] = None) -> List[d
     return out
 
 
+def drift_rows(found: Optional[List[dict]]) -> List[dict]:
+    """The drifted published files the page lists above its Repositories card, from the page's own `drifted()` rows: each one's sentence and, when drift.json names both
+    copies, the four names Show both sends (the page's `reveal`). Only those fields, only text.
+
+        DRIFT  {"text": "Acme Review: Offer.docx: the shared copy changed on 3 Nov, after the copy here (1 Nov)", "reveal": {"zone", "project", "thread", "file"} | null}"""
+    out = []
+    for f in found or []:
+        if not isinstance(f, dict) or not isinstance(f.get("text"), str):
+            continue
+        reveal = {k: str(f.get(k) or "") for k in ("zone", "project", "ledger", "file")} if f.get("both") else None
+        out.append({"text": f["text"], "reveal": {"zone": reveal["zone"], "project": reveal["project"], "thread": reveal["ledger"], "file": reveal["file"]} if reveal else None})
+    return out
+
+
 def document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: Optional[Callable] = None, agent=None, model: Optional[dict] = None,
-             explain: Optional[Callable] = None, plain: Optional[Callable] = None, ledger: Optional[bool] = None) -> dict:
+             explain: Optional[Callable] = None, plain: Optional[Callable] = None, ledger: Optional[bool] = None, drifted: Optional[List[dict]] = None) -> dict:
     """The Status document: what the app draws the Status tab from. `agents` is the launchd agents folder; `holder` the jobs extra's lock rule; `agent` the jobs
     extra's agent module (the caps and the ledger's reader), None without the extra; `model` the view model's `repos` and `wikis` parts; `explain` the page's
-    explanation of an error finding; `plain` the page's plain words for a Markdown title. A part that cannot be read is empty, never made up."""
+    explanation of an error finding; `plain` the page's plain words for a Markdown title; `drifted` the page's `drifted()` rows, for the published files that differ from their shared copy. A part that cannot be read is empty, never made up."""
     root, folder = Path(root), Path(folder)
     sched = launchd(Path(agents))
     rows = job_rows(folder, now, sched, lambda lock, at: lock_held(lock, at, holder))
@@ -792,4 +806,4 @@ def document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: O
     return {"api": API, "readable": True, "now": now.isoformat(timespec="seconds"),
             "warning": warning(rows, check_facts(root, now), refused), "jobs": jobs_card(rows),
             "calls": calls_card(agent, folder, now, sched) if agent is not None else None, "check": check,
-            "repos": repo_rows(model, now), "wikis": wiki_rows(model, plain), "left": list(LEFT)}
+            "repos": repo_rows(model, now), "wikis": wiki_rows(model, plain), "drift": drift_rows(drifted), "left": list(LEFT)}

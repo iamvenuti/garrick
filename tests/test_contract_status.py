@@ -304,6 +304,14 @@ class TestTheCheck(Seeded):
             if doc["state"] in ("pending", "failed"):
                 self.assertIn(text(doc["words"]), text(card_of(self.build(), "checks")), where)
 
+    def test_the_card_carries_the_time_of_the_kept_result_so_a_later_run_is_told_from_an_earlier_one(self):
+        """M1: the app clears "The check did not run" when the document's check is newer than the one the line was raised on."""
+        at = NOW.timestamp() - 3600
+        self.keep({"errors": 1}, at)
+        self.assertEqual(at, self.document()["check"]["at"])
+        self.keep({"failed": True}, None)
+        self.assertIsNone(self.document()["check"]["at"], "no kept result, no time")
+
     def test_the_errors_the_page_explains_are_listed_with_the_same_words_and_the_same_fix_request(self):
         self.keep({"errors": 2, "warnings": 0, "findings": [self.FINDING, self.FIXABLE, dict(self.FINDING, severity="warning"),
                                                               {"check": "x", "severity": "error", "path": "Zones/Work/a.md", "message": "nothing the page explains"}]})

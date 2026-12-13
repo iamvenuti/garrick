@@ -532,7 +532,7 @@ def plain_md(s: str) -> str:
 def check_card(root: Path, now: dt.datetime, explain: Optional[Callable] = None, found: Optional[list] = None) -> Optional[dict]:
     """The check's card: its counts, the kept result's age, and the errors the page can explain, each with its Fix where there is one.
 
-        CHECK  {"present": true, "state": "found" | "clear" | "pending" | "failed", "errors": 0, "warnings": 0, "meta": "2 errors \u00b7 1 warning", "kept": "" | "As the check found it 3 h ago",
+        CHECK  {"present": true, "state": "found" | "clear" | "pending" | "failed", "errors": 0, "warnings": 0, "meta": "2 errors \u00b7 1 warning", "kept": "" | "As the check found it 3 h ago", "at": null | 1.7e9 (when the kept result was made),
                 "words": "" | "No check result yet. ..." | "The check did not run. ...", "findings": [FINDING, ...]}
         FINDING {"path": "Zones/Work/Acme/Acme.md", "shown": "Acme.md", "what": "...", "fix": "...", "say": "wrap", "fixed_by": "..." | null, "zone": "Work" | null, "file": "Acme/Acme.md" | null,
                  "request": {"verb": "fix", "zone": "Work", "file": "Acme/Acme.md"} | null}
@@ -568,7 +568,8 @@ def check_card(root: Path, now: dt.datetime, explain: Optional[Callable] = None,
             listed.append({"path": path, "shown": got.get("shown") or path, "what": plain_md(got["what"]), "fix": plain_md(fixed if fixed and zone else got["fix"]),
                            "say": got.get("say") or "", "fixed_by": plain_md(fixed) if fixed else None, "zone": zone.group(1) if zone else None, "file": zone.group(2) if zone else None,
                            "request": {"verb": "fix", "zone": zone.group(1), "file": zone.group(2)} if fixed and zone else None})
-    return {"present": True, "state": state, "errors": errors, "warnings": warnings, "meta": meta, "kept": said, "words": words, "findings": listed[:60]}
+    return {"present": True, "state": state, "errors": errors, "warnings": warnings, "meta": meta, "kept": said, "at": facts.get("at") if facts.get("kept") else None,
+            "words": words, "findings": listed[:60]}
 
 
 def _read_caps(agent, sched: Dict[str, dict]):

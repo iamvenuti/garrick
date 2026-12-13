@@ -709,8 +709,21 @@ def case_status_a_check_that_did_not_run_is_said_in_the_pages_words(d, fx, base)
         assert state(d)["notRun"] is False, "a run that kept a result leaves the line up"
         d.ask("statusfeed", duties={"check": {"failed": True}})
         assert state(d)["notRun"] is True, "a duty that failed outright says nothing"
+        checked = {"present": True, "state": "clear", "errors": 0, "warnings": 0, "meta": "", "kept": "", "words": "", "findings": [], "at": 5.0}
+        feed(d, doc(check=dict(checked, at=5.0)), context_tab=False)
+        d.ask("statusfeed", duties={"check": {"failed": True}})
+        assert state(d)["notRun"] is True
+        feed(d, doc(check=dict(checked, at=5.0)), context_tab=False)
+        assert state(d)["notRun"] is True, "a document whose check is no newer than the one the line went up on takes the line away"
+        feed(d, doc(check=dict(checked, at=9.0)), context_tab=False)
+        assert state(d)["notRun"] is False, "a later run kept a result and the line stays up (M1)"
+        d.ask("statusfeed", duties={"check": {"failed": True}})
         d.ask("statusfeed", contextTab=True)
         assert "card-checks" not in marks(d)[0], "a Checks card is drawn beside a Context tab"
+        assert state(d)["notRun"] is True
+        said = controls_or_none(d).get("status-notrun")
+        if said is not None:
+            assert words in (said["value"] or said["label"]), "beside a Context tab the line is not drawn in the page's words: %s" % said
     finally:
         clean(d)
 

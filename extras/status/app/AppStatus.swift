@@ -45,6 +45,7 @@ final class StatusModel: ObservableObject {
 	@Published var checkNotRun = false        // the duty that runs the check said it did not run (L4): the page's words under the Checks card, until a run keeps a result
 	@Published var changes: Set<String> = []  // the repositories whose changed files are listed
 	@Published var copied = ""                // the repository whose folder's path was just copied: its button says so for a moment
+	var notRunSince = 0.0                     // the kept result's time when the line went up: a document whose check is newer than that has been through a run that kept a result (M1)
 	var send: ((StJSON) -> Bool)?             // false: the one owner of what is in flight turned the request away, so no reply will come
 	var sent: [StJSON] = []                   // --drive: what was sent
 	var revealed: [StJSON] = []               // --drive: the rows *Show both* asked Finder to show
@@ -707,6 +708,9 @@ struct StatusTabView: View {
 				}
 				// The page puts these in two columns, the first, third and fifth in the left and the second and fourth in the right; one column of them reads in that
 				// order. A card the document has none of (no calls, no check beside a Context tab) leaves the others to take its place, as the page's do.
+				if m.contextTab && m.checkNotRun {          // beside a Context tab there is no Checks card: the line stands alone, in the page's words (M1)
+					Text(stCheckNotRun).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(StInk.critical).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("status-notrun")
+				}
 				ForEach(m.cards, id: \.self) { card in
 					switch card {
 					case "jobs": StJobsCard(m: m)
@@ -780,6 +784,7 @@ final class NativeStatus {
 	func feed(_ doc: StJSON) {
 		model.readable = doc["api"] as? Int == 1 && doc["readable"] as? Bool == true
 		if model.readable { model.doc = doc }
+		if model.checkNotRun, let check = doc["check"] as? StJSON, stNumber(check, "at") > model.notRunSince { model.checkNotRun = false }          // a later run kept a result (M1)
 		refresh()
 	}
 
@@ -788,7 +793,10 @@ final class NativeStatus {
 	func duties(_ ran: StJSON) {
 		guard let check = ran["check"] as? StJSON else { return }
 		if check["kept"] as? Bool == true { model.checkNotRun = false }
-		else if check["failed"] as? Bool == true || (check["ran"] as? Bool == true && check["kept"] as? Bool == false) { model.checkNotRun = true }
+		else if check["failed"] as? Bool == true || (check["ran"] as? Bool == true && check["kept"] as? Bool == false) {
+			if !model.checkNotRun { model.notRunSince = stNumber(model.check ?? [:], "at") }
+			model.checkNotRun = true
+		}
 	}
 
 	func gone() {

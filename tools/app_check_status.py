@@ -700,9 +700,7 @@ def case_status_a_check_that_did_not_run_is_said_in_the_pages_words(d, fx, base)
         assert state(d)["notRun"] is False, "a duty held by another runner says the check did not run"
         d.ask("statusfeed", duties={"check": {"ran": True, "kept": False}})
         assert state(d)["notRun"] is True, "the check ran and kept no result, and the tab does not say so"
-        said = controls_or_none(d).get("status-notrun")
-        if said is not None:
-            assert words in (said["value"] or said["label"]), "the line is not the page's words: %s" % said
+        drawn_line(d, "status-notrun", words)
         m, got = marks(d)
         assert "card-checks" in m
         d.ask("statusfeed", duties={"check": {"ran": True, "kept": True}})
@@ -721,9 +719,7 @@ def case_status_a_check_that_did_not_run_is_said_in_the_pages_words(d, fx, base)
         d.ask("statusfeed", contextTab=True)
         assert "card-checks" not in marks(d)[0], "a Checks card is drawn beside a Context tab"
         assert state(d)["notRun"] is True
-        said = controls_or_none(d).get("status-notrun")
-        if said is not None:
-            assert words in (said["value"] or said["label"]), "beside a Context tab the line is not drawn in the page's words: %s" % said
+        drawn_line(d, "status-notrun", words)
     finally:
         clean(d)
 
@@ -738,15 +734,23 @@ def case_status_a_disk_without_locks_is_said_in_the_helpers_words(d, fx, base):
         assert state(d)["noLock"] == "", "the tab says no duty ran before any did"
         d.ask("livefeed", message={"type": "error", "code": "no-lock", "message": words, "fatal": False})
         assert state(d)["noLock"] == words, "the helper's error line did not reach the tab: %s" % state(d)
-        said = controls_or_none(d).get("status-nolock")
-        if said is not None:
-            assert words in (said["value"] or said["label"]), "the line is not the helper's words: %s" % said
+        drawn_line(d, "status-nolock", words)
         d.ask("statusfeed", duties={"outbox": {"no-lock": True}, "check": {"no-lock": True}})
         assert state(d)["noLock"] == words
         d.ask("statusfeed", duties={"outbox": {"ran": True}})
         assert state(d)["noLock"] == "", "a duty that ran leaves the line up"
     finally:
         clean(d)
+
+
+def drawn_line(d, ident, words):
+    """The line `ident` is on screen with `words`. When the accessibility tree is readable, a line that is not drawn fails the case (N4); when it is not, the model's flag stands alone."""
+    controls = controls_or_none(d)
+    if not controls:
+        return
+    assert ident in controls, "the line %s is not drawn: %s" % (ident, sorted(controls))
+    said = controls[ident]
+    assert words in (said["value"] or said["label"]), "the line is not the page's words: %s" % said
 
 
 def controls_or_none(d):

@@ -1294,11 +1294,10 @@ def case_settings_a_refusal_drops_only_the_waiting_changes_of_its_own_section_an
         assert not [r for r in got[1:] if "notifications" in r], "a change of the refused section was sent after the refusal: %s" % got
         assert "The changes after it were not sent." in st["said"].get("save", ""), "the line does not say that changes were dropped: %r" % st["said"].get("save")
         assert st["waiting"] == [], st["waiting"]
+        before = len(rereads(d))                 # the refusal's own reread is already in
         d.ask("reply", request={"verb": "settings", "ask": False}, said={"ok": True, "say": "Settings saved"})
         time.sleep(0.4)
-        log = sent(d, clear=False)
-        at = log.index({"verb": "settings", "ask": False})
-        assert {"reread": "settings"} in log[at + 1:], "the refusal put the whole window back and no document was asked for once the saves that waited were done: %s" % log[at:]   # L9
+        assert len(rereads(d)) == before + 1, "the refusal put the whole window back and no document was asked for once the saves that waited were done: %d rereads before the reply, %d after" % (before, len(rereads(d)))   # L9
         view(d, "notify")
         ax_wait(d, "set-nt-finished")
         press(d, "set-nt-finished")

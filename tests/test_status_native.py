@@ -151,6 +151,13 @@ class TestTheApp(unittest.TestCase):
         for word in ("FileManager", "write(to", "createFile", "UserDefaults", "defaults.set"):
             self.assertNotIn(word, code)
 
+    def test_every_job_rows_strip_lines_up_whatever_its_pill_and_run_now(self):
+        """The pill and *Run now* each keep a column of one width, and a job with no *Run now* keeps its empty column, so the strips and ages of all rows line up."""
+        code = re.sub(r"//.*", "", read(APP / "AppStatus.swift"))
+        self.assertIn(".frame(width: stPillColumn, alignment: .center)", code)
+        self.assertIn(".frame(width: stRunColumn, alignment: .trailing)", code)
+        self.assertRegex(code, r'Button\("Run now"\)[\s\S]{0,300}\} else \{\s*Color\.clear')
+
     def test_the_calls_table_is_the_cut_down_one(self):
         """#755: one line for each job with its calls, cost and failed runs; no Refused tools, Turns or Capped; a zero as an en dash; a name never wraps."""
         model = read(APP / "AppStatus.swift")

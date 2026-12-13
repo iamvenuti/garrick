@@ -110,6 +110,9 @@ func stStateColor(_ state: String) -> Color {
 
 // MARK: the views
 
+let stPillColumn: CGFloat = 76      // the widest pill word, "Act now", with its padding
+let stRunColumn: CGFloat = 84       // *Run now* at the small control size
+
 struct StPill: View {
 	let pill: String, word: String
 	var body: some View {
@@ -178,13 +181,20 @@ struct StJobRow: View {
 				.accessibilityElement(children: .contain).accessibilityIdentifier("status-strip-" + name)
 				Text(stText(job, "last")).font(.caption).monospacedDigit().foregroundColor(.secondary).lineLimit(1).frame(width: 64, alignment: .trailing)
 					.help(job["took"] == nil || job["took"] is NSNull ? "" : "took \(Int(stNumber(job, "took")))s")
+				// The pill and *Run now* each keep a column of one width, so every row's strip and age line up, whatever the pill's word and whether the job has *Run now*.
 				StPill(pill: stText(job, "pill"), word: stText(job, "word"))
 					.help(stText(job, "tip")).accessibilityIdentifier("status-pill-" + name).accessibilityValue(stText(job, "word"))
 					.stMark("job-pill-" + name, stText(job, "word"))
-				if let run = job["run"] as? StJSON {
-					Button("Run now") { m.press(run) }.controlSize(.small).disabled(m.busy.contains(m.key(for: run)))
-						.accessibilityIdentifier("status-run-" + name)
+					.frame(width: stPillColumn, alignment: .center)
+				Group {
+					if let run = job["run"] as? StJSON {
+						Button("Run now") { m.press(run) }.controlSize(.small).disabled(m.busy.contains(m.key(for: run)))
+							.accessibilityIdentifier("status-run-" + name)
+					} else {
+						Color.clear.frame(height: 1)
+					}
 				}
+				.frame(width: stRunColumn, alignment: .trailing)
 			}
 			if !stText(job, "say").isEmpty {
 				Text(stText(job, "say")).font(.caption).foregroundColor(stFlag(job, "ok") ? .secondary : .red).padding(.leading, 16)

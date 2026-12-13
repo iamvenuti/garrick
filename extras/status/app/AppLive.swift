@@ -164,6 +164,9 @@ final class LiveHelper {
 	var launcherWhy: [String: String] = [:]
 	var appFolders: [String]?             // where the apps are looked for; set only by the cases
 	var started0 = 0
+	var dutiesAsked = 0                   // the requests to run the page build's duties that were sent this launch (0.93.1)
+	var dutiesAnswered = 0                // the helper's answers to them
+	var dutiesRan: [String] = []          // the duties the last answer says were run or held, by name
 
 	var running: Bool { process?.isRunning == true }
 	// A usable `menu` document: one the helper sent this launch or one kept, and no fatal error that sends the app back to the page.
@@ -229,6 +232,17 @@ extension StatusApp {
 		helper.lastInputs = ""
 		liveSend(["type": "hello", "protocol": liveProtocol, "workspace": workspace.path, "jobs": jobsDir.path])
 		liveSendInputs()
+		liveDuties(check: true)             // at start, where a page build runs them
+	}
+
+	// The page build's three duties (0.93.1), which the helper owns while the app is open: the outbox replay, the check's kept result
+	// and the release check. A request only: the helper runs them through duties.py, and nothing of the app writes. Sent where a page
+	// build runs them (at the helper's start and at each build); a build that keeps the check's result (`kept`) does not ask for the check.
+	// In the cases (--drive) it is sent only when a case asks (`asked`): a duty writes the kept check result, which other cases seed.
+	func liveDuties(check: Bool, asked: Bool = false) {
+		guard helper.running, !checking || (driving && asked) else { return }
+		helper.dutiesAsked += 1
+		liveSend(["type": "duties", "run": check ? ["outbox", "check", "release"] : ["outbox", "release"]])
 	}
 
 	func liveSend(_ message: [String: Any]) {
@@ -281,6 +295,9 @@ extension StatusApp {
 			helper.applied[name, default: 0] += 1
 			liveKeep()
 			liveApplied(name, changed: changed)
+		case "duties":
+			helper.dutiesAnswered += 1
+			helper.dutiesRan = ((message["ran"] as? [String: Any]).map { Array($0.keys) } ?? []).sorted()
 		case "error":
 			if message["fatal"] as? Bool == true, let code = message["code"] as? String {
 				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, the page's rows are.
@@ -519,6 +536,7 @@ extension StatusApp {
 		["running": helper.running, "identity": helper.identity ?? NSNull(), "held": helper.held, "applied": helper.applied,
 		 "fatal": helper.fatal ?? NSNull(), "missing": helper.missing, "tries": helper.tries, "waiting": helper.waiting,
 		 "old": helper.old, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs,
-		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull()]
+		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
+		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan]
 	}
 }

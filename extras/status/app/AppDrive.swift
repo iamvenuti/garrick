@@ -233,6 +233,11 @@ extension StatusApp {
 			var said = liveState()
 			said["id"] = id
 			driveSay(said)
+		case "liveduties":
+			// The request for the page build's three duties, as a build or the helper's start sends it (AppLive.swift), for the case that
+			// reads what the helper answered.
+			liveDuties(check: command["check"] as? Bool ?? true, asked: true)
+			driveSay(["id": id, "ok": helper.running])
 		case "livekill":
 			// The helper killed as a crash would: SIGKILL, no goodbye. The app must see its output close and start another.
 			if let pid = helper.process?.processIdentifier { kill(pid, SIGKILL) }

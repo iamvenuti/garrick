@@ -1,0 +1,252 @@
+"""The owners of the page build's three duties (`extras/status/duties.py`, 0.93.1): the outbox replay, the check's kept
+result and the release check each run with no page build, and the read helper runs them when the app asks.
+
+    cd tests && python3 -m unittest test_duties
+
+Fake workspaces and a fake network; invented names only. No test starts a page build or reaches this Mac.
+"""
+from __future__ import annotations
+
+import ast
+import datetime as dt
+import fcntl
+import importlib.util
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+
+import live_case as lc  # noqa: E402
+import test_outbox as TO  # noqa: E402
+import test_release as TR  # noqa: E402
+from fixtures import write  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+DUTIES = REPO / "extras" / "status" / "duties.py"
+sys.path.insert(0, str(DUTIES.parent))
+import duties  # noqa: E402
+import status  # noqa: E402
+
+NO_PAGE = mock.patch.object(status, "main", side_effect=AssertionError("a duty must never run the page build"))
+
+
+class TheModule(unittest.TestCase):
+    def test_it_imports_nothing_that_draws_the_page(self):
+        imported = set()
+        for node in ast.walk(ast.parse(DUTIES.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                imported |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported.add((node.module or "").split(".")[0])
+        for bad in ("status", "live", "page_action", "outbox", "release", "socket", "urllib", "http", "ssl"):
+            self.assertNotIn(bad, imported, bad)
+
+    def test_it_is_in_the_extras_files_the_installer_copies(self):
+        self.assertTrue(DUTIES.is_file())
+        self.assertEqual(DUTIES.parent, (REPO / "extras" / "status"))
+
+
+class TheOutbox(TO.OutboxCase):
+    def test_a_server_applies_what_reached_it_with_no_page_build(self):
+        self.role("roaming", name="laptop")
+        self.tick()
+        self.assertEqual(1, len(self.outbox()))
+        self.role("server", name="mini")
+        with NO_PAGE:
+            done = duties.run(self.root, ["outbox"])
+        self.assertEqual("server", done["outbox"]["role"])
+        self.assertIn("✅", self.todo())
+        self.assertEqual([], self.outbox())
+
+    def test_a_roaming_machine_turns_a_tick_made_by_hand_into_a_request(self):
+        self.role("roaming", name="laptop")
+        duties.run(self.root, ["outbox"])                  # the first run notes the list as it is
+        (self.work / "Todo.md").write_text(self.todo().replace(TO.LINE_B, TO.LINE_B.replace("- [ ]", "- [x]")))
+        with NO_PAGE:
+            done = duties.run(self.root, ["outbox"])
+        self.assertEqual({"role": "roaming", "queued": 1}, done["outbox"])
+        self.assertEqual(1, len(self.outbox()))
+
+    def test_a_solo_machine_does_nothing(self):
+        before = self.todo()
+        self.assertEqual({"outbox": {"role": "solo"}}, duties.run(self.root, ["outbox"]))
+        self.assertEqual(before, self.todo())
+
+
+class TheCheck(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = Path(self._tmp.name).resolve() / "Workspace"
+        write(self.ws / "System" / "generated" / "keep.txt", "x")
+        write(self.ws / "System" / "tools" / "check.py",
+              'import json, sys\nprint(json.dumps({"errors": 0, "findings": [], "args": sys.argv[1:]}))  # supports --quick\n')
+
+    def kept(self):
+        return self.ws / "System" / "generated" / "status.check.json"
+
+    def test_it_keeps_the_result_where_the_page_and_the_core_look_for_it(self):
+        now = dt.datetime(2026, 12, 1, 9, 0)
+        with NO_PAGE:
+            done = duties.run(self.ws, ["check"], check=lambda ws: duties.check_refresh(ws, now))
+        self.assertEqual({"ran": True, "kept": True}, done["check"])
+        data = json.loads(self.kept().read_text())
+        self.assertEqual({"workspace": str(self.ws), "at": now.timestamp()}, {k: data[k] for k in ("workspace", "at")})
+        self.assertEqual(["--root", str(self.ws), "--json", "--quick"], data["result"]["args"])
+        kept = status.kept_check(self.kept(), self.ws, now + dt.timedelta(minutes=1))     # the page reads it back as it reads its own
+        self.assertEqual(0, kept["errors"])
+        self.assertTrue(kept["kept"])
+
+    def test_a_check_that_did_not_answer_is_never_kept(self):
+        write(self.ws / "System" / "tools" / "check.py", "print('not json')\n")
+        self.assertEqual({"ran": True, "kept": False}, duties.check_refresh(self.ws))
+        self.assertFalse(self.kept().exists())
+
+    def test_a_workspace_with_no_check_runs_nothing(self):
+        (self.ws / "System" / "tools" / "check.py").unlink()
+        self.assertEqual({"ran": False, "why": "no check"}, duties.check_refresh(self.ws))
+
+
+class TheReleaseCheck(TR.ReleaseCase):
+    def run_in_process(self):
+        """The spawn a test gives: release.py's own main, here, on the faked network, instead of a detached process."""
+        def spawn(cmd, cwd):
+            self.assertEqual(["latest", "--background"], cmd[-2:])
+            with mock.patch("sys.stdout", new_callable=lambda: __import__("io").StringIO()):
+                TR.release.main(cmd[2:])
+        return spawn
+
+    def test_switched_on_and_due_it_asks_once_and_keeps_the_answer(self):
+        self.setting()
+        net = self.net(answers={"https://api.github.com": TR.latest("v0.16.0")})
+        with NO_PAGE:
+            done = duties.run(self.root, ["release"], release=lambda ws: duties.release_check(ws, self.run_in_process()))
+        self.assertEqual({"release": {"started": True}}, done)
+        self.assertEqual(1, len(net.requests))
+        self.assertEqual("v0.16.0", self.read_cache()["latest"])
+
+    def test_switched_off_it_never_reaches_the_network(self):
+        net = self.net(answers={"https://api.github.com": TR.latest()})
+        spawn = mock.Mock()
+        self.assertEqual({"started": False}, duties.release_check(self.root, spawn))
+        spawn.assert_not_called()
+        self.assertEqual([], net.requests)
+
+    def test_asked_within_its_cadence_it_starts_nothing(self):
+        self.setting()
+        self.cache(asked=dt.datetime.now() - dt.timedelta(hours=2))
+        spawn = mock.Mock()
+        self.assertEqual({"started": False}, duties.release_check(self.root, spawn))
+        spawn.assert_not_called()
+
+    def test_the_real_spawn_is_one_detached_question(self):
+        self.setting()
+        with mock.patch.object(duties.subprocess, "Popen") as popen:
+            self.assertEqual({"started": True}, duties.release_check(self.root))
+        cmd, kw = popen.call_args[0][0], popen.call_args[1]
+        self.assertEqual([str(self.root / "System" / "tools" / "release.py"), "--root", str(self.root), "latest", "--background"], cmd[1:])
+        self.assertTrue(kw["start_new_session"])
+
+
+class OneAtATime(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = Path(self._tmp.name).resolve() / "Workspace"
+        write(self.ws / "System" / "generated" / "keep.txt", "x")
+
+    def test_two_runners_at_once_run_a_duty_once(self):
+        inside, release, calls = threading.Event(), threading.Event(), []
+
+        def slow(ws):
+            calls.append(1)
+            inside.set()
+            release.wait(10)
+            return {"ran": True}
+
+        first = {}
+        t = threading.Thread(target=lambda: first.update(duties.run(self.ws, ["check"], check=slow)))
+        t.start()
+        self.assertTrue(inside.wait(10))
+        second = duties.run(self.ws, ["check"], check=slow)         # the other runner, while the first is inside
+        release.set()
+        t.join(10)
+        self.assertEqual({"check": {"busy": True}}, second)
+        self.assertEqual({"check": {"ran": True}}, first)
+        self.assertEqual(1, len(calls))
+        self.assertEqual({"check": {"ran": True}}, duties.run(self.ws, ["check"], check=slow))   # the lock is let go
+
+    def test_a_lock_held_by_another_process_is_respected(self):
+        path = self.ws / "System" / "generated" / "status-duty-outbox.lock"
+        with open(path, "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            self.assertEqual({"outbox": {"busy": True}, "release": {"started": False}},
+                             duties.run(self.ws, ["outbox", "release"]))
+
+    def test_a_workspace_with_no_generated_folder_runs_nothing(self):
+        bare = Path(self._tmp.name) / "Bare"
+        bare.mkdir()
+        self.assertEqual({"check": {"busy": True}}, duties.run(bare, ["check"]))
+
+
+class TheHelperRunsThemWhenAsked(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws, self.home, self.jobs = lc.workspace(Path(self._tmp.name))
+        self.helpers = []
+        self.addCleanup(lambda: [h.stop() for h in self.helpers])
+
+    def start(self):
+        h = lc.Helper(self.ws, self.home, self.jobs)
+        self.helpers.append(h)
+        h.first_docs()
+        return h
+
+    def test_it_runs_nothing_until_asked(self):
+        h = self.start()
+        h.send({"type": "reread"})
+        h.doc("menu")
+        self.assertFalse((self.ws / "System" / "generated" / "status-duty-check.lock").exists())
+        self.assertEqual([], [m for m in h.messages if m["type"] == "duties"])
+
+    def test_it_answers_a_request_with_what_each_duty_did(self):
+        h = self.start()
+        h.send({"type": "duties"})
+        said = h.get(pred=lambda m: m["type"] == "duties")
+        self.assertEqual({"outbox", "check", "release"}, set(said["ran"]))
+        self.assertEqual("solo", said["ran"]["outbox"]["role"])
+        self.assertEqual({"started": False}, said["ran"]["release"])
+        self.assertTrue((self.ws / "System" / "generated" / "status.check.json").is_file())
+
+    def test_it_runs_only_the_duties_named_and_ignores_others(self):
+        h = self.start()
+        h.send({"type": "duties", "run": ["release", "teleport"]})
+        said = h.get(pred=lambda m: m["type"] == "duties")
+        self.assertEqual(["release"], list(said["ran"]))
+
+    def test_a_request_while_one_runs_is_answered_busy_and_runs_nothing_twice(self):
+        h = self.start()
+        h.send({"type": "duties", "run": ["check"]})
+        h.send({"type": "duties", "run": ["check"]})
+        answers = [h.get(pred=lambda m: m["type"] == "duties") for _ in range(2)]
+        ran = [a for a in answers if a["ran"].get("check", {}).get("ran")]
+        other = [a for a in answers if a not in ran]
+        self.assertGreaterEqual(len(ran), 1)
+        for a in other:
+            self.assertTrue(a.get("busy") or a["ran"]["check"].get("busy"), a)
+
+    def test_it_never_runs_the_page_build(self):
+        text = lc.LIVE.read_text(encoding="utf-8")
+        code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+        self.assertNotIn("status.main", code)
+        self.assertNotIn("import status", code)
+
+
+if __name__ == "__main__":
+    unittest.main()

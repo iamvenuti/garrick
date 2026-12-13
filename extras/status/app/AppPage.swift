@@ -121,6 +121,7 @@ extension StatusApp {
 		let asked = askedNext && !kept
 		askedNext = false
 		window.subtitle = "Rebuilding…"
+		liveDuties(check: !kept)       // the helper owns the page build's three duties while the app is open (a request only)
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
 		p.arguments = [builder.path, "--workspace", workspace.path] + flags + (kept ? ["--reuse-check"] : []) + (asked ? ["--asked"] : [])

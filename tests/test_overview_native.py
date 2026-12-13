@@ -38,7 +38,7 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
 
     def test_the_web_view_is_hidden_over_the_overview_and_back_without_the_helper(self):
         self.assertIn("let overviewNative = enabled && nativeWork.enabled && name == \"overview\"", TODO)
-        self.assertIn("app?.web.isHidden = (todoNative || overviewNative) && !settingsOver", TODO)
+        self.assertIn("app?.web.isHidden = (todoNative || overviewNative || nativeStatus.onTab) && !settingsOver", TODO)
         self.assertIn("nativeWork.pane.isHidden = !overviewNative || settingsOver", TODO)
 
     def test_the_page_is_told_to_hide_no_card_and_the_lists_have_no_switch(self):

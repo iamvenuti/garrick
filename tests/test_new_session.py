@@ -369,7 +369,7 @@ class TestAnOlderSettingsFile(unittest.TestCase):
     def test_the_old_keys_are_dropped_on_the_next_save_and_never_before(self):
         self.assertNotIn("claude-new", pa.LAUNCHERS)                       # the save writes every key it knows, and only those
         src = (STATUS / "page_action.py").read_text(encoding="utf-8")
-        self.assertIn('new = {"launchers": {k: k in on for k in LAUNCHERS}, "default": default}', src)
+        self.assertIn('new.update({"launchers": {k: k in on for k in LAUNCHERS}, "default": default})', src)         # beside what the request carries too (#838)
 
 
 class TestTheAppCode(unittest.TestCase):

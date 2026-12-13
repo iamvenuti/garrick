@@ -542,7 +542,7 @@ struct TodoRowView: View {
 				                                                  style: StrokeStyle(lineWidth: 1, dash: row.when == nil ? [3] : [])))
 				.todoMark("todo-date-" + row.key, chip)
 		}
-		.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+		.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
 		.opacity(done ? 0 : 1).disabled(done)
 	}
 }
@@ -684,7 +684,7 @@ struct TodoTabView: View {
 					.padding(.horizontal, 10).padding(.vertical, 5)
 					.background(RoundedRectangle(cornerRadius: 8).fill(TodoMeasure.surface)).overlay(RoundedRectangle(cornerRadius: 8).stroke(TodoMeasure.line))
 				}
-				.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+				.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
 				.accessibilityLabel("Zone").accessibilityValue(now).accessibilityIdentifier("todo-zone")
 			}
 		}

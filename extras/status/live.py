@@ -95,6 +95,7 @@ again at the next trigger.
 | `waiting` | The sessions that wait on the user, and the inbox's row (0.90.0): `api`, `rows`, `needs`, `left`, `lead`, `count` | `view_waiting.document(inputs.waiting, now, inbox)` |
 | `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`; each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
 | `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`. Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
+| `status` | What the Status tab shows (0.93.1): `api`, `readable`, `now`, `warning`, `jobs`, `calls`, `check`, `repos`, `wikis`, `left`; each part as `view_status.document` says. A part that cannot be read is empty or `null`, never made up; `readable` false says the document could not be built. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. The watch does not build it: the app sends `reread` for `status` when it shows the tab, when the jobs or the check change, and once a minute while the tab is shown, as it does for `settings` | `view_status.document(root, jobs, now, agents, holder, agent, model, explain, plain)`, the model being `view.build(only=("repos", "wikis"))` |
 
 What `trouble` in `menu` says is the core's verdict (`view_status.verdict`): a job is critical, the kept check found errors
 or failed, or the assistant refused a call today. The helper reads the jobs folder, this Mac's launchd agents folder and the
@@ -179,7 +180,7 @@ sys.dont_write_bytecode = True
 
 PROTOCOL = 1
 DOCUMENTS = ("menu", "todo", "jobs", "check", "work", "sessions", "launchers", "inbox", "waiting")
-NAMED_ONLY = ("context", "settings")      # 0.92.0, 0.93.0: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
+NAMED_ONLY = ("context", "settings", "status")      # 0.92.0, 0.93.0, 0.93.1: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
 ALL = DOCUMENTS + NAMED_ONLY
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
 LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
@@ -504,6 +505,24 @@ class Builder:
         except Exception:
             jobs = {}
         return self.readers.view.settings(self.ws, Path(__file__).resolve().parent, jobs)
+
+    def _status(self) -> dict:
+        """What the Status tab shows (0.93.1, T1): the jobs, the assistant's calls, the check, the repositories and the wikis, as the core's `view_status.document` reads
+        them. The jobs extra's agent module (the caps and the ledger's reader), the page's explanation of an error finding and its plain words for a title are
+        the page's own, loaded here and nowhere else; `status.py`'s `main` is never called. A fault is the document that says it cannot be read, never an empty one."""
+        reader = self.readers.status
+        if reader is None or not hasattr(reader, "document"):
+            return {"api": 1, "readable": False, "left": ["jobs", "calls", "check", "repositories", "wikis"]}
+        here = Path(__file__).resolve().parent
+        status = self.sibling("garrick_live_status", here / "status.py")
+        ws = self.ws
+
+        def explain(finding):
+            said = status.explained(finding)
+            return dict(said, fixed_by=status.nurture_fix(ws, finding)) if said else None
+        model = self.readers.view.build(ws, only=("repos", "wikis"))
+        return reader.document(ws, self.jobs, self.clock.now(), Path.home() / "Library" / "LaunchAgents", self.holder(), status.load_agent(ws), model, explain,
+                               status.plain_title)
 
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent

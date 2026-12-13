@@ -21,6 +21,15 @@ the effort ledger, writes nothing, starts no process and opens no socket. It nev
              "heartbeat": true}
 
 Which time it is, which jobs the plists name and where the files are, are arguments: nothing here reads this Mac by itself.
+
+The Status document (0.93.1, T1): `document(...)` is what the app draws the Status tab from, in the page's own words. It reads the same
+things the page's Status tab reads for itself, now in the core: the jobs (`job_rows`), the check's kept result and the findings the page can
+explain (`check_card`), the assistant's calls from the effort ledger (`calls_card`), the repositories and the wikis from the view model
+(`repo_rows`, `wiki_rows`). The jobs extra's `agent` module, the finding's explanation and the title's plain words are arguments, never
+imported here. Nothing is written.
+
+    document(root, folder, now, agents, ...) -> {"api": 1, "readable": true, "now": ISO, "warning": WARNING, "jobs": JOBS, "calls": CALLS | null,
+                                                "check": CHECK | null, "repos": [REPO, ...], "wikis": [WIKI, ...], "left": [...]}
 """
 from __future__ import annotations
 
@@ -343,3 +352,432 @@ def verdict(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: Op
     sched = launchd(Path(agents))
     rows = judged(Path(folder), now, sched, lambda lock, at: lock_held(lock, at, holder))
     return warning(rows, check_facts(Path(root), now), refused_today(Path(folder), now) if ledger else 0)
+
+
+# --------------------------------------------------------------------------- the Status document (0.93.1, T1)
+
+DAYS = 14                     # the days a job's strip and the cost chart show
+GARRICK_LABELS = ("garrick.", "gr-")
+GARRICK_PREFIX = "gr-"
+STALE_CHANGES = dt.timedelta(hours=24)       # uncommitted for longer than this is raised
+REPO_LIST_CAP = 30            # paths shown per kind; the count above stays exact
+CHANGE_KINDS = (("conflicted", "conflicted"), ("staged", "staged"), ("unstaged", "not staged"), ("untracked", "untracked"))
+# Status in words (#551): the only five the page says, by the state they stand for.
+PILL_WORDS = {"good": "Fine", "look": "Look soon", "late": "Late", "act": "Act now", "wait": "Waiting"}
+STATE_PILL = {"good": "good", "warning": "look", "critical": "act", "none": "wait"}
+LEFT = ("notices",)           # what the page's Status tab shows that this document does not carry: the release notice and a drifted file
+
+
+def garrick_job(label: Optional[str], name: Optional[str] = None) -> bool:
+    """Whether a job is one of those Garrick ships: its launchd label starts with one of GARRICK_LABELS; a job with no plist is Garrick's only when
+    its name has Garrick's prefix."""
+    if label:
+        return str(label).startswith(GARRICK_LABELS)
+    return bool(name) and str(name).startswith(GARRICK_PREFIX)
+
+
+def job_title(name: str, hb: dict, env: Optional[dict] = None) -> str:
+    """A job's plain name: the `title` job.py wrote into the heartbeat, else the plist's GARRICK_JOB_TITLE, else the name without `gr-`."""
+    import re
+    for given in ((hb or {}).get("title"), (env or {}).get("GARRICK_JOB_TITLE")):
+        if isinstance(given, str) and given.strip():
+            return given.strip()[:60]
+    base = name[3:] if name.startswith("gr-") and len(name) > 3 else name
+    base = re.sub(r"[-_]+", " ", base).strip()
+    return base[:1].upper() + base[1:] if base else name
+
+
+def job_say(state: str, status: str, code) -> Tuple[str, str]:
+    """What a job's status cell says beside its pill, and its tooltip (#565): a fine job says nothing; a failure says its reason once."""
+    if state == "good":
+        if status == "ok":
+            return "", ""
+        if status.startswith("ok, exit "):
+            return "", "Exit %d counts as fine for this job." % code
+        if status == "ok, called no assistant":
+            return "", "It called no assistant: there was nothing to do."
+    prefix = "exit %d: " % code if isinstance(code, int) else None
+    if state == "critical" and prefix and status.startswith(prefix):
+        reason = status[len(prefix):]
+        if reason in ("it exited with code %d" % code, "failed"):
+            return "exit %d" % code, ""
+        return reason, "Exit %d" % code
+    return status, ""
+
+
+def day_cells(runs: list, now: dt.datetime, quiet: Tuple[int, ...] = ()) -> List[Tuple[str, str]]:
+    """One cell per day, oldest first, coloured by how the day ended: red when its last run failed or most runs did, amber when it failed and
+    recovered. A run that exited with one of the job's quiet codes counts as fine."""
+    fine = set(OK_EXITS) | set(quiet)
+
+    def ok(r):
+        return r[1] in fine or (len(r) > 2 and bool(r[2]))
+    out = []
+    for i in range(DAYS - 1, -1, -1):
+        day = (now - dt.timedelta(days=i)).date()
+        rs = sorted((r for r in runs if r[0].date() == day), key=lambda r: r[0])
+        bad = [r for r in rs if not ok(r)]
+        if not rs:
+            out.append(("none", "%s \u00b7 no run" % day.strftime("%a %d %b")))
+            continue
+        ended_bad = not ok(rs[-1])
+        state = "critical" if ended_bad or len(bad) * 2 > len(rs) else "warning" if bad else "good"
+        tip = "%s \u00b7 %d run%s" % (day.strftime("%a %d %b"), len(rs), "" if len(rs) == 1 else "s")
+        if bad:
+            codes = sorted({r[1] for r in bad})
+            tip += " \u00b7 %d failed (exit %s)%s" % (len(bad), ", ".join(map(str, codes)), "" if ended_bad else " \u00b7 recovered")
+        else:
+            held = sorted({r[1] for r in rs if ok(r) and r[1] not in OK_EXITS})
+            tip += " \u00b7 all ok" + (" (exit %s is quiet)" % ", ".join(map(str, held)) if held else "")
+        out.append((state, tip))
+    return out
+
+
+def history(folder: Path, name: str, now: dt.datetime, earlier: Tuple[Tuple[str, float], ...] = ()) -> List[Tuple[dt.datetime, int, bool]]:
+    """(when, exit, quiet) for each run the job's logs record in the last DAYS days, and those of the names it ran under before."""
+    since = (now - dt.timedelta(days=DAYS)).isoformat()
+    return [(dt.datetime.strptime(w, "%Y-%m-%d %H:%M:%S"), c, q) for w, c, q in _jobs().runs(Path(folder), name, since, earlier)]
+
+
+def _failing_since(hb: dict, when: Optional[dt.datetime]):
+    try:
+        return dt.datetime.strptime(str(hb.get("failing_since"))[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S").date()
+    except ValueError:
+        return when.date() if when else None
+
+
+def _panel(row: dict, folder: Path, olds, runs: list) -> dict:
+    """What a job's name opens below its row: what it does, its schedule, its label, whether it calls the assistant, its last runs, the steps of
+    its last run and the end of its log."""
+    facts = [["Schedule", row["schedule"]]]
+    if row.get("label"):
+        facts.append(["Label", row["label"]])
+    if row.get("agent") is not None:
+        facts.append(["Assistant", "calls it" if row["agent"] else "not called"])
+    quiet = tuple(row["quiet_codes"])
+    last = []
+    for w, c, q in sorted(runs, key=lambda r: r[0], reverse=True)[:5]:
+        last.append([w.strftime("%a %d %b %H:%M"), "ok" if c == 0 else "skipped" if c == 75 else "exit %d, quiet" % c if q or c in quiet else "exit %d" % c])
+    steps = [[str(x.get("step")), "skipped: %s" % x["skipped"] if x.get("skipped") else "ok" if x.get("exit") == 0 else "exit %s" % x.get("exit")]
+             for x in row.get("steps") or [] if isinstance(x, dict)]
+    log = Path(folder) / _jobs().log_name(Path(folder), row["name"], olds)
+    return {"about": row.get("about") or "", "facts": facts, "steps": steps, "runs": last, "log": _jobs().log_tail(log), "days": DAYS}
+
+
+def job_rows(folder: Path, now: dt.datetime, sched: Dict[str, dict], running: Optional[Callable] = None) -> List[dict]:
+    """One JOB row for each job, as the page's Scheduled jobs card draws it: its name, schedule, last run, status word and one cell per day.
+
+        JOB  {"name": "brief", "title": "Brief", "garrick": true, "about": "", "schedule": "daily 06:00", "state": "good" | ..., "pill": "good" | "look" | "late" | "act" | "wait",
+              "word": "Fine", "status": "ok", "say": "", "tip": "", "last": "2 h ago" | "never", "when": ISO | null, "took": 3 | null, "running": false,
+              "ok": true, "strip": [{"state": "good", "tip": "Sat 12 Dec \u00b7 1 run \u00b7 all ok"}, ...], "run": {"verb": "run", "job": "brief"} | null,
+              "panel": {"about": "", "facts": [[k, v]], "steps": [[step, said]], "runs": [[when, said]], "log": [line], "days": 14}}"""
+    folder = Path(folder)
+    out = []
+    for r in judged(folder, now, sched, running):
+        name, hb, when, olds, state, status = r["name"], r["hb"], r["when"], r["olds"], r["state"], r["status"]
+        entry = sched.get(name)
+        facts = {"label": (entry or {}).get("label"), "about": (entry or {}).get("about", ""), "agent": (entry or {}).get("agent")}
+        if not r["heartbeat"]:
+            say, tip, code, seconds, title = status, "", None, None, job_title(name, {}, (entry or {}).get("env", {}))
+        else:
+            code, env = r["code"], (entry or {}).get("env", {})
+            say, tip = job_say(state, status, code)
+            seconds, title = hb.get("seconds"), job_title(name, hb, env)
+        runs = history(folder, name, now, olds)
+        base = {"name": name, "schedule": r["words"], "label": facts["label"], "agent": facts["agent"], "about": facts["about"], "steps": r["steps"],
+                "quiet_codes": list(r["quiet"])}
+        word_key = "late" if status.startswith("late") else STATE_PILL.get(state, state)
+        said = "running now" if r["running"] else say
+        shown_tip = "Last run: " + status if r["running"] else ("%s (%s)" % (say, tip) if tip and len(say) > 28 else say if len(say) > 28 else tip)
+        out.append({"name": name, "title": title, "garrick": garrick_job(facts["label"], name), "about": facts["about"], "schedule": r["words"],
+                    "state": state, "pill": word_key, "word": PILL_WORDS[word_key], "status": status, "say": said, "tip": shown_tip,
+                    "last": age(when, now) if when else "never", "when": when.isoformat(timespec="seconds") if when else None,
+                    "took": seconds if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) else None, "running": bool(r["running"]),
+                    "ok": state in ("good", "none"), "idle": bool(r["heartbeat"] and state == "warning" and status.startswith("idle")),
+                    "strip": [{"state": st, "tip": t} for st, t in day_cells(runs, now, tuple(r["quiet"]))],
+                    "run": {"verb": "run", "job": name} if name in sched and not r["running"] else None,
+                    "panel": _panel(base, folder, olds, runs)})
+    return sorted(out, key=lambda j: j["name"].casefold())
+
+
+def jobs_card(rows: List[dict]) -> dict:
+    """The jobs for the card: Garrick's and the user's, and the figure in its heading (`failed`, `late`: a job critical and not late is failed)."""
+    behind = sum(1 for j in rows if j["state"] == "critical" and j["status"].startswith("late"))
+    failed = sum(1 for j in rows if j["state"] == "critical") - behind
+    return {"present": bool(rows), "failed": failed, "late": behind, "garrick": [j for j in rows if j["garrick"]], "yours": [j for j in rows if not j["garrick"]]}
+
+
+def kept_said(check: Optional[dict], now: dt.datetime) -> str:
+    """How old a kept check result is, in the card's words: "" where the build ran the check."""
+    if not (check and check.get("kept")):
+        return ""
+    return "As the check found it %s" % age(dt.datetime.fromtimestamp(check["at"]), now)
+
+
+def _counted(n: int, one: str) -> str:
+    return "%d %s" % (n, _noun(n, one))
+
+
+def check_card(root: Path, now: dt.datetime, explain: Optional[Callable] = None, found: Optional[list] = None) -> Optional[dict]:
+    """The check's card: its counts, the kept result's age, and the errors the page can explain, each with its Fix where there is one.
+
+        CHECK  {"present": true, "state": "found" | "clear" | "pending" | "failed", "errors": 0, "warnings": 0, "meta": "2 errors \u00b7 1 warning", "kept": "" | "As the check found it 3 h ago",
+                "words": "" | "No check result yet. ..." | "The check did not run. ...", "findings": [FINDING, ...]}
+        FINDING {"path": "Zones/Work/Acme/Acme.md", "shown": "Acme.md", "what": "...", "fix": "...", "say": "wrap", "fixed_by": "..." | null, "zone": "Work" | null, "file": "Acme/Acme.md" | null,
+                 "request": {"verb": "fix", "zone": "Work", "file": "Acme/Acme.md"} | null}
+
+    `explain(finding) -> {"what", "fix", "say", "fixed_by"} | None` is the page's own explanation of an error finding (its table and Nurture's mechanical fix): where
+    it is not given, no finding is listed. `found`, where given, replaces the findings of the kept result."""
+    import re
+    facts = check_facts(Path(root), now)
+    if facts is None:
+        return None
+    errors, warnings = int(facts.get("errors") or 0), int(facts.get("warnings") or 0)
+    pending, failed = bool(facts.get("pending")), bool(facts.get("failed"))
+    meta = " \u00b7 ".join(_counted(n, w) for n, w in ((errors, "error"), (warnings, "warning")) if n)
+    if failed and not pending:
+        state, words, meta = "failed", "The check did not run. Run python3 System/tools/check.py to see why.", "did not run"
+    elif pending:
+        state, words, meta = "pending", "No check result yet. A build by hand, on schedule or by the app runs the check and keeps it.", "no result yet"
+    else:
+        state, words = ("found" if meta else "clear"), ""
+    said = kept_said(facts, now)
+    listed = []
+    if explain is not None and state in ("found", "clear"):
+        for f in (found if found is not None else facts.get("findings")) or []:
+            if not isinstance(f, dict) or f.get("severity") != "error":
+                continue
+            path = re.sub(r":\d+$", "", str(f.get("path") or ""))
+            got = explain(f)
+            if not path or not got:
+                continue
+            zone = re.match(r"Zones/([^/]+)/(.+)$", path)
+            fixed = got.get("fixed_by")
+            listed.append({"path": path, "shown": got.get("shown") or path, "what": got["what"], "fix": fixed if fixed and zone else got["fix"], "say": got.get("say") or "",
+                           "fixed_by": fixed, "zone": zone.group(1) if zone else None, "file": zone.group(2) if zone else None,
+                           "request": {"verb": "fix", "zone": zone.group(1), "file": zone.group(2)} if fixed and zone else None})
+    return {"present": True, "state": state, "errors": errors, "warnings": warnings, "meta": meta, "kept": said, "words": words, "findings": listed[:60]}
+
+
+def _read_caps(agent, sched: Dict[str, dict]):
+    defaults = dict(getattr(agent, "DEFAULT_CAPS", None) or {"calls_day": 48, "calls_hour": 12, "cost_day": 20.0})
+    keys = (("calls_day", "GARRICK_CAP_CALLS_DAY"), ("calls_hour", "GARRICK_CAP_CALLS_HOUR"), ("cost_day", "GARRICK_CAP_COST_DAY"))
+
+    def read(env):
+        out = {}
+        for key, var in keys:
+            try:
+                out[key] = float(env.get(var, defaults[key]))
+            except (TypeError, ValueError):
+                out[key] = float(defaults[key])
+        return out
+    return keys, read
+
+
+def caps_in_use(agent, sched: Dict[str, dict]) -> Tuple[Dict[str, float], str]:
+    """The caps the assistant's calls run under, and where they were read: the lowest of the plists of the jobs that call the assistant, else agent.py's."""
+    import os
+    keys, read = _read_caps(agent, sched)
+    calling = sorted(name for name, j in sched.items() if j.get("agent"))
+    if calling:
+        each = [read(sched[name]["env"]) for name in calling]
+        caps = {key: min([c[key] for c in each if c[key]] or [0.0]) for key, _ in keys}
+        if len(calling) == 1:
+            return caps, "Caps from the launchd plist of %s." % calling[0]
+        return caps, "Caps from the launchd plists of %s; where they differ, the lowest." % (", ".join(calling[:-1]) + " and " + calling[-1])
+    if any(var in os.environ for _, var in keys):
+        return agent.caps(), "Caps from the GARRICK_CAP_* settings the page was built with; a scheduled job may run under others."
+    return agent.caps(), "Caps are agent.py's defaults; a job that sets GARRICK_CAP_* runs under its own."
+
+
+def call_budget(agent, sched: Dict[str, dict]) -> float:
+    """What one Claude call may spend before it is stopped (GARRICK_MAX_CALL_USD, the lowest of the calling jobs' plists, or agent.py's default); 0 is no budget."""
+    import os
+    default = float(getattr(agent, "DEFAULT_MAX_CALL_USD", 5.0))
+    calling = [j for j in sched.values() if j.get("agent")]
+    envs = [j.get("env") or {} for j in calling] or [os.environ]
+    found = []
+    for env in envs:
+        try:
+            found.append(float(env.get("GARRICK_MAX_CALL_USD", default)))
+        except (TypeError, ValueError):
+            found.append(default)
+    return min([b for b in found if b > 0] or [0.0])
+
+
+def call_cost(d: dict) -> str:
+    """A job's Cost cell: its spend, never $0.00 for calls that recorded none; a spend that holds an estimate carries a tilde."""
+    if d["unknown"] and d["unknown"] == d["calls"]:
+        return "unknown"
+    text = "%s$%.2f" % ("~" if d["estimated"] else "", d["cost"])
+    return text + " + %d unknown" % d["unknown"] if d["unknown"] else text
+
+
+def _meter(value: float, cap: float, label: str, right: str, tip: str = "") -> dict:
+    pct = 0 if not cap else min(100.0, value / cap * 100)
+    return {"label": label, "right": right, "pct": round(pct, 1), "kind": "critical" if pct >= 90 else "warning" if pct >= 70 else "", "tip": tip}
+
+
+def _dash(n) -> str:
+    """A count, or an en dash for zero, so the one row that is not 0 stands out (#755)."""
+    return str(n) if n else "\u2013"
+
+
+def calls_card(agent, folder: Path, now: dt.datetime, sched: Dict[str, dict]) -> Optional[dict]:
+    """The Assistant calls card as 0.89.0 cut it down (#755): the meters, the cost chart, and one line for each job with its calls, cost and failed runs.
+    No refused tools, no turns, no capped column. None where there is no jobs extra or no ledger.
+
+        CALLS  {"meters": [METER], "per_call": "$5 max" | "no cap", "chart": CHART, "rows": [ROW], "empty": false}
+        METER  {"label": "Job calls, last 24 h", "right": "3 / 48", "pct": 6.3, "kind": "" | "warning" | "critical", "tip": "..."}
+        CHART  {"title": "Cost per day, last 14 days", "enough": true, "since": "since 3 Dec", "days": [{"date": ISO, "day": "Sat 12 Dec", "n": 2, "cost": 0.4, "tip": "...", "height": 12.5, "label": "$0.40" | ""}]}
+        ROW    {"job": "brief", "calls": "3" | "\u2013", "cost": "$0.20", "failed": "\u2013", "ok": true}"""
+    folder = Path(folder)
+    path = folder / "ledger.jsonl"
+    if agent is None or not path.is_file():
+        return None
+    entries = agent.read_ledger(path, now.timestamp(), DAYS * 24)
+    caps, caps_from = caps_in_use(agent, sched)
+    calls = [e for e in entries if not e.get("refused")]
+    ask = getattr(agent, "ASK", None) if hasattr(agent, "cap_reached") else None
+    jobs = [e for e in calls if ask is None or e.get("job") != ask]
+    day = [e for e in jobs if now.timestamp() - e["ts"] < 86400]
+    hour = [e for e in jobs if now.timestamp() - e["ts"] < 3600]
+    earlier, _ = _jobs().superseded(folder, sched)
+    was = {old: (new, cut) for new, olds in earlier.items() for old, cut in olds}
+
+    def whose(e: dict) -> str:
+        name = e.get("job", "?")
+        new, cut = was.get(name, (None, 0))
+        return new if new and e["ts"] < cut else name
+    by: Dict[str, dict] = {}
+    for e in entries:
+        j = by.setdefault(whose(e), {"calls": 0, "cost": 0.0, "failed": 0, "refused": 0, "denied": set(), "unknown": 0, "estimated": 0})
+        if e.get("refused"):
+            j["refused"] += 1
+            continue
+        j["calls"] += 1
+        j["cost"] += float(e.get("cost_usd") or 0)
+        j["unknown"] += 1 if e.get("cost_usd") is None else 0
+        j["estimated"] += 1 if e.get("estimated") and e.get("cost_usd") is not None else 0
+        j["failed"] += 1 if e.get("exit") and e.get("subtype") != "stopped" else 0
+        j["denied"] |= set(e.get("denied") or [])
+    per_day: Dict[dt.date, list] = {}
+    for e in calls:
+        d = dt.datetime.fromtimestamp(e["ts"]).date()
+        c = per_day.setdefault(d, [0, 0.0])
+        c[0] += 1
+        c[1] += float(e.get("cost_usd") or 0)
+    days = [(now.date() - dt.timedelta(days=i)) for i in range(DAYS - 1, -1, -1)]
+    series = [(d,) + tuple(per_day.get(d, (0, 0.0))) for d in days]
+
+    def against(text, cap, unit=""):
+        return "%s / %s%g" % (text, unit, cap) if cap else "%s, no cap" % text
+    cost_day = sum(float(e.get("cost_usd") or 0) for e in day)
+    jobs_word = "Job calls" if ask else "Calls"
+    meters = [_meter(len(day), caps["calls_day"], jobs_word + ", last 24 h", against("%d" % len(day), caps["calls_day"]), caps_from),
+              _meter(len(hour), caps["calls_hour"], jobs_word + ", last hour", against("%d" % len(hour), caps["calls_hour"]), caps_from),
+              _meter(cost_day, caps["cost_day"], ("Job cost" if ask else "Cost") + ", last 24 h", against("$%.2f" % cost_day, caps["cost_day"], "$"), caps_from)]
+    if ask and any(e.get("job") == ask for e in entries):
+        mine = [e for e in calls if e.get("job") == ask]
+        a_day = [e for e in mine if now.timestamp() - e["ts"] < 86400]
+        a_hour = [e for e in mine if now.timestamp() - e["ts"] < 3600]
+        a_cost = sum(float(e.get("cost_usd") or 0) for e in a_day)
+        k = agent.caps(ask)
+        import os
+        named = any(var in os.environ for var in agent.CAP_VARS[ask].values())
+        a_from = ("Ask's own caps, from the GARRICK_CAP_ASK_* settings the page was built with; the app may run under others." if named
+                  else "Ask's own caps, agent.py's defaults; GARRICK_CAP_ASK_* in the app's environment changes them.")
+        meters += [_meter(len(a_hour), k["calls_hour"], "Ask, last hour", against("%d" % len(a_hour), k["calls_hour"]), a_from),
+                   _meter(len(a_day), k["calls_day"], "Ask, last 24 h", against("%d" % len(a_day), k["calls_day"]), a_from),
+                   _meter(a_cost, k["cost_day"], "Ask cost, last 24 h", against("$%.2f" % a_cost, k["cost_day"], "$"), a_from)]
+    budget = call_budget(agent, sched)
+    enough = sum(1 for _, n, _ in series if n) >= 3
+    if enough:
+        top = max(c for _, _, c in series) or 1.0
+        last = max(i for i, (_, n, _) in enumerate(series) if n)
+        cols = [{"date": d.isoformat(), "day": d.strftime("%a %d %b"), "n": n, "cost": round(c, 4),
+                 "tip": "%s \u00b7 %d call%s \u00b7 $%.2f" % (d.strftime("%a %d %b"), n, "" if n == 1 else "s", c), "height": round(c / top * 100, 1),
+                 "label": "$%.2f" % c if i == last else "", "tick": d.strftime("%d")} for i, (d, n, c) in enumerate(series)]
+        began = None
+    else:
+        began = dt.datetime.fromtimestamp(entries[0]["ts"]) if entries else None
+        cols = []
+    since = ("since %s" % began.strftime("%d %b").lstrip("0")) if began else "from the first call"
+    rows = [{"job": job, "calls": _dash(d["calls"]), "cost": call_cost(d), "failed": _dash(d["failed"]),
+             "ok": not (d["denied"] or d["failed"] or d["refused"])} for job, d in sorted(by.items(), key=lambda kv: (-kv[1]["cost"], kv[0]))]
+    return {"meters": meters, "per_call": "$%g max" % budget if budget else "no cap",
+            "chart": {"title": "Cost per day, last %d days" % DAYS, "enough": enough, "since": since, "days": cols},
+            "rows": rows, "empty": not rows}
+
+
+def say_files(n: int) -> str:
+    return "1 changed file" if n == 1 else "%d changed files" % n
+
+
+def say_kinds(changes) -> str:
+    """"2 staged, 5 not staged, 5 untracked": what a repository's changed files are."""
+    counts = [(sum(1 for _, ks in changes if k in ks), label) for k, label in CHANGE_KINDS]
+    return ", ".join("%d %s" % (n, label) for n, label in counts if n)
+
+
+def repo_rows(model: Optional[dict], now: dt.datetime) -> List[dict]:
+    """The Repositories card's rows from the view model's `repos` part: each repository's name, whether it needs a look, what changed and when.
+
+        REPO  {"name": "Work", "ok": true, "pill": "good" | "look" | "wait", "word": "Fine", "said": "all committed" | "3 changed files" | "could not be read", "tip": "last commit 2 h ago; ...",
+               "dirty": 3, "groups": [{"label": "Staged", "n": 2, "paths": [...], "more": 0}], "folder": "Zones/Work"}"""
+    out = []
+    for r in (model or {}).get("repos", []):
+        day = lambda x: dt.datetime.fromisoformat(x) if x else None  # noqa: E731
+        since, last = day(r.get("since")), day(r.get("last"))
+        changes = [(p, tuple(k)) for p, k in r.get("changes", [])]
+        long_wait = bool(r["dirty"] and since and now - since > STALE_CHANGES)
+        warn = bool(r.get("unread") or long_wait)
+        pill = "look" if warn else "good" if not r["dirty"] else "wait"
+        tip = ("git status failed or took over 30 seconds, so its changes are not known" if r.get("unread") else
+               "; ".join(x for x in ("last commit " + (age(last, now) if last else "never"), say_kinds(changes),
+                                     "the oldest change made " + age(since, now) if r["dirty"] and since else "") if x))
+        groups = []
+        for kind, label in CHANGE_KINDS:
+            paths = [path for path, ks in changes if kind in ks]
+            if paths:
+                groups.append({"label": label[:1].upper() + label[1:], "n": len(paths), "paths": paths[:REPO_LIST_CAP], "more": max(0, len(paths) - REPO_LIST_CAP)})
+        out.append({"name": r["name"], "ok": not warn, "pill": pill, "word": PILL_WORDS[pill],
+                    "said": "could not be read" if r.get("unread") else say_files(r["dirty"]) if r["dirty"] else "all committed",
+                    "tip": tip, "dirty": r["dirty"], "groups": groups, "folder": r.get("folder") or ""})
+    return out
+
+
+def wiki_rows(model: Optional[dict], plain: Optional[Callable] = None) -> List[dict]:
+    """The Wikis card's rows from the view model's `wikis` part: each wiki's name and its newest entry in words.
+
+        WIKI  {"name": "Meetings", "newest": "12 Nov 2026 \u00b7 Weekly review" | "nothing logged yet" | "log not read", "when": ISO | null, "title": "Weekly review"}"""
+    out = []
+    for w in (model or {}).get("wikis", []):
+        if not w.get("when"):
+            out.append({"name": w["name"], "newest": "log not read" if w.get("unread") else "nothing logged yet", "when": None, "title": ""})
+            continue
+        title = (plain(w["title"]) if plain is not None and w.get("markdown") else w["title"])
+        title = title[:100] + ("\u2026" if len(title) > 100 else "")
+        try:
+            day = dt.date.fromisoformat(str(w["when"])[:10])
+        except ValueError:
+            day = None
+        said = ("%d %s %d" % (day.day, day.strftime("%b"), day.year)) if day else ""
+        out.append({"name": w["name"], "newest": "%s \u00b7 %s" % (said, title), "when": day.isoformat() if day else None, "title": title})
+    return out
+
+
+def document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: Optional[Callable] = None, agent=None, model: Optional[dict] = None,
+             explain: Optional[Callable] = None, plain: Optional[Callable] = None, ledger: Optional[bool] = None) -> dict:
+    """The Status document: what the app draws the Status tab from. `agents` is the launchd agents folder; `holder` the jobs extra's lock rule; `agent` the jobs
+    extra's agent module (the caps and the ledger's reader), None without the extra; `model` the view model's `repos` and `wikis` parts; `explain` the page's
+    explanation of an error finding; `plain` the page's plain words for a Markdown title. A part that cannot be read is empty, never made up."""
+    root, folder = Path(root), Path(folder)
+    sched = launchd(Path(agents))
+    rows = job_rows(folder, now, sched, lambda lock, at: lock_held(lock, at, holder))
+    check = check_card(root, now, explain)
+    refused = refused_today(folder, now) if (agent is not None if ledger is None else ledger) else 0
+    return {"api": API, "readable": True, "now": now.isoformat(timespec="seconds"),
+            "warning": warning(rows, check_facts(root, now), refused), "jobs": jobs_card(rows),
+            "calls": calls_card(agent, folder, now, sched) if agent is not None else None, "check": check,
+            "repos": repo_rows(model, now), "wikis": wiki_rows(model, plain), "left": list(LEFT)}

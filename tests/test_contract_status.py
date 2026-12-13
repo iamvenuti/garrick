@@ -24,6 +24,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -396,18 +398,71 @@ class TestTheDocument(Seeded):
 
 
 class TestTheHelperServesItOnlyWhenTheAppDrawsIt(unittest.TestCase):
-    """live.py names the document in NAMED_ONLY: an app that does not name it in `draws` never gets it. The line is this branch's patch (the release cut applies it, as it
-    settled `settings` in 0.93.0), so until it is applied here these hold the shape the patch must give and say so."""
+    """live.py names the document in NAMED_ONLY: an app that does not name it in `draws` never gets it. The line, and the method that builds it, are this branch's
+    patch (the release cut applies it, as it settled `settings` in 0.93.0): until it is applied in a tree these skip and say so."""
 
     def setUp(self):
         self.live = (EXTRA / "live.py").read_text(encoding="utf-8")
         if 'NAMED_ONLY = ("context", "settings", "status")' not in self.live:
             self.skipTest("live.py names `status` at the release cut: its patch is not applied in this tree")
+        import live_case as lc
+        self.lc = lc
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws, self.home, self.jobs = lc.workspace(Path(self._tmp.name))
+        self.helpers = []
+        self.addCleanup(lambda: [h.stop() for h in self.helpers])
 
-    def test_the_helper_builds_it_from_the_core_reader_and_only_for_an_app_that_names_it(self):
-        self.assertIn("def _status(self)", self.live)
-        self.assertIn("self.readers.status.document(", self.live)
-        self.assertIn('NAMED_ONLY = ("context", "settings", "status")', self.live)
+    def start(self):
+        h = self.lc.Helper(self.ws, self.home, self.jobs)
+        self.helpers.append(h)
+        return h
+
+    def docs_in(self, h, seconds=2.5):
+        got, end = [], time.monotonic() + seconds
+        while time.monotonic() < end:
+            try:
+                m = h.get(0.4, lambda m: m.get("type") == "doc")
+            except AssertionError:
+                continue
+            got.append((m["name"], m["generation"]))
+        return got
+
+    def test_it_is_built_only_for_an_app_that_names_it(self):
+        h = self.start()
+        self.assertNotIn("status", h.first_docs())
+        h.send({"type": "reread"})
+        h.send({"type": "wake"})
+        self.assertNotIn("status", [n for n, g in self.docs_in(h)])
+        h.send({"type": "inputs", "draws": ["menu", "todo", "settings"]})
+        self.assertNotIn("status", [n for n, g in self.docs_in(h)])
+        h.send({"type": "inputs", "draws": ["menu", "todo", "status"]})
+        got = h.doc("status")
+        self.assertEqual((1, 1, True), (got["generation"], got["body"]["api"], got["body"]["readable"]))
+        self.assertEqual({"api", "readable", "now", "warning", "jobs", "calls", "check", "repos", "wikis", "left"}, set(got["body"]))
+        h.send({"type": "inputs", "draws": ["menu", "todo", "status"]})
+        self.assertEqual([], self.docs_in(h), "the same list again built a document")
+        h.send({"type": "reread", "documents": ["status"]})
+        self.assertEqual([("status", 2)], self.docs_in(h))
+
+    def test_what_it_sends_is_the_cores_document_for_the_same_workspace(self):
+        h = self.start()
+        h.first_docs()
+        h.send({"type": "inputs", "draws": ["status"]})
+        body = h.doc("status")["body"]
+        self.assertEqual({"on": False, "why": []}, body["warning"])
+        self.assertEqual([], body["jobs"]["garrick"] + body["jobs"]["yours"])
+        self.assertEqual(["notices"], body["left"])
+
+    def test_the_watch_never_builds_it_for_a_note(self):
+        sys.path.insert(0, str(EXTRA))
+        import live
+        with tempfile.TemporaryDirectory() as d:
+            ws, jobs = Path(d).resolve() / "w", Path(d).resolve() / "jobs"
+            c = live.Classifier(ws, jobs)
+            for path in (ws / "Zones" / "Work" / "Todo.md", ws / "System" / "garrick-settings.json", ws / "System" / "generated" / "status.check.json"):
+                self.assertNotIn("status", c.kinds(str(path)))
+            self.assertIn("status", live.ALL)
 
 
 if __name__ == "__main__":

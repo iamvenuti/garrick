@@ -1127,11 +1127,16 @@ def todo_edit(tl, zone: Path, rel: str, key: str, verb: str, when):
     if verb == "todo-undo":
         text = tl.undo(str(zone), rel, key)
         return "Reopened: " + said_text(text), "%s: reopened, %s" % (zone.name, text)
+    try:                                                    # the thread the line is for, so the receipt names it (#832)
+        lines = tl._load(str(zone / rel))
+        thread = tl.parse(lines[tl._find(lines, key)].rstrip())["thread"] or ""
+    except Exception:
+        thread = ""
     text, moved, new = tl.set_date(str(zone), rel, key, when)
     rekeys(zone.name, rel, (key, new))
     keep_reply(new_key=new)
     what = "%s %d %s" % (when.strftime("%a"), when.day, when.strftime("%b")) if when else "no date"
-    return "%s: %s%s" % (said_text(text), what, ", moved to " + moved if moved else ""), "%s: %s, %s" % (zone.name, what, text)
+    return "%s%s: %s%s" % (said_text(text), ", for " + thread if thread else "", what, ", moved to " + moved if moved else ""), "%s: %s, %s" % (zone.name, what, text)
 
 
 def todo_add(ws: Path, req: dict) -> str:
@@ -1171,7 +1176,9 @@ def todo_add(ws: Path, req: dict) -> str:
             raise Refused("%s's Todo.md has no Inbox section" % zone.name)
         said = tl.parse(line)["text"]
         commit(zone, note, before, ("%s: added to %s, %s" % (zone.name, section, said))[:200], wall=wall_refusal(ws))
-    return "Added to %s: %s" % (section, said_text(said))
+    due = ", due %s" % when.strftime("%A %-d %B") if when else ""
+    for_thread = ", for %s" % parts[-1] if target != "-" else ""
+    return "Added to %s%s%s: %s" % (section, due, for_thread, said_text(said))
 
 
 _INTAKE = {}
@@ -1233,7 +1240,17 @@ def note_add(ws: Path, req: dict) -> str:
         if done["todo_file"] is not None:
             made.append((done["todo_file"], done["before"]))
         commit_all(zone, made, ("%s: note in %s" % (zone.name, place["said"]))[:200], wall=wall_refusal(ws))
-    return "Noted in %s." % place["said"]
+    return "Noted in %s.%s" % (place["said"], filed_actions(it, zone, place, done["todo"]))
+
+
+def filed_actions(it, zone: Path, place: dict, added: list) -> str:
+    """The actions this note filed, in their Todo words, so the next request can name the line (#832). Only the ones this note added."""
+    if not added:
+        return ""
+    label = it._label_for(zone, place["project"], place["thread"])
+    words = [said_text("[[%s]]: %s" % (label, a)) for a in added[:5]]
+    more = len(added) - len(words)
+    return " Filed in the Inbox: %s%s." % ("; ".join(words), " and %d more" % more if more > 0 else "")
 
 
 def park(ws: Path, req: dict, today: dt.date) -> str:

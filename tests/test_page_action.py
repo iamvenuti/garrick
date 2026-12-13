@@ -146,6 +146,10 @@ class TestTodo(ActionCase):
         self.act(verb="todo-date", zone="Work", file="Todo.md", key=self.key("Invoice"), date="-")
         self.assertIn("- [ ] Acme Corp: Invoice for September\n", (self.work / "Todo.md").read_text())
 
+    def test_the_date_receipt_names_the_date_and_the_thread(self):                              # #832
+        say = self.act(verb="todo-date", zone="Work", file="Todo.md", key=self.key("Send the revised"), date="2026-10-12")
+        self.assertEqual("Send the revised terms, for Pricing: Mon 12 Oct", say)
+
     def test_a_stale_line_is_refused(self):
         key = self.key("Send the revised")
         before = (self.work / "Todo.md").read_text()
@@ -362,7 +366,8 @@ class TestAdd(ActionCase):
         write(self.work / "Todo.md", (self.work / "Todo.md").read_text().replace("## Done", "## This week\n\n## Soon\n\n## Done"))
         git(self.work, "commit", "-qam", "sections")
         soon = (dt.date.today() + dt.timedelta(days=3)).isoformat()
-        self.assertEqual("Added to This week: Call Dana", self.add(text="Call Dana", target="Acme Review/Pricing", date=soon))
+        due = dt.date.fromisoformat(soon).strftime("%A %-d %B")
+        self.assertEqual("Added to This week, due %s, for Pricing: Call Dana" % due, self.add(text="Call Dana", target="Acme Review/Pricing", date=soon))   # #832
         self.assertIn("## This week\n\n- [ ] [[Pricing]]: Call Dana 📅 %s\n" % soon, (self.work / "Todo.md").read_text())
         self.add(text="Chase the quote #waiting", target="Acme Review", date=soon)      # no Waiting on section: the Inbox
         self.assertIn("- [ ] [[Acme Review]]: Chase the quote #waiting ⏳ %s\n" % soon, (self.work / "Todo.md").read_text())
@@ -379,7 +384,7 @@ class TestAdd(ActionCase):
         it carries and however it is spaced or capitalised; another thread,
         or another tag, is another action."""
         soon = (dt.date.today() + dt.timedelta(days=3)).isoformat()
-        self.assertEqual("Added to Inbox: Call Dana about the quote",
+        self.assertEqual("Added to Inbox, for Pricing: Call Dana about the quote",
                          self.add(text="Call Dana about the quote", target="Acme Review/Pricing"))
         for req in ({"text": "Call Dana about the quote", "target": "Acme Review/Pricing"},
                     {"text": "call Dana  about the quote.", "target": "Acme Review/Pricing"},

@@ -1,10 +1,13 @@
-"""App cases of the Todo tab's Threaded view (0.91.2): one list with heading rows and no box, the room a line takes, and the fold a project keeps.
+"""App cases of the Todo tab (0.91.2, 0.94.0): a flat list (a heading for each project, a smaller one for each thread, one line for each action, no card), the room
+a line takes, the untriaged lines shown once, the date only when there is one, and the fold a project keeps.
 
 tools/app_check.py attaches them: `attach(module)` hands this file its helpers and adds the cases to CASES. Each case feeds the app a `todo` document of its own
 (as the helper would send it, invented names only) and reads what the window's accessibility tree says: where each heading and each line is drawn.
 """
+import os
 import subprocess
 import time
+from pathlib import Path
 
 A = None          # tools/app_check.py, as the run loaded it
 ZONE = "Work"
@@ -60,6 +63,23 @@ def two_threads():
             line(6, "Check the stock", "Launch", late=True, when="2026-12-01", source="Launch")]
 
 
+def doc_groups(groups, zone=ZONE, done=()):
+    """A document whose lines are in several groups, the helper's way: `groups` is [(name, rows)]."""
+    rows = [r for _, g in groups for r in g]
+    return {"today": "2026-12-05", "zones": [{"zone": zone, "file": "Todo.md", "groups": [{"name": n, "rows": list(g)} for n, g in groups], "done": list(done),
+                                               "open": len(rows), "late": sum(1 for r in rows if r["late"]), "undated": sum(1 for r in rows if not r["when"])}]}
+
+
+def open_tab(d, document, view):
+    """The Todo tab, in the Flat or the Threaded view, on a document of the case's own."""
+    A.native_ready(d)
+    d.ask("todofold", do=view)
+    d.ask("todofeed", doc=document)
+    d.ask("todoact", do="zone", zone=ZONE)
+    d.ask("todoact", do="tab", tab="todo")
+    d.wait(lambda: d.ask("todo")["paneShown"] and d.ask("todo")["selected"] == "todo", 20, "the Todo tab")
+
+
 def open_threaded(d, rows, done=()):
     """The Todo tab, Threaded view, on a document of the case's own."""
     A.native_ready(d)
@@ -91,8 +111,9 @@ def clean(d):
 # ---- the Threaded view is one list ---------------------------------------------------------------------------------
 
 def case_the_threaded_todo_view_is_one_list_with_headings_and_no_box(d, fx, base):
-    """A project with two threads and no lines of its own: one project heading, two thread headings, each thread indented under the project and its lines under it,
-    flush with the add line (no box padding around them), and no line says its thread's name again."""
+    """A project with two threads and no lines of its own: one project heading, two thread headings, each thread one step in from its project and its lines one more,
+    one x for the lines of a level, no box around anything (the heading is one step in from the add line's edge, not a card's two), and each line says in grey after its
+    words only what its heading does not."""
     try:
         open_threaded(d, two_threads(), done=[line(9, "Sent the minutes", "Plan", done=True), line(10, "Paid the hall", "Launch", done=True)])
         tree = wait_drawn(d, "todo-line-", 6, "the six lines")
@@ -102,24 +123,23 @@ def case_the_threaded_todo_view_is_one_list_with_headings_and_no_box(d, fx, base
         assert sorted(threads) == ["todo-thread-Launch", "todo-thread-Plan"], "two thread headings wanted, drawn: %s" % threads
         head = tree["todo-project-" + PROJECT]
         add = tree["todo-add"]
-        # the page's card: its edge is the add line's, its heading one step (16 points) in, a thread's heading one more, a line's box inside its card
-        assert abs(head["left"] - (add["left"] + 16)) < 1.5, "the project heading is not one step in from the add line's edge (%s, %s)" % (head["left"], add["left"])
+        # no card: the project's heading sits inside the list's own edge by one line's padding (8 points), where a card would have put it 16 in
+        assert abs(head["left"] - (add["left"] + 8)) < 1.5, "the project heading is not at the list's edge plus a line's padding, as a heading with no card is (%s, %s)" % (head["left"], add["left"])
         for name in ("Plan", "Launch"):
             th = tree["todo-thread-" + name]
-            assert th["left"] >= head["left"] + 6, "thread %s does not start one indent step right of its project's heading (%s, %s)" % (name, th["left"], head["left"])
+            assert abs(th["left"] - (head["left"] + 20)) < 1.5, "thread %s is not one step (20 points) in from its project's heading (%s, %s)" % (name, th["left"], head["left"])
             assert th["top"] > head["top"], "thread %s is above its project" % name
+            assert th["height"] < head["height"] + 1, "thread %s is a bigger heading than its project's" % name
         lefts = {round(tree["todo-line-%016x" % key]["left"]) for key in (1, 2, 3, 4, 5, 6)}
         assert len(lefts) == 1, "the lines of one level are not at one x: %s" % lefts
-        assert min(lefts) > add["left"] + 8, "a line is not inside its card (%s, %s)" % (lefts, add["left"])
-        # the second line says only what the heading does not: no thread name, no leading "·", the section as a chip
-        metas = {k: v["text"] for k, v in tree.items() if k.startswith("todo-meta-")}
-        for key, label in metas.items():
-            assert "·" not in label, "a second line starts with a dot: %r" % label
-        words = " ".join(metas.values())
-        assert metas.get("todo-meta-%016x" % 3, "").split() == ["Waiting", "on"], "the waiting line's second line is not its chip alone: %s" % metas
-        assert "Plan" in metas.get("todo-meta-%016x" % 4, ""), "a line whose source is not its heading does not name it: %s" % metas
-        assert "todo-meta-%016x" % 1 not in metas and "todo-meta-%016x" % 5 not in metas, "a line that has nothing to say has a second line: %s" % metas
-        assert "Launch" not in words, "a line repeats its thread's name: %s" % metas
+        assert min(lefts) >= round(tree["todo-thread-Plan"]["left"]) + 8, "a line is not one step in from its thread's heading (%s, %s)" % (lefts, tree["todo-thread-Plan"]["left"])
+        # one line says in grey after its words only what its heading does not: the section as words, a source that is not the heading's; nothing when there is nothing to say
+        said = {key: tree["todo-line-%016x" % key]["text"] for key in (1, 2, 3, 4, 5, 6)}
+        assert said[1] == "Draft the notice" and said[2] == "Book the room", "a line whose source is its heading's says more than its words: %s" % said
+        assert said[3].endswith("·  waiting on") and "Plan" not in said[3], "the waiting line does not say so after its words, or says its thread again: %r" % said[3]
+        assert said[4] == "Send the invitations   ·  Plan", "a line whose source is not its heading does not name it: %r" % said[4]
+        assert said[5] == "Order the banners" and said[6] == "Check the stock", "a line repeats its thread's name: %s" % said
+        assert not any("Inbox" in v for v in said.values()), "a line says Inbox: %s" % said
         assert tree["todo-project-Done today"]["text"] == "Done today 2", "Done today does not count its lines: %s" % tree["todo-project-Done today"]
         # Show: Late keeps only the headings that have a line under them, and Done today counts what it lists
         d.ask("todofold", do="show", value="late")
@@ -129,6 +149,65 @@ def case_the_threaded_todo_view_is_one_list_with_headings_and_no_box(d, fx, base
         assert heads == ["todo-project-" + PROJECT, "todo-thread-Launch"], "a heading with nothing under it is drawn under Show: Late: %s" % heads
         assert tree["todo-project-" + PROJECT]["text"] == "%s 1 1 late" % PROJECT, tree["todo-project-" + PROJECT]
     finally:
+        clean(d)
+
+
+# ---- what nobody has triaged is shown once ------------------------------------------------------------------------------
+
+def swept():
+    """Three lines the sweep brought in (in the Inbox, in two projects) and two that were triaged: the Inbox group is first in the helper's document."""
+    inbox = [line(21, "Send Dana the revised price sheet", "Pricing", project="Acme Corp", section="Inbox", source="Dana on the pricing call"),
+             line(22, "Check the volume tiers with Birch & Co", "Pricing", project="Acme Corp", section="Inbox"),
+             line(23, "Book the venue", "", project="Launch Plan", section="Inbox", source="Standup")]
+    triaged = [line(24, "Review the draft contract", "Pricing", project="Acme Corp", source="Pricing"),
+               line(25, "Order the banners", "", project="Launch Plan", when="2026-12-09")]
+    return inbox, triaged
+
+
+def case_the_untriaged_lines_are_one_group_and_no_line_carries_a_chip_for_it(d, fx, base):
+    """The lines the sweep brought in are one group named *New from the sweep* with their count, in the Flat view and at the top of the Threaded one, and no line
+    of either view carries the word Inbox; in the Threaded view the group leaves the projects' own counts."""
+    inbox, triaged = swept()
+    document = doc_groups([("Inbox", inbox), ("Next", triaged)])
+    try:
+        open_tab(d, document, "threaded")
+        tree = wait_drawn(d, "todo-line-", 5, "the five lines")
+        assert tree["todo-project-Acme Corp"]["text"] == "Acme Corp 1", "a project counts a line the group already shows: %r" % tree["todo-project-Acme Corp"]["text"]
+        group = tree.get("todo-project-New from the sweep")
+        assert group and group["text"] == "New from the sweep 3", "the untriaged group does not say what it is and how many: %r" % group
+        others = [v for k, v in tree.items() if k.startswith("todo-project-") and k != "todo-project-New from the sweep"]
+        assert others and all(group["top"] < v["top"] for v in others), "the untriaged group is not the first heading: %s" % sorted((v["top"], v["text"]) for v in others + [group])
+        words = [v["text"] for k, v in tree.items() if k.startswith("todo-line-")]
+        assert not any("Inbox" in w or "inbox" in w for w in words), "a line says Inbox: %s" % words
+        sweep_line = tree["todo-line-%016x" % 21]["text"]
+        assert sweep_line == "Send Dana the revised price sheet   ·  Dana on the pricing call  ·  Pricing", "a line of the group does not say its source and its thread after its words: %r" % sweep_line
+        d.ask("todofold", do="flat")
+        d.wait(lambda: "todo-group-Inbox" in drawn(d) and "todo-project-New from the sweep" not in drawn(d), 15, "the Flat view")
+        tree = wait_drawn(d, "todo-line-", 5, "the five lines of the Flat view")
+        assert tree["todo-group-Inbox"]["text"] == "New from the sweep 3", "the Flat view's group is named %r" % tree["todo-group-Inbox"]["text"]
+        assert tree["todo-group-Inbox"]["top"] < tree["todo-group-Next"]["top"], "the untriaged group is not above the others"
+        words = [v["text"] for k, v in tree.items() if k.startswith("todo-line-")]
+        assert not any("Inbox" in w or "inbox" in w for w in words), "a line of the Flat view says Inbox: %s" % words
+        assert tree["todo-line-%016x" % 22]["text"] == "Check the volume tiers with Birch & Co   ·  Pricing", "a Flat line does not say its thread after its words: %r" % tree["todo-line-%016x" % 22]["text"]
+    finally:
+        clean(d)
+
+
+def case_a_lines_date_shows_only_when_it_is_set_and_to_the_pointer_the_choice_and_the_keyboard(d, fx, base):
+    """A line with a date shows it at its end; a line without one has its *＋ date* hidden until the line is chosen. The control is there all the time."""
+    rows = [line(31, "Pay the invoice", "Plan", source="Plan", when="2026-12-09"), line(32, "Phone the printer", "Plan", source="Plan"), line(33, "Missed one", "Plan", source="Plan", late=True, when="2026-12-01")]
+    try:
+        open_threaded(d, rows)
+        tree = wait_drawn(d, "todo-date-", 3, "the three dates")
+        assert tree["todo-date-%016x" % 31]["text"] == "Due Wed 9 Dec", "a set date is not shown: %r" % tree["todo-date-%016x" % 31]["text"]
+        assert tree["todo-date-%016x" % 33]["text"] == "Due Tue 1 Dec", "a late date is not shown: %r" % tree["todo-date-%016x" % 33]["text"]
+        assert tree["todo-date-%016x" % 32]["text"] == "", "a line with no date shows ＋ date all the time: %r" % tree["todo-date-%016x" % 32]["text"]
+        edges = {round(v["left"] + v["width"]) for k, v in tree.items() if k.startswith("todo-date-")}
+        assert len(edges) == 1, "a hidden date moves the others: %s" % sorted(edges)
+        d.ask("todoact", do="select", key="%016x" % 32)
+        d.wait(lambda: drawn(d).get("todo-date-%016x" % 32, {}).get("text") == "＋ date", 10, "＋ date on the chosen line")
+    finally:
+        d.ask("todoact", do="select", key="")
         clean(d)
 
 
@@ -257,7 +336,72 @@ def case_every_lines_date_is_at_the_end_of_its_line_wrapped_or_not(d, fx, base):
         clean(d)
 
 
+# ---- the list at the least width and at 1280, light and dark (0.94.0, #851) -----------------------------------------------
+
+WIDTH_LEAST = 840          # tools/app_check.py's WIDTH_LEAST: the window's least width
+SHOTS = "GARRICK_LOOK_SHOTS"     # a folder: the case saves the tab's pictures there ("Todo - <theme> - <width>.png"), and says so
+
+
+def shot_rows():
+    """Invented lines for a picture: two projects, a thread in each, a late line, a dated one, a waiting one, and what the sweep brought in."""
+    inbox = [line(41, "Send Dana the revised price sheet", "Pricing", project="Acme Corp", section="Inbox", source="Dana on the pricing call"),
+             line(42, "Check the volume tiers with Birch & Co", "Pricing", project="Acme Corp", section="Inbox"),
+             line(43, "Book the venue", "Launch", project="Harbour Fair", section="Inbox", source="Standup")]
+    rest = [line(44, "Review the draft contract", "Pricing", project="Acme Corp", source="Pricing", when="2026-12-11"),
+            line(45, "Agree the support terms", "Contract", project="Acme Corp", source="Birch call", late=True, when="2026-12-02"),
+            line(46, "Wait for the signed copy", "Contract", project="Acme Corp", section="Waiting on", source="Contract"),
+            line(47, "Order the banners", "Launch", project="Harbour Fair", source="Launch"),
+            line(48, "Confirm the stalls with the market office and ask them to send the floor plan before the end of the week so the layout can be signed off, and tell the printer which of the two banner sizes the stalls will take, because the order cannot go out until both are agreed in writing", "Launch", project="Harbour Fair", source="Launch", when="2026-12-18"),
+            line(49, "Pick up the keys", "", project="Harbour Fair")]
+    return doc_groups([("Inbox", inbox), ("Next", rest)], done=[line(50, "Paid the deposit", "Launch", project="Harbour Fair", done=True)])
+
+
+def case_the_flat_todo_list_holds_one_line_for_each_action_at_the_least_width_and_at_1280_light_and_dark(d, fx, base):
+    """At 840 points and at 1280, in light and dark: an action with a short text is one line (under 40 points), a long one wraps under its box, the dates end at one x, the
+    list has no left edge but one for each level, and a long grey line never pushes the date off. With GARRICK_LOOK_SHOTS set the tab is saved as a picture each time."""
+    out = Path(os.environ[SHOTS]) if os.environ.get(SHOTS) else None
+    try:
+        open_tab(d, shot_rows(), "threaded")
+        for width in (WIDTH_LEAST, 1280):
+            for dark in (False, True):
+                d.ask("size", width=width, height=900, dark=dark)
+                tree = wait_drawn(d, "todo-line-", 9, "the nine lines")
+                time.sleep(1)
+                tree = drawn(d)
+                short = {k: v for k, v in tree.items() if k.startswith("todo-line-") and k != "todo-line-%016x" % 48}
+                tall = {k: v["height"] for k, v in short.items() if v["height"] > 40}
+                assert not tall, "an action with a short text takes more than one line at %d points (%s): %s" % (width, "dark" if dark else "light", tall)
+                longer = tree["todo-line-%016x" % 48]["height"]
+                assert longer > min(v["height"] for v in short.values()), "the long action does not wrap at %d points" % width
+                edges = {round(v["left"] + v["width"]) for k, v in tree.items() if k.startswith("todo-date-")}
+                assert len(edges) == 1, "the dates do not end at one x at %d points: %s" % (width, sorted(edges))
+                rights = {round(v["left"] + v["width"]) for k, v in tree.items() if k.startswith("todo-line-")}
+                assert len(rights) == 1 and max(rights) <= tree["todo-column"]["left"] + tree["todo-column"]["width"] + 1, "a line runs past the column at %d points: %s" % (width, rights)
+                if out:
+                    out.mkdir(parents=True, exist_ok=True)
+                    path = out / ("Todo - %s - %d.png" % ("dark" if dark else "light", width))
+                    assert d.ask("todoshot", path=str(path)).get("ok"), "no picture of the tab"
+                    print("shot  %s" % path)
+        if out:
+            # the Flat view too, for the look check: the sweep's group first, then the sections as the document gives them
+            d.ask("todofold", do="flat")
+            for width in (WIDTH_LEAST, 1280):
+                for dark in (False, True):
+                    d.ask("size", width=width, height=900, dark=dark)
+                    wait_drawn(d, "todo-line-", 9, "the nine lines of the Flat view")
+                    time.sleep(1)
+                    path = out / ("Todo (flat view) - %s - %d.png" % ("dark" if dark else "light", width))
+                    assert d.ask("todoshot", path=str(path)).get("ok"), "no picture of the tab"
+                    print("shot  %s" % path)
+    finally:
+        d.ask("size", width=1280, height=800, dark=False)
+        clean(d)
+
+
 CASES = [("the threaded todo view is one list with headings and no box", case_the_threaded_todo_view_is_one_list_with_headings_and_no_box),
+         ("the untriaged lines are one group and no line carries a chip for it", case_the_untriaged_lines_are_one_group_and_no_line_carries_a_chip_for_it),
+         ("a line's date shows only when it is set, and to the pointer, the choice and the keyboard", case_a_lines_date_shows_only_when_it_is_set_and_to_the_pointer_the_choice_and_the_keyboard),
+         ("the flat todo list holds one line for each action at the least width and at 1280, light and dark", case_the_flat_todo_list_holds_one_line_for_each_action_at_the_least_width_and_at_1280_light_and_dark),
          ("a tall window shows at least twelve one-line actions in the threaded todo view", case_a_tall_window_shows_at_least_twelve_one_line_actions_in_the_threaded_todo_view),
          ("a project's fold in the threaded todo view survives a relaunch", case_a_projects_fold_in_the_threaded_todo_view_survives_a_relaunch),
          ("the todo tab has one zone control at twenty zones", case_the_todo_tab_has_one_zone_control_at_twenty_zones),

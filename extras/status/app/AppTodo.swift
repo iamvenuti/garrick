@@ -271,9 +271,14 @@ final class TodoModel: ObservableObject {
 		return out
 	}
 
-	// The Threaded view: a group for each project, its own lines first, then a group for each thread; a line with no place is under No thread.
-	func threads(_ z: TodoZone) -> (projects: [(name: String, own: [TodoRow], threads: [(name: String, rows: [TodoRow])])], loose: [TodoRow]) {
-		let rows = z.groups.flatMap { $0.rows }
+	// A line the sweep put in the Inbox and nobody has triaged: the list shows these once, as a group of their own, and not on every line.
+	func isNew(_ r: TodoRow) -> Bool { r.file == "Todo.md" && !r.done && r.section == "Inbox" }
+
+	// The Threaded view: the untriaged lines as one group first, then a group for each project, its own lines first, then a group for each thread;
+	// a line with no place is under No thread.
+	func threads(_ z: TodoZone) -> (fresh: [TodoRow], projects: [(name: String, own: [TodoRow], threads: [(name: String, rows: [TodoRow])])], loose: [TodoRow]) {
+		let all = z.groups.flatMap { $0.rows }
+		let rows = all.filter { !isNew($0) }
 		var by: [String: [String: [TodoRow]]] = [:]
 		var loose: [TodoRow] = []
 		for r in rows {
@@ -284,7 +289,7 @@ final class TodoModel: ObservableObject {
 			let t = by[p] ?? [:]
 			return (p, shown(t[""] ?? []), t.keys.filter { !$0.isEmpty }.sorted(by: byName).map { ($0, shown(t[$0] ?? [])) })
 		}
-		return (projects, shown(loose))
+		return (shown(all.filter { isNew($0) }), projects, shown(loose))
 	}
 
 	func lines() -> [String] {
@@ -378,76 +383,55 @@ struct MeasureX: ViewModifier {
 	}
 }
 
-// What the page's Todo tab measures (status.py TODO_CSS and the main column), in points: the same numbers the window draws from, with PageMeasure's sizes and colours.
+// What the Todo tab measures, in points. It follows the page's main column (status.py TODO_CSS: margins, row padding, tick, text sizes) for what is shared, and
+// draws the list flat, as #851's sketch has it: a heading for each project, a smaller one for each thread, one line for each action, and no card.
 enum TodoMeasure {
 	static let marginX: CGFloat = 30         // main{padding:22px 30px}
 	static let marginTop: CGFloat = 22
-	static let card: CGFloat = 14            // .tgroup radius
-	static let cardGap: CGFloat = 12         // .tgroup margin-bottom
-	static let headX: CGFloat = 16           // .tgroup>summary padding: 12px 16px
-	static let headY: CGFloat = 12
-	static let rowsX: CGFloat = 8            // .trows padding: 0 8px 6px
-	static let rowsBottom: CGFloat = 6
-	static let rowX: CGFloat = 8             // .trow padding: 9px 8px
-	static let rowY: CGFloat = 9
+	static let step: CGFloat = 20            // one level in: a project's heading and its lines start at the chevron's width and gap, a thread's heading one step more
+	static let headY: CGFloat = 6            // above and below a heading's words
+	static let groupGap: CGFloat = 14        // between two projects
+	static let rowX: CGFloat = 8             // .trow padding: 9px 8px, less the vertical: a line is one line
+	static let rowY: CGFloat = 5
 	static let rowGap: CGFloat = 10          // .trow gap
 	static let tickColumn: CGFloat = 22      // .trow grid: 22px
 	static let tick: CGFloat = 18            // .tick
-	static let inset: CGFloat = 8            // .tthread margin: 0 8px 8px
-	static let threadX: CGFloat = 16         // a thread heading: its card is 8 points in, its text 8 more than the project's, with its arrow (the page: 5)
 	static let threadSize: CGFloat = 14      // the thread heading: one step under the project's 17 and under its lines' 15
-	static let threadY: CGFloat = 9
-	static let name: CGFloat = 190           // the name column of a line that names its thread (the page's clamp(130px,22%,240px) at the window's usual width)
-	static var grid: Color { Color(NSColor.separatorColor).opacity(0.55) }       // --grid: the line between two lines, the edge of a thread's card
-	static var line: Color { PageMeasure.rule }                                  // --line: a card's edge
+	static var grid: Color { Color(NSColor.separatorColor).opacity(0.55) }       // --grid
+	static var line: Color { PageMeasure.rule }                                  // --line: the edge of a control
 	static var surface: Color { Color(NSColor.controlBackgroundColor) }          // --surface
 	static var wash: Color { Color.primary.opacity(0.07) }                       // --wash: the chosen filter, a hovered line
 }
 
-// A card as the page draws a group: its ground, its edge, its corners; a thread's card inside a project is lighter, with the grid's edge and no shadow.
-struct TodoCard: ViewModifier {
-	var inner = false
-	func body(content: Content) -> some View {
-		content.background(RoundedRectangle(cornerRadius: TodoMeasure.card).fill(TodoMeasure.surface))
-			.overlay(RoundedRectangle(cornerRadius: TodoMeasure.card).stroke(inner ? TodoMeasure.grid : TodoMeasure.line))
-	}
-}
-
+// One action, on one line: the box, the words, what the words come from in grey after them, and at the end the date, only when there is one. A line with no
+// date has its "＋ date" button too, shown while the pointer is over the line, the line is chosen or the button has the keyboard (a screen reader has it always).
 struct TodoRowView: View {
 	@ObservedObject var m: TodoModel
 	let row: TodoRow
-	let showName: Bool
-	var tag = false          // the Threaded view: the section a line sits in (Inbox or Waiting on) says itself, as the page's tag does
-	var heading: String?     // the Threaded view's line under a heading: its second line says only what that heading does not
+	var place = false        // the list names no thread above this line (the sweep's group, the Flat view): its thread or project is said after the words
+	var heading: String?     // the Threaded view's line under a heading: the grey words leave out what that heading already says
+	@State private var over = false
+	@FocusState private var dateFocus: Bool
 
 	var body: some View {
-		let p = row.place
 		let done = m.shownDone(row)
-		ViewThatFits(in: .horizontal) {
-			HStack(alignment: .top, spacing: TodoMeasure.rowGap) {
-				box(done).frame(width: TodoMeasure.tickColumn, alignment: .leading)
-				if showName { name(p).frame(width: TodoMeasure.name, alignment: .leading) }
-				words(done).frame(minWidth: 200, maxWidth: .infinity, alignment: .leading)
-				dateMenu(done)
-			}
-			// The window is too narrow for the name beside the words: the name goes above them. The date stays at the end of the line.
-			HStack(alignment: .top, spacing: TodoMeasure.rowGap) {
-				box(done).frame(width: TodoMeasure.tickColumn, alignment: .leading)
-				VStack(alignment: .leading, spacing: 4) {
-					if showName && !p.name.isEmpty { name(p) }
-					words(done)
-				}.frame(maxWidth: .infinity, alignment: .leading)
-				dateMenu(done)
-			}
+		HStack(alignment: .top, spacing: TodoMeasure.rowGap) {
+			box(done).frame(width: TodoMeasure.tickColumn, alignment: .leading)
+			words(done).frame(maxWidth: .infinity, alignment: .leading)
+			dateMenu(done)
 		}
 		.padding(.vertical, TodoMeasure.rowY).padding(.horizontal, TodoMeasure.rowX)
-		.background(RoundedRectangle(cornerRadius: 8).fill(m.selected == row.id ? Color.accentColor.opacity(0.14) : Color.clear))
+		.background(RoundedRectangle(cornerRadius: 8).fill(m.selected == row.id ? Color.accentColor.opacity(0.14) : (over ? TodoMeasure.wash : Color.clear)))
 		.contentShape(Rectangle())
+		.onHover { over = $0 }
 		.onTapGesture { m.selected = row.id }
 		.opacity(m.dating.contains(row.id) ? 0.6 : 1)
 		.accessibilityElement(children: .contain)
-		.todoMark(heading == nil ? "" : "todo-line-" + row.key, row.text)
+		.todoMark("todo-line-" + row.key, drawn)
 	}
+
+	// The words as the line draws them: the action, then its grey words.
+	var drawn: String { rest.isEmpty ? row.text : row.text + greySeparator + rest.joined(separator: "  ·  ") }
 
 	// The page's tick: a rounded box with its own edge, empty until done, then the page's green with a check.
 	func box(_ done: Bool) -> some View {
@@ -463,74 +447,52 @@ struct TodoRowView: View {
 		.accessibilityLabel((done ? "Reopen: " : "Mark done: ") + String(row.text.prefix(80)))
 	}
 
-	@ViewBuilder func name(_ p: (name: String, below: String, unsure: Bool)) -> some View {
-		VStack(alignment: .leading, spacing: 1) {
-			if !p.name.isEmpty {
-				if row.note != nil && !p.unsure {
-					Button(action: { m.openNote(row) }) { Text(p.name).font(PageMeasure.font(PageMeasure.body, .semibold)).foregroundColor(.accentColor).multilineTextAlignment(.leading) }
-						.buttonStyle(.plain)
-				} else {
-					Text(p.name).font(PageMeasure.font(PageMeasure.body, p.unsure ? .regular : .semibold)).foregroundColor(p.unsure ? PageMeasure.muted : .primary)
-				}
-			}
-			if !p.below.isEmpty { Text(p.below).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
-		}
+	// The grey words after the action: where it came from (not when the heading says it), its thread where no heading does, then what the page's second line said.
+	// `note` marks the one that names the line's thread: where the line has a note to open, that name opens it, as the name column's did.
+	var parts: [(text: String, note: Bool)] {
+		var out: [(text: String, note: Bool)] = []
+		let p = row.place
+		let opens = place && row.note != nil && !p.unsure
+		let sameName = p.name.lowercased() == row.source.lowercased()
+		if !row.source.isEmpty && row.source.lowercased() != (heading ?? "").lowercased() { out.append((row.source, opens && sameName)) }
+		if place && !p.name.isEmpty && !sameName { out.append((p.name, opens)) }
+		if row.file == "Todo.md" && !row.done && row.section == "Waiting on" && heading != nil { out.append(("waiting on", false)) }
+		if row.priority == "🔺" || row.priority == "⏫" { out.append(((row.priority == "🔺" ? "highest" : "high") + " priority", false)) }
+		if row.also > 0 { out.append(("also in \(row.also) more", false)) }
+		if row.file != "Todo.md" { out.append(("in the thread note", false)) }
+		return out
 	}
+	var rest: [String] { parts.map { $0.text } }
+	var greySeparator: String { "   ·  " }
 
+	// The words and the grey words are one run of text, so a long action wraps under its box and the grey words follow where it ends.
 	func words(_ done: Bool) -> some View {
-		VStack(alignment: .leading, spacing: 3) {
-			Text(row.text).font(PageMeasure.font(PageMeasure.body)).strikethrough(done).foregroundColor(done ? PageMeasure.muted : .primary).fixedSize(horizontal: false, vertical: true)
-			if let h = heading { threadedMeta(h) } else {
-				let meta = metaLine
-				if !meta.isEmpty { Text(meta).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
+		var text = AttributedString(row.text)
+		text.foregroundColor = done ? PageMeasure.muted : Color.primary
+		if done { text.strikethroughStyle = .single }
+		let grey = parts
+		if !grey.isEmpty {
+			var tail = AttributedString(greySeparator)
+			for (i, part) in grey.enumerated() {
+				if i > 0 { tail.append(AttributedString("  ·  ")) }
+				var piece = AttributedString(part.text)
+				if part.note { piece.link = URL(string: "garrick-note:open") }
+				tail.append(piece)
 			}
+			tail.foregroundColor = PageMeasure.muted
+			text.append(tail)
 		}
-		.background(GeometryReader { g in
-			Color.clear.modifier(MeasureX(x: g.frame(in: .named("todotab")).minX) { m.textX[row.id] = $0 })
-		})
+		return Text(text).font(PageMeasure.font(PageMeasure.body)).fixedSize(horizontal: false, vertical: true)
+			.environment(\.openURL, OpenURLAction { _ in m.openNote(row); return .handled })
+			.background(GeometryReader { g in
+				Color.clear.modifier(MeasureX(x: g.frame(in: .named("todotab")).minX) { m.textX[row.id] = $0 })
+			})
 	}
 
-	// The Threaded view's second line: the source when it is not the heading's name, then the section as a small chip, then priority and "also in N more".
-	// Nothing to say, no line. No leading "·".
-	var threadedRest: [String] {
-		var rest: [String] = []
-		if row.priority == "🔺" || row.priority == "⏫" { rest.append((row.priority == "🔺" ? "highest" : "high") + " priority") }
-		if row.also > 0 { rest.append("also in \(row.also) more") }
-		if row.file != "Todo.md" { rest.append("in the thread note") }
-		return rest
-	}
-
-	@ViewBuilder func threadedMeta(_ heading: String) -> some View {
-		let source = row.source.lowercased() == heading.lowercased() ? "" : row.source
-		let section = (row.file == "Todo.md" && !row.done && ["Inbox", "Waiting on"].contains(row.section)) ? row.section : ""
-		let rest = threadedRest
-		if !source.isEmpty || !section.isEmpty || !rest.isEmpty {
-			HStack(spacing: 8) {
-				if !source.isEmpty { Text(source) }
-				if !section.isEmpty {
-					Text(section).font(PageMeasure.font(PageMeasure.meta)).padding(.horizontal, 6)
-						.overlay(RoundedRectangle(cornerRadius: 6).stroke(TodoMeasure.line))
-				}
-				if !rest.isEmpty { Text(rest.joined(separator: "   ")) }
-			}
-			.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
-			.todoMark("todo-meta-" + row.key, ([source] + (section.isEmpty ? [] : [section]) + rest).filter { !$0.isEmpty }.joined(separator: " "))
-		}
-	}
-
-	var metaLine: String {
-		var meta: [String] = []
-		if !row.source.isEmpty { meta.append("· " + row.source) }
-		if tag && row.file == "Todo.md" && !row.done && ["Inbox", "Waiting on"].contains(row.section) { meta.append(row.section) }
-		if row.priority == "🔺" || row.priority == "⏫" { meta.append((row.priority == "🔺" ? "highest" : "high") + " priority") }
-		if row.also > 0 { meta.append("also in \(row.also) more") }
-		if row.file != "Todo.md" { meta.append("in the thread note") }
-		return meta.joined(separator: "   ")
-	}
-
-	// The page's date chip: its edge in the line's colour, dashed and muted when there is no date. At the end of every line, wrapped or not.
+	// The date at the end of every line, wrapped or not. A date that is set is always shown; the empty one is `＋ date`, there for the pointer, the choice and the keyboard.
 	func dateMenu(_ done: Bool) -> some View {
 		let chip = todoChip(row, today: m.today)
+		let shown = row.when != nil || over || dateFocus || m.selected == row.id
 		return Menu {
 			ForEach(todoDateChoices(today: m.today), id: \.1) { choice in
 				Button(choice.0 + "  " + choice.2) { m.setDate(row, choice.1) }
@@ -541,10 +503,11 @@ struct TodoRowView: View {
 				.padding(.horizontal, 9).padding(.vertical, 3)
 				.overlay(RoundedRectangle(cornerRadius: 7).stroke(row.late ? Color.red.opacity(0.5) : TodoMeasure.line,
 				                                                  style: StrokeStyle(lineWidth: 1, dash: row.when == nil ? [3] : [])))
-				.todoMark("todo-date-" + row.key, chip)
+				.todoMark("todo-date-" + row.key, shown && !done ? chip : "")
 		}
 		.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-		.opacity(done ? 0 : 1).disabled(done)
+		.focused($dateFocus)
+		.opacity(done || !shown ? 0 : 1).disabled(done)
 	}
 }
 
@@ -647,7 +610,7 @@ struct TodoTabView: View {
 						if m.threaded {
 							threadedList(z)
 						} else {
-							ForEach(z.groups) { g in group(g.name, m.shown(g.rows), empty: g.name == "Inbox" ? "Inbox clear." : "") }
+							ForEach(z.groups) { g in group(g.name, m.shown(g.rows), empty: g.name == "Inbox" ? "Nothing new from the sweep." : "") }
 							if !z.done.isEmpty { group("Done today", m.shown(z.done), empty: "") }
 						}
 					}
@@ -745,13 +708,13 @@ struct TodoTabView: View {
 		.labelsHidden().font(PageMeasure.font(PageMeasure.meta))
 	}
 
-	// The Threaded view, as the page draws it: a card for each project (its name, its count and its late count; the chevron folds it), the project's own lines first,
-	// then a lighter card for each thread inside it. One step in from the card's edge for each level: the project's heading, the thread's, the lines. A hairline
-	// between two lines, on every line but the first, in every card.
+	// The Threaded view, flat: the lines the sweep brought in that nobody has triaged, once, at the top; then a heading for each project (its name, its count and its
+	// late count; the chevron folds it), the project's own lines, and a smaller heading for each thread with its lines. One step in for each level, no card, no rule.
 	func threadedList(_ z: TodoZone) -> some View {
 		let t = m.threads(z)
 		let done = m.shown(z.done)
-		return VStack(alignment: .leading, spacing: TodoMeasure.cardGap) {
+		return VStack(alignment: .leading, spacing: TodoMeasure.groupGap) {
+			if !t.fresh.isEmpty { newGroup(z, t.fresh) }
 			// A heading with nothing under it (a *Show* filter took its lines) is not drawn.
 			ForEach(t.projects.filter { !($0.own.isEmpty && $0.threads.allSatisfy { $0.rows.isEmpty }) }, id: \.name) { p in
 				let all = p.own + p.threads.flatMap { $0.rows }
@@ -759,35 +722,42 @@ struct TodoTabView: View {
 				VStack(alignment: .leading, spacing: 0) {
 					heading(p.name, rows: all, kind: "project", open: open, fold: { m.fold(z.name, p.name) })
 					if open {
-						lines(p.own, heading: p.name).padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom)
+						lines(p.own, heading: p.name).padding(.leading, TodoMeasure.step)
 						ForEach(p.threads.filter { !$0.rows.isEmpty }, id: \.name) { th in
-							VStack(alignment: .leading, spacing: 0) {
-								let threadOpen = m.isOpen(z.name, p.name + "/" + th.name)
-								heading(th.name, rows: th.rows, kind: "thread", open: threadOpen, fold: { m.fold(z.name, p.name + "/" + th.name) })
-								if threadOpen { lines(th.rows, heading: th.name).padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom) }
-							}.modifier(TodoCard(inner: true)).padding(.horizontal, TodoMeasure.inset).padding(.bottom, TodoMeasure.inset)
+							let threadOpen = m.isOpen(z.name, p.name + "/" + th.name)
+							heading(th.name, rows: th.rows, kind: "thread", open: threadOpen, fold: { m.fold(z.name, p.name + "/" + th.name) }).padding(.leading, TodoMeasure.step)
+							if threadOpen { lines(th.rows, heading: th.name).padding(.leading, 2 * TodoMeasure.step) }
 						}
 					}
-				}.modifier(TodoCard())
+				}
 			}
 			if !t.loose.isEmpty {
 				let open = m.isOpen(z.name, "No thread")
 				VStack(alignment: .leading, spacing: 0) {
 					heading("No thread", rows: t.loose, kind: "project", open: open, fold: { m.fold(z.name, "No thread") })
-					if open { lines(t.loose, heading: "No thread").padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom) }
-				}.modifier(TodoCard())
+					if open { lines(t.loose, heading: "No thread").padding(.leading, TodoMeasure.step) }
+				}
 			}
 			if !done.isEmpty {
 				let open = m.isOpen(z.name, "Done today")
 				VStack(alignment: .leading, spacing: 0) {
 					heading("Done today", rows: done, kind: "project", open: open, fold: { m.fold(z.name, "Done today") })
-					if open { lines(done, heading: nil).padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom) }
-				}.modifier(TodoCard())
+					if open { lines(done, heading: nil).padding(.leading, TodoMeasure.step) }
+				}
 			}
 		}
 	}
 
-	// A card's heading, the page's summary: a project's in the page's h3 size, a thread's in its body size; the count in the muted ink, the late count in red.
+	// The group of what the sweep brought in and nobody has triaged. Its fold is the Inbox's (the key the Flat view keeps), and its lines say their thread, since no heading does.
+	func newGroup(_ z: TodoZone, _ rows: [TodoRow]) -> some View {
+		let open = m.isOpen(z.name, "Inbox")
+		return VStack(alignment: .leading, spacing: 0) {
+			heading(todoNewName, rows: rows, kind: "project", open: open, fold: { m.fold(z.name, "Inbox") })
+			if open { lines(rows, heading: nil, place: true).padding(.leading, TodoMeasure.step) }
+		}
+	}
+
+	// A heading, the page's summary without its card: a project's in the page's h3 size, a thread's in its body size; the count in the muted ink, the late count in red.
 	@ViewBuilder func heading(_ name: String, rows: [TodoRow], kind: String, open: Bool?, fold: (() -> Void)?) -> some View {
 		let late = rows.filter { $0.late }.count
 		let isProject = kind == "project"
@@ -800,7 +770,7 @@ struct TodoTabView: View {
 			Spacer(minLength: 0)
 		}
 		.todoMark("todo-" + kind + "-" + name, words)
-		.padding(.horizontal, isProject ? TodoMeasure.headX : TodoMeasure.threadX).padding(.vertical, isProject ? TodoMeasure.headY : TodoMeasure.threadY)
+		.padding(.vertical, TodoMeasure.headY).padding(.horizontal, TodoMeasure.rowX)
 		.contentShape(Rectangle())
 		if let fold {
 			Button(action: fold) { label }.buttonStyle(.plain)
@@ -811,45 +781,41 @@ struct TodoTabView: View {
 		}
 	}
 
-	// The lines of a card: a hairline above every line but the first.
-	@ViewBuilder func lines(_ rows: [TodoRow], heading: String?) -> some View {
-		ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-			if i > 0 { Divider().overlay(TodoMeasure.grid) }
-			TodoRowView(m: m, row: r, showName: heading == nil, tag: heading != nil, heading: heading)
-		}
+	// The lines under a heading, one after the other.
+	@ViewBuilder func lines(_ rows: [TodoRow], heading: String?, place: Bool = false) -> some View {
+		ForEach(rows) { r in TodoRowView(m: m, row: r, place: place, heading: heading) }
 	}
 
-	// The Flat view's group: a card with its name, its count and its late count, then its lines with a hairline between each. The Inbox has its arrow, which folds it, as the page's does.
-	func group(_ name: String, _ rows: [TodoRow], empty: String, tag: Bool = false, count: Int? = nil) -> some View {
+	// The Flat view's group: its name, its count and its late count, then its lines, with no card. The Inbox has its arrow, which folds it, as the page's does, and is
+	// named for what it holds: what the sweep brought in.
+	func group(_ name: String, _ rows: [TodoRow], empty: String, count: Int? = nil) -> some View {
 		let foldable = name == "Inbox"
+		let shownName = foldable ? todoNewName : name
 		let zone = m.current?.name ?? ""
 		let open = !foldable || m.isOpen(zone, name)
 		let head = HStack(spacing: 8) {
 			if foldable { Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(PageMeasure.muted).frame(width: 12) }
-			Text(name).font(PageMeasure.font(PageMeasure.h3, .semibold)); Text("\(count ?? rows.count)").foregroundColor(PageMeasure.muted).font(PageMeasure.font(PageMeasure.meta))
+			Text(shownName).font(PageMeasure.font(PageMeasure.h3, .semibold)); Text("\(count ?? rows.count)").foregroundColor(PageMeasure.muted).font(PageMeasure.font(PageMeasure.meta))
 			if rows.contains(where: { $0.late }) { Text("\(rows.filter { $0.late }.count) late").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.red) }
 			Spacer()
-		}.padding(.horizontal, TodoMeasure.headX).padding(.vertical, TodoMeasure.headY).contentShape(Rectangle())
+		}.padding(.vertical, TodoMeasure.headY).padding(.horizontal, TodoMeasure.rowX).contentShape(Rectangle())
+			.todoMark("todo-group-" + name, "\(shownName) \(count ?? rows.count)")
 		return VStack(alignment: .leading, spacing: 0) {
 			if foldable {
 				Button(action: { m.fold(zone, name) }) { head }.buttonStyle(.plain)
-					.accessibilityLabel("\(name), \(count ?? rows.count) actions").accessibilityValue(open ? "open" : "folded").accessibilityIdentifier("todo-group-" + name)
+					.accessibilityLabel("\(shownName), \(count ?? rows.count) actions").accessibilityValue(open ? "open" : "folded").accessibilityIdentifier("todo-group-" + name)
 			} else { head }
 			if open && rows.isEmpty, !empty.isEmpty {
-				Text(empty).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).padding(.horizontal, TodoMeasure.headX).padding(.bottom, 10)
+				Text(empty).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).padding(.leading, TodoMeasure.step + TodoMeasure.rowX).padding(.bottom, 6)
 			}
-			if open {
-				VStack(alignment: .leading, spacing: 0) {
-					ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-						if i > 0 { Divider().overlay(TodoMeasure.grid) }
-						TodoRowView(m: m, row: r, showName: !tag, tag: tag)
-					}
-				}.padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom)
-			}
+			if open { lines(rows, heading: nil, place: true).padding(.leading, TodoMeasure.step) }
 		}
-		.modifier(TodoCard()).padding(.bottom, TodoMeasure.cardGap)
+		.padding(.bottom, TodoMeasure.groupGap)
 	}
 }
+
+// What the sweep's untriaged lines are called where they are shown once, as a group.
+let todoNewName = "New from the sweep"
 
 // MARK: in the window
 

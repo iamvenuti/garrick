@@ -336,7 +336,7 @@ struct SettingsRootView: View {
 		HStack(spacing: 0) {
 			VStack(alignment: .leading, spacing: 2) {
 				ForEach(settingsSections, id: \.id) { s in
-					Button { m.section = s.id } label: {
+					Button { endTyping(); m.section = s.id } label: {
 						Text(s.name).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5).padding(.horizontal, 8)
 							.background(m.section == s.id ? Color.accentColor.opacity(0.18) : Color.clear).cornerRadius(6)
 					}

@@ -1306,6 +1306,25 @@ def case_settings_a_shortcut_field_that_has_the_keyboard_records_again_when_the_
     finally:
         clean(d)
 
+def case_settings_a_click_on_another_section_ends_a_field_being_typed_in(d, fx, base):
+    """L6: a number typed in a field and not yet ended is kept and sent when a row of the sidebar is pressed, and the section changes."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "notify")
+        ax_wait(d, "set-n-after")
+        sent(d)
+        got = d.ask("settingsact", do="type", ident="set-n-after", text="11")
+        assert got.get("editing"), "the field is not being typed in: %s" % got
+        assert sent(d, clear=False) == [], "the request left before the field ended"
+        press(d, "set-nav-look")
+        time.sleep(0.5)
+        sends = [r for r in sent(d) if r.get("verb") == "settings"]
+        assert sends and sends[-1]["notifications"]["after"] == 11, "the typed number was lost on the click: %s" % sends
+        assert state(d)["section"] == "look", state(d)["section"]
+    finally:
+        clean(d)
+
 
 CASES = [
     ("Settings opens with ⌘, in a window of its own and the page's dialog stays shut", case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut),
@@ -1328,4 +1347,5 @@ CASES = [
     ("Settings, a role change refused while remote access serves says its sentence beside the role", case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role),
     ("Settings, a refusal drops only the waiting changes of its own section and says so", case_settings_a_refusal_drops_only_the_waiting_changes_of_its_own_section_and_says_so),
     ("Settings, a shortcut field that has the keyboard records again when the window comes back", case_settings_a_shortcut_field_that_has_the_keyboard_records_again_when_the_window_comes_back),
+    ("Settings, a click on another section ends a field being typed in", case_settings_a_click_on_another_section_ends_a_field_being_typed_in),
 ]

@@ -136,8 +136,9 @@ class TestTheApp(unittest.TestCase):
 
     def test_a_request_the_owner_turns_away_leaves_the_button_pressable_and_the_working_line_is_the_pages(self):          # L5
         model = read(APP / "AppStatus.swift")
-        self.assertIn("if send?(request) ?? false { busy.insert(k) }", model)
-        self.assertLess(model.index("sent.append(request)"), model.index("if send?(request)"))
+        self.assertIn("if !(send?(request) ?? false) { busy.remove(k) }", model)
+        self.assertLess(model.index("sent.append(request)"), model.index("busy.insert(k)"))
+        self.assertLess(model.index("busy.insert(k)"), model.index("if !(send?(request)"), "the key goes in first: a reply given during the send takes it out")
         self.assertIn('"Starting \\(request["job"] as? String ?? "")', model)
         self.assertIn('"Fixing \\(file)', model)
         actions = read(APP / "AppActions.swift")

@@ -62,7 +62,8 @@ final class StatusModel: ObservableObject {
 		let k = key(for: request)
 		guard !busy.contains(k) else { return }
 		sent.append(request)
-		if send?(request) ?? false { busy.insert(k) }       // grey only for a request that is out: a refused one leaves the button as it was
+		busy.insert(k)                                       // first, so a reply given while the send runs takes it out again
+		if !(send?(request) ?? false) { busy.remove(k) }     // a refused one leaves the button as it was
 	}
 
 	// *Show both*: the page's request, {zone, project, thread, file}, as its button posts it to the host.

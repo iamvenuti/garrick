@@ -437,6 +437,7 @@ class TestTheHelpersOwnGlue(Seeded):
         sys.path.insert(0, str(EXTRA))
         import live
         self.keep({"errors": 1, "warnings": 0, "findings": [TestTheCheck.FINDING]})
+        write(self.ws / "System" / "generated" / "drift.json", json.dumps({"files": list(TestTheDriftedFiles.FILES[:1])}))
         builder = live.Builder(self.ws, self.jobs, live.Readers(self.ws), live.Inputs(), live.Clock(NOW.isoformat()))
         with mock.patch.object(builder.clock, "now", return_value=NOW):
             body = builder._status()
@@ -445,6 +446,7 @@ class TestTheHelpersOwnGlue(Seeded):
                                                  drifted=status.drifted(self.ws))
         self.assertEqual(want, body)
         self.assertTrue(body["readable"])
+        self.assertEqual(1, len(body["drift"]), "no drifted file: the helper did not hand the reader `drifted`")
         self.assertTrue(body["jobs"]["garrick"] and body["jobs"]["yours"], "no jobs")
         self.assertTrue(body["calls"] and body["calls"]["rows"], "no calls card: the helper did not hand the reader the jobs extra's agent module")
         self.assertEqual(["Personal", "Work"], sorted(r["name"] for r in body["repos"]), "no repositories: the helper did not hand the reader the model")

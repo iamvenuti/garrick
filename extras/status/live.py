@@ -55,7 +55,10 @@ Every message has a string `type`.
 5. `duties` (0.93.1): `{"type":"duties","run":["outbox","check","release"]}`. Run the named duties of `duties.py` once each, in a
    thread, and answer with a `duties` line. `run` absent means all three; a name that is not one is left out. The app sends it at
    its launch of the helper and at each page build it makes (the check only when that build runs the check). One request runs at
-   a time: one that comes while another runs is answered `busy`.
+   a time: one that comes while another runs is answered `{"type":"duties","busy":true,"kept":true,"ran":{}}` and is kept: its duties run once
+   after the running one, together with any other kept request, and answer with a `duties` line of their own (0.94.0). When the app
+   quits, the helper finishes the run it has begun, so that a replay is never cut part-way, starts none that was only kept, and writes
+   no answer.
 
 Any other `type` gets the error `unknown-message`. A line that is not a JSON object gets the error `bad-line`. Neither ends
 the helper.
@@ -70,8 +73,9 @@ the helper.
    `generation` rises by one for each document of that `name` the helper sends under that identity, from `1`. `built` is the
    helper's own local time. `body` is the document.
 3. `duties` (0.93.1), the answer to a request: `{"type":"duties","ran":{"outbox":{...},"check":{...},"release":{...}}}`, what each
-   duty returned (`duties.run`); `{"type":"duties","busy":true,"ran":{}}` when another request was running. A duty another runner
-   holds (the nightly job's page build, or a second app) answers `{"busy":true}` inside `ran`.
+   duty returned (`duties.run`); `{"type":"duties","busy":true,"kept":true,"ran":{}}` when another request was running. A duty another runner
+   holds (the nightly job's page build, or a second app) answers `{"busy":true}` inside `ran`. On a disk that refuses file locks no
+   duty runs and each answers `{"no-lock":true}`; the helper also sends the error `no-lock`, once for each run.
 4. `error`: `{"type":"error","code":"...","message":"...","fatal":false}`, with other fields where a code says so. The
    message is a plain sentence: no path, no trace.
 
@@ -151,10 +155,11 @@ The app starts the helper with an environment of its own that holds none of thes
 | `unknown-message` | no | A `type` the helper does not know |
 | `bad-input` | no | A field of `inputs` of the wrong shape; the field is named |
 | `build-failed` | no | A document could not be built; its name is in `document` |
+| `no-lock` | no | A run of the duties found a disk that refuses file locks (0.94.0): no duty ran |
 
 ## How the helper ends
 
-When its input closes, the helper stops and exits with 0, and writes nothing after. A fatal error is written, then the
+When its input closes, the helper finishes the run of the duties it has begun, if one is in flight (0.94.0), then stops and exits with 0, and writes nothing after. A fatal error is written, then the
 helper exits with the code in the table. If the helper is killed, the app sees its output close; a line with no line
 feed is dropped. The app starts a new helper: a new identity, and its first documents are applied.
 """
@@ -197,6 +202,7 @@ NURTURE_DIR = ("System", "generated", "nurture")
 MAX_WAITING = 200                   # the rows of the app's minute watch one `inputs` message may carry
 APP_REPORT = "garrick-app-menu.json"     # what the app leaves in the jobs folder each time it fills its menu: not a change the helper reports
 EXIT_NO_HELLO, EXIT_MISMATCH = 2, 3
+DUTY_QUIT_WAIT = 330.0                 # seconds: a run in flight is finished at a quit, and the longest is the check's own 300 s limit, with a margin
 DUTY_NAMES = ("outbox", "check", "release")      # duties.py's owners of what a page build does in passing (0.93.1)
 WATCHED = ("Zones", "Wikis", "System")
 STATES = ("idle", "working")
@@ -779,7 +785,7 @@ class Helper:
         self.forced: Set[str] = set()
         self.ws = self.jobs = self.builder = self.classifier = self.watcher = None
         self.exists: Tuple[bool, ...] = ()
-        self.duty_lock, self.duty_busy = threading.Lock(), False
+        self.duty_lock, self.duty_busy, self.duty_kept, self.duty_thread, self.closing = threading.Lock(), False, set(), None, False
         self.pass_starts = collections.deque(maxlen=64)      # when each build pass began (monotonic), for the tests of the rate
 
     # ---- input
@@ -934,32 +940,47 @@ class Helper:
     # ---- the page build's three duties, run when the app asks (0.93.1): duties.py owns them; the helper only starts them
     def duties(self, asked) -> None:
         """Run the duties the app named (all three when it names none), once each and one request at a time. A request that
-        comes while one runs is answered `busy` and runs nothing. The answer is the `duties` line, with what each did."""
+        comes while one runs is answered `busy` with `kept`, and its duties run after it, once, together with any other kept
+        request (L2). The answer to a run is the `duties` line, with what each did."""
         names = [n for n in (asked if isinstance(asked, list) else DUTY_NAMES) if n in DUTY_NAMES]
         with self.duty_lock:
             if self.duty_busy:
-                return self.out.send({"type": "duties", "busy": True, "ran": {}})
+                self.duty_kept |= set(names)
+                return self.out.send({"type": "duties", "busy": True, "kept": True, "ran": {}})
             self.duty_busy = True
 
         def work() -> None:
-            ran = {}
-            try:
-                spec = importlib.util.spec_from_file_location("garrick_live_duties", str(Path(__file__).resolve().with_name("duties.py")))
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                ran = mod.run(self.ws, names)
-            except Exception:
-                say("the duties did not run: %s" % traceback.format_exc())
-                ran = {n: {"failed": True} for n in names}
-            finally:
+            todo = names
+            while todo:
+                ran = {}
+                try:
+                    spec = importlib.util.spec_from_file_location("garrick_live_duties", str(Path(__file__).resolve().with_name("duties.py")))
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    ran = mod.run(self.ws, todo)
+                except Exception:
+                    say("the duties did not run: %s" % traceback.format_exc())
+                    ran = {n: {"failed": True} for n in todo}
                 with self.duty_lock:
-                    self.duty_busy = False
-            try:
-                self.out.send({"type": "duties", "ran": ran})
-            except (OSError, ValueError):
-                pass
+                    # The kept request runs after this one, unless the app has gone: a quit finishes the run it began and starts no other.
+                    kept, self.duty_kept = [n for n in DUTY_NAMES if n in self.duty_kept], set()
+                    if self.closing:
+                        kept = []
+                    if not kept:
+                        self.duty_busy = False
+                if self.closing:
+                    return
+                try:
+                    if any(d.get("no-lock") for d in ran.values() if isinstance(d, dict)):
+                        say("no duty ran: this disk does not allow file locks")
+                        self.error("no-lock", "No duty ran: this disk does not allow file locks.")
+                    self.out.send({"type": "duties", "ran": ran})
+                except (OSError, ValueError):
+                    pass
+                todo = kept
 
-        threading.Thread(target=work, daemon=True).start()
+        self.duty_thread = threading.Thread(target=work, daemon=True)
+        self.duty_thread.start()
 
     def build_pass(self) -> None:
         drawn = self.inputs.draws
@@ -1023,8 +1044,15 @@ class Helper:
                 self.build_pass()
 
     def finish(self) -> int:
+        """The app has gone (its input closed). A run of the duties in flight is finished, so that a replay is never cut part-way
+        (its request would be marked failed and done again); a request that was only kept starts nothing, and nothing is written."""
+        with self.duty_lock:
+            self.closing = True
         if self.watcher:
             self.watcher.stop()
+        thread = self.duty_thread
+        if thread is not None:
+            thread.join(DUTY_QUIT_WAIT)
         return 0
 
 

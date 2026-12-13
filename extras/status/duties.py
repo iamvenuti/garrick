@@ -20,7 +20,9 @@ nightly job's page build does, as before. With neither, nobody does: a workspace
 **One at a time.** Each duty takes an exclusive lock on its own file under `System/generated/` (`status-duty-<name>.lock`,
 `flock`, never waited for). A runner that finds it held does not run the duty and says `busy`. The lock is the runners'
 own: a page build does not take it, and keeps the guards it had (the outbox's journal and applied ids, the release
-cadence). The lock file holds nothing and is never committed.
+cadence). The lock file holds nothing and is never committed. On a disk that refuses `flock` altogether no duty runs, and each
+answers `{"no-lock": true}`, apart from `busy`; the command line says it in one line on standard error, and the helper in an
+`error` line (`no-lock`).
 
 Standard library only, Python 3.9 or later.
 """
@@ -29,6 +31,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
+import errno
 import fcntl
 import importlib.util
 import json
@@ -42,6 +45,7 @@ from typing import Callable, Dict, Iterator, List, Optional
 
 HERE = Path(__file__).resolve().parent
 DUTIES = ("outbox", "check", "release")
+NO_LOCK_LINE = "No duty ran: this disk does not allow file locks, so nothing here can run one at a time."
 GENERATED = ("System", "generated")
 CHECK_FILE = "status.check.json"          # status.py's check_file(System/generated/status.html), which the core reads back
 CHECK_TIMEOUT = 300
@@ -66,9 +70,14 @@ def workspace_lib(ws: Path):
     return mod if callable(getattr(mod, "parse_frontmatter", None)) else None
 
 
+MINE, BUSY, NO_LOCK = "mine", "busy", "no-lock"
+HELD = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES)      # what `flock(LOCK_NB)` answers when another runner has the lock
+
+
 @contextlib.contextmanager
-def one_at_a_time(ws: Path, name: str) -> Iterator[bool]:
-    """True while this runner holds the duty's lock; False, at once, when another runner has it or the lock cannot be kept.
+def one_at_a_time(ws: Path, name: str) -> Iterator[str]:
+    """MINE while this runner holds the duty's lock; BUSY, at once, when another runner has it or the lock file cannot be made;
+    NO_LOCK when the disk refuses `flock` altogether (a volume with no locks), which no waiting would cure and which is said apart from BUSY.
     System/generated/ is made when System/ is there (a page build makes it too); a folder with no System/ is no workspace."""
     folder = ws.joinpath(*GENERATED)
     try:
@@ -77,16 +86,16 @@ def one_at_a_time(ws: Path, name: str) -> Iterator[bool]:
         folder.mkdir(exist_ok=True)
         fd = os.open(str(folder / ("status-duty-%s.lock" % name)), os.O_RDWR | os.O_CREAT, 0o644)
     except OSError:
-        yield False
+        yield BUSY
         return
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            yield False
+        except OSError as e:
+            yield BUSY if e.errno in HELD else NO_LOCK
             return
         try:
-            yield True
+            yield MINE
         finally:
             fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
@@ -178,7 +187,8 @@ def release_check(ws: Path, spawn: Optional[Callable[[List[str], str], object]] 
 
 
 def run(ws: Path, names=DUTIES, **fakes) -> Dict[str, dict]:
-    """Each named duty, once, under its lock. A duty another runner holds is `busy`. `fakes` names a duty's function
+    """Each named duty, once, under its lock. A duty another runner holds is `busy`; on a disk that refuses locks no duty runs, and each
+    is `no-lock` (said apart, never as `busy`). `fakes` names a duty's function
     to use in its place (for tests)."""
     ws = Path(ws).resolve()                 # the page accepts a kept check by this spelling, as the helper's main already gives it (M4)
     owners = {"outbox": outbox_replay, "check": check_refresh, "release": release_check}
@@ -187,8 +197,8 @@ def run(ws: Path, names=DUTIES, **fakes) -> Dict[str, dict]:
     for name in names:
         if name not in owners:
             continue
-        with one_at_a_time(ws, name) as mine:
-            done[name] = owners[name](ws) if mine else {"busy": True}
+        with one_at_a_time(ws, name) as state:
+            done[name] = owners[name](ws) if state == MINE else {"busy": True} if state == BUSY else {"no-lock": True}
     return done
 
 
@@ -201,7 +211,10 @@ def main(argv=None) -> int:
         if d not in DUTIES:
             ap.error("a duty is one of %s" % ", ".join(DUTIES))
     ws = Path(args.workspace).resolve()
-    print(json.dumps(run(ws, args.duty or DUTIES), sort_keys=True))
+    done = run(ws, args.duty or DUTIES)
+    print(json.dumps(done, sort_keys=True))
+    if any(d.get("no-lock") for d in done.values()):
+        sys.stderr.write(NO_LOCK_LINE + "\n")
     return 0
 
 

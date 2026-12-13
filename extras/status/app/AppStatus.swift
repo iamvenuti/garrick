@@ -110,13 +110,33 @@ func stStateColor(_ state: String) -> Color {
 
 // MARK: the views
 
-let stPillColumn: CGFloat = 76      // the widest pill word, "Act now", with its padding
-let stRunColumn: CGFloat = 84       // *Run now* at the small control size
+// The page's job row (`.jobs .row`: grid-template-columns 18px minmax(160px,1fr) 180px 86px minmax(0,300px); gap 12px; padding 8px 2px) and its cards (.card, .head, .body).
+// Every column but the name has one width, so the strip, the age, the pill and *Run now* each start at one x on every row.
+enum StatusMeasure {
+	static let nameLeast: CGFloat = 160      // the name column's least width
+	static let strip: CGFloat = 180          // the strip's column
+	static let age: CGFloat = 86             // the age's column
+	static let pill: CGFloat = 76            // the widest pill word, "Act now", with its padding
+	static let run: CGFloat = 84             // *Run now* at the small control size
+	static let gap: CGFloat = 12             // .row gap
+	static let rowY: CGFloat = 8             // .row padding
+	static let cell = CGSize(width: 11, height: 18)   // .strip i
+	static let cellGap: CGFloat = 2
+	static let margin: CGFloat = 30          // main{padding:22px 30px}
+	static let marginTop: CGFloat = 22
+	static let cardGap: CGFloat = 16         // .grid gap
+	static let radius: CGFloat = 14          // .card
+	static let headX: CGFloat = 16           // .head padding 14px 16px
+	static let headY: CGFloat = 14
+	static let body: CGFloat = 16            // .body padding 0 16px 16px
+}
+let stPillColumn = StatusMeasure.pill
+let stRunColumn = StatusMeasure.run
 
 struct StPill: View {
 	let pill: String, word: String
 	var body: some View {
-		Text(word).font(.caption.weight(.semibold)).lineLimit(1).fixedSize()
+		Text(word).font(PageMeasure.font(PageMeasure.meta, .semibold)).lineLimit(1).fixedSize()
 			.padding(.horizontal, 8).padding(.vertical, 2)
 			.background(Capsule().fill(stPillColor(pill).opacity(pill == "wait" ? 0.12 : 0.16)))
 			.foregroundColor(pill == "wait" ? .secondary : stPillColor(pill))
@@ -132,20 +152,20 @@ struct StCard<Content: View>: View {
 		VStack(alignment: .leading, spacing: 0) {
 			Button(action: { m.fold(id) }) {
 				HStack(spacing: 8) {
-					Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption.weight(.bold)).foregroundColor(.secondary).frame(width: 12)
-					Text(title).font(.headline).lineLimit(1).fixedSize()
-					if !meta.isEmpty { Text(meta).font(.caption).foregroundColor(.secondary).lineLimit(1) }
+					Image(systemName: open ? "chevron.down" : "chevron.right").font(PageMeasure.font(PageMeasure.meta, .bold)).foregroundColor(PageMeasure.muted).frame(width: 14)
+					Text(title).font(PageMeasure.font(PageMeasure.h3, .bold)).lineLimit(1).fixedSize()
 					Spacer()
+					if !meta.isEmpty { Text(meta).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).lineLimit(1) }
 				}
-				.padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle())
+				.padding(.horizontal, StatusMeasure.headX).padding(.vertical, StatusMeasure.headY).contentShape(Rectangle())
 			}
 			.buttonStyle(.plain)
 			.accessibilityIdentifier("status-card-" + id)
 			.accessibilityValue(open ? "1" : "0")
-			if open { Divider(); VStack(alignment: .leading, spacing: 10) { content() }.padding(14) }
+			if open { VStack(alignment: .leading, spacing: 10) { content() }.font(PageMeasure.font(PageMeasure.body)).padding(.horizontal, StatusMeasure.body).padding(.bottom, StatusMeasure.body) }
 		}
-		.background(RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.controlBackgroundColor)))
-		.overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
+		.background(RoundedRectangle(cornerRadius: StatusMeasure.radius).fill(TodoMeasure.surface))
+		.overlay(RoundedRectangle(cornerRadius: StatusMeasure.radius).stroke(TodoMeasure.line))
 		.stMark("card-" + id)
 	}
 }
@@ -156,36 +176,39 @@ struct StJobRow: View {
 	var body: some View {
 		let name = stText(job, "name")
 		let open = m.open.contains(name)
-		VStack(alignment: .leading, spacing: 6) {
-			HStack(spacing: 10) {
-				Button(action: { m.toggle(name) }) {
-					HStack(spacing: 6) {
-						Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.bold)).foregroundColor(.secondary).frame(width: 10)
-						Text(name).fontWeight(.medium).lineLimit(1).fixedSize()
+		VStack(alignment: .leading, spacing: 4) {
+			// The page's grid, column by column: name (the rest), strip, age, pill, *Run now*. Each of the last four has one width, whatever the word or the button.
+			HStack(spacing: StatusMeasure.gap) {
+				VStack(alignment: .leading, spacing: 0) {
+					Button(action: { m.toggle(name) }) {
+						HStack(spacing: 6) {
+							Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .bold)).foregroundColor(PageMeasure.muted).frame(width: 12)
+							Text(name).font(PageMeasure.font(PageMeasure.body, .medium)).lineLimit(1)
+						}
+						.contentShape(Rectangle())
 					}
-					.contentShape(Rectangle())
+					.buttonStyle(.plain)
+					.accessibilityIdentifier("status-job-" + name)
+					.accessibilityValue(open ? "1" : "0")
+					.stMark("job-" + name, name)
+					Text(stText(job, "schedule")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).lineLimit(1).truncationMode(.tail)
+						.padding(.leading, 18).stMark("job-schedule-" + name, stText(job, "schedule"))
 				}
-				.buttonStyle(.plain)
-				.accessibilityIdentifier("status-job-" + name)
-				.accessibilityValue(open ? "1" : "0")
-				.stMark("job-" + name, name)
-				Text(stText(job, "schedule")).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
-					.stMark("job-schedule-" + name, stText(job, "schedule"))
-				Spacer(minLength: 8)
-				HStack(spacing: 2) {
+				.frame(minWidth: StatusMeasure.nameLeast, maxWidth: .infinity, alignment: .leading)
+				HStack(spacing: StatusMeasure.cellGap) {
 					ForEach(Array((job["strip"] as? [StJSON] ?? []).enumerated()), id: \.offset) { _, cell in
-						RoundedRectangle(cornerRadius: 2).fill(stStateColor(stText(cell, "state"))).frame(width: 7, height: 14)
+						RoundedRectangle(cornerRadius: 3).fill(stStateColor(stText(cell, "state"))).frame(width: StatusMeasure.cell.width, height: StatusMeasure.cell.height)
 							.help(stText(cell, "tip")).accessibilityLabel(stText(cell, "tip"))
 					}
 				}
 				.accessibilityElement(children: .contain).accessibilityIdentifier("status-strip-" + name)
-				Text(stText(job, "last")).font(.caption).monospacedDigit().foregroundColor(.secondary).lineLimit(1).frame(width: 64, alignment: .trailing)
+				.frame(width: StatusMeasure.strip, alignment: .leading).stMark("job-strip-" + name)
+				Text(stText(job, "last")).font(PageMeasure.font(PageMeasure.meta)).monospacedDigit().foregroundColor(PageMeasure.soft).lineLimit(1)
 					.help(job["took"] == nil || job["took"] is NSNull ? "" : "took \(Int(stNumber(job, "took")))s")
-				// The pill and *Run now* each keep a column of one width, so every row's strip and age line up, whatever the pill's word and whether the job has *Run now*.
+					.frame(width: StatusMeasure.age, alignment: .leading).stMark("job-age-" + name, stText(job, "last"))
 				StPill(pill: stText(job, "pill"), word: stText(job, "word"))
 					.help(stText(job, "tip")).accessibilityIdentifier("status-pill-" + name).accessibilityValue(stText(job, "word"))
-					.stMark("job-pill-" + name, stText(job, "word"))
-					.frame(width: stPillColumn, alignment: .center)
+					.frame(width: StatusMeasure.pill, alignment: .leading).stMark("job-pill-" + name, stText(job, "word"))
 				Group {
 					if let run = job["run"] as? StJSON {
 						Button("Run now") { m.press(run) }.controlSize(.small).disabled(m.busy.contains(m.key(for: run)))
@@ -194,15 +217,15 @@ struct StJobRow: View {
 						Color.clear.frame(height: 1)
 					}
 				}
-				.frame(width: stRunColumn, alignment: .trailing)
+				.frame(width: StatusMeasure.run, alignment: .trailing).stMark("job-run-" + name)
 			}
 			if !stText(job, "say").isEmpty {
-				Text(stText(job, "say")).font(.caption).foregroundColor(stFlag(job, "ok") ? .secondary : .red).padding(.leading, 16)
+				Text(stText(job, "say")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(stFlag(job, "ok") ? PageMeasure.soft : .red).padding(.leading, 18)
 					.accessibilityIdentifier("status-say-" + name)
 			}
 			if open { StJobPanel(job: job).padding(.leading, 16) }
 		}
-		.padding(.vertical, 2)
+		.padding(.vertical, StatusMeasure.rowY).padding(.horizontal, 2)
 	}
 }
 
@@ -211,22 +234,22 @@ struct StJobPanel: View {
 	var body: some View {
 		let panel = job["panel"] as? StJSON ?? [:]
 		VStack(alignment: .leading, spacing: 6) {
-			if !stText(panel, "about").isEmpty { Text(stText(panel, "about")).font(.callout) }
+			if !stText(panel, "about").isEmpty { Text(stText(panel, "about")).font(PageMeasure.font(PageMeasure.sub)) }
 			ForEach(Array((panel["facts"] as? [[String]] ?? []).enumerated()), id: \.offset) { _, f in
-				if f.count == 2 { HStack(alignment: .top, spacing: 8) { Text(f[0]).font(.caption).foregroundColor(.secondary).frame(width: 90, alignment: .leading); Text(f[1]).font(.caption) } }
+				if f.count == 2 { HStack(alignment: .top, spacing: 8) { Text(f[0]).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.secondary).frame(width: 90, alignment: .leading); Text(f[1]).font(PageMeasure.font(PageMeasure.meta)) } }
 			}
 			let steps = panel["steps"] as? [[String]] ?? []
 			if !steps.isEmpty {
-				Text("Steps, last run").font(.caption.weight(.semibold))
-				ForEach(Array(steps.enumerated()), id: \.offset) { _, s in Text(s.joined(separator: " \u{00B7} ")).font(.caption) }
+				Text("Steps, last run").font(PageMeasure.font(PageMeasure.meta, .semibold))
+				ForEach(Array(steps.enumerated()), id: \.offset) { _, s in Text(s.joined(separator: " \u{00B7} ")).font(PageMeasure.font(PageMeasure.meta)) }
 			}
-			Text("Last runs").font(.caption.weight(.semibold))
+			Text("Last runs").font(PageMeasure.font(PageMeasure.meta, .semibold))
 			let runs = panel["runs"] as? [[String]] ?? []
-			if runs.isEmpty { Text("None in \(Int(stNumber(panel, "days"))) days.").font(.caption).foregroundColor(.secondary) }
-			ForEach(Array(runs.enumerated()), id: \.offset) { _, r in Text(r.joined(separator: " \u{00B7} ")).font(.caption) }
-			Text("Log").font(.caption.weight(.semibold))
+			if runs.isEmpty { Text("None in \(Int(stNumber(panel, "days"))) days.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.secondary) }
+			ForEach(Array(runs.enumerated()), id: \.offset) { _, r in Text(r.joined(separator: " \u{00B7} ")).font(PageMeasure.font(PageMeasure.meta)) }
+			Text("Log").font(PageMeasure.font(PageMeasure.meta, .semibold))
 			let log = panel["log"] as? [String] ?? []
-			Text(log.isEmpty ? "No log yet." : log.joined(separator: "\n")).font(.system(.caption, design: .monospaced)).foregroundColor(.secondary)
+			Text(log.isEmpty ? "No log yet." : log.joined(separator: "\n")).font(.system(size: PageMeasure.meta, design: .monospaced)).foregroundColor(.secondary)
 				.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
 		}
 	}
@@ -243,7 +266,7 @@ struct StJobsCard: View {
 			ForEach([("Garrick's", "garrick"), ("Yours", "yours")], id: \.1) { head, key in
 				let rows = m.rows(key).filter { !m.attention || !stFlag($0, "ok") }
 				if !rows.isEmpty {
-					Text(head).font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
+					Text(head).font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.secondary)
 					ForEach(rows, id: \.stName) { StJobRow(m: m, job: $0) }
 				}
 			}
@@ -261,7 +284,7 @@ struct StMeter: View {
 		let kind = stText(meter, "kind")
 		let color: Color = kind == "critical" ? .red : kind == "warning" ? .orange : .accentColor
 		HStack(spacing: 10) {
-			Text(stText(meter, "label")).font(.callout).foregroundColor(.secondary).lineLimit(1).frame(width: 190, alignment: .leading)
+			Text(stText(meter, "label")).font(PageMeasure.font(PageMeasure.sub)).foregroundColor(.secondary).lineLimit(1).frame(width: 190, alignment: .leading)
 			GeometryReader { g in
 				ZStack(alignment: .leading) {
 					Capsule().fill(Color.secondary.opacity(0.18))
@@ -269,7 +292,7 @@ struct StMeter: View {
 				}
 			}
 			.frame(height: 6)
-			Text(stText(meter, "right")).font(.callout).monospacedDigit().lineLimit(1).frame(width: 110, alignment: .trailing)
+			Text(stText(meter, "right")).font(PageMeasure.font(PageMeasure.sub)).monospacedDigit().lineLimit(1).frame(width: 110, alignment: .trailing)
 		}
 		.help(stText(meter, "tip")).accessibilityElement(children: .combine)
 	}
@@ -280,7 +303,7 @@ struct StChart: View {
 	var body: some View {
 		let days = chart["days"] as? [StJSON] ?? []
 		VStack(alignment: .leading, spacing: 4) {
-			Text(stText(chart, "title")).font(.callout).foregroundColor(.secondary)
+			Text(stText(chart, "title")).font(PageMeasure.font(PageMeasure.sub)).foregroundColor(.secondary)
 			if stFlag(chart, "enough") && !days.isEmpty {
 				HStack(alignment: .bottom, spacing: 3) {
 					ForEach(Array(days.enumerated()), id: \.offset) { _, d in
@@ -294,7 +317,7 @@ struct StChart: View {
 				.frame(height: 64, alignment: .bottom)
 				HStack(spacing: 3) { ForEach(Array(days.enumerated()), id: \.offset) { _, d in Text(stText(d, "tick")).font(.system(size: 9)).foregroundColor(.secondary).frame(maxWidth: .infinity) } }
 			} else {
-				Text("Recording \(stText(chart, "since")). The cost per day shows once three days have calls.").font(.caption).foregroundColor(.secondary)
+				Text("Recording \(stText(chart, "since")). The cost per day shows once three days have calls.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.secondary)
 			}
 		}
 		.accessibilityIdentifier("status-chart")
@@ -308,8 +331,8 @@ struct StCallsCard: View {
 		StCard(m: m, id: "calls", title: "Assistant calls", meta: "") {
 			ForEach(Array((calls["meters"] as? [StJSON] ?? []).enumerated()), id: \.offset) { _, meter in StMeter(meter: meter) }
 			HStack(spacing: 10) {
-				Text("Per call").font(.callout).foregroundColor(.secondary).frame(width: 190, alignment: .leading)
-				Text(stText(calls, "per_call")).font(.callout).monospacedDigit()
+				Text("Per call").font(PageMeasure.font(PageMeasure.sub)).foregroundColor(.secondary).frame(width: 190, alignment: .leading)
+				Text(stText(calls, "per_call")).font(PageMeasure.font(PageMeasure.sub)).monospacedDigit()
 			}
 			.help("What one Claude call may spend before it is stopped: GARRICK_MAX_CALL_USD")
 			if let chart = calls["chart"] as? StJSON { StChart(chart: chart) }
@@ -324,7 +347,7 @@ struct StCallsCard: View {
 						Text("Cost").frame(width: 90, alignment: .trailing).stMark("calls-head-cost", "Cost")
 						Text("Failed").frame(width: 70, alignment: .trailing).stMark("calls-head-failed", "Failed")
 					}
-					.font(.caption.weight(.semibold)).foregroundColor(.secondary)
+					.font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.secondary)
 					Divider()
 					ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
 						HStack(spacing: 8) {
@@ -334,7 +357,7 @@ struct StCallsCard: View {
 							Text(stText(r, "failed")).monospacedDigit().foregroundColor(stFlag(r, "ok") ? .primary : .red).frame(width: 70, alignment: .trailing)
 								.stMark("calls-failed-" + stText(r, "job"), stText(r, "failed"))
 						}
-						.font(.callout).accessibilityIdentifier("status-calls-row-" + stText(r, "job"))
+						.font(PageMeasure.font(PageMeasure.sub)).accessibilityIdentifier("status-calls-row-" + stText(r, "job"))
 					}
 				}
 			}
@@ -350,14 +373,14 @@ struct StChecksCard: View {
 			if !stText(check, "words").isEmpty { Text(stText(check, "words")).foregroundColor(.secondary) }
 			else if stText(check, "state") == "clear" { Text("The check found nothing to fix.").foregroundColor(.secondary) }
 			if !stText(check, "kept").isEmpty {
-				Text(stText(check, "kept")).font(.caption).foregroundColor(.secondary).accessibilityIdentifier("status-kept")
+				Text(stText(check, "kept")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.secondary).accessibilityIdentifier("status-kept")
 			}
 			ForEach(Array((check["findings"] as? [StJSON] ?? []).enumerated()), id: \.offset) { i, f in
 				VStack(alignment: .leading, spacing: 4) {
-					Text(stText(f, "shown")).font(.system(.caption, design: .monospaced)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
-					Text(stText(f, "what")).font(.callout).fixedSize(horizontal: false, vertical: true)
+					Text(stText(f, "shown")).font(.system(size: PageMeasure.meta, design: .monospaced)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+					Text(stText(f, "what")).font(PageMeasure.font(PageMeasure.sub)).fixedSize(horizontal: false, vertical: true)
 					HStack(alignment: .top, spacing: 10) {
-						Text(stText(f, "fix")).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+						Text(stText(f, "fix")).font(PageMeasure.font(PageMeasure.sub)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
 						Spacer(minLength: 8)
 						if let request = f["request"] as? StJSON {
 							Button("Fix") { m.press(request) }.controlSize(.small).disabled(m.busy.contains(m.key(for: request)))
@@ -381,8 +404,8 @@ struct StReposCard: View {
 			// the page's button carries, to the one owner of the Finder windows (AppLinks.swift `revealBoth`), which finds the two copies itself from drift.json.
 			ForEach(Array(m.drift.enumerated()), id: \.offset) { i, f in
 				HStack(alignment: .top, spacing: 10) {
-					Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.caption)
-					Text(stText(f, "text")).font(.callout).fixedSize(horizontal: false, vertical: true).stMark("drift-\(i)", stText(f, "text"))
+					Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).font(PageMeasure.font(PageMeasure.meta))
+					Text(stText(f, "text")).font(PageMeasure.font(PageMeasure.sub)).fixedSize(horizontal: false, vertical: true).stMark("drift-\(i)", stText(f, "text"))
 					Spacer(minLength: 8)
 					if let reveal = f["reveal"] as? StJSON {
 						Button("Show both") { m.showBoth(reveal) }.controlSize(.small).accessibilityIdentifier("status-showboth-\(i)")
@@ -396,15 +419,15 @@ struct StReposCard: View {
 				VStack(alignment: .leading, spacing: 4) {
 					HStack(spacing: 10) {
 						Text(stText(r, "name")).fontWeight(.medium).lineLimit(1).fixedSize()
-						Text(stText(r, "said")).font(.caption).foregroundColor(.secondary).lineLimit(1)
+						Text(stText(r, "said")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.secondary).lineLimit(1)
 						Spacer()
 						StPill(pill: stText(r, "pill"), word: stText(r, "word"))
 					}
 					.help(stText(r, "tip")).accessibilityElement(children: .combine).accessibilityIdentifier("status-repo-" + stText(r, "name"))
 					ForEach(Array((r["groups"] as? [StJSON] ?? []).enumerated()), id: \.offset) { _, g in
-						Text("\(stText(g, "label")), \(Int(stNumber(g, "n")))").font(.caption.weight(.semibold)).foregroundColor(.secondary)
-						ForEach(g["paths"] as? [String] ?? [], id: \.self) { p in Text(p).font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle) }
-						if Int(stNumber(g, "more")) > 0 { Text("and \(Int(stNumber(g, "more"))) more").font(.caption).foregroundColor(.secondary) }
+						Text("\(stText(g, "label")), \(Int(stNumber(g, "n")))").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.secondary)
+						ForEach(g["paths"] as? [String] ?? [], id: \.self) { p in Text(p).font(.system(size: PageMeasure.meta, design: .monospaced)).lineLimit(1).truncationMode(.middle) }
+						if Int(stNumber(g, "more")) > 0 { Text("and \(Int(stNumber(g, "more"))) more").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.secondary) }
 					}
 				}
 			}
@@ -420,7 +443,7 @@ struct StWikisCard: View {
 			ForEach(Array(m.wikis.enumerated()), id: \.offset) { _, w in
 				VStack(alignment: .leading, spacing: 2) {
 					Text(stText(w, "name")).fontWeight(.medium)
-					Text(stText(w, "newest")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+					Text(stText(w, "newest")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
 				}
 				.accessibilityElement(children: .combine).accessibilityIdentifier("status-wiki-" + stText(w, "name"))
 			}
@@ -432,15 +455,19 @@ struct StatusTabView: View {
 	@ObservedObject var m: StatusModel
 	var body: some View {
 		ScrollView {
-			VStack(alignment: .leading, spacing: 14) {
-				Toggle("Only what needs attention", isOn: $m.attention).toggleStyle(.switch).accessibilityIdentifier("status-only")
+			VStack(alignment: .leading, spacing: StatusMeasure.cardGap) {
+				HStack(spacing: 8) {                // the page's switch: at the right, the switch first and its words after (.switch)
+					Spacer(minLength: 0)
+					Toggle("Only what needs attention", isOn: $m.attention).toggleStyle(.switch).labelsHidden().accessibilityIdentifier("status-only")
+					Text("Only what needs attention").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
+				}
 				StJobsCard(m: m)
 				if let calls = m.calls { StCallsCard(m: m, calls: calls) }
 				if !m.contextTab, let check = m.check { StChecksCard(m: m, check: check) }
 				StReposCard(m: m)
 				StWikisCard(m: m)
 			}
-			.padding(16)
+			.padding(.horizontal, StatusMeasure.margin).padding(.top, StatusMeasure.marginTop).padding(.bottom, 40)
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.coordinateSpace(name: "status")
 		}

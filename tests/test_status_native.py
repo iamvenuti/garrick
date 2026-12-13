@@ -64,7 +64,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(7, len(self.cases.CASES))
+        self.assertEqual(8, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
         names = " ".join(n for n, _ in self.cases.CASES)
         for word in ("failed job", "old check result", "Fix", "calls card", "page's own tab is hidden", "Show both", "Context tab"):
@@ -154,8 +154,12 @@ class TestTheApp(unittest.TestCase):
     def test_every_job_rows_strip_lines_up_whatever_its_pill_and_run_now(self):
         """The pill and *Run now* each keep a column of one width, and a job with no *Run now* keeps its empty column, so the strips and ages of all rows line up."""
         code = re.sub(r"//.*", "", read(APP / "AppStatus.swift"))
-        self.assertIn(".frame(width: stPillColumn, alignment: .center)", code)
-        self.assertIn(".frame(width: stRunColumn, alignment: .trailing)", code)
+        # the page's `.jobs .row` grid: 160 (least), 180, 86 and the status column, each of the last four one width
+        for pin in (".frame(width: StatusMeasure.strip, alignment: .leading)", ".frame(width: StatusMeasure.age, alignment: .leading)", ".frame(width: StatusMeasure.pill, alignment: .leading)",
+                    ".frame(width: StatusMeasure.run, alignment: .trailing)", ".frame(minWidth: StatusMeasure.nameLeast, maxWidth: .infinity, alignment: .leading)"):
+            self.assertIn(pin, code)
+        for pin in ("nameLeast: CGFloat = 160", "strip: CGFloat = 180", "age: CGFloat = 86", "margin: CGFloat = 30"):
+            self.assertIn(pin, read(APP / "AppStatus.swift"))
         self.assertRegex(code, r'Button\("Run now"\)[\s\S]{0,300}\} else \{\s*Color\.clear')
 
     def test_the_calls_table_is_the_cut_down_one(self):

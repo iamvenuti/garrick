@@ -403,6 +403,30 @@ def case_status_the_calls_card_is_the_cut_down_one(d, fx, base):
         clean(d)
 
 
+def case_status_job_rows_keep_one_column_each(d, fx, base):
+    """The page's `.jobs .row` grid: the strip, the age, the pill and *Run now* each start at one x on every job row, whatever the pill's word and whether the job has *Run now*;
+    the columns' widths are the page's (180, 86), the cards have equal margins left and right, and a card's heading is the page's size (17 pt)."""
+    need_screen()
+    try:
+        feed(d, doc(), context_tab=False)
+
+        def check(m, got):
+            left = m["card-jobs"]["left"]
+            right = got["width"] - (m["card-jobs"]["left"] + m["card-jobs"]["width"])
+            assert abs(left - right) <= 1.5 and round(left) == 30, "the margins are not equal at the page's 30: left %.1f, right %.1f" % (left, right)
+            assert round(m["card-jobs"]["width"] + 2 * left) == round(got["width"]), "the card does not fill the pane"
+            names = ("brief", "digest", "acme-export", "birch-sync")
+            for kind in ("strip", "age", "pill"):
+                xs = {n: round(m["job-%s-%s" % (kind, n)]["left"]) for n in names}
+                assert len(set(xs.values())) == 1, "the %s starts at more than one x: %s" % (kind, xs)
+            runs = {n: round(m["job-run-" + n]["left"]) for n in names}
+            assert len(set(runs.values())) == 1, "Run now starts at more than one x: %s" % runs
+            assert round(m["job-strip-brief"]["width"]) == 180 and round(m["job-age-brief"]["width"]) == 86, "the strip or the age is not the page's column: %s %s" % (m["job-strip-brief"], m["job-age-brief"])
+        at_each_size(d, check)
+    finally:
+        clean(d)
+
+
 CASES = [
     ("Status is drawn by the app and the page's own tab is hidden", case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden),
     ("Status, a failed job says so and Run now sends the page's request", case_status_a_failed_job_says_so_and_run_now_sends_the_pages_request),
@@ -411,4 +435,5 @@ CASES = [
     ("Status, Fix sends the page's request", case_status_fix_sends_the_pages_request),
     ("Status, Show both is drawn for a drifted file and asks for the page's reveal", case_status_show_both_is_drawn_for_a_drifted_file_and_asks_for_the_pages_reveal),
     ("Status, the calls card is the cut-down one", case_status_the_calls_card_is_the_cut_down_one),
+    ("Status, the job rows keep one column each and the cards equal margins", case_status_job_rows_keep_one_column_each),
 ]

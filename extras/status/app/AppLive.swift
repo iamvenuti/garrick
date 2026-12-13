@@ -237,7 +237,7 @@ extension StatusApp {
 
 	// The page build's three duties (0.93.1), which the helper owns while the app is open: the outbox replay, the check's kept result
 	// and the release check. A request only: the helper runs them through duties.py, and nothing of the app writes. Sent where a page
-	// build runs them (at the helper's start and at each build); a build that keeps the check's result (`kept`) does not ask for the check.
+	// build runs them (at the helper's start and at each build); only the start asks for the check, because each build runs it or keeps its result.
 	// In the cases (--drive) it is sent only when a case asks (`asked`): a duty writes the kept check result, which other cases seed.
 	func liveDuties(check: Bool, asked: Bool = false) {
 		guard helper.running, !checking || (driving && asked) else { return }

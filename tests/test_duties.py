@@ -206,6 +206,37 @@ class OneAtATime(unittest.TestCase):
         self.assertEqual({"check": {"busy": True}}, duties.run(bare, ["check"]))
 
 
+class TheAppAsksForThem(unittest.TestCase):
+    """M9, L1: the app's two requests for the duties are held in its source (the cases cannot run with the screen locked, and a deleted line changed nothing a test saw)."""
+
+    APP = Path(__file__).resolve().parent.parent / "extras" / "status" / "app"
+
+    def code(self, name):
+        import re
+        return re.sub(r"//[^\n]*", "", (self.APP / name).read_text(encoding="utf-8"))
+
+    def test_the_helpers_start_asks_for_all_three_after_its_hello_and_its_inputs(self):
+        live = self.code("AppLive.swift")
+        start = live.split('"type": "hello"', 1)[1].split("\n\t}\n", 1)[0]
+        self.assertIn("liveDuties(check: true)", start)
+        self.assertLess(start.index("liveSendInputs()"), start.index("liveDuties(check: true)"))
+
+    def test_each_page_build_asks_for_the_outbox_and_the_release_and_never_for_a_second_check(self):
+        page = self.code("AppPage.swift")
+        build = page.split("func rebuild(", 1)[1].split("let p = Process()", 1)[0]
+        self.assertIn("liveDuties(check: false)", build)
+        self.assertNotIn("check: true", build)
+        self.assertNotIn("check: !kept", build)
+        self.assertEqual(1, page.count("liveDuties("), "the page build has one request")
+
+    def test_the_request_is_a_request_only_and_names_the_duties_it_asks_for(self):
+        live = self.code("AppLive.swift")
+        send = live.split("func liveDuties(", 1)[1].split("\n\t}\n", 1)[0]
+        self.assertIn('["outbox", "check", "release"] : ["outbox", "release"]', send)
+        self.assertIn('"type": "duties"', send)
+        self.assertEqual(2, sum(self.code(n).count("liveDuties(") for n in ("AppLive.swift", "AppPage.swift")) - 1, "the definition and two calls")
+
+
 class TheHelperRunsThemWhenAsked(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

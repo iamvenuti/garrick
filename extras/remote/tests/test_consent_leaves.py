@@ -46,7 +46,8 @@ class Leaves(RemoteCase):
         return self.store.put_pending({"name": name})
 
     def post(self, request):
-        return asyncio.run(self.answer(request)).status_code
+        self.reply = asyncio.run(self.answer(request))
+        return self.reply.status_code
 
     def waiting(self):
         return [r["name"] for r in self.store.waiting_requests()]
@@ -73,6 +74,11 @@ class Leaves(RemoteCase):
         self.assertEqual(["locked"], self.logged)
         self.assertEqual([], self.waiting())
         self.assertIsNone(self.store.get_pending(pid))
+        said = bytes(self.reply.body).decode("utf-8")
+        self.assertIn("This sign-in is closed", said)                                # L1: the page says what happened to the request, not that it can be tried again
+        self.assertIn("Start again from your assistant", said)
+        self.assertNotIn("Try again later", said)
+        self.assertNotIn("takes a code again", said)
 
     def test_a_refusal_closes_only_the_request_it_names_and_the_code_made_for_it(self):
         mine, other = self.start("Acme phone"), self.start("Birch tablet")

@@ -133,7 +133,7 @@ def routes(provider, store, clock: Callable[[], float], origin: str, log: Callab
         if wait:
             said("locked")
             close(pid)
-            return locked(wait)
+            return CLOSED                                # the request is closed: the page says so, not that a later try would work
         classes = [c for c in ("read", "write") if data.get(c)]
         reader = bool(data.get("reader"))
         if reader and "write" in classes:

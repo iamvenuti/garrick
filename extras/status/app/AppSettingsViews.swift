@@ -1227,7 +1227,8 @@ struct RemoteSettingsView: View {
 		grants(v)
 		Fold(m, "remote-details", "Details") {
 			VStack(alignment: .leading, spacing: 4) {
-				Text("The service listens on this computer only, on port \((v["port"] as? NSNumber)?.intValue ?? 0). The relay or your own address carries the traffic to it.")
+				Text("The service listens on this computer only, on port " + String((v["port"] as? NSNumber)?.intValue ?? 0) + ". The relay or your own address carries the traffic to it.")
+					.accessibilityIdentifier("set-remote-port")
 				if let l = v["limits"] as? SetJSON {
 					Text("Each connection may make \((l["calls_per_minute"] as? NSNumber)?.intValue ?? 0) calls a minute and read \((l["records_per_day"] as? NSNumber)?.intValue ?? 0) records a day. A request may be \((l["body_kb"] as? NSNumber)?.intValue ?? 0) KB. These are settings of this Mac, and a normal voice session stays far below them.")
 				}
@@ -1257,6 +1258,7 @@ struct RemoteSettingsView: View {
 		if let list = v["requests"] as? [SetJSON] {
 			if list.isEmpty {
 				Note(id: "remote-norequests", text: "No sign-in was waiting when this page was last refreshed. Start one in your assistant, then choose Show a code.")
+					.lineLimit(nil).frame(maxWidth: .infinity, alignment: .leading)
 			} else {
 				Note(id: "remote-requests", text: (list.count > 1 ? "Pick the sign-in you started, then choose Show a code." : "Choose Show a code for this sign-in.") + " The sign-in number must match the one on the sign-in page. This list is as of the last refresh.")
 				ForEach(Array(list.enumerated()), id: \.offset) { _, r in
@@ -1278,9 +1280,18 @@ struct RemoteSettingsView: View {
 		VStack(alignment: .leading, spacing: 2) {
 			ForEach(Array(list.enumerated()), id: \.offset) { _, s in
 				let done = s["done"] as? Bool == true
+				let key = s["key"] as? String ?? ""
 				HStack(alignment: .top, spacing: 6) {
 					Text(done ? "Done" : "To do").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(done ? .primary : .secondary).frame(width: 44, alignment: .leading)
-					Text("\(s["text"] as? String ?? "")" + ((s["note"] as? String).map { " " + $0 } ?? "")).font(PageMeasure.font(PageMeasure.meta))
+					// The step, and its note on a line of its own: never run together with no stop between (#849).
+					VStack(alignment: .leading, spacing: 1) {
+						Text(s["text"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
+							.accessibilityIdentifier("set-remote-step-" + key)
+						if let note = s["note"] as? String, !note.isEmpty {
+							Text(note).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+								.accessibilityIdentifier("set-remote-step-note-" + key)
+						}
+					}.frame(maxWidth: .infinity, alignment: .leading)
 				}
 			}
 		}.accessibilityIdentifier("set-remote-steps")

@@ -102,13 +102,15 @@ def case_the_threaded_todo_view_is_one_list_with_headings_and_no_box(d, fx, base
         assert sorted(threads) == ["todo-thread-Launch", "todo-thread-Plan"], "two thread headings wanted, drawn: %s" % threads
         head = tree["todo-project-" + PROJECT]
         add = tree["todo-add"]
-        assert abs(head["left"] - add["left"]) < 1.5, "the project heading is not flush with the add line: the list is boxed (%s, %s)" % (head["left"], add["left"])
+        # the page's card: its edge is the add line's, its heading one step (16 points) in, a thread's heading one more, a line's box inside its card
+        assert abs(head["left"] - (add["left"] + 16)) < 1.5, "the project heading is not one step in from the add line's edge (%s, %s)" % (head["left"], add["left"])
         for name in ("Plan", "Launch"):
             th = tree["todo-thread-" + name]
-            assert th["left"] > head["left"] + 8, "thread %s is not indented under its project (%s, %s)" % (name, th["left"], head["left"])
+            assert th["left"] > head["left"] + 2, "thread %s is not indented under its project (%s, %s)" % (name, th["left"], head["left"])
             assert th["top"] > head["top"], "thread %s is above its project" % name
-        for key in (1, 2, 3):
-            assert tree["todo-line-%016x" % key]["left"] > tree["todo-thread-Plan"]["left"], "line %d is not indented under its thread" % key
+        lefts = {round(tree["todo-line-%016x" % key]["left"]) for key in (1, 2, 3, 4, 5, 6)}
+        assert len(lefts) == 1, "the lines of one level are not at one x: %s" % lefts
+        assert min(lefts) > add["left"] + 8, "a line is not inside its card (%s, %s)" % (lefts, add["left"])
         # the second line says only what the heading does not: no thread name, no leading "·", the section as a chip
         metas = {k: v["text"] for k, v in tree.items() if k.startswith("todo-meta-")}
         for key, label in metas.items():
@@ -133,7 +135,7 @@ def case_the_threaded_todo_view_is_one_list_with_headings_and_no_box(d, fx, base
 # ---- the room a line takes -------------------------------------------------------------------------------------------
 
 def case_a_tall_window_shows_at_least_twelve_one_line_actions_in_the_threaded_todo_view(d, fx, base):
-    """A window 1,400 points high shows at least twelve one-line actions, each about 30 points, in a list at most about 900 points wide and centred."""
+    """A window 1,400 points high shows at least twelve one-line actions, each about 40 points, in a list the window's whole width between the page's 30-point margins."""
     rows = [line(n, "Action number %d" % n, "Plan" if n % 2 else "Launch", source="Plan" if n % 2 else "Launch") for n in range(1, 21)]
     try:
         open_threaded(d, rows)
@@ -145,14 +147,12 @@ def case_a_tall_window_shows_at_least_twelve_one_line_actions_in_the_threaded_to
         lines = [v for k, v in tree.items() if k.startswith("todo-line-")]
         shown = [l for l in lines if l["top"] >= view["top"] and l["top"] + l["height"] <= view["top"] + view["height"]]
         assert len(shown) >= 12, "%d lines fit a list %d high, not twelve" % (len(shown), view["height"])
-        tall = [l["height"] for l in lines if l["height"] > 36]
-        assert not tall, "a one-line action takes more than 36 points: %s" % tall
+        tall = [l["height"] for l in lines if l["height"] > 44]
+        assert not tall, "a one-line action takes more than 44 points: %s" % tall
         add = tree["todo-add"]
-        assert add["width"] <= 900 + 1, "the list is %d wide, over 900" % add["width"]
         column = tree["todo-column"]
-        assert column["width"] <= 932 + 1, "the list column is %d wide, over 932" % column["width"]
-        centre = column["left"] + column["width"] / 2
-        assert abs(centre - got["width"] / 2) < 2, "the list is not centred: its middle is %s, the window's %s" % (centre, got["width"] / 2)
+        assert abs(column["width"] - got["width"]) < 18, "the list column is %d wide in a window %d wide" % (column["width"], got["width"])
+        assert abs(add["left"] - 30) < 2 and abs(add["width"] - (got["width"] - 60)) < 20, "the list does not take the window's width between 30-point margins: %s, window %s" % (add, got["width"])
     finally:
         d.ask("size", width=1280, height=800, dark=False)
         clean(d)
@@ -202,6 +202,62 @@ def case_a_projects_fold_in_the_threaded_todo_view_survives_a_relaunch(d, fx, ba
             scrub_defaults()
 
 
+# ---- the page's Todo tab (0.93.1, #844) -----------------------------------------------------------------------------------
+
+def many_zones(n):
+    """n zones, each with one line: the document of a workspace with that many."""
+    zones = []
+    for i in range(n):
+        name = "Zone %02d" % i
+        row = line(100 + i, "Action in %s" % name, project="")
+        zones.append({"zone": name, "file": "Todo.md", "groups": [{"name": "Next", "rows": [row]}], "done": [], "open": 1, "late": 0, "undated": 1})
+    return {"today": "2026-12-05", "zones": zones}
+
+
+def case_the_todo_tab_has_one_zone_control_at_twenty_zones(d, fx, base):
+    """Twenty zones are one control: a menu button that says the chosen zone, never a button or a segment for each."""
+    try:
+        A.native_ready(d)
+        d.ask("todofold", do="flat")
+        d.ask("todofeed", doc=many_zones(20))
+        d.ask("todoact", do="tab", tab="todo")
+        d.wait(lambda: d.ask("todo")["paneShown"] and d.ask("todo")["selected"] == "todo", 20, "the Todo tab")
+        d.ask("todoact", do="zone", zone="Zone 07")
+        d.wait(lambda: d.ask("todo")["zone"] == "Zone 07", 10, "the zone to be chosen")
+        time.sleep(0.5)
+        items = d.ask("todoax").get("items") or []
+        zone = [i for i in items if i["ident"].startswith("todo-zone")]
+        assert [i["ident"] for i in zone] == ["todo-zone"], "the zone control is not one control: %s" % [i["ident"] for i in zone]
+        assert zone[0]["value"] == "Zone 07", "the zone control does not say the chosen zone: %s" % zone[0]
+        assert len([i for i in items if i["role"] == "AXPopUpButton" or i["ident"] == "todo-zone"]) == 1, items
+    finally:
+        d.ask("todoact", do="zone", zone=ZONE)
+        clean(d)
+
+
+def case_every_lines_date_is_at_the_end_of_its_line_wrapped_or_not(d, fx, base):
+    """One right edge for the date chip of every line of the Flat and the Threaded view, whether the line's words wrap or not."""
+    long = "Send the board the full account of the quarter with every figure the committee asked for and the note on each variance, and ask them to read it before the meeting on Thursday morning"
+    rows = [line(1, "Short", "Plan", source="Plan"), line(2, long, "Plan", source="Plan"), line(3, "Another", "Launch", source="Launch", when="2026-12-09")]
+    try:
+        for view in ("flat", "threaded"):
+            A.native_ready(d)
+            d.ask("todofold", do=view)
+            d.ask("todofeed", doc=doc(rows))
+            d.ask("todoact", do="zone", zone=ZONE)
+            d.ask("todoact", do="tab", tab="todo")
+            d.wait(lambda: d.ask("todo")["paneShown"] and d.ask("todo")["selected"] == "todo", 20, "the Todo tab")
+            d.ask("size", width=900, height=900, dark=False)
+            tree = wait_drawn(d, "todo-date-", 3, "the three dates")
+            edges = {round(v["left"] + v["width"]) for k, v in tree.items() if k.startswith("todo-date-")}
+            assert len(edges) == 1, "the dates of the %s view do not end at one x: %s" % (view, sorted(edges))
+    finally:
+        d.ask("size", width=1280, height=800, dark=False)
+        clean(d)
+
+
 CASES = [("the threaded todo view is one list with headings and no box", case_the_threaded_todo_view_is_one_list_with_headings_and_no_box),
          ("a tall window shows at least twelve one-line actions in the threaded todo view", case_a_tall_window_shows_at_least_twelve_one_line_actions_in_the_threaded_todo_view),
-         ("a project's fold in the threaded todo view survives a relaunch", case_a_projects_fold_in_the_threaded_todo_view_survives_a_relaunch)]
+         ("a project's fold in the threaded todo view survives a relaunch", case_a_projects_fold_in_the_threaded_todo_view_survives_a_relaunch),
+         ("the todo tab has one zone control at twenty zones", case_the_todo_tab_has_one_zone_control_at_twenty_zones),
+         ("every line's date is at the end of its line, wrapped or not", case_every_lines_date_is_at_the_end_of_its_line_wrapped_or_not)]

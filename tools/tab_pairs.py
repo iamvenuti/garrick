@@ -19,14 +19,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import render  # noqa: E402
 import settings_pairs as P  # noqa: E402
 
-PAGE_VIEW = """(function(v){document.querySelector('.tabs [data-tab="todo"]').click();
-var b=[].filter.call(document.querySelectorAll('.todotab .seg button'),function(x){return x.textContent.trim().toLowerCase().indexOf(v)===0})[0];if(b)b.click();return !!b})(%s)"""
+PAGE_VIEW = """(function(v,z){document.querySelector('.tabs [data-tab="todo"]').click();
+var zb=[].filter.call(document.querySelectorAll('.todotab .seg button'),function(x){return x.textContent.trim().indexOf(z)===0})[0];if(zb)zb.click();
+var b=[].filter.call(document.querySelectorAll('.todotab .seg button'),function(x){return x.textContent.trim().toLowerCase().indexOf(v)===0})[0];if(b)b.click();return !!b})(%s,%s)"""
 
 
-def page_shot(page, width, height, theme, view, path):
+PAGE_TAB = "(function(t){document.querySelector('.tabs [data-tab=\"'+t+'\"]').click();return true})(%s)"
+
+
+def page_shot(page, width, height, theme, view, path, tab="todo", zone="Example"):
     cdp, session, close = P.shell(width, height, theme, page, None)
     try:
-        P.ev(cdp, session, PAGE_VIEW % json.dumps(view))
+        P.ev(cdp, session, PAGE_VIEW % (json.dumps(view), json.dumps(zone)) if tab == "todo" else PAGE_TAB % json.dumps({"context": "questions"}.get(tab, tab)))
         time.sleep(0.6)
         data = cdp.call("Page.captureScreenshot", {"format": "png", "clip": {"x": 0, "y": 0, "width": width, "height": height, "scale": 1}}, session)["data"]
         Path(path).write_bytes(base64.b64decode(data))
@@ -41,6 +45,7 @@ def main(argv=None):
     ap.add_argument("--height", type=int, default=820)
     ap.add_argument("--theme", nargs="+", default=["light"], choices=["light", "dark"])
     ap.add_argument("--view", nargs="+", default=["flat", "threaded"], choices=["flat", "threaded"])
+    ap.add_argument("--tab", nargs="+", default=["todo"], choices=["todo", "overview", "context"], help="the Todo tab (each view), or the Overview or Context tab (the window's whole picture)")
     a = ap.parse_args(argv)
     import app_check
     out = Path(a.out)
@@ -55,18 +60,22 @@ def main(argv=None):
         try:
             app_check.native_ready(d)
             for theme in a.theme:
-                for view in a.view:
-                    d.ask("todofold", do=view)
-                    d.ask("todoact", do="tab", tab="todo")
-                    d.wait(lambda: d.ask("todo")["paneShown"] and d.ask("todo")["selected"] == "todo", 20, "the Todo tab")
+              for tab in a.tab:
+                for view in (a.view if tab == "todo" else [""]):
+                    if tab == "todo":
+                        d.ask("todofold", do=view)
+                        d.ask("todoact", do="zone", zone="Example")
+                    d.ask("todoact", do="tab", tab=tab)
+                    d.wait(lambda: d.ask("todo")["selected"] == tab, 20, "the %s tab" % tab)
                     d.ask("size", width=a.width, height=a.height, dark=theme == "dark")
-                    time.sleep(1.2)
+                    time.sleep(1.5)
                     win, page = base / "win.png", base / "page.png"
-                    got = d.ask("todoshot", path=str(win))
+                    got = d.ask("windowshot", path=str(win))
                     if not got.get("ok"):
                         raise render.RenderError("no picture of the tab: %s" % got)
-                    page_shot(str(fx.page), a.width, a.height, theme, view, page)
-                    P.put_beside(win, page, out / ("Todo, %s - pair - %s.png" % (view.capitalize(), theme)))
+                    page_shot(str(fx.page), a.width, a.height, theme, view, page, tab)
+                    name = ("Todo, %s" % view.capitalize()) if tab == "todo" else tab.capitalize()
+                    P.put_beside(win, page, out / ("%s - pair - %s.png" % (name, theme)))
         finally:
             d.ask("todofold", do="flat")
             d.close()

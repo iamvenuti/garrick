@@ -1294,7 +1294,7 @@ struct RemoteSettingsView: View {
 					}.frame(maxWidth: .infinity, alignment: .leading)
 				}
 			}
-		}.accessibilityIdentifier("set-remote-steps")
+		}.accessibilityElement(children: .contain).accessibilityIdentifier("set-remote-steps")
 	}
 
 	@ViewBuilder func grants(_ v: SetJSON) -> some View {

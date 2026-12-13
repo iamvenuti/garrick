@@ -1376,6 +1376,58 @@ def case_settings_each_row_of_the_sidebar_is_pressed_and_opens_its_section(d, fx
         clean(d)
 
 
+def case_settings_each_section_keeps_one_column_of_fields_and_its_help_at_the_far_right(d, fx, base):
+    """The page's grid, measured in the window: in Notifications every row's switch is at one x, with its extra fields (after N min, the quiet hours) after it; in Opening work
+    the pop-up and the shortcut field start at the column the switches of the cards' column leave free; in Older pages every month field and every box is at one x; and the "?"
+    of every row is at one x, to the right of the column of fields, at each width."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+
+        def column(items, idents, what):
+            xs = {round(items[i]["x"]) for i in idents if i in items}
+            assert len(xs) == 1, "%s are not at one x: %s" % (what, {i: round(items[i]["x"]) for i in idents if i in items})
+            return xs.pop()
+
+        def check_notify(items):
+            switches = ["set-nt-needs-you", "set-nt-finished", "set-nt-todo-summary", "set-nt-context-summary", "set-nt-job-failed", "set-nt-release", "set-n-quiet"]
+            x = column(items, switches, "the switches of Notifications")
+            assert items["set-n-after"]["x"] > x + 16, "the field after the switch is not after it: %s, %s" % (items["set-n-after"]["x"], x)
+            assert items["set-n-from"]["x"] > x + 16, "the quiet hours' field is not after its switch"
+            assert abs(items["set-n-morning"]["x"] - x) < 2, "the morning pop-up is not at the switches' column: %s, %s" % (items["set-n-morning"]["x"], x)
+            helps = [i for i in items if i.startswith("set-help-") and not i.startswith("set-help-text") and items[i]["w"] > 0 and "section" not in i]
+            hx = {round(items[i]["x"]) for i in helps}
+            assert len(hx) == 1 and min(hx) > x + 200, "the help buttons are not at one x at the far right: %s (the column is at %s)" % (sorted(hx), x)
+        each_view(d, "notify", check_notify)
+
+        def check_memory(items):
+            fields = [i for i in items if i.startswith("set-mem-") and (i.endswith("-dormant") or i.endswith("-archived") or i.endswith("-never")) and items[i]["w"] > 0]
+            assert fields, "no month fields in Older pages: %s" % sorted(items)[:20]
+            column(items, fields + [i for i in items if i.startswith("set-mem-wiki-")], "the months' fields and the boxes of Older pages")
+        each_view(d, "memory", check_memory)
+    finally:
+        clean(d)
+
+
+def case_settings_older_pages_full_list_opens_the_wikis_list_through_the_apps_link_check(d, fx, base):
+    """Older pages has a Full list button for each wiki that has one, as the page's dialog has; a press opens that file of the workspace and nothing else."""
+    need_screen()
+    try:
+        doc = seed(fx)
+        doc["memory"]["full_list"] = {"Meetings": "System/generated/fade/Meetings.md", "Knowledge": "../outside.md"}
+        feed(d, doc)
+        view(d, "memory")
+        items = ax_wait(d, "set-mem-full-Meetings")
+        assert "set-mem-full-Knowledge" in items, "Full list is missing for a wiki that has a list"
+        d.ask("settingsfeed", clear=True, frozen=True)
+        press(d, "set-mem-full-Meetings")
+        assert state(d)["opened"] == ["file:System/generated/fade/Meetings.md"], "the press opened %s" % state(d)["opened"]
+        press(d, "set-mem-full-Knowledge")
+        assert state(d)["opened"] == ["file:System/generated/fade/Meetings.md"], "a path that goes up was opened: %s" % state(d)["opened"]
+    finally:
+        clean(d)
+
+
 CASES = [
     ("Settings opens with ⌘, in a window of its own and the page's dialog stays shut", case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut),
     ("Settings, Opening work, is read from the document and sends the page's request", case_settings_opening_work_reads_the_document_and_sends_the_pages_request),
@@ -1399,4 +1451,6 @@ CASES = [
     ("Settings, a shortcut field that has the keyboard records again when the window comes back", case_settings_a_shortcut_field_that_has_the_keyboard_records_again_when_the_window_comes_back),
     ("Settings, a click on another section ends a field being typed in", case_settings_a_click_on_another_section_ends_a_field_being_typed_in),
     ("Settings, each row of the sidebar is pressed and opens its section", case_settings_each_row_of_the_sidebar_is_pressed_and_opens_its_section),
+    ("Settings, each section keeps one column of fields and its help at the far right", case_settings_each_section_keeps_one_column_of_fields_and_its_help_at_the_far_right),
+    ("Settings, Older pages' Full list opens the wiki's list through the app's link check", case_settings_older_pages_full_list_opens_the_wikis_list_through_the_apps_link_check),
 ]

@@ -332,7 +332,7 @@ struct Act: View {
 	var small = false
 	let run: () -> Void
 	var body: some View {
-		Button(title) { endTyping(); run() }.disabled(disabled).controlSize(small ? .small : .regular)
+		Button(title) { endTyping(); run() }.disabled(disabled).controlSize(small ? .small : .regular).lineLimit(whole ? 1 : nil).fixedSize(horizontal: whole, vertical: false)
 			.font(PageMeasure.font(PageMeasure.meta, .semibold)).accessibilityIdentifier("set-" + id)
 	}
 }
@@ -345,6 +345,7 @@ struct EntryField: NSViewRepresentable {
 	var width: CGFloat? = 64          // nil: the field fills the column of fields, as the page's text field does
 	var label = ""
 	var disabled = false              // a field that cannot be used now: it stays readable, in the muted ink
+	var whole = false          // the words are never cut: the button takes the width they need
 	var typing: (Bool) -> Void = { _ in }
 	let commit: (String) -> Void
 
@@ -1135,11 +1136,11 @@ struct RemoteSettingsView: View {
 			SecHead(title: "Remote access", lede: "Preview. Lets an assistant on your phone work with this workspace, when you allow it.",
 			        help: "Nothing is served until you turn this on. Anything an assistant reads leaves this computer, and you set what each one may reach.")
 			if v["installed"] as? Bool != true {
-				SRow("remote-missing", "Remote access", hint: "Not installed. Your assistant can add it.") {
-					HStack(spacing: 8) {
+				SRow("remote-missing", "Remote access", hint: "Not installed. Your assistant can add it.", tall: true) {
+					VStack(alignment: .leading, spacing: 6) {       // the pill above the button, as the page has it: the button's words are never cut
 						Text("Not installed").font(PageMeasure.font(PageMeasure.meta)).padding(.horizontal, 8).padding(.vertical, 2).background(Capsule().fill(Color.gray.opacity(0.2)))
 							.accessibilityIdentifier("set-remote-state")
-						Act(id: "remote-add", title: "Ask my assistant to add it") {
+						Act(id: "remote-add", title: "Ask my assistant to add it", whole: true) {
 							m.hand("copy the folder extras/remote of my Garrick download to System/remote in this workspace, leave out its tests folder, and tell me when it is done")
 						}
 					}

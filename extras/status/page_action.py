@@ -1954,7 +1954,7 @@ def save_settings(ws: Path, req: dict) -> str:
             raise Refused("Preview reads a note and opens nothing, so it cannot be what clicking a thread does")
         if default != "note" and default not in on:
             raise Refused("the default must be one of the ways switched on")
-        new = {"launchers": {k: k in on for k in LAUNCHERS}, "default": default}
+        new.update({"launchers": {k: k in on for k in LAUNCHERS}, "default": default})     # beside what the request carries too (#838)
     if "zones" in req:
         new["zones"] = zone_styles(ws, req["zones"])
     if "graph" in req:

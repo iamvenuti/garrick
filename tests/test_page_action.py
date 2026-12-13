@@ -849,6 +849,24 @@ class TestCatchUpSettings(ActionCase):
         self.assertFalse(self.path().exists())
 
 
+class TestOneRequestManyChoices(ActionCase):
+    """#838: a request that carries the launchers and also Ask, the usage counts, the channels and the release notice keeps every one of them."""
+
+    def path(self):
+        return self.root / "System" / "garrick-settings.json"
+
+    def test_the_launchers_do_not_drop_the_other_four(self):
+        self.assertEqual("Settings saved", self.act(verb="settings", launchers=["note", "cmux"], default="cmux", ask=False,
+                                                    **{"usage-counts": False, "channels": {"telegram": {"autonomy": "act"}}, "release-notice": False}))
+        saved = json.loads(self.path().read_text())
+        self.assertEqual("cmux", saved["default"])
+        self.assertTrue(saved["launchers"]["cmux"])
+        self.assertIs(False, saved["ask"])
+        self.assertIs(False, saved["usage-counts"])
+        self.assertIs(False, saved["release-notice"])
+        self.assertEqual("act", saved["channels"]["telegram"]["autonomy"])
+
+
 class TestAskSwitch(ActionCase):
     """#528: Settings › Menu bar › Answer in the Ask box is `"ask"` in the settings file, a true or a false."""
 

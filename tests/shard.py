@@ -330,6 +330,11 @@ TOUCH_MAP["template/System/tools/view_app.py"] = ["test_view_rest", "test_view_m
 # core-0820 (#701): the remote caller and the durable record of a note, a reworded line and a retired one.
 for _key in ("extras/status/page_action.py", "template/System/tools/operations.py", "extras/status/outbox.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_caller", "test_remote_verb", "test_remote_record"]
+# duties-0931 (D1): the owners of the page build's three duties, and the read helper that runs them when the app asks.
+for _key in ("extras/status/duties.py", "tests/test_duties.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_duties", "test_live", "test_live_crash", "test_live_packaging"]
+for _key in ("extras/status/live.py", "extras/status/outbox.py", "template/System/tools/release.py", "template/System/tools/check.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_duties"]
 # remote-0820 (#695, #696, #697, #698): remote access (preview), an extra with its own runtime. A change to the extra runs the core modules that
 # read it on the Python macOS ships; the extra's own tests need its runtime and have a job of their own (tests.yml, "Remote access extra").
 TOUCH_MAP["extras/remote/"] = ["test_remote_state", "test_remote_runtime", "test_remote_address", "test_remote_imports", "test_remote_context",

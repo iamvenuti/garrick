@@ -397,6 +397,31 @@ class TestTheDocument(Seeded):
         self.assertEqual({"on": False, "why": []}, empty["warning"])
 
 
+class TestTheHelpersOwnGlue(Seeded):
+    """M10: what the helper hands the reader (the jobs extra's agent module, the model of the repositories and wikis, the page's explanation of a finding, its plain
+    words for a title) is held on a seeded workspace: a helper that hands the reader nothing gives a document with no calls, no repositories, no wikis and no findings."""
+
+    def test_the_helpers_document_is_the_one_the_reader_makes_from_the_same_parts(self):
+        sys.path.insert(0, str(EXTRA))
+        import live
+        self.keep({"errors": 1, "warnings": 0, "findings": [TestTheCheck.FINDING]})
+        builder = live.Builder(self.ws, self.jobs, live.Readers(self.ws), live.Inputs(), live.Clock(NOW.isoformat()))
+        with mock.patch.object(builder.clock, "now", return_value=NOW):
+            body = builder._status()
+            want = view.status_reader().document(self.ws, self.jobs, NOW, self.agents, builder.holder(), self.agent,
+                                                 view.build(self.ws, only=("repos", "wikis")), self.explain, status.plain_title)
+        self.assertEqual(want, body)
+        self.assertTrue(body["readable"])
+        self.assertTrue(body["jobs"]["garrick"] and body["jobs"]["yours"], "no jobs")
+        self.assertTrue(body["calls"] and body["calls"]["rows"], "no calls card: the helper did not hand the reader the jobs extra's agent module")
+        self.assertEqual(["Personal", "Work"], sorted(r["name"] for r in body["repos"]), "no repositories: the helper did not hand the reader the model")
+        self.assertEqual(["Knowledge", "Meetings"], sorted(w["name"] for w in body["wikis"]))
+        found = body["check"]["findings"]
+        self.assertEqual([TestTheCheck.FINDING["path"]], [f["path"] for f in found], "no finding explained: the helper did not hand the reader `explain`")
+        self.assertTrue(found[0]["what"])
+        self.assertTrue(all(j["title"] for j in body["jobs"]["garrick"] + body["jobs"]["yours"]), "a job with no title: no `plain`")
+
+
 class TestTheHelperServesItOnlyWhenTheAppDrawsIt(unittest.TestCase):
     """live.py names the document in NAMED_ONLY: an app that does not name it in `draws` never gets it. The line, and the method that builds it, are this branch's
     patch (the release cut applies it, as it settled `settings` in 0.93.0): until it is applied in a tree these skip and say so."""

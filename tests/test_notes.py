@@ -140,6 +140,16 @@ class TestTheReceiptListsTheActions(NoteCase):                                  
         self.assertEqual("call Dana Friday", listed[0])
         self.assertTrue(listed[1].endswith("Friday"), listed[1])                              # not cut
 
+    def test_an_action_that_holds_a_link_is_found_by_the_words_the_receipt_lists(self):      # N5
+        out = self.act(verb="note-add", zone="Work", project="Acme Review", thread="Pricing",
+                       text="Dana hinted the floor could move\nsend [the deck](https://example.com/deck) to Dana\ncheck [[Rates]] against the ledger")
+        self.assertTrue(out["ok"], out)
+        listed = out["say"].split("for Pricing: ", 1)[1].rstrip(".").split("; ")
+        self.assertEqual(["send the deck to Dana", "check Rates against the ledger"], listed)
+        for words in listed:
+            req = self.pa.session_line(self.root, {"verb": "todo-date", "zone": "Work", "date": "2026-12-18", "line": words})
+            self.assertIn("key", req, words)
+
     def test_a_cut_receipt_ellipsis_still_finds_the_line(self):
         self.act(verb="note-add", zone="Work", project="Acme Review", thread="Pricing", text="Dana hinted\ncall Dana Friday")
         req = self.pa.session_line(self.root, {"verb": "todo-date", "zone": "Work", "date": "2026-12-18", "line": "call Dana…"})

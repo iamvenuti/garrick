@@ -34,9 +34,17 @@ class ReachWords(unittest.TestCase):
         tools = re.search(r'(?m)^WRITE_TOOLS = \(([^)]*)\)', text).group(1)
         self.assertEqual(tuple(re.findall(r'"([a-z_]+)"', tools)), common.WRITE_TOOLS)
 
-    def test_a_call_with_no_handle_is_told_to_start_a_new_chat_and_to_call_places(self):  # #735
-        for words in ("Start a new chat", "call places first"):
-            self.assertIn(words, common.NO_HANDLE_SAY)
+    def test_a_call_with_no_handle_is_told_to_call_places_first_in_the_same_chat(self):  # #831
+        self.assertEqual("Call places first, in this chat, then send the handle it gives.", common.NO_HANDLE_SAY)
+        self.assertNotIn("new chat", common.NO_HANDLE_SAY.lower())
+
+    def test_a_stale_or_foreign_handle_still_says_to_start_a_new_chat(self):                  # #735, kept by #831
+        self.assertIn("Start a new chat", common.NEW_CHAT_SAY)
+
+    def test_the_docs_say_the_same_sentence_for_the_missing_handle(self):                     # #831
+        docs = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
+        self.assertIn('"%s"' % common.NO_HANDLE_SAY, docs)
+        self.assertNotIn("This chat has no handle from this connection", docs)
 
 
 if __name__ == "__main__":

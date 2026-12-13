@@ -341,6 +341,8 @@ TOUCH_MAP["extras/remote/"] = ["test_remote_state", "test_remote_runtime", "test
                                "test_remote_settings", "test_remote_notice", "test_remote_launchagent", "test_remote_refresh"]
 for _key in ("extras/status/settings_remote.py", "template/System/tools/view_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_settings", "test_remote_imports", "test_remote_refresh"]
+# remote-0931 (R4, #839): the docs give the operator command, and a test pins it.
+TOUCH_MAP["docs/extras/remote-access.md"] = TOUCH_MAP.get("docs/extras/remote-access.md", []) + ["test_remote_address"]
 TOUCH_MAP["extras/status/page_action.py"] = TOUCH_MAP.get("extras/status/page_action.py", []) + ["test_remote_refresh"]
 TOUCH_MAP["extras/status/app/AppBridge.swift"] = TOUCH_MAP.get("extras/status/app/AppBridge.swift", []) + ["test_remote_refresh"]       # the waiting read is a read (#827)
 for _key in ("extras/status/status.py",):

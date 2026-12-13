@@ -96,7 +96,8 @@ def write_reach_refusal() -> dict:
 
 WRITE_TOOLS = ("prepare", "execute", "status")                     # context.py's, with its sentence: test_tools_reach_words
 READ_ONLY_SAY = "This connection only reads. It has no way to save anything. The owner chooses that when the connection is made."
-NO_HANDLE_SAY = "This chat has no handle from this connection. Start a new chat, and call places first."
+NO_HANDLE_SAY = "Call places first, in this chat, then send the handle it gives."
+NEEDS_HANDLE = " It needs the handle from an earlier answer: `places` gives the first."      # the end of every tool's description but places (#831)
 
 
 def check_handle(session, handle, required=False):

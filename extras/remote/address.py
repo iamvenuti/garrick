@@ -6,7 +6,8 @@ Two adapters. They differ in who carries the traffic, and nothing else downstrea
 **The relay.** A relay is a service that gives this Mac a public address and carries the traffic to it while TLS ends on the Mac,
 so by design the relay does not read a record. It controls the name of the address, though, so the protection rests on its conduct and on
 the public certificate logs. This adapter drives Tailscale Funnel through the client's own command line: the one inside the
-app (`/Applications/Tailscale.app/Contents/MacOS/Tailscale`), else `tailscale` on the PATH. It publishes the service's local
+app (`/Applications/Tailscale.app/Contents/MacOS/Tailscale`), else `tailscale` on the PATH, else where the system daemon puts it
+(`/usr/local/bin/tailscale`, `/opt/homebrew/bin/tailscale`: Garrick's processes run with launchd's short PATH). It publishes the service's local
 port (`funnel --bg <port>`) and reads the address back from `status --json` (`Self.DNSName`). Tests drive a fake command line:
 nothing here opens a public address by itself.
 
@@ -34,6 +35,7 @@ from urllib.parse import urlsplit
 sys.dont_write_bytecode = True
 
 APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+SYSTEM_CLIS = ("/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale")        # where the system daemon's command line lives (#839)
 CLI_ENV = "GARRICK_REMOTE_RELAY_CLI"          # a test points it at a fake command line
 TIMEOUT = 40
 
@@ -41,22 +43,34 @@ TIMEOUT = 40
 NO_APP = "The relay's app is not installed on this Mac. Install it, then choose Check again."
 NO_SIGN_IN = "The relay's app is not signed in. Open it and sign in, then choose Check again."
 NO_PUBLISH = ("Publishing is not switched on in your relay account. Turn it on in the relay's settings, then choose Check again.")
+NOT_OPERATOR = ("Tailscale runs as a system service on this Mac, and your user is not allowed to change it. "
+                "In Terminal, run `sudo tailscale set --operator=$USER` once, then choose Check again.")        # the person runs it; Garrick never does
 NO_ADDRESS = "The relay has not given this Mac an address yet. Wait a minute, then choose Check again."
 NOT_AN_ORIGIN = "Type your address as a secure web address: the name of your server with https in front of it, and no page after the name."
 LOST = "The relay no longer publishes this Mac. Open the relay's app, then choose Check again."
 CHANGED = "The address changed. Add the connector in your assistant again, because the old one points at the old address."
 
 
-def find_cli(env: Optional[Dict[str, str]] = None, app: str = APP_CLI, which: Callable = shutil.which) -> Optional[str]:
-    """The relay's command line: the one named for a test, else the one inside the app, else one on the PATH. `app` and `which` are
-    passed in so a test never reads this Mac."""
+def find_cli(env: Optional[Dict[str, str]] = None, app: str = APP_CLI, which: Callable = shutil.which,
+             places: Any = SYSTEM_CLIS) -> Optional[str]:
+    """The relay's command line: the one named for a test, else the one inside the app, else one on the PATH, else one where the
+    system daemon puts it. `app`, `which` and `places` are passed in so a test never reads this Mac."""
     env = os.environ if env is None else env
     named = env.get(CLI_ENV)
     if named:
         return named if Path(named).is_file() else None
     if Path(app).is_file():
         return app
-    return which("tailscale")
+    found = which("tailscale")
+    if found:
+        return found
+    return next((p for p in places if Path(p).is_file()), None)
+
+
+def denied(r: Any) -> bool:
+    """Whether the command line refused because this user is not the one allowed to change the relay's service."""
+    said = ("%s %s" % (getattr(r, "stderr", "") or "", getattr(r, "stdout", "") or "")).lower()
+    return "access denied" in said or "serve config denied" in said
 
 
 def _run(cli: str, *args: str, runner: Callable = subprocess.run) -> Any:
@@ -100,19 +114,27 @@ def relay_setup(port: int, runner: Callable = subprocess.run, env: Optional[Dict
     except (OSError, subprocess.SubprocessError):
         return {"ok": False, "say": NO_PUBLISH}
     if r.returncode != 0:
-        return {"ok": False, "say": NO_PUBLISH}
+        return {"ok": False, "say": NOT_OPERATOR if denied(r) else NO_PUBLISH}
     return read_back(cli, runner)
+
+
+def relay_stop_result(port: int, runner: Callable = subprocess.run, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Stop publishing: {"ok": True}, or {"ok": False} with "say" the operator step when the user is not the operator."""
+    cli = find_cli(env)
+    if not cli:
+        return {"ok": False}
+    try:
+        r = _run(cli, "funnel", "--https=443", "off", runner=runner)
+    except (OSError, subprocess.SubprocessError):
+        return {"ok": False}
+    if r.returncode == 0:
+        return {"ok": True}
+    return {"ok": False, "say": NOT_OPERATOR} if denied(r) else {"ok": False}
 
 
 def relay_stop(port: int, runner: Callable = subprocess.run, env: Optional[Dict[str, str]] = None) -> bool:
     """Stop publishing. False when the relay's command line is not there or refused."""
-    cli = find_cli(env)
-    if not cli:
-        return False
-    try:
-        return _run(cli, "funnel", "--https=443", "off", runner=runner).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+    return bool(relay_stop_result(port, runner, env)["ok"])
 
 
 def check_relay(kept: str, runner: Callable = subprocess.run, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:

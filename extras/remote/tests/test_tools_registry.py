@@ -51,6 +51,21 @@ class TestTheToolList(unittest.TestCase):
         self.assertEqual(sorted(manifest.served_verbs(self.manifest)), sorted(writes.Writes(
             support.StubSession(".")).verbs))
 
+    def test_every_tool_but_places_says_it_needs_the_handle_and_that_places_gives_the_first(self):   # #831
+        for name, tool in self.listed.items():
+            if name == "places":
+                self.assertNotIn("handle", tool.description.lower(), name)
+                continue
+            text = tool.description
+            self.assertIn("needs the handle from an earlier answer", text, name)
+            self.assertIn("`places` gives the first", text, name)
+
+    def test_prepare_says_how_to_give_a_todo_its_target_date_and_line(self):                    # #832
+        text = self.listed["prepare"].description
+        for words in ('`target` is "Project" or "Project/Thread"', "`date` is YYYY-MM-DD", "`line` is the words of one open line",
+                      "a part of them is enough when only one line matches", "dated with todo-date, never added again"):
+            self.assertIn(words, text)
+
     def test_no_tool_is_a_declared_verb_that_is_not_served(self):
         served = set(manifest.served_verbs(self.manifest)) | set(READ_TOOLS)
         for r in manifest.rows(self.manifest, "verb"):

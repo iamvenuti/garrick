@@ -102,6 +102,18 @@ class TheCheck(unittest.TestCase):
         self.assertEqual(0, kept["errors"])
         self.assertTrue(kept["kept"])
 
+    def test_a_workspace_reached_through_a_link_keeps_the_result_the_page_accepts(self):    # M4
+        link = Path(self._tmp.name).resolve() / "Link"
+        link.symlink_to(self.ws)
+        now = dt.datetime(2026, 12, 1, 9, 0)
+        with NO_PAGE:
+            done = duties.run(link, ["check"], check=lambda ws: duties.check_refresh(ws, now))
+        self.assertEqual({"ran": True, "kept": True}, done["check"])
+        self.assertEqual(str(self.ws), json.loads(self.kept().read_text())["workspace"])      # the spelling the page accepts
+        kept = status.kept_check(self.kept(), self.ws, now + dt.timedelta(minutes=1))
+        self.assertIsNotNone(kept)
+        self.assertEqual(0, kept["errors"])
+
     def test_a_check_that_did_not_answer_is_never_kept(self):
         write(self.ws / "System" / "tools" / "check.py", "print('not json')\n")
         self.assertEqual({"ran": True, "kept": False}, duties.check_refresh(self.ws))

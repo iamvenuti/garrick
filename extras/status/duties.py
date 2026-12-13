@@ -180,6 +180,7 @@ def release_check(ws: Path, spawn: Optional[Callable[[List[str], str], object]] 
 def run(ws: Path, names=DUTIES, **fakes) -> Dict[str, dict]:
     """Each named duty, once, under its lock. A duty another runner holds is `busy`. `fakes` names a duty's function
     to use in its place (for tests)."""
+    ws = Path(ws).resolve()                 # the page accepts a kept check by this spelling, as the helper's main already gives it (M4)
     owners = {"outbox": outbox_replay, "check": check_refresh, "release": release_check}
     owners.update({k: v for k, v in fakes.items() if k in owners})
     done: Dict[str, dict] = {}

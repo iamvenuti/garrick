@@ -340,7 +340,8 @@ def case_status_fix_sends_the_pages_request(d, fx, base):
         press(d, "status-fix-0")
         asked = acts(d, "fix")
         want = json.loads(json.dumps({"verb": "fix", "zone": "Work", "file": "Acme Review/Threads/Pricing/Pricing.md"}))      # as status.py's check chip says it
-        assert asked == [want], "Fix did not send the page's request once: %s" % asked
+        assert [A.without_op(q) for q in asked] == [want], "Fix did not send the page's request once: %s" % asked
+        assert "op" in asked[0], "the request carries no operation id: %s" % asked
         assert not controls(d)["status-fix-0"]["enabled"], "Fix stays pressable while its request has no answer"
         d.ask("statuspress", ident="status-fix-0")
         assert acts(d, "fix") == [], "a second press sent a second request"

@@ -101,7 +101,7 @@ def request_of(pid: str) -> str:
     return mod("store").peek()["pending"][pid]["rid"]
 
 
-def sign_in_by_hand(base: str, ws, act, scope="read", writes=False, client_name="Test phone", follow_code=True):
+def sign_in_by_hand(base: str, ws, act, scope="read", writes=False, client_name="Test phone", follow_code=True, reader=False):
     """What the owner does on the consent page: returns a function the SDK client's redirect handler calls with the authorization address."""
     result: Dict[str, Any] = {}
 
@@ -116,6 +116,8 @@ def sign_in_by_hand(base: str, ws, act, scope="read", writes=False, client_name=
             data = {"p": pid, "code": code, "read": "1"}
             if writes:
                 data["write"] = "1"
+            if reader:
+                data["reader"] = "1"
             done = await http.post(base + "/consent", data=data)
             result["done"] = done
             loc = done.headers.get("location", "")
@@ -128,9 +130,9 @@ def sign_in_by_hand(base: str, ws, act, scope="read", writes=False, client_name=
     return redirect, callback, result
 
 
-def sdk_client(served: "Served", ws, act, storage: Memory, writes=False, mode="legacy", port=19999):
+def sdk_client(served: "Served", ws, act, storage: Memory, writes=False, mode="legacy", port=19999, reader=False):
     """The SDK's own OAuth client against the service, signed in the way the owner would."""
-    redirect, callback, result = sign_in_by_hand(served.url, ws, act, writes=writes)
+    redirect, callback, result = sign_in_by_hand(served.url, ws, act, writes=writes, reader=reader)
     meta = OAuthClientMetadata(redirect_uris=["http://127.0.0.1:%d/callback" % port], client_name="Test phone",
                                grant_types=["authorization_code", "refresh_token"], response_types=["code"], scope="read write",
                                token_endpoint_auth_method="none")

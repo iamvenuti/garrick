@@ -181,6 +181,44 @@ class RealTools(ServiceCase):
         record = (self.state.home() / "operations" / (out["made"]["operation_id"] + ".json")).read_text()
         self.assertNotIn("E2EMARK", record)
 
+    def test_a_failed_call_leaves_one_line_with_its_reason_and_nothing_else(self):
+        """R4 (#850), through the service: the log the owner reads after a real failed call. A call with no handle, one that names a write tool on a connection that
+        only reads, and one with a missing argument each leave one `error` line whose reason is a word from the fixed list, in the keys of any other line."""
+        act = mod("settings_actions")
+        log = self.state.home() / self.state.LOG_FILE
+
+        def last_lines(count):
+            return [json.loads(l) for l in log.read_text().splitlines()][-count:]
+
+        out = {}
+        served = self.serve(None)
+        with served:
+            client, _ = sdk_client(served, self.ws, act, Memory(), writes=False)
+            reader, _ = sdk_client(served, self.ws, act, Memory(), writes=False, reader=True, port=19998)
+
+            async def go():
+                async with client:
+                    first = data_of(await client.call_tool("places", {}))
+                    out["no_handle"] = data_of(await client.call_tool("search", {"words": "tiles"}))
+                    out["no_handle_line"] = last_lines(1)[0]
+                    try:
+                        await client.call_tool("read", {"handle": first["handle"]})
+                    except Exception:
+                        pass                                                    # a client that raises on a refused input still left the line
+                    out["missing_line"] = last_lines(1)[0]
+                async with reader:
+                    out["opened"] = data_of(await reader.call_tool("places", {}))
+                    out["read_only"] = data_of(await reader.call_tool("prepare", {"verb": "note-add", "zone": "Home", "text": "x", "handle": out["opened"]["handle"]}))
+                    out["read_only_line"] = last_lines(1)[0]
+
+            asyncio.run(go())
+        self.assertEqual("call_places_first", out["no_handle"]["error"])
+        self.assertEqual("read_only", out["read_only"]["error"])
+        for name, tool, reason in (("no_handle_line", "search", "no_handle"), ("missing_line", "read", "bad_request"), ("read_only_line", "prepare", "read_only")):
+            line = out[name]
+            self.assertEqual((tool, "error", reason), (line["tool"], line["outcome"], line["reason"]), name)
+            self.assertEqual({"t", "tool", "grant", "outcome", "ms", "reason"}, set(line), name)           # no message, path, code or name of the request
+
     def test_the_whole_flow_on_the_handshake_revisions(self):
         self.check("legacy")
 

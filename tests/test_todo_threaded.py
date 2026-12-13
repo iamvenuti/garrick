@@ -26,25 +26,28 @@ class TheThreadedViewIsOneList(unittest.TestCase):
         start = TODO.index("func threadedList(")
         return TODO[start:TODO.index("func group(", start)]
 
-    def test_the_threaded_view_draws_a_card_for_each_project_and_calls_no_group(self):
+    def test_no_view_draws_a_card_any_more(self):
+        # #851: a project is a heading and a thread a smaller one, not a card and a card inside it
+        self.assertNotIn("TodoCard", TODO)
+        self.assertNotIn("cardGap", TODO)
+        self.assertNotIn("Divider().overlay", TODO)
+        self.assertNotIn("TodoRowView(m: m, row: r, showName", TODO)
+
+    def test_the_threaded_view_calls_no_group_but_the_sweeps(self):
         self.assertNotIn("group(", self.body())
-        self.assertIn("modifier(TodoCard())", self.body())
-        self.assertIn("modifier(TodoCard(inner: true))", self.body())
+        self.assertIn("newGroup(z, t.fresh)", self.body())
         tab = TODO[TODO.index("struct TodoTabView"):TODO.index("func threadedList(")]
         self.assertIn("threadedList(z)", tab)
-        self.assertNotIn("tag: true, count:", tab)
 
     def test_the_flat_view_keeps_its_groups(self):
         tab = TODO[TODO.index("struct TodoTabView"):TODO.index("func threadedList(")]
-        self.assertIn('ForEach(z.groups) { g in group(g.name, m.shown(g.rows), empty: g.name == "Inbox" ? "Inbox clear." : "") }', tab)
+        self.assertIn('ForEach(z.groups) { g in group(g.name, m.shown(g.rows), empty: g.name == "Inbox" ? "Nothing new from the sweep." : "") }', tab)
         self.assertIn('group("Done today", m.shown(z.done), empty: "")', tab)
-        self.assertIn(".modifier(TodoCard()).padding(.bottom, TodoMeasure.cardGap)", TODO[TODO.index("func group("):])
 
     def test_a_project_heading_and_a_thread_heading_each_have_an_arrow_that_folds(self):
         body = self.body()
         self.assertIn('kind: "project", open: open, fold: { m.fold(z.name, p.name) }', body)
         self.assertIn('kind: "thread", open: threadOpen, fold: { m.fold(z.name, p.name + "/" + th.name) }', body)
-        self.assertIn("threadX: CGFloat = 16", TODO)
         self.assertIn("threadSize: CGFloat = 14", TODO)
         self.assertRegex(body, r"lines\(p\.own, heading: p\.name\)[^\n]*\s+ForEach\(p\.threads")
 
@@ -55,14 +58,83 @@ class TheThreadedViewIsOneList(unittest.TestCase):
         self.assertIn("let done = m.shown(z.done)", body)
         self.assertIn('heading("Done today", rows: done,', body)
 
-    def test_a_hairline_sits_between_lines_only(self):
-        lines = TODO[TODO.index("func lines("):TODO.index("func group(")]
-        self.assertIn("if i > 0 { Divider()", lines)
+    def test_no_hairline_sits_between_lines(self):
+        lines = TODO[TODO.index("@ViewBuilder func lines("):TODO.index("func group(")]
+        self.assertNotIn("Divider", lines)
+        self.assertIn("ForEach(rows) { r in TodoRowView(m: m, row: r, place: place, heading: heading) }", lines)
+
+    def test_each_level_is_one_step_in(self):
+        body = self.body()
+        self.assertIn("static let step: CGFloat = 20", TODO)
+        self.assertIn("lines(p.own, heading: p.name).padding(.leading, TodoMeasure.step)", body)
+        self.assertIn(".padding(.leading, TodoMeasure.step)\n", body)
+        self.assertIn("lines(th.rows, heading: th.name).padding(.leading, 2 * TodoMeasure.step)", body)
 
     def test_the_list_takes_the_windows_width_between_the_pages_margins(self):
         self.assertNotIn("todoThreadedWidth", TODO)
         self.assertIn("static let marginX: CGFloat = 30", TODO)
         self.assertRegex(TODO, r"\.padding\(\.horizontal, TodoMeasure\.marginX\)[^\n]*\n\s*\.frame\(maxWidth: \.infinity, alignment: \.leading\)\s*\n\s*\.todoMark\(\"todo-column\"\)")
+
+
+class TheUntriagedLinesAreShownOnce(unittest.TestCase):
+    """#851: the sweep's lines are one group, not a chip on each line."""
+
+    def test_the_group_is_named_for_what_it_holds_in_both_views(self):
+        self.assertIn('let todoNewName = "New from the sweep"', TODO)
+        self.assertIn("heading(todoNewName, rows: rows, kind: \"project\"", TODO)
+        self.assertIn("let shownName = foldable ? todoNewName : name", TODO)
+
+    def test_a_swept_line_leaves_the_projects_and_is_the_first_group(self):
+        model = TODO[TODO.index("func isNew("):TODO.index("func lines() -> [String]")]
+        self.assertIn('r.file == "Todo.md" && !r.done && r.section == "Inbox"', model)
+        self.assertIn("let rows = all.filter { !isNew($0) }", model)
+        body = TODO[TODO.index("func threadedList("):TODO.index("func newGroup(")]
+        self.assertLess(body.index("newGroup(z, t.fresh)"), body.index("ForEach(t.projects"))
+
+    def test_no_line_carries_the_inbox_as_a_chip(self):
+        row = TODO[TODO.index("struct TodoRowView"):TODO.index("// The dates a menu offers")]
+        self.assertNotIn('"Inbox"', row)
+        self.assertNotIn("RoundedRectangle(cornerRadius: 6)", row)
+        self.assertIn('row.section == "Waiting on" && heading != nil', row)
+
+
+class ALineIsOneLine(unittest.TestCase):
+    def row(self):
+        return TODO[TODO.index("struct TodoRowView"):TODO.index("// The dates a menu offers")]
+
+    def test_the_source_is_left_out_when_it_is_the_headings_name(self):
+        self.assertIn("row.source.lowercased() != (heading ?? \"\").lowercased()", self.row())
+
+    def test_the_grey_words_follow_the_action_in_one_run_and_none_starts_with_a_dot(self):
+        row = self.row()
+        self.assertIn("text.append(tail)", row)
+        self.assertIn("tail.foregroundColor = PageMeasure.muted", row)
+        self.assertIn('tail.append(AttributedString("  ·  "))', row)
+        self.assertIn('rest.joined(separator: "  ·  ")', row)
+        self.assertEqual(1, TODO.count('var greySeparator: String { "   ·  " }'))
+        self.assertNotIn('"· "', re.sub(r"//.*", "", row))
+
+    def test_a_thread_is_said_after_the_words_only_where_no_heading_says_it(self):
+        self.assertIn("if place && !p.name.isEmpty && !sameName { out.append((p.name, opens)) }", self.row())
+
+    def test_the_date_is_shown_when_set_and_the_empty_one_to_the_pointer_the_choice_and_the_keyboard(self):
+        row = self.row()
+        self.assertIn("let shown = row.when != nil || over || dateFocus || m.selected == row.id", row)
+        self.assertIn(".opacity(done || !shown ? 0 : 1).disabled(done)", row)
+        self.assertIn(".focused($dateFocus)", row)
+        self.assertIn(".onHover { over = $0 }", row)
+        # hidden is not gone: the control keeps its room, so a line's words do not move when the pointer arrives, and a screen reader has it
+        self.assertNotIn("if shown", row)
+
+    def test_the_menu_keeps_every_choice_it_had(self):
+        row = self.row()
+        self.assertIn("ForEach(todoDateChoices(today: m.today)", row)
+        self.assertIn('Button("Clear the date") { m.setDate(row, "-") }', row)
+        self.assertIn("m.setDate(row, choice.1)", row)
+        self.assertIn("m.tick(row)", row)
+        # the thread's name, where a line names it after its words, opens its note, as the name column's button did
+        self.assertIn('piece.link = URL(string: "garrick-note:open")', row)
+        self.assertIn(".environment(\\.openURL, OpenURLAction { _ in m.openNote(row); return .handled })", row)
 
 
 class TheFoldIsKept(unittest.TestCase):
@@ -79,29 +151,6 @@ class TheFoldIsKept(unittest.TestCase):
         self.assertIn("todo.fold(zone, project, clear: true)", DRIVE)
         self.assertIn("AppDriveTodo.swift", (APP / "sources.txt").read_text(encoding="utf-8").split())
         self.assertIn("driveTodo(op, command, id)", app_source.read(APP, only="AppDrive.swift"))
-
-
-class ALinesSecondLine(unittest.TestCase):
-    def meta(self):
-        start = TODO.index("func threadedMeta(")
-        return TODO[start:TODO.index("var metaLine: String", start)]
-
-    def test_the_source_is_left_out_when_it_is_the_headings_name(self):
-        self.assertIn("row.source.lowercased() == heading.lowercased() ? \"\" : row.source", self.meta())
-
-    def test_the_section_is_a_chip_and_nothing_starts_with_a_dot(self):
-        meta = self.meta()
-        self.assertIn("RoundedRectangle(cornerRadius: 6)", meta)
-        self.assertNotIn('"·', meta)
-        self.assertNotIn("· ", re.sub(r"//.*", "", meta))
-
-    def test_no_second_line_when_there_is_nothing_to_say(self):
-        self.assertIn("if !source.isEmpty || !section.isEmpty || !rest.isEmpty {", self.meta())
-
-    def test_the_flat_view_second_line_is_as_it_was(self):
-        flat = TODO[TODO.index("var metaLine: String"):]
-        self.assertIn('meta.append("· " + row.source)', flat)
-        self.assertIn('return meta.joined(separator: "   ")', flat)
 
 
 if __name__ == "__main__":

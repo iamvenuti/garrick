@@ -268,6 +268,8 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDriveTodo.
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_threaded"]
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
+# look-0940 (T1, #851): the Todo cases are counted by the two pins of the case list.
+TOUCH_MAP["tools/app_check_todo.py"] = TOUCH_MAP.get("tools/app_check_todo.py", []) + ["test_app_check", "test_app_snapshot"]
 # status-0931 (T4, #842): the control list of the Settings window against the page's dialog.
 for _key in ("tools/settings_controls.py", "tools/settings_pairs.py", "tools/tab_pairs.py", "tests/test_settings_controls.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_controls"]
@@ -420,6 +422,8 @@ for _key in ("extras/status/app/AppStatus.swift", "extras/status/app/AppDriveSta
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status_native"]
 for _key in ("extras/status/app/AppStatus.swift", "extras/status/app/AppDriveStatus.swift", "tools/app_check_status.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# look-0940 (T2, #846): the Status cases are counted by the pin of the case list.
+TOUCH_MAP["tools/app_check_status.py"] = TOUCH_MAP.get("tools/app_check_status.py", []) + ["test_app_snapshot"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",
              "template/System/tools/view_todo.py", "template/System/tools/view_jobs.py", "template/System/tools/view_app.py",

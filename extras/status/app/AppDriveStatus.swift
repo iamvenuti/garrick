@@ -63,7 +63,7 @@ extension StatusApp {
 				              "label": axText(k, kAXDescriptionAttribute).isEmpty ? axText(k, kAXTitleAttribute) : axText(k, kAXDescriptionAttribute),
 				              "enabled": AXUIElementCopyAttributeValue(k, kAXEnabledAttribute as CFString, &en) == .success ? (en as? Bool ?? true) : true])
 			}
-			driveSay(["id": id, "items": items, "trusted": AXIsProcessTrusted()])
+			driveSay(["id": id, "items": items, "trusted": !items.isEmpty])         // no controls found: the tree was not readable (no accessibility trust, or the pane is not drawn)
 			return true
 		case "statuspress":
 			// The press a screen reader sends to the control with this identifier: *Run now*, *Fix*, a job's name, the switch, *Show both*. The answer says the error code (0 is none).

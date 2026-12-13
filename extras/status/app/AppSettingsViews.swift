@@ -6,18 +6,55 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
+// MARK: the page's measures
+
+// What the page's Settings dialog (status.py: `dialog.settings`, its `--sctl`, `--sgap`, `--sq`) and its tabs measure, in points, so that the window and the native tabs
+// are drawn from the page's own numbers and never by eye. One list: Settings and the Status and Todo tabs take their spacing, sizes and colours from here.
+enum PageMeasure {
+	static let control: CGFloat = 232        // the column of fields: --sctl
+	static let gap: CGFloat = 12             // the gap between a row's columns, and between a heading and its "?": --sgap
+	static let helpColumn: CGFloat = 20      // the column of the "?": --sq
+	static let helpSize: CGFloat = 17        // the round "?" (.qhelp)
+	static let rowLeast: CGFloat = 32        // a row's least height (.srow min-height)
+	static let rowPad: CGFloat = 2           // a row's padding above and below
+	static let section: CGFloat = 736        // a section's widest line, 46rem (.setmain>*)
+	static let margin: CGFloat = 32          // the main column's side margin (.setmain)
+	static let box: CGFloat = 16             // a checkbox and a radio
+	static let swatchBox: CGFloat = 112      // the first column of a row with two (.sbox, .shcol): "On cards", then "Default"
+	static let groupGap: CGFloat = 16        // above a sub-heading (.setsubh)
+	static let sectionGap: CGFloat = 26      // between two sections (.setsec)
+	static let meta: CGFloat = 13            // --fs-meta: labels, hints, lines, buttons
+	static let sub: CGFloat = 14             // --fs-sub
+	static let body: CGFloat = 15            // --fs-body: a section's heading, a sub-heading
+	static let h3: CGFloat = 17              // --fs-h3
+	static let h2: CGFloat = 20              // --fs-h2
+	static let radius: CGFloat = 8           // a field's and a card's corners
+	static var labelColumn: CGFloat { section - control - 2 * gap - helpColumn }     // what is left of a row for its label
+	static var line: CGFloat { rowLeast - 2 * rowPad }          // the first line of a row: a label sits level with the first line of its control
+	static var rule: Color { Color(NSColor.separatorColor) }    // --line
+	static var muted: Color { Color(NSColor.secondaryLabelColor) }                 // --muted: a hint, a count
+	static var soft: Color { Color(NSColor.labelColor).opacity(0.72) }             // --ink2: a lede, a fold's name
+	static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+}
+
 // MARK: building blocks
 
 // A field that still has the keyboard keeps what was typed when a control is used: a click on a button does not take the keyboard from it, so the field is ended first.
 func endTyping() { NSApp.keyWindow?.makeFirstResponder(nil) }
 
+// The page's "?": a small round button, its line the page's, the question mark in the muted ink.
 struct SetHelp: View {
 	let id: String
 	@Binding var open: Bool
 	var body: some View {
-		Button { open.toggle() } label: { Text("?").font(.system(size: 11, weight: .semibold)).frame(width: 18, height: 18) }
-			.buttonStyle(.bordered).controlSize(.small)
-			.accessibilityLabel("Explain").accessibilityIdentifier("set-help-" + id)
+		Button { open.toggle() } label: {
+			Text("?").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(open ? .primary : PageMeasure.muted)
+				.frame(width: PageMeasure.helpSize, height: PageMeasure.helpSize)
+				.overlay(Circle().stroke(open ? PageMeasure.muted : PageMeasure.rule, lineWidth: 1))
+				.contentShape(Circle())
+		}
+		.buttonStyle(.plain)
+		.accessibilityLabel("Explain").accessibilityIdentifier("set-help-" + id)
 	}
 }
 
@@ -36,15 +73,15 @@ struct Fold<C: View>: View {
 				endTyping()
 				if open { m.folds.remove(id) } else { m.folds.insert(id) }
 			} label: {
-				HStack(spacing: 6) {
-					Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption.weight(.semibold)).frame(width: 12).accessibilityHidden(true)
-					Text(title)
+				HStack(spacing: 0) {
+					Image(systemName: open ? "arrowtriangle.down.fill" : "arrowtriangle.right.fill").font(.system(size: 7)).frame(width: 14, alignment: .leading).accessibilityHidden(true)
+					Text(title).font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(PageMeasure.soft)
 					Spacer(minLength: 0)
-				}.contentShape(Rectangle())
+				}.padding(.vertical, 5).contentShape(Rectangle())
 			}
 			.buttonStyle(.plain).accessibilityIdentifier("set-fold-" + id).accessibilityValue(open ? "1" : "0").accessibilityAddTraits(.isButton)
-			if open { content.padding(.leading, 18) }
-		}
+			if open { content.padding(.leading, 14) }
+		}.padding(.top, 10)
 	}
 }
 
@@ -54,60 +91,78 @@ struct SecHead: View {
 	var help = ""
 	@State private var open = false
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
-			HStack(spacing: 8) {
-				Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader).accessibilityIdentifier("set-heading")
+		VStack(alignment: .leading, spacing: 4) {
+			HStack(spacing: PageMeasure.gap) {
+				Text(title).font(PageMeasure.font(PageMeasure.body, .bold)).accessibilityAddTraits(.isHeader).accessibilityIdentifier("set-heading")
 				if !help.isEmpty { SetHelp(id: "section-" + title, open: $open) }
 			}
-			if !lede.isEmpty { Text(lede).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-lede") }
-			if open { Text(help).font(.callout).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-help-text") }
-		}
+			if !lede.isEmpty {
+				Text(lede).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+					.accessibilityIdentifier("set-lede")
+			}
+			if open { Text(help).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-help-text") }
+		}.padding(.bottom, 6)
 	}
 }
 
+// A group's heading, with a line above it: the page's `.setsubh`, which sets a group apart from the one before.
 struct SubHead: View {
 	let title: String
 	var help = ""
+	var rule = true
 	@State private var open = false
 	var body: some View {
 		VStack(alignment: .leading, spacing: 4) {
-			HStack(spacing: 8) {
-				Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+			if rule { Divider().padding(.bottom, PageMeasure.groupGap - 4) }
+			HStack(spacing: PageMeasure.gap) {
+				Text(title).font(PageMeasure.font(PageMeasure.body, .semibold)).accessibilityAddTraits(.isHeader)
 				if !help.isEmpty { SetHelp(id: "sub-" + title, open: $open) }
 			}
-			if open { Text(help).font(.callout).fixedSize(horizontal: false, vertical: true) }
-		}.padding(.top, 8)
+			if open { Text(help).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true) }
+		}.padding(.top, rule ? 10 : PageMeasure.groupGap)
 	}
 }
 
-// One setting: its name and, under it, the line that says what it does; the control at the end; the "?" after it where the page has one.
+// One setting, as the page's grid draws it: the label cell with its line under it, then the control cell at the column of fields, then the "?" at the far right.
+// The column of fields has one width, so one left edge, in every row of every section; a control that is a group starts at that edge. A row with a tall control
+// (`tall`: a group of radios) puts its label level with the first line of the control, never in the middle of it.
 struct SRow<C: View>: View {
 	let id: String
 	let title: String
 	var hint = ""
 	var help = ""
 	var bad = false
+	var tall = false
+	var strong = false
+	var tint: Color?               // the label in a colour, with its icon in front (Look's zones)
+	var symbol: String?
 	let control: C
 	@State private var open = false
-	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, @ViewBuilder control: () -> C) {
-		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.control = control()
+	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, tint: Color? = nil, symbol: String? = nil,
+	     @ViewBuilder control: () -> C) {
+		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.tint = tint; self.symbol = symbol
+		self.control = control()
 	}
 	var body: some View {
 		VStack(alignment: .leading, spacing: 3) {
-			HStack(alignment: .center, spacing: 10) {
-				VStack(alignment: .leading, spacing: 2) {
-					Text(title).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-label-" + id)
+			HStack(alignment: tall ? .top : .center, spacing: PageMeasure.gap) {
+				VStack(alignment: .leading, spacing: 1) {
+					HStack(spacing: 6) {
+						if let symbol { Image(systemName: symbol).font(PageMeasure.font(PageMeasure.meta, .semibold)).accessibilityHidden(true) }
+						Text(title).font(PageMeasure.font(PageMeasure.meta, strong ? .semibold : .regular)).fixedSize(horizontal: false, vertical: true)
+							.accessibilityIdentifier("set-label-" + id)
+					}.foregroundColor(tint ?? .primary).frame(minHeight: tall ? PageMeasure.line : 0, alignment: .leading)
 					if !hint.isEmpty {
-						Text(hint).font(.caption).foregroundColor(bad ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
+						Text(hint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? .red : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 							.accessibilityIdentifier("set-hint-" + id)
 					}
-				}
-				Spacer(minLength: 8)
-				control
-				if !help.isEmpty { SetHelp(id: id, open: $open) }
-			}
-			if open { Text(help).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-help-text-" + id) }
-		}.padding(.vertical, 3)
+				}.frame(maxWidth: .infinity, alignment: .leading)
+				control.frame(width: PageMeasure.control, alignment: .leading)
+				ZStack { if !help.isEmpty { SetHelp(id: id, open: $open) } }
+					.frame(width: PageMeasure.helpColumn, height: tall ? PageMeasure.line : nil, alignment: .leading)
+			}.frame(minHeight: PageMeasure.rowLeast)
+			if open { Text(help).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-help-text-" + id) }
+		}.padding(.vertical, PageMeasure.rowPad)
 	}
 }
 
@@ -117,12 +172,13 @@ struct Note: View {
 	var bad = false
 	var body: some View {
 		if !text.isEmpty {
-			Text(text).font(.callout).foregroundColor(bad ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
-				.accessibilityIdentifier("set-note-" + id)
+			Text(text).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(bad ? .red : PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+				.padding(.vertical, 2).accessibilityIdentifier("set-note-" + id)
 		}
 	}
 }
 
+// A checkbox of the system's own, drawn the page's way: empty when it is off (a box with its edge, never a grey square), ticked when on, the same size in every row.
 struct Check: View {
 	let id: String
 	let label: String
@@ -130,27 +186,52 @@ struct Check: View {
 	var disabled = false
 	let set: (Bool) -> Void
 	var body: some View {
-		Toggle("", isOn: Binding(get: { on }, set: { endTyping(); set($0) })).toggleStyle(.checkbox).labelsHidden().disabled(disabled)
+		BoxButton(on: on, disabled: disabled) { endTyping(); set(!on) }
 			.accessibilityLabel(label).accessibilityIdentifier("set-" + id).accessibilityValue(on ? "1" : "0")
+			.accessibilityAddTraits(.isButton)
 	}
 }
 
+// The checkbox itself: a rounded box with its own edge; on it is the accent colour with a tick. Drawn, so an unticked one is empty in the window as on the page.
+struct BoxButton: View {
+	let on: Bool
+	var disabled = false
+	let tap: () -> Void
+	var body: some View {
+		Button(action: tap) {
+			ZStack {
+				RoundedRectangle(cornerRadius: 4).fill(on ? Color.accentColor : Color(NSColor.controlBackgroundColor))
+				RoundedRectangle(cornerRadius: 4).stroke(on ? Color.accentColor : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
+				if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundColor(.white) }
+			}.frame(width: PageMeasure.box, height: PageMeasure.box).opacity(disabled ? 0.45 : 1).contentShape(Rectangle())
+		}.buttonStyle(.plain).disabled(disabled)
+	}
+}
+
+// A radio of the page's size, with its name in bold and, under it, the line that says what it does. Its first line is the height of a row's first line, so a label beside
+// a group of them is level with the first.
 struct Radio: View {
 	let id: String
 	let title: String
 	var line = ""
+	var bare = false           // only the circle: its name is said to a screen reader, and the row beside it draws the word
 	let on: Bool
 	var disabled = false
 	let set: () -> Void
 	var body: some View {
 		Button { endTyping(); set() } label: {
-		HStack(alignment: .top, spacing: 8) {
-				Image(systemName: on ? "largecircle.fill.circle" : "circle").foregroundColor(on ? .accentColor : .secondary)
-				VStack(alignment: .leading, spacing: 1) {
-					Text(title).bold()
-					if !line.isEmpty { Text(line).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+			HStack(alignment: .top, spacing: 8) {
+				ZStack {
+					Circle().stroke(on ? Color.accentColor : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
+					if on { Circle().fill(Color.accentColor).frame(width: 8, height: 8) }
+				}.frame(width: PageMeasure.box, height: PageMeasure.box).frame(height: PageMeasure.line)
+				if !bare {
+					VStack(alignment: .leading, spacing: 1) {
+						Text(title).font(PageMeasure.font(PageMeasure.meta, .semibold)).frame(minHeight: PageMeasure.line, alignment: .leading)
+						if !line.isEmpty { Text(line).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).padding(.top, -6) }
+					}
+					Spacer(minLength: 0)
 				}
-				Spacer(minLength: 0)
 			}.contentShape(Rectangle())
 		}
 		.buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.5 : 1)
@@ -160,13 +241,16 @@ struct Radio: View {
 }
 
 // A menu of choices as a pop-up button of the system's own, so that it is one control with an identifier a screen reader and a case can reach: the choice's value is the
-// accessibility value, the item's title is what is drawn.
+// accessibility value, the item's title is what is drawn. It fills the column of fields, as the page's select does. An item may carry a picture (a colour's dot, an icon,
+// drawn in the closed pop-up and in its menu) and a line under its name (the menu's own, on a Mac that draws one, else in the item's title after the name).
 struct Menu1: NSViewRepresentable {
 	let id: String
 	let label: String
 	let value: String
 	let options: [(String, String)]
 	var disabled = false
+	var pictures: [String: NSImage] = [:]
+	var lines: [String: String] = [:]
 	let set: (String) -> Void
 
 	func makeNSView(context: Context) -> NSPopUpButton {
@@ -175,24 +259,52 @@ struct Menu1: NSViewRepresentable {
 		p.action = #selector(Coordinator.chosen(_:))
 		p.setAccessibilityIdentifier("set-" + id)
 		p.setAccessibilityLabel(label)
-		p.setContentHuggingPriority(.required, for: .horizontal)
-		p.setContentCompressionResistancePriority(.required, for: .horizontal)
+		p.controlSize = .regular
+		p.font = NSFont.systemFont(ofSize: PageMeasure.meta)
+		p.setContentHuggingPriority(.defaultLow, for: .horizontal)
+		p.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 		return p
 	}
 
 	func updateNSView(_ p: NSPopUpButton, context: Context) {
 		context.coordinator.parent = self
-		if p.itemTitles != options.map({ $0.1 }) {
+		let want = signature(options.map { o in [o.0, o.1, pictures[o.0] == nil ? "-" : "i", lines[o.0] ?? ""] })
+		let items: [NSMenuItem] = p.menu?.items ?? []
+		let drawn = signature(items.map { item in [item.representedObject as? String ?? "", item.title, item.image == nil ? "-" : "i", subtitle(item)] })
+		if drawn != want {
 			p.removeAllItems()
 			for o in options {
 				let item = NSMenuItem(title: o.1, action: nil, keyEquivalent: "")
 				item.representedObject = o.0
+				item.image = pictures[o.0]
+				if let line = lines[o.0] {
+					if #available(macOS 14.4, *) { item.subtitle = line } else {
+						let s = NSMutableAttributedString(string: o.1, attributes: [.font: NSFont.boldSystemFont(ofSize: PageMeasure.meta)])
+						s.append(NSAttributedString(string: "  " + line, attributes: [.font: NSFont.systemFont(ofSize: PageMeasure.meta), .foregroundColor: NSColor.secondaryLabelColor]))
+						item.attributedTitle = s
+					}
+				}
 				p.menu?.addItem(item)
 			}
 		}
 		if let i = options.firstIndex(where: { $0.0 == value }) { p.selectItem(at: i) } else { p.select(nil) }
 		p.isEnabled = !disabled
 		p.setAccessibilityValue(value)
+	}
+
+	// It takes the width it is given, as the page's select and text field take the column of fields: 100 per cent.
+	@available(macOS 13.0, *)
+	func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
+		let ideal = nsView.fittingSize
+		guard let w = proposal.width, w.isFinite else { return CGSize(width: ideal.width, height: ideal.height) }
+		return CGSize(width: w, height: ideal.height)
+	}
+
+	func signature(_ rows: [[String]]) -> String { rows.map { $0.joined(separator: "\u{1}") }.joined(separator: "\u{2}") }
+
+	func subtitle(_ item: NSMenuItem) -> String {
+		if #available(macOS 14.4, *) { return item.subtitle ?? "" }
+		return ""
 	}
 
 	func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -207,13 +319,16 @@ struct Menu1: NSViewRepresentable {
 	}
 }
 
+// A button, the page's `.act`: a rounded button with its own line; `small` is the page's `.act.sm` (a line beside a count).
 struct Act: View {
 	let id: String
 	let title: String
 	var disabled = false
+	var small = false
 	let run: () -> Void
 	var body: some View {
-		Button(title) { endTyping(); run() }.disabled(disabled).accessibilityIdentifier("set-" + id)
+		Button(title) { endTyping(); run() }.disabled(disabled).controlSize(small ? .small : .regular)
+			.font(PageMeasure.font(PageMeasure.meta, .semibold)).accessibilityIdentifier("set-" + id)
 	}
 }
 
@@ -222,7 +337,9 @@ struct EntryField: NSViewRepresentable {
 	let id: String
 	let text: String
 	var placeholder = ""
-	var width: CGFloat = 64
+	var width: CGFloat? = 64          // nil: the field fills the column of fields, as the page's text field does
+	var label = ""
+	var disabled = false              // a field that cannot be used now: it stays readable, in the muted ink
 	var typing: (Bool) -> Void = { _ in }
 	let commit: (String) -> Void
 
@@ -230,15 +347,32 @@ struct EntryField: NSViewRepresentable {
 		let f = NSTextField(string: text)
 		f.placeholderString = placeholder
 		f.delegate = context.coordinator
+		f.font = NSFont.systemFont(ofSize: PageMeasure.meta)
 		f.setAccessibilityIdentifier("set-" + id)
-		f.setAccessibilityLabel(id)
-		f.widthAnchor.constraint(equalToConstant: width).isActive = true
+		f.setAccessibilityLabel(label.isEmpty ? id : label)
+		if let width { f.widthAnchor.constraint(equalToConstant: width).isActive = true } else {
+			f.setContentHuggingPriority(.defaultLow, for: .horizontal)
+			f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+		}
 		return f
 	}
 
 	func updateNSView(_ f: NSTextField, context: Context) {
 		context.coordinator.parent = self
 		if f.currentEditor() == nil && f.stringValue != text { f.stringValue = text }
+		f.isEnabled = !disabled
+		if disabled {
+			f.attributedStringValue = NSAttributedString(string: text, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: PageMeasure.meta)])
+		} else {
+			f.textColor = NSColor.labelColor
+		}
+	}
+
+	@available(macOS 13.0, *)
+	func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
+		let ideal = nsView.fittingSize
+		guard width == nil, let w = proposal.width, w.isFinite else { return CGSize(width: width ?? ideal.width, height: ideal.height) }
+		return CGSize(width: w, height: ideal.height)
 	}
 
 	func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -327,9 +461,12 @@ struct KeyField: NSViewRepresentable {
 		f.isBezeled = true
 		f.bezelStyle = .roundedBezel
 		f.placeholderString = placeholder
+		f.font = NSFont.systemFont(ofSize: PageMeasure.meta)
+		f.alignment = .center
 		f.setAccessibilityIdentifier("set-" + id)
 		f.setAccessibilityLabel(id)
-		f.widthAnchor.constraint(equalToConstant: 150).isActive = true
+		f.setContentHuggingPriority(.defaultLow, for: .horizontal)
+		f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 		return f
 	}
 
@@ -341,9 +478,65 @@ struct KeyField: NSViewRepresentable {
 		f.refuse = refuse
 		f.setAccessibilityValue(label)
 	}
+
+	// It takes the width it is given, as the page's select and text field take the column of fields: 100 per cent.
+	@available(macOS 13.0, *)
+	func sizeThatFits(_ proposal: ProposedViewSize, nsView: RecorderField, context: Context) -> CGSize? {
+		let ideal = nsView.fittingSize
+		guard let w = proposal.width, w.isFinite else { return CGSize(width: ideal.width, height: ideal.height) }
+		return CGSize(width: w, height: ideal.height)
+	}
+}
+
+// A shortcut field as the page draws it: the field fills the column of fields, and its clear mark is inside it, at the right, only when there is a shortcut to clear.
+struct ShortcutField: View {
+	let id: String
+	let label: String
+	var placeholder = "Click, then press keys"
+	var dictation = false
+	let recording: (Bool) -> Void
+	let captured: (SetJSON?) -> Void
+	let refuse: (String) -> Void
+	let clear: () -> Void
+	var body: some View {
+		ZStack(alignment: .trailing) {
+			KeyField(id: id, label: label, placeholder: placeholder, dictation: dictation, recording: recording, captured: captured, refuse: refuse)
+			if !label.isEmpty {
+				Button { endTyping(); clear() } label: {
+					Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundColor(PageMeasure.muted).frame(width: 20, height: 20).contentShape(Circle())
+				}.buttonStyle(.plain).padding(.trailing, 6).accessibilityLabel("Clear").accessibilityIdentifier("set-" + id + "-clear")
+			}
+		}
+	}
 }
 
 // MARK: the window
+
+// One row of the sidebar, as the page's list of sections draws it: the name in the muted ink, the chosen one in the ink with a light ground and a bar at its edge.
+struct SettingsNavRow: View {
+	let title: String
+	let on: Bool
+	let id: String
+	let pick: () -> Void
+	var body: some View {
+		Button { endTyping(); pick() } label: {
+			Text(title).font(PageMeasure.font(PageMeasure.meta, on ? .semibold : .regular)).foregroundColor(on ? .primary : PageMeasure.soft)
+				.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5).padding(.horizontal, 8)
+				.background(on ? Color.primary.opacity(0.07) : Color.clear).cornerRadius(7)
+				.overlay(HStack(spacing: 8) { if on { Rectangle().fill(Color.accentColor).frame(width: 2) }; Spacer() }.cornerRadius(1).padding(.vertical, 3))
+				.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain).settingsNoFocusRing()
+		.accessibilityIdentifier("set-nav-" + id).accessibilityValue(on ? "1" : "0").accessibilityAddTraits(.isButton)
+	}
+}
+
+extension View {
+	// No ring of focus on a row of the sidebar when the window opens: the chosen row is marked by its own ground.
+	@ViewBuilder func settingsNoFocusRing() -> some View {
+		if #available(macOS 14.0, *) { self.focusEffectDisabled() } else { self }
+	}
+}
 
 struct SettingsRootView: View {
 	@ObservedObject var m: SettingsModel
@@ -351,27 +544,23 @@ struct SettingsRootView: View {
 		HStack(spacing: 0) {
 			VStack(alignment: .leading, spacing: 2) {
 				ForEach(settingsSections, id: \.id) { s in
-					Button { endTyping(); m.section = s.id } label: {
-						Text(s.name).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5).padding(.horizontal, 8)
-							.background(m.section == s.id ? Color.accentColor.opacity(0.18) : Color.clear).cornerRadius(6)
-					}
-					.buttonStyle(.plain).accessibilityIdentifier("set-nav-" + s.id).accessibilityValue(m.section == s.id ? "1" : "0")
-					.accessibilityAddTraits(.isButton)
+					SettingsNavRow(title: s.name, on: m.section == s.id, id: s.id) { m.section = s.id }
 				}
 				Spacer()
-			}.padding(10).frame(width: 150).background(Color(NSColor.windowBackgroundColor))
+			}.padding(.top, 14).padding(.horizontal, 10).frame(width: 150).background(Color(NSColor.windowBackgroundColor))
 			Divider()
 			VStack(spacing: 0) {
 				ScrollView {
 					VStack(alignment: .leading, spacing: 8) {
 						sectionBody
 						if let say = m.said["save"], m.bad.contains("save") {
-							Text(say).foregroundColor(.red).font(.callout).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-note-save")
+							Text(say).foregroundColor(.red).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-note-save")
 						}
-					}.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+					}.frame(maxWidth: PageMeasure.section, alignment: .leading).padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 28)
+						.frame(maxWidth: .infinity, alignment: .leading)
 				}
 				Divider()
-				Text("Garrick saves your changes.").font(.caption).foregroundColor(.secondary).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+				Text("Garrick saves your changes.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).padding(8).frame(maxWidth: .infinity, alignment: .leading)
 					.accessibilityIdentifier("set-foot")
 			}
 		}
@@ -402,19 +591,31 @@ struct LaunchersSettingsView: View {
 		("cmux", "Open in cmux", ""), ("codex", "Codex", "Opens a new session on the thread. You press Enter."),
 		("claude", "Claude", "Opens a new session on the thread. You press Enter.")]
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Opening work", lede: "Where a project or thread opens when you click it.",
 			        help: "Tick the apps you want on each card. Default is the app that opens when you click a name.")
-			HStack { Spacer(); Text("On cards").font(.caption).foregroundColor(.secondary); Text("Default").font(.caption).foregroundColor(.secondary).frame(width: 90, alignment: .leading) }
+			// The page's heads over the two columns of the control cell: "On cards" over the boxes, "Default" over the radios.
+			HStack(spacing: PageMeasure.gap) {
+				Spacer(minLength: 0)
+				HStack(spacing: 0) {
+					Text("On cards").frame(width: PageMeasure.swatchBox, alignment: .leading)
+					Text("Default").frame(maxWidth: .infinity, alignment: .leading)
+				}.font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(PageMeasure.muted).frame(width: PageMeasure.control, alignment: .leading)
+				Color.clear.frame(width: PageMeasure.helpColumn, height: 1)
+			}
 			ForEach(LaunchersSettingsView.rows, id: \.0) { row in
 				let k = row.0, off = m.unavailable(k)
 				SRow("launch-" + k, row.1, hint: off ?? row.2) {
-					HStack(spacing: 14) {
+					HStack(spacing: 0) {
 						Check(id: "launch-" + k, label: "Show \(row.1) on the cards", on: m.launchOn(k), disabled: off != nil) { m.setLaunch(k, $0) }
+							.frame(width: PageMeasure.swatchBox, alignment: .leading)
 						if k == "preview" {
-							Color.clear.frame(width: 90, height: 1)
+							Color.clear.frame(width: 1, height: 1)
 						} else {
-							Radio(id: "default-" + k, title: "Default", on: m.launchDefault() == k, disabled: off != nil || !m.launchOn(k)) { m.setDefault(k) }.frame(width: 90)
+							HStack(spacing: 8) {
+								Radio(id: "default-" + k, title: "Default", bare: true, on: m.launchDefault() == k, disabled: off != nil || !m.launchOn(k)) { m.setDefault(k) }.frame(width: PageMeasure.box + 8)
+								Text("Default").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(off != nil || !m.launchOn(k) ? PageMeasure.muted : .primary)
+							}
 						}
 					}
 				}
@@ -427,15 +628,16 @@ struct LaunchersSettingsView: View {
 			}
 			Note(id: "launch", text: m.said["launch"] ?? "")
 			MenuRowsView(m: m)
-			}
-			}
-			}
+		}
+	}
+}
 
 struct MenuRowsView: View {
 	@ObservedObject var m: SettingsModel
 	var body: some View {
 		if m.has("menubar") {
-			VStack(alignment: .leading, spacing: 6) {
+			VStack(alignment: .leading, spacing: 0) {
+				Divider().padding(.vertical, 8)
 				SRow("menu-show", "Show the menu", hint: "Your live projects, one click away from any app.", help: "The menu icon turns red when a check on the Status tab fails.") {
 					Check(id: "menu-show", label: "Show the menu", on: m.appBool("menubar")) { m.tell(["menubar": $0]) }
 				}
@@ -451,11 +653,9 @@ struct MenuRowsView: View {
 				}
 				SRow("menu-hotkey", "Shortcut", hint: m.said["key-hotkey"] ?? (m.appSaid("hotkey").isEmpty ? "Opens the menu from any app." : m.appSaid("hotkey")),
 				     bad: m.said["key-hotkey"] != nil) {
-					HStack {
-						KeyField(id: "menu-hotkey", label: m.appStr("hotkey"), recording: { m.recorder($0) },
-						         captured: { m.said["key-hotkey"] = nil; m.tell(["hotkey": m.spec($0)]) }, refuse: { m.said["key-hotkey"] = $0 })
-						Act(id: "menu-hotkey-clear", title: "Clear") { m.said["key-hotkey"] = nil; m.tell(["hotkey": NSNull()]) }
-					}
+					ShortcutField(id: "menu-hotkey", label: m.appStr("hotkey"), recording: { m.recorder($0) },
+					              captured: { m.said["key-hotkey"] = nil; m.tell(["hotkey": m.spec($0)]) }, refuse: { m.said["key-hotkey"] = $0 },
+					              clear: { m.said["key-hotkey"] = nil; m.tell(["hotkey": NSNull()]) })
 				}
 				if m.has("finder") && m.appStr("finder") != "missing" {
 					SRow("menu-finder", "Right-click menu in Finder", hint: ["on": "On. Right-click a project folder and choose Garrick."][m.appStr("finder")] ?? "Off. Switch on Garrick under Extensions, in System Settings.",
@@ -478,7 +678,7 @@ struct AskSettingsView: View {
 	static let names = ["read": "Read", "act": "Act", "full": "Full"]
 	static let dict = ["off": "Starts when the Ask box opens.", "macos": "Starts macOS Dictation in the box."]
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Ask", lede: "Ask Garrick a question from any app, or from a Telegram chat.")
 			if m.has("ask") {
 				SRow("menu-ask", "Ask box", hint: "Answers from your workspace, from any app.",
@@ -489,28 +689,26 @@ struct AskSettingsView: View {
 			if m.has("askhotkey") {
 				SRow("menu-askkey", "Shortcut", hint: m.said["key-askhotkey"] ?? (m.appSaid("askhotkey").isEmpty ? (m.appBool("askdefault") ? "\u{2318}G until you set another." : "Opens the Ask box from any app.") : m.appSaid("askhotkey")),
 				     bad: m.said["key-askhotkey"] != nil) {
-					HStack {
-						KeyField(id: "menu-askkey", label: m.appStr("askhotkey"), placeholder: "None", recording: { m.recorder($0) },
-						         captured: { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": m.spec($0)]) }, refuse: { m.said["key-askhotkey"] = $0 })
-						Act(id: "menu-askkey-clear", title: "Clear") { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": NSNull()]) }
-					}
+					ShortcutField(id: "menu-askkey", label: m.appStr("askhotkey"), placeholder: "None", recording: { m.recorder($0) },
+					              captured: { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": m.spec($0)]) }, refuse: { m.said["key-askhotkey"] = $0 },
+					              clear: { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": NSNull()]) })
 				}
 			}
 			if m.has("askclose") {
 				let mode = m.appStr("askclose").isEmpty ? "escape" : m.appStr("askclose")
 				SRow("menu-askclose", "Close it with", hint: "One way always stays on.") {
-					HStack(spacing: 12) {
-						HStack(spacing: 4) {
+					HStack(spacing: PageMeasure.gap) {
+						HStack(spacing: 6) {
 							Check(id: "menu-askclose-esc", label: "Escape", on: mode != "click", disabled: mode == "escape") { on in
 								m.tell(["askclose": on && mode != "escape" ? "both" : "click"])
 							}
-							Text("Escape")
+							Text("Escape").font(PageMeasure.font(PageMeasure.meta))
 						}
-						HStack(spacing: 4) {
+						HStack(spacing: 6) {
 							Check(id: "menu-askclose-click", label: "A click outside it", on: mode != "escape", disabled: mode == "click") { on in
 								m.tell(["askclose": on ? "both" : "escape"])
 							}
-							Text("A click outside it")
+							Text("A click outside it").font(PageMeasure.font(PageMeasure.meta))
 						}
 					}
 				}
@@ -524,11 +722,9 @@ struct AskSettingsView: View {
 				if mode == "key" {
 					SRow("menu-dictkey", "Dictation shortcut", hint: m.said["key-dictationkey"] ?? m.appSaid("dictationkey"), help: "Press the shortcut that starts your dictation app. If the app takes the keys, pause it first.",
 					     bad: m.said["key-dictationkey"] != nil) {
-						HStack {
-							KeyField(id: "menu-dictkey", label: m.appStr("dictationkey"), dictation: true, recording: { m.recorder($0) },
-							         captured: { m.said["key-dictationkey"] = nil; m.tell(["dictationkey": m.spec($0)]) }, refuse: { m.said["key-dictationkey"] = $0 })
-							Act(id: "menu-dictkey-clear", title: "Clear") { m.said["key-dictationkey"] = nil; m.tell(["dictationkey": NSNull()]) }
-						}
+						ShortcutField(id: "menu-dictkey", label: m.appStr("dictationkey"), dictation: true, recording: { m.recorder($0) },
+						              captured: { m.said["key-dictationkey"] = nil; m.tell(["dictationkey": m.spec($0)]) }, refuse: { m.said["key-dictationkey"] = $0 },
+						              clear: { m.said["key-dictationkey"] = nil; m.tell(["dictationkey": NSNull()]) })
 					}
 				}
 			}
@@ -542,7 +738,7 @@ struct ChannelsView: View {
 	static let choices: [(String, String, String)] = [("faster", "Faster", "Short answers, soonest."), ("balanced", "Balanced", "Right for most questions."),
 	                                                   ("fuller", "Fuller", "More thought. Slower, and it costs more.")]
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 0) {
 			if m.value(["channels", "capability", "ok"]) as? Bool == false {
 				let said = (m.value(["channels", "capability", "said"]) as? [String] ?? []).joined(separator: "; ")
 				let failed = (m.value(["channels", "capability", "failed"]) as? [String] ?? []).map { $0.replacingOccurrences(of: "_", with: " ") }.joined(separator: ", ")
@@ -559,29 +755,26 @@ struct ChannelsView: View {
 		let state = m.str(["channels", "telegram", "state"])
 		let off = c == "telegram" && state == "off"
 		if c == "telegram" && state != "running" && !state.isEmpty {
-			HStack {
+			HStack(spacing: PageMeasure.gap) {
 				Note(id: "telegram-service", text: "Telegram is not connected. Ask your assistant to connect it.")
-				if state == "off" || state == "unpaired" { Act(id: "telegram-setup", title: "Set up Telegram") { m.hand("set up Telegram") } }
+				if state == "off" || state == "unpaired" { Act(id: "telegram-setup", title: "Set up Telegram", small: true) { m.hand("set up Telegram") } }
+				Spacer(minLength: 0)
 			}
 		}
 		let now = m.answers(c)
 		let rows = ChannelsView.choices + (now == "custom" ? [("custom", "Custom", "Set by your assistant.")] : [])
-		SRow("ch-\(c)-answers", "Answers", help: c == "ask" ? "Start a message with deep: to get one Fuller answer without changing this choice." : "") {
-			VStack(alignment: .leading, spacing: 6) {
+		SRow("ch-\(c)-answers", "Answers", help: c == "ask" ? "Start a message with deep: to get one Fuller answer without changing this choice." : "", tall: true) {
+			VStack(alignment: .leading, spacing: 2) {
 				ForEach(rows, id: \.0) { r in
 					Radio(id: "ch-\(c)-\(r.0)", title: r.1, line: r.2, on: now == r.0, disabled: off) { if r.0 != "custom" { m.setAnswers(c, r.0) } }
 				}
-			}.frame(width: 250, alignment: .leading)
+			}
 		}
 		let levels = m.value(["channels", "levels", c]) as? [String] ?? (c == "ask" ? ["read", "act", "full"] : ["read", "act"])
 		SRow("ch-\(c)-autonomy", "How far it may go", help: c == "ask" ? "Start with Read. Choose Act when you trust the answers." : "") {
+			// The three levels are in the menu, each with its name set apart from the sentence under it.
 			Menu1(id: "ch-\(c)-autonomy", label: "How far it may go", value: m.channel(c, "autonomy"),
-			      options: levels.map { ($0, AskSettingsView.names[$0] ?? $0.capitalized) }, disabled: off) { m.setAutonomy(c, $0) }
-		}
-		VStack(alignment: .leading, spacing: 2) {
-			ForEach(levels, id: \.self) { l in
-				Text("\(AskSettingsView.names[l] ?? l) \(AskSettingsView.said[l] ?? "")").font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-			}
+			      options: levels.map { ($0, AskSettingsView.names[$0] ?? $0.capitalized) }, disabled: off, lines: AskSettingsView.said.mapValues { $0.prefix(1).uppercased() + $0.dropFirst() }) { m.setAutonomy(c, $0) }
 		}
 	}
 
@@ -593,7 +786,7 @@ struct ChannelsView: View {
 			ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
 				let channel = (r["channel"] as? String).map { $0 == "telegram" ? "Telegram" : "Ask" } ?? ""
 				Text("\(r["what"] as? String ?? "") (\(r["where"] as? String ?? "no destination"), \(channel); \((r["hours_left"] as? NSNumber)?.intValue ?? 0) h left)")
-					.font(.callout).fixedSize(horizontal: false, vertical: true)
+					.font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
 			}
 		}
 	}
@@ -611,24 +804,25 @@ struct NotifySettingsView: View {
 		}
 		let own = m.value(["notifications", "own_way"]) as? [String: Any] ?? [:]
 		let releaseOn = m.bool(["release", "notice_on"])
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Notifications", lede: "What Garrick tells you about on this computer.",
 			        help: "A notification names the zone or thread and what happened. It never shows what a note or a meeting says.")
 			if m.value(["notifications"]) != nil && !(m.value(["notifications"]) is NSNull) {
-				Text("Tell me when").font(.callout).foregroundColor(.secondary)
+				Text("Tell me when").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(PageMeasure.soft).padding(.top, 6).padding(.bottom, 2)
 				ForEach(tell.filter { own[$0.0] == nil }, id: \.0) { e, label in
 					let off = e == "release" && !releaseOn
 					let unset = ["needs-you", "finished"].contains(e) && !m.bool(["notifications", "notify_set_up"], true)
 					SRow("nt-" + e, label, hint: unset ? "Not set up yet. Ask your assistant to set up notifications." : off ? "Turn on Check for updates, in About." : "", help: e == "needs-you" ? "A session waits for your permission, your answer or your approval. You get one notification for each wait." : "") {
-						HStack(spacing: 6) {
+						// The box is first, in the one column of boxes; what a row adds comes after it.
+						HStack(spacing: 8) {
+							Check(id: "nt-" + e, label: label, on: m.notify(e), disabled: off) { m.setNotify(e, $0) }
 							if e == "finished" {
-								Text("after")
-								EntryField(id: "n-after", text: String(m.int(["notifications", "settings", "after"], 2)), width: 48, typing: { m.typing = $0 }) {
+								Text("after").font(PageMeasure.font(PageMeasure.meta))
+								EntryField(id: "n-after", text: String(m.int(["notifications", "settings", "after"], 2)), width: 48, label: "Minutes a long task takes", typing: { m.typing = $0 }) {
 									m.setAfter(Int($0.trimmingCharacters(in: .whitespaces)) ?? m.int(["notifications", "settings", "after"], 2))
 								}
-								Text("min")
+								Text("min").font(PageMeasure.font(PageMeasure.meta))
 							}
-							Check(id: "nt-" + e, label: label, on: m.notify(e), disabled: off) { m.setNotify(e, $0) }
 						}
 					}
 				}
@@ -640,11 +834,11 @@ struct NotifySettingsView: View {
 				}
 				if !own.isEmpty { Note(id: "n-own", text: "The morning summaries are set by your assistant. Ask it to change them.") }
 				SRow("nt-quiet", "Quiet hours", hint: "Notifications wait until morning.", help: "A session that needs you still gets through.") {
-					HStack(spacing: 6) {
+					HStack(spacing: 8) {
 						Check(id: "n-quiet", label: "Quiet hours", on: m.bool(["notifications", "settings", "quiet", "on"])) { m.setQuiet($0) }
-						EntryField(id: "n-from", text: m.str(["notifications", "settings", "quiet", "from"], "22:00"), width: 60, typing: { m.typing = $0 }) { m.setQuietTime("from", $0) }
-						Text("to")
-						EntryField(id: "n-to", text: m.str(["notifications", "settings", "quiet", "to"], "07:00"), width: 60, typing: { m.typing = $0 }) { m.setQuietTime("to", $0) }
+						EntryField(id: "n-from", text: m.str(["notifications", "settings", "quiet", "from"], "22:00"), width: 64, label: "Quiet hours start", typing: { m.typing = $0 }) { m.setQuietTime("from", $0) }
+						Text("to").font(PageMeasure.font(PageMeasure.meta))
+						EntryField(id: "n-to", text: m.str(["notifications", "settings", "quiet", "to"], "07:00"), width: 64, label: "Quiet hours end", typing: { m.typing = $0 }) { m.setQuietTime("to", $0) }
 					}
 				}
 				Note(id: "notify", text: m.said["notify"] ?? "", bad: m.bad.contains("notify"))
@@ -669,7 +863,7 @@ struct MemorySettingsView: View {
 		return s + (moves > 0 ? ". \(moves) page\(moves == 1 ? "" : "s") would move." : ". No page would move.")
 	}
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Older pages", lede: "Old pages leave everyday answers when you approve it. Nothing is deleted.",
 			        help: "A working page is used in every answer. A dormant page is used only when a search reaches back. An archived page is used only when you ask for it.")
 			if m.value(["memory"]) == nil || m.value(["memory"]) is NSNull {
@@ -686,37 +880,49 @@ struct MemorySettingsView: View {
 	@ViewBuilder func wiki(_ w: String) -> some View {
 		let kinds = (m.part("memory", "settings")["kinds"] as? SetJSON ?? [:]).filter { ($0.value as? SetJSON)?["wiki"] as? String == w }.keys.sorted()
 		if m.part("memory", "settings")["wikis"] != nil {
-			SRow("mem-wiki-" + w, "\(w): let old pages become dormant") {
-				Check(id: "mem-wiki-" + w, label: "\(w): let old pages become dormant", on: m.bool(["memory", "settings", "wikis", w], true)) { m.setWiki(w, $0) }
-			}
-			ForEach(kinds, id: \.self) { kind in
-				let never = m.value(["memory", "settings", "kinds", kind, "archived"]) is NSNull || m.value(["memory", "settings", "kinds", kind, "archived"]) == nil
-				let dormant = m.int(["memory", "settings", "kinds", kind, "dormant"], 6)
-				VStack(alignment: .leading, spacing: 2) {
-					Text(kind.prefix(1).uppercased() + kind.dropFirst()).bold().padding(.leading, 12)
-					SRow("mem-\(kind)-dormant", "Dormant after", help: kind == kinds.first ? "The age of a page counts from the date of its meeting, or the date its reading came out. Opening a page does not make it newer." : "") {
-						HStack(spacing: 4) {
-							EntryField(id: "mem-\(kind)-dormant", text: String(dormant), width: 52, typing: { m.typing = $0 }) { m.setMonths(kind, "dormant", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
-							Text("months")
+			VStack(alignment: .leading, spacing: 0) {
+				SRow("mem-wiki-" + w, "\(w): let old pages become dormant", strong: true) {
+					Check(id: "mem-wiki-" + w, label: "\(w): let old pages become dormant", on: m.bool(["memory", "settings", "wikis", w], true)) { m.setWiki(w, $0) }
+				}
+				ForEach(kinds, id: \.self) { kind in
+					let never = m.value(["memory", "settings", "kinds", kind, "archived"]) is NSNull || m.value(["memory", "settings", "kinds", kind, "archived"]) == nil
+					let dormant = m.int(["memory", "settings", "kinds", kind, "dormant"], 6)
+					VStack(alignment: .leading, spacing: 0) {
+						Text(kind.prefix(1).uppercased() + kind.dropFirst()).font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.top, 8)
+						SRow("mem-\(kind)-dormant", "Dormant after", help: kind == kinds.first ? "The age of a page counts from the date of its meeting, or the date its reading came out. Opening a page does not make it newer." : "") {
+							HStack(spacing: 8) {
+								EntryField(id: "mem-\(kind)-dormant", text: String(dormant), width: 56, label: "\(kind): months to dormant", typing: { m.typing = $0 }) { m.setMonths(kind, "dormant", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
+								Text("months").font(PageMeasure.font(PageMeasure.meta))
+							}
+						}
+						SRow("mem-\(kind)-archived", "Archived after") {
+							HStack(spacing: 8) {
+								EntryField(id: "mem-\(kind)-archived", text: String(never ? dormant : m.int(["memory", "settings", "kinds", kind, "archived"], 12)), width: 56,
+								           label: "\(kind): months to archived", disabled: never,
+								           typing: { m.typing = $0 }) { m.setMonths(kind, "archived", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
+								Text("months").font(PageMeasure.font(PageMeasure.meta))
+							}
+						}
+						SRow("mem-\(kind)-never", "Never archive") {
+							Check(id: "mem-\(kind)-never", label: "\(kind): never archived", on: never) { m.setNever(kind, $0) }
 						}
 					}
-					SRow("mem-\(kind)-archived", "Archived after") {
-						HStack(spacing: 4) {
-							EntryField(id: "mem-\(kind)-archived", text: String(never ? dormant : m.int(["memory", "settings", "kinds", kind, "archived"], 12)), width: 52,
-							           typing: { m.typing = $0 }) { m.setMonths(kind, "archived", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
-							Text("months")
-						}.opacity(never ? 0.5 : 1).disabled(never)
-					}
-					SRow("mem-\(kind)-never", "Never archive") {
-						Check(id: "mem-\(kind)-never", label: "\(kind): never archived", on: never) { m.setNever(kind, $0) }
-					}
-				}.padding(.leading, 12)
-			}
-			HStack {
-				Text(line(w)).font(.callout).foregroundColor(.secondary).accessibilityIdentifier("set-memory-count-" + w)
+				}
+				// The count line, with its two buttons after it and a space between them: the full list the last review wrote, and the review.
 				let c = m.part("memory", "counts")[w] as? SetJSON ?? [:]
 				let moves = ((c["to_dormant"] as? NSNumber)?.intValue ?? 0) + ((c["to_archive"] as? NSNumber)?.intValue ?? 0) + ((c["to_wake"] as? NSNumber)?.intValue ?? 0)
-				if moves > 0 { Act(id: "mem-review-" + w, title: "Review them") { m.hand("what would fade in \(w)") } }
+				let full = (m.part("memory", "full_list")[w] as? String) ?? ""
+				VStack(alignment: .leading, spacing: 6) {
+					Text(line(w)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+						.accessibilityIdentifier("set-memory-count-" + w)
+					if !full.isEmpty || moves > 0 {
+						HStack(spacing: 8) {
+							if !full.isEmpty { Act(id: "mem-full-" + w, title: "Full list", small: true) { m.openFile(full) } }
+							if moves > 0 { Act(id: "mem-review-" + w, title: "Review them", small: true) { m.hand("what would fade in \(w)") } }
+						}
+					}
+				}.padding(.top, 6)
+				Divider().padding(.top, 10).padding(.bottom, 8)
 			}
 		}
 	}
@@ -724,7 +930,7 @@ struct MemorySettingsView: View {
 	@ViewBuilder var more: some View {
 		Fold(m, "memory-more", "More choices") {
 			VStack(alignment: .leading, spacing: 4) {
-				Text("A page stays working, however old, while:").font(.callout).foregroundColor(.secondary)
+				Text("A page stays working, however old, while:").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
 				ForEach(MemorySettingsView.pins, id: \.0) { p in
 					SRow("mem-pin-" + p.0, p.1, help: p.0 == "thread" ? "Pages about a person, an organisation or a topic never become dormant. To pin a page, ask your assistant." : "") {
 						Check(id: "mem-pin-" + p.0, label: p.1, on: m.bool(["memory", "settings", "pins", p.0], true)) { m.setPin(p.0, $0) }
@@ -764,15 +970,17 @@ struct WallsSettingsView: View {
 
 	var body: some View {
 		let flags = m.part("walls", "flags")
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Walls", lede: "A walled zone keeps its material to itself. Material from an open zone may go anywhere.",
 			        help: "Change asks your assistant to make the switch. Your assistant asks you first.")
 			ForEach(flags.keys.sorted(), id: \.self) { z in
 				let walled = flags[z] as? Bool == true
-				SRow("wall-" + z, z) {
+				Divider()
+				SRow("wall-" + z, z, strong: true) {
 					HStack(spacing: 8) {
-						Text(walled ? "Walled" : "Open").font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2)
-							.background(Capsule().fill(walled ? Color.green.opacity(0.2) : Color.gray.opacity(0.2))).accessibilityIdentifier("set-wall-state-" + z)
+						Text(walled ? "Walled" : "Open").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(walled ? Color(red: 0.1, green: 0.5, blue: 0.25) : PageMeasure.muted)
+							.padding(.horizontal, 10).padding(.vertical, 3)
+							.background(Capsule().fill(walled ? Color.green.opacity(0.18) : Color.gray.opacity(0.18))).accessibilityIdentifier("set-wall-state-" + z)
 						Act(id: "wall-change-" + z, title: "Change\u{2026}") { m.hand("Make \(z) \(walled ? "open" : "walled")") }
 					}
 				}
@@ -830,15 +1038,15 @@ struct WallsSettingsView: View {
 			if mode == "warn" {
 			let hasList = !(m.value(["read_guard", "state", "would"]) as? [String: Any] ?? [:]).isEmpty
 			VStack(alignment: .leading, spacing: 2) {
-			ForEach(would(), id: \.self) { Text($0).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+			ForEach(would(), id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true) }
 			}.accessibilityIdentifier("set-rg-seen")
 			if hasList { Act(id: "rg-show", title: "Show") { if m.folds.contains("rg-list") { m.folds.remove("rg-list") } else { m.folds.insert("rg-list") } } }
 			if hasList && m.folds.contains("rg-list") {
 			VStack(alignment: .leading, spacing: 6) {
 			ForEach(shown(), id: \.zone) { z in
 			VStack(alignment: .leading, spacing: 1) {
-			Text(z.zone + " sessions").bold().font(.callout).accessibilityIdentifier("set-rg-zone-" + z.zone)
-			ForEach(Array(z.rows.enumerated()), id: \.offset) { i, r in Text(r).font(.caption).foregroundColor(.secondary).accessibilityIdentifier("set-rg-row-\(z.zone)-\(i)") }
+			Text(z.zone + " sessions").bold().font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rg-zone-" + z.zone)
+			ForEach(Array(z.rows.enumerated()), id: \.offset) { i, r in Text(r).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-rg-row-\(z.zone)-\(i)") }
 			}
 			}
 			}
@@ -851,7 +1059,7 @@ struct WallsSettingsView: View {
 				Note(id: "rg-cannot", text: (WallsSettingsView.cannot[p] ?? WallsSettingsView.cannot["parties"]!) + (WallsSettingsView.cannotNext[mode] ?? ""), bad: true)
 			}
 			if mode == "enforce" {
-				Text("Across a wall").bold()
+				Text("Across a wall").font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.top, 8)
 				let cross = st["cross"] as? String ?? "deny"
 				VStack(alignment: .leading, spacing: 8) {
 					ForEach(WallsSettingsView.cross, id: \.0) { r in
@@ -872,13 +1080,13 @@ struct WallsSettingsView: View {
 		let undecided = list.filter { ($0["choice"] as? String ?? "").isEmpty }.count
 		Fold(m, "rg-services", "Connected services" + (undecided > 0 ? " (\(undecided) not decided)" : "")) {
 			VStack(alignment: .leading, spacing: 8) {
-				if list.isEmpty { Text("No service yet.").foregroundColor(.secondary) }
+				if list.isEmpty { Text("No service yet.").foregroundColor(PageMeasure.muted) }
 				ForEach(Array(list.enumerated()), id: \.offset) { _, s in
 					let name = s["name"] as? String ?? "", choice = s["choice"] as? String ?? ""
 					VStack(alignment: .leading, spacing: 4) {
-						HStack {
+						HStack(spacing: 8) {
 							Text(name.isEmpty ? "Every connected service" : name).bold()
-							if choice.isEmpty { Text("Not decided").font(.caption).foregroundColor(.red) }
+							if choice.isEmpty { Text("Not decided").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red) }
 						}
 						HStack(alignment: .top, spacing: 16) {
 							Radio(id: "svc-\(name)-check", title: "Check it", line: "It returns mail, events or messages.", on: choice == "check") { m.setService(name, "check") }
@@ -886,13 +1094,13 @@ struct WallsSettingsView: View {
 						}
 					}
 				}
-				HStack {
+				HStack(spacing: 8) {
 					Text("Add a service")
 					EntryField(id: "rg-add-name", text: m.serviceName, placeholder: "The name of the service", width: 190, typing: { m.typing = $0 }) { m.serviceName = $0 }
 					Act(id: "rg-add", title: "Add") { addService() }
 				}
 				Text("A mail or calendar search can return messages from every zone. Garrick takes out what sits behind another wall before your assistant sees it.")
-					.font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+					.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 			}.padding(.top, 4)
 		}
 	}
@@ -914,13 +1122,13 @@ struct RemoteSettingsView: View {
 	static let states = ["off": "Off", "on": "On", "paused": "Paused"]
 	var body: some View {
 		let v = m.dict("remote")
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Remote access", lede: "Preview. Lets an assistant on your phone work with this workspace, when you allow it.",
 			        help: "Nothing is served until you turn this on. Anything an assistant reads leaves this computer, and you set what each one may reach.")
 			if v["installed"] as? Bool != true {
 				SRow("remote-missing", "Remote access", hint: "Not installed. Your assistant can add it.") {
-					HStack {
-						Text("Not installed").font(.caption).padding(.horizontal, 8).padding(.vertical, 2).background(Capsule().fill(Color.gray.opacity(0.2)))
+					HStack(spacing: 8) {
+						Text("Not installed").font(PageMeasure.font(PageMeasure.meta)).padding(.horizontal, 8).padding(.vertical, 2).background(Capsule().fill(Color.gray.opacity(0.2)))
 							.accessibilityIdentifier("set-remote-state")
 						Act(id: "remote-add", title: "Ask my assistant to add it") {
 							m.hand("copy the folder extras/remote of my Garrick download to System/remote in this workspace, leave out its tests folder, and tell me when it is done")
@@ -929,12 +1137,12 @@ struct RemoteSettingsView: View {
 				}
 				Fold(m, "remote-details", "Details") {
 					Text("To add it, ask your assistant to copy remote access from your Garrick download into this workspace: the folder extras/remote goes to System/remote, without its tests folder. Then reopen Settings. Updating Garrick then keeps it current.")
-						.font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+						.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 				}
 			} else if let refusal = v["refusal"] as? String, !refusal.isEmpty {
 				let state = v["status"] as? String ?? ""
 				SRow("remote-refused", "Remote access", hint: state == "on" || state == "paused" ? "Remote access is still on. Turn it off: a laptop copy cannot serve it." : refusal) {
-					Text("Cannot be turned on").font(.caption).padding(.horizontal, 8).padding(.vertical, 2).background(Capsule().fill(Color.gray.opacity(0.2)))
+					Text("Cannot be turned on").font(PageMeasure.font(PageMeasure.meta)).padding(.horizontal, 8).padding(.vertical, 2).background(Capsule().fill(Color.gray.opacity(0.2)))
 						.accessibilityIdentifier("set-remote-state")
 				}
 				if state == "on" || state == "paused" { Act(id: "remote-off", title: "Turn off") { m.remote("off") } }
@@ -948,7 +1156,7 @@ struct RemoteSettingsView: View {
 		let addr = v["address"] as? SetJSON ?? [:]
 		let own = addr["adapter"] as? String == "own"
 		SRow("remote-pill", "Remote access", hint: "Preview") {
-			Text(RemoteSettingsView.states[state] ?? state).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2)
+			Text(RemoteSettingsView.states[state] ?? state).font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.horizontal, 8).padding(.vertical, 2)
 				.background(Capsule().fill(state == "on" ? Color.green.opacity(0.2) : Color.gray.opacity(0.2))).accessibilityIdentifier("set-remote-state")
 				.accessibilityValue(state)
 		}
@@ -966,7 +1174,7 @@ struct RemoteSettingsView: View {
 		}
 		if let url = addr["url"] as? String, !url.isEmpty { Text("Your address: \(url)").bold().accessibilityIdentifier("set-remote-address") }
 		if state == "on" { requests(v) }
-		HStack {
+		HStack(spacing: 8) {
 			if state == "off" { Act(id: "remote-enable", title: "Turn on") { enable(v) } }
 			if state == "on" { Act(id: "remote-recheck", title: "Check the address again") { enable(v) } }
 			if state == "on" { Act(id: "remote-pause", title: "Pause") { m.remote("pause") } }
@@ -989,7 +1197,7 @@ struct RemoteSettingsView: View {
 				if let l = v["limits"] as? SetJSON {
 					Text("Each connection may make \((l["calls_per_minute"] as? NSNumber)?.intValue ?? 0) calls a minute and read \((l["records_per_day"] as? NSNumber)?.intValue ?? 0) records a day. A request may be \((l["body_kb"] as? NSNumber)?.intValue ?? 0) KB. These are settings of this Mac, and a normal voice session stays far below them.")
 				}
-			}.font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+			}.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 		}
 	}
 
@@ -1019,12 +1227,12 @@ struct RemoteSettingsView: View {
 				Note(id: "remote-requests", text: (list.count > 1 ? "Pick the sign-in you started, then choose Show a code." : "Choose Show a code for this sign-in.") + " The sign-in number must match the one on the sign-in page. This list is as of the last refresh.")
 				ForEach(Array(list.enumerated()), id: \.offset) { _, r in
 					let id = r["id"] as? String ?? ""
-					HStack {
+					HStack(spacing: 8) {
 						if list.count > 1 {
 							Radio(id: "remote-request-" + id, title: "", on: m.remotePick == id) { m.remotePick = id }.frame(width: 24)
 						}
 						Text(r["name"] as? String ?? "").bold()
-						Text("Sign-in \(id). Started \(r["started"] as? String ?? "").").font(.caption).foregroundColor(.secondary)
+						Text("Sign-in \(id). Started \(r["started"] as? String ?? "").").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
 					}
 				}
 			}
@@ -1037,8 +1245,8 @@ struct RemoteSettingsView: View {
 			ForEach(Array(list.enumerated()), id: \.offset) { _, s in
 				let done = s["done"] as? Bool == true
 				HStack(alignment: .top, spacing: 6) {
-					Text(done ? "Done" : "To do").font(.caption).foregroundColor(done ? .primary : .secondary).frame(width: 44, alignment: .leading)
-					Text("\(s["text"] as? String ?? "")" + ((s["note"] as? String).map { " " + $0 } ?? "")).font(.caption)
+					Text(done ? "Done" : "To do").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(done ? .primary : .secondary).frame(width: 44, alignment: .leading)
+					Text("\(s["text"] as? String ?? "")" + ((s["note"] as? String).map { " " + $0 } ?? "")).font(PageMeasure.font(PageMeasure.meta))
 				}
 			}
 		}.accessibilityIdentifier("set-remote-steps")
@@ -1053,9 +1261,9 @@ struct RemoteSettingsView: View {
 				let id = g["id"] as? String ?? ""
 				let classes = g["classes"] as? [String] ?? []
 				VStack(alignment: .leading, spacing: 4) {
-					HStack {
+					HStack(spacing: 8) {
 						Text(g["name"] as? String ?? "").bold()
-						Text(grantLine(g, classes)).font(.caption).foregroundColor(.secondary)
+						Text(grantLine(g, classes)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
 						Spacer()
 						Act(id: "remote-revoke-" + id, title: "Revoke") { m.remote("revoke", ["grant": id]) }
 					}
@@ -1085,7 +1293,7 @@ struct RemoteSettingsView: View {
 				Fold(m, "writes-" + (g["id"] as? String ?? ""), "Its last changes") {
 					VStack(alignment: .leading, spacing: 2) {
 						ForEach(Array(rows.enumerated()), id: \.offset) { _, w in
-							Text("\(w["when"] as? String ?? ""): \(w["verb"] as? String ?? "") in \(w["zone"] as? String ?? ""). \(w["state"] as? String ?? "")").font(.caption)
+							Text("\(w["when"] as? String ?? ""): \(w["verb"] as? String ?? "") in \(w["zone"] as? String ?? ""). \(w["state"] as? String ?? "")").font(PageMeasure.font(PageMeasure.meta))
 						}
 					}
 				}
@@ -1098,26 +1306,26 @@ struct RemoteSettingsView: View {
 		VStack(alignment: .leading, spacing: 4) {
 			if let why = g["reach_note"] as? String, !why.isEmpty { Note(id: "remote-reach-note", text: why, bad: true) }
 			Text("Walled zones are off until you turn them on here, by name. Reads and writes are separate choices. A zone that was turned on before this version, or that was removed and made again, stays off until you turn it on here again.")
-				.font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 			ForEach(Array((g["reach"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { _, z in
 				let zone = z["zone"] as? String ?? ""
 				let walled = z["walled"] as? Bool == true
 				let read = z["read"] as? Bool == true, write = z["write"] as? Bool == true
 				if !walled {
-					HStack { Text(zone).bold(); Text("Open").font(.caption); Text("Always in reach: reads" + (classes.contains("write") ? " and writes" : "")).font(.caption).foregroundColor(.secondary) }
+					HStack(spacing: 8) { Text(zone).bold(); Text("Open").font(PageMeasure.font(PageMeasure.meta)); Text("Always in reach: reads" + (classes.contains("write") ? " and writes" : "")).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
 				} else {
 					HStack(spacing: 8) {
-						Text(zone).bold(); Text("Walled").font(.caption)
+						Text(zone).bold(); Text("Walled").font(PageMeasure.font(PageMeasure.meta))
 						Check(id: "remote-\(id)-\(zone)-read", label: "Read", on: read) { zoneChange(g, zone, read: $0, write: write) }
 						Text("Read")
 						Check(id: "remote-\(id)-\(zone)-write", label: "Write", on: write, disabled: !classes.contains("write")) { zoneChange(g, zone, read: read, write: $0) }
 						Text("Write")
-						if let since = z["since"] as? String, !since.isEmpty { Text("On since \(since)").font(.caption).foregroundColor(.secondary) }
+						if let since = z["since"] as? String, !since.isEmpty { Text("On since \(since)").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
 					}
 					if let p = m.zonePending, p["grant"] as? String == id, p["zone"] as? String == zone {
 						VStack(alignment: .leading, spacing: 4) {
-							Text(((g["notice"] as? String) ?? (m.dict("remote")["notice"] as? String) ?? "").replacingOccurrences(of: "{zone}", with: zone)).font(.callout)
-							HStack {
+							Text(((g["notice"] as? String) ?? (m.dict("remote")["notice"] as? String) ?? "").replacingOccurrences(of: "{zone}", with: zone)).font(PageMeasure.font(PageMeasure.meta))
+							HStack(spacing: 8) {
 								Act(id: "remote-confirm", title: "Turn on") {
 									m.remote("zone", ["grant": id, "zone": zone, "read": p["read"] as? Bool ?? false, "write": p["write"] as? Bool ?? false, "acknowledged": true])
 								}
@@ -1147,16 +1355,49 @@ let zoneIcons = ["briefcase", "house", "flask", "rocket", "book", "globe", "hear
 let graphKinds: [(String, String)] = [("project", "Projects"), ("thread", "Threads"), ("note", "Other notes"), ("meeting", "Meetings"), ("mail", "Mail"),
                                       ("person", "People"), ("source", "Sources"), ("concept", "Concepts"), ("entity", "Entities"), ("decision", "Decisions")]
 
+// A zone's colour as a dot, in the ink the page draws it in (light or dark as the window is); no colour is a dashed circle, as the page's "No colour".
+func zoneDot(_ name: String?) -> NSImage {
+	let size = NSSize(width: 12, height: 12)
+	return NSImage(size: size, flipped: false) { r in
+		let box = r.insetBy(dx: 1, dy: 1)
+		if let name, askZoneInks[name] != nil {
+			askZoneColour(name).setFill()
+			NSBezierPath(ovalIn: box).fill()
+		} else {
+			let path = NSBezierPath(ovalIn: box)
+			path.lineWidth = 1
+			path.setLineDash([2, 2], count: 2, phase: 0)
+			NSColor.secondaryLabelColor.setStroke()
+			path.stroke()
+		}
+		return true
+	}
+}
+
+// A zone's icon, the SF Symbol nearest to the page's, in the ink of the menu; no icon is a dashed circle.
+func zoneIconImage(_ name: String?) -> NSImage {
+	if let name, let symbol = zoneSymbols[name]?.first(where: { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }),
+	   let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+		image.isTemplate = true
+		return image
+	}
+	return zoneDot(nil)
+}
+
 struct LookSettingsView: View {
 	@ObservedObject var m: SettingsModel
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "Look", lede: "Colours and icons, so you can tell zones apart.", help: "With cmux, the tab of a zone takes the same colour.")
 			ForEach(m.zoneNames(), id: \.self) { z in
-				SRow("zone-" + z, z) {
+				let colour = m.zoneStyle(z, "color"), icon = m.zoneStyle(z, "icon")
+				let look = zoneLooks(["zones": [z: ["color": colour, "icon": icon]]])[z]
+				SRow("zone-" + z, z, strong: true, tint: look?.colour.map { Color(askZoneColour($0)) }, symbol: look?.symbol) {
 					HStack(spacing: 8) {
-						Menu1(id: "zone-color-" + z, label: "\(z) colour", value: m.zoneStyle(z, "color"), options: [("", "No colour")] + zoneColours.map { ($0, $0) }) { m.setZone(z, "color", $0) }
-						Menu1(id: "zone-icon-" + z, label: "\(z) icon", value: m.zoneStyle(z, "icon"), options: [("", "No icon")] + zoneIcons.map { ($0, $0.prefix(1).uppercased() + $0.dropFirst()) }) { m.setZone(z, "icon", $0) }
+						Menu1(id: "zone-color-" + z, label: "\(z) colour", value: colour, options: [("", "No colour")] + zoneColours.map { ($0, $0) },
+						      pictures: Dictionary(uniqueKeysWithValues: ([""] + zoneColours).map { ($0, zoneDot($0.isEmpty ? nil : $0)) })) { m.setZone(z, "color", $0) }
+						Menu1(id: "zone-icon-" + z, label: "\(z) icon", value: icon, options: [("", "No icon")] + zoneIcons.map { ($0, $0.prefix(1).uppercased() + $0.dropFirst()) },
+						      pictures: Dictionary(uniqueKeysWithValues: ([""] + zoneIcons).map { ($0, zoneIconImage($0.isEmpty ? nil : $0)) })) { m.setZone(z, "icon", $0) }
 					}
 				}
 			}
@@ -1167,20 +1408,22 @@ struct LookSettingsView: View {
 				Check(id: "graph-follow", label: "The graph follows the zone you read", on: m.follows) { m.follows = $0; m.pageClick("graph-follow") }
 			}
 			Fold(m, "graph-colours", "Graph colours") {
-				VStack(alignment: .leading, spacing: 4) {
+				VStack(alignment: .leading, spacing: 0) {
 					ForEach(graphKinds, id: \.0) { k in
+						let names = zoneColours.filter { !["Red", "Crimson", "Amber"].contains($0) }
 						SRow("graph-" + k.0, k.1) {
 							Menu1(id: "graph-color-" + k.0, label: "\(k.1) colour", value: m.str(["graph", k.0]),
-							      options: [("", "Default")] + zoneColours.filter { !["Red", "Crimson", "Amber"].contains($0) }.map { ($0, $0) }) { m.setGraph(k.0, $0) }
+							      options: [("", "Default")] + names.map { ($0, $0) },
+							      pictures: Dictionary(uniqueKeysWithValues: ([""] + names).map { ($0, zoneDot($0.isEmpty ? nil : $0)) })) { m.setGraph(k.0, $0) }
 						}
 					}
-					Act(id: "graph-reset", title: "Reset colours") { m.resetGraph() }
+					Act(id: "graph-reset", title: "Reset colours") { m.resetGraph() }.padding(.top, 8)
 				}.padding(.top, 4)
 			}
 			SRow("reset-view", "Reset view", hint: "Shows every card again, in its first place.",
 			     help: "Cards dragged or hidden, folds, the graph's view and the open tab are remembered in this window only. Reset view puts every card back in place and shown, in the order this Garrick builds, folds, graph and filter as built.") {
 				Act(id: "reset-view", title: "Reset view") { m.pageClick("reset-view") }
-			}
+			}.padding(.top, 8)
 		}
 	}
 }
@@ -1202,16 +1445,16 @@ struct AboutSettingsView: View {
 	var body: some View {
 		let rel = m.dict("release")
 		let number = rel["number"] as? String ?? ""
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 0) {
 			SecHead(title: "About")
 			Text(number.isEmpty ? (rel["installed"] as? String ?? "Garrick, version unknown: this workspace has no record of the copy it was installed from.") : "Garrick \(number)")
 				.accessibilityIdentifier("set-version")
-			ForEach(rel["stale"] as? [String] ?? [], id: \.self) { Text($0).font(.callout).foregroundColor(.secondary) }
+			ForEach(rel["stale"] as? [String] ?? [], id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
 			SRow("rel-check", "Look for a newer Garrick now", hint: m.said["release"] ?? "", bad: m.bad.contains("release")) {
 				Act(id: "rel-check", title: "Check for updates", disabled: m.asking) { m.checkRelease() }
 			}
 			if let r = m.release, r["state"] as? String == "newer" {
-				HStack {
+				HStack(spacing: 8) {
 					if let url = r["url"] as? String { Act(id: "rel-notes", title: "Release notes") { m.openPage(url) } }
 					Act(id: "rel-update", title: "Update now", disabled: m.asking) { m.update() }
 					Act(id: "rel-later", title: "Not now") { m.release = nil }
@@ -1229,11 +1472,17 @@ struct AboutSettingsView: View {
 				Check(id: "usage-on", label: "Count which cards I open", on: m.bool(["usage_counts"], true)) { m.setUsage($0) }
 			}
 			machine
-			HStack(spacing: 14) {
+			// The three links as the page lists them: a line above each and one under the last, the name in the link's own ink, in the label column.
+			VStack(alignment: .leading, spacing: 0) {
 				ForEach([("Report a bug", "/issues/new?template=bug.yml&garrick=" + number), ("Suggest a change", "/discussions/new?category=ideas"), ("Release notes", "/releases")], id: \.0) { l in
-					Act(id: "link-" + l.0, title: l.0) { m.openPage(AboutSettingsView.project + l.1) }
+					Divider()
+					Button { endTyping(); m.openPage(AboutSettingsView.project + l.1) } label: {
+						Text(l.0).underline().foregroundColor(.accentColor).font(PageMeasure.font(PageMeasure.meta)).padding(.vertical, 6).padding(.horizontal, 2)
+							.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+					}.buttonStyle(.plain).accessibilityLabel(l.0).accessibilityIdentifier("set-link-" + l.0).accessibilityAddTraits(.isButton)
 				}
-			}.padding(.top, 6)
+				Divider()
+			}.frame(maxWidth: PageMeasure.labelColumn, alignment: .leading).padding(.top, 8)
 			Note(id: "links", text: "These links open GitHub in your browser. Use made-up names there, never the name of a real client.")
 			preview
 		}
@@ -1246,7 +1495,7 @@ struct AboutSettingsView: View {
 		let shown = role.1 + (role.0 == "roaming" && !server.isEmpty ? " of \(server)" : "")
 		SRow("machine-role", "This computer", hint: m.said["role"] ?? "", help: "Change this only if a second computer keeps a copy of your workspace.", bad: m.bad.contains("role")) {
 			HStack(spacing: 8) {
-				Text(shown).font(.callout).foregroundColor(.secondary).help(role.2).accessibilityIdentifier("set-machine-role-said")
+				Text(shown).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).help(role.2).accessibilityIdentifier("set-machine-role-said")
 				Act(id: "role-change", title: "Change\u{2026}") { m.openRolePanel() }
 			}
 		}
@@ -1257,15 +1506,15 @@ struct AboutSettingsView: View {
 					Radio(id: "role-pick-" + r.0, title: r.1, line: r.2, on: m.pick == r.0) { m.pick = r.0; m.roleError = "" }
 				}
 				if m.pick != "solo" {
-					HStack { Text("This computer's name (optional)"); EntryField(id: "role-name", text: m.pickName, placeholder: "laptop", width: 160, typing: { m.typing = $0 }) { m.pickName = $0 } }
+					HStack(spacing: 8) { Text("This computer's name (optional)"); EntryField(id: "role-name", text: m.pickName, placeholder: "laptop", width: 160, typing: { m.typing = $0 }) { m.pickName = $0 } }
 				}
 				if m.pick == "roaming" {
-					HStack { Text("The home server's name"); EntryField(id: "role-server", text: m.pickServer, placeholder: "mini", width: 160, typing: { m.typing = $0 }) { m.pickServer = $0 } }
+					HStack(spacing: 8) { Text("The home server's name"); EntryField(id: "role-server", text: m.pickServer, placeholder: "mini", width: 160, typing: { m.typing = $0 }) { m.pickServer = $0 } }
 				}
-				Text(AboutSettingsView.changes[m.pick] ?? "").font(.callout)
-				Text("This changes this computer only. Nothing in your workspace changes, and the other computer keeps its own role.").font(.caption).foregroundColor(.secondary)
-				if !m.roleError.isEmpty { Text(m.roleError).foregroundColor(.red).font(.callout).accessibilityIdentifier("set-role-error") }
-				HStack {
+				Text(AboutSettingsView.changes[m.pick] ?? "").font(PageMeasure.font(PageMeasure.meta))
+				Text("This changes this computer only. Nothing in your workspace changes, and the other computer keeps its own role.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+				if !m.roleError.isEmpty { Text(m.roleError).foregroundColor(.red).font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-role-error") }
+				HStack(spacing: 8) {
 					Act(id: "role-yes", title: "Change the role") { m.changeRole() }
 					Act(id: "role-no", title: "Cancel") { m.rolePanel = false }
 				}
@@ -1277,9 +1526,9 @@ struct AboutSettingsView: View {
 		let flags = m.dict("flags")
 		Fold(m, "preview", "Preview features") {
 			VStack(alignment: .leading, spacing: 4) {
-				Text("Not released yet. Ask your assistant to switch one on.").foregroundColor(.secondary)
+				Text("Not released yet. Ask your assistant to switch one on.").foregroundColor(PageMeasure.muted)
 				if flags["effort"] != nil {
-					HStack { Text("Time and cost per thread").bold(); Text(flags["effort"] as? Bool == true ? "on" : "off").font(.caption) }
+					HStack(spacing: 8) { Text("Time and cost per thread").bold(); Text(flags["effort"] as? Bool == true ? "on" : "off").font(PageMeasure.font(PageMeasure.meta)) }
 						.help("On Overview, how long the assistant worked on each thread, and what that would cost at list price, over 7 days, 30 days or all time.")
 				}
 			}.padding(.top, 4)
@@ -1296,8 +1545,8 @@ struct UpdateReport: View {
 	func list(_ id: String, _ head: String, _ items: [String]) -> some View {
 		VStack(alignment: .leading, spacing: 2) {
 			if !items.isEmpty {
-				Text(head).font(.callout).accessibilityIdentifier("set-rep-\(id)-head")
-				ForEach(Array(items.enumerated()), id: \.offset) { i, x in Text("\u{2022} " + x).font(.callout).foregroundColor(.secondary).accessibilityIdentifier("set-rep-\(id)-\(i)") }
+				Text(head).font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-\(id)-head")
+				ForEach(Array(items.enumerated()), id: \.offset) { i, x in Text("\u{2022} " + x).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-rep-\(id)-\(i)") }
 				}
 				}
 	}
@@ -1322,22 +1571,22 @@ struct UpdateReport: View {
 	var body: some View {
 		let state: String = r["state"] as? String ?? ""
 		VStack(alignment: .leading, spacing: 6) {
-			Text(r["line"] as? String ?? "").font(.callout).accessibilityIdentifier("set-rep-line")
+			Text(r["line"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-line")
 			if state == "held" {
 				list("files", "These files, by repository:", files())
-				HStack {
+				HStack(spacing: 8) {
 					Act(id: "rel-commit", title: "Commit these and update", disabled: m.asking) { m.update(held: "commit") }
 					Act(id: "rel-rest", title: "Update the rest", disabled: m.asking) { m.update(held: "rest") }
 					Act(id: "rel-cancel", title: "Cancel") { m.report = nil; m.said["release"] = "Nothing was changed." }
 				}
 			}
-			if state == "updated" { Text(counts()).font(.callout).accessibilityIdentifier("set-rep-counts") }
+			if state == "updated" { Text(counts()).font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-counts") }
 			if state == "waits", let text = r["text"] as? String, !text.isEmpty {
 				Text(text).font(.system(.caption, design: .monospaced)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rep-text")
 			}
 			list("new", "Written as .new beside the file you changed. Merge each, then remove the .new.", names("new").map { $0 + ".new" })
 			if !names("new").isEmpty || !names("split").isEmpty {
-				Text("Say \u{201C}merge the update\u{201D} to your assistant.").font(.callout).accessibilityIdentifier("set-rep-merge")
+				Text("Say \u{201C}merge the update\u{201D} to your assistant.").font(PageMeasure.font(PageMeasure.meta)).accessibilityIdentifier("set-rep-merge")
 			}
 			list("split", "Instruction files you changed, left as they are (Split):", names("split"))
 			list("skipped", "Skipped:", skipped())

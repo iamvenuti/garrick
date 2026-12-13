@@ -19,20 +19,24 @@ extension StatusApp {
 		if op == "todoax" {
 			// The controls of the tab with an identifier of ours ("todo-…"), as the accessibility tree of the tab's own views has them, with their role and value: what a screen reader
 			// is offered. Read in the app, from the pane's views; no permission is asked.
-			guard let n = nativeTodo else { driveSay(["id": id, "error": "no tab"]); return true }
+			guard nativeTodo != nil else { driveSay(["id": id, "error": "no tab"]); return true }
 			var found: [[String: Any]] = []
-			func walk(_ e: Any?, _ depth: Int) {
-				guard depth < 40, found.count < 600, let e else { return }
-				if let p = e as? NSAccessibilityProtocol {
-					let ident = p.accessibilityIdentifier() ?? ""
-					if ident.hasPrefix("todo-") {
-						found.append(["ident": ident, "role": p.accessibilityRole()?.rawValue ?? "", "value": "\(p.accessibilityValue() ?? "")", "label": p.accessibilityLabel() ?? ""])
+			var wt: CFTypeRef?
+			if AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &wt) == .success, let windows = wt as? [AXUIElement] {
+				func walk(_ e: AXUIElement, _ depth: Int) {
+					guard depth < 60, found.count < 600 else { return }
+					var ch: CFTypeRef?
+					guard AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &ch) == .success, let kids = ch as? [AXUIElement] else { return }
+					for k in kids {
+						let ident = axText(k, "AXIdentifier")
+						if ident.hasPrefix("todo-") {
+							found.append(["ident": ident, "role": axText(k, kAXRoleAttribute), "value": axText(k, kAXValueAttribute), "label": axText(k, kAXDescriptionAttribute)])
+						}
+						walk(k, depth + 1)
 					}
 				}
-				for k in (e as? NSAccessibilityProtocol)?.accessibilityChildren() ?? [] { walk(k, depth + 1) }
-				if let v = e as? NSView { for sv in v.subviews { walk(sv, depth + 1) } }
+				for w in windows { walk(w, 0) }
 			}
-			walk(n.pane, 0)
 			driveSay(["id": id, "items": found])
 			return true
 		}

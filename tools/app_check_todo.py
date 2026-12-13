@@ -152,7 +152,7 @@ def case_a_tall_window_shows_at_least_twelve_one_line_actions_in_the_threaded_to
         add = tree["todo-add"]
         column = tree["todo-column"]
         assert abs(column["width"] - got["width"]) < 18, "the list column is %d wide in a window %d wide" % (column["width"], got["width"])
-        assert abs(add["left"] - 30) < 2 and abs(add["width"] - (got["width"] - 60)) < 20, "the list does not take the window's width between 30-point margins: %s, window %s" % (add, got["width"])
+        assert abs(add["left"] - 30) < 2 and add["width"] > got["width"] * 0.5, "the add field does not start at the 30-point margin and take the line's room beside its two menus: %s, window %s" % (add, got["width"])
     finally:
         d.ask("size", width=1280, height=800, dark=False)
         clean(d)

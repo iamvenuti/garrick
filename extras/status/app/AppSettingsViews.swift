@@ -40,7 +40,11 @@ enum PageMeasure {
 // MARK: building blocks
 
 // A field that still has the keyboard keeps what was typed when a control is used: a click on a button does not take the keyboard from it, so the field is ended first.
-func endTyping() { NSApp.keyWindow?.makeFirstResponder(nil) }
+func endTyping() {
+	// The field being typed in ends, in whichever window has it: a press in the sidebar need not make the window key first.
+	for w in NSApp.windows where w.firstResponder is NSText { w.makeFirstResponder(nil) }
+	NSApp.keyWindow?.makeFirstResponder(nil)
+}
 
 // The page's "?": a small round button, its line the page's, the question mark in the muted ink.
 struct SetHelp: View {

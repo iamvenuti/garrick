@@ -65,8 +65,9 @@ def main(argv=None):
                     if tab == "todo":
                         d.ask("todofold", do=view)
                         d.ask("todoact", do="zone", zone="Example")
-                    d.ask("todoact", do="tab", tab=tab)
-                    d.wait(lambda: d.ask("todo")["selected"] == tab, 20, "the %s tab" % tab)
+                    native = {"context": "questions"}.get(tab, tab)        # the app's own name for the Context tab is the page's: "questions"
+                    d.ask("todoact", do="tab", tab=native)
+                    d.wait(lambda: d.ask("todo")["selected"] == native, 20, "the %s tab" % tab)
                     d.ask("size", width=a.width, height=a.height, dark=theme == "dark")
                     time.sleep(1.5)
                     win, page = base / "win.png", base / "page.png"

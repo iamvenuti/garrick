@@ -794,13 +794,20 @@ def drift_rows(found: Optional[List[dict]]) -> List[dict]:
 
 
 def document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: Optional[Callable] = None, agent=None, model: Optional[dict] = None,
-             explain: Optional[Callable] = None, plain: Optional[Callable] = None, ledger: Optional[bool] = None, drifted: Optional[List[dict]] = None) -> dict:
+             explain: Optional[Callable] = None, plain: Optional[Callable] = None, ledger: Optional[bool] = None, drifted: Optional[List[dict]] = None,
+             fresh: Optional[Callable] = None) -> dict:
     """The Status document: what the app draws the Status tab from. `agents` is the launchd agents folder; `holder` the jobs extra's lock rule; `agent` the jobs
     extra's agent module (the caps and the ledger's reader), None without the extra; `model` the view model's `repos` and `wikis` parts; `explain` the page's
     explanation of an error finding; `plain` the page's plain words for a Markdown title; `drifted` the page's `drifted()` rows, for the published files that differ from their shared copy. A part that cannot be read is empty, never made up.
 
-    A fault anywhere in the build is the document that says it cannot be read (`readable: false`, the page's tab comes back), never the last good one
+    `fresh()`, where given, is called once before anything is read: the reader drops what `explain` kept from an earlier build (what Nurture knows is read again, so *Fix* is offered
+    from what it knows now). A fault anywhere in the build is the document that says it cannot be read (`readable: false`, the page's tab comes back), never the last good one
     left on screen as the current one: the fault is written to the error stream, once, with its traceback."""
+    if fresh is not None:
+        try:
+            fresh()
+        except Exception:
+            pass
     try:
         return _document(root, folder, now, agents, holder, agent, model, explain, plain, ledger, drifted)
     except Exception:

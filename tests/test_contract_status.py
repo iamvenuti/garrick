@@ -431,6 +431,20 @@ class TestTheDocument(Seeded):
         self.assertIn("a disk that went away", err.getvalue(), "the fault is written down, with its traceback")
         self.assertTrue(self.document()["readable"], "the next build reads again")
 
+    def test_fresh_runs_once_before_anything_is_read_and_a_fault_in_it_blanks_nothing(self):          # L7
+        reader = view.status_reader()
+        seen = []
+        real = reader.job_rows
+        with mock.patch.object(reader, "job_rows", side_effect=lambda *a, **k: (seen.append("read"), real(*a, **k))[1]):
+            doc = self.document(fresh=lambda: seen.append("fresh"))
+        self.assertEqual(["fresh", "read"], seen[:2])
+        self.assertEqual(1, seen.count("fresh"))
+        self.assertTrue(doc["readable"])
+
+        def broken():
+            raise RuntimeError("the context could not be dropped")
+        self.assertTrue(self.document(fresh=broken)["readable"], "a kept context that cannot be dropped is no reason to draw nothing")
+
     def test_a_part_that_cannot_be_read_is_empty_never_made_up(self):
         empty = view.status_reader().document(self.base / "nowhere", self.base / "no-jobs", NOW, self.base / "no-agents")
         self.assertEqual({"present": False, "failed": 0, "late": 0, "garrick": [], "yours": []}, empty["jobs"])

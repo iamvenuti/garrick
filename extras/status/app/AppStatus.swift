@@ -798,7 +798,8 @@ final class NativeStatus {
 	func duties(_ ran: StJSON) {
 		// A disk that refuses locks: every duty answers `no-lock`, and the helper's `error` line (noLock) has said it in words. A later answer from a duty that did run takes it back.
 		let refused = ran.values.contains { ($0 as? StJSON)?["no-lock"] as? Bool == true }
-		if !refused && !ran.isEmpty { model.noLock = "" }
+		let ranOne = ran.values.contains { let d = $0 as? StJSON; return d?["no-lock"] as? Bool != true && d?["failed"] as? Bool != true }          // N3: all `failed` says nothing about locks
+		if !refused && ranOne { model.noLock = "" }
 		else if refused && model.noLock.isEmpty { model.noLock = stNoLockWords }
 		guard let check = ran["check"] as? StJSON else { return }
 		if check["kept"] as? Bool == true { model.checkNotRun = false }

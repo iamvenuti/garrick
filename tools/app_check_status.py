@@ -737,6 +737,9 @@ def case_status_a_disk_without_locks_is_said_in_the_helpers_words(d, fx, base):
         drawn_line(d, "status-nolock", words)
         d.ask("statusfeed", duties={"outbox": {"no-lock": True}, "check": {"no-lock": True}})
         assert state(d)["noLock"] == words
+        d.ask("statusfeed", duties={"outbox": {"failed": True}, "check": {"failed": True}})
+        assert state(d)["noLock"] == words, "an answer in which every duty failed says nothing about locks, and takes the line away (N3)"
+        drawn_line(d, "status-nolock", words)
         d.ask("statusfeed", duties={"outbox": {"ran": True}})
         assert state(d)["noLock"] == "", "a duty that ran leaves the line up"
     finally:

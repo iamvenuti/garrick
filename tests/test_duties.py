@@ -35,6 +35,11 @@ import status  # noqa: E402
 NO_PAGE = mock.patch.object(status, "main", side_effect=AssertionError("a duty must never run the page build"))
 
 
+def live_words():
+    """The helper's sentence for a disk without locks, as live.py sends it: the app's own fallback is the same."""
+    return 'let stNoLockWords = "No duty ran: this disk does not allow file locks."'
+
+
 class TheModule(unittest.TestCase):
     def test_it_imports_nothing_that_draws_the_page(self):
         imported = set()
@@ -265,6 +270,16 @@ class TheAppAsksForThem(unittest.TestCase):
         page = self.code("AppPage.swift")
         self.assertIn("modified(page) == nil || (!helper.running", page.split("func freshen(", 1)[1].split("\n\t}\n", 1)[0],
                       "freshen no longer builds at once when there is no page: the start's request must ask for the check again")
+
+    def test_the_helpers_no_lock_error_reaches_the_status_tab_in_its_own_words(self):          # M3: the error stream is the null device, so the error line is all the app has
+        live = self.code("AppLive.swift")
+        error = live.split('case "error":', 1)[1].split("default:", 1)[0]
+        self.assertIn('message["code"] as? String == "no-lock"', error)
+        self.assertIn('nativeStatus.noLock(message["message"] as? String ?? "")', error)
+        status = self.code("AppStatus.swift")
+        self.assertIn('func noLock(_ words: String) { model.noLock = words.isEmpty ? stNoLockWords : words }', status)
+        self.assertIn('accessibilityIdentifier("status-nolock")', status)
+        self.assertIn(live_words(), status)
 
     def test_each_page_build_asks_for_the_outbox_and_the_release_and_never_for_a_second_check(self):
         page = self.code("AppPage.swift")

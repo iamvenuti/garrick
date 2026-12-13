@@ -728,6 +728,27 @@ def case_status_a_check_that_did_not_run_is_said_in_the_pages_words(d, fx, base)
         clean(d)
 
 
+def case_status_a_disk_without_locks_is_said_in_the_helpers_words(d, fx, base):
+    """The helper says `no-lock` in an error line that is not fatal, and in each duty's answer: the tab says in one line, at the top, that no duty ran and why. A later answer from a duty that did run
+    takes the line away."""
+    need_screen()
+    words = "No duty ran: this disk does not allow file locks."
+    try:
+        feed(d, doc(), context_tab=False)
+        assert state(d)["noLock"] == "", "the tab says no duty ran before any did"
+        d.ask("livefeed", message={"type": "error", "code": "no-lock", "message": words, "fatal": False})
+        assert state(d)["noLock"] == words, "the helper's error line did not reach the tab: %s" % state(d)
+        said = controls_or_none(d).get("status-nolock")
+        if said is not None:
+            assert words in (said["value"] or said["label"]), "the line is not the helper's words: %s" % said
+        d.ask("statusfeed", duties={"outbox": {"no-lock": True}, "check": {"no-lock": True}})
+        assert state(d)["noLock"] == words
+        d.ask("statusfeed", duties={"outbox": {"ran": True}})
+        assert state(d)["noLock"] == "", "a duty that ran leaves the line up"
+    finally:
+        clean(d)
+
+
 def controls_or_none(d):
     got = d.ask("statusax")
     return {i["ident"]: i for i in got["items"]} if got.get("trusted") else {}
@@ -801,6 +822,7 @@ CASES = [
     ("Status, repositories are the page's tiles two to a row", case_status_repositories_are_the_pages_tiles_two_to_a_row),
     ("Status, the cards come in the page's order", case_status_the_cards_come_in_the_pages_order),
     ("Status, a check that did not run is said in the page's words", case_status_a_check_that_did_not_run_is_said_in_the_pages_words),
+    ("Status, a disk without locks is said in the helper's words", case_status_a_disk_without_locks_is_said_in_the_helpers_words),
     ("Status, a job panel opens its log, a wiki its log and page, and a repository copies its folder", case_status_a_job_panel_opens_its_log_a_wiki_its_log_and_page_and_a_repository_copies_its_folder),
     ("Status, the attention switch is kept across a start", case_status_the_attention_switch_is_kept_across_a_start),
 ]

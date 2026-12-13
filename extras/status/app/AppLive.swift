@@ -302,6 +302,8 @@ extension StatusApp {
 			helper.dutiesRan = ((message["ran"] as? [String: Any]).map { Array($0.keys) } ?? []).sorted()
 			nativeStatus.duties(message["ran"] as? [String: Any] ?? [:])          // the Checks card says a check that did not run, in the page's words
 		case "error":
+			// A helper's error that is not fatal says one thing the person must see: the disk allows no file locks, so no duty ran (M3). The rest stay with the helper.
+			if message["fatal"] as? Bool != true, message["code"] as? String == "no-lock" { nativeStatus.noLock(message["message"] as? String ?? "") }
 			if message["fatal"] as? Bool == true, let code = message["code"] as? String {
 				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, the page's rows are.
 				helper.fatal = code

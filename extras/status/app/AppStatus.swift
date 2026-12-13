@@ -45,6 +45,7 @@ final class StatusModel: ObservableObject {
 	@Published var checkNotRun = false        // the duty that runs the check said it did not run (L4): the page's words under the Checks card, until a run keeps a result
 	@Published var changes: Set<String> = []  // the repositories whose changed files are listed
 	@Published var copied = ""                // the repository whose folder's path was just copied: its button says so for a moment
+	@Published var noLock = ""                // the helper's sentence when the disk refuses file locks, so no duty ran (M3): said at the top of the tab, in the helper's words
 	var notRunSince = 0.0                     // the kept result's time when the line went up: a document whose check is newer than that has been through a run that kept a result (M1)
 	var send: ((StJSON) -> Bool)?             // false: the one owner of what is in flight turned the request away, so no reply will come
 	var sent: [StJSON] = []                   // --drive: what was sent
@@ -547,6 +548,7 @@ struct StCallsCard: View {
 }
 
 // The page's words for a check that did not run (view_status.check_card, the page's own Checks card): said under the card when the duty that runs it says it did not.
+let stNoLockWords = "No duty ran: this disk does not allow file locks."
 let stCheckNotRun = "The check did not run. Run python3 System/tools/check.py to see why."
 
 struct StChecksCard: View {
@@ -708,6 +710,9 @@ struct StatusTabView: View {
 				}
 				// The page puts these in two columns, the first, third and fifth in the left and the second and fourth in the right; one column of them reads in that
 				// order. A card the document has none of (no calls, no check beside a Context tab) leaves the others to take its place, as the page's do.
+				if !m.noLock.isEmpty {
+					Text(m.noLock).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(StInk.critical).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("status-nolock")
+				}
 				if m.contextTab && m.checkNotRun {          // beside a Context tab there is no Checks card: the line stands alone, in the page's words (M1)
 					Text(stCheckNotRun).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(StInk.critical).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("status-notrun")
 				}
@@ -791,6 +796,10 @@ final class NativeStatus {
 	// What the duty that runs the check answered (the helper's `duties` line, AppLive.swift): a check that ran and kept no result is said under the Checks card, in the page's
 	// words, until a run keeps one. A duty held by another runner, or no word of the check, changes nothing.
 	func duties(_ ran: StJSON) {
+		// A disk that refuses locks: every duty answers `no-lock`, and the helper's `error` line (noLock) has said it in words. A later answer from a duty that did run takes it back.
+		let refused = ran.values.contains { ($0 as? StJSON)?["no-lock"] as? Bool == true }
+		if !refused && !ran.isEmpty { model.noLock = "" }
+		else if refused && model.noLock.isEmpty { model.noLock = stNoLockWords }
 		guard let check = ran["check"] as? StJSON else { return }
 		if check["kept"] as? Bool == true { model.checkNotRun = false }
 		else if check["failed"] as? Bool == true || (check["ran"] as? Bool == true && check["kept"] as? Bool == false) {
@@ -798,6 +807,9 @@ final class NativeStatus {
 			model.checkNotRun = true
 		}
 	}
+
+	// The helper's `error` line `no-lock` (M3): its sentence, as the helper wrote it.
+	func noLock(_ words: String) { model.noLock = words.isEmpty ? stNoLockWords : words }
 
 	func gone() {
 		if frozen { return }
@@ -869,6 +881,6 @@ final class NativeStatus {
 		        "findings": (model.check?["findings"] as? [StJSON] ?? []).map { ["shown": $0["shown"] as? String ?? "", "request": $0["request"] ?? NSNull()] as [String: Any] },
 		        "drift": model.drift.map { $0["text"] as? String ?? "" }, "revealed": model.revealed, "repos": model.repos.map { $0["name"] as? String ?? "" }, "wikis": model.wikis.map { $0["name"] as? String ?? "" }, "sent": model.sent,
 		        "meters": (model.calls?["meters"] as? [StJSON] ?? []).count, "doc": doc.isEmpty ? NSNull() : true,
-		        "cards": model.cards, "opened": model.opened, "clipboard": model.clipboard, "notRun": model.checkNotRun, "changes": model.changes.sorted()]
+		        "cards": model.cards, "opened": model.opened, "clipboard": model.clipboard, "notRun": model.checkNotRun, "noLock": model.noLock, "changes": model.changes.sorted()]
 	}
 }

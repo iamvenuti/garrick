@@ -63,6 +63,8 @@ final class SettingsModel: ObservableObject {
 	var handed: [String] = []                         // --drive: what was handed to the assistant
 	var opened: [String] = []                         // --drive: what was opened in the browser
 	var send: (SetJSON) -> Void = { _ in }
+	var idle: () -> Void = {}                         // the queue is empty after a refusal left saves waiting: the document is asked for again (L9)
+	var rereadAtIdle = false
 	var appSet: (SetJSON) -> Void = { _ in }
 	var hand: (String) -> Void = { _ in }
 	var openPage: (String) -> Void = { _ in }
@@ -162,13 +164,17 @@ final class SettingsModel: ObservableObject {
 			let before = waiting.count
 			waiting.removeAll { windowSection($0.request) == mine }
 			dropped = before - waiting.count
+			if !waiting.isEmpty { rereadAtIdle = true }        // `back` is the whole document from before the refused change: the saves still to go would show their old values
 		}
 		if !waiting.isEmpty { fly(waiting.removeFirst()) }
-		else if let l = late { late = nil; doc = l }
+		else {
+			if let l = late { late = nil; doc = l }
+			if rereadAtIdle { rereadAtIdle = false; idle() }
+		}
 		return dropped
 	}
 
-	func abandon() { flying = nil; waiting = []; late = nil }
+	func abandon() { flying = nil; waiting = []; late = nil; rereadAtIdle = false }
 
 	// A request with no reply after longer than the slowest commit the helper allows (five minutes) is given up: the next waiting one leaves, or the latest document is shown.
 	static let flightLimit: TimeInterval = 330
@@ -544,6 +550,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	override init() {
 		super.init()
 		model.send = { [weak self] request in self?.send(request) }
+		model.idle = { [weak self] in self?.reread() }
 		model.appSet = { [weak self] request in self?.appSet(request) }
 		model.hand = { [weak self] phrase in self?.hand(phrase) }
 		model.openPage = { [weak self] url in self?.openPage(url) }

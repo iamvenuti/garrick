@@ -132,6 +132,13 @@ class TestTheApp(unittest.TestCase):
             self.assertNotIn("page_action", re.sub(r"//.*", "", text), name)
             self.assertNotIn("Process(", text, name)
 
+    def test_a_refusal_that_left_saves_waiting_asks_for_the_document_once_the_queue_is_empty(self):          # L9
+        text = (APP / "AppSettings.swift").read_text(encoding="utf-8")
+        settle = text.split("func settle(", 1)[1].split("func abandon()", 1)[0]
+        self.assertIn("if !waiting.isEmpty { rereadAtIdle = true }", settle)
+        self.assertIn("if rereadAtIdle { rereadAtIdle = false; idle() }", settle)
+        self.assertIn("model.idle = { [weak self] in self?.reread() }", text)
+
     def test_a_request_with_no_reply_is_given_up_after_the_slowest_commit_and_the_next_leaves(self):
         """N1: a save the helper never answers must not stop every later one. The limit is past the helper's commit timeout, and giving up sends the next waiting request or shows the latest document."""
         sys.path.insert(0, str(REPO / "extras" / "status"))

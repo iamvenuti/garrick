@@ -51,6 +51,41 @@ class TheModule(unittest.TestCase):
         self.assertEqual(DUTIES.parent, (REPO / "extras" / "status"))
 
 
+class NoLocks(unittest.TestCase):
+    """L2: a disk that refuses `flock` runs no duty, and says so apart from a duty another runner holds."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = Path(self._tmp.name).resolve() / "Workspace"
+        write(self.ws / "System" / "generated" / "keep.txt", "x")
+
+    def refuse(self, code):
+        return mock.patch.object(duties.fcntl, "flock", side_effect=OSError(code, "refused"))
+
+    def test_a_refused_lock_is_no_lock_and_runs_nothing(self):
+        import errno
+        fakes = {n: mock.Mock(side_effect=AssertionError("ran")) for n in duties.DUTIES}
+        with self.refuse(errno.ENOLCK):
+            done = duties.run(self.ws, duties.DUTIES, **fakes)
+        self.assertEqual({n: {"no-lock": True} for n in duties.DUTIES}, done)
+
+    def test_a_lock_held_by_another_runner_is_still_busy(self):
+        import errno
+        with self.refuse(errno.EWOULDBLOCK):
+            done = duties.run(self.ws, ["check"], check=mock.Mock(side_effect=AssertionError("ran")))
+        self.assertEqual({"check": {"busy": True}}, done)
+
+    def test_the_command_line_says_it_in_one_line_on_standard_error(self):
+        import errno
+        import io
+        err = io.StringIO()
+        with self.refuse(errno.ENOLCK), mock.patch("sys.stderr", err), mock.patch("sys.stdout", io.StringIO()):
+            duties.main(["--workspace", str(self.ws), "check"])
+        self.assertEqual(1, len(err.getvalue().strip().splitlines()), err.getvalue())
+        self.assertIn("No duty ran", err.getvalue())
+
+
 class TheOutbox(TO.OutboxCase):
     def test_a_server_applies_what_reached_it_with_no_page_build(self):
         self.role("roaming", name="laptop")
@@ -283,22 +318,86 @@ class TheHelperRunsThemWhenAsked(unittest.TestCase):
         said = h.get(pred=lambda m: m["type"] == "duties")
         self.assertEqual(["release"], list(said["ran"]))
 
-    def test_a_request_while_one_runs_is_answered_busy_and_runs_nothing_twice(self):          # L10: a check that takes a moment, so the second request meets the first
+    def slow_check(self, seconds=1.5):
+        """A workspace whose check takes a moment and leaves a mark when it starts and when it ends; returns the two mark files."""
         tools = self.ws / "System" / "tools"
         self.assertTrue(tools.is_symlink())                                                  # the workspace's tools are the repository's: never written through
         tools.unlink()
         tools.mkdir()
-        tool = tools / "check.py"
-        count = self.ws / "check-runs.txt"
-        write(tool, "import json, time\nopen(%r, 'a').write('x')\ntime.sleep(1.5)\nprint(json.dumps({'errors': 0, 'findings': []}))  # supports --quick\n" % str(count))
+        starts, ends = self.ws / "check-starts.txt", self.ws / "check-ends.txt"
+        write(tools / "check.py", "import json, time\nopen(%r, 'a').write('x')\ntime.sleep(%s)\nopen(%r, 'a').write('x')\n"
+                                   "print(json.dumps({'errors': 0, 'findings': []}))  # supports --quick\n" % (str(starts), seconds, str(ends)))
+        return starts, ends
+
+    def duty_answers(self, h, count, timeout=10):
+        return [h.get(timeout, pred=lambda m: m["type"] == "duties") for _ in range(count)]
+
+    def test_a_request_while_one_runs_is_answered_busy_and_kept_for_after_it(self):          # L2 (was L10's one-at-a-time): never two at once, never lost
+        starts, ends = self.slow_check()
         h = self.start()
         h.send({"type": "duties", "run": ["check"]})
         h.send({"type": "duties", "run": ["check"]})
-        answers = [h.get(2, pred=lambda m: m["type"] == "duties") for _ in range(2)]
-        ran = [a for a in answers if a.get("ran", {}).get("check", {}).get("ran")]
-        busy = [a for a in answers if a.get("busy")]
-        self.assertEqual((1, 1), (len(ran), len(busy)), answers)
-        self.assertEqual("x", count.read_text(), "the check ran twice")
+        first, kept, after = self.duty_answers(h, 3)
+        self.assertTrue(first.get("busy"), first)                       # the second request meets the first, and says so
+        self.assertTrue(first.get("kept"), first)                       # and says it is kept
+        self.assertTrue(kept["ran"]["check"]["ran"], kept)              # the first one's run
+        self.assertTrue(after["ran"]["check"]["ran"], after)            # the kept request, run after it
+        self.assertEqual(("xx", "xx"), (starts.read_text(), ends.read_text()), "two runs in a row, each whole")
+
+    def test_requests_kept_while_one_runs_are_run_once_together_and_in_order(self):
+        starts, _ends = self.slow_check()
+        h = self.start()
+        h.send({"type": "duties", "run": ["check"]})
+        h.send({"type": "duties", "run": ["release"]})
+        h.send({"type": "duties", "run": ["outbox", "release"]})
+        answers = self.duty_answers(h, 4)
+        self.assertEqual([True, True], [a.get("busy", False) for a in answers[:2]])
+        self.assertEqual(["check"], list(answers[2]["ran"]))
+        self.assertEqual(["outbox", "release"], list(answers[3]["ran"]))
+        self.assertEqual("xx"[:1], starts.read_text(), "the check ran once: nobody asked for it again")
+
+    def test_quitting_does_not_cut_a_run_in_flight(self):                    # L2: the helper ends when its input closes, after the run it has begun
+        _starts, ends = self.slow_check()
+        h = self.start()
+        h.send({"type": "duties", "run": ["check"]})
+        lc.time.sleep(0.5)                                                    # the check has begun
+        h.close_input()
+        self.assertEqual(0, h.wait(20))
+        self.assertTrue(ends.exists() and ends.read_text() == "x", "the check was cut")
+        self.assertTrue((self.ws / "System" / "generated" / "status.check.json").is_file(), "its result was never kept")
+        self.assertEqual(b"", h.rest, "a line cut short")
+
+    def test_quitting_runs_no_request_that_was_only_kept(self):
+        starts, _ends = self.slow_check()
+        h = self.start()
+        h.send({"type": "duties", "run": ["check"]})
+        h.send({"type": "duties", "run": ["check"]})
+        lc.time.sleep(0.5)
+        h.close_input()
+        self.assertEqual(0, h.wait(20))
+        self.assertEqual("x", starts.read_text(), "work began after the app had gone")
+
+    def test_a_disk_without_locks_says_no_duty_ran_in_one_line(self):         # L2: not busy for ever, and not silent
+        fake = Path(self._tmp.name) / "fake"
+        fake.mkdir()
+        (fake / "sitecustomize.py").write_text(
+            "import errno, fcntl\n_real = fcntl.flock\n"
+            "def flock(fd, op):\n    raise OSError(errno.ENOLCK, 'No locks available')\n"
+            "fcntl.flock = flock\n", encoding="utf-8")
+        h = lc.Helper(self.ws, self.home, self.jobs, PYTHONPATH=str(fake))
+        self.helpers.append(h)
+        h.first_docs()
+        h.send({"type": "duties"})
+        said = h.get(pred=lambda m: m["type"] == "duties")
+        self.assertEqual({"outbox", "check", "release"}, set(said["ran"]))
+        for name, did in said["ran"].items():
+            self.assertTrue(did.get("no-lock"), (name, did))
+            self.assertFalse(did.get("busy"), (name, did))
+        errors = [m for m in h.messages if m["type"] == "error" and m["code"] == "no-lock"]
+        self.assertEqual(1, len(errors), h.messages)
+        self.assertFalse(errors[0]["fatal"])
+        self.assertNotIn("/", errors[0]["message"])                           # a plain sentence: no path
+        self.assertFalse((self.ws / "System" / "generated" / "status.check.json").is_file())
 
     def test_it_never_runs_the_page_build(self):
         text = lc.LIVE.read_text(encoding="utf-8")

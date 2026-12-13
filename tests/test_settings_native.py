@@ -99,7 +99,7 @@ class TestTheCases(unittest.TestCase):
         self.assertNotIn('do="fold"', src)
         self.assertIn('.accessibilityIdentifier("set-fold-" + id)', views)
         for name in re.findall(r'\bfold\(d, "([a-z0-9-]+)"', src):
-            self.assertRegex(views, r'Fold\(m, "%s' % re.escape(name))
+            self.assertTrue(('Fold(m, "%s"' % name) in views or ('Fold(m, "%s-" + ' % name.rsplit("-", 1)[0]) in views, name)      # reach-g1 is drawn as "reach-" + the grant's id
         self.assertIn('case "becomekey"', drive)
 
     def test_a_case_that_presses_does_not_set_the_model(self):

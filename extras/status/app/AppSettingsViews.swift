@@ -28,6 +28,8 @@ enum PageMeasure {
 	static let body: CGFloat = 15            // --fs-body: a section's heading, a sub-heading
 	static let h3: CGFloat = 17              // --fs-h3
 	static let h2: CGFloat = 20              // --fs-h2
+	// --good, the page's green for a state that is fine: the dark green on the light theme, the light green on the dark one, where it keeps its contrast on the pill's wash.
+	static var walled: Color { Color(NSColor(name: nil) { a in a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(red: 0.435, green: 0.812, blue: 0.541, alpha: 1) : NSColor(red: 0.1, green: 0.5, blue: 0.25, alpha: 1) }) }
 	static let radius: CGFloat = 8           // a field's and a card's corners
 	static var labelColumn: CGFloat { section - control - 2 * gap - helpColumn }     // what is left of a row for its label
 	static var line: CGFloat { rowLeast - 2 * rowPad }          // the first line of a row: a label sits level with the first line of its control
@@ -988,7 +990,7 @@ struct WallsSettingsView: View {
 				Divider()
 				SRow("wall-" + z, z, strong: true) {
 					HStack(spacing: 8) {
-						Text(walled ? "Walled" : "Open").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(walled ? Color(red: 0.1, green: 0.5, blue: 0.25) : PageMeasure.muted)
+						Text(walled ? "Walled" : "Open").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(walled ? PageMeasure.walled : PageMeasure.muted)
 							.padding(.horizontal, 10).padding(.vertical, 3).frame(width: 72)      // one width for both words, so the buttons after them are at one x
 							.background(Capsule().fill(walled ? Color.green.opacity(0.18) : Color.gray.opacity(0.18))).accessibilityIdentifier("set-wall-state-" + z)
 						Act(id: "wall-change-" + z, title: "Change\u{2026}") { m.hand("Make \(z) \(walled ? "open" : "walled")") }

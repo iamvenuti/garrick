@@ -229,19 +229,20 @@ struct Radio: View {
 		Button { endTyping(); set() } label: {
 			HStack(alignment: .top, spacing: 8) {
 				ZStack {
-					Circle().stroke(on ? Color.accentColor : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
+					// The ring of a disabled button keeps the muted ink at full strength (the page's disabled field is 3 to 1 or more); only the words beside it are dimmed.
+					Circle().stroke(on ? Color.accentColor : disabled ? PageMeasure.muted : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
 					if on { Circle().fill(Color.accentColor).frame(width: 8, height: 8) }
 				}.frame(width: PageMeasure.box, height: PageMeasure.box).frame(height: PageMeasure.line)
 				if !bare {
 					VStack(alignment: .leading, spacing: 1) {
 						Text(title).font(PageMeasure.font(PageMeasure.meta, .semibold)).frame(minHeight: PageMeasure.line, alignment: .leading)
 						if !line.isEmpty { Text(line).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).padding(.top, -6) }
-					}
+					}.opacity(disabled ? 0.5 : 1)
 					Spacer(minLength: 0)
 				}
 			}.contentShape(Rectangle())
 		}
-		.buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.5 : 1)
+		.buttonStyle(.plain).disabled(disabled)
 		.accessibilityLabel(title + (line.isEmpty ? "" : ". " + line))
 		.accessibilityIdentifier("set-" + id).accessibilityValue(on ? "1" : "0")
 	}
@@ -303,6 +304,11 @@ struct Menu1: NSViewRepresentable {
 	@available(macOS 13.0, *)
 	func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
 		let ideal = nsView.fittingSize
+		// A disabled pop-up draws its choice in the system's faintest ink (under 2 to 1). The page's disabled field is in its muted ink (3 to 1 or more): the chosen item says it so.
+		for item in p.menu?.items ?? [] where lines[item.representedObject as? String ?? ""] == nil {
+			item.attributedTitle = disabled && item === p.selectedItem
+				? NSAttributedString(string: item.title, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: PageMeasure.meta)]) : nil
+		}
 		guard let w = proposal.width, w.isFinite else { return CGSize(width: ideal.width, height: ideal.height) }
 		return CGSize(width: w, height: ideal.height)
 	}

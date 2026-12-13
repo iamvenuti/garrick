@@ -720,6 +720,17 @@ def case_status_a_check_that_did_not_run_is_said_in_the_pages_words(d, fx, base)
         assert "card-checks" not in marks(d)[0], "a Checks card is drawn beside a Context tab"
         assert state(d)["notRun"] is True
         drawn_line(d, "status-notrun", words)
+        # N1: at the app's start no document is held. The check fails at once, and the first document carries the result kept before: it does not take the line away.
+        d.ask("statusfeed", clear=True)
+        d.ask("statusfeed", duties={"check": {"failed": True}})
+        assert state(d)["notRun"] is True
+        feed(d, doc(check=dict(checked, at=5.0)), context_tab=False)
+        assert state(d)["notRun"] is True, "the first document after a start takes the line away (N1)"
+        drawn_line(d, "status-notrun", words)
+        feed(d, doc(check=dict(checked, at=5.0)), context_tab=False)
+        assert state(d)["notRun"] is True, "a document no newer than the first takes the line away (N1)"
+        feed(d, doc(check=dict(checked, at=9.0)), context_tab=False)
+        assert state(d)["notRun"] is False, "a newer result does not take the line away (N1)"
     finally:
         clean(d)
 

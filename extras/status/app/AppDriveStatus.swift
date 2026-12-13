@@ -24,7 +24,7 @@ extension StatusApp {
 			if let on = command["attention"] as? Bool { m.attention = on }          // the switch as a start left it: kept in the app's settings, as a press leaves it
 			if command["clear"] as? Bool == true {
 				m.sent = []; m.busy = []; m.revealed = []; m.attention = false; m.open = []; m.shut = []; n.tabOverride = nil
-				m.opened = []; m.clipboard = []; m.changes = []; m.copied = ""; m.checkNotRun = false; m.notRunSince = 0; m.noLock = ""
+				m.opened = []; m.clipboard = []; m.changes = []; m.copied = ""; m.checkNotRun = false; m.notRunSince = 0; m.noLock = ""; m.doc = [:]
 			}
 			if let ran = command["duties"] as? [String: Any] { n.duties(ran) }          // the helper's answer to the request for the duties
 			if command["off"] as? Bool == true { let held = n.frozen; n.frozen = false; n.gone(); n.frozen = held }

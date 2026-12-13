@@ -46,7 +46,7 @@ final class StatusModel: ObservableObject {
 	@Published var changes: Set<String> = []  // the repositories whose changed files are listed
 	@Published var copied = ""                // the repository whose folder's path was just copied: its button says so for a moment
 	@Published var noLock = ""                // the helper's sentence when the disk refuses file locks, so no duty ran (M3): said at the top of the tab, in the helper's words
-	var notRunSince = 0.0                     // the kept result's time when the line went up: a document whose check is newer than that has been through a run that kept a result (M1)
+	var notRunSince: Double? = 0.0            // the kept result's time when the line went up, or nil when no document was held then (N1): the first document sets it and takes nothing away; a document whose check is newer than that has been through a run that kept a result (M1)
 	var send: ((StJSON) -> Bool)?             // false: the one owner of what is in flight turned the request away, so no reply will come
 	var sent: [StJSON] = []                   // --drive: what was sent
 	var revealed: [StJSON] = []               // --drive: the rows *Show both* asked Finder to show
@@ -789,7 +789,10 @@ final class NativeStatus {
 	func feed(_ doc: StJSON) {
 		model.readable = doc["api"] as? Int == 1 && doc["readable"] as? Bool == true
 		if model.readable { model.doc = doc }
-		if model.checkNotRun, let check = doc["check"] as? StJSON, stNumber(check, "at") > model.notRunSince { model.checkNotRun = false }          // a later run kept a result (M1)
+		if model.checkNotRun, let check = doc["check"] as? StJSON {
+			if let since = model.notRunSince { if stNumber(check, "at") > since { model.checkNotRun = false } }          // a later run kept a result (M1)
+			else { model.notRunSince = stNumber(check, "at") }          // the first document after a start: it only says what was kept before (N1)
+		}
 		refresh()
 	}
 
@@ -804,7 +807,7 @@ final class NativeStatus {
 		guard let check = ran["check"] as? StJSON else { return }
 		if check["kept"] as? Bool == true { model.checkNotRun = false }
 		else if check["failed"] as? Bool == true || (check["ran"] as? Bool == true && check["kept"] as? Bool == false) {
-			if !model.checkNotRun { model.notRunSince = stNumber(model.check ?? [:], "at") }
+			if !model.checkNotRun { model.notRunSince = model.check.map { stNumber($0, "at") } }
 			model.checkNotRun = true
 		}
 	}

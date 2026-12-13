@@ -1282,6 +1282,30 @@ def case_settings_a_refusal_drops_only_the_waiting_changes_of_its_own_section_an
         d.ask("settingsfeed", hold=False)
         clean(d)
 
+def case_settings_a_shortcut_field_that_has_the_keyboard_records_again_when_the_window_comes_back(d, fx, base):
+    """N3: the window stops being the key window (the app's hot keys come back), then becomes the key window again while the shortcut field still has the keyboard: the field
+    records again and the hot keys go off again."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "launchers")
+        ax_wait(d, "set-menu-hotkey")
+        d.ask("settingsact", do="focus", ident="set-menu-hotkey")
+        assert state(d)["app"].get("recording") is True, "the shortcut field does not hold the keyboard: %s" % state(d)["app"]
+        d.ask("settingsact", do="resign")
+        assert state(d)["app"].get("recording") is False, "the hot keys stay off after the window stops being the key window"
+        d.ask("settingsact", do="becomekey")
+        time.sleep(0.3)
+        assert state(d)["app"].get("recording") is True, "the field has the keyboard and does not record again when the window comes back"
+        # a window that comes back with no shortcut field in the keyboard's hands records nothing
+        d.ask("settingsact", do="commit")
+        d.ask("settingsact", do="resign")
+        d.ask("settingsact", do="becomekey")
+        time.sleep(0.3)
+        assert state(d)["app"].get("recording") is False, "the hot keys are held with no shortcut field in use"
+    finally:
+        clean(d)
+
 
 CASES = [
     ("Settings opens with ⌘, in a window of its own and the page's dialog stays shut", case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut),
@@ -1303,4 +1327,5 @@ CASES = [
     ("Settings, the window reads the document when it opens and keeps a typed field when the helper goes", case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes),
     ("Settings, a role change refused while remote access serves says its sentence beside the role", case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role),
     ("Settings, a refusal drops only the waiting changes of its own section and says so", case_settings_a_refusal_drops_only_the_waiting_changes_of_its_own_section_and_says_so),
+    ("Settings, a shortcut field that has the keyboard records again when the window comes back", case_settings_a_shortcut_field_that_has_the_keyboard_records_again_when_the_window_comes_back),
 ]

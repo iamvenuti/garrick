@@ -685,6 +685,11 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		if app?.recording == true { appSet(["recording": false]) }
 	}
 
+	// The window is the key window again and a shortcut field still has the keyboard: it records again, and the app's hot keys stay off while it does (N3).
+	func windowDidBecomeKey(_ notification: Notification) {
+		if let w = window, w.firstResponder is RecorderField, app?.recording != true { appSet(["recording": true]) }
+	}
+
 	func windowWillClose(_ notification: Notification) {
 		// Opened over a main window that is shut, in menu-bar mode: the Dock icon goes with the window, as it does with the main window's.
 		if !driving, let a = app, a.resident, !a.window.isVisible { NSApp.setActivationPolicy(.accessory) }

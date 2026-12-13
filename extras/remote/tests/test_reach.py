@@ -71,7 +71,8 @@ class TheHandleIsRequired(RealSessions):
                 self.assertFalse(made.is_error)
                 continue
             self.assertTrue(made.is_error, name)
-            self.assertEqual(common.NEW_CHAT, said(made)["error"], name)
+            self.assertEqual(common.NO_HANDLE, said(made)["error"], name)
+            self.assertNotEqual(common.NEW_CHAT, said(made)["error"], name)
             self.assertEqual(common.NO_HANDLE_SAY, said(made)["say"], name)                      # #831: the fix in the same chat
             self.assertIn("call places first", said(made)["say"].lower(), name)
             self.assertNotIn("Personal", json.dumps(said(made)), name)

@@ -37,6 +37,8 @@ class ReachWords(unittest.TestCase):
     def test_a_call_with_no_handle_is_told_to_call_places_first_in_the_same_chat(self):  # #831
         self.assertEqual("Call places first, in this chat, then send the handle it gives.", common.NO_HANDLE_SAY)
         self.assertNotIn("new chat", common.NO_HANDLE_SAY.lower())
+        self.assertEqual("call_places_first", common.NO_HANDLE)                    # the code says what the sentence says (M2)
+        self.assertNotEqual(common.NEW_CHAT, common.NO_HANDLE)
 
     def test_a_stale_or_foreign_handle_still_says_to_start_a_new_chat(self):                  # #735, kept by #831
         self.assertIn("Start a new chat", common.NEW_CHAT_SAY)

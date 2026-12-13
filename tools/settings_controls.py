@@ -2,7 +2,7 @@
 """The controls of the page's Settings dialog against the controls of the app's Settings window, one list for each of the eight sections (a development tool, not shipped).
 
     python3 tools/settings_controls.py                       # a scratch app of this tree on a fixture workspace; its page and its window
-    python3 tools/settings_controls.py --app-from v0.93.0    # the window of that release's app (its tree built with this tree's drive file laid over it)
+    python3 tools/settings_controls.py --app-from v0.93.0    # the window of that release's app (its own tree, built as it shipped)
     python3 tools/settings_controls.py --page PAGE --window-json FILE     # two lists already made
     python3 tools/settings_controls.py --dump FILE           # write the lists, to read again with --window-json
 
@@ -42,8 +42,10 @@ s.querySelectorAll('input,select,textarea,button,summary,a.setlink,a.act').forEa
  var t=e.tagName.toLowerCase(),cls=t==='select'?'menu':(t==='textarea'||(t==='input'&&['text','number','time','search'].indexOf(e.type)>=0))?'field':'press';
  if(e.closest('.zswatches,.zpal,[role=listbox]'))return;
  var name=e.getAttribute('aria-label')||'';
+ if((!name||name==='on')&&e.closest('label')&&t==='input'){var lb=e.closest('label').cloneNode(true);lb.querySelectorAll('small,input,select').forEach(function(x){x.remove()});name=text(lb)}
  if(!name||name==='on')name=(t==='button'||t==='a'||t==='summary')?text(e):rowname(e);
  if(!name)name=e.placeholder||text(e)||e.id;
+ if(e.classList.contains('zbtn'))cls='menu';
  out.push({cls:cls,kind:t==='input'?e.type:t,name:name})});
 return {controls:out,help:help}})(%s)
 """
@@ -52,7 +54,7 @@ return {controls:out,help:help}})(%s)
 def page_list(page):
     cdp, session, close = P.shell(1100, 2600, "light", page, None)
     try:
-        P.open_dialog(cdp, session)
+        P.open_dialog(cdp, session, dict(P.APP, hotkey=""))        # the scratch app has no menu shortcut set, so its window has no Clear beside the field: the page is told the same
         return {key: P.ev(cdp, session, PAGE_LIST % json.dumps(sid)) for key, sid, _ in P.SECTIONS}
     finally:
         close()
@@ -81,15 +83,23 @@ def window_list(d, S, sections):
         for ident, it in sorted(items.items(), key=lambda kv: (kv[1]["y"], kv[1]["x"])):
             if it["role"] in ("AXStaticText", "AXHeading", "AXGroup", "AXScrollArea", "AXSplitGroup", "AXImage") or it["w"] <= 0:
                 continue
-            if ident.startswith(("set-nav-", "set-fold-", "set-foot", "set-heading")):
+            if ident.startswith(("set-nav-", "set-foot", "set-heading")):
                 continue
             rows.append({"ident": ident, "cls": klass(it["role"]), "role": it["role"], "name": it["label"] or it["value"] or ident, "x": it["x"], "y": it["y"]})
         out[key] = rows
     return out
 
 
+STOP = {"for", "the", "a", "an", "to", "of", "it", "its", "show", "cards", "me"}
+
+
 def norm(text):
     return re.sub(r"[^a-z0-9]+", " ", text.lower().replace("’", "'")).strip()
+
+
+def words(text):
+    """The words of a name, without the small ones: two names match when the words of one are all in the other."""
+    return {w for w in norm(text).split() if w not in STOP}
 
 
 def compare(page, window, aliases=None):
@@ -105,7 +115,8 @@ def compare(page, window, aliases=None):
             for i, (wc, wn, _) in enumerate(have):
                 if i in used or wc != cls:
                     continue
-                if wn == n or (n and (n in wn or wn in n) and wn):
+                a, b = words(n), words(wn)
+                if wn == n or (a and b and (a <= b or b <= a)):
                     hit = i
                     break
             if hit is None:
@@ -132,7 +143,8 @@ def main(argv=None):
     sections = [s for s in P.SECTIONS if not a.section or s[0] in a.section]
     if a.window_json:
         lists = json.loads(Path(a.window_json).read_text())
-        page, window = lists["page"], lists["window"]
+        window = lists["window"]
+        page = page_list(a.page) if a.page else lists["page"]       # a page named here is read again, so the page side can be tried on a window list already made
     else:
         import app_check
         import app_check_settings as S
@@ -145,9 +157,7 @@ def main(argv=None):
             if a.app_from:
                 import app_compare
                 tree = app_compare.archive_tree(a.app_from, base / "old-tree")
-                over = ROOT / "extras" / "status" / "app"
-                for name in ("AppDriveSettings.swift",):
-                    shutil.copy(over / name, tree / name)
+                # that release's own drive file already has the Settings commands (`settingsax`, `settingsact`): nothing is laid over it
                 app = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
             else:
                 app = fx.build_app(base / "app")
@@ -155,7 +165,9 @@ def main(argv=None):
             d = app_check.Drive(app, fx, base / "app.log")
             S.attach({"CASES": [], "Cannot": app_check.Cannot})
             try:
-                S.feed(d, S.seed(fx))
+                doc = S.seed(fx)
+                doc["channels"]["telegram"]["state"] = "off"          # the fixture's page has Telegram not set up: the window is shown the same state
+                S.feed(d, doc)
                 window = window_list(d, S, sections)
             finally:
                 S.clean(d)

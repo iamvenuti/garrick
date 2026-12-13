@@ -449,6 +449,7 @@ final class RecorderField: NSTextField {
 struct KeyField: NSViewRepresentable {
 	let id: String
 	let label: String
+	var name = ""              // what a screen reader calls the field: the row's name (the page's `aria-label`)
 	var placeholder = "Click, then press keys"
 	var dictation = false
 	let recording: (Bool) -> Void
@@ -461,11 +462,12 @@ struct KeyField: NSViewRepresentable {
 		f.isSelectable = false
 		f.isBezeled = true
 		f.bezelStyle = .roundedBezel
+		f.setAccessibilityRole(.textField)           // a field a screen reader can name and a list of controls can count, though it is read-only
 		f.placeholderString = placeholder
 		f.font = NSFont.systemFont(ofSize: PageMeasure.meta)
 		f.alignment = .center
 		f.setAccessibilityIdentifier("set-" + id)
-		f.setAccessibilityLabel(id)
+		f.setAccessibilityLabel(name.isEmpty ? id : name)
 		f.setContentHuggingPriority(.defaultLow, for: .horizontal)
 		f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 		return f
@@ -493,6 +495,7 @@ struct KeyField: NSViewRepresentable {
 struct ShortcutField: View {
 	let id: String
 	let label: String
+	var name = ""
 	var placeholder = "Click, then press keys"
 	var dictation = false
 	let recording: (Bool) -> Void
@@ -501,7 +504,7 @@ struct ShortcutField: View {
 	let clear: () -> Void
 	var body: some View {
 		ZStack(alignment: .trailing) {
-			KeyField(id: id, label: label, placeholder: placeholder, dictation: dictation, recording: recording, captured: captured, refuse: refuse)
+			KeyField(id: id, label: label, name: name, placeholder: placeholder, dictation: dictation, recording: recording, captured: captured, refuse: refuse)
 			if !label.isEmpty {
 				Button { endTyping(); clear() } label: {
 					Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundColor(PageMeasure.muted).frame(width: 20, height: 20).contentShape(Circle())
@@ -654,7 +657,7 @@ struct MenuRowsView: View {
 				}
 				SRow("menu-hotkey", "Shortcut", hint: m.said["key-hotkey"] ?? (m.appSaid("hotkey").isEmpty ? "Opens the menu from any app." : m.appSaid("hotkey")),
 				     bad: m.said["key-hotkey"] != nil) {
-					ShortcutField(id: "menu-hotkey", label: m.appStr("hotkey"), recording: { m.recorder($0) },
+					ShortcutField(id: "menu-hotkey", label: m.appStr("hotkey"), name: "Shortcut", recording: { m.recorder($0) },
 					              captured: { m.said["key-hotkey"] = nil; m.tell(["hotkey": m.spec($0)]) }, refuse: { m.said["key-hotkey"] = $0 },
 					              clear: { m.said["key-hotkey"] = nil; m.tell(["hotkey": NSNull()]) })
 				}
@@ -690,7 +693,7 @@ struct AskSettingsView: View {
 			if m.has("askhotkey") {
 				SRow("menu-askkey", "Shortcut", hint: m.said["key-askhotkey"] ?? (m.appSaid("askhotkey").isEmpty ? (m.appBool("askdefault") ? "\u{2318}G until you set another." : "Opens the Ask box from any app.") : m.appSaid("askhotkey")),
 				     bad: m.said["key-askhotkey"] != nil) {
-					ShortcutField(id: "menu-askkey", label: m.appStr("askhotkey"), placeholder: "None", recording: { m.recorder($0) },
+					ShortcutField(id: "menu-askkey", label: m.appStr("askhotkey"), name: "Ask box shortcut", placeholder: "None", recording: { m.recorder($0) },
 					              captured: { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": m.spec($0)]) }, refuse: { m.said["key-askhotkey"] = $0 },
 					              clear: { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": NSNull()]) })
 				}
@@ -723,7 +726,7 @@ struct AskSettingsView: View {
 				if mode == "key" {
 					SRow("menu-dictkey", "Dictation shortcut", hint: m.said["key-dictationkey"] ?? m.appSaid("dictationkey"), help: "Press the shortcut that starts your dictation app. If the app takes the keys, pause it first.",
 					     bad: m.said["key-dictationkey"] != nil) {
-						ShortcutField(id: "menu-dictkey", label: m.appStr("dictationkey"), dictation: true, recording: { m.recorder($0) },
+						ShortcutField(id: "menu-dictkey", label: m.appStr("dictationkey"), name: "Dictation shortcut", dictation: true, recording: { m.recorder($0) },
 						              captured: { m.said["key-dictationkey"] = nil; m.tell(["dictationkey": m.spec($0)]) }, refuse: { m.said["key-dictationkey"] = $0 },
 						              clear: { m.said["key-dictationkey"] = nil; m.tell(["dictationkey": NSNull()]) })
 					}
@@ -819,7 +822,7 @@ struct NotifySettingsView: View {
 							Check(id: "nt-" + e, label: label, on: m.notify(e), disabled: off) { m.setNotify(e, $0) }
 							if e == "finished" {
 								Text("after").font(PageMeasure.font(PageMeasure.meta))
-								EntryField(id: "n-after", text: String(m.int(["notifications", "settings", "after"], 2)), width: 48, label: "Minutes a long task takes", typing: { m.typing = $0 }) {
+								EntryField(id: "n-after", text: String(m.int(["notifications", "settings", "after"], 2)), width: 48, label: "Minutes a task must run", typing: { m.typing = $0 }) {
 									m.setAfter(Int($0.trimmingCharacters(in: .whitespaces)) ?? m.int(["notifications", "settings", "after"], 2))
 								}
 								Text("min").font(PageMeasure.font(PageMeasure.meta))
@@ -837,9 +840,9 @@ struct NotifySettingsView: View {
 				SRow("nt-quiet", "Quiet hours", hint: "Notifications wait until morning.", help: "A session that needs you still gets through.") {
 					HStack(spacing: 8) {
 						Check(id: "n-quiet", label: "Quiet hours", on: m.bool(["notifications", "settings", "quiet", "on"])) { m.setQuiet($0) }
-						EntryField(id: "n-from", text: m.str(["notifications", "settings", "quiet", "from"], "22:00"), width: 64, label: "Quiet hours start", typing: { m.typing = $0 }) { m.setQuietTime("from", $0) }
+						EntryField(id: "n-from", text: m.str(["notifications", "settings", "quiet", "from"], "22:00"), width: 64, label: "Quiet from", typing: { m.typing = $0 }) { m.setQuietTime("from", $0) }
 						Text("to").font(PageMeasure.font(PageMeasure.meta))
-						EntryField(id: "n-to", text: m.str(["notifications", "settings", "quiet", "to"], "07:00"), width: 64, label: "Quiet hours end", typing: { m.typing = $0 }) { m.setQuietTime("to", $0) }
+						EntryField(id: "n-to", text: m.str(["notifications", "settings", "quiet", "to"], "07:00"), width: 64, label: "Quiet until", typing: { m.typing = $0 }) { m.setQuietTime("to", $0) }
 					}
 				}
 				Note(id: "notify", text: m.said["notify"] ?? "", bad: m.bad.contains("notify"))
@@ -946,7 +949,7 @@ struct MemorySettingsView: View {
 				}
 				SRow("m-night", "Tell me in the morning summary when") {
 					HStack(spacing: 6) {
-						EntryField(id: "m-min", text: String(m.int(["memory", "settings", "nightly", "min"], 10)), width: 52, typing: { m.typing = $0 }) {
+						EntryField(id: "m-min", text: String(m.int(["memory", "settings", "nightly", "min"], 10)), width: 52, label: "How many pages are due", typing: { m.typing = $0 }) {
 							m.setNightlyMin(Int($0.trimmingCharacters(in: .whitespaces)) ?? m.int(["memory", "settings", "nightly", "min"], 10))
 						}
 						Text("or more pages are due")
@@ -1474,18 +1477,9 @@ struct AboutSettingsView: View {
 				Check(id: "usage-on", label: "Count which cards I open", on: m.bool(["usage_counts"], true)) { m.setUsage($0) }
 			}
 			machine
-			// The three links as the page lists them: a line above each and one under the last, the name in the link's own ink, in the label column.
-			VStack(alignment: .leading, spacing: 0) {
-				ForEach([("Report a bug", "/issues/new?template=bug.yml&garrick=" + number), ("Suggest a change", "/discussions/new?category=ideas"), ("Release notes", "/releases")], id: \.0) { l in
-					Divider()
-					Button { endTyping(); m.openPage(AboutSettingsView.project + l.1) } label: {
-						Text(l.0).underline().foregroundColor(.accentColor).font(PageMeasure.font(PageMeasure.meta)).padding(.vertical, 6).padding(.horizontal, 2)
-							.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-					}.buttonStyle(.plain).accessibilityLabel(l.0).accessibilityIdentifier("set-link-" + l.0).accessibilityAddTraits(.isButton)
-				}
-				Divider()
-			}.frame(maxWidth: PageMeasure.labelColumn, alignment: .leading).padding(.top, 8)
-			Note(id: "links", text: "These links open GitHub in your browser. Use made-up names there, never the name of a real client.")
+			// The three links as the page lists them: a line above each and one under the last, the name in the link's own ink, in the label column; the "?" at the far right
+			// of the row opens the line that says where they go.
+			AboutLinks(m: m, number: number)
 			preview
 		}
 	}
@@ -1540,6 +1534,31 @@ struct AboutSettingsView: View {
 
 // What an update said when it did not simply finish, in the words the page's report uses: the files that have changes not committed and the three answers,
 // the wall step shown before anything was installed, the files replaced and the ones left beside the person's own, what is left, what the check found.
+struct AboutLinks: View {
+	@ObservedObject var m: SettingsModel
+	let number: String
+	@State private var open = false
+	var body: some View {
+		VStack(alignment: .leading, spacing: 4) {
+			HStack(alignment: .top, spacing: PageMeasure.gap) {
+				VStack(alignment: .leading, spacing: 0) {
+					ForEach([("Report a bug", "/issues/new?template=bug.yml&garrick=" + number), ("Suggest a change", "/discussions/new?category=ideas"), ("Release notes", "/releases")], id: \.0) { l in
+						Divider()
+						Button { endTyping(); m.openPage(AboutSettingsView.project + l.1) } label: {
+							Text(l.0).underline().foregroundColor(.accentColor).font(PageMeasure.font(PageMeasure.meta)).padding(.vertical, 6).padding(.horizontal, 2)
+								.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+						}.buttonStyle(.plain).accessibilityLabel(l.0).accessibilityIdentifier("set-link-" + l.0).accessibilityAddTraits(.isButton)
+					}
+					Divider()
+				}.frame(maxWidth: PageMeasure.labelColumn, alignment: .leading)
+				Spacer(minLength: 0)
+				SetHelp(id: "links", open: $open).padding(.top, 8).frame(width: PageMeasure.helpColumn, alignment: .leading)
+			}
+			if open { Note(id: "links", text: "These links open GitHub in your browser. Use made-up names there, never the name of a real client.") }
+		}.padding(.top, 8)
+	}
+}
+
 struct UpdateReport: View {
 	@ObservedObject var m: SettingsModel
 	let r: SetJSON

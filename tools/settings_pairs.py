@@ -118,10 +118,11 @@ def ev(cdp, session, js):
     return got["result"].get("value")
 
 
-def open_dialog(cdp, session):
-    ev(cdp, session, OPEN % json.dumps(APP))
+def open_dialog(cdp, session, app=None):
+    app = APP if app is None else app
+    ev(cdp, session, OPEN % json.dumps(app))
     time.sleep(0.4)
-    ev(cdp, session, OPEN % json.dumps(APP))
+    ev(cdp, session, OPEN % json.dumps(app))
     time.sleep(0.3)
 
 

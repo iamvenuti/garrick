@@ -134,6 +134,17 @@ class TestTheApp(unittest.TestCase):
         bridge = read(APP / "AppBridge.swift")
         self.assertIn('body["reveal"] as? [String: Any] { return revealBoth(row) }', bridge)
 
+    def test_a_request_the_owner_turns_away_leaves_the_button_pressable_and_the_working_line_is_the_pages(self):          # L5
+        model = read(APP / "AppStatus.swift")
+        self.assertIn("if send?(request) ?? false { busy.insert(k) }", model)
+        self.assertLess(model.index("sent.append(request)"), model.index("if send?(request)"))
+        self.assertIn('"Starting \\(request["job"] as? String ?? "")', model)
+        self.assertIn('"Fixing \\(file)', model)
+        actions = read(APP / "AppActions.swift")
+        self.assertIn("func act(_ given: WorkJSON, say: String, lines: [String]?) -> Bool", actions)
+        busy = actions.split("if let busy = running(zone) {", 1)[1].split("var q = given", 1)[0]
+        self.assertEqual(2, busy.count("return false"), "a busy zone and a full list both say that nothing was sent")
+
     def test_the_helper_is_never_used_to_write(self):
         code = re.sub(r"//.*", "", read(APP / "AppStatus.swift") + read(APP / "AppDriveStatus.swift"))
         for word in ("FileManager", "write(to", "createFile", "UserDefaults", "defaults.set"):

@@ -37,7 +37,7 @@ final class StatusModel: ObservableObject {
 	@Published var shut: Set<String> = []     // the cards folded shut
 	@Published var busy: Set<String> = []     // the requests sent and not yet answered, by key
 	@Published var contextTab = false         // the page has a Context tab: the findings are there, and this tab does not draw the check
-	var send: ((StJSON) -> Void)?
+	var send: ((StJSON) -> Bool)?             // false: the one owner of what is in flight turned the request away, so no reply will come
 	var sent: [StJSON] = []                   // --drive: what was sent
 	var revealed: [StJSON] = []               // --drive: the rows *Show both* asked Finder to show
 	var reveal: ((StJSON) -> Void)?
@@ -61,9 +61,8 @@ final class StatusModel: ObservableObject {
 	func press(_ request: StJSON) {
 		let k = key(for: request)
 		guard !busy.contains(k) else { return }
-		busy.insert(k)
 		sent.append(request)
-		send?(request)
+		if send?(request) ?? false { busy.insert(k) }       // grey only for a request that is out: a refused one leaves the button as it was
 	}
 
 	// *Show both*: the page's request, {zone, project, thread, file}, as its button posts it to the host.
@@ -461,7 +460,7 @@ final class NativeStatus {
 		pane = NSHostingView(rootView: StatusTabView(m: model))
 		pane.isHidden = true
 		pane.setAccessibilityIdentifier("app-status")
-		model.send = { [weak self] request in self?.send(request) }
+		model.send = { [weak self] request in self?.send(request) ?? false }
 		model.reveal = { [weak self] row in self?.app?.revealBoth(row) }
 	}
 
@@ -469,9 +468,11 @@ final class NativeStatus {
 	var enabled: Bool { model.readable && !forcedOff && app?.nativeTodo?.enabled == true && (app?.nativeTodo?.tabs.items.contains { $0.t == "status" } ?? false) }
 
 	// A request leaves through the one owner of what is in flight (AppActions.swift), as every request of a native tab does.
-	func send(_ request: StJSON) {
+	func send(_ request: StJSON) -> Bool {
 		workActions.app = app
-		workActions.act(request, say: "", lines: nil)
+		let file = (request["file"] as? String ?? "").split(separator: "/").last.map(String.init) ?? ""
+		let say = request["verb"] as? String == "run" ? "Starting \(request["job"] as? String ?? "")\u{2026}" : "Fixing \(file)\u{2026}"      // the page's own working lines
+		return workActions.act(request, say: say, lines: nil)
 	}
 
 	// The helper's `status` document.

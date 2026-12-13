@@ -57,7 +57,7 @@ final class AppActions {
 	func message(_ m: WorkJSON) {
 		if let hello = m["hello"] as? WorkJSON { return self.hello(hello) }
 		guard active else { return }
-		if let act = m["act"] as? WorkJSON { return self.act(act, say: m["say"] as? String ?? "Working…", lines: m["lines"] as? [String]) }
+		if let act = m["act"] as? WorkJSON { self.act(act, say: m["say"] as? String ?? "Working…", lines: m["lines"] as? [String]); return }
 		if let tick = m["tick"] as? WorkJSON { return self.tick(tick, words: m["w"] as? String ?? "") }
 		if let op = m["drop"] as? String {
 			// A card that has ended is the page's to dismiss; an entry that runs is the app's, and holds its zone.
@@ -137,16 +137,20 @@ final class AppActions {
 
 	func mint() -> String { (0..<16).map { _ in String(format: "%x", Int.random(in: 0..<16)) }.joined() }
 
-	func act(_ given: WorkJSON, say: String, lines: [String]?) {
-		guard isZoned(given), let zone = given["zone"] as? String else { send(given); return }
+	// True when the request was sent or is held to be: a request this owner turned away (its zone busy, too many running) is false, and no reply will come for it.
+	@discardableResult
+	func act(_ given: WorkJSON, say: String, lines: [String]?) -> Bool {
+		guard isZoned(given), let zone = given["zone"] as? String else { send(given); return true }
 		if let busy = running(zone) {
 			// The page checks this first; two clicks inside one round trip meet here.
 			note("\(zone) is still busy: \(busy["say"] as? String ?? "")")
-			return publish()
+			publish()
+			return false
 		}
 		if entries.count >= maxEntries {
 			note("Too many actions are running. Wait for some to finish, then try again.")
-			return publish()
+			publish()
+			return false
 		}
 		var q = given
 		// The page proposes an id; the app takes it only when it is 16 lowercase hex characters and neither held nor shown before.
@@ -162,6 +166,7 @@ final class AppActions {
 		publish()
 		ensureTimer()
 		send(q)
+		return true
 	}
 
 	// The one place a request leaves for page_action.py.

@@ -92,7 +92,7 @@ class TheHandleIsRequired(RealSessions):
             for name in ("search", "read"):
                 made = self.call(server, name, handle=bad)
                 self.assertTrue(made.is_error, (name, bad[:20]))
-                self.assertEqual(common.NEW_CHAT, said(made)["error"])
+                self.assertEqual(common.NO_HANDLE if bad == "" else common.NEW_CHAT, said(made)["error"], (name, bad[:20]))      # an empty handle is no handle (M2)
 
     def test_two_chats_of_one_connection_may_each_hold_a_handle_and_neither_sees_the_other_zone_change(self):
         gid = self.grant()

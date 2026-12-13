@@ -177,3 +177,50 @@ class TestTheDocs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# The design fixes of 0.93.1 (#842, #844 and the design gate): what an app case cannot measure, held in the source. Each pin is (file, text it holds); `missing_in(ref)` below reads the same list
+# against an older tree, to show each pin fails there.
+DESIGN_PINS = [
+    # remote access: the pill above the button, and the button's words never cut
+    ("AppSettingsViews.swift", 'SRow("remote-missing", "Remote access", hint: "Not installed. Your assistant can add it.", tall: true) {\n\t\t\t\t\tVStack(alignment: .leading, spacing: 6)'),
+    ("AppSettingsViews.swift", 'Act(id: "remote-add", title: "Ask my assistant to add it", whole: true)'),
+    ("AppSettingsViews.swift", ".lineLimit(whole ? 1 : nil).fixedSize(horizontal: whole, vertical: false)"),
+    # walls: Walled in the light theme's dark green and the dark theme's light green (--good); the read guard's count line apart, with Show after it on its line
+    ("AppSettingsViews.swift", "foregroundColor(walled ? PageMeasure.walled : PageMeasure.muted)"),
+    ("AppSettingsViews.swift", "a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(red: 0.435, green: 0.812, blue: 0.541, alpha: 1)"),
+    ("AppSettingsViews.swift", "HStack(alignment: .firstTextBaseline, spacing: 12) { countLine; showButton }"),
+    ("AppSettingsViews.swift", "}.padding(.top, PageMeasure.groupGap - 6)"),
+    # opening work: the ring of a disabled radio in the muted ink, the disabled pop-up's choice in the muted ink
+    ("AppSettingsViews.swift", "on ? Color.accentColor : disabled ? PageMeasure.muted : Color(NSColor.tertiaryLabelColor)"),
+    ("AppSettingsViews.swift", "item.attributedTitle = disabled && item === p.selectedItem"),
+    # the small ones
+    ("AppSettingsViews.swift", ".padding(.horizontal, SettingsMeasure.sectionX).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)\n\t\t\t\t\t.accessibilityIdentifier(\"set-foot\")"),
+    ("AppSettingsViews.swift", 'Act(id: "mem-full-" + w, title: "Full list")'),
+    ("AppSettingsViews.swift", 'Act(id: "mem-review-" + w, title: "Review them")'),
+    ("AppSettingsViews.swift", 'Text("Tell me when").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.primary)'),
+    ("AppSettingsViews.swift", "symbol: look?.symbol, slot: true)"),
+    ("AppSettingsViews.swift", "image.isTemplate = !coloured"),
+    ("AppTodo.swift", 'accessibilityIdentifier("todo-group-" + name)'),
+]
+
+
+class TestTheDesignFixes(unittest.TestCase):
+    def test_each_design_pin_is_in_the_source(self):
+        text = {}
+        for name, pin in DESIGN_PINS:
+            text.setdefault(name, (APP / name).read_text(encoding="utf-8"))
+            self.assertIn(pin, text[name], "%s no longer holds: %s" % (name, pin[:80]))
+
+
+def missing_in(ref: str) -> list:
+    """The pins an older tree (a tag or a commit) does not hold: all of them are expected to be missing from the tree before the work."""
+    import subprocess
+    out = []
+    cache = {}
+    for name, pin in DESIGN_PINS:
+        if name not in cache:
+            cache[name] = subprocess.run(["git", "show", "%s:extras/status/app/%s" % (ref, name)], cwd=REPO, capture_output=True, text=True).stdout
+        if pin not in cache[name]:
+            out.append(pin[:70])
+    return out

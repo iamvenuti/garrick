@@ -445,6 +445,19 @@ class TestTheDocument(Seeded):
             raise RuntimeError("the context could not be dropped")
         self.assertTrue(self.document(fresh=broken)["readable"], "a kept context that cannot be dropped is no reason to draw nothing")
 
+    def test_a_jobs_panel_names_its_log_and_a_wiki_its_log_and_its_newest_page(self):          # L8
+        write(self.ws / "Wikis" / "Meetings" / "wiki" / "sources" / "260310-acme-kickoff.md", "# Acme kick-off\n")
+        doc = self.document()
+        for row in doc["jobs"]["garrick"] + doc["jobs"]["yours"]:
+            log = Path(row["panel"]["log_file"])
+            self.assertEqual(self.jobs.resolve(), log.parent.resolve(), row["name"])
+            self.assertTrue(log.name.endswith(".log"), log.name)
+        wikis = {w["name"]: w for w in doc["wikis"]}
+        self.assertEqual("Wikis/Meetings/wiki/log.md", wikis["Meetings"]["log"])
+        self.assertEqual("Wikis/Meetings/wiki/sources/260310-acme-kickoff.md", wikis["Meetings"]["page"])
+        self.assertTrue((self.ws / wikis["Meetings"]["page"]).is_file())
+        self.assertEqual(("Wikis/Knowledge/wiki/log.md", ""), (wikis["Knowledge"]["log"], wikis["Knowledge"]["page"]), "a wiki with nothing logged has no page to open")
+
     def test_a_part_that_cannot_be_read_is_empty_never_made_up(self):
         empty = view.status_reader().document(self.base / "nowhere", self.base / "no-jobs", NOW, self.base / "no-agents")
         self.assertEqual({"present": False, "failed": 0, "late": 0, "garrick": [], "yours": []}, empty["jobs"])

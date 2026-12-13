@@ -461,7 +461,7 @@ def _panel(row: dict, folder: Path, olds, runs: list) -> dict:
     steps = [[str(x.get("step")), "skipped: %s" % x["skipped"] if x.get("skipped") else "ok" if x.get("exit") == 0 else "exit %s" % x.get("exit")]
              for x in row.get("steps") or [] if isinstance(x, dict)]
     log = Path(folder) / _jobs().log_name(Path(folder), row["name"], olds)
-    return {"about": row.get("about") or "", "facts": facts, "steps": steps, "runs": last, "log": _jobs().log_tail(log), "days": DAYS}
+    return {"about": row.get("about") or "", "facts": facts, "steps": steps, "runs": last, "log": _jobs().log_tail(log), "log_file": str(log), "days": DAYS}
 
 
 def job_rows(folder: Path, now: dt.datetime, sched: Dict[str, dict], running: Optional[Callable] = None) -> List[dict]:
@@ -470,7 +470,7 @@ def job_rows(folder: Path, now: dt.datetime, sched: Dict[str, dict], running: Op
         JOB  {"name": "brief", "title": "Brief", "garrick": true, "about": "", "schedule": "daily 06:00", "state": "good" | ..., "pill": "good" | "look" | "late" | "act" | "wait",
               "word": "Fine", "status": "ok", "say": "", "tip": "", "last": "2 h ago" | "never", "when": ISO | null, "took": 3 | null, "running": false,
               "ok": true, "strip": [{"state": "good", "tip": "Sat 12 Dec \u00b7 1 run \u00b7 all ok"}, ...], "run": {"verb": "run", "job": "brief"} | null,
-              "panel": {"about": "", "facts": [[k, v]], "steps": [[step, said]], "runs": [[when, said]], "log": [line], "days": 14}}"""
+              "panel": {"about": "", "facts": [[k, v]], "steps": [[step, said]], "runs": [[when, said]], "log": [line], "log_file": "/path/to/brief.log", "days": 14}}"""
     folder = Path(folder)
     out = []
     for r in judged(folder, now, sched, running):
@@ -762,11 +762,13 @@ def repo_rows(model: Optional[dict], now: dt.datetime) -> List[dict]:
 def wiki_rows(model: Optional[dict], plain: Optional[Callable] = None) -> List[dict]:
     """The Wikis card's rows from the view model's `wikis` part: each wiki's name and its newest entry in words.
 
-        WIKI  {"name": "Meetings", "newest": "12 Nov 2026 \u00b7 Weekly review" | "nothing logged yet" | "log not read", "when": ISO | null, "title": "Weekly review"}"""
+        WIKI  {"name": "Meetings", "newest": "12 Nov 2026 \u00b7 Weekly review" | "nothing logged yet" | "log not read", "when": ISO | null, "title": "Weekly review",
+               "log": "Wikis/Meetings/wiki/log.md" | "", "page": "Wikis/Meetings/wiki/sources/review.md" | ""}     # the two links the page's card has, as paths in the workspace"""
     out = []
     for w in (model or {}).get("wikis", []):
+        log = str(w.get("log") or "")
         if not w.get("when"):
-            out.append({"name": w["name"], "newest": "log not read" if w.get("unread") else "nothing logged yet", "when": None, "title": ""})
+            out.append({"name": w["name"], "newest": "log not read" if w.get("unread") else "nothing logged yet", "when": None, "title": "", "log": log, "page": ""})
             continue
         title = (plain(w["title"]) if plain is not None and w.get("markdown") else w["title"])
         title = title[:100] + ("\u2026" if len(title) > 100 else "")
@@ -775,7 +777,8 @@ def wiki_rows(model: Optional[dict], plain: Optional[Callable] = None) -> List[d
         except ValueError:
             day = None
         said = ("%d %s %d" % (day.day, day.strftime("%b"), day.year)) if day else ""
-        out.append({"name": w["name"], "newest": "%s \u00b7 %s" % (said, title), "when": day.isoformat() if day else None, "title": title})
+        page = "/".join(str(x) for x in (w.get("folder"), w.get("page")) if x) if w.get("page") else ""        # the page's own: folder and page, from the workspace
+        out.append({"name": w["name"], "newest": "%s \u00b7 %s" % (said, title), "when": day.isoformat() if day else None, "title": title, "log": log, "page": page})
     return out
 
 

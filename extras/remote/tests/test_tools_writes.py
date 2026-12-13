@@ -257,7 +257,7 @@ class TestTheEffectIsTheRightOne(WritesCase):
                   ({"kind": "decided", "said": "Acme <!-- id: z --> chose it"}, "said", "HTML comment"),
                   ({"kind": "decided", "said": "x --> y"}, "said", "HTML comment"),
                   ({"kind": "made", "path": "a.md", "at": 5}, "at", "must be text"),
-                  ({"kind": "next", "text": ["a", "b"], "by": 7}, "by", "must be text"))
+                  ({"kind": "next", "text": "send the deck", "by": 7}, "by", "must be text"))
         for item, field, word in shapes:
             out = self.w.prepare("checkpoint", "Work", project="Acme Review", thread="Pricing", items=[item])
             if field is None:

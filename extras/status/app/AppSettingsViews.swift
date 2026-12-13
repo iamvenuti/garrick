@@ -28,8 +28,23 @@ struct Fold<C: View>: View {
 	let title: String
 	let content: C
 	init(_ m: SettingsModel, _ id: String, _ title: String, @ViewBuilder content: () -> C) { self.m = m; self.id = id; self.title = title; self.content = content() }
+	var open: Bool { m.folds.contains(id) }
+	// The fold's own control is a button with an identifier of ours, so a press reaches it as a screen reader's does (a case presses it; it is never set from the model).
 	var body: some View {
-		DisclosureGroup(title, isExpanded: Binding(get: { m.folds.contains(id) }, set: { if $0 { m.folds.insert(id) } else { m.folds.remove(id) } })) { content }
+		VStack(alignment: .leading, spacing: 6) {
+			Button {
+				endTyping()
+				if open { m.folds.remove(id) } else { m.folds.insert(id) }
+			} label: {
+				HStack(spacing: 6) {
+					Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption.weight(.semibold)).frame(width: 12).accessibilityHidden(true)
+					Text(title)
+					Spacer(minLength: 0)
+				}.contentShape(Rectangle())
+			}
+			.buttonStyle(.plain).accessibilityIdentifier("set-fold-" + id).accessibilityValue(open ? "1" : "0").accessibilityAddTraits(.isButton)
+			if open { content.padding(.leading, 18) }
+		}
 	}
 }
 

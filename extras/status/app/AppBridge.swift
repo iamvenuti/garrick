@@ -239,6 +239,7 @@ extension StatusApp {
 		nativeTodo?.todo.replied(request, said)
 		dialogCenter.replied(request, said)     // the dialog that sent it hears the reply (AppDialogs.swift)
 		nativeSettings.replied(request, said)   // Settings, drawn by the app, hears the reply to a request it sent (AppSettings.swift)
+		nativeStatus.replied(request, said)     // Status, drawn by the app, hears the reply to Run now and Fix (AppStatus.swift)
 		if toasting && !reading(request) {
 			let line = bandLine(said)
 			toast(line.sentence, detail: line.detail, ok: said["ok"] as? Bool, verb: request["verb"] as? String ?? "")
@@ -296,7 +297,7 @@ extension StatusApp {
 	// set at document start, before the page's own scripts run.
 	func appScript() -> WKUserScript {
 		WKUserScript(source: """
-			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;window.GarrickHead=true;" : "")\(nativeTodo?.context.enabled == true ? "window.GarrickContext=true;" : "")\(nativeSettings.enabled ? "window.GarrickSettings=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
+			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;window.GarrickHead=true;" : "")\(nativeTodo?.context.enabled == true ? "window.GarrickContext=true;" : "")\(nativeSettings.enabled ? "window.GarrickSettings=true;" : "")\(nativeStatus.enabled ? "window.GarrickStatus=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
 			window.GarrickDialogs=\(dialogFlags());
 			(function(i){var r=document.documentElement;r.classList.add('appicons');
 			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(iconJSON));

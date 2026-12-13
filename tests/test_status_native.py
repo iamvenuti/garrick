@@ -1,0 +1,174 @@
+"""Status drawn by the app (0.93.1, T2): the page's side and the app's source, held where no Mac is needed.
+
+    cd tests && python3 -m unittest test_status_native
+
+The cases that run the app (tools/app_check_status.py) need a Mac and are run by tools/app_check.py. Held here:
+
+    the page     an app that draws Status hides the page's own Status tab from the first paint, and the tab is in the page, whole, for an app that does not
+    the cases    every case is registered once, and each drive command a case sends is one the app answers
+    the app      the helper is asked for the `status` document; *Run now* and *Fix* send through the one owner of what is in flight and never straight to the script, with the
+                 request the document gives; the card the app draws has the cut-down calls table; every file is in sources.txt; the page's words are the app's words
+    the docs     the page of the status docs says what the app draws
+"""
+from __future__ import annotations
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+import fake_cmux  # noqa: E402
+from test_status import StatusCase, status  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+APP = REPO / "extras" / "status" / "app"
+sys.path.insert(0, str(REPO / "tools"))
+
+
+def setUpModule():
+    fake_cmux.start()
+
+
+def tearDownModule():
+    fake_cmux.stop()
+
+
+def read(path):
+    return path.read_text(encoding="utf-8")
+
+
+class TestThePage(StatusCase):
+    def test_the_page_hides_its_own_tab_for_an_app_that_draws_status_and_only_then(self):
+        src = read(REPO / "extras" / "status" / "status.py")
+        css = status.first_paint_css({"launchers": {}}) if hasattr(status, "first_paint_css") else ""
+        self.assertIn("if(window.GarrickStatus)document.documentElement.classList.add('appstatus');", src)
+        self.assertIn("window.GarrickStatusNative=function(on)", src)
+        rule = 'html.appstatus #tab-status,html.appstatus[data-tab="status"] #tab-status{display:none!important}'
+        self.assertIn(rule, css)
+        self.assertIn(rule, src)
+
+    def test_the_page_still_draws_its_whole_tab_for_a_browser(self):
+        """The class is added only by the app (`window.GarrickStatus`): a page that is not told keeps the tab, with its cards."""
+        page = self.page()
+        self.assertIn('id="tab-status"', page)
+        self.assertNotIn('class="appstatus"', page)
+        self.assertIn('id="only"', page)
+
+
+class TestTheCases(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import app_check_status as cases
+        cls.cases = cases
+
+    def test_the_cases_are_registered(self):
+        self.assertEqual(5, len(self.cases.CASES))
+        self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
+        names = " ".join(n for n, _ in self.cases.CASES)
+        for word in ("failed job", "old check result", "Fix", "calls card", "page's own tab is hidden"):
+            self.assertIn(word, names)
+
+    def test_each_drive_command_a_case_sends_is_answered_by_the_app(self):
+        src = read(REPO / "tools" / "app_check_status.py")
+        drive = read(APP / "AppDriveStatus.swift")
+        for op in set(re.findall(r'd\.ask\("(status[a-z]*)"', src)):
+            self.assertIn('case "%s"' % op, drive, op)
+        for do in set(re.findall(r'do="([a-z]+)"', src)):
+            self.assertIn('case "%s"' % do, drive, do)
+
+    def test_a_case_that_presses_sends_the_pages_request_and_reads_the_bridge(self):
+        src = read(REPO / "tools" / "app_check_status.py")
+        self.assertIn('{"verb": "run", "job": "acme-export"}', src)
+        self.assertIn('"verb": "fix", "zone": "Work"', src)
+        self.assertIn('m["act"]', src)
+
+    def test_a_case_leaves_nothing_of_its_own_in_the_scratch_app(self):
+        src = read(REPO / "tools" / "app_check_status.py")
+        self.assertEqual(src.count("    finally:\n        clean(d)"), len(self.cases.CASES), "each case cleans up in its finally")
+        self.assertNotIn("defaults write", src)
+
+    def test_the_case_words_name_no_line_a_case_does_not_run(self):
+        src = read(REPO / "tools" / "app_check_status.py")
+        for word in ("Ask again",):
+            self.assertNotIn(word, src)
+
+
+class TestTheApp(unittest.TestCase):
+    def test_the_files_are_in_sources(self):
+        sources = read(APP / "sources.txt").split()
+        for name in ("AppStatus.swift", "AppDriveStatus.swift"):
+            self.assertIn(name, sources)
+
+    def test_the_helper_is_asked_for_the_status_document_and_the_app_draws_from_it(self):
+        live = read(APP / "AppLive.swift")
+        self.assertIn('"context", "settings", "status"]', live)
+        self.assertIn("nativeStatus.document(doc)", live)
+        self.assertIn('name != "status"', live, "a Status document that changes never asks for a page build: its own ages would loop")
+
+    def test_run_now_and_fix_send_through_the_one_owner_of_what_is_in_flight(self):
+        model = read(APP / "AppStatus.swift")
+        self.assertIn("workActions.act(request", model)
+        code = re.sub(r"//.*", "", model)
+        self.assertNotIn("page_action", code)
+        self.assertNotIn("Process(", code)
+        self.assertNotIn("NSTask", code)
+        # the request is the one the document gives: Run now sends the row's `run`, Fix the finding's `request`
+        self.assertIn('if let run = job["run"] as? StJSON', model)
+        self.assertIn('if let request = f["request"] as? StJSON', model)
+        self.assertIn("m.press(run)", model)
+        self.assertIn("m.press(request)", model)
+
+    def test_the_helper_is_never_used_to_write(self):
+        code = re.sub(r"//.*", "", read(APP / "AppStatus.swift") + read(APP / "AppDriveStatus.swift"))
+        for word in ("FileManager", "write(to", "createFile", "UserDefaults", "defaults.set"):
+            self.assertNotIn(word, code)
+
+    def test_the_calls_table_is_the_cut_down_one(self):
+        """#755: one line for each job with its calls, cost and failed runs; no Refused tools, Turns or Capped; a zero as an en dash; a name never wraps."""
+        model = read(APP / "AppStatus.swift")
+        for word in ("Refused tools", "Turns", "Capped"):
+            self.assertNotIn(word, model)
+        for head in ('Text("Job")', 'Text("Calls")', 'Text("Cost")', 'Text("Failed")'):
+            self.assertIn(head, model)
+        self.assertIn('Text(stText(r, "job")).lineLimit(1).fixedSize()', model)
+
+    def test_the_words_are_the_pages(self):
+        """The card titles, the toggle and the empty lines are the page's own, character for character."""
+        model = read(APP / "AppStatus.swift")
+        page = read(REPO / "extras" / "status" / "status.py")
+        for words in ("Scheduled jobs", "Assistant calls", "Repositories", "Wikis", "Only what needs attention", "No git repositories found.", "No wiki logs found.", "No calls yet.",
+                      "Run now", "Steps, last run", "Last runs", "Log"):
+            self.assertIn(words, model, words)
+            self.assertIn(words, page, words)
+        self.assertIn("with changes", model)
+        self.assertIn("with changes", page)
+
+    def test_the_helper_does_not_watch_what_status_reads_so_the_app_asks_again(self):
+        model = read(APP / "AppStatus.swift")
+        live = read(APP / "AppLive.swift")
+        self.assertIn('"documents": ["status"]', model)
+        self.assertIn("nativeStatus.reread()", live)
+        self.assertIn("Date().timeIntervalSince(rereadAt) > 2", model)
+
+    def test_the_tab_is_drawn_only_while_the_app_draws_the_tab_row_and_the_document_reads(self):
+        model = read(APP / "AppStatus.swift")
+        self.assertIn("model.readable && !forcedOff && app?.nativeTodo?.enabled == true", model)
+        todo = read(APP / "AppTodo.swift")
+        self.assertIn("nativeStatus.gone()", todo)
+        self.assertIn("nativeStatus.show(name)", todo)
+        bridge = read(APP / "AppBridge.swift")
+        self.assertIn('nativeStatus.enabled ? "window.GarrickStatus=true;"', bridge)
+        self.assertIn("nativeStatus.replied(request, said)", bridge)
+
+
+class TestTheDocs(unittest.TestCase):
+    def test_the_page_of_the_status_docs_says_what_the_app_draws(self):
+        text = read(REPO / "docs" / "extras" / "status-page.md")
+        self.assertIn("Status tab", text)
+        self.assertIn("the Status tab is drawn by the app too", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

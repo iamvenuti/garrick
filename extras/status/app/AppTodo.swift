@@ -780,7 +780,8 @@ final class NativeTodo {
 		let root = NSView()
 		let list = nativeWork.pane!
 		let ctx = context.pane!
-		for v in [bar!, head!, list, ctx, web, pane!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+		let status = nativeStatus.pane!
+		for v in [bar!, head!, list, ctx, web, pane!, status] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
 		barHeight = bar.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint = ctx.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint.priority = .defaultHigh
@@ -799,9 +800,12 @@ final class NativeTodo {
 			web.topAnchor.constraint(equalTo: ctx.bottomAnchor), web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			web.trailingAnchor.constraint(equalTo: root.trailingAnchor), web.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 			pane.topAnchor.constraint(equalTo: head.bottomAnchor), pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
+			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+			// The Status tab the app draws (AppStatus.swift) covers the page's web view under the head, as the Todo tab does.
+			status.topAnchor.constraint(equalTo: head.bottomAnchor), status.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			status.trailingAnchor.constraint(equalTo: root.trailingAnchor), status.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
 		// The window's least width is measured on the page (WIDTH_LEAST): the hosting views ask for none of their own.
-		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = []; ctx.sizingOptions = [] }
+		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = []; ctx.sizingOptions = []; status.sizingOptions = [] }
 		bar.isHidden = true
 		return root
 	}
@@ -820,6 +824,7 @@ final class NativeTodo {
 		if enabled && outbox { disable() }
 		maybeEnable()
 		context.refresh()
+		nativeStatus.refresh()
 	}
 
 	// A page is loading: it must say its tabs again. One that does not (a page of before this release) leaves the app drawing nothing of its own.
@@ -836,6 +841,7 @@ final class NativeTodo {
 	func helperGone() {
 		nativeWork.gone()
 		context.gone()
+		nativeStatus.gone()
 		haveDocument = false
 		todo.zones = []
 		todo.selected = nil
@@ -870,6 +876,7 @@ final class NativeTodo {
 		app?.web.evaluateJavaScript("window.GarrickNative&&GarrickNative(true)")
 		app?.pushAppState()
 		context.refresh()
+		nativeStatus.refresh()
 	}
 
 	// An app that draws this tab no more (a test switch, or a rebuilt app with the page's own): the page's Todo tab and row are back.
@@ -883,6 +890,7 @@ final class NativeTodo {
 		headConstraint.constant = 0
 		pane.isHidden = true
 		nativeWork.pane.isHidden = true
+		nativeStatus.refresh()
 		app?.web.isHidden = false
 		barHeight.constant = 0
 		workActions.native = false
@@ -912,7 +920,8 @@ final class NativeTodo {
 		let overviewNative = enabled && nativeWork.enabled && name == "overview"
 		pane.isHidden = !todoNative || settingsOver
 		nativeWork.pane.isHidden = !overviewNative || settingsOver
-		app?.web.isHidden = (todoNative || overviewNative) && !settingsOver
+		nativeStatus.show(name)
+		app?.web.isHidden = (todoNative || overviewNative || nativeStatus.onTab) && !settingsOver
 		context.show(name)
 	}
 

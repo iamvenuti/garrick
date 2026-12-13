@@ -45,3 +45,5 @@ AppDriveContext.swift
 AppSettings.swift
 AppSettingsViews.swift
 AppDriveSettings.swift
+AppStatus.swift
+AppDriveStatus.swift

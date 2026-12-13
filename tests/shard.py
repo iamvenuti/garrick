@@ -399,6 +399,14 @@ TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 for _key in ("template/System/tools/view_status.py", "template/System/tools/view.py", "extras/status/status.py", "extras/status/live.py", "tests/test_contract_status.py",
              "tests/test_view_status.py", "tests/test_view_rest.py", "tests/fake_cmux.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_status"]
+# status-0931 (T2): Status drawn by the app, held to the page's own tab and the app's source.
+for _key in ("extras/status/app/AppStatus.swift", "extras/status/app/AppDriveStatus.swift", "extras/status/app/AppTodo.swift", "extras/status/app/AppLive.swift",
+             "extras/status/app/AppBridge.swift", "extras/status/app/AppPage.swift", "extras/status/app/AppActions.swift", "extras/status/app/AppDialogs.swift",
+             "extras/status/app/sources.txt", "extras/status/status.py", "tools/app_check_status.py", "tools/app_check.py", "tests/test_status_native.py",
+             "docs/extras/status-page.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status_native"]
+for _key in ("extras/status/app/AppStatus.swift", "extras/status/app/AppDriveStatus.swift", "tools/app_check_status.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",
              "template/System/tools/view_todo.py", "template/System/tools/view_jobs.py", "template/System/tools/view_app.py",

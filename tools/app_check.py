@@ -4266,6 +4266,9 @@ app_check_context.attach(globals())
 import app_check_settings                  # the cases of the Settings the app draws (0.93.0), in a file of their own
 
 app_check_settings.attach(globals())
+import app_check_status                    # the cases of the Status tab the app draws (0.93.1), in a file of their own
+
+app_check_status.attach(globals())
 
 
 if __name__ == "__main__":

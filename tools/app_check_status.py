@@ -413,8 +413,8 @@ def case_status_job_rows_keep_one_column_each(d, fx, base):
         def check(m, got):
             left = m["card-jobs"]["left"]
             right = got["width"] - (m["card-jobs"]["left"] + m["card-jobs"]["width"])
-            assert abs(left - right) <= 1.5 and round(left) == 30, "the margins are not equal at the page's 30: left %.1f, right %.1f" % (left, right)
-            assert round(m["card-jobs"]["width"] + 2 * left) == round(got["width"]), "the card does not fill the pane"
+            # the pane's right edge is the scroller's: the cards stop the page's 30 before it (the legacy scroller, up to 18 points wide, is beside them)
+            assert round(left) == 30 and 29.5 <= right <= 30 + 18, "the margins are not the page's 30 left and right: left %.1f, right %.1f (pane %.0f)" % (left, right, got["width"])
             names = ("brief", "digest", "acme-export", "birch-sync")
             for kind in ("strip", "age", "pill"):
                 xs = {n: round(m["job-%s-%s" % (kind, n)]["left"]) for n in names}
@@ -423,6 +423,31 @@ def case_status_job_rows_keep_one_column_each(d, fx, base):
             assert len(set(runs.values())) == 1, "Run now starts at more than one x: %s" % runs
             assert round(m["job-strip-brief"]["width"]) == 180 and round(m["job-age-brief"]["width"]) == 86, "the strip or the age is not the page's column: %s %s" % (m["job-strip-brief"], m["job-age-brief"])
         at_each_size(d, check)
+    finally:
+        clean(d)
+
+
+def case_status_stays_chosen_after_run_now_and_a_page_rebuild(d, fx, base):
+    """*Run now* (and *Show both*) make the helper build the page again. The page that loads says its saved tab, and the app's Status tab must still be the one chosen and shown:
+    the pane drawn, the page's web view hidden behind it, the tab row on Status."""
+    need_screen()
+    try:
+        feed(d, doc(), context_tab=False)
+        d.ask("todoact", do="tab", tab="status")
+        end = time.time() + 10
+        while time.time() < end and not state(d)["shown"]:
+            time.sleep(0.2)
+        assert state(d)["shown"], "the Status tab is not shown before the rebuild"
+        d.bridge(clear=True)
+        press(d, "status-run-acme-export")
+        d.ask("statusact", do="answer", request={"verb": "run", "job": "acme-export"}, reply={"ok": True})
+        mark = "rebuilt-after-run"
+        A.load_page_as(d, fx, base, mark, lambda t: t, hello=False)
+        for _ in range(3):
+            time.sleep(1.5)
+            st, tab = state(d), d.ask("todo")
+            assert tab["selected"] == "status", "a page rebuild sent the window to the %s tab" % tab["selected"]
+            assert st["shown"] and tab["paneShown"] is not None and tab["webShown"] is False, "Status is hidden after a page rebuild: %s %s" % (st["shown"], tab["webShown"])
     finally:
         clean(d)
 
@@ -436,4 +461,5 @@ CASES = [
     ("Status, Show both is drawn for a drifted file and asks for the page's reveal", case_status_show_both_is_drawn_for_a_drifted_file_and_asks_for_the_pages_reveal),
     ("Status, the calls card is the cut-down one", case_status_the_calls_card_is_the_cut_down_one),
     ("Status, the job rows keep one column each and the cards equal margins", case_status_job_rows_keep_one_column_each),
+    ("Status, stays chosen after Run now and a page rebuild", case_status_stays_chosen_after_run_now_and_a_page_rebuild),
 ]

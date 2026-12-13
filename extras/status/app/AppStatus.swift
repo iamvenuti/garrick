@@ -456,10 +456,9 @@ struct StatusTabView: View {
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: StatusMeasure.cardGap) {
-				HStack(spacing: 8) {                // the page's switch: at the right, the switch first and its words after (.switch)
+				HStack(spacing: 0) {                // the page's switch: at the right, the switch first and its words after (.switch)
 					Spacer(minLength: 0)
-					Toggle("Only what needs attention", isOn: $m.attention).toggleStyle(.switch).labelsHidden().accessibilityIdentifier("status-only")
-					Text("Only what needs attention").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft)
+					Toggle("Only what needs attention", isOn: $m.attention).toggleStyle(.switch).accessibilityIdentifier("status-only").environment(\.layoutDirection, .rightToLeft)
 				}
 				StJobsCard(m: m)
 				if let calls = m.calls { StCallsCard(m: m, calls: calls) }

@@ -64,7 +64,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(8, len(self.cases.CASES))
+        self.assertEqual(9, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
         names = " ".join(n for n, _ in self.cases.CASES)
         for word in ("failed job", "old check result", "Fix", "calls card", "page's own tab is hidden", "Show both", "Context tab"):

@@ -526,10 +526,19 @@ class Builder:
         def explain(finding):
             said = status.explained(finding)
             return dict(said, fixed_by=status.nurture_fix(ws, finding)) if said else None
-        model = self.readers.view.build(ws, only=("repos", "wikis"))
-        more = {"drifted": status.drifted(ws)} if hasattr(reader, "drift_rows") else {}      # a reader of this release; an older one draws no drift
-        return reader.document(ws, self.jobs, self.clock.now(), Path.home() / "Library" / "LaunchAgents", self.holder(), status.load_agent(ws), model, explain,
-                               status.plain_title, **more)
+        unreadable = {"api": 1, "readable": False, "left": ["jobs", "calls", "check", "repositories", "wikis"]}
+        try:
+            model = self.readers.view.build(ws, only=("repos", "wikis"))
+            more = {"drifted": status.drifted(ws)} if hasattr(reader, "drift_rows") else {}      # a reader of this release; an older one draws no drift
+            agent = getattr(self, "status_agent", None) or status.load_agent(ws)          # loaded once: each load puts the jobs folder on `sys.path` again
+            self.status_agent = agent
+        except Exception:                                # a fault in what is read first is the document that says it cannot be read, as a fault in the reader is
+            import traceback
+            traceback.print_exc(file=sys.stderr)
+            return unreadable
+        # `fresh` drops what the page's explanation kept from an earlier build, so *Fix* follows what Nurture knows now
+        return reader.document(ws, self.jobs, self.clock.now(), Path.home() / "Library" / "LaunchAgents", self.holder(), agent, model, explain,
+                               status.plain_title, fresh=lambda: status._NURTURE.pop(ws, None), **more)
 
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent

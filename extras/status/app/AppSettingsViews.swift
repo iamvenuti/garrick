@@ -134,13 +134,14 @@ struct SRow<C: View>: View {
 	var bad = false
 	var tall = false
 	var strong = false
+	var compact = false            // the page's `.mkrow` (Older pages' months): no least height of its own
 	var tint: Color?               // the label in a colour, with its icon in front (Look's zones)
 	var symbol: String?
 	let control: C
 	@State private var open = false
-	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, tint: Color? = nil, symbol: String? = nil,
+	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, compact: Bool = false, tint: Color? = nil, symbol: String? = nil,
 	     @ViewBuilder control: () -> C) {
-		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.tint = tint; self.symbol = symbol
+		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.compact = compact; self.tint = tint; self.symbol = symbol
 		self.control = control()
 	}
 	var body: some View {
@@ -160,7 +161,7 @@ struct SRow<C: View>: View {
 				control.frame(width: PageMeasure.control, alignment: .leading)
 				ZStack { if !help.isEmpty { SetHelp(id: id, open: $open) } }
 					.frame(width: PageMeasure.helpColumn, height: tall ? PageMeasure.line : nil, alignment: .leading)
-			}.frame(minHeight: PageMeasure.rowLeast)
+			}.frame(minHeight: compact ? 0 : PageMeasure.rowLeast)
 			if open { Text(help).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-help-text-" + id) }
 		}.padding(.vertical, PageMeasure.rowPad)
 	}
@@ -203,7 +204,7 @@ struct BoxButton: View {
 				RoundedRectangle(cornerRadius: 4).fill(on ? Color.accentColor : Color(NSColor.controlBackgroundColor))
 				RoundedRectangle(cornerRadius: 4).stroke(on ? Color.accentColor : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
 				if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundColor(.white) }
-			}.frame(width: PageMeasure.box, height: PageMeasure.box).opacity(disabled ? 0.45 : 1).contentShape(Rectangle())
+			}.frame(width: PageMeasure.box, height: PageMeasure.box).opacity(disabled ? 0.6 : 1).contentShape(Rectangle())
 		}.buttonStyle(.plain).disabled(disabled)
 	}
 }
@@ -889,13 +890,13 @@ struct MemorySettingsView: View {
 					let dormant = m.int(["memory", "settings", "kinds", kind, "dormant"], 6)
 					VStack(alignment: .leading, spacing: 0) {
 						Text(kind.prefix(1).uppercased() + kind.dropFirst()).font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.top, 8)
-						SRow("mem-\(kind)-dormant", "Dormant after", help: kind == kinds.first ? "The age of a page counts from the date of its meeting, or the date its reading came out. Opening a page does not make it newer." : "") {
+						SRow("mem-\(kind)-dormant", "Dormant after", help: kind == kinds.first ? "The age of a page counts from the date of its meeting, or the date its reading came out. Opening a page does not make it newer." : "", compact: true) {
 							HStack(spacing: 8) {
 								EntryField(id: "mem-\(kind)-dormant", text: String(dormant), width: 56, label: "\(kind): months to dormant", typing: { m.typing = $0 }) { m.setMonths(kind, "dormant", Int($0.trimmingCharacters(in: .whitespaces)) ?? dormant) }
 								Text("months").font(PageMeasure.font(PageMeasure.meta))
 							}
 						}
-						SRow("mem-\(kind)-archived", "Archived after") {
+						SRow("mem-\(kind)-archived", "Archived after", compact: true) {
 							HStack(spacing: 8) {
 								EntryField(id: "mem-\(kind)-archived", text: String(never ? dormant : m.int(["memory", "settings", "kinds", kind, "archived"], 12)), width: 56,
 								           label: "\(kind): months to archived", disabled: never,
@@ -903,7 +904,7 @@ struct MemorySettingsView: View {
 								Text("months").font(PageMeasure.font(PageMeasure.meta))
 							}
 						}
-						SRow("mem-\(kind)-never", "Never archive") {
+						SRow("mem-\(kind)-never", "Never archive", compact: true) {
 							Check(id: "mem-\(kind)-never", label: "\(kind): never archived", on: never) { m.setNever(kind, $0) }
 						}
 					}
@@ -912,15 +913,16 @@ struct MemorySettingsView: View {
 				let c = m.part("memory", "counts")[w] as? SetJSON ?? [:]
 				let moves = ((c["to_dormant"] as? NSNumber)?.intValue ?? 0) + ((c["to_archive"] as? NSNumber)?.intValue ?? 0) + ((c["to_wake"] as? NSNumber)?.intValue ?? 0)
 				let full = (m.part("memory", "full_list")[w] as? String) ?? ""
-				VStack(alignment: .leading, spacing: 6) {
-					Text(line(w)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
-						.accessibilityIdentifier("set-memory-count-" + w)
-					if !full.isEmpty || moves > 0 {
-						HStack(spacing: 8) {
-							if !full.isEmpty { Act(id: "mem-full-" + w, title: "Full list", small: true) { m.openFile(full) } }
-							if moves > 0 { Act(id: "mem-review-" + w, title: "Review them", small: true) { m.hand("what would fade in \(w)") } }
-						}
-					}
+				let countLine = Text(line(w)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
+					.accessibilityIdentifier("set-memory-count-" + w)
+				let buttons = HStack(spacing: 8) {
+					if !full.isEmpty { Act(id: "mem-full-" + w, title: "Full list", small: true) { m.openFile(full) } }
+					if moves > 0 { Act(id: "mem-review-" + w, title: "Review them", small: true) { m.hand("what would fade in \(w)") } }
+				}
+				// As the page has it: the buttons after the count line on its row, a space between the line and them; under it where the row is too narrow.
+				ViewThatFits(in: .horizontal) {
+					HStack(spacing: 12) { countLine; buttons }
+					VStack(alignment: .leading, spacing: 6) { countLine; buttons }
 				}.padding(.top, 6)
 				Divider().padding(.top, 10).padding(.bottom, 8)
 			}

@@ -151,7 +151,7 @@ def dialog_shot(cdp, session, sid, path):
     """The whole dialog with only this section in it, as the dialog draws it at the width asked: the page's side of a pair."""
     ev(cdp, session, "(function(id){var st=document.getElementById('pair-only');if(!st){st=document.createElement('style');st.id='pair-only';document.head.appendChild(st)}"
        "st.textContent='#settings .setsec{display:none!important}#settings #'+id+'{display:block!important}#settings{max-height:none!important}';"
-       "document.getElementById(id).scrollIntoView();document.activeElement&&document.activeElement.blur&&document.activeElement.blur()})(%s)" % json.dumps(sid))
+       "document.querySelectorAll('#settings .setnav a').forEach(function(a){if(a.dataset.setgo===id)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current')});document.getElementById(id).scrollIntoView();document.activeElement&&document.activeElement.blur&&document.activeElement.blur()})(%s)" % json.dumps(sid))
     time.sleep(0.25)
     box = ev(cdp, session, "(function(){var r=document.getElementById('settings').getBoundingClientRect();return {x:r.left+scrollX,y:r.top+scrollY,w:r.width,h:r.height}})()")
     data = cdp.call("Page.captureScreenshot", {"format": "png", "clip": {"x": box["x"], "y": box["y"], "width": box["w"], "height": box["h"], "scale": 1}}, session)["data"]

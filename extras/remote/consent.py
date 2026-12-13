@@ -98,6 +98,14 @@ def routes(provider, store, clock: Callable[[], float], origin: str, log: Callab
             pass                                         # a log that cannot be written never stops an answer
 
 
+    def close(pid) -> None:
+        """A post that was refused for its origin or by the lock closes the request it names, so that it leaves Settings' waiting list (#827).
+        A wrong code does not: that request waits until its fifth try, so the code can be typed again."""
+        try:
+            store.close_request(str(pid or ""), clock())
+        except Exception:
+            pass                                         # a request that cannot be closed here still runs out by itself
+
     async def show(request: Request) -> Response:
         pid = request.query_params.get("p", "")
         row = store.get_pending(pid, clock())
@@ -110,6 +118,10 @@ def routes(provider, store, clock: Callable[[], float], origin: str, log: Callab
         sent = request.headers.get("origin")
         if sent and sent.rstrip("/") != origin.rstrip("/") and urlsplit(sent).hostname not in ("127.0.0.1", "localhost"):
             said("origin-null" if sent.strip().lower() == "null" else "origin-foreign")
+            try:
+                close((await request.form()).get("p"))
+            except Exception:
+                pass                                     # a body that does not read names no request
             return page("<h1>That did not come from this page</h1>", 403)
         data = await request.form()
         pid, code = str(data.get("p") or ""), str(data.get("code") or "")
@@ -120,6 +132,7 @@ def routes(provider, store, clock: Callable[[], float], origin: str, log: Callab
         wait = store.consent_locked(clock(), str(row.get("rid") or ""))
         if wait:
             said("locked")
+            close(pid)
             return locked(wait)
         classes = [c for c in ("read", "write") if data.get(c)]
         reader = bool(data.get("reader"))

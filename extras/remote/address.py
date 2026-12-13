@@ -45,6 +45,7 @@ NO_SIGN_IN = "The relay's app is not signed in. Open it and sign in, then choose
 NO_PUBLISH = ("Publishing is not switched on in your relay account. Turn it on in the relay's settings, then choose Check again.")
 NOT_OPERATOR = ("Tailscale runs as a system service on this Mac, and your user is not allowed to change it. "
                 "In Terminal, run `sudo tailscale set --operator=$USER` once, then choose Check again.")        # the person runs it; Garrick never does
+NOT_OPERATOR_OFF = NOT_OPERATOR.replace("then choose Check again.", "then turn remote access on and off once more.")      # Turn off has no Check again to offer
 NO_ADDRESS = "The relay has not given this Mac an address yet. Wait a minute, then choose Check again."
 NOT_AN_ORIGIN = "Type your address as a secure web address: the name of your server with https in front of it, and no page after the name."
 LOST = "The relay no longer publishes this Mac. Open the relay's app, then choose Check again."
@@ -129,7 +130,7 @@ def relay_stop_result(port: int, runner: Callable = subprocess.run, env: Optiona
         return {"ok": False}
     if r.returncode == 0:
         return {"ok": True}
-    return {"ok": False, "say": NOT_OPERATOR} if denied(r) else {"ok": False}
+    return {"ok": False, "say": NOT_OPERATOR_OFF} if denied(r) else {"ok": False}
 
 
 def relay_stop(port: int, runner: Callable = subprocess.run, env: Optional[Dict[str, str]] = None) -> bool:

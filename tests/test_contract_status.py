@@ -144,7 +144,7 @@ class TestTheJobs(Seeded):
                 about = re.search(r'<small class="about"[^>]*>(.*?)</small>', chunk)
                 sched = re.search(r"<small>([^<]*)</small></div><div class=\"strip\">", chunk)
                 last = re.search(r'<div class="ink2 num"(?: data-tip="took (\d+)s")?>(.*?)</div>', chunk)
-                st = re.search(r'<span class="status( running)?"(?: data-tip="([^"]*)")?><span class="st [^"]*"><svg.*?</svg>(.*?)</span>(?:<span class="say">(.*?)</span>)?', chunk)
+                st = re.search(r'<span class="status( running)?"(?: data-tip="([^"]*)")?><span class="st ([^"]*)"><svg.*?</svg>(.*?)</span>(?:<span class="say">(.*?)</span>)?', chunk)
                 run = re.search(r'data-act="([^"]*)" data-say="Starting', chunk)
                 panel = chunk[chunk.index('<div class="jpanel"'):]
                 facts = re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", panel)
@@ -155,7 +155,7 @@ class TestTheJobs(Seeded):
                     "garrick": head == "Garrick's", "ok": chunk[0] == "1", "about": htmllib.unescape(about.group(1)) if about else "", "schedule": htmllib.unescape(sched.group(1)),
                     "strip": [(a, htmllib.unescape(b)) for a, b in re.findall(r'<i class="(\w+)" tabindex="0" data-tip="([^"]*)"></i>', chunk)],
                     "took": int(last.group(1)) if last.group(1) else None, "last": htmllib.unescape(last.group(2)),
-                    "running": bool(st.group(1)), "tip": htmllib.unescape(st.group(2) or ""), "word": htmllib.unescape(st.group(3)), "say": htmllib.unescape(st.group(4) or ""),
+                    "running": bool(st.group(1)), "tip": htmllib.unescape(st.group(2) or ""), "cls": st.group(3), "word": htmllib.unescape(st.group(4)), "say": htmllib.unescape(st.group(5) or ""),
                     "run": json.loads(htmllib.unescape(run.group(1))) if run else None,
                     "facts": [[htmllib.unescape(a), htmllib.unescape(b)] for a, b in facts],
                     "steps": [text(li).split(" · ", 1) for li in re.findall(r"<li>(.*?)</li>", steps.group(1))] if steps else [],
@@ -185,6 +185,7 @@ class TestTheJobs(Seeded):
             self.assertEqual(w["running"], j["running"], where)
             self.assertEqual(w["tip"], j["tip"], where)
             self.assertEqual(w["word"], j["word"], where)
+            self.assertEqual(w["cls"], status.PILLS[j["pill"]][0], where + ": the colour of the pill")          # L10: a failed job drawn as fine fails here
             self.assertEqual(w["say"], j["say"], where)
             self.assertEqual(w["run"], j["run"], where)
             self.assertEqual(w["facts"], j["panel"]["facts"], where)
@@ -338,9 +339,9 @@ class TestTheRepositoriesAndTheWikis(Seeded):
     def test_each_repository_is_read_back_as_the_page_draws_it(self):
         page = self.build()
         card = card_of(page, "repos")
-        tiles = {htmllib.unescape(name): (ok == "1", htmllib.unescape(tip), htmllib.unescape(said), htmllib.unescape(word))
-                 for ok, tip, name, said, word in re.findall(
-                     r'<div class="item" data-ok="(\d)" data-tip="([^"]*)"><div class="name">(.*?)<small>(.*?)</small></div><span class="st [^"]*"><svg.*?</svg>(.*?)</span></div>', card)}
+        tiles = {htmllib.unescape(name): (ok == "1", htmllib.unescape(tip), htmllib.unescape(said), htmllib.unescape(word), cls)
+                 for ok, tip, name, said, cls, word in re.findall(
+                     r'<div class="item" data-ok="(\d)" data-tip="([^"]*)"><div class="name">(.*?)<small>(.*?)</small></div><span class="st ([^"]*)"><svg.*?</svg>(.*?)</span></div>', card)}
         changes = {}
         for chunk in card.split('<details class="notes changes"><summary>')[1:]:
             name = htmllib.unescape(chunk.split(":", 1)[0])
@@ -351,7 +352,7 @@ class TestTheRepositoriesAndTheWikis(Seeded):
         doc = self.document()["repos"]
         self.assertEqual(sorted(tiles), sorted(r["name"] for r in doc))
         for r in doc:
-            self.assertEqual(tiles[r["name"]], (r["ok"], r["tip"], r["said"], r["word"]), r["name"])
+            self.assertEqual(tiles[r["name"]], (r["ok"], r["tip"], r["said"], r["word"], status.PILLS[r["pill"]][0]), r["name"])
             self.assertEqual(changes.get(r["name"], []), [(g["label"], g["n"], g["paths"], g["more"]) for g in r["groups"]], r["name"])
         work = next(r for r in doc if r["name"] == "Work")
         self.assertTrue(work["dirty"] >= 2 and work["groups"], "the seeded repository has changes of two kinds")

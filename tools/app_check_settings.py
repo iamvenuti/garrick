@@ -1362,7 +1362,7 @@ def case_settings_each_row_of_the_sidebar_is_pressed_and_opens_its_section(d, fx
     names = ("launchers", "ask", "notify", "memory", "walls", "remote", "look", "about")
     try:
         feed(d, seed(fx))
-        view(d, "launchers")
+        view(d, "about")                      # opened at the last row, so that the press on the first is a move and a dead row fails (L10)
         ax_wait(d, "set-nav-ask")
         heads = []
         for sid in names:

@@ -111,11 +111,14 @@ class Relay(RemoteCase):
         out = self.act.run(self.ws, {"action": "off"})
         self.assertTrue(out["ok"], out)
         self.assertEqual(self.state.status(), "off")
-        self.assertIn(self.ad.NOT_OPERATOR, out["say"])
+        self.assertIn(self.ad.NOT_OPERATOR_OFF, out["say"])
+        self.assertIn("sudo tailscale set --operator=$USER", out["say"])
+        self.assertNotIn("Check again", out["say"])                                                # L10: the panel has no such button once it is off
+        self.assertIn("turn remote access on and off once more", out["say"])
         self.assertFalse(self.ad.relay_stop(8781))
         (self.bin / "funnel-denied").unlink()
         self.assertTrue(self.ad.relay_stop(8781))
-        self.assertNotIn(self.ad.NOT_OPERATOR, self.act.run(self.ws, {"action": "off"})["say"])
+        self.assertNotIn("operator", self.act.run(self.ws, {"action": "off"})["say"])
 
     def test_the_docs_give_the_operator_command_for_the_person_to_run(self):                     # #839
         text = (Path(__file__).resolve().parent.parent / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
@@ -123,9 +126,14 @@ class Relay(RemoteCase):
         self.assertIn("/usr/local/bin/tailscale", text)
 
     def test_garrick_never_runs_sudo(self):                                                      # #839
-        source = (Path(__file__).resolve().parent.parent / "extras" / "remote" / "address.py").read_text(encoding="utf-8")
-        self.assertNotIn('"sudo"', source)                                  # a word in a sentence for the person, never an argument of a command
-        self.assertNotIn("'sudo'", source)
+        folder = Path(__file__).resolve().parent.parent / "extras" / "remote"
+        files = [p for p in folder.rglob("*.py") if "tests" not in p.relative_to(folder).parts]
+        self.assertIn(folder / "address.py", files)
+        for path in files:                                                   # L10: no file of the service, not only address.py
+            source = path.read_text(encoding="utf-8")
+            self.assertNotIn('"sudo"', source, path.name)                    # a word in a sentence for the person, never an argument of a command
+            self.assertNotIn("'sudo'", source, path.name)
+            self.assertNotRegex(source, r"(?m)^[^#\n]*\bsudo\s+(?!tailscale set --operator)", path.name)
 
     def test_the_missing_steps_are_plain_and_each_has_one_next_step(self):
         os.environ["GARRICK_REMOTE_RELAY_CLI"] = str(self.bin / "nothing")

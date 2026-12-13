@@ -273,16 +273,22 @@ class TheHelperRunsThemWhenAsked(unittest.TestCase):
         said = h.get(pred=lambda m: m["type"] == "duties")
         self.assertEqual(["release"], list(said["ran"]))
 
-    def test_a_request_while_one_runs_is_answered_busy_and_runs_nothing_twice(self):
+    def test_a_request_while_one_runs_is_answered_busy_and_runs_nothing_twice(self):          # L10: a check that takes a moment, so the second request meets the first
+        tools = self.ws / "System" / "tools"
+        self.assertTrue(tools.is_symlink())                                                  # the workspace's tools are the repository's: never written through
+        tools.unlink()
+        tools.mkdir()
+        tool = tools / "check.py"
+        count = self.ws / "check-runs.txt"
+        write(tool, "import json, time\nopen(%r, 'a').write('x')\ntime.sleep(1.5)\nprint(json.dumps({'errors': 0, 'findings': []}))  # supports --quick\n" % str(count))
         h = self.start()
         h.send({"type": "duties", "run": ["check"]})
         h.send({"type": "duties", "run": ["check"]})
-        answers = [h.get(pred=lambda m: m["type"] == "duties") for _ in range(2)]
-        ran = [a for a in answers if a["ran"].get("check", {}).get("ran")]
-        other = [a for a in answers if a not in ran]
-        self.assertGreaterEqual(len(ran), 1)
-        for a in other:
-            self.assertTrue(a.get("busy") or a["ran"]["check"].get("busy"), a)
+        answers = [h.get(2, pred=lambda m: m["type"] == "duties") for _ in range(2)]
+        ran = [a for a in answers if a.get("ran", {}).get("check", {}).get("ran")]
+        busy = [a for a in answers if a.get("busy")]
+        self.assertEqual((1, 1), (len(ran), len(busy)), answers)
+        self.assertEqual("x", count.read_text(), "the check ran twice")
 
     def test_it_never_runs_the_page_build(self):
         text = lc.LIVE.read_text(encoding="utf-8")

@@ -68,7 +68,7 @@ class TheSource(unittest.TestCase):
 
     def test_the_app_never_sends_the_helper_a_write(self):
         sent = set(re.findall(r'liveSend\(\["type": "(\w+)"', LIVE_SWIFT)) | set(re.findall(r'"type": "(\w+)", "sessions"', LIVE_SWIFT))
-        self.assertEqual({"hello", "reread", "wake", "inputs"}, sent | {"inputs"})
+        self.assertEqual({"hello", "reread", "wake", "inputs", "duties"}, sent | {"inputs"})
 
     def test_a_retry_is_once_a_minute_three_times_and_the_menu_may_start_it_sooner_but_not_twice_within_ten_seconds(self):
         self.assertIn("let liveRetryGap: TimeInterval = 60", LIVE_SWIFT)

@@ -394,7 +394,8 @@ enum TodoMeasure {
 	static let tickColumn: CGFloat = 22      // .trow grid: 22px
 	static let tick: CGFloat = 18            // .tick
 	static let inset: CGFloat = 8            // .tthread margin: 0 8px 8px
-	static let threadX: CGFloat = 12         // .tthread>summary padding: 9px 12px
+	static let threadX: CGFloat = 16         // a thread heading: its card is 8 points in, its text 8 more than the project's, with its arrow (the page: 5)
+	static let threadSize: CGFloat = 14      // the thread heading: one step under the project's 17 and under its lines' 15
 	static let threadY: CGFloat = 9
 	static let name: CGFloat = 190           // the name column of a line that names its thread (the page's clamp(130px,22%,240px) at the window's usual width)
 	static var grid: Color { Color(NSColor.separatorColor).opacity(0.55) }       // --grid: the line between two lines, the edge of a thread's card
@@ -761,8 +762,9 @@ struct TodoTabView: View {
 						lines(p.own, heading: p.name).padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom)
 						ForEach(p.threads.filter { !$0.rows.isEmpty }, id: \.name) { th in
 							VStack(alignment: .leading, spacing: 0) {
-								heading(th.name, rows: th.rows, kind: "thread", open: nil, fold: nil)
-								lines(th.rows, heading: th.name).padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom)
+								let threadOpen = m.isOpen(z.name, p.name + "/" + th.name)
+								heading(th.name, rows: th.rows, kind: "thread", open: threadOpen, fold: { m.fold(z.name, p.name + "/" + th.name) })
+								if threadOpen { lines(th.rows, heading: th.name).padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom) }
 							}.modifier(TodoCard(inner: true)).padding(.horizontal, TodoMeasure.inset).padding(.bottom, TodoMeasure.inset)
 						}
 					}
@@ -792,7 +794,7 @@ struct TodoTabView: View {
 		let words = "\(name) \(rows.count)" + (late > 0 ? " \(late) late" : "")
 		let label = HStack(spacing: 8) {
 			if let open { Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(PageMeasure.muted).frame(width: 12) }
-			Text(name).font(PageMeasure.font(isProject ? PageMeasure.h3 : PageMeasure.body, .semibold))
+			Text(name).font(PageMeasure.font(isProject ? PageMeasure.h3 : TodoMeasure.threadSize, .semibold))
 			Text("\(rows.count)").foregroundColor(PageMeasure.muted).font(PageMeasure.font(PageMeasure.meta))
 			if late > 0 { Text("\(late) late").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.red) }
 			Spacer(minLength: 0)

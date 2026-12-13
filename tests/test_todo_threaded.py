@@ -40,10 +40,12 @@ class TheThreadedViewIsOneList(unittest.TestCase):
         self.assertIn('group("Done today", m.shown(z.done), empty: "")', tab)
         self.assertIn(".modifier(TodoCard()).padding(.bottom, TodoMeasure.cardGap)", TODO[TODO.index("func group("):])
 
-    def test_a_project_heading_folds_and_a_thread_heading_does_not(self):
+    def test_a_project_heading_and_a_thread_heading_each_have_an_arrow_that_folds(self):
         body = self.body()
         self.assertIn('kind: "project", open: open, fold: { m.fold(z.name, p.name) }', body)
-        self.assertIn('kind: "thread", open: nil, fold: nil', body)
+        self.assertIn('kind: "thread", open: threadOpen, fold: { m.fold(z.name, p.name + "/" + th.name) }', body)
+        self.assertIn("threadX: CGFloat = 16", TODO)
+        self.assertIn("threadSize: CGFloat = 14", TODO)
         self.assertRegex(body, r"lines\(p\.own, heading: p\.name\)[^\n]*\s+ForEach\(p\.threads")
 
     def test_a_heading_with_nothing_under_it_is_not_drawn_and_done_today_counts_what_it_lists(self):

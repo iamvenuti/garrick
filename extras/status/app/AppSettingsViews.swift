@@ -39,6 +39,11 @@ enum PageMeasure {
 	static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
 }
 
+enum SettingsMeasure {
+	static let iconSlot: CGFloat = 16        // the icon before a zone's name in Look, and the empty place where a zone has none
+	static let sectionX: CGFloat = 18        // a section's text starts here from the window's pane edge; the line under it ("Garrick saves your changes.") starts at the same x
+}
+
 // MARK: building blocks
 
 // A field that still has the keyboard keeps what was typed when a control is used: a click on a button does not take the keyboard from it, so the field is ended first.
@@ -143,11 +148,12 @@ struct SRow<C: View>: View {
 	var compact = false            // the page's `.mkrow` (Older pages' months): no least height of its own
 	var tint: Color?               // the label in a colour, with its icon in front (Look's zones)
 	var symbol: String?
+	var slot = false               // keep the icon's place when there is no icon, so every name in the list starts at one x (Look)
 	let control: C
 	@State private var open = false
-	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, compact: Bool = false, tint: Color? = nil, symbol: String? = nil,
+	init(_ id: String, _ title: String, hint: String = "", help: String = "", bad: Bool = false, tall: Bool = false, strong: Bool = false, compact: Bool = false, tint: Color? = nil, symbol: String? = nil, slot: Bool = false,
 	     @ViewBuilder control: () -> C) {
-		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.compact = compact; self.tint = tint; self.symbol = symbol
+		self.id = id; self.title = title; self.hint = hint; self.help = help; self.bad = bad; self.tall = tall; self.strong = strong; self.compact = compact; self.tint = tint; self.symbol = symbol; self.slot = slot
 		self.control = control()
 	}
 	var body: some View {
@@ -155,7 +161,8 @@ struct SRow<C: View>: View {
 			HStack(alignment: tall ? .top : .center, spacing: PageMeasure.gap) {
 				VStack(alignment: .leading, spacing: 1) {
 					HStack(spacing: 6) {
-						if let symbol { Image(systemName: symbol).font(PageMeasure.font(PageMeasure.meta, .semibold)).accessibilityHidden(true) }
+						if let symbol { Image(systemName: symbol).font(PageMeasure.font(PageMeasure.meta, .semibold)).frame(width: SettingsMeasure.iconSlot).accessibilityHidden(true) }
+						else if slot { Color.clear.frame(width: SettingsMeasure.iconSlot, height: 1).accessibilityHidden(true) }
 						Text(title).font(PageMeasure.font(PageMeasure.meta, strong ? .semibold : .regular)).fixedSize(horizontal: false, vertical: true)
 							.accessibilityIdentifier("set-label-" + id)
 					}.foregroundColor(tint ?? .primary).frame(minHeight: tall ? PageMeasure.line : 0, alignment: .leading)
@@ -297,6 +304,11 @@ struct Menu1: NSViewRepresentable {
 		}
 		if let i = options.firstIndex(where: { $0.0 == value }) { p.selectItem(at: i) } else { p.select(nil) }
 		p.isEnabled = !disabled
+		// A disabled pop-up draws its choice in the system's faintest ink (under 2 to 1). The page's disabled field is in its muted ink (3 to 1 or more): the chosen item says it so.
+		for item in p.menu?.items ?? [] where lines[item.representedObject as? String ?? ""] == nil {
+			item.attributedTitle = disabled && item === p.selectedItem
+				? NSAttributedString(string: item.title, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: PageMeasure.meta)]) : nil
+		}
 		p.setAccessibilityValue(value)
 	}
 
@@ -304,11 +316,6 @@ struct Menu1: NSViewRepresentable {
 	@available(macOS 13.0, *)
 	func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
 		let ideal = nsView.fittingSize
-		// A disabled pop-up draws its choice in the system's faintest ink (under 2 to 1). The page's disabled field is in its muted ink (3 to 1 or more): the chosen item says it so.
-		for item in p.menu?.items ?? [] where lines[item.representedObject as? String ?? ""] == nil {
-			item.attributedTitle = disabled && item === p.selectedItem
-				? NSAttributedString(string: item.title, attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: PageMeasure.meta)]) : nil
-		}
 		guard let w = proposal.width, w.isFinite else { return CGSize(width: ideal.width, height: ideal.height) }
 		return CGSize(width: w, height: ideal.height)
 	}
@@ -338,6 +345,7 @@ struct Act: View {
 	let title: String
 	var disabled = false
 	var small = false
+	var whole = false          // the words are never cut: the button takes the width they need
 	let run: () -> Void
 	var body: some View {
 		Button(title) { endTyping(); run() }.disabled(disabled).controlSize(small ? .small : .regular).lineLimit(whole ? 1 : nil).fixedSize(horizontal: whole, vertical: false)
@@ -353,7 +361,6 @@ struct EntryField: NSViewRepresentable {
 	var width: CGFloat? = 64          // nil: the field fills the column of fields, as the page's text field does
 	var label = ""
 	var disabled = false              // a field that cannot be used now: it stays readable, in the muted ink
-	var whole = false          // the words are never cut: the button takes the width they need
 	var typing: (Bool) -> Void = { _ in }
 	let commit: (String) -> Void
 
@@ -573,11 +580,11 @@ struct SettingsRootView: View {
 						if let say = m.said["save"], m.bad.contains("save") {
 							Text(say).foregroundColor(.red).font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-note-save")
 						}
-					}.frame(maxWidth: PageMeasure.section, alignment: .leading).padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 28)
+					}.frame(maxWidth: PageMeasure.section, alignment: .leading).padding(.horizontal, SettingsMeasure.sectionX).padding(.top, 18).padding(.bottom, 28)
 						.frame(maxWidth: .infinity, alignment: .leading)
 				}
 				Divider()
-				Text("Garrick saves your changes.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+				Text("Garrick saves your changes.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).padding(.horizontal, SettingsMeasure.sectionX).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
 					.accessibilityIdentifier("set-foot")
 			}
 		}
@@ -825,7 +832,7 @@ struct NotifySettingsView: View {
 			SecHead(title: "Notifications", lede: "What Garrick tells you about on this computer.",
 			        help: "A notification names the zone or thread and what happened. It never shows what a note or a meeting says.")
 			if m.value(["notifications"]) != nil && !(m.value(["notifications"]) is NSNull) {
-				Text("Tell me when").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(PageMeasure.soft).padding(.top, 6).padding(.bottom, 2)
+				Text("Tell me when").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.primary).padding(.top, 6).padding(.bottom, 2)
 				ForEach(tell.filter { own[$0.0] == nil }, id: \.0) { e, label in
 					let off = e == "release" && !releaseOn
 					let unset = ["needs-you", "finished"].contains(e) && !m.bool(["notifications", "notify_set_up"], true)
@@ -932,8 +939,8 @@ struct MemorySettingsView: View {
 				let countLine = Text(line(w)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).fixedSize(horizontal: false, vertical: true)
 					.accessibilityIdentifier("set-memory-count-" + w)
 				let buttons = HStack(spacing: 8) {
-					if !full.isEmpty { Act(id: "mem-full-" + w, title: "Full list", small: true) { m.openFile(full) } }
-					if moves > 0 { Act(id: "mem-review-" + w, title: "Review them", small: true) { m.hand("what would fade in \(w)") } }
+					if !full.isEmpty { Act(id: "mem-full-" + w, title: "Full list") { m.openFile(full) } }
+					if moves > 0 { Act(id: "mem-review-" + w, title: "Review them") { m.hand("what would fade in \(w)") } }
 				}
 				// As the page has it: the buttons after the count line on its row, a space between the line and them; under it where the row is too narrow.
 				ViewThatFits(in: .horizontal) {
@@ -1385,20 +1392,23 @@ let graphKinds: [(String, String)] = [("project", "Projects"), ("thread", "Threa
 // A zone's colour as a dot, in the ink the page draws it in (light or dark as the window is); no colour is a dashed circle, as the page's "No colour".
 func zoneDot(_ name: String?) -> NSImage {
 	let size = NSSize(width: 12, height: 12)
-	return NSImage(size: size, flipped: false) { r in
+	let coloured = name.map { askZoneInks[$0] != nil } ?? false
+	let image = NSImage(size: size, flipped: false) { r in
 		let box = r.insetBy(dx: 1, dy: 1)
-		if let name, askZoneInks[name] != nil {
+		if let name, coloured {
 			askZoneColour(name).setFill()
 			NSBezierPath(ovalIn: box).fill()
 		} else {
 			let path = NSBezierPath(ovalIn: box)
-			path.lineWidth = 1
+			path.lineWidth = 1.25
 			path.setLineDash([2, 2], count: 2, phase: 0)
-			NSColor.secondaryLabelColor.setStroke()
+			NSColor.black.setStroke()           // a template: the control draws it in its own ink, so it shows on the dark theme too
 			path.stroke()
 		}
 		return true
 	}
+	image.isTemplate = !coloured
+	return image
 }
 
 // A zone's icon, the SF Symbol nearest to the page's, in the ink of the menu; no icon is a dashed circle.
@@ -1419,7 +1429,7 @@ struct LookSettingsView: View {
 			ForEach(m.zoneNames(), id: \.self) { z in
 				let colour = m.zoneStyle(z, "color"), icon = m.zoneStyle(z, "icon")
 				let look = zoneLooks(["zones": [z: ["color": colour, "icon": icon]]])[z]
-				SRow("zone-" + z, z, strong: true, tint: look?.colour.map { Color(askZoneColour($0)) }, symbol: look?.symbol) {
+				SRow("zone-" + z, z, strong: true, tint: look?.colour.map { Color(askZoneColour($0)) }, symbol: look?.symbol, slot: true) {
 					HStack(spacing: 8) {
 						Menu1(id: "zone-color-" + z, label: "\(z) colour", value: colour, options: [("", "No colour")] + zoneColours.map { ($0, $0) },
 						      pictures: Dictionary(uniqueKeysWithValues: ([""] + zoneColours).map { ($0, zoneDot($0.isEmpty ? nil : $0)) })) { m.setZone(z, "color", $0) }

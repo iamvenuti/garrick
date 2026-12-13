@@ -819,23 +819,33 @@ struct TodoTabView: View {
 		}
 	}
 
-	// The Flat view's group: a card with its name, its count and its late count, then its lines with a hairline between each.
+	// The Flat view's group: a card with its name, its count and its late count, then its lines with a hairline between each. The Inbox has its arrow, which folds it, as the page's does.
 	func group(_ name: String, _ rows: [TodoRow], empty: String, tag: Bool = false, count: Int? = nil) -> some View {
-		VStack(alignment: .leading, spacing: 0) {
-			HStack(spacing: 8) {
-				Text(name).font(PageMeasure.font(PageMeasure.h3, .semibold)); Text("\(count ?? rows.count)").foregroundColor(PageMeasure.muted).font(PageMeasure.font(PageMeasure.meta))
-				if rows.contains(where: { $0.late }) { Text("\(rows.filter { $0.late }.count) late").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.red) }
-				Spacer()
-			}.padding(.horizontal, TodoMeasure.headX).padding(.vertical, TodoMeasure.headY)
-			if rows.isEmpty, !empty.isEmpty {
+		let foldable = name == "Inbox"
+		let zone = m.current?.name ?? ""
+		let open = !foldable || m.isOpen(zone, name)
+		let head = HStack(spacing: 8) {
+			if foldable { Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(PageMeasure.muted).frame(width: 12) }
+			Text(name).font(PageMeasure.font(PageMeasure.h3, .semibold)); Text("\(count ?? rows.count)").foregroundColor(PageMeasure.muted).font(PageMeasure.font(PageMeasure.meta))
+			if rows.contains(where: { $0.late }) { Text("\(rows.filter { $0.late }.count) late").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.red) }
+			Spacer()
+		}.padding(.horizontal, TodoMeasure.headX).padding(.vertical, TodoMeasure.headY).contentShape(Rectangle())
+		return VStack(alignment: .leading, spacing: 0) {
+			if foldable {
+				Button(action: { m.fold(zone, name) }) { head }.buttonStyle(.plain)
+					.accessibilityLabel("\(name), \(count ?? rows.count) actions").accessibilityValue(open ? "open" : "folded").accessibilityIdentifier("todo-group-" + name)
+			} else { head }
+			if open && rows.isEmpty, !empty.isEmpty {
 				Text(empty).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).padding(.horizontal, TodoMeasure.headX).padding(.bottom, 10)
 			}
-			VStack(alignment: .leading, spacing: 0) {
-				ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-					if i > 0 { Divider().overlay(TodoMeasure.grid) }
-					TodoRowView(m: m, row: r, showName: !tag, tag: tag)
-				}
-			}.padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom)
+			if open {
+				VStack(alignment: .leading, spacing: 0) {
+					ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+						if i > 0 { Divider().overlay(TodoMeasure.grid) }
+						TodoRowView(m: m, row: r, showName: !tag, tag: tag)
+					}
+				}.padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom)
+			}
 		}
 		.modifier(TodoCard()).padding(.bottom, TodoMeasure.cardGap)
 	}

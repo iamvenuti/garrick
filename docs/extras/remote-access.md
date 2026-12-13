@@ -165,6 +165,8 @@ A connection can also be made to only read. On the sign-in page, a third box say
 
 Zone names are not secret. A request that names a walled zone outside the reach gets one answer, "new context required", spoken as "outside what this connection may reach", and nothing is released. A name that is no zone at all gets "No such zone." A project, a thread or a record in a walled zone outside the reach is answered as a place that is not there. No count, title or path changes. An id that was never handed out to this connection is answered "That id was not given to this connection." All chats of one connection share its ids, so the sentence does not say "conversation".
 
+A note's answer lists the actions it filed in the Todo list, in the list's own words, so the next request can name a line. An action already on the list is dated with the date verb, which names the line by a part of its words, and is never added again. A new to-do's answer says its date and its thread, for example "Added to This week, due Friday 18 December, for Mobile Voice: check the call counts."
+
 Each answer carries a handle. Handles last twelve hours. When you change a grant's reach at the Mac, its old handles stop working and the assistant is told to start a new chat. Every tool except `places` needs the handle of an earlier answer. Each tool's description says so. A call without one is refused with "Call places first, in this chat, then send the handle it gives.", so the assistant can carry on in the same chat. A made-up handle, one of another connection and one from before a change of reach get the sentence that says to start a new chat. Two chats of one connection may each hold a handle, and a change of reach ends both.
 
 ## What leaves the Mac

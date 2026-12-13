@@ -68,6 +68,7 @@ final class SettingsModel: ObservableObject {
 	var appSet: (SetJSON) -> Void = { _ in }
 	var hand: (String) -> Void = { _ in }
 	var openPage: (String) -> Void = { _ in }
+	var openFile: (String) -> Void = { _ in }         // a file of the workspace, by its path from the workspace's folder (Older pages' Full list)
 	var pageClick: (String) -> Void = { _ in }
 	var refresh: () -> Void = {}
 	var recorder: (Bool) -> Void = { _ in }
@@ -554,6 +555,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.appSet = { [weak self] request in self?.appSet(request) }
 		model.hand = { [weak self] phrase in self?.hand(phrase) }
 		model.openPage = { [weak self] url in self?.openPage(url) }
+		model.openFile = { [weak self] path in self?.openFile(path) }
 		model.pageClick = { [weak self] id in self?.pageClick(id) }
 		model.recorder = { [weak self] on in self?.appSet(["recording": on]) }
 	}
@@ -577,6 +579,14 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	func hand(_ phrase: String) {
 		if driving { model.handed.append(phrase); return }
 		app?.nativeTodo?.context.handoff(phrase)
+	}
+
+	// A file of the workspace, opened as a link on the page to it is: the app's one check of a link to a file (workspaceFile), then the app macOS opens it in.
+	// The path is the document's, from the workspace's folder; one that goes up, or starts at the root, opens nothing.
+	func openFile(_ path: String) {
+		if driving { model.opened.append("file:" + path); return }
+		guard !path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { return }
+		app?.openLink(workspace.appendingPathComponent(path))
 	}
 
 	func openPage(_ url: String) {

@@ -1242,6 +1242,47 @@ def case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_fiel
         clean(d)
 
 
+# ---- the 0.93.1 leftovers (N2, N3, L6, M6) ------------------------------------------------------------------------------------
+
+def case_settings_a_refusal_drops_only_the_waiting_changes_of_its_own_section_and_says_so(d, fx, base):
+    """N2: with a change in flight and two waiting (one of its own section, one of another), a refusal of the one in flight drops the one of its own section, sends the other,
+    and the line beside the section says "The changes after it were not sent."; a refusal with nothing waiting says no such thing."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        d.ask("settingsfeed", hold=True, clear=True)
+        view(d, "notify")
+        ax_wait(d, "set-nt-finished")
+        press(d, "set-nt-finished")
+        first = sent(d, clear=False)[0]
+        press(d, "set-nt-needs-you")
+        view(d, "ask")
+        ax_wait(d, "set-menu-ask")
+        press(d, "set-menu-ask")
+        st = state(d)
+        assert st["inFlight"] == first and len(st["waiting"]) == 2, "two requests should wait behind the first: %s" % st["waiting"]
+        d.ask("reply", request=first, said={"ok": False, "say": "That did not work."})
+        time.sleep(0.5)
+        st = state(d)
+        got = sent(d, clear=False)
+        assert [r for r in got if r.get("ask") is False] == [{"verb": "settings", "ask": False}], "the change of another section did not leave: %s" % got
+        assert not [r for r in got[1:] if "notifications" in r], "a change of the refused section was sent after the refusal: %s" % got
+        assert "The changes after it were not sent." in st["said"].get("save", ""), "the line does not say that changes were dropped: %r" % st["said"].get("save")
+        assert st["waiting"] == [], st["waiting"]
+        d.ask("reply", request={"verb": "settings", "ask": False}, said={"ok": True, "say": "Settings saved"})
+        time.sleep(0.4)
+        view(d, "notify")
+        ax_wait(d, "set-nt-finished")
+        press(d, "set-nt-finished")
+        lone = sent(d, clear=False)[-1]
+        d.ask("reply", request=lone, said={"ok": False, "say": "That did not work."})
+        time.sleep(0.4)
+        assert "were not sent" not in state(d)["said"].get("save", ""), "the line claims dropped changes when none waited: %r" % state(d)["said"].get("save")
+    finally:
+        d.ask("settingsfeed", hold=False)
+        clean(d)
+
+
 CASES = [
     ("Settings opens with ⌘, in a window of its own and the page's dialog stays shut", case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut),
     ("Settings, Opening work, is read from the document and sends the page's request", case_settings_opening_work_reads_the_document_and_sends_the_pages_request),
@@ -1261,4 +1302,5 @@ CASES = [
     ("Settings, saves leave one at a time and a refusal puts back only its own change", case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change),
     ("Settings, the window reads the document when it opens and keeps a typed field when the helper goes", case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes),
     ("Settings, a role change refused while remote access serves says its sentence beside the role", case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role),
+    ("Settings, a refusal drops only the waiting changes of its own section and says so", case_settings_a_refusal_drops_only_the_waiting_changes_of_its_own_section_and_says_so),
 ]

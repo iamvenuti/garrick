@@ -130,16 +130,42 @@ final class SettingsModel: ObservableObject {
 		if driving && !hold && !CommandLine.arguments.contains("--worklive") { settle(f.request, ok: true) }
 	}
 
-	// The reply to the request in flight: the next one leaves; a refusal puts the document back as it was before that change and drops what waited behind it.
-	func settle(_ request: SetJSON, ok: Bool) {
-		guard let f = flying, NSDictionary(dictionary: f.request).isEqual(to: request) else { return }
+	// The section of the window a request belongs to: a refusal drops what waits behind it for the same section and nothing else (N2).
+	func windowSection(_ r: SetJSON) -> String {
+		switch r["verb"] as? String ?? "" {
+		case "settings":
+			let keys = Set(r.keys)
+			if !keys.isDisjoint(with: ["launchers", "default", "desk-agent"]) { return "launchers" }
+			if !keys.isDisjoint(with: ["ask", "channels"]) { return "ask" }
+			if keys.contains("notifications") { return "notify" }
+			if keys.contains("memory") { return "memory" }
+			if !keys.isDisjoint(with: ["release-notice", "release-notice-every", "usage-counts"]) { return "about" }
+			return "look"
+		case "channel-answers": return "ask"
+		case "read-guard", "connected-service": return "walls"
+		case "remote": return "remote"
+		case "machine-role": return "about"
+		default: return r["verb"] as? String ?? ""
+		}
+	}
+
+	// The reply to the request in flight: the next one leaves; a refusal puts the document back as it was before that change and drops what waited behind it
+	// for the same section. The count of those dropped is the answer, so the line can say the changes after it were not sent.
+	@discardableResult
+	func settle(_ request: SetJSON, ok: Bool) -> Int {
+		guard let f = flying, NSDictionary(dictionary: f.request).isEqual(to: request) else { return 0 }
 		flying = nil
+		var dropped = 0
 		if !ok {
 			if let back = f.back { doc = back }
-			waiting = []
+			let mine = windowSection(f.request)
+			let before = waiting.count
+			waiting.removeAll { windowSection($0.request) == mine }
+			dropped = before - waiting.count
 		}
 		if !waiting.isEmpty { fly(waiting.removeFirst()) }
 		else if let l = late { late = nil; doc = l }
+		return dropped
 	}
 
 	func abandon() { flying = nil; waiting = []; late = nil }
@@ -494,7 +520,13 @@ final class SettingsModel: ObservableObject {
 		default: break
 		}
 		if let view = reply["remote_view"] as? SetJSON { doc["remote"] = view }
-		if SettingsModel.serial.contains(verb) { settle(request, ok: ok) }
+		if SettingsModel.serial.contains(verb) {
+			let dropped = settle(request, ok: ok)
+			if dropped > 0 {
+				let part = ["settings": "save", "channel-answers": "save", "machine-role": "role", "read-guard": "guard", "connected-service": "guard", "remote": "remote"][verb] ?? "save"
+				said[part] = (said[part] ?? line) + " The changes after it were not sent."
+			}
+		}
 		objectWillChange.send()
 	}
 }

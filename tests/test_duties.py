@@ -218,8 +218,18 @@ class TheAppAsksForThem(unittest.TestCase):
     def test_the_helpers_start_asks_for_all_three_after_its_hello_and_its_inputs(self):
         live = self.code("AppLive.swift")
         start = live.split('"type": "hello"', 1)[1].split("\n\t}\n", 1)[0]
-        self.assertIn("liveDuties(check: true)", start)
-        self.assertLess(start.index("liveSendInputs()"), start.index("liveDuties(check: true)"))
+        self.assertIn("liveDuties(check: ", start)
+        self.assertLess(start.index("liveSendInputs()"), start.index("liveDuties(check: "))
+
+    def test_the_helpers_start_leaves_out_the_check_when_the_first_build_runs_it(self):          # L1's rest: one check at the app's start, not two
+        live = self.code("AppLive.swift")
+        start = live.split('"type": "hello"', 1)[1].split("\n\t}\n", 1)[0]
+        ask = start.split("liveDuties(check: ", 1)[1].split("\n", 1)[0]
+        self.assertNotEqual("true", ask, "the start asks for the check whatever the first build does")
+        self.assertIn("modified(page)", ask, "the first build (no page yet, see freshen) runs the check itself")
+        page = self.code("AppPage.swift")
+        self.assertIn("modified(page) == nil || (!helper.running", page.split("func freshen(", 1)[1].split("\n\t}\n", 1)[0],
+                      "freshen no longer builds at once when there is no page: the start's request must ask for the check again")
 
     def test_each_page_build_asks_for_the_outbox_and_the_release_and_never_for_a_second_check(self):
         page = self.code("AppPage.swift")

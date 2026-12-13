@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.93.1] - 2026-12-13
+
 ### Changed
 
 - The Mac app draws the Status tab itself: checks, jobs with *Run now*, repositories with *Fix*, and each published file that changed, with *Show both*; the page's Status tab stays for a browser and for the release notice.

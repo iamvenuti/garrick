@@ -58,7 +58,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(24, len(self.cases.CASES))
+        self.assertEqual(25, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
 
     def test_every_section_has_a_case(self):
@@ -224,3 +224,25 @@ def missing_in(ref: str) -> list:
         if pin not in cache[name]:
             out.append(pin[:70])
     return out
+
+
+# #849: the remote access section's three text faults, held in the source; `missing_in(ref)` style as above.
+REMOTE_TEXT_PINS = [
+    ("AppSettingsViews.swift", 'on port " + String((v["port"] as? NSNumber)?.intValue ?? 0) + ". The relay'),
+    ("AppSettingsViews.swift", '.accessibilityIdentifier("set-remote-step-note-" + key)'),
+    ("AppSettingsViews.swift", '.lineLimit(nil).frame(maxWidth: .infinity, alignment: .leading)'),
+]
+
+
+class TestTheRemoteText(unittest.TestCase):
+    def test_each_pin_is_in_the_source_and_the_old_wording_is_not(self):
+        text = (APP / "AppSettingsViews.swift").read_text(encoding="utf-8")
+        for name, pin in REMOTE_TEXT_PINS:
+            self.assertIn(pin, text, pin[:80])
+        self.assertNotIn('on port \\((v["port"]', text)                 # a number in a Text takes the region's grouping
+        self.assertNotIn('(s["note"] as? String).map { " " + $0 }', text)    # the note was joined to its step with a space
+
+    def test_the_remote_case_is_registered_once(self):
+        import app_check_settings as cases
+        names = [n for n, _ in cases.CASES if "update note, the port and the no-sign-in message" in n]
+        self.assertEqual(1, len(names))

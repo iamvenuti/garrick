@@ -43,7 +43,7 @@ esac
 
 
 @unittest.skipUnless(sys.platform == "darwin", "make-app.sh is for macOS")
-class FallbackSdk(unittest.TestCase):
+class FakeTools(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -75,16 +75,19 @@ class FallbackSdk(unittest.TestCase):
         for name, what in how.items():
             (self.tools / "behaviour" / name).write_text(what + "\n")
 
+    def tried(self):
+        f = self.tools / "tried"
+        return f.read_text().split() if f.exists() else []
+
+
+@unittest.skipUnless(sys.platform == "darwin", "make-app.sh is for macOS")
+class FallbackSdk(FakeTools):
     def run_make(self, cwd=None, **env):
         e = {k: v for k, v in os.environ.items() if k not in ("SDKROOT", "GARRICK_WORKSPACE")}
         e.update(PATH="%s:%s" % (self.bin, e["PATH"]), HOME=str(self.home), FAKE_TOOLS=str(self.tools))
         e.update(env)
         return subprocess.run(["/bin/bash", str(APP / "make-app.sh"), "--scratch", "--workspace", str(self.ws),
                                "--dest", str(self.tmp / "dest")], capture_output=True, text=True, env=e, timeout=300, cwd=cwd)
-
-    def tried(self):
-        f = self.tools / "tried"
-        return f.read_text().split() if f.exists() else []
 
     def test_the_third_sdk_is_used_and_named(self):
         done = self.run_make()
@@ -156,7 +159,8 @@ class FallbackSdk(unittest.TestCase):
 
 
 class UpdateMessage(unittest.TestCase):
-    def test_a_failed_rebuild_keeps_the_plain_sentence_and_the_compiler_line(self):
+    def test_a_failed_rebuild_keeps_the_plain_sentence_and_leaves_the_compiler_line_out(self):
+        """#847: a stray compiler fragment ("196 | }") no longer ends the message."""
         sys.path.insert(0, str(ROOT))
         import update
         with tempfile.TemporaryDirectory() as t:
@@ -164,11 +168,51 @@ class UpdateMessage(unittest.TestCase):
             stub.write_text("#!/bin/bash\n"
                             "echo \"make-app: This Mac's developer tools cannot build the app's SwiftUI parts. Install a matching "
                             "Xcode or Command Line Tools, then build again.\" >&2\n"
-                            "echo 'last compiler line' >&2\nexit 1\n")
+                            "echo '196 |  }' >&2\nexit 1\n")
             code, last = update.make_app(["/bin/bash", str(stub)])
         self.assertEqual(1, code)
         self.assertTrue(last.startswith("This Mac's developer tools cannot build"), last)
-        self.assertTrue(last.endswith("last compiler line"), last)
+        self.assertTrue(last.endswith("then build again."), last)
+        self.assertNotIn("196", last)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "make-app.sh is for macOS")
+class UpdateRebuildThroughTheShim(FakeTools):
+    """#847: Apple's /usr/bin/python3 sets SDKROOT to the unversioned default for its children. update.py's rebuild
+    must not hand that to make-app.sh as the user's own choice, or the older-SDK fallback never runs."""
+
+    def rebuild(self, **env):
+        sys.path.insert(0, str(ROOT))
+        import update
+        saved = dict(os.environ)
+        try:
+            os.environ.pop("GARRICK_WORKSPACE", None)
+            os.environ.update(PATH="%s:%s" % (self.bin, saved["PATH"]), HOME=str(self.home), FAKE_TOOLS=str(self.tools))
+            os.environ.update(env)
+            return update.make_app(["/bin/bash", str(APP / "make-app.sh"), "--scratch", "--workspace", str(self.ws),
+                                    "--dest", str(self.tmp / "dest")])
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+    def test_the_shims_default_sdkroot_does_not_stop_the_fallback(self):
+        code, said = self.rebuild(SDKROOT=str(self.tools / "SDKs" / "MacOSX.sdk"))
+        self.assertEqual(0, code, said)
+        self.assertIn("MacOSX26.4.sdk", self.tried())
+        self.assertIn("built with the MacOSX26.4 SDK", said)
+
+    def test_a_versioned_sdkroot_of_the_users_is_still_theirs(self):
+        code, said = self.rebuild(SDKROOT=str(self.tools / "SDKs" / "MacOSX27.2.sdk"))
+        self.assertNotEqual(0, code)
+        self.assertEqual(["MacOSX27.2.sdk"], self.tried())
+        self.assertNotIn("196", said)
+
+    def test_a_failing_newest_sdk_with_the_shims_default_ends_in_the_plain_sentence_only(self):
+        self.behave(**{"MacOSX26.4.sdk": "macro", "MacOSX15.4.sdk": "macro"})
+        code, said = self.rebuild(SDKROOT=str(self.tools / "SDKs" / "MacOSX.sdk"))
+        self.assertEqual(1, code)
+        self.assertTrue(said.endswith("then build again."), said)
+        self.assertNotIn("last compiler line", said)
 
 
 if __name__ == "__main__":

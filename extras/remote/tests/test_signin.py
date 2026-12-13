@@ -368,13 +368,19 @@ class Consent(Case):
         for secret in (code, code2, "evil.example"):
             self.assertNotIn(secret, text)
 
-    def test_a_refused_post_does_not_cancel_the_waiting_sign_in(self):
+    def test_a_refused_post_closes_the_sign_in_it_names_and_no_other(self):
+        """#827 (0.94.0): a post refused for its origin leaves the waiting list, so that Settings never lists a sign-in that cannot be finished.
+        It names the sign-in by the link's secret, which only the page the owner was sent to holds. Another sign-in is not touched."""
         self.raw.register()
         a = self.raw.authorize()
+        b = self.raw.authorize()
         pid = parse_qs(urlsplit(a.headers["location"]).query)["p"][0]
+        other = parse_qs(urlsplit(b.headers["location"]).query)["p"][0]
         r = self.raw.http.post("/consent", data={"p": pid, "code": "123456", "read": "1"}, headers={"Origin": "null"})
         self.assertEqual(r.status_code, 403)
-        self.assertIsNotNone(self.store.get_pending(pid))
+        self.assertIsNone(self.store.get_pending(pid))
+        self.assertIsNotNone(self.store.get_pending(other))
+        self.assertEqual(1, len(self.store.waiting_requests()))
 
     def test_a_newer_sign_in_from_the_same_client_does_not_replace_the_older_one(self):
         """A post from elsewhere must not cancel a real sign-in (decision 4): both stay listed."""
@@ -634,8 +640,10 @@ class CodeForOneRequest(Case):
         self.assertGreater(self.store.consent_locked(), 0)                          # the ceiling is reached
         self.raw.register(client_name="Late stranger")
         late = self.raw.authorize()
-        self.assertEqual(429, self.raw.consent(late, code=wrong).status_code)       # a request with no code takes none now
-        self.assertFalse(self.store.check_pairing_code(code, request=self.rid(late)))
+        late_rid = self.rid(late)
+        self.assertEqual(429, self.raw.consent(late, code=wrong).status_code)       # a request with no code takes none now, and it is closed (#827)
+        self.assertNotIn("Late stranger", [r["name"] for r in self.store.waiting_requests()])
+        self.assertFalse(self.store.check_pairing_code(code, request=late_rid))
         self.assertEqual(0, self.store.consent_locked(request=self.rid(owner)))
         shown = self.act.run(self.ws, {"action": "pair", "request": self.rid(owner)})   # Show a code still works under the ceiling
         self.assertTrue(shown["ok"], shown)

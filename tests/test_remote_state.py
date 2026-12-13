@@ -269,6 +269,18 @@ class LaunchAgent(Case):
         self.assertEqual(data["KeepAlive"], {"SuccessfulExit": False})
         self.assertEqual(data["ProgramArguments"][:2], [str(py), str(svc)])
 
+    def test_the_plist_names_garrick_app_so_macos_shows_the_service_under_it(self):
+        """#848: the Login Items entry and the notice say Garrick, not python3. The key names the installed app's bundle
+        identifier; a scratch app's is not it."""
+        data = self.la.make_plist(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")
+        self.assertEqual(["local.garrick.status"], data["AssociatedBundleIdentifiers"])
+        written = self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")
+        self.assertTrue(written["ok"])
+        import plistlib
+        on_disk = plistlib.loads(self.la.plist_path().read_bytes())
+        self.assertEqual(["local.garrick.status"], on_disk["AssociatedBundleIdentifiers"])
+        self.assertNotIn("scratch", repr(on_disk["AssociatedBundleIdentifiers"]))
+
     def test_install_writes_under_the_fake_home_and_calls_the_fake_launchctl(self):
         res = self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.home / "logs")
         self.assertTrue(res["ok"])

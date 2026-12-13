@@ -1429,6 +1429,41 @@ def case_settings_older_pages_full_list_opens_the_wikis_list_through_the_apps_li
         clean(d)
 
 
+def case_settings_remote_access_text_holds_in_a_region_that_groups_digits(d, fx, base):
+    """#849, in an Italian region at the least width and at 1280: the update note is a line of its own (its own element, below the step), the port is written 8781 and never 8.781, and the
+    message for no sign-in waiting wraps whole inside the window. The scratch app is started with AppleLocale it_IT in its own defaults; the key is removed in the end."""
+    need_screen()
+    subprocess.run(["defaults", "write", SCRATCH, "AppleLocale", "it_IT"], capture_output=True)
+    d2 = None
+    try:
+        d2 = A.Drive(d.app, fx, d.log.name + ".region")
+        before = "The service runs the software from before the update. Choose Pause, then Resume."
+        steps = [{"key": "service", "done": True, "text": "The service starts when you log in", "note": before}]
+        feed(d2, seed(fx, remote=remote_view("on", port=8781, requests=[], steps=steps)))
+
+        def check(items):
+            assert val(items, "set-remote-step-service") == "The service starts when you log in", "the step is not alone in its element: %r" % val(items, "set-remote-step-service")
+            assert val(items, "set-remote-step-note-service") == before, "the update note is not a line of its own: %r" % val(items, "set-remote-step-note-service")
+            assert items["set-remote-step-note-service"]["y"] > items["set-remote-step-service"]["y"], "the update note is not below its step"
+            said = val(items, "set-note-remote-norequests")
+            assert said.endswith("then choose Show a code."), "the message is cut: %r" % said
+            line = items["set-remote-step-service"]["h"]
+            if WINDOW.get("w", 1280) < 800:
+                assert items["set-note-remote-norequests"]["h"] > line * 1.5, "the message is on one line at the least width, so it is cut: %s" % items["set-note-remote-norequests"]
+        each_view(d2, "remote", check)
+        press_fold = ax_wait(d2, "set-fold-remote-details")
+        assert press_fold
+        press(d2, "set-fold-remote-details")
+        items = ax_wait(d2, "set-remote-port")
+        said = val(items, "set-remote-port")
+        assert "on port 8781." in said and "8.781" not in said, "the port is not written 8781: %r" % said
+    finally:
+        if d2 is not None:
+            d2.close()
+        subprocess.run(["defaults", "delete", SCRATCH, "AppleLocale"], capture_output=True)
+        clean(d)
+
+
 CASES = [
     ("Settings opens with ⌘, in a window of its own and the page's dialog stays shut", case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut),
     ("Settings, Opening work, is read from the document and sends the page's request", case_settings_opening_work_reads_the_document_and_sends_the_pages_request),
@@ -1448,6 +1483,7 @@ CASES = [
     ("Settings, saves leave one at a time and a refusal puts back only its own change", case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change),
     ("Settings, the window reads the document when it opens and keeps a typed field when the helper goes", case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes),
     ("Settings, a role change refused while remote access serves says its sentence beside the role", case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role),
+    ("Settings, Remote access, the update note, the port and the no-sign-in message hold in a region that groups digits", case_settings_remote_access_text_holds_in_a_region_that_groups_digits),
     ("Settings, a refusal drops only the waiting changes of its own section and says so", case_settings_a_refusal_drops_only_the_waiting_changes_of_its_own_section_and_says_so),
     ("Settings, a shortcut field that has the keyboard records again when the window comes back", case_settings_a_shortcut_field_that_has_the_keyboard_records_again_when_the_window_comes_back),
     ("Settings, a click on another section ends a field being typed in", case_settings_a_click_on_another_section_ends_a_field_being_typed_in),

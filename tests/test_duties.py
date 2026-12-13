@@ -281,6 +281,11 @@ class TheAppAsksForThem(unittest.TestCase):
         self.assertIn('accessibilityIdentifier("status-nolock")', status)
         self.assertIn(live_words(), status)
 
+    def test_a_duties_answer_is_handed_to_the_status_tab(self):          # M4 (L4): the line a check that did not run is said by
+        live = self.code("AppLive.swift")
+        answer = live.split('case "duties":', 1)[1].split('case "error":', 1)[0]
+        self.assertIn('nativeStatus.duties(message["ran"] as? [String: Any] ?? [:])', answer)
+
     def test_each_page_build_asks_for_the_outbox_and_the_release_and_never_for_a_second_check(self):
         page = self.code("AppPage.swift")
         build = page.split("func rebuild(", 1)[1].split("let p = Process()", 1)[0]

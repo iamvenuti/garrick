@@ -502,6 +502,20 @@ class TestTheHelpersOwnGlue(Seeded):
         self.assertTrue(found[0]["what"])
         self.assertTrue(all(j["title"] for j in body["jobs"]["garrick"] + body["jobs"]["yours"]), "a job with no title: no `plain`")
 
+    def test_the_helper_drops_what_the_pages_explanation_kept_and_loads_the_agent_module_once(self):          # M4 (L7, L8): the three patches of the release cut
+        sys.path.insert(0, str(EXTRA))
+        import live
+        builder = live.Builder(self.ws, self.jobs, live.Readers(self.ws), live.Inputs(), live.Clock(NOW.isoformat()))
+        with mock.patch.object(builder.clock, "now", return_value=NOW):
+            builder._status()
+            helper_status = sys.modules["garrick_live_status"]
+            helper_status._NURTURE[self.ws] = "what Nurture knew days ago"
+            with mock.patch.object(helper_status, "load_agent", wraps=helper_status.load_agent) as loaded:
+                builder._status()
+                builder._status()
+        self.assertNotEqual("what Nurture knew days ago", helper_status._NURTURE.get(self.ws), "the helper did not hand the reader `fresh`: Fix follows what Nurture knew at the helper's start")
+        self.assertEqual(0, loaded.call_count, "the agent module is loaded at each build: each load puts the jobs folder on sys.path again")
+
 
 class TestTheHelperServesItOnlyWhenTheAppDrawsIt(unittest.TestCase):
     """live.py names the document in NAMED_ONLY: an app that does not name it in `draws` never gets it. The line, and the method that builds it, are this branch's

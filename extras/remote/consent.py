@@ -82,6 +82,9 @@ GONE = page('<h1>This link has run out</h1><p>Start again from your assistant.</
 CLOSED = page('<h1>This sign-in is closed</h1><p class="say">Too many wrong codes were typed on it. Start again from your assistant.</p>', 429)
 
 
+SHUT = page('<h1>This sign-in is closed</h1><p class="say">Start again from your assistant.</p>', 429)          # a post the flood ceiling locked: no cause, as no code need have been typed on it
+
+
 def locked(seconds: int) -> Response:
     return page('<h1>Try again later</h1><p class="say">Too many wrong codes were typed. This page takes a code again in about %s.</p>'
                 % minutes(seconds), 429)
@@ -133,7 +136,7 @@ def routes(provider, store, clock: Callable[[], float], origin: str, log: Callab
         if wait:
             said("locked")
             close(pid)
-            return CLOSED                                # the request is closed: the page says so, not that a later try would work
+            return SHUT                                  # the request is closed: the page says so, not that a later try would work
         classes = [c for c in ("read", "write") if data.get(c)]
         reader = bool(data.get("reader"))
         if reader and "write" in classes:

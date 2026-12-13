@@ -79,6 +79,7 @@ class Leaves(RemoteCase):
         self.assertIn("Start again from your assistant", said)
         self.assertNotIn("Try again later", said)
         self.assertNotIn("takes a code again", said)
+        self.assertNotIn("wrong codes", said)                                        # N2: no code need have been typed on this request, so the page names no cause
 
     def test_a_refusal_closes_only_the_request_it_names_and_the_code_made_for_it(self):
         mine, other = self.start("Acme phone"), self.start("Birch tablet")

@@ -395,6 +395,10 @@ for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettin
 for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppDriveSettings.swift", "tools/app_check_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
+# status-0931 (T1): the Status document held to the page's own Status tab.
+for _key in ("template/System/tools/view_status.py", "template/System/tools/view.py", "extras/status/status.py", "extras/status/live.py", "tests/test_contract_status.py",
+             "tests/test_view_status.py", "tests/test_view_rest.py", "tests/fake_cmux.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_status"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",
              "template/System/tools/view_todo.py", "template/System/tools/view_jobs.py", "template/System/tools/view_app.py",

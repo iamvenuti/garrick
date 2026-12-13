@@ -518,6 +518,17 @@ def _counted(n: int, one: str) -> str:
     return "%d %s" % (n, _noun(n, one))
 
 
+def plain_md(s: str) -> str:
+    """A line of the page's Markdown as a reader sees it: a code span, bold and italic marks, and a link or a wiki link as their text."""
+    import re
+    s = re.sub(r"`+([^`]*)`+", r"\1", s)
+    s = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", s)
+    s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)
+    s = re.sub(r"\[\[([^\]|]*\|)?([^\]]*)\]\]", lambda m: m.group(2).rsplit("/", 1)[-1], s)
+    s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+    return re.sub(r"(?<![\w*])\*([^*\n]+)\*(?![\w*])", r"\1", s)
+
+
 def check_card(root: Path, now: dt.datetime, explain: Optional[Callable] = None, found: Optional[list] = None) -> Optional[dict]:
     """The check's card: its counts, the kept result's age, and the errors the page can explain, each with its Fix where there is one.
 
@@ -542,6 +553,7 @@ def check_card(root: Path, now: dt.datetime, explain: Optional[Callable] = None,
     else:
         state, words = ("found" if meta else "clear"), ""
     said = kept_said(facts, now)
+    said = said + "; a build by hand or on schedule runs it again." if said else ""
     listed = []
     if explain is not None and state in ("found", "clear"):
         for f in (found if found is not None else facts.get("findings")) or []:
@@ -553,8 +565,8 @@ def check_card(root: Path, now: dt.datetime, explain: Optional[Callable] = None,
                 continue
             zone = re.match(r"Zones/([^/]+)/(.+)$", path)
             fixed = got.get("fixed_by")
-            listed.append({"path": path, "shown": got.get("shown") or path, "what": got["what"], "fix": fixed if fixed and zone else got["fix"], "say": got.get("say") or "",
-                           "fixed_by": fixed, "zone": zone.group(1) if zone else None, "file": zone.group(2) if zone else None,
+            listed.append({"path": path, "shown": got.get("shown") or path, "what": plain_md(got["what"]), "fix": plain_md(fixed if fixed and zone else got["fix"]),
+                           "say": got.get("say") or "", "fixed_by": plain_md(fixed) if fixed else None, "zone": zone.group(1) if zone else None, "file": zone.group(2) if zone else None,
                            "request": {"verb": "fix", "zone": zone.group(1), "file": zone.group(2)} if fixed and zone else None})
     return {"present": True, "state": state, "errors": errors, "warnings": warnings, "meta": meta, "kept": said, "words": words, "findings": listed[:60]}
 

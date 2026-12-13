@@ -8,7 +8,7 @@ import sys
 
 from mcp.server.mcpserver import Context
 
-from . import common, manifest, writes
+from . import checkpoint_shape, common, manifest, writes
 
 sys.dont_write_bytecode = True
 
@@ -21,7 +21,7 @@ def register(server, run, data):
     def tool(name, annotations, description):
         return server.tool(name=name, description=description, annotations=annotations)
 
-    @tool("prepare", WRITE_PREPARE,
+    prepare_words = (
           "Prepare one change, and say what it would do. Nothing changes until execute. Verbs: %s. Each takes only its own fields: "
           "note-add (zone, project, thread, text, title), todo-add (zone, text, target, date), todo-done and todo-undo (zone, line), "
           "todo-date (zone, line, date), todo-edit (zone, line, text), todo-retire (zone, line, reason), park and wake (zone, project, thread), "
@@ -29,9 +29,12 @@ def register(server, run, data):
           "check-name (zone, kind, and the name's own fields: it answers at once and prepares nothing), new-project (zone, name, party, thread), "
           "new-thread (zone, project, name), rename (zone, project, thread, to), move (zone, project, thread, to), undo (zone, commit), "
           "wrap (zone, project, thread, resume with stands and all six rows, entry, message, todo, checkpoint). "
+          "%s "
           "A rename and a move return a preview and a confirmation value: show the owner the preview, and run execute only after the owner says yes. Garrick cannot check that. "
           "The value proves only that it was issued with this preview, for this one change, once, for an hour. "
-          "It is a check against a plan that has gone stale, not a sign that anyone looked at the preview: you send it back yourself. A wrap takes the words only: it never takes memory or lock. Returns an operation id." % verbs + common.NEEDS_HANDLE)
+          "It is a check against a plan that has gone stale, not a sign that anyone looked at the preview: you send it back yourself. A wrap takes the words only: it never takes memory or lock. Returns an operation id.") % (verbs, checkpoint_shape.DESCRIPTION)
+
+    @tool("prepare", WRITE_PREPARE, prepare_words + common.NEEDS_HANDLE)
     async def prepare(ctx: Context, verb: str, zone: str, project: str | None = None, thread: str | None = None,
                       text: str | None = None, title: str | None = None, line: str | None = None, date: str | None = None,
                       target: str | None = None, reason: str | None = None, items: list[dict] | None = None,

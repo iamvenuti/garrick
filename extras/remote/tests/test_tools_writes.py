@@ -194,6 +194,62 @@ class TestTheEffectIsTheRightOne(WritesCase):
         self.assertIn("Dana said the pallet price holds", text)
         self.assertEqual(before, self.commits())
 
+    def test_a_checkpoint_built_only_from_the_description_example_is_saved(self):                 # #833
+        import asyncio
+        from mcp.server.mcpserver import MCPServer
+        from tools import register
+        server = MCPServer("garrick-test")
+        register(server, lambda ctx: None)
+        text = {t.name: t for t in asyncio.run(server.list_tools())}["prepare"].description
+        example = re.search(r"Example: (\{.*?\})\.", text)
+        self.assertIsNotNone(example, text)
+        item = json.loads(example.group(1))
+        op, out = self.go("checkpoint", project="Acme Review", thread="Pricing", items=[item])
+        self.assertEqual("saved", out["state"], out)
+        self.assertIn("Act six is done", (self.root / TH).read_text())
+
+    def test_the_description_names_the_seven_kinds_and_their_fields(self):                        # #833
+        from tools import checkpoint_shape as shape
+        for kind, (takes, _) in shape.KINDS.items():
+            self.assertIn(kind + " (", shape.DESCRIPTION)
+            for name in takes:
+                self.assertIn(name, shape.DESCRIPTION.split(kind + " (", 1)[1].split(")", 1)[0], (kind, name))
+
+    def test_the_shape_is_the_one_the_core_enforces(self):                                        # #833
+        from tools import checkpoint_shape as shape
+        source = (Path(__file__).resolve().parents[3] / "template" / "System" / "tools" / "scaffold.py").read_text(encoding="utf-8")
+        import ast
+        core = {}
+        for name in ("CHECKPOINT_ITEM_FIELDS", "CHECKPOINT_NEEDS"):
+            body = re.search(r"(?m)^%s = (\{.*?^\})" % name, source, re.S).group(1)
+            core[name] = ast.literal_eval(body)
+        self.assertEqual(core["CHECKPOINT_ITEM_FIELDS"], {k: v[0] for k, v in shape.KINDS.items()})
+        self.assertEqual(core["CHECKPOINT_NEEDS"], {k: v[1] for k, v in shape.KINDS.items()})
+
+    def test_a_refused_item_names_the_kinds_and_the_fields_of_its_kind(self):                     # #833
+        import tools.checkpoint_shape as shape
+        before = self.commits()
+        wrong = self.w.prepare("checkpoint", "Work", project="Acme Review", thread="Pricing", items=[{"type": "decided", "text": "Act six"}])
+        self.assertEqual("not_prepared", wrong["error"])
+        for kind in shape.KINDS:
+            self.assertIn(kind, wrong["say"])
+        self.assertIn('{"kind": "decided"', wrong["say"])
+        extra = self.w.prepare("checkpoint", "Work", project="Acme Review", thread="Pricing",
+                               items=[{"kind": "decided", "said": "Yes", "text": "x"}])
+        self.assertEqual("not_prepared", extra["error"])
+        self.assertIn("decided item, which takes said, by, at, and it was sent text", extra["say"])
+        bare = self.w.prepare("checkpoint", "Work", project="Acme Review", thread="Pricing", items=[{"kind": "made", "at": "today"}])
+        self.assertIn("made item, which needs path and takes path, at", bare["say"])
+        either = self.w.prepare("checkpoint", "Work", project="Acme Review", thread="Pricing", items=[{"kind": "considering"}])
+        self.assertIn("needs text or said", either["say"])
+        self.assertEqual(before, self.commits())
+        self.assertEqual([], list(self.w.store.all()))
+
+    def test_a_refused_item_names_nothing_of_the_zone(self):                                      # #833, #734
+        wrong = self.w.prepare("checkpoint", "Work", project="Acme Review", thread="Pricing", items=[{"type": "x"}])
+        for word in ("Acme", "Work", "Pricing", "/"):
+            self.assertNotIn(word, wrong["say"].replace("YYYY-MM-DD", ""))
+
     def test_a_second_checkpoint_may_follow_the_first_though_the_note_is_still_uncommitted(self):
         a = [{"id": "d1", "kind": "decided", "said": "Dana said the price holds."}]
         b = [{"id": "d2", "kind": "decided", "said": "Theo agreed to the terms."}]

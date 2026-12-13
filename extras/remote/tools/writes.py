@@ -37,7 +37,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import common, manifest, marks, run_op, wrap_verb
+from . import checkpoint_shape, common, manifest, marks, run_op, wrap_verb
 from . import lifecycle
 
 sys.dont_write_bytecode = True
@@ -237,6 +237,10 @@ class Writes:
             items = fields["items"]
             if not (isinstance(items, list) and 0 < len(items) <= MOST_ITEMS and all(isinstance(i, dict) for i in items)):
                 return None, "items is a short list of items."
+        if verb == "checkpoint" and "items" in fields:
+            why = checkpoint_shape.refusal(fields["items"])      # the kinds and the fields of the kind, while a second try costs nothing (#833)
+            if why:
+                return None, why
         if "drop" in fields:
             drop = fields["drop"]
             if not (isinstance(drop, list) and len(drop) <= MOST_DROP and all(isinstance(i, str) and len(i) <= 40 for i in drop)):

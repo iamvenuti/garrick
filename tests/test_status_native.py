@@ -145,7 +145,20 @@ class TestTheApp(unittest.TestCase):
         live = read(APP / "AppLive.swift")
         self.assertIn('"documents": ["status"]', model)
         self.assertIn("nativeStatus.reread()", live)
-        self.assertIn("Date().timeIntervalSince(rereadAt) > 2", model)
+        self.assertIn("Date().timeIntervalSince(rereadAt)", model)
+        self.assertIn("since > 2 || force", model)
+
+    def test_a_document_arriving_does_not_restart_the_minute_and_a_reread_asked_too_soon_is_put_off(self):          # M6
+        model = read(APP / "AppStatus.swift")
+        show = model.split("func show(_ name: String)", 1)[1].split("\n\t}\n", 1)[0]
+        self.assertIn("if on != was {", show)
+        timer = show.split("if on != was {", 1)[1].split("\n\t\t}\n", 1)[0]
+        self.assertIn("Timer.scheduledTimer(withTimeInterval: 60", timer, "the minute is started only when the tab comes")
+        before = show.split("if on != was {", 1)[0]
+        self.assertNotIn("timer?.invalidate()", before, "a call that changes nothing leaves the minute alone")
+        reread = model.split("func reread(", 1)[1].split("\n\t}\n", 1)[0]
+        self.assertIn("later = Timer.scheduledTimer", reread, "a reread asked inside the two seconds is scheduled, not dropped")
+        self.assertIn("later == nil", reread)
 
     def test_the_tab_is_drawn_only_while_the_app_draws_the_tab_row_and_the_document_reads(self):
         model = read(APP / "AppStatus.swift")

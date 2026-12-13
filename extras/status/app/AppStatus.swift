@@ -430,6 +430,7 @@ final class NativeStatus {
 	var onTab = false
 	var rereadAt = Date.distantPast
 	var timer: Timer?
+	var later: Timer?
 
 	init() {
 		pane = NSHostingView(rootView: StatusTabView(m: model))
@@ -475,7 +476,13 @@ final class NativeStatus {
 	// and once a minute while the tab is shown. Never more than once in two seconds.
 	func reread(force: Bool = false) {
 		guard shown, onTab || force else { return }
-		guard Date().timeIntervalSince(rereadAt) > 2 || force else { return }
+		let since = Date().timeIntervalSince(rereadAt)
+		guard since > 2 || force else {                                  // too soon: put it off to two seconds after the last, never drop it (M6)
+			if later == nil {
+				later = Timer.scheduledTimer(withTimeInterval: 2.1 - since, repeats: false) { [weak self] _ in self?.later = nil; self?.reread() }
+			}
+			return
+		}
 		rereadAt = Date()
 		if driving && !CommandLine.arguments.contains("--worklive") { return }
 		app?.liveSend(["type": "reread", "documents": ["status"]])
@@ -504,10 +511,14 @@ final class NativeStatus {
 		let was = onTab
 		onTab = on
 		pane.isHidden = !on
+		if on != was {                                                    // the minute is restarted only when the tab comes or goes, not at each document (M6)
+			timer?.invalidate()
+			timer = nil
+			later?.invalidate()
+			later = nil
+			if on { timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.reread() } }
+		}
 		if on && !was { reread() }
-		timer?.invalidate()
-		timer = nil
-		if on { timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.reread() } }
 	}
 
 	func state() -> [String: Any] {

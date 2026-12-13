@@ -458,7 +458,10 @@ struct StatusTabView: View {
 			VStack(alignment: .leading, spacing: StatusMeasure.cardGap) {
 				HStack(spacing: 0) {                // the page's switch: at the right, the switch first and its words after (.switch)
 					Spacer(minLength: 0)
-					Toggle("Only what needs attention", isOn: $m.attention).toggleStyle(.switch).accessibilityIdentifier("status-only").environment(\.layoutDirection, .rightToLeft)
+					Toggle("Only what needs attention", isOn: $m.attention).toggleStyle(.switch).labelsHidden().controlSize(.small)
+						.accessibilityLabel("Only what needs attention").accessibilityIdentifier("status-only")
+					Text("Only what needs attention").font(.callout).padding(.leading, 8)
+						.onTapGesture { m.attention.toggle() }.accessibilityHidden(true)
 				}
 				StJobsCard(m: m)
 				if let calls = m.calls { StCallsCard(m: m, calls: calls) }

@@ -742,7 +742,7 @@ struct TodoTabView: View {
 				let open = m.isOpen(z.name, "Done today")
 				VStack(alignment: .leading, spacing: 0) {
 					heading("Done today", rows: done, kind: "project", open: open, fold: { m.fold(z.name, "Done today") })
-					if open { lines(done, heading: nil).padding(.leading, TodoMeasure.step) }
+					if open { lines(done, heading: nil, place: true).padding(.leading, TodoMeasure.step) }
 				}
 			}
 		}

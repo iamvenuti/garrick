@@ -58,6 +58,10 @@ class TheThreadedViewIsOneList(unittest.TestCase):
         self.assertIn("let done = m.shown(z.done)", body)
         self.assertIn('heading("Done today", rows: done,', body)
 
+    def test_done_today_names_each_lines_thread_and_opens_its_note(self):
+        """M2: no heading over a Done today line says its thread, so the line does, as in the Flat view."""
+        self.assertIn("lines(done, heading: nil, place: true)", self.body())
+
     def test_no_hairline_sits_between_lines(self):
         lines = TODO[TODO.index("@ViewBuilder func lines("):TODO.index("func group(")]
         self.assertNotIn("Divider", lines)

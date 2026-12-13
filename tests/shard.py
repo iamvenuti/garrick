@@ -268,6 +268,9 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDriveTodo.
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_threaded"]
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
+# status-0931 (T4, #842): the control list of the Settings window against the page's dialog.
+for _key in ("tools/settings_controls.py", "tools/settings_pairs.py", "tools/tab_pairs.py", "tests/test_settings_controls.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_controls"]
 # dialogs-0900 (D1): the dialogs the app draws, and the production-identity hold for their requests.
 for _key in ("extras/status/app/AppDialogs.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppDrive.swift", "extras/status/status.py",
              "tests/test_dialogs_native.py"):

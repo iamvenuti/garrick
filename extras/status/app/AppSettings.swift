@@ -584,8 +584,8 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	// A file of the workspace, opened as a link on the page to it is: the app's one check of a link to a file (workspaceFile), then the app macOS opens it in.
 	// The path is the document's, from the workspace's folder; one that goes up, or starts at the root, opens nothing.
 	func openFile(_ path: String) {
-		if driving { model.opened.append("file:" + path); return }
 		guard !path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { return }
+		if driving { model.opened.append("file:" + path); return }
 		app?.openLink(workspace.appendingPathComponent(path))
 	}
 

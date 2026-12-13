@@ -7,6 +7,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 ### Changed
 
 - The Mac app draws the Status tab itself: checks, jobs with *Run now*, repositories with *Fix*, and each published file that changed, with *Show both*; the page's Status tab stays for a browser and for the release notice.
+- In the Mac app, the Settings window is laid out as the page's dialog: one column of fields in each section, help at the far right, the zones in their colours with their icons, and every control the dialog has, *Full list* in Older pages among them (#842).
+- In the Mac app, the Todo tab is drawn from the page's measures: one zone menu with each zone's icon, colour and count, the page's margins and cards, and the date at the end of every line (#844).
 - While the Mac app is open, its helper replays the outbox, refreshes the check result and looks for a new release, never two copies of one at once; a duty never runs with the app closed, and the release check reaches the network only when you allowed it.
 - Remote access tells an assistant how to date a note's action, and the receipt for a note names where each action went and its date (#832).
 - Remote access describes the items of a spoken checkpoint, so one is no longer refused for its shape, and a dated item without its words or with a day that cannot be read is refused before anything is written (#833).

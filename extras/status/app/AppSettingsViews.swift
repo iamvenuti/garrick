@@ -984,7 +984,7 @@ struct WallsSettingsView: View {
 				SRow("wall-" + z, z, strong: true) {
 					HStack(spacing: 8) {
 						Text(walled ? "Walled" : "Open").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(walled ? Color(red: 0.1, green: 0.5, blue: 0.25) : PageMeasure.muted)
-							.padding(.horizontal, 10).padding(.vertical, 3)
+							.padding(.horizontal, 10).padding(.vertical, 3).frame(width: 72)      // one width for both words, so the buttons after them are at one x
 							.background(Capsule().fill(walled ? Color.green.opacity(0.18) : Color.gray.opacity(0.18))).accessibilityIdentifier("set-wall-state-" + z)
 						Act(id: "wall-change-" + z, title: "Change\u{2026}") { m.hand("Make \(z) \(walled ? "open" : "walled")") }
 					}

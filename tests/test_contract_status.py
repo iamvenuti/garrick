@@ -420,6 +420,17 @@ class TestTheDocument(Seeded):
         self.assertEqual((1, True), (doc["api"], doc["readable"]))
         self.assertEqual(["release notice"], doc["left"], "what the page shows that the document does not carry is named")
 
+    def test_a_fault_while_building_is_the_document_that_says_it_cannot_be_read(self):          # L6
+        import io
+        reader = view.status_reader()
+        err = io.StringIO()
+        with mock.patch.object(reader, "job_rows", side_effect=RuntimeError("a disk that went away")), mock.patch("sys.stderr", err):
+            doc = self.document()
+        self.assertEqual({"api": 1, "readable": False, "left": ["jobs", "calls", "check", "repositories", "wikis"]}, doc,
+                         "the page's own tab comes back: the last good document is not left on screen as the current one")
+        self.assertIn("a disk that went away", err.getvalue(), "the fault is written down, with its traceback")
+        self.assertTrue(self.document()["readable"], "the next build reads again")
+
     def test_a_part_that_cannot_be_read_is_empty_never_made_up(self):
         empty = view.status_reader().document(self.base / "nowhere", self.base / "no-jobs", NOW, self.base / "no-agents")
         self.assertEqual({"present": False, "failed": 0, "late": 0, "garrick": [], "yours": []}, empty["jobs"])

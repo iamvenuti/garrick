@@ -797,7 +797,21 @@ def document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: O
              explain: Optional[Callable] = None, plain: Optional[Callable] = None, ledger: Optional[bool] = None, drifted: Optional[List[dict]] = None) -> dict:
     """The Status document: what the app draws the Status tab from. `agents` is the launchd agents folder; `holder` the jobs extra's lock rule; `agent` the jobs
     extra's agent module (the caps and the ledger's reader), None without the extra; `model` the view model's `repos` and `wikis` parts; `explain` the page's
-    explanation of an error finding; `plain` the page's plain words for a Markdown title; `drifted` the page's `drifted()` rows, for the published files that differ from their shared copy. A part that cannot be read is empty, never made up."""
+    explanation of an error finding; `plain` the page's plain words for a Markdown title; `drifted` the page's `drifted()` rows, for the published files that differ from their shared copy. A part that cannot be read is empty, never made up.
+
+    A fault anywhere in the build is the document that says it cannot be read (`readable: false`, the page's tab comes back), never the last good one
+    left on screen as the current one: the fault is written to the error stream, once, with its traceback."""
+    try:
+        return _document(root, folder, now, agents, holder, agent, model, explain, plain, ledger, drifted)
+    except Exception:
+        import sys
+        import traceback
+        traceback.print_exc(file=sys.stderr)
+        return {"api": API, "readable": False, "left": ["jobs", "calls", "check", "repositories", "wikis"]}
+
+
+def _document(root: Path, folder: Path, now: dt.datetime, agents: Path, holder: Optional[Callable], agent, model: Optional[dict], explain: Optional[Callable],
+              plain: Optional[Callable], ledger: Optional[bool], drifted: Optional[List[dict]]) -> dict:
     root, folder = Path(root), Path(folder)
     sched = launchd(Path(agents))
     rows = job_rows(folder, now, sched, lambda lock, at: lock_held(lock, at, holder))

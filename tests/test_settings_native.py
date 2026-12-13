@@ -58,7 +58,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(18, len(self.cases.CASES))
+        self.assertEqual(22, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
 
     def test_every_section_has_a_case(self):
@@ -90,6 +90,17 @@ class TestTheCases(unittest.TestCase):
                 ('id: "%s' % pre) in views for pre in ("mem-\\(kind)-", "zone-color-", "zone-icon-", "graph-color-", "ch-\\(c)-", "mem-wiki-", "mem-pin-")
                 if ident.startswith(pre.split("\\")[0]))
             self.assertTrue(drawn, "%s(%s)" % (call, ident))
+
+    def test_each_fold_a_case_presses_is_one_the_window_draws_with_a_control_of_its_own(self):
+        """M6: a fold is opened by a press on its own button (`set-fold-<id>`), never set through the model."""
+        src = (REPO / "tools" / "app_check_settings.py").read_text(encoding="utf-8")
+        views = (APP / "AppSettingsViews.swift").read_text(encoding="utf-8")
+        drive = (APP / "AppDriveSettings.swift").read_text(encoding="utf-8")
+        self.assertNotIn('do="fold"', src)
+        self.assertIn('.accessibilityIdentifier("set-fold-" + id)', views)
+        for name in re.findall(r'\bfold\(d, "([a-z0-9-]+)"', src):
+            self.assertRegex(views, r'Fold\(m, "%s' % re.escape(name))
+        self.assertIn('case "becomekey"', drive)
 
     def test_a_case_that_presses_does_not_set_the_model(self):
         """M6: `settingsact set` goes through the accessibility tree or the control's own action."""

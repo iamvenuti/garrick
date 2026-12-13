@@ -164,6 +164,9 @@ final class LiveHelper {
 	var launcherWhy: [String: String] = [:]
 	var appFolders: [String]?             // where the apps are looked for; set only by the cases
 	var started0 = 0
+	var dutiesAsked = 0                   // the requests to run the page build's duties that were sent this launch (0.93.1)
+	var dutiesAnswered = 0                // the helper's answers to them
+	var dutiesRan: [String] = []          // the duties the last answer says were run or held, by name
 
 	var running: Bool { process?.isRunning == true }
 	// A usable `menu` document: one the helper sent this launch or one kept, and no fatal error that sends the app back to the page.
@@ -229,6 +232,17 @@ extension StatusApp {
 		helper.lastInputs = ""
 		liveSend(["type": "hello", "protocol": liveProtocol, "workspace": workspace.path, "jobs": jobsDir.path])
 		liveSendInputs()
+		liveDuties(check: true)             // at start, where a page build runs them
+	}
+
+	// The page build's three duties (0.93.1), which the helper owns while the app is open: the outbox replay, the check's kept result
+	// and the release check. A request only: the helper runs them through duties.py, and nothing of the app writes. Sent where a page
+	// build runs them (at the helper's start and at each build); only the start asks for the check, because each build runs it or keeps its result.
+	// In the cases (--drive) it is sent only when a case asks (`asked`): a duty writes the kept check result, which other cases seed.
+	func liveDuties(check: Bool, asked: Bool = false) {
+		guard helper.running, !checking || (driving && asked) else { return }
+		helper.dutiesAsked += 1
+		liveSend(["type": "duties", "run": check ? ["outbox", "check", "release"] : ["outbox", "release"]])
 	}
 
 	func liveSend(_ message: [String: Any]) {
@@ -281,6 +295,9 @@ extension StatusApp {
 			helper.applied[name, default: 0] += 1
 			liveKeep()
 			liveApplied(name, changed: changed)
+		case "duties":
+			helper.dutiesAnswered += 1
+			helper.dutiesRan = ((message["ran"] as? [String: Any]).map { Array($0.keys) } ?? []).sorted()
 		case "error":
 			if message["fatal"] as? Bool == true, let code = message["code"] as? String {
 				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, the page's rows are.
@@ -370,13 +387,15 @@ extension StatusApp {
 		if name == "work", let doc = helper.docs["work"] { nativeTodo?.nativeWork.document(doc) }
 		if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }
 		if name == "settings", let doc = helper.docs["settings"] { nativeSettings.document(doc) }      // Settings, drawn by the app (AppSettings.swift)
+		if name == "status", let doc = helper.docs["status"] { nativeStatus.document(doc) }            // Status, drawn by the app (AppStatus.swift)
+		if name == "jobs" || name == "check" { nativeStatus.reread() }     // the helper does not watch what Status reads: the app asks again, at most once in two seconds
 		// The kept check result's stamp: a look at a wall file is of one result, and a new result forgets it (a question that names no finding by its own words).
 		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
 		nativeTodo?.nativeWork.refreshNeeds()
 		if name == "launchers" { showMenu(composeMenu()) }
 		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are. The launchers are
 		// drawn by the menu and the ways list, which need no page.
-		if (changed && name != "check" && name != "launchers") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
+		if (changed && name != "check" && name != "launchers" && name != "status") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
 	}
 
 	// The names the page lists for the menu, as zone, project and thread: a page built before a note was added lacks it. Compared
@@ -444,7 +463,7 @@ extension StatusApp {
 			sessions = helper.open ?? found                 // what the desk lists now, once read; else what the page said
 		}
 		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy, "drive": data?["dk"] as? Int == 1,
-		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings"]]
+		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status"]]
 	}
 
 	func liveSendInputs() {
@@ -517,6 +536,7 @@ extension StatusApp {
 		["running": helper.running, "identity": helper.identity ?? NSNull(), "held": helper.held, "applied": helper.applied,
 		 "fatal": helper.fatal ?? NSNull(), "missing": helper.missing, "tries": helper.tries, "waiting": helper.waiting,
 		 "old": helper.old, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs,
-		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull()]
+		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
+		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan]
 	}
 }

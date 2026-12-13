@@ -13,6 +13,7 @@ sys.dont_write_bytecode = True
 
 NEW_REACH = "new_context_required"
 NEW_CHAT = "start_new_chat"
+NO_HANDLE = "call_places_first"                                      # a call with no handle: its own code, so it never reads as "start a new chat" (#831)
 NOT_THERE = "No such place. places() lists the projects and threads."      # the words Ask uses for a place that is not there
 NOT_GIVEN = "That id was not given to this connection."                    # and for an id that was never handed out; every chat of one connection shares its ids
 ASK_NOT_GIVEN = "That id was not given in this conversation."              # Ask's own words for it, which these tools say as NOT_GIVEN
@@ -96,7 +97,8 @@ def write_reach_refusal() -> dict:
 
 WRITE_TOOLS = ("prepare", "execute", "status")                     # context.py's, with its sentence: test_tools_reach_words
 READ_ONLY_SAY = "This connection only reads. It has no way to save anything. The owner chooses that when the connection is made."
-NO_HANDLE_SAY = "This chat has no handle from this connection. Start a new chat, and call places first."
+NO_HANDLE_SAY = "Call places first, in this chat, then send the handle it gives."
+NEEDS_HANDLE = " It needs the handle from an earlier answer: `places` gives the first."      # the end of every tool's description but places (#831)
 
 
 def check_handle(session, handle, required=False):
@@ -104,7 +106,7 @@ def check_handle(session, handle, required=False):
     `places` alone (#735): every other tool names the chat it belongs to. A handle is an aid, not the boundary: it stops an old chat
     that carries on after the owner changed the reach."""
     if handle in (None, ""):
-        return refusal(NEW_CHAT, NO_HANDLE_SAY) if required else None
+        return refusal(NO_HANDLE, NO_HANDLE_SAY) if required else None
     try:
         session.check_handle(str(handle)[:200])
     except Exception as e:                      # HandleRefused, or anything a session raises: fail closed

@@ -270,7 +270,7 @@ class TestCarryOut(AskCase):
             {"verb": "run", "job": "whats-open"}]}))
         out = ask.Asker(self.root, session).ask("add call Dana to Acme, park Pricing, open Birch, run the job")
         self.assertEqual("Added it, and parked Pricing.", out["say"])
-        self.assertEqual(["Added to Inbox: Call Dana", "Acme Review, Pricing is parked", "Opening Birch Entry in cmux",
+        self.assertEqual(["Added to Inbox, for Acme Review: Call Dana", "Acme Review, Pricing is parked", "Opening Birch Entry in cmux",
                           "Refused: not something the box does: 'run'"], out["done"])
         self.assertFalse(out["ok"])
         self.assertEqual([{"app": "cmux", "folder": str(self.root / "Zones/Work/Birch Entry"), "phrase": "open Birch Entry",
@@ -406,7 +406,7 @@ class TestAskingAgain(AskCase):
         asker = ask.Asker(self.root, FakeSession(json.dumps({"say": "Added it.", "do": [line]}),
                                                  json.dumps({"say": "Added it.", "do": [again]})))
         first = asker.ask("add call Dana about the quote to Pricing")
-        self.assertEqual(["Added to Inbox: Call Dana about the quote"], first["done"])
+        self.assertEqual(["Added to Inbox, for Pricing: Call Dana about the quote"], first["done"])
         out = asker.ask("add call Dana about the quote to Pricing")
         self.assertEqual(["Refused: that line is already in the list"], out["done"])
         self.assertFalse(out["ok"])
@@ -443,7 +443,7 @@ class TestAskingLater(AskCase):
         asker.ask("add call Dana to Acme")
         head = git(self.work, "rev-parse", "HEAD")
         out = asker.ask("add call Dana to Acme")
-        self.assertEqual(["Added to Inbox: Call Dana"], out["done"])                   # the first one's result
+        self.assertEqual(["Added to Inbox, for Acme Review: Call Dana"], out["done"])                   # the first one's result
         self.assertEqual(head, git(self.work, "rev-parse", "HEAD"))
         self.assertEqual(1, self.open_lines())
 
@@ -459,13 +459,13 @@ class TestAskingLater(AskCase):
         out = asker.ask("add call Dana to Acme")
         (question,) = out["done"]
         self.assertTrue(question.startswith("The same request was done 5 minutes ago, at "), question)
-        self.assertIn(": Added to Inbox: Call Dana. It has not been done again. Do you want it done a second time?", question)
+        self.assertIn(": Added to Inbox, for Acme Review: Call Dana. It has not been done again. Do you want it done a second time?", question)
         self.assertEqual((question, False), (out["say"], out["ok"]))                # not the session's "Added it."
         self.assertEqual(head, git(self.work, "rev-parse", "HEAD"))                  # no second edit
         self.assertEqual(0, self.open_lines())
         yes = asker.ask("yes")
         self.assertIn("<last-results>\n%s\n</last-results>" % question, session.seen[2])
-        self.assertEqual(["Added to Inbox: Call Dana"], yes["done"])
+        self.assertEqual(["Added to Inbox, for Acme Review: Call Dana"], yes["done"])
         self.assertTrue(yes["ok"])
         self.assertEqual(1, self.open_lines())                                       # the second edit, asked for
         log = (self.jobs / "page-actions.log").read_text().splitlines()
@@ -491,7 +491,7 @@ class TestAskingLater(AskCase):
         asker.ask("add call Dana to Acme")
         self.age(300)
         out = asker.ask("add send Dana the deck to Acme")
-        self.assertEqual(["Added to Inbox: Send Dana the deck"], out["done"])
+        self.assertEqual(["Added to Inbox, for Acme Review: Send Dana the deck"], out["done"])
 
 
 class TestHarness(AskCase):

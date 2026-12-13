@@ -287,6 +287,21 @@ def headings(items):
     return txt(items.get("set-heading", {"value": "", "label": ""}))
 
 
+def fold(d, name, inside):
+    """A fold opened by pressing its own control, as a person does: it is shut first, it is open after, and what is in it (`inside`) shows only then (M6)."""
+    items = ax_wait(d, "set-fold-" + name)
+    assert val(items, "set-fold-" + name) == "0" and inside not in items, "the fold %s is not shut when the section opens (it holds %s)" % (name, inside in items)
+    press(d, "set-fold-" + name)
+    items = ax_wait(d, inside)
+    assert val(items, "set-fold-" + name) == "1", "the press on the fold %s did not open it" % name
+    press(d, "set-fold-" + name)
+    time.sleep(0.3)
+    items = ax(d)
+    assert val(items, "set-fold-" + name) == "0" and inside not in items, "a second press on the fold %s did not shut it" % name
+    press(d, "set-fold-" + name)
+    return ax_wait(d, inside)
+
+
 def clean(d):
     try:
         d.ask("settingsact", do="close")
@@ -502,9 +517,9 @@ def case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_
         time.sleep(0.3)
         assert "Use \u2318, \u2303 or \u2325 with the key." in txt(ax(d)["set-hint-menu-hotkey"]), txt(ax(d)["set-hint-menu-hotkey"])
         # the Finder button hands the pane to the app, which opens none under --drive
-        if "set-menu-finder" in ax(d):
-            press(d, "set-menu-finder")
-            assert "finder-extensions" in state(d)["opened"], state(d)["opened"]
+        assert "set-menu-finder" in ax(d), "Opening work draws no Finder button (M6: a window without it must not pass)"
+        press(d, "set-menu-finder")
+        assert "finder-extensions" in state(d)["opened"], state(d)["opened"]
         # the Ask box's shortcut and Clear, on the Ask section
         view(d, "ask")
         ax_wait(d, "set-menu-askkey")
@@ -649,8 +664,7 @@ def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx
             assert "set-memory-count-Knowledge" in items and txt(items["set-memory-count-Knowledge"]) == "Knowledge: 12 working · 3 dormant. 2 pages would move.", items.get("set-memory-count-Knowledge")
         each_view(d, "memory", check, shot="Older pages")
         # the closed fold is opened for the pins, as a person opens it
-        d.ask("settingsact", do="fold", text="memory-more")
-        ax_wait(d, "set-mem-pin-todo")
+        fold(d, "memory-more", "set-mem-pin-todo")
         items = ax(d)
         words_are_the_pages(d, items, "memory-settings", skip=("pages would move",),
                             page_skip=("Tell me in the morning summary when or more pages are due",))      # the page's sentence runs around its number field; the window says it in two parts
@@ -720,8 +734,7 @@ def case_settings_walls_reads_the_document_and_sends_the_pages_request(d, fx, ba
         want = [{"verb": "read-guard", "mode": "enforce"}, {"verb": "read-guard", "cross": "deny"}]
         assert got == want, "the requests are %s, not %s" % (got, want)
         # a connected service: Leave it sends the page's request for it
-        d.ask("settingsact", do="fold", text="rg-services")
-        ax_wait(d, "set-svc-Gmail-leave")
+        fold(d, "rg-services", "set-svc-Gmail-leave")
         press(d, "set-svc-Gmail-leave")
         press(d, "set-svc-Acme Calendar-check")
         typed(d, "rg-add-name", "Birch Mail")
@@ -769,8 +782,7 @@ def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_reque
                 {"verb": "remote", "action": "pair", "request": "r2"}]
         assert got[:3] == want[:3] and got[-1] == want[3], "the requests are %s" % got
         # turning a walled zone on shows its notice first and sends nothing until the yes; turning it off goes at once
-        d.ask("settingsact", do="fold", text="reach-g1")
-        ax_wait(d, "set-remote-g1-Work-read")
+        fold(d, "reach-g1", "set-remote-g1-Work-read")
         press(d, "set-remote-g1-Work-read")
         assert sent(d) == [], "a walled zone was turned on without its notice"
         press(d, "set-remote-confirm")
@@ -826,8 +838,7 @@ def case_settings_look_reads_the_document_and_sends_the_pages_request(d, fx, bas
         pick(d, "zone-color-Example", "Blue")
         pick(d, "zone-icon-Work", "Rocket")
         pick(d, "graph-place", "On the Overview")
-        d.ask("settingsact", do="fold", text="graph-colours")
-        ax_wait(d, "set-graph-color-meeting")
+        fold(d, "graph-colours", "set-graph-color-meeting")
         pick(d, "graph-color-meeting", "Green")
         press(d, "set-graph-reset")
         got = sent(d)
@@ -907,7 +918,7 @@ def case_settings_about_reads_the_document_and_sends_the_pages_request(d, fx, ba
 
 
 def case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role(d, fx, base):
-    """S4: with remote access on, a role change to a laptop copy is refused by page_action.py itself (its reply is read from the real script, with a fake service), and the
+    """S4: with remote access on, a role change to a laptop copy is refused by page_action.py itself (its reply is the shape tests/test_role_refusal.py pins from the real script, with a fake service), and the
     section shows "Turn remote access off first. A laptop copy cannot serve it." beside the role, not "This did not finish."."""
     need_screen()
     sentence = "Turn remote access off first. A laptop copy cannot serve it."
@@ -923,15 +934,16 @@ def case_settings_a_role_change_refused_while_remote_access_serves_says_its_sent
         press(d, "set-role-yes")
         got = sent(d)
         assert got == [{"verb": "machine-role", "role": "roaming", "server": "mini"}], got
+        rereads_before = len(rereads(d))
         d.ask("reply", request=got[0], said=reply)
         time.sleep(0.4)
+        assert len(rereads(d)) > rereads_before, "the refusal did not ask for the document again (the reread is the reply's, not the window's opening)"
 
         def check(items):
             assert val(items, "set-hint-machine-role") == sentence, "the line beside the role is %r" % val(items, "set-hint-machine-role")
             assert "did not finish" not in val(items, "set-hint-machine-role").lower()
             assert val(items, "set-machine-role-said") == "One computer", "the role changed though the change was refused"
         each_view(d, "about", check, shot="About, role refused")
-        assert rereads(d), "the app did not read the document again after the refusal"
     finally:
         clean(d)
 
@@ -1114,8 +1126,15 @@ def case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_
         press(d, "set-remote-enable")
         want = {"verb": "remote", "action": "enable", "adapter": "own", "address": "https://mcp.birch.example"}
         assert sent(d) == [want], "Turn on sent %s" % sent(d, clear=False)
-        # the page's own request for the same document
-        d.js("(function(){var a=document.getElementById('remote-adapter'),u=document.getElementById('remote-url');if(a)a.value='own';if(u)u.value='https://mcp.birch.example';0})()")
+        # the page's own request for the same document: its menu and its field are set, its own Turn on is pressed, and the request it posts is read (M6: it is compared, not assumed)
+        d.ask("bridge", clear=True)
+        pressed = d.js("(function(){var a=document.getElementById('remote-adapter'),u=document.getElementById('remote-url'),b=document.querySelector('#remote-settings [data-raction=enable]');"
+                       "if(!a||!u||!b)return false;a.value='own';u.value='https://mcp.birch.example';b.click();return true})()")
+        if not pressed:      # the page's Settings dialog is not drawn for an app that draws Settings: this step is left out here, and the case goes on
+            print("note  Settings, Remote access with an address of its own: the page's own Turn on is not compared: the page draws no Remote access section beside the app's Settings")
+        else:
+            page_asked = [m["act"] for m in d.ask("bridge", clear=True)["messages"] if isinstance(m.get("act"), dict) and m["act"].get("verb") == "remote"]
+            assert page_asked == [want], "the page's own Turn on sends %s, not %s" % (page_asked, want)
         feed(d, seed(fx, remote=own_view("on")))
         ax_wait(d, "set-remote-recheck")
         press(d, "set-remote-recheck")
@@ -1155,6 +1174,11 @@ def case_settings_taken_over_while_the_pages_dialog_is_open_closes_it_and_opens_
         d.js("window.StatusSettings.open('#remote-settings');0")
         time.sleep(0.5)
         assert d.js("document.getElementById('settings').open") is True, "the page's dialog did not open with no document"
+        # a change made in the dialog: the close the takeover makes saves it (M6: a close that dropped the changes must not pass)
+        d.ask("bridge", clear=True)
+        place = d.js("(function(){var s=document.getElementById('graph-place');if(!s)return null;s.value=s.value==='window'?'overview':'window';"
+                     "s.dispatchEvent(new Event('change',{bubbles:true}));return s.value})()")
+        assert place in ("window", "overview"), "the page's dialog has no graph place to change: %r" % place
         d.ask("settingsfeed", frozen=True, forced=False, doc=seed(fx))
         end = time.time() + 10
         while time.time() < end and not state(d)["open"]:
@@ -1163,6 +1187,8 @@ def case_settings_taken_over_while_the_pages_dialog_is_open_closes_it_and_opens_
         assert st["open"] and st["section"] == "remote", "the window did not open at the section the dialog was at: %s" % st
         assert d.js("document.getElementById('settings').open") is False, "the page's dialog is still open (hidden)"
         assert d.js("document.querySelector('dialog[open]')") is None, "a modal dialog still blocks the page"
+        saved = [m["act"] for m in d.ask("bridge", clear=True)["messages"] if isinstance(m.get("act"), dict) and m["act"].get("verb") == "settings"]
+        assert saved == [{"verb": "settings", "graph-place": place}], "the close did not save what was changed in the dialog: %s" % saved
     finally:
         clean(d)
 
@@ -1242,6 +1268,167 @@ def case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_fiel
         clean(d)
 
 
+# ---- the 0.93.1 leftovers (N2, N3, L6, M6) ------------------------------------------------------------------------------------
+
+def case_settings_a_refusal_drops_only_the_waiting_changes_of_its_own_section_and_says_so(d, fx, base):
+    """N2: with a change in flight and two waiting (one of its own section, one of another), a refusal of the one in flight drops the one of its own section, sends the other,
+    and the line beside the section says "The changes after it were not sent."; a refusal with nothing waiting says no such thing."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        d.ask("settingsfeed", hold=True, clear=True)
+        view(d, "notify")
+        ax_wait(d, "set-nt-finished")
+        press(d, "set-nt-finished")
+        first = sent(d, clear=False)[0]
+        press(d, "set-nt-needs-you")
+        view(d, "ask")
+        ax_wait(d, "set-menu-ask")
+        press(d, "set-menu-ask")
+        st = state(d)
+        assert st["inFlight"] == first and len(st["waiting"]) == 2, "two requests should wait behind the first: %s" % st["waiting"]
+        d.ask("reply", request=first, said={"ok": False, "say": "That did not work."})
+        time.sleep(0.5)
+        st = state(d)
+        got = sent(d, clear=False)
+        assert [r for r in got if r.get("ask") is False] == [{"verb": "settings", "ask": False}], "the change of another section did not leave: %s" % got
+        assert not [r for r in got[1:] if "notifications" in r], "a change of the refused section was sent after the refusal: %s" % got
+        assert "The changes after it were not sent." in st["said"].get("save", ""), "the line does not say that changes were dropped: %r" % st["said"].get("save")
+        assert st["waiting"] == [], st["waiting"]
+        before = len(rereads(d))                 # the refusal's own reread is already in
+        d.ask("reply", request={"verb": "settings", "ask": False}, said={"ok": True, "say": "Settings saved"})
+        time.sleep(0.4)
+        assert len(rereads(d)) == before + 1, "the refusal put the whole window back and no document was asked for once the saves that waited were done: %d rereads before the reply, %d after" % (before, len(rereads(d)))   # L9
+        view(d, "notify")
+        ax_wait(d, "set-nt-finished")
+        press(d, "set-nt-finished")
+        lone = sent(d, clear=False)[-1]
+        d.ask("reply", request=lone, said={"ok": False, "say": "That did not work."})
+        time.sleep(0.4)
+        assert "were not sent" not in state(d)["said"].get("save", ""), "the line claims dropped changes when none waited: %r" % state(d)["said"].get("save")
+    finally:
+        d.ask("settingsfeed", hold=False)
+        clean(d)
+
+
+def case_settings_a_shortcut_field_that_has_the_keyboard_records_again_when_the_window_comes_back(d, fx, base):
+    """N3: the window stops being the key window (the app's hot keys come back), then becomes the key window again while the shortcut field still has the keyboard: the field
+    records again and the hot keys go off again."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "launchers")
+        ax_wait(d, "set-menu-hotkey")
+        d.ask("settingsact", do="focus", ident="set-menu-hotkey")
+        assert state(d)["app"].get("recording") is True, "the shortcut field does not hold the keyboard: %s" % state(d)["app"]
+        d.ask("settingsact", do="resign")
+        assert state(d)["app"].get("recording") is False, "the hot keys stay off after the window stops being the key window"
+        d.ask("settingsact", do="becomekey")
+        time.sleep(0.3)
+        assert state(d)["app"].get("recording") is True, "the field has the keyboard and does not record again when the window comes back"
+        # a window that comes back with no shortcut field in the keyboard's hands records nothing
+        d.ask("settingsact", do="commit")
+        d.ask("settingsact", do="resign")
+        d.ask("settingsact", do="becomekey")
+        time.sleep(0.3)
+        assert state(d)["app"].get("recording") is False, "the hot keys are held with no shortcut field in use"
+    finally:
+        clean(d)
+
+
+def case_settings_a_click_on_another_section_ends_a_field_being_typed_in(d, fx, base):
+    """L6: a number typed in a field and not yet ended is kept and sent when a row of the sidebar is pressed, and the section changes."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "notify")
+        ax_wait(d, "set-n-after")
+        sent(d)
+        got = d.ask("settingsact", do="type", ident="set-n-after", text="11")
+        assert got.get("editing"), "the field is not being typed in: %s" % got
+        assert sent(d, clear=False) == [], "the request left before the field ended"
+        press(d, "set-nav-look")
+        time.sleep(0.5)
+        sends = [r for r in sent(d) if r.get("verb") == "settings"]
+        assert sends and sends[-1]["notifications"]["after"] == 11, "the typed number was lost on the click: %s" % sends
+        assert state(d)["section"] == "look", state(d)["section"]
+    finally:
+        clean(d)
+
+
+def case_settings_each_row_of_the_sidebar_is_pressed_and_opens_its_section(d, fx, base):
+    """M6: the eight rows are pressed, not set through the drive: each marks itself, shows its section's heading and leaves the others unmarked."""
+    need_screen()
+    names = ("launchers", "ask", "notify", "memory", "walls", "remote", "look", "about")
+    try:
+        feed(d, seed(fx))
+        view(d, "about")                      # opened at the last row, so that the press on the first is a move and a dead row fails (L10)
+        ax_wait(d, "set-nav-ask")
+        heads = []
+        for sid in names:
+            press(d, "set-nav-" + sid)
+            time.sleep(0.4)
+            items = ax_wait(d, "set-heading")
+            assert state(d)["section"] == sid, "the press on %s left the window at %s" % (sid, state(d)["section"])
+            assert val(items, "set-nav-" + sid) == "1" and all(val(items, "set-nav-" + o) == "0" for o in names if o != sid), "the rows do not mark %s alone" % sid
+            heads.append(headings(items))
+        assert len(set(heads)) == len(names), "two sections show one heading: %s" % heads
+    finally:
+        clean(d)
+
+
+def case_settings_each_section_keeps_one_column_of_fields_and_its_help_at_the_far_right(d, fx, base):
+    """The page's grid, measured in the window: in Notifications every row's switch is at one x, with its extra fields (after N min, the quiet hours) after it; in Opening work
+    the pop-up and the shortcut field start at the column the switches of the cards' column leave free; in Older pages every month field and every box is at one x; and the "?"
+    of every row is at one x, to the right of the column of fields, at each width."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+
+        def column(items, idents, what):
+            xs = {round(items[i]["x"]) for i in idents if i in items}
+            assert len(xs) == 1, "%s are not at one x: %s" % (what, {i: round(items[i]["x"]) for i in idents if i in items})
+            return xs.pop()
+
+        def check_notify(items):
+            switches = ["set-nt-needs-you", "set-nt-finished", "set-nt-todo-summary", "set-nt-context-summary", "set-nt-job-failed", "set-nt-release", "set-n-quiet"]
+            x = column(items, switches, "the switches of Notifications")
+            assert items["set-n-after"]["x"] > x + 16, "the field after the switch is not after it: %s, %s" % (items["set-n-after"]["x"], x)
+            assert items["set-n-from"]["x"] > x + 16, "the quiet hours' field is not after its switch"
+            assert abs(items["set-n-morning"]["x"] - x) < 2, "the morning pop-up is not at the switches' column: %s, %s" % (items["set-n-morning"]["x"], x)
+            helps = [i for i in items if i.startswith("set-help-") and not i.startswith("set-help-text") and items[i]["w"] > 0 and "section" not in i]
+            hx = {round(items[i]["x"]) for i in helps}
+            assert len(hx) == 1 and min(hx) > x + 200, "the help buttons are not at one x at the far right: %s (the column is at %s)" % (sorted(hx), x)
+        each_view(d, "notify", check_notify)
+
+        def check_memory(items):
+            fields = [i for i in items if i.startswith("set-mem-") and (i.endswith("-dormant") or i.endswith("-archived") or i.endswith("-never")) and items[i]["w"] > 0]
+            assert fields, "no month fields in Older pages: %s" % sorted(items)[:20]
+            column(items, fields + [i for i in items if i.startswith("set-mem-wiki-")], "the months' fields and the boxes of Older pages")
+        each_view(d, "memory", check_memory)
+    finally:
+        clean(d)
+
+
+def case_settings_older_pages_full_list_opens_the_wikis_list_through_the_apps_link_check(d, fx, base):
+    """Older pages has a Full list button for each wiki that has one, as the page's dialog has; a press opens that file of the workspace and nothing else."""
+    need_screen()
+    try:
+        doc = seed(fx)
+        doc["memory"]["full_list"] = {"Meetings": "System/generated/fade/Meetings.md", "Knowledge": "../outside.md"}
+        feed(d, doc)
+        view(d, "memory")
+        items = ax_wait(d, "set-mem-full-Meetings")
+        assert "set-mem-full-Knowledge" in items, "Full list is missing for a wiki that has a list"
+        d.ask("settingsfeed", clear=True, frozen=True)
+        press(d, "set-mem-full-Meetings")
+        assert state(d)["opened"] == ["file:System/generated/fade/Meetings.md"], "the press opened %s" % state(d)["opened"]
+        press(d, "set-mem-full-Knowledge")
+        assert state(d)["opened"] == ["file:System/generated/fade/Meetings.md"], "a path that goes up was opened: %s" % state(d)["opened"]
+    finally:
+        clean(d)
+
+
 CASES = [
     ("Settings opens with ⌘, in a window of its own and the page's dialog stays shut", case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut),
     ("Settings, Opening work, is read from the document and sends the page's request", case_settings_opening_work_reads_the_document_and_sends_the_pages_request),
@@ -1261,4 +1448,10 @@ CASES = [
     ("Settings, saves leave one at a time and a refusal puts back only its own change", case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change),
     ("Settings, the window reads the document when it opens and keeps a typed field when the helper goes", case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes),
     ("Settings, a role change refused while remote access serves says its sentence beside the role", case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role),
+    ("Settings, a refusal drops only the waiting changes of its own section and says so", case_settings_a_refusal_drops_only_the_waiting_changes_of_its_own_section_and_says_so),
+    ("Settings, a shortcut field that has the keyboard records again when the window comes back", case_settings_a_shortcut_field_that_has_the_keyboard_records_again_when_the_window_comes_back),
+    ("Settings, a click on another section ends a field being typed in", case_settings_a_click_on_another_section_ends_a_field_being_typed_in),
+    ("Settings, each row of the sidebar is pressed and opens its section", case_settings_each_row_of_the_sidebar_is_pressed_and_opens_its_section),
+    ("Settings, each section keeps one column of fields and its help at the far right", case_settings_each_section_keeps_one_column_of_fields_and_its_help_at_the_far_right),
+    ("Settings, Older pages' Full list opens the wiki's list through the app's link check", case_settings_older_pages_full_list_opens_the_wikis_list_through_the_apps_link_check),
 ]

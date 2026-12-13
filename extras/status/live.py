@@ -3,7 +3,7 @@
 
 `extras/status/live.py`. One Python process, standard library only. The app starts it as a child and talks to it over its
 standard input and output. The helper ends when its input closes. It has no command line for a user, no socket, no lock, no
-state file and no log file. It never writes a file. Diagnostics go to standard error only.
+state file and no log file. It never writes a file, except through the three duties below, and only when the app asks. Diagnostics go to standard error only.
 
 ## Transport
 
@@ -16,8 +16,10 @@ state file and no log file. It never writes a file. Diagnostics go to standard e
 
 ## What the helper never does
 
-It never runs `status.py`'s `main`, never replays the outbox, never writes the check's kept result, never starts a release
-check, never opens a socket and never writes a file. One thing it does start (0.92.0): the `context`
+It never runs `status.py`'s `main`, never opens a socket and never writes a file of its own. Three duties are the one
+exception (0.93.1): the outbox replay, the check's kept result and the release check, which a page build also does in passing.
+Each has an owner in `duties.py`, beside this file, that needs no page build, and the helper runs them only when the app sends
+`duties` (below), never on its own. One thing else it does start (0.92.0): the `context`
 document, built only while the app names it in `draws`, runs `System/tools/history.py dry-run` (read only, a plan, 15 s at most, 60 s for a
 build) for each long note the queue asks about. The plans are kept across builds by the note's path, size and modification time, so
 a note that did not change is not planned again. For the one rule of a lock it loads the jobs extra's `job.py`, as the page
@@ -50,6 +52,11 @@ Every message has a string `type`.
 4. `reread`: `{"type":"reread","documents":["menu","todo"]}`. The named documents (all of them, when `documents` is absent)
    are read again and sent, changed or not. This is the app's Refresh.
 
+5. `duties` (0.93.1): `{"type":"duties","run":["outbox","check","release"]}`. Run the named duties of `duties.py` once each, in a
+   thread, and answer with a `duties` line. `run` absent means all three; a name that is not one is left out. The app sends it at
+   its launch of the helper and at each page build it makes (the check only when that build runs the check). One request runs at
+   a time: one that comes while another runs is answered `busy`.
+
 Any other `type` gets the error `unknown-message`. A line that is not a JSON object gets the error `bad-line`. Neither ends
 the helper.
 
@@ -62,7 +69,10 @@ the helper.
    `{"type":"doc","name":"menu","identity":"<the start's identity>","generation":3,"built":"2026-11-22T09:00:00","body":{...}}`.
    `generation` rises by one for each document of that `name` the helper sends under that identity, from `1`. `built` is the
    helper's own local time. `body` is the document.
-3. `error`: `{"type":"error","code":"...","message":"...","fatal":false}`, with other fields where a code says so. The
+3. `duties` (0.93.1), the answer to a request: `{"type":"duties","ran":{"outbox":{...},"check":{...},"release":{...}}}`, what each
+   duty returned (`duties.run`); `{"type":"duties","busy":true,"ran":{}}` when another request was running. A duty another runner
+   holds (the nightly job's page build, or a second app) answers `{"busy":true}` inside `ran`.
+4. `error`: `{"type":"error","code":"...","message":"...","fatal":false}`, with other fields where a code says so. The
    message is a plain sentence: no path, no trace.
 
 After `hello`, the helper sends every document, each at generation 1. Then it sends a document when its body differs
@@ -85,6 +95,7 @@ again at the next trigger.
 | `waiting` | The sessions that wait on the user, and the inbox's row (0.90.0): `api`, `rows`, `needs`, `left`, `lead`, `count` | `view_waiting.document(inputs.waiting, now, inbox)` |
 | `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`; each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
 | `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`. Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
+| `status` | What the Status tab shows (0.93.1): `api`, `readable`, `now`, `warning`, `jobs`, `calls`, `check`, `repos`, `wikis`, `left`; each part as `view_status.document` says. A part that cannot be read is empty or `null`, never made up; `readable` false says the document could not be built. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. The watch does not build it: the app sends `reread` for `status` when it shows the tab, when the jobs or the check change, and once a minute while the tab is shown, as it does for `settings` | `view_status.document(root, jobs, now, agents, holder, agent, model, explain, plain)`, the model being `view.build(only=("repos", "wikis"))` |
 
 What `trouble` in `menu` says is the core's verdict (`view_status.verdict`): a job is critical, the kept check found errors
 or failed, or the assistant refused a call today. The helper reads the jobs folder, this Mac's launchd agents folder and the
@@ -169,7 +180,7 @@ sys.dont_write_bytecode = True
 
 PROTOCOL = 1
 DOCUMENTS = ("menu", "todo", "jobs", "check", "work", "sessions", "launchers", "inbox", "waiting")
-NAMED_ONLY = ("context", "settings")      # 0.92.0, 0.93.0: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
+NAMED_ONLY = ("context", "settings", "status")      # 0.92.0, 0.93.0, 0.93.1: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
 ALL = DOCUMENTS + NAMED_ONLY
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
 LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
@@ -186,6 +197,7 @@ NURTURE_DIR = ("System", "generated", "nurture")
 MAX_WAITING = 200                   # the rows of the app's minute watch one `inputs` message may carry
 APP_REPORT = "garrick-app-menu.json"     # what the app leaves in the jobs folder each time it fills its menu: not a change the helper reports
 EXIT_NO_HELLO, EXIT_MISMATCH = 2, 3
+DUTY_NAMES = ("outbox", "check", "release")      # duties.py's owners of what a page build does in passing (0.93.1)
 WATCHED = ("Zones", "Wikis", "System")
 STATES = ("idle", "working")
 WHY = ("job-critical", "check-errors", "check-failed", "refused-today")
@@ -494,6 +506,25 @@ class Builder:
             jobs = {}
         return self.readers.view.settings(self.ws, Path(__file__).resolve().parent, jobs)
 
+    def _status(self) -> dict:
+        """What the Status tab shows (0.93.1, T1): the jobs, the assistant's calls, the check, the repositories and the wikis, as the core's `view_status.document` reads
+        them. The jobs extra's agent module (the caps and the ledger's reader), the page's explanation of an error finding and its plain words for a title are
+        the page's own, loaded here and nowhere else; `status.py`'s `main` is never called. A fault is the document that says it cannot be read, never an empty one."""
+        reader = self.readers.status
+        if reader is None or not hasattr(reader, "document"):
+            return {"api": 1, "readable": False, "left": ["jobs", "calls", "check", "repositories", "wikis"]}
+        here = Path(__file__).resolve().parent
+        status = self.sibling("garrick_live_status", here / "status.py")
+        ws = self.ws
+
+        def explain(finding):
+            said = status.explained(finding)
+            return dict(said, fixed_by=status.nurture_fix(ws, finding)) if said else None
+        model = self.readers.view.build(ws, only=("repos", "wikis"))
+        more = {"drifted": status.drifted(ws)} if hasattr(reader, "drift_rows") else {}      # a reader of this release; an older one draws no drift
+        return reader.document(ws, self.jobs, self.clock.now(), Path.home() / "Library" / "LaunchAgents", self.holder(), status.load_agent(ws), model, explain,
+                               status.plain_title, **more)
+
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent
         fq = self.sibling("garrick_live_finding_queue", here / "finding_queue.py")
@@ -748,6 +779,7 @@ class Helper:
         self.forced: Set[str] = set()
         self.ws = self.jobs = self.builder = self.classifier = self.watcher = None
         self.exists: Tuple[bool, ...] = ()
+        self.duty_lock, self.duty_busy = threading.Lock(), False
         self.pass_starts = collections.deque(maxlen=64)      # when each build pass began (monotonic), for the tests of the rate
 
     # ---- input
@@ -887,6 +919,8 @@ class Helper:
                     self.mark(["waiting"])
                 if "draws" in fields:                  # only a document that is newly drawn is built again; the same list builds nothing
                     self.mark(set(self.inputs.draws or []) - drawn_before, force=True)
+        elif kind == "duties":
+            self.duties(msg.get("run"))
         elif kind == "wake":
             self.mark(ALL, force=True)
         elif kind == "reread":
@@ -896,6 +930,36 @@ class Helper:
             self.mark([n for n in names if n in ALL] if isinstance(names, list) else ALL, force=True)
         else:
             self.error("unknown-message", "The helper does not know that message.")
+
+    # ---- the page build's three duties, run when the app asks (0.93.1): duties.py owns them; the helper only starts them
+    def duties(self, asked) -> None:
+        """Run the duties the app named (all three when it names none), once each and one request at a time. A request that
+        comes while one runs is answered `busy` and runs nothing. The answer is the `duties` line, with what each did."""
+        names = [n for n in (asked if isinstance(asked, list) else DUTY_NAMES) if n in DUTY_NAMES]
+        with self.duty_lock:
+            if self.duty_busy:
+                return self.out.send({"type": "duties", "busy": True, "ran": {}})
+            self.duty_busy = True
+
+        def work() -> None:
+            ran = {}
+            try:
+                spec = importlib.util.spec_from_file_location("garrick_live_duties", str(Path(__file__).resolve().with_name("duties.py")))
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                ran = mod.run(self.ws, names)
+            except Exception:
+                say("the duties did not run: %s" % traceback.format_exc())
+                ran = {n: {"failed": True} for n in names}
+            finally:
+                with self.duty_lock:
+                    self.duty_busy = False
+            try:
+                self.out.send({"type": "duties", "ran": ran})
+            except (OSError, ValueError):
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
 
     def build_pass(self) -> None:
         drawn = self.inputs.draws

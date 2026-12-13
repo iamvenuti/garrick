@@ -26,9 +26,10 @@ class TheThreadedViewIsOneList(unittest.TestCase):
         start = TODO.index("func threadedList(")
         return TODO[start:TODO.index("func group(", start)]
 
-    def test_the_threaded_view_draws_no_group_box(self):
+    def test_the_threaded_view_draws_a_card_for_each_project_and_calls_no_group(self):
         self.assertNotIn("group(", self.body())
-        self.assertNotIn("RoundedRectangle", self.body())
+        self.assertIn("modifier(TodoCard())", self.body())
+        self.assertIn("modifier(TodoCard(inner: true))", self.body())
         tab = TODO[TODO.index("struct TodoTabView"):TODO.index("func threadedList(")]
         self.assertIn("threadedList(z)", tab)
         self.assertNotIn("tag: true, count:", tab)
@@ -37,13 +38,15 @@ class TheThreadedViewIsOneList(unittest.TestCase):
         tab = TODO[TODO.index("struct TodoTabView"):TODO.index("func threadedList(")]
         self.assertIn('ForEach(z.groups) { g in group(g.name, m.shown(g.rows), empty: g.name == "Inbox" ? "Inbox clear." : "") }', tab)
         self.assertIn('group("Done today", m.shown(z.done), empty: "")', tab)
-        self.assertRegex(TODO, r'RoundedRectangle\(cornerRadius: 12\)\.fill\(Color\(nsColor: \.controlBackgroundColor\)\)')
+        self.assertIn(".modifier(TodoCard()).padding(.bottom, TodoMeasure.cardGap)", TODO[TODO.index("func group("):])
 
-    def test_a_project_heading_folds_and_a_thread_heading_does_not(self):
+    def test_a_project_heading_and_a_thread_heading_each_have_an_arrow_that_folds(self):
         body = self.body()
         self.assertIn('kind: "project", open: open, fold: { m.fold(z.name, p.name) }', body)
-        self.assertIn('kind: "thread", open: nil, fold: nil', body)
-        self.assertRegex(body, r"lines\(p\.own, heading: p\.name, indent: 18\)\s+ForEach\(p\.threads")
+        self.assertIn('kind: "thread", open: threadOpen, fold: { m.fold(z.name, p.name + "/" + th.name) }', body)
+        self.assertIn("threadX: CGFloat = 16", TODO)
+        self.assertIn("threadSize: CGFloat = 14", TODO)
+        self.assertRegex(body, r"lines\(p\.own, heading: p\.name\)[^\n]*\s+ForEach\(p\.threads")
 
     def test_a_heading_with_nothing_under_it_is_not_drawn_and_done_today_counts_what_it_lists(self):
         body = self.body()
@@ -56,9 +59,10 @@ class TheThreadedViewIsOneList(unittest.TestCase):
         lines = TODO[TODO.index("func lines("):TODO.index("func group(")]
         self.assertIn("if i > 0 { Divider()", lines)
 
-    def test_the_list_is_capped_and_centred(self):
-        self.assertIn("let todoThreadedWidth: CGFloat = 932", TODO)
-        self.assertRegex(TODO, r"\.frame\(maxWidth: m\.threaded \? todoThreadedWidth : \.infinity, alignment: \.leading\)[^\n]*\n\s*\.todoMark\(\"todo-column\"\)\s*\n\s*\.frame\(maxWidth: \.infinity\)")
+    def test_the_list_takes_the_windows_width_between_the_pages_margins(self):
+        self.assertNotIn("todoThreadedWidth", TODO)
+        self.assertIn("static let marginX: CGFloat = 30", TODO)
+        self.assertRegex(TODO, r"\.padding\(\.horizontal, TodoMeasure\.marginX\)[^\n]*\n\s*\.frame\(maxWidth: \.infinity, alignment: \.leading\)\s*\n\s*\.todoMark\(\"todo-column\"\)")
 
 
 class TheFoldIsKept(unittest.TestCase):
@@ -87,7 +91,7 @@ class ALinesSecondLine(unittest.TestCase):
 
     def test_the_section_is_a_chip_and_nothing_starts_with_a_dot(self):
         meta = self.meta()
-        self.assertIn("Capsule()", meta)
+        self.assertIn("RoundedRectangle(cornerRadius: 6)", meta)
         self.assertNotIn('"·', meta)
         self.assertNotIn("· ", re.sub(r"//.*", "", meta))
 

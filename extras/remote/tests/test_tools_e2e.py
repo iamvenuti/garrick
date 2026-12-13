@@ -171,7 +171,7 @@ class RealTools(ServiceCase):
         self.assertEqual(out["status"]["say"], out["retry"]["say"])           # the first receipt
         self.assertEqual("saved", out["retry"]["state"])
         self.assertEqual(out["made"]["operation_id"], out["retry_prepare"]["operation_id"])
-        self.assertEqual("start_new_chat", out["bare"]["error"])                       # #735: a call with no handle is refused, but for places
+        self.assertEqual("call_places_first", out["bare"]["error"])                       # #735: a call with no handle is refused, but for places
         self.assertIn("handle", out["bare_places"])
         notes = [p for p in (self.ws / "Zones" / "Home" / "Cedar").rglob("*.md") if "E2EMARK" in p.read_text()]
         self.assertEqual(1, len(notes))

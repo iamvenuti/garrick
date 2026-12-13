@@ -116,13 +116,47 @@ class NoteCase(unittest.TestCase):
         return path
 
 
+class TestTheReceiptListsTheActions(NoteCase):                                               # #832
+    def test_a_note_lists_the_actions_it_filed_and_only_those(self):
+        out = self.act(verb="note-add", zone="Work", project="Acme Review", thread="Pricing",
+                       text="Dana hinted the floor could move to 450\ncall Dana Friday\nsend Dana the deck")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual("Noted in Acme Review, Pricing. Filed in the Inbox, for Pricing: call Dana Friday; send Dana the deck.", out["say"])
+        again = self.act(verb="note-add", zone="Work", project="Acme Review", thread="Pricing", title="Second",
+                         text="Dana hinted the floor could move to 460\ncall Dana Friday")
+        self.assertTrue(again["ok"], again)
+        self.assertEqual("Noted in Acme Review, Pricing.", again["say"])                         # the line is already on the list: this note filed none
+
+    def test_each_listed_action_sent_back_as_the_line_names_that_line(self):                # M1: the receipt is there to be read back
+        long = "check the call counts against the ledger before the review with Dana and send the figures to the whole group on Friday"
+        out = self.act(verb="note-add", zone="Work", project="Acme Review", thread="Pricing",
+                       text="Dana hinted the floor could move\ncall Dana Friday\n" + long)
+        self.assertTrue(out["ok"], out)
+        listed = out["say"].split("for Pricing: ", 1)[1].rstrip(".").split("; ")
+        self.assertEqual(2, len(listed), out["say"])
+        for words in listed:
+            req = self.pa.session_line(self.root, {"verb": "todo-date", "zone": "Work", "date": "2026-12-18", "line": words})
+            self.assertIn("key", req, words)
+        self.assertEqual("call Dana Friday", listed[0])
+        self.assertTrue(listed[1].endswith("Friday"), listed[1])                              # not cut
+
+    def test_a_cut_receipt_ellipsis_still_finds_the_line(self):
+        self.act(verb="note-add", zone="Work", project="Acme Review", thread="Pricing", text="Dana hinted\ncall Dana Friday")
+        req = self.pa.session_line(self.root, {"verb": "todo-date", "zone": "Work", "date": "2026-12-18", "line": "call Dana…"})
+        self.assertIn("key", req)
+
+    def test_a_note_with_no_action_says_only_where(self):
+        out = self.act(verb="note-add", zone="Work", project="Acme Review", thread="Pricing", text="Dana hinted the floor could move to 450")
+        self.assertEqual("Noted in Acme Review, Pricing.", out["say"])
+
+
 class TestAskBox(NoteCase):
     def test_a_note_is_filed_at_once_and_says_where(self):
         thread_before = (self.pricing / "Pricing.md").read_bytes()
         out = self.act(verb="note-add", zone="Work", project="Acme Review", thread="Pricing",
                        text="Dana hinted the floor could move to 450\ncall Dana Friday")
         self.assertTrue(out["ok"], out)
-        self.assertEqual("Noted in Acme Review, Pricing.", out["say"])
+        self.assertEqual("Noted in Acme Review, Pricing. Filed in the Inbox, for Pricing: call Dana Friday.", out["say"])      # #832: the action, in its Todo words
         [name] = self.notes()
         self.assertRegex(name, r"^\d{6} - Dana hinted the floor could move\.md$")
         body = (self.pricing / "Notes" / name).read_text()

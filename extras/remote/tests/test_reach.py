@@ -71,8 +71,10 @@ class TheHandleIsRequired(RealSessions):
                 self.assertFalse(made.is_error)
                 continue
             self.assertTrue(made.is_error, name)
-            self.assertEqual(common.NEW_CHAT, said(made)["error"], name)
-            self.assertIn("start a new chat", said(made)["say"].lower(), name)
+            self.assertEqual(common.NO_HANDLE, said(made)["error"], name)
+            self.assertNotEqual(common.NEW_CHAT, said(made)["error"], name)
+            self.assertEqual(common.NO_HANDLE_SAY, said(made)["say"], name)                      # #831: the fix in the same chat
+            self.assertIn("call places first", said(made)["say"].lower(), name)
             self.assertNotIn("Personal", json.dumps(said(made)), name)
 
     def test_the_handle_places_gives_opens_the_other_tools(self):
@@ -90,7 +92,7 @@ class TheHandleIsRequired(RealSessions):
             for name in ("search", "read"):
                 made = self.call(server, name, handle=bad)
                 self.assertTrue(made.is_error, (name, bad[:20]))
-                self.assertEqual(common.NEW_CHAT, said(made)["error"])
+                self.assertEqual(common.NO_HANDLE if bad == "" else common.NEW_CHAT, said(made)["error"], (name, bad[:20]))      # an empty handle is no handle (M2)
 
     def test_two_chats_of_one_connection_may_each_hold_a_handle_and_neither_sees_the_other_zone_change(self):
         gid = self.grant()

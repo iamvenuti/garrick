@@ -1342,7 +1342,7 @@ class TestSealed(AnswerCase):
         self.assertEqual(("command", "Opening Birch Entry."), (out["kind"], out["say"]))
         self.assertEqual(str(self.root / "Zones" / "Personal" / "Birch Entry"), out["launch"][0]["folder"])
         out = a.ask("add call dana whitlaw to the list")
-        self.assertEqual(["Added to Inbox: Call Dana Whitlock"], out["done"])
+        self.assertEqual(["Added to Inbox, for Acme Review: Call Dana Whitlock"], out["done"])
         self.assertEqual("wall", out["reset"])                            # Acme's person, after Birch: a new process
         cmds = [p for p in self.procs() if p["model"] == "haiku"]
         self.assertEqual(2, len(cmds))

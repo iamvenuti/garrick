@@ -93,26 +93,26 @@ def register(server, session_for, on_read=None):
 
     if "thread_state" in served:
         @add("thread_state", READ, "Where a thread or a project stands: its Resume here block, the next action, who it waits on. "
-                                   "Name the place as Project, Project/Thread or Zone/Project/Thread.")
+                                   "Name the place as Project, Project/Thread or Zone/Project/Thread." + common.NEEDS_HANDLE)
         async def thread_state(ctx: Context, place: str, offset: int | None = None, handle: str | None = None) -> dict:
             return await run(ctx, "thread_state", handle, lambda s: reads.Reads(s).thread_state(place, offset))
 
     if "search" in served:
         @add("search", READ, "Look for records: meetings, the library, threads and Garrick's docs. Returns ids, dates, sources and titles "
-                             "with a snippet. Name a project or a thread in `place` to narrow it.")
+                             "with a snippet. Name a project or a thread in `place` to narrow it." + common.NEEDS_HANDLE)
         async def search(ctx: Context, words: str, place: str | None = None, kind: str | None = None, order: str | None = None,
                          limit: int | None = None, after: str | None = None, handle: str | None = None) -> dict:
             return await run(ctx, "search", handle, lambda s: reads.Reads(s).search(words, place, kind or "all", order, limit, after))
 
     if "read" in served:
         @add("read", READ, "The text of a record, by an id that search, thread_state or owed returned. A long record comes in parts: "
-                           "the answer says the offset of the next one.")
+                           "the answer says the offset of the next one." + common.NEEDS_HANDLE)
         async def read(ctx: Context, id: str, offset: int | None = None, handle: str | None = None) -> dict:
             return await run(ctx, "read", handle, lambda s: reads.Reads(s).read(id, offset))
 
     if "owed" in served:
         @add("owed", READ, "What the owner owes or waits on: the Todo lines and the threads' next actions. Period is a date, "
-                           "today, tomorrow, this week or this month.")
+                           "today, tomorrow, this week or this month." + common.NEEDS_HANDLE)
         async def owed(ctx: Context, period: str | None = None, party: str | None = None, waiting: bool | None = None,
                        handle: str | None = None) -> dict:
             return await run(ctx, "owed", handle, lambda s: reads.Reads(s).owed(period, party, waiting))

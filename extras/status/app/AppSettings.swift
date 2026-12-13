@@ -63,9 +63,12 @@ final class SettingsModel: ObservableObject {
 	var handed: [String] = []                         // --drive: what was handed to the assistant
 	var opened: [String] = []                         // --drive: what was opened in the browser
 	var send: (SetJSON) -> Void = { _ in }
+	var idle: () -> Void = {}                         // the queue is empty after a refusal left saves waiting: the document is asked for again (L9)
+	var rereadAtIdle = false
 	var appSet: (SetJSON) -> Void = { _ in }
 	var hand: (String) -> Void = { _ in }
 	var openPage: (String) -> Void = { _ in }
+	var openFile: (String) -> Void = { _ in }         // a file of the workspace, by its path from the workspace's folder (Older pages' Full list)
 	var pageClick: (String) -> Void = { _ in }
 	var refresh: () -> Void = {}
 	var recorder: (Bool) -> Void = { _ in }
@@ -130,19 +133,49 @@ final class SettingsModel: ObservableObject {
 		if driving && !hold && !CommandLine.arguments.contains("--worklive") { settle(f.request, ok: true) }
 	}
 
-	// The reply to the request in flight: the next one leaves; a refusal puts the document back as it was before that change and drops what waited behind it.
-	func settle(_ request: SetJSON, ok: Bool) {
-		guard let f = flying, NSDictionary(dictionary: f.request).isEqual(to: request) else { return }
-		flying = nil
-		if !ok {
-			if let back = f.back { doc = back }
-			waiting = []
+	// The section of the window a request belongs to: a refusal drops what waits behind it for the same section and nothing else (N2).
+	func windowSection(_ r: SetJSON) -> String {
+		switch r["verb"] as? String ?? "" {
+		case "settings":
+			let keys = Set(r.keys)
+			if !keys.isDisjoint(with: ["launchers", "default", "desk-agent"]) { return "launchers" }
+			if !keys.isDisjoint(with: ["ask", "channels"]) { return "ask" }
+			if keys.contains("notifications") { return "notify" }
+			if keys.contains("memory") { return "memory" }
+			if !keys.isDisjoint(with: ["release-notice", "release-notice-every", "usage-counts"]) { return "about" }
+			return "look"
+		case "channel-answers": return "ask"
+		case "read-guard", "connected-service": return "walls"
+		case "remote": return "remote"
+		case "machine-role": return "about"
+		default: return r["verb"] as? String ?? ""
 		}
-		if !waiting.isEmpty { fly(waiting.removeFirst()) }
-		else if let l = late { late = nil; doc = l }
 	}
 
-	func abandon() { flying = nil; waiting = []; late = nil }
+	// The reply to the request in flight: the next one leaves; a refusal puts the document back as it was before that change and drops what waited behind it
+	// for the same section. The count of those dropped is the answer, so the line can say the changes after it were not sent.
+	@discardableResult
+	func settle(_ request: SetJSON, ok: Bool) -> Int {
+		guard let f = flying, NSDictionary(dictionary: f.request).isEqual(to: request) else { return 0 }
+		flying = nil
+		var dropped = 0
+		if !ok {
+			if let back = f.back { doc = back }
+			let mine = windowSection(f.request)
+			let before = waiting.count
+			waiting.removeAll { windowSection($0.request) == mine }
+			dropped = before - waiting.count
+			if !waiting.isEmpty { rereadAtIdle = true }        // `back` is the whole document from before the refused change: the saves still to go would show their old values
+		}
+		if !waiting.isEmpty { fly(waiting.removeFirst()) }
+		else {
+			if let l = late { late = nil; doc = l }
+			if rereadAtIdle { rereadAtIdle = false; idle() }
+		}
+		return dropped
+	}
+
+	func abandon() { flying = nil; waiting = []; late = nil; rereadAtIdle = false }
 
 	// A request with no reply after longer than the slowest commit the helper allows (five minutes) is given up: the next waiting one leaves, or the latest document is shown.
 	static let flightLimit: TimeInterval = 330
@@ -494,7 +527,13 @@ final class SettingsModel: ObservableObject {
 		default: break
 		}
 		if let view = reply["remote_view"] as? SetJSON { doc["remote"] = view }
-		if SettingsModel.serial.contains(verb) { settle(request, ok: ok) }
+		if SettingsModel.serial.contains(verb) {
+			let dropped = settle(request, ok: ok)
+			if dropped > 0 {
+				let part = ["settings": "save", "channel-answers": "save", "machine-role": "role", "read-guard": "guard", "connected-service": "guard", "remote": "remote"][verb] ?? "save"
+				said[part] = (said[part] ?? line) + " The changes after it were not sent."
+			}
+		}
 		objectWillChange.send()
 	}
 }
@@ -512,9 +551,11 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	override init() {
 		super.init()
 		model.send = { [weak self] request in self?.send(request) }
+		model.idle = { [weak self] in self?.reread() }
 		model.appSet = { [weak self] request in self?.appSet(request) }
 		model.hand = { [weak self] phrase in self?.hand(phrase) }
 		model.openPage = { [weak self] url in self?.openPage(url) }
+		model.openFile = { [weak self] path in self?.openFile(path) }
 		model.pageClick = { [weak self] id in self?.pageClick(id) }
 		model.recorder = { [weak self] on in self?.appSet(["recording": on]) }
 	}
@@ -538,6 +579,14 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	func hand(_ phrase: String) {
 		if driving { model.handed.append(phrase); return }
 		app?.nativeTodo?.context.handoff(phrase)
+	}
+
+	// A file of the workspace, opened as a link on the page to it is: the app's one check of a link to a file (workspaceFile), then the app macOS opens it in.
+	// The path is the document's, from the workspace's folder; one that goes up, or starts at the root, opens nothing.
+	func openFile(_ path: String) {
+		guard !path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { return }
+		if driving { model.opened.append("file:" + path); return }
+		app?.openLink(workspace.appendingPathComponent(path))
 	}
 
 	func openPage(_ url: String) {
@@ -651,6 +700,11 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	// A shortcut field keeps the app's own hot keys off only while the window is the one being typed in.
 	func windowDidResignKey(_ notification: Notification) {
 		if app?.recording == true { appSet(["recording": false]) }
+	}
+
+	// The window is the key window again and a shortcut field still has the keyboard: it records again, and the app's hot keys stay off while it does (N3).
+	func windowDidBecomeKey(_ notification: Notification) {
+		if let w = window, w.firstResponder is RecorderField, app?.recording != true { appSet(["recording": true]) }
 	}
 
 	func windowWillClose(_ notification: Notification) {

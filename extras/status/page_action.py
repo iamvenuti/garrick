@@ -405,6 +405,7 @@ LOGGED_SAY = 160
 # What a Todo verb says it did: the line's text, no longer than this, and
 # without its Markdown links (#107). The most lines one batch may name.
 SAID_TEXT = 60
+FILED_TEXT = 200                  # a filed action is listed whole enough for `line` to find it again (#832)
 KEYS_MAX = 50
 MDLINK = re.compile(r"!?\[([^\]]*)\]\([^)\s]*\)")
 WIKILINK = re.compile(r"\[\[([^\]|]*)(?:\|([^\]]*))?\]\]")
@@ -926,7 +927,7 @@ def commit(zone: Path, note: Path, before: bytes, message: str, *, wall: Optiona
         raise Refused("not committed, so nothing changed: %s" % why)
 
 
-def said_text(text: str) -> str:
+def said_text(text: str, limit: int = SAID_TEXT) -> str:
     """A line's text as a reply says it: Markdown links down to their words,
     a trailing `· ` left by a link that was the source, and no longer than
     SAID_TEXT characters."""
@@ -934,7 +935,7 @@ def said_text(text: str) -> str:
     text = re.sub(r"\s*·\s*" + MDLINK.pattern + r"\s*$", "", text)       # the source link at the end: dropped whole
     text = MDLINK.sub(lambda m: m.group(1), text)
     text = re.sub(r"\s+", " ", text).strip().rstrip("·").strip()
-    return text if len(text) <= SAID_TEXT else text[:SAID_TEXT - 1].rstrip() + "…"
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
 def task_keys(req: dict) -> list:
@@ -1127,11 +1128,16 @@ def todo_edit(tl, zone: Path, rel: str, key: str, verb: str, when):
     if verb == "todo-undo":
         text = tl.undo(str(zone), rel, key)
         return "Reopened: " + said_text(text), "%s: reopened, %s" % (zone.name, text)
+    try:                                                    # the thread the line is for, so the receipt names it (#832)
+        lines = tl._load(str(zone / rel))
+        thread = tl.parse(lines[tl._find(lines, key)].rstrip())["thread"] or ""
+    except Exception:
+        thread = ""
     text, moved, new = tl.set_date(str(zone), rel, key, when)
     rekeys(zone.name, rel, (key, new))
     keep_reply(new_key=new)
     what = "%s %d %s" % (when.strftime("%a"), when.day, when.strftime("%b")) if when else "no date"
-    return "%s: %s%s" % (said_text(text), what, ", moved to " + moved if moved else ""), "%s: %s, %s" % (zone.name, what, text)
+    return "%s%s: %s%s" % (said_text(text), ", for " + thread if thread else "", what, ", moved to " + moved if moved else ""), "%s: %s, %s" % (zone.name, what, text)
 
 
 def todo_add(ws: Path, req: dict) -> str:
@@ -1171,7 +1177,9 @@ def todo_add(ws: Path, req: dict) -> str:
             raise Refused("%s's Todo.md has no Inbox section" % zone.name)
         said = tl.parse(line)["text"]
         commit(zone, note, before, ("%s: added to %s, %s" % (zone.name, section, said))[:200], wall=wall_refusal(ws))
-    return "Added to %s: %s" % (section, said_text(said))
+    due = ", due %s" % when.strftime("%A %-d %B") if when else ""
+    for_thread = ", for %s" % parts[-1] if target != "-" else ""
+    return "Added to %s%s%s: %s" % (section, due, for_thread, said_text(said))
 
 
 _INTAKE = {}
@@ -1233,7 +1241,17 @@ def note_add(ws: Path, req: dict) -> str:
         if done["todo_file"] is not None:
             made.append((done["todo_file"], done["before"]))
         commit_all(zone, made, ("%s: note in %s" % (zone.name, place["said"]))[:200], wall=wall_refusal(ws))
-    return "Noted in %s." % place["said"]
+    return "Noted in %s.%s" % (place["said"], filed_actions(it, zone, place, done["todo"]))
+
+
+def filed_actions(it, zone: Path, place: dict, added: list) -> str:
+    """The actions this note filed, in their Todo words, so the next request can name the line (#832). Only the ones this note added."""
+    if not added:
+        return ""
+    label = it._label_for(zone, place["project"], place["thread"])
+    words = [said_text(a, FILED_TEXT) for a in added[:5]]       # the line's own words, with no thread in front: `line` matches them
+    more = len(added) - len(words)
+    return " Filed in the Inbox, for %s: %s%s." % (said_text("[[%s]]" % label), "; ".join(words), " and %d more" % more if more > 0 else "")
 
 
 def park(ws: Path, req: dict, today: dt.date) -> str:
@@ -1954,7 +1972,7 @@ def save_settings(ws: Path, req: dict) -> str:
             raise Refused("Preview reads a note and opens nothing, so it cannot be what clicking a thread does")
         if default != "note" and default not in on:
             raise Refused("the default must be one of the ways switched on")
-        new = {"launchers": {k: k in on for k in LAUNCHERS}, "default": default}
+        new.update({"launchers": {k: k in on for k in LAUNCHERS}, "default": default})     # beside what the request carries too (#838)
     if "zones" in req:
         new["zones"] = zone_styles(ws, req["zones"])
     if "graph" in req:
@@ -7380,6 +7398,8 @@ def session_line(ws: Path, req: dict) -> dict:
     if not isinstance(said, str) or not said.strip() or len(said) > 1000:
         raise Refused("no line given: say the line, or enough of it to be the only one")
     want = " ".join(said.split()).casefold().rstrip(".")
+    if want.endswith("…") and len(want) > 1:                 # a receipt's cut words: the start is what says the line
+        want = want[:-1].rstrip()
     reopen = req["verb"] == "todo-undo"
     pool = tl.done_on(str(zone), dt.date.today()) if reopen else tl.tasks(str(zone))
     only = req.get("file")

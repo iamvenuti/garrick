@@ -121,6 +121,10 @@ extension StatusApp {
 		let asked = askedNext && !kept
 		askedNext = false
 		window.subtitle = "Rebuilding…"
+		// The helper owns the page build's duties while the app is open (a request only). The build runs the check itself, or keeps its last result,
+		// so the request leaves the check out: two runs of the check at one moment cost a second full check and settle nothing (L1). The helper's
+		// start asks for the check once.
+		liveDuties(check: false)
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
 		p.arguments = [builder.path, "--workspace", workspace.path] + flags + (kept ? ["--reuse-check"] : []) + (asked ? ["--asked"] : [])
@@ -167,7 +171,7 @@ extension StatusApp {
 	func webView(_ webView: WKWebView, didFinish nav: WKNavigation!) {
 		if webView === web { nativeTodo?.settingsGone() }          // the page loaded again, not the graph card
 		nativeTodo?.context.syncPage()
-		if webView === web { nativeSettings.syncPage() }
+		if webView === web { nativeSettings.syncPage(); nativeStatus.syncPage() }
 		if driving { loads += 1; liveLearnPage(); nativeTodo?.readHead(); nativeTodo?.nativeWork.importLayout(); nativeTodo?.nativeWork.readThought(); syncGraphCard(); return }
 		guard checking else {
 			pageLoaded = Date()

@@ -24,7 +24,8 @@ D="$(dirname "$0")"
 echo "$@" >> "$D/cli.log"
 case "$1" in
   status) cat "$D/status.json"; exit 0;;
-  funnel) [ -f "$D/funnel-refused" ] && { echo "Funnel not enabled" >&2; exit 1; }; echo ok; exit 0;;
+  funnel) [ -f "$D/funnel-denied" ] && { echo "Access denied: serve config denied" >&2; exit 1; }
+          [ -f "$D/funnel-refused" ] && { echo "Funnel not enabled" >&2; exit 1; }; echo ok; exit 0;;
 esac
 exit 2
 """
@@ -68,8 +69,71 @@ class Relay(RemoteCase):
         which = lambda name: onpath if name == "tailscale" else None
         self.assertEqual(self.ad.find_cli({}, app, which), app)
         self.assertEqual(self.ad.find_cli({}, str(self.bin / "no-app"), which), onpath)
-        self.assertIsNone(self.ad.find_cli({}, str(self.bin / "no-app"), lambda name: None))
+        self.assertIsNone(self.ad.find_cli({}, str(self.bin / "no-app"), lambda name: None, ()))
         self.assertEqual(self.ad.find_cli({self.ad.CLI_ENV: str(self.cli)}, app, which), str(self.cli))
+
+    def test_the_command_line_of_the_system_daemon_is_found_where_the_daemon_puts_it(self):     # #839
+        self.assertEqual(self.ad.SYSTEM_CLIS, ("/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"))
+        first, second = self.bin / "usr-local-tailscale", self.bin / "opt-tailscale"
+        second.write_text(SCRIPT)
+        none = lambda name: None                                         # launchd's PATH has no tailscale
+        no_app = str(self.bin / "no-app")
+        self.assertEqual(self.ad.find_cli({}, no_app, none, (str(first), str(second))), str(second))
+        first.write_text(SCRIPT)
+        self.assertEqual(self.ad.find_cli({}, no_app, none, (str(first), str(second))), str(first))
+        onpath = str(self.bin / "path-cli")
+        (self.bin / "path-cli").write_text(SCRIPT)
+        self.assertEqual(self.ad.find_cli({}, no_app, lambda name: onpath, (str(first),)), onpath)       # the PATH still comes first
+        self.assertIsNone(self.ad.find_cli({}, no_app, none, (str(self.bin / "nowhere"),)))
+
+    def test_a_user_who_is_not_the_operator_is_told_so_and_not_that_publishing_is_off(self):    # #839
+        (self.bin / "funnel-denied").write_text("")
+        out = self.ad.relay_setup(8781)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["say"], self.ad.NOT_OPERATOR)
+        self.assertNotEqual(out["say"], self.ad.NO_PUBLISH)
+        self.assertIn("sudo tailscale set --operator=$USER", out["say"])
+        self.assertIn("Check again", out["say"])
+        (self.bin / "funnel-denied").unlink()
+        (self.bin / "funnel-refused").write_text("")
+        self.assertEqual(self.ad.relay_setup(8781)["say"], self.ad.NO_PUBLISH)                    # any other refusal is as before
+
+    def test_enable_says_the_operator_step_and_turns_nothing_on(self):                           # #839
+        (self.bin / "funnel-denied").write_text("")
+        out = self.act.run(self.ws, {"action": "enable", "adapter": "relay"})
+        self.assertFalse(out["ok"])
+        self.assertIn(self.ad.NOT_OPERATOR, out["say"])
+        self.assertEqual(self.state.status(), "off")
+
+    def test_off_says_when_the_relay_still_publishes_because_the_user_is_not_the_operator(self):   # #839
+        self.act.run(self.ws, {"action": "enable", "adapter": "relay"})
+        (self.bin / "funnel-denied").write_text("")
+        out = self.act.run(self.ws, {"action": "off"})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.state.status(), "off")
+        self.assertIn(self.ad.NOT_OPERATOR_OFF, out["say"])
+        self.assertIn("sudo tailscale set --operator=$USER", out["say"])
+        self.assertNotIn("Check again", out["say"])                                                # L10: the panel has no such button once it is off
+        self.assertIn("turn remote access on and off once more", out["say"])
+        self.assertFalse(self.ad.relay_stop(8781))
+        (self.bin / "funnel-denied").unlink()
+        self.assertTrue(self.ad.relay_stop(8781))
+        self.assertNotIn("operator", self.act.run(self.ws, {"action": "off"})["say"])
+
+    def test_the_docs_give_the_operator_command_for_the_person_to_run(self):                     # #839
+        text = (Path(__file__).resolve().parent.parent / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
+        self.assertIn("sudo tailscale set --operator=$USER", text)
+        self.assertIn("/usr/local/bin/tailscale", text)
+
+    def test_garrick_never_runs_sudo(self):                                                      # #839
+        folder = Path(__file__).resolve().parent.parent / "extras" / "remote"
+        files = [p for p in folder.rglob("*.py") if "tests" not in p.relative_to(folder).parts]
+        self.assertIn(folder / "address.py", files)
+        for path in files:                                                   # L10: no file of the service, not only address.py
+            source = path.read_text(encoding="utf-8")
+            self.assertNotIn('"sudo"', source, path.name)                    # a word in a sentence for the person, never an argument of a command
+            self.assertNotIn("'sudo'", source, path.name)
+            self.assertNotRegex(source, r"(?m)^[^#\n]*\bsudo\s+(?!tailscale set --operator)", path.name)
 
     def test_the_missing_steps_are_plain_and_each_has_one_next_step(self):
         os.environ["GARRICK_REMOTE_RELAY_CLI"] = str(self.bin / "nothing")

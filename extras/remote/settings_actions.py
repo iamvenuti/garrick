@@ -148,11 +148,14 @@ def _off(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     cfg = st.settings()
     st.set_status("off")
     la.remove(log_dir=st.home() / "logs")
+    still = ""
     if cfg["address"]["adapter"] == "relay":
-        ad.relay_stop(cfg["port"])
+        stopped = ad.relay_stop_result(cfg["port"])
+        if stopped.get("say"):                          # the relay still publishes, and only the person can fix why (#839)
+            still = " The relay still publishes this Mac. " + stopped["say"]
     with store.txn() as db:
         db["pairing"] = {}
-    return {"ok": True, "say": "Remote access is off. Your connected assistants stay listed, and none of them can get in."}
+    return {"ok": True, "say": "Remote access is off. Your connected assistants stay listed, and none of them can get in." + still}
 
 
 def _pair(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:

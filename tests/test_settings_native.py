@@ -58,7 +58,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(18, len(self.cases.CASES))
+        self.assertEqual(24, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
 
     def test_every_section_has_a_case(self):
@@ -91,6 +91,17 @@ class TestTheCases(unittest.TestCase):
                 if ident.startswith(pre.split("\\")[0]))
             self.assertTrue(drawn, "%s(%s)" % (call, ident))
 
+    def test_each_fold_a_case_presses_is_one_the_window_draws_with_a_control_of_its_own(self):
+        """M6: a fold is opened by a press on its own button (`set-fold-<id>`), never set through the model."""
+        src = (REPO / "tools" / "app_check_settings.py").read_text(encoding="utf-8")
+        views = (APP / "AppSettingsViews.swift").read_text(encoding="utf-8")
+        drive = (APP / "AppDriveSettings.swift").read_text(encoding="utf-8")
+        self.assertNotIn('do="fold"', src)
+        self.assertIn('.accessibilityIdentifier("set-fold-" + id)', views)
+        for name in re.findall(r'\bfold\(d, "([a-z0-9-]+)"', src):
+            self.assertTrue(('Fold(m, "%s"' % name) in views or ('Fold(m, "%s-" + ' % name.rsplit("-", 1)[0]) in views, name)      # reach-g1 is drawn as "reach-" + the grant's id
+        self.assertIn('case "becomekey"', drive)
+
     def test_a_case_that_presses_does_not_set_the_model(self):
         """M6: `settingsact set` goes through the accessibility tree or the control's own action."""
         drive = (APP / "AppDriveSettings.swift").read_text(encoding="utf-8")
@@ -110,7 +121,7 @@ class TestTheApp(unittest.TestCase):
 
     def test_the_helper_is_asked_for_the_settings_document(self):
         live = self.read("AppLive.swift")
-        self.assertIn('"context", "settings"]', live)
+        self.assertIn('"context", "settings", "status"]', live)
         self.assertIn('nativeSettings.document(doc)', live)
 
     def test_a_control_sends_through_the_one_owner_of_what_is_in_flight(self):
@@ -120,6 +131,13 @@ class TestTheApp(unittest.TestCase):
             text = self.read(name)
             self.assertNotIn("page_action", re.sub(r"//.*", "", text), name)
             self.assertNotIn("Process(", text, name)
+
+    def test_a_refusal_that_left_saves_waiting_asks_for_the_document_once_the_queue_is_empty(self):          # L9
+        text = (APP / "AppSettings.swift").read_text(encoding="utf-8")
+        settle = text.split("func settle(", 1)[1].split("func abandon()", 1)[0]
+        self.assertIn("if !waiting.isEmpty { rereadAtIdle = true }", settle)
+        self.assertIn("if rereadAtIdle { rereadAtIdle = false; idle() }", settle)
+        self.assertIn("model.idle = { [weak self] in self?.reread() }", text)
 
     def test_a_request_with_no_reply_is_given_up_after_the_slowest_commit_and_the_next_leaves(self):
         """N1: a save the helper never answers must not stop every later one. The limit is past the helper's commit timeout, and giving up sends the next waiting request or shows the latest document."""
@@ -159,3 +177,50 @@ class TestTheDocs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# The design fixes of 0.93.1 (#842, #844 and the design gate): what an app case cannot measure, held in the source. Each pin is (file, text it holds); `missing_in(ref)` below reads the same list
+# against an older tree, to show each pin fails there.
+DESIGN_PINS = [
+    # remote access: the pill above the button, and the button's words never cut
+    ("AppSettingsViews.swift", 'SRow("remote-missing", "Remote access", hint: "Not installed. Your assistant can add it.", tall: true) {\n\t\t\t\t\tVStack(alignment: .leading, spacing: 6)'),
+    ("AppSettingsViews.swift", 'Act(id: "remote-add", title: "Ask my assistant to add it", whole: true)'),
+    ("AppSettingsViews.swift", ".lineLimit(whole ? 1 : nil).fixedSize(horizontal: whole, vertical: false)"),
+    # walls: Walled in the light theme's dark green and the dark theme's light green (--good); the read guard's count line apart, with Show after it on its line
+    ("AppSettingsViews.swift", "foregroundColor(walled ? PageMeasure.walled : PageMeasure.muted)"),
+    ("AppSettingsViews.swift", "a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(red: 0.435, green: 0.812, blue: 0.541, alpha: 1)"),
+    ("AppSettingsViews.swift", "HStack(alignment: .firstTextBaseline, spacing: 12) { countLine; showButton }"),
+    ("AppSettingsViews.swift", "}.padding(.top, PageMeasure.groupGap - 6)"),
+    # opening work: the ring of a disabled radio in the muted ink, the disabled pop-up's choice in the muted ink
+    ("AppSettingsViews.swift", "on ? Color.accentColor : disabled ? PageMeasure.muted : Color(NSColor.tertiaryLabelColor)"),
+    ("AppSettingsViews.swift", "item.attributedTitle = disabled && item === p.selectedItem"),
+    # the small ones
+    ("AppSettingsViews.swift", ".padding(.horizontal, SettingsMeasure.sectionX).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)\n\t\t\t\t\t.accessibilityIdentifier(\"set-foot\")"),
+    ("AppSettingsViews.swift", 'Act(id: "mem-full-" + w, title: "Full list")'),
+    ("AppSettingsViews.swift", 'Act(id: "mem-review-" + w, title: "Review them")'),
+    ("AppSettingsViews.swift", 'Text("Tell me when").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.primary)'),
+    ("AppSettingsViews.swift", "symbol: look?.symbol, slot: true)"),
+    ("AppSettingsViews.swift", "image.isTemplate = !coloured"),
+    ("AppTodo.swift", 'accessibilityIdentifier("todo-group-" + name)'),
+]
+
+
+class TestTheDesignFixes(unittest.TestCase):
+    def test_each_design_pin_is_in_the_source(self):
+        text = {}
+        for name, pin in DESIGN_PINS:
+            text.setdefault(name, (APP / name).read_text(encoding="utf-8"))
+            self.assertIn(pin, text[name], "%s no longer holds: %s" % (name, pin[:80]))
+
+
+def missing_in(ref: str) -> list:
+    """The pins an older tree (a tag or a commit) does not hold: all of them are expected to be missing from the tree before the work."""
+    import subprocess
+    out = []
+    cache = {}
+    for name, pin in DESIGN_PINS:
+        if name not in cache:
+            cache[name] = subprocess.run(["git", "show", "%s:extras/status/app/%s" % (ref, name)], cwd=REPO, capture_output=True, text=True).stdout
+        if pin not in cache[name]:
+            out.append(pin[:70])
+    return out

@@ -268,6 +268,9 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDriveTodo.
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_threaded"]
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
+# status-0931 (T4, #842): the control list of the Settings window against the page's dialog.
+for _key in ("tools/settings_controls.py", "tools/settings_pairs.py", "tools/tab_pairs.py", "tests/test_settings_controls.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_controls"]
 # dialogs-0900 (D1): the dialogs the app draws, and the production-identity hold for their requests.
 for _key in ("extras/status/app/AppDialogs.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppDrive.swift", "extras/status/status.py",
              "tests/test_dialogs_native.py"):
@@ -330,12 +333,19 @@ TOUCH_MAP["template/System/tools/view_app.py"] = ["test_view_rest", "test_view_m
 # core-0820 (#701): the remote caller and the durable record of a note, a reworded line and a retired one.
 for _key in ("extras/status/page_action.py", "template/System/tools/operations.py", "extras/status/outbox.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_caller", "test_remote_verb", "test_remote_record"]
+# duties-0931 (D1): the owners of the page build's three duties, and the read helper that runs them when the app asks.
+for _key in ("extras/status/duties.py", "tests/test_duties.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_duties", "test_live", "test_live_crash", "test_live_packaging"]
+for _key in ("extras/status/live.py", "extras/status/outbox.py", "template/System/tools/release.py", "template/System/tools/check.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_duties"]
 # remote-0820 (#695, #696, #697, #698): remote access (preview), an extra with its own runtime. A change to the extra runs the core modules that
 # read it on the Python macOS ships; the extra's own tests need its runtime and have a job of their own (tests.yml, "Remote access extra").
 TOUCH_MAP["extras/remote/"] = ["test_remote_state", "test_remote_runtime", "test_remote_address", "test_remote_imports", "test_remote_context",
                                "test_remote_settings", "test_remote_notice", "test_remote_launchagent", "test_remote_refresh"]
 for _key in ("extras/status/settings_remote.py", "template/System/tools/view_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_settings", "test_remote_imports", "test_remote_refresh"]
+# remote-0931 (R4, #839): the docs give the operator command, and a test pins it.
+TOUCH_MAP["docs/extras/remote-access.md"] = TOUCH_MAP.get("docs/extras/remote-access.md", []) + ["test_remote_address"]
 TOUCH_MAP["extras/status/page_action.py"] = TOUCH_MAP.get("extras/status/page_action.py", []) + ["test_remote_refresh"]
 TOUCH_MAP["extras/status/app/AppBridge.swift"] = TOUCH_MAP.get("extras/status/app/AppBridge.swift", []) + ["test_remote_refresh"]       # the waiting read is a read (#827)
 for _key in ("extras/status/status.py",):
@@ -395,6 +405,18 @@ for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettin
 for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppDriveSettings.swift", "tools/app_check_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
+# status-0931 (T1): the Status document held to the page's own Status tab.
+for _key in ("template/System/tools/view_status.py", "template/System/tools/view.py", "extras/status/status.py", "extras/status/live.py", "tests/test_contract_status.py",
+             "tests/test_view_status.py", "tests/test_view_rest.py", "tests/fake_cmux.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_contract_status"]
+# status-0931 (T2): Status drawn by the app, held to the page's own tab and the app's source.
+for _key in ("extras/status/app/AppStatus.swift", "extras/status/app/AppDriveStatus.swift", "extras/status/app/AppTodo.swift", "extras/status/app/AppLive.swift",
+             "extras/status/app/AppBridge.swift", "extras/status/app/AppPage.swift", "extras/status/app/AppActions.swift", "extras/status/app/AppDialogs.swift",
+             "extras/status/app/sources.txt", "extras/status/status.py", "tools/app_check_status.py", "tools/app_check.py", "tests/test_status_native.py",
+             "docs/extras/status-page.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status_native"]
+for _key in ("extras/status/app/AppStatus.swift", "extras/status/app/AppDriveStatus.swift", "tools/app_check_status.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",
              "template/System/tools/view_todo.py", "template/System/tools/view_jobs.py", "template/System/tools/view_app.py",

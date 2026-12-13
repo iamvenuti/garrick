@@ -106,6 +106,7 @@ final class TodoModel: ObservableObject {
 	// The projects the Threaded view has folded, as `<zone>-<project>`: kept as `garrick-todo-fold-<zone>-<project>` ("0" is folded; no key, or "1", is open).
 	@Published var folded: Set<String> = Set(defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("garrick-todo-fold-") && "\($0.value)" == "0" }
 		.map { String($0.key.dropFirst("garrick-todo-fold-".count)) })
+	@Published var looks: [String: ZoneLook] = [:]   // each zone's colour and icon from Settings, read with each document
 	@Published var targets: [String: [String]] = [:]  // the threads and projects a new line can go to, as the page lists them
 	var fieldAppeared = 0                             // how often the draft field was made: a document must not make it again
 	var seenBack = 0, seenToast = 0
@@ -155,6 +156,8 @@ final class TodoModel: ObservableObject {
 			                    open: z["open"] as? Int ?? 0, late: z["late"] as? Int ?? 0, undated: z["undated"] as? Int ?? 0))
 		}
 		zones = out
+		let looks = readZoneLooks()
+		if looks != self.looks { self.looks = looks }
 		if !out.contains(where: { $0.name == zone }) { zone = out.first(where: { $0.name == "Work" })?.name ?? out.first?.name ?? "" }
 		let all = out.flatMap { $0.groups.flatMap { $0.rows } + $0.done }
 		// A box as clicked is kept while its tick is on its way, and let go once the note shows it, or nothing is in flight for it.
@@ -375,6 +378,41 @@ struct MeasureX: ViewModifier {
 	}
 }
 
+// What the page's Todo tab measures (status.py TODO_CSS and the main column), in points: the same numbers the window draws from, with PageMeasure's sizes and colours.
+enum TodoMeasure {
+	static let marginX: CGFloat = 30         // main{padding:22px 30px}
+	static let marginTop: CGFloat = 22
+	static let card: CGFloat = 14            // .tgroup radius
+	static let cardGap: CGFloat = 12         // .tgroup margin-bottom
+	static let headX: CGFloat = 16           // .tgroup>summary padding: 12px 16px
+	static let headY: CGFloat = 12
+	static let rowsX: CGFloat = 8            // .trows padding: 0 8px 6px
+	static let rowsBottom: CGFloat = 6
+	static let rowX: CGFloat = 8             // .trow padding: 9px 8px
+	static let rowY: CGFloat = 9
+	static let rowGap: CGFloat = 10          // .trow gap
+	static let tickColumn: CGFloat = 22      // .trow grid: 22px
+	static let tick: CGFloat = 18            // .tick
+	static let inset: CGFloat = 8            // .tthread margin: 0 8px 8px
+	static let threadX: CGFloat = 16         // a thread heading: its card is 8 points in, its text 8 more than the project's, with its arrow (the page: 5)
+	static let threadSize: CGFloat = 14      // the thread heading: one step under the project's 17 and under its lines' 15
+	static let threadY: CGFloat = 9
+	static let name: CGFloat = 190           // the name column of a line that names its thread (the page's clamp(130px,22%,240px) at the window's usual width)
+	static var grid: Color { Color(NSColor.separatorColor).opacity(0.55) }       // --grid: the line between two lines, the edge of a thread's card
+	static var line: Color { PageMeasure.rule }                                  // --line: a card's edge
+	static var surface: Color { Color(NSColor.controlBackgroundColor) }          // --surface
+	static var wash: Color { Color.primary.opacity(0.07) }                       // --wash: the chosen filter, a hovered line
+}
+
+// A card as the page draws a group: its ground, its edge, its corners; a thread's card inside a project is lighter, with the grid's edge and no shadow.
+struct TodoCard: ViewModifier {
+	var inner = false
+	func body(content: Content) -> some View {
+		content.background(RoundedRectangle(cornerRadius: TodoMeasure.card).fill(TodoMeasure.surface))
+			.overlay(RoundedRectangle(cornerRadius: TodoMeasure.card).stroke(inner ? TodoMeasure.grid : TodoMeasure.line))
+	}
+}
+
 struct TodoRowView: View {
 	@ObservedObject var m: TodoModel
 	let row: TodoRow
@@ -386,23 +424,23 @@ struct TodoRowView: View {
 		let p = row.place
 		let done = m.shownDone(row)
 		ViewThatFits(in: .horizontal) {
-			HStack(alignment: .top, spacing: 12) {
-				box(done)
-				if showName { name(p).frame(width: 190, alignment: .leading) }
-				words(done).frame(minWidth: 240, maxWidth: .infinity, alignment: .leading)
+			HStack(alignment: .top, spacing: TodoMeasure.rowGap) {
+				box(done).frame(width: TodoMeasure.tickColumn, alignment: .leading)
+				if showName { name(p).frame(width: TodoMeasure.name, alignment: .leading) }
+				words(done).frame(minWidth: 200, maxWidth: .infinity, alignment: .leading)
 				dateMenu(done)
 			}
-			HStack(alignment: .top, spacing: 12) {
-				box(done)
+			// The window is too narrow for the name beside the words: the name goes above them. The date stays at the end of the line.
+			HStack(alignment: .top, spacing: TodoMeasure.rowGap) {
+				box(done).frame(width: TodoMeasure.tickColumn, alignment: .leading)
 				VStack(alignment: .leading, spacing: 4) {
 					if showName && !p.name.isEmpty { name(p) }
 					words(done)
-					dateMenu(done)
-				}
-				Spacer(minLength: 0)
+				}.frame(maxWidth: .infinity, alignment: .leading)
+				dateMenu(done)
 			}
 		}
-		.padding(.vertical, heading == nil ? 8 : 5).padding(.horizontal, 8)
+		.padding(.vertical, TodoMeasure.rowY).padding(.horizontal, TodoMeasure.rowX)
 		.background(RoundedRectangle(cornerRadius: 8).fill(m.selected == row.id ? Color.accentColor.opacity(0.14) : Color.clear))
 		.contentShape(Rectangle())
 		.onTapGesture { m.selected = row.id }
@@ -411,9 +449,14 @@ struct TodoRowView: View {
 		.todoMark(heading == nil ? "" : "todo-line-" + row.key, row.text)
 	}
 
+	// The page's tick: a rounded box with its own edge, empty until done, then the page's green with a check.
 	func box(_ done: Bool) -> some View {
 		Button(action: { m.tick(row) }) {
-			Image(systemName: done ? "checkmark.square.fill" : "square").font(.system(size: 16)).foregroundColor(done ? .green : .secondary)
+			ZStack {
+				RoundedRectangle(cornerRadius: 5).fill(done ? Color.green : Color(NSColor.controlBackgroundColor))
+				RoundedRectangle(cornerRadius: 5).stroke(done ? Color.green : Color(NSColor.tertiaryLabelColor), lineWidth: 1.5)
+				if done { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundColor(.white) }
+			}.frame(width: TodoMeasure.tick, height: TodoMeasure.tick).padding(.top, 1)
 		}
 		.buttonStyle(.plain)
 		.help(done ? "Reopen" : "Mark done")
@@ -424,22 +467,22 @@ struct TodoRowView: View {
 		VStack(alignment: .leading, spacing: 1) {
 			if !p.name.isEmpty {
 				if row.note != nil && !p.unsure {
-					Button(action: { m.openNote(row) }) { Text(p.name).fontWeight(.semibold).foregroundColor(.accentColor).multilineTextAlignment(.leading) }
+					Button(action: { m.openNote(row) }) { Text(p.name).font(PageMeasure.font(PageMeasure.body, .semibold)).foregroundColor(.accentColor).multilineTextAlignment(.leading) }
 						.buttonStyle(.plain)
 				} else {
-					Text(p.name).fontWeight(p.unsure ? .regular : .semibold).foregroundColor(p.unsure ? .secondary : .primary)
+					Text(p.name).font(PageMeasure.font(PageMeasure.body, p.unsure ? .regular : .semibold)).foregroundColor(p.unsure ? PageMeasure.muted : .primary)
 				}
 			}
-			if !p.below.isEmpty { Text(p.below).font(.caption).foregroundColor(.secondary) }
+			if !p.below.isEmpty { Text(p.below).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
 		}
 	}
 
 	func words(_ done: Bool) -> some View {
 		VStack(alignment: .leading, spacing: 3) {
-			Text(row.text).strikethrough(done).foregroundColor(done ? .secondary : .primary).fixedSize(horizontal: false, vertical: true)
+			Text(row.text).font(PageMeasure.font(PageMeasure.body)).strikethrough(done).foregroundColor(done ? PageMeasure.muted : .primary).fixedSize(horizontal: false, vertical: true)
 			if let h = heading { threadedMeta(h) } else {
 				let meta = metaLine
-				if !meta.isEmpty { Text(meta).font(.caption).foregroundColor(.secondary) }
+				if !meta.isEmpty { Text(meta).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
 			}
 		}
 		.background(GeometryReader { g in
@@ -465,12 +508,12 @@ struct TodoRowView: View {
 			HStack(spacing: 8) {
 				if !source.isEmpty { Text(source) }
 				if !section.isEmpty {
-					Text(section).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 1)
-						.background(Capsule().fill(Color.secondary.opacity(0.18)))
+					Text(section).font(PageMeasure.font(PageMeasure.meta)).padding(.horizontal, 6)
+						.overlay(RoundedRectangle(cornerRadius: 6).stroke(TodoMeasure.line))
 				}
 				if !rest.isEmpty { Text(rest.joined(separator: "   ")) }
 			}
-			.font(.caption).foregroundColor(.secondary)
+			.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
 			.todoMark("todo-meta-" + row.key, ([source] + (section.isEmpty ? [] : [section]) + rest).filter { !$0.isEmpty }.joined(separator: " "))
 		}
 	}
@@ -485,6 +528,7 @@ struct TodoRowView: View {
 		return meta.joined(separator: "   ")
 	}
 
+	// The page's date chip: its edge in the line's colour, dashed and muted when there is no date. At the end of every line, wrapped or not.
 	func dateMenu(_ done: Bool) -> some View {
 		let chip = todoChip(row, today: m.today)
 		return Menu {
@@ -493,12 +537,13 @@ struct TodoRowView: View {
 			}
 			if row.when != nil { Divider(); Button("Clear the date") { m.setDate(row, "-") } }
 		} label: {
-			Text(chip).font(.caption).foregroundColor(row.late ? .red : (row.when == nil ? .secondary : .primary))
+			Text(chip).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(row.late ? .red : (row.when == nil ? PageMeasure.muted : PageMeasure.soft))
 				.padding(.horizontal, 9).padding(.vertical, 3)
-				.overlay(RoundedRectangle(cornerRadius: 7).stroke(row.late ? Color.red.opacity(0.5) : Color.secondary.opacity(0.4),
+				.overlay(RoundedRectangle(cornerRadius: 7).stroke(row.late ? Color.red.opacity(0.5) : TodoMeasure.line,
 				                                                  style: StrokeStyle(lineWidth: 1, dash: row.when == nil ? [3] : [])))
+				.todoMark("todo-date-" + row.key, chip)
 		}
-		.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+		.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
 		.opacity(done ? 0 : 1).disabled(done)
 	}
 }
@@ -543,26 +588,62 @@ extension View {
 	}
 }
 
-let todoThreadedWidth: CGFloat = 932        // 900 points of list and the 16 of padding each side
+// A zone's picture for a menu: its icon in its colour, else its colour as a dot, else a dashed circle (Settings' Look draws the same).
+func todoZoneImage(_ look: ZoneLook?) -> NSImage {
+	if let look, let symbol = look.symbol, let base = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+		if let colour = look.colour {
+			let tinted = base.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [askZoneColour(colour)])) ?? base
+			tinted.isTemplate = false
+			return tinted
+		}
+		base.isTemplate = true
+		return base
+	}
+	return zoneDot(look?.colour)
+}
+
+// The page's segmented control (.seg): a ground, an edge, small corners; the chosen one marked by the light wash, never by the accent colour.
+struct PageSeg<T: Hashable>: View {
+	let id: String
+	let items: [(String, T)]
+	let selection: T
+	let pick: (T) -> Void
+	var body: some View {
+		HStack(spacing: 0) {
+			ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+				let on = item.1 == selection
+				Button { pick(item.1) } label: {
+					Text(item.0).font(PageMeasure.font(PageMeasure.meta, on ? .semibold : .regular)).foregroundColor(on ? .primary : PageMeasure.soft)
+						.padding(.horizontal, 12).padding(.vertical, 5)
+						.background(RoundedRectangle(cornerRadius: 6).fill(on ? TodoMeasure.wash : Color.clear)).contentShape(Rectangle())
+				}
+				.buttonStyle(.plain).accessibilityLabel(item.0).accessibilityIdentifier("todo-\(id)-\(item.0)")
+				.accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+			}
+		}
+		.padding(2).background(RoundedRectangle(cornerRadius: 8).fill(TodoMeasure.surface)).overlay(RoundedRectangle(cornerRadius: 8).stroke(TodoMeasure.line))
+		.accessibilityElement(children: .contain).accessibilityIdentifier("todo-" + id)
+	}
+}
 
 struct TodoTabView: View {
 	@ObservedObject var m: TodoModel
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			bar
-			Divider()
 			if !m.said.isEmpty {
-				Text(m.said).font(.callout).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange.opacity(0.12))
+				Text(m.said).font(PageMeasure.font(PageMeasure.meta)).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange.opacity(0.12))
 					.accessibilityLabel(m.said)
 			}
 			if m.loaded, m.zones.isEmpty {
 				Text("No actions yet.").foregroundColor(.secondary).padding(20)
 			}
 			ScrollView {
-				VStack(alignment: .leading, spacing: 12) {
+				// The page's main column: its margins on every side, and the window's whole width between them.
+				VStack(alignment: .leading, spacing: 0) {
+					bar.padding(.bottom, 14)
 					if let z = m.current {
-						summary(z)
-						addLine(z)
+						summary(z).padding(.bottom, 12)
+						addLine(z).padding(.bottom, 14)
 						if m.threaded {
 							threadedList(z)
 						} else {
@@ -571,10 +652,9 @@ struct TodoTabView: View {
 						}
 					}
 				}
-				.padding(16)
-				.frame(maxWidth: m.threaded ? todoThreadedWidth : .infinity, alignment: .leading)   // the Threaded view is one list a person can read: about 900 points, centred
+				.padding(.horizontal, TodoMeasure.marginX).padding(.top, TodoMeasure.marginTop).padding(.bottom, 40)
+				.frame(maxWidth: .infinity, alignment: .leading)
 				.todoMark("todo-column")
-				.frame(maxWidth: .infinity)
 				.coordinateSpace(name: "todotab")
 			}
 			.todoMark("todo-scroll")
@@ -583,58 +663,71 @@ struct TodoTabView: View {
 		.onPreferenceChange(TodoMarks.self) { m.marks = $0 }
 	}
 
+	// One control for every zone, at any number of them: the chosen zone with its icon in its colour and its count; the menu lists every zone the same way.
 	var zonePicker: some View {
 		Group {
 			if m.zones.count > 1 {
-				Picker("Zone", selection: Binding(get: { m.current?.name ?? "" }, set: { m.choose(zone: $0) })) {
-					ForEach(m.zones) { z in Text(z.name + (z.open > 0 ? " \(z.open)" : "")).tag(z.name) }
-				}.pickerStyle(.segmented).fixedSize()
+				let now = m.current?.name ?? ""
+				let open = m.current?.open ?? 0
+				Menu {
+					ForEach(m.zones) { z in
+						Button { m.choose(zone: z.name) } label: {
+							Label { Text(z.name + (z.open > 0 ? "  \(z.open)" : "")) } icon: { Image(nsImage: todoZoneImage(m.looks[z.name])) }
+						}
+					}
+				} label: {
+					HStack(spacing: 6) {
+						Image(nsImage: todoZoneImage(m.looks[now])).accessibilityHidden(true)
+						Text(now).font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(m.looks[now]?.colour.map { Color(askZoneColour($0)) } ?? .primary)
+						if open > 0 { Text("\(open)").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
+						Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundColor(PageMeasure.muted).accessibilityHidden(true)
+					}
+					.padding(.horizontal, 10).padding(.vertical, 5)
+					.background(RoundedRectangle(cornerRadius: 8).fill(TodoMeasure.surface)).overlay(RoundedRectangle(cornerRadius: 8).stroke(TodoMeasure.line))
+				}
+				.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+				.accessibilityLabel("Zone").accessibilityValue(now).accessibilityIdentifier("todo-zone")
 			}
 		}
 	}
 	var showPicker: some View {
-		Picker("Show", selection: Binding(get: { m.filter }, set: { m.set(filter: $0) })) {
-			Text("All").tag("all"); Text("Late").tag("late"); Text("No date").tag("nodate")
-		}.pickerStyle(.segmented).fixedSize()
+		PageSeg(id: "show", items: [("All", "all"), ("Late", "late"), ("No date", "nodate")], selection: m.filter) { m.set(filter: $0) }
 	}
 	var viewPicker: some View {
-		Picker("View", selection: Binding(get: { m.threaded }, set: { m.set(threaded: $0) })) {
-			Text("Flat").tag(false); Text("Threaded").tag(true)
-		}.pickerStyle(.segmented).fixedSize()
+		PageSeg(id: "view", items: [("Flat", false), ("Threaded", true)], selection: m.threaded) { m.set(threaded: $0) }
 	}
 	var sortPicker: some View {
-		Picker("Sort", selection: Binding(get: { m.sort }, set: { m.set(sort: $0) })) {
-			Text("A–Z").tag("alpha"); Text("Due date").tag("date")
-		}.pickerStyle(.segmented).fixedSize()
+		PageSeg(id: "sort", items: [("A–Z", "alpha"), ("Due date", "date")], selection: m.sort) { m.set(sort: $0) }
 	}
 
-	// One row where the window has the room, two rows at the window's least width, and a sideways scroll below that.
+	// The page's bar: its controls with 14 points between them, wrapping to a second row where the window is narrow.
 	var bar: some View {
 		ViewThatFits(in: .horizontal) {
-			HStack(spacing: 14) { zonePicker; showPicker; viewPicker; sortPicker; Spacer() }
-			VStack(alignment: .leading, spacing: 8) {
-				HStack(spacing: 14) { zonePicker; showPicker; Spacer() }
-				HStack(spacing: 14) { viewPicker; sortPicker; Spacer() }
+			HStack(spacing: 14) { zonePicker; showPicker; viewPicker; sortPicker; Spacer(minLength: 0) }
+			VStack(alignment: .leading, spacing: 10) {
+				HStack(spacing: 14) { zonePicker; showPicker; Spacer(minLength: 0) }
+				HStack(spacing: 14) { viewPicker; sortPicker; Spacer(minLength: 0) }
 			}
 			ScrollView(.horizontal, showsIndicators: false) {
 				HStack(spacing: 14) { zonePicker; showPicker; viewPicker; sortPicker }
 			}
 		}
-		.labelsHidden().padding(.horizontal, 16).padding(.vertical, 8)
 	}
 
+	// The page's count line (.tsum): open, late, without a date; the numbers in the ink, the rest in the page's second ink.
 	func summary(_ z: TodoZone) -> some View {
 		HStack(spacing: 4) {
-			Text("\(z.open)").fontWeight(.bold); Text("open ·")
+			Text("\(z.open)").fontWeight(.bold).foregroundColor(.primary); Text("open ·")
 			Text("\(z.late)").fontWeight(.bold).foregroundColor(z.late > 0 ? .red : .primary)
-			Text("late ·").foregroundColor(z.late > 0 ? .red : .primary)
-			Text("\(z.undated)").fontWeight(.bold); Text("without a date")
-			if !m.busy.isEmpty, m.busy.contains(z.name) { Text("· working…").foregroundColor(.secondary) }
+			Text("late ·").foregroundColor(z.late > 0 ? .red : PageMeasure.soft)
+			Text("\(z.undated)").fontWeight(.bold).foregroundColor(.primary); Text("without a date")
+			if !m.busy.isEmpty, m.busy.contains(z.name) { Text("· working…").foregroundColor(PageMeasure.muted) }
+			Spacer(minLength: 0)
 		}
-		.font(.callout).foregroundColor(.secondary)
+		.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.soft).padding(.horizontal, 2)
 	}
 
-	// The new line, typed in place: a document that changes the list never touches this field.
+	// The new line, typed in place, at the list's own left and right edges: a document that changes the list never touches this field.
 	func addLine(_ z: TodoZone) -> some View {
 		HStack(spacing: 8) {
 			TextField("Add an action to \(z.name)", text: $m.draft, onCommit: { m.add() })
@@ -649,54 +742,65 @@ struct TodoTabView: View {
 			}.frame(width: 130)
 			Button("Add") { m.add() }.disabled(m.draft.trimmingCharacters(in: .whitespaces).isEmpty || z.file == nil)
 		}
-		.labelsHidden()
+		.labelsHidden().font(PageMeasure.font(PageMeasure.meta))
 	}
 
-	// The Threaded view, drawn as one list with no box: a heading row for each project (chevron, name, count, late count; the chevron folds it), a smaller heading for
-	// each thread indented under it, the lines indented under their heading, a project's own lines first, a hairline between lines and none after the last.
+	// The Threaded view, as the page draws it: a card for each project (its name, its count and its late count; the chevron folds it), the project's own lines first,
+	// then a lighter card for each thread inside it. One step in from the card's edge for each level: the project's heading, the thread's, the lines. A hairline
+	// between two lines, on every line but the first, in every card.
 	func threadedList(_ z: TodoZone) -> some View {
 		let t = m.threads(z)
 		let done = m.shown(z.done)
-		return VStack(alignment: .leading, spacing: 0) {
+		return VStack(alignment: .leading, spacing: TodoMeasure.cardGap) {
 			// A heading with nothing under it (a *Show* filter took its lines) is not drawn.
 			ForEach(t.projects.filter { !($0.own.isEmpty && $0.threads.allSatisfy { $0.rows.isEmpty }) }, id: \.name) { p in
 				let all = p.own + p.threads.flatMap { $0.rows }
 				let open = m.isOpen(z.name, p.name)
-				heading(p.name, rows: all, kind: "project", open: open, fold: { m.fold(z.name, p.name) })
-				if open {
-					lines(p.own, heading: p.name, indent: 18)
-					ForEach(p.threads.filter { !$0.rows.isEmpty }, id: \.name) { th in
-						heading(th.name, rows: th.rows, kind: "thread", open: nil, fold: nil)
-						lines(th.rows, heading: th.name, indent: 44)
+				VStack(alignment: .leading, spacing: 0) {
+					heading(p.name, rows: all, kind: "project", open: open, fold: { m.fold(z.name, p.name) })
+					if open {
+						lines(p.own, heading: p.name).padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom)
+						ForEach(p.threads.filter { !$0.rows.isEmpty }, id: \.name) { th in
+							VStack(alignment: .leading, spacing: 0) {
+								let threadOpen = m.isOpen(z.name, p.name + "/" + th.name)
+								heading(th.name, rows: th.rows, kind: "thread", open: threadOpen, fold: { m.fold(z.name, p.name + "/" + th.name) })
+								if threadOpen { lines(th.rows, heading: th.name).padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom) }
+							}.modifier(TodoCard(inner: true)).padding(.horizontal, TodoMeasure.inset).padding(.bottom, TodoMeasure.inset)
+						}
 					}
-				}
+				}.modifier(TodoCard())
 			}
 			if !t.loose.isEmpty {
 				let open = m.isOpen(z.name, "No thread")
-				heading("No thread", rows: t.loose, kind: "project", open: open, fold: { m.fold(z.name, "No thread") })
-				if open { lines(t.loose, heading: "No thread", indent: 18) }
+				VStack(alignment: .leading, spacing: 0) {
+					heading("No thread", rows: t.loose, kind: "project", open: open, fold: { m.fold(z.name, "No thread") })
+					if open { lines(t.loose, heading: "No thread").padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom) }
+				}.modifier(TodoCard())
 			}
 			if !done.isEmpty {
 				let open = m.isOpen(z.name, "Done today")
-				heading("Done today", rows: done, kind: "project", open: open, fold: { m.fold(z.name, "Done today") })
-				if open { lines(done, heading: nil, indent: 18) }
+				VStack(alignment: .leading, spacing: 0) {
+					heading("Done today", rows: done, kind: "project", open: open, fold: { m.fold(z.name, "Done today") })
+					if open { lines(done, heading: nil).padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom) }
+				}.modifier(TodoCard())
 			}
 		}
 	}
 
+	// A card's heading, the page's summary: a project's in the page's h3 size, a thread's in its body size; the count in the muted ink, the late count in red.
 	@ViewBuilder func heading(_ name: String, rows: [TodoRow], kind: String, open: Bool?, fold: (() -> Void)?) -> some View {
 		let late = rows.filter { $0.late }.count
 		let isProject = kind == "project"
 		let words = "\(name) \(rows.count)" + (late > 0 ? " \(late) late" : "")
-		let label = HStack(spacing: 6) {
-			if let open { Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary).frame(width: 12) }
-			Text(name).font(isProject ? .headline : .subheadline.weight(.semibold))
-			Text("\(rows.count)").foregroundColor(.secondary).font(.caption)
-			if late > 0 { Text("\(late) late").font(.caption.weight(.semibold)).foregroundColor(.red) }
+		let label = HStack(spacing: 8) {
+			if let open { Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(PageMeasure.muted).frame(width: 12) }
+			Text(name).font(PageMeasure.font(isProject ? PageMeasure.h3 : TodoMeasure.threadSize, .semibold))
+			Text("\(rows.count)").foregroundColor(PageMeasure.muted).font(PageMeasure.font(PageMeasure.meta))
+			if late > 0 { Text("\(late) late").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.red) }
 			Spacer(minLength: 0)
 		}
 		.todoMark("todo-" + kind + "-" + name, words)
-		.padding(.top, isProject ? 14 : 8).padding(.bottom, 4).padding(.leading, isProject ? 0 : 26)
+		.padding(.horizontal, isProject ? TodoMeasure.headX : TodoMeasure.threadX).padding(.vertical, isProject ? TodoMeasure.headY : TodoMeasure.threadY)
 		.contentShape(Rectangle())
 		if let fold {
 			Button(action: fold) { label }.buttonStyle(.plain)
@@ -707,30 +811,43 @@ struct TodoTabView: View {
 		}
 	}
 
-	// The lines under a heading: a hairline between two lines only.
-	@ViewBuilder func lines(_ rows: [TodoRow], heading: String?, indent: CGFloat) -> some View {
+	// The lines of a card: a hairline above every line but the first.
+	@ViewBuilder func lines(_ rows: [TodoRow], heading: String?) -> some View {
 		ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-			if i > 0 { Divider().padding(.leading, indent + 8) }
-			TodoRowView(m: m, row: r, showName: heading == nil, tag: heading != nil, heading: heading).padding(.leading, indent)
+			if i > 0 { Divider().overlay(TodoMeasure.grid) }
+			TodoRowView(m: m, row: r, showName: heading == nil, tag: heading != nil, heading: heading)
 		}
 	}
 
+	// The Flat view's group: a card with its name, its count and its late count, then its lines with a hairline between each. The Inbox has its arrow, which folds it, as the page's does.
 	func group(_ name: String, _ rows: [TodoRow], empty: String, tag: Bool = false, count: Int? = nil) -> some View {
-		VStack(alignment: .leading, spacing: 0) {
-			HStack {
-				Text(name).font(.headline); Text("\(count ?? rows.count)").foregroundColor(.secondary).font(.caption)
-				if rows.contains(where: { $0.late }) { Text("\(rows.filter { $0.late }.count) late").font(.caption.weight(.semibold)).foregroundColor(.red) }
-				Spacer()
-			}.padding(.bottom, 6)
-			if rows.isEmpty, !empty.isEmpty { Text(empty).font(.caption).foregroundColor(.secondary).padding(.vertical, 6) }
-			ForEach(rows) { r in
-				TodoRowView(m: m, row: r, showName: !tag, tag: tag)
-				Divider()
+		let foldable = name == "Inbox"
+		let zone = m.current?.name ?? ""
+		let open = !foldable || m.isOpen(zone, name)
+		let head = HStack(spacing: 8) {
+			if foldable { Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(PageMeasure.muted).frame(width: 12) }
+			Text(name).font(PageMeasure.font(PageMeasure.h3, .semibold)); Text("\(count ?? rows.count)").foregroundColor(PageMeasure.muted).font(PageMeasure.font(PageMeasure.meta))
+			if rows.contains(where: { $0.late }) { Text("\(rows.filter { $0.late }.count) late").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(.red) }
+			Spacer()
+		}.padding(.horizontal, TodoMeasure.headX).padding(.vertical, TodoMeasure.headY).contentShape(Rectangle())
+		return VStack(alignment: .leading, spacing: 0) {
+			if foldable {
+				Button(action: { m.fold(zone, name) }) { head }.buttonStyle(.plain)
+					.accessibilityLabel("\(name), \(count ?? rows.count) actions").accessibilityValue(open ? "open" : "folded").accessibilityIdentifier("todo-group-" + name)
+			} else { head }
+			if open && rows.isEmpty, !empty.isEmpty {
+				Text(empty).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).padding(.horizontal, TodoMeasure.headX).padding(.bottom, 10)
+			}
+			if open {
+				VStack(alignment: .leading, spacing: 0) {
+					ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+						if i > 0 { Divider().overlay(TodoMeasure.grid) }
+						TodoRowView(m: m, row: r, showName: !tag, tag: tag)
+					}
+				}.padding(.horizontal, TodoMeasure.rowsX).padding(.bottom, TodoMeasure.rowsBottom)
 			}
 		}
-		.padding(12)
-		.background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
-		.overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.25)))
+		.modifier(TodoCard()).padding(.bottom, TodoMeasure.cardGap)
 	}
 }
 
@@ -780,7 +897,8 @@ final class NativeTodo {
 		let root = NSView()
 		let list = nativeWork.pane!
 		let ctx = context.pane!
-		for v in [bar!, head!, list, ctx, web, pane!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+		let status = nativeStatus.pane!
+		for v in [bar!, head!, list, ctx, web, pane!, status] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
 		barHeight = bar.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint = ctx.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint.priority = .defaultHigh
@@ -799,9 +917,12 @@ final class NativeTodo {
 			web.topAnchor.constraint(equalTo: ctx.bottomAnchor), web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			web.trailingAnchor.constraint(equalTo: root.trailingAnchor), web.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 			pane.topAnchor.constraint(equalTo: head.bottomAnchor), pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
+			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+			// The Status tab the app draws (AppStatus.swift) covers the page's web view under the head, as the Todo tab does.
+			status.topAnchor.constraint(equalTo: head.bottomAnchor), status.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			status.trailingAnchor.constraint(equalTo: root.trailingAnchor), status.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
 		// The window's least width is measured on the page (WIDTH_LEAST): the hosting views ask for none of their own.
-		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = []; ctx.sizingOptions = [] }
+		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = []; ctx.sizingOptions = []; status.sizingOptions = [] }
 		bar.isHidden = true
 		return root
 	}
@@ -820,6 +941,7 @@ final class NativeTodo {
 		if enabled && outbox { disable() }
 		maybeEnable()
 		context.refresh()
+		nativeStatus.refresh()
 	}
 
 	// A page is loading: it must say its tabs again. One that does not (a page of before this release) leaves the app drawing nothing of its own.
@@ -836,6 +958,7 @@ final class NativeTodo {
 	func helperGone() {
 		nativeWork.gone()
 		context.gone()
+		nativeStatus.gone()
 		haveDocument = false
 		todo.zones = []
 		todo.selected = nil
@@ -870,6 +993,7 @@ final class NativeTodo {
 		app?.web.evaluateJavaScript("window.GarrickNative&&GarrickNative(true)")
 		app?.pushAppState()
 		context.refresh()
+		nativeStatus.refresh()
 	}
 
 	// An app that draws this tab no more (a test switch, or a rebuilt app with the page's own): the page's Todo tab and row are back.
@@ -883,6 +1007,7 @@ final class NativeTodo {
 		headConstraint.constant = 0
 		pane.isHidden = true
 		nativeWork.pane.isHidden = true
+		nativeStatus.refresh()
 		app?.web.isHidden = false
 		barHeight.constant = 0
 		workActions.native = false
@@ -912,7 +1037,8 @@ final class NativeTodo {
 		let overviewNative = enabled && nativeWork.enabled && name == "overview"
 		pane.isHidden = !todoNative || settingsOver
 		nativeWork.pane.isHidden = !overviewNative || settingsOver
-		app?.web.isHidden = (todoNative || overviewNative) && !settingsOver
+		nativeStatus.show(name)
+		app?.web.isHidden = (todoNative || overviewNative || nativeStatus.onTab) && !settingsOver
 		context.show(name)
 	}
 

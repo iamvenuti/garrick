@@ -861,6 +861,25 @@ def case_after_the_mac_wakes_everything_is_read_again(d, fx, base):
     d.wait(lambda: all(live(d)["held"].get(k, 0) > v for k, v in before.items()), 10, "every document again")
 
 
+def case_the_helper_gets_the_request_for_the_duties(d, fx, base):
+    """The app's request to run the page build's three duties reaches the helper, which runs them through duties.py and answers
+    with what each did (0.93.1). The case seeds the state it reads: no kept check result, then one is there after the request."""
+    wait_helper(d)
+    kept = fx.ws / "System" / "generated" / "status.check.json"
+    try:
+        kept.unlink()
+    except FileNotFoundError:
+        pass
+    before = live(d)
+    assert d.ask("liveduties", check=True)["ok"], "the helper is not running"
+    d.wait(lambda: live(d)["dutiesAnswered"] > before["dutiesAnswered"], 60, "the helper's answer to the request for the duties")
+    st = live(d)
+    assert st["dutiesAsked"] > before["dutiesAsked"], st
+    assert st["dutiesRan"] == ["check", "outbox", "release"], "the answer names %r" % (st["dutiesRan"],)
+    d.wait(lambda: kept.is_file(), 30, "the check's kept result, written by the helper's duty")
+    kept.unlink()
+
+
 def case_the_helper_gets_none_of_the_test_variables(d, fx, base):
     """The environment the helper starts with is built from a list: a session's GARRICK_LIVE_NOW, GARRICK_LIVE_WATCH and
     GARRICK_LIVE_SLOW_WRITE never reach it."""
@@ -3844,6 +3863,7 @@ CASES = [("edit survives a build", case_edit_survives_a_build),
          ("a killed helper is replaced", case_a_killed_helper_is_replaced_and_the_menu_shows_the_action),
          ("an older document is dropped", case_an_older_document_is_dropped_and_a_restarted_helpers_first_are_applied),
          ("after the Mac wakes everything is read again", case_after_the_mac_wakes_everything_is_read_again),
+         ("the helper gets the request for the duties", case_the_helper_gets_the_request_for_the_duties),
          ("the helper gets none of the test variables", case_the_helper_gets_none_of_the_test_variables),
          ("a helper of another protocol sends the app back to the page", case_a_helper_of_another_protocol_sends_the_app_back_to_the_pages_rows),
          ("without a helper the page fills the menu", case_without_a_helper_the_page_fills_the_menu_and_actions_work),
@@ -4266,6 +4286,9 @@ app_check_context.attach(globals())
 import app_check_settings                  # the cases of the Settings the app draws (0.93.0), in a file of their own
 
 app_check_settings.attach(globals())
+import app_check_status                    # the cases of the Status tab the app draws (0.93.1), in a file of their own
+
+app_check_status.attach(globals())
 
 
 if __name__ == "__main__":

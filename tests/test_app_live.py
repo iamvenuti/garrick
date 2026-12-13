@@ -68,7 +68,7 @@ class TheSource(unittest.TestCase):
 
     def test_the_app_never_sends_the_helper_a_write(self):
         sent = set(re.findall(r'liveSend\(\["type": "(\w+)"', LIVE_SWIFT)) | set(re.findall(r'"type": "(\w+)", "sessions"', LIVE_SWIFT))
-        self.assertEqual({"hello", "reread", "wake", "inputs"}, sent | {"inputs"})
+        self.assertEqual({"hello", "reread", "wake", "inputs", "duties"}, sent | {"inputs"})
 
     def test_a_retry_is_once_a_minute_three_times_and_the_menu_may_start_it_sooner_but_not_twice_within_ten_seconds(self):
         self.assertIn("let liveRetryGap: TimeInterval = 60", LIVE_SWIFT)
@@ -137,7 +137,7 @@ class TheSource(unittest.TestCase):
         self.assertIn("rebuildWithoutHelperAfter: TimeInterval = 30 * 60", LIVE_SWIFT)       # the one place the figure stands, for no helper
         ask = between(LIVE_SWIFT, "func liveAskBuild()", "// What only the app knows")
         self.assertIn("self?.rebuild(queue: true, kept: true)", ask)
-        self.assertIn("if (changed && name != \"check\" && name != \"launchers\") || (name == \"menu\" && liveNamesDiffer()) { liveAskBuild() }", LIVE_SWIFT)
+        self.assertIn("if (changed && name != \"check\" && name != \"launchers\" && name != \"status\") || (name == \"menu\" && liveNamesDiffer()) { liveAskBuild() }", LIVE_SWIFT)
         self.assertIn("let changed = helper.digests[name].map { $0 != digest } ?? (name == \"menu\" && !driving)", LIVE_SWIFT)     # a change made while the app was closed counts
 
     def test_a_build_is_asked_for_once_a_burst_has_settled_and_never_in_a_loop(self):

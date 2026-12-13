@@ -6594,6 +6594,7 @@ window.GarrickSettingsNative=function(on){var r=document.documentElement,was=r.c
 /* the app takes Settings over while the dialog is open: it is closed by its own close path (so it saves and says it closed), and the window opens where it was */
 if(on&&!was){var d=document.getElementById('settings');if(d&&d.open){var a=d.querySelector('.setnav a[aria-current]'),at=a?a.dataset.setgo:'';try{d.close()}catch(e){}
 var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;if(h)h.postMessage({settings:{open:at||''}})}}};
+window.GarrickStatusNative=function(on){document.documentElement.classList.toggle('appstatus',!!on)};
 window.GarrickContextNative=function(on){document.documentElement.classList.toggle('appcontext',!!on);
 if(on){var d=document.getElementById('queue');if(d&&d.open){try{d.close()}catch(e){}}try{sessionStorage.removeItem('garrick-queue')}catch(e){}}
 if(window.GarrickContextRefresh)GarrickContextRefresh()};
@@ -8599,6 +8600,7 @@ FIRST_PAINT_JS = ("<script>(function(){var t=null;try{t=localStorage.getItem('ga
                   "if(window.GarrickWaitingList)document.documentElement.classList.add('appwaiting');"
                   "if(window.GarrickContext)document.documentElement.classList.add('appcontext');"
                   "if(window.GarrickSettings)document.documentElement.classList.add('appsettings');"
+                  "if(window.GarrickStatus)document.documentElement.classList.add('appstatus');"
                   "if(window.GarrickExplore)document.documentElement.classList.add('appexplore')})()</script>")
 
 
@@ -8625,6 +8627,9 @@ def first_paint_css(tabs: Tuple[str, ...]) -> str:
     out.append('html.appcontext #checks .nhead,html.appcontext #checks .need[data-scope],html.appcontext dialog#queue{display:none!important}')
     # The app draws Settings in a window of its own (`appsettings`, 0.93.0): the page's dialog is never shown beside it, and is the page's again when the app does not draw it.
     out.append('html.appsettings dialog#settings{display:none!important}')
+    # The app draws the Status tab (`appstatus`, 0.93.1): the page's own is never shown beside it, and is the page's again when the app does not draw it (no readable document,
+    # a helper that is gone) and for a page opened in a browser. The app's own pane covers the web view under this tab, so nothing of this section is seen.
+    out.append('html.appstatus #tab-status,html.appstatus[data-tab="status"] #tab-status{display:none!important}')
     out.append('html.appwork #your-work{display:none!important}html.appthreads #threads{display:none!important}html.appwaiting #waiting-now{display:none!important}')
     # An app that draws Explore in a view of its own (`appexplore`) has no graph card here (GRAPH_JS takes the element away once the page runs).
     out.append('html.appexplore #graph{display:none!important}')

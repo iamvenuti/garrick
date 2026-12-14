@@ -102,6 +102,24 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         live = read(APP / "AppLive.swift")
         self.assertIn('let counts = (helper.docs["tabs"]?["questions"]).flatMap { $0 is NSNull ? nil : $0 } ?? (base?["data"] as? [String: Any])?["questions"]', live)
 
+
+class WaitingOnYouNowFromTheHelper(unittest.TestCase):
+    """P3: the app names the `waiting` document and applies it to the list; the helper's rows ask the app, never the page's card."""
+
+    def test_the_app_names_and_applies_the_waiting_document(self):
+        live = read(APP / "AppLive.swift")
+        self.assertRegex(live, r'"draws": \[[^\]]*"tabs", "waiting"\]')
+        self.assertIn('if name == "waiting", let doc = helper.docs["waiting"], let w = nativeTodo?.nativeWork { w.needs.document(doc); w.layout() }', live)
+        self.assertIn('name != "tabs" && name != "waiting")', live)          # a session that starts waiting builds no page
+
+    def test_the_helpers_rows_go_through_the_app(self):
+        needs = read(APP / "AppNeeds.swift")
+        tap = needs[needs.index("func tap("):]
+        tap = tap[:tap.index("\n\t}\n")]
+        self.assertLess(tap.index('b.id == "inbox"'), tap.index("press(b.id)"))
+        self.assertIn('needs.inbox = { [weak app] in if let app { if let act = app.inbox()?.act { app.runInbox(act) } else { app.act(["verb": "inbox-run"]) } } }',
+                      read(APP / "AppWork.swift"))
+
 class TheCases(unittest.TestCase):
     def test_every_case_is_attached_named_and_says_what_it_proves(self):
         import app_check_shell as cases

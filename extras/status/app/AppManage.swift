@@ -124,7 +124,7 @@ enum Sounds {
 
 
 extension StatusApp {
-	// --drive: what P2's cases reach. `shellask`: a change of layout chosen under an Ask reply; `shellquestions`: the menu's Context row;
+	// --drive: what P2's and P3's cases reach. `waitingfeed`: a `waiting` document fed in, and what its rows asked for; `shellask`: a change of layout chosen under an Ask reply; `shellquestions`: the menu's Context row;
 	// `sounds`: the app's test for names close to each other, for each pair, held against the page's in a case with a page.
 	func driveShell(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
 		switch op {
@@ -134,6 +134,12 @@ extension StatusApp {
 		case "shellquestions":
 			openQuestions()
 			driveSay(["id": id, "ok": true])
+		case "waitingfeed":
+			// A `waiting` document as the helper would send it (P3), or with `off`, none: the page's card alone.
+			guard let w = nativeTodo?.nativeWork else { driveSay(["id": id, "error": "no list"]); return true }
+			w.needs.document(command["off"] as? Bool == true ? nil : command["doc"] as? [String: Any])
+			w.layout()
+			driveSay(["id": id, "ok": true, "acted": w.needs.acted])
 		case "sounds":
 			let pairs = command["pairs"] as? [[String]] ?? []
 			driveSay(["id": id, "ok": true, "alike": pairs.map { $0.count == 2 && Sounds.alike($0[0], $0[1]) }, "keys": pairs.map { $0.map(Sounds.key) }])

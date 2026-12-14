@@ -1,7 +1,10 @@
 // Waiting on you now, drawn by the app (0.90.0, L1): the lead sentence, what the page knows from its records (a failed job, late actions,
 // the inboxes, a question, files not committed), and the sessions that wait. The page's own card stays in its document, hidden; the app
-// reads what that card says (the page's own `waiting_card`, `need_groups` and WAITING_JS made it) and draws it as a list. A button here
-// presses the page's button, so one request goes out, the same bytes as the page's own. Go to it asks the app, as the page's does.
+// reads what that card says (the page's own `waiting_card`, `need_groups` and WAITING_JS made it) and draws it as a list. Since 0.95.0 (P3)
+// the sessions and the inboxes' row are read from the helper's `waiting` document, with no page, and their buttons ask the app (Go to it;
+// Process the Inbox through act()). What that document leaves to the page (its `left`: jobs, the check, late actions, follow-ups,
+// questions, repositories, a release, drift) is still read from the page's card while one is loaded, and a button of one of those
+// presses the page's button, so one request goes out, the same bytes as the page's own.
 // Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
 
 import AppKit
@@ -53,6 +56,10 @@ final class NeedsModel: ObservableObject {
 	var read: (String, @escaping (String) -> Void) -> Void = { _, _ in }
 	var press: (String) -> Void = { _ in }
 	var go: (String) -> Void = { _ in }
+	var inbox: () -> Void = {}                        // Process the Inbox, from the helper's row: the app's own act() (P3)
+	var helper: [String: Any]?                        // the helper's `waiting` document (P3); nil: the page's card alone
+	var acted: [String] = []                          // --drive: what the helper's rows asked the app to do
+	var page: (lead: String, calm: Bool, groups: [NeedGroup], sessions: [NeedRow], loaded: Bool) = ("", true, [], [], false)
 	var card: (String) -> Bool = { _ in false }       // a link to a card of the Status tab the app draws: the app opens the tab at that card (L4)
 
 	// The page's card as JSON. Every old number is taken off first, and each button of a row in view gets "<read>-<n>", so a click can reach
@@ -88,10 +95,10 @@ final class NeedsModel: ObservableObject {
 	}
 
 	func apply(_ json: String) {
-		guard let data = json.data(using: .utf8), let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { loaded = false; return }
-		lead = d["lead"] as? String ?? ""
-		calm = d["calm"] as? Bool ?? true
-		groups = (d["groups"] as? [[String: Any]] ?? []).map { g in
+		guard let data = json.data(using: .utf8), let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { page.loaded = false; return compose() }
+		page.lead = d["lead"] as? String ?? ""
+		page.calm = d["calm"] as? Bool ?? true
+		page.groups = (d["groups"] as? [[String: Any]] ?? []).map { g in
 			NeedGroup(id: g["g"] as? String ?? "", name: g["name"] as? String ?? "", rows: (g["rows"] as? [[String: Any]] ?? []).enumerated().map { i, r in
 				NeedRow(id: "\(g["g"] as? String ?? "")\(i)", text: r["text"] as? String ?? "", zone: r["zone"] as? String ?? "", late: r["late"] as? String ?? "",
 				        level: r["level"] as? String ?? "",
@@ -101,17 +108,67 @@ final class NeedsModel: ObservableObject {
 				        buttons: buttons(r["buttons"] as? [[String: Any]] ?? []), session: nil, place: "")
 			})
 		}.filter { !$0.rows.isEmpty }
-		sessions = (d["sessions"] as? [[String: Any]] ?? []).map { s in
+		page.sessions = (d["sessions"] as? [[String: Any]] ?? []).map { s in
 			let go = s["go"] as? String ?? ""
 			return NeedRow(id: "s" + (s["id"] as? String ?? ""), text: s["text"] as? String ?? "", zone: s["what"] as? String ?? "", late: "", level: "",
 			               parts: [], buttons: go.isEmpty ? [] : [NeedButton(id: "go", label: "Go to it", alt: false, nav: false)], session: go.isEmpty ? nil : go, place: s["place"] as? String ?? "")
 		}
+		page.loaded = true
+		compose()
+	}
+
+	// The helper's `waiting` document (P3), or nil when the helper is gone: the page's card alone again.
+	func document(_ doc: [String: Any]?) {
+		helper = doc
+		compose()
+	}
+
+	// The list from the two sources. The sessions and the inboxes' row are the helper's; the rest is the page's card, where one is loaded. Where
+	// the page has its own row for the inboxes, that row stays, with its Process button asking the app, so it is never there twice. The lead sentence is the page's while a page
+	// counts what only it knows, and the helper's where there is no page.
+	func compose() {
+		guard let h = helper else {
+			(lead, calm, groups, sessions, loaded) = (page.lead, page.calm, page.groups, page.sessions, page.loaded)
+			return
+		}
+		let mine = (h["needs"] as? [[String: Any]] ?? []).enumerated().map { i, n -> (String, NeedRow) in
+			let start = n["act"] as? String == "start" && !(n["button"] as? String ?? "").isEmpty
+			let level = ["critical": "crit", "warning": "warn"][n["level"] as? String ?? ""] ?? "warn"
+			return (n["group"] as? String ?? "todo",
+			        NeedRow(id: "h\(i)", text: n["text"] as? String ?? "", zone: n["zone"] as? String ?? "", late: n["late"] as? String ?? "", level: level, parts: [],
+			                buttons: start ? [NeedButton(id: "inbox", label: n["button"] as? String ?? "", alt: false, nav: false)] : [], session: nil, place: ""))
+		}
+		var out = page.loaded ? page.groups : []
+		for (g, row) in mine {
+			if let gi = out.firstIndex(where: { $0.id == g }) {
+				var rows = out[gi].rows
+				if let ri = rows.firstIndex(where: { $0.text == row.text }) {
+					// The page's own row for the inboxes stays as the page draws it, its links beside; its Process button asks the app.
+					let old = rows[ri], label = row.buttons.first?.label
+					rows[ri] = NeedRow(id: old.id, text: old.text, zone: old.zone, late: old.late, level: old.level, parts: old.parts,
+					                   buttons: old.buttons.map { $0.label == label && !$0.nav ? NeedButton(id: "inbox", label: $0.label, alt: $0.alt, nav: false) : $0 },
+					                   session: nil, place: old.place)
+				} else { rows.append(row) }
+				out[gi] = NeedGroup(id: g, name: out[gi].name, rows: rows)
+			} else {
+				out.append(NeedGroup(id: g, name: g == "broken" ? "Broken" : "To do", rows: [row]))
+			}
+		}
+		groups = out
+		sessions = (h["rows"] as? [[String: Any]] ?? []).map { r in
+			let id = r["id"].map { "\($0)" } ?? "", go = r["go"] as? Bool == true
+			return NeedRow(id: "s" + id, text: r["name"] as? String ?? "", zone: r["what"] as? String ?? "", late: "", level: "", parts: [],
+			               buttons: go ? [NeedButton(id: "go", label: "Go to it", alt: false, nav: false)] : [], session: go ? id : nil, place: r["place"] as? String ?? "")
+		}
+		lead = page.loaded ? page.lead : h["lead"] as? String ?? ""
+		calm = groups.allSatisfy { $0.rows.isEmpty } && sessions.isEmpty
 		loaded = true
 	}
 
 	func tap(_ row: NeedRow, _ b: NeedButton) {
 		sent.append(b.label)
-		if let s = row.session { go(s) }
+		if let s = row.session { acted.append("go " + s); go(s) }
+		else if b.id == "inbox" { acted.append("inbox-run"); inbox() }
 		else if b.nav, b.href.hasPrefix("#"), card(String(b.href.dropFirst())) { return }
 		else { press(b.id) }
 	}

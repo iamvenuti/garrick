@@ -207,6 +207,33 @@ def case_asks_layout_and_the_graph_controls_need_no_page(d, fx, base):
         S.clean(d)
 
 
+WAITING_DOC = {"api": 1, "rows": [{"id": "s7", "name": "Pricing", "what": "an answer", "since": "2026-11-22T08:55:00Z", "waited": "3 min", "where": "cmux",
+                                   "go": True, "place": ""}],
+               "needs": [{"kind": "inbox", "level": "warning", "group": "todo", "zone": "Work", "text": "3 items waiting in the inboxes",
+                          "late": "Work: 3 filed", "act": "start", "button": "Process the Inbox"}],
+               "left": [], "lead": "Two things need you.", "count": 2}
+
+
+@no_page
+def case_waiting_on_you_now_reads_the_helpers_document_with_no_page(d, fx, base):
+    """P3: with no page, *Waiting on you now* says the helper's `waiting` document: its lead sentence, the inboxes' row with its button and a waiting
+    session with Go to it. Process the Inbox goes through the app's own request, not a page's button. Fails on P2, where the card is read from a page
+    alone and with no page there is none."""
+    tabs_on(d)
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now with no page")
+    first = d.ask("worklist", rows=True)["rows"]
+    assert any(l.startswith("waiting: ") and len(l) > len("waiting: ") for l in first), first
+    d.ask("waitingfeed", doc=WAITING_DOC)
+    lines = d.ask("worklist", rows=True)["rows"]
+    want = ["waiting: Two things need you.", "  group: To do | 1", "    need: 3 items waiting in the inboxes | Work | Work: 3 filed | Process the Inbox",
+            "  session: Pricing | an answer | Go to it"]
+    assert [l for l in lines if l.startswith(("waiting:", "  group:", "    need:", "  session:"))] == want, lines
+    d.ask("needsact", row="3 items waiting", label="Process the Inbox")
+    assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == ["inbox-run"], "Process the Inbox did not go through the app's request"
+    d.ask("needsact", row="Pricing", label="Go to it")
+    assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == ["inbox-run", "go s7"]
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -215,4 +242,5 @@ CASES = [
     ("the dialogs read the helper's data, with no page", case_the_dialogs_read_the_helpers_data_with_no_page),
     ("the app's test for names alike is the page's", case_the_apps_test_for_names_alike_is_the_pages),
     ("Ask's layout and the graph controls need no page", case_asks_layout_and_the_graph_controls_need_no_page),
+    ("Waiting on you now reads the helper's document, with no page", case_waiting_on_you_now_reads_the_helpers_document_with_no_page),
 ]

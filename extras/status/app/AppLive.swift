@@ -402,6 +402,7 @@ extension StatusApp {
 		if name == "menu" { showMenu(composeMenu()) }
 		if name == "todo", let doc = helper.docs["todo"] { nativeTodo?.document(doc) }
 		if name == "work", let doc = helper.docs["work"] { nativeTodo?.nativeWork.document(doc) }
+		if name == "waiting", let doc = helper.docs["waiting"], let w = nativeTodo?.nativeWork { w.needs.document(doc); w.layout() }      // Waiting on you now's sessions and inboxes' row (P3)
 		if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }
 		if name == "settings", let doc = helper.docs["settings"] { nativeSettings.document(doc) }      // Settings, drawn by the app (AppSettings.swift)
 		if name == "status", let doc = helper.docs["status"] { nativeStatus.document(doc) }            // Status, drawn by the app (AppStatus.swift)
@@ -413,7 +414,7 @@ extension StatusApp {
 		if name == "launchers" { showMenu(composeMenu()) }
 		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are. The launchers are
 		// drawn by the menu and the ways list, which need no page.
-		if (changed && name != "check" && name != "launchers" && name != "status" && name != "tabs") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
+		if (changed && name != "check" && name != "launchers" && name != "status" && name != "tabs" && name != "waiting") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
 	}
 
 	// The names the page lists for the menu, as zone, project and thread: a page built before a note was added lacks it. Compared
@@ -481,7 +482,7 @@ extension StatusApp {
 			sessions = helper.open ?? found                 // what the desk lists now, once read; else what the page said
 		}
 		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy, "drive": data?["dk"] as? Int == 1,
-		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs"]]
+		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting"]]
 	}
 
 	func liveSendInputs() {

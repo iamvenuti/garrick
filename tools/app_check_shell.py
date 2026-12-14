@@ -97,16 +97,23 @@ def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, ba
     d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
          "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.textContent.trim());e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(L4_ROW))
     d.wait(lambda: any("need: Acme files not committed" in l for l in d.ask("worklist", rows=True)["rows"]), 15, "the row in the app's list")
-    d.ask("needsact", row="Acme files not committed", label="See the changes")
-    d.wait(lambda: d.ask("todo")["selected"] == "status", 10, "the Status tab")
-    d.wait(lambda: "repos" in d.ask("status").get("scrolledTo", []), 10, "the tab to scroll to the Repositories card")
+    d.ask("size", width=1280, height=420, dark=False)            # a window short enough that the Status tab must scroll to reach the card
+    try:
+        d.ask("needsact", row="Acme files not committed", label="See the changes")
+        d.wait(lambda: d.ask("todo")["selected"] == "status", 10, "the Status tab")
+        d.wait(lambda: "repos" in d.ask("status").get("scrolledTo", []), 10, "the tab to scroll to the Repositories card")
 
-    def at_card():
-        sc = d.ask("status").get("scroll") or {}
-        top, y, most = (sc.get("tops") or {}).get("repos"), sc.get("y"), sc.get("most")
-        return None not in (top, y, most) and abs(y - min(top, most)) <= 2 and (top <= 2 or y > 2)
-    # The weak case of the review: `scrolledTo` is written right after the call; the position is what shows the tab moved.
-    d.wait(at_card, 10, "the tab's scroll position to be at the Repositories card: %r" % (d.ask("status").get("scroll"),))
+        def at_card():
+            sc = d.ask("status").get("scroll") or {}
+            top, y, most = (sc.get("tops") or {}).get("repos"), sc.get("y"), sc.get("most")
+            return None not in (top, y, most) and most > 2 and top > 2 and y > 2 and abs(y - min(top, most)) <= 2
+        # The weak case of the review: `scrolledTo` is written right after the call; the position is what shows the tab moved.
+        try:
+            d.wait(at_card, 10, "the tab's scroll position to be at the Repositories card")
+        except AssertionError:
+            raise AssertionError("the tab is not scrolled to the Repositories card: %r" % (d.ask("status").get("scroll"),))
+    finally:
+        d.ask("size", width=1280, height=800, dark=False)
     assert json.loads(d.js("JSON.stringify(window.__nat)")) == [], "the page's own link was pressed too"
 
 

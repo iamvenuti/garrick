@@ -72,7 +72,7 @@ class AnOverviewRowToACard(unittest.TestCase):
         self.assertIn(".onPreferenceChange(StCardTopKey.self) { m.cardTops = $0 }", status)
         case = read(REPO / "tools" / "app_check_shell.py")
         body = case[case.index("def case_an_overview_row_to_the_repositories_opens_status_at_that_card("):]
-        self.assertIn('abs(y - min(top, most)) <= 2', body[:body.index("\ndef ")])
+        self.assertIn("y > 2 and abs(y - min(top, most)) <= 2", body[:body.index("\ndef ")])
 
 
 class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):

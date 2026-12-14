@@ -108,7 +108,7 @@ class TestTheApp(unittest.TestCase):
 
     def test_the_helper_is_asked_for_the_status_document_and_the_app_draws_from_it(self):
         live = read(APP / "AppLive.swift")
-        self.assertIn('"context", "settings", "status"]', live)
+        self.assertRegex(live, r'"draws": \[[^\]]*"context", "settings", "status"')
         self.assertIn("nativeStatus.document(doc)", live)
         self.assertIn('name != "status"', live, "a Status document that changes never asks for a page build: its own ages would loop")
 

@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """launchagent.py: starts the remote access service when you log in, while remote access is on (preview).
 
-A LaunchAgent in `~/Library/LaunchAgents/`, label `garrick.remote`. It runs the extra's own interpreter on `service.py`. The agent
-is written and loaded when remote access is turned on or resumed, and unloaded and removed when it is turned off. Pause leaves it
-loaded: the service reads the switch on every call, so a pause closes access at once and a resume needs no restart.
+A launch agent, label `garrick.remote`, that runs the extra's own interpreter on `service.py`. It is registered when remote access is
+turned on or resumed, and unregistered when it is turned off. Pause leaves it loaded: the service reads the switch on every call, so a
+pause closes access at once and a resume needs no restart.
+
+Two ways to register it (#848). First, Garrick.app registers the agent it carries (Contents/Library/LaunchAgents/garrick.remote.plist)
+through Service Management, so that Login Items names Garrick: this file runs `Garrick --remote-agent register` and writes the workspace
+the agent's program (`agent/garrick-remote`) starts in `agent-workspace`, in the state folder. Only an app in ~/Applications that carries
+the agent is asked. Where that cannot be done, the start-up file in `~/Library/LaunchAgents/` is written and loaded, as before, and the
+reason, one word from `APP_REASONS`, is kept in `agent.json` for Settings to say in one sentence.
 
 `launchctl` is passed in, so a test replaces it with a fake and never touches the real launchd. HOME is read when called, so a test
 points it at a fake home folder. Standard library only; runs on the Python that macOS ships (3.9).
@@ -32,6 +38,13 @@ except ImportError:          # not on this platform: installs are not serialised
 LABEL = "garrick.remote"
 APP_BUNDLE_ID = "local.garrick.status"          # the installed Garrick.app: macOS shows the service under it (#848)
 LAUNCHCTL_ENV = "GARRICK_REMOTE_LAUNCHCTL"      # a test points it at a fake
+APP_ENV = "GARRICK_REMOTE_APP"                  # a test points it at a fake Garrick.app, whose Service Management is a script
+AGENT_PLIST = "garrick.remote.plist"            # the agent the app carries, in Contents/Library/LaunchAgents
+WORKSPACE_FILE = "agent-workspace"              # the workspace the app's agent starts the service in: one line, in the state folder
+HOW_FILE = "agent.json"                         # how the agent was registered last: {"how": "app"} or {"how": "file", "why": reason}
+# Why the app did not register the agent: the app's own words (AppRemoteAgent.swift), and `no_app` for no app that carries it. Never the
+# system's message.
+APP_REASONS = ("signature", "denied", "approval", "not_found", "unavailable", "failed", "no_app")
 
 
 def plist_path() -> Path:
@@ -40,11 +53,90 @@ def plist_path() -> Path:
 
 
 def written() -> bool:
-    return plist_path().is_file()
+    """Is there a start-up item: the file in ~/Library/LaunchAgents, or the app's agent, registered last time."""
+    return plist_path().is_file() or how().get("how") == "app"
 
 
 def launchctl() -> str:
     return os.environ.get(LAUNCHCTL_ENV) or "/bin/launchctl"
+
+
+def app_bundle() -> Optional[Path]:
+    """The Garrick.app that registers the agent: the one a test names, else ~/Applications/Garrick.app, and only when it carries the agent
+    and its program (an older app carries neither, and is never asked). /Applications is not looked in: an app there was not built for
+    this person's own home folder."""
+    given = os.environ.get(APP_ENV)
+    if given:
+        app = Path(given)
+    else:
+        home = os.environ.get("HOME") or os.path.expanduser("~")
+        app = Path(home) / "Applications" / "Garrick.app"
+    contents = app / "Contents"
+    if (contents / "Library" / "LaunchAgents" / AGENT_PLIST).is_file() and (contents / "MacOS" / "Garrick").is_file():
+        return app
+    return None
+
+
+def _ask_app(runner: Callable, app: Path, verb: str) -> dict:
+    """`Garrick --remote-agent VERB`: {"ok": True, ...} or {"ok": False, "why": one of APP_REASONS}. Its last line is read as JSON, and only
+    its `ok`, `state` and `why` are kept; anything else, or an app that cannot be run, is `failed`."""
+    try:
+        r = runner([str(app / "Contents" / "MacOS" / "Garrick"), "--remote-agent", verb], capture_output=True, text=True, timeout=30)
+        lines = [l for l in str(getattr(r, "stdout", "") or "").splitlines() if l.strip()]
+        said = json.loads(lines[-1]) if lines else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {"ok": False, "why": "failed"}
+    if not isinstance(said, dict):
+        return {"ok": False, "why": "failed"}
+    if said.get("ok") is True and int(getattr(r, "returncode", 1)) == 0:
+        state = said.get("state")
+        return {"ok": True, "state": state if state in ("enabled", "requires_approval", "not_registered", "not_found") else ""}
+    why = said.get("why")
+    return {"ok": False, "why": why if why in APP_REASONS else "failed"}
+
+
+def _state_dir(log_dir: Path) -> Path:
+    """The state folder: the logs folder's parent, as settings_actions passes it."""
+    return Path(log_dir).parent
+
+
+def how(log_dir: Optional[Path] = None) -> dict:
+    """How the agent was registered last: {"how": "app"}, {"how": "file", "why": reason}, or {} when that is not known."""
+    folder = _state_dir(log_dir) if log_dir is not None else _default_state()
+    try:
+        got = json.loads((folder / HOW_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(got, dict) or got.get("how") not in ("app", "file"):
+        return {}
+    if got["how"] == "file":
+        return {"how": "file", "why": got.get("why") if got.get("why") in APP_REASONS else "failed"}
+    return {"how": "app"}
+
+
+def _default_state() -> Path:
+    given = os.environ.get("GARRICK_REMOTE_HOME")
+    if given:
+        return Path(given).expanduser()
+    home = os.environ.get("HOME") or os.path.expanduser("~")
+    return Path(home) / "Library" / "Application Support" / "Garrick" / "remote"
+
+
+def _write_private(path: Path, text: str) -> bool:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(str(tmp), str(path))
+        return True
+    except OSError:
+        return False
+
+
+def _note_how(log_dir: Path, how_: dict) -> None:
+    _write_private(_state_dir(log_dir) / HOW_FILE, json.dumps(how_, sort_keys=True) + "\n")
 
 
 def _domain() -> str:
@@ -169,6 +261,13 @@ def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner:
     right after it fails), then loads the agent, and loads it once more after a second if that fails. A failed call leaves its return code and
     error text in `log_dir/launchctl.json`."""
     runner = runner or _run
+    app = app_bundle()
+    why = "no_app"
+    if app is not None:
+        got = _by_app(app, Path(workspace), log_dir, runner, restart)
+        if got["ok"]:
+            return {"ok": True}
+        why = got["why"]
     path = plist_path()
     try:
         data = plistlib.dumps(make_plist(workspace, python, service, log_dir))
@@ -202,21 +301,63 @@ def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner:
             if code != 0:
                 _note_failure(log_dir, "bootstrap", code, err)
                 return {"ok": False, "say": "The service did not start. Turn remote access off and on again."}
+    _note_how(log_dir, {"how": "file", "why": why})
+    return {"ok": True}
+
+
+def _by_app(app: Path, workspace: Path, log_dir: Path, runner: Callable, restart: bool) -> dict:
+    """The app's way (#848): the workspace written for the agent's program, the start-up file of the other way unloaded and removed, so
+    that one job holds the label, then `Garrick --remote-agent register`. {"ok": True} or {"ok": False, "why": reason}; on a refusal the
+    caller writes the start-up file as before. With `restart`, a service that runs is started again, and one that is not running is started
+    either way, as the other way does."""
+    if "\n" in str(workspace) or not workspace.is_absolute():
+        return {"ok": False, "why": "failed"}
+    with _one_at_a_time(log_dir):
+        if not _write_private(_state_dir(log_dir) / WORKSPACE_FILE, str(workspace) + "\n"):
+            return {"ok": False, "why": "failed"}
+        if plist_path().is_file():
+            _call(runner, "bootout", _domain() + "/" + LABEL)
+            for _ in range(BOOTOUT_POLLS):
+                if _print(runner) is None:
+                    break
+                pause(BOOTOUT_STEP)
+            try:
+                plist_path().unlink()
+            except OSError:
+                pass
+        got = _ask_app(runner, app, "register")
+        if not got["ok"]:
+            _note_failure(log_dir, "register", 1, got["why"])
+            return got
+        _note_how(log_dir, {"how": "app"})
+        if restart or not _running(_print(runner)):            # a service that exited cleanly is not started again by launchd
+            _call(runner, "kickstart", "-k", _domain() + "/" + LABEL)
     return {"ok": True}
 
 
 def remove(runner: Optional[Callable] = None, log_dir: Optional[Path] = None) -> bool:
-    """Unload the agent and remove its file. True when nothing is left. With the service's logs folder it takes its turn with an install, so a
-    Turn off never lands inside one."""
+    """Unregister the app's agent and unload and remove the start-up file. True when nothing is left. With the service's logs folder it takes
+    its turn with an install, so a Turn off never lands inside one."""
+    runner = runner or _run
+    left = False
     with (_one_at_a_time(log_dir) if log_dir is not None else contextlib.nullcontext()):
-        _call(runner or _run, "bootout", _domain() + "/" + LABEL)
+        app = app_bundle()
+        if app is not None and not _ask_app(runner, app, "unregister")["ok"]:     # the app's way (#848), then the file's
+            left = True
+        _call(runner, "bootout", _domain() + "/" + LABEL)
         try:
             plist_path().unlink()
         except FileNotFoundError:
             pass
         except OSError:
             return False
-    return True
+        folder = _state_dir(log_dir) if log_dir is not None else _default_state()
+        for name in (WORKSPACE_FILE, HOW_FILE):
+            try:
+                (folder / name).unlink()
+            except OSError:
+                pass
+    return not left
 
 
 def loaded(runner: Optional[Callable] = None) -> bool:

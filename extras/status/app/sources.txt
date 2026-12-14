@@ -49,3 +49,4 @@ AppSettingsViews.swift
 AppDriveSettings.swift
 AppStatus.swift
 AppDriveStatus.swift
+AppRemoteAgent.swift

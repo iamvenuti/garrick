@@ -983,8 +983,16 @@ class Helper:
             self.duty_busy = True
 
         def work() -> None:
-            todo = names
+            todo, first = names, True
             while todo:
+                if not first:
+                    with self.duty_lock:
+                        # A kept request starts only if the app is still there, decided under the lock the quit takes (0.95.0, L7): a quit that came
+                        # after the last answer and before this point starts nothing; one that comes after it finds a run in flight and waits for it.
+                        if self.closing:
+                            self.duty_busy = False
+                            return
+                first = False
                 ran = {}
                 try:
                     spec = importlib.util.spec_from_file_location("garrick_live_duties", str(Path(__file__).resolve().with_name("duties.py")))

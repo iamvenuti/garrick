@@ -232,9 +232,9 @@ extension StatusApp {
 		helper.lastInputs = ""
 		liveSend(["type": "hello", "protocol": liveProtocol, "workspace": workspace.path, "jobs": jobsDir.path])
 		liveSendInputs()
-		// At start, where a page build runs them. With no page yet, freshen() builds at once and that build runs the check itself, so the
-		// request leaves the check out: the check runs once at the app's start (L1). With a page, no build starts and the request asks for it.
-		liveDuties(check: modified(page) != nil)
+		// At start, where a page build runs them. With no page yet, freshen() builds at once, and that build runs the three itself and sends its own
+		// request (rebuild()), so the start sends none: each runs once at the app's start (L1, 0.95.0 L7). With a page, no build starts and the request asks for all three.
+		if modified(page) != nil { liveDuties(check: true) }
 	}
 
 	// The page build's three duties (0.93.1), which the helper owns while the app is open: the outbox replay, the check's kept result

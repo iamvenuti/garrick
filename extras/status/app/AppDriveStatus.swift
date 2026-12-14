@@ -21,7 +21,12 @@ extension StatusApp {
 			if let frozen = command["frozen"] as? Bool { n.frozen = frozen }
 			if let forced = command["forced"] as? Bool { n.forcedOff = forced }
 			if let tab = command["contextTab"] as? Bool { n.tabOverride = tab }
-			if command["clear"] as? Bool == true { m.sent = []; m.busy = []; m.revealed = []; m.attention = false; m.open = []; m.shut = []; n.tabOverride = nil }
+			if let on = command["attention"] as? Bool { m.attention = on }          // the switch as a start left it: kept in the app's settings, as a press leaves it
+			if command["clear"] as? Bool == true {
+				m.sent = []; m.busy = []; m.revealed = []; m.attention = false; m.open = []; m.shut = []; n.tabOverride = nil
+				m.opened = []; m.clipboard = []; m.changes = []; m.copied = ""; m.checkNotRun = false; m.notRunSince = 0; m.noLock = ""; m.doc = [:]
+			}
+			if let ran = command["duties"] as? [String: Any] { n.duties(ran) }          // the helper's answer to the request for the duties
 			if command["off"] as? Bool == true { let held = n.frozen; n.frozen = false; n.gone(); n.frozen = held }
 			else if let doc = command["doc"] as? [String: Any] { n.feed(doc) }
 			else { n.refresh() }
@@ -31,6 +36,7 @@ extension StatusApp {
 			let text = command["text"] as? String ?? ""
 			switch command["do"] as? String ?? "" {
 			case "tab":
+				nativeTodo?.awaiting = ("status", Date().addingTimeInterval(3600))          // a later report of the page's own tab does not take the choice back
 				nativeTodo?.tabs.selected = "status"
 				nativeTodo?.reshow()
 			case "run":
@@ -44,7 +50,6 @@ extension StatusApp {
 				guard let i = Int(text), findings.indices.contains(i), let request = findings[i]["request"] as? [String: Any] else { driveSay(["id": id, "error": "no Fix"]); return true }
 				m.press(request)
 			case "open": m.toggle(text)
-			case "only": m.attention = command["on"] as? Bool ?? !m.attention
 			case "fold": m.fold(text)
 			case "answer":
 				// The reply to the request of a job or a finding, as page_action.py gives it.
@@ -70,6 +75,14 @@ extension StatusApp {
 			guard let want = command["ident"] as? String else { driveSay(["id": id, "error": "no ident"]); return true }
 			guard let hit = statusElements().first(where: { axText($0, "AXIdentifier") == want }) else { driveSay(["id": id, "error": "no such element"]); return true }
 			driveSay(["id": id, "pressed": Int(AXUIElementPerformAction(hit, kAXPressAction as CFString).rawValue)])
+			return true
+		case "statusshot":
+			// The pane as its own views draw it, saved as a picture: the cases read the colour of an icon from it (no screen is read, no permission asked).
+			guard let path = command["path"] as? String, n.enabled || !n.pane.isHidden, let rep = n.pane.bitmapImageRepForCachingDisplay(in: n.pane.bounds) else { driveSay(["id": id, "error": "no tab"]); return true }
+			n.pane.layoutSubtreeIfNeeded()
+			n.pane.cacheDisplay(in: n.pane.bounds, to: rep)
+			driveSay(["id": id, "ok": (try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))) != nil,
+			          "width": Double(n.pane.bounds.width), "height": Double(n.pane.bounds.height), "pixels": rep.pixelsWide])
 			return true
 		case "statusmarks":
 			// Where each named view is, in the pane's own coordinates (the top is the top of the scrolled content), and the words it drew.

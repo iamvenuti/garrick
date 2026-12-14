@@ -304,6 +304,14 @@ class TestTheCheck(Seeded):
             if doc["state"] in ("pending", "failed"):
                 self.assertIn(text(doc["words"]), text(card_of(self.build(), "checks")), where)
 
+    def test_the_card_carries_the_time_of_the_kept_result_so_a_later_run_is_told_from_an_earlier_one(self):
+        """M1: the app clears "The check did not run" when the document's check is newer than the one the line was raised on."""
+        at = NOW.timestamp() - 3600
+        self.keep({"errors": 1}, at)
+        self.assertEqual(at, self.document()["check"]["at"])
+        self.keep({"failed": True}, None)
+        self.assertIsNone(self.document()["check"]["at"], "no kept result, no time")
+
     def test_the_errors_the_page_explains_are_listed_with_the_same_words_and_the_same_fix_request(self):
         self.keep({"errors": 2, "warnings": 0, "findings": [self.FINDING, self.FIXABLE, dict(self.FINDING, severity="warning"),
                                                               {"check": "x", "severity": "error", "path": "Zones/Work/a.md", "message": "nothing the page explains"}]})
@@ -420,6 +428,44 @@ class TestTheDocument(Seeded):
         self.assertEqual((1, True), (doc["api"], doc["readable"]))
         self.assertEqual(["release notice"], doc["left"], "what the page shows that the document does not carry is named")
 
+    def test_a_fault_while_building_is_the_document_that_says_it_cannot_be_read(self):          # L6
+        import io
+        reader = view.status_reader()
+        err = io.StringIO()
+        with mock.patch.object(reader, "job_rows", side_effect=RuntimeError("a disk that went away")), mock.patch("sys.stderr", err):
+            doc = self.document()
+        self.assertEqual({"api": 1, "readable": False, "left": ["jobs", "calls", "check", "repositories", "wikis"]}, doc,
+                         "the page's own tab comes back: the last good document is not left on screen as the current one")
+        self.assertIn("a disk that went away", err.getvalue(), "the fault is written down, with its traceback")
+        self.assertTrue(self.document()["readable"], "the next build reads again")
+
+    def test_fresh_runs_once_before_anything_is_read_and_a_fault_in_it_blanks_nothing(self):          # L7
+        reader = view.status_reader()
+        seen = []
+        real = reader.job_rows
+        with mock.patch.object(reader, "job_rows", side_effect=lambda *a, **k: (seen.append("read"), real(*a, **k))[1]):
+            doc = self.document(fresh=lambda: seen.append("fresh"))
+        self.assertEqual(["fresh", "read"], seen[:2])
+        self.assertEqual(1, seen.count("fresh"))
+        self.assertTrue(doc["readable"])
+
+        def broken():
+            raise RuntimeError("the context could not be dropped")
+        self.assertTrue(self.document(fresh=broken)["readable"], "a kept context that cannot be dropped is no reason to draw nothing")
+
+    def test_a_jobs_panel_names_its_log_and_a_wiki_its_log_and_its_newest_page(self):          # L8
+        write(self.ws / "Wikis" / "Meetings" / "wiki" / "sources" / "260310-acme-kickoff.md", "# Acme kick-off\n")
+        doc = self.document()
+        for row in doc["jobs"]["garrick"] + doc["jobs"]["yours"]:
+            log = Path(row["panel"]["log_file"])
+            self.assertEqual(self.jobs.resolve(), log.parent.resolve(), row["name"])
+            self.assertTrue(log.name.endswith(".log"), log.name)
+        wikis = {w["name"]: w for w in doc["wikis"]}
+        self.assertEqual("Wikis/Meetings/wiki/log.md", wikis["Meetings"]["log"])
+        self.assertEqual("Wikis/Meetings/wiki/sources/260310-acme-kickoff.md", wikis["Meetings"]["page"])
+        self.assertTrue((self.ws / wikis["Meetings"]["page"]).is_file())
+        self.assertEqual(("Wikis/Knowledge/wiki/log.md", ""), (wikis["Knowledge"]["log"], wikis["Knowledge"]["page"]), "a wiki with nothing logged has no page to open")
+
     def test_a_part_that_cannot_be_read_is_empty_never_made_up(self):
         empty = view.status_reader().document(self.base / "nowhere", self.base / "no-jobs", NOW, self.base / "no-agents")
         self.assertEqual({"present": False, "failed": 0, "late": 0, "garrick": [], "yours": []}, empty["jobs"])
@@ -455,6 +501,20 @@ class TestTheHelpersOwnGlue(Seeded):
         self.assertEqual([TestTheCheck.FINDING["path"]], [f["path"] for f in found], "no finding explained: the helper did not hand the reader `explain`")
         self.assertTrue(found[0]["what"])
         self.assertTrue(all(j["title"] for j in body["jobs"]["garrick"] + body["jobs"]["yours"]), "a job with no title: no `plain`")
+
+    def test_the_helper_drops_what_the_pages_explanation_kept_and_loads_the_agent_module_once(self):          # M4 (L7, L8): the three patches of the release cut
+        sys.path.insert(0, str(EXTRA))
+        import live
+        builder = live.Builder(self.ws, self.jobs, live.Readers(self.ws), live.Inputs(), live.Clock(NOW.isoformat()))
+        with mock.patch.object(builder.clock, "now", return_value=NOW):
+            builder._status()
+            helper_status = sys.modules["garrick_live_status"]
+            helper_status._NURTURE[self.ws] = "what Nurture knew days ago"
+            with mock.patch.object(helper_status, "load_agent", wraps=helper_status.load_agent) as loaded:
+                builder._status()
+                builder._status()
+        self.assertNotEqual("what Nurture knew days ago", helper_status._NURTURE.get(self.ws), "the helper did not hand the reader `fresh`: Fix follows what Nurture knew at the helper's start")
+        self.assertEqual(0, loaded.call_count, "the agent module is loaded at each build: each load puts the jobs folder on sys.path again")
 
 
 class TestTheHelperServesItOnlyWhenTheAppDrawsIt(unittest.TestCase):

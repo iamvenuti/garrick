@@ -226,6 +226,9 @@ class TestTheEffectIsTheRightOne(WritesCase):
         self.assertEqual(core["CHECKPOINT_ITEM_FIELDS"], {k: v[0] for k, v in shape.KINDS.items()})
         self.assertEqual(core["CHECKPOINT_NEEDS"], {k: v[1] for k, v in shape.KINDS.items()})
         self.assertEqual(core["CHECKPOINT_DATED"], shape.DATED)                                   # M3: the third table
+        self.assertEqual(int(re.search(r"(?m)^CHECKPOINT_TEXT_MAX = (\d+)$", source).group(1)), shape.TEXT_MAX)       # N6
+        self.assertEqual(re.search(r'(?m)^_LIST_RE = re\.compile\(r"(.*)"\)$', source).group(1), shape.LIST_MARK.pattern)
+        self.assertIn("%d characters" % shape.TEXT_MAX, shape.DESCRIPTION)
 
     def test_a_dated_item_without_said_or_with_a_bad_day_is_refused_at_prepare(self):             # M3, #833
         before = self.commits()
@@ -241,6 +244,29 @@ class TestTheEffectIsTheRightOne(WritesCase):
                             items=[{"kind": "deadline", "date": "2026-12-18", "said": "by Friday the 18th"},
                                    {"kind": "action", "text": "check the call counts"}])
         self.assertNotIn("error", ok, ok)
+        self.assertEqual(before, self.commits())
+
+    def test_the_three_rules_of_the_core_for_the_words_of_a_field_are_refused_at_prepare(self):    # N6, #833
+        """A field that is not text, over 400 characters, or with an HTML comment: the core refuses each at execute, and prepare now says so first.
+        Prepare and the core agree on every one, and the refusal names the kind and the field and holds none of the item's words."""
+        before = self.commits()
+        long = "Dana said the price holds. " * 20
+        shapes = (({"kind": "decided", "said": long}, "said", "400 characters"),
+                  ({"kind": "decided", "said": "- " + "x" * 399}, None, None),             # 399 once the list marker is taken off: whole
+                  ({"kind": "decided", "said": "x" * 401}, "said", "400 characters"),
+                  ({"kind": "decided", "said": "Acme <!-- id: z --> chose it"}, "said", "HTML comment"),
+                  ({"kind": "decided", "said": "x --> y"}, "said", "HTML comment"),
+                  ({"kind": "made", "path": "a.md", "at": 5}, "at", "must be text"),
+                  ({"kind": "next", "text": "send the deck", "by": 7}, "by", "must be text"))
+        for item, field, word in shapes:
+            out = self.w.prepare("checkpoint", "Work", project="Acme Review", thread="Pricing", items=[item])
+            if field is None:
+                self.assertNotIn("error", out, item)
+                continue
+            self.assertEqual("not_prepared", out["error"], item)
+            self.assertIn(word, out["say"], item)
+            self.assertIn("its %s" % field, out["say"], item)
+            self.assertNotIn("Dana", out["say"])
         self.assertEqual(before, self.commits())
 
     def test_a_refused_item_names_the_kinds_and_the_fields_of_its_kind(self):                     # #833

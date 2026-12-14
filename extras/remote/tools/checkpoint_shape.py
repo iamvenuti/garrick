@@ -18,6 +18,8 @@ KINDS = {                 # kind: (the fields it takes, the sources it needs: a 
 }
 DATED = {"action": "said", "deadline": "said"}        # a kind that carries a date, and the field the date is sourced from
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+TEXT_MAX = 400            # the core's CHECKPOINT_TEXT_MAX: a field is one line of at most this many characters (a test holds the two equal)
+LIST_MARK = re.compile(r"^(?:[-*+]\s*(?:\[[ xX]\]\s*)?|#{1,6}\s+|>\s*)+")      # the core's _LIST_RE: the marker its one_line takes off the front
 EXAMPLE = '{"kind": "decided", "said": "Act six is done", "by": "user"}'
 KIND_WORDS = ", ".join(KINDS)
 
@@ -26,13 +28,18 @@ DESCRIPTION = (
     "Each item of a checkpoint is an object {kind, ...}, and kind is one of seven: "
     "made (path of a file that exists; at), decided (said; by, at), considering (text or said; at), "
     "next (text; said, by, at), action (text; said, date as YYYY-MM-DD, at), deadline (date as YYYY-MM-DD; said, at), "
-    "incomplete (text; at). The field before the semicolon is the one the kind needs. Every field is one line of text. "
+    "incomplete (text; at). The field before the semicolon is the one the kind needs. Every field is one line of text, at most 400 characters, with no HTML comment in it. "
     "A date must be a real day as YYYY-MM-DD, and an item with a date also carries `said`, the words the date was given in. "
     "Example: %s." % EXAMPLE)
 
 
 def _needs(kind: str) -> str:
     return " and ".join(" or ".join(n) if isinstance(n, tuple) else n for n in KINDS[kind][1])
+
+
+def _one_line(value) -> str:
+    """The core's one_line: the field as one line with no list or heading marker in front."""
+    return LIST_MARK.sub("", " ".join(str(value).split())).strip()
 
 
 def _day(text: str) -> bool:
@@ -59,6 +66,16 @@ def refusal(items) -> str:
             names = (need,) if isinstance(need, str) else need
             if not any(isinstance(item.get(k), str) and item.get(k).strip() for k in names):
                 return "Item %d is a %s item, which needs %s and takes %s." % (n, kind, _needs(kind), ", ".join(takes))
+        for name in takes:                                  # the core's three rules for the words of a field (N6)
+            value = item.get(name)
+            if value is None:
+                continue
+            if not isinstance(value, str):
+                return "Item %d is a %s item: its %s must be text." % (n, kind, name)
+            if "<!--" in value or "-->" in value:
+                return "Item %d is a %s item: its %s must hold no HTML comment, which is where an item keeps its id." % (n, kind, name)
+            if len(_one_line(value)) > TEXT_MAX:
+                return "Item %d is a %s item: its %s is more than %d characters." % (n, kind, name, TEXT_MAX)
         date = str(item.get("date") or "").strip() if isinstance(item.get("date"), (str, type(None))) else "?"
         if kind in DATED and (date or kind == "deadline"):
             if not ISO_DATE.match(date) or not _day(date):

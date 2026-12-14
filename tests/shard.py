@@ -268,6 +268,8 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDriveTodo.
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_threaded"]
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
+# look-0940 (T1, #851): the Todo cases are counted by the two pins of the case list.
+TOUCH_MAP["tools/app_check_todo.py"] = TOUCH_MAP.get("tools/app_check_todo.py", []) + ["test_app_check", "test_app_snapshot"]
 # status-0931 (T4, #842): the control list of the Settings window against the page's dialog.
 for _key in ("tools/settings_controls.py", "tools/settings_pairs.py", "tools/tab_pairs.py", "tests/test_settings_controls.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_controls"]
@@ -338,14 +340,17 @@ for _key in ("extras/status/duties.py", "tests/test_duties.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_duties", "test_live", "test_live_crash", "test_live_packaging"]
 for _key in ("extras/status/live.py", "extras/status/outbox.py", "template/System/tools/release.py", "template/System/tools/check.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_duties"]
+# duties-0940 (D1): the app's two requests for the duties are pinned in test_duties by the source of AppLive.swift and AppPage.swift.
+for _key in ("extras/status/app/AppLive.swift", "extras/status/app/AppPage.swift"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_duties"]
 # remote-0820 (#695, #696, #697, #698): remote access (preview), an extra with its own runtime. A change to the extra runs the core modules that
 # read it on the Python macOS ships; the extra's own tests need its runtime and have a job of their own (tests.yml, "Remote access extra").
 TOUCH_MAP["extras/remote/"] = ["test_remote_state", "test_remote_runtime", "test_remote_address", "test_remote_imports", "test_remote_context",
-                               "test_remote_settings", "test_remote_notice", "test_remote_launchagent", "test_remote_refresh"]
+                               "test_remote_settings", "test_remote_notice", "test_remote_launchagent", "test_remote_refresh", "test_remote_logs", "test_remote_checkpoint_shape"]
 for _key in ("extras/status/settings_remote.py", "template/System/tools/view_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_settings", "test_remote_imports", "test_remote_refresh"]
 # remote-0931 (R4, #839): the docs give the operator command, and a test pins it.
-TOUCH_MAP["docs/extras/remote-access.md"] = TOUCH_MAP.get("docs/extras/remote-access.md", []) + ["test_remote_address"]
+TOUCH_MAP["docs/extras/remote-access.md"] = TOUCH_MAP.get("docs/extras/remote-access.md", []) + ["test_remote_address", "test_remote_logs"]
 TOUCH_MAP["extras/status/page_action.py"] = TOUCH_MAP.get("extras/status/page_action.py", []) + ["test_remote_refresh"]
 TOUCH_MAP["extras/status/app/AppBridge.swift"] = TOUCH_MAP.get("extras/status/app/AppBridge.swift", []) + ["test_remote_refresh"]       # the waiting read is a read (#827)
 for _key in ("extras/status/status.py",):
@@ -417,6 +422,8 @@ for _key in ("extras/status/app/AppStatus.swift", "extras/status/app/AppDriveSta
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status_native"]
 for _key in ("extras/status/app/AppStatus.swift", "extras/status/app/AppDriveStatus.swift", "tools/app_check_status.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# look-0940 (T2, #846): the Status cases are counted by the pin of the case list.
+TOUCH_MAP["tools/app_check_status.py"] = TOUCH_MAP.get("tools/app_check_status.py", []) + ["test_app_snapshot"]
 # helper-0880 (H1, #650): the read helper, at its pipes, and the readers it calls.
 for _key in ("extras/status/live.py", "tests/live_case.py", "tests/live_audit_runner.py", "template/System/tools/view_menu.py",
              "template/System/tools/view_todo.py", "template/System/tools/view_jobs.py", "template/System/tools/view_app.py",

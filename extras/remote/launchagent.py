@@ -30,6 +30,7 @@ except ImportError:          # not on this platform: installs are not serialised
     fcntl = None
 
 LABEL = "garrick.remote"
+APP_BUNDLE_ID = "local.garrick.status"          # the installed Garrick.app: macOS shows the service under it (#848)
 LAUNCHCTL_ENV = "GARRICK_REMOTE_LAUNCHCTL"      # a test points it at a fake
 
 
@@ -58,7 +59,8 @@ def make_plist(workspace: Path, python: Path, service: Path, log_dir: Path) -> d
     """The agent: start at login, start again after a crash, not after a clean exit. A service that starts while remote access is off or
     paused, or on a roaming computer, says so and exits cleanly, so launchd does not restart it into a loop. A service that is already
     running when a pause comes stays up and refuses every call; after a restart of the Mac while paused it stays stopped, and a resume
-    starts it again."""
+    starts it again. `AssociatedBundleIdentifiers` ties the agent to Garrick.app, so that the notice and Login Items say Garrick
+    and not python3 (#848)."""
     env = {}
     if os.environ.get("GARRICK_REMOTE_HOME"):
         env["GARRICK_REMOTE_HOME"] = os.environ["GARRICK_REMOTE_HOME"]
@@ -66,6 +68,7 @@ def make_plist(workspace: Path, python: Path, service: Path, log_dir: Path) -> d
         env["HOME"] = os.environ["HOME"]
     out = {"Label": LABEL, "ProgramArguments": program(workspace, python, service), "RunAtLoad": True,
            "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 30, "ExitTimeOut": 5,
+           "AssociatedBundleIdentifiers": [APP_BUNDLE_ID],
            "StandardOutPath": str(log_dir / "launchd.out"), "StandardErrorPath": str(log_dir / "launchd.err")}
     if env:
         out["EnvironmentVariables"] = env

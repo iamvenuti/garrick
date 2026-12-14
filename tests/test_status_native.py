@@ -64,7 +64,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(9, len(self.cases.CASES))
+        self.assertEqual(16, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
         names = " ".join(n for n, _ in self.cases.CASES)
         for word in ("failed job", "old check result", "Fix", "calls card", "page's own tab is hidden", "Show both", "Context tab"):
@@ -147,9 +147,16 @@ class TestTheApp(unittest.TestCase):
         self.assertEqual(2, busy.count("return false"), "a busy zone and a full list both say that nothing was sent")
 
     def test_the_helper_is_never_used_to_write(self):
-        code = re.sub(r"//.*", "", read(APP / "AppStatus.swift") + read(APP / "AppDriveStatus.swift"))
-        for word in ("FileManager", "write(to", "createFile", "UserDefaults", "defaults.set"):
+        drive = re.sub(r"//.*", "", read(APP / "AppDriveStatus.swift"))
+        # the drive saves the pane as a picture where a case says (`statusshot`, the cases read an icon's colour from it): the one write the drive file has, and never a note
+        self.assertEqual(1, drive.count("write(to: URL(fileURLWithPath: path))"))
+        code = re.sub(r"//.*", "", read(APP / "AppStatus.swift") + drive.replace("write(to: URL(fileURLWithPath: path))", ""))
+        for word in ("FileManager", "write(to", "createFile", "UserDefaults"):
             self.assertNotIn(word, code)
+        # The one thing kept is the switch "Only what needs attention", in the app's own settings under one key, as the page keeps it in its own storage (0.94.0, L8): never a note.
+        uses = re.findall(r"defaults\.\w+\([^)]*\)", code)
+        self.assertTrue(uses and all('"status.only"' in u for u in uses), uses)
+        self.assertIn('defaults.removeObject(forKey: "status.only")', code, "the key is there only while the switch is on")
 
     def test_every_job_rows_strip_lines_up_whatever_its_pill_and_run_now(self):
         """The pill and *Run now* each keep a column of one width, and a job with no *Run now* keeps its empty column, so the strips and ages of all rows line up."""

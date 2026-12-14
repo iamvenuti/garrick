@@ -428,6 +428,21 @@ def get_pending(pid: str, now: Optional[float] = None) -> Optional[Dict[str, Any
     return dict(row) if row else None
 
 
+def close_request(pid: str, now: Optional[float] = None) -> bool:
+    """Close a sign-in request, and the code that was made for it: it leaves the waiting list. For a post the consent page refused (its origin,
+    or the flood ceiling), where waiting on would only leave the owner a request that cannot be finished (#827). True when a request was
+    waiting under this link's secret."""
+    now = time.time() if now is None else now
+    with txn(now) as db:
+        row = db["pending"].pop(pid, None) if isinstance(pid, str) and pid else None
+        if not isinstance(row, dict):
+            return False
+        for known, entry in list(db["pairing"].items()):
+            if isinstance(entry, dict) and row.get("rid") and entry.get("request") == row.get("rid"):
+                del db["pairing"][known]
+        return True
+
+
 def pop_pending(pid: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
     with txn(now) as db:
         row = db["pending"].pop(pid, None)

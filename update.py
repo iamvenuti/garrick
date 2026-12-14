@@ -1422,10 +1422,22 @@ def garrick_apps(root):
     return out
 
 
+def make_app_env():
+    """The environment make-app.sh runs in. Apple's /usr/bin/python3 is a shim that exports SDKROOT, set to the
+    unversioned default (.../SDKs/MacOSX.sdk), to every child; make-app.sh reads a SDKROOT as the user's own
+    choice and skips its older-SDK fallback (#847). That default is dropped here. A versioned SDKROOT, or one
+    outside a folder named SDKs, is the user's, and stays."""
+    env = dict(os.environ)
+    root = env.get("SDKROOT", "")
+    if root and os.path.basename(root.rstrip("/")) == "MacOSX.sdk" and os.path.basename(os.path.dirname(root.rstrip("/"))) == "SDKs":
+        del env["SDKROOT"]
+    return env
+
+
 def make_app(cmd):
-    """Run make-app.sh; (exit code, its last line)."""
+    """Run make-app.sh; (exit code, its message)."""
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=900, env=make_app_env())
     except (OSError, subprocess.TimeoutExpired) as exc:
         return 1, str(exc)
     if r.returncode:
@@ -1433,8 +1445,9 @@ def make_app(cmd):
         # make-app.sh names a fault of the Mac's tools in plain words (#759); the compiler's last line follows it.
         plain = [n.strip()[len("make-app: "):] for n in r.stderr.splitlines()
                  if n.strip().startswith("make-app: This Mac's developer tools")]
-        if plain and lines:
-            return r.returncode, plain[0] + " " + lines[-1]
+        if plain:
+            # The plain sentence only: the compiler's last line is a fragment of source (#847).
+            return r.returncode, plain[0]
         return r.returncode, lines[-1] if lines else ""
     # The app's place is the last line on stdout. What make-app.sh has to say (an Accessibility reset, a
     # Finder extension that did not build) is on stderr behind `make-app: `, and follows the place as sentences

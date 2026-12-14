@@ -232,7 +232,9 @@ extension StatusApp {
 		helper.lastInputs = ""
 		liveSend(["type": "hello", "protocol": liveProtocol, "workspace": workspace.path, "jobs": jobsDir.path])
 		liveSendInputs()
-		liveDuties(check: true)             // at start, where a page build runs them
+		// At start, where a page build runs them. With no page yet, freshen() builds at once and that build runs the check itself, so the
+		// request leaves the check out: the check runs once at the app's start (L1). With a page, no build starts and the request asks for it.
+		liveDuties(check: modified(page) != nil)
 	}
 
 	// The page build's three duties (0.93.1), which the helper owns while the app is open: the outbox replay, the check's kept result
@@ -298,7 +300,10 @@ extension StatusApp {
 		case "duties":
 			helper.dutiesAnswered += 1
 			helper.dutiesRan = ((message["ran"] as? [String: Any]).map { Array($0.keys) } ?? []).sorted()
+			nativeStatus.duties(message["ran"] as? [String: Any] ?? [:])          // the Checks card says a check that did not run, in the page's words
 		case "error":
+			// A helper's error that is not fatal says one thing the person must see: the disk allows no file locks, so no duty ran (M3). The rest stay with the helper.
+			if message["fatal"] as? Bool != true, message["code"] as? String == "no-lock" { nativeStatus.noLock(message["message"] as? String ?? "") }
 			if message["fatal"] as? Bool == true, let code = message["code"] as? String {
 				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, the page's rows are.
 				helper.fatal = code

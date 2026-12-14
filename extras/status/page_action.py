@@ -7407,7 +7407,10 @@ def session_line(ws: Path, req: dict) -> dict:
 
     def plain(t):
         return " ".join(t["text"].split()).casefold().rstrip(".")
-    found = [t for t in pool if plain(t) == want] or [t for t in pool if want in plain(t)]
+    def linked(t):                    # the line as a receipt lists it: Markdown and wiki links down to their words (N5, #832)
+        return " ".join(said_text(t["text"], 10 ** 6).split()).casefold().rstrip(".")
+    found = [t for t in pool if plain(t) == want] or [t for t in pool if want in plain(t)] \
+        or [t for t in pool if linked(t) == want] or [t for t in pool if want in linked(t)]
     if not found:
         raise Refused("no %s line says that in %s" % ("ticked" if reopen else "open", zone.name))
     if len(found) > 1:

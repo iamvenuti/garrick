@@ -13,7 +13,7 @@ set; and a pause or an off closes every route at once, without a restart.
 The tools are the extra's own (`tools/`, `register(server, session_for)`). Where that folder is not there the service serves none and says
 so in its log. It changes no reach, no grant and no setting: those change in Settings at the Mac only.
 
-Logs hold the time, the tool, the grant id, the outcome and the duration, and nothing else (`logs.py`).
+Logs hold the time, the tool, the grant id, the outcome and the duration, and nothing else (`logs.py`); a failed call adds a reason from a fixed list.
 """
 from __future__ import annotations
 
@@ -292,14 +292,21 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         outcome = "error"
         flag = {"done": False}
         token = LOGGED.set(flag)
+        reason = "internal"
         try:
             result = await call_next(call_ctx)
-            outcome = "error" if getattr(result, "is_error", False) or (isinstance(result, dict) and result.get("isError")) else "ok"
+            failed = getattr(result, "is_error", False) or (isinstance(result, dict) and result.get("isError"))
+            outcome = "error" if failed else "ok"
+            if failed:
+                reason = logs.reason_of_result(result)   # a word from a fixed list (#850), never the words of the answer
             return result
+        except BaseException as exc:
+            reason = logs.reason_of_exception(exc)
+            raise
         finally:
             LOGGED.reset(token)
             if not flag["done"]:                         # one writer for each call (C2): a read or a limited call has written its own line
-                logs.write(name, tok.subject if tok else "-", outcome, int((time.monotonic() - began) * 1000))
+                logs.write(name, tok.subject if tok else "-", outcome, int((time.monotonic() - began) * 1000), reason=reason)
 
     server.middleware.append(log_calls)
 

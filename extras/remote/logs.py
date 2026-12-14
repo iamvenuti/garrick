@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """logs.py: the one log of the remote access service (preview).
 
-A line holds the time, the tool, the grant id, the outcome and how long it took, and nothing else. A line for a read adds the zone and the
+A line holds the time, the tool, the grant id, the outcome and how long it took, and nothing else. A line whose outcome is `error` adds a
+`reason`, one word from the fixed list `REASONS` (#850): never a message, a path, a name or anything of the request. A line for a read adds the zone and the
 opaque id of the record (#736), so that after a stolen token the owner can tell what was read, and never its text. There is no field for free
 text, so there is nowhere for a token, a pairing code, a search, a note or a record to go: a value that does not fit its field is replaced
 by a dash. The file lives in the state folder, mode 0600, outside the workspace and outside git, and is cut to a new file at one
@@ -29,6 +30,49 @@ ZONE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$")          # a zone's nam
 RECORD = re.compile(r"^[0-9a-f]{12}~[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")   # what `search` gave: the zone's tag, a tilde and Ask's opaque id
 LIMIT = 1_000_000
 
+# Why a call failed (#850): the only values an `error` line's reason can take. A reason that is not one of these is written as `internal`.
+REASONS = ("bad_request", "timeout", "internal", "not_signed_in", "read_only", "needs_confirmation", "not_confirmed", "new_context",
+           "stale_handle", "no_handle", "refused")
+# The code a tool's refusal carries (`{"error": code}`), as the reason it is logged under. A code that is not here is a refusal, nothing more.
+REFUSAL_REASON = {"not_signed_in": "not_signed_in", "read_only": "read_only", "needs_confirmation": "needs_confirmation",
+                  "not_confirmed": "not_confirmed", "new_context_required": "new_context", "start_new_chat": "stale_handle",
+                  "call_places_first": "no_handle", "failed": "internal"}
+
+
+def reason_of_exception(exc: BaseException) -> str:
+    """The reason for a call that raised: by the kind of the exception, never by its message."""
+    names = {c.__name__ for c in type(exc).__mro__}
+    if names & {"TimeoutError", "CancelledError"}:
+        return "timeout"
+    if names & {"ValidationError", "ValueError", "TypeError", "KeyError"}:
+        return "bad_request"
+    return "internal"
+
+
+def reason_of_result(result) -> str:
+    """The reason for a call that came back as an error result. Only the refusal's code is read, and it is looked up in a fixed table; the
+    words of the answer are never copied. A refusal with no code is a bad request; text from the framework is one only when it says its
+    input did not validate."""
+    first = None
+    try:
+        content = result.get("content") if isinstance(result, dict) else getattr(result, "content", None)
+        first = content[0] if content else None
+        text = first.get("text") if isinstance(first, dict) else getattr(first, "text", None)
+    except Exception:
+        text = None
+    if not isinstance(text, str):
+        return "internal"
+    try:
+        said = json.loads(text)
+    except ValueError:
+        return "bad_request" if "validation" in text.lower() else "internal"
+    if not isinstance(said, dict):
+        return "internal"
+    code = said.get("error")
+    if code is None:
+        return "bad_request"
+    return REFUSAL_REASON.get(code, "refused") if isinstance(code, str) else "internal"
+
 
 def _state():
     key = "garrick_remote_state"
@@ -41,22 +85,26 @@ def _state():
     return mod
 
 
-def line(tool: str, grant: str, outcome: str, ms: int, when: Optional[dt.datetime] = None, zone: str = "", record: str = "") -> str:
+def line(tool: str, grant: str, outcome: str, ms: int, when: Optional[dt.datetime] = None, zone: str = "", record: str = "",
+         reason: str = "") -> str:
     """One log line, from values that are each checked against the form they must have. `zone` and `record` are for a read: the zone's
-    name and the id the read was asked for, each as a dash where it does not fit its form."""
+    name and the id the read was asked for, each as a dash where it does not fit its form. `reason` is for an `error` line only: one of
+    REASONS, else `internal`. Any other outcome writes none."""
     when = when or dt.datetime.now().astimezone()
     out = {"t": when.isoformat(timespec="seconds"),
            "tool": tool if isinstance(tool, str) and NAME.match(tool) else "-",
            "grant": grant if isinstance(grant, str) and GRANT.match(grant) else "-",
            "outcome": outcome if outcome in OUTCOMES else "error",
            "ms": int(ms) if isinstance(ms, (int, float)) and 0 <= ms < 10 ** 9 else 0}
+    if out["outcome"] == "error":
+        out["reason"] = reason if reason in REASONS else "internal"
     if zone or record:
         out["zone"] = zone if isinstance(zone, str) and ZONE.match(zone) else "-"
         out["record"] = record if isinstance(record, str) and RECORD.match(record) else "-"
     return json.dumps(out, sort_keys=True)
 
 
-def write(tool: str, grant: str, outcome: str, ms: int = 0, zone: str = "", record: str = "") -> None:
+def write(tool: str, grant: str, outcome: str, ms: int = 0, zone: str = "", record: str = "", reason: str = "") -> None:
     """Append a line. A log that cannot be written never stops a call."""
     try:
         st = _state()
@@ -66,6 +114,6 @@ def write(tool: str, grant: str, outcome: str, ms: int = 0, zone: str = "", reco
             os.replace(str(path), str(folder / (st.LOG_FILE + ".1")))
         fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, st.MODE_FILE)
         with os.fdopen(fd, "a", encoding="utf-8") as handle:
-            handle.write(line(tool, grant, outcome, ms, None, zone, record) + "\n")
+            handle.write(line(tool, grant, outcome, ms, None, zone, record, reason) + "\n")
     except Exception:
         pass

@@ -6,7 +6,11 @@ of the core's `view_status.document`, which tests/test_contract_status.py holds 
 what the app says it holds (the drive's `status`) and where each named view is drawn (`statusmarks`): no accessibility read and no pointer, so a case needs only a window. A
 press is the one a click sends: the request goes through the one owner of what is in flight, and the bridge records it as the page's own would have sent it.
 
-Every case runs at the window's least width and at 1280, light and dark. With APP_CHECK_STATUS_SHOTS set to a folder, the first case saves "Status - <theme> - 1280.png" there.
+Every case runs at the window's least width and at 1280, light and dark. With APP_CHECK_STATUS_SHOTS set to a folder, the case of the icons, tiles and card order (0.94.0, #846) saves
+"Status - <theme> - 1280.png" there.
+
+A press is made through the control's own accessibility action, so a run needs accessibility trust for the scratch app: without it the cases that press say so and fail, and the cases that only
+read where a view is drawn (the icons, the tiles, the order, the words of a check that did not run, the switch kept) run as they are.
 """
 import json
 import os
@@ -51,6 +55,13 @@ def need_screen():
         raise A.Cannot("not run: lid closed (a window is not judged with the lid shut)")
 
 
+def page_order(calls=True, checks=True):
+    """The cards in the page's order: status.py puts `machinery` (jobs, calls, checks, repositories, wikis, the ones it has) in two columns, the first, third and fifth cards on the left and the
+    second and fourth on the right, so one column of them reads the left column, then the right."""
+    every = ["jobs"] + (["calls"] if calls else []) + (["checks"] if checks else []) + ["repos", "wikis"]
+    return every[0::2] + every[1::2]
+
+
 # ---- the document the app is fed ----------------------------------------------------------------------------------------
 
 def strip(*states):
@@ -59,12 +70,12 @@ def strip(*states):
     return cells + [{"state": s, "tip": "day %d · %s" % (14 - len(states) + i, "1 run · all ok" if s == "good" else "1 run · 1 failed (exit 1)")} for i, s in enumerate(states)]
 
 
-def job(name, garrick=False, ok=True, word="Fine", pill="good", say="", tip="", last="3 h ago", took=12, run=True, schedule="daily 06:00", cells=("good", "good", "good")):
-    return {"name": name, "title": name.title(), "garrick": garrick, "about": "", "schedule": schedule, "state": "good" if ok else "critical", "pill": pill, "word": word,
+def job(name, garrick=False, ok=True, word="Fine", pill="good", say="", tip="", last="3 h ago", took=12, run=True, schedule="daily 06:00", cells=("good", "good", "good"), state=None):
+    return {"name": name, "title": name.title(), "garrick": garrick, "about": "", "schedule": schedule, "state": state or ("good" if ok else "critical"), "pill": pill, "word": word,
             "status": say or "ok", "say": say, "tip": tip, "last": last, "when": NOW, "took": took, "running": False, "ok": ok, "idle": False, "strip": strip(*cells),
             "run": {"verb": "run", "job": name} if run else None,
             "panel": {"about": "Sends the morning note to Acme.", "facts": [["Schedule", schedule], ["Command", "System/tools/%s.py" % name]], "steps": [],
-                      "runs": [["Fri 04 Dec 06:00", "ok"]], "log": ["===== 2026-12-04 06:00:00  %s  exit 0  (12s)" % name], "days": 14}}
+                      "runs": [["Fri 04 Dec 06:00", "ok"]], "log": ["===== 2026-12-04 06:00:00  %s  exit 0  (12s)" % name], "log_file": "/jobs-folder/%s.log" % name, "days": 14}}
 
 
 def calls(zero=True):
@@ -101,8 +112,9 @@ def doc(failed=1, check=None, repos=None, wikis=None, jobs=None, drift=None, **o
                                                        "groups": [{"label": "Staged", "n": 2, "paths": ["Todo.md", "Acme Review/Acme Review.md"], "more": 0}, {"label": "Untracked", "n": 1, "paths": ["notes.md"], "more": 0}],
                                                        "folder": "Zones/Work"},
                                                       {"name": "Personal", "ok": True, "pill": "good", "word": "Fine", "said": "all committed", "tip": "last commit 2 h ago", "dirty": 0, "groups": [], "folder": "Zones/Personal"}],
-            "wikis": wikis if wikis is not None else [{"name": "Meetings", "newest": "18 Nov 2026 · Acme kick-off", "when": "2026-11-18", "title": "Acme kick-off"},
-                                                      {"name": "Knowledge", "newest": "nothing logged yet", "when": None, "title": ""}],
+            "wikis": wikis if wikis is not None else [{"name": "Meetings", "newest": "18 Nov 2026 · Acme kick-off", "when": "2026-11-18", "title": "Acme kick-off",
+                                                       "log": "Wikis/Meetings/wiki/log.md", "page": "Wikis/Meetings/wiki/sources/acme-kick-off.md"},
+                                                      {"name": "Knowledge", "newest": "nothing logged yet", "when": None, "title": "", "log": "Wikis/Knowledge/wiki/log.md", "page": ""}],
             "drift": drift if drift is not None else [{"text": "Acme Review: 261007 - Business case.xlsx: the shared copy changed on 30 Oct, after the copy here (7 Oct)",
                                                        "reveal": {"zone": "Work", "project": "Acme Review", "thread": "", "file": "261007 - Business case.xlsx"}},
                                                       {"text": "Acme Review, Pricing: Rates.csv is missing", "reveal": None}],
@@ -148,7 +160,7 @@ def at_each_size(d, check, shot=None):
             while time.time() < end and not state(d)["shown"]:
                 time.sleep(0.2)
             m, got = marks(d)
-            assert state(d)["shown"], "the Status tab is not shown at %d (%s)" % (width, "dark" if dark else "light")
+            assert state(d)["shown"], "the Status tab is not shown at %d (%s): %s" % (width, "dark" if dark else "light", state(d))
             check(m, got)
             held_inside(m, got, width)
             if shot and SHOTS["dir"] and width == 1280:
@@ -177,6 +189,10 @@ def shoot(d, dark):
 def controls(d):
     """The Status pane's controls as the accessibility tree has them, by identifier."""
     got = d.ask("statusax")
+    end = time.time() + 15
+    while not got.get("items") and time.time() < end:
+        time.sleep(0.5)
+        got = d.ask("statusax")
     assert got.get("trusted"), "no accessibility trust for the scratch app: %s" % {k: v for k, v in got.items() if k != "items"}
     return {i["ident"]: i for i in got["items"]}
 
@@ -184,6 +200,10 @@ def controls(d):
 def press(d, ident):
     """The press a screen reader sends to the control with this identifier: the control's own action, not the model."""
     got = d.ask("statuspress", ident=ident)
+    end = time.time() + 15
+    while got.get("error") == "no such element" and time.time() < end:          # the accessibility tree of a pane just drawn takes a few seconds to come
+        time.sleep(0.5)
+        got = d.ask("statuspress", ident=ident)
     assert got.get("pressed") == 0, "the press on %s did not land: %s" % (ident, got)
     time.sleep(0.3)
 
@@ -204,7 +224,7 @@ def clean(d):
 # ---- the cases ------------------------------------------------------------------------------------------------------------
 
 def case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden(d, fx, base):
-    """The tab is drawn from the document: every card, in the page's order, and the page's own Status tab is hidden beside it. Without a readable document (the helper gone, or the
+    """The tab is drawn from the document: every card, in the page's order (0.94.0: the page's two columns read one after the other), and the page's own Status tab is hidden beside it. Without a readable document (the helper gone, or the
     app told not to draw it) the page's tab is the page's again."""
     need_screen()
     try:
@@ -214,7 +234,7 @@ def case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden(d, fx, base)
         assert d.js("document.documentElement.classList.contains('appstatus')") is True, "the page was not told the app draws Status"
         assert d.js("getComputedStyle(document.getElementById('tab-status')).display") == "none", "the page's own Status tab is not hidden"
         assert st["jobs"] == ["brief", "digest", "acme-export", "birch-sync"] and st["repos"] == ["Work", "Personal"] and st["wikis"] == ["Meetings", "Knowledge"], st
-        cards = ["jobs", "calls"] + ([] if st["contextTab"] else ["checks"]) + ["repos", "wikis"]       # the findings are on the Context tab when the page has one
+        cards = page_order(calls=True, checks=not st["contextTab"])       # the findings are on the Context tab when the page has one
 
         def check(m, got):
             for card in cards:
@@ -222,7 +242,7 @@ def case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden(d, fx, base)
             assert ("card-checks" in m) != st["contextTab"], "the Checks card is drawn %s a Context tab" % ("beside" if st["contextTab"] else "with no")
             order = [m["card-" + c]["top"] for c in cards]
             assert order == sorted(order), "the cards are not in the page's order: %s" % order
-        at_each_size(d, check, shot="Status")
+        at_each_size(d, check)
         d.ask("statusfeed", off=True)
         st = state(d)
         assert not st["enabled"] and not st["shown"], "the helper is gone and the app still draws Status: %s" % st
@@ -452,6 +472,360 @@ def case_status_stays_chosen_after_run_now_and_a_page_rebuild(d, fx, base):
         clean(d)
 
 
+# ---- the page's icons, tiles and card order (0.94.0, #846) -------------------------------------------------------------------
+
+TALL = 1700          # a window tall enough to hold every card, so each icon is drawn and can be read from the picture
+
+# the page's colours (status.py CSS), by theme: --good, --warning, --critical, --muted (the ring of a job that has not run) and --ink2 (the waiting pill's word)
+INK = {False: {"good": (29, 122, 58), "warning": (154, 91, 0), "critical": (180, 47, 47), "none": (107, 105, 99), "idle": (69, 68, 63)},
+       True: {"good": (111, 207, 138), "warning": (232, 169, 58), "critical": (240, 138, 138), "none": (162, 159, 151), "idle": (207, 204, 196)}}
+PILL_ICON = {"good": "check", "look": "clock", "late": "late", "act": "alert", "wait": "pause"}
+PILL_INK = {"good": "good", "look": "warning", "late": "critical", "act": "critical", "wait": "idle"}
+
+
+def rich_doc(**over):
+    """Every state the page draws: a job that is fine, one to look at, one that is late, one that failed and one that has not run; repositories fine, to look at and waiting."""
+    garrick = [job("brief", garrick=True), job("digest", garrick=True, ok=False, state="warning", word="Look soon", pill="look", say="idle for 3 days", cells=("good", "warning", "warning"))]
+    yours = [job("acme-export", ok=False, word="Late", pill="late", say="late: not run since 4 Dec", cells=("good", "critical", "critical")),
+             job("birch-sync", ok=False, word="Act now", pill="act", say="failed (exit 1)", cells=("good", "critical", "critical")),
+             job("harbour-clean", ok=True, state="none", word="Waiting", pill="wait", run=False, schedule="weekly", cells=())]
+    repos = [{"name": "Work", "ok": False, "pill": "look", "word": "Look soon", "said": "3 changed files", "tip": "last commit 30 h ago", "dirty": 3, "folder": "Zones/Work",
+              "groups": [{"label": "Staged", "n": 2, "paths": ["Todo.md", "Acme Review/Acme Review.md"], "more": 0}, {"label": "Untracked", "n": 1, "paths": ["notes.md"], "more": 0}]},
+             {"name": "Personal", "ok": True, "pill": "good", "word": "Fine", "said": "all committed", "tip": "last commit 2 h ago", "dirty": 0, "groups": [], "folder": "Zones/Personal"},
+             {"name": "Projects", "ok": True, "pill": "wait", "word": "Waiting", "said": "1 changed file", "tip": "last commit 5 h ago", "dirty": 1, "folder": "Zones/Projects",
+              "groups": [{"label": "Unstaged", "n": 1, "paths": ["Birch Plan/Birch Plan.md"], "more": 0}]},
+             {"name": "Wikis, the whole of the shared knowledge folder", "ok": True, "pill": "good", "word": "Fine", "said": "all committed", "tip": "", "dirty": 0, "groups": [], "folder": "Wikis"},
+             {"name": "System", "ok": True, "pill": "good", "word": "Fine", "said": "all committed", "tip": "", "dirty": 0, "groups": [], "folder": ""}]
+    body = doc(failed=2, jobs=yours, repos=repos, **over)
+    body["jobs"] = dict(body["jobs"], garrick=garrick)
+    return body
+
+
+# a picture of the pane, and the colour of one icon in it -----------------------------------------------------------------
+
+def png_pixels(path):
+    """(width, height, rows of (r, g, b)) of a small non-interlaced 8-bit PNG: the crop of one icon."""
+    import struct
+    import zlib
+    data = Path(path).read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    pos, idat, w, h, depth, kind = 8, b"", 0, 0, 0, 0
+    while pos < len(data):
+        n, tag = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        pos += 12 + n
+        if tag == b"IHDR":
+            w, h, depth, kind = struct.unpack(">IIBB", body[:10])
+        elif tag == b"IDAT":
+            idat += body
+    assert depth == 8 and kind in (2, 6), "a PNG of %d bits, colour type %d" % (depth, kind)
+    bpp = 4 if kind == 6 else 3
+    raw, stride, prev, rows, i = zlib.decompress(idat), w * bpp, bytearray(w * bpp), [], 0
+    for _ in range(h):
+        f, line, i = raw[i], bytearray(raw[i + 1:i + 1 + w * bpp]), i + 1 + stride
+        for x in range(stride):
+            a = line[x - bpp] if x >= bpp else 0
+            b = prev[x]
+            c = prev[x - bpp] if x >= bpp else 0
+            if f == 1:
+                line[x] = (line[x] + a) & 255
+            elif f == 2:
+                line[x] = (line[x] + b) & 255
+            elif f == 3:
+                line[x] = (line[x] + ((a + b) >> 1)) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(line)
+        prev = line
+    return w, h, [[tuple(line[x * bpp:x * bpp + 3]) for x in range(w)] for line in rows]
+
+
+def ink_of(d, picture, mark, scale):
+    """The colour an icon is drawn in: the pixel of the icon's own rectangle that is farthest from the ground at its corner (the stroke's, or the filled shape's)."""
+    import subprocess
+    import tempfile
+    x0, y0, w, h = int(mark["left"] * scale), int(mark["top"] * scale), max(2, int(mark["width"] * scale)), max(2, int(mark["height"] * scale))
+    with tempfile.TemporaryDirectory() as tmp:
+        crop = Path(tmp) / "icon.png"
+        done = subprocess.run(["sips", "--cropOffset", str(y0), str(x0), "-c", str(h), str(w), str(picture), "--out", str(crop)], capture_output=True, text=True)
+        assert done.returncode == 0 and crop.exists(), "sips could not crop the picture: %s" % done.stderr[-200:]
+        cw, ch, rows = png_pixels(crop)
+    ground = rows[0][0]
+    far = lambda px: sum((a - b) ** 2 for a, b in zip(px, ground))      # noqa: E731
+    return max((px for row in rows for px in row), key=far), ground
+
+
+def close(got, want, slack=70):
+    return sum((a - b) ** 2 for a, b in zip(got, want)) <= slack ** 2
+
+
+def drawn_in_the_pages_colours(d, m, got, dark, picture):
+    """Each job's state icon and each pill's icon, read from a picture of the pane, is the page's colour for it, in this theme."""
+    shot = d.ask("statusshot", path=str(picture))
+    assert shot.get("ok"), "no picture of the Status tab: %s" % shot
+    scale = shot["pixels"] / shot["width"]
+    states = {"brief": "good", "digest": "warning", "acme-export": "critical", "birch-sync": "critical", "harbour-clean": "none"}
+    for name, state in states.items():
+        ink, ground = ink_of(d, picture, m["job-icon-" + name], scale)
+        want = INK[dark][state]
+        assert close(ink, want), "the icon of %s (%s) is %s on %s, not the page's %s" % (name, state, ink, ground, want)
+    pills = {"brief": "good", "digest": "look", "acme-export": "late", "birch-sync": "act", "harbour-clean": "wait"}
+    for name, pill in pills.items():
+        ink, ground = ink_of(d, picture, m["job-pillicon-" + name], scale)
+        want = INK[dark][PILL_INK[pill]]
+        assert close(ink, want), "the pill icon of %s (%s) is %s on %s, not the page's %s" % (name, pill, ink, ground, want)
+    for name, pill in (("Work", "look"), ("Personal", "good"), ("Projects", "wait")):
+        ink, ground = ink_of(d, picture, m["pillicon-repo-" + name], scale)
+        assert close(ink, INK[dark][PILL_INK[pill]]), "the pill icon of the repository %s (%s) is %s on %s, not the page's %s" % (name, pill, ink, ground, INK[dark][PILL_INK[pill]])
+
+
+def case_status_the_job_and_pill_icons_are_the_pages(d, fx, base):
+    """The page's state icon before each job's name and its icon inside each pill (the five pills, and the repositories'), in the page's colours, light and dark. Read from the marks
+    (which icon, where: one x for the state icons, before the name; a pill's icon inside its pill, before its word) and from a picture of the pane (what colour the icon is)."""
+    need_screen()
+    import tempfile
+    try:
+        feed(d, rich_doc(), context_tab=False)
+        icons = {"brief": "good", "digest": "warning", "acme-export": "critical", "birch-sync": "critical", "harbour-clean": "none"}
+        pills = {"brief": "good", "digest": "look", "acme-export": "late", "birch-sync": "act", "harbour-clean": "wait"}
+        with tempfile.TemporaryDirectory() as tmp:
+            for width in SIZES:
+                for dark in (False, True):
+                    d.ask("size", width=1280, height=800, dark=False)
+                    d.ask("size", width=width, height=TALL, dark=dark)
+                    time.sleep(1.0)
+                    end = time.time() + 10
+                    while time.time() < end and not state(d)["shown"]:
+                        time.sleep(0.2)
+                    m, got = marks(d)
+                    where = "at %d points, %s" % (width, "dark" if dark else "light")
+                    for name, kind in icons.items():
+                        assert m["job-icon-" + name]["text"] == kind, "the state icon of %s is %r, not the page's %r %s" % (name, m["job-icon-" + name]["text"], kind, where)
+                        assert m["job-icon-" + name]["left"] + m["job-icon-" + name]["width"] <= m["job-" + name]["left"] + 0.5, "the icon of %s is not before its name %s" % (name, where)
+                        assert m["job-" + name]["top"] - 6 < m["job-icon-" + name]["top"] + m["job-icon-" + name]["height"], "the icon of %s is not in its row %s" % (name, where)
+                        icon, pill = m["job-pillicon-" + name], m["job-pill-" + name]
+                        assert icon["text"] == PILL_ICON[pills[name]], "the pill icon of %s is %r, not the page's %r %s" % (name, icon["text"], PILL_ICON[pills[name]], where)
+                        assert pill["left"] - 0.5 <= icon["left"] and icon["left"] + icon["width"] <= pill["left"] + pill["width"] + 0.5, "the pill's icon is outside its pill %s: %s %s" % (where, icon, pill)
+                        assert abs(icon["width"] - 15) < 1 and abs(icon["height"] - 15) < 1, "the pill's icon is not the page's 15 points %s: %s" % (where, icon)
+                    xs = {round(m["job-icon-" + n]["left"]) for n in icons}
+                    assert len(xs) == 1, "the state icons do not share one x %s: %s" % (where, sorted(xs))
+                    assert all(abs(m["job-icon-" + n]["width"] - 16) < 1 for n in icons), "the state icon is not the page's 16 points %s" % where
+                    for name, pill in (("Work", "look"), ("Personal", "good"), ("Projects", "wait")):
+                        assert m["pillicon-repo-" + name]["text"] == PILL_ICON[pill], "the repository %s has pill icon %r, not the page's %r %s" % (name, m["pillicon-repo-" + name]["text"], PILL_ICON[pill], where)
+                    held_inside(m, got, width)
+                    picture = Path(tmp) / ("pane-%d-%s.png" % (width, "dark" if dark else "light"))
+                    drawn_in_the_pages_colours(d, m, got, dark, picture)
+                    if SHOTS["dir"] and width == 1280:
+                        d.ask("size", width=1280, height=900, dark=dark)
+                        time.sleep(1.0)
+                        shoot(d, dark)
+        size(d, 1280, False)
+    finally:
+        clean(d)
+        d.ask("size", width=1280, height=800, dark=False)
+
+
+def case_status_repositories_are_the_pages_tiles_two_to_a_row(d, fx, base):
+    """Each repository is a tile with its name, its line and its pill at the right, two to a row at the least width and at 1280, the second tile one gap (8 points) from the first and level
+    with it, the third under the first. The changed files of a repository with changes are in a fold of its own, shut until its line is pressed."""
+    need_screen()
+    try:
+        feed(d, rich_doc(), context_tab=False)
+        names = ["Work", "Personal", "Projects", "Wikis, the whole of the shared knowledge folder", "System"]
+        st = state(d)
+        assert st["repos"] == names, st["repos"]
+
+        def check(m, got):
+            t = [m["repo-" + n] for n in names]
+            for a, b in ((0, 1), (2, 3)):
+                assert abs(t[a]["top"] - t[b]["top"]) < 1.5, "tiles %d and %d are not level: %s %s" % (a, b, t[a], t[b])
+                assert abs(t[b]["left"] - (t[a]["left"] + t[a]["width"] + 8)) < 1.5, "tile %d is not one gap (8) from tile %d: %s %s" % (b, a, t[a], t[b])
+                assert abs(t[a]["width"] - t[b]["width"]) < 1.5, "two tiles in a row are not one width"
+            assert t[2]["top"] > t[0]["top"] + t[0]["height"] and abs(t[2]["top"] - (t[0]["top"] + t[0]["height"] + 8)) < 1.5, "the third tile is not under the first, one gap down: %s %s" % (t[0], t[2])
+            assert abs(t[2]["left"] - t[0]["left"]) < 1.5 and t[4]["top"] > t[2]["top"], "the fifth tile is not on the third row"
+            for n in names:
+                tile, pill = m["repo-" + n], m["pillicon-repo-" + n]
+                assert pill["left"] > tile["left"] + tile["width"] / 2 - 20, "%s: the pill is not at the right of its tile" % n
+                assert pill["left"] + pill["width"] < tile["left"] + tile["width"] - 30, "%s: the pill is outside its tile, or its word has no room" % n
+                assert tile["height"] < 80, "%s: a tile is %d points high: its name or line wrapped" % (n, tile["height"])
+            assert m["card-repos"]["left"] < t[0]["left"] and t[1]["left"] + t[1]["width"] < m["card-repos"]["left"] + m["card-repos"]["width"], "the tiles are not inside the card"
+        for width in SIZES:
+            for dark in (False, True):
+                d.ask("size", width=1280, height=800, dark=False)
+                d.ask("size", width=width, height=TALL, dark=dark)
+                time.sleep(0.8)
+                m, got = marks(d)
+                check(m, got)
+        d.ask("size", width=1280, height=800, dark=False)
+        assert state(d)["changes"] == [], "the changed files of a repository are listed before the line is opened: %s" % state(d)["changes"]
+    finally:
+        clean(d)
+
+
+def case_status_the_cards_come_in_the_pages_order(d, fx, base):
+    """The page puts the cards in two columns, the first, third and fifth on the left and the second and fourth on the right; one column of them reads the left column, then the right. A card
+    the document has none of (no calls, no check beside a Context tab) leaves the others to take its place. Four combinations, each read from where the cards are drawn."""
+    need_screen()
+    try:
+        for calls, context in ((True, False), (True, True), (False, True), (False, False)):
+            body = doc(calls=None if not calls else calls_of())
+            feed(d, body, context_tab=context)
+            want = page_order(calls=calls, checks=not context)
+
+            def check(m, got):
+                drawn = sorted((v["top"], k[len("card-"):]) for k, v in m.items() if k.startswith("card-"))
+                assert [n for _, n in drawn] == want, "calls %s, Context tab %s: the cards are %s, the page's order is %s" % (calls, context, [n for _, n in drawn], want)
+            at_each_size(d, check)
+            assert state(d)["cards"] == want, state(d)["cards"]
+        assert page_order(calls=False, checks=False) == ["jobs", "wikis", "repos"], "the order the issue names: Scheduled jobs, then Wikis, then Repositories"
+    finally:
+        clean(d)
+
+
+def calls_of():
+    return calls()
+
+
+def case_status_a_check_that_did_not_run_is_said_in_the_pages_words(d, fx, base):
+    """The duty that runs the check answers that it ran and kept no result: the card says "The check did not run. Run python3 System/tools/check.py to see why." under its figures, in the
+    page's words, until a run keeps a result. A duty held by another runner, and no word of the check, say nothing. With a Context tab there is no card, so no line."""
+    need_screen()
+    words = "The check did not run. Run python3 System/tools/check.py to see why."
+    try:
+        feed(d, doc(), context_tab=False)
+        assert state(d)["notRun"] is False and "status-notrun" not in controls_or_none(d), "the card says the check did not run before any duty did"
+        d.ask("statusfeed", duties={"outbox": {"role": "none"}, "release": {"started": False}})
+        d.ask("statusfeed", duties={"check": {"busy": True}})
+        assert state(d)["notRun"] is False, "a duty held by another runner says the check did not run"
+        d.ask("statusfeed", duties={"check": {"ran": True, "kept": False}})
+        assert state(d)["notRun"] is True, "the check ran and kept no result, and the tab does not say so"
+        drawn_line(d, "status-notrun", words)
+        m, got = marks(d)
+        assert "card-checks" in m
+        d.ask("statusfeed", duties={"check": {"ran": True, "kept": True}})
+        assert state(d)["notRun"] is False, "a run that kept a result leaves the line up"
+        d.ask("statusfeed", duties={"check": {"failed": True}})
+        assert state(d)["notRun"] is True, "a duty that failed outright says nothing"
+        checked = {"present": True, "state": "clear", "errors": 0, "warnings": 0, "meta": "", "kept": "", "words": "", "findings": [], "at": 5.0}
+        feed(d, doc(check=dict(checked, at=5.0)), context_tab=False)
+        d.ask("statusfeed", duties={"check": {"failed": True}})
+        assert state(d)["notRun"] is True
+        feed(d, doc(check=dict(checked, at=5.0)), context_tab=False)
+        assert state(d)["notRun"] is True, "a document whose check is no newer than the one the line went up on takes the line away"
+        feed(d, doc(check=dict(checked, at=9.0)), context_tab=False)
+        assert state(d)["notRun"] is False, "a later run kept a result and the line stays up (M1)"
+        d.ask("statusfeed", duties={"check": {"failed": True}})
+        d.ask("statusfeed", contextTab=True)
+        assert "card-checks" not in marks(d)[0], "a Checks card is drawn beside a Context tab"
+        assert state(d)["notRun"] is True
+        drawn_line(d, "status-notrun", words)
+        # N1: at the app's start no document is held. The check fails at once, and the first document carries the result kept before: it does not take the line away.
+        d.ask("statusfeed", clear=True)
+        d.ask("statusfeed", duties={"check": {"failed": True}})
+        assert state(d)["notRun"] is True
+        feed(d, doc(check=dict(checked, at=5.0)), context_tab=False)
+        assert state(d)["notRun"] is True, "the first document after a start takes the line away (N1)"
+        drawn_line(d, "status-notrun", words)
+        feed(d, doc(check=dict(checked, at=5.0)), context_tab=False)
+        assert state(d)["notRun"] is True, "a document no newer than the first takes the line away (N1)"
+        feed(d, doc(check=dict(checked, at=9.0)), context_tab=False)
+        assert state(d)["notRun"] is False, "a newer result does not take the line away (N1)"
+    finally:
+        clean(d)
+
+
+def case_status_a_disk_without_locks_is_said_in_the_helpers_words(d, fx, base):
+    """The helper says `no-lock` in an error line that is not fatal, and in each duty's answer: the tab says in one line, at the top, that no duty ran and why. A later answer from a duty that did run
+    takes the line away."""
+    need_screen()
+    words = "No duty ran: this disk does not allow file locks."
+    try:
+        feed(d, doc(), context_tab=False)
+        assert state(d)["noLock"] == "", "the tab says no duty ran before any did"
+        d.ask("livefeed", message={"type": "error", "code": "no-lock", "message": words, "fatal": False})
+        assert state(d)["noLock"] == words, "the helper's error line did not reach the tab: %s" % state(d)
+        drawn_line(d, "status-nolock", words)
+        d.ask("statusfeed", duties={"outbox": {"no-lock": True}, "check": {"no-lock": True}})
+        assert state(d)["noLock"] == words
+        d.ask("statusfeed", duties={"outbox": {"failed": True}, "check": {"failed": True}})
+        assert state(d)["noLock"] == words, "an answer in which every duty failed says nothing about locks, and takes the line away (N3)"
+        drawn_line(d, "status-nolock", words)
+        d.ask("statusfeed", duties={"outbox": {"ran": True}})
+        assert state(d)["noLock"] == "", "a duty that ran leaves the line up"
+    finally:
+        clean(d)
+
+
+def drawn_line(d, ident, words):
+    """The line `ident` is on screen with `words`. When the accessibility tree is readable, a line that is not drawn fails the case (N4); when it is not, the model's flag stands alone."""
+    controls = controls_or_none(d)
+    if not controls:
+        return
+    assert ident in controls, "the line %s is not drawn: %s" % (ident, sorted(controls))
+    said = controls[ident]
+    assert words in (said["value"] or said["label"]), "the line is not the page's words: %s" % said
+
+
+def controls_or_none(d):
+    got = d.ask("statusax")
+    return {i["ident"]: i for i in got["items"]} if got.get("trusted") else {}
+
+
+def case_status_a_job_panel_opens_its_log_a_wiki_its_log_and_page_and_a_repository_copies_its_folder(d, fx, base):
+    """Pressed through the controls: *Open log* in a job's panel asks to open the job's log (the file the document names); a wiki's name opens its log and its newest entry's title its page,
+    and a wiki with no page has no link on it; a repository's line opens its changed files, and *Copy the folder's path* copies the folder's full path. Nothing is opened and the clipboard is
+    never touched: the app records what it was asked."""
+    need_screen()
+    try:
+        feed(d, doc(), context_tab=False)
+        press(d, "status-job-acme-export")
+        assert state(d)["open"] == ["acme-export"]
+        press(d, "status-openlog-acme-export")
+        press(d, "status-wikilog-Meetings")
+        press(d, "status-wikipage-Meetings")
+        got = state(d)["opened"]
+        assert got == ["/jobs-folder/acme-export.log", "Wikis/Meetings/wiki/log.md", "Wikis/Meetings/wiki/sources/acme-kick-off.md"], "the links did not ask for the document's files: %s" % got
+        c = controls(d)
+        assert "status-wikilog-Knowledge" in c and "status-wikipage-Knowledge" not in c, "a wiki with nothing logged has a page to open: %s" % sorted(k for k in c if "wiki" in k)
+        assert state(d)["changes"] == []
+        press(d, "status-changes-Work")
+        assert state(d)["changes"] == ["Work"], "the fold did not open: %s" % state(d)["changes"]
+        press(d, "status-copy-Work")
+        copied = state(d)["clipboard"]
+        assert len(copied) == 1 and copied[0].startswith("/") and copied[0].endswith("/Zones/Work"), "Copy the folder's path did not copy the repository's folder: %s" % copied
+    finally:
+        clean(d)
+        d.ask("size", width=1280, height=800, dark=False)
+
+
+def case_status_the_attention_switch_is_kept_across_a_start(d, fx, base):
+    """"Only what needs attention" is still on after the app is started again, as the page keeps it, and its key is taken away when it is turned off (the scratch app's settings are left as found)."""
+    need_screen()
+    d2 = None
+    try:
+        feed(d, doc(), context_tab=False)
+        d.ask("statusfeed", attention=True)
+        assert state(d)["attention"] is True
+        d.close()
+        d2 = A.Drive(d.app, fx, fx.base / "app-status-only-restart.log")
+        A.native_ready(d2)
+        d2.ask("statusfeed", frozen=True, forced=False, doc=doc(), contextTab=False)
+        assert d2.ask("status")["attention"] is True, "the switch is not kept across a start"
+        d2.ask("statusfeed", attention=False)
+        assert d2.ask("status")["attention"] is False
+        d2.close()
+        d2 = A.Drive(d.app, fx, fx.base / "app-status-only-restart2.log")
+        A.native_ready(d2)
+        assert d2.ask("status")["attention"] is False, "the switch comes back on after it was turned off: its key is still kept"
+    finally:
+        clean(d)
+        if d2:
+            d2.close()
+        import subprocess
+        subprocess.run(["defaults", "delete", "local.garrick.status.scratch", "status.only"], capture_output=True)
+
+
 CASES = [
     ("Status is drawn by the app and the page's own tab is hidden", case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden),
     ("Status, a failed job says so and Run now sends the page's request", case_status_a_failed_job_says_so_and_run_now_sends_the_pages_request),
@@ -462,4 +836,11 @@ CASES = [
     ("Status, the calls card is the cut-down one", case_status_the_calls_card_is_the_cut_down_one),
     ("Status, the job rows keep one column each and the cards equal margins", case_status_job_rows_keep_one_column_each),
     ("Status, stays chosen after Run now and a page rebuild", case_status_stays_chosen_after_run_now_and_a_page_rebuild),
+    ("Status, the job and pill icons are the page's", case_status_the_job_and_pill_icons_are_the_pages),
+    ("Status, repositories are the page's tiles two to a row", case_status_repositories_are_the_pages_tiles_two_to_a_row),
+    ("Status, the cards come in the page's order", case_status_the_cards_come_in_the_pages_order),
+    ("Status, a check that did not run is said in the page's words", case_status_a_check_that_did_not_run_is_said_in_the_pages_words),
+    ("Status, a disk without locks is said in the helper's words", case_status_a_disk_without_locks_is_said_in_the_helpers_words),
+    ("Status, a job panel opens its log, a wiki its log and page, and a repository copies its folder", case_status_a_job_panel_opens_its_log_a_wiki_its_log_and_page_and_a_repository_copies_its_folder),
+    ("Status, the attention switch is kept across a start", case_status_the_attention_switch_is_kept_across_a_start),
 ]

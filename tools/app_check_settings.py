@@ -1535,6 +1535,39 @@ def remote_shot(d, width, dark):
     assert got.get("ok"), "no picture of Remote access: %s" % got
 
 
+def case_settings_remote_access_is_spaced_as_the_other_sections(d, fx, base):
+    """R1 (#856): at the least width and at 1280, light and dark, the pill sits level with the section's name (its mid-line within two points of the name's, not between the
+    name and its line under it); the address with its sign-ins, the buttons, the steps and the first connection's card are each a group's gap from the next; the last
+    step ends clear of the card. Read from the accessibility tree only."""
+    need_screen()
+    try:
+        shut_folds(d)
+        feed(d, seed(fx, remote=remote_view("on", requests=[])))
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "remote", width, 800, dark)
+                items = ax_wait(d, "set-remote-steps")
+                where = "at %d %s" % (width, "dark" if dark else "light")
+                wrong = []
+                _, ly, _, lh = frame(items, "set-label-remote-pill")
+                _, py, _, ph = frame(items, "set-remote-state")
+                if abs((py + ph / 2) - (ly + lh / 2)) > 2:
+                    wrong.append("the pill's mid-line (%.1f) is not level with the name's (%.1f)" % (py + ph / 2, ly + lh / 2))
+                pairs = (("set-hint-remote-pill", "set-remote-address"), ("set-note-remote-norequests", "set-remote-pause"),
+                         ("set-note-remote-waiting", "set-remote-steps"), ("set-remote-steps", "set-remote-grant-g1"))
+                for a, b in pairs:
+                    if a not in items or b not in items:
+                        wrong.append("no %s to measure from" % (a if a not in items else b))
+                    elif gap(items, a, b) < GROUP_GAP:
+                        wrong.append("%s is %.1f points from %s, less than %d" % (b, gap(items, a, b), a, GROUP_GAP))
+                assert not wrong, "%s: %s" % (where, "; ".join(wrong))
+                held_inside(items, width)
+                remote_shot(d, width, dark)
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
 def case_settings_release_notes_and_each_link_of_about_are_pressed_and_open_their_page(d, fx, base):
     """R5 (L5): *Release notes* beside a newer release opens that release's page; each link under About (Report a bug, Suggest a change, Release notes) opens its page
     on the project's site, and nothing is sent to page_action.py for any of them."""
@@ -1633,6 +1666,7 @@ def case_settings_the_ask_boxs_escape_is_pressed_and_kept_in_the_apps_own_domain
 
 
 CASES_REMOTE_0950 = [
+    ("Settings, Remote access is spaced as the other sections, the pill level with its name", case_settings_remote_access_is_spaced_as_the_other_sections),
     ("Settings, Release notes and each link of About are pressed and open their page", case_settings_release_notes_and_each_link_of_about_are_pressed_and_open_their_page),
     ("Settings, the help buttons of a section, a group, a row and the links open their words", case_settings_the_help_buttons_of_a_section_a_group_a_row_and_the_links_open_their_words),
     ("Settings, the Ask box's Escape is pressed and kept in the app's own domain", case_settings_the_ask_boxs_escape_is_pressed_and_kept_in_the_apps_own_domain),

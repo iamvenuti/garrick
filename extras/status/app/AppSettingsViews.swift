@@ -1154,6 +1154,7 @@ struct WallsSettingsView: View {
 struct RemoteSettingsView: View {
 	@ObservedObject var m: SettingsModel
 	static let states = ["off": "Off", "on": "On", "paused": "Paused"]
+	static let groupGap: CGFloat = PageMeasure.groupGap     // between the section's groups: the gap above a sub-heading in the other sections (#856)
 	var body: some View {
 		let v = m.dict("remote")
 		VStack(alignment: .leading, spacing: 0) {
@@ -1189,10 +1190,12 @@ struct RemoteSettingsView: View {
 		let state = v["status"] as? String ?? "off"
 		let addr = v["address"] as? SetJSON ?? [:]
 		let own = addr["adapter"] as? String == "own"
-		SRow("remote-pill", "Remote access", hint: "Preview") {
+		// The pill level with the section's name, never between its two lines (#856): a tall row puts the control on the first line.
+		SRow("remote-pill", "Remote access", hint: "Preview", tall: true) {
 			Text(RemoteSettingsView.states[state] ?? state).font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.horizontal, 8).padding(.vertical, 2)
 				.background(Capsule().fill(state == "on" ? Color.green.opacity(0.2) : Color.gray.opacity(0.2))).accessibilityIdentifier("set-remote-state")
 				.accessibilityValue(state)
+				.frame(height: PageMeasure.line, alignment: .leading)       // centred on the first line, as the name is
 		}
 		if state == "off" {
 			SRow("remote-adapter", "How will your assistant reach this Mac?") {
@@ -1206,8 +1209,13 @@ struct RemoteSettingsView: View {
 				}
 				}
 		}
-		if let url = addr["url"] as? String, !url.isEmpty { Text("Your address: \(url)").bold().accessibilityIdentifier("set-remote-address") }
-		if state == "on" { requests(v) }
+		// The address with its sign-ins, the buttons with the code, the steps and the connections are four groups, each a group's gap from the next,
+		// as the other sections set a group apart (#856).
+		VStack(alignment: .leading, spacing: 4) {
+			if let url = addr["url"] as? String, !url.isEmpty { Text("Your address: \(url)").bold().accessibilityIdentifier("set-remote-address") }
+			if state == "on" { requests(v) }
+		}.padding(.top, RemoteSettingsView.groupGap)
+		VStack(alignment: .leading, spacing: 4) {
 		HStack(spacing: 8) {
 			if state == "off" { Act(id: "remote-enable", title: "Turn on") { enable(v) } }
 			if state == "on" { Act(id: "remote-recheck", title: "Check the address again") { enable(v) } }
@@ -1223,8 +1231,9 @@ struct RemoteSettingsView: View {
 		if (v["pairing"] as? SetJSON)?["locked"] as? Bool == true {
 			Note(id: "remote-locked", text: "Many wrong codes were tried. A sign-in with no code made for it takes none for a while. Show a code still works.", bad: true)
 		}
-		steps(v)
-		grants(v)
+		}.padding(.top, RemoteSettingsView.groupGap)
+		steps(v).padding(.top, RemoteSettingsView.groupGap)
+		VStack(alignment: .leading, spacing: 8) { grants(v) }.padding(.top, RemoteSettingsView.groupGap)
 		Fold(m, "remote-details", "Details") {
 			VStack(alignment: .leading, spacing: 4) {
 				Text("The service listens on this computer only, on port " + String((v["port"] as? NSNumber)?.intValue ?? 0) + ". The relay or your own address carries the traffic to it.")
@@ -1315,6 +1324,7 @@ struct RemoteSettingsView: View {
 					writes(g)
 					Fold(m, "reach-" + id, "What it may reach") { reach(g, classes) }
 				}.padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
+				.accessibilityElement(children: .contain).accessibilityIdentifier("set-remote-grant-" + id)
 			}
 		}
 	}

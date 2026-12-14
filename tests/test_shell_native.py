@@ -128,6 +128,16 @@ class WaitingOnYouNowFromTheHelper(unittest.TestCase):
         self.assertIn('needs.inbox = { [weak app] in if let app { if let act = app.inbox()?.act { app.runInbox(act) } else { app.act(["verb": "inbox-run"]) } } }',
                       read(APP / "AppWork.swift"))
 
+    def test_what_a_case_reads_as_acted_is_written_once_the_request_is_handed_on(self):
+        # The weak case of the review: `acted` was written at the press, before the app's request was called.
+        self.assertNotIn("acted.append", read(APP / "AppNeeds.swift"))
+        bridge = read(APP / "AppBridge.swift")
+        self.assertLess(bridge.index("try p.run()\n\t\t\tinput.fileHandleForWriting.write(data)"), bridge.index('if driving { driveSent.append(request["verb"] as? String ?? "") }'))
+        waiting = read(APP / "AppWaiting.swift")
+        self.assertIn('if driving { driveSent.append("go " + id); return }', waiting)
+        self.assertLess(waiting.index('guard waitingRows.contains(where: { $0["id"] as? String == id && $0["where"] as? String == "cmux" })'),
+                        waiting.index('driveSent.append("go " + id)'))
+
 
 class ExploreFollowsTheHelper(unittest.TestCase):
     """P5: Explore's window and the graph card take a newer page when the helper's `explore` document says so; the status page's load refreshes

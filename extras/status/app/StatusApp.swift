@@ -125,6 +125,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	// Process the Inbox (#634): the page's own verb first. `inboxFallback` holds the visible request for the one reply that
 	// says the background run is not available; page_action.py's reply names that case, and nothing else opens a session.
 	var inboxFallback: [String: String]? = nil
+	var driveSent: [String] = []            // --drive: each request the app handed on, once it was handed (page_action.py started, a session to go to found)
 
 	// The Finder extension's links (garrick://open, #346) arrive as Apple events, a cold launch's
 	// first one before the window exists, so the handler is set here and a link that comes

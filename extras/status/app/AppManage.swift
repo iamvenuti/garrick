@@ -142,7 +142,7 @@ extension StatusApp {
 			guard let w = nativeTodo?.nativeWork else { driveSay(["id": id, "error": "no list"]); return true }
 			w.needs.document(command["off"] as? Bool == true ? nil : command["doc"] as? [String: Any])
 			w.layout()
-			driveSay(["id": id, "ok": true, "acted": w.needs.acted])
+			driveSay(["id": id, "ok": true, "acted": driveSent.filter { $0 == "inbox-run" || $0.hasPrefix("go ") }])      // what the app handed on, not what was pressed
 		case "shellplace":
 			// The zone in view, as Explore or the menu sets it (setPlace), or with an empty zone none; says the one kept before, so a case puts it back (M3).
 			let was = defaults.string(forKey: kPlace)

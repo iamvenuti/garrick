@@ -273,7 +273,8 @@ WAITING_DOC = {"api": 1, "rows": [{"id": "s7", "name": "Pricing", "what": "an an
 def case_waiting_on_you_now_reads_the_helpers_document_with_no_page(d, fx, base):
     """P3: with no page, *Waiting on you now* says the helper's `waiting` document: its lead sentence, the inboxes' row with its button and a waiting
     session with Go to it. Process the Inbox goes through the app's own request, not a page's button. Fails on P2, where the card is read from a page
-    alone and with no page there is none."""
+    alone and with no page there is none. What it reads as acted is written only once the app has handed the request on (the weak case of
+    0.95.0's review: it was written at the press)."""
     tabs_on(d)
     d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now with no page")
     first = d.ask("worklist", rows=True)["rows"]
@@ -283,10 +284,18 @@ def case_waiting_on_you_now_reads_the_helpers_document_with_no_page(d, fx, base)
     want = ["waiting: Two things need you.", "  group: To do | 1", "    need: 3 items waiting in the inboxes | Work | Work: 3 filed | Process the Inbox",
             "  session: Pricing | an answer | Go to it"]
     assert [l for l in lines if l.startswith(("waiting:", "  group:", "    need:", "  session:"))] == want, lines
+    # `acted` is what the app handed on (page_action.py started; a session the last minute named found), never what was pressed.
+    assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == [], "something was handed on before a press"
     d.ask("needsact", row="3 items waiting", label="Process the Inbox")
     assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == ["inbox-run"], "Process the Inbox did not go through the app's request"
     d.ask("needsact", row="Pricing", label="Go to it")
-    assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == ["inbox-run", "go s7"]
+    assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == ["inbox-run"], "Go to it went on for a session the last minute did not name"
+    d.ask("sharedwaiting", rows=[{"id": "s7", "where": "cmux", "state": "waiting", "name": "Pricing"}])
+    try:
+        d.ask("needsact", row="Pricing", label="Go to it")
+        assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == ["inbox-run", "go s7"], "Go to it did not go through the app"
+    finally:
+        d.ask("sharedwaiting", rows=[])
 
 
 

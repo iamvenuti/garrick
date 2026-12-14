@@ -58,7 +58,6 @@ final class NeedsModel: ObservableObject {
 	var go: (String) -> Void = { _ in }
 	var inbox: () -> Void = {}                        // Process the Inbox, from the helper's row: the app's own act() (P3)
 	var helper: [String: Any]?                        // the helper's `waiting` document (P3); nil: the page's card alone
-	var acted: [String] = []                          // --drive: what the helper's rows asked the app to do
 	var page: (lead: String, calm: Bool, groups: [NeedGroup], sessions: [NeedRow], loaded: Bool) = ("", true, [], [], false)
 	var card: (String) -> Bool = { _ in false }       // a link to a card of the Status tab the app draws: the app opens the tab at that card (L4)
 
@@ -167,8 +166,8 @@ final class NeedsModel: ObservableObject {
 
 	func tap(_ row: NeedRow, _ b: NeedButton) {
 		sent.append(b.label)
-		if let s = row.session { acted.append("go " + s); go(s) }
-		else if b.id == "inbox" { acted.append("inbox-run"); inbox() }
+		if let s = row.session { go(s) }
+		else if b.id == "inbox" { inbox() }
 		else if b.nav, b.href.hasPrefix("#"), card(String(b.href.dropFirst())) { return }
 		else { press(b.id) }
 	}

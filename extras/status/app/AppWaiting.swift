@@ -68,7 +68,8 @@ extension StatusApp {
 	func goToWaiting(_ id: String) {
 		guard waitingRows.contains(where: { $0["id"] as? String == id && $0["where"] as? String == "cmux" }),
 		      id.range(of: "^[A-Za-z0-9_.:-]{1,80}$", options: .regularExpression) != nil,
-		      FileManager.default.fileExists(atPath: deskScript.path) else { return toast("That session cannot be brought forward from here.") }
+		      driving || FileManager.default.fileExists(atPath: deskScript.path) else { return toast("That session cannot be brought forward from here.") }
+		if driving { driveSent.append("go " + id); return }          // a driven app records the session it would bring forward, and never asks cmux
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
 		p.arguments = [deskScript.path, "--workspace", workspace.path, "focus", "--session", id]

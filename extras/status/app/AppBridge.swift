@@ -189,6 +189,7 @@ extension StatusApp {
 			try p.run()
 			input.fileHandleForWriting.write(data)
 			input.fileHandleForWriting.closeFile()
+			if driving { driveSent.append(request["verb"] as? String ?? "") }
 		} catch {
 			acted(request, ["ok": false, "say": "Cannot run \(python)"])
 		}

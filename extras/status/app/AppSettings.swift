@@ -796,6 +796,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 let nativeSettings = NativeSettings()
 
 // Every `garrick-` key a page or Explore keeps in its storage, but the theme and the launchers: what the page's own Reset view cleared (M2).
-let resetStorageJS = "try{var ks=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k.indexOf('garrick-')===0&&k!=='garrick-status-theme'&&k!=='garrick-launchers')ks.push(k)}ks.forEach(function(k){localStorage.removeItem(k)})}catch(x){};"
+// The theme, the launchers, a thought not yet copied and the Undo of the last minute are kept: Reset view is about the view (N1).
+let resetStorageJS = "try{var ks=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k.indexOf('garrick-')===0&&k!=='garrick-status-theme'&&k!=='garrick-launchers'&&k!=='garrick-thought'&&k!=='garrick-undo')ks.push(k)}ks.forEach(function(k){localStorage.removeItem(k)})}catch(x){};"
 
 let kGraphFollowsRead = "graphFollowsRead"     // the page's own "the graph follows the zone" was read once (M4)

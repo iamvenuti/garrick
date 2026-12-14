@@ -103,6 +103,15 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         self.assertIn("k!=='garrick-status-theme'&&k!=='garrick-launchers'", settings)
         self.assertIn('defaults.set("1", forKey: "overview.imported")', read(APP / "AppOverview.swift"))
 
+    def test_reset_view_keeps_a_thought_and_its_undo(self):
+        # N1 of the confirmation: the thought at the top of the Overview and the 60-second Undo live only in the page's storage; a reset
+        # of the view is no reason to lose either.
+        settings = read(APP / "AppSettings.swift")
+        line = settings[settings.index("let resetStorageJS"):]
+        line = line[:line.index("\n")]
+        self.assertIn("k!=='garrick-thought'", line)
+        self.assertIn("k!=='garrick-undo'", line)
+
     def test_the_graphs_following_is_read_from_the_page_once_and_told_to_it(self):
         # M4: as the theme, the page's own setting is read once while the app has none; the app's box then sets the page's.
         settings = read(APP / "AppSettings.swift")

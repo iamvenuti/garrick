@@ -157,6 +157,11 @@ class TestTheApp(unittest.TestCase):
         uses = re.findall(r"defaults\.\w+\([^)]*\)", code)
         self.assertTrue(uses and all('"status.only"' in u for u in uses), uses)
         self.assertIn('defaults.removeObject(forKey: "status.only")', code, "the key is there only while the switch is on")
+        # Another name for the store is refused too (0.95.0, L10): every mention of `defaults` is one of the calls above, never a copy of it under
+        # another name, and SwiftUI's and Core Foundation's own ways into the same settings are not used here at all.
+        self.assertEqual(len(uses), len(re.findall(r"\bdefaults\b", code)), "the defaults object is named some other way: %r" % re.findall(r".*\bdefaults\b.*", code))
+        for word in ("AppStorage", "SceneStorage", "CFPreferences", "NSUserDefaults", "standardUserDefaults", ".standard"):
+            self.assertNotIn(word, code)
 
     def test_every_job_rows_strip_lines_up_whatever_its_pill_and_run_now(self):
         """The pill and *Run now* each keep a column of one width, and a job with no *Run now* keeps its empty column, so the strips and ages of all rows line up."""
@@ -226,6 +231,34 @@ class TestTheDocs(unittest.TestCase):
         self.assertIn("Status tab", text)
         self.assertIn("the Status tab is drawn by the app too", text)
 
+
+
+class TheCardOrderHasOneSource(unittest.TestCase):
+    """0.95.0, L10: the cases' order of the Status cards is read from status.py's own rule, and the app's formula is held to it, for every combination."""
+
+    def test_the_cases_read_the_pages_rule_and_the_app_draws_the_same(self):
+        sys.path.insert(0, str(REPO / "tools"))
+        import app_check_status as cases
+        names, cols = cases.page_rule()
+        self.assertEqual(["jobs", "calls", "checks", "repos", "wikis"], names)
+        self.assertEqual([(0, 2), (1, 2)], cols)
+        swift = read(APP / "AppStatus.swift")
+        self.assertIn('let all = ["jobs"] + (calls != nil ? ["calls"] : []) + (!contextTab && check != nil ? ["checks"] : []) + ["repos", "wikis"]', swift)
+        self.assertIn("return stride(from: 0, to: all.count, by: 2).map { all[$0] } + stride(from: 1, to: all.count, by: 2).map { all[$0] }", swift)
+        for calls in (True, False):
+            for checks in (True, False):
+                every = ["jobs"] + (["calls"] if calls else []) + (["checks"] if checks else []) + ["repos", "wikis"]
+                self.assertEqual(every[0::2] + every[1::2], cases.page_order(calls=calls, checks=checks), (calls, checks))
+
+    def test_a_change_to_the_pages_order_changes_the_cases(self):
+        sys.path.insert(0, str(REPO / "tools"))
+        import app_check_status as cases
+        src = read(REPO / "extras" / "status" / "status.py")
+        swapped = src.replace('"".join(machinery[0::2]), "".join(machinery[1::2])', '"".join(machinery[1::2]), "".join(machinery[0::2])')
+        self.assertNotEqual(src, swapped)
+        self.assertEqual([(1, 2), (0, 2)], cases.page_rule(swapped)[1])
+        with self.assertRaises(AssertionError):
+            cases.page_rule(src.replace("machinery = [c for c in", "machinery = [card for card in"))
 
 if __name__ == "__main__":
     unittest.main()

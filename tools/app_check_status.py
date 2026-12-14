@@ -55,11 +55,27 @@ def need_screen():
         raise A.Cannot("not run: lid closed (a window is not judged with the lid shut)")
 
 
+STATUS_PY = Path(__file__).resolve().parent.parent / "extras" / "status" / "status.py"
+
+
+def page_rule(src=None):
+    """The page's own order of the Status cards, read from status.py's source (0.95.0, L10): the cards in `machinery`, and the two slices its two
+    columns take. One source: a change to the page's order changes the cases' order with it, and a rule this cannot read stops the case."""
+    src = src if src is not None else STATUS_PY.read_text(encoding="utf-8")
+    m = re.search(r"machinery = \[c for c in \(([^)]*)\) if c\]", src)
+    cols = re.findall(r'"".join\(machinery\[(\d)::(\d)\]\)', src)
+    if not m or not cols:
+        raise AssertionError("status.py's order of the Status cards could not be read")
+    names = [re.sub(r"^None if on_context else ", "", part.strip())[:-len("_card")] for part in m.group(1).split(",")]
+    return names, [(int(a), int(b)) for a, b in cols]
+
+
 def page_order(calls=True, checks=True):
     """The cards in the page's order: status.py puts `machinery` (jobs, calls, checks, repositories, wikis, the ones it has) in two columns, the first, third and fifth cards on the left and the
-    second and fourth on the right, so one column of them reads the left column, then the right."""
-    every = ["jobs"] + (["calls"] if calls else []) + (["checks"] if checks else []) + ["repos", "wikis"]
-    return every[0::2] + every[1::2]
+    second and fourth on the right, so one column of them reads the left column, then the right. Read from status.py itself (`page_rule`), never a copy."""
+    names, cols = page_rule()
+    every = [n for n in names if (n != "calls" or calls) and (n != "checks" or checks)]
+    return [c for start, step in cols for c in every[start::step]]
 
 
 # ---- the document the app is fed ----------------------------------------------------------------------------------------

@@ -42,8 +42,8 @@ APP_ENV = "GARRICK_REMOTE_APP"                  # a test points it at a fake Gar
 AGENT_PLIST = "garrick.remote.plist"            # the agent the app carries, in Contents/Library/LaunchAgents
 WORKSPACE_FILE = "agent-workspace"              # the workspace the app's agent starts the service in: one line, in the state folder
 HOW_FILE = "agent.json"                         # how the agent was registered last: {"how": "app"} or {"how": "file", "why": reason}
-# Why the app did not register the agent: the app's own words (AppRemoteAgent.swift), and `no_app` for no app that carries it. Never the
-# system's message.
+# Why the app did not register the agent: the app's own words (AppRemoteAgent.swift), `not_found` too for an app that does not carry it,
+# and `no_app` for no app at all. Never the system's message.
 APP_REASONS = ("signature", "denied", "approval", "not_found", "unavailable", "failed", "no_app")
 
 
@@ -65,16 +65,25 @@ def app_bundle() -> Optional[Path]:
     """The Garrick.app that registers the agent: the one a test names, else ~/Applications/Garrick.app, and only when it carries the agent
     and its program (an older app carries neither, and is never asked). /Applications is not looked in: an app there was not built for
     this person's own home folder."""
-    given = os.environ.get(APP_ENV)
-    if given:
-        app = Path(given)
-    else:
-        home = os.environ.get("HOME") or os.path.expanduser("~")
-        app = Path(home) / "Applications" / "Garrick.app"
+    app = _app_path()
     contents = app / "Contents"
     if (contents / "Library" / "LaunchAgents" / AGENT_PLIST).is_file() and (contents / "MacOS" / "Garrick").is_file():
         return app
     return None
+
+
+def _app_path() -> Path:
+    given = os.environ.get(APP_ENV)
+    if given:
+        return Path(given)
+    home = os.environ.get("HOME") or os.path.expanduser("~")
+    return Path(home) / "Applications" / "Garrick.app"
+
+
+def _no_app_why() -> str:
+    """Why the app was not asked (L1): `not_found` when the app is there and does not carry the agent (built before remote access was added,
+    or older than it), `no_app` when there is no app at all."""
+    return "not_found" if (_app_path() / "Contents" / "MacOS" / "Garrick").is_file() else "no_app"
 
 
 def _ask_app(runner: Callable, app: Path, verb: str) -> dict:
@@ -280,7 +289,7 @@ def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner:
         if unchanged():
             return {"ok": True}
     app = app_bundle()
-    why = "no_app"
+    why = _no_app_why() if app is None else "failed"
     if app is not None:
         got = _by_app(app, Path(workspace), log_dir, runner, restart)
         if got["ok"]:

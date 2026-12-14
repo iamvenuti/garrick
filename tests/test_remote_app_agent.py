@@ -184,6 +184,13 @@ class TheFileWayStays(Case):
         fake = FakeMac()
         self.install(fake)
         self.assertEqual([], fake.app_verbs())                     # an older app would open its window, not answer
+        # L1: the app is there and does not carry the agent (remote access added after it was built): not_found, never "not in the folder".
+        self.assertEqual({"how": "file", "why": "not_found"}, self.la.how(self.logs))
+
+    def test_with_no_app_at_all_the_reason_is_no_app(self):
+        fake = FakeMac()
+        self.install(fake, restart=True)
+        self.assertEqual([], fake.app_verbs())
         self.assertEqual({"how": "file", "why": "no_app"}, self.la.how(self.logs))
 
     def test_with_no_app_named_only_the_home_folders_applications_is_looked_in(self):

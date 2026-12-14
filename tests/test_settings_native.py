@@ -58,7 +58,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(25, len(self.cases.CASES))
+        self.assertEqual(29, len(self.cases.CASES))                    # remote-0950 (R1, R5): four cases of its own block
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
 
     def test_every_section_has_a_case(self):
@@ -121,7 +121,7 @@ class TestTheApp(unittest.TestCase):
 
     def test_the_helper_is_asked_for_the_settings_document(self):
         live = self.read("AppLive.swift")
-        self.assertIn('"context", "settings", "status"]', live)
+        self.assertRegex(live, r'"draws": \[[^\]]*"context", "settings", "status"')
         self.assertIn('nativeSettings.document(doc)', live)
 
     def test_a_control_sends_through_the_one_owner_of_what_is_in_flight(self):

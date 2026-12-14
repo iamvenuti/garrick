@@ -355,6 +355,14 @@ TOUCH_MAP["extras/status/page_action.py"] = TOUCH_MAP.get("extras/status/page_ac
 TOUCH_MAP["extras/status/app/AppBridge.swift"] = TOUCH_MAP.get("extras/status/app/AppBridge.swift", []) + ["test_remote_refresh"]       # the waiting read is a read (#827)
 for _key in ("extras/status/status.py",):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_settings"]
+# remote-0950 (R4, #848): Garrick.app registers remote access's launch agent; the Swift half is compiled with a fake Service Management.
+TOUCH_MAP["extras/remote/"] = TOUCH_MAP["extras/remote/"] + ["test_remote_app_agent"]
+for _key in ("extras/status/app/AppRemoteAgent.swift", "extras/status/app/sources.txt", "tests/test_remote_app_agent.py",
+             "extras/status/app/Garrick.swift", "extras/status/app/make-app.sh"):     # M5: the two patches at the cut
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_app_agent"]
+# remote-0950 (R1, R5): the four cases of its own block in the Settings cases, counted by the two pins of the case list.
+for _key in ("tests/test_remote_checkpoint_shape.py", "tests/test_remote_logs.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + [_key.rsplit("/", 1)[1][:-3]]
 # app-0830 (#711): empty states and counts, on the built page.
 for _key in ("extras/status/status.py", "tests/test_empty_states.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_empty_states"]
@@ -463,6 +471,29 @@ for _key in ("extras/status/page_action.py", "extras/status/channels.py", "extra
              "template/System/tools/machine.py", "tests/test_settings_destinations.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_destinations"]
 
+
+# shell-0950 (0.95.0, P1 to P5): the app's data without the page. The helper's new documents are held against the page's own; the app's
+# sources and the cases of tools/app_check_shell.py are held by test_shell_native, and the case count by test_app_check and test_app_snapshot.
+for _key in ("extras/status/live.py", "extras/status/status.py", "extras/status/outbox.py", "template/System/tools/machine.py", "tests/test_live_tabs.py", "tests/live_case.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_tabs"]
+for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppLive.swift", "extras/status/app/StatusApp.swift", "tools/app_check.py",
+             "extras/status/app/AppNeeds.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppStatus.swift",
+             "extras/status/app/AppManage.swift", "extras/status/app/AppDialogs.swift", "extras/status/app/AppHead.swift",
+             "extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppAsk.swift",
+             "extras/status/app/AppInbox.swift", "extras/status/app/AppExplore.swift", "extras/status/app/AppPage.swift",
+             "extras/status/app/AppGuide.swift", "extras/status/app/AppMainMenu.swift", "extras/status/app/sources.txt",
+             "tools/app_check_shell.py", "tests/test_shell_native.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_shell_native"]
+TOUCH_MAP["tools/app_check_shell.py"] = TOUCH_MAP.get("tools/app_check_shell.py", []) + ["test_app_check", "test_app_snapshot"]
+# 0.95.0 fix round: modules the touched run missed, mapped from the files that broke them in CI.
+TOUCH_MAP["extras/status/app/AppAsk.swift"] = TOUCH_MAP.get("extras/status/app/AppAsk.swift", []) + ["test_layout_control"]      # Ask's layout opens the app's dialog
+TOUCH_MAP["extras/status/app/AppWork.swift"] = TOUCH_MAP.get("extras/status/app/AppWork.swift", []) + ["test_inbox_run"]         # the helper's inbox row runs the inbox
+for _key in ("extras/remote/agent/garrick.remote.plist", "extras/remote/agent/"):                                                # every shipped plist
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status"]
+TOUCH_MAP["tests/test_live_tabs.py"] = TOUCH_MAP.get("tests/test_live_tabs.py", []) + ["test_fake_cmux"]                           # a module that builds the page
+for _key in ("extras/status/guide.py", "tests/test_guide_page.py"):        # P4: the Guide's own page
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page"]
+TOUCH_MAP["extras/status/app/AppOpen.swift"] = TOUCH_MAP.get("extras/status/app/AppOpen.swift", []) + ["test_duties"]      # L7: a build for an app gone keeps the check's result
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

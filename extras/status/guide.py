@@ -22,6 +22,11 @@ very end of it, after every script the other tabs run, which the browser
 reads past without parsing, laying out or decoding any of it. So the Guide
 costs the other tabs nothing until it is opened.
 
+Since 0.95.0 the Mac app shows the Guide in a window of its own, as it shows
+Explore: `write()` (or `guide.py --workspace WS`) puts the same pages, with the
+same script, in `System/generated/guide.html`, a page of their own. Nothing in
+it writes, and it says nothing the tab does not.
+
 `inline()` and `blocks()` are the one renderer. Without a way to resolve
 links they keep a link's text only, which is how the release notes are drawn.
 Standard library only, Python 3.9 or later.
@@ -29,10 +34,17 @@ Standard library only, Python 3.9 or later.
 
 from __future__ import annotations
 
+import argparse
 import base64
 import html
+import json
+import os
 import posixpath
 import re
+import signal
+import sys
+import tempfile
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -566,3 +578,99 @@ if(location.hash.indexOf('#guide-')===0){var el=reveal(location.hash.slice(1));i
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',opened);else opened();
 })();
 """
+
+
+# --------------------------------------------------------------------------- the Guide's own page (0.95.0, P4)
+
+GENERATED = ("System", "generated")
+PAGE_NAME = "guide.html"
+STAMP = ("System", "garrick-version.json")
+CHANGELOG = ("System", "garrick-changelog.md")
+
+# The page's colours and type, as the status page sets them, light and dark, so the Guide reads the same in its own window.
+PAGE_CSS = r"""
+:root{color-scheme:light;--fs-meta:13px;--fs-sub:14px;--fs-body:15px;--fs-h3:17px;--fs-h2:20px;--fs-h1:38px;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+--page:#f4f2ed;--surface:#fbfaf7;--raise:#fff;--ink:#16150f;--ink2:#45443f;--muted:#6b6963;--line:rgba(22,21,15,.10);--grid:#e4e1d9;--accent:#2f5fc4;
+--wash:rgba(47,95,196,.09);--shadow:0 1px 2px rgba(22,21,15,.05),0 4px 16px rgba(22,21,15,.04)}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0f0f0e;--surface:#1a1a19;--raise:#222120;--ink:#f3f1ec;--ink2:#cfccc4;--muted:#a29f97;
+--line:rgba(255,255,255,.09);--grid:#2c2c2a;--accent:#7ea3ee;--wash:rgba(126,163,238,.13);--shadow:none}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}input{font-family:inherit}
+body{margin:0;background:var(--page);color:var(--ink);font:var(--fs-body)/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:2px}
+.gd-wrap{padding:20px 28px 40px}.gd-side{top:20px;max-height:calc(100vh - 40px)}
+"""
+
+
+def _ref(ws: Path) -> str:
+    """The release the Guide's links into Garrick point at, as the status page says it: from the release notes, or the edge for a clone."""
+    try:
+        text = ws.joinpath(*CHANGELOG).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        text = None
+    try:
+        stamp = json.loads(ws.joinpath(*STAMP).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        stamp = {}
+    return release_ref(text, edge=isinstance(stamp, dict) and stamp.get("from") in ("clone", "adopted"))
+
+
+def page(ws: Path) -> str:
+    """The Guide as a page of its own: the tab's body and pages, its style and its script, and nothing else. Its body is marked as the
+    Guide's tab, so GUIDE_JS puts the pages in at once."""
+    body, held = guide(ws.joinpath(*DOCS), _ref(ws))
+    return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>Garrick Guide</title><style>%s%s</style></head><body data-tab="guide"><main class="gd-wrap">%s</main>%s<script>%s</script></body></html>\n'
+            % (PAGE_CSS, GUIDE_CSS, body, held, GUIDE_JS))
+
+
+def write(ws: Path, out: Optional[Path] = None) -> Path:
+    """Writes the Guide's page, by default to System/generated/guide.html, whole or not at all (a file beside it, then renamed)."""
+    out = out or ws.joinpath(*GENERATED, PAGE_NAME)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _clear_left(out.parent)
+    fd, tmp = tempfile.mkstemp(prefix=".guide-", suffix=".html", dir=str(out.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(page(ws))
+        os.replace(tmp, str(out))
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return out
+
+
+# A file beside the page older than this was left by a run that was killed outright (L7): the app stops a write after 30 seconds.
+LEFT_AFTER = 120
+
+
+def _clear_left(folder: Path) -> None:
+    """Removes the `.guide-….html` files a killed run left beside the page. One still being written by another open is younger, and stays."""
+    now = time.time()
+    for left in folder.glob(".guide-*.html"):
+        try:
+            if now - left.stat().st_mtime > LEFT_AFTER:
+                left.unlink()
+        except OSError:
+            pass
+
+
+def _stop(signum, frame):
+    raise SystemExit(128 + signum)          # write()'s own clean-up then removes the file beside the page
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    # The app stops a write that takes too long with SIGTERM (L7): it ends as an exception, so nothing is left beside the page.
+    signal.signal(signal.SIGTERM, _stop)
+    ap = argparse.ArgumentParser(description="Write the Garrick Guide's own page, System/generated/guide.html.")
+    ap.add_argument("--workspace", required=True, help="the workspace's root folder")
+    ap.add_argument("--out", help="where to write it, if not System/generated/guide.html")
+    a = ap.parse_args(argv)
+    write(Path(a.workspace), Path(a.out) if a.out else None)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

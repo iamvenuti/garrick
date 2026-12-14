@@ -1,0 +1,119 @@
+"""The Guide's own page (0.95.0, P4): guide.py writes System/generated/guide.html, which the Mac app shows in a window of its own.
+
+    cd tests && python3 -m unittest test_guide_page
+
+The page holds what the status page's Guide tab holds, and nothing more: the same pages, the same contents and the same script. It has no
+bridge to the app, so nothing in it can ask for a change. It is written whole or not at all.
+"""
+from __future__ import annotations
+
+import importlib.util
+import os
+import shutil
+import signal
+import time
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+REPO = Path(__file__).resolve().parent.parent
+GUIDE = REPO / "extras" / "status" / "guide.py"
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("guide_under_test", str(GUIDE))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TheGuidesOwnPage(unittest.TestCase):
+    def setUp(self):
+        self.gd = load()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ws = Path(self.tmp.name)
+        shutil.copytree(REPO / "docs", self.ws.joinpath(*self.gd.DOCS))
+        (self.ws / "System" / "garrick-changelog.md").write_text("# Changelog\n\n## [0.95.0] - 2026-12-20\n\n- A change.\n", encoding="utf-8")
+
+    def test_it_holds_what_the_tab_holds_and_nothing_more(self):
+        body, held = self.gd.guide(self.ws.joinpath(*self.gd.DOCS), self.gd._ref(self.ws))
+        page = self.gd.page(self.ws)
+        self.assertIn(body, page)
+        self.assertIn(held, page)
+        self.assertIn(self.gd.GUIDE_JS, page)
+        self.assertIn('<body data-tab="guide">', page)          # GUIDE_JS puts the pages in at once
+        rest = page.replace(held, "").replace(self.gd.GUIDE_JS, "").replace(self.gd.GUIDE_CSS, "").replace(self.gd.PAGE_CSS, "")
+        self.assertNotIn("gd-page", rest)                         # no page but the tab's
+
+    def test_it_has_no_way_to_ask_the_app_for_anything(self):
+        page = self.gd.page(self.ws)
+        for word in ("messageHandlers", "postMessage", "GarrickAct", "page_action"):
+            self.assertNotIn(word, page.replace(self.gd.guide(self.ws.joinpath(*self.gd.DOCS), self.gd._ref(self.ws))[1], ""))
+
+    def test_its_links_into_garrick_name_the_release_the_workspace_runs(self):
+        self.assertEqual("v0.95.0", self.gd._ref(self.ws))
+        self.assertIn("/blob/v0.95.0/", self.gd.page(self.ws))
+
+    def test_the_command_writes_it_whole_where_the_app_reads_it(self):
+        out = subprocess.run([sys.executable, str(GUIDE), "--workspace", str(self.ws)], capture_output=True, text=True, timeout=120)
+        self.assertEqual(0, out.returncode, out.stderr)
+        written = self.ws / "System" / "generated" / "guide.html"
+        self.assertEqual(self.gd.page(self.ws), written.read_text(encoding="utf-8"))
+        self.assertEqual(["guide.html"], sorted(p.name for p in written.parent.iterdir()))       # nothing left beside it
+
+    def test_with_no_docs_it_says_how_to_get_them(self):
+        shutil.rmtree(self.ws.joinpath(*self.gd.DOCS))
+        self.assertIn("has no copy of Garrick&#x27;s docs yet", self.gd.page(self.ws))
+
+
+class AKilledOrSlowWrite(unittest.TestCase):
+    """L7: a run that is stopped leaves no `.guide-….html` in System/generated, and one a hard kill left behind is cleared by the next."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ws = Path(self.tmp.name)
+        self.gen = self.ws / "System" / "generated"
+        self.gen.mkdir(parents=True)
+
+    def test_a_run_stopped_while_it_writes_leaves_no_file_beside_the_page(self):
+        code = ("import importlib.util, sys, time\n"
+                "spec = importlib.util.spec_from_file_location('g', sys.argv[1]); g = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(g)\n"
+                "def slow(ws):\n    print('writing', flush=True); time.sleep(30); return ''\n"
+                "g.page = slow\n"
+                "sys.exit(g.main(['--workspace', sys.argv[2]]))\n")
+        p = subprocess.Popen([sys.executable, "-c", code, str(GUIDE), str(self.ws)], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual("writing", p.stdout.readline().strip())
+            self.assertEqual(1, len(list(self.gen.glob(".guide-*.html"))))         # the file beside the page is there while it writes
+            p.send_signal(signal.SIGTERM)                                           # what the app's time limit sends
+            p.wait(timeout=20)
+        finally:
+            if p.poll() is None:
+                p.kill()
+            p.stdout.close()
+        self.assertEqual([], list(self.gen.glob(".guide-*.html")))
+        self.assertFalse((self.gen / "guide.html").exists())
+
+    def test_a_file_a_hard_kill_left_is_cleared_by_the_next_write(self):
+        gd = load()
+        shutil.copytree(REPO / "docs", self.ws.joinpath(*gd.DOCS))
+        old = self.gen / ".guide-left.html"
+        old.write_text("half")
+        then = time.time() - 600
+        os.utime(str(old), (then, then))
+        fresh = self.gen / ".guide-now.html"                                        # another open's, still being written: left alone
+        fresh.write_text("half")
+        gd.write(self.ws)
+        self.assertFalse(old.exists())
+        self.assertTrue(fresh.exists())
+        self.assertTrue((self.gen / "guide.html").is_file())
+
+if __name__ == "__main__":
+    unittest.main()

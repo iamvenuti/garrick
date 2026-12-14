@@ -85,6 +85,7 @@ extension StatusApp {
 		])
 		sub("View", [
 			item("Explore", #selector(openExplore(_:)), "e"),      // the graph of notes, in a window of its own (AppExplore.swift)
+			item("Guide", #selector(openGuide(_:)), ""),           // Garrick's own docs, in a window of their own (AppGuide.swift, 0.95.0 P4)
 			item("Reload", #selector(reloadPage(_:)), "r"),
 			item("Rebuild", #selector(rebuildPage(_:)), "r", [.command, .shift]),
 			.separator(),

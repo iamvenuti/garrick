@@ -219,6 +219,77 @@ class RealTools(ServiceCase):
             self.assertEqual((tool, "error", reason), (line["tool"], line["outcome"], line["reason"]), name)
             self.assertEqual({"t", "tool", "grant", "outcome", "ms", "reason"}, set(line), name)           # no message, path, code or name of the request
 
+    def test_why_a_call_failed_is_read_from_the_frameworks_own_kind_not_from_words(self):
+        """R2 (L2), through the service: a missing argument is the framework's validation error, `bad_request`; a tool of Garrick's that
+        crashes, one that refuses in words that say "validation", and a tool nobody serves are `internal`; a call dropped while it runs is
+        `cancelled`. Each leaves one line with the keys of any other error line."""
+        import types
+
+        def fake_tools():
+            served = types.ModuleType("acme_tools")
+
+            def register(server, session_for):
+                @server.tool()
+                def crashes(handle: str = "") -> str:
+                    raise KeyError("Birch")                                    # a fault of the service, not of the caller
+
+                @server.tool()
+                def says_validation(handle: str = "") -> str:
+                    from mcp.server.mcpserver.exceptions import ToolError
+                    raise ToolError("validation of the ledger failed")         # words, not the framework's validation error
+
+                @server.tool()
+                def needs(word: str, count: int) -> str:
+                    return "ok"
+
+                @server.tool()
+                def own_validation(handle: str = "") -> str:
+                    import pydantic
+                    pydantic.TypeAdapter(int).validate_python("Birch")      # L3: Garrick's own data that does not fit, after the check
+                    return "ok"
+
+                @server.tool()
+                async def dropped(handle: str = "") -> str:
+                    raise asyncio.CancelledError()                             # what a call's cancelled scope raises in the handler
+
+            served.register = register
+            return served
+
+        act = mod("settings_actions")
+        log = self.state.home() / self.state.LOG_FILE
+        out = {}
+        served = self.serve(fake_tools())
+        with served:
+            client, _ = sdk_client(served, self.ws, act, Memory(), writes=False)
+
+            async def go():
+                import anyio
+                async with client:
+                    for name, args in (("needs", {"word": "a"}), ("crashes", {}), ("says_validation", {}), ("own_validation", {}), ("nosuch", {}),
+                                       ("dropped", {})):
+                        with anyio.move_on_after(5):
+                            try:
+                                await client.call_tool(name, args)
+                            except Exception:
+                                pass
+                        for _ in range(50):
+                            lines = [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+                            mine = [l for l in lines if l.get("tool") == name]
+                            if mine:
+                                break
+                            await asyncio.sleep(0.1)
+                        out[name] = mine
+
+            asyncio.run(go())
+        for name, reason in (("needs", "bad_request"), ("crashes", "internal"), ("says_validation", "internal"), ("own_validation", "internal"),
+                             ("nosuch", "internal"), ("dropped", "cancelled")):
+            self.assertEqual(1, len(out[name]), (name, out[name]))
+            line = out[name][0]
+            self.assertEqual(("error", reason), (line["outcome"], line.get("reason")), name)
+            self.assertEqual({"t", "tool", "grant", "outcome", "ms", "reason"}, set(line), name)
+        self.assertNotIn("Birch", log.read_text())
+        self.assertNotIn("ledger", log.read_text())
+
     def test_the_whole_flow_on_the_handshake_revisions(self):
         self.check("legacy")
 

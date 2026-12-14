@@ -397,6 +397,15 @@ final class NativeWork {
 			for after in [1.0, 4.0] { DispatchQueue.main.asyncAfter(deadline: .now() + after) { self?.refreshNeeds() } }
 		}
 		needs.go = { [weak app] id in app?.goToWaiting(id) }
+		// Process the Inbox from the helper's row, as the menu's row runs it, with the same visible session to fall back on (P3)
+		needs.inbox = { [weak app] in if let app { if let act = app.inbox()?.act { app.runInbox(act) } else { app.act(["verb": "inbox-run"]) } } }
+		// A row that leads to the Repositories or the Jobs card opens Status at that card where the app draws Status, as the page's link does (0.95.0, L4).
+		needs.card = { [weak app] card in
+			guard ["repos", "jobs"].contains(card), nativeStatus.enabled, nativeStatus.model.cards.contains(card), let todo = app?.nativeTodo else { return false }
+			todo.choose("status")
+			nativeStatus.model.scrollTarget = card
+			return true
+		}
 	}
 
 	// N2: what the page kept of the layout, read once on the first launch of this release. A page that cannot be asked yet is asked again at its next load.
@@ -458,6 +467,7 @@ final class NativeWork {
 
 	// The helper is gone: its list is old, so the page's own Overview comes back.
 	func gone() {
+		needs.helper = nil                // the helper's rows are old with it (P3)
 		guard enabled else { return }
 		enabled = false
 		needsTimer?.invalidate()

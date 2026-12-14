@@ -303,6 +303,17 @@ def steps(ws: Path, cfg: Dict[str, Any], host: str) -> List[Dict[str, Any]]:
 
 
 NOT_RUNNING = "The service is not running. Turn remote access off and on again."
+# Why Login Items names the service python3 and not Garrick (#848): Garrick.app could not register the agent it carries, so the start-up file
+# was written as before. One sentence for each reason launchagent.py keeps, and nothing of the system's own message.
+NAMED_PYTHON = {
+    "signature": "Login Items lists it as python3: macOS did not accept this Mac's own signature of Garrick.app for it.",
+    "denied": "Login Items lists it as python3: Garrick is not allowed in System Settings, General, Login Items.",
+    "approval": "Login Items lists it as python3: allow Garrick in System Settings, General, Login Items, then choose Pause and Resume.",
+    "not_found": "Login Items lists it as python3: this Garrick.app is older than remote access, so update Garrick, then choose Pause and Resume.",
+    "unavailable": "Login Items lists it as python3: this version of macOS cannot register it for Garrick.",
+    "failed": "Login Items lists it as python3: Garrick.app could not register it.",
+    "no_app": "Login Items lists it as python3: Garrick.app is not in the Applications folder of your home folder.",
+}
 BEFORE_UPDATE = "The service runs the software from before the update. Choose Pause, then Resume."
 
 
@@ -315,6 +326,10 @@ def _service_step(cfg: Optional[Dict[str, Any]] = None, ws: Optional[Path] = Non
         step["note"] = NOT_RUNNING
     elif step["done"] and ws is not None and _older_than_files(ws):
         step["note"] = BEFORE_UPDATE
+    elif step["done"]:
+        why = _agent_how().get("why")
+        if why:
+            step["note"] = NAMED_PYTHON.get(why, NAMED_PYTHON["failed"])
     return step
 
 
@@ -357,6 +372,13 @@ def _agent_running() -> bool:
         return bool(sibling("launchagent").running())
     except Exception:
         return False
+
+
+def _agent_how() -> Dict[str, Any]:
+    try:
+        return sibling("launchagent").how() or {}
+    except Exception:
+        return {}
 
 
 def _agent_written() -> bool:

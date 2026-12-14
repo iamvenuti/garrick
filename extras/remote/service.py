@@ -297,8 +297,8 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
             result = await call_next(call_ctx)
             failed = getattr(result, "is_error", False) or (isinstance(result, dict) and result.get("isError"))
             outcome = "error" if failed else "ok"
-            if failed:
-                reason = logs.reason_of_result(result)   # a word from a fixed list (#850), never the words of the answer
+            if failed:                                   # a word from a fixed list (#850), never the words of the answer
+                reason = flag.get("raised") or logs.reason_of_result(result)
             return result
         except BaseException as exc:
             reason = logs.reason_of_exception(exc)
@@ -309,6 +309,21 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
                 logs.write(name, tok.subject if tok else "-", outcome, int((time.monotonic() - began) * 1000), reason=reason)
 
     server.middleware.append(log_calls)
+
+    framework_call = server.call_tool
+
+    async def call_tool(*args, **kwargs):
+        """The framework turns what a call raised into an error result before the middleware sees it, words and all (L2). Its kind is
+        read here, where it is still an exception, and handed to the line through the call's flag: never its message."""
+        try:
+            return await framework_call(*args, **kwargs)
+        except BaseException as exc:
+            flag = LOGGED.get()
+            if flag is not None:
+                flag["raised"] = logs.reason_of_exception(exc)
+            raise
+
+    server.call_tool = call_tool
 
     async def reader_view(call_ctx, call_next):
         """A connection that only reads (#735) lists no write tool, and a write tool it names is refused before anything runs."""

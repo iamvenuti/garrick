@@ -57,7 +57,7 @@ class TheReason(RemoteCase):
         logs = mod("logs")
         logs.write("search", "g-0123456789ab", "error", 4)
         for outcome in ("ok", "refused", "denied", "started", "stopped", "limited"):
-            logs.write("search", "g-0123456789ab", outcome, 4, reason="timeout")
+            logs.write("search", "g-0123456789ab", outcome, 4, reason="cancelled")
         got = self.lines()
         self.assertEqual("internal", got[0]["reason"])
         self.assertTrue(all("reason" not in l for l in got[1:]), got)
@@ -81,8 +81,11 @@ class TheReason(RemoteCase):
 
     def test_a_result_with_no_code_a_bad_input_or_nothing_readable(self):
         logs = mod("logs")
-        self.assertEqual("bad_request", logs.reason_of_result(error_result(json.dumps({"text": "No such place."}))))
-        self.assertEqual("bad_request", logs.reason_of_result(error_result("1 validation error for call[search]\n  words missing")))
+        # R2 (L2): a tool's own answer with no code is a refusal; words are never read for a reason, the framework's own included: the
+        # service gives `bad_request` from the validation error's kind, before the words are made (`reason_of_exception`).
+        self.assertEqual("refused", logs.reason_of_result(error_result(json.dumps({"text": "No such place."}))))
+        self.assertEqual("internal", logs.reason_of_result(error_result("1 validation error for call[search]\n  words missing")))
+        self.assertEqual("internal", logs.reason_of_result(error_result("Error executing tool search: validation of the ledger failed")))
         self.assertEqual("internal", logs.reason_of_result(error_result("Error executing tool search: boom for Dana")))
         self.assertEqual("internal", logs.reason_of_result(error_result("[1, 2]")))
         self.assertEqual("internal", logs.reason_of_result(Obj(is_error=True, content=[])))
@@ -98,13 +101,57 @@ class TheReason(RemoteCase):
         class ValidationError(Exception):
             pass
 
-        self.assertEqual("timeout", logs.reason_of_exception(TimeoutError("Dana")))
-        self.assertEqual("timeout", logs.reason_of_exception(asyncio.TimeoutError()))
+        class ToolError(Exception):
+            pass
+
+        def wrapped(cause):
+            exc = ToolError("Error executing tool search: Dana")
+            exc.__cause__ = cause
+            return exc
+
+        # R2 (L2): only the framework's validation error, by name, blames the caller; a dropped call is `cancelled`; the rest is Garrick's own.
+        self.assertEqual("bad_request", logs.reason_of_exception(wrapped(ValidationError("Dana"))))
         self.assertEqual("bad_request", logs.reason_of_exception(ValidationError("Dana")))
-        self.assertEqual("bad_request", logs.reason_of_exception(ValueError("Dana")))
-        self.assertEqual("bad_request", logs.reason_of_exception(TypeError("Dana")))
-        self.assertEqual("internal", logs.reason_of_exception(RuntimeError("Dana")))
-        self.assertEqual("internal", logs.reason_of_exception(OSError("/Users/dana")))
+        self.assertEqual("cancelled", logs.reason_of_exception(asyncio.CancelledError()))
+        for exc in (TimeoutError("Dana"), asyncio.TimeoutError(), ValueError("Dana"), TypeError("Dana"), KeyError("Dana"), RuntimeError("Dana"),
+                    OSError("/Users/dana"), wrapped(KeyError("Dana")), wrapped(None), ToolError("1 validation error for Dana")):
+            self.assertEqual("internal", logs.reason_of_exception(exc), repr(exc))
+        self.assertIn("cancelled", logs.REASONS)
+        self.assertNotIn("timeout", logs.REASONS)                    # nothing writes it any more: a drop is `cancelled`, a slow fault `internal`
+
+    def test_a_validation_error_raised_in_garricks_own_tool_code_is_internal(self):
+        """L3: the framework's argument check runs before the tool's function. A validation error raised inside Garrick's own tool code (a
+        model of its own data that does not fit) is Garrick's fault, not the caller's, so it is `internal` even wrapped as the framework
+        wraps it; one raised by the framework itself stays `bad_request`."""
+        logs = mod("logs")
+
+        class ValidationError(Exception):
+            pass
+
+        class ToolError(Exception):
+            pass
+
+        own = {"ValidationError": ValidationError}
+        tool_file = SERVICE.parent / "tools" / "a_tool_of_garricks.py"            # never written: the name the frame carries
+        exec(compile("def tool():\n    raise ValidationError('Dana')\n", str(tool_file), "exec"), own)
+
+        def framework(check_first):
+            try:
+                if check_first:
+                    raise ValidationError("words missing for Dana")            # the argument check, in the framework's own frame
+                own["tool"]()
+            except ValidationError as cause:
+                raise ToolError("Error executing tool search: Dana") from cause
+
+        for check_first, want in ((True, "bad_request"), (False, "internal")):
+            try:
+                framework(check_first)
+            except ToolError as exc:
+                self.assertEqual(want, logs.reason_of_exception(exc), check_first)
+        try:
+            own["tool"]()
+        except ValidationError as exc:                                          # caught unwrapped, as the service's hook may see it
+            self.assertEqual("internal", logs.reason_of_exception(exc))
 
     def test_the_service_logs_the_reason_of_every_failed_call(self):
         """The middleware that writes the line gives it the reason; the rest of the line is as it was."""
@@ -115,6 +162,10 @@ class TheReason(RemoteCase):
         self.assertIn("reason=reason)", body)
         self.assertNotIn("str(exc)", body)
         self.assertNotIn("repr(exc)", body)
+        self.assertIn('flag.get("raised")', body)
+        hook = re.search(r"framework_call = server\.call_tool.*?server\.call_tool = call_tool", text, re.S).group(0)    # R2: the kind, where it is still an exception
+        self.assertIn('flag["raised"] = logs.reason_of_exception(exc)', hook)
+        self.assertNotIn("str(exc)", hook)
 
 
 if __name__ == "__main__":

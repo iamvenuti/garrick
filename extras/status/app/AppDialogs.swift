@@ -534,6 +534,7 @@ final class DialogModel: ObservableObject, Identifiable {
 // MARK: the one place a dialog's request leaves
 
 final class DialogCenter {
+	var asked: [String] = []          // --drive: the page's functions the helper's data answered (P2)
 	var current: DialogModel?
 	var sheet: NSWindow?
 	var sent: [WorkJSON] = []                     // what dialogs sent, for --drive
@@ -578,8 +579,14 @@ final class DialogCenter {
 	// Ask the page for what its own dialog would hold, and draw the dialog from it. Nothing is written; nothing is sent.
 	func open(_ kind: DialogKind, zone: String, project: String, thread: String, layout: String? = nil, then: ((DialogModel?) -> Void)? = nil) {
 		guard let app, !checking || driving, nativeDialogKinds.contains(kind) else { then?(nil); return }
+		// The helper's data where it has sent it (P2, AppManage.swift); the page's own only where it has not.
+		let fromHelper = ManageData.read(zone, project, thread)
+		if fromHelper != nil { asked.append("GarrickManageRead") }           // --drive: the helper's data answered, not the page
 		let js = "(function(a){return window.GarrickManageRead?window.GarrickManageRead(a[0],a[1],a[2]):''})(\(DialogCenter.json([zone, project, thread])))"
-		app.web.evaluateJavaScript(js) { [weak self] result, _ in
+		let source: (@escaping (Any?, Error?) -> Void) -> Void = { done in
+			if let fromHelper { done(fromHelper, nil) } else { app.web.evaluateJavaScript(js, completionHandler: done) }
+		}
+		source { [weak self] result, _ in
 			guard let self, let text = result as? String, let data = text.data(using: .utf8),
 			      let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], doc["acting"] as? Bool == true else {
 				app.toast("This page cannot make changes right now. Nothing was done.")
@@ -643,8 +650,9 @@ final class DialogCenter {
 		}
 	}
 
-	// A call into the page's own functions, which return text.
+	// A call into the page's own functions, which return text: answered from the helper's data where it has sent it (P2), else by the page.
 	func ask(_ function: String, _ args: [Any], _ done: @escaping (String) -> Void) {
+		if let said = ManageData.answer(function, args) { asked.append(function); return done(said) }
 		guard let app else { return }
 		let js = "(function(a){var f=window.\(function);return f?f.apply(null,a):'[]'})(\(DialogCenter.json(args)))"
 		app.web.evaluateJavaScript(js) { result, _ in if let text = result as? String { done(text) } }
@@ -891,12 +899,18 @@ extension StatusApp {
 		if driveSettings(op, command, id) { return true }      // AppDriveSettings.swift: the Settings the app draws
 		if driveStatus(op, command, id) { return true }        // AppDriveStatus.swift: the Status tab the app draws
 		if driveOverview(op, command, id) { return true }          // AppDriveOverview.swift's ops, reached from here so that AppDrive.swift names none
+		if driveShell(op, command, id) { return true }             // AppManage.swift: P2's cases
 		guard op == "dialog" else { return false }
 		let center = dialogCenter
 		func said(_ extra: [String: Any] = [:]) {
-			var out: [String: Any] = ["id": id, "ok": true, "open": center.current != nil, "shown": center.shown, "sent": center.sent.count]
+			var out: [String: Any] = ["id": id, "ok": true, "open": center.current != nil, "shown": center.shown, "sent": center.sent.count, "asked": center.asked]
 			if let m = center.current {
+				out["dup"] = m.dup
+				out["partyDup"] = m.partyDup
+				out["zones"] = m.order
 				out["kind"] = m.kind.rawValue
+				out["place"] = m.place                        // the zone the dialog starts on (M3)
+				out["card"] = [m.zone, m.project, m.thread]    // the card it was opened on, from its own data
 				out["rows"] = m.lines()
 				out["message"] = m.message
 				out["default"] = m.defaultButton
@@ -921,7 +935,10 @@ extension StatusApp {
 			dialogMessage(["kind": command["kind"] as? String ?? "", "zone": command["zone"] as? String ?? "", "project": command["project"] as? String ?? "", "thread": command["thread"] as? String ?? ""])
 			DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { said() }
 			return true
-		case "set": center.current?.f[command["field"] as? String ?? ""] = command["value"] as? String ?? ""
+		case "set":
+			let field = command["field"] as? String ?? ""
+			center.current?.f[field] = command["value"] as? String ?? ""
+			if command["typed"] as? Bool == true { if field == "name" { center.current?.nameChanged() } else if field == "newparty" { center.current?.partyNameChanged() } }   // as a key typed in the field does
 		case "review": center.current?.review()
 		case "back": center.current?.back()
 		case "confirm": center.current?.confirm()

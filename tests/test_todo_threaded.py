@@ -84,7 +84,7 @@ class TheUntriagedLinesAreShownOnce(unittest.TestCase):
     """#851: the sweep's lines are one group, not a chip on each line."""
 
     def test_the_group_is_named_for_what_it_holds_in_both_views(self):
-        self.assertIn('let todoNewName = "New from the sweep"', TODO)
+        self.assertIn('let todoNewName = "Not sorted yet"', TODO)          # 0.95.0, L8: true of a line just typed too
         self.assertIn("heading(todoNewName, rows: rows, kind: \"project\"", TODO)
         self.assertIn("let shownName = foldable ? todoNewName : name", TODO)
 
@@ -124,7 +124,7 @@ class ALineIsOneLine(unittest.TestCase):
         self.assertLess(row.index("tail.foregroundColor = PageMeasure.muted"), row.index("tail[run.range].foregroundColor"), "the grey is set after the link's colour and takes it back")
 
     def test_a_thread_is_said_after_the_words_only_where_no_heading_says_it(self):
-        self.assertIn("if place && !p.name.isEmpty && !sameName { out.append((p.name, opens)) }", self.row())
+        self.assertIn("if place && !p.name.isEmpty && !sameName { out.append((named, opens)) }", self.row())          # the name with its project (0.95.0, L8)
 
     def test_the_date_is_shown_when_set_and_the_empty_one_to_the_pointer_the_choice_and_the_keyboard(self):
         row = self.row()
@@ -161,6 +161,15 @@ class TheFoldIsKept(unittest.TestCase):
         self.assertIn("AppDriveTodo.swift", (APP / "sources.txt").read_text(encoding="utf-8").split())
         self.assertIn("driveTodo(op, command, id)", app_source.read(APP, only="AppDrive.swift"))
 
+
+
+class TheThreadIsNamedWithItsProject(unittest.TestCase):
+    """0.95.0, L8: where no heading says the line's place (the sweep's group, the Flat view), its thread is named with its project, so two projects that each
+    have a thread of one name give lines that read apart; the name that opens the note is the whole of it."""
+
+    def test_the_grey_words_name_the_project_beside_the_thread(self):
+        self.assertIn('p.name + " in " + row.project', TODO)
+        self.assertIn("if place && !p.name.isEmpty && !sameName { out.append((named, opens)) }", TODO)
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,6 +25,7 @@ final class HeadModel: ObservableObject {
 	@Published var role = ""
 	@Published var theme = "auto"
 	@Published var now = Date()
+	var pageBuiltMs: Double?           // the page's own build time, while a page is loaded underneath and still feeds rows (0.95.0)
 	var age: String { headAge(builtMs: builtMs, now: now) }
 	var refresh: () -> Void = {}
 	var graph: () -> Void = {}
@@ -77,9 +78,33 @@ struct HeadView: View {
 	}
 }
 
+// The theme the head's buttons choose, kept in the app's own settings (0.95.0, P2): "auto", "light" or "dark". No key: the page's choice is read once.
+let kTheme = "headTheme"
+let kGraphFollows = "graphFollows"         // the graph follows the zone you read (P2): false while off, no key while on
+
 extension NativeTodo {
-	// What the page says about itself, read after every load: when it was built, the machine's role, the theme it holds. The head says it back.
+	// When the helper last read what the window shows (P2): the head says it when no page is loaded. While a page is loaded underneath it still
+	// feeds rows (Waiting on you now, the badges), so its own time is the honest one and the head keeps it (the review's L6).
+	func helperBuilt(_ at: Date) {
+		headModel.now = Date()
+		if headModel.pageBuiltMs != nil, app?.web.url != nil { return }
+		headModel.builtMs = at.timeIntervalSince1970 * 1000
+	}
+
+	// The head's own parts with no page: the role from the helper's `tabs` document, and the theme from the app's own setting.
+	func headFromHelper() {
+		if let role = app.flatMap({ _ in helper.docs["tabs"]?["role"] as? String }) { headModel.role = role }
+		if let t = defaults.string(forKey: kTheme), ["auto", "light", "dark"].contains(t) {
+			headModel.theme = t
+			if !driving { applyAppearance(t) }
+		}
+	}
+
+	// What the page says about itself, read after every load: when it was built, the machine's role, the theme it holds. The head says it back
+	// for its own time while it is loaded, and for what the helper and the app's own setting do not hold (P2): its role before the
+	// `tabs` document has come, and its theme once, while the app keeps none of its own.
 	func readHead() {
+		headFromHelper()
 		let script = "(function(){var b=document.body&&document.body.dataset.built,r=document.querySelector('.bar .role'),t='auto';try{t=localStorage.getItem('garrick-status-theme')||'auto'}catch(e){}"
 			+ "return JSON.stringify({built:b?Date.parse(b):null,role:r?r.textContent:'',theme:t})})()"
 		app?.web.evaluateJavaScript(script) { [weak self] result, _ in
@@ -87,19 +112,27 @@ extension NativeTodo {
 			      let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
 			self.headModel.now = Date()
 			let ms = body["built"] as? Double
-			self.headModel.builtMs = (ms?.isNaN ?? true) ? nil : ms
-			self.headModel.role = body["role"] as? String ?? ""
-			let t = body["theme"] as? String ?? "auto"
-			self.headModel.theme = ["auto", "light", "dark"].contains(t) ? t : "auto"
-			if !driving { self.applyAppearance(self.headModel.theme) }
+			self.headModel.pageBuiltMs = (ms?.isNaN ?? true) ? nil : ms
+			if let page = self.headModel.pageBuiltMs { self.headModel.builtMs = page }
+			else if let at = helper.built { self.headModel.builtMs = at.timeIntervalSince1970 * 1000 }
+			else { self.headModel.builtMs = nil }
+			if helper.docs["tabs"]?["role"] == nil { self.headModel.role = body["role"] as? String ?? "" }
+			if defaults.string(forKey: kTheme) == nil {
+				let t = body["theme"] as? String ?? "auto"
+				self.headModel.theme = ["auto", "light", "dark"].contains(t) ? t : "auto"
+				if t != "auto", ["light", "dark"].contains(t), !driving { defaults.set(t, forKey: kTheme) }      // the page's choice becomes the app's, once
+				if !driving { self.applyAppearance(self.headModel.theme) }
+			}
 		}
 	}
 
-	// The theme chosen in the head: the page keeps it in its own storage, as its own buttons do, and the app's views follow it.
+	// The theme chosen in the head is the app's own setting (P2), and the app's views follow it. A page still loaded underneath is told, so the two agree;
+	// with no page nothing else is asked.
 	func chooseTheme(_ t: String) {
 		guard ["auto", "light", "dark"].contains(t) else { return }
 		headModel.theme = t
-		app?.web.evaluateJavaScript("(function(t){var b=document.querySelector('.seg.theme [data-t=\"'+t+'\"]');if(b)b.click();return !!b})('\(t)')")
+		defaults.set(t, forKey: kTheme)
+		if app?.web.url != nil { app?.web.evaluateJavaScript("(function(t){var b=document.querySelector('.seg.theme [data-t=\"'+t+'\"]');if(b)b.click();return !!b})('\(t)')") }
 		applyAppearance(t)
 	}
 

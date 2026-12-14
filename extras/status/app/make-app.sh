@@ -67,6 +67,16 @@ NAME="Garrick.app"
 OLDNAME="Garrick's Status.app"   # its name before 0.10.0
 BUNDLE="$WORK/$NAME/Contents"
 mkdir -p "$BUNDLE/MacOS" "$BUNDLE/Resources"
+# Remote access's launch agent (#848): the installed app carries it, so that the app registers it through Service Management and
+# Login Items names Garrick, not python3. Its plist goes beside the app's launch agents and its program among the resources; both are
+# sealed by the app's signature. A scratch build carries none: nothing of it may ever be registered.
+AGENT_SRC="$HERE/../../remote/agent"
+if [ "$SCRATCH" = 0 ] && [ -f "$AGENT_SRC/garrick.remote.plist" ] && [ -f "$AGENT_SRC/garrick-remote" ]; then
+  mkdir -p "$BUNDLE/Library/LaunchAgents"
+  cp "$AGENT_SRC/garrick.remote.plist" "$BUNDLE/Library/LaunchAgents/garrick.remote.plist"
+  cp "$AGENT_SRC/garrick-remote" "$BUNDLE/Resources/garrick-remote"
+  chmod 755 "$BUNDLE/Resources/garrick-remote"
+fi
 
 # The app is every file sources.txt names, one a line: Garrick.swift, which holds the top-level
 # code and is built as main.swift, and the files of its concerns beside it, GarrickShared.swift

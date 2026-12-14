@@ -1,0 +1,483 @@
+"""App cases of the app's data without the page (0.95.0, shell-0950, run 1): the tab row, the head, the menu's counts, the dialogs' data,
+*Waiting on you now*, the Guide's window and Explore's refresh, each from the helper or `page_action.py` and not from the page.
+
+tools/app_check.py attaches them: `attach(names)` hands this file its helpers and adds the cases to CASES. A case marked `no_page` starts the
+scratch app on the fixture with its `status.html` taken away after the build (the run puts it back for the next case): the app loads no page,
+so what it shows can only come from the helper. Each case reads what the app says it holds (the drive's answers) and what its window says to
+the accessibility tree (the drive's `axtree`, the app reading its own tree through the AX API). No pointer and no key is posted: a case that would need one
+is not here.
+"""
+import html
+import re
+
+A = None          # tools/app_check.py, as the run loaded it
+
+
+class _Names:
+    """The names of tools/app_check.py, read as attributes whichever way the file was loaded."""
+
+    def __init__(self, names):
+        self._names = names
+
+    def __getattr__(self, name):
+        try:
+            return self._names[name]
+        except KeyError:
+            raise AttributeError(name)
+
+
+def attach(names):
+    global A
+    A = _Names(names)
+    names["CASES"].extend((name, case) for name, case in CASES)
+
+
+def no_page(case):
+    """The case starts with no page: the run takes `status.html` away before the app starts. It ends by checking that no page was built during
+    it (L10): a page that appeared could have given the answer the case reads, so the case would prove nothing."""
+    import functools
+
+    @functools.wraps(case)
+    def checked(d, fx, base):
+        result = case(d, fx, base)
+        assert not fx.page.exists(), "a page was built during the case: what it shows proves nothing"
+        return result
+    checked.no_page = True
+    checked.checks_no_page = True
+    return checked
+
+
+def page_tabs(page: str):
+    """The page's own tab row, as (id, words) in its order: what the app's row must show with no page."""
+    row = page[page.index('<div class="tabs" role="tablist">'):]
+    row = row[:row.index("</div>")]
+    return [(m.group(1), re.sub(r"<[^>]+>.*?</[^>]+>|<[^>]+>", "", m.group(2)).strip())
+            for m in re.finditer(r'data-tab="([a-z]+)">(.*?)</button>', row)]
+
+
+def ax_labels(d):
+    """What the window says to an assistive client: the label of each element, as the app reads its own tree through the AX API (the drive's `axtree`)."""
+    return [e.get("label") or "" for e in d.ask("axtree").get("items", [])]
+
+
+@no_page
+def case_the_tab_row_turns_on_with_no_page(d, fx, base):
+    """P1: on a workspace whose page was taken away after the build, the app draws every tab the page's row has, in its order and with its words, from
+    the helper's `tabs` document, and chooses a tab with no page to answer. Fails on v0.94.0, whose row waits for the page's message."""
+    want = page_tabs(base)
+    assert [t for t, _ in want][:2] == ["overview", "todo"], want
+    assert not fx.page.exists(), "the case needs a workspace with no page"
+    d.wait(lambda: d.ask("todo").get("enabled"), 90, "the app to draw its tab row with no page")
+    st = d.ask("todo")
+    assert st["tabs"] == [t for t, _ in want], (st["tabs"], want)
+    labels = ax_labels(d)
+    for _, words in want:
+        assert any(l == words or l.startswith(words) for l in labels), "no tab says %r to the accessibility tree: %r" % (words, labels[:40])
+    d.ask("todoact", do="tab", tab="todo")
+    st = d.ask("todo")
+    assert st["selected"] == "todo" and st["paneShown"], st
+    d.ask("todoact", do="tab", tab="overview")
+    assert d.ask("todo")["selected"] == "overview"
+    assert not fx.page.exists(), "a page was built during the case: what it shows proves nothing"
+
+
+L4_ROW = ('<section class="wgroup" data-g="todo" id="zz-l4"><h3 class="wgh">To do <span class="wgn">1</span></h3>'
+          '<div class="wrow wneed"><span class="wico warn"></span><span class="wname">Acme files not committed</span><span class="wwhat">Acme</span>'
+          '<span class="wacts"><a class="act" href="#repos">See the changes</a></span></div></section>')
+
+
+def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, base):
+    """L4 (0.94.0's review): a row of *Waiting on you now* whose link leads to the Repositories card opens the Status tab the app draws at that card, not at
+    its top, and the page's own link is not pressed for it. The tab's scroll position is read, not only that the scroll was asked for. Fails on
+    v0.94.0, where the row presses the page's link and the app's Status shows its top."""
+    import json
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+    d.wait(lambda: d.ask("status").get("enabled"), 90, "the app to draw Status")
+    d.ask("todoact", do="tab", tab="overview")
+    d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
+         "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.textContent.trim());e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(L4_ROW))
+    d.wait(lambda: any("need: Acme files not committed" in l for l in d.ask("worklist", rows=True)["rows"]), 15, "the row in the app's list")
+    d.ask("size", width=1280, height=420, dark=False)            # a window short enough that the Status tab must scroll to reach the card
+    try:
+        d.ask("needsact", row="Acme files not committed", label="See the changes")
+        d.wait(lambda: d.ask("todo")["selected"] == "status", 10, "the Status tab")
+        d.wait(lambda: "repos" in d.ask("status").get("scrolledTo", []), 10, "the tab to scroll to the Repositories card")
+
+        def at_card():
+            sc = d.ask("status").get("scroll") or {}
+            top, y, most = (sc.get("tops") or {}).get("repos"), sc.get("y"), sc.get("most")
+            return None not in (top, y, most) and most > 2 and top > 2 and y > 2 and abs(y - min(top, most)) <= 2
+        # The weak case of the review: `scrolledTo` is written right after the call; the position is what shows the tab moved.
+        try:
+            d.wait(at_card, 10, "the tab's scroll position to be at the Repositories card")
+        except AssertionError:
+            raise AssertionError("the tab is not scrolled to the Repositories card: %r" % (d.ask("status").get("scroll"),))
+    finally:
+        d.ask("size", width=1280, height=800, dark=False)
+    assert json.loads(d.js("JSON.stringify(window.__nat)")) == [], "the page's own link was pressed too"
+
+
+SCRATCH = "local.garrick.status.scratch"
+
+
+def scratch_key(key):
+    """A key of the scratch app's own settings, as `defaults` reads it, or None."""
+    import subprocess
+    out = subprocess.run(["defaults", "read", SCRATCH, key], capture_output=True, text=True)
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def tabs_on(d):
+    d.wait(lambda: d.ask("todo").get("enabled"), 90, "the app to draw its tab row with no page")
+
+
+@no_page
+def case_the_head_says_the_helpers_time_and_role_and_the_theme_is_the_apps_with_no_page(d, fx, base):
+    """P2: with no page, the head says when the helper last read what the window shows and this machine's role (none, on one computer), and a theme
+    chosen in the head is kept in the app's own settings and said back. Fails on P1 alone, whose head waits for a page to say its time."""
+    import subprocess
+    subprocess.run(["defaults", "delete", SCRATCH, "headTheme"], capture_output=True)
+    tabs_on(d)
+    d.wait(lambda: A.head_of(d)["built"] is not None, 30, "the head to say when the window's data was read, with no page")
+    assert A.head_of(d)["role"] == "", A.head_of(d)
+    try:
+        for t in ("dark", "light", "auto"):
+            d.ask("headact", do="theme", theme=t)
+            d.wait(lambda: A.head_of(d)["theme"] == t, 5, "the head's theme " + t)
+            assert scratch_key("headTheme") == t, "the app did not keep the theme %s: %s" % (t, scratch_key("headTheme"))
+    finally:
+        subprocess.run(["defaults", "delete", SCRATCH, "headTheme"], capture_output=True)
+
+
+@no_page
+def case_the_menus_context_row_comes_from_the_helper_with_no_page(d, fx, base):
+    """P2: with no page, the menu and the panel have their Context row, from the counts in the helper's `tabs` document, and the row opens the
+    window's Context tab from the app's own tab row. Fails on P1 alone, where only a page's message gives the row its counts."""
+    tabs_on(d)
+    d.wait(lambda: any(l.startswith("  context: Context") for l in d.ask("rows")["rows"]), 30, "the Context row with no page")
+    d.ask("shellquestions")
+    d.wait(lambda: d.ask("todo")["selected"] == "questions", 10, "the Context tab, chosen by the menu's row")
+
+
+def fixture_threads(fx):
+    """(zone, project, thread) for each live thread of the fixture, read from its notes' frontmatter: what Rename can open on."""
+    out = []
+    for note in sorted((fx.ws / "Zones").glob("*/*/Threads/*/*.md")):
+        zone, project, thread = note.parts[-5], note.parts[-4], note.parts[-2]
+        if note.stem != thread:
+            continue
+        head = note.read_text(encoding="utf-8", errors="replace").split("\n---", 1)[0]
+        if re.search(r"^status:\s*(parked|done)\s*$", head, re.M):
+            continue
+        out.append((zone, project, thread))
+    return out
+
+
+@no_page
+def case_the_dialogs_read_the_helpers_data_with_no_page(d, fx, base):
+    """P2: with no page, New project opens with every zone, a name close to a project already there is warned about, and Rename opens on a
+    thread's own data: each answered from the helper's `tabs` document, not from the page's functions. New project and New thread, asked with no
+    zone, open on the zone in view, not the first (M3). Fails on P1 alone, where the dialog asks a page that is not there and opens nothing; the
+    zone in view fails on c1042bd1, where it is always the first zone."""
+    import json
+    tabs_on(d)
+    page_data = json.loads(html.unescape(re.search(r'<script type="application/json" id="manage-data">(.*?)</script>', base, re.S).group(1)))
+    zones = list(page_data["zones"])
+    zone = next(z for z in zones if page_data["zones"][z]["projects"])
+    project = page_data["zones"][zone]["projects"][0]
+    st = d.ask("dialog", do="open", kind="new-project", zone=zone)
+    try:
+        assert st["open"] and st.get("kind") == "new-project", st
+        assert st["zones"] == zones, st
+        typed = project[:-1] + ("x" if project[-1] != "x" else "y")
+        d.ask("dialog", do="set", field="name", value=typed, typed=True)
+        d.wait(lambda: d.ask("dialog", do="state").get("dup", "").startswith("Already there: " + project), 5, "the warning for a name close to " + project)
+        assert "GarrickManageAlike" in d.ask("dialog", do="state")["asked"]
+    finally:
+        d.ask("dialog", do="cancel")
+    # M3: the zone in view, not the first.
+    assert len(zones) > 1, "the case needs two zones: %r" % zones
+    reading = zones[-1]
+    was = d.ask("shellplace", zone=reading)["was"]
+    try:
+        for kind in ("new-project", "new-thread"):
+            st = d.ask("dialog", do="open", kind=kind, zone="")
+            try:
+                assert st["open"] and st.get("kind") == kind, st
+                assert st.get("place") == reading, "%s opened on %r, not on the zone in view %r" % (kind, st.get("place"), reading)
+            finally:
+                d.ask("dialog", do="cancel")
+    finally:
+        d.ask("shellplace", zone=was or "")
+    # Rename on a thread's own data, answered by the helper.
+    threads = fixture_threads(fx)
+    assert threads, "the fixture has no live thread"
+    opened = None
+    for z, p, t in threads[:6]:
+        st = d.ask("dialog", do="open", kind="rename", zone=z, project=p, thread=t)
+        if st.get("open"):
+            opened = (z, p, t, st)
+            break
+    assert opened, "Rename opened on none of %r" % threads[:6]
+    z, p, t, st = opened
+    try:
+        assert st.get("kind") == "rename" and st.get("card") == [z, p, t], st
+        assert "GarrickManageRead" in st["asked"], st["asked"]
+        assert st.get("place") == z, st
+    finally:
+        d.ask("dialog", do="cancel")
+
+
+def case_the_apps_test_for_names_alike_is_the_pages(d, fx, base):
+    """P2: the app's test for a name close to another (the dialogs' warning, from the helper's data) says what the page's own test says, for
+    names that differ in case, accents, spelling, one letter, a digit and a word."""
+    import json
+    pairs = [["Acme Corp", "acme corp"], ["Café", "Cafe"], ["Phillips", "Filips"], ["Knight", "Night"], ["Pricing", "Pricng"], ["Plan 2", "Plan two"],
+             ["Birch & Co", "Birch and Co"], ["Cedar", "Ceder"], ["Roadmap", "Road-map"], ["Dana", "Dane"], ["Ops", "Opt"], ["Quarter", "Kwarter"],
+             ["Schedule", "Skedule"], ["Xeno", "Zeno"], ["Wright", "Right"], ["Acme", "Birch"], ["Thomas", "Tomas"], ["Löwe", "Lowe"]]
+    d.wait(lambda: d.js("typeof window.GarrickManageSounds") == "function", 60, "the page's own test")
+    page = [bool(json.loads(d.js("GarrickManageSounds(%s,[%s])" % (json.dumps(a), json.dumps(b))))) for a, b in pairs]
+    app = d.ask("sounds", pairs=pairs)["alike"]
+    assert app == page, [(p, a, w) for p, a, w in zip(pairs, app, page) if a != w]
+    assert any(page) and not all(page), page
+
+
+@no_page
+def case_asks_layout_and_the_graph_controls_need_no_page(d, fx, base):
+    """P2: with no page, a change of layout chosen under an Ask reply opens the app's own layout dialog, and Settings' two graph controls act on the
+    app's own setting and views: The graph follows the zone you read is kept in the app's settings, and Reset view puts the app's views back. Fails
+    on P1 alone, where both press a page that is not there."""
+    import json
+    import subprocess
+    import app_check_settings as S
+    tabs_on(d)
+    page_data = json.loads(html.unescape(re.search(r'<script type="application/json" id="manage-data">(.*?)</script>', base, re.S).group(1)))
+    zone = next(z for z in page_data["zones"] if page_data["zones"][z]["projects"])
+    project = page_data["zones"][zone]["projects"][0]
+    d.ask("shellask", change={"zone": zone, "project": project, "join": True})
+    try:
+        d.wait(lambda: d.ask("dialog", do="state").get("kind") == "layout", 10, "the app's own layout dialog, with no page")
+    finally:
+        d.ask("dialog", do="cancel")
+    S.need_screen()
+    subprocess.run(["defaults", "delete", SCRATCH, "graphFollows"], capture_output=True)
+    try:
+        S.feed(d, S.seed(fx))
+        d.ask("settingsact", do="open", text="look")
+        d.wait(lambda: S.state(d).get("follows") is True, 10, "the graph to follow the zone, as built")
+        S.press(d, "set-graph-follow")
+        d.wait(lambda: S.state(d).get("follows") is False, 5, "the box to turn off")
+        assert scratch_key("graphFollows") == "0", scratch_key("graphFollows")
+        S.press(d, "set-reset-view")
+        d.wait(lambda: S.state(d).get("resets") == 1, 5, "Reset view")
+        assert S.state(d)["follows"] is True and scratch_key("graphFollows") is None, "Reset view did not put the graph's following back"
+        assert S.sent(d) == [], "the two controls sent a request"
+    finally:
+        subprocess.run(["defaults", "delete", SCRATCH, "graphFollows"], capture_output=True)
+        subprocess.run(["defaults", "delete", SCRATCH, "graphFollowsRead"], capture_output=True)
+        S.clean(d)
+
+
+def reload_page(d):
+    """The page loads again, as a build that publishes makes it."""
+    import time
+    before = d.loads()
+    d.js("location.reload();0")
+    d.wait(lambda: d.loads() >= before + 1, 30, "the page to load again")
+    d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+    time.sleep(1.0)
+
+
+def case_reset_view_stays_reset_after_the_next_page_load(d, fx, base):
+    """M2: with a page underneath that still holds a layout made before 0.91.0, Reset view puts the app's Overview back as built, clears what the page
+    and Explore keep (the graph's view and filter, the open tab, the page's layout; never the theme or the launchers), and the next page load does
+    not read the old layout in again. Fails on c1042bd1, where Reset view marks the page's layout as not read and leaves it in the page's storage,
+    so the next load brings the old arrangement back."""
+    import json
+    import subprocess
+    import app_check_settings as S
+    A.native_ready(d)
+    A.wait_helper(d, "work")
+    default = {"top": ["start", "waiting-now", "your-work"], "left": ["threads"], "right": ["graph"], "bottom": []}
+    old = json.dumps({"v": 2, "c": {"top": ["your-work", "waiting-now"], "left": ["threads"], "right": [], "bottom": []}, "h": ["threads"]})
+    seeded = {"garrick-status-layout": old, "garrick-graph-view": "{\"z\":\"Acme\"}", "garrick-graph-filter": "parked",
+              "garrick-status-theme": "dark", "garrick-launchers": "{\"note\":true}"}
+    kept_before = {k: d.js("localStorage.getItem(%s)" % json.dumps(k)) for k in ("garrick-status-theme", "garrick-launchers")}
+    S.need_screen()
+    try:
+        d.ask("overviewact", do="forget")
+        for k, v in seeded.items():
+            d.js("localStorage.setItem(%s,%s);0" % (json.dumps(k), json.dumps(v)))
+        d.ask("overviewact", do="import")
+        d.wait(lambda: d.ask("overview")["imported"], 10, "the page's old layout to be read")
+        assert d.ask("overview")["hidden"] == ["threads"], d.ask("overview")
+        S.feed(d, S.seed(fx))
+        d.ask("settingsact", do="open", text="look")
+        before = d.loads()
+        S.press(d, "set-reset-view")
+        d.wait(lambda: S.state(d).get("resets") == 1, 5, "Reset view")
+        d.wait(lambda: d.loads() >= before + 1, 30, "the page to load again after Reset view, as its own button made it")
+        d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+        st = d.ask("overview")
+        assert st["places"] == default and st["hidden"] == [] and st["imported"], (st["places"], st["hidden"], st["imported"])
+        left = {k: d.js("localStorage.getItem(%s)" % json.dumps(k)) for k in seeded}
+        assert left["garrick-status-layout"] is None and left["garrick-graph-view"] is None and left["garrick-graph-filter"] is None, left
+        assert left["garrick-status-theme"] == "dark" and left["garrick-launchers"] == seeded["garrick-launchers"], "Reset view took the theme or the launchers: %r" % left
+        # The M2 scenario: the old layout is still in the page's storage, as a person's page from before 0.91.0 holds it, and a build loads the page.
+        d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(old))
+        reload_page(d)
+        st = d.ask("overview")
+        assert st["places"] == default and st["hidden"] == [], "the next page load read the old layout in again: %r %r" % (st["places"], st["hidden"])
+    finally:
+        S.clean(d)
+        d.ask("overviewact", do="forget")
+        for k in seeded:
+            if k in kept_before and kept_before[k] is not None:
+                d.js("localStorage.setItem(%s,%s);0" % (json.dumps(k), json.dumps(kept_before[k])))
+            else:
+                d.js("localStorage.removeItem(%s);0" % json.dumps(k))
+        subprocess.run(["defaults", "delete", SCRATCH, "graphFollows"], capture_output=True)
+        subprocess.run(["defaults", "delete", SCRATCH, "graphFollowsRead"], capture_output=True)
+
+
+def case_the_graphs_following_is_carried_over_once_and_set_on_the_page(d, fx, base):
+    """M4: a person who turned "The graph follows the zone you read" off in the page before 0.95.0 sees it off in the app's Settings, read once from the
+    page as the theme is; and while a page is underneath, the app's box sets the page's, so a `follow` is sent only when the app's box is on. Fails on
+    c1042bd1, where the app shows it on and never tells the page."""
+    import json
+    import subprocess
+    import app_check_settings as S
+    A.native_ready(d)
+    for key in ("graphFollows", "graphFollowsRead"):
+        subprocess.run(["defaults", "delete", SCRATCH, key], capture_output=True)
+    S.need_screen()
+    try:
+        d.js("localStorage.setItem('garrick-graph-follow','0');0")
+        reload_page(d)
+        d.wait(lambda: scratch_key("graphFollowsRead") == "1", 10, "the page's setting to be read once")
+        S.feed(d, S.seed(fx))
+        d.ask("settingsact", do="open", text="look")
+        d.wait(lambda: S.state(d).get("follows") is False, 10, "the box to say off, as the page had it")
+        assert scratch_key("graphFollows") == "0", scratch_key("graphFollows")
+        S.press(d, "set-graph-follow")
+        d.wait(lambda: S.state(d).get("follows") is True, 5, "the box to turn on")
+        d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "1", 5, "the page's own box to be set on")
+        S.press(d, "set-graph-follow")
+        d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "0", 5, "the page's own box to be set off")
+        S.press(d, "set-graph-follow")
+        # Read once: the page's value does not take the app's place again at the next load.
+        d.js("localStorage.setItem('garrick-graph-follow','0');0")
+        reload_page(d)
+        d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "1", 10, "the page to be told the app's setting at its load")
+        assert S.state(d).get("follows") is True, "the page's value was read a second time"
+        assert S.sent(d) == [], "the box sent a request"
+    finally:
+        S.clean(d)
+        d.js("localStorage.removeItem('garrick-graph-follow');0")
+        for key in ("graphFollows", "graphFollowsRead"):
+            subprocess.run(["defaults", "delete", SCRATCH, key], capture_output=True)
+
+
+WAITING_DOC = {"api": 1, "rows": [{"id": "s7", "name": "Pricing", "what": "an answer", "since": "2026-11-22T08:55:00Z", "waited": "3 min", "where": "cmux",
+                                   "go": True, "place": ""}],
+               "needs": [{"kind": "inbox", "level": "warning", "group": "todo", "zone": "Work", "text": "3 items waiting in the inboxes",
+                          "late": "Work: 3 filed", "act": "start", "button": "Process the Inbox"}],
+               "left": [], "lead": "Two things need you.", "count": 2}
+
+
+@no_page
+def case_waiting_on_you_now_reads_the_helpers_document_with_no_page(d, fx, base):
+    """P3: with no page, *Waiting on you now* says the helper's `waiting` document: its lead sentence, the inboxes' row with its button and a waiting
+    session with Go to it. Process the Inbox goes through the app's own request, not a page's button. Fails on P2, where the card is read from a page
+    alone and with no page there is none. What it reads as acted is written only once the app has handed the request on (the weak case of
+    0.95.0's review: it was written at the press)."""
+    tabs_on(d)
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now with no page")
+    first = d.ask("worklist", rows=True)["rows"]
+    assert any(l.startswith("waiting: ") and len(l) > len("waiting: ") for l in first), first
+    d.ask("waitingfeed", doc=WAITING_DOC)
+    lines = d.ask("worklist", rows=True)["rows"]
+    want = ["waiting: Two things need you.", "  group: To do | 1", "    need: 3 items waiting in the inboxes | Work | Work: 3 filed | Process the Inbox",
+            "  session: Pricing | an answer | Go to it"]
+    assert [l for l in lines if l.startswith(("waiting:", "  group:", "    need:", "  session:"))] == want, lines
+    # `acted` is what the app handed on (page_action.py started; a session the last minute named found), never what was pressed.
+    assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == [], "something was handed on before a press"
+    d.ask("needsact", row="3 items waiting", label="Process the Inbox")
+    assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == ["inbox-run"], "Process the Inbox did not go through the app's request"
+    d.ask("needsact", row="Pricing", label="Go to it")
+    assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == ["inbox-run"], "Go to it went on for a session the last minute did not name"
+    d.ask("sharedwaiting", rows=[{"id": "s7", "where": "cmux", "state": "waiting", "name": "Pricing"}])
+    try:
+        d.ask("needsact", row="Pricing", label="Go to it")
+        assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == ["inbox-run", "go s7"], "Go to it did not go through the app"
+    finally:
+        d.ask("sharedwaiting", rows=[])
+
+
+
+@no_page
+def case_explore_follows_its_own_page_from_the_helper_with_no_page(d, fx, base):
+    """P5: with no status page, the Overview's graph card is made from Explore's own page as soon as the helper says the page is there, and a build
+    that writes Explore's page again reloads the card, with no status page loading. Fails on P3, where only the status page's load makes or reloads
+    the card."""
+    import os
+    explore = fx.page.parent / "explore.html"
+    assert explore.exists(), "the fixture has no Explore page"
+    tabs_on(d)
+    assert d.ask("overview")["graphPlace"] == "overview", d.ask("overview")
+    d.wait(lambda: d.ask("overview")["graphLoads"] >= 1, 30, "the graph card, with no status page")
+    before = d.ask("overview")["graphLoads"]
+    later = explore.stat().st_mtime_ns + 5_000_000_000
+    explore.write_text(explore.read_text(encoding="utf-8") + "\n<!-- written again -->\n", encoding="utf-8")
+    os.utime(explore, ns=(later, later))
+    d.wait(lambda: d.ask("overview")["graphLoads"] > before, 30, "the graph card to take Explore's new page")
+
+
+
+def guide_pages(fx):
+    """The ids of the Guide's pages as the status page's tab holds them, drawn by guide.py itself for the fixture's docs."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("shell_guide", str(fx.ws / "System" / "status" / "guide.py"))
+    gd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gd)
+    _, held = gd.guide(fx.ws.joinpath(*gd.DOCS), gd._ref(fx.ws) if hasattr(gd, "_ref") else "main")
+    return re.findall(r'<article class="gd-page" id="([^"]+)"', held)
+
+
+@no_page
+def case_the_guide_opens_in_a_window_of_its_own_with_no_page(d, fx, base):
+    """P4: with no page, the Guide tab opens the Guide in a window of its own, written by guide.py to a page of its own, and the tab in view stays.
+    The window holds every page the status page's tab holds, and nothing more; a link out of the Guide is handed to the app, never followed in
+    the window. Fails on P5, where the Guide is only the page's tab and with no page there is none."""
+    import json
+    want = guide_pages(fx)
+    assert want, "the fixture has no Guide pages"
+    tabs_on(d)
+    d.ask("todoact", do="tab", tab="overview")
+    d.ask("todoact", do="tab", tab="guide")
+    d.wait(lambda: d.ask("guide").get("ready"), 60, "the Guide's window to load its page")
+    st = d.ask("guide")
+    assert st["url"] == "guide.html" and st["writes"] == 1 and st["failed"] == 0, st
+    assert d.ask("todo")["selected"] == "overview", "the Guide tab took the window's tab"
+    got = d.ask("guideact", do="js", js="JSON.stringify([].map.call(document.querySelectorAll('#guide .gd-page'),function(p){return p.id}))")["result"]
+    assert json.loads(got) == want, (json.loads(got)[:5], want[:5])
+    said = d.ask("guideact", do="js", js="(function(){var a=document.querySelector('#guide a[href^=\"https://\"]');if(!a)return '';a.click();return a.href})()")["result"]
+    assert said, "the Guide has no link out"
+    d.wait(lambda: said in d.ask("guide")["opened"], 10, "the link to be handed to the app")
+    assert d.ask("guide")["url"] == "guide.html", "the window followed a link out"
+
+
+CASES = [
+    ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
+    ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
+    ("the head says the helper's time and role and the theme is the app's, with no page", case_the_head_says_the_helpers_time_and_role_and_the_theme_is_the_apps_with_no_page),
+    ("the menu's Context row comes from the helper, with no page", case_the_menus_context_row_comes_from_the_helper_with_no_page),
+    ("the dialogs read the helper's data, with no page", case_the_dialogs_read_the_helpers_data_with_no_page),
+    ("the app's test for names alike is the page's", case_the_apps_test_for_names_alike_is_the_pages),
+    ("Ask's layout and the graph controls need no page", case_asks_layout_and_the_graph_controls_need_no_page),
+    ("Waiting on you now reads the helper's document, with no page", case_waiting_on_you_now_reads_the_helpers_document_with_no_page),
+    ("Explore follows its own page from the helper, with no page", case_explore_follows_its_own_page_from_the_helper_with_no_page),
+    ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
+    ("Reset view stays reset after the next page load", case_reset_view_stays_reset_after_the_next_page_load),
+    ("the graph's following is carried over once and set on the page", case_the_graphs_following_is_carried_over_once_and_set_on_the_page),
+]

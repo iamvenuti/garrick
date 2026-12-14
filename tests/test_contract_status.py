@@ -517,6 +517,37 @@ class TestTheHelpersOwnGlue(Seeded):
         self.assertEqual(0, loaded.call_count, "the agent module is loaded at each build: each load puts the jobs folder on sys.path again")
 
 
+    def test_a_reader_of_an_older_release_is_caught_by_the_helper_which_clears_the_kept_context_itself(self):          # 0.95.0, L6
+        sys.path.insert(0, str(EXTRA))
+        import live
+        builder = live.Builder(self.ws, self.jobs, live.Readers(self.ws), live.Inputs(), live.Clock(NOW.isoformat()))
+        older = {}
+
+        def document(ws, jobs, now, agents, holder, agent, model, explain, plain):          # 0.93.1's reader: no `fresh`, no `drifted`
+            older["kept"] = sys.modules["garrick_live_status"]._NURTURE.get(ws)
+            return {"api": 1, "readable": True, "from": "older"}
+
+        class Older:
+            pass
+        reader = Older()
+        reader.document = document
+        reader.verdict = builder.readers.status.verdict
+        builder.readers.status = reader
+        with mock.patch.object(builder.clock, "now", return_value=NOW):
+            builder._status()
+            helper_status = sys.modules["garrick_live_status"]
+            helper_status._NURTURE[self.ws] = "what Nurture knew days ago"
+            body = builder._status()
+        self.assertEqual("older", body.get("from"), "the older reader was handed an argument it does not take")
+        self.assertIsNone(older["kept"], "the helper left what the page's explanation kept: Fix follows what Nurture knew at the helper's start")
+
+        def broken(*a, **k):
+            raise TypeError("document() got an unexpected keyword argument")
+        reader.document = broken
+        with mock.patch.object(builder.clock, "now", return_value=NOW):
+            body = builder._status()
+        self.assertEqual(False, body["readable"], "a fault in the reader is the document that says it cannot be read, not a build that failed")
+
 class TestTheHelperServesItOnlyWhenTheAppDrawsIt(unittest.TestCase):
     """live.py names the document in NAMED_ONLY: an app that does not name it in `draws` never gets it. The line, and the method that builds it, are this branch's
     patch (the release cut applies it, as it settled `settings` in 0.93.0): until it is applied in a tree these skip and say so."""

@@ -275,7 +275,7 @@ extension StatusApp {
 			if f.keys.contains("sel") { sharedState.select(f["sel"] as? String) }
 		}
 		if let z = m["place"] as? String, !z.isEmpty { setPlace(z, from: surface) }
-		if let z = m["follow"] as? String, surface == "page" { exploreViews.forEach { $0.follow(z) } }
+		if let z = m["follow"] as? String, surface == "page", nativeSettings.model.follows { exploreViews.forEach { $0.follow(z) } }      // the app's own setting says whether (P2)
 		if m["ready"] as? Bool == true { pushShared(Set(SharedPart.allCases)) }
 	}
 

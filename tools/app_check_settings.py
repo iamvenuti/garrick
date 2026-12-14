@@ -848,23 +848,24 @@ def case_settings_look_reads_the_document_and_sends_the_pages_request(d, fx, bas
                 {"verb": "settings", "graph": {"project": "Teal", "thread": "Indigo", "meeting": "Green"}},
                 {"verb": "settings", "graph": {}}]
         assert got == want, "the requests are %s, not %s" % (got, want)
-        # the two that the page keeps in its own storage: the press reaches the page's own control
-        # the control may load the page again, which takes a counter in the page with it: the count goes in session storage
+        # the two that were the page's (0.95.0, P2): the app's own setting and views, and the page's control is not pressed
         hook = "sessionStorage.setItem('rv','0');document.getElementById('reset-view').addEventListener('click',function(){sessionStorage.setItem('rv',String(+sessionStorage.getItem('rv')+1))});0"
         d.js(hook)
-        press(d, "set-reset-view")
-        end = time.time() + 8
-        while time.time() < end and d.js("sessionStorage.getItem('rv')") != "1":
-            time.sleep(0.2)
-        assert d.js("sessionStorage.getItem('rv')") == "1", "Reset view did not reach the page's control: %s" % d.js("sessionStorage.getItem('rv')")
-        d.js("sessionStorage.removeItem('rv');0")
-        was = d.js("document.getElementById('graph-follow').checked")
+        was_page = d.js("document.getElementById('graph-follow').checked")
+        was = state(d)["follows"]
         press(d, "set-graph-follow")
         end = time.time() + 5
-        while time.time() < end and d.js("document.getElementById('graph-follow').checked") is was:
+        while time.time() < end and state(d)["follows"] is was:
             time.sleep(0.2)
-        assert d.js("document.getElementById('graph-follow').checked") is (not was), "the page's own box did not follow the press"
-        assert state(d)["followsPage"] is (not was), "the window does not show what the page keeps"
+        assert state(d)["follows"] is (not was), "the box did not follow the press"
+        press(d, "set-reset-view")
+        end = time.time() + 5
+        while time.time() < end and state(d)["resets"] != 1:
+            time.sleep(0.2)
+        assert state(d)["resets"] == 1 and state(d)["follows"] is True, "Reset view did not put the app's views back"
+        assert d.js("sessionStorage.getItem('rv')") == "0", "Reset view pressed the page's control"
+        assert d.js("document.getElementById('graph-follow').checked") is was_page, "the page's own box was pressed"
+        d.js("sessionStorage.removeItem('rv');0")
         assert sent(d) == [], "the two controls of the page's own storage sent a request"
     finally:
         clean(d)
@@ -1491,3 +1492,184 @@ CASES = [
     ("Settings, each section keeps one column of fields and its help at the far right", case_settings_each_section_keeps_one_column_of_fields_and_its_help_at_the_far_right),
     ("Settings, Older pages' Full list opens the wiki's list through the app's link check", case_settings_older_pages_full_list_opens_the_wikis_list_through_the_apps_link_check),
 ]
+
+
+# ---- remote-0950: Remote access's spacing (R1, #856) and the controls no case pressed (R5, L5) ----------------------------
+# This block is remote-0950's; the rest of the file is the shell's. Each case here shuts every fold it finds open, before and after, so no case sees a fold
+# an earlier one left open (`shut_folds`).
+
+R1_SHOTS = os.environ.get("APP_CHECK_REMOTE_SHOTS")         # where the four pictures of Remote access go: "Remote access - <theme> - <width>.png"
+GROUP_GAP = 12        # the least gap between two groups of a section, as read from the tree: PageMeasure.groupGap (16) less a text line's own leading
+
+
+def shut_folds(d):
+    """Every fold open in any section is shut by a press on its own control, as a person shuts it (never through the model): a case starts and ends with none open."""
+    for section in state(d).get("sections") or []:
+        view(d, section)
+        for _ in range(12):
+            items = ax(d)
+            open_ = [i for i, it in items.items() if i.startswith("set-fold-") and it["value"] == "1"]
+            if not open_:
+                break
+            press(d, open_[0])
+
+
+def frame(items, ident):
+    assert ident in items, "no %s in the Settings window (it has %s)" % (ident, sorted(i for i in items if "remote" in i)[:40])
+    it = items[ident]
+    return it["x"], it["y"], it["w"], it["h"]
+
+
+def gap(items, above, below):
+    """The room between the bottom of `above` and the top of `below`, in points."""
+    _, ay, _, ah = frame(items, above)
+    _, by, _, _ = frame(items, below)
+    return by - (ay + ah)
+
+
+def remote_shot(d, width, dark):
+    if not R1_SHOTS:
+        return
+    folder = Path(R1_SHOTS)
+    folder.mkdir(parents=True, exist_ok=True)
+    got = d.ask("settingsshot", path=str(folder / ("Remote access - %s - %d.png" % ("dark" if dark else "light", width))))
+    assert got.get("ok"), "no picture of Remote access: %s" % got
+
+
+def case_settings_remote_access_is_spaced_as_the_other_sections(d, fx, base):
+    """R1 (#856): at the least width and at 1280, light and dark, the pill sits level with the section's name (its mid-line within two points of the name's, not between the
+    name and its line under it); the address with its sign-ins, the buttons, the steps and the first connection's card are each a group's gap from the next; the last
+    step ends clear of the card. Read from the accessibility tree only."""
+    need_screen()
+    try:
+        shut_folds(d)
+        feed(d, seed(fx, remote=remote_view("on", requests=[])))
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "remote", width, 800, dark)
+                items = ax_wait(d, "set-remote-steps")
+                where = "at %d %s" % (width, "dark" if dark else "light")
+                wrong = []
+                _, ly, _, lh = frame(items, "set-label-remote-pill")
+                _, py, _, ph = frame(items, "set-remote-state")
+                if abs((py + ph / 2) - (ly + lh / 2)) > 2:
+                    wrong.append("the pill's mid-line (%.1f) is not level with the name's (%.1f)" % (py + ph / 2, ly + lh / 2))
+                pairs = (("set-hint-remote-pill", "set-remote-address"), ("set-note-remote-norequests", "set-remote-pause"),
+                         ("set-note-remote-waiting", "set-remote-steps"), ("set-remote-steps", "set-remote-grant-g1"))
+                for a, b in pairs:
+                    if a not in items or b not in items:
+                        wrong.append("no %s to measure from" % (a if a not in items else b))
+                    elif gap(items, a, b) < GROUP_GAP:
+                        wrong.append("%s is %.1f points from %s, less than %d" % (b, gap(items, a, b), a, GROUP_GAP))
+                assert not wrong, "%s: %s" % (where, "; ".join(wrong))
+                held_inside(items, width)
+                remote_shot(d, width, dark)
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+def case_settings_release_notes_and_each_link_of_about_are_pressed_and_open_their_page(d, fx, base):
+    """R5 (L5): *Release notes* beside a newer release opens that release's page; each link under About (Report a bug, Suggest a change, Release notes) opens its page
+    on the project's site, and nothing is sent to page_action.py for any of them."""
+    need_screen()
+    project = "https://github.com/iamvenuti/garrick"
+    try:
+        shut_folds(d)
+        feed(d, seed(fx))
+        view(d, "about")
+        ax_wait(d, "set-rel-check")
+        sent(d)
+        press(d, "set-rel-check")
+        assert sent(d) == [{"verb": "release-check"}]
+        d.ask("reply", request={"verb": "release-check"}, said=NEWER)
+        ax_wait(d, "set-rel-notes")
+        press(d, "set-rel-notes")
+        assert state(d)["opened"] == [NEWER["release"]["url"]], "Release notes opened %s" % state(d)["opened"]
+        for label, tail in (("Report a bug", "/issues/new?template=bug.yml&garrick=0.93.0"), ("Suggest a change", "/discussions/new?category=ideas"),
+                            ("Release notes", "/releases")):
+            press(d, "set-link-" + label)
+            assert state(d)["opened"][-1] == project + tail, "the link %s opened %s" % (label, state(d)["opened"][-1])
+        assert len(state(d)["opened"]) == 4, state(d)["opened"]
+        assert sent(d) == [], "a link sent a request: %s" % sent(d, clear=False)
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+def case_settings_the_help_buttons_of_a_section_a_group_a_row_and_the_links_open_their_words(d, fx, base):
+    """R5 (L5): the "?" of a section's heading (Remote access), of a group's heading (Ask's Telegram), of a row (About's Check for updates) and of About's links: a press
+    shows its words and a second press takes them away. The group's words have no element of their own, so the row under the group's heading moves down while they show."""
+    need_screen()
+    try:
+        shut_folds(d)
+        feed(d, seed(fx, remote=remote_view("on")))
+        for section, button, words in (("remote", "set-help-section-Remote access", "set-help-text"), ("about", "set-help-rel-on", "set-help-text-rel-on"),
+                                       ("about", "set-help-links", "set-note-links")):
+            view(d, section)
+            items = ax_wait(d, button)
+            assert words not in items, "the words of %s show before its press" % button
+            press(d, button)
+            items = ax_wait(d, words)
+            assert txt(items[words]), "the words of %s are empty" % button
+            press(d, button)
+            time.sleep(0.3)
+            assert words not in ax(d), "a second press on %s did not take its words away" % button
+        view(d, "ask")
+        button = "set-help-sub-Telegram"
+        items = ax_wait(d, button)
+        _, hy, _, hh = frame(items, button)
+        below = sorted((it["y"], i) for i, it in items.items() if it["y"] > hy + hh and it["w"] > 0 and not i.startswith("set-help"))
+        assert below, "nothing is drawn under the Telegram heading"
+        first = below[0][1]
+        was = items[first]["y"]
+        press(d, button)
+        time.sleep(0.3)
+        now = ax(d)[first]["y"]
+        assert now > was + 10, "the press on %s showed no words: %s stayed at %.1f (was %.1f)" % (button, first, now, was)
+        press(d, button)
+        time.sleep(0.3)
+        assert abs(ax(d)[first]["y"] - was) < 2, "a second press on %s did not take its words away" % button
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+def case_settings_the_ask_boxs_escape_is_pressed_and_kept_in_the_apps_own_domain(d, fx, base):
+    """R5 (L5): the Ask box's Escape box, pressed as a screen reader presses it. With both ways to close on, a press on Escape leaves a click only; a second press gives
+    both back. Each is kept in the scratch app's own settings domain and nothing is sent; the key is removed in the end."""
+    need_screen()
+    subprocess.run(["defaults", "delete", SCRATCH, "askClose"], capture_output=True)
+    try:
+        shut_folds(d)
+        feed(d, seed(fx))
+        view(d, "ask")
+        items = ax_wait(d, "set-menu-askclose-esc")
+        assert on(items, "set-menu-askclose-esc") and not items["set-menu-askclose-esc"]["enabled"], "with Escape alone the box is not on and held"
+        sent(d)
+        press(d, "set-menu-askclose-click")
+        time.sleep(0.4)
+        assert scratch_default("askClose") == "both", scratch_default("askClose")
+        press(d, "set-menu-askclose-esc")
+        time.sleep(0.4)
+        assert scratch_default("askClose") == "click", "a press on Escape left %s" % scratch_default("askClose")
+        items = ax(d)
+        assert not on(items, "set-menu-askclose-esc") and on(items, "set-menu-askclose-click"), "the window does not show a click only"
+        assert not items["set-menu-askclose-click"]["enabled"], "the last way to close is not held"
+        press(d, "set-menu-askclose-esc")
+        time.sleep(0.4)
+        assert scratch_default("askClose") == "both", "a second press on Escape left %s" % scratch_default("askClose")
+        assert sent(d) == [], "the Ask box's close keys were sent to page_action.py: %s" % sent(d, clear=False)
+    finally:
+        subprocess.run(["defaults", "delete", SCRATCH, "askClose"], capture_output=True)
+        shut_folds(d)
+        clean(d)
+
+
+CASES_REMOTE_0950 = [
+    ("Settings, Remote access is spaced as the other sections, the pill level with its name", case_settings_remote_access_is_spaced_as_the_other_sections),
+    ("Settings, Release notes and each link of About are pressed and open their page", case_settings_release_notes_and_each_link_of_about_are_pressed_and_open_their_page),
+    ("Settings, the help buttons of a section, a group, a row and the links open their words", case_settings_the_help_buttons_of_a_section_a_group_a_row_and_the_links_open_their_words),
+    ("Settings, the Ask box's Escape is pressed and kept in the app's own domain", case_settings_the_ask_boxs_escape_is_pressed_and_kept_in_the_apps_own_domain),
+]
+CASES.extend(CASES_REMOTE_0950)

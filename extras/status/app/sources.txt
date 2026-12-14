@@ -38,6 +38,8 @@ AppWaiting.swift
 AppWebView.swift
 StatusApp.swift
 AppDialogs.swift
+AppManage.swift
+AppGuide.swift
 AppDriveWork.swift
 AppDriveTodo.swift
 AppContext.swift
@@ -47,3 +49,4 @@ AppSettingsViews.swift
 AppDriveSettings.swift
 AppStatus.swift
 AppDriveStatus.swift
+AppRemoteAgent.swift

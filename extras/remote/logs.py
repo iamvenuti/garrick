@@ -31,7 +31,7 @@ RECORD = re.compile(r"^[0-9a-f]{12}~[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")   # what 
 LIMIT = 1_000_000
 
 # Why a call failed (#850): the only values an `error` line's reason can take. A reason that is not one of these is written as `internal`.
-REASONS = ("bad_request", "timeout", "internal", "not_signed_in", "read_only", "needs_confirmation", "not_confirmed", "new_context",
+REASONS = ("bad_request", "cancelled", "internal", "not_signed_in", "read_only", "needs_confirmation", "not_confirmed", "new_context",
            "stale_handle", "no_handle", "refused")
 # The code a tool's refusal carries (`{"error": code}`), as the reason it is logged under. A code that is not here is a refusal, nothing more.
 REFUSAL_REASON = {"not_signed_in": "not_signed_in", "read_only": "read_only", "needs_confirmation": "needs_confirmation",
@@ -40,19 +40,47 @@ REFUSAL_REASON = {"not_signed_in": "not_signed_in", "read_only": "read_only", "n
 
 
 def reason_of_exception(exc: BaseException) -> str:
-    """The reason for a call that raised: by the kind of the exception, never by its message."""
+    """The reason for a call that raised: by the kind of the exception, never by its message (L2). Only the framework's own validation
+    error, by name, blames the caller: the SDK raises it, wrapped in its tool error, for arguments that do not fit the tool's input; one
+    that passed through Garrick's own code on its way up was raised by a tool of Garrick's, after that check, and is `internal` (L3). A call
+    whose scope was cancelled, because the client dropped it or the service stopped, is `cancelled`. Anything else, a `KeyError` or a
+    `TypeError` included, is as likely a fault of the service as of the request, so it is `internal`."""
     names = {c.__name__ for c in type(exc).__mro__}
-    if names & {"TimeoutError", "CancelledError"}:
-        return "timeout"
-    if names & {"ValidationError", "ValueError", "TypeError", "KeyError"}:
+    if "CancelledError" in names:
+        return "cancelled"
+    cause = exc.__cause__ if "ToolError" in names else exc
+    if cause is not None and "ValidationError" in {c.__name__ for c in type(cause).__mro__} and not _raised_in_own_code(cause):
         return "bad_request"
     return "internal"
 
 
+# Garrick's own code (L3): the extra's folder, its tools among them, and the core's tools beside it (System/tools in a workspace,
+# template/System/tools in the repository).
+_HERE = Path(__file__).resolve().parent
+_OWN = (str(_HERE) + os.sep, str(_HERE.parent / "tools") + os.sep, str(_HERE.parent.parent / "template" / "System" / "tools") + os.sep)
+
+
+def _raised_in_own_code(exc: BaseException) -> bool:
+    """True when the exception passed through Garrick's own code on its way up (L3). The first entry of a traceback is the frame that caught
+    it (the framework's wrapper, or the service's hook), so it is skipped; any frame after it in Garrick's files means a tool of Garrick's
+    raised it, after the framework's argument check had passed. Only file names are read, never a message or a value."""
+    tb = getattr(exc, "__traceback__", None)
+    tb = tb.tb_next if tb is not None else None
+    while tb is not None:
+        try:
+            name = str(Path(tb.tb_frame.f_code.co_filename).resolve())
+        except (OSError, ValueError, RuntimeError):
+            name = ""
+        if name.startswith(_OWN):
+            return True
+        tb = tb.tb_next
+    return False
+
+
 def reason_of_result(result) -> str:
     """The reason for a call that came back as an error result. Only the refusal's code is read, and it is looked up in a fixed table; the
-    words of the answer are never copied. A refusal with no code is a bad request; text from the framework is one only when it says its
-    input did not validate."""
+    words of the answer are never copied, and never read for a reason (L2): a tool's own answer with no code is `refused`, and text that is
+    not a tool's answer is `internal`. The framework's validation error is told apart before it becomes words, by `reason_of_exception`."""
     first = None
     try:
         content = result.get("content") if isinstance(result, dict) else getattr(result, "content", None)
@@ -65,12 +93,12 @@ def reason_of_result(result) -> str:
     try:
         said = json.loads(text)
     except ValueError:
-        return "bad_request" if "validation" in text.lower() else "internal"
+        return "internal"
     if not isinstance(said, dict):
         return "internal"
     code = said.get("error")
     if code is None:
-        return "bad_request"
+        return "refused"
     return REFUSAL_REASON.get(code, "refused") if isinstance(code, str) else "internal"
 
 

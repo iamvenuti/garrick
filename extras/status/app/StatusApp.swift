@@ -23,6 +23,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var exploreView: ExploreWindow?   // Explore, in a web view of its own (AppExplore.swift)
 	var exploreCard: ExploreWindow?   // the same view, drawn as a card of the Overview while the setting says so (AppExplore.swift)
 	var exploreViews: [ExploreWindow] { [exploreView, exploreCard].compactMap { $0 } }
+	var guideView: GuideWindow?       // the Guide, in a window of its own (AppGuide.swift, 0.95.0 P4)
+	var guideWrites = 0, guideFailed = 0       // --drive: how often guide.py was asked to write the Guide's page, and how often it failed
 	var watcher: DispatchSourceFileSystemObject?
 	var shown: Date?
 	var rebuilding = false
@@ -91,6 +93,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var askFoot: NSStackView!
 	var askNewButton: NSButton!
 	var askTurns: [AskTurn] = []      // the exchange: only New conversation and quit clear it
+	var askLayouts: [[String: Any]] = []    // --drive: the changes of layout Ask's box offered and a person chose (P2)
 	var askRunning: AskRequest?       // the request on its way, which Stop interrupts
 	var askExpanded = false           // grown for an answer, a question back or a wall reset; compact again on New conversation
 	var askPreparing = false          // the session starting when the window opened: a request sent now waits for it once
@@ -122,6 +125,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	// Process the Inbox (#634): the page's own verb first. `inboxFallback` holds the visible request for the one reply that
 	// says the background run is not available; page_action.py's reply names that case, and nothing else opens a session.
 	var inboxFallback: [String: String]? = nil
+	var driveSent: [String] = []            // --drive: each request the app handed on, once it was handed (page_action.py started, a session to go to found)
 
 	// The Finder extension's links (garrick://open, #346) arrive as Apple events, a cold launch's
 	// first one before the window exists, so the handler is set here and a link that comes
@@ -199,11 +203,16 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		window.center()
 		window.setFrameAutosaveName("GarrickStatus")   // the name it had as Garrick, so the window keeps its place
 		if checking {
+			// The cases (--drive) may start on a workspace with no page (0.95.0): the app's tabs come from the helper, and the window loads no page.
+			if driving {
+				startDriving(); startLive()
+				if FileManager.default.fileExists(atPath: page.path) { load() }
+				return
+			}
 			guard FileManager.default.fileExists(atPath: page.path) else {
 				print("no page at \(page.path): build it with status.py first")   // the check would wait for it forever
 				exit(1)
 			}
-			if driving { startDriving(); startLive() }
 			return load()
 		}
 		menuState = savedMenu()

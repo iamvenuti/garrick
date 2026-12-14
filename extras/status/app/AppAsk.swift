@@ -291,12 +291,8 @@ extension StatusApp {
 		if let request = choice["act"] as? [String: Any] {
 			act(request)
 			askRender()
-		} else if let change = choice["layout"] as? [String: Any],
-				  let data = try? JSONSerialization.data(withJSONObject: change),
-				  let text = String(data: data, encoding: .utf8) {
-			// A change of layout the box offered (#604): the page's own dialog opens, with the plan. Nothing is run here.
-			showWindow()
-			web.evaluateJavaScript("window.GarrickLayout&&window.GarrickLayout(\(text))")
+		} else if let change = choice["layout"] as? [String: Any] {
+			askLayout(change)
 			askRender()
 		} else if let request = choice["request"] as? String, !request.isEmpty {
 			askSend(request)
@@ -304,6 +300,17 @@ extension StatusApp {
 	}
 
 	// The buttons of the last turn's "Which zone?", each in its zone's colour; none once a request is on its way.
+	// A change of layout the box offered (#604): the app's own layout dialog opens, with the plan (0.95.0, P2: the page is not asked).
+	// Nothing is run here. A change that names no project, or neither way, opens nothing, as the page's said.
+	func askLayout(_ change: [String: Any]) {
+		let zone = change["zone"] as? String ?? "", project = change["project"] as? String ?? ""
+		let heading = change["heading"] as? Bool == true, join = change["join"] as? Bool == true
+		askLayouts.append(change)
+		guard !zone.isEmpty && !project.isEmpty && (heading || join) else { return toast("That change needs a project.", alsoNotify: false) }
+		if !driving { showWindow() }
+		dialogCenter.open(.layout, zone: zone, project: project, thread: "", layout: heading ? "split" : "join")
+	}
+
 	func askChoicesShow() {
 		guard let row = askChoices else { return }
 		row.arrangedSubviews.forEach { $0.removeFromSuperview() }

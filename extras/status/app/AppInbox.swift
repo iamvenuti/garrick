@@ -134,8 +134,10 @@ extension StatusApp {
 		return "Context · " + groups.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
 	}
 
+	// The Context row opens the window on its Context tab: the app's own tab row where it draws one (0.95.0, P2), the page's tab only where not.
 	@objc func openQuestions(_ sender: Any? = nil) {
-		showWindow()
+		if !driving { showWindow() }
+		if let t = nativeTodo, t.enabled, t.tabs.items.contains(where: { $0.t == "questions" }) { return t.choose("questions") }
 		web.evaluateJavaScript("window.GarrickQuestions && window.GarrickQuestions.open()")
 	}
 

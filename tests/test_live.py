@@ -563,11 +563,11 @@ class TestWatchers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             ws, jobs = Path(d).resolve() / "w", Path(d).resolve() / "jobs"
             c = live.Classifier(ws, jobs)
-            notes = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context"}
+            notes = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context", "tabs"}         # 0.95.0: the tab row too
             self.assertEqual(notes, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
             self.assertEqual(notes, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
             self.assertEqual(notes | {"settings"}, c.kinds(str(ws / "System" / "garrick-checks.json")))      # 0.93.0: a path under System/ also builds Settings
-            self.assertEqual({"check", "menu", "context"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
+            self.assertEqual({"check", "menu", "context", "tabs"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
             for name in ("status-later.json", "status-answers.json", "status-tidy.json", "nurture/2026-11-22.json"):      # what the Context queue is made of (0.92.0)
                 self.assertEqual({"context"}, c.kinds(str(ws / "System" / "generated" / name)), name)
             self.assertEqual({"inbox", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status-inbox.json")))
@@ -612,7 +612,7 @@ class TestNever(unittest.TestCase):
         self.assertNotIn("import status", code)
 
     def test_it_needs_nothing_but_the_standard_library(self):
-        allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "json", "os", "queue", "secrets", "sys", "threading", "time",
+        allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "inspect", "json", "os", "queue", "re", "secrets", "sys", "threading", "time", "unicodedata",
                    "traceback", "pathlib", "typing",
                    "job"}      # the jobs extra's own lock rule (`job.holder`), loaded where the extra is installed, as the page loads it
         imported = set()

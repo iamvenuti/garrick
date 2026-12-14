@@ -130,7 +130,7 @@ def variant(text: str, mark: str, generation=None) -> str:
 class Drive:
     """One scratch app, started with --drive, and the lines it answers."""
 
-    def __init__(self, app: Path, fx: Fixture, log: Path, live=False):
+    def __init__(self, app: Path, fx: Fixture, log: Path, live=False, page=True):
         refuse_unless_scratch(app)
         self.app = app
         self.fx = fx
@@ -143,7 +143,8 @@ class Drive:
         threading.Thread(target=self._read, daemon=True).start()
         if not self._wait(lambda m: m.get("ready"), 60):
             raise Cannot("the scratch app did not start (see %s)" % log)
-        self.wait(lambda: self.js("document.readyState") == "complete" and self.loads() >= 1, 60, "the page to load")
+        if page:          # a case with no page (0.95.0) waits for no load: the window has none
+            self.wait(lambda: self.js("document.readyState") == "complete" and self.loads() >= 1, 60, "the page to load")
 
     def _read(self):
         for line in self.proc.stdout:
@@ -4234,9 +4235,11 @@ def main(argv=None) -> int:
                         raise Cannot("the fixture's notes changed in an earlier case and its page was not built again")
                     original, notes = built, now
                 fx.put(original)
+            if getattr(case, "no_page", False):        # the app starts on a workspace whose page was taken away after the build (0.95.0); the next case puts it back
+                use_fx.page.unlink()
             d = None
             try:
-                d = Drive(use_app, use_fx, base / ("app-%d.log" % n), live=getattr(case, "live", False))
+                d = Drive(use_app, use_fx, base / ("app-%d.log" % n), live=getattr(case, "live", False), page=not getattr(case, "no_page", False))
                 case(d, use_fx, original)
                 print("pass  %s" % name)
             except AssertionError as e:
@@ -4289,6 +4292,9 @@ app_check_settings.attach(globals())
 import app_check_status                    # the cases of the Status tab the app draws (0.93.1), in a file of their own
 
 app_check_status.attach(globals())
+import app_check_shell                     # the cases of the app's data without the page (0.95.0, run 1), in a file of their own
+
+app_check_shell.attach(globals())
 
 
 if __name__ == "__main__":

@@ -17,7 +17,8 @@ extension StatusApp {
 			said["sent"] = m.sent
 			said["handed"] = m.handed
 			said["opened"] = m.opened
-			said["followsPage"] = m.follows
+			said["follows"] = m.follows
+			said["resets"] = m.resets
 			said["inFlight"] = m.flying?.request ?? NSNull()
 			said["waiting"] = m.waiting.map { $0.request }
 			var kept = m.appv.mapValues { $0 is NSNull ? "none" : $0 }

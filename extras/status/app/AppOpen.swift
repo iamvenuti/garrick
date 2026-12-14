@@ -111,7 +111,7 @@ extension StatusApp {
 			let (bundle, label) = app == "claude" ? (claudeBundle, "Claude") : (codexBundle, "Codex")
 			guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
 				toast("\(label) is not installed here any more. Rebuilding the page without it.")
-				freshen(force: true)
+				freshen(force: true, kept: true)      // an app gone changes nothing the check reads: the build keeps its result (0.95.0, L7)
 				return false
 			}
 			guard let url = GarrickSession.make(key: app, folder: folder.path, prompt: phrase) else { return false }
@@ -195,7 +195,7 @@ extension StatusApp {
 		}
 		guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
 			toast("\(app) is not installed here any more. Rebuilding the page without it.")
-			return freshen(force: true)
+			return freshen(force: true, kept: true)      // the check is not run again for it (L7)
 		}
 		let prompt = said["prompt"] as? String ?? ""
 		let fallback = said["fallback"] as? String ?? "\(app) did not open a new session."
@@ -239,7 +239,7 @@ extension StatusApp {
 		guard let folder = inWorkspace(path) else { return false }
 		guard let cmux = NSWorkspace.shared.urlForApplication(withBundleIdentifier: cmuxBundle) else {
 			toast("cmux is not installed here any more. Rebuilding the page without it.")
-			freshen(force: true)
+			freshen(force: true, kept: true)      // the check is not run again for it (L7)
 			return false
 		}
 		NSWorkspace.shared.open([folder], withApplicationAt: cmux, configuration: NSWorkspace.OpenConfiguration()) { _, error in

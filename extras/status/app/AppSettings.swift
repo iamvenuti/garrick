@@ -40,7 +40,11 @@ final class SettingsModel: ObservableObject {
 	@Published var code = ""                          // remote access: the sign-in code on show
 	@Published var zonePending: SetJSON?             // remote access: a walled zone's notice, waiting for its yes
 	@Published var release: SetJSON?                  // the answer to Check for updates
-	@Published var follows = true                     // the graph follows the zone you read: the page keeps it in its own storage
+	// The graph follows the zone you read: the app's own setting (0.95.0, P2), no key while on. The page is not asked.
+	@Published var follows: Bool = defaults.object(forKey: kGraphFollows) as? Bool ?? true {
+		didSet { if follows { defaults.removeObject(forKey: kGraphFollows) } else { defaults.set(false, forKey: kGraphFollows) } }
+	}
+	var resets = 0                                    // --drive: Reset view pressed
 	@Published var installed: [String] = []
 	@Published var why: [String: String] = [:]
 	@Published var showList = false
@@ -69,7 +73,7 @@ final class SettingsModel: ObservableObject {
 	var hand: (String) -> Void = { _ in }
 	var openPage: (String) -> Void = { _ in }
 	var openFile: (String) -> Void = { _ in }         // a file of the workspace, by its path from the workspace's folder (Older pages' Full list)
-	var pageClick: (String) -> Void = { _ in }
+	var resetView: () -> Void = {}
 	var refresh: () -> Void = {}
 	var recorder: (Bool) -> Void = { _ in }
 
@@ -556,7 +560,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.hand = { [weak self] phrase in self?.hand(phrase) }
 		model.openPage = { [weak self] url in self?.openPage(url) }
 		model.openFile = { [weak self] path in self?.openFile(path) }
-		model.pageClick = { [weak self] id in self?.pageClick(id) }
+		model.resetView = { [weak self] in self?.resetView() }
 		model.recorder = { [weak self] on in self?.appSet(["recording": on]) }
 	}
 
@@ -594,18 +598,13 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		if let u = URL(string: url) { NSWorkspace.shared.open(u) }
 	}
 
-	// A control of the page's own dialog that keeps what it holds in the page's storage (the graph follows the zone, Reset view): the page does it.
-	func pageClick(_ id: String) {
-		guard ["graph-follow", "reset-view"].contains(id) else { return }
-		app?.web.evaluateJavaScript("(function(){var e=document.getElementById('\(id)');if(e)e.click();return e?e.checked:null})()") { [weak self] result, _ in
-			if id == "graph-follow", let on = result as? Bool { self?.model.follows = on }
-		}
-	}
-
-	func readPage() {
-		app?.web.evaluateJavaScript("(function(){var e=document.getElementById('graph-follow');return e?e.checked:null})()") { [weak self] result, _ in
-			if let on = result as? Bool { self?.model.follows = on }
-		}
+	// Reset view (0.95.0, P2): the app's own views go back as built, the Overview's cards and folds and the graph following the zone again.
+	// The page is not pressed: what it keeps in its own storage is its own, under the app's views.
+	func resetView() {
+		model.resets += 1
+		app?.nativeTodo?.nativeWork.threads.resetFolds()
+		app?.nativeTodo?.nativeWork.overview.reset()
+		model.follows = true
 	}
 
 	// The helper's `settings` document.
@@ -660,7 +659,6 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		if let section, settingsSections.contains(where: { $0.id == section }) { model.section = section }
 		scan()
 		model.appv = app?.appState() ?? model.appv
-		readPage()
 		reread()
 		if window == nil {
 			let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620), styleMask: [.titled, .closable, .miniaturizable, .resizable],

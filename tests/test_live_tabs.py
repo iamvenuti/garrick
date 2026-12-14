@@ -1,0 +1,169 @@
+"""The helper's `tabs` document (0.95.0, P1), held against the page's own tab row and its + dialog.
+
+    cd tests && python3 -m unittest test_live_tabs
+
+The app turns its tab row on from this document, so it needs no page: the tabs, their order and words, the places a new Todo line
+can go in each zone, and whether this machine keeps an outbox must be what the page would say. The page is built for the same
+workspace, and its `.tabs` row and its `#tadd` trees are read back from the markup. Nothing here reads this Mac: the home and the
+jobs folder are temporary ones.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import html as htmllib
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+
+import live_case  # noqa: E402
+from test_status import status  # noqa: E402
+
+
+def page_tabs(page: str):
+    row = page[page.index('<div class="tabs" role="tablist">'):]
+    row = row[:row.index("</div>")]
+    out = []
+    for m in re.finditer(r'<button type="button" role="tab" data-tab="([a-z]+)">(.*?)</button>', row):
+        words = htmllib.unescape(re.sub(r"<span.*?</span>", "", m.group(2))).strip()
+        out.append({"t": m.group(1), "l": words})
+    return out
+
+
+def page_add(page: str):
+    trees = page[page.index('<div class="ttrees">'):]
+    trees = trees[:trees.index('<div class="tlab">')]
+    out = {}
+    for chunk in trees.split('<div class="ttree" data-zone="')[1:]:
+        zone = htmllib.unescape(chunk[:chunk.index('"')])
+        values = [htmllib.unescape(v) for v in re.findall(r'<input type="radio" name="[^"]*" value="([^"]*)"', chunk)]
+        out[zone] = [v for v in values if v != "-"]
+    return out
+
+
+class TabsDocument(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ws, self.home, self.jobs = live_case.workspace(Path(self.tmp.name))
+
+    def tabs(self, helper_env=None):
+        h = live_case.Helper(self.ws, self.home, self.jobs, **(helper_env or {}))
+        self.addCleanup(h.stop)
+        h.get(pred=lambda m: m["type"] == "hello")
+        h.send({"type": "inputs", "draws": ["menu", "todo", "tabs"]})
+        return h.doc("tabs", timeout=60)["body"]
+
+    def page(self):
+        now = dt.datetime.fromisoformat(live_case.NOW)
+        status._NURTURE.pop(self.ws, None)
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):         # this machine's role is read from the fake home, never this Mac's
+            return status.build(self.ws, now=now, folder=self.jobs, page_at=self.ws / "System" / "generated" / "status.html",
+                                reuse_check=float("inf"), launchers=("finder",))
+
+    def test_the_tabs_document_is_the_pages_own_row_and_add_places(self):
+        body = self.tabs()
+        page = self.page()
+        self.assertEqual(body["api"], 1)
+        self.assertEqual(body["tabs"], page_tabs(page))
+        self.assertIn("todo", [t["t"] for t in body["tabs"]])
+        add = page_add(page)
+        self.assertTrue(add, "the page drew no + dialog to compare with")
+        self.assertEqual(body["add"], add)
+        self.assertTrue(any("/" in v for vs in body["add"].values() for v in vs), body["add"])     # a thread under its project, as the dialog has it
+        self.assertIs(body["outbox"], False)
+        self.assertNotIn('data-outbox-role="1"', page)
+        self.assertEqual("", body["role"])                    # solo: the head says no role
+        menu = json.loads(htmllib.unescape(re.search(r'<script type="application/json" id="menu-data">(.*?)</script>', page, re.S).group(1)))
+        self.assertEqual(menu.get("questions"), body["questions"])          # P2: the menu's Context counts, as the page gives them
+
+    def test_a_machine_with_an_outbox_says_so(self):
+        cfg = self.home / ".config" / "garrick"
+        cfg.mkdir(parents=True)
+        (cfg / "machine.json").write_text(json.dumps({"role": "roaming", "name": "Birch laptop", "server": "birch-server"}), encoding="utf-8")
+        body = self.tabs()
+        self.assertIs(body["outbox"], True)
+        page = self.page()
+        self.assertIn('data-outbox-role="1"', page)
+        self.assertEqual("Roaming · Birch laptop", body["role"])
+        self.assertIn(">Roaming · Birch laptop<", page)          # the page's header says the same words
+
+    def test_an_app_that_does_not_name_it_never_gets_it(self):
+        h = live_case.Helper(self.ws, self.home, self.jobs)
+        self.addCleanup(h.stop)
+        h.first_docs()
+        h.send({"type": "reread"})
+        h.doc("todo", timeout=30)
+        h.send({"type": "inputs", "draws": ["menu", "todo"]})
+        h.send({"type": "reread", "documents": ["menu"]})
+        h.doc("menu", timeout=30)
+        self.assertNotIn("tabs", [m.get("name") for m in h.messages if m.get("type") == "doc"])
+
+
+class TheDialogsData(unittest.TestCase):
+    """P2: what the six dialogs ask for is in the document, as the page's own data holds it: its manage data, the `mg` of each card that
+    carries one (the first card for a name, as GarrickManageRead takes it), and every name Find looks through, in its order."""
+
+    setUp, tabs, page = TabsDocument.setUp, TabsDocument.tabs, TabsDocument.page
+
+    def test_the_dialogs_data_is_the_pages_own(self):
+        body = self.tabs()["manage"]
+        page = self.page()
+        data = json.loads(htmllib.unescape(re.search(r'<script type="application/json" id="manage-data">(.*?)</script>', page, re.S).group(1)))
+        self.assertEqual(body["zones"], data["zones"])
+        self.assertEqual(body["order"], list(data["zones"]))
+        cards = {}
+        for raw in re.findall(r'data-card="(\{[^"]*)"', page):
+            c = json.loads(htmllib.unescape(raw))
+            if c.get("mg") and not c.get("held"):
+                cards.setdefault("\t".join([c["mg"][0], c["mg"][1], c["mg"][2] or ""]), c["mg"])
+        self.assertTrue(any(k.endswith("\t") for k in cards) and any(not k.endswith("\t") for k in cards), cards)     # a project and a thread
+        self.assertEqual(body["cards"], cards)
+        find = json.loads(htmllib.unescape(re.search(r'<script type="application/json" id="find-data">(.*?)</script>', page, re.S).group(1)))
+        said = sorted(json.dumps(h, sort_keys=True) for h in body["names"])
+        want = sorted(json.dumps({k: it[k] for k in ("n", "k", "p", "z", "s", "sp") if k in it}, sort_keys=True) for it in find["items"])
+        self.assertEqual(said, want)
+        order = [(h["s"], h["n"]) for h in body["names"]]
+        self.assertEqual(order, sorted(order, key=lambda x: ({"live": 0, "parked": 1, "done": 2}[x[0]], x[1].casefold())) if all(
+            "&" not in n for _, n in order) else order)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TheExploreDocument(unittest.TestCase):
+    """P5: the helper says when Explore's own page was written, and says it again when a build writes it, so the app's Explore window and graph
+    card follow it with no status page loading. The page is watched by name, though the rest of System/generated is not."""
+
+    setUp = TabsDocument.setUp
+
+    def test_a_new_explore_page_is_sent(self):
+        page = self.ws / "System" / "generated" / "explore.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("<!doctype html><title>Explore</title>", encoding="utf-8")
+        h = live_case.Helper(self.ws, self.home, self.jobs)
+        self.addCleanup(h.stop)
+        h.get(pred=lambda m: m["type"] == "hello")
+        h.send({"type": "inputs", "draws": ["menu", "explore"]})
+        first = h.doc("explore", timeout=30)["body"]
+        self.assertEqual({"api": 1, "page": True, "modified": page.stat().st_mtime_ns}, first)
+        later = page.stat().st_mtime_ns + 5_000_000_000
+        page.write_text("<!doctype html><title>Explore, again</title>", encoding="utf-8")
+        os.utime(page, ns=(later, later))
+        self.assertEqual(later, h.doc("explore", timeout=30, pred=lambda b: b["modified"] != first["modified"])["body"]["modified"])
+
+    def test_an_app_that_does_not_name_it_gets_none(self):
+        h = live_case.Helper(self.ws, self.home, self.jobs)
+        self.addCleanup(h.stop)
+        h.get(pred=lambda m: m["type"] == "hello")
+        h.send({"type": "inputs", "draws": ["menu"]})
+        h.doc("menu", timeout=30)
+        with self.assertRaises(AssertionError):
+            h.doc("explore", timeout=3)

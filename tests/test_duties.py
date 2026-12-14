@@ -264,12 +264,17 @@ class TheAppAsksForThem(unittest.TestCase):
     def test_the_helpers_start_leaves_out_the_check_when_the_first_build_runs_it(self):          # L1's rest: one check at the app's start, not two
         live = self.code("AppLive.swift")
         start = live.split('"type": "hello"', 1)[1].split("\n\t}\n", 1)[0]
-        ask = start.split("liveDuties(check: ", 1)[1].split("\n", 1)[0]
-        self.assertNotEqual("true", ask, "the start asks for the check whatever the first build does")
-        self.assertIn("modified(page)", ask, "the first build (no page yet, see freshen) runs the check itself")
+        # 0.95.0, L7: with no page the first build runs all three and sends its own request, so the start sends none; with a page it asks for all three.
+        self.assertIn("if modified(page) != nil { liveDuties(check: true) }", start, "the start asks whatever the first build does")
+        self.assertEqual(1, start.count("liveDuties("))
         page = self.code("AppPage.swift")
         self.assertIn("modified(page) == nil || (!helper.running", page.split("func freshen(", 1)[1].split("\n\t}\n", 1)[0],
                       "freshen no longer builds at once when there is no page: the start's request must ask for the check again")
+
+    def test_a_build_for_an_app_gone_keeps_the_checks_result(self):          # 0.95.0, L7: a launch from a link never starts a second check beside the start's
+        opens = self.code("AppOpen.swift")
+        self.assertEqual(3, opens.count("freshen(force: true, kept: true)"))
+        self.assertNotIn("freshen(force: true)", opens)
 
     def test_the_helpers_no_lock_error_reaches_the_status_tab_in_its_own_words(self):          # M3: the error stream is the null device, so the error line is all the app has
         live = self.code("AppLive.swift")
@@ -425,6 +430,46 @@ class TheHelperRunsThemWhenAsked(unittest.TestCase):
         self.assertNotIn("status.main", code)
         self.assertNotIn("import status", code)
 
+
+
+class AQuitInTheOneLineWindow(unittest.TestCase):
+    """0.95.0, L7: the app quits after a run's answer was decided and before the kept request starts. The kept request must not start after
+    the app has gone: whether it starts is decided under the lock that the quit takes, so it either began before the quit (a run in flight,
+    finished whole) or it never begins."""
+
+    def test_a_kept_request_never_starts_after_the_quit(self):
+        spec = importlib.util.spec_from_file_location("garrick_live_l7", str(lc.LIVE))
+        live = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(live)
+        h = live.Helper(live.Emitter(fd=0), live.Clock())
+        h.ws = Path(tempfile.mkdtemp())
+        runs = []
+
+        class Duties:
+            @staticmethod
+            def run(ws, names):
+                runs.append(list(names))
+                if len(runs) == 1:
+                    with h.duty_lock:                       # a request that came while this one ran: kept for after it
+                        h.duty_kept |= {"release"}
+                return {n: {"ran": True} for n in names}
+
+        class Out:
+            def send(self, message):
+                if message.get("type") == "duties" and "ran" in message and not message.get("busy"):
+                    with h.duty_lock:                       # the app quits just after the first run's answer: the one-line window
+                        h.closing = True
+
+        h.out = Out()
+        import types
+        stand_in = types.SimpleNamespace(name="garrick_live_duties", loader=types.SimpleNamespace(exec_module=lambda mod: None))
+        real_spec, real_module = importlib.util.spec_from_file_location, importlib.util.module_from_spec
+        with mock.patch.object(live.importlib.util, "spec_from_file_location", lambda name, path: stand_in if name == "garrick_live_duties" else real_spec(name, path)), \
+                mock.patch.object(live.importlib.util, "module_from_spec", lambda spec: Duties if spec is stand_in else real_module(spec)):
+            h.duties(["check"])
+            h.duty_thread.join(10)
+        self.assertEqual([["check"]], runs, "the kept request ran after the app had gone")
+        self.assertFalse(h.duty_busy, "the helper still thinks a run is going")
 
 if __name__ == "__main__":
     unittest.main()

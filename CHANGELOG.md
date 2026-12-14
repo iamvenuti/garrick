@@ -4,6 +4,23 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-14
+
+### Changed
+
+- In the Mac app, the Todo tab is one flat list: the project as a heading, the thread as a smaller one, and one line for each action with its box, its words, its source in grey and a date only when one is set. Lines not yet triaged show once, as a group at the top (#851).
+- In the Mac app, the Status tab matches the page: the job and pill icons, repositories as cards two to a row, and the cards in the page's order. A check that did not run says so, a Status build that failed marks the document as old, and *Fix* follows what Nurture knows now (#846).
+- The Mac app runs the check once at its start. A request made while a check runs is kept, a quit lets the running replay finish, and a disk without file locks is said, not passed over.
+- Remote access names the reason a call failed in its log, from a fixed list (#850).
+- Remote access lists an action that holds a link in a note's receipt, and the rules an assistant gets for a note include the three core rules.
+
+### Fixed
+
+- An update rebuilds Garrick.app when the newest macOS SDK cannot build it, with no compiler fragment in the message (#847).
+- The remote access service is tied to Garrick.app, so the macOS notice and Login Items can name it Garrick (#848).
+- Settings › Remote access: the update note is on a line of its own, the port is written without a digit separator in any region, and the message for no sign-in waiting wraps whole (#849).
+- Remote access: a sign-in refused for its origin, or while the service is locked, leaves the waiting list; a wrong code still keeps it waiting until the fifth try (#827).
+
 ## [0.93.1] - 2026-12-13
 
 ### Changed

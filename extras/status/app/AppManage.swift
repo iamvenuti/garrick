@@ -10,13 +10,15 @@ enum ManageData {
 	static var doc: [String: Any]? { helper.docs["tabs"]?["manage"] as? [String: Any] }
 
 	// What GarrickManageRead says, as text: the zones, their order, the zone in view and the card's `mg` (null where no card carries it).
-	// The zone in view is the zone asked about where it is one, else the first: the page's own place is its storage, which the app does
-	// not read.
+	// The zone in view is the zone asked about where it is one, else the zone the app keeps as the one in view (kPlace), as the page's
+	// zoneOf() answered from its storage (M3), and only else the first: New project and New thread ask with no zone, and must not open on
+	// another zone than the one the person reads.
 	static func read(_ zone: String, _ project: String, _ thread: String) -> String? {
 		guard let d = doc else { return nil }
 		let zones = d["zones"] as? [String: Any] ?? [:], order = d["order"] as? [String] ?? []
 		let mg = (d["cards"] as? [String: Any])?["\(zone)\t\(project)\t\(thread)"] ?? NSNull()
-		let place = zones[zone] != nil ? zone : order.first ?? ""
+		let kept = defaults.string(forKey: kPlace)
+		let place = zones[zone] != nil ? zone : (kept.flatMap { zones[$0] != nil ? $0 : nil } ?? order.first ?? "")
 		return DialogCenter.json(["acting": true, "zones": zones, "order": order, "place": place, "mg": mg])
 	}
 
@@ -141,6 +143,12 @@ extension StatusApp {
 			w.needs.document(command["off"] as? Bool == true ? nil : command["doc"] as? [String: Any])
 			w.layout()
 			driveSay(["id": id, "ok": true, "acted": w.needs.acted])
+		case "shellplace":
+			// The zone in view, as Explore or the menu sets it (setPlace), or with an empty zone none; says the one kept before, so a case puts it back (M3).
+			let was = defaults.string(forKey: kPlace)
+			let zone = command["zone"] as? String ?? ""
+			if zone.isEmpty { defaults.removeObject(forKey: kPlace) } else { setPlace(zone, from: "drive") }
+			driveSay(["id": id, "ok": true, "was": was ?? NSNull()])
 		case "sounds":
 			let pairs = command["pairs"] as? [[String]] ?? []
 			driveSay(["id": id, "ok": true, "alike": pairs.map { $0.count == 2 && Sounds.alike($0[0], $0[1]) }, "keys": pairs.map { $0.map(Sounds.key) }])

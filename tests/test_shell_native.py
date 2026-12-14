@@ -98,6 +98,14 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         self.assertIn("let fromHelper = ManageData.read(zone, project, thread)", dialogs)
         self.assertIn("AppManage.swift", read(APP / "sources.txt"))
 
+    def test_new_project_and_new_thread_open_on_the_zone_in_view(self):
+        # M3: the zone asked about, else the zone the app keeps as the one in view (kPlace, as the page's zoneOf() read its storage), else the first.
+        manage = read(APP / "AppManage.swift")
+        body = manage[manage.index("static func read("):]
+        body = body[:body.index("\n\t}\n")]
+        self.assertIn("let kept = defaults.string(forKey: kPlace)", body)
+        self.assertIn('let place = zones[zone] != nil ? zone : (kept.flatMap { zones[$0] != nil ? $0 : nil } ?? order.first ?? "")', body)
+
     def test_the_menus_context_counts_are_the_helpers_first(self):
         live = read(APP / "AppLive.swift")
         self.assertIn('let counts = (helper.docs["tabs"]?["questions"]).flatMap { $0 is NSNull ? nil : $0 } ?? (base?["data"] as? [String: Any])?["questions"]', live)

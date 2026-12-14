@@ -147,8 +147,9 @@ def case_the_menus_context_row_comes_from_the_helper_with_no_page(d, fx, base):
 @no_page
 def case_the_dialogs_read_the_helpers_data_with_no_page(d, fx, base):
     """P2: with no page, New project opens with every zone, a name close to a project already there is warned about, and Rename opens on a
-    thread's own data: each answered from the helper's `tabs` document, not from the page's functions. Fails on P1 alone, where the dialog asks a
-    page that is not there and opens nothing."""
+    thread's own data: each answered from the helper's `tabs` document, not from the page's functions. New project and New thread, asked with no
+    zone, open on the zone in view, not the first (M3). Fails on P1 alone, where the dialog asks a page that is not there and opens nothing; the
+    zone in view fails on c1042bd1, where it is always the first zone."""
     import json
     tabs_on(d)
     page_data = json.loads(html.unescape(re.search(r'<script type="application/json" id="manage-data">(.*?)</script>', base, re.S).group(1)))
@@ -165,6 +166,20 @@ def case_the_dialogs_read_the_helpers_data_with_no_page(d, fx, base):
         assert "GarrickManageAlike" in d.ask("dialog", do="state")["asked"]
     finally:
         d.ask("dialog", do="cancel")
+    # M3: the zone in view, not the first.
+    assert len(zones) > 1, "the case needs two zones: %r" % zones
+    reading = zones[-1]
+    was = d.ask("shellplace", zone=reading)["was"]
+    try:
+        for kind in ("new-project", "new-thread"):
+            st = d.ask("dialog", do="open", kind=kind, zone="")
+            try:
+                assert st["open"] and st.get("kind") == kind, st
+                assert st.get("place") == reading, "%s opened on %r, not on the zone in view %r" % (kind, st.get("place"), reading)
+            finally:
+                d.ask("dialog", do="cancel")
+    finally:
+        d.ask("shellplace", zone=was or "")
 
 
 def case_the_apps_test_for_names_alike_is_the_pages(d, fx, base):

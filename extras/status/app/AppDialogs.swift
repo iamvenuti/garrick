@@ -908,6 +908,7 @@ extension StatusApp {
 				out["partyDup"] = m.partyDup
 				out["zones"] = m.order
 				out["kind"] = m.kind.rawValue
+				out["place"] = m.place                        // the zone the dialog starts on (M3)
 				out["rows"] = m.lines()
 				out["message"] = m.message
 				out["default"] = m.defaultButton

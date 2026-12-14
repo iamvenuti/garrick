@@ -56,6 +56,10 @@ import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
+// Remote access's launch agent (#848): `Garrick --remote-agent VERB` answers one JSON line and exits before anything of the app starts
+// (AppRemoteAgent.swift). remote access's launchagent.py runs it, and only for an app that carries the agent.
+if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--remote-agent" { exit(RemoteAgent.main(Array(CommandLine.arguments.dropFirst(2)))) }
+
 let info = Bundle.main.infoDictionary ?? [:]
 
 let workspace = URL(fileURLWithPath: info["GarrickWorkspace"] as? String ?? NSHomeDirectory() + "/Garrick", isDirectory: true)

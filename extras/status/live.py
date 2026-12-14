@@ -99,6 +99,7 @@ again at the next trigger.
 | `waiting` | The sessions that wait on the user, and the inbox's row (0.90.0): `api`, `rows`, `needs`, `left`, `lead`, `count` | `view_waiting.document(inputs.waiting, now, inbox)` |
 | `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`; each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
 | `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`. Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
+| `tabs` | The window's tab row (0.95.0): `api`, `tabs` (each `{t, l}`: overview, todo where there is a list, status, questions where the Context tab has a place, guide), `add` (each zone's places for a new Todo line, as the page's + dialog offers them) and `outbox` (this machine keeps an outbox: the Todo tab stays the page's). Built only when the app names it in `draws`. A note, a setting or the check's kept result builds it again | the page's own functions in `status.py` (`todo_lists`, `questions_data` over the kept check result, `add_projects`, `machine_role`), loaded and never run as a build |
 | `status` | What the Status tab shows (0.93.1): `api`, `readable`, `now`, `warning`, `jobs`, `calls`, `check`, `repos`, `wikis`, `left`; each part as `view_status.document` says. A part that cannot be read is empty or `null`, never made up; `readable` false says the document could not be built. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. The watch does not build it: the app sends `reread` for `status` when it shows the tab, when the jobs or the check change, and once a minute while the tab is shown, as it does for `settings` | `view_status.document(root, jobs, now, agents, holder, agent, model, explain, plain)`, the model being `view.build(only=("repos", "wikis"))` |
 
 What `trouble` in `menu` says is the core's verdict (`view_status.verdict`): a job is critical, the kept check found errors
@@ -124,10 +125,10 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 
 | Fact | Source | Reads |
 |---|---|---|
-| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context`, and `settings` for a path under `System/` |
+| Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context`, `tabs`, and `settings` for a path under `System/` |
 | The queue's own files (0.92.0) | `System/generated/status-later.json`, `status-answers.json`, `status-tidy.json`, watched by name, and the Nurture records in `System/generated/nurture/`, watched as a folder | `context` |
 | The inbox run's kept state | `System/generated/status-inbox.json`, watched by that name | `inbox`, `waiting` |
-| The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context` |
+| The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context`, `tabs` |
 | Jobs, their runs | The jobs folder, outside the workspace | `jobs`, `menu`, `inbox`, `waiting` |
 | Sessions, launchers, desk, warning | `inputs` from the app, which knows what is installed and what is open (0.90.0: no file event stands for them) | `menu`, and `work` and `sessions` for sessions and desk, `launchers` for launchers, `waiting` for the minute watch's rows |
 | What is late | Midnight, by the helper's own timer in local time | everything, sent if changed |
@@ -185,7 +186,7 @@ sys.dont_write_bytecode = True
 
 PROTOCOL = 1
 DOCUMENTS = ("menu", "todo", "jobs", "check", "work", "sessions", "launchers", "inbox", "waiting")
-NAMED_ONLY = ("context", "settings", "status")      # 0.92.0, 0.93.0, 0.93.1: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
+NAMED_ONLY = ("context", "settings", "status", "tabs")      # 0.92.0, 0.93.0, 0.93.1, 0.95.0: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
 ALL = DOCUMENTS + NAMED_ONLY
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
 LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
@@ -540,6 +541,29 @@ class Builder:
         return reader.document(ws, self.jobs, self.clock.now(), Path.home() / "Library" / "LaunchAgents", self.holder(), agent, model, explain,
                                status.plain_title, fresh=lambda: status._NURTURE.pop(ws, None), **more)
 
+    def _tabs(self) -> dict:
+        """The window's tab row (0.95.0, P1): which tabs there are, in the page's order and with its words, the places a new Todo line can
+        go in each zone, and whether this machine keeps an outbox (a roaming or server machine, whose Todo tab stays the page's). Each is
+        decided by the page's own functions, loaded here and never run as a build, so the app needs no page to turn its tabs on. No badge:
+        the Todo tab's count is the app's own, and the others are said by the page while one is loaded."""
+        here = Path(__file__).resolve().parent
+        status = self.sibling("garrick_live_status", here / "status.py")
+        ws, now = self.ws, self.clock.now()
+        today = now.date()
+        link = status.Links(ws)
+        model = status.view_model(ws, today=today)
+        lists = status.todo_lists(ws, link, today, model)
+        kept = status.check(ws, status.check_file(ws / "System" / "generated" / "status.html"), 1, now)     # the kept result: the check never runs here
+        questions = status.questions_data(ws, kept, today, link) is not None
+        tabs = [{"t": "overview", "l": "Overview"}] + ([{"t": "todo", "l": "Todo"}] if lists else []) + [{"t": "status", "l": "Status"}] \
+            + ([{"t": "questions", "l": "Context"}] if questions else []) + [{"t": "guide", "l": "Guide"}]
+        projects = status.add_projects(status.threads(ws, model))
+        add = {}
+        for z in lists:          # the + dialog's tree of each zone the list shows (add_tree): a project, then each of its threads; "No thread" is no place
+            rows = sorted(projects.get(z["zone"], []), key=lambda r: (bool(r["parked"]), r["name"].casefold()))
+            add[z["zone"]] = [x for r in rows for x in [r["name"]] + [r["name"] + "/" + t["name"] for t in r["subs"]]]
+        return {"api": 1, "tabs": tabs, "add": add, "outbox": status.machine_role(ws) != "solo"}
+
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent
         fq = self.sibling("garrick_live_finding_queue", here / "finding_queue.py")
@@ -598,12 +622,12 @@ class Classifier:
         if not rel or rel[0] not in WATCHED or ignored(rel):
             return set()
         if rel == CHECK_NAME:
-            return {"check", "menu", "context"}
+            return {"check", "menu", "context", "tabs"}
         if rel == INBOX_NAME:
             return {"inbox", "waiting"}
         if rel in QUEUE_NAMES or rel[:3] == NURTURE_DIR:
             return {"context"}
-        kinds = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context"}
+        kinds = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context", "tabs"}
         return kinds | {"settings"} if rel[0] == "System" else kinds       # a choice is kept under System/; a note never changes Settings (0.93.0)
 
 

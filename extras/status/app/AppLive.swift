@@ -393,6 +393,7 @@ extension StatusApp {
 		if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }
 		if name == "settings", let doc = helper.docs["settings"] { nativeSettings.document(doc) }      // Settings, drawn by the app (AppSettings.swift)
 		if name == "status", let doc = helper.docs["status"] { nativeStatus.document(doc) }            // Status, drawn by the app (AppStatus.swift)
+		if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc) }     // the tab row, with no page needed (P1)
 		if name == "jobs" || name == "check" { nativeStatus.reread() }     // the helper does not watch what Status reads: the app asks again, at most once in two seconds
 		// The kept check result's stamp: a look at a wall file is of one result, and a new result forgets it (a question that names no finding by its own words).
 		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
@@ -400,7 +401,7 @@ extension StatusApp {
 		if name == "launchers" { showMenu(composeMenu()) }
 		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are. The launchers are
 		// drawn by the menu and the ways list, which need no page.
-		if (changed && name != "check" && name != "launchers" && name != "status") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
+		if (changed && name != "check" && name != "launchers" && name != "status" && name != "tabs") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
 	}
 
 	// The names the page lists for the menu, as zone, project and thread: a page built before a note was added lacks it. Compared
@@ -468,7 +469,7 @@ extension StatusApp {
 			sessions = helper.open ?? found                 // what the desk lists now, once read; else what the page said
 		}
 		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy, "drive": data?["dk"] as? Int == 1,
-		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status"]]
+		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs"]]
 	}
 
 	func liveSendInputs() {

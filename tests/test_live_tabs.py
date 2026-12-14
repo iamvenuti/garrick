@@ -1,0 +1,104 @@
+"""The helper's `tabs` document (0.95.0, P1), held against the page's own tab row and its + dialog.
+
+    cd tests && python3 -m unittest test_live_tabs
+
+The app turns its tab row on from this document, so it needs no page: the tabs, their order and words, the places a new Todo line
+can go in each zone, and whether this machine keeps an outbox must be what the page would say. The page is built for the same
+workspace, and its `.tabs` row and its `#tadd` trees are read back from the markup. Nothing here reads this Mac: the home and the
+jobs folder are temporary ones.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import html as htmllib
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+
+import live_case  # noqa: E402
+from test_status import status  # noqa: E402
+
+
+def page_tabs(page: str):
+    row = page[page.index('<div class="tabs" role="tablist">'):]
+    row = row[:row.index("</div>")]
+    out = []
+    for m in re.finditer(r'<button type="button" role="tab" data-tab="([a-z]+)">(.*?)</button>', row):
+        words = htmllib.unescape(re.sub(r"<span.*?</span>", "", m.group(2))).strip()
+        out.append({"t": m.group(1), "l": words})
+    return out
+
+
+def page_add(page: str):
+    trees = page[page.index('<div class="ttrees">'):]
+    trees = trees[:trees.index('<div class="tlab">')]
+    out = {}
+    for chunk in trees.split('<div class="ttree" data-zone="')[1:]:
+        zone = htmllib.unescape(chunk[:chunk.index('"')])
+        values = [htmllib.unescape(v) for v in re.findall(r'<input type="radio" name="[^"]*" value="([^"]*)"', chunk)]
+        out[zone] = [v for v in values if v != "-"]
+    return out
+
+
+class TabsDocument(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ws, self.home, self.jobs = live_case.workspace(Path(self.tmp.name))
+
+    def tabs(self, helper_env=None):
+        h = live_case.Helper(self.ws, self.home, self.jobs, **(helper_env or {}))
+        self.addCleanup(h.stop)
+        h.get(pred=lambda m: m["type"] == "hello")
+        h.send({"type": "inputs", "draws": ["menu", "todo", "tabs"]})
+        return h.doc("tabs", timeout=60)["body"]
+
+    def page(self):
+        now = dt.datetime.fromisoformat(live_case.NOW)
+        status._NURTURE.pop(self.ws, None)
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):         # this machine's role is read from the fake home, never this Mac's
+            return status.build(self.ws, now=now, folder=self.jobs, page_at=self.ws / "System" / "generated" / "status.html",
+                                reuse_check=float("inf"), launchers=("finder",))
+
+    def test_the_tabs_document_is_the_pages_own_row_and_add_places(self):
+        body = self.tabs()
+        page = self.page()
+        self.assertEqual(body["api"], 1)
+        self.assertEqual(body["tabs"], page_tabs(page))
+        self.assertIn("todo", [t["t"] for t in body["tabs"]])
+        add = page_add(page)
+        self.assertTrue(add, "the page drew no + dialog to compare with")
+        self.assertEqual(body["add"], add)
+        self.assertTrue(any("/" in v for vs in body["add"].values() for v in vs), body["add"])     # a thread under its project, as the dialog has it
+        self.assertIs(body["outbox"], False)
+        self.assertNotIn('data-outbox-role="1"', page)
+
+    def test_a_machine_with_an_outbox_says_so(self):
+        cfg = self.home / ".config" / "garrick"
+        cfg.mkdir(parents=True)
+        (cfg / "machine.json").write_text(json.dumps({"role": "roaming", "name": "Birch laptop", "server": "birch-server"}), encoding="utf-8")
+        body = self.tabs()
+        self.assertIs(body["outbox"], True)
+        self.assertIn('data-outbox-role="1"', self.page())
+
+    def test_an_app_that_does_not_name_it_never_gets_it(self):
+        h = live_case.Helper(self.ws, self.home, self.jobs)
+        self.addCleanup(h.stop)
+        h.first_docs()
+        h.send({"type": "reread"})
+        h.doc("todo", timeout=30)
+        h.send({"type": "inputs", "draws": ["menu", "todo"]})
+        h.send({"type": "reread", "documents": ["menu"]})
+        h.doc("menu", timeout=30)
+        self.assertNotIn("tabs", [m.get("name") for m in h.messages if m.get("type") == "doc"])
+
+
+if __name__ == "__main__":
+    unittest.main()

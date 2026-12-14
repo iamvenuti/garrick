@@ -464,6 +464,15 @@ for _key in ("extras/status/page_action.py", "extras/status/channels.py", "extra
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_destinations"]
 
 
+# shell-0950 (0.95.0, P1 to P5): the app's data without the page. The helper's new documents are held against the page's own; the app's
+# sources and the cases of tools/app_check_shell.py are held by test_shell_native, and the case count by test_app_check and test_app_snapshot.
+for _key in ("extras/status/live.py", "extras/status/status.py", "extras/status/outbox.py", "template/System/tools/machine.py", "tests/test_live_tabs.py", "tests/live_case.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_tabs"]
+for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppLive.swift", "extras/status/app/StatusApp.swift", "tools/app_check.py",
+             "tools/app_check_shell.py", "tests/test_shell_native.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_shell_native"]
+TOUCH_MAP["tools/app_check_shell.py"] = TOUCH_MAP.get("tools/app_check_shell.py", []) + ["test_app_check", "test_app_snapshot"]
+
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""
     names = modules() if names is None else list(names)

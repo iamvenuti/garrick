@@ -838,6 +838,12 @@ final class NativeTodo {
 	let nativeWork: NativeWork
 	let context: NativeContext      // the Context queue the app draws over the page's Context tab (AppContext.swift)
 	var outbox = false              // the page keeps what this machine's outbox holds (a roaming or server machine): its Todo tab stays the page's
+	// The helper's `tabs` document (0.95.0, P1): the tabs, the Todo add targets and the outbox role, so the row turns on with no page. The page's own message,
+	// where a page is loaded, adds the badges it draws and may say an outbox too; a page that loads and says nothing (one of before 0.87.0) still gives the row back.
+	var helperTabs = false          // the tab row came from the helper's document
+	var helperOutbox = false, pageOutbox = false
+	var pageSilent = false          // a page loaded and did not say its tabs: the page keeps its own row until one says them
+	var pageBody: [String: Any]?    // the page's last tab message, for a helper that goes
 
 	init(app: StatusApp) {
 		self.app = app
@@ -894,17 +900,47 @@ final class NativeTodo {
 		return root
 	}
 
-	// The tabs the page has, as its own row says them.
+	// The tabs the page has, as its own row says them. With the helper's document held, the page gives only what it draws itself: each tab's badge, and its outbox.
 	func pageTabs(_ body: [String: Any]) {
-		tabs.items = (body["tabs"] as? [[String: Any]] ?? []).prefix(12).compactMap { t in
+		pageBody = body
+		let said = (body["tabs"] as? [[String: Any]] ?? []).prefix(12).compactMap { t -> TabItem? in
 			guard let id = t["t"] as? String, !id.isEmpty else { return nil }
 			return TabItem(t: id, l: t["l"] as? String ?? id, b: t["b"] as? String ?? "", w: t["w"] as? String ?? "", c: t["c"] as? Bool == true)
+		}
+		if helperTabs {
+			let badges = Dictionary(said.map { ($0.t, $0) }, uniquingKeysWith: { a, _ in a })
+			tabs.items = tabs.items.map { i in badges[i.t].map { TabItem(t: i.t, l: i.l, b: $0.b, w: $0.w, c: $0.c) } ?? i }
+		} else {
+			tabs.items = said
+			var targets: [String: [String]] = [:]
+			for (zone, list) in body["add"] as? [String: Any] ?? [:] { targets[zone] = (list as? [String])?.prefix(400).map { $0 } ?? [] }
+			todo.targets = targets
+		}
+		pageOutbox = body["outbox"] as? Bool == true
+		outbox = helperOutbox || pageOutbox
+		tabsHeard = true
+		pageSilent = false
+		if enabled && outbox { disable() }
+		maybeEnable()
+		context.refresh()
+		nativeStatus.refresh()
+	}
+
+	// The helper's `tabs` document: the row, the Todo add targets and the outbox role, with no page needed. A badge the page said is kept on its tab.
+	func helperTabsDocument(_ body: [String: Any]) {
+		guard body["api"] as? Int == 1, let list = body["tabs"] as? [[String: Any]] else { return }
+		let old = Dictionary(tabs.items.map { ($0.t, $0) }, uniquingKeysWith: { a, _ in a })
+		tabs.items = list.prefix(12).compactMap { t -> TabItem? in
+			guard let id = t["t"] as? String, !id.isEmpty else { return nil }
+			let kept = old[id]
+			return TabItem(t: id, l: t["l"] as? String ?? id, b: kept?.b ?? "", w: kept?.w ?? "", c: kept?.c ?? false)
 		}
 		var targets: [String: [String]] = [:]
 		for (zone, list) in body["add"] as? [String: Any] ?? [:] { targets[zone] = (list as? [String])?.prefix(400).map { $0 } ?? [] }
 		todo.targets = targets
-		outbox = body["outbox"] as? Bool == true
-		tabsHeard = true
+		helperTabs = true
+		helperOutbox = body["outbox"] as? Bool == true
+		outbox = helperOutbox || pageOutbox
 		if enabled && outbox { disable() }
 		maybeEnable()
 		context.refresh()
@@ -914,9 +950,8 @@ final class NativeTodo {
 	// A page is loading: it must say its tabs again. One that does not (a page of before this release) leaves the app drawing nothing of its own.
 	func pageLoading() {
 		tabsHeard = false
-		guard enabled else { return }
 		DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-			if let me = self, me.enabled, !me.tabsHeard { me.disable() }
+			if let me = self, !me.tabsHeard { me.pageSilent = true; if me.enabled { me.disable() } }
 		}
 	}
 
@@ -931,6 +966,13 @@ final class NativeTodo {
 		todo.selected = nil
 		todo.overrides = [:]
 		if enabled { disable() }
+		// The helper's row is old with it: the page's own, where one was said, is the row again.
+		if helperTabs {
+			helperTabs = false
+			helperOutbox = false
+			tabs.items = []
+			if let body = pageBody { pageTabs(body) } else { outbox = pageOutbox }
+		}
 	}
 
 	// The helper's `todo` document.
@@ -942,7 +984,8 @@ final class NativeTodo {
 	}
 
 	func maybeEnable() {
-		guard !enabled, !forcedOff, haveDocument, tabsHeard, !outbox, tabs.items.contains(where: { $0.t == "todo" }) else { return }
+		// The row is said by the page or by the helper's `tabs` document (P1). A page that loaded and said nothing keeps its own row.
+		guard !enabled, !forcedOff, haveDocument, tabsHeard || (helperTabs && !pageSilent), !outbox, tabs.items.contains(where: { $0.t == "todo" }) else { return }
 		enable()
 	}
 

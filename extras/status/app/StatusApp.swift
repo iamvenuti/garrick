@@ -199,11 +199,16 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		window.center()
 		window.setFrameAutosaveName("GarrickStatus")   // the name it had as Garrick, so the window keeps its place
 		if checking {
+			// The cases (--drive) may start on a workspace with no page (0.95.0): the app's tabs come from the helper, and the window loads no page.
+			if driving {
+				startDriving(); startLive()
+				if FileManager.default.fileExists(atPath: page.path) { load() }
+				return
+			}
 			guard FileManager.default.fileExists(atPath: page.path) else {
 				print("no page at \(page.path): build it with status.py first")   // the check would wait for it forever
 				exit(1)
 			}
-			if driving { startDriving(); startLive() }
 			return load()
 		}
 		menuState = savedMenu()

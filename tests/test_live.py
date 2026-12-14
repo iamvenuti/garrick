@@ -612,7 +612,7 @@ class TestNever(unittest.TestCase):
         self.assertNotIn("import status", code)
 
     def test_it_needs_nothing_but_the_standard_library(self):
-        allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "json", "os", "queue", "secrets", "sys", "threading", "time",
+        allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "inspect", "json", "os", "queue", "secrets", "sys", "threading", "time",
                    "traceback", "pathlib", "typing",
                    "job"}      # the jobs extra's own lock rule (`job.holder`), loaded where the extra is installed, as the page loads it
         imported = set()

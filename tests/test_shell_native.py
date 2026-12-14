@@ -62,8 +62,17 @@ class AnOverviewRowToACard(unittest.TestCase):
         work = read(APP / "AppWork.swift")
         self.assertIn('guard ["repos", "jobs"].contains(card), nativeStatus.enabled, nativeStatus.model.cards.contains(card)', work)
         status = read(APP / "AppStatus.swift")
-        self.assertIn('}.id("card-" + card)', status)
+        self.assertIn('.id("card-" + card)', status)
         self.assertIn('proxy.scrollTo("card-" + card, anchor: .top)', status)
+
+    def test_the_case_reads_the_scroll_position_not_only_the_call(self):
+        # The weak case of the review: `scrolledTo` is written right after the call, so the case reads where the tab is scrolled to.
+        status = read(APP / "AppStatus.swift")
+        self.assertIn('"scroll": scrollPosition()', status)
+        self.assertIn(".onPreferenceChange(StCardTopKey.self) { m.cardTops = $0 }", status)
+        case = read(REPO / "tools" / "app_check_shell.py")
+        body = case[case.index("def case_an_overview_row_to_the_repositories_opens_status_at_that_card("):]
+        self.assertIn('abs(y - min(top, most)) <= 2', body[:body.index("\ndef ")])
 
 
 class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):

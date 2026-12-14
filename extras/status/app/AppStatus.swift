@@ -29,12 +29,19 @@ extension View {
 	}
 }
 
+// Where each card's top is in the tab's content, for the drive to compare with how far the tab is scrolled (the L4 case).
+struct StCardTopKey: PreferenceKey {
+	static var defaultValue: [String: CGFloat] = [:]
+	static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) { value.merge(nextValue()) { $1 } }
+}
+
 // MARK: the model
 
 final class StatusModel: ObservableObject {
 	@Published var doc: StJSON = [:]
 	@Published var scrollTarget: String?          // the card the tab scrolls to: an Overview row that leads to a card of this tab (0.95.0, L4)
 	var scrolledTo: [String] = []                 // --drive: the cards it scrolled to, in order
+	var cardTops: [String: CGFloat] = [:]         // --drive: each card's top in the tab's content
 	@Published var readable = false
 	// "Only what needs attention": the rows that are fine are not drawn. Kept across starts, as the page keeps it; the key is there only while the switch is on.
 	@Published var attention: Bool = defaults.bool(forKey: "status.only") {
@@ -728,7 +735,9 @@ struct StatusTabView: View {
 					case "repos": StReposCard(m: m)
 					default: StWikisCard(m: m)
 					}
-					}.id("card-" + card)
+					}
+					.background(GeometryReader { g in Color.clear.preference(key: StCardTopKey.self, value: [card: g.frame(in: .named("status")).minY]) })
+					.id("card-" + card)
 				}
 			}
 			.padding(.horizontal, StatusMeasure.margin).padding(.top, StatusMeasure.marginTop).padding(.bottom, 40)
@@ -741,6 +750,7 @@ struct StatusTabView: View {
 		}
 		}
 		.onPreferenceChange(StMarkKey.self) { m.marks = $0 }
+		.onPreferenceChange(StCardTopKey.self) { m.cardTops = $0 }
 		.background(Color(NSColor.windowBackgroundColor))
 		.accessibilityIdentifier("app-status")
 	}
@@ -886,6 +896,18 @@ final class NativeStatus {
 		if on && !was { reread() }
 	}
 
+	// --drive: how far the tab is scrolled, how far it can be, and where each card's top is, in the same points (the L4 case reads them).
+	func scrollPosition() -> [String: Any] {
+		func scroller(_ v: NSView) -> NSScrollView? {
+			if let s = v as? NSScrollView { return s }
+			for sub in v.subviews { if let s = scroller(sub) { return s } }
+			return nil
+		}
+		guard let s = scroller(pane) else { return ["y": NSNull()] }
+		let visible = s.documentVisibleRect, height = s.documentView?.frame.height ?? 0
+		return ["y": Double(visible.minY), "most": Double(max(0, height - visible.height)), "tops": model.cardTops.mapValues { Double($0) }]
+	}
+
 	func state() -> [String: Any] {
 		let doc = model.doc
 		return ["enabled": enabled, "readable": model.readable, "shown": !pane.isHidden, "told": shown, "attention": model.attention, "open": model.open.sorted(), "shut": model.shut.sorted(),
@@ -895,6 +917,6 @@ final class NativeStatus {
 		        "findings": (model.check?["findings"] as? [StJSON] ?? []).map { ["shown": $0["shown"] as? String ?? "", "request": $0["request"] ?? NSNull()] as [String: Any] },
 		        "drift": model.drift.map { $0["text"] as? String ?? "" }, "revealed": model.revealed, "repos": model.repos.map { $0["name"] as? String ?? "" }, "wikis": model.wikis.map { $0["name"] as? String ?? "" }, "sent": model.sent,
 		        "meters": (model.calls?["meters"] as? [StJSON] ?? []).count, "doc": doc.isEmpty ? NSNull() : true,
-		        "cards": model.cards, "scrolledTo": model.scrolledTo, "opened": model.opened, "clipboard": model.clipboard, "notRun": model.checkNotRun, "noLock": model.noLock, "changes": model.changes.sorted()]
+		        "cards": model.cards, "scrolledTo": model.scrolledTo, "scroll": scrollPosition(), "opened": model.opened, "clipboard": model.clipboard, "notRun": model.checkNotRun, "noLock": model.noLock, "changes": model.changes.sorted()]
 	}
 }

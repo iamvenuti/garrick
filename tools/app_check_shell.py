@@ -88,7 +88,8 @@ L4_ROW = ('<section class="wgroup" data-g="todo" id="zz-l4"><h3 class="wgh">To d
 
 def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, base):
     """L4 (0.94.0's review): a row of *Waiting on you now* whose link leads to the Repositories card opens the Status tab the app draws at that card, not at
-    its top, and the page's own link is not pressed for it. Fails on v0.94.0, where the row presses the page's link and the app's Status shows its top."""
+    its top, and the page's own link is not pressed for it. The tab's scroll position is read, not only that the scroll was asked for. Fails on
+    v0.94.0, where the row presses the page's link and the app's Status shows its top."""
     import json
     d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
     d.wait(lambda: d.ask("status").get("enabled"), 90, "the app to draw Status")
@@ -99,6 +100,13 @@ def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, ba
     d.ask("needsact", row="Acme files not committed", label="See the changes")
     d.wait(lambda: d.ask("todo")["selected"] == "status", 10, "the Status tab")
     d.wait(lambda: "repos" in d.ask("status").get("scrolledTo", []), 10, "the tab to scroll to the Repositories card")
+
+    def at_card():
+        sc = d.ask("status").get("scroll") or {}
+        top, y, most = (sc.get("tops") or {}).get("repos"), sc.get("y"), sc.get("most")
+        return None not in (top, y, most) and abs(y - min(top, most)) <= 2 and (top <= 2 or y > 2)
+    # The weak case of the review: `scrolledTo` is written right after the call; the position is what shows the tab moved.
+    d.wait(at_card, 10, "the tab's scroll position to be at the Repositories card: %r" % (d.ask("status").get("scroll"),))
     assert json.loads(d.js("JSON.stringify(window.__nat)")) == [], "the page's own link was pressed too"
 
 

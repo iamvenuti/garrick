@@ -142,6 +142,23 @@ class ExploreFollowsTheHelper(unittest.TestCase):
         self.assertNotIn("\t\texploreView?.refresh()          // Explore's page is built with this one", page)
         self.assertIn("helper.explores = false", read(APP / "AppTodo.swift"))
 
+
+class TheGuideInAWindow(unittest.TestCase):
+    """P4: the Guide tab and View › Guide open the Guide's own window, from the page guide.py writes; the window has no bridge to the app."""
+
+    def test_the_tab_and_the_menu_open_the_window(self):
+        todo = read(APP / "AppTodo.swift")
+        self.assertIn('if name == "guide" && enabled && helperTabs { app?.openGuide(nil); return }', todo)
+        self.assertIn('item("Guide", #selector(openGuide(_:)), "")', read(APP / "AppMainMenu.swift"))
+        self.assertIn("AppGuide.swift", read(APP / "sources.txt"))
+
+    def test_the_window_reads_and_never_asks(self):
+        guide = read(APP / "AppGuide.swift")
+        self.assertNotIn("userContentController.add(", guide)       # no message handler: nothing in the page can ask the app
+        self.assertNotIn("act(", guide)
+        self.assertIn('p.arguments = [guideScript.path, "--workspace", workspace.path]', guide)
+        self.assertIn("if url.isFileURL && url.standardizedFileURL.path == guidePage.standardizedFileURL.path { return decisionHandler(.allow) }", guide)
+
 class TheCases(unittest.TestCase):
     def test_every_case_is_attached_named_and_says_what_it_proves(self):
         import app_check_shell as cases

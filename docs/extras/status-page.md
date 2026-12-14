@@ -242,7 +242,7 @@ On a roaming machine (see [One workspace on more than one machine](../machines.m
 
 ## The Guide
 
-The *Guide* tab holds Garrick's own docs, these pages among them, so you can read them without leaving the page. They are the copy in `System/garrick-docs/`, which the installer puts in the workspace and every update replaces, so they describe the release the workspace runs rather than the newest one. The tab reads the copy in the workspace.
+The *Guide* tab holds Garrick's own docs, these pages among them, so you can read them without leaving the page. They are the copy in `System/garrick-docs/`, which the installer puts in the workspace and every update replaces, so they describe the release the workspace runs rather than the newest one. The tab reads the copy in the workspace. In the Mac app the Guide has a window of its own, as Explore has: the *Guide* tab and *View › Guide* open it, and the tab you were on stays. The window shows the same pages, contents and search as the tab, from a page of its own, `System/generated/guide.html`, written again each time you open it. It only reads: a link to another Guide page stays in the window, and a link out of Garrick opens in your browser.
 
 - **The contents** sit on the left, in reading order, in five sections: *Start here*, *Understand*, *Do*, *Extras* and *Look up*, each page with its headings under it. One page shows at a time, and the window remembers the last one you read.
 - **Search the Guide**, above the contents, keeps the pages and headings whose titles hold every word you type, ignoring case. It looks at titles and headings, not at the text of a page. `Esc` clears it.

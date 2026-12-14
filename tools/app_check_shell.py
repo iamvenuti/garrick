@@ -253,6 +253,40 @@ def case_explore_follows_its_own_page_from_the_helper_with_no_page(d, fx, base):
     d.wait(lambda: d.ask("overview")["graphLoads"] > before, 30, "the graph card to take Explore's new page")
 
 
+
+def guide_pages(fx):
+    """The ids of the Guide's pages as the status page's tab holds them, drawn by guide.py itself for the fixture's docs."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("shell_guide", str(fx.ws / "System" / "status" / "guide.py"))
+    gd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gd)
+    _, held = gd.guide(fx.ws.joinpath(*gd.DOCS), gd._ref(fx.ws) if hasattr(gd, "_ref") else "main")
+    return re.findall(r'<article class="gd-page" id="([^"]+)"', held)
+
+
+@no_page
+def case_the_guide_opens_in_a_window_of_its_own_with_no_page(d, fx, base):
+    """P4: with no page, the Guide tab opens the Guide in a window of its own, written by guide.py to a page of its own, and the tab in view stays.
+    The window holds every page the status page's tab holds, and nothing more; a link out of the Guide is handed to the app, never followed in
+    the window. Fails on P5, where the Guide is only the page's tab and with no page there is none."""
+    import json
+    want = guide_pages(fx)
+    assert want, "the fixture has no Guide pages"
+    tabs_on(d)
+    d.ask("todoact", do="tab", tab="overview")
+    d.ask("todoact", do="tab", tab="guide")
+    d.wait(lambda: d.ask("guide").get("ready"), 60, "the Guide's window to load its page")
+    st = d.ask("guide")
+    assert st["url"] == "guide.html" and st["writes"] == 1 and st["failed"] == 0, st
+    assert d.ask("todo")["selected"] == "overview", "the Guide tab took the window's tab"
+    got = d.ask("guideact", do="js", js="JSON.stringify([].map.call(document.querySelectorAll('#guide .gd-page'),function(p){return p.id}))")["result"]
+    assert json.loads(got) == want, (json.loads(got)[:5], want[:5])
+    said = d.ask("guideact", do="js", js="(function(){var a=document.querySelector('#guide a[href^=\"https://\"]');if(!a)return '';a.click();return a.href})()")["result"]
+    assert said, "the Guide has no link out"
+    d.wait(lambda: said in d.ask("guide")["opened"], 10, "the link to be handed to the app")
+    assert d.ask("guide")["url"] == "guide.html", "the window followed a link out"
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -263,4 +297,5 @@ CASES = [
     ("Ask's layout and the graph controls need no page", case_asks_layout_and_the_graph_controls_need_no_page),
     ("Waiting on you now reads the helper's document, with no page", case_waiting_on_you_now_reads_the_helpers_document_with_no_page),
     ("Explore follows its own page from the helper, with no page", case_explore_follows_its_own_page_from_the_helper_with_no_page),
+    ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
 ]

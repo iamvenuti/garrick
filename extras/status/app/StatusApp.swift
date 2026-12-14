@@ -23,6 +23,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var exploreView: ExploreWindow?   // Explore, in a web view of its own (AppExplore.swift)
 	var exploreCard: ExploreWindow?   // the same view, drawn as a card of the Overview while the setting says so (AppExplore.swift)
 	var exploreViews: [ExploreWindow] { [exploreView, exploreCard].compactMap { $0 } }
+	var guideView: GuideWindow?       // the Guide, in a window of its own (AppGuide.swift, 0.95.0 P4)
+	var guideWrites = 0, guideFailed = 0       // --drive: how often guide.py was asked to write the Guide's page, and how often it failed
 	var watcher: DispatchSourceFileSystemObject?
 	var shown: Date?
 	var rebuilding = false

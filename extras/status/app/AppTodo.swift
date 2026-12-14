@@ -1079,6 +1079,8 @@ final class NativeTodo {
 
 	// A tab chosen in the app's row: the page is told, which keeps the saved tab as it did, and it says it back.
 	func choose(_ name: String) {
+		// The Guide is a window of its own (P4): its tab opens the window and the tab in view stays.
+		if name == "guide" && enabled && helperTabs { app?.openGuide(nil); return }
 		awaiting = (name, Date().addingTimeInterval(0.6))
 		tabs.selected = name
 		show(name)

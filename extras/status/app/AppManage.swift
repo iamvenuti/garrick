@@ -127,6 +127,7 @@ extension StatusApp {
 	// --drive: what P2's and P3's cases reach. `waitingfeed`: a `waiting` document fed in, and what its rows asked for; `shellask`: a change of layout chosen under an Ask reply; `shellquestions`: the menu's Context row;
 	// `sounds`: the app's test for names close to each other, for each pair, held against the page's in a case with a page.
 	func driveShell(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
+		if driveGuide(op, command, id) { return true }       // AppGuide.swift: P4's
 		switch op {
 		case "shellask":
 			askLayout(command["change"] as? [String: Any] ?? [:])

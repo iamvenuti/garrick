@@ -333,6 +333,44 @@ def case_reset_view_stays_reset_after_the_next_page_load(d, fx, base):
         subprocess.run(["defaults", "delete", SCRATCH, "graphFollowsRead"], capture_output=True)
 
 
+def case_the_graphs_following_is_carried_over_once_and_set_on_the_page(d, fx, base):
+    """M4: a person who turned "The graph follows the zone you read" off in the page before 0.95.0 sees it off in the app's Settings, read once from the
+    page as the theme is; and while a page is underneath, the app's box sets the page's, so a `follow` is sent only when the app's box is on. Fails on
+    c1042bd1, where the app shows it on and never tells the page."""
+    import json
+    import subprocess
+    import app_check_settings as S
+    A.native_ready(d)
+    for key in ("graphFollows", "graphFollowsRead"):
+        subprocess.run(["defaults", "delete", SCRATCH, key], capture_output=True)
+    S.need_screen()
+    try:
+        d.js("localStorage.setItem('garrick-graph-follow','0');0")
+        reload_page(d)
+        d.wait(lambda: scratch_key("graphFollowsRead") == "1", 10, "the page's setting to be read once")
+        S.feed(d, S.seed(fx))
+        d.ask("settingsact", do="open", text="look")
+        d.wait(lambda: S.state(d).get("follows") is False, 10, "the box to say off, as the page had it")
+        assert scratch_key("graphFollows") == "0", scratch_key("graphFollows")
+        S.press(d, "set-graph-follow")
+        d.wait(lambda: S.state(d).get("follows") is True, 5, "the box to turn on")
+        d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "1", 5, "the page's own box to be set on")
+        S.press(d, "set-graph-follow")
+        d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "0", 5, "the page's own box to be set off")
+        S.press(d, "set-graph-follow")
+        # Read once: the page's value does not take the app's place again at the next load.
+        d.js("localStorage.setItem('garrick-graph-follow','0');0")
+        reload_page(d)
+        d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "1", 10, "the page to be told the app's setting at its load")
+        assert S.state(d).get("follows") is True, "the page's value was read a second time"
+        assert S.sent(d) == [], "the box sent a request"
+    finally:
+        S.clean(d)
+        d.js("localStorage.removeItem('garrick-graph-follow');0")
+        for key in ("graphFollows", "graphFollowsRead"):
+            subprocess.run(["defaults", "delete", SCRATCH, key], capture_output=True)
+
+
 WAITING_DOC = {"api": 1, "rows": [{"id": "s7", "name": "Pricing", "what": "an answer", "since": "2026-11-22T08:55:00Z", "waited": "3 min", "where": "cmux",
                                    "go": True, "place": ""}],
                "needs": [{"kind": "inbox", "level": "warning", "group": "todo", "zone": "Work", "text": "3 items waiting in the inboxes",
@@ -434,4 +472,5 @@ CASES = [
     ("Explore follows its own page from the helper, with no page", case_explore_follows_its_own_page_from_the_helper_with_no_page),
     ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
     ("Reset view stays reset after the next page load", case_reset_view_stays_reset_after_the_next_page_load),
+    ("the graph's following is carried over once and set on the page", case_the_graphs_following_is_carried_over_once_and_set_on_the_page),
 ]

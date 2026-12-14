@@ -42,7 +42,11 @@ final class SettingsModel: ObservableObject {
 	@Published var release: SetJSON?                  // the answer to Check for updates
 	// The graph follows the zone you read: the app's own setting (0.95.0, P2), no key while on. The page is not asked.
 	@Published var follows: Bool = defaults.object(forKey: kGraphFollows) as? Bool ?? true {
-		didSet { if follows { defaults.removeObject(forKey: kGraphFollows) } else { defaults.set(false, forKey: kGraphFollows) } }
+		didSet {
+			if follows { defaults.removeObject(forKey: kGraphFollows) } else { defaults.set(false, forKey: kGraphFollows) }
+			defaults.set(true, forKey: kGraphFollowsRead)              // the app's own from now on: the page's is not read again (M4)
+			if follows != oldValue { nativeSettings.tellPageFollows(follows) }
+		}
 	}
 	var resets = 0                                    // --drive: Reset view pressed
 	@Published var installed: [String] = []
@@ -620,6 +624,25 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		}
 	}
 
+	// M4: "The graph follows the zone you read" was the page's own setting before 0.95.0. With no setting of the app's own yet, the page's is
+	// read once and kept, as the theme is; from then on the app's is the one, and a page loaded underneath is told it.
+	func readPageFollows() {
+		guard let web = app?.web, web.url != nil else { return }
+		if defaults.bool(forKey: kGraphFollowsRead) { return tellPageFollows(model.follows) }
+		web.evaluateJavaScript("(function(){try{return localStorage.getItem('garrick-graph-follow')||''}catch(e){return null}})()") { [weak self] result, error in
+			guard let self, error == nil, let said = result as? String, !defaults.bool(forKey: kGraphFollowsRead) else { return }
+			if said == "0" { self.model.follows = false }
+			defaults.set(true, forKey: kGraphFollowsRead)
+		}
+	}
+
+	// The page underneath sends `follow` only while its own box is on: it is set to the app's setting, so the app's box decides (M4).
+	func tellPageFollows(_ on: Bool) {
+		guard let web = app?.web, web.url != nil else { return }
+		let v = on ? "1" : "0"
+		web.evaluateJavaScript("try{localStorage.setItem('garrick-graph-follow','\(v)');var b=document.getElementById('graph-follow');if(b)b.checked=\(on)}catch(x){};0")
+	}
+
 	// The helper's `settings` document.
 	func document(_ doc: SetJSON) {
 		if frozen { return }
@@ -654,6 +677,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	}
 
 	func syncPage() {
+		readPageFollows()
 		guard shown else { return }
 		app?.web.evaluateJavaScript("window.GarrickSettingsNative&&GarrickSettingsNative(true)")
 	}
@@ -773,3 +797,5 @@ let nativeSettings = NativeSettings()
 
 // Every `garrick-` key a page or Explore keeps in its storage, but the theme and the launchers: what the page's own Reset view cleared (M2).
 let resetStorageJS = "try{var ks=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k.indexOf('garrick-')===0&&k!=='garrick-status-theme'&&k!=='garrick-launchers')ks.push(k)}ks.forEach(function(k){localStorage.removeItem(k)})}catch(x){};"
+
+let kGraphFollowsRead = "graphFollowsRead"     // the page's own "the graph follows the zone" was read once (M4)

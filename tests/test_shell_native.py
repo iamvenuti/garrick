@@ -89,7 +89,7 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
     def test_the_graph_controls_press_no_page(self):
         settings = read(APP / "AppSettings.swift") + read(APP / "AppSettingsViews.swift")
         self.assertNotIn("pageClick", settings)
-        self.assertNotIn("getElementById('graph-follow')", settings)
+        self.assertNotIn(".click()", settings)                     # M4 sets the page's box to the app's value; nothing presses it
         self.assertNotIn("getElementById('reset-view')", settings)
         self.assertIn("forKey: kGraphFollows", settings)
 
@@ -102,6 +102,15 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         self.assertIn("resetStorageJS", body)
         self.assertIn("k!=='garrick-status-theme'&&k!=='garrick-launchers'", settings)
         self.assertIn('defaults.set("1", forKey: "overview.imported")', read(APP / "AppOverview.swift"))
+
+    def test_the_graphs_following_is_read_from_the_page_once_and_told_to_it(self):
+        # M4: as the theme, the page's own setting is read once while the app has none; the app's box then sets the page's.
+        settings = read(APP / "AppSettings.swift")
+        self.assertIn("localStorage.getItem('garrick-graph-follow')", settings)
+        self.assertIn("if defaults.bool(forKey: kGraphFollowsRead) { return tellPageFollows(model.follows) }", settings)
+        self.assertIn("if follows != oldValue { nativeSettings.tellPageFollows(follows) }", settings)
+        sync = settings[settings.index("func syncPage() {"):]
+        self.assertIn("readPageFollows()", sync[:sync.index("\n\t}\n")])
 
     def test_asks_layout_and_the_context_row_reach_no_page_function(self):
         self.assertNotIn("GarrickLayout", read(APP / "AppAsk.swift"))

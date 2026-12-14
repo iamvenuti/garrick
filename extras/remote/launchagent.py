@@ -261,6 +261,24 @@ def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner:
     right after it fails), then loads the agent, and loads it once more after a second if that fails. A failed call leaves its return code and
     error text in `log_dir/launchctl.json`."""
     runner = runner or _run
+    path = plist_path()
+    try:
+        data = plistlib.dumps(make_plist(workspace, python, service, log_dir))
+    except (OSError, ValueError, TypeError):
+        return {"ok": False, "say": "Garrick could not write the start-up file, so the service will not start by itself."}
+
+    def unchanged() -> bool:
+        try:
+            same = path.is_file() and path.read_bytes() == data
+        except OSError:
+            same = False
+        return same and not restart and _runs(_print(runner), path)
+
+    # The rule above comes first, before the app is asked: where the app refused to register the agent, the file's job runs, and a check
+    # that is not a start leaves it running. The app is asked only on a real start (M1).
+    with _one_at_a_time(log_dir):
+        if unchanged():
+            return {"ok": True}
     app = app_bundle()
     why = "no_app"
     if app is not None:
@@ -268,17 +286,8 @@ def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner:
         if got["ok"]:
             return {"ok": True}
         why = got["why"]
-    path = plist_path()
-    try:
-        data = plistlib.dumps(make_plist(workspace, python, service, log_dir))
-    except (OSError, ValueError, TypeError):
-        return {"ok": False, "say": "Garrick could not write the start-up file, so the service will not start by itself."}
     with _one_at_a_time(log_dir):
-        try:
-            same = path.is_file() and path.read_bytes() == data
-        except OSError:
-            same = False
-        if same and not restart and _runs(_print(runner), path):
+        if unchanged():
             return {"ok": True}
         try:
             path.parent.mkdir(parents=True, exist_ok=True)

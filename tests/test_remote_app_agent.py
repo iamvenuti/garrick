@@ -155,6 +155,23 @@ class TheFileWayStays(Case):
             self.assertEqual(str(self.la.plist_path()), fake.loaded, why)
             self.assertEqual({"how": "file", "why": why}, self.la.how(self.logs))
 
+    def test_after_a_refusal_a_recheck_leaves_the_running_service_alone(self):
+        # M1: Check the address again (no restart) never stops a running service, also where the app refused to register it.
+        self.make_app()
+        fake = FakeMac(answer="signature")
+        self.assertEqual({"ok": True}, self.install(fake, restart=True))
+        self.assertEqual(str(self.la.plist_path()), fake.loaded)
+        fake.calls.clear()
+        self.assertEqual({"ok": True}, self.install(fake))
+        self.assertNotIn("bootout", fake.launchctl_verbs())
+        self.assertNotIn("bootstrap", fake.launchctl_verbs())
+        self.assertEqual([], fake.app_verbs())                     # the app is asked only on a real start
+        self.assertEqual(str(self.la.plist_path()), fake.loaded)
+        self.assertEqual({"how": "file", "why": "signature"}, self.la.how(self.logs))
+        fake.calls.clear()
+        self.install(fake, restart=True)                            # a real start asks the app again
+        self.assertEqual(["register"], fake.app_verbs())
+
     def test_a_reason_that_is_not_on_the_list_is_failed(self):
         self.make_app()
         fake = FakeMac(answer="The operation couldn't be completed. /Users/dana")

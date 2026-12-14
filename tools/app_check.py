@@ -3199,7 +3199,7 @@ def case_every_tab_shows_the_same_one_head(d, fx, base):
     native_ready(d)
     d.ask("size", width=1400, height=900, dark=False)
     heights = set()
-    for tab in ("overview", "todo", "status", "guide"):
+    for tab in ("overview", "todo", "status"):          # the Guide opens in a window of its own from 0.95.0 (P4): it is no tab the head sits over
         d.ask("todoact", do="tab", tab=tab)
         d.wait(lambda: d.ask("todo")["selected"] == tab, 10, "the tab " + tab)
         time.sleep(0.5)

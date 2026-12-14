@@ -25,6 +25,7 @@ final class HeadModel: ObservableObject {
 	@Published var role = ""
 	@Published var theme = "auto"
 	@Published var now = Date()
+	var pageBuiltMs: Double?           // the page's own build time, while a page is loaded underneath and still feeds rows (0.95.0)
 	var age: String { headAge(builtMs: builtMs, now: now) }
 	var refresh: () -> Void = {}
 	var graph: () -> Void = {}
@@ -82,9 +83,11 @@ let kTheme = "headTheme"
 let kGraphFollows = "graphFollows"         // the graph follows the zone you read (P2): false while off, no key while on
 
 extension NativeTodo {
-	// When the helper last read what the window shows (P2): the head says it, and a page's own time no more.
+	// When the helper last read what the window shows (P2): the head says it when no page is loaded. While a page is loaded underneath it still
+	// feeds rows (Waiting on you now, the badges), so its own time is the honest one and the head keeps it (the review's L6).
 	func helperBuilt(_ at: Date) {
 		headModel.now = Date()
+		if headModel.pageBuiltMs != nil, app?.web.url != nil { return }
 		headModel.builtMs = at.timeIntervalSince1970 * 1000
 	}
 
@@ -98,7 +101,7 @@ extension NativeTodo {
 	}
 
 	// What the page says about itself, read after every load: when it was built, the machine's role, the theme it holds. The head says it back
-	// only for what the helper and the app's own setting do not hold (P2): the page's time before the helper has spoken, its role before the
+	// for its own time while it is loaded, and for what the helper and the app's own setting do not hold (P2): its role before the
 	// `tabs` document has come, and its theme once, while the app keeps none of its own.
 	func readHead() {
 		headFromHelper()
@@ -108,10 +111,11 @@ extension NativeTodo {
 			guard let self, let text = result as? String, let data = text.data(using: .utf8),
 			      let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
 			self.headModel.now = Date()
-			if helper.built == nil {
-				let ms = body["built"] as? Double
-				self.headModel.builtMs = (ms?.isNaN ?? true) ? nil : ms
-			}
+			let ms = body["built"] as? Double
+			self.headModel.pageBuiltMs = (ms?.isNaN ?? true) ? nil : ms
+			if let page = self.headModel.pageBuiltMs { self.headModel.builtMs = page }
+			else if let at = helper.built { self.headModel.builtMs = at.timeIntervalSince1970 * 1000 }
+			else { self.headModel.builtMs = nil }
 			if helper.docs["tabs"]?["role"] == nil { self.headModel.role = body["role"] as? String ?? "" }
 			if defaults.string(forKey: kTheme) == nil {
 				let t = body["theme"] as? String ?? "auto"

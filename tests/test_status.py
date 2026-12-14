@@ -2567,7 +2567,12 @@ class TestJobs(StatusCase):
             self.assertEqual("", status.launchd_jobs()["brief"]["about"])
 
     def test_every_shipped_plist_says_what_its_job_does(self):
-        shipped = sorted(REPO.joinpath("extras").rglob("*.plist"))
+        every = sorted(REPO.joinpath("extras").rglob("*.plist"))
+        # 0.95.0 (R4, #848): remote access's start-up item, which Garrick.app carries and registers, is a plist too. It is the service's, not
+        # a scheduled job's, and runs no job: test_remote_app_agent holds it. The jobs are the rest.
+        agent = REPO / "extras" / "remote" / "agent" / "garrick.remote.plist"
+        self.assertIn(agent, every)
+        shipped = [p for p in every if p != agent]
         self.assertEqual(7, len(shipped))                       # the evening status build is the nightly's last step (#276)
         for plist in shipped:
             with self.subTest(plist.name):

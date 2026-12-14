@@ -599,12 +599,25 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	}
 
 	// Reset view (0.95.0, P2): the app's own views go back as built, the Overview's cards and folds and the graph following the zone again.
-	// The page is not pressed: what it keeps in its own storage is its own, under the app's views.
+	// The layout stays marked as read (M2): the page's storage may still hold a layout made before 0.91.0, and the next page load must not
+	// read it in again. While a page or Explore is loaded, what they keep in their own storage goes too, as the page's own button cleared it:
+	// every `garrick-` key but the theme and the launchers (the graph's view and filter, the open tab, the page's layout), and they load again.
 	func resetView() {
 		model.resets += 1
 		app?.nativeTodo?.nativeWork.threads.resetFolds()
-		app?.nativeTodo?.nativeWork.overview.reset()
+		if let overview = app?.nativeTodo?.nativeWork.overview {
+			overview.reset()
+			overview.markImported()
+		}
 		model.follows = true
+		guard let app else { return }
+		if app.web?.url != nil {
+			app.nativeTodo?.choose("overview")
+			app.web.evaluateJavaScript(resetStorageJS + "try{history.replaceState(null,'',location.pathname+location.search)}catch(x){}location.reload();0")
+		}
+		for view in app.exploreViews where view.web.url != nil {
+			view.web.evaluateJavaScript(resetStorageJS + "0") { _, _ in view.load() }
+		}
 	}
 
 	// The helper's `settings` document.
@@ -757,3 +770,6 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 }
 
 let nativeSettings = NativeSettings()
+
+// Every `garrick-` key a page or Explore keeps in its storage, but the theme and the launchers: what the page's own Reset view cleared (M2).
+let resetStorageJS = "try{var ks=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k.indexOf('garrick-')===0&&k!=='garrick-status-theme'&&k!=='garrick-launchers')ks.push(k)}ks.forEach(function(k){localStorage.removeItem(k)})}catch(x){};"

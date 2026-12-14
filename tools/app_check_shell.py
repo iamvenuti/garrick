@@ -267,7 +267,70 @@ def case_asks_layout_and_the_graph_controls_need_no_page(d, fx, base):
         assert S.sent(d) == [], "the two controls sent a request"
     finally:
         subprocess.run(["defaults", "delete", SCRATCH, "graphFollows"], capture_output=True)
+        subprocess.run(["defaults", "delete", SCRATCH, "graphFollowsRead"], capture_output=True)
         S.clean(d)
+
+
+def reload_page(d):
+    """The page loads again, as a build that publishes makes it."""
+    import time
+    before = d.loads()
+    d.js("location.reload();0")
+    d.wait(lambda: d.loads() >= before + 1, 30, "the page to load again")
+    d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+    time.sleep(1.0)
+
+
+def case_reset_view_stays_reset_after_the_next_page_load(d, fx, base):
+    """M2: with a page underneath that still holds a layout made before 0.91.0, Reset view puts the app's Overview back as built, clears what the page
+    and Explore keep (the graph's view and filter, the open tab, the page's layout; never the theme or the launchers), and the next page load does
+    not read the old layout in again. Fails on c1042bd1, where Reset view marks the page's layout as not read and leaves it in the page's storage,
+    so the next load brings the old arrangement back."""
+    import json
+    import subprocess
+    import app_check_settings as S
+    A.native_ready(d)
+    A.wait_helper(d, "work")
+    default = {"top": ["start", "waiting-now", "your-work"], "left": ["threads"], "right": ["graph"], "bottom": []}
+    old = json.dumps({"v": 2, "c": {"top": ["your-work", "waiting-now"], "left": ["threads"], "right": [], "bottom": []}, "h": ["threads"]})
+    seeded = {"garrick-status-layout": old, "garrick-graph-view": "{\"z\":\"Acme\"}", "garrick-graph-filter": "parked",
+              "garrick-status-theme": "dark", "garrick-launchers": "{\"note\":true}"}
+    kept_before = {k: d.js("localStorage.getItem(%s)" % json.dumps(k)) for k in ("garrick-status-theme", "garrick-launchers")}
+    S.need_screen()
+    try:
+        d.ask("overviewact", do="forget")
+        for k, v in seeded.items():
+            d.js("localStorage.setItem(%s,%s);0" % (json.dumps(k), json.dumps(v)))
+        d.ask("overviewact", do="import")
+        d.wait(lambda: d.ask("overview")["imported"], 10, "the page's old layout to be read")
+        assert d.ask("overview")["hidden"] == ["threads"], d.ask("overview")
+        S.feed(d, S.seed(fx))
+        d.ask("settingsact", do="open", text="look")
+        before = d.loads()
+        S.press(d, "set-reset-view")
+        d.wait(lambda: S.state(d).get("resets") == 1, 5, "Reset view")
+        d.wait(lambda: d.loads() >= before + 1, 30, "the page to load again after Reset view, as its own button made it")
+        d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
+        st = d.ask("overview")
+        assert st["places"] == default and st["hidden"] == [] and st["imported"], (st["places"], st["hidden"], st["imported"])
+        left = {k: d.js("localStorage.getItem(%s)" % json.dumps(k)) for k in seeded}
+        assert left["garrick-status-layout"] is None and left["garrick-graph-view"] is None and left["garrick-graph-filter"] is None, left
+        assert left["garrick-status-theme"] == "dark" and left["garrick-launchers"] == seeded["garrick-launchers"], "Reset view took the theme or the launchers: %r" % left
+        # The M2 scenario: the old layout is still in the page's storage, as a person's page from before 0.91.0 holds it, and a build loads the page.
+        d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(old))
+        reload_page(d)
+        st = d.ask("overview")
+        assert st["places"] == default and st["hidden"] == [], "the next page load read the old layout in again: %r %r" % (st["places"], st["hidden"])
+    finally:
+        S.clean(d)
+        d.ask("overviewact", do="forget")
+        for k in seeded:
+            if k in kept_before and kept_before[k] is not None:
+                d.js("localStorage.setItem(%s,%s);0" % (json.dumps(k), json.dumps(kept_before[k])))
+            else:
+                d.js("localStorage.removeItem(%s);0" % json.dumps(k))
+        subprocess.run(["defaults", "delete", SCRATCH, "graphFollows"], capture_output=True)
+        subprocess.run(["defaults", "delete", SCRATCH, "graphFollowsRead"], capture_output=True)
 
 
 WAITING_DOC = {"api": 1, "rows": [{"id": "s7", "name": "Pricing", "what": "an answer", "since": "2026-11-22T08:55:00Z", "waited": "3 min", "where": "cmux",
@@ -370,4 +433,5 @@ CASES = [
     ("Waiting on you now reads the helper's document, with no page", case_waiting_on_you_now_reads_the_helpers_document_with_no_page),
     ("Explore follows its own page from the helper, with no page", case_explore_follows_its_own_page_from_the_helper_with_no_page),
     ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
+    ("Reset view stays reset after the next page load", case_reset_view_stays_reset_after_the_next_page_load),
 ]

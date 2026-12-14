@@ -154,6 +154,12 @@ final class OverviewModel: ObservableObject {
 		moves.append(["reset": ""])
 	}
 
+	// Reset view keeps the page's layout marked as read (M2), so a layout the page still holds is not read in again at the next load.
+	func markImported() {
+		imported = true
+		defaults.set("1", forKey: "overview.imported")
+	}
+
 	func fold(_ id: String) {
 		if folded.contains(id) { folded.remove(id) } else { folded.insert(id) }
 		save()

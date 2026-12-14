@@ -93,6 +93,16 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         self.assertNotIn("getElementById('reset-view')", settings)
         self.assertIn("forKey: kGraphFollows", settings)
 
+    def test_reset_view_keeps_the_layout_read_and_clears_what_the_page_keeps(self):
+        # M2: the page's old layout is not read in again at the next load, and the page's and Explore's storage go as the page's button cleared them.
+        settings = read(APP / "AppSettings.swift")
+        body = settings[settings.index("func resetView() {"):]
+        body = body[:body.index("\n\t}\n")]
+        self.assertLess(body.index("overview.reset()"), body.index("overview.markImported()"))
+        self.assertIn("resetStorageJS", body)
+        self.assertIn("k!=='garrick-status-theme'&&k!=='garrick-launchers'", settings)
+        self.assertIn('defaults.set("1", forKey: "overview.imported")', read(APP / "AppOverview.swift"))
+
     def test_asks_layout_and_the_context_row_reach_no_page_function(self):
         self.assertNotIn("GarrickLayout", read(APP / "AppAsk.swift"))
         self.assertIn('dialogCenter.open(.layout, zone: zone, project: project, thread: "", layout: heading ? "split" : "join")', read(APP / "AppAsk.swift"))

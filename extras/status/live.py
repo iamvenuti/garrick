@@ -100,6 +100,7 @@ again at the next trigger.
 | `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`; each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
 | `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`. Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
 | `tabs` | The window's tab row (0.95.0): `api`, `tabs` (each `{t, l}`: overview, todo where there is a list, status, questions where the Context tab has a place, guide), `add` (each zone's places for a new Todo line, as the page's + dialog offers them) `outbox` (this machine keeps an outbox: the Todo tab stays the page's), `role` (the head's words for this machine's role, "" for solo) and `questions` (the menu's Context counts, as the page gives them, or `null` with no Context tab). Built only when the app names it in `draws`. A note, a setting or the check's kept result builds it again | the page's own functions in `status.py` (`todo_lists`, `questions_data` over the kept check result, `add_projects`, `machine_role`), loaded and never run as a build |
+| `explore` | Explore's own page (0.95.0, P5): `api`, `page` (whether `System/generated/explore.html` is there) and `modified` (its time, in nanoseconds, or `null`). The app's Explore window and graph card take a newer page when this changes, not when the status page loads |
 | `status` | What the Status tab shows (0.93.1): `api`, `readable`, `now`, `warning`, `jobs`, `calls`, `check`, `repos`, `wikis`, `left`; each part as `view_status.document` says. A part that cannot be read is empty or `null`, never made up; `readable` false says the document could not be built. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. The watch does not build it: the app sends `reread` for `status` when it shows the tab, when the jobs or the check change, and once a minute while the tab is shown, as it does for `settings` | `view_status.document(root, jobs, now, agents, holder, agent, model, explain, plain)`, the model being `view.build(only=("repos", "wikis"))` |
 
 What `trouble` in `menu` says is the core's verdict (`view_status.verdict`): a job is critical, the kept check found errors
@@ -129,6 +130,7 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 | The queue's own files (0.92.0) | `System/generated/status-later.json`, `status-answers.json`, `status-tidy.json`, watched by name, and the Nurture records in `System/generated/nurture/`, watched as a folder | `context` |
 | The inbox run's kept state | `System/generated/status-inbox.json`, watched by that name | `inbox`, `waiting` |
 | The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context`, `tabs` |
+| Explore's page | `System/generated/explore.html`, watched by that name | `explore` |
 | Jobs, their runs | The jobs folder, outside the workspace | `jobs`, `menu`, `inbox`, `waiting` |
 | Sessions, launchers, desk, warning | `inputs` from the app, which knows what is installed and what is open (0.90.0: no file event stands for them) | `menu`, and `work` and `sessions` for sessions and desk, `launchers` for launchers, `waiting` for the minute watch's rows |
 | What is late | Midnight, by the helper's own timer in local time | everything, sent if changed |
@@ -189,7 +191,7 @@ sys.dont_write_bytecode = True
 
 PROTOCOL = 1
 DOCUMENTS = ("menu", "todo", "jobs", "check", "work", "sessions", "launchers", "inbox", "waiting")
-NAMED_ONLY = ("context", "settings", "status", "tabs")      # 0.92.0, 0.93.0, 0.93.1, 0.95.0: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
+NAMED_ONLY = ("context", "settings", "status", "tabs", "explore")      # 0.92.0, 0.93.0, 0.93.1, 0.95.0: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
 ALL = DOCUMENTS + NAMED_ONLY
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
 LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
@@ -198,7 +200,8 @@ DEBOUNCE = 0.05                     # a burst of events settles before the pass
 TICK = 1.0                          # the poll of the watched trees, and the probe of what exists
 CHECK_NAME = ("System", "generated", "status.check.json")
 INBOX_NAME = ("System", "generated", "status-inbox.json")       # the last background run of Process the Inbox: watched by name (0.90.0)
-KEPT_NAMES = (CHECK_NAME, INBOX_NAME)
+EXPLORE_NAME = ("System", "generated", "explore.html")       # Explore's page, which a page build writes: watched by name (0.95.0, P5)
+KEPT_NAMES = (CHECK_NAME, INBOX_NAME, EXPLORE_NAME)
 # What the Context queue is made of besides notes and the kept check (0.92.0, C1): the page's own files of what is put off, what the night
 # could not work in and what it tidied, and the Nurture records, a file a day. Watched by name, or by the folder, and read by `context` alone.
 QUEUE_NAMES = (("System", "generated", "status-later.json"), ("System", "generated", "status-answers.json"), ("System", "generated", "status-tidy.json"))
@@ -606,6 +609,15 @@ class Builder:
         names.sort(key=lambda h: (rank.get(h["s"], 3), find_fold(h["n"]), find_fold(h.get("p") or ""), find_fold(h["z"])))
         return {"zones": zones, "order": list(zones), "cards": cards, "names": names}
 
+    def _explore(self) -> dict:
+        """Explore's own page (0.95.0, P5): whether it is there and when it was written. The app's Explore window and graph card load a
+        newer one when this changes, so they follow the page a build writes, not the status page's load. Reads one stat; writes nothing."""
+        try:
+            st = os.stat(str(self.ws.joinpath(*EXPLORE_NAME)))
+        except OSError:
+            return {"api": 1, "page": False, "modified": None}
+        return {"api": 1, "page": True, "modified": st.st_mtime_ns}
+
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent
         fq = self.sibling("garrick_live_finding_queue", here / "finding_queue.py")
@@ -673,6 +685,8 @@ class Classifier:
             return {"check", "menu", "context", "tabs"}
         if rel == INBOX_NAME:
             return {"inbox", "waiting"}
+        if rel == EXPLORE_NAME:
+            return {"explore"}
         if rel in QUEUE_NAMES or rel[:3] == NURTURE_DIR:
             return {"context"}
         kinds = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context", "tabs"}

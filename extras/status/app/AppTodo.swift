@@ -961,6 +961,7 @@ final class NativeTodo {
 	// The helper is gone (a fatal error, or not running for a few seconds): its list is old, so the page's own Todo tab and row come back,
 	// and the app's list is dropped. The next `todo` document draws the app's tab again.
 	func helperGone() {
+		helper.explores = false          // Explore follows the page's load again until the helper says otherwise (P5)
 		nativeWork.gone()
 		context.gone()
 		nativeStatus.gone()

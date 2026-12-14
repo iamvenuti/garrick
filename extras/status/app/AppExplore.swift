@@ -214,6 +214,16 @@ extension StatusApp {
 		n.nativeWork.layout()
 	}
 
+	// The helper's `explore` document (0.95.0, P5): Explore's page was written again. The window and the graph card take a newer page
+	// (each waits while a note is open in its preview), and the graph card is made or taken away as the page and the setting say, with no
+	// status page loading first.
+	func exploreFromHelper() {
+		helper.explores = true
+		exploreView?.refresh()
+		exploreCard?.refresh()
+		syncGraphCard()
+	}
+
 	// The page's message for the view: the head's Explore button opens it.
 	func exploreMessage(_ m: [String: Any]) {
 		if m["open"] as? Bool == true { openExplore(nil) }

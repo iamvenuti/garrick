@@ -108,9 +108,9 @@ class WaitingOnYouNowFromTheHelper(unittest.TestCase):
 
     def test_the_app_names_and_applies_the_waiting_document(self):
         live = read(APP / "AppLive.swift")
-        self.assertRegex(live, r'"draws": \[[^\]]*"tabs", "waiting"\]')
+        self.assertRegex(live, r'"draws": \[[^\]]*"tabs", "waiting"')
         self.assertIn('if name == "waiting", let doc = helper.docs["waiting"], let w = nativeTodo?.nativeWork { w.needs.document(doc); w.layout() }', live)
-        self.assertIn('name != "tabs" && name != "waiting")', live)          # a session that starts waiting builds no page
+        self.assertIn('name != "tabs" && name != "waiting"', live)          # a session that starts waiting builds no page
 
     def test_the_helpers_rows_go_through_the_app(self):
         needs = read(APP / "AppNeeds.swift")
@@ -119,6 +119,28 @@ class WaitingOnYouNowFromTheHelper(unittest.TestCase):
         self.assertLess(tap.index('b.id == "inbox"'), tap.index("press(b.id)"))
         self.assertIn('needs.inbox = { [weak app] in if let app { if let act = app.inbox()?.act { app.runInbox(act) } else { app.act(["verb": "inbox-run"]) } } }',
                       read(APP / "AppWork.swift"))
+
+
+class ExploreFollowsTheHelper(unittest.TestCase):
+    """P5: Explore's window and the graph card take a newer page when the helper's `explore` document says so; the status page's load refreshes
+    them only while no helper has said it."""
+
+    def test_the_app_names_the_explore_document_and_follows_it(self):
+        live = read(APP / "AppLive.swift")
+        self.assertRegex(live, r'"draws": \[[^\]]*"waiting", "explore"\]')
+        self.assertIn('if name == "explore" { exploreFromHelper() }', live)
+        self.assertIn('name != "waiting" && name != "explore")', live)
+        explore = read(APP / "AppExplore.swift")
+        body = explore[explore.index("func exploreFromHelper()"):]
+        body = body[:body.index("\n\t}\n")]
+        for line in ("helper.explores = true", "exploreView?.refresh()", "exploreCard?.refresh()", "syncGraphCard()"):
+            self.assertIn(line, body)
+
+    def test_the_pages_load_refreshes_explore_only_with_no_helper_saying_it(self):
+        page = read(APP / "AppPage.swift")
+        self.assertIn("if !helper.explores { exploreView?.refresh(); exploreCard?.refresh() }", page)
+        self.assertNotIn("\t\texploreView?.refresh()          // Explore's page is built with this one", page)
+        self.assertIn("helper.explores = false", read(APP / "AppTodo.swift"))
 
 class TheCases(unittest.TestCase):
     def test_every_case_is_attached_named_and_says_what_it_proves(self):

@@ -136,3 +136,34 @@ class TheDialogsData(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheExploreDocument(unittest.TestCase):
+    """P5: the helper says when Explore's own page was written, and says it again when a build writes it, so the app's Explore window and graph
+    card follow it with no status page loading. The page is watched by name, though the rest of System/generated is not."""
+
+    setUp = TabsDocument.setUp
+
+    def test_a_new_explore_page_is_sent(self):
+        page = self.ws / "System" / "generated" / "explore.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("<!doctype html><title>Explore</title>", encoding="utf-8")
+        h = live_case.Helper(self.ws, self.home, self.jobs)
+        self.addCleanup(h.stop)
+        h.get(pred=lambda m: m["type"] == "hello")
+        h.send({"type": "inputs", "draws": ["menu", "explore"]})
+        first = h.doc("explore", timeout=30)["body"]
+        self.assertEqual({"api": 1, "page": True, "modified": page.stat().st_mtime_ns}, first)
+        later = page.stat().st_mtime_ns + 5_000_000_000
+        page.write_text("<!doctype html><title>Explore, again</title>", encoding="utf-8")
+        os.utime(page, ns=(later, later))
+        self.assertEqual(later, h.doc("explore", timeout=30, pred=lambda b: b["modified"] != first["modified"])["body"]["modified"])
+
+    def test_an_app_that_does_not_name_it_gets_none(self):
+        h = live_case.Helper(self.ws, self.home, self.jobs)
+        self.addCleanup(h.stop)
+        h.get(pred=lambda m: m["type"] == "hello")
+        h.send({"type": "inputs", "draws": ["menu"]})
+        h.doc("menu", timeout=30)
+        with self.assertRaises(AssertionError):
+            h.doc("explore", timeout=3)

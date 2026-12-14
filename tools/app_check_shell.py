@@ -234,6 +234,25 @@ def case_waiting_on_you_now_reads_the_helpers_document_with_no_page(d, fx, base)
     assert d.ask("waitingfeed", doc=WAITING_DOC)["acted"] == ["inbox-run", "go s7"]
 
 
+
+@no_page
+def case_explore_follows_its_own_page_from_the_helper_with_no_page(d, fx, base):
+    """P5: with no status page, the Overview's graph card is made from Explore's own page as soon as the helper says the page is there, and a build
+    that writes Explore's page again reloads the card, with no status page loading. Fails on P3, where only the status page's load makes or reloads
+    the card."""
+    import os
+    explore = fx.page.parent / "explore.html"
+    assert explore.exists(), "the fixture has no Explore page"
+    tabs_on(d)
+    assert d.ask("overview")["graphPlace"] == "overview", d.ask("overview")
+    d.wait(lambda: d.ask("overview")["graphLoads"] >= 1, 30, "the graph card, with no status page")
+    before = d.ask("overview")["graphLoads"]
+    later = explore.stat().st_mtime_ns + 5_000_000_000
+    explore.write_text(explore.read_text(encoding="utf-8") + "\n<!-- written again -->\n", encoding="utf-8")
+    os.utime(explore, ns=(later, later))
+    d.wait(lambda: d.ask("overview")["graphLoads"] > before, 30, "the graph card to take Explore's new page")
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -243,4 +262,5 @@ CASES = [
     ("the app's test for names alike is the page's", case_the_apps_test_for_names_alike_is_the_pages),
     ("Ask's layout and the graph controls need no page", case_asks_layout_and_the_graph_controls_need_no_page),
     ("Waiting on you now reads the helper's document, with no page", case_waiting_on_you_now_reads_the_helpers_document_with_no_page),
+    ("Explore follows its own page from the helper, with no page", case_explore_follows_its_own_page_from_the_helper_with_no_page),
 ]

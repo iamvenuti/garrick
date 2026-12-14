@@ -178,6 +178,7 @@ final class LiveHelper {
 	var dutiesAnswered = 0                // the helper's answers to them
 	var dutiesRan: [String] = []          // the duties the last answer says were run or held, by name
 	var built: Date?                      // when the helper last read a document it sent: the head's "Built … ago" (0.95.0, P2)
+	var explores = false                  // the helper has sent the `explore` document: Explore follows it, not the page's load (P5)
 
 	var running: Bool { process?.isRunning == true }
 	// A usable `menu` document: one the helper sent this launch or one kept, and no fatal error that sends the app back to the page.
@@ -407,6 +408,7 @@ extension StatusApp {
 		if name == "settings", let doc = helper.docs["settings"] { nativeSettings.document(doc) }      // Settings, drawn by the app (AppSettings.swift)
 		if name == "status", let doc = helper.docs["status"] { nativeStatus.document(doc) }            // Status, drawn by the app (AppStatus.swift)
 		if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu()) }     // the tab row, the head's role and the menu's Context counts, with no page needed (P1, P2)
+		if name == "explore" { exploreFromHelper() }      // Explore's page is newer: its window and the graph card take it (P5, AppExplore.swift)
 		if name == "jobs" || name == "check" { nativeStatus.reread() }     // the helper does not watch what Status reads: the app asks again, at most once in two seconds
 		// The kept check result's stamp: a look at a wall file is of one result, and a new result forgets it (a question that names no finding by its own words).
 		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
@@ -414,7 +416,7 @@ extension StatusApp {
 		if name == "launchers" { showMenu(composeMenu()) }
 		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are. The launchers are
 		// drawn by the menu and the ways list, which need no page.
-		if (changed && name != "check" && name != "launchers" && name != "status" && name != "tabs" && name != "waiting") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
+		if (changed && name != "check" && name != "launchers" && name != "status" && name != "tabs" && name != "waiting" && name != "explore") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
 	}
 
 	// The names the page lists for the menu, as zone, project and thread: a page built before a note was added lacks it. Compared
@@ -482,7 +484,7 @@ extension StatusApp {
 			sessions = helper.open ?? found                 // what the desk lists now, once read; else what the page said
 		}
 		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy, "drive": data?["dk"] as? Int == 1,
-		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting"]]
+		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore"]]
 	}
 
 	func liveSendInputs() {

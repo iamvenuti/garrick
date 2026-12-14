@@ -8,7 +8,10 @@ bridge to the app, so nothing in it can ask for a change. It is written whole or
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
+import signal
+import time
 import subprocess
 import sys
 import tempfile
@@ -67,6 +70,50 @@ class TheGuidesOwnPage(unittest.TestCase):
         shutil.rmtree(self.ws.joinpath(*self.gd.DOCS))
         self.assertIn("has no copy of Garrick&#x27;s docs yet", self.gd.page(self.ws))
 
+
+class AKilledOrSlowWrite(unittest.TestCase):
+    """L7: a run that is stopped leaves no `.guide-….html` in System/generated, and one a hard kill left behind is cleared by the next."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ws = Path(self.tmp.name)
+        self.gen = self.ws / "System" / "generated"
+        self.gen.mkdir(parents=True)
+
+    def test_a_run_stopped_while_it_writes_leaves_no_file_beside_the_page(self):
+        code = ("import importlib.util, sys, time\n"
+                "spec = importlib.util.spec_from_file_location('g', sys.argv[1]); g = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(g)\n"
+                "def slow(ws):\n    print('writing', flush=True); time.sleep(30); return ''\n"
+                "g.page = slow\n"
+                "sys.exit(g.main(['--workspace', sys.argv[2]]))\n")
+        p = subprocess.Popen([sys.executable, "-c", code, str(GUIDE), str(self.ws)], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual("writing", p.stdout.readline().strip())
+            self.assertEqual(1, len(list(self.gen.glob(".guide-*.html"))))         # the file beside the page is there while it writes
+            p.send_signal(signal.SIGTERM)                                           # what the app's time limit sends
+            p.wait(timeout=20)
+        finally:
+            if p.poll() is None:
+                p.kill()
+            p.stdout.close()
+        self.assertEqual([], list(self.gen.glob(".guide-*.html")))
+        self.assertFalse((self.gen / "guide.html").exists())
+
+    def test_a_file_a_hard_kill_left_is_cleared_by_the_next_write(self):
+        gd = load()
+        shutil.copytree(REPO / "docs", self.ws.joinpath(*gd.DOCS))
+        old = self.gen / ".guide-left.html"
+        old.write_text("half")
+        then = time.time() - 600
+        os.utime(str(old), (then, then))
+        fresh = self.gen / ".guide-now.html"                                        # another open's, still being written: left alone
+        fresh.write_text("half")
+        gd.write(self.ws)
+        self.assertFalse(old.exists())
+        self.assertTrue(fresh.exists())
+        self.assertTrue((self.gen / "guide.html").is_file())
 
 if __name__ == "__main__":
     unittest.main()

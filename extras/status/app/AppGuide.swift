@@ -10,6 +10,12 @@ import WebKit
 let guidePage = generated.appendingPathComponent("guide.html")
 let guideScript = builder.deletingLastPathComponent().appendingPathComponent("guide.py")
 
+// A guide.py that hangs is stopped after this long (L7), and the window shows the page written before, if there is one.
+let guideTimeLimit: TimeInterval = 30
+
+// A page build does not write the Guide (L7): the cure is another open, then an update, which brings guide.py and the docs again.
+let guideNotWritten = "The Guide could not be written. Choose Guide once more, and if it fails again, update Garrick."
+
 final class GuideWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
 	let window: NSWindow
 	let web: WKWebView
@@ -78,7 +84,7 @@ extension StatusApp {
 		p.terminationHandler = { proc in
 			DispatchQueue.main.async {
 				guard FileManager.default.fileExists(atPath: guidePage.path) else {
-					return self.toast("The Guide could not be written. Rebuild the page and try again.", alsoNotify: false)
+					return self.toast(guideNotWritten, alsoNotify: false)
 				}
 				if proc.terminationStatus != 0 { self.guideFailed += 1 }      // an older page is still the Guide: it is shown
 				if self.guideView == nil { self.guideView = GuideWindow(app: self) }
@@ -86,7 +92,8 @@ extension StatusApp {
 				self.guideView?.show()
 			}
 		}
-		do { try p.run() } catch { toast("The Guide could not be written. Rebuild the page and try again.", alsoNotify: false) }
+		do { try p.run() } catch { return toast(guideNotWritten, alsoNotify: false) }
+		DispatchQueue.main.asyncAfter(deadline: .now() + guideTimeLimit) { if p.isRunning { p.terminate() } }
 	}
 
 	// --drive: `guide` says what the window holds; `guideact` opens it (do: open), or reads its page (do: js, with `js`).

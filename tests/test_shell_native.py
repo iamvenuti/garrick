@@ -159,6 +159,14 @@ class TheGuideInAWindow(unittest.TestCase):
         self.assertIn('p.arguments = [guideScript.path, "--workspace", workspace.path]', guide)
         self.assertIn("if url.isFileURL && url.standardizedFileURL.path == guidePage.standardizedFileURL.path { return decisionHandler(.allow) }", guide)
 
+    def test_the_write_has_a_time_limit_and_the_toast_names_the_true_cure(self):
+        # L7: a guide.py that hangs is stopped, and the toast does not send the person to a page build, which does not write the Guide.
+        guide = read(APP / "AppGuide.swift")
+        self.assertIn("DispatchQueue.main.asyncAfter(deadline: .now() + guideTimeLimit) { if p.isRunning { p.terminate() } }", guide)
+        self.assertIn("let guideTimeLimit: TimeInterval = 30", guide)
+        self.assertNotIn("Rebuild the page and try again", guide)
+        self.assertIn('let guideNotWritten = "The Guide could not be written. Choose Guide once more, and if it fails again, update Garrick."', guide)
+
 class TheCases(unittest.TestCase):
     def test_every_case_is_attached_named_and_says_what_it_proves(self):
         import app_check_shell as cases

@@ -41,8 +41,10 @@ import json
 import os
 import posixpath
 import re
+import signal
 import sys
 import tempfile
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -625,6 +627,7 @@ def write(ws: Path, out: Optional[Path] = None) -> Path:
     """Writes the Guide's page, by default to System/generated/guide.html, whole or not at all (a file beside it, then renamed)."""
     out = out or ws.joinpath(*GENERATED, PAGE_NAME)
     out.parent.mkdir(parents=True, exist_ok=True)
+    _clear_left(out.parent)
     fd, tmp = tempfile.mkstemp(prefix=".guide-", suffix=".html", dir=str(out.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -639,7 +642,28 @@ def write(ws: Path, out: Optional[Path] = None) -> Path:
     return out
 
 
+# A file beside the page older than this was left by a run that was killed outright (L7): the app stops a write after 30 seconds.
+LEFT_AFTER = 120
+
+
+def _clear_left(folder: Path) -> None:
+    """Removes the `.guide-….html` files a killed run left beside the page. One still being written by another open is younger, and stays."""
+    now = time.time()
+    for left in folder.glob(".guide-*.html"):
+        try:
+            if now - left.stat().st_mtime > LEFT_AFTER:
+                left.unlink()
+        except OSError:
+            pass
+
+
+def _stop(signum, frame):
+    raise SystemExit(128 + signum)          # write()'s own clean-up then removes the file beside the page
+
+
 def main(argv: Optional[List[str]] = None) -> int:
+    # The app stops a write that takes too long with SIGTERM (L7): it ends as an exception, so nothing is left beside the page.
+    signal.signal(signal.SIGTERM, _stop)
     ap = argparse.ArgumentParser(description="Write the Garrick Guide's own page, System/generated/guide.html.")
     ap.add_argument("--workspace", required=True, help="the workspace's root folder")
     ap.add_argument("--out", help="where to write it, if not System/generated/guide.html")

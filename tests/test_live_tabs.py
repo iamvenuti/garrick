@@ -134,10 +134,6 @@ class TheDialogsData(unittest.TestCase):
             "&" not in n for _, n in order) else order)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TheExploreDocument(unittest.TestCase):
     """P5: the helper says when Explore's own page was written, and says it again when a build writes it, so the app's Explore window and graph
     card follow it with no status page loading. The page is watched by name, though the rest of System/generated is not."""
@@ -167,3 +163,7 @@ class TheExploreDocument(unittest.TestCase):
         h.doc("menu", timeout=30)
         with self.assertRaises(AssertionError):
             h.doc("explore", timeout=3)
+
+
+if __name__ == "__main__":
+    unittest.main()

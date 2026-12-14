@@ -168,6 +168,30 @@ class TheGuideInAWindow(unittest.TestCase):
         self.assertIn('let guideNotWritten = "The Guide could not be written. Choose Guide once more, and if it fails again, update Garrick."', guide)
 
 class TheCases(unittest.TestCase):
+    def test_each_case_with_no_page_fails_when_a_page_was_built_during_it(self):
+        # L10: the rule is the marker's, so every case with no page holds it, not the first alone.
+        import types
+        import app_check_shell as cases
+        fx = types.SimpleNamespace(page=REPO / "tests" / "no-such-folder" / "status.html")
+
+        @cases.no_page
+        def quiet(d, fx, base):
+            """A case that passes."""
+        quiet(None, fx, "")
+        fx.page = Path(__file__)                                       # a page that is there at the end of the case
+        with self.assertRaises(AssertionError):
+            quiet(None, fx, "")
+        marked = [c for _, c in cases.CASES if getattr(c, "no_page", False)]
+        self.assertGreaterEqual(len(marked), 8)
+        for case in marked:
+            self.assertTrue(getattr(case, "checks_no_page", False), case.__name__)
+
+    def test_the_live_tabs_module_runs_every_class_as_a_script(self):
+        # L10: unittest.main() stands at the end of test_live_tabs.py, so a run as a script runs TheExploreDocument too.
+        text = (REPO / "tests" / "test_live_tabs.py").read_text()
+        self.assertTrue(text.rstrip().endswith('if __name__ == "__main__":\n    unittest.main()'), text[-200:])
+        self.assertEqual(1, text.count("unittest.main()"))
+
     def test_every_case_is_attached_named_and_says_what_it_proves(self):
         import app_check_shell as cases
         names = [n for n, _ in cases.CASES]

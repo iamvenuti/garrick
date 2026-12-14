@@ -33,9 +33,18 @@ def attach(names):
 
 
 def no_page(case):
-    """The case starts with no page: the run takes `status.html` away before the app starts."""
-    case.no_page = True
-    return case
+    """The case starts with no page: the run takes `status.html` away before the app starts. It ends by checking that no page was built during
+    it (L10): a page that appeared could have given the answer the case reads, so the case would prove nothing."""
+    import functools
+
+    @functools.wraps(case)
+    def checked(d, fx, base):
+        result = case(d, fx, base)
+        assert not fx.page.exists(), "a page was built during the case: what it shows proves nothing"
+        return result
+    checked.no_page = True
+    checked.checks_no_page = True
+    return checked
 
 
 def page_tabs(page: str):

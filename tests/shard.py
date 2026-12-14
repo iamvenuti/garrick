@@ -485,6 +485,12 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppLive.swift
              "tools/app_check_shell.py", "tests/test_shell_native.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_shell_native"]
 TOUCH_MAP["tools/app_check_shell.py"] = TOUCH_MAP.get("tools/app_check_shell.py", []) + ["test_app_check", "test_app_snapshot"]
+# 0.95.0 fix round: modules the touched run missed, mapped from the files that broke them in CI.
+TOUCH_MAP["extras/status/app/AppAsk.swift"] = TOUCH_MAP.get("extras/status/app/AppAsk.swift", []) + ["test_layout_control"]      # Ask's layout opens the app's dialog
+TOUCH_MAP["extras/status/app/AppWork.swift"] = TOUCH_MAP.get("extras/status/app/AppWork.swift", []) + ["test_inbox_run"]         # the helper's inbox row runs the inbox
+for _key in ("extras/remote/agent/garrick.remote.plist", "extras/remote/agent/"):                                                # every shipped plist
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status"]
+TOUCH_MAP["tests/test_live_tabs.py"] = TOUCH_MAP.get("tests/test_live_tabs.py", []) + ["test_fake_cmux"]                           # a module that builds the page
 for _key in ("extras/status/guide.py", "tests/test_guide_page.py"):        # P4: the Guide's own page
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page"]
 TOUCH_MAP["extras/status/app/AppOpen.swift"] = TOUCH_MAP.get("extras/status/app/AppOpen.swift", []) + ["test_duties"]      # L7: a build for an app gone keeps the check's result

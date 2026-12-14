@@ -22,8 +22,17 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 
+import fake_cmux  # noqa: E402
 import live_case  # noqa: E402
 from test_status import status  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
 
 
 def page_tabs(page: str):

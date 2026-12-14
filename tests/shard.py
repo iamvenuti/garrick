@@ -357,7 +357,8 @@ for _key in ("extras/status/status.py",):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_settings"]
 # remote-0950 (R4, #848): Garrick.app registers remote access's launch agent; the Swift half is compiled with a fake Service Management.
 TOUCH_MAP["extras/remote/"] = TOUCH_MAP["extras/remote/"] + ["test_remote_app_agent"]
-for _key in ("extras/status/app/AppRemoteAgent.swift", "extras/status/app/sources.txt", "tests/test_remote_app_agent.py"):
+for _key in ("extras/status/app/AppRemoteAgent.swift", "extras/status/app/sources.txt", "tests/test_remote_app_agent.py",
+             "extras/status/app/Garrick.swift", "extras/status/app/make-app.sh"):     # M5: the two patches at the cut
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_app_agent"]
 # remote-0950 (R1, R5): the four cases of its own block in the Settings cases, counted by the two pins of the case list.
 for _key in ("tests/test_remote_checkpoint_shape.py", "tests/test_remote_logs.py"):

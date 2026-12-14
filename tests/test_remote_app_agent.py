@@ -325,5 +325,49 @@ exit(RemoteAgent.main([a[1]], Fake(a[2], Int(a[3])!, a[4])))
                          set(__import__("re").findall(r'"([a-z_]+)"', APP_SWIFT.read_text().split("static let reasons = [")[1].split("]")[0])))
 
 
+class TheTwoCutPatches(unittest.TestCase):
+    """M5: the two patches the release cut took in. Without the first, `Garrick --remote-agent register` starts the whole app, which never
+    answers; without the second, no app carries the agent and the app is never asked. Either way every other test stays green."""
+
+    MAKE_APP = REPO / "extras" / "status" / "app" / "make-app.sh"
+
+    def test_the_app_answers_remote_agent_before_anything_of_it_starts(self):
+        src = (REPO / "extras" / "status" / "app" / "Garrick.swift").read_text()
+        line = 'if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--remote-agent" { exit(RemoteAgent.main('
+        self.assertIn(line, src)
+        top = [l for l in src[:src.index(line)].splitlines() if l.strip() and not l.lstrip().startswith(("//", "import "))]
+        self.assertEqual([], top)                                   # the first statement of the app, before `let info`
+        self.assertLess(src.index(line), src.index("\nlet info"))
+
+    def block(self):
+        src = self.MAKE_APP.read_text()
+        self.assertIn('AGENT_SRC="$HERE/../../remote/agent"', src, "make-app.sh no longer carries the agent")
+        start = src.index('AGENT_SRC="$HERE/../../remote/agent"')
+        end = src.index("\nfi\n", start) + 4
+        return src, start, src[start:end]
+
+    def test_make_app_copies_the_agent_before_it_signs(self):
+        src, start, _ = self.block()
+        self.assertLess(start, src.index('sign "$WORK/$NAME" "$APP_ID"'))
+        self.assertLess(src.index('BUNDLE="$WORK/$NAME/Contents"'), start)
+
+    @unittest.skipUnless(shutil.which("bash"), "bash")
+    def test_an_installed_build_carries_both_files_and_a_scratch_build_neither(self):
+        _, _, block = self.block()
+        for scratch, carries in (("0", True), ("1", False)):
+            with tempfile.TemporaryDirectory() as tmp:
+                bundle = Path(tmp) / "Garrick.app" / "Contents"
+                (bundle / "Resources").mkdir(parents=True)
+                env = dict(os.environ, HERE=str(REPO / "extras" / "status" / "app"), BUNDLE=str(bundle), SCRATCH=scratch)
+                done = subprocess.run(["/bin/bash", "-euo", "pipefail", "-c", block], env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(0, done.returncode, done.stderr)
+                plist = bundle / "Library" / "LaunchAgents" / "garrick.remote.plist"
+                program = bundle / "Resources" / "garrick-remote"
+                self.assertEqual(carries, plist.is_file(), scratch)
+                self.assertEqual(carries, program.is_file(), scratch)
+                if carries:
+                    self.assertEqual((AGENT / "garrick.remote.plist").read_bytes(), plist.read_bytes())
+                    self.assertTrue(os.access(str(program), os.X_OK))
+
 if __name__ == "__main__":
     unittest.main()

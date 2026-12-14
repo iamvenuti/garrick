@@ -454,8 +454,10 @@ struct TodoRowView: View {
 		let p = row.place
 		let opens = place && row.note != nil && !p.unsure
 		let sameName = p.name.lowercased() == row.source.lowercased()
-		if !row.source.isEmpty && row.source.lowercased() != (heading ?? "").lowercased() { out.append((row.source, opens && sameName)) }
-		if place && !p.name.isEmpty && !sameName { out.append((p.name, opens)) }
+		// A thread is named with its project (0.95.0, L8): two projects that each have a Pricing thread give lines that read apart.
+		let named = place && !row.tname.isEmpty && !row.project.isEmpty && row.project.lowercased() != row.tname.lowercased() ? p.name + " in " + row.project : p.name
+		if !row.source.isEmpty && row.source.lowercased() != (heading ?? "").lowercased() { out.append((opens && sameName ? named : row.source, opens && sameName)) }
+		if place && !p.name.isEmpty && !sameName { out.append((named, opens)) }
 		if row.file == "Todo.md" && !row.done && row.section == "Waiting on" && heading != nil { out.append(("waiting on", false)) }
 		if row.priority == "🔺" || row.priority == "⏫" { out.append(((row.priority == "🔺" ? "highest" : "high") + " priority", false)) }
 		if row.also > 0 { out.append(("also in \(row.also) more", false)) }
@@ -816,7 +818,7 @@ struct TodoTabView: View {
 }
 
 // What the sweep's untriaged lines are called where they are shown once, as a group.
-let todoNewName = "New from the sweep"
+let todoNewName = "Not sorted yet"          // the sweep's lines and a line just typed: true of both (0.95.0, L8)
 
 // MARK: in the window
 

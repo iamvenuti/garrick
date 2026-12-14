@@ -165,7 +165,7 @@ def swept():
 
 
 def case_the_untriaged_lines_are_one_group_and_no_line_carries_a_chip_for_it(d, fx, base):
-    """The lines the sweep brought in are one group named *New from the sweep* with their count, in the Flat view and at the top of the Threaded one, and no line
+    """The lines the sweep brought in are one group named *Not sorted yet* with their count, in the Flat view and at the top of the Threaded one, and no line
     of either view carries the word Inbox; in the Threaded view the group leaves the projects' own counts."""
     inbox, triaged = swept()
     document = doc_groups([("Inbox", inbox), ("Next", triaged)])
@@ -173,22 +173,22 @@ def case_the_untriaged_lines_are_one_group_and_no_line_carries_a_chip_for_it(d, 
         open_tab(d, document, "threaded")
         tree = wait_drawn(d, "todo-line-", 5, "the five lines")
         assert tree["todo-project-Acme Corp"]["text"] == "Acme Corp 1", "a project counts a line the group already shows: %r" % tree["todo-project-Acme Corp"]["text"]
-        group = tree.get("todo-project-New from the sweep")
-        assert group and group["text"] == "New from the sweep 3", "the untriaged group does not say what it is and how many: %r" % group
-        others = [v for k, v in tree.items() if k.startswith("todo-project-") and k != "todo-project-New from the sweep"]
+        group = tree.get("todo-project-Not sorted yet")
+        assert group and group["text"] == "Not sorted yet 3", "the untriaged group does not say what it is and how many: %r" % group
+        others = [v for k, v in tree.items() if k.startswith("todo-project-") and k != "todo-project-Not sorted yet"]
         assert others and all(group["top"] < v["top"] for v in others), "the untriaged group is not the first heading: %s" % sorted((v["top"], v["text"]) for v in others + [group])
         words = [v["text"] for k, v in tree.items() if k.startswith("todo-line-")]
         assert not any("Inbox" in w or "inbox" in w for w in words), "a line says Inbox: %s" % words
         sweep_line = tree["todo-line-%016x" % 21]["text"]
-        assert sweep_line == "Send Dana the revised price sheet   ·  Dana on the pricing call  ·  Pricing", "a line of the group does not say its source and its thread after its words: %r" % sweep_line
+        assert sweep_line == "Send Dana the revised price sheet   ·  Dana on the pricing call  ·  Pricing in Acme Corp", "a line of the group does not say its source and its thread with its project after its words: %r" % sweep_line
         d.ask("todofold", do="flat")
-        d.wait(lambda: "todo-group-Inbox" in drawn(d) and "todo-project-New from the sweep" not in drawn(d), 15, "the Flat view")
+        d.wait(lambda: "todo-group-Inbox" in drawn(d) and "todo-project-Not sorted yet" not in drawn(d), 15, "the Flat view")
         tree = wait_drawn(d, "todo-line-", 5, "the five lines of the Flat view")
-        assert tree["todo-group-Inbox"]["text"] == "New from the sweep 3", "the Flat view's group is named %r" % tree["todo-group-Inbox"]["text"]
+        assert tree["todo-group-Inbox"]["text"] == "Not sorted yet 3", "the Flat view's group is named %r" % tree["todo-group-Inbox"]["text"]
         assert tree["todo-group-Inbox"]["top"] < tree["todo-group-Next"]["top"], "the untriaged group is not above the others"
         words = [v["text"] for k, v in tree.items() if k.startswith("todo-line-")]
         assert not any("Inbox" in w or "inbox" in w for w in words), "a line of the Flat view says Inbox: %s" % words
-        assert tree["todo-line-%016x" % 22]["text"] == "Check the volume tiers with Birch & Co   ·  Pricing", "a Flat line does not say its thread after its words: %r" % tree["todo-line-%016x" % 22]["text"]
+        assert tree["todo-line-%016x" % 22]["text"] == "Check the volume tiers with Birch & Co   ·  Pricing in Acme Corp", "a Flat line does not say its thread with its project after its words: %r" % tree["todo-line-%016x" % 22]["text"]
     finally:
         clean(d)
 

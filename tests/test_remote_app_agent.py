@@ -45,7 +45,8 @@ class FakeMac:
             if verb == "register":
                 if self.answer != "ok":
                     return SimpleNamespace(returncode=1, stdout=json.dumps({"ok": False, "why": self.answer}) + "\n", stderr="")
-                self.state, self.loaded = "enabled", "app"
+                if self.state != "enabled":                # registered already is left as it is, as the app does
+                    self.state, self.loaded = "enabled", "app"
             elif verb == "unregister":
                 self.state = "not_registered"
                 if self.loaded == "app":
@@ -129,6 +130,9 @@ class TheAppRegisters(Case):
         self.assertNotIn("kickstart", fake.launchctl_verbs())
         self.install(fake, restart=True)
         self.assertEqual(1, fake.launchctl_verbs().count("kickstart"))
+        fake.loaded = None                                                  # registered, and its service exited cleanly
+        self.install(fake)
+        self.assertEqual(2, fake.launchctl_verbs().count("kickstart"))
 
     def test_turn_off_unregisters_and_forgets_the_workspace(self):
         self.make_app()

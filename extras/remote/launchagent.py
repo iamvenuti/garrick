@@ -308,7 +308,8 @@ def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner:
 def _by_app(app: Path, workspace: Path, log_dir: Path, runner: Callable, restart: bool) -> dict:
     """The app's way (#848): the workspace written for the agent's program, the start-up file of the other way unloaded and removed, so
     that one job holds the label, then `Garrick --remote-agent register`. {"ok": True} or {"ok": False, "why": reason}; on a refusal the
-    caller writes the start-up file as before. With `restart`, a service that runs is started again, as the other way does."""
+    caller writes the start-up file as before. With `restart`, a service that runs is started again, and one that is not running is started
+    either way, as the other way does."""
     if "\n" in str(workspace) or not workspace.is_absolute():
         return {"ok": False, "why": "failed"}
     with _one_at_a_time(log_dir):
@@ -329,7 +330,7 @@ def _by_app(app: Path, workspace: Path, log_dir: Path, runner: Callable, restart
             _note_failure(log_dir, "register", 1, got["why"])
             return got
         _note_how(log_dir, {"how": "app"})
-        if restart:
+        if restart or not _running(_print(runner)):            # a service that exited cleanly is not started again by launchd
             _call(runner, "kickstart", "-k", _domain() + "/" + LABEL)
     return {"ok": True}
 

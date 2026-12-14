@@ -243,6 +243,12 @@ class RealTools(ServiceCase):
                     return "ok"
 
                 @server.tool()
+                def own_validation(handle: str = "") -> str:
+                    import pydantic
+                    pydantic.TypeAdapter(int).validate_python("Birch")      # L3: Garrick's own data that does not fit, after the check
+                    return "ok"
+
+                @server.tool()
                 async def dropped(handle: str = "") -> str:
                     raise asyncio.CancelledError()                             # what a call's cancelled scope raises in the handler
 
@@ -259,7 +265,8 @@ class RealTools(ServiceCase):
             async def go():
                 import anyio
                 async with client:
-                    for name, args in (("needs", {"word": "a"}), ("crashes", {}), ("says_validation", {}), ("nosuch", {}), ("dropped", {})):
+                    for name, args in (("needs", {"word": "a"}), ("crashes", {}), ("says_validation", {}), ("own_validation", {}), ("nosuch", {}),
+                                       ("dropped", {})):
                         with anyio.move_on_after(5):
                             try:
                                 await client.call_tool(name, args)
@@ -274,8 +281,8 @@ class RealTools(ServiceCase):
                         out[name] = mine
 
             asyncio.run(go())
-        for name, reason in (("needs", "bad_request"), ("crashes", "internal"), ("says_validation", "internal"), ("nosuch", "internal"),
-                             ("dropped", "cancelled")):
+        for name, reason in (("needs", "bad_request"), ("crashes", "internal"), ("says_validation", "internal"), ("own_validation", "internal"),
+                             ("nosuch", "internal"), ("dropped", "cancelled")):
             self.assertEqual(1, len(out[name]), (name, out[name]))
             line = out[name][0]
             self.assertEqual(("error", reason), (line["outcome"], line.get("reason")), name)

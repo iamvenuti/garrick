@@ -119,6 +119,40 @@ class TheReason(RemoteCase):
         self.assertIn("cancelled", logs.REASONS)
         self.assertNotIn("timeout", logs.REASONS)                    # nothing writes it any more: a drop is `cancelled`, a slow fault `internal`
 
+    def test_a_validation_error_raised_in_garricks_own_tool_code_is_internal(self):
+        """L3: the framework's argument check runs before the tool's function. A validation error raised inside Garrick's own tool code (a
+        model of its own data that does not fit) is Garrick's fault, not the caller's, so it is `internal` even wrapped as the framework
+        wraps it; one raised by the framework itself stays `bad_request`."""
+        logs = mod("logs")
+
+        class ValidationError(Exception):
+            pass
+
+        class ToolError(Exception):
+            pass
+
+        own = {"ValidationError": ValidationError}
+        tool_file = SERVICE.parent / "tools" / "a_tool_of_garricks.py"            # never written: the name the frame carries
+        exec(compile("def tool():\n    raise ValidationError('Dana')\n", str(tool_file), "exec"), own)
+
+        def framework(check_first):
+            try:
+                if check_first:
+                    raise ValidationError("words missing for Dana")            # the argument check, in the framework's own frame
+                own["tool"]()
+            except ValidationError as cause:
+                raise ToolError("Error executing tool search: Dana") from cause
+
+        for check_first, want in ((True, "bad_request"), (False, "internal")):
+            try:
+                framework(check_first)
+            except ToolError as exc:
+                self.assertEqual(want, logs.reason_of_exception(exc), check_first)
+        try:
+            own["tool"]()
+        except ValidationError as exc:                                          # caught unwrapped, as the service's hook may see it
+            self.assertEqual("internal", logs.reason_of_exception(exc))
+
     def test_the_service_logs_the_reason_of_every_failed_call(self):
         """The middleware that writes the line gives it the reason; the rest of the line is as it was."""
         text = SERVICE.read_text(encoding="utf-8")

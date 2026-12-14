@@ -41,16 +41,40 @@ REFUSAL_REASON = {"not_signed_in": "not_signed_in", "read_only": "read_only", "n
 
 def reason_of_exception(exc: BaseException) -> str:
     """The reason for a call that raised: by the kind of the exception, never by its message (L2). Only the framework's own validation
-    error, by name, blames the caller: the SDK raises it, wrapped in its tool error, for arguments that do not fit the tool's input. A call
+    error, by name, blames the caller: the SDK raises it, wrapped in its tool error, for arguments that do not fit the tool's input; one
+    that passed through Garrick's own code on its way up was raised by a tool of Garrick's, after that check, and is `internal` (L3). A call
     whose scope was cancelled, because the client dropped it or the service stopped, is `cancelled`. Anything else, a `KeyError` or a
     `TypeError` included, is as likely a fault of the service as of the request, so it is `internal`."""
     names = {c.__name__ for c in type(exc).__mro__}
     if "CancelledError" in names:
         return "cancelled"
     cause = exc.__cause__ if "ToolError" in names else exc
-    if cause is not None and "ValidationError" in {c.__name__ for c in type(cause).__mro__}:
+    if cause is not None and "ValidationError" in {c.__name__ for c in type(cause).__mro__} and not _raised_in_own_code(cause):
         return "bad_request"
     return "internal"
+
+
+# Garrick's own code (L3): the extra's folder, its tools among them, and the core's tools beside it (System/tools in a workspace,
+# template/System/tools in the repository).
+_HERE = Path(__file__).resolve().parent
+_OWN = (str(_HERE) + os.sep, str(_HERE.parent / "tools") + os.sep, str(_HERE.parent.parent / "template" / "System" / "tools") + os.sep)
+
+
+def _raised_in_own_code(exc: BaseException) -> bool:
+    """True when the exception passed through Garrick's own code on its way up (L3). The first entry of a traceback is the frame that caught
+    it (the framework's wrapper, or the service's hook), so it is skipped; any frame after it in Garrick's files means a tool of Garrick's
+    raised it, after the framework's argument check had passed. Only file names are read, never a message or a value."""
+    tb = getattr(exc, "__traceback__", None)
+    tb = tb.tb_next if tb is not None else None
+    while tb is not None:
+        try:
+            name = str(Path(tb.tb_frame.f_code.co_filename).resolve())
+        except (OSError, ValueError, RuntimeError):
+            name = ""
+        if name.startswith(_OWN):
+            return True
+        tb = tb.tb_next
+    return False
 
 
 def reason_of_result(result) -> str:

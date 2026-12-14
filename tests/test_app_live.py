@@ -137,7 +137,7 @@ class TheSource(unittest.TestCase):
         self.assertIn("rebuildWithoutHelperAfter: TimeInterval = 30 * 60", LIVE_SWIFT)       # the one place the figure stands, for no helper
         ask = between(LIVE_SWIFT, "func liveAskBuild()", "// What only the app knows")
         self.assertIn("self?.rebuild(queue: true, kept: true)", ask)
-        self.assertIn("if (changed && name != \"check\" && name != \"launchers\" && name != \"status\") || (name == \"menu\" && liveNamesDiffer()) { liveAskBuild() }", LIVE_SWIFT)
+        self.assertIn("if (changed && name != \"check\" && name != \"launchers\" && name != \"status\" && name != \"tabs\") || (name == \"menu\" && liveNamesDiffer()) { liveAskBuild() }", LIVE_SWIFT)
         self.assertIn("let changed = helper.digests[name].map { $0 != digest } ?? (name == \"menu\" && !driving)", LIVE_SWIFT)     # a change made while the app was closed counts
 
     def test_a_build_is_asked_for_once_a_burst_has_settled_and_never_in_a_loop(self):
@@ -173,7 +173,7 @@ class TheSource(unittest.TestCase):
 
     def test_the_helper_starts_in_a_normal_launch_and_in_the_cases_and_never_in_a_plain_check(self):
         status_app = (APP / "StatusApp.swift").read_text(encoding="utf-8")
-        self.assertIn("if driving { startDriving(); startLive() }", status_app)
+        self.assertIn("if driving {\n\t\t\t\tstartDriving(); startLive()", status_app)          # 0.95.0: a driven app may start with no page
         self.assertIn("startLive()", status_app.split("menuState = savedMenu()")[1])
 
     def test_the_drive_commands_for_the_cases_exist_only_in_the_drive(self):

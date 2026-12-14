@@ -144,6 +144,20 @@ def case_the_menus_context_row_comes_from_the_helper_with_no_page(d, fx, base):
     d.wait(lambda: d.ask("todo")["selected"] == "questions", 10, "the Context tab, chosen by the menu's row")
 
 
+def fixture_threads(fx):
+    """(zone, project, thread) for each live thread of the fixture, read from its notes' frontmatter: what Rename can open on."""
+    out = []
+    for note in sorted((fx.ws / "Zones").glob("*/*/Threads/*/*.md")):
+        zone, project, thread = note.parts[-5], note.parts[-4], note.parts[-2]
+        if note.stem != thread:
+            continue
+        head = note.read_text(encoding="utf-8", errors="replace").split("\n---", 1)[0]
+        if re.search(r"^status:\s*(parked|done)\s*$", head, re.M):
+            continue
+        out.append((zone, project, thread))
+    return out
+
+
 @no_page
 def case_the_dialogs_read_the_helpers_data_with_no_page(d, fx, base):
     """P2: with no page, New project opens with every zone, a name close to a project already there is warned about, and Rename opens on a
@@ -180,6 +194,23 @@ def case_the_dialogs_read_the_helpers_data_with_no_page(d, fx, base):
                 d.ask("dialog", do="cancel")
     finally:
         d.ask("shellplace", zone=was or "")
+    # Rename on a thread's own data, answered by the helper.
+    threads = fixture_threads(fx)
+    assert threads, "the fixture has no live thread"
+    opened = None
+    for z, p, t in threads[:6]:
+        st = d.ask("dialog", do="open", kind="rename", zone=z, project=p, thread=t)
+        if st.get("open"):
+            opened = (z, p, t, st)
+            break
+    assert opened, "Rename opened on none of %r" % threads[:6]
+    z, p, t, st = opened
+    try:
+        assert st.get("kind") == "rename" and st.get("card") == [z, p, t], st
+        assert "GarrickManageRead" in st["asked"], st["asked"]
+        assert st.get("place") == z, st
+    finally:
+        d.ask("dialog", do="cancel")
 
 
 def case_the_apps_test_for_names_alike_is_the_pages(d, fx, base):

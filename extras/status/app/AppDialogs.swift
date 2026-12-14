@@ -581,6 +581,7 @@ final class DialogCenter {
 		guard let app, !checking || driving, nativeDialogKinds.contains(kind) else { then?(nil); return }
 		// The helper's data where it has sent it (P2, AppManage.swift); the page's own only where it has not.
 		let fromHelper = ManageData.read(zone, project, thread)
+		if fromHelper != nil { asked.append("GarrickManageRead") }           // --drive: the helper's data answered, not the page
 		let js = "(function(a){return window.GarrickManageRead?window.GarrickManageRead(a[0],a[1],a[2]):''})(\(DialogCenter.json([zone, project, thread])))"
 		let source: (@escaping (Any?, Error?) -> Void) -> Void = { done in
 			if let fromHelper { done(fromHelper, nil) } else { app.web.evaluateJavaScript(js, completionHandler: done) }
@@ -909,6 +910,7 @@ extension StatusApp {
 				out["zones"] = m.order
 				out["kind"] = m.kind.rawValue
 				out["place"] = m.place                        // the zone the dialog starts on (M3)
+				out["card"] = [m.zone, m.project, m.thread]    // the card it was opened on, from its own data
 				out["rows"] = m.lines()
 				out["message"] = m.message
 				out["default"] = m.defaultButton

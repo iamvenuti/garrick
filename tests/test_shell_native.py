@@ -32,7 +32,7 @@ class TheTabRow(unittest.TestCase):
         live = read(APP / "AppLive.swift")
         draws = re.search(r'"draws": \[([^\]]*)\]', live).group(1)
         self.assertIn('"tabs"', draws)
-        self.assertIn('if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc) }', live)
+        self.assertIn('if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu()) }', live)
         self.assertIn('name != "tabs"', live)          # the row's document asks for no page build
 
     def test_the_row_turns_on_from_the_helper_unless_a_page_said_nothing(self):
@@ -64,6 +64,43 @@ class AnOverviewRowToACard(unittest.TestCase):
         status = read(APP / "AppStatus.swift")
         self.assertIn('}.id("card-" + card)', status)
         self.assertIn('proxy.scrollTo("card-" + card, anchor: .top)', status)
+
+
+class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
+    """P2: what the head, the menu's Context row and the six dialogs show comes from the helper; the theme, the graph's following and Reset view
+    are the app's own; Ask's layout and the Context row open the app's own dialog and tab. No page is pressed for any of them."""
+
+    def test_the_theme_is_the_apps_own_setting(self):
+        head = read(APP / "AppHead.swift")
+        body = head[head.index("func chooseTheme("):]
+        body = body[:body.index("\n\t}\n")]
+        self.assertIn("defaults.set(t, forKey: kTheme)", body)
+        self.assertIn("if app?.web.url != nil", body)          # a page underneath is told only where one is loaded
+
+    def test_the_graph_controls_press_no_page(self):
+        settings = read(APP / "AppSettings.swift") + read(APP / "AppSettingsViews.swift")
+        self.assertNotIn("pageClick", settings)
+        self.assertNotIn("getElementById('graph-follow')", settings)
+        self.assertNotIn("getElementById('reset-view')", settings)
+        self.assertIn("forKey: kGraphFollows", settings)
+
+    def test_asks_layout_and_the_context_row_reach_no_page_function(self):
+        self.assertNotIn("GarrickLayout", read(APP / "AppAsk.swift"))
+        self.assertIn('dialogCenter.open(.layout, zone: zone, project: project, thread: "", layout: heading ? "split" : "join")', read(APP / "AppAsk.swift"))
+        inbox = read(APP / "AppInbox.swift")
+        at = inbox.index("@objc func openQuestions(")
+        body = inbox[at:inbox.index("\n\t}\n", at)]
+        self.assertLess(body.index('t.choose("questions")'), body.index("GarrickQuestions"))
+
+    def test_the_dialogs_ask_the_helpers_data_first(self):
+        dialogs = read(APP / "AppDialogs.swift")
+        self.assertIn("if let said = ManageData.answer(function, args) {", dialogs)
+        self.assertIn("let fromHelper = ManageData.read(zone, project, thread)", dialogs)
+        self.assertIn("AppManage.swift", read(APP / "sources.txt"))
+
+    def test_the_menus_context_counts_are_the_helpers_first(self):
+        live = read(APP / "AppLive.swift")
+        self.assertIn('let counts = (helper.docs["tabs"]?["questions"]).flatMap { $0 is NSNull ? nil : $0 } ?? (base?["data"] as? [String: Any])?["questions"]', live)
 
 class TheCases(unittest.TestCase):
     def test_every_case_is_attached_named_and_says_what_it_proves(self):

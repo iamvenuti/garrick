@@ -942,6 +942,7 @@ final class NativeTodo {
 		todo.targets = targets
 		helperTabs = true
 		helperOutbox = body["outbox"] as? Bool == true
+		headFromHelper()
 		outbox = helperOutbox || pageOutbox
 		if enabled && outbox { disable() }
 		maybeEnable()

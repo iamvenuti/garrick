@@ -79,6 +79,9 @@ class TabsDocument(unittest.TestCase):
         self.assertTrue(any("/" in v for vs in body["add"].values() for v in vs), body["add"])     # a thread under its project, as the dialog has it
         self.assertIs(body["outbox"], False)
         self.assertNotIn('data-outbox-role="1"', page)
+        self.assertEqual("", body["role"])                    # solo: the head says no role
+        menu = json.loads(htmllib.unescape(re.search(r'<script type="application/json" id="menu-data">(.*?)</script>', page, re.S).group(1)))
+        self.assertEqual(menu.get("questions"), body["questions"])          # P2: the menu's Context counts, as the page gives them
 
     def test_a_machine_with_an_outbox_says_so(self):
         cfg = self.home / ".config" / "garrick"
@@ -86,7 +89,10 @@ class TabsDocument(unittest.TestCase):
         (cfg / "machine.json").write_text(json.dumps({"role": "roaming", "name": "Birch laptop", "server": "birch-server"}), encoding="utf-8")
         body = self.tabs()
         self.assertIs(body["outbox"], True)
-        self.assertIn('data-outbox-role="1"', self.page())
+        page = self.page()
+        self.assertIn('data-outbox-role="1"', page)
+        self.assertEqual("Roaming · Birch laptop", body["role"])
+        self.assertIn(">Roaming · Birch laptop<", page)          # the page's header says the same words
 
     def test_an_app_that_does_not_name_it_never_gets_it(self):
         h = live_case.Helper(self.ws, self.home, self.jobs)
@@ -98,6 +104,34 @@ class TabsDocument(unittest.TestCase):
         h.send({"type": "reread", "documents": ["menu"]})
         h.doc("menu", timeout=30)
         self.assertNotIn("tabs", [m.get("name") for m in h.messages if m.get("type") == "doc"])
+
+
+class TheDialogsData(unittest.TestCase):
+    """P2: what the six dialogs ask for is in the document, as the page's own data holds it: its manage data, the `mg` of each card that
+    carries one (the first card for a name, as GarrickManageRead takes it), and every name Find looks through, in its order."""
+
+    setUp, tabs, page = TabsDocument.setUp, TabsDocument.tabs, TabsDocument.page
+
+    def test_the_dialogs_data_is_the_pages_own(self):
+        body = self.tabs()["manage"]
+        page = self.page()
+        data = json.loads(htmllib.unescape(re.search(r'<script type="application/json" id="manage-data">(.*?)</script>', page, re.S).group(1)))
+        self.assertEqual(body["zones"], data["zones"])
+        self.assertEqual(body["order"], list(data["zones"]))
+        cards = {}
+        for raw in re.findall(r'data-card="(\{[^"]*)"', page):
+            c = json.loads(htmllib.unescape(raw))
+            if c.get("mg") and not c.get("held"):
+                cards.setdefault("\t".join([c["mg"][0], c["mg"][1], c["mg"][2] or ""]), c["mg"])
+        self.assertTrue(any(k.endswith("\t") for k in cards) and any(not k.endswith("\t") for k in cards), cards)     # a project and a thread
+        self.assertEqual(body["cards"], cards)
+        find = json.loads(htmllib.unescape(re.search(r'<script type="application/json" id="find-data">(.*?)</script>', page, re.S).group(1)))
+        said = sorted(json.dumps(h, sort_keys=True) for h in body["names"])
+        want = sorted(json.dumps({k: it[k] for k in ("n", "k", "p", "z", "s", "sp") if k in it}, sort_keys=True) for it in find["items"])
+        self.assertEqual(said, want)
+        order = [(h["s"], h["n"]) for h in body["names"]]
+        self.assertEqual(order, sorted(order, key=lambda x: ({"live": 0, "parked": 1, "done": 2}[x[0]], x[1].casefold())) if all(
+            "&" not in n for _, n in order) else order)
 
 
 if __name__ == "__main__":

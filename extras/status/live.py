@@ -99,7 +99,7 @@ again at the next trigger.
 | `waiting` | The sessions that wait on the user, and the inbox's row (0.90.0): `api`, `rows`, `needs`, `left`, `lead`, `count` | `view_waiting.document(inputs.waiting, now, inbox)` |
 | `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`; each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
 | `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`. Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
-| `tabs` | The window's tab row (0.95.0): `api`, `tabs` (each `{t, l}`: overview, todo where there is a list, status, questions where the Context tab has a place, guide), `add` (each zone's places for a new Todo line, as the page's + dialog offers them) and `outbox` (this machine keeps an outbox: the Todo tab stays the page's). Built only when the app names it in `draws`. A note, a setting or the check's kept result builds it again | the page's own functions in `status.py` (`todo_lists`, `questions_data` over the kept check result, `add_projects`, `machine_role`), loaded and never run as a build |
+| `tabs` | The window's tab row (0.95.0): `api`, `tabs` (each `{t, l}`: overview, todo where there is a list, status, questions where the Context tab has a place, guide), `add` (each zone's places for a new Todo line, as the page's + dialog offers them) `outbox` (this machine keeps an outbox: the Todo tab stays the page's), `role` (the head's words for this machine's role, "" for solo) and `questions` (the menu's Context counts, as the page gives them, or `null` with no Context tab). Built only when the app names it in `draws`. A note, a setting or the check's kept result builds it again | the page's own functions in `status.py` (`todo_lists`, `questions_data` over the kept check result, `add_projects`, `machine_role`), loaded and never run as a build |
 | `status` | What the Status tab shows (0.93.1): `api`, `readable`, `now`, `warning`, `jobs`, `calls`, `check`, `repos`, `wikis`, `left`; each part as `view_status.document` says. A part that cannot be read is empty or `null`, never made up; `readable` false says the document could not be built. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. The watch does not build it: the app sends `reread` for `status` when it shows the tab, when the jobs or the check change, and once a minute while the tab is shown, as it does for `settings` | `view_status.document(root, jobs, now, agents, holder, agent, model, explain, plain)`, the model being `view.build(only=("repos", "wikis"))` |
 
 What `trouble` in `menu` says is the core's verdict (`view_status.verdict`): a job is critical, the kept check found errors
@@ -175,11 +175,13 @@ import inspect
 import json
 import os
 import queue
+import re
 import secrets
 import sys
 import threading
 import time
 import traceback
+import unicodedata
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -559,15 +561,50 @@ class Builder:
         model = status.view_model(ws, today=today)
         lists = status.todo_lists(ws, link, today, model)
         kept = status.check(ws, status.check_file(ws / "System" / "generated" / "status.html"), 1, now)     # the kept result: the check never runs here
-        questions = status.questions_data(ws, kept, today, link) is not None
+        qdata = status.questions_data(ws, kept, today, link)
+        questions = qdata is not None
         tabs = [{"t": "overview", "l": "Overview"}] + ([{"t": "todo", "l": "Todo"}] if lists else []) + [{"t": "status", "l": "Status"}] \
             + ([{"t": "questions", "l": "Context"}] if questions else []) + [{"t": "guide", "l": "Guide"}]
-        projects = status.add_projects(status.threads(ws, model))
+        T = status.threads(ws, model)
+        projects = status.add_projects(T)
         add = {}
         for z in lists:          # the + dialog's tree of each zone the list shows (add_tree): a project, then each of its threads; "No thread" is no place
             rows = sorted(projects.get(z["zone"], []), key=lambda r: (bool(r["parked"]), r["name"].casefold()))
             add[z["zone"]] = [x for r in rows for x in [r["name"]] + [r["name"] + "/" + t["name"] for t in r["subs"]]]
-        return {"api": 1, "tabs": tabs, "add": add, "outbox": status.machine_role(ws) != "solo"}
+        # P2: the head's role (the page's header words for a machine that is not solo, "" for solo) and the menu's Context counts (the page's `questions`).
+        return {"api": 1, "tabs": tabs, "add": add, "outbox": status.machine_role(ws) != "solo", "role": status.machine_said(ws),
+                "questions": status.questions_mod().counts_of(qdata) if qdata else None, "manage": self._manage(status, T, link, today)}
+
+    def _manage(self, status, T: dict, link, today) -> dict:
+        """What the six dialogs ask for (0.95.0, P2), as the page's GarrickManageRead, GarrickManageAlike and GarrickManageSounds read it from
+        its own data: each zone's projects, headings and parties (`zones`, the page's manage data, for an app that acts), the zones in order,
+        the card data (`mg`) of each project and thread that has a card with one, keyed "zone\tproject\tthread" and taken where the page
+        takes it (a project's live card before its parked one), and every name Find looks through, in the order its results come (`names`).
+        Read only: nothing here writes."""
+        zones = status.manage_data(T, status.workspace_context(self.ws), True)["zones"]
+        cards: Dict[str, list] = {}
+        for zone, data in T.items():
+            for rs in (data["rows"], data["parked"]):
+                groups: Dict[str, list] = {}
+                for r in rs:
+                    groups.setdefault(r["project"], []).append(r)
+                for project, items in sorted(groups.items(), key=lambda kv: kv[0].casefold()):
+                    alone = len(items) == 1 and items[0]["note"] == items[0]["hub"]
+                    if not alone and items[0]["hub"]:
+                        subs = sorted({r["thread"] for r in items if r["note"] != r["hub"]})
+                        kept = data.get("projects", {}).get(project, {})
+                        cards.setdefault("%s\t%s\t" % (zone, project), [
+                            zone, project, "", kept["files"], status.view_reader(self.ws).open_naming(data["open_links"], set(subs) | {project}),
+                            subs, kept["layout"]])
+                    for r in items:
+                        if r["note"] != r["hub"] and not r.get("held"):
+                            cards.setdefault("%s\t%s\t%s" % (zone, project, r["thread"]),
+                                             [zone, project, r["thread"], r["files"], r["open"], [], []])
+        rank = {"live": 0, "parked": 1, "done": 2}
+        items = status.find_data(T, link, {}, False, today)["items"]
+        names = [{k: it[k] for k in ("n", "k", "p", "z", "s", "sp") if k in it} for it in items]
+        names.sort(key=lambda h: (rank.get(h["s"], 3), find_fold(h["n"]), find_fold(h.get("p") or ""), find_fold(h["z"])))
+        return {"zones": zones, "order": list(zones), "cards": cards, "names": names}
 
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent
@@ -588,6 +625,12 @@ class Builder:
                 sys.modules.pop(key, None)
                 raise
         return mod
+
+
+def find_fold(s: str) -> str:
+    """The page's Find order (its `fold`): `&` said as "and", accents and apostrophes gone, lower case."""
+    s = unicodedata.normalize("NFD", str(s).replace("&", " and ")).lower()
+    return re.sub("[\u0300-\u036f'\u2018\u2019`]", "", s)
 
 
 def canon(body) -> str:

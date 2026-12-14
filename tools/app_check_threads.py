@@ -131,14 +131,14 @@ def one_job_project(d):
 
 
 def _body_a_one_job_projects_button_is_right_on_the_first_paint(d, fx, base):
-    """A row drawn before the page has answered holds no layout, so a project set to one job has no button. When the page finishes loading, the app asks again
-    for every shown project, without waiting for a helper document."""
+    """A row drawn before the page has answered has its layout from the helper's data (0.95.0, P2), so a project set to one job has its button on the
+    first paint, with no page to answer. When the page finishes loading, the app asks again for every shown project, and the answer is the same."""
     zone, project, offers = one_job_project(d)
     d.ask("rowact", do="offersreset", zone=zone, project=project)
     page = d.js("window.GarrickManageRead=null;0")                                # the page, before it can answer
     d.ask("rowact", do="offersask", zone=zone, project=project)
     d.wait(lambda: d.ask("rowact", do="offersread", zone=zone, project=project)["held"], 10, "the row's first ask to be answered")
-    assert d.ask("rowact", do="offersread", zone=zone, project=project)["value"] == [], "the page answered before it was loaded"
+    assert d.ask("rowact", do="offersread", zone=zone, project=project)["value"] == offers, "the helper's data did not answer the row's first ask"
     before = d.ask("rowact", do="offersread", zone=zone, project=project)["pageLoads"]
     loads = d.loads()
     d.js("location.reload();0")                                                   # the page loads again, and has its answer

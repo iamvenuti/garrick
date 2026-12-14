@@ -848,23 +848,24 @@ def case_settings_look_reads_the_document_and_sends_the_pages_request(d, fx, bas
                 {"verb": "settings", "graph": {"project": "Teal", "thread": "Indigo", "meeting": "Green"}},
                 {"verb": "settings", "graph": {}}]
         assert got == want, "the requests are %s, not %s" % (got, want)
-        # the two that the page keeps in its own storage: the press reaches the page's own control
-        # the control may load the page again, which takes a counter in the page with it: the count goes in session storage
+        # the two that were the page's (0.95.0, P2): the app's own setting and views, and the page's control is not pressed
         hook = "sessionStorage.setItem('rv','0');document.getElementById('reset-view').addEventListener('click',function(){sessionStorage.setItem('rv',String(+sessionStorage.getItem('rv')+1))});0"
         d.js(hook)
-        press(d, "set-reset-view")
-        end = time.time() + 8
-        while time.time() < end and d.js("sessionStorage.getItem('rv')") != "1":
-            time.sleep(0.2)
-        assert d.js("sessionStorage.getItem('rv')") == "1", "Reset view did not reach the page's control: %s" % d.js("sessionStorage.getItem('rv')")
-        d.js("sessionStorage.removeItem('rv');0")
-        was = d.js("document.getElementById('graph-follow').checked")
+        was_page = d.js("document.getElementById('graph-follow').checked")
+        was = state(d)["follows"]
         press(d, "set-graph-follow")
         end = time.time() + 5
-        while time.time() < end and d.js("document.getElementById('graph-follow').checked") is was:
+        while time.time() < end and state(d)["follows"] is was:
             time.sleep(0.2)
-        assert d.js("document.getElementById('graph-follow').checked") is (not was), "the page's own box did not follow the press"
-        assert state(d)["followsPage"] is (not was), "the window does not show what the page keeps"
+        assert state(d)["follows"] is (not was), "the box did not follow the press"
+        press(d, "set-reset-view")
+        end = time.time() + 5
+        while time.time() < end and state(d)["resets"] != 1:
+            time.sleep(0.2)
+        assert state(d)["resets"] == 1 and state(d)["follows"] is True, "Reset view did not put the app's views back"
+        assert d.js("sessionStorage.getItem('rv')") == "0", "Reset view pressed the page's control"
+        assert d.js("document.getElementById('graph-follow').checked") is was_page, "the page's own box was pressed"
+        d.js("sessionStorage.removeItem('rv');0")
         assert sent(d) == [], "the two controls of the page's own storage sent a request"
     finally:
         clean(d)

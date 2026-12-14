@@ -134,6 +134,16 @@ func liveMenuData(_ doc: [String: Any], questions: Any?) -> [String: Any] {
 	return out
 }
 
+// The helper's `built`, its own local time with no zone ("2026-11-22T09:00:00"), as a date.
+func liveTime(_ text: String?) -> Date? {
+	guard let text else { return nil }
+	let f = DateFormatter()
+	f.locale = Locale(identifier: "en_US_POSIX")
+	f.timeZone = TimeZone.current
+	f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+	return f.date(from: text)
+}
+
 final class LiveHelper {
 	var process: Process?
 	var input: FileHandle?
@@ -167,6 +177,7 @@ final class LiveHelper {
 	var dutiesAsked = 0                   // the requests to run the page build's duties that were sent this launch (0.93.1)
 	var dutiesAnswered = 0                // the helper's answers to them
 	var dutiesRan: [String] = []          // the duties the last answer says were run or held, by name
+	var built: Date?                      // when the helper last read a document it sent: the head's "Built … ago" (0.95.0, P2)
 
 	var running: Bool { process?.isRunning == true }
 	// A usable `menu` document: one the helper sent this launch or one kept, and no fatal error that sends the app back to the page.
@@ -295,6 +306,7 @@ extension StatusApp {
 			helper.digests[name] = digest
 			helper.docs[name] = body
 			helper.applied[name, default: 0] += 1
+			if let at = liveTime(message["built"] as? String) { helper.built = max(helper.built ?? at, at); nativeTodo?.helperBuilt(helper.built!) }
 			liveKeep()
 			liveApplied(name, changed: changed)
 		case "duties":
@@ -393,7 +405,7 @@ extension StatusApp {
 		if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }
 		if name == "settings", let doc = helper.docs["settings"] { nativeSettings.document(doc) }      // Settings, drawn by the app (AppSettings.swift)
 		if name == "status", let doc = helper.docs["status"] { nativeStatus.document(doc) }            // Status, drawn by the app (AppStatus.swift)
-		if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc) }     // the tab row, with no page needed (P1)
+		if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu()) }     // the tab row, the head's role and the menu's Context counts, with no page needed (P1, P2)
 		if name == "jobs" || name == "check" { nativeStatus.reread() }     // the helper does not watch what Status reads: the app asks again, at most once in two seconds
 		// The kept check result's stamp: a look at a wall file is of one result, and a new result forgets it (a question that names no finding by its own words).
 		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
@@ -526,7 +538,9 @@ extension StatusApp {
 		guard helper.usable, let doc = helper.docs["menu"] else { return base }
 		if helper.pageHeard && helper.page == nil { return nil }        // the page says there is no menu: there is none
 		var out = base ?? [:]
-		out["data"] = liveMenuData(doc, questions: (base?["data"] as? [String: Any])?["questions"])
+		// The Context row's counts: the helper's `tabs` document says them (P2); a page's message only where the helper has not.
+		let counts = (helper.docs["tabs"]?["questions"]).flatMap { $0 is NSNull ? nil : $0 } ?? (base?["data"] as? [String: Any])?["questions"]
+		out["data"] = liveMenuData(doc, questions: counts)
 		if let place = defaults.string(forKey: kPlace) { out["place"] = place }
 		if let way = defaults.string(forKey: kWay) { out["def"] = way }
 		if let kept = defaults.data(forKey: kWays), let on = (try? JSONSerialization.jsonObject(with: kept)) as? [String: Any] {

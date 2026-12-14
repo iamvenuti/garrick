@@ -1453,7 +1453,7 @@ struct LookSettingsView: View {
 				Menu1(id: "graph-place", label: "The graph", value: m.str(["graph_place"], "overview"), options: [("overview", "On the Overview"), ("window", "In its own window")]) { m.setPlace($0) }
 			}
 			SRow("graph-follow", "The graph follows the zone you read") {
-				Check(id: "graph-follow", label: "The graph follows the zone you read", on: m.follows) { m.follows = $0; m.pageClick("graph-follow") }
+				Check(id: "graph-follow", label: "The graph follows the zone you read", on: m.follows) { m.follows = $0 }
 			}
 			Fold(m, "graph-colours", "Graph colours") {
 				VStack(alignment: .leading, spacing: 0) {
@@ -1470,7 +1470,7 @@ struct LookSettingsView: View {
 			}
 			SRow("reset-view", "Reset view", hint: "Shows every card again, in its first place.",
 			     help: "Cards dragged or hidden, folds, the graph's view and the open tab are remembered in this window only. Reset view puts every card back in place and shown, in the order this Garrick builds, folds, graph and filter as built.") {
-				Act(id: "reset-view", title: "Reset view") { m.pageClick("reset-view") }
+				Act(id: "reset-view", title: "Reset view") { m.resetView() }
 			}.padding(.top, 8)
 		}
 	}

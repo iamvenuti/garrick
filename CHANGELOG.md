@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.95.0] - 2026-12-14
+
 ### Changed
 
 - The Mac app takes what it shows from its own reader, not from the page: the tab row, the head's role and theme, the menu's Context count, the data the dialogs ask for, the sessions and the inbox in *Waiting on you now*, and Explore's refresh. The page is still built and loaded underneath, and the rest of *Waiting on you now* and the tab badges still come from it.

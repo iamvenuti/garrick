@@ -397,6 +397,13 @@ final class NativeWork {
 			for after in [1.0, 4.0] { DispatchQueue.main.asyncAfter(deadline: .now() + after) { self?.refreshNeeds() } }
 		}
 		needs.go = { [weak app] id in app?.goToWaiting(id) }
+		// A row that leads to the Repositories or the Jobs card opens Status at that card where the app draws Status, as the page's link does (0.95.0, L4).
+		needs.card = { [weak app] card in
+			guard ["repos", "jobs"].contains(card), nativeStatus.enabled, nativeStatus.model.cards.contains(card), let todo = app?.nativeTodo else { return false }
+			todo.choose("status")
+			nativeStatus.model.scrollTarget = card
+			return true
+		}
 	}
 
 	// N2: what the page kept of the layout, read once on the first launch of this release. A page that cannot be asked yet is asked again at its next load.

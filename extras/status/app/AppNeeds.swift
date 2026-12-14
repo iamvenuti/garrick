@@ -13,6 +13,7 @@ struct NeedButton: Identifiable {
 	let label: String
 	let alt: Bool
 	let nav: Bool           // a link on the page (it goes somewhere), not a button (it may write)
+	var href = ""           // where a link goes on the page: "#repos" or "#jobs" is a card of the Status tab (L4)
 }
 
 // One part of a row that is not its first line: a late action, a follow-up, a note (Committing, a refusal, Undo, a draft), each with its own buttons.
@@ -52,6 +53,7 @@ final class NeedsModel: ObservableObject {
 	var read: (String, @escaping (String) -> Void) -> Void = { _, _ in }
 	var press: (String) -> Void = { _ in }
 	var go: (String) -> Void = { _ in }
+	var card: (String) -> Bool = { _ in false }       // a link to a card of the Status tab the app draws: the app opens the tab at that card (L4)
 
 	// The page's card as JSON. Every old number is taken off first, and each button of a row in view gets "<read>-<n>", so a click can reach
 	// only a button this read numbered. A row that is hidden (another zone) has no number and is not drawn.
@@ -63,7 +65,7 @@ final class NeedsModel: ObservableObject {
 		var PART='.wlate .trow,.wfu,.wnote';
 		function btns(root,r){var b=[];[].forEach.call(r.querySelectorAll('.act,.alt'),function(e){var hh=e.closest('[hidden]');if(e.closest('.webonly')||(hh&&hh!==c&&c.contains(hh)))return;
 		var own=e.closest(PART);if(root===r?own:own!==root)return;
-		n++;e.setAttribute('data-nat',R+n);b.push({t:R+n,label:t(e),alt:e.classList.contains('alt'),nav:e.tagName==='A'})});return b}
+		n++;e.setAttribute('data-nat',R+n);b.push({t:R+n,label:t(e),alt:e.classList.contains('alt'),nav:e.tagName==='A',href:e.tagName==='A'?(e.getAttribute('href')||''):''})});return b}
 		function bare(x){var k=x.cloneNode(true);[].forEach.call(k.querySelectorAll('.act,.alt,button'),function(y){y.remove()});return t(k)}
 		[].forEach.call(c.querySelectorAll('#wneeds .wgroup'),function(g){var rows=[];[].forEach.call(g.querySelectorAll('.wneed'),function(r){if(r.hidden)return;
 		var ico=r.querySelector('.wico'),main=btns(r,r),parts=[];
@@ -82,7 +84,7 @@ final class NeedsModel: ObservableObject {
 	}
 
 	func buttons(_ list: [[String: Any]]) -> [NeedButton] {
-		list.map { NeedButton(id: $0["t"] as? String ?? "", label: $0["label"] as? String ?? "", alt: $0["alt"] as? Bool ?? false, nav: $0["nav"] as? Bool ?? false) }
+		list.map { NeedButton(id: $0["t"] as? String ?? "", label: $0["label"] as? String ?? "", alt: $0["alt"] as? Bool ?? false, nav: $0["nav"] as? Bool ?? false, href: $0["href"] as? String ?? "") }
 	}
 
 	func apply(_ json: String) {
@@ -109,7 +111,9 @@ final class NeedsModel: ObservableObject {
 
 	func tap(_ row: NeedRow, _ b: NeedButton) {
 		sent.append(b.label)
-		if let s = row.session { go(s) } else { press(b.id) }
+		if let s = row.session { go(s) }
+		else if b.nav, b.href.hasPrefix("#"), card(String(b.href.dropFirst())) { return }
+		else { press(b.id) }
 	}
 
 	// A click on the row itself does what its first (main) button does only when that button is a link on the page, as a row link would: a button may write

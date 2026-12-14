@@ -469,6 +469,7 @@ for _key in ("extras/status/page_action.py", "extras/status/channels.py", "extra
 for _key in ("extras/status/live.py", "extras/status/status.py", "extras/status/outbox.py", "template/System/tools/machine.py", "tests/test_live_tabs.py", "tests/live_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_tabs"]
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppLive.swift", "extras/status/app/StatusApp.swift", "tools/app_check.py",
+             "extras/status/app/AppNeeds.swift", "extras/status/app/AppWork.swift", "extras/status/app/AppStatus.swift",
              "tools/app_check_shell.py", "tests/test_shell_native.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_shell_native"]
 TOUCH_MAP["tools/app_check_shell.py"] = TOUCH_MAP.get("tools/app_check_shell.py", []) + ["test_app_check", "test_app_snapshot"]

@@ -71,6 +71,28 @@ def case_the_tab_row_turns_on_with_no_page(d, fx, base):
     assert not fx.page.exists(), "a page was built during the case: what it shows proves nothing"
 
 
+L4_ROW = ('<section class="wgroup" data-g="todo" id="zz-l4"><h3 class="wgh">To do <span class="wgn">1</span></h3>'
+          '<div class="wrow wneed"><span class="wico warn"></span><span class="wname">Acme files not committed</span><span class="wwhat">Acme</span>'
+          '<span class="wacts"><a class="act" href="#repos">See the changes</a></span></div></section>')
+
+
+def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, base):
+    """L4 (0.94.0's review): a row of *Waiting on you now* whose link leads to the Repositories card opens the Status tab the app draws at that card, not at
+    its top, and the page's own link is not pressed for it. Fails on v0.94.0, where the row presses the page's link and the app's Status shows its top."""
+    import json
+    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
+    d.wait(lambda: d.ask("status").get("enabled"), 90, "the app to draw Status")
+    d.ask("todoact", do="tab", tab="overview")
+    d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
+         "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.textContent.trim());e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(L4_ROW))
+    d.wait(lambda: any("need: Acme files not committed" in l for l in d.ask("worklist", rows=True)["rows"]), 15, "the row in the app's list")
+    d.ask("needsact", row="Acme files not committed", label="See the changes")
+    d.wait(lambda: d.ask("todo")["selected"] == "status", 10, "the Status tab")
+    d.wait(lambda: "repos" in d.ask("status").get("scrolledTo", []), 10, "the tab to scroll to the Repositories card")
+    assert json.loads(d.js("JSON.stringify(window.__nat)")) == [], "the page's own link was pressed too"
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
+    ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
 ]

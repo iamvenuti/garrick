@@ -33,6 +33,8 @@ extension View {
 
 final class StatusModel: ObservableObject {
 	@Published var doc: StJSON = [:]
+	@Published var scrollTarget: String?          // the card the tab scrolls to: an Overview row that leads to a card of this tab (0.95.0, L4)
+	var scrolledTo: [String] = []                 // --drive: the cards it scrolled to, in order
 	@Published var readable = false
 	// "Only what needs attention": the rows that are fine are not drawn. Kept across starts, as the page keeps it; the key is there only while the switch is on.
 	@Published var attention: Bool = defaults.bool(forKey: "status.only") {
@@ -699,6 +701,7 @@ struct StWikisCard: View {
 struct StatusTabView: View {
 	@ObservedObject var m: StatusModel
 	var body: some View {
+		ScrollViewReader { proxy in
 		ScrollView {
 			VStack(alignment: .leading, spacing: StatusMeasure.cardGap) {
 				HStack(spacing: 0) {                // the page's switch: at the right, the switch first and its words after (.switch)
@@ -717,6 +720,7 @@ struct StatusTabView: View {
 					Text(stCheckNotRun).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(StInk.critical).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("status-notrun")
 				}
 				ForEach(m.cards, id: \.self) { card in
+					Group {
 					switch card {
 					case "jobs": StJobsCard(m: m)
 					case "calls": if let calls = m.calls { StCallsCard(m: m, calls: calls) }
@@ -724,11 +728,17 @@ struct StatusTabView: View {
 					case "repos": StReposCard(m: m)
 					default: StWikisCard(m: m)
 					}
+					}.id("card-" + card)
 				}
 			}
 			.padding(.horizontal, StatusMeasure.margin).padding(.top, StatusMeasure.marginTop).padding(.bottom, 40)
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.coordinateSpace(name: "status")
+		}
+		// An Overview row that leads to a card of this tab (the Repositories or the Jobs card) opens the tab at that card, as the page's link does (L4).
+		.onReceive(m.$scrollTarget.compactMap { $0 }) { card in
+			DispatchQueue.main.async { proxy.scrollTo("card-" + card, anchor: .top); m.scrolledTo.append(card); m.scrollTarget = nil }
+		}
 		}
 		.onPreferenceChange(StMarkKey.self) { m.marks = $0 }
 		.background(Color(NSColor.windowBackgroundColor))
@@ -885,6 +895,6 @@ final class NativeStatus {
 		        "findings": (model.check?["findings"] as? [StJSON] ?? []).map { ["shown": $0["shown"] as? String ?? "", "request": $0["request"] ?? NSNull()] as [String: Any] },
 		        "drift": model.drift.map { $0["text"] as? String ?? "" }, "revealed": model.revealed, "repos": model.repos.map { $0["name"] as? String ?? "" }, "wikis": model.wikis.map { $0["name"] as? String ?? "" }, "sent": model.sent,
 		        "meters": (model.calls?["meters"] as? [StJSON] ?? []).count, "doc": doc.isEmpty ? NSNull() : true,
-		        "cards": model.cards, "opened": model.opened, "clipboard": model.clipboard, "notRun": model.checkNotRun, "noLock": model.noLock, "changes": model.changes.sorted()]
+		        "cards": model.cards, "scrolledTo": model.scrolledTo, "opened": model.opened, "clipboard": model.clipboard, "notRun": model.checkNotRun, "noLock": model.noLock, "changes": model.changes.sorted()]
 	}
 }

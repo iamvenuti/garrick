@@ -51,6 +51,20 @@ class TheTabRow(unittest.TestCase):
         self.assertIn("exit(1)", block)
 
 
+
+class AnOverviewRowToACard(unittest.TestCase):
+    """L4: a row's link to the Repositories or the Jobs card opens the Status tab the app draws at that card, and the page's link is not pressed for it."""
+
+    def test_the_row_asks_the_app_first_and_status_scrolls_to_the_card(self):
+        needs = read(APP / "AppNeeds.swift")
+        self.assertIn("href:e.tagName==='A'?(e.getAttribute('href')||''):''", needs)
+        self.assertIn('else if b.nav, b.href.hasPrefix("#"), card(String(b.href.dropFirst())) { return }', needs)
+        work = read(APP / "AppWork.swift")
+        self.assertIn('guard ["repos", "jobs"].contains(card), nativeStatus.enabled, nativeStatus.model.cards.contains(card)', work)
+        status = read(APP / "AppStatus.swift")
+        self.assertIn('}.id("card-" + card)', status)
+        self.assertIn('proxy.scrollTo("card-" + card, anchor: .top)', status)
+
 class TheCases(unittest.TestCase):
     def test_every_case_is_attached_named_and_says_what_it_proves(self):
         import app_check_shell as cases

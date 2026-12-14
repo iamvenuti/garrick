@@ -36,6 +36,48 @@ def core_refuses(item) -> bool:
     return False
 
 
+class AsTheCore(unittest.TestCase):
+    """R3 (L3): the 18 shapes the 0.94.0 review ran through both. Prepare refuses what the core refuses, a needed field that holds only a list
+    marker and an `id` that is not an id included, and takes what the core takes. One difference is kept on purpose, the safe way: a date
+    with a list marker in front is refused by prepare and taken by the core, so the assistant is asked for the plain date."""
+
+    SHAPES = (
+        {"kind": "decided", "said": "Acme chose the blue plan"},
+        {"kind": "decided", "said": "x" * 401},
+        {"kind": "decided", "said": "Acme chose it <!-- id: a1 -->"},
+        {"kind": "made", "path": "a.md", "at": 5},
+        {"kind": "next", "text": "- [ ]"},
+        {"kind": "next", "text": ">"},
+        {"kind": "incomplete", "text": "## "},
+        {"kind": "considering", "text": "* ", "said": "- [x]"},
+        {"kind": "considering", "text": "+ ", "said": "Birch & Co might sign"},
+        {"kind": "action", "text": "send the deck", "date": "2026-12-18", "said": "- "},
+        {"kind": "deadline", "date": "2026-12-18", "said": "> "},
+        {"kind": "decided", "said": "Acme chose it", "id": "a1"},
+        {"kind": "decided", "said": "Acme chose it", "id": "not an id"},
+        {"kind": "decided", "said": "Acme chose it", "id": "1abc"},
+        {"kind": "decided", "said": "Acme chose it", "id": "a" * 17},
+        {"kind": "decided", "said": "Acme chose it", "id": 5},
+        {"kind": "next", "text": "send the deck", "id": "- n2"},
+        {"kind": "action", "text": "send the deck", "date": "- 2026-12-18", "said": "by Friday"},
+    )
+    SAFE_WAY = ({"kind": "action", "text": "send the deck", "date": "- 2026-12-18", "said": "by Friday"},)
+
+    def test_eighteen_shapes_through_both(self):
+        self.assertEqual(18, len(self.SHAPES))
+        for item in self.SHAPES:
+            refused = bool(shape.refusal([item]))
+            if item in self.SAFE_WAY:
+                self.assertEqual((True, False), (refused, core_refuses(item)), item)
+                continue
+            self.assertEqual(core_refuses(item), refused, item)
+
+    def test_a_marker_alone_is_nothing_there(self):
+        for value in ("- [ ]", ">", "- ", "> - [ ] ", "* [x] ", "+"):
+            self.assertTrue(shape.refusal([{"kind": "next", "text": value}]), value)
+            self.assertTrue(core_refuses({"kind": "next", "text": value}), value)
+
+
 class TheWordsOfAField(unittest.TestCase):
     ITEMS = (
         {"kind": "decided", "said": "x" * 400},
@@ -65,9 +107,15 @@ class TheWordsOfAField(unittest.TestCase):
     def test_the_constants_are_the_cores(self):
         self.assertEqual(core.CHECKPOINT_TEXT_MAX, shape.TEXT_MAX)
         self.assertEqual(core._LIST_RE.pattern, shape.LIST_MARK.pattern)
+        self.assertEqual(core.ITEM_ID.pattern, shape.ITEM_ID.pattern)
         self.assertIn("%d characters" % shape.TEXT_MAX, shape.DESCRIPTION)
 
     def test_the_refusal_names_the_kind_and_the_field_and_none_of_the_words(self):
+        marker = shape.refusal([{"kind": "next", "text": "- [ ]"}])
+        self.assertIn("needs text", marker)
+        bad_id = shape.refusal([{"kind": "decided", "said": "Acme chose it", "id": "Dana said so"}])
+        self.assertIn("id", bad_id)
+        self.assertNotIn("Dana", bad_id)
         said = shape.refusal([{"kind": "decided", "said": "Dana said the price holds. " * 20}])
         self.assertIn("decided", said)
         self.assertIn("its said", said)

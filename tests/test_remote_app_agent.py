@@ -1,0 +1,301 @@
+"""Remote access (preview): the launch agent registered by Garrick.app, so that Login Items names Garrick and not python3 (R4, #848).
+
+    cd tests && python3 -m unittest test_remote_app_agent
+
+A fake Garrick.app stands in for the installed one: its `--remote-agent` answers come from a fake Service Management, and a fake launchd answers
+launchctl. Nothing here calls the real launchctl, `sfltool`, Service Management or the installed app. The Swift half (AppRemoteAgent.swift) is
+compiled with a fake service and run, where a Swift compiler is installed; the hand check on a Mac is the release's.
+"""
+from __future__ import annotations
+
+import json
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.dont_write_bytecode = True
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "extras" / "remote" / "tests"))
+
+from remote_fixture import RemoteCase, mod  # noqa: E402
+
+AGENT = REPO / "extras" / "remote" / "agent"
+APP_SWIFT = REPO / "extras" / "status" / "app" / "AppRemoteAgent.swift"
+
+
+class FakeMac:
+    """launchctl and Garrick.app's `--remote-agent`, as one runner. `answer` is what the app's Service Management does with a register."""
+
+    def __init__(self, answer="ok", state="not_registered"):
+        self.calls = []
+        self.answer = answer
+        self.state = state
+        self.loaded = None                 # the plist path a job was bootstrapped from, or "app"
+
+    def __call__(self, argv, **kw):
+        self.calls.append(tuple(argv))
+        if argv[1] == "--remote-agent":
+            verb = argv[2]
+            if verb == "register":
+                if self.answer != "ok":
+                    return SimpleNamespace(returncode=1, stdout=json.dumps({"ok": False, "why": self.answer}) + "\n", stderr="")
+                self.state, self.loaded = "enabled", "app"
+            elif verb == "unregister":
+                self.state = "not_registered"
+                if self.loaded == "app":
+                    self.loaded = None
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"ok": True, "state": self.state}) + "\n", stderr="")
+        verb = argv[1]
+        if verb == "print":
+            if self.loaded is None:
+                return SimpleNamespace(returncode=113, stdout="", stderr="")
+            return SimpleNamespace(returncode=0, stdout="gui/501/garrick.remote = {\n\tstate = running\n\tpath = %s\n}\n" % self.loaded, stderr="")
+        if verb == "bootout":
+            self.loaded = None
+        if verb == "bootstrap":
+            self.loaded = argv[3]
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def app_verbs(self):
+        return [c[2] for c in self.calls if len(c) > 2 and c[1] == "--remote-agent"]
+
+    def launchctl_verbs(self):
+        return [c[1] for c in self.calls if c[1] != "--remote-agent"]
+
+
+class Case(RemoteCase):
+    def setUp(self):
+        super().setUp()
+        self.la = mod("launchagent")
+        real = self.la.pause
+        self.la.pause = lambda seconds: None
+        self.addCleanup(lambda: setattr(self.la, "pause", real))
+        self.logs = self.state.home() / "logs"
+        self.app = Path(self._tmp.name) / "Applications" / "Garrick.app"
+        keep = os.environ.get("GARRICK_REMOTE_APP")
+        self.addCleanup(lambda: os.environ.__setitem__("GARRICK_REMOTE_APP", keep) if keep is not None else os.environ.pop("GARRICK_REMOTE_APP", None))
+        os.environ["GARRICK_REMOTE_APP"] = str(self.app)
+
+    def make_app(self, carries=True):
+        """A Garrick.app as make-app.sh lays it out: its executable, and, when it carries the agent, the agent's plist and program."""
+        (self.app / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
+        (self.app / "Contents" / "MacOS" / "Garrick").write_text("#!/bin/sh\nexit 9\n")
+        if carries:
+            (self.app / "Contents" / "Library" / "LaunchAgents").mkdir(parents=True, exist_ok=True)
+            shutil.copy(str(AGENT / "garrick.remote.plist"), str(self.app / "Contents" / "Library" / "LaunchAgents" / "garrick.remote.plist"))
+            (self.app / "Contents" / "Resources").mkdir(parents=True, exist_ok=True)
+            shutil.copy(str(AGENT / "garrick-remote"), str(self.app / "Contents" / "Resources" / "garrick-remote"))
+
+    def install(self, fake, restart=False):
+        return self.la.install(self.ws, Path("/x/python3"), Path("/x/service.py"), self.logs, runner=fake, restart=restart)
+
+
+class TheAppRegisters(Case):
+    def test_an_app_that_carries_the_agent_registers_it_and_no_file_is_written(self):
+        self.make_app()
+        fake = FakeMac()
+        self.assertEqual({"ok": True}, self.install(fake))
+        self.assertEqual(["register"], fake.app_verbs())
+        self.assertFalse(self.la.plist_path().exists())
+        self.assertNotIn("bootstrap", fake.launchctl_verbs())
+        self.assertEqual(str(self.ws) + "\n", (self.state.home() / self.la.WORKSPACE_FILE).read_text())
+        self.assertEqual(0o600, (self.state.home() / self.la.WORKSPACE_FILE).stat().st_mode & 0o777)
+        self.assertEqual({"how": "app"}, self.la.how(self.logs))
+        self.assertTrue(self.la.written())
+
+    def test_the_file_of_the_older_way_is_unloaded_and_removed_first(self):
+        self.make_app()
+        fake = FakeMac()
+        self.la.plist_path().parent.mkdir(parents=True, exist_ok=True)
+        self.la.plist_path().write_bytes(b"old")
+        fake.loaded = str(self.la.plist_path())
+        self.assertEqual({"ok": True}, self.install(fake))
+        self.assertFalse(self.la.plist_path().exists())
+        verbs = [c[1] if c[1] != "--remote-agent" else "register" for c in fake.calls]
+        self.assertLess(verbs.index("bootout"), verbs.index("register"))         # one job holds the label
+        self.assertEqual("app", fake.loaded)
+
+    def test_a_restart_starts_the_registered_service_again_and_a_recheck_does_not(self):
+        self.make_app()
+        fake = FakeMac()
+        self.install(fake)
+        self.install(fake)
+        self.assertNotIn("kickstart", fake.launchctl_verbs())
+        self.install(fake, restart=True)
+        self.assertEqual(1, fake.launchctl_verbs().count("kickstart"))
+
+    def test_turn_off_unregisters_and_forgets_the_workspace(self):
+        self.make_app()
+        fake = FakeMac()
+        self.install(fake)
+        self.assertTrue(self.la.remove(runner=fake, log_dir=self.logs))
+        self.assertEqual(["register", "unregister"], fake.app_verbs())
+        self.assertFalse((self.state.home() / self.la.WORKSPACE_FILE).exists())
+        self.assertEqual({}, self.la.how(self.logs))
+        self.assertFalse(self.la.written())
+
+
+class TheFileWayStays(Case):
+    def test_a_refused_registration_writes_the_file_as_before_and_keeps_why(self):
+        self.make_app()
+        for why in ("signature", "denied", "approval", "not_found", "unavailable", "failed"):
+            fake = FakeMac(answer=why)
+            self.assertEqual({"ok": True}, self.install(fake, restart=True), why)
+            self.assertTrue(self.la.plist_path().is_file(), why)
+            self.assertEqual(str(self.la.plist_path()), fake.loaded, why)
+            self.assertEqual({"how": "file", "why": why}, self.la.how(self.logs))
+
+    def test_a_reason_that_is_not_on_the_list_is_failed(self):
+        self.make_app()
+        fake = FakeMac(answer="The operation couldn't be completed. /Users/dana")
+        self.install(fake)
+        self.assertEqual({"how": "file", "why": "failed"}, self.la.how(self.logs))
+        self.assertNotIn("dana", (self.state.home() / self.la.HOW_FILE).read_text())
+
+    def test_an_app_that_does_not_carry_the_agent_is_never_asked(self):
+        self.make_app(carries=False)
+        fake = FakeMac()
+        self.install(fake)
+        self.assertEqual([], fake.app_verbs())                     # an older app would open its window, not answer
+        self.assertEqual({"how": "file", "why": "no_app"}, self.la.how(self.logs))
+
+    def test_with_no_app_named_only_the_home_folders_applications_is_looked_in(self):
+        os.environ.pop("GARRICK_REMOTE_APP")
+        self.assertIsNone(self.la.app_bundle())                    # the fake home has none; /Applications is never read
+        self.app = self.home / "Applications" / "Garrick.app"
+        self.make_app()
+        self.assertEqual(self.app, self.la.app_bundle())
+
+    def test_an_app_that_cannot_be_run_or_says_nothing_is_failed(self):
+        self.make_app()
+
+        def broken(argv, **kw):
+            if argv[1] == "--remote-agent":
+                raise OSError("Exec format error")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        self.install(broken)
+        self.assertEqual({"how": "file", "why": "failed"}, self.la.how(self.logs))
+        self.assertEqual({"ok": False, "why": "failed"}, self.la._ask_app(lambda a, **k: SimpleNamespace(returncode=0, stdout="", stderr=""), self.app, "register"))
+
+
+class SettingsSaysWhy(Case):
+    def test_the_service_step_says_why_in_one_sentence_and_nothing_when_the_app_registered(self):
+        st = self.state
+        self.make_app()
+        real = self.la.running
+        self.la.running = lambda runner=None: True
+        self.addCleanup(lambda: setattr(self.la, "running", real))
+        for why, sentence in st.NAMED_PYTHON.items():
+            self.la._note_how(self.logs, {"how": "file", "why": why})
+            step = st._service_step({"status": "on"}, None)
+            self.assertEqual(sentence, step.get("note"), why)
+            self.assertNotIn(". ", sentence)                                                     # one sentence
+            self.assertTrue(sentence.startswith("Login Items lists it as python3") and sentence.endswith("."), sentence)
+        self.la._note_how(self.logs, {"how": "app"})
+        self.assertNotIn("note", st._service_step({"status": "on"}, None))
+        self.assertEqual(set(self.la.APP_REASONS), set(st.NAMED_PYTHON))
+
+
+class TheAgentTheAppCarries(unittest.TestCase):
+    def test_the_plist_runs_the_program_in_the_bundle_with_the_label_of_the_file_way(self):
+        data = plistlib.loads((AGENT / "garrick.remote.plist").read_bytes())
+        self.assertEqual("garrick.remote", data["Label"])
+        self.assertEqual("Contents/Resources/garrick-remote", data["BundleProgram"])
+        self.assertEqual({"SuccessfulExit": False}, data["KeepAlive"])
+        self.assertTrue(data["RunAtLoad"])
+        self.assertNotIn("AssociatedBundleIdentifiers", data)
+
+    def test_the_program_runs_only_the_runtime_on_the_named_workspaces_service(self):
+        home = Path(tempfile.mkdtemp(prefix="garrick-agent-"))
+        self.addCleanup(shutil.rmtree, str(home), True)
+        state = home / "Library" / "Application Support" / "Garrick" / "remote"
+        ws = home / "Acme workspace"
+        (ws / "System" / "remote").mkdir(parents=True)
+        (ws / "System" / "remote" / "service.py").write_text("")
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+        run = lambda: subprocess.run(["/bin/sh", str(AGENT / "garrick-remote")], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, run().returncode)                          # nothing named: a clean exit, so launchd does not start it again
+        state.mkdir(parents=True)
+        (state / "agent-workspace").write_text(str(ws) + "\n")
+        self.assertEqual(0, run().returncode)                          # no runtime yet: the same
+        py = state / "runtime" / "python" / "bin" / "python3"
+        py.parent.mkdir(parents=True)
+        py.write_text("#!/bin/sh\necho \"$@\" > \"%s\"\n" % (home / "ran"))
+        py.chmod(0o755)
+        self.assertEqual(0, run().returncode)
+        self.assertEqual("%s --workspace %s" % (ws / "System" / "remote" / "service.py", ws), (home / "ran").read_text().strip())
+        self.assertTrue((state / "logs").is_dir())
+
+
+@unittest.skipUnless(shutil.which("xcrun") and sys.platform == "darwin", "no Swift compiler here")
+class TheAppsAnswer(unittest.TestCase):
+    """AppRemoteAgent.swift with a fake Service Management: each answer, and a reason only ever from the fixed list."""
+
+    MAIN = r'''
+import Foundation
+struct Fake: RemoteAgentService {
+    let start: String
+    let code: Int
+    let after: String
+    final class Box { var s = "" }
+    let box = Box()
+    init(_ start: String, _ code: Int, _ after: String) { self.start = start; self.code = code; self.after = after; box.s = start }
+    var state: String { box.s }
+    func register() throws { if code != 0 { throw NSError(domain: "SMAppServiceErrorDomain", code: code, userInfo: [NSLocalizedDescriptionKey: "Dana's secret"]) }; box.s = after }
+    func unregister() throws { if code != 0 { throw NSError(domain: "SMAppServiceErrorDomain", code: code) }; box.s = "not_registered" }
+}
+let a = CommandLine.arguments
+exit(RemoteAgent.main([a[1]], Fake(a[2], Int(a[3])!, a[4])))
+'''
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = Path(tempfile.mkdtemp(prefix="garrick-agent-swift-"))
+        (cls.dir / "main.swift").write_text(cls.MAIN)
+        env = dict(os.environ)
+        sdk = "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
+        if "SDKROOT" not in env and Path(sdk).is_dir():
+            env["SDKROOT"] = sdk
+        done = subprocess.run(["xcrun", "swiftc", "-Onone", "-o", str(cls.dir / "agent"), str(cls.dir / "main.swift"), str(APP_SWIFT)],
+                              capture_output=True, text=True, env=env, timeout=600)
+        if done.returncode != 0:
+            raise AssertionError(done.stderr[-2000:])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(str(cls.dir), True)
+
+    def ask(self, verb, start="not_registered", code=0, after="enabled"):
+        r = subprocess.run([str(self.dir / "agent"), verb, start, str(code), after], capture_output=True, text=True, timeout=30)
+        return r.returncode, json.loads(r.stdout.strip().splitlines()[-1])
+
+    def test_each_answer(self):
+        self.assertEqual((0, {"ok": True, "state": "enabled"}), self.ask("register"))
+        self.assertEqual((0, {"ok": True, "state": "enabled"}), self.ask("register", start="enabled"))
+        self.assertEqual((1, {"ok": False, "why": "approval"}), self.ask("register", after="requires_approval"))
+        self.assertEqual((0, {"ok": True, "state": "not_registered"}), self.ask("unregister", start="enabled"))
+        self.assertEqual((0, {"ok": True, "state": "not_registered"}), self.ask("unregister"))
+        self.assertEqual((0, {"ok": True, "state": "not_registered"}), self.ask("status"))
+        self.assertEqual((1, {"ok": False, "why": "failed"}), self.ask("anything"))
+
+    def test_a_refusal_is_a_word_by_its_code_and_never_the_systems_message(self):
+        # SMErrors.h: 3 invalid signature, 4 authorization, 5 tool not valid, 6 job not found, 7 service unavailable, 8 plist not found,
+        # 10 invalid plist, 11 denied by the user, 2 internal; 12 already registered is registered.
+        for code, why in ((3, "signature"), (4, "denied"), (11, "denied"), (5, "not_found"), (8, "not_found"), (10, "not_found"), (7, "unavailable"), (2, "failed"), (99, "failed")):
+            rc, said = self.ask("register", code=code)
+            self.assertEqual((1, {"ok": False, "why": why}), (rc, said), code)
+        self.assertEqual(0, self.ask("register", code=12)[0])
+        rc, said = self.ask("register", code=3)
+        self.assertNotIn("Dana", json.dumps(said))
+        self.assertEqual(set(mod("launchagent").APP_REASONS) - {"no_app"},
+                         set(__import__("re").findall(r'"([a-z_]+)"', APP_SWIFT.read_text().split("static let reasons = [")[1].split("]")[0])))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -355,6 +355,13 @@ TOUCH_MAP["extras/status/page_action.py"] = TOUCH_MAP.get("extras/status/page_ac
 TOUCH_MAP["extras/status/app/AppBridge.swift"] = TOUCH_MAP.get("extras/status/app/AppBridge.swift", []) + ["test_remote_refresh"]       # the waiting read is a read (#827)
 for _key in ("extras/status/status.py",):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_settings"]
+# remote-0950 (R4, #848): Garrick.app registers remote access's launch agent; the Swift half is compiled with a fake Service Management.
+TOUCH_MAP["extras/remote/"] = TOUCH_MAP["extras/remote/"] + ["test_remote_app_agent"]
+for _key in ("extras/status/app/AppRemoteAgent.swift", "extras/status/app/sources.txt", "tests/test_remote_app_agent.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_app_agent"]
+# remote-0950 (R1, R5): the four cases of its own block in the Settings cases, counted by the two pins of the case list.
+for _key in ("tests/test_remote_checkpoint_shape.py", "tests/test_remote_logs.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + [_key.rsplit("/", 1)[1][:-3]]
 # app-0830 (#711): empty states and counts, on the built page.
 for _key in ("extras/status/status.py", "tests/test_empty_states.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_empty_states"]

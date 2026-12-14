@@ -1,0 +1,15 @@
+#!/bin/sh
+# Remote access's service, as the launch agent that Garrick.app registers starts it (#848): Login Items then names Garrick, not python3.
+# make-app.sh copies this file into the app at Contents/Resources/garrick-remote, and garrick.remote.plist beside the app's launch agents.
+# It runs the extra's own interpreter on the workspace that remote access named when it was turned on, and nothing else: the interpreter
+# is always the runtime's, and the program is always that workspace's System/remote/service.py. With nothing named, or no runtime, it
+# exits cleanly, so launchd does not start it again.
+H="$HOME/Library/Application Support/Garrick/remote"
+F="$H/agent-workspace"
+[ -f "$F" ] || exit 0
+IFS= read -r WS < "$F" || [ -n "$WS" ] || exit 0
+PY="$H/runtime/python/bin/python3"
+SVC="$WS/System/remote/service.py"
+{ [ -x "$PY" ] && [ -f "$SVC" ]; } || exit 0
+mkdir -p "$H/logs"
+exec "$PY" "$SVC" --workspace "$WS" >>"$H/logs/launchd.out" 2>>"$H/logs/launchd.err"

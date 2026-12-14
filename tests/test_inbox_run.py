@@ -770,7 +770,9 @@ class TestStarting(RunCase):
         swift = app_source.read(STATUS / "app")
         self.assertIn('act(["verb": "inbox-run"])', swift)
         self.assertIn('if said["unavailable"] as? Bool == true { return openInbox(visible) }', swift)
-        self.assertEqual(2, swift.count("runInbox(act)"))                         # the menu and the panel; nothing else opens the session first
+        # the menu, the panel and, since 0.95.0 (P3), the helper's inbox row of Waiting on you now; each sends inbox-run first, and nothing
+        # else opens the session first
+        self.assertEqual(3, swift.count("runInbox(act)"))
         self.assertEqual(1, swift.count("self.openInbox(") + swift.count("openInbox(visible)") - 0)
         js = status.INBOX_JS
         self.assertIn("out.unavailable", js)

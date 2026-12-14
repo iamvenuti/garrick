@@ -330,7 +330,9 @@ class TestTheControlIsOfferedWhereItApplies(ControlCase):
         self.assertIn("CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue { return true }", SWIFT_SRC)
         self.assertNotIn('request["check"] as? Bool', SWIFT_SRC)      # the number 1 would bridge to true; the page's rule is `is True`
         self.assertIn('choice["layout"] as? [String: Any]', SWIFT_SRC)
-        self.assertIn("window.GarrickLayout&&window.GarrickLayout(", SWIFT_SRC)
+        # 0.95.0 (P2): the choice opens the app's own layout dialog, no longer the page's GarrickLayout.
+        self.assertIn('dialogCenter.open(.layout, zone: zone, project: project, thread: "", layout: heading ? "split" : "join")', SWIFT_SRC)
+        self.assertNotIn("window.GarrickLayout&&window.GarrickLayout(", SWIFT_SRC)
 
 
 class TestTheAskBoxOffersItAndRunsNothing(ControlCase):

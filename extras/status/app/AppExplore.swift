@@ -47,9 +47,13 @@ final class CardWebView: WKWebView {
 }
 
 // Where the graph is drawn: "overview" (a card, the default) or "window" (the Explore window only), kept as "graph-place" in the settings file.
+// A file that is there but cannot be read (caught in the middle of a write) keeps the last answer (0.96.0, L5); no file is the default.
+var graphPlaceLast = true
 func graphPlaceIsOverview() -> Bool {
-	guard let data = try? Data(contentsOf: settingsFile), let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return true }
-	return saved["graph-place"] as? String != "window"
+	guard FileManager.default.fileExists(atPath: settingsFile.path) else { graphPlaceLast = true; return true }
+	guard let data = try? Data(contentsOf: settingsFile), let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return graphPlaceLast }
+	graphPlaceLast = saved["graph-place"] as? String != "window"
+	return graphPlaceLast
 }
 
 final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate {
@@ -115,7 +119,8 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 		guard FileManager.default.fileExists(atPath: explorePage.path), let now = modified(explorePage), now != shown else { return }
 		web.evaluateJavaScript("window.GarrickExploreBusy?window.GarrickExploreBusy():false") { [weak self] busy, _ in
 			guard let self else { return }
-			if busy as? Bool == true { self.again = true } else { self.again = false; self.load() }
+			// The page may have been loaded while the question was out (syncGraphCard loads a newer page at once): one load for one page (L5).
+			if busy as? Bool == true { self.again = true } else { self.again = false; if modified(explorePage) != self.shown { self.load() } }
 		}
 	}
 

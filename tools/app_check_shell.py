@@ -433,6 +433,8 @@ def case_explore_follows_its_own_page_from_the_helper_with_no_page(d, fx, base):
     explore.write_text(explore.read_text(encoding="utf-8") + "\n<!-- written again -->\n", encoding="utf-8")
     os.utime(explore, ns=(later, later))
     d.wait(lambda: d.ask("overview")["graphLoads"] > before, 30, "the graph card to take Explore's new page")
+    time.sleep(3)
+    assert d.ask("overview")["graphLoads"] == before + 1, "%d loads of the graph card for one new page (L5)" % (d.ask("overview")["graphLoads"] - before)
 
 
 

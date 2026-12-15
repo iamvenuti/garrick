@@ -3147,17 +3147,18 @@ def case_the_graph_switch_takes_the_card_off_and_is_kept(d, fx, base):
         code = ("import sys,pathlib;sys.path.insert(0,sys.argv[1]);import page_action as p;ws=pathlib.Path(sys.argv[2]);"
                 "print(p.save_settings(ws,{'verb':'settings','graph-place':sys.argv[3]}))")
         out = run([sys.executable, "-c", code, str(fx.ws / "System" / "status"), str(fx.ws), "window"], fx.env, cwd=str(fx.ws))
-        assert "Settings saved" in (out or ""), out
+        assert "Settings saved" in (out or ""), "page_action.py's save_settings said %r" % out
         d.wait(lambda: json.loads(path.read_text(encoding="utf-8")).get("graph-place") == "window", 30, "the choice to be kept in the settings file")
         d.ask("overviewact", do="graphsync")
         d.wait(lambda: "graph" not in d.ask("overview")["visible"] and d.ask("overview")["graphOn"] is False, 20, "the card to go")
-        assert "graph" not in native_cards(d) and not tree_measures(tree_of(d))["graphs"]
+        # the accessibility tree may hold the card's view a moment after the card went (L5: this read was the case's one failure in four)
+        d.wait(lambda: "graph" not in native_cards(d) and not tree_measures(tree_of(d))["graphs"], 10, "the card's view to leave the window's tree")
         d.ask("headact", do="graph")
         d.wait(lambda: d.ask("explorestate").get("open") is True, 20, "the window to open from the head's icon")
         # a page built again and an app started again
         before = d.loads()
         d.js("location.reload();0")
-        d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+        d.wait(lambda: d.loads() >= before + 1, 30, "the page to load again")        # a build the settings writes started may land in the same poll (L5)
         time.sleep(SETTLE)
         assert d.ask("overview")["graphOn"] is False, "a rebuild put the card back"
         d.close()
@@ -3171,7 +3172,7 @@ def case_the_graph_switch_takes_the_card_off_and_is_kept(d, fx, base):
             assert d2.ask("overview")["graphOn"] is False and d2.ask("overview")["graphPlace"] == "window", "the restart put the card back"
         finally:
             d2.close()
-        assert json.loads(path.read_text(encoding="utf-8")).get("graph-place") == "window"
+        assert json.loads(path.read_text(encoding="utf-8")).get("graph-place") == "window", "the choice is no longer kept: %r" % path.read_text(encoding="utf-8")
     finally:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))

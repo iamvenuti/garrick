@@ -1217,6 +1217,9 @@ def add_sidebar_keys():
     """Add what is missing of SIDEBAR_SETTINGS to ~/.config/cmux/cmux.json, after a backup beside it; the user's own
     values stay. A file that does not read is left alone and said. A sentence, or ""."""
     path = Path.home().joinpath(*CMUX_JSON)
+    if path.is_symlink():
+        return ("~/.config/cmux/cmux.json is a link, so it is left as it is. The sidebar wants, in its \"sidebar\" block: %s"
+                % ", ".join("%s %s" % (k, json.dumps(v)) for k, v in SIDEBAR_SETTINGS))
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         _replace(path, json.dumps({"sidebar": dict(SIDEBAR_SETTINGS)}, indent=2) + "\n")

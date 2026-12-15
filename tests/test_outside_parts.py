@@ -363,6 +363,16 @@ class TestInstallTurnsTheSidebarOn(Cmux):
         self.assertEqual({"branchLayout": "inline", "notificationMessageLineLimit": 1}, data["sidebar"])
         self.assertIs(False, data["sidebar.pathLastSegmentOnly"])
 
+    def test_a_linked_cmux_json_is_left(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        mine = self.tmp / "dotfiles-cmux.json"
+        mine.write_text("{}")
+        self.cmux_json.symlink_to(mine)
+        said = " ".join(install.outside_parts(self.root))
+        self.assertTrue(self.cmux_json.is_symlink())
+        self.assertEqual("{}", mine.read_text())
+        self.assertIn("is a link", said)
+
     def test_nothing_missing_writes_nothing(self):
         self.cmux_json.parent.mkdir(parents=True)
         before = '{"sidebar": {"branchLayout": "stacked", "pathLastSegmentOnly": false, "notificationMessageLineLimit": 3}}'

@@ -48,7 +48,13 @@ class TestHelpers(unittest.TestCase):
             ["tabName", [{"title": "~/Garrick/Zones/Work", "directory": folder + "/"}]],   # a path
             ["tabName", [{"title": "", "directory": ""}]],
         )
-        self.assertEqual(["Pricing terms", "Pricing", "Pricing", "Pricing", "Pricing", "Tab"], names)
+        # In a thread of a workspace the tab is named by its work, "Project / Thread", whatever its title (#862).
+        self.assertEqual(["Acme Review / Pricing"] * 5 + ["Tab"], names)
+        elsewhere = "/Users/sam/notes/drafts"
+        names = self.call(["tabName", [{"title": "Pricing terms", "directory": elsewhere}]],
+                          ["tabName", [{"title": "✳ Claude Code", "directory": elsewhere}]],
+                          ["tabName", [{"title": "~/notes", "directory": elsewhere + "/"}]])
+        self.assertEqual(["Pricing terms", "drafts", "drafts"], names)      # outside a project, the rule as it was
 
     def test_the_dot(self):
         w = {"agents": [{"panelId": "a", "status": "working"}, {"panelId": "b", "status": "needs_input"}]}

@@ -1841,7 +1841,7 @@ def refresh_band(root, top, old, new):
 
 # The files of the kept copy that the parts run from, and the VERSION the band reads its commit from: when one differs
 # from this Garrick's, the update replaces the kept copy.
-KEPT_PARTS = (("VERSION",), install.BAND_IN_RELEASE)
+KEPT_PARTS = (("VERSION",), install.BAND_IN_RELEASE, install.SIDEBAR_IN_RELEASE)
 
 
 def kept_files(top):
@@ -1906,6 +1906,34 @@ def band_step(root, first):
     return " ".join(said) or "The Garrick band was already on."
 
 
+def sidebar_step(root, first):
+    """Turn the cmux sidebar on, or keep it on. Once it is on the first time, the marker records it."""
+    try:
+        said = install.sidebar_on(REPO)
+    except OSError as exc:
+        return "The cmux sidebar is not on: %s." % (exc.strerror or exc)
+    if first and Path.home().joinpath(*install.SIDEBAR_LINK).is_symlink():
+        install.set_markers(root, ["cmux-sidebar"])
+    return " ".join(said) or "The cmux sidebar was already on."
+
+
+def sidebar_needs(kept):
+    """What of the sidebar is not in place: the link, or a key of cmux.json. [] when nothing is missing, or when what is
+    there is the user's own (a file in the link's place, a cmux.json that does not read), which the step leaves."""
+    out = []
+    link = Path.home().joinpath(*install.SIDEBAR_LINK)
+    if not (link.exists() or link.is_symlink()) or not install.is_garrick(kept):
+        out.append("the link")
+    path = Path.home().joinpath(*install.CMUX_JSON)
+    try:
+        data = install.read_jsonc(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("sidebar", {}), dict) and install.sidebar_missing(data):
+        out.append("its settings in ~/.config/cmux/cmux.json")
+    return out
+
+
 def outside_steps(root):
     """The steps that turn on, or keep on, the parts outside the workspace (#860, #862): none for a part whose marker
     is false, or whose program this Mac lacks; none at all when System/garrick-settings.json does not read (an update
@@ -1914,17 +1942,19 @@ def outside_steps(root):
         return []
     claude = install.claude_installed()
     markers = install.part_markers(root)
+    cmux = install.cmux_cli()
     if markers is None:
-        if claude:
-            return [("System/garrick-settings.json does not read, so the Garrick band is left as it is. "
-                     "Mend the file, then update again", None)]
+        if claude or cmux:
+            return [("System/garrick-settings.json does not read, so the Garrick band and the cmux sidebar are left as they "
+                     "are. Mend the file, then update again", None)]
         return []
     steps = []
     band = markers.get("band", True) and claude
-    stale = kept_stale(root) if band else None
+    side = markers.get("cmux-sidebar", True) and bool(cmux)
+    stale = kept_stale(root) if band or side else None
     if stale:
-        steps.append(("Refresh the Garrick kept at %s, which the band runs from: move it beside itself, never deleting it, "
-                      "and copy this Garrick in its place" % stale, lambda kept=stale: refresh_kept(kept)))
+        steps.append(("Refresh the Garrick kept at %s, which the band and the cmux sidebar run from: move it beside itself, "
+                      "never deleting it, and copy this Garrick in its place" % stale, lambda kept=stale: refresh_kept(kept)))
     if band:
         state, why = install.band_line_state()
         first = "band" not in markers
@@ -1938,6 +1968,15 @@ def outside_steps(root):
                     "~/.claude/settings.json, after a backup. To turn it off, %s") % (
                 install.kept_release(), install.PLUGIN_DIRS, install.TURN_OFF["band"])
             steps.append((what, lambda first=first: band_step(root, first)))
+    if side:
+        needs = sidebar_needs(install.kept_release())
+        first = "cmux-sidebar" not in markers
+        if needs:
+            what = ("Turn the cmux sidebar on, once, as every install now has it: put in place %s, after a backup of any file "
+                    "changed, and select it in cmux unless another sidebar is selected. To turn it off, %s" if first else
+                    "Keep the cmux sidebar on: put back %s, after a backup of any file changed. To turn it off, %s") % (
+                " and ".join(needs), install.TURN_OFF["cmux-sidebar"])
+            steps.append((what, lambda first=first: sidebar_step(root, first)))
     return steps
 
 

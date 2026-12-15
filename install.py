@@ -1019,7 +1019,7 @@ def put_kept_release(source=None):
         shutil.rmtree(str(tmp))
     shutil.copytree(str(source), str(tmp), symlinks=True, ignore=_copy_ignore)
     os.rename(str(tmp), str(kept))
-    return kept, "Kept a copy of this Garrick at %s, for the band to run from" % kept
+    return kept, "Kept a copy of this Garrick at %s, for the band and the cmux sidebar to run from" % kept
 
 
 def backup(path):
@@ -1100,6 +1100,186 @@ def band_on(source=None):
     return said
 
 
+# The cmux sidebar (#862): a link to the kept copy's sidebar, the keys of cmux.json's "sidebar" block it is drawn for,
+# added only when missing, and cmux's selection, made only when no custom sidebar is selected.
+SIDEBAR_IN_RELEASE = ("extras", "cmux", "garrick-sidebar.js")
+SIDEBAR_LINK = (".config", "cmux", "sidebars", "garrick.js")
+CMUX_JSON = (".config", "cmux", "cmux.json")
+SIDEBAR_SETTINGS = (("branchLayout", "inline"), ("pathLastSegmentOnly", True), ("notificationMessageLineLimit", 1))
+CMUX_APP_BINARIES = ("/Applications/cmux.app/Contents/Resources/bin/cmux", "~/Applications/cmux.app/Contents/Resources/bin/cmux")
+# Where cmux keeps which sidebar is selected: its defaults, as the id of a custom sidebar.
+CMUX_DOMAIN = "com.cmuxterm.app"
+CMUX_SELECTED = "cmuxExtensionSidebarProviderId"
+SIDEBAR_ID = "cmux.sidebar.custom.garrick"
+
+
+def cmux_cli():
+    """The cmux command: GARRICK_CMUX when it is set, else PATH, else the app's. In a fake home, only GARRICK_CMUX."""
+    named = os.environ.get("GARRICK_CMUX")
+    if named:
+        return str(Path(named).expanduser()) if _program(named) else None
+    if fake_home():
+        return None
+    found = shutil.which("cmux")
+    if found:
+        return found
+    for candidate in CMUX_APP_BINARIES:
+        if _program(candidate):
+            return str(Path(candidate).expanduser())
+    return None
+
+
+def _json_tokens(text):
+    """(kind, index, text) of each string and each of { } [ ] : , in JSONC `text`, comments passed over."""
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            yield "str", i, text[i:j + 1]
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        else:
+            if c in "{}[]:,":
+                yield c, i, c
+            i += 1
+
+
+def read_jsonc(text):
+    """The object in JSONC `text`: comments taken out, outside strings. ValueError when it does not read."""
+    plain = re.sub(r'"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/', lambda m: m.group(0) if m.group(0)[0] == '"' else " ", text, flags=re.S)
+    return json.loads(plain)
+
+
+def sidebar_missing(data):
+    """The keys of SIDEBAR_SETTINGS that cmux.json's object `data` holds neither in "sidebar" nor as "sidebar.<key>"."""
+    block = data.get("sidebar", {})
+    return [(k, v) for k, v in SIDEBAR_SETTINGS if not (isinstance(block, dict) and k in block) and "sidebar." + k not in data]
+
+
+def with_sidebar_keys(text, missing):
+    """JSONC `text` with the `missing` keys put in its "sidebar" block, or a new block at the top, and every comment
+    and line as it was. None when the place cannot be found."""
+    tokens = list(_json_tokens(text))
+    if not tokens or tokens[0][0] != "{":
+        return None
+    depth, at, kind = 0, None, None
+    for n, (t, i, s) in enumerate(tokens):
+        if t in "{[":
+            depth += 1
+        elif t in "}]":
+            depth -= 1
+        elif t == "str" and depth == 1 and s == '"sidebar"' and n + 2 < len(tokens) and tokens[n + 1][0] == ":" \
+                and tokens[n + 2][0] == "{":
+            at, kind = n + 2, "inside"
+    if at is None:
+        at, kind = 0, "top"
+    brace = tokens[at][1]
+    empty = at + 1 < len(tokens) and tokens[at + 1][0] == "}"
+    if kind == "inside":
+        lines = ['\n    %s: %s' % (json.dumps(k), json.dumps(v)) for k, v in missing]
+    else:
+        lines = ['\n  "sidebar": {%s\n  }' % ",".join('\n    %s: %s' % (json.dumps(k), json.dumps(v)) for k, v in missing)]
+    insert = ",".join(lines) + ("" if empty else ",")
+    return text[:brace + 1] + insert + text[brace + 1:]
+
+
+def add_sidebar_keys():
+    """Add what is missing of SIDEBAR_SETTINGS to ~/.config/cmux/cmux.json, after a backup beside it; the user's own
+    values stay. A file that does not read is left alone and said. A sentence, or ""."""
+    path = Path.home().joinpath(*CMUX_JSON)
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _replace(path, json.dumps({"sidebar": dict(SIDEBAR_SETTINGS)}, indent=2) + "\n")
+        return "Wrote ~/.config/cmux/cmux.json with the sidebar's settings"
+    try:
+        text = path.read_text(encoding="utf-8")
+        data = read_jsonc(text)
+    except (OSError, ValueError):
+        return ("~/.config/cmux/cmux.json does not read, so it is left as it is. The sidebar wants, in its \"sidebar\" block: %s"
+                % ", ".join("%s %s" % (k, json.dumps(v)) for k, v in SIDEBAR_SETTINGS))
+    if not isinstance(data, dict) or not isinstance(data.get("sidebar", {}), dict):
+        return "~/.config/cmux/cmux.json holds no object for \"sidebar\", so it is left as it is"
+    missing = sidebar_missing(data)
+    if not missing:
+        return ""
+    new = with_sidebar_keys(text, missing)
+    try:
+        after = read_jsonc(new) if new is not None else None
+    except ValueError:
+        after = None
+    if not isinstance(after, dict) or sidebar_missing(after) or \
+            {k: v for k, v in after.items() if k != "sidebar"} != {k: v for k, v in data.items() if k != "sidebar"}:
+        return "~/.config/cmux/cmux.json could not take the sidebar's settings, so it is left as it is"
+    saved = backup(path)
+    _replace(path, new)
+    return "Added %s to the sidebar block of ~/.config/cmux/cmux.json (the file as it was is at %s)" % (
+        ", ".join(k for k, _ in missing), saved)
+
+
+def sidebar_selected():
+    """Which sidebar cmux has selected: "garrick", "other", "none" (cmux's own), or "unknown" when it cannot be read."""
+    tool = shutil.which("defaults") or "/usr/bin/defaults"
+    try:
+        r = subprocess.run([tool, "read", CMUX_DOMAIN, CMUX_SELECTED], capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    if r.returncode == 0:
+        return "garrick" if r.stdout.strip() == SIDEBAR_ID else "other"
+    return "none" if "does not exist" in (r.stderr or "") else "unknown"
+
+
+def link_sidebar(kept):
+    """~/.config/cmux/sidebars/garrick.js as a link to the kept copy's sidebar. A sentence; a file or a link of the user's
+    there is left as it is."""
+    link = Path.home().joinpath(*SIDEBAR_LINK)
+    target = kept.joinpath(*SIDEBAR_IN_RELEASE)
+    if link.is_symlink() and os.readlink(str(link)) == str(target):
+        return ""
+    if link.exists() or link.is_symlink():
+        return "%s is there and is not Garrick's link, so it is left as it is" % link
+    link.parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(str(target), str(link))
+    return "Linked %s to the kept copy's sidebar" % link
+
+
+def sidebar_on(source=None):
+    """Put the cmux sidebar in place: the kept copy, the link, the settings, then the selection. [sentence]."""
+    kept, why = put_kept_release(source)
+    if kept is None:
+        return ["The cmux sidebar is not on: %s." % why]
+    said = [why + "."] if why else []
+    for line in (link_sidebar(kept), add_sidebar_keys()):
+        if line:
+            said.append(line + ".")
+    if not Path.home().joinpath(*SIDEBAR_LINK).is_symlink():
+        return said
+    chosen = sidebar_selected()
+    if chosen == "none":
+        cli = cmux_cli()
+        try:
+            r = subprocess.run([cli, "sidebar", "select", "garrick"], capture_output=True, text=True, timeout=30,
+                               stdin=subprocess.DEVNULL) if cli else None
+        except (OSError, subprocess.SubprocessError):
+            r = None
+        said.append("Selected Garrick's sidebar in cmux." if r is not None and r.returncode == 0 else
+                    "cmux did not select the sidebar; run: cmux sidebar select garrick.")
+    elif chosen == "other":
+        said.append("cmux has another sidebar selected, so it stays; to use Garrick's, run: cmux sidebar select garrick.")
+    elif chosen == "unknown":
+        said.append("Which sidebar cmux has selected could not be read, so none was selected; to use Garrick's, run: "
+                    "cmux sidebar select garrick.")
+    return said
+
+
 def outside_parts(root, source=None):
     """At install: turn on what this Mac has, unless its marker is false. Only where the account's own home is
     HOME, or the environment names the program, and never with GARRICK_NO_OUTSIDE=1. [sentence]."""
@@ -1114,6 +1294,13 @@ def outside_parts(root, source=None):
             said.append("The Garrick band is not on: %s." % (exc.strerror or exc))
         if said:
             said.append("To turn the band off, %s." % TURN_OFF["band"])
+    if markers.get("cmux-sidebar", True) and cmux_cli():
+        try:
+            mine = sidebar_on(source)
+        except OSError as exc:
+            mine = ["The cmux sidebar is not on: %s." % (exc.strerror or exc)]
+        if mine:
+            said += mine + ["To turn the sidebar off, %s." % TURN_OFF["cmux-sidebar"]]
     return said
 
 

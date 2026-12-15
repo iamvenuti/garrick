@@ -27,6 +27,7 @@ sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 EXAMPLE = REPO / "examples" / "acme.json"
 PLUGIN = REPO / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json"
+SIDEBAR = REPO / "extras" / "cmux" / "garrick-sidebar.js"
 ACCOUNT_HOME = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
 
 
@@ -265,6 +266,255 @@ class TestUpdateKeepsTheBandOn(Home):
         install.outside_parts(self.root)
         (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
         self.assertEqual([], self.steps("download Garrick"))
+
+
+class Cmux(Home):
+    """A fake cmux named by GARRICK_CMUX, and a fake `defaults` that answers which sidebar cmux has selected."""
+
+    selected = None             # None: cmux's own (no key); else the id it answers
+
+    def setUp(self):
+        super().setUp()
+        os.environ["GARRICK_CMUX"] = str(recorder(self.bin, "cmux", self.log))
+        if self.selected is None:
+            path = self.bin / "defaults"
+            path.write_text("#!/bin/sh\necho \"defaults $*\" >> \"%s\"\necho 'The domain/default pair of (com.cmuxterm.app, "
+                            "cmuxExtensionSidebarProviderId) does not exist' >&2\nexit 1\n" % self.log)
+            path.chmod(0o755)
+        else:
+            recorder(self.bin, "defaults", self.log, self.selected + "\n")
+        self.link = self.home / ".config" / "cmux" / "sidebars" / "garrick.js"
+        self.cmux_json = self.home / ".config" / "cmux" / "cmux.json"
+
+    def calls(self):
+        return [l for l in self.log.read_text().splitlines() if l.startswith(("cmux ", "defaults "))]
+
+    def cmux_backups(self):
+        return sorted(self.cmux_json.parent.glob("cmux.json.garrick-backup-*"))
+
+
+class TestInstallTurnsTheSidebarOn(Cmux):
+    claude = False
+
+    def test_fresh_link_settings_and_selection(self):
+        said = " ".join(install.outside_parts(self.root))
+        self.assertTrue(self.link.is_symlink())
+        self.assertEqual(str(self.kept / "extras" / "cmux" / "garrick-sidebar.js"), os.readlink(str(self.link)))
+        self.assertEqual(SIDEBAR.read_bytes(), self.link.read_bytes())
+        self.assertEqual({"sidebar": {"branchLayout": "inline", "pathLastSegmentOnly": True, "notificationMessageLineLimit": 1}},
+                         json.loads(self.cmux_json.read_text()))
+        self.assertEqual(["defaults read com.cmuxterm.app cmuxExtensionSidebarProviderId", "cmux sidebar select garrick"], self.calls())
+        self.assertIn('"cmux-sidebar": false', said)
+        self.assertFalse(self.settings.exists())                     # no Claude Code: no band
+
+    def test_a_jsonc_file_keeps_its_comments_and_the_users_values(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        before = ('{\n  // cmux settings\n  "app": {"appearance": "dark"}, /* mine */\n'
+                  '  "sidebar": {\n    // my own\n    "branchLayout": "vertical"\n  }\n}\n')
+        self.cmux_json.write_text(before)
+        install.outside_parts(self.root)
+        text = self.cmux_json.read_text()
+        self.assertIn("// cmux settings", text)
+        self.assertIn("/* mine */", text)
+        self.assertIn("// my own", text)
+        data = install.read_jsonc(text)
+        self.assertEqual({"branchLayout": "vertical", "pathLastSegmentOnly": True, "notificationMessageLineLimit": 1}, data["sidebar"])
+        self.assertEqual({"appearance": "dark"}, data["app"])
+        [saved] = self.cmux_backups()
+        self.assertEqual(before, saved.read_text())
+
+    def test_a_commented_out_block_gets_a_block_of_its_own(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        self.cmux_json.write_text('{\n  // "sidebar": {"branchLayout": "vertical"},\n  "sidebar.showPorts": false\n}\n')
+        install.outside_parts(self.root)
+        data = install.read_jsonc(self.cmux_json.read_text())
+        self.assertEqual("inline", data["sidebar"]["branchLayout"])
+        self.assertIs(False, data["sidebar.showPorts"])
+
+    def test_an_empty_object_and_a_dotted_key(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        self.cmux_json.write_text('{"sidebar.pathLastSegmentOnly": false, "sidebar": {}}')
+        install.outside_parts(self.root)
+        data = install.read_jsonc(self.cmux_json.read_text())
+        self.assertEqual({"branchLayout": "inline", "notificationMessageLineLimit": 1}, data["sidebar"])
+        self.assertIs(False, data["sidebar.pathLastSegmentOnly"])
+
+    def test_nothing_missing_writes_nothing(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        before = '{"sidebar": {"branchLayout": "stacked", "pathLastSegmentOnly": false, "notificationMessageLineLimit": 3}}'
+        self.cmux_json.write_text(before)
+        install.outside_parts(self.root)
+        self.assertEqual(before, self.cmux_json.read_text())
+        self.assertEqual([], self.cmux_backups())
+
+    def test_a_file_that_does_not_read_is_left_and_said(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        before = '{"sidebar": {"branchLayout": "vertical",}, oops}'
+        self.cmux_json.write_text(before)
+        said = " ".join(install.outside_parts(self.root))
+        self.assertEqual(before, self.cmux_json.read_text())
+        self.assertEqual([], self.cmux_backups())
+        self.assertIn("does not read", said)
+        self.assertTrue(self.link.is_symlink())                       # the link and the selection do not wait on it
+
+    def test_a_file_of_the_users_in_the_links_place_is_left(self):
+        self.link.parent.mkdir(parents=True)
+        self.link.write_text("// mine\n")
+        said = " ".join(install.outside_parts(self.root))
+        self.assertEqual("// mine\n", self.link.read_text())
+        self.assertNotIn("cmux sidebar select garrick", self.calls())
+        self.assertIn("left as it is", said)
+
+    def test_turned_off_stays_off(self):
+        self.marker(cmux_sidebar=False)
+        self.assertEqual([], install.outside_parts(self.root))
+        self.assertFalse(self.link.exists() or self.link.is_symlink())
+        self.assertFalse(self.cmux_json.exists())
+        self.assertEqual([], self.calls())
+
+
+class TestAnotherSidebarStaysSelected(Cmux):
+    claude = False
+    selected = "cmux.sidebar.custom.zones"
+
+    def test_the_link_and_settings_but_no_selection(self):
+        said = " ".join(install.outside_parts(self.root))
+        self.assertTrue(self.link.is_symlink())
+        self.assertEqual(["defaults read com.cmuxterm.app cmuxExtensionSidebarProviderId"], self.calls())
+        self.assertIn("another sidebar selected", said)
+
+
+class TestNoCmux(Home):
+    claude = False
+
+    def test_without_cmux_nothing_is_written(self):
+        self.assertEqual([], install.outside_parts(self.root))
+        self.assertFalse((self.home / ".config").exists())
+
+    def test_in_a_fake_home_a_cmux_on_the_path_does_not_count(self):
+        recorder(self.bin, "cmux", self.log)
+        os.environ.pop("GARRICK_CMUX")
+        self.assertIsNone(install.cmux_cli())
+        self.assertEqual([], install.outside_parts(self.root))
+        self.assertEqual("", self.log.read_text())
+
+
+class TestTheInstallerSelectsIt(Cmux):
+    claude = False
+    workspace = False
+
+    def test_install_py_links_and_selects_the_sidebar(self):
+        done = subprocess.run([sys.executable, str(REPO / "install.py"), "--config", str(EXAMPLE), "--target", str(self.tmp / "ws")],
+                              capture_output=True, text=True, env=dict(os.environ), timeout=300)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual(SIDEBAR.read_bytes(), self.link.read_bytes())
+        self.assertIn("cmux sidebar select garrick", self.calls())
+        self.assertIn('"cmux-sidebar": false', done.stdout)
+
+
+class TestUpdateKeepsTheSidebarOn(Cmux):
+    claude = False
+
+    def test_no_marker_report_then_apply_once(self):
+        [(what, fn)] = self.steps("cmux sidebar on")
+        self.assertIn("once", what)
+        self.assertIn('"cmux-sidebar": false', what)
+        self.assertFalse(self.link.exists() or self.link.is_symlink())          # the report wrote nothing
+        fn()
+        self.assertTrue(self.link.is_symlink())
+        self.assertIn("cmux sidebar select garrick", self.calls())
+        self.assertIs(True, json.loads((self.root / "System" / "garrick-settings.json").read_text())["cmux-sidebar"])
+        self.assertEqual([], self.steps("cmux sidebar on"))
+
+    def test_a_missing_key_is_added_and_the_link_follows_the_new_copy(self):
+        self.marker(cmux_sidebar=True)
+        install.outside_parts(self.root)
+        self.cmux_json.write_text('{"sidebar": {"branchLayout": "vertical"}}')
+        (self.kept / "extras" / "cmux" / "garrick-sidebar.js").write_text("// an older sidebar\n")
+        refresh = self.steps("Refresh the Garrick kept at")
+        keep = self.steps("Keep the cmux sidebar on")
+        self.assertEqual((1, 1), (len(refresh), len(keep)))
+        refresh[0][1]()
+        keep[0][1]()
+        self.assertEqual(SIDEBAR.read_bytes(), self.link.read_bytes())            # the same link, the new release
+        self.assertEqual({"branchLayout": "vertical", "pathLastSegmentOnly": True, "notificationMessageLineLimit": 1},
+                         install.read_jsonc(self.cmux_json.read_text())["sidebar"])
+
+    def test_the_marker_false_is_left_off(self):
+        self.marker(cmux_sidebar=False)
+        self.assertEqual([], self.steps("sidebar"))
+
+
+JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+NODE = shutil.which("node")
+JS_HARNESS = """
+var sidebar = function () {};
+var run = function (code, calls) {
+  var f = new Function("sidebar", code + "\\nreturn {workName: typeof workName === 'function' ? workName : null, tabName: tabName};");
+  var api = f(sidebar);
+  return JSON.stringify(calls.map(function (c) { return api[c[0]].apply(null, c[1]); }));
+};
+"""
+
+
+@unittest.skipUnless(NODE or os.path.exists(JSC), "no JavaScript runtime")
+class TestTheSidebarNamesTheWork(unittest.TestCase):
+    """#862: a tab is named "Project" or "Project / Thread" from the folder its agent started in, by the rule
+    page_action.cmux_folder holds for a project and a thread."""
+
+    def js(self, *calls):
+        code = SIDEBAR.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as t:
+            script = Path(t) / "h.js"
+            if NODE:
+                script.write_text(JS_HARNESS + "process.stdout.write(run(require('fs').readFileSync(process.argv[2], 'utf8'), "
+                                  "JSON.parse(process.argv[3])));\n")
+                args = [NODE, str(script), str(SIDEBAR), json.dumps(calls)]
+            else:
+                script.write_text(JS_HARNESS + "print(run(readFile(arguments[0]), JSON.parse(arguments[1])));\n")
+                args = [JSC, str(script), "--", str(SIDEBAR), json.dumps(calls)]
+            done = subprocess.run(args, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_the_name_is_cmux_folders_for_every_project_and_thread(self):
+        pa = load("page_action_sidebar", REPO / "extras" / "status" / "page_action.py")
+        with tempfile.TemporaryDirectory() as t:
+            ws = Path(t).resolve()
+            cases = []
+            for zone, project, thread in (("Work", "Acme Corp", None), ("Work", "Acme Corp", "Pricing"),
+                                          ("Personal", "Birch & Co", "Q3 plan"), ("Work", "Birch & Co", "Pricing")):
+                folder = ws / "Zones" / zone / project / ("Threads/" + thread if thread else "")
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / (folder.name + ".md")).write_text("x")
+                hub = ws / "Zones" / zone / project
+                (hub / (project + ".md")).write_text("x")
+                _, said = pa.cmux_folder(ws, {"zone": zone, "project": project, "thread": thread})
+                want = " / ".join(said.split(", "))
+                for below in ("", "/Sources", "/Drafts/old"):
+                    cases.append((str(folder).rstrip("/") + below, want))
+            got = self.js(*[["workName", [f]] for f, _ in cases])
+            self.assertEqual([w for _, w in cases], got)
+
+    def test_a_project_folder_that_is_no_thread_names_the_project(self):
+        got = self.js(["workName", ["/w/Zones/Work/Acme Corp/Sources/Threads/X"]], ["workName", ["/w/Zones/Work/Acme Corp/Threads"]],
+                      ["workName", ["/w/Zones/Work/Acme Corp/Threads/_old"]])
+        self.assertEqual(["Acme Corp", "Acme Corp", "Acme Corp"], got)
+
+    def test_outside_a_project_there_is_no_work_name(self):
+        got = self.js(*[["workName", [f]] for f in ("/w/Zones/Work", "/w/Zones/Work/Inbox/x", "/w/Zones/.shared/Acme",
+                                                     "/w/Zones/Work/.hidden", "/w/System", "/tmp", "", "/w/Zones/Work/Sources/Threads/X")])
+        self.assertEqual([""] * 8, got)
+
+    def test_the_tab_takes_the_work_name_else_keeps_its_rule(self):
+        pricing = "/Users/sam/Garrick/Zones/Work/Acme Review/Threads/Pricing"
+        got = self.js(["tabName", [{"title": "Pricing terms", "directory": pricing}, {}]],
+                      ["tabName", [{"id": "a", "title": "✳ Claude Code", "directory": "/Users/sam"},
+                                   {"agents": [{"panelId": "a", "cwd": pricing + "/Sources"}]}]],
+                      ["tabName", [{"title": "Notes", "directory": "/Users/sam/Garrick/System"}, {}]],
+                      ["tabName", [{"title": "-zsh", "directory": "/Users/sam/Garrick/System"}, {}]],
+                      ["tabName", [{"title": "", "directory": ""}, {}]])
+        self.assertEqual(["Acme Review / Pricing", "Acme Review / Pricing", "Notes", "System", "Tab"], got)
 
 
 if __name__ == "__main__":

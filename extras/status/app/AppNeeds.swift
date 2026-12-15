@@ -166,11 +166,13 @@ final class NeedsModel: ObservableObject {
 	}
 	static func isPageToken(_ id: String) -> Bool { id.range(of: "^[0-9]+-[0-9]+$", options: .regularExpression) != nil }
 
-	// The page's own row for a row the helper sent, by its words, and its button of the same label in the same place (the row's own, or the part's).
-	func pageRow(_ text: String) -> NeedRow? {
+	// The page's own row for a row the helper sent, by its words and its zone, and its button of the same label in the same place (the row's own,
+	// or the part's). Two zones' repositories with the same count say the same words; with more than one of the page's rows alike, none is the
+	// row's, and the row keeps the helper's own buttons (N1).
+	func pageRow(_ text: String, zone: String) -> NeedRow? {
 		guard page.loaded else { return nil }
-		for g in page.groups { if let r = g.rows.first(where: { $0.text == text }) { return r } }
-		return nil
+		let alike = page.groups.flatMap { $0.rows }.filter { $0.text == text && $0.zone == zone }
+		return alike.count == 1 ? alike[0] : nil
 	}
 	static func swapped(_ list: [NeedButton], _ theirs: [NeedButton]) -> [NeedButton] {
 		list.map { b in lessThanThePage(b) ? theirs.first(where: { $0.label == b.label && isPageToken($0.id) }) ?? b : b }
@@ -187,7 +189,7 @@ final class NeedsModel: ObservableObject {
 			let nz = n["nz"] as? String ?? ""
 			if !nz.isEmpty && nz != view { continue }
 			let key = "w\(i)", text = n["text"] as? String ?? ""
-			let theirs = pageRow(text)
+			let theirs = pageRow(text, zone: n["zone"] as? String ?? "")
 			var parts = (n["parts"] as? [[String: Any]] ?? []).enumerated().map { j, p in
 				NeedPart(id: j, kind: p["kind"] as? String ?? "line", text: p["text"] as? String ?? "",
 				         buttons: NeedsModel.swapped(NeedsModel.helperButtons(p["buttons"] as? [[String: Any]] ?? [], "\(key)p\(j)"),
@@ -205,9 +207,9 @@ final class NeedsModel: ObservableObject {
 		}
 		// A row the page still shows with a note on it, such as the commit's Undo, after the helper has dropped it (the files are committed): the
 		// page's row stays, with its own buttons, as the page keeps it until its next build (M4).
-		let sent = Set(all.map { $0["text"] as? String ?? "" })
+		let sent = Set(all.map { "\($0["text"] as? String ?? "")\u{1F}\($0["zone"] as? String ?? "")" })        // by words and zone (N1)
 		for g in page.loaded ? page.groups : [] {
-			for r in g.rows where !sent.contains(r.text) && r.parts.contains(where: { $0.kind == "note" && $0.buttons.contains { NeedsModel.isPageToken($0.id) } }) {
+			for r in g.rows where !sent.contains("\(r.text)\u{1F}\(r.zone)") && r.parts.contains(where: { $0.kind == "note" && $0.buttons.contains { NeedsModel.isPageToken($0.id) } }) {
 				if g.id == "broken" { broken.append(r) } else { todo.append(r) }
 			}
 		}

@@ -917,6 +917,86 @@ def case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded(d, fx, base):
 case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded.live = True        # the commit reaches page_action.py (--worklive)
 
 
+def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, base):
+    """N1 (0.96.0 second fix round): two zones whose repositories each have one file not committed say the same words. With the second zone in
+    view, the page still shows the first zone's row (built in view) beside it, first. *Commit them* on the app's row commits the second zone's
+    repository, read in the fixture's git, and the commit's *Undo* shows on that row only. The scratch app is in no Applications folder, so the
+    fixture's page_action.py is changed for the case to take the app's bridge as the page's (page_route), and put back after. Fails on a3d8c739,
+    whose row matches the page's by its words alone and presses the first zone's button: the first zone's file is committed."""
+    import subprocess
+    zones = [fx.ws / "Zones" / z for z in ("Work", "Personal")]
+    notes = [z / "Case commit note.md" for z in zones]
+    git = lambda z, *a: subprocess.run(["git", "-C", str(z), *a], capture_output=True, text=True, env=fx.env)
+    heads = [git(z, "rev-parse", "HEAD").stdout.strip() for z in zones]
+    script = fx.ws / "System" / "status" / "page_action.py"
+    original = script.read_text(encoding="utf-8")
+    marker = "def page_route(ws: Path) -> bool:\n"
+    assert marker in original, "page_action.py has no page_route to stand in for"
+    try:
+        future = "from __future__ import annotations\n"
+        # Each request, and the reply, kept beside the fixture (or where GARRICK_CASE_REQUESTS says), so a refusal can be read after the run.
+        log = ("import io, sys\nif __name__ == '__main__':\n    _raw = sys.stdin.read()\n    _log = %r\n    open(_log, 'a').write(_raw + '\\n')\n"
+               "    sys.stdin = io.StringIO(_raw)\n    _out = sys.stdout\n\n    class _Tee:\n        def write(self, s):\n            open(_log, 'a').write(s)\n"
+               "            return _out.write(s)\n\n        def flush(self):\n            _out.flush()\n    sys.stdout = _Tee()\n"
+               % os.environ.get("GARRICK_CASE_REQUESTS", str(fx.base / "case-requests.log")))
+        script.write_text(original.replace(future, future + log, 1)
+                          .replace(marker, marker + "    return True        # the case's stand-in: the scratch app counts as the page's\n", 1), encoding="utf-8")
+        two_days = time.time() - 2 * 86400                  # older than a day is raised; younger than thirty days offers Commit them
+        for n in notes:
+            # Each zone's own words: the same file in two walled zones is a copy across the wall, which the commit's wall check refuses.
+            n.write_text("# Case commit note\n\nA note of the %s zone, kept for the case.\n" % n.parent.name, encoding="utf-8")
+            os.utime(n, (two_days, two_days))
+        d.ask("shellplace", zone="Personal")
+        fx.build_page()
+        reload_page(d)
+        tabs_on(d)
+        words = "1 file not committed"
+        shown = lambda: d.js("JSON.stringify([].map.call(document.querySelectorAll('#waiting-now .wneed:not([hidden]) .wname'),function(e){return e.textContent}))")
+        d.wait(lambda: (shown() or "").count(words) == 2, 60, "both zones' rows of the same words on the page")
+        rows = lambda: d.ask("worklist", rows=True)["rows"]
+        mine = lambda: [l for l in rows() if l.startswith("    need: " + words)]
+        try:
+            d.wait(lambda: d.ask("worklist").get("needsWhole") and any("Commit them" in l.split(" | ")[-1] for l in mine()), 90,
+                   "the second zone's row with Commit them, from the helper with a page loaded")
+        except AssertionError as e:
+            raise AssertionError("%s; whole: %r; the app's rows: %r" % (e, d.ask("worklist").get("needsWhole"), [l for l in rows() if "need:" in l]))
+        assert len(mine()) == 1 and " | Personal | " in mine()[0], "the app's rows: %r" % rows()
+        started = time.time()
+        said = d.ask("needsact", row=words, label="Commit them")
+        assert said.get("ok"), "Commit them: %r in %r" % (said, rows())
+        got = d.event(lambda m: m.get("acted") == "commit-files", 60, after=started)
+        assert got is not None, "the commit did not reach page_action.py"
+        if not got.get("ok"):
+            time.sleep(3)
+            said = d.js("JSON.stringify([].map.call(document.querySelectorAll('#waiting-now .wnote'),function(e){return e.textContent}))")
+            raise AssertionError("page_action.py refused the commit: %r; the page's notes: %s; the app's rows: %r" % (got, said, rows()))
+        moved = lambda z, h: git(z, "rev-parse", "HEAD").stdout.strip() != h
+        assert moved(zones[1], heads[1]), "the second zone's repository has no new commit"
+        assert not moved(zones[0], heads[0]), "the first zone's repository was committed: Commit them pressed the other zone's button"
+
+        def undo_rows():
+            lines, out, at = rows(), [], None
+            for l in lines:
+                if l.startswith("    need: "):
+                    at = l
+                elif at and l.startswith("      ") and "Undo" in l:
+                    out.append(at)
+            return out
+        d.wait(lambda: undo_rows(), 30, "the commit's Undo on the row, in the app's list")
+        assert len(set(undo_rows())) == 1 and " | Personal | " in undo_rows()[0], "Undo shows on: %r" % undo_rows()
+    finally:
+        script.write_text(original, encoding="utf-8")
+        for z, h, n in zip(zones, heads, notes):
+            if git(z, "rev-parse", "HEAD").stdout.strip() != h:
+                git(z, "reset", "-q", "--mixed", h)
+            n.unlink(missing_ok=True)
+        d.ask("shellplace", zone="")
+        fx.build_page()
+
+
+case_commit_them_commits_its_own_zone_when_two_zones_say_the_same.live = True        # the commit reaches page_action.py (--worklive)
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -941,4 +1021,5 @@ CASES = [
     ("the head says the older of the page's time and the helper's", case_the_head_says_the_older_of_the_pages_time_and_the_helpers),
     ("an outbox machine's Todo is the app's, with no page", case_an_outbox_machines_todo_is_the_apps_with_no_page),
     ("Commit them keeps the page's Undo while a page is loaded", case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded),
+    ("Commit them commits its own zone when two zones say the same", case_commit_them_commits_its_own_zone_when_two_zones_say_the_same),
 ]

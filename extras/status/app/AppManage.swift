@@ -140,7 +140,14 @@ extension StatusApp {
 		case "waitingfeed":
 			// A `waiting` document as the helper would send it (P3), or with `off`, none: the page's card alone.
 			guard let w = nativeTodo?.nativeWork else { driveSay(["id": id, "error": "no list"]); return true }
-			w.needs.document(command["off"] as? Bool == true ? nil : command["doc"] as? [String: Any])
+			if let row = command["addrow"] as? [String: Any] {
+				// The helper's own document with one more row in its whole list (P6a): a case adds a row the way the helper would send it.
+				guard var doc = helper.docs["waiting"], let all = doc["all"] as? [[String: Any]] else { driveSay(["id": id, "error": "no whole document"]); return true }
+				doc["all"] = all + [row]
+				w.needs.document(doc)
+			} else {
+				w.needs.document(command["off"] as? Bool == true ? nil : command["doc"] as? [String: Any])
+			}
 			w.layout()
 			driveSay(["id": id, "ok": true, "acted": driveSent.filter { $0 == "inbox-run" || $0.hasPrefix("go ") }])      // what the app handed on, not what was pressed
 		case "shellplace":

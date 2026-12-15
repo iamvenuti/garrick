@@ -87,6 +87,10 @@ L4_ROW = ('<section class="wgroup" data-g="todo" id="zz-l4"><h3 class="wgh">To d
           '<div class="wrow wneed"><span class="wico warn"></span><span class="wname">Acme files not committed</span><span class="wwhat">Acme</span>'
           '<span class="wacts"><a class="act" href="#repos">See the changes</a></span></div></section>')
 
+L4_HELPER_ROW = {"kind": "", "group": "todo", "level": "warn", "text": "Acme files not committed", "zone": "Acme", "late": "", "nz": "", "parts": [],
+                 "buttons": [{"label": "See the changes", "alt": False, "nav": True, "href": "#repos"}]}
+
+
 
 def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, base):
     """L4 (0.94.0's review): a row of *Waiting on you now* whose link leads to the Repositories card opens the Status tab the app draws at that card, not at
@@ -98,6 +102,9 @@ def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, ba
     d.ask("todoact", do="tab", tab="overview")
     d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
          "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.textContent.trim());e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(L4_ROW))
+    # P6a: the list is whole from the helper; the row is added to its document as the helper sends one, and to the page's card for a v0.95.0 app
+    d.wait(lambda: d.ask("worklist").get("needsWhole"), 60, "the helper's whole list")
+    d.ask("waitingfeed", addrow=L4_HELPER_ROW)
     d.wait(lambda: any("need: Acme files not committed" in l for l in d.ask("worklist", rows=True)["rows"]), 15, "the row in the app's list")
     d.ask("size", width=1280, height=420, dark=False)            # a window short enough that the Status tab must scroll to reach the card
     try:

@@ -155,7 +155,8 @@ final class TodoModel: ObservableObject {
 	var current: TodoZone? { zones.first { $0.name == zone } ?? zones.first }
 	var late: Int { current?.late ?? 0 }
 
-	func choose(zone z: String) { zone = z; defaults.set(z, forKey: "todo.zone") }
+	var chose: (() -> Void)?                          // the zone changed: the tab row's badge follows it at once (L9)
+	func choose(zone z: String) { zone = z; defaults.set(z, forKey: "todo.zone"); chose?() }
 	func set(filter f: String) { filter = f; defaults.set(f, forKey: "todo.filter") }
 	func set(sort s: String) { sort = s; defaults.set(s, forKey: "todo.sort") }
 	func foldId(_ zone: String, _ project: String) -> String { zone + "-" + project }
@@ -939,6 +940,9 @@ final class NativeTodo {
 		tabs.choose = { [weak self] name in self?.choose(name) }
 		todo.open = { [weak app] url, place in app?.follow(url, place: place) }
 		workActions.onChange = { [weak self] in self?.todo.changed(); self?.nativeWork.threads.changed(); self?.tabs.todoLate = self?.todo.late ?? 0 }
+		// The badge is the late count of the zone the Todo list shows: a zone picked there is said at once, with a page or none, not at the
+		// helper's next todo document (L9).
+		todo.chose = { [weak self] in self?.tabs.todoLate = self?.todo.late ?? 0 }
 	}
 
 	// The window's content: the tab row over the page's web view and the Todo tab, which share the room under it.

@@ -710,6 +710,36 @@ case_waiting_on_you_now_is_whole_from_the_helper_with_no_page.live = True       
 
 
 
+def late_in(d, zone):
+    """The late actions of `zone`, as the helper's todo document the app holds counts them."""
+    doc = d.ask("todo", doc=True).get("doc") or {}
+    return next((int(z.get("late") or 0) for z in doc.get("zones", []) if z.get("zone") == zone), 0)
+
+
+def badge_follows_the_zone(d, zones):
+    """Each zone picked in the Todo list, in turn: the tab row's badge is that zone's late count at once (L9), before the helper says anything."""
+    for z in zones:
+        d.ask("todoact", do="zone", zone=z)
+        state = d.ask("todo")
+        assert state["zone"] == z, "the Todo list is on %r, not %r" % (state["zone"], z)
+        assert int(state["badge"]) == late_in(d, z), "on %s the badge is %r and %s has %d late" % (z, state["badge"], z, late_in(d, z))
+
+
+def case_the_todo_badge_is_the_zone_in_views_with_a_page_loaded(d, fx, base):
+    """L9, with a page: picking a zone in the Todo list makes the tab row's badge that zone's late count at once, as with no page (the case
+    below): the two give the same count for the zone in view. A late action is seeded in the first zone, so two zones differ. Fails on a3d8c739,
+    whose choose(zone:) leaves the badge on the last zone's count until the helper's next todo document."""
+    zone, kept, made = seed_waiting(fx)
+    try:
+        tabs_on(d)
+        d.wait(lambda: late_in(d, zone) >= 1, 60, "the helper's todo document to count the seeded late action")
+        others = [z for z in ("Work", "Personal") if z != zone and late_in(d, z) != late_in(d, zone)]
+        assert others, "no zone with a late count other than %s's" % zone
+        badge_follows_the_zone(d, [zone, others[0], zone])
+    finally:
+        unseed_waiting(kept, made)
+
+
 @no_page
 def case_each_tabs_badge_comes_from_the_helper_with_no_page(d, fx, base):
     """P6b: with no page, the tab row's badges are the helper's: Status counts the failed job and the check's errors, critical, and the words are
@@ -731,6 +761,8 @@ def case_each_tabs_badge_comes_from_the_helper_with_no_page(d, fx, base):
         d.wait(lambda: d.ask("todo")["zone"] == "Work", 30, "the Todo list on Work")
         n, late = int(st["b"]), int((d.ask("todo")["marks"].get("todo") or {}).get("b") or 0)
         drawn = int(d.ask("todo")["badge"])
+        # At once, not at the helper's next todo document: an earlier case may have left the list on another zone (gate 8's order).
+        assert drawn == late_in(d, "Work"), "the badge the row draws is %d, and Work has %d late" % (drawn, late_in(d, "Work"))
         beat = fx.home / "jobs" / "gr-digest.heartbeat.json"
         beat.write_text(json.dumps({"job": "gr-digest", "exit": 1, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
         made.append(beat)
@@ -1016,6 +1048,7 @@ CASES = [
     ("the page's theme and thought are read once and kept by the app", case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app),
     ("Waiting on you now is whole from the helper, with no page", case_waiting_on_you_now_is_whole_from_the_helper_with_no_page),
     ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),
+    ("the Todo badge is the zone in view's, with a page loaded", case_the_todo_badge_is_the_zone_in_views_with_a_page_loaded),
     ("the inboxes' row is drawn once when the page and the helper count it differently", case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently),
     ("a stale Explore is written by its own writer, with no page", case_a_stale_explore_is_written_by_its_own_writer_with_no_page),
     ("the head says the older of the page's time and the helper's", case_the_head_says_the_older_of_the_pages_time_and_the_helpers),

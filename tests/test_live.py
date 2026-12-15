@@ -353,9 +353,9 @@ class TestDocuments(Case):
         want = json.loads(json.dumps(view_menu.menu(self.ws)))
         self.assertEqual(want, docs["menu"]["body"])
         today = lc.cf.TODAY
-        self.assertEqual(json.loads(json.dumps(view_todo.tab(self.ws, today))), docs["todo"]["body"])
+        self.assertEqual(dict(json.loads(json.dumps(view_todo.tab(self.ws, today))), outboxRead=True), docs["todo"]["body"])
         self.assertEqual(sorted(view_menu.FIELDS["menu"]), sorted(docs["menu"]["body"]))
-        self.assertEqual(sorted(view_todo.FIELDS["tab"]), sorted(docs["todo"]["body"]))
+        self.assertEqual(sorted(list(view_todo.FIELDS["tab"]) + ["outboxRead"]), sorted(docs["todo"]["body"]))     # P6d: the helper adds what it read of the outbox
 
     def test_what_the_app_passes_in_goes_into_the_menu_as_arguments(self):
         h = self.start()
@@ -472,7 +472,7 @@ class Reread:
         doc = h.doc("todo", timeout=8, pred=lambda b: b["today"] == "2026-11-23")
         now = [r for z in doc["body"]["zones"] for g in z["groups"] for r in g["rows"] if r["text"] == "Send the plan"][0]
         self.assertTrue(now["late"])
-        self.assertEqual(json.loads(json.dumps(view_todo.tab(self.ws, __import__("datetime").date(2026, 11, 23)))), doc["body"])
+        self.assertEqual(dict(json.loads(json.dumps(view_todo.tab(self.ws, __import__("datetime").date(2026, 11, 23)))), outboxRead=True), doc["body"])
 
     def test_after_wake_everything_is_read_again_and_sent_even_when_nothing_changed(self):
         h = self.start()

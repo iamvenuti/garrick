@@ -1025,17 +1025,20 @@ def copy_garrick(source, dest):
     source, dest = Path(source), Path(dest)
     if (source / ".git").exists():
         r = subprocess.run(["git", "-C", str(source), "ls-files", "-z"], capture_output=True, timeout=60)
-        if r.returncode == 0 and r.stdout:
-            for rel in r.stdout.decode("utf-8", "surrogateescape").split("\0"):
-                src = source / rel
-                if not rel or not (src.is_file() or src.is_symlink()):
-                    continue
-                (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-                if src.is_symlink():
-                    os.symlink(os.readlink(str(src)), str(dest / rel))
-                else:
-                    shutil.copy2(str(src), str(dest / rel))
-            return
+        if r.returncode != 0 or not r.stdout:
+            # A clone git will not list (one it calls unsafe, for one) is not copied whole: its untracked files, a virtual
+            # environment or an .env, would leave it. Nothing is kept.
+            raise OSError("git cannot list the files of %s, so it is not copied" % source)
+        for rel in r.stdout.decode("utf-8", "surrogateescape").split("\0"):
+            src = source / rel
+            if not rel or not (src.is_file() or src.is_symlink()):
+                continue
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            if src.is_symlink():
+                os.symlink(os.readlink(str(src)), str(dest / rel))
+            else:
+                shutil.copy2(str(src), str(dest / rel))
+        return
     shutil.copytree(str(source), str(dest), symlinks=True, ignore=_copy_ignore)
 
 
@@ -1055,7 +1058,11 @@ def put_kept_release(source=None):
     tmp = kept.with_name(".%s-copying" % kept.name)
     if tmp.exists():
         shutil.rmtree(str(tmp))
-    copy_garrick(source, tmp)
+    try:
+        copy_garrick(source, tmp)
+    except (OSError, subprocess.SubprocessError):
+        shutil.rmtree(str(tmp), ignore_errors=True)       # no half copy is left
+        raise
     os.rename(str(tmp), str(kept))
     return kept, "Kept a copy of this Garrick at %s, for the band and the cmux sidebar to run from" % kept
 
@@ -1333,15 +1340,15 @@ def outside_parts(root, source=None):
     if markers.get("band", True) and claude_installed():
         try:
             said += band_on(source)
-        except OSError as exc:
-            said.append("The Garrick band is not on: %s." % (exc.strerror or exc))
+        except (OSError, subprocess.SubprocessError) as exc:      # a git that timed out is no OSError (L3)
+            said.append("The Garrick band is not on: %s." % (getattr(exc, "strerror", None) or exc))
         if said:
             said.append("To turn the band off, %s." % TURN_OFF["band"])
     if markers.get("cmux-sidebar", True) and cmux_cli():
         try:
             mine = sidebar_on(source)
-        except OSError as exc:
-            mine = ["The cmux sidebar is not on: %s." % (exc.strerror or exc)]
+        except (OSError, subprocess.SubprocessError) as exc:
+            mine = ["The cmux sidebar is not on: %s." % (getattr(exc, "strerror", None) or exc)]
         if mine:
             said += mine + ["To turn the sidebar off, %s." % TURN_OFF["cmux-sidebar"]]
     return said

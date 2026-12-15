@@ -211,6 +211,28 @@ class TestInstallTurnsTheBandOn(Home):
         self.assertFalse((self.kept / ".venv").exists())
         self.assertFalse((self.kept / ".git").exists())
 
+    def test_a_clone_git_will_not_list_is_not_copied(self):
+        """L3: a clone whose `git ls-files` answers an error (here a .git that names no repository) is not copied whole: nothing is kept, the band is
+        not on, and it is said."""
+        src = self.tmp / "clone"
+        shutil.copytree(str(REPO / "extras" / "mods"), str(src / "extras" / "mods"))
+        for name in ("install.py", "update.py"):
+            (src / name).write_text("# x\n")
+        (src / ".git").write_text("gitdir: %s\n" % (self.tmp / "no-such-repository"))
+        (src / ".env").write_text("SECRET=not Garrick's\n")
+        said = " ".join(install.outside_parts(self.root, source=src))
+        self.assertFalse(self.kept.exists())
+        self.assertFalse(self.settings.exists())
+        self.assertIn("The Garrick band is not on", said)
+        self.assertEqual([], [p.name for p in self.kept.parent.iterdir()] if self.kept.parent.exists() else [])
+
+    def test_a_git_that_times_out_leaves_no_traceback(self):
+        """L3: subprocess.TimeoutExpired is no OSError; the install says the band is not on, and no half copy is left."""
+        with mock.patch.object(install, "copy_garrick", side_effect=subprocess.TimeoutExpired(["git"], 60)):
+            said = " ".join(install.outside_parts(self.root))
+        self.assertIn("The Garrick band is not on", said)
+        self.assertFalse(self.kept.exists())
+
     def test_something_else_where_the_copy_goes_is_left(self):
         self.kept.mkdir(parents=True)
         (self.kept / "mine.txt").write_text("x")
@@ -300,6 +322,17 @@ class TestUpdateKeepsTheBandOn(Home):
         self.assertEqual("an older band\n", (asides[0] / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json").read_text())
         self.assertIn(str(asides[0]), said)
         self.assertEqual([], self.steps("Refresh the Garrick kept at"))
+
+    def test_a_refresh_that_times_out_puts_the_old_copy_back(self):
+        """L3: a refresh whose git times out puts the old copy back and says so; the update does not end in a traceback."""
+        install.outside_parts(self.root)
+        (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
+        [(what, fn)] = self.steps("Refresh the Garrick kept at")
+        with mock.patch.object(install, "copy_garrick", side_effect=subprocess.TimeoutExpired(["git"], 60)):
+            said = fn()
+        self.assertIn("was not refreshed", said)
+        self.assertEqual("an older band\n", (self.band / ".claude-plugin" / "plugin.json").read_text())
+        self.assertEqual([], [p for p in self.kept.parent.iterdir() if p.name.startswith("garrick-")])
 
     def test_the_kept_copy_is_not_also_downloaded(self):
         install.outside_parts(self.root)

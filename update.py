@@ -1885,12 +1885,12 @@ def refresh_kept(kept):
         os.rename(str(kept), str(aside))
         try:
             install.copy_garrick(REPO, kept)
-        except OSError:
+        except (OSError, subprocess.SubprocessError):         # a git that timed out is no OSError (L3)
             shutil.rmtree(str(kept), ignore_errors=True)
             os.rename(str(aside), str(kept))
             raise
-    except OSError as exc:
-        return "The Garrick kept at %s was not refreshed: %s." % (kept, exc.strerror or exc)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "The Garrick kept at %s was not refreshed: %s." % (kept, getattr(exc, "strerror", None) or exc)
     return "The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)
 
 
@@ -1899,8 +1899,8 @@ def band_step(root, first):
     marker records it, so the update says it only once."""
     try:
         said = install.band_on(REPO)
-    except OSError as exc:
-        return "The Garrick band is not on: %s." % (exc.strerror or exc)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "The Garrick band is not on: %s." % (getattr(exc, "strerror", None) or exc)
     if first and install.band_line_state()[0] == "on":
         install.set_markers(root, ["band"])
     return " ".join(said) or "The Garrick band was already on."
@@ -1910,8 +1910,8 @@ def sidebar_step(root, first):
     """Turn the cmux sidebar on, or keep it on. Once it is on the first time, the marker records it."""
     try:
         said = install.sidebar_on(REPO)
-    except OSError as exc:
-        return "The cmux sidebar is not on: %s." % (exc.strerror or exc)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "The cmux sidebar is not on: %s." % (getattr(exc, "strerror", None) or exc)
     if first and Path.home().joinpath(*install.SIDEBAR_LINK).is_symlink():
         install.set_markers(root, ["cmux-sidebar"])
     return " ".join(said) or "The cmux sidebar was already on."

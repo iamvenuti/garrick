@@ -682,9 +682,12 @@ def case_waiting_on_you_now_is_whole_from_the_helper_with_no_page(d, fx, base):
         assert said.get("ok"), "the answer's button: %r in %r" % (said, need("Which supplier first?"))
         got = d.event(lambda m: m.get("acted") == "answer", 60, after=started)
         assert got is not None, "the answer did not reach page_action.py: %r" % d.ask("worklist").get("needsActed")
+        assert got.get("ok"), "page_action.py refused the answer: %r" % got
         said = press("follow-up", "Tick it")
         assert said.get("ok"), "Tick it: %r in %r" % (said, rows())
-        assert d.event(lambda m: m.get("acted") == "todo-done", 60, after=started) is not None, "Tick it did not reach page_action.py"
+        got = d.event(lambda m: m.get("acted") == "todo-done", 60, after=started)
+        assert got is not None, "Tick it did not reach page_action.py"
+        assert got.get("ok"), "page_action.py refused Tick it: %r" % got
         assert d.ask("worklist")["needsActed"][:2] == ["answer", "todo-done"], d.ask("worklist")["needsActed"]
         said = press("late action", "Open the list")
         assert said.get("ok"), "Open the list: %r in %r" % (said, need("late action"))
@@ -716,6 +719,20 @@ def case_each_tabs_badge_comes_from_the_helper_with_no_page(d, fx, base):
         assert st["c"] is True and st["w"].endswith(("thing needs attention", "things need attention")), st
         assert int(st["b"]) >= 1, st
         assert not d.ask("todo")["marks"]["overview"]["b"], "the Overview carries no badge"
+        # The counts follow the seed, not any number: one more failed job is one more on Status, and one more late action in the zone the Todo
+        # list opens on (Work) one more on Todo (the review's weak case).
+        import datetime as dt
+        import json
+        n, late = int(st["b"]), int((d.ask("todo")["marks"].get("todo") or {}).get("b") or 0)
+        beat = fx.home / "jobs" / "gr-digest.heartbeat.json"
+        beat.write_text(json.dumps({"job": "gr-digest", "exit": 1, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
+        made.append(beat)
+        work = fx.ws / "Zones" / "Work" / "Todo.md"
+        kept.setdefault(work, work.read_text(encoding="utf-8"))
+        work.write_text(kept[work].rstrip("\n") + "\n- [ ] Send Acme the revised plan \U0001f4c5 %s\n" % (dt.date.today() - dt.timedelta(days=3)).isoformat(),
+                        encoding="utf-8")
+        d.wait(lambda: (d.ask("todo")["marks"].get("status") or {}).get("b") == str(n + 1), 60, "Status's badge to count the second failed job")
+        d.wait(lambda: (d.ask("todo")["marks"].get("todo") or {}).get("b") == str(late + 1), 60, "Todo's badge to count the new late action in Work")
     finally:
         unseed_waiting(kept, made)
 
@@ -825,7 +842,9 @@ def case_an_outbox_machines_todo_is_the_apps_with_no_page(d, fx, base):
         started = time.time()
         d.ask("todoact", do="helddrop", held=held_id)
         assert d.ask("todo")["heldSent"] == [held_id], d.ask("todo")["heldSent"]
-        assert d.event(lambda m: m.get("acted") == "outbox-drop", 60, after=started) is not None, "Drop it did not reach page_action.py"
+        got = d.event(lambda m: m.get("acted") == "outbox-drop", 60, after=started)
+        assert got is not None, "Drop it did not reach page_action.py"
+        assert got.get("ok"), "page_action.py refused Drop it: %r" % got
         assert d.ask("todo")["enabled"], "the app gave the Todo tab back"
     finally:
         held.unlink(missing_ok=True)

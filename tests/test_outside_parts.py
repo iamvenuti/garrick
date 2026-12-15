@@ -172,6 +172,30 @@ class TestInstallTurnsTheBandOn(Home):
             self.assertEqual([], install.outside_parts(self.root))
         self.assertFalse(self.settings.exists())
 
+    def test_a_linked_settings_file_is_left(self):
+        self.settings.parent.mkdir(parents=True)
+        mine = self.tmp / "dotfiles-settings.json"
+        mine.write_text("{}")
+        self.settings.symlink_to(mine)
+        said = " ".join(install.outside_parts(self.root))
+        self.assertTrue(self.settings.is_symlink())
+        self.assertEqual("{}", mine.read_text())
+        self.assertIn("is a link", said)
+
+    def test_a_clone_gives_only_the_files_git_tracks(self):
+        src = self.tmp / "clone"
+        shutil.copytree(str(REPO / "extras" / "mods"), str(src / "extras" / "mods"))
+        for name in ("install.py", "update.py"):
+            (src / name).write_text("# x\n")
+        subprocess.run(["git", "init", "-q", str(src)], check=True)
+        subprocess.run(["git", "-C", str(src), "add", "-A"], check=True)
+        (src / ".venv").mkdir()
+        (src / ".venv" / "big").write_text("not Garrick's")
+        install.outside_parts(self.root, source=src)
+        self.assertTrue(install.is_garrick(self.kept))
+        self.assertFalse((self.kept / ".venv").exists())
+        self.assertFalse((self.kept / ".git").exists())
+
     def test_something_else_where_the_copy_goes_is_left(self):
         self.kept.mkdir(parents=True)
         (self.kept / "mine.txt").write_text("x")

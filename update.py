@@ -1884,7 +1884,7 @@ def refresh_kept(kept):
     try:
         os.rename(str(kept), str(aside))
         try:
-            shutil.copytree(str(REPO), str(kept), symlinks=True, ignore=install._copy_ignore)
+            install.copy_garrick(REPO, kept)
         except OSError:
             shutil.rmtree(str(kept), ignore_errors=True)
             os.rename(str(aside), str(kept))

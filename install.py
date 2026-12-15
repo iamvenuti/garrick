@@ -1001,6 +1001,26 @@ def _copy_ignore(folder, names):
     return [n for n in names if n in (".git", "__pycache__", ".DS_Store")]
 
 
+def copy_garrick(source, dest):
+    """Copy the Garrick at `source` to `dest`, a folder not yet there: for a clone, only the files git tracks, so
+    nothing of the clone's own (a virtual environment, build output) leaves it; for a download, the whole folder."""
+    source, dest = Path(source), Path(dest)
+    if (source / ".git").exists():
+        r = subprocess.run(["git", "-C", str(source), "ls-files", "-z"], capture_output=True, timeout=60)
+        if r.returncode == 0 and r.stdout:
+            for rel in r.stdout.decode("utf-8", "surrogateescape").split("\0"):
+                src = source / rel
+                if not rel or not (src.is_file() or src.is_symlink()):
+                    continue
+                (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                if src.is_symlink():
+                    os.symlink(os.readlink(str(src)), str(dest / rel))
+                else:
+                    shutil.copy2(str(src), str(dest / rel))
+            return
+    shutil.copytree(str(source), str(dest), symlinks=True, ignore=_copy_ignore)
+
+
 def put_kept_release(source=None):
     """The kept copy of Garrick, put in place from `source` (this Garrick) when there is none: (its folder,
     a sentence when it was made, or why not). A folder already there that is a Garrick is used as it is; anything
@@ -1017,7 +1037,7 @@ def put_kept_release(source=None):
     tmp = kept.with_name(".%s-copying" % kept.name)
     if tmp.exists():
         shutil.rmtree(str(tmp))
-    shutil.copytree(str(source), str(tmp), symlinks=True, ignore=_copy_ignore)
+    copy_garrick(source, tmp)
     os.rename(str(tmp), str(kept))
     return kept, "Kept a copy of this Garrick at %s, for the band and the cmux sidebar to run from" % kept
 
@@ -1054,6 +1074,8 @@ def band_line_state():
     """("on", "") when Claude Code's settings already load a Garrick band, ("missing", "") when the line can be
     added, ("left", why) when the settings file does not read as JSON or holds something unexpected."""
     path = Path.home().joinpath(*CLAUDE_SETTINGS_FILE)
+    if path.is_symlink():
+        return "left", "~/.claude/settings.json is a link, so it is left as it is"
     if not path.exists():
         return "missing", ""
     try:

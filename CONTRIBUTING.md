@@ -30,7 +30,7 @@ python3 tests/shard.py --list 2/4
 
 `--jobs 3` runs three modules at a time, each in a process of its own, as CI does; leave it out to run them one after another in one process.
 
-`tests/shard.py` deals the modules out by the times in `tests/shard-times.json`; a new module with no time yet still runs, in the lightest shard. A test that passes in the full run and fails in its shard, or the other way round, depends on what ran before it: fix the test. When the shards drift apart in length, refresh the times from a run's log: `gh run view <run> --log > run.log`, then `python3 tests/shard.py --merge-times run.log`.
+`tests/shard.py` deals the modules out by the times in `tests/shard-times.json`; a new module with no time yet still runs, counted at the median, and starts first in its shard; each shard says how many modules have no time. A test that passes in the full run and fails in its shard, or the other way round, depends on what ran before it: fix the test. When the shards drift apart in length, refresh the times from a run's log: `gh run view <run> --log > run.log`, then `python3 tests/shard.py --merge-times run.log`.
 
 Keep commits small, with a subject line that says what changed.
 

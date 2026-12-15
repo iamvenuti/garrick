@@ -110,6 +110,7 @@ extension StatusApp {
 	// saved, which changed nothing the check reads. The one queued behind a running build keeps it only if every request
 	// for it asked for it.
 	func rebuild(queue: Bool = false, kept: Bool = false) {
+		if drivenNoPage { notBuilt += 1; return }       // N3: a driven app started with no page builds none
 		guard !rebuilding else {
 			if queue { againKept = again ? againKept && kept : kept }
 			again = again || queue

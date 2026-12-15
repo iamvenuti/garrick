@@ -28,6 +28,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var watcher: DispatchSourceFileSystemObject?
 	var shown: Date?
 	var rebuilding = false
+	var notBuilt = 0              // --drive: builds asked for and not made, in a driven app started with no page (N3)
 	var pendingReload: DispatchWorkItem?
 	var busy = false                  // BUSY_JS says the page has something a reload would lose (V1)
 	var hinted = false                // the subtitle has told the user to choose Reload

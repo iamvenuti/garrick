@@ -378,12 +378,26 @@ class TheNotesStayHere(unittest.TestCase):
 
 
 class TheWorkflow(unittest.TestCase):
-    def test_ci_runs_the_check_on_every_pull_request_and_waits_for_it(self):
-        text = (REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    def test_ci_runs_the_check_on_every_pull_request_in_a_workflow_of_its_own(self):
+        # C1 (0.97.0): the check reads the description, so it runs again when the description is
+        # edited. It has a workflow of its own, so that an edit starts no test and cancels none.
+        text = (REPO / ".github" / "workflows" / "concept.yml").read_text(encoding="utf-8")
         self.assertIn("python3 tests/concept_gate.py", text)
-        self.assertRegex(text, r"(?s)concept:.*?github\.event_name == 'pull_request'.*?fetch-depth: 0")
-        self.assertRegex(text, r"needs: \[plan, branch, test, concept, remote\]")   # the remote access extra's job is awaited as well
-        self.assertIn("edited", text)
+        self.assertRegex(text, r"(?s)pull_request:\s*\n\s*types: \[opened, synchronize, reopened, edited\]")
+        self.assertRegex(text, r"(?s)concept:.*?name: Concept check.*?fetch-depth: 0")
+        self.assertNotRegex(text, r"(?m)^\s*push:")
+        self.assertNotIn("shard.py", text)
+
+    def test_an_edit_of_the_description_runs_no_test(self):
+        text = (REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        trigger = re.search(r"(?m)^on:\n((?:[ #].*\n|\n)*)", text).group(1)
+        trigger = "\n".join(line.split("#", 1)[0] for line in trigger.splitlines())   # the comments may say why
+        self.assertNotIn("edited", trigger)
+        self.assertIn("types: [opened, synchronize, reopened]", trigger)
+        self.assertNotIn("concept_gate", text)
+        self.assertNotRegex(text, r"(?m)^  concept:")
+        # The one result branch protection names still waits for every test job, the remote access extra's included.
+        self.assertRegex(text, r"needs: \[plan, branch, test, remote\]")
 
 
 if __name__ == "__main__":

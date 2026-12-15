@@ -1,0 +1,32 @@
+name: Concept
+
+# #654: a pull request that adds a concept to docs/concepts.md links the decision behind it,
+# and its description holds a "## Decisions" section. The check reads the description, so it
+# runs again when the description is edited.
+#
+# C1 (0.97.0): the check has a workflow of its own. tests.yml does not run on "edited", so an
+# edit of a pull request's text starts this check only: no test job starts, and none in progress
+# is cancelled. Branch protection must name "Concept check" for the check to block a merge.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# A newer edit or push to the same pull request supersedes a check still running.
+concurrency:
+  group: concept-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  concept:
+    # Pure Python, and it reads the description from the event, never from the shell.
+    name: Concept check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: python3 tests/concept_gate.py

@@ -6,7 +6,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ### Fixed
 
-- Remote access starts after Pause and Resume, and after turning it on, when Garrick.app's registration does not take: the service is started from the start-up file as before, and Settings says why (#848).
+- Remote access starts after Pause and Resume, and after turning it on, when Garrick.app's registration does not take: the service is started from the start-up file as before, and Settings says why (#863).
 
 ## [0.95.0] - 2026-12-14
 
@@ -20,7 +20,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 - The head says the page's build time while a page is loaded.
 - An Overview row that leads to repositories or jobs opens the Status tab at that card.
 - In the Todo tab, a thread is named with its project, and the group of lines not yet sorted is called "Not sorted yet".
-- Remote access is registered by Garrick.app through Service Management where macOS allows it, so Login Items can name Garrick; where it cannot, it starts as before and Settings says why (#848).
+- Remote access is registered by Garrick.app through Service Management where macOS allows it, so Login Items can name Garrick; where it cannot, it starts as before and Settings says why (#863).
 - Remote access names a call the framework refused as a bad request, a dropped call as cancelled, and everything else as internal.
 
 ### Fixed

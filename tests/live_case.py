@@ -27,7 +27,8 @@ NOW = "2026-11-22T09:00:00"                       # the helper's clock in every 
 
 def env_for(home: Path, jobs: Path, **more) -> dict:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "GARRICK_JOBS_DIR": str(jobs),
-           "GARRICK_LIVE_NOW": NOW, "PYTHONDONTWRITEBYTECODE": "1"}
+           "GARRICK_LIVE_NOW": NOW, "PYTHONDONTWRITEBYTECODE": "1",
+           "GARRICK_CMUX": str(home / "no-cmux-here")}      # the helper judges the desk (0.96.0, P6c): never by this Mac's cmux
     env.update({k: v for k, v in more.items() if v is not None})
     return env
 

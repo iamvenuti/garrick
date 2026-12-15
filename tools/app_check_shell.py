@@ -8,6 +8,7 @@ the accessibility tree (the drive's `axtree`, the app reading its own tree throu
 is not here.
 """
 import html
+import os
 import re
 
 A = None          # tools/app_check.py, as the run loaded it
@@ -467,6 +468,52 @@ def case_the_guide_opens_in_a_window_of_its_own_with_no_page(d, fx, base):
     assert d.ask("guide")["url"] == "guide.html", "the window followed a link out"
 
 
+# ---- 0.96.0, shell-0960: the page's last uses into the helper
+
+def fixture_cmux(d, fx):
+    """The fixture with the cmux extra's library, and a helper started after it was put there (the app reads it at a start)."""
+    import shutil
+    import time
+    cmux = fx.ws / "System" / "cmux"
+    if (cmux / "cmuxlib.py").is_file():
+        return cmux / "cmuxlib.py"
+    cmux.mkdir(exist_ok=True)
+    shutil.copy(A.ROOT / "extras" / "cmux" / "cmuxlib.py", cmux / "cmuxlib.py")
+    before = A.live(d)["identity"]
+    time.sleep(11)                     # the menu starts a helper again no sooner than ten seconds after the last start
+    d.ask("livekill")
+    d.wait(lambda: not A.live(d)["running"], 5, "the helper to end")
+    d.ask("liveopen")
+    d.wait(lambda: A.live(d)["running"] and A.live(d)["identity"] != before, 30, "a new helper, which sees the cmux library")
+    return cmux / "cmuxlib.py"
+
+
+@no_page
+def case_the_desk_and_the_sessions_come_from_the_helper_with_no_page(d, fx, base):
+    """P6c: the app no longer sends whether the desk can act (the page's `DK`, read from its menu message): the helper judges it by the page's own
+    rule and the menu document carries it, which is what the app's desk controls read. The sessions the app sends are only what the desk lists, or
+    the app's own minute watch before that, never rows of a page. Fails on v0.95.0, whose inputs carry the page's `drive`."""
+    import importlib.util
+    import json
+    A.wait_helper(d)
+    lib = fixture_cmux(d, fx)
+    A.wait_helper(d)
+    spec = importlib.util.spec_from_file_location("case_cmuxlib", str(lib))
+    cmuxlib = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cmuxlib)
+    want = bool(cmuxlib.installed())                   # the page's rule, in this run's own environment, which the app and its helper inherit
+    d.wait(lambda: A.live(d)["inputs"], 30, "the app's inputs")
+    sent = json.loads(A.live(d)["inputs"])
+    assert "drive" not in sent, "the app still sends the desk's state: %r" % sent
+    d.wait(lambda: A.live(d)["deskReady"] is want, 30, "the desk's controls to follow the helper's judgment (%r)" % want)
+    folder = str(fx.ws / "Zones")
+    d.ask("deskstatus", json=json.dumps([{"session_id": "x1", "agent": "claude", "tab": "t", "state": "working", "folder": folder, "note": None}]))
+    real = lambda: {os.path.realpath(k): v for k, v in (json.loads(A.live(d)["inputs"]).get("sessions") or {}).items()}      # the app's own resolving may drop /private
+    d.wait(lambda: real() == {os.path.realpath(folder): "working"}, 10, "the desk's list as the sessions")
+    d.ask("deskstatus", json="")
+    d.wait(lambda: json.loads(A.live(d)["inputs"]).get("sessions") == {}, 10, "no sessions when the desk's read gave nothing, and no page's rows")
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -480,4 +527,5 @@ CASES = [
     ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
     ("Reset view stays reset after the next page load", case_reset_view_stays_reset_after_the_next_page_load),
     ("the graph's following is carried over once and set on the page", case_the_graphs_following_is_carried_over_once_and_set_on_the_page),
+    ("the desk and the sessions come from the helper, with no page", case_the_desk_and_the_sessions_come_from_the_helper_with_no_page),
 ]

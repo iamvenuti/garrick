@@ -237,6 +237,24 @@ class TestProtocol(Case):
         self.assertEqual(("bad-input", "sessions"), (err["code"], err["field"]))
         self.assertTrue(h.doc("menu", pred=lambda b: b["launchers"]["drive"])["body"]["launchers"]["drive"])
 
+    def test_the_helper_judges_the_desk_itself_by_the_pages_rule_when_the_app_says_nothing(self):
+        # 0.96.0, P6c: an app of this release sends no `drive`; the helper reads the page's own rule (`status.desk_ready`: the cmux
+        # extra is here and finds cmux) and every document that carries the desk says it. A `drive` the app does send still wins.
+        fake = self.home / "bin" / "cmux"
+        fake.parent.mkdir()
+        fake.write_text("#!/bin/sh\nexit 99\n")
+        fake.chmod(0o755)
+        h = self.start(GARRICK_CMUX=str(fake))
+        docs = h.first_docs()
+        self.assertIs(True, docs["menu"]["body"]["launchers"]["drive"])
+        self.assertIs(True, docs["sessions"]["body"]["desk"])
+        h.send({"type": "inputs", "drive": False})
+        self.assertIs(False, h.doc("menu", pred=lambda b: not b["launchers"]["drive"])["body"]["launchers"]["drive"])
+        gone = self.start()                                    # GARRICK_CMUX names nothing: no desk
+        docs = gone.first_docs()
+        self.assertIs(False, docs["menu"]["body"]["launchers"]["drive"])
+        self.assertIs(False, docs["sessions"]["body"]["desk"])
+
     def test_a_document_the_app_does_not_draw_is_not_built(self):
         h = self.start()
         h.first_docs()

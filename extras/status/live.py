@@ -41,11 +41,12 @@ Every message has a string `type`.
    `{"type":"inputs","sessions":{"/abs/folder":"idle"|"working"},"launchers":["finder","cmux"],"why":{"claude":"Not installed on this computer"},"waiting":[{...}],"drive":false,"warning":{"on":false,"why":[]}}`.
    `sessions` is the open sessions as the app finds them (the cmux extra's tabs, once a minute), as `{resolved folder: state}`, or `null` for no
    cmux extra. `launchers` is the keys of the apps that will work on this Mac, in the order the page offers them. `drive` says
-   the desk can act here. `why` is the reason each launcher that will not work gives (0.90.0), as `{key: reason}`; `waiting` is the
+   the desk can act here; an app of 0.96.0 sends none, and the helper then judges it itself by the page's own rule (`status.desk_ready`:
+   the cmux extra is installed and finds cmux), so the desk's controls need no page (0.96.0, P6c). `why` is the reason each launcher that will not work gives (0.90.0), as `{key: reason}`; `waiting` is the
    rows the app's once-a-minute watch calls waiting (0.90.0), each an object with an `id`, at most 200. `draws` (0.90.0) names the documents the app draws; one not named is not built, and none is built until it is named (absent: every one but `context` and `settings`, which only a list that names them gets, 0.92.0 and 0.93.0). A document is built when it is newly named; the same list again builds nothing. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
    uses it only when it cannot judge for itself.
    A field that is present replaces the value the helper holds; a field that is absent keeps it. Before the first `inputs`
-   the helper holds `sessions` null, `launchers` empty, `drive` false and `warning` null. A field of the wrong shape is
+   the helper holds `sessions` null, `launchers` empty, `drive` its own judgment and `warning` null. A field of the wrong shape is
    refused with the error `bad-input` naming the field, and the other fields still apply. A change gives the menu document
    a new generation.
 3. `wake`: `{"type":"wake"}`. The Mac woke. Every document is read again and sent, changed or not.
@@ -108,7 +109,8 @@ or failed, or the assistant refused a call today. The helper reads the jobs fold
 check's kept result for it, and sends it as the field `warning` of the `jobs` document, so the page and the app use one rule.
 The `warning` the app passes in `inputs` is used only when the verdict cannot be read.
 
-The facts the app passes in, never read by the helper: `sessions`, `launchers` and `drive`.
+The facts the app passes in, never read by the helper: `sessions` and `launchers`. `drive` is the helper's own judgment
+(the page's `DK`) unless the app sends one (0.96.0, P6c).
 
 ## Ordering: the rule the app applies
 
@@ -346,7 +348,7 @@ class Inputs:
         self.launchers: List[str] = []
         self.why: Dict[str, Optional[str]] = {}
         self.waiting: List[dict] = []
-        self.drive = False
+        self.drive: Optional[bool] = None     # None: the helper judges it (0.96.0, P6c); a bool the app sent wins
         self.warning: Optional[dict] = None
         self.draws: Optional[List[str]] = None      # the documents the app draws (0.90.0); None: every one. A document not drawn is not built.
 
@@ -452,10 +454,21 @@ class Builder:
             say("could not judge the jobs: %s" % traceback.format_exc())
             return None
 
+    def drive(self) -> bool:
+        """Whether the desk can act here: what the app said, else the page's own rule (`DK`: the cmux extra is installed and finds
+        cmux, `status.desk_ready`), read beside this file and never run as a build (0.96.0, P6c). A fault is False: no desk control."""
+        if self.inputs.drive is not None:
+            return self.inputs.drive
+        try:
+            here = Path(__file__).resolve().parent
+            return bool(self.sibling("garrick_live_status", here / "status.py").desk_ready())
+        except Exception:
+            return False
+
     def _menu(self) -> dict:
         i = self.inputs
         warning = self.verdict()
-        return self.readers.menu.menu(self.ws, sessions=i.sessions, launchers=i.launchers, drive=i.drive,
+        return self.readers.menu.menu(self.ws, sessions=i.sessions, launchers=i.launchers, drive=self.drive(),
                                       warning=warning if warning is not None else i.warning)
 
     def _todo(self) -> dict:
@@ -482,11 +495,11 @@ class Builder:
 
     def _work(self) -> dict:
         i = self.inputs
-        return self.readers.work.document(self.ws, today=self.clock.today(), sessions=i.sessions, desk=i.drive)
+        return self.readers.work.document(self.ws, today=self.clock.today(), sessions=i.sessions, desk=self.drive())
 
     def _sessions(self) -> dict:
         i = self.inputs
-        return self.readers.sessions.document(self.ws, i.sessions, i.drive)
+        return self.readers.sessions.document(self.ws, i.sessions, self.drive())
 
     def _launchers(self) -> dict:
         i = self.inputs

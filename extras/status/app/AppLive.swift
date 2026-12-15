@@ -454,36 +454,17 @@ extension StatusApp {
 		DispatchQueue.main.asyncAfter(deadline: .now() + liveBuildDelay, execute: work)
 	}
 
-	// What only the app knows, as the helper takes it: the sessions, the apps that work, whether the desk can act.
+	// What only the app knows, as the helper takes it: the sessions and the apps that work. Whether the desk can act is the helper's own
+	// judgment (the page's rule, P6c), and the sessions are only what the desk lists, or the app's own minute watch before it has been
+	// read: nothing here reads the page or its kept menu (0.96.0).
 	func liveInputs() -> [String: Any] {
-		// The apps that work and whether the desk acts come from what the page said, or from the menu the app kept before the page has
-		// spoken; the sessions only from the page of this launch, never from the kept menu, which holds the helper's own rows.
 		var launchers = defaults.stringArray(forKey: kInstalled) ?? []
 		if !helper.scanned { launchers = scanLaunchers(folders: launcherFolders).installed; helper.launcherWhy = scanLaunchers(folders: launcherFolders).why; helper.scanned = true }
-		let known = helper.pageHeard ? helper.page : savedMenu()
-		let data = known?["data"] as? [String: Any]
-		let current = (helper.pageHeard ? helper.page : nil)?["data"] as? [String: Any]
-		if launchers.isEmpty { launchers = known?["launchers"] as? [String] ?? [] }
 		var sessions: Any = NSNull()
 		if FileManager.default.fileExists(atPath: cmuxLibrary.path) {
-			var found: [String: String] = [:]
-			func walk(_ rows: [[String: Any]]) {
-				for r in rows {
-					let threads = r["t"] as? [[String: Any]] ?? []
-					if let folder = r["f"] as? String, let state = r["s"] as? String, state == "idle" || state == "working" {
-						// A project's own state is what its threads give; where it differs, a session is open in its folder itself.
-						let below = threads.compactMap { $0["s"] as? String }
-						let given = below.contains("working") ? "working" : below.isEmpty ? nil : "idle"
-						if threads.isEmpty || given != state { found[liveRealPath(folder)] = state }
-					}
-					walk(threads)
-				}
-			}
-			for z in current?["zones"] as? [[String: Any]] ?? [] { walk(z["p"] as? [[String: Any]] ?? []) }
-			for (folder, state) in helper.watched where found[folder] != "working" { found[folder] = state }
-			sessions = helper.open ?? found                 // what the desk lists now, once read; else what the page said
+			sessions = helper.open ?? helper.watched        // what the desk lists now, once read; else the waiting sessions the app's watch found
 		}
-		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy, "drive": data?["dk"] as? Int == 1,
+		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy,
 		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore"]]
 	}
 
@@ -560,6 +541,7 @@ extension StatusApp {
 		 "fatal": helper.fatal ?? NSNull(), "missing": helper.missing, "tries": helper.tries, "waiting": helper.waiting,
 		 "old": helper.old, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs,
 		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
-		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan]
+		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan,
+		 "deskReady": deskReady()]
 	}
 }

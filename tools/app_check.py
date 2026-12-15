@@ -4097,8 +4097,13 @@ def main(argv=None) -> int:
     ap.add_argument("--g2-size", action="append", default=[], metavar="WxH", help="the size the case *the Overview is one surface* measures, such as 1400x900 (repeatable; 1400x900 and 2560x1440 by default)")
     ap.add_argument("--app-from", metavar="REF", help="run the cases that name a seed on the app of REF (a tag or a commit) instead of this tree's: REF's extras/status is built "
                     "with this tree's AppDrive.swift laid over it, which adds only the drive's `viewtree` command, so the case can read what REF's window holds")
+    ap.add_argument("--swift-cache", metavar="DIR", help="keep the app's compiled binaries in DIR and copy them when the sources, flags, SDK and compiler "
+                    "are the same (make-app.sh's GARRICK_SWIFT_CACHE); every later build step still runs. Off by default. A GARRICK_SWIFT_CACHE already "
+                    "set reaches make-app.sh too")
     ap.add_argument("--keep", action="store_true", help="leave the fixture and the app where they are, and say where")
     args = ap.parse_args(argv)
+    if args.swift_cache:      # S2 (0.97.0): every build of this run, the fixture's, a seed's or an older tree's, reads the same folder
+        os.environ["GARRICK_SWIFT_CACHE"] = str(Path(args.swift_cache).expanduser().resolve())
     if args.list:
         for name, _ in CASES:
             print(name)

@@ -909,7 +909,9 @@ final class NativeTodo {
 			guard let id = t["t"] as? String, !id.isEmpty else { return nil }
 			return TabItem(t: id, l: t["l"] as? String ?? id, b: t["b"] as? String ?? "", w: t["w"] as? String ?? "", c: t["c"] as? Bool == true)
 		}
-		if helperTabs {
+		if helperTabs && helperMarks {
+			// The helper said each tab's badge (0.96.0, P6b): it wins, and the page's are not read.
+		} else if helperTabs {
 			let badges = Dictionary(said.map { ($0.t, $0) }, uniquingKeysWith: { a, _ in a })
 			tabs.items = tabs.items.map { i in badges[i.t].map { TabItem(t: i.t, l: i.l, b: $0.b, w: $0.w, c: $0.c) } ?? i }
 		} else {
@@ -928,12 +930,15 @@ final class NativeTodo {
 		nativeStatus.refresh()
 	}
 
-	// The helper's `tabs` document: the row, the Todo add targets and the outbox role, with no page needed. A badge the page said is kept on its tab.
+	// The helper's `tabs` document: the row, each tab's badge, the Todo add targets and the outbox role, with no page needed. A document
+	// that says no badge (a helper that could not read them, or one of before 0.96.0) keeps the badge the page said on its tab.
 	func helperTabsDocument(_ body: [String: Any]) {
 		guard body["api"] as? Int == 1, let list = body["tabs"] as? [[String: Any]] else { return }
 		let old = Dictionary(tabs.items.map { ($0.t, $0) }, uniquingKeysWith: { a, _ in a })
+		helperMarks = !list.isEmpty && list.allSatisfy { $0["b"] is String }
 		tabs.items = list.prefix(12).compactMap { t -> TabItem? in
 			guard let id = t["t"] as? String, !id.isEmpty else { return nil }
+			if helperMarks { return TabItem(t: id, l: t["l"] as? String ?? id, b: String((t["b"] as? String ?? "").prefix(6)), w: String((t["w"] as? String ?? "").prefix(80)), c: t["c"] as? Bool == true) }
 			let kept = old[id]
 			return TabItem(t: id, l: t["l"] as? String ?? id, b: kept?.b ?? "", w: kept?.w ?? "", c: kept?.c ?? false)
 		}
@@ -1035,6 +1040,7 @@ final class NativeTodo {
 	// still on its way: it never overwrites the app's choice. A tab the user picks on the page after that moment, or the one the app asked for, goes through.
 	var awaiting: (name: String, until: Date)?
 	let kTabRead = "tabs.pageTabRead"        // the page's saved tab was read once (P6e): 0.97.0 may delete the read
+	var helperMarks = false               // the helper's `tabs` document said every tab's badge (P6b): the page's are not read
 	var settingsAsked = 0                 // --drive: Settings asked for while the app had no document to draw it from (P6e)
 	var tabChosen = false                 // a tab was chosen in the app this launch: the page's saved tab is read no more (P6e)
 	var tabsToldPage: [Bool] = []         // --drive: for each tab chosen, whether the page was told (only a tab the app does not draw)
@@ -1119,7 +1125,7 @@ final class NativeTodo {
 	}
 
 	func state() -> [String: Any] {
-		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "toldPage": tabsToldPage, "pageTabsIgnored": tabsIgnored, "badge": tabs.todoLate, "zone": todo.current?.name ?? "",
+		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "toldPage": tabsToldPage, "pageTabsIgnored": tabsIgnored, "badge": tabs.todoLate, "helperMarks": helperMarks, "marks": Dictionary(tabs.items.map { ($0.t, ["b": $0.b, "w": $0.w, "c": $0.c] as [String: Any]) }, uniquingKeysWith: { a, _ in a }), "zone": todo.current?.name ?? "",
 		 "draft": todo.draft, "field": todo.fieldAppeared, "selectedRow": todo.selected ?? NSNull(), "said": todo.said, "busy": todo.busy,
 		 "paneShown": !pane.isHidden, "head": headState(), "webShown": !(app?.web.isHidden ?? false), "opened": todo.opened,
 		 "overrides": todo.overrides.mapValues { $0 as Any }, "native": workActions.native,

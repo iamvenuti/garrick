@@ -12,6 +12,8 @@ give (a failed job, the check's errors from its kept result, late actions, follo
                 the inboxes' row is one row whose main button is the app's Process the Inbox (the 0.95.0 review's L4)
     nothing left the document leaves nothing to the page (`left` is empty) and its lead counts what it shows
     fault       a page code the helper cannot use gives no `all`: the app then reads the page's card, as in 0.95.0
+    badges      (P6b) the `tabs` document's badge on each tab is the page's own: its number, its words, critical or not; one the helper cannot
+                read is not said, and the app keeps the page's
 """
 from __future__ import annotations
 
@@ -132,6 +134,44 @@ class Seeded(unittest.TestCase):
         self.assertNotIn("all", doc)
         self.assertTrue(doc["left"])
 
+
+
+def page_badges(html: str) -> dict:
+    """Each tab's badge as the page's tabsTell says it to the app: the number shown, its words, critical or not; "" for none or a hidden one."""
+    root = live.parse_html(html)
+    row = next(e for e in root.walk() if "tabs" in e.cls() and e.attrs.get("role") == "tablist")
+    out = {}
+    for b in (e for e in row.walk() if e.tag == "button" and e.attrs.get("data-tab")):
+        n = next((e for e in b.walk() if e.tag == "span" and "n" in e.cls()), None)
+        shown = n is not None and "hidden" not in n.attrs
+        out[b.attrs["data-tab"]] = {"b": live.said_text(n).strip() if shown else "", "w": (n.attrs.get("aria-label") or "") if shown else "",
+                                    "c": bool(n is not None and shown and "crit" in n.cls())}
+    return out
+
+
+class Badges(Seeded):
+    """P6b: the `tabs` document carries each tab's badge, counted as the page counts it, so the app reads no page for them."""
+
+    test_the_helpers_rows_are_the_pages_own_card = test_each_button_carries_the_pages_own_request = None     # Seeded's own, run once there
+    test_a_failed_job_and_the_checks_errors_are_broken = test_a_page_code_the_helper_cannot_use_leaves_the_rows_to_the_page = None
+
+    def test_each_tabs_badge_is_the_pages_own(self):
+        doc = self.builder._tabs()
+        page = page_badges(self.page())
+        self.assertEqual([t["t"] for t in doc["tabs"]], list(page))
+        helper = {t["t"]: {k: t[k] for k in ("b", "w", "c")} for t in doc["tabs"]}
+        self.assertEqual(page, helper)
+        self.assertTrue(helper["status"]["b"] and helper["status"]["c"], helper)      # the failed job is critical, and counted on Status
+        self.assertTrue(helper["todo"]["b"], helper)                                    # Work's late actions
+
+    def test_badges_the_helper_cannot_read_are_left_to_the_page(self):
+        saved = self.status.attention
+        try:
+            self.status.attention = None
+            doc = self.builder._tabs()
+        finally:
+            self.status.attention = saved
+        self.assertTrue(all("b" not in t for t in doc["tabs"]), doc["tabs"])
 
 
 if __name__ == "__main__":

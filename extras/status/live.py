@@ -552,6 +552,27 @@ class Builder:
         attn, detail = status.attention(self.ws, now, C, J, L, status.inboxes(self.ws, model), status.repos(self.ws, model), link)
         return attn, detail, J, L
 
+    def badges(self, status, now, C, model, link, lists, questions: bool) -> Dict[str, dict]:
+        """Each tab's one badge, as the page draws it (0.96.0, P6b): on Todo the late actions of the zone the list opens on, on Status the
+        troubles that show on a card that tab holds (critical when one failed), counted by the page's own rule (#711). The Overview, the Context
+        tab (the count of one place, which the app draws itself) and the Guide carry none. `b` is the number, `w` its words, `c` critical."""
+        out: Dict[str, dict] = {}
+        late_by = {z["zone"]: z["late"] for z in lists}
+        late = late_by.get("Work" if "Work" in late_by else next(iter(late_by), ""), 0)
+        if late:
+            out["todo"] = {"b": str(late), "w": "%d%s" % (late, " action is late" if late == 1 else " actions are late"), "c": True}
+        attn, _, J, L = self.trouble(status, now, C, model, link)
+        troubled = [(k, "repos" if isinstance(h, dict) or h.startswith("https://") else "waiting-now" if h.startswith("file:") else h.lstrip("#"), t)
+                    for k, t, h in attn]
+        on_context = questions               # the Checks card sits under the findings it explains (#443): then its trouble is no item of Status
+        ids = {"repos", "wikis"} | ({"jobs"} if J else set()) | ({"calls"} if L else set()) | (set() if on_context else {"checks"})
+        on_status = [t for t in troubled if t[1] in ids]
+        if on_status:
+            n = len(on_status)
+            out["status"] = {"b": str(n), "w": "%d%s" % (n, " thing needs attention" if n == 1 else " things need attention"),
+                             "c": any(t[0] == "critical" for t in on_status)}
+        return out
+
     def _context(self) -> dict:
         """The Context queue's questions (0.92.0, C1). The core's reader names the document; the questions are the status extra's, built
         from the page's own functions, so the extra and `status.py` load here and nowhere else. The kept check result is read, and the
@@ -608,8 +629,8 @@ class Builder:
     def _tabs(self) -> dict:
         """The window's tab row (0.95.0, P1): which tabs there are, in the page's order and with its words, the places a new Todo line can
         go in each zone, and whether this machine keeps an outbox (a roaming or server machine, whose Todo tab stays the page's). Each is
-        decided by the page's own functions, loaded here and never run as a build, so the app needs no page to turn its tabs on. No badge:
-        the Todo tab's count is the app's own, and the others are said by the page while one is loaded."""
+        decided by the page's own functions, loaded here and never run as a build, so the app needs no page to turn its tabs on. Each tab
+        carries its badge (0.96.0, P6b: `badges`); a tab with no `b` key had its badge left to the page, because they could not be read."""
         here = Path(__file__).resolve().parent
         status = self.sibling("garrick_live_status", here / "status.py")
         ws, now = self.ws, self.clock.now()
@@ -622,6 +643,14 @@ class Builder:
         questions = qdata is not None
         tabs = [{"t": "overview", "l": "Overview"}] + ([{"t": "todo", "l": "Todo"}] if lists else []) + [{"t": "status", "l": "Status"}] \
             + ([{"t": "questions", "l": "Context"}] if questions else []) + [{"t": "guide", "l": "Guide"}]
+        try:
+            marks = self.badges(status, now, kept, model, link, lists, bool(qdata))
+        except Exception:
+            say("could not read the tabs' badges: %s" % traceback.format_exc())
+            marks = None               # the page's badges stand, while one is loaded
+        for t in tabs:
+            if marks is not None:
+                t.update(marks.get(t["t"], {"b": "", "w": "", "c": False}))
         T = status.threads(ws, model)
         projects = status.add_projects(T)
         add = {}

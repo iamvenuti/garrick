@@ -675,6 +675,22 @@ case_waiting_on_you_now_is_whole_from_the_helper_with_no_page.live = True       
 
 
 
+@no_page
+def case_each_tabs_badge_comes_from_the_helper_with_no_page(d, fx, base):
+    """P6b: with no page, the tab row's badges are the helper's: Status counts the failed job and the check's errors, critical, and the words are
+    the page's. Fails on v0.95.0, whose `tabs` document carries no badge and leaves them to a page."""
+    zone, kept, made = seed_waiting(fx)
+    try:
+        tabs_on(d)
+        d.wait(lambda: d.ask("todo").get("helperMarks"), 60, "the helper's tabs document to say each tab's badge")
+        d.wait(lambda: (d.ask("todo")["marks"].get("status") or {}).get("b"), 60, "a badge on Status, with no page")
+        st = d.ask("todo")["marks"]["status"]
+        assert st["c"] is True and st["w"].endswith(("thing needs attention", "things need attention")), st
+        assert int(st["b"]) >= 1, st
+        assert not d.ask("todo")["marks"]["overview"]["b"], "the Overview carries no badge"
+    finally:
+        unseed_waiting(kept, made)
+
 
 def case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently(d, fx, base):
     """L4: a helper of before 0.96.0 sends the inboxes' row alone, and the page's card has its own. The two are one row, matched by its kind and not
@@ -729,5 +745,6 @@ CASES = [
     ("Settings from the head never opens the page's dialog", case_settings_from_the_head_never_opens_the_pages_dialog),
     ("the page's theme and thought are read once and kept by the app", case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app),
     ("Waiting on you now is whole from the helper, with no page", case_waiting_on_you_now_is_whole_from_the_helper_with_no_page),
+    ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),
     ("the inboxes' row is drawn once when the page and the helper count it differently", case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently),
 ]

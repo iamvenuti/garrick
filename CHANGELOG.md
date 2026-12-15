@@ -4,6 +4,10 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Fixed
+
+- Remote access starts after Pause and Resume, and after turning it on, when Garrick.app's registration does not take: the service is started from the start-up file as before, and Settings says why (#848).
+
 ## [0.95.0] - 2026-12-14
 
 ### Changed

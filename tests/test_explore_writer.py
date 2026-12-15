@@ -21,11 +21,20 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
+import fake_cmux  # noqa: E402
 import live_case as lc  # noqa: E402
 
 HERE = lc.LIVE.parent
 sys.path.insert(0, str(HERE))
 import live  # noqa: E402
+
+
+def setUpModule():
+    fake_cmux.start()          # the page asks cmux which sessions are open: it gets a fake, never an installed one
+
+
+def tearDownModule():
+    fake_cmux.stop()
 
 NOW = dt.datetime(2026, 11, 22, 9, 0)
 

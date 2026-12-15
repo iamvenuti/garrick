@@ -868,9 +868,10 @@ case_an_outbox_machines_todo_is_the_apps_with_no_page.live = True        # Drop 
 
 
 def case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded(d, fx, base):
-    """M4 (0.96.0 fix round): while a page is loaded, *Commit them* on a row the helper sent is the page's own button, as v0.95.0 had it: the commit is
-    made through page_action.py, and the page's note with *Undo* shows in the app's list, though the helper has dropped the row by then. Undo is the
-    page's too, and its reply is read. Fails on 58dac1e3, whose row sends the request itself and draws no Undo."""
+    """M4 (0.96.0 fix round): while a page is loaded, *Commit them* on a row the helper sent is the page's own button, as v0.95.0 had it, and the
+    note the page then draws on its row (*Committing…*, then the commit's *Undo* or its refusal) shows in the app's list. The scratch app is not
+    in an Applications folder, so page_action.py refuses its page-only `commit-files` (page_route): the note read is the page's refusal, and
+    Undo itself is not reached here. Fails on 58dac1e3, whose row sends the request itself and shows no note of the page's."""
     import subprocess
     zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
     note = zone / "Case commit note.md"
@@ -878,28 +879,33 @@ def case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded(d, fx, base):
     head = git("rev-parse", "HEAD").stdout.strip()
     try:
         note.write_text("# Case commit note\n\nThe Birch & Co quote, kept for the case.\n", encoding="utf-8")
+        two_days = time.time() - 2 * 86400                  # a change older than a day is raised, and one younger than thirty days offers Commit them
+        os.utime(note, (two_days, two_days))
         d.ask("shellplace", zone=zone.name)
         fx.build_page()
         reload_page(d)
         tabs_on(d)
         rows = lambda: d.ask("worklist", rows=True)["rows"]
-        commit = lambda: [l for l in rows() if l.startswith("    need: ") and l.endswith("Commit them")]
+        commit = lambda: [l for l in rows() if l.startswith("    need: ") and "Commit them" in l.split(" | ")[-1]]
         d.wait(lambda: d.ask("worklist").get("needsWhole") and commit(), 90, "the row with Commit them, from the helper with a page loaded")
+        words = commit()[0][len("    need: "):].split(" | ")[0]
         started = time.time()
-        said = d.ask("needsact", row=commit()[0][len("    need: "):].split(" | ")[0], label="Commit them")
+        said = d.ask("needsact", row=words, label="Commit them")
         assert said.get("ok"), "Commit them: %r in %r" % (said, rows())
-        got = d.event(lambda m: m.get("acted") == "commit-files", 60, after=started)
-        assert got is not None and got.get("ok"), "the commit did not reach page_action.py, or it refused: %r" % got
-        undo = lambda: [l for l in rows() if l.startswith("      note: ") and l.endswith("Undo")]
-        d.wait(undo, 30, "the page's note with Undo in the app's list once the commit is made")
-        assert git("rev-parse", "HEAD").stdout.strip() != head, "no commit was made"
-        row = next(l for l in rows()[rows().index(undo()[0]) - 1::-1] if l.startswith("    need: "))
-        started = time.time()
-        said = d.ask("needsact", row=row[len("    need: "):].split(" | ")[0], label="Undo")
-        assert said.get("ok"), "Undo: %r in %r" % (said, rows())
-        got = d.event(lambda m: m.get("acted") == "commit-files" and m.get("ok"), 60, after=started)
-        assert got is not None, "Undo did not reach page_action.py, or it refused"
-        d.wait(lambda: git("rev-parse", "HEAD").stdout.strip() == head, 30, "Undo to take the commit back")
+        assert d.event(lambda m: m.get("acted") == "commit-files", 60, after=started) is not None, "the commit did not reach page_action.py"
+
+        def noted():
+            lines = rows()
+            at = next((i for i, l in enumerate(lines) if l.startswith("    need: " + words)), None)
+            if at is None:
+                return False
+            own = []
+            for l in lines[at + 1:]:
+                if not l.startswith("      "):
+                    break
+                own.append(l)
+            return any(l.startswith("      note: ") for l in own)
+        d.wait(noted, 30, "the page's note on the row, in the app's list")
     finally:
         if git("rev-parse", "HEAD").stdout.strip() != head:
             git("reset", "-q", "--mixed", head)

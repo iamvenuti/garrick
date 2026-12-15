@@ -306,7 +306,8 @@ extension StatusApp {
 				n.tapRow(r)
 				return driveSay(["id": id, "ok": true])
 			}
-			guard let r = rows.first(where: { $0.text.contains(want) }), let b = r.buttons.first(where: { $0.label == label }) else { return driveSay(["id": id, "error": "no such button"]) }
+			// A button of the row, or of one of its lines (a follow-up's Tick it, P6a).
+			guard let r = rows.first(where: { $0.text.contains(want) }), let b = (r.buttons + r.parts.flatMap { $0.buttons }).first(where: { $0.label == label }) else { return driveSay(["id": id, "error": "no such button"]) }
 			n.tap(r, b)
 			driveSay(["id": id, "ok": true])
 		case "worklistfeed":

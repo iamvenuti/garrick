@@ -10,6 +10,7 @@ is not here.
 import html
 import os
 import re
+import time
 
 A = None          # tools/app_check.py, as the run loaded it
 
@@ -589,6 +590,95 @@ def case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app(d, fx, ba
         forget("headTheme", "headThemeRead", "overview.thought", "overview.thoughtRead")
 
 
+def seed_waiting(fx):
+    """Each kind of row the fixture can be given at once, written into it: a job that failed, the check's errors (its kept result), a late action and a
+    Waiting on line whose chase day has come (a follow-up), in a zone's Todo.md, and a question in a project's Needs you folder. Returns what to put back."""
+    import datetime as dt
+    import json
+    import time
+    today = dt.date.today()
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    project = next(p for p in sorted(zone.iterdir()) if p.is_dir() and (p / (p.name + ".md")).is_file())
+    todo = zone / "Todo.md"
+    check = fx.ws / "System" / "generated" / "status.check.json"
+    kept = {todo: todo.read_text(encoding="utf-8"), check: check.read_text(encoding="utf-8") if check.is_file() else None}
+    late = (today - dt.timedelta(days=5)).isoformat()
+    chase = (today - dt.timedelta(days=2)).isoformat()
+    todo.write_text(kept[todo].rstrip("\n") + "\n- [ ] Pay the Birch & Co invoice \U0001f4c5 %s\n- [ ] Chase Birch & Co for the signed copy \U0001f4c5 %s #waiting \u23f3 %s\n"
+                    % (late, (today + dt.timedelta(days=9)).isoformat(), chase), encoding="utf-8")
+    q = project / "Needs you" / "case-question.md"
+    q.parent.mkdir(exist_ok=True)
+    q.write_text("---\nstatus: open\nasked: %s\n---\n\n**Which supplier first?**\n\n- [Acme] Use Acme\n- [Birch] Use Birch\n" % late, encoding="utf-8")
+    jobs = fx.home / "jobs"
+    jobs.mkdir(exist_ok=True)
+    beat = jobs / "gr-brief.heartbeat.json"
+    beat.write_text(json.dumps({"job": "gr-brief", "exit": 1, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
+    finding = {"severity": "error", "path": "%s/Todo.md" % zone.relative_to(fx.ws).as_posix(), "message": "A broken link", "rule": "links"}
+    check.write_text(json.dumps({"workspace": str(fx.ws), "at": time.time() - 600, "result": {"errors": 1, "warnings": 0, "findings": [finding]}}), encoding="utf-8")
+    return zone.name, kept, [q, beat]
+
+
+def unseed_waiting(kept, made):
+    for path, text in kept.items():
+        if text is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(text, encoding="utf-8")
+    for path in made:
+        path.unlink(missing_ok=True)
+
+
+@no_page
+def case_waiting_on_you_now_is_whole_from_the_helper_with_no_page(d, fx, base):
+    """P6a: with no page, *Waiting on you now* has every row the page's card has, from the helper's `waiting` document built by the page's own code: a
+    job that failed and the check's errors under Broken, a zone's late actions and follow-ups, a question, the inboxes' row once (L4). One button of
+    each kind is pressed: a question's answer and a follow-up's Tick it reach page_action.py (its reply is read, not a flag written at the press), Open
+    the list opens the app's Todo tab and See the errors the checks. Fails on v0.95.0, whose document leaves all but the sessions and the inboxes'
+    row to the page."""
+    zone, kept, made = seed_waiting(fx)
+    try:
+        tabs_on(d)
+        d.ask("shellplace", zone=zone)                 # the zone in view: its rows show, as the page's W7 rule shows them
+        rows = lambda: d.ask("worklist", rows=True)["rows"]
+        need = lambda words: [l for l in rows() if l.startswith("    need: ") and words in l]
+        d.wait(lambda: d.ask("worklist").get("needsWhole") and need("Which supplier first?") and need(" failed") and need("error"), 90,
+               "every kind of row from the helper, with no page")
+        lines = rows()
+        assert [l for l in lines if l.startswith("  group: ")][0].startswith("  group: Broken"), lines
+        for words in ("late action", "follow-up", "Which supplier first?", " failed", "The check found 1 error"):
+            assert need(words), "no row says %r: %r" % (words, lines)
+        assert len(need("waiting in the inboxes")) <= 1, "the inboxes' row twice (L4): %r" % lines
+        press = lambda row, label: d.ask("needsact", row=row, label=label)
+        started = time.time()
+        said = press("Which supplier first?", "Acme")
+        assert said.get("ok"), "the answer's button: %r in %r" % (said, need("Which supplier first?"))
+        got = d.event(lambda m: m.get("acted") == "answer", 60, after=started)
+        assert got is not None, "the answer did not reach page_action.py: %r" % d.ask("worklist").get("needsActed")
+        said = press("follow-up", "Tick it")
+        assert said.get("ok"), "Tick it: %r in %r" % (said, rows())
+        assert d.event(lambda m: m.get("acted") == "todo-done", 60, after=started) is not None, "Tick it did not reach page_action.py"
+        assert d.ask("worklist")["needsActed"][:2] == ["answer", "todo-done"], d.ask("worklist")["needsActed"]
+        said = press("late action", "Open the list")
+        assert said.get("ok"), "Open the list: %r in %r" % (said, need("late action"))
+        d.wait(lambda: d.ask("todo")["selected"] == "todo", 10, "Open the list to open the app's Todo tab")
+        d.ask("todoact", do="tab", tab="overview")
+        said = press("The check found 1 error", "See the errors")
+        assert said.get("ok"), "See the errors: %r in %r" % (said, need("The check found 1 error"))
+        d.wait(lambda: d.ask("todo")["selected"] in ("questions", "status"), 10, "See the errors to open the checks")
+        d.ask("todoact", do="tab", tab="overview")
+    finally:
+        unseed_waiting(kept, made)
+        d.ask("shellplace", zone="")
+
+
+case_waiting_on_you_now_is_whole_from_the_helper_with_no_page.live = True        # the requests reach page_action.py (--worklive)
+
+
+
+
+
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -606,4 +696,5 @@ CASES = [
     ("a tab chosen in the app is the app's own and the page is not told", case_a_tab_chosen_in_the_app_is_the_apps_own_and_the_page_is_not_told),
     ("Settings from the head never opens the page's dialog", case_settings_from_the_head_never_opens_the_pages_dialog),
     ("the page's theme and thought are read once and kept by the app", case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app),
+    ("Waiting on you now is whole from the helper, with no page", case_waiting_on_you_now_is_whole_from_the_helper_with_no_page),
 ]

@@ -494,6 +494,9 @@ TOUCH_MAP["tests/test_live_tabs.py"] = TOUCH_MAP.get("tests/test_live_tabs.py", 
 for _key in ("extras/status/guide.py", "tests/test_guide_page.py"):        # P4: the Guide's own page
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_guide_page"]
 TOUCH_MAP["extras/status/app/AppOpen.swift"] = TOUCH_MAP.get("extras/status/app/AppOpen.swift", []) + ["test_duties"]      # L7: a build for an app gone keeps the check's result
+# 0.96.0 (shell-0960, P6a): Waiting on you now whole from the helper, by the page's own code
+for _key in ("extras/status/live.py", "extras/status/status.py", "template/System/tools/view_waiting.py", "tests/live_case.py", "tests/test_live_waiting.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_waiting"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

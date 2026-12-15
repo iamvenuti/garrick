@@ -8641,53 +8641,10 @@ def generation_meta(generation: Optional[int]) -> str:
     return '<meta name="%s" content="%d">' % (GENERATION_NAME, generation) if generation is not None else ""
 
 
-def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = None,
-          show_graph: bool = True, out: Optional[Path] = None,
-          cmux: bool = False, flags: Tuple[str, ...] = (), launchers: Optional[Tuple[str, ...]] = None,
-          also: Tuple[str, ...] = (), moved: Optional[Dict[str, str]] = None,
-          managed: Optional[List[Path]] = None, cli: Optional[bool] = None, page_at: Optional[Path] = None,
-          reuse_check: Optional[float] = None, waiting_now: Optional[List[dict]] = None,
-          generation: Optional[int] = None) -> str:
-    """The page. `launchers` says what this machine has (main() asks
-    launchers_installed()); `cmux=True` alone
-    stands for launchers=("cmux",). `flags` go into the rebuild command as
-    given. `also` and `moved` reach effort.py: folders the workspace used to
-    live in, and folders renamed or moved since, old path to new. `managed`
-    names the files where a managed setting may switch Claude's local
-    sessions off (main() passes this Mac's); without it only the record
-    Continue keeps is read, as a test needs. `cli` says whether Claude Code's
-    command-line tool is here (main() asks handoff.py's find_claude()); since
-    0.80.0 (#682) no launcher on the page uses it: Claude opens a new session
-    through its link. `page_at` is where the page
-    goes (main() passes it): beside it the build keeps the check's result,
-    which a build given `reuse_check` shows, whatever its age, instead of
-    running the check (#382), and what the effort ledger read
-    of each transcript, so one unchanged is not read again (#260). Without it
-    nothing is kept, the check always runs and every transcript is read.
-    `waiting_now` is the sessions waiting on the user now (main() reads them with
-    waiting_rows()); without it the Overview's card is empty, so a build never
-    reads this Mac's transcripts by itself. `generation` is the number main()
-    took when the build started (next_generation()); the page carries it in one
-    meta element, which publish_page() and the app read to tell a newer page
-    from an older one. Without it the page carries none, as before."""
-    now = now or dt.datetime.now()
-    _SAID.clear()
-    _NURTURE.pop(ws, None)                    # what nurture.py reads, it reads afresh each build
-    launch = tuple(launchers) if launchers is not None else (("cmux",) if cmux else ())
-    cmux = bool(launch)                       # a card carries its folder when anything can open it
-    agent = load_agent(ws)
-    folder = folder or jobs_dir(agent)
-    link = Links(ws)
-    model = view_model(ws, today=now.date())              # the one document of the workspace this page draws from (#650)
-    T, IB, C, R, W = (threads(ws, model), inboxes(ws, model), check(ws, check_file(page_at) if page_at else None, reuse_check, now),
-                           repos(ws, model), wikis(ws, model))
-    sched = launchd_jobs()       # only plists that run job.py: the jobs extra's, run or not
-    J, L = jobs(folder, now, sched), ledger(agent, folder, now, sched)
-    S = sessions(ws)                                       # None without the cmux extra
-    qdata = questions_data(ws, C, now.date(), link)        # the Context tab (#224), None where it cannot be placed
-    allowed = allowed_data(ws, link)                       # the Context card's Kept by you (#447, #582): what the user let through, once
-
-    # ---- what needs attention, worst first
+def attention(ws: Path, now: dt.datetime, C: Optional[dict], J: List[dict], L: Optional[dict], IB, R: List[dict], link: "Links") -> Tuple[List[tuple], Dict[str, dict]]:
+    """What needs attention, worst first: the attention list (level, line, link) and what the Overview's rows know of each line beyond its
+    text (#559), by that text. Moved out of build() (0.96.0, P6a) so the read helper builds *Waiting on you now* with the page's own code:
+    the page and the helper cannot give different rows."""
     attn = []
     detail: Dict[str, dict] = {}               # what the Overview's rows know of a line beyond its text (#559), by that text
     check_age = kept_said(C, now)              # a kept result's counts say how old they are, wherever they show (#298)
@@ -8779,6 +8736,58 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
                                                        "file": f["file"]} if f["both"] else None}))
         detail[f["text"]] = {"label": "See the file"}
     attn.sort(key=lambda a: a[0] != "critical")
+    return attn, detail
+
+
+def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = None,
+          show_graph: bool = True, out: Optional[Path] = None,
+          cmux: bool = False, flags: Tuple[str, ...] = (), launchers: Optional[Tuple[str, ...]] = None,
+          also: Tuple[str, ...] = (), moved: Optional[Dict[str, str]] = None,
+          managed: Optional[List[Path]] = None, cli: Optional[bool] = None, page_at: Optional[Path] = None,
+          reuse_check: Optional[float] = None, waiting_now: Optional[List[dict]] = None,
+          generation: Optional[int] = None) -> str:
+    """The page. `launchers` says what this machine has (main() asks
+    launchers_installed()); `cmux=True` alone
+    stands for launchers=("cmux",). `flags` go into the rebuild command as
+    given. `also` and `moved` reach effort.py: folders the workspace used to
+    live in, and folders renamed or moved since, old path to new. `managed`
+    names the files where a managed setting may switch Claude's local
+    sessions off (main() passes this Mac's); without it only the record
+    Continue keeps is read, as a test needs. `cli` says whether Claude Code's
+    command-line tool is here (main() asks handoff.py's find_claude()); since
+    0.80.0 (#682) no launcher on the page uses it: Claude opens a new session
+    through its link. `page_at` is where the page
+    goes (main() passes it): beside it the build keeps the check's result,
+    which a build given `reuse_check` shows, whatever its age, instead of
+    running the check (#382), and what the effort ledger read
+    of each transcript, so one unchanged is not read again (#260). Without it
+    nothing is kept, the check always runs and every transcript is read.
+    `waiting_now` is the sessions waiting on the user now (main() reads them with
+    waiting_rows()); without it the Overview's card is empty, so a build never
+    reads this Mac's transcripts by itself. `generation` is the number main()
+    took when the build started (next_generation()); the page carries it in one
+    meta element, which publish_page() and the app read to tell a newer page
+    from an older one. Without it the page carries none, as before."""
+    now = now or dt.datetime.now()
+    _SAID.clear()
+    _NURTURE.pop(ws, None)                    # what nurture.py reads, it reads afresh each build
+    launch = tuple(launchers) if launchers is not None else (("cmux",) if cmux else ())
+    cmux = bool(launch)                       # a card carries its folder when anything can open it
+    agent = load_agent(ws)
+    folder = folder or jobs_dir(agent)
+    link = Links(ws)
+    model = view_model(ws, today=now.date())              # the one document of the workspace this page draws from (#650)
+    T, IB, C, R, W = (threads(ws, model), inboxes(ws, model), check(ws, check_file(page_at) if page_at else None, reuse_check, now),
+                           repos(ws, model), wikis(ws, model))
+    sched = launchd_jobs()       # only plists that run job.py: the jobs extra's, run or not
+    J, L = jobs(folder, now, sched), ledger(agent, folder, now, sched)
+    S = sessions(ws)                                       # None without the cmux extra
+    qdata = questions_data(ws, C, now.date(), link)        # the Context tab (#224), None where it cannot be placed
+    allowed = allowed_data(ws, link)                       # the Context card's Kept by you (#447, #582): what the user let through, once
+
+    # ---- what needs attention, worst first (attention(), which the read helper also calls: 0.96.0, P6a)
+    attn, detail = attention(ws, now, C, J, L, IB, R, link)
+    check_age = kept_said(C, now)              # a kept result's counts say how old they are, wherever they show (#298)
     # Where each trouble shows (#443): on its own card, so a tab carries a dot for the cards it holds. A newer Garrick
     # and a drifted shared file show at the head of the Repositories card; a thread's row, on its own.
     troubled = [(k, "repos" if isinstance(h, dict) or h.startswith("https://") else "waiting-now" if h.startswith("file:") else h.lstrip("#"), t) for k, t, h in attn]

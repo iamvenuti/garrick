@@ -400,6 +400,26 @@ final class NativeWork {
 		needs.go = { [weak app] id in app?.goToWaiting(id) }
 		// Process the Inbox from the helper's row, as the menu's row runs it, with the same visible session to fall back on (P3)
 		needs.inbox = { [weak app] in if let app { if let act = app.inbox()?.act { app.runInbox(act) } else { app.act(["verb": "inbox-run"]) } } }
+		// 0.96.0 (P6a): the rows the helper sends whole. A button's request goes through the app's one owner of what is in flight, to page_action.py,
+		// as the page's own button sends it; a link opens the app's tab (the Todo list on its zone, Status at a card, the Context tab for the checks),
+		// a file of the workspace through the app's own check, or a page in the browser; Try again opens Settings at the update.
+		needs.act = { [weak app] req, say in
+			if workActions.app == nil { workActions.app = app }       // with no page, nothing else has named the app the requests leave through
+			workActions.act(req, say: say, lines: nil)
+		}
+		needs.settings = { section in if nativeSettings.enabled { nativeSettings.open(section) } }
+		needs.place = { defaults.string(forKey: kPlace) ?? "" }
+		needs.nav = { [weak app] href, tz in
+			guard let app, let todo = app.nativeTodo else { return }
+			if href.hasPrefix("#") {
+				let to = String(href.dropFirst())
+				if to == "todolist" { todo.choose("todo"); if !tz.isEmpty { todo.todo.choose(zone: tz) } }
+				else if to == "checks" { todo.openChecks() }
+				else if ["calls", "jobs", "repos"].contains(to) { todo.choose("status") }
+				else { todo.choose("overview") }
+			} else if let url = URL(string: href), url.isFileURL { app.openLink(url) }
+			else if let url = URL(string: href), url.scheme == "https" { NSWorkspace.shared.open(url) }
+		}
 		// A row that leads to the Repositories or the Jobs card opens Status at that card where the app draws Status, as the page's link does (0.95.0, L4).
 		needs.card = { [weak app] card in
 			guard ["repos", "jobs"].contains(card), nativeStatus.enabled, nativeStatus.model.cards.contains(card), let todo = app?.nativeTodo else { return false }
@@ -513,7 +533,7 @@ final class NativeWork {
 
 	func state() -> [String: Any] {
 		["enabled": enabled, "listsOn": listsOn, "needsReads": needs.reads, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "zoneFolds": threads.zonesFolded.sorted(), "zoneSaid": Dictionary(uniqueKeysWithValues: threads.zones.map { ($0.name, threads.zoneSaid($0)) }), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "threadsOpened": threads.opened.count, "threadsOpenedLast": threads.opened.last ?? [:], "lit": threads.lit ?? NSNull(), "overCard": threads.overCard, "card": threads.openInfo()?.lines() ?? [], "cardEntries": threads.openInfo()?.entryWords() ?? [],
-		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened,
+		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "needsWhole": needs.whole, "needsActed": needs.acted, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened,
 		 "search": ["q": threads.query, "finding": threads.finding, "ready": threads.findReady, "said": threads.findSaid(), "names": threads.found.prefix(threads.findMax).map { $0.name }, "keys": threads.found.prefix(threads.findMax).map { $0.key }, "shownRows": threads.found.prefix(threads.findMax).filter { threads.row(for: $0) != nil }.count] as [String: Any]]
 	}
 }

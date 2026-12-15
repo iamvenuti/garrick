@@ -509,7 +509,48 @@ class Builder:
         return self.readers.inbox.document(self.ws, now=self.clock.now(), jobs=self.jobs)
 
     def _waiting(self) -> dict:
-        return self.readers.waiting.document(self.inputs.waiting, self.clock.now(), inbox=self._inbox())
+        doc = self.readers.waiting.document(self.inputs.waiting, self.clock.now(), inbox=self._inbox())
+        whole = self.page_needs()
+        if whole is not None:          # 0.96.0, P6a: every row the page's card has, so nothing is left to the page
+            seen = [r for r in whole["all"] if not r["nz"] or r["nz"] == whole["view"]]
+            n = len(doc.get("rows") or []) + len(seen)
+            doc = dict(doc, all=whole["all"], zones=whole["zones"], view=whole["view"], left=[], count=n, lead=self.readers.waiting.lead_said(n))
+        return doc
+
+    def page_needs(self) -> Optional[dict]:
+        """*Waiting on you now* whole (0.96.0, P6a): what the page's card lists from its records, built by the page's own code (`status.attention`,
+        `needs_you`, `followup_entries`, `question_needs`, loaded beside this file and never run as a build) from what a build reads (the check's
+        kept result, never a run of the check), each row drawn by the page's `need_row` and read back as the app reads the page's card (`card_rows`),
+        so the two cannot differ. Each button carries the request the page's own button sends. None on any fault: the app then reads the page."""
+        here = Path(__file__).resolve().parent
+        try:
+            status = self.sibling("garrick_live_status", here / "status.py")
+            if not hasattr(status, "attention"):
+                return None
+            ws, now = self.ws, self.clock.now()
+            today = now.date()
+            link = status.Links(ws)
+            model = status.view_model(ws, today=today)
+            C = status.check(ws, status.check_file(ws / "System" / "generated" / "status.html"), 1, now)
+            attn, detail, _, _ = self.trouble(status, now, C, model, link)
+            lists = status.todo_lists(ws, link, today, model)
+            needs = status.needs_you(attn, lists, today, detail, True, status.followup_entries(ws, lists, link, today)) \
+                + status.question_needs(ws, today, model)
+            zones = tuple(status.threads(ws, model))
+            view = ("Work" if "Work" in zones else zones[0]) if zones else None
+            return {"all": card_rows(status, needs, zones), "zones": list(zones), "view": view}
+        except Exception:
+            say("could not read the rows of Waiting on you now: %s" % traceback.format_exc())
+            return None
+
+    def trouble(self, status, now, C, model, link):
+        """What needs attention, as the page lists it (`status.attention`), with the jobs and the calls it was read from. Read only."""
+        agent = getattr(self, "status_agent", None) or status.load_agent(self.ws)
+        self.status_agent = agent
+        sched = status.launchd_jobs()
+        J, L = status.jobs(self.jobs, now, sched), status.ledger(agent, self.jobs, now, sched)
+        attn, detail = status.attention(self.ws, now, C, J, L, status.inboxes(self.ws, model), status.repos(self.ws, model), link)
+        return attn, detail, J, L
 
     def _context(self) -> dict:
         """The Context queue's questions (0.92.0, C1). The core's reader names the document; the questions are the status extra's, built
@@ -652,6 +693,178 @@ class Builder:
         return mod
 
 
+# --------------------------------------------------------------------------- Waiting on you now, as the app reads the page's card (P6a)
+
+class _El:
+    __slots__ = ("tag", "attrs", "kids", "up")
+
+    def __init__(self, tag, attrs, up):
+        self.tag, self.attrs, self.kids, self.up = tag, dict(attrs), [], up
+
+    def cls(self) -> List[str]:
+        return (self.attrs.get("class") or "").split()
+
+    def walk(self):
+        for k in self.kids:
+            if isinstance(k, _El):
+                yield k
+                yield from k.walk()
+
+    def texts(self):
+        for k in self.kids:
+            if isinstance(k, _El):
+                yield from k.texts()
+            else:
+                yield k
+
+    def closest(self, test, stop=None):
+        e = self
+        while e is not None and e is not stop:
+            if test(e):
+                return e
+            e = e.up
+        return None
+
+
+VOID = {"br", "hr", "img", "input", "meta", "link", "wbr", "source", "area", "col", "embed", "param", "track", "base"}
+
+
+def parse_html(text: str) -> _El:
+    """A small tree of an HTML fragment the page drew: enough to read it as the app's script reads the page's card."""
+    from html.parser import HTMLParser
+    root = _El("root", {}, None)
+
+    class P(HTMLParser):
+        cur = root
+
+        def handle_starttag(self, tag, attrs):
+            e = _El(tag, [(k, v if v is not None else "") for k, v in attrs], self.cur)
+            self.cur.kids.append(e)
+            if tag not in VOID:
+                self.cur = e
+
+        def handle_startendtag(self, tag, attrs):
+            self.cur.kids.append(_El(tag, [(k, v if v is not None else "") for k, v in attrs], self.cur))
+
+        def handle_endtag(self, tag):
+            e = self.cur
+            while e is not None and e.tag != tag:
+                e = e.up
+            if e is not None and e.up is not None:
+                self.cur = e.up
+
+        def handle_data(self, data):
+            self.cur.kids.append(data)
+    p = P(convert_charrefs=True)
+    p.feed(text)
+    p.close()
+    return root
+
+
+def said_text(e: Optional[_El]) -> str:
+    """An element's words, as the app's reading of the page's card (`NeedsModel.extract`'s `t`) gives them."""
+    if e is None:
+        return ""
+    s = " ".join(u for u in e.texts() if u.strip())
+    s = re.sub(r"\s+", " ", s)
+    s = re.sub(r" ([,.;:!?)\u201d]|['\u2019]s\b)", r"\1", s)
+    s = re.sub(r"([(\u201c\u2018]) ", r"\1", s)
+    return s.strip()
+
+
+def _is_part(e: _El) -> bool:
+    c = e.cls()
+    return "wfu" in c or "wnote" in c or ("trow" in c and e.up is not None and e.up.closest(lambda x: "wlate" in x.cls()) is not None)
+
+
+def _request(e: _El, row_kind: str) -> dict:
+    """What a button of the card does, as the page's own script does it: a request for page_action.py, the app's Process the Inbox, a link,
+    or the update's Try again (which has no verb of its own: Settings' update section)."""
+    a = e.attrs
+    if e.tag == "a":
+        return dict({"nav": True, "href": a.get("href", "")}, **({"tz": a["data-tz-go"]} if a.get("data-tz-go") else {}))
+    if row_kind == "inbox":
+        return {"inbox": True}
+    if "data-act" in a:
+        try:
+            req = json.loads(a["data-act"])
+        except ValueError:
+            return {}
+        return {"req": req, "say": a.get("data-say", "")} if isinstance(req, dict) else {}
+    if "data-commit" in a:
+        try:
+            files = json.loads(a.get("data-files") or "[]")
+        except ValueError:
+            files = []
+        return {"req": {"verb": "commit-files", "zone": a["data-commit"], "files": files}, "say": "Committing\u2026"} if files else {}
+    if "data-fu" in a:
+        fu = e.closest(lambda x: "wfu" in x.cls())
+        if fu is None:
+            return {}
+        verb = a["data-fu"]
+        req = {"verb": verb, "zone": fu.attrs.get("data-z", ""), "file": fu.attrs.get("data-f", ""), "key": fu.attrs.get("data-k", "")}
+        if verb == "todo-date":
+            req["date"] = a.get("data-date", "")
+        return {"req": req, "say": "Preparing the follow-up\u2026" if verb == "chase" else "Ticking it\u2026" if verb == "todo-done" else "Moving the day on\u2026"}
+    if "data-try-update" in a:
+        return {"settings": "about"}
+    return {}
+
+
+def card_rows(status, needs: List[dict], zones: Tuple[str, ...]) -> List[dict]:
+    """Each thing that waits, drawn by the page's own `need_row` and read back as the app reads the page's card: its group, level, words, zone,
+    how late, its parts (late lines, follow-ups) and its buttons, each with what it does. `nz` is the zone whose view shows it ("" for every view)."""
+    out = []
+    for n in needs:
+        root = parse_html(status.need_row(n))
+        r = next((e for e in root.walk() if "wneed" in e.cls()), None)
+        if r is not None:
+            out.append(read_need(r, n.get("kind", ""), "broken" if n.get("group") == "broken" else "todo", n.get("zone") or "", zones))
+    return out
+
+
+def read_need(r: _El, kind: str, group: str, zone: str, zones) -> dict:
+    """One row of the card (a `.wneed`), as the app's reading of the page's card gives it (`NeedsModel.extract`), with what each button does."""
+    def first(c):
+        return next((e for e in r.walk() if c in e.cls()), None)
+
+    def btns(scope):
+        got = []
+        for e in scope.walk():
+            c = e.cls()
+            if not ("act" in c or "alt" in c):
+                continue
+            if e.closest(lambda x: "webonly" in x.cls(), r.up) or e.closest(lambda x: "hidden" in x.attrs, r):
+                continue
+            own = e.closest(_is_part, r.up)
+            if (scope is r and own is not None) or (scope is not r and own is not scope):
+                continue
+            got.append(dict({"label": said_text(e), "alt": "alt" in c}, **_request(e, kind)))
+        return got
+
+    def bare(p):
+        words = []
+
+        def keep(e):
+            for k in e.kids:
+                if isinstance(k, _El):
+                    if k.tag == "button" or "act" in k.cls() or "alt" in k.cls():
+                        continue
+                    keep(k)
+                elif k.strip():
+                    words.append(k)
+        keep(p)
+        holder = _El("x", {}, None)
+        holder.kids = words
+        return said_text(holder)
+    parts = [{"kind": "followup" if "wfu" in p.cls() else "note" if "wnote" in p.cls() else "line", "text": bare(p), "buttons": btns(p)}
+             for p in r.walk() if _is_part(p)]
+    ico = first("wico")
+    return {"kind": kind, "group": group, "level": " ".join(x for x in (ico.cls() if ico else []) if x != "wico"),
+            "text": said_text(first("wname")), "zone": said_text(first("wwhat")), "late": said_text(first("wfor")),
+            "nz": zone if zone in zones else "", "parts": parts, "buttons": btns(r)}
+
+
 def find_fold(s: str) -> str:
     """The page's Find order (its `fold`): `&` said as "and", accents and apostrophes gone, lower case."""
     s = unicodedata.normalize("NFD", str(s).replace("&", " and ")).lower()
@@ -695,7 +908,7 @@ class Classifier:
         if not rel or rel[0] not in WATCHED or ignored(rel):
             return set()
         if rel == CHECK_NAME:
-            return {"check", "menu", "context", "tabs"}
+            return {"check", "menu", "context", "tabs", "waiting"}       # the check's errors are a row of Waiting on you now (0.96.0, P6a)
         if rel == INBOX_NAME:
             return {"inbox", "waiting"}
         if rel == EXPLORE_NAME:

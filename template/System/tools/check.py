@@ -1725,6 +1725,105 @@ def check_cmux(ws: Workspace) -> List[Finding]:
                     "when it reopens; set it to true, or delete the key", "cmux does not resume the tabs of agent sessions")]
 
 
+# ---------------------------------------------------------------------------
+# The parts outside the workspace (#860, #862): the Garrick band, the Finder menu
+# and the cmux sidebar come on with every install and every update. Each has an
+# off, its key false in System/garrick-settings.json, read here as JSON. Reads
+# only: settings files, a link, and what pluginkit -m and cmux's defaults say.
+# ---------------------------------------------------------------------------
+
+OUTSIDE_SETTINGS = ("System", "garrick-settings.json")
+OUTSIDE_FINDER_ID = "local.garrick.status.finder"
+OUTSIDE_SIDEBAR_ID = "cmux.sidebar.custom.garrick"
+OUTSIDE_OFF = {"band": '"band": false', "finder": '"finder": false', "cmux-sidebar": '"cmux-sidebar": false'}
+import shutil  # noqa: E402  (this region's own: which() finds the programs it reads)
+
+
+def _outside_run(args: List[str]) -> Optional[subprocess.CompletedProcess]:
+    tool = shutil.which(args[0]) or "/usr/bin/" + args[0]
+    try:
+        return subprocess.run([tool] + args[1:], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _outside_own_home() -> bool:
+    """Whether HOME is the account's own home folder, not a test's."""
+    try:
+        import pwd
+        return Path.home().resolve() == Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+    except (KeyError, OSError, ImportError, RuntimeError):
+        return False
+
+
+def _outside_program(env: str, name: str, places: Tuple[str, ...]) -> bool:
+    """Whether a program is on this Mac: the one `env` names, else PATH or `places`. In a home folder that is not the
+    account's own (a test's), only the one `env` names."""
+    named = os.environ.get(env)
+    if named:
+        return os.path.isfile(os.path.expanduser(named)) and os.access(os.path.expanduser(named), os.X_OK)
+    if not _outside_own_home():
+        return False
+    return bool(shutil.which(name)) or any(os.access(os.path.expanduser(p), os.X_OK) for p in places)
+
+
+def check_outside_parts(ws: Workspace) -> List[Finding]:
+    """Warn when the band, the Finder menu or the cmux sidebar is missing on a Mac that has Claude Code, Garrick.app or
+    cmux, and was not turned off. A settings file that does not read says nothing here: the update leaves the parts then.
+    Only for a workspace the setup skill has set up (System/setup.md), as check_cmux reads the home folder only with the
+    cmux extra: a workspace a test installs in a temporary folder never has this Mac read."""
+    if not (ws.root / "System" / "setup.md").is_file():
+        return []
+    try:
+        saved = json.loads((ws.root.joinpath(*OUTSIDE_SETTINGS)).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        saved = {}
+    except (OSError, ValueError):
+        return []
+    if not isinstance(saved, dict):
+        return []
+    on = {k: saved.get(k, True) is True for k in OUTSIDE_OFF}
+    home, out = Path.home(), []
+    fix = "run the update (python3 System/tools/release.py update --apply) to turn it on, or set %s in System/garrick-settings.json"
+    if on["band"] and _outside_program("GARRICK_CLAUDE", "claude", ("~/.local/bin/claude", "~/.claude/local/claude")):
+        try:
+            env = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8")).get("env")
+            value = env.get("CLAUDE_CODE_PLUGIN_DIRS") if isinstance(env, dict) else None
+            loaded = isinstance(value, str) and any(d.strip().rstrip("/").endswith("garrick-band") for d in re.split(r"[:,]", value))
+        except FileNotFoundError:
+            loaded = False
+        except (OSError, ValueError, AttributeError):
+            loaded = True                    # a file that does not read: the band may be there; nothing is said
+        if not loaded:
+            out.append(Finding(WARNING, "band", "~/.claude/settings.json",
+                               "loads no Garrick band, though Claude Code is installed: %s" % (fix % OUTSIDE_OFF["band"]),
+                               "The Garrick band is not on"))
+    apps = [home / "Applications" / "Garrick.app"] + ([Path("/Applications/Garrick.app")] if _outside_own_home() else [])
+    if on["finder"] and any((a / "Contents" / "PlugIns" / "GarrickFinder.appex").is_dir() for a in apps):
+        done = _outside_run(["pluginkit", "-m", "-i", OUTSIDE_FINDER_ID])
+        if done is not None and done.returncode == 0 and not any(l.strip().startswith("+") for l in done.stdout.splitlines()):
+            out.append(Finding(WARNING, "finder", "Garrick.app",
+                               "its Finder menu is switched off in System Settings: rebuild the app with make-app.sh, or switch "
+                               "it on under Login Items & Extensions; to keep it off, set %s in System/garrick-settings.json"
+                               % OUTSIDE_OFF["finder"], "The Finder menu is off"))
+    if on["cmux-sidebar"] and _outside_program("GARRICK_CMUX", "cmux", ("/Applications/cmux.app/Contents/Resources/bin/cmux",
+                                                                       "~/Applications/cmux.app/Contents/Resources/bin/cmux")):
+        link = home / ".config" / "cmux" / "sidebars" / "garrick.js"
+        if not link.is_file():
+            out.append(Finding(WARNING, "cmux", "~/.config/cmux/sidebars/garrick.js",
+                               "is not there, though cmux is installed: %s" % (fix % OUTSIDE_OFF["cmux-sidebar"]),
+                               "The cmux sidebar is not linked"))
+        else:
+            done = _outside_run(["defaults", "read", "com.cmuxterm.app", "cmuxExtensionSidebarProviderId"])
+            if done is not None and (done.returncode == 0 and done.stdout.strip() != OUTSIDE_SIDEBAR_ID
+                                     or done.returncode != 0 and "does not exist" in (done.stderr or "")):
+                out.append(Finding(WARNING, "cmux", "~/.config/cmux/sidebars/garrick.js",
+                                   "is linked but not selected in cmux: run cmux sidebar select garrick, or set %s in "
+                                   "System/garrick-settings.json" % OUTSIDE_OFF["cmux-sidebar"],
+                                   "The cmux sidebar is not selected"))
+    return out
+
+
 def check_hooks(ws: Workspace) -> List[Finding]:
     """A zone's wall check sits in its own .git/hooks, and git runs the hooks
     there only while `core.hooksPath` is unset or names that folder. Set
@@ -7281,7 +7380,7 @@ PATH_CHECKS = [check_instructions, check_settings, check_context, check_skills]
 
 ALL_CHECKS = [
     check_claude_md, check_instructions, check_settings, check_placeholders, check_context, check_memory, check_zones,
-    check_hooks, check_cmux,
+    check_hooks, check_cmux, check_outside_parts,
     check_skills, check_names, check_projects, check_mixed_papers, check_threads, check_history, check_concise_pages, check_resume, check_deliverables, check_anonymous,
     check_todo, check_questions, check_decisions, check_links, check_obsidian_links, check_meetings, check_people, check_walls, check_inbox, check_knowledge,
     check_raw, check_generated, check_recall, check_preferences, check_review, check_updates, check_connector_tools,

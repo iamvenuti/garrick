@@ -466,6 +466,53 @@ class TestUpdateSaysTheFinderMenuOnce(Home):
         self.assertIn("does not read", what)
 
 
+class TestTheCheckSaysWhatIsMissing(Cmux):
+    """I5: check.py warns when a part is missing on a Mac that has its program, and not when it was turned off."""
+
+    def setUp(self):
+        super().setUp()
+        sys.path.insert(0, str(REPO / "template" / "System" / "tools"))
+        self.addCleanup(sys.path.remove, str(REPO / "template" / "System" / "tools"))
+        self.check = load("check_outside_i5", REPO / "template" / "System" / "tools" / "check.py")
+        (self.root / "System" / "setup.md").write_text("# Setup\n")
+
+    def test_a_workspace_not_set_up_is_not_read(self):
+        (self.root / "System" / "setup.md").unlink()
+        self.assertEqual([], self.found())
+
+    def found(self):
+        import types
+        return sorted((f.check, f.ear) for f in self.check.check_outside_parts(types.SimpleNamespace(root=self.root)))
+
+    def test_in_the_checks_every_run_makes(self):
+        self.assertIn(self.check.check_outside_parts, self.check.ALL_CHECKS)
+
+    def test_all_missing_then_all_in_place(self):
+        appex = self.home / "Applications" / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex"
+        appex.mkdir(parents=True)
+        recorder(self.bin, "pluginkit", self.log, "-    local.garrick.status.finder(1.0)\n")
+        self.assertEqual([("band", "The Garrick band is not on"), ("cmux", "The cmux sidebar is not linked"),
+                          ("finder", "The Finder menu is off")], self.found())
+        install.outside_parts(self.root)
+        recorder(self.bin, "pluginkit", self.log, "+    local.garrick.status.finder(1.0)\n")
+        recorder(self.bin, "defaults", self.log, "cmux.sidebar.custom.garrick\n")
+        self.assertEqual([], self.found())
+        recorder(self.bin, "defaults", self.log, "cmux.sidebar.custom.zones\n")
+        self.assertEqual([("cmux", "The cmux sidebar is not selected")], self.found())
+        self.assertFalse([l for l in self.log.read_text().splitlines() if l.startswith("pluginkit -e")])   # reads only
+
+    def test_turned_off_says_nothing(self):
+        (self.home / "Applications" / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex").mkdir(parents=True)
+        recorder(self.bin, "pluginkit", self.log, "-    local.garrick.status.finder(1.0)\n")
+        self.marker(band=False, finder=False, cmux_sidebar=False)
+        self.assertEqual([], self.found())
+
+    def test_without_the_programs_nothing_is_said(self):
+        os.environ["GARRICK_CLAUDE"] = str(self.tmp / "no-claude")
+        os.environ["GARRICK_CMUX"] = str(self.tmp / "no-cmux")
+        self.assertEqual([], self.found())
+
+
 JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
 NODE = shutil.which("node")
 JS_HARNESS = """

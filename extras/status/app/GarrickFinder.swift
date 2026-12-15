@@ -1,5 +1,6 @@
 // Garrick's Finder extension (#346): right-click a project or a thread folder in the
-// workspace's Zones/ and Finder offers Garrick > Open in cmux, Claude or Codex.
+// workspace's Zones/, or any folder inside one (#861), and Finder offers Garrick > Open <it> in
+// cmux, Claude or Codex, for the first thread or project found going up from the folder.
 //
 // It is sandboxed (the App Sandbox entitlement is the only one it has), so it opens
 // nothing itself: a choice becomes a garrick://open link that only Garrick.app, the app
@@ -33,19 +34,19 @@ final class GarrickFinder: FIFinderSync {
 	}
 
 	private func folders() -> [URL] {
-		guard !workspace.isEmpty, !token.isEmpty,
-		      let chosen = FIFinderSyncController.default().selectedItemURLs(), !chosen.isEmpty, chosen.count <= most else { return [] }
-		let found = chosen.compactMap { GarrickLink.openable($0.path, workspace: workspace) }
-		return found.count == chosen.count ? found : []      // every one a project or a thread, or none
+		guard !workspace.isEmpty, !token.isEmpty, let chosen = FIFinderSyncController.default().selectedItemURLs() else { return [] }
+		// Each folder resolved to its project or thread, each target once; every one resolved, or none.
+		return GarrickLink.targets(chosen.map { $0.path }, workspace: workspace, most: most)
 	}
 
 	override func menu(for menuKind: FIMenuKind) -> NSMenu? {
-		guard menuKind == .contextualMenuForItems, !folders().isEmpty, !state.isEmpty else { return nil }
+		let targets = folders()
+		guard menuKind == .contextualMenuForItems, !targets.isEmpty, !state.isEmpty else { return nil }
 		let on = GarrickLink.openers.filter { FileManager.default.fileExists(atPath: state + "/" + $0) }
 		guard !on.isEmpty else { return nil }
 		let sub = NSMenu(title: "Garrick")
 		for k in on {
-			let item = NSMenuItem(title: "Open in " + (k == "cmux" ? "cmux" : k.capitalized), action: #selector(open(_:)), keyEquivalent: "")
+			let item = NSMenuItem(title: GarrickLink.title(opener: k, targets: targets), action: #selector(open(_:)), keyEquivalent: "")
 			item.target = self
 			// Finder copies this menu into its own process and keeps an item's title, action and tag, not its
 			// representedObject: the opener travels as its place in GarrickLink.openers, plus one, since 0 is no tag.

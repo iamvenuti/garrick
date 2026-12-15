@@ -1787,9 +1787,10 @@ class TestSettings(StatusCase):
         self.assertNotIn('aria-controls="help-view"', foot)                            # its line says it: no "?" (#681)
         self.assertIn('<div class="hiddencards" id="hidden-cards" hidden></div>', foot)
 
-    def test_the_app_opens_it(self):
+    def test_the_app_never_opens_it(self):
+        """0.96.0, P6e: the page keeps its dialog for a browser; the app opens only its own Settings."""
         swift = app_source.read(REPO / "extras" / "status" / "app")
-        self.assertIn("window.StatusSettings.open()", swift)
+        self.assertNotIn("StatusSettings.open()", swift)
         self.assertIn("window.StatusSettings=", status.JS)
 
 

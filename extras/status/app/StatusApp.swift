@@ -290,8 +290,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	@objc func showSettings(_ sender: Any? = nil) {
 		if nativeSettings.enabled { return nativeSettings.open() }       // Settings, drawn by the app: its window comes forward, not the page's
 		showWindow()
-		settingsAsked = Date()
-		if pageLoaded != nil && !web.isLoading { openSettings(nil) }
+		openSettings(nil)          // never the page's dialog (0.96.0, P6e): the app's own, or the helper asked again, so no page load is waited for
 	}
 
 	// Left in the Dock for days, it still checks the page's age when it comes forward.

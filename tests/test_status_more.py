@@ -2843,10 +2843,11 @@ class TestSettingsFromTheMenu(unittest.TestCase):
         s = self.swift
         show = s[s.index("@objc func showSettings("):s.index("// Left in the Dock for days")]
         self.assertLess(show.index("showWindow()"), show.index("openSettings(nil)"))           # the window first, as Open Garrick
-        self.assertIn("if pageLoaded != nil && !web.isLoading { openSettings(nil) }", show)
-        loaded = s[s.index("func webView(_ webView: WKWebView, didFinish"):]
-        self.assertIn("if -asked.timeIntervalSinceNow < 60 { openSettings(nil) }", loaded[:900])   # a page loading opens it when it has
-        self.assertIn("window.StatusSettings && window.StatusSettings.open()", s)              # the same as ⌘,
+        self.assertNotIn("pageLoaded", show)          # 0.96.0, P6e: Settings is the app's, so no page load is waited for
+        menu = s[s.index("@objc func openSettings(_ sender: Any?)"):]
+        menu = menu[:menu.index("\n\t}")]
+        self.assertIn('liveSend(["type": "reread", "documents": ["settings"]])', menu)       # with no document yet, the helper is asked again
+        self.assertNotIn("StatusSettings", s)                                                  # never the page's dialog
 
 
 class TestThePanelSearchesEveryZone(StatusCase):

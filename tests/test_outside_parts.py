@@ -289,6 +289,27 @@ class TestUpdateKeepsTheBandOn(Home):
         self.assertIs(True, json.loads((self.root / "System" / "garrick-settings.json").read_text())["band"])
         self.assertEqual([], self.steps("Garrick band on"))               # done once: nothing more to say
 
+    def test_the_first_turn_on_says_it_changed_the_settings_file(self):
+        """L5: the marker is written after the update's commits, so the step says System/garrick-settings.json changed and is not committed."""
+        [(_, fn)] = self.steps("Garrick band on")
+        said = fn()
+        self.assertIn("System/garrick-settings.json", said)
+        self.assertIn("not committed", said)
+
+    def test_a_linked_settings_file_is_not_replaced_by_a_plain_one(self):
+        """L5: the marker is never written through a link: the link stays, and the step says the marker was not recorded."""
+        path = self.root / "System" / "garrick-settings.json"
+        real = self.tmp / "kept-settings.json"
+        real.write_text(path.read_text())
+        path.unlink()
+        path.symlink_to(real)
+        before = real.read_text()
+        [(_, fn)] = self.steps("Garrick band on")
+        said = fn()
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(before, real.read_text())
+        self.assertIn("not recorded", said)
+
     def test_the_line_taken_out_with_the_marker_true_is_put_back(self):
         self.marker(band=True)
         install.outside_parts(self.root)

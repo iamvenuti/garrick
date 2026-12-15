@@ -934,8 +934,10 @@ def part_markers(root):
 
 def set_markers(root, parts):
     """Record each of `parts` as on (true) in System/garrick-settings.json, keeping every other key. Nothing is
-    written when the file does not read. Written beside the file and renamed over it."""
+    written when the file does not read, or is a link. Written beside the file and renamed over it. Whether it was."""
     path = Path(root) / "System" / "garrick-settings.json"
+    if path.is_symlink():
+        return False                     # never written through a link, which a rename would replace by a plain file (L5)
     try:
         data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     except (OSError, ValueError):

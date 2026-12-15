@@ -1902,7 +1902,7 @@ def band_step(root, first):
     except (OSError, subprocess.SubprocessError) as exc:
         return "The Garrick band is not on: %s." % (getattr(exc, "strerror", None) or exc)
     if first and install.band_line_state()[0] == "on":
-        install.set_markers(root, ["band"])
+        said.append(marker_said(root, "band"))
     return " ".join(said) or "The Garrick band was already on."
 
 
@@ -1913,8 +1913,18 @@ def sidebar_step(root, first):
     except (OSError, subprocess.SubprocessError) as exc:
         return "The cmux sidebar is not on: %s." % (getattr(exc, "strerror", None) or exc)
     if first and Path.home().joinpath(*install.SIDEBAR_LINK).is_symlink():
-        install.set_markers(root, ["cmux-sidebar"])
+        said.append(marker_said(root, "cmux-sidebar"))
     return " ".join(said) or "The cmux sidebar was already on."
+
+
+def marker_said(root, part):
+    """Record `part` as on, once, and say what that changed: the steps run after the update's own commits, so the settings file is left
+    changed and not committed (L5). A file that is a link, or does not read, is not written, and that is said."""
+    if install.set_markers(root, [part]):
+        return ('System/garrick-settings.json now says "%s": true, so the update says this once; that change is not committed, '
+                "so commit it with your next one." % part)
+    return ('"%s": true was not recorded in System/garrick-settings.json, which is a link or does not read, so the next update says this '
+            "again." % part)
 
 
 def sidebar_needs(kept):
@@ -1950,9 +1960,8 @@ def finder_steps(root, folder):
 
 
 def finder_said(root):
-    install.set_markers(root, ["finder"])
-    return "The Finder menu is on: right-click a folder of a project in Finder and choose Garrick. To turn it off, %s." % (
-        install.TURN_OFF["finder"])
+    return "The Finder menu is on: right-click a folder of a project in Finder and choose Garrick. To turn it off, %s. %s" % (
+        install.TURN_OFF["finder"], marker_said(root, "finder"))
 
 
 def outside_steps(root):

@@ -459,7 +459,15 @@ extension StatusApp {
 	// read: nothing here reads the page or its kept menu (0.96.0).
 	func liveInputs() -> [String: Any] {
 		var launchers = defaults.stringArray(forKey: kInstalled) ?? []
-		if !helper.scanned { launchers = scanLaunchers(folders: launcherFolders).installed; helper.launcherWhy = scanLaunchers(folders: launcherFolders).why; helper.scanned = true }
+		if !helper.scanned {
+			// The app's own scan is kept, as rescanLaunchers keeps it: with no page to fall back on, the next inputs would otherwise send none, the
+			// menu document would change and ask a build in the middle of a hold (0.96.0, P6c).
+			let found = scanLaunchers(folders: launcherFolders)
+			launchers = found.installed
+			defaults.set(found.installed, forKey: kInstalled)
+			helper.launcherWhy = found.why
+			helper.scanned = true
+		}
 		var sessions: Any = NSNull()
 		if FileManager.default.fileExists(atPath: cmuxLibrary.path) {
 			sessions = helper.open ?? helper.watched        // what the desk lists now, once read; else the waiting sessions the app's watch found

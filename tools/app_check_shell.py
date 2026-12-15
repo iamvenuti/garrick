@@ -723,7 +723,10 @@ def case_each_tabs_badge_comes_from_the_helper_with_no_page(d, fx, base):
         # list opens on (Work) one more on Todo (the review's weak case).
         import datetime as dt
         import json
+        d.ask("todoact", do="zone", zone="Work")       # L9: the badge the row draws is the late count of the zone the app's Todo list shows
+        d.wait(lambda: d.ask("todo")["zone"] == "Work", 30, "the Todo list on Work")
         n, late = int(st["b"]), int((d.ask("todo")["marks"].get("todo") or {}).get("b") or 0)
+        drawn = int(d.ask("todo")["badge"])
         beat = fx.home / "jobs" / "gr-digest.heartbeat.json"
         beat.write_text(json.dumps({"job": "gr-digest", "exit": 1, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
         made.append(beat)
@@ -733,6 +736,7 @@ def case_each_tabs_badge_comes_from_the_helper_with_no_page(d, fx, base):
                         encoding="utf-8")
         d.wait(lambda: (d.ask("todo")["marks"].get("status") or {}).get("b") == str(n + 1), 60, "Status's badge to count the second failed job")
         d.wait(lambda: (d.ask("todo")["marks"].get("todo") or {}).get("b") == str(late + 1), 60, "Todo's badge to count the new late action in Work")
+        d.wait(lambda: int(d.ask("todo")["badge"]) == drawn + 1, 60, "the badge the row draws to count it, for the zone in view")
     finally:
         unseed_waiting(kept, made)
 

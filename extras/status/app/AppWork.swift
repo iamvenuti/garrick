@@ -385,6 +385,7 @@ final class NativeWork {
 				self.shared.say("Copied your thought. It is gone from this app.")
 			}
 			self.app?.web?.evaluateJavaScript("try{localStorage.removeItem('garrick-thought')}catch(e){};0")
+			defaults.removeObject(forKey: kThought)
 			self.overview.thought = nil
 		}
 		overview.onCopy = { [weak self] in self?.shared.say("Copied the request. Paste it to your assistant.") }
@@ -408,17 +409,26 @@ final class NativeWork {
 		}
 	}
 
+	let kThought = "overview.thought", kThoughtRead = "overview.thoughtRead"      // the page's thought, kept by the app once read (P6e)
+
 	// N2: what the page kept of the layout, read once on the first launch of this release. A page that cannot be asked yet is asked again at its next load.
 	// What the page's old A thought card still holds, shown once at the top of the Overview. Blank text is dropped; nothing else is written to the page's storage.
+	// 0.96.0 (P6e): a thought found is read once into the app's own settings and marked, and shown from there: the page is not asked again, and
+	// Reset view, which clears the page's storage, leaves it (the confirmation's N1). 0.97.0 may delete the read.
 	func readThought() {
+		if defaults.bool(forKey: kThoughtRead) { overview.thought = defaults.string(forKey: kThought); return }
 		let script = "(function(){try{return localStorage.getItem('garrick-thought')}catch(e){return null}})()"
 		app?.web?.evaluateJavaScript(script) { [weak self] result, error in
-			guard let self, error == nil else { return }
+			guard let self, error == nil, !defaults.bool(forKey: kThoughtRead) else { return }
 			guard let t = result as? String else { self.overview.thought = nil; return }
 			if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
 				self.app?.web?.evaluateJavaScript("try{localStorage.removeItem('garrick-thought')}catch(e){};0")
 				self.overview.thought = nil
-			} else { self.overview.thought = t }
+			} else {
+				defaults.set(t, forKey: kThought)
+				defaults.set(true, forKey: kThoughtRead)
+				self.overview.thought = t
+			}
 		}
 	}
 

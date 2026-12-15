@@ -1034,7 +1034,19 @@ final class NativeTodo {
 	// A tab the app chose itself is said back by the page. Until it is said back (for a moment only), a different tab the page says is an older one that was
 	// still on its way: it never overwrites the app's choice. A tab the user picks on the page after that moment, or the one the app asked for, goes through.
 	var awaiting: (name: String, until: Date)?
+	let kTabRead = "tabs.pageTabRead"        // the page's saved tab was read once (P6e): 0.97.0 may delete the read
+	var settingsAsked = 0                 // --drive: Settings asked for while the app had no document to draw it from (P6e)
+	var tabChosen = false                 // a tab was chosen in the app this launch: the page's saved tab is read no more (P6e)
+	var tabsToldPage: [Bool] = []         // --drive: for each tab chosen, whether the page was told (only a tab the app does not draw)
+	var tabsIgnored = 0                   // --drive: the page's reports of its own tab that the app's row did not follow (P6e)
 	func pageTab(_ name: String) {
+		// The app's row is its own (P6e): once the app draws the row from the helper, the page's tab moves it only where the app draws neither that tab
+		// nor the one in view. Before any choice in the app, the page's first report is its saved tab, read once at its first load, as the app's start.
+		if helperTabs && (drawsTab(name) || drawsTab(tabs.selected)) {
+			if tabChosen || defaults.bool(forKey: kTabRead) { tabsIgnored += 1; return }
+			defaults.set(true, forKey: kTabRead)
+			tabChosen = true
+		}
 		if let a = awaiting {
 			awaiting = nil
 			if a.until > Date() && a.name != name { awaiting = a; return }
@@ -1077,20 +1089,37 @@ final class NativeTodo {
 		choose(names.contains("questions") ? "questions" : "status")
 	}
 
-	// A tab chosen in the app's row: the page is told, which keeps the saved tab as it did, and it says it back.
+	// A tab chosen in the app's row is the app's own (0.96.0, P6e): the page underneath is not told, and what it says of its own tab does not move
+	// the app's. Only a tab the app does not draw itself (an older helper that sends no document for it) is still the page's, which is then told.
 	func choose(_ name: String) {
 		// The Guide is a window of its own (P4): its tab opens the window and the tab in view stays.
 		if name == "guide" && enabled && helperTabs { app?.openGuide(nil); return }
-		awaiting = (name, Date().addingTimeInterval(0.6))
 		tabs.selected = name
+		tabChosen = true
 		show(name)
 		context.userBack()
+		guard !drawsTab(name) else { tabsToldPage.append(false); return }
+		awaiting = (name, Date().addingTimeInterval(0.6))
+		tabsToldPage.append(true)
 		let quoted = (try? String(data: JSONSerialization.data(withJSONObject: [name]), encoding: .utf8)) ?? "[\"overview\"]"
 		app?.web.evaluateJavaScript("(function(a){window.StatusTab&&StatusTab(a[0])})(\(quoted))")
 	}
 
+	// Whether the app draws a tab itself, from the helper's documents: then the page is never told of it (P6e).
+	func drawsTab(_ name: String) -> Bool {
+		guard enabled, helperTabs else { return false }
+		switch name {
+		case "overview": return nativeWork.enabled
+		case "todo": return true
+		case "status": return nativeStatus.enabled
+		case "questions": return context.enabled
+		case "guide": return true
+		default: return false
+		}
+	}
+
 	func state() -> [String: Any] {
-		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "badge": tabs.todoLate, "zone": todo.current?.name ?? "",
+		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "toldPage": tabsToldPage, "pageTabsIgnored": tabsIgnored, "badge": tabs.todoLate, "zone": todo.current?.name ?? "",
 		 "draft": todo.draft, "field": todo.fieldAppeared, "selectedRow": todo.selected ?? NSNull(), "said": todo.said, "busy": todo.busy,
 		 "paneShown": !pane.isHidden, "head": headState(), "webShown": !(app?.web.isHidden ?? false), "opened": todo.opened,
 		 "overrides": todo.overrides.mapValues { $0 as Any }, "native": workActions.native,

@@ -24,10 +24,11 @@ extension StatusApp {
 
 	@objc func rebuildPage(_ sender: Any?) { askedNext = true; freshen(force: true) }
 
+	// Settings is always the app's (0.96.0, P6e): the page's dialog is never opened from the menu. With no document yet, the app asks for it again.
 	@objc func openSettings(_ sender: Any?) {
 		if nativeSettings.enabled { return nativeSettings.open() }       // Settings, drawn by the app in a window of its own (AppSettings.swift)
-		if let n = nativeTodo, n.enabled { return n.openSettings() }       // the page's own dialog, shown over what the app draws (AppHead.swift)
-		web.evaluateJavaScript("window.StatusSettings && window.StatusSettings.open()")
+		if let n = nativeTodo { return n.openSettings() }                  // asks the helper again (AppHead.swift)
+		liveSend(["type": "reread", "documents": ["settings"]])
 	}
 
 	@objc func openInBrowser(_ sender: Any?) { NSWorkspace.shared.open(page) }

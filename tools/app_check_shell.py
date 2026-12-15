@@ -514,6 +514,81 @@ def case_the_desk_and_the_sessions_come_from_the_helper_with_no_page(d, fx, base
     d.wait(lambda: json.loads(A.live(d)["inputs"]).get("sessions") == {}, 10, "no sessions when the desk's read gave nothing, and no page's rows")
 
 
+def forget(*keys):
+    import subprocess
+    for key in keys:
+        subprocess.run(["defaults", "delete", SCRATCH, key], capture_output=True)
+
+
+def case_a_tab_chosen_in_the_app_is_the_apps_own_and_the_page_is_not_told(d, fx, base):
+    """P6e: a tab the app draws is chosen in the app's row and the page underneath is not told (its saved tab stays), and the page's own report of its
+    tab at its next load does not move the app's row. Fails on v0.95.0, which calls the page's StatusTab and so saves the tab in the page's storage."""
+    import json
+    A.native_ready(d)
+    d.wait(lambda: d.ask("live")["applied"].get("tabs", 0) >= 1, 60, "the helper's tabs document")
+    d.ask("todoact", do="tab", tab="overview")
+    d.js("localStorage.setItem('garrick-tab','overview');0")
+    try:
+        d.ask("todoact", do="tab", tab="todo")
+        d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
+        import time
+        time.sleep(1.5)
+        assert d.js("localStorage.getItem('garrick-tab')") == "overview", "the page was told the tab: %r" % d.js("localStorage.getItem('garrick-tab')")
+        reload_page(d)
+        time.sleep(2)
+        st = d.ask("todo")
+        assert st["selected"] == "todo" and st["paneShown"], "the page's own tab moved the app's row: %r" % {k: st[k] for k in ("selected", "paneShown")}
+    finally:
+        d.ask("todoact", do="tab", tab="overview")
+        d.js("localStorage.removeItem('garrick-tab');0")
+        forget("tabs.pageTabRead")
+
+
+def case_settings_from_the_head_never_opens_the_pages_dialog(d, fx, base):
+    """P6e: Settings is always the app's. With the app's own Settings turned off (no document to draw it from), the head's Settings does not open the
+    page's dialog over the tab: the tab stays and the helper is asked for the document again. Fails on v0.95.0, which opens the page's dialog."""
+    import time
+    A.native_ready(d)
+    d.ask("settingsfeed", forced=True)
+    d.ask("todoact", do="tab", tab="todo")
+    d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
+    d.ask("headact", do="settings")
+    time.sleep(1.5)
+    assert not d.js("!!(document.getElementById('settings')&&document.getElementById('settings').open)"), "the page's Settings dialog was opened"
+    st = d.ask("todo")
+    assert st["paneShown"] and not st["webShown"], st
+    assert st["head"]["settingsAsked"] >= 1, "the helper was not asked for Settings again: %r" % st["head"]
+
+
+def case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app(d, fx, base):
+    """P6e: the one-time reads of the page's storage read once and mark it. The page's theme, read at a load while the app keeps none, is not read
+    again at the next load; a thought found in the page is kept by the app and still shown when the page's copy is gone. Fails on v0.95.0, which
+    reads both from the page at every load."""
+    import time
+    A.native_ready(d)
+    forget("headTheme", "headThemeRead", "overview.thought", "overview.thoughtRead")
+    try:
+        d.js("localStorage.setItem('garrick-status-theme','dark');0")
+        reload_page(d)
+        d.wait(lambda: d.ask("todo")["head"]["theme"] == "dark", 10, "the page's theme to be read")
+        d.js("localStorage.setItem('garrick-status-theme','light');0")
+        reload_page(d)
+        time.sleep(1.5)
+        assert d.ask("todo")["head"]["theme"] == "dark", "the page's theme was read again: %r" % d.ask("todo")["head"]["theme"]
+        d.js("localStorage.setItem('garrick-thought','call the boatyard on Friday');0")
+        d.ask("overviewact", do="thoughtread")
+        d.wait(lambda: d.ask("overview")["thought"] == "call the boatyard on Friday", 10, "the thought to be shown")
+        d.js("localStorage.removeItem('garrick-thought');0")
+        reload_page(d)
+        time.sleep(1.5)
+        assert d.ask("overview")["thought"] == "call the boatyard on Friday", "the thought was read from the page again: %r" % d.ask("overview")["thought"]
+        d.ask("overviewact", do="thoughtclose")
+        d.wait(lambda: d.ask("overview")["thought"] is None, 10, "Close to take the thought away")
+    finally:
+        d.js("localStorage.removeItem('garrick-status-theme');localStorage.removeItem('garrick-thought');0")
+        forget("headTheme", "headThemeRead", "overview.thought", "overview.thoughtRead")
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -528,4 +603,7 @@ CASES = [
     ("Reset view stays reset after the next page load", case_reset_view_stays_reset_after_the_next_page_load),
     ("the graph's following is carried over once and set on the page", case_the_graphs_following_is_carried_over_once_and_set_on_the_page),
     ("the desk and the sessions come from the helper, with no page", case_the_desk_and_the_sessions_come_from_the_helper_with_no_page),
+    ("a tab chosen in the app is the app's own and the page is not told", case_a_tab_chosen_in_the_app_is_the_apps_own_and_the_page_is_not_told),
+    ("Settings from the head never opens the page's dialog", case_settings_from_the_head_never_opens_the_pages_dialog),
+    ("the page's theme and thought are read once and kept by the app", case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app),
 ]

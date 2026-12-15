@@ -3230,27 +3230,27 @@ def case_the_heads_built_words_follow_the_page_shown(d, fx, base):
 
 
 def case_the_heads_buttons_refresh_open_the_graph_and_settings(d, fx, base):
-    """Refresh rebuilds; the graph opens Explore; Settings shows the page's dialog over a tab the app draws, and the tab is back when it closes."""
+    """Refresh rebuilds; the graph opens Explore; Settings is always the app's own (0.96.0, P6e): with the app's turned off, the page's dialog is not shown
+    over the tab, the tab stays, and the app asks the helper for its document again."""
     native_ready(d)
-    d.ask("settingsfeed", forced=True)             # 0.93.0: the app draws Settings in a window of its own; the page's dialog is checked with that turned off
+    d.ask("settingsfeed", forced=True)             # the app's own Settings turned off: before 0.96.0 the page's dialog came over the tab
     d.ask("todoact", do="tab", tab="todo")
     d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
     before = d.loads()
     d.ask("headact", do="refresh")
     d.wait(lambda: d.loads() > before, 60, "the page to be built again and loaded")
-    time.sleep(SETTLE + 2)                  # a page that loads again takes the open Settings dialog with it (settingsGone): let the rebuild's loads end first
+    time.sleep(SETTLE + 2)
     d.ask("headact", do="graph")
     assert head_of(d)["clicks"][-2:] == ["refresh", "graph"], head_of(d)["clicks"]
     d.ask("todoact", do="tab", tab="todo")           # the graph button went to the card, on the Overview: the Settings check is made over the Todo tab, as before
     d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
+    asked = head_of(d)["settingsAsked"]
     d.ask("headact", do="settings")
+    d.wait(lambda: head_of(d)["settingsAsked"] == asked + 1, 10, "Settings to be asked of the helper again")
     st = d.ask("todo")
-    assert st["webShown"] and not st["paneShown"] and head_of(d)["settingsOver"], st
-    d.wait(lambda: d.js("document.getElementById('settings').open===true"), 10, "the page's Settings dialog")
-    d.js("document.getElementById('settings').close();0")
-    d.wait(lambda: head_of(d)["settingsOver"] is False, 10, "the page to say Settings closed")
-    st = d.ask("todo")
-    assert st["paneShown"] and not st["webShown"], st
+    assert st["paneShown"] and not st["webShown"] and not head_of(d)["settingsOver"], st
+    time.sleep(1)
+    assert not d.js("document.getElementById('settings').open===true"), "the page's Settings dialog was opened"
 
 
 def case_the_heads_theme_buttons_switch_the_app_and_the_page(d, fx, base):
@@ -3329,16 +3329,16 @@ def card_tops(d):
 
 
 def case_settings_left_open_by_a_page_that_loads_again_gives_the_app_its_overview_back(d, fx, base):
-    """Settings is open over the Overview, and the page is loaded again: no `close` comes from the dialog that is gone, and the page's own Overview must not stay over the app's."""
+    """Settings never leaves the page over the app's Overview: since 0.96.0 (P6e) the page's dialog is not opened from the app, so with the app's own
+    Settings off nothing comes over the Overview, and a page that loads again leaves the app's Overview shown."""
     overview_ready(d)
-    d.ask("settingsfeed", forced=True)             # 0.93.0: the page's own dialog, as when the app draws no Settings
+    d.ask("settingsfeed", forced=True)
     d.ask("headact", do="settings")
-    d.wait(lambda: head_of(d)["settingsOver"] is True, 10, "Settings to be open over the Overview")
-    assert d.ask("overview")["webShown"] is True
+    time.sleep(1)
+    assert head_of(d)["settingsOver"] is False and d.ask("overview")["webShown"] is False, d.ask("overview")
     before = d.loads()
     d.js("location.reload();0")
     d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
-    d.wait(lambda: head_of(d)["settingsOver"] is False, 10, "the app to take its Overview back")
     st = d.ask("overview")
     assert st["shown"] is True and st["webShown"] is False, st
 
@@ -3636,6 +3636,8 @@ def case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview(d, fx,
         assert d.ask("overview")["thought"] is None, "the note came back"
     finally:
         d.js("localStorage.removeItem('garrick-thought');0")
+        for key in ("overview.thought", "overview.thoughtRead"):          # 0.96.0: the app keeps a thought once read (P6e)
+            subprocess.run(["defaults", "delete", "local.garrick.status.scratch", key], capture_output=True)
 
 
 # 0.91.1 (#790, #791, #797): the Overview's two columns on a laptop, one Explore title in the graph card, and the card's own scrolling.

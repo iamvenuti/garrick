@@ -7,14 +7,13 @@ What changed in each release. Dates are when the release was tagged. The format 
 ### Changed
 
 - The band, the Finder menu and the cmux sidebar now come on with every install where Claude Code, the Mac app or cmux is installed, and every update keeps them on; the first update to 0.96.0 turns each one on once, and says so, unless the workspace turned it off (#860, #862).
-- To keep one of them off, set `"band"`, `"finder"` or `"cmux-sidebar"` to `false` in `System/garrick-settings.json`, or ask your assistant to turn it off.
+- To keep one of them off, set `"band"`, `"finder"` or `"cmux-sidebar"` to `false` in `System/garrick-settings.json`, or ask your assistant to turn it off; a Finder menu switched off in System Settings also stays off.
 - The Finder menu shows on any folder inside a project or a thread, such as `Sources`, and opens the nearest thread or project above it, which the item names, as in *Open Pricing in Claude* (#861).
 - The cmux sidebar names a tab *Project* or *Project / Thread* after the folder its session started in (#862).
 - `check.py` warns when one of the three is missing and was not turned off, and the setup skill says they are on and how to turn each off instead of asking.
-- In the Mac app, *Waiting on you now* takes all its rows and buttons from the app's own reader: late jobs, the check's errors, late actions, follow-ups, questions, repositories, a newer release, drifted files and spending.
+- In the Mac app, *Waiting on you now* takes its rows from the app's own reader: late jobs, the check's errors, late actions, follow-ups, questions, repositories, a newer release, drifted files and spending; while a page is loaded, its buttons are the page's own.
 - The tab badges, the desk's controls and the Todo of a machine with an outbox come from the app's reader too, so *Drop it* works with no page.
 - The app's own tab and Settings are always the ones shown, and the page's stored layout, thought, theme and graph setting are read once.
-- Explore's page has a writer of its own, so it stays current without a page build.
 
 ### Fixed
 

@@ -1817,8 +1817,8 @@ def check_outside_parts(ws: Workspace) -> List[Finding]:
                                "The cmux sidebar is not linked"))
         else:
             done = _outside_run(["defaults", "read", "com.cmuxterm.app", "cmuxExtensionSidebarProviderId"])
-            if done is not None and (done.returncode == 0 and done.stdout.strip() != OUTSIDE_SIDEBAR_ID
-                                     or done.returncode != 0 and "does not exist" in (done.stderr or "")):
+            # Only cmux's own sidebar (no key) is said: another sidebar selected is the person's, which the install leaves (L6).
+            if done is not None and done.returncode != 0 and "does not exist" in (done.stderr or ""):
                 out.append(Finding(WARNING, "cmux", "~/.config/cmux/sidebars/garrick.js",
                                    "is linked but not selected in cmux: run cmux sidebar select garrick, or set %s in "
                                    "System/garrick-settings.json" % OUTSIDE_OFF["cmux-sidebar"],

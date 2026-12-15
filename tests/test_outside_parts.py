@@ -590,6 +590,11 @@ class TestTheCheckSaysWhatIsMissing(Cmux):
         recorder(self.bin, "defaults", self.log, "cmux.sidebar.custom.garrick\n")
         self.assertEqual([], self.found())
         recorder(self.bin, "defaults", self.log, "cmux.sidebar.custom.zones\n")
+        self.assertEqual([], self.found())             # L6: another sidebar selected is left on purpose (decision 7): nothing to say
+        path = self.bin / "defaults"                    # cmux's own sidebar, no key: the install would have selected Garrick's
+        path.write_text("#!/bin/sh\necho 'The domain/default pair of (com.cmuxterm.app, cmuxExtensionSidebarProviderId) does not exist' >&2\n"
+                        "exit 1\n")
+        path.chmod(0o755)
         self.assertEqual([("cmux", "The cmux sidebar is not selected")], self.found())
         self.assertFalse([l for l in self.log.read_text().splitlines() if l.startswith("pluginkit -e")])   # reads only
 

@@ -11,6 +11,7 @@ fake .app folders, so the result does not depend on the Mac running the tests.
 import importlib.util
 import json
 import os
+os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home (H1)
 import plistlib
 import subprocess
 import sys

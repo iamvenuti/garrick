@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home (H1)
 import sys
 import unittest
 from pathlib import Path

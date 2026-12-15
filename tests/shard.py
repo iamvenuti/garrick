@@ -503,6 +503,10 @@ for _key in ("extras/status/live.py", "extras/status/status.py", "template/Syste
 # 0.96.0 (shell-0960, P6f): Explore's own page from a writer of its own
 for _key in ("extras/status/explore.py", "extras/status/status.py", "extras/status/live.py", "tests/live_case.py", "tests/test_explore_writer.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_explore_writer"]
+# 0.96.0 H1: no test or example build reaches the parts outside the workspace
+for _key in ("install.py", "update.py", "examples/demo/build.py", "examples/example-work/build.py", "tests/test_outside_parts.py",
+             "tests/test_outside_home.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_outside_home"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

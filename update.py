@@ -1944,24 +1944,64 @@ def sidebar_needs(kept):
     return out
 
 
+FINDER_ID = "local.garrick.status.finder"
+
+
+def finder_election():
+    """The Finder menu's election as pluginkit answers it, read as make-app.sh reads it: "+" on, "-" switched off in System
+    Settings, "" none made, None when pluginkit does not answer."""
+    try:
+        done = subprocess.run(["pluginkit", "-m", "-i", FINDER_ID], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    for line in done.stdout.splitlines():
+        if line.strip().startswith(("+", "-")):
+            return line.strip()[0]
+    return ""
+
+
 def finder_steps(root, folder):
-    """The Finder menu after a rebuild into an Applications folder (#860): make-app.sh switches it on unless "finder" is false.
-    With no marker, the step says so once, with how to turn it off, and records it."""
+    """The Finder menu after a rebuild into an Applications folder (#860): make-app.sh switches it on unless "finder" is false
+    or the person switched it off in System Settings (a "-" election), which the build keeps (N2). With no marker, the step
+    says so once, with how to turn it off, and records it, only once the menu is on after the rebuild. A menu that was on and
+    is not after the rebuild is said, not taken for the person's own off."""
     if os.environ.get(install.NO_OUTSIDE) == "1" or not any(
             same_place(folder, there) for there in (Path.home() / "Applications", Path("/Applications"))):
         return []
     markers = install.part_markers(root)
     if markers is None:
         return [("System/garrick-settings.json does not read, so the rebuild leaves the Finder menu as it is", None)]
-    if "finder" in markers:
+    if markers.get("finder") is False:
         return []
+    before = finder_election()
+    if "finder" in markers:
+        return [("Check that the Finder menu, on before this rebuild, is still on after it", finder_kept)] if before == "+" else []
+    if before == "-":
+        return [("The Finder menu stays off, as you switched it off in System Settings. To turn it on, switch Garrick on under "
+                 "Login Items & Extensions", None)]
     return [("The Finder menu comes on with this rebuild, once, as every install now has it. To turn it off, %s"
              % install.TURN_OFF["finder"], lambda: finder_said(root))]
 
 
 def finder_said(root):
+    after = finder_election()
+    if after != "+":
+        return ("The Finder menu is not on after the rebuild (%s), so nothing was recorded and the next update says this again. "
+                "To turn it on, switch Garrick on under Login Items & Extensions." % (
+                    "pluginkit did not answer" if after is None else "it is switched off" if after == "-" else "no choice is made"))
     return "The Finder menu is on: right-click a folder of a project in Finder and choose Garrick. To turn it off, %s. %s" % (
         install.TURN_OFF["finder"], marker_said(root, "finder"))
+
+
+def finder_kept():
+    """A menu that was on before the rebuild: make-app.sh switches it off and on again, and a failed second switch leaves it
+    off. That off is the build's, not the person's, so it is said here (N2)."""
+    if finder_election() == "+":
+        return "The Finder menu is still on."
+    return ("The Finder menu was on before this rebuild and is not now: the rebuild could not switch it back on. Switch Garrick "
+            "on under Login Items & Extensions; the next rebuild would take this off for your own choice and leave it off.")
 
 
 def outside_steps(root):

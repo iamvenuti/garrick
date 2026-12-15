@@ -561,13 +561,20 @@ class TestUpdateKeepsTheSidebarOn(Cmux):
 class TestUpdateSaysTheFinderMenuOnce(Home):
     """make-app.sh switches the Finder menu on for a build into an Applications folder; the update's report says so once."""
 
+    ON = "+    local.garrick.status.finder(1.0)\n"
+    OFF = "-    local.garrick.status.finder(1.0)\n"
+
+    def setUp(self):
+        super().setUp()
+        recorder(self.bin, "pluginkit", self.log, self.ON)         # never this Mac's pluginkit: the election is the test's
+
     def test_no_marker_said_once_and_recorded(self):
         [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
         self.assertIn("once", what)
         self.assertIn('"finder": false', what)
         self.assertIn('"finder": false', fn())
         self.assertIs(True, json.loads((self.root / "System" / "garrick-settings.json").read_text())["finder"])
-        self.assertEqual([], update.finder_steps(self.root, self.home / "Applications"))
+        self.assertFalse([w for w, _ in update.finder_steps(self.root, self.home / "Applications") if "comes on" in w])     # once
 
     def test_off_another_folder_or_a_file_that_does_not_read(self):
         self.assertEqual([], update.finder_steps(self.root, self.tmp / "Elsewhere"))
@@ -577,6 +584,44 @@ class TestUpdateSaysTheFinderMenuOnce(Home):
         [(what, fn)] = update.finder_steps(self.root, Path("/Applications"))
         self.assertIsNone(fn)
         self.assertIn("does not read", what)
+
+    def saved(self):
+        return json.loads((self.root / "System" / "garrick-settings.json").read_text())
+
+    def test_a_minus_election_stays_off_and_is_not_recorded(self):
+        """N2: the person switched the menu off in System Settings; the build keeps it off, so the update says so and writes nothing."""
+        recorder(self.bin, "pluginkit", self.log, self.OFF)
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        self.assertIsNone(fn)
+        self.assertIn("stays off", what)
+        self.assertNotIn("comes on", what)
+        self.assertNotIn("finder", self.saved())
+        self.assertFalse([l for l in self.log.read_text().splitlines() if l.startswith("pluginkit -e")])      # reads only
+
+    def test_not_on_after_the_rebuild_is_not_recorded(self):
+        """No election before; the rebuild leaves none on (a pluginkit that failed): nothing is recorded, and it is not said to be on."""
+        recorder(self.bin, "pluginkit", self.log, "     local.garrick.status.finder(1.0)\n")
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        said = fn()
+        self.assertNotIn("is on", said)
+        self.assertIn("nothing was recorded", said)
+        self.assertNotIn("finder", self.saved())
+
+    def test_a_failed_second_switch_is_not_the_persons_off(self):
+        """On before the rebuild, "-" after it: make-app.sh's second `pluginkit -e use` failed. The update says the rebuild could not
+        switch it back on, never that it stays off as the person set it, and writes no marker either way."""
+        self.marker(finder=True)
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        recorder(self.bin, "pluginkit", self.log, self.OFF)         # after the rebuild
+        said = fn()
+        self.assertIn("could not switch it back on", said)
+        self.assertNotIn("as you switched it off", said)
+        self.assertIs(True, self.saved()["finder"])
+
+    def test_on_with_a_marker_and_still_on(self):
+        self.marker(finder=True)
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        self.assertEqual("The Finder menu is still on.", fn())
 
 
 class TestTheCheckSaysWhatIsMissing(Cmux):

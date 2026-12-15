@@ -510,6 +510,8 @@ for _key in ("extras/status/explore.py", "extras/status/status.py", "extras/stat
 for _key in ("install.py", "update.py", "examples/demo/build.py", "examples/example-work/build.py", "tests/test_outside_parts.py",
              "tests/test_outside_home.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_outside_home"]
+# 0.97.0 (T1): one install per module, copied for each test.
+TOUCH_MAP["tests/shared_install.py"] = TOUCH_MAP.get("tests/shared_install.py", []) + ["test_update", "test_shared_install"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

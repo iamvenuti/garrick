@@ -1801,7 +1801,9 @@ def check_outside_parts(ws: Workspace) -> List[Finding]:
     apps = [home / "Applications" / "Garrick.app"] + ([Path("/Applications/Garrick.app")] if _outside_own_home() else [])
     if on["finder"] and any((a / "Contents" / "PlugIns" / "GarrickFinder.appex").is_dir() for a in apps):
         done = _outside_run(["pluginkit", "-m", "-i", OUTSIDE_FINDER_ID])
-        if done is not None and done.returncode == 0 and not any(l.strip().startswith("+") for l in done.stdout.splitlines()):
+        # A "-" election is the person's own off, made in System Settings: the build keeps it, so nothing is said.
+        if done is not None and done.returncode == 0 and \
+                not any(l.strip().startswith(("+", "-")) for l in done.stdout.splitlines()):
             out.append(Finding(WARNING, "finder", "Garrick.app",
                                "its Finder menu is switched off in System Settings: rebuild the app with make-app.sh, or switch "
                                "it on under Login Items & Extensions; to keep it off, set %s in System/garrick-settings.json"

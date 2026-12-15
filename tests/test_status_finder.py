@@ -248,7 +248,7 @@ def build_app(dest, home, extra_env=None, *flags):
     log = home / "calls.log"
     for name in ("tccutil", "pluginkit"):
         stub = stubs / name
-        stub.write_text('#!/bin/sh\necho "%s $*" >> "%s"\n[ "$1" = "-m" ] && [ -n "$STUB_ENABLED" ] && echo "+    local.garrick.status.finder(1.0)"\nexit 0\n' % (name, log))
+        stub.write_text('#!/bin/sh\necho "%s $*" >> "%s"\n[ "$1" = "-m" ] && [ -n "$STUB_ENABLED" ] && echo "+    local.garrick.status.finder(1.0)"\n[ "$1" = "-m" ] && [ -n "$STUB_ELECTION" ] && echo "$STUB_ELECTION    local.garrick.status.finder(1.0)"\nexit 0\n' % (name, log))
         stub.chmod(0o755)
     ws = home / "ws"
     (ws / "Zones").mkdir(parents=True, exist_ok=True)
@@ -399,6 +399,18 @@ class TestInstallBuild(unittest.TestCase):
             done, calls = build_app(dest, tmp)
             self.assertEqual(["pluginkit -e use -i local.garrick.status.finder"], [c for c in calls.splitlines() if "-e " in c])
 
+
+    def test_switched_off_in_system_settings_stays_off(self):
+        """M2: an extension the person switched off under Login Items & Extensions answers a `-` election. That is an off as
+        good as "finder": false: the build registers the extension and switches nothing on, with no marker at all."""
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t).resolve()
+            dest = tmp / "Applications"
+            appex = dest / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex"
+            done, calls = build_app(dest, tmp, {"STUB_ELECTION": "-"})
+            self.assertEqual(0, done.returncode, done.stderr)
+            self.assertEqual(["pluginkit -m -i local.garrick.status.finder", "lsregister -f %s" % (dest / "Garrick.app"),
+                              "pluginkit -a %s" % appex], calls.splitlines())
 
 class TestByFolder(unittest.TestCase):
     """page_action.by_folder, which the desk's open goes through, holds the same rule as the Finder menu."""

@@ -549,7 +549,7 @@ class TestTheCheckSaysWhatIsMissing(Cmux):
     def test_all_missing_then_all_in_place(self):
         appex = self.home / "Applications" / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex"
         appex.mkdir(parents=True)
-        recorder(self.bin, "pluginkit", self.log, "-    local.garrick.status.finder(1.0)\n")
+        recorder(self.bin, "pluginkit", self.log, "     local.garrick.status.finder(1.0)\n")     # no election
         self.assertEqual([("band", "The Garrick band is not on"), ("cmux", "The cmux sidebar is not linked"),
                           ("finder", "The Finder menu is off")], self.found())
         install.outside_parts(self.root)
@@ -565,6 +565,20 @@ class TestTheCheckSaysWhatIsMissing(Cmux):
         recorder(self.bin, "pluginkit", self.log, "-    local.garrick.status.finder(1.0)\n")
         self.marker(band=False, finder=False, cmux_sidebar=False)
         self.assertEqual([], self.found())
+
+    def test_switched_off_in_system_settings_says_nothing(self):
+        """M2: a `-` election is the person's own off, made where the app's Settings sends them: the build keeps it, and
+        the check does not ask for a rebuild that would not switch it on."""
+        (self.home / "Applications" / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex").mkdir(parents=True)
+        recorder(self.bin, "pluginkit", self.log, "-    local.garrick.status.finder(1.0)\n")
+        self.marker(band=False, cmux_sidebar=False)
+        self.assertEqual([], self.found())
+
+    def test_make_app_counts_a_minus_election_as_off(self):
+        """M2, read from make-app.sh: the election it reads before the build sets the off for a `-` as for a false marker.
+        test_status_finder builds the app against a `-` election and holds the calls."""
+        text = (REPO / "extras" / "status" / "app" / "make-app.sh").read_text(encoding="utf-8")
+        self.assertRegex(text, r'case "\$ELECTION" in [^\n]*"-"\*[^\n]*FINDER_OFF=1')
 
     def test_without_the_programs_nothing_is_said(self):
         os.environ["GARRICK_CLAUDE"] = str(self.tmp / "no-claude")

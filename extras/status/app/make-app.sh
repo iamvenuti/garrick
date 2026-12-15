@@ -258,13 +258,15 @@ if [ "$SCRATCH" = 0 ]; then
 fi
 # Whether the user has the Finder extension switched on, read before this build replaces it. Never
 # asked for a scratch build, which touches no election. The menu is on in every install (#860): the
-# one way to say off is "finder": false in System/garrick-settings.json, read here as JSON. A file
-# that does not read counts as off, so a build never switches on what it cannot read.
+# ways to say off are "finder": false in System/garrick-settings.json, read here as JSON, and the
+# switch under Login Items & Extensions, where the app's Settings sends the person, which pluginkit
+# answers as a "-" election. A file that does not read counts as off, so a build never switches on
+# what it cannot read.
 WAS_ON=0
 FINDER_OFF=0
 if [ "$SYSTEM_STEPS" = 1 ]; then
   ELECTION="$(pluginkit -m -i "$EXT_ID" 2>/dev/null || true)"
-  case "$ELECTION" in "+"*|" +"*) WAS_ON=1 ;; esac
+  case "$ELECTION" in "+"*|" +"*) WAS_ON=1 ;; "-"*|" -"*) FINDER_OFF=1 ;; esac
   "$PY" -I - "$WS/System/garrick-settings.json" <<'PYOFF' || FINDER_OFF=1
 import json, sys
 try:

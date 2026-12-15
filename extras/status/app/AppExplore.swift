@@ -133,10 +133,7 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 
 	// The zone picked in the menu, the panel or the page, shown as a pick is, and the zone the Threads card follows.
 	func show(zone: String) { web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.set&&window.GarrickGraph.set(\(jsString(zone)))") }
-	func follow(_ zone: String) {
-		if driving { followed.append(zone) }
-		web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.follow&&window.GarrickGraph.follow(\(jsString(zone)))")
-	}
+	func follow(_ zone: String) { if driving { followed.append(zone) }; web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.follow&&window.GarrickGraph.follow(\(jsString(zone)))") }
 
 	func jsString(_ s: String) -> String {
 		(try? JSONSerialization.data(withJSONObject: [s])).flatMap { String(data: $0, encoding: .utf8) }.map { String($0.dropFirst().dropLast()) } ?? "\"\""

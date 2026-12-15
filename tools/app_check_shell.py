@@ -765,6 +765,55 @@ def case_the_head_says_the_older_of_the_pages_time_and_the_helpers(d, fx, base):
     assert abs(head()["built"] - page) < 1, "the head did not say the page's older time: %r" % head()
 
 
+@no_page
+def case_an_outbox_machines_todo_is_the_apps_with_no_page(d, fx, base):
+    """P6d: on a roaming machine (a machine.json in the fake home) with no page, the Todo tab is the app's: it says the request the server held,
+    in the page's words, shows the line as it was on Show me the line, and Drop it sends the page's own outbox-drop through the app's one owner of
+    what is in flight, read as page_action.py's reply. Fails on v0.95.0, which hands an outbox machine's Todo to the page, and with no page there
+    is none."""
+    import json
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    cfg = fx.home / ".config" / "garrick"
+    made = [p for p in (fx.home / ".config", cfg) if not p.exists()]
+    cfg.mkdir(parents=True, exist_ok=True)
+    machine = cfg / "machine.json"
+    box = zone / "Inbox" / ".outbox"
+    made += [p for p in (zone / "Inbox", box) if not p.exists()]
+    held_id = "3c4d5e6f7a8b9c0d"
+    held = box / (held_id + ".held.json")
+    try:
+        machine.write_text(json.dumps({"role": "roaming", "name": "Birch laptop", "server": "birch-server"}), encoding="utf-8")
+        box.mkdir(parents=True, exist_ok=True)
+        held.write_text(json.dumps({"id": held_id, "made": "2026-11-22T08:01:00", "machine": "Birch laptop", "line": "- [ ] Send the Birch & Co quote",
+                                    "held": "the line is not as it was", "request": {"verb": "todo-done", "zone": zone.name, "key": "gone"}}), encoding="utf-8")
+        d.wait(lambda: d.ask("todo").get("outbox") and d.ask("todo").get("outboxRead") and d.ask("todo").get("enabled"), 90,
+               "the app to draw an outbox machine's Todo, with no page")
+        d.ask("todoact", do="zone", zone=zone.name)
+        rows = lambda: d.ask("todo", rows=True)["rows"]
+        d.wait(lambda: [l for l in rows() if l.startswith("  held: ")], 30, "the held request in the zone's list")
+        line = [l for l in rows() if l.startswith("  held: ")][0]
+        assert "A line ticked on Birch laptop was not changed on the server, because the line is not as it was. Nothing was applied." in line, line
+        assert "Send the Birch & Co quote" in line and "Show me the line, Drop it" in line, line
+        d.ask("todoact", do="heldshow", held=held_id)
+        assert held_id in d.ask("todo")["heldOpen"], d.ask("todo")
+        started = time.time()
+        d.ask("todoact", do="helddrop", held=held_id)
+        assert d.ask("todo")["heldSent"] == [held_id], d.ask("todo")["heldSent"]
+        assert d.event(lambda m: m.get("acted") == "outbox-drop", 60, after=started) is not None, "Drop it did not reach page_action.py"
+        assert d.ask("todo")["enabled"], "the app gave the Todo tab back"
+    finally:
+        held.unlink(missing_ok=True)
+        machine.unlink(missing_ok=True)
+        for p in reversed(made):
+            try:
+                p.rmdir()
+            except OSError:
+                pass
+
+
+case_an_outbox_machines_todo_is_the_apps_with_no_page.live = True        # Drop it reaches page_action.py (--worklive)
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -787,4 +836,5 @@ CASES = [
     ("the inboxes' row is drawn once when the page and the helper count it differently", case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently),
     ("a stale Explore is written by its own writer, with no page", case_a_stale_explore_is_written_by_its_own_writer_with_no_page),
     ("the head says the older of the page's time and the helper's", case_the_head_says_the_older_of_the_pages_time_and_the_helpers),
+    ("an outbox machine's Todo is the app's, with no page", case_an_outbox_machines_todo_is_the_apps_with_no_page),
 ]

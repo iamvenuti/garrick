@@ -472,7 +472,31 @@ class Builder:
                                       warning=warning if warning is not None else i.warning)
 
     def _todo(self) -> dict:
-        return self.readers.todo.tab(self.ws, today=self.clock.today())
+        doc = self.readers.todo.tab(self.ws, today=self.clock.today())
+        try:
+            self.outbox_parts(doc)
+        except Exception:
+            say("could not read the outbox's requests: %s" % traceback.format_exc())       # no `outboxRead`: the app leaves an outbox machine's Todo to the page
+        return doc
+
+    def outbox_parts(self, doc: dict) -> None:
+        """What the page's Todo tab adds on a machine that keeps an outbox (0.96.0, P6d), from the page's own reads (`status.machine_role`,
+        `outbox.pending_marks`, `outbox.held_requests`): on a roaming machine each line's tick or untick still waiting for the server (`waits`),
+        and on a roaming machine or the server the requests the server held, each with what was asked, the line as it was and the lines that
+        read nearest to it now (`held`). `outboxRead` says they were read, so the app may draw such a machine's Todo. Read only."""
+        here = Path(__file__).resolve().parent
+        status = self.sibling("garrick_live_status", here / "status.py")
+        role = status.machine_role(self.ws)
+        if role in ("server", "roaming"):
+            ob = status.outbox_mod()
+            for z in doc.get("zones", []):
+                waits = ob.pending_marks(self.ws, z["zone"]) if role == "roaming" else {}
+                for row in [r for g in z.get("groups", []) for r in g.get("rows", [])] + list(z.get("done", [])):
+                    row["waits"] = waits.get(row.get("key"), "")
+                held = [dict(h, role=role) for h in ob.held_requests(self.ws, z["zone"])]
+                if held:
+                    z["held"] = held
+        doc["outboxRead"] = True
 
     def _jobs(self) -> dict:
         folder, files = self.jobs, []

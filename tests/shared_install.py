@@ -15,6 +15,7 @@ master that changed fails the module.
     SHARED = SharedInstall(make)           make(base) installs into base, as the test's own setUp did
     def setUpModule(): SHARED.make()
     def tearDownModule(): SHARED.close()   raises when a test wrote the master
+    (a module that only imports the test case gets the master at its first copy, closed when it ends)
     base = SHARED.copy()                   in setUp: a fresh copy at the master's own path
     SHARED.release()                       in tearDown
 """
@@ -26,6 +27,7 @@ import os
 import shutil
 import stat
 import tempfile
+import unittest
 from pathlib import Path
 
 
@@ -78,7 +80,10 @@ class SharedInstall:
 
     def copy(self) -> Path:
         if self.master is None:
-            raise RuntimeError("SharedInstall.make() was not called: setUpModule makes the master")
+            # A module that imports another's test case (test_split takes test_update's Case) has no setUpModule for it:
+            # the master is made at its first test, and checked and removed when that module ends.
+            self.make()
+            unittest.addModuleCleanup(self.close)
         if os.path.lexists(self.base):          # a copy an earlier test left behind is never reused
             shutil.rmtree(self.base, ignore_errors=True)
         shutil.copytree(self.master, self.base, symlinks=True)

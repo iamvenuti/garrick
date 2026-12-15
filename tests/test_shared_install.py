@@ -54,5 +54,20 @@ class SharedInstallTest(unittest.TestCase):
             self.shared.check()
 
 
+class MadeAtTheFirstCopy(unittest.TestCase):
+    """A module that imports another's test case, with no setUpModule of its own, gets the master at its first copy."""
+
+    def test_the_first_copy_makes_the_master_and_the_module_closes_it(self):
+        shared = SharedInstall(make)
+        base = shared.copy()
+        self.assertTrue((base / "ws" / "note.md").is_file())
+        self.assertIsNotNone(shared.master)
+        root = shared.root
+        self.addCleanup(shutil.rmtree, root, True)
+        unittest.case.doModuleCleanups()            # as unittest does when the module ends
+        self.assertIsNone(shared.master)
+        self.assertFalse(root.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

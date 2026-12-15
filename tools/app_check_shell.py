@@ -750,6 +750,20 @@ def case_a_stale_explore_is_written_by_its_own_writer_with_no_page(d, fx, base):
         explore.write_bytes(kept)
 
 
+def case_the_head_says_the_older_of_the_pages_time_and_the_helpers(d, fx, base):
+    """L6: while a page is loaded, *Built* says the older of the page's build and the helper's last read. A page built after the helper last read
+    is newer than what the helper's rows say, so the head keeps the helper's time. Fails on v0.95.0, whose head said the page's time alone."""
+    tabs_on(d)
+    head = lambda: d.ask("todo")["head"]
+    d.wait(lambda: A.live(d).get("built") and head().get("pageBuilt"), 60, "the helper's time and the page's")
+    time.sleep(1.2)                       # the page's time is to the second: the new one is surely later than the helper's last read
+    fx.build_page()
+    reload_page(d)
+    def older():
+        h, b = head(), A.live(d)["built"]
+        return h.get("pageBuilt") and b and h["pageBuilt"] > b and abs(h["built"] - b) < 1
+    d.wait(older, 30, "the head to say the helper's older time while the newer page is loaded")
+
 
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
@@ -772,4 +786,5 @@ CASES = [
     ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),
     ("the inboxes' row is drawn once when the page and the helper count it differently", case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently),
     ("a stale Explore is written by its own writer, with no page", case_a_stale_explore_is_written_by_its_own_writer_with_no_page),
+    ("the head says the older of the page's time and the helper's", case_the_head_says_the_older_of_the_pages_time_and_the_helpers),
 ]

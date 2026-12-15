@@ -542,6 +542,6 @@ extension StatusApp {
 		 "old": helper.old, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs,
 		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
 		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan,
-		 "deskReady": deskReady(), "notBuilt": notBuilt, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed]
+		 "deskReady": deskReady(), "notBuilt": notBuilt, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
 	}
 }

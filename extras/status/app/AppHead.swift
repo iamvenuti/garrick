@@ -84,12 +84,17 @@ let kThemeRead = "headThemeRead"           // the page's theme was read once (0.
 let kGraphFollows = "graphFollows"         // the graph follows the zone you read (P2): false while off, no key while on
 
 extension NativeTodo {
-	// When the helper last read what the window shows (P2): the head says it when no page is loaded. While a page is loaded underneath it still
-	// feeds rows (Waiting on you now, the badges), so its own time is the honest one and the head keeps it (the review's L6).
+	// When the helper last read what the window shows (P2): the head says it when no page is loaded. While a page is loaded underneath, the head says
+	// the older of the page's time and the helper's (0.96.0, L6): what the window shows is no newer than the older of its two sources.
 	func helperBuilt(_ at: Date) {
 		headModel.now = Date()
-		if headModel.pageBuiltMs != nil, app?.web.url != nil { return }
-		headModel.builtMs = at.timeIntervalSince1970 * 1000
+		headModel.builtMs = headTime()
+	}
+
+	func headTime() -> Double? {
+		let mine = helper.built.map { $0.timeIntervalSince1970 * 1000 }
+		guard let page = headModel.pageBuiltMs, app?.web.url != nil else { return mine }
+		return mine.map { min($0, page) } ?? page
 	}
 
 	// The head's own parts with no page: the role from the helper's `tabs` document, and the theme from the app's own setting.
@@ -114,9 +119,7 @@ extension NativeTodo {
 			self.headModel.now = Date()
 			let ms = body["built"] as? Double
 			self.headModel.pageBuiltMs = (ms?.isNaN ?? true) ? nil : ms
-			if let page = self.headModel.pageBuiltMs { self.headModel.builtMs = page }
-			else if let at = helper.built { self.headModel.builtMs = at.timeIntervalSince1970 * 1000 }
-			else { self.headModel.builtMs = nil }
+			self.headModel.builtMs = self.headTime()
 			if helper.docs["tabs"]?["role"] == nil { self.headModel.role = body["role"] as? String ?? "" }
 			// The page's theme is read once, whatever it says, and marked (P6e); from then on the app's own setting is the theme.
 			if defaults.string(forKey: kTheme) == nil && !defaults.bool(forKey: kThemeRead) {
@@ -170,6 +173,6 @@ extension NativeTodo {
 	func headState() -> [String: Any] {
 		["shown": !head.isHidden, "height": Double(head.frame.height), "age": headModel.age, "built": headModel.builtMs.map { $0 as Any } ?? NSNull(), "theme": headModel.theme,
 		 "clicks": headModel.clicks, "graphWent": headModel.graphWent, "role": headModel.role, "settingsOver": settingsOver,
-		 "settingsAsked": settingsAsked, "themeRead": defaults.bool(forKey: kThemeRead)]
+		 "settingsAsked": settingsAsked, "themeRead": defaults.bool(forKey: kThemeRead), "pageBuilt": headModel.pageBuiltMs.map { $0 as Any } ?? NSNull()]
 	}
 }

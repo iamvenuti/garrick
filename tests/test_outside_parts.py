@@ -125,6 +125,21 @@ class TestInstallTurnsTheBandOn(Home):
         [saved] = self.backups()
         self.assertEqual(before, saved.read_text())
 
+    def test_the_settings_file_keeps_its_mode_and_its_characters(self):
+        """M1: a settings file kept private stays private, and a value with characters outside ASCII is written as it was."""
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text(json.dumps({"env": {"ANTHROPIC_API_KEY": "sk-test", "NOTE": "Café Ł"}}, ensure_ascii=False),
+                                 encoding="utf-8")
+        self.settings.chmod(0o600)
+        install.outside_parts(self.root)
+        self.assertEqual(str(self.band), self.dirs())
+        self.assertEqual(0o600, self.settings.stat().st_mode & 0o777)
+        self.assertIn("Café Ł", self.settings.read_text(encoding="utf-8"))
+
+    def test_a_new_settings_file_is_the_accounts_alone(self):
+        install.outside_parts(self.root)
+        self.assertEqual(0o600, self.settings.stat().st_mode & 0o777)
+
     def test_a_comma_list_gets_a_comma(self):
         self.settings.parent.mkdir(parents=True)
         self.settings.write_text(json.dumps({"env": {"CLAUDE_CODE_PLUGIN_DIRS": "/opt/one,/opt/two"}}))
@@ -372,6 +387,16 @@ class TestInstallTurnsTheSidebarOn(Cmux):
         self.assertTrue(self.cmux_json.is_symlink())
         self.assertEqual("{}", mine.read_text())
         self.assertIn("is a link", said)
+
+    def test_cmux_json_keeps_its_mode_and_its_characters(self):
+        """M1: cmux.json, written whole or with keys added, keeps its mode and its characters."""
+        self.cmux_json.parent.mkdir(parents=True)
+        self.cmux_json.write_text('{"title": "Café Ł", "sidebar": {}}', encoding="utf-8")
+        self.cmux_json.chmod(0o600)
+        install.outside_parts(self.root)
+        self.assertEqual(0o600, self.cmux_json.stat().st_mode & 0o777)
+        self.assertIn("Café Ł", self.cmux_json.read_text(encoding="utf-8"))
+        self.assertEqual("inline", install.read_jsonc(self.cmux_json.read_text(encoding="utf-8"))["sidebar"]["branchLayout"])
 
     def test_nothing_missing_writes_nothing(self):
         self.cmux_json.parent.mkdir(parents=True)

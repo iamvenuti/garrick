@@ -943,13 +943,31 @@ def set_markers(root, parts):
     if not isinstance(data, dict):
         return False
     data.update({k: True for k in parts})
-    _replace(path, json.dumps(data, indent=1) + "\n")
+    _replace(path, json.dumps(data, indent=1, ensure_ascii=False) + "\n", new_mode=0o644)
     return True
 
 
-def _replace(path, text):
+def _replace(path, text, new_mode=0o600):
+    """Write `text` beside `path` and rename it over: the file keeps its mode (a settings file kept private stays
+    private), and a new one gets `new_mode`. The file beside is made with that mode, so it is never wider."""
+    try:
+        mode = path.stat().st_mode & 0o7777
+    except FileNotFoundError:
+        mode = new_mode
     tmp = path.with_name(".%s.garrick-tmp" % path.name)
-    tmp.write_text(text, encoding="utf-8")
+    if tmp.exists() or tmp.is_symlink():
+        tmp.unlink()
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode & 0o700)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            fd = None
+            f.write(text)
+    except BaseException:
+        if fd is not None:
+            os.close(fd)
+        tmp.unlink()
+        raise
     os.replace(str(tmp), str(path))
 
 
@@ -1103,7 +1121,7 @@ def add_band_line(band):
     data.setdefault("env", {})[PLUGIN_DIRS] = (value.rstrip(sep) + sep + str(band)) if value else str(band)
     saved = backup(path) if path.exists() else None
     path.parent.mkdir(parents=True, exist_ok=True)
-    _replace(path, json.dumps(data, indent=2) + "\n")
+    _replace(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return "Claude Code loads the Garrick band from %s: added to %s in ~/.claude/settings.json%s" % (
         band, PLUGIN_DIRS, " (the file as it was is at %s)" % saved if saved else "")
 

@@ -1627,16 +1627,17 @@ def case_a_page_that_does_not_say_its_tabs_keeps_its_own_row(d, fx, base):
 
 
 def case_a_machine_with_an_outbox_keeps_the_pages_todo_tab(d, fx, base):
-    """A roaming or server machine holds ticks in its outbox, which the page's tab shows and the app's does not: the page's Todo tab and row stay."""
+    """A roaming or server machine holds ticks in its outbox. Until 0.96.0 the page's tab showed them and the app's did not, so the page's Todo tab
+    and row stayed. Since 0.96.0 (P6d) the helper's `todo` document says it read the outbox (`outboxRead`) and carries what it holds: a page that says
+    outbox leaves the app's own tab in place. (The case keeps its name, so the count and the list of cases stay as they were.)"""
     native_ready(d)
+    d.wait(lambda: d.ask("todo").get("outboxRead"), 30, "the helper's todo document to say it read the outbox")
     load_page_as(d, fx, base, "outbox", lambda t: t.replace("<body ", '<body data-outbox-role="1" ', 1))
-    end = time.time() + 30
-    while time.time() < end and d.ask("todo")["enabled"]:
-        time.sleep(1)
-    assert not d.ask("todo")["enabled"], d.ask("todo")
-    assert d.js("getComputedStyle(document.querySelector('.bar .tabs')).visibility") == "visible"
-    d.js("document.querySelector('[data-tab=\"todo\"]').click();0")
-    assert d.js("document.querySelectorAll('#tab-todo .trow').length") > 0
+    d.wait(lambda: d.ask("todo").get("outbox"), 30, "the app to hear the page's outbox")
+    end = time.time() + 5
+    while time.time() < end:
+        assert d.ask("todo")["enabled"], "the app gave an outbox machine's Todo tab to the page with the helper's outbox read: %r" % d.ask("todo")
+        time.sleep(0.5)
 
 
 def zone_rows(d):

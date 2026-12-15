@@ -65,6 +65,44 @@ enum GarrickLink {
 		return URL(fileURLWithPath: folder, isDirectory: true)
 	}
 
+	// The project or thread a folder belongs to (#861): from the folder, resolved, one folder up at a time, the
+	// first that openable() accepts. A folder inside a thread gives the thread; one in a project but in no thread
+	// (Sources/, Deliverables/, Threads/, Sources/Threads/X) gives the project. Nil outside a project, for a file,
+	// and when any name between Zones/ and the folder is hidden or holds a control character. The result is
+	// always a folder openable() accepts, never the subfolder, so a link names only a project or a thread.
+	static func target(_ path: String, workspace: String) -> URL? {
+		guard !path.isEmpty, let zones = real(workspace + "/Zones"), let folder = real(path),
+		      folder.hasPrefix(zones + "/") else { return nil }
+		var isDir: ObjCBool = false
+		guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDir), isDir.boolValue else { return nil }
+		var parts = folder.dropFirst(zones.count + 1).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+		guard !parts.contains(where: { $0.isEmpty || $0.hasPrefix(".") || !clean($0) }) else { return nil }
+		while parts.count >= 2 {
+			if let found = openable(zones + "/" + parts.joined(separator: "/"), workspace: workspace) { return found }
+			parts.removeLast()
+		}
+		return nil
+	}
+
+	// The targets of a selection: each folder resolved, a target reached twice kept once, in the order first
+	// reached. Empty when the selection is empty or holds more than `most`, or when any folder has no target.
+	static func targets(_ paths: [String], workspace: String, most: Int) -> [URL] {
+		guard !paths.isEmpty, paths.count <= most else { return [] }
+		var found: [URL] = []
+		for p in paths {
+			guard let t = target(p, workspace: workspace) else { return [] }
+			if !found.contains(where: { $0.path == t.path }) { found.append(t) }
+		}
+		return found
+	}
+
+	// A menu item's words: "Open Pricing in Claude" for one target; for several, no one name: "Open in Claude".
+	static func title(opener: String, targets: [URL]) -> String {
+		let app = opener == "cmux" ? "cmux" : opener.capitalized
+		guard targets.count == 1, let one = targets.first else { return "Open in " + app }
+		return "Open " + one.lastPathComponent + " in " + app
+	}
+
 	// What a session is told to open: "open Project, Thread" for a thread and "open Project" for a project,
 	// as page_action.cmux_folder says it, so two projects with a thread of one name are told apart.
 	// Takes a folder openable() accepted.

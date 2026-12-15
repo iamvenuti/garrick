@@ -114,9 +114,13 @@ Whatever came back, "open [thread]" rebuilds the context from the thread's resum
 
 ## A sidebar
 
-cmux's own sidebar describes each workspace by its git branch and each tab by its full path. In a Garrick workspace the branch is almost always `main`, and the paths are long. `extras/cmux/garrick-sidebar.js` replaces it with what you want to see: each cmux workspace by name with its unread count, and under it one line per tab, named by its thread. A tab titled by a path, or by the program in it (Claude Code, Codex, a shell), shows the last part of its folder instead, which is the thread's name for a tab desk opened. Each tab's dot is blue while its agent is working, orange when it has an unread notification, and grey otherwise. A finished turn alone does not colour it. A workspace with a colour in cmux, such as a zone's that desk set, has a bar of it before its name. The zone's icon is not drawn there: the sidebar cannot read the file that names it. Click a workspace to select it, or a tab to focus it. Garrick's mark sits on top. It opens nothing: the Garrick App is the one place the page opens, and the app has no link a sidebar can follow to show its window.
+cmux's own sidebar describes each workspace by its git branch and each tab by its full path. In a Garrick workspace the branch is almost always `main`, and the paths are long. `extras/cmux/garrick-sidebar.js` replaces it with what you want to see: each cmux workspace by name with its unread count, and under it one line per tab, named by its work: *Project* for a session started in a project or a folder of it, and *Project / Thread* for one started in a thread or below, so two projects with a thread of the same name are told apart. The name comes from the folder the tab's agent started in, by the rule desk uses to open a project or a thread. Outside a project, a tab keeps its title, and a tab titled by a path, or by the program in it (Claude Code, Codex, a shell), shows the last part of its folder instead. Each tab's dot is blue while its agent is working, orange when it has an unread notification, and grey otherwise. A finished turn alone does not colour it. A workspace with a colour in cmux, such as a zone's that desk set, has a bar of it before its name. The zone's icon is not drawn there: the sidebar cannot read the file that names it. Click a workspace to select it, or a tab to focus it. Garrick's mark sits on top. It opens nothing: the Garrick App is the one place the page opens, and the app has no link a sidebar can follow to show its window.
 
-To use it:
+It comes on with every install. Where cmux is installed, `install.py` keeps a copy of the Garrick it runs from at `~/Library/Application Support/Garrick/garrick`, outside the workspace, links `~/.config/cmux/sidebars/garrick.js` to its `extras/cmux/garrick-sidebar.js`, and selects it with `cmux sidebar select garrick`, unless you already have another sidebar selected: then yours stays, and the installer says how to switch. It also adds the settings the sidebar is drawn for to the `sidebar` block of `~/.config/cmux/cmux.json`: `"branchLayout": "inline"`, `"pathLastSegmentOnly": true` and `"notificationMessageLineLimit": 1`. It adds only a key that is missing, so a value of yours stays, keeps the file as it was beside it as `cmux.json.garrick-backup-<time>`, and keeps your comments. A file it cannot read is left as it is, and it says so. A file of yours already at `sidebars/garrick.js` is left as it is too.
+
+Every update keeps it on: it refreshes the kept copy, moving the old one beside it and never deleting it, so the link names the new release, and puts back the link or a setting that is missing. The first update to a Garrick that does this turns the sidebar on once for a workspace that never said, and says so. In a workspace set up on this Mac, `python3 System/tools/check.py` warns when cmux is installed and the sidebar is not linked or not selected, unless you turned it off.
+
+By hand, for a Garrick you keep elsewhere:
 
 ```sh
 mkdir -p ~/.config/cmux/sidebars
@@ -124,11 +128,13 @@ ln -s /path/to/garrick/extras/cmux/garrick-sidebar.js ~/.config/cmux/sidebars/ga
 cmux sidebar select garrick
 ```
 
-`cmux sidebar validate garrick` checks it. Right-click the sidebar button to switch back to cmux's own, which can still drag workspaces into another order; this one cannot yet. The sidebar reads only what cmux tells it about its own workspaces and tabs: it has no access to files, so it does not read thread notes. It is drawn in the mark's dark-ground colours, since cmux does not tell a sidebar whether it is light or dark. The installer does not add it, as with every extra, and an update does not touch it: link it to a Garrick you keep updated, or copy it again after an update.
+`cmux sidebar validate garrick` checks it. Right-click the sidebar button to switch back to cmux's own, which can still drag workspaces into another order; this one cannot yet. The sidebar reads only what cmux tells it about its own workspaces and tabs: it has no access to files, so it does not read thread notes. It is drawn in the mark's dark-ground colours, since cmux does not tell a sidebar whether it is light or dark.
 
 ## Take it out
 
-Delete `System/cmux`, `System/skills/desk`, the `desk` link and `System/desk.json`, and switch the socket back as above. Nothing else in the workspace refers to them. If you use the sidebar, run `cmux sidebar select` for another one, or right-click the sidebar button, and delete `~/.config/cmux/sidebars/garrick.js`.
+Delete `System/cmux`, `System/skills/desk`, the `desk` link and `System/desk.json`, and switch the socket back as above. Nothing else in the workspace refers to them.
+
+To take the sidebar away and keep it away, set `"cmux-sidebar": false` in `System/garrick-settings.json`, or ask your assistant to turn the sidebar off. Then run `cmux sidebar select` for another one, or right-click the sidebar button, and delete `~/.config/cmux/sidebars/garrick.js`. No install or update puts it back. The keys the installer added to `cmux.json` stay; its backup beside the file holds the file as it was.
 
 ## What you lose without it
 

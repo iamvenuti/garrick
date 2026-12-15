@@ -42,6 +42,9 @@ case "parse":
 case "url": print(GarrickLink.url(app: a[2], folder: a[3], token: a[4])?.absoluteString ?? "nil")
 case "phrase": print(GarrickLink.phrase(for: URL(fileURLWithPath: a[2], isDirectory: true)))
 case "same": print(GarrickLink.sameToken(a[2], a[3]))
+case "target": print(GarrickLink.target(a[3], workspace: a[2])?.path ?? "nil")
+case "targets": print(GarrickLink.targets(Array(a[3...]), workspace: a[2], most: 5).map { $0.path }.joined(separator: "|"))
+case "title": print(GarrickLink.title(opener: a[2], targets: a[3...].map { URL(fileURLWithPath: $0, isDirectory: true) }))
 default: print("?")
 }
 """
@@ -62,6 +65,13 @@ class TestLinkRules(unittest.TestCase):
         mk("Zones/Work/Acme Corp", "Acme Corp")
         mk("Zones/Work/Acme Corp/Threads/Pricing", "Pricing")
         mk("Zones/Work/Acme Corp/Threads/Pricing/Sources")
+        mk("Zones/Work/Acme Corp/Threads/Pricing/Drafts/old/deep")
+        mk("Zones/Work/Acme Corp/Sources/Threads/X", "X")     # Sources/Threads/X is no thread: it opens the project
+        mk("Zones/Work/Acme Corp/Deliverables/2026")
+        mk("Zones/Work/Acme Corp/.hidden/in")
+        mk("Zones/Work/Acme Corp/Sources/Bad\nName")
+        mk("Zones/Work/Inbox/sub")
+        mk("Zones/Work/Empty/sub")
         mk("Zones/Work/Acme Corp/Sources")
         mk("Zones/Work/Acme Corp/Deliverables")
         mk("Zones/Work/Inbox", "Inbox")                       # a note by the folder's name does not make it a project
@@ -170,6 +180,58 @@ class TestLinkRules(unittest.TestCase):
         self.assertEqual("open Acme Corp, Pricing", self.run_h("phrase", str(self.ws / "Zones/Work/Acme Corp/Threads/Pricing")))
         self.assertEqual("open Acme Corp", self.run_h("phrase", str(self.ws / "Zones/Work/Acme Corp")))
         self.assertEqual("open Birch & Co", self.run_h("phrase", str(self.ws / "Zones/Work/Birch & Co")))
+
+    def target(self, rel):
+        path = rel if rel.startswith("/") else str(self.ws / rel)
+        return self.run_h("target", str(self.ws), path)
+
+    def test_a_folder_inside_a_thread_opens_the_thread(self):
+        """#861: walk up from the folder to the first thread or project, by the one rule openable() holds."""
+        pricing = str(self.ws / "Zones/Work/Acme Corp/Threads/Pricing")
+        for rel in ("Zones/Work/Acme Corp/Threads/Pricing", "Zones/Work/Acme Corp/Threads/Pricing/Sources",
+                    "Zones/Work/Acme Corp/Threads/Pricing/Drafts/old/deep"):
+            self.assertEqual(pricing, self.target(rel), rel)
+
+    def test_a_folder_in_a_project_but_in_no_thread_opens_the_project(self):
+        acme = str(self.ws / "Zones/Work/Acme Corp")
+        for rel in ("Zones/Work/Acme Corp", "Zones/Work/Acme Corp/Sources", "Zones/Work/Acme Corp/Deliverables/2026",
+                    "Zones/Work/Acme Corp/Threads", "Zones/Work/Acme Corp/Sources/Threads/X",
+                    "Zones/Work/Acme Corp/Threads/NoNote", "Zones/Work/Acme Corp/Threads/Dir"):
+            self.assertEqual(acme, self.target(rel), rel)
+
+    def test_outside_projects_the_walk_finds_nothing(self):
+        for rel in ("Zones/Work", "Zones", ".", "Zones/Work/Inbox", "Zones/Work/Inbox/sub", "Zones/Work/Empty/sub",
+                    "Zones/Work/Sources/Threads/X", "Zones/Work/.shared/Acme Corp", "Wikis/Meetings/x", "Elsewhere/Jo",
+                    "Zones/Work/Leak", "Zones/Work/Acme Corp/Threads/Back", "Zones/Work/Acme Corp/Acme Corp.md"):
+            self.assertEqual("nil", self.target(rel), rel)
+        self.assertEqual("nil", self.target(str(self.tmp / "out" / "Theo")))
+        self.assertEqual("nil", self.run_h("target", str(self.ws), ""))
+
+    def test_a_hidden_folder_or_a_bad_name_on_the_way_is_refused(self):
+        for rel in ("Zones/Work/Acme Corp/.hidden", "Zones/Work/Acme Corp/.hidden/in", "Zones/Work/Acme Corp/Sources/Bad\nName"):
+            self.assertEqual("nil", self.target(rel), repr(rel))
+
+    def test_a_symlink_or_dot_dot_is_walked_from_where_it_leads(self):
+        self.assertEqual(str(self.ws / "Zones/Work/Acme Corp"), self.target("Zones/Work/Alias"))
+        self.assertEqual("nil", self.target("Zones/Work/Acme Corp/Sources/../../../../Elsewhere/Jo"))
+
+    def test_several_folders_each_resolved_a_target_once_five_at_most(self):
+        ws = self.ws
+        p = lambda rel: str(ws / rel)
+        got = self.run_h("targets", str(ws), p("Zones/Work/Acme Corp/Threads/Pricing/Sources"), p("Zones/Work/Acme Corp/Sources"),
+                         p("Zones/Work/Acme Corp/Threads/Pricing"), p("Zones/Work/Birch & Co"))
+        self.assertEqual([p("Zones/Work/Acme Corp/Threads/Pricing"), p("Zones/Work/Acme Corp"), p("Zones/Work/Birch & Co")], got.split("|"))
+        self.assertEqual("", self.run_h("targets", str(ws), p("Zones/Work/Acme Corp"), p("Zones/Work/Inbox")))   # one outside: none
+        six = [p("Zones/Work/Acme Corp/Sources")] * 6
+        self.assertEqual("", self.run_h("targets", str(ws), *six))                                             # more than five: none
+        self.assertEqual(p("Zones/Work/Acme Corp"), self.run_h("targets", str(ws), *six[:5]))
+
+    def test_the_item_names_its_target(self):
+        pricing = str(self.ws / "Zones/Work/Acme Corp/Threads/Pricing")
+        self.assertEqual("Open Pricing in Claude", self.run_h("title", "claude", pricing))
+        self.assertEqual("Open Acme Corp in cmux", self.run_h("title", "cmux", str(self.ws / "Zones/Work/Acme Corp")))
+        self.assertEqual("Open Pricing in Codex", self.run_h("title", "codex", pricing))
+        self.assertEqual("Open in Claude", self.run_h("title", "claude", pricing, str(self.ws / "Zones/Work/Birch & Co")))   # several: no one name
 
     def test_tokens_compare_whole(self):
         self.assertEqual("true", self.run_h("same", "abc", "abc"))
@@ -287,10 +349,10 @@ class TestInstallBuild(unittest.TestCase):
             dest, log = tmp / "Applications", tmp / "calls.log"
             appex = dest / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex"
 
-            done, calls = build_app(dest, tmp)                    # first build: nothing there, extension never turned on
+            done, calls = build_app(dest, tmp)                    # first build: nothing there, the extension is switched on (#860)
             self.assertEqual(0, done.returncode, done.stderr)
             self.assertEqual(["pluginkit -m -i local.garrick.status.finder", "lsregister -f %s" % (dest / "Garrick.app"),
-                              "pluginkit -a %s" % appex], calls.splitlines())
+                              "pluginkit -a %s" % appex, "pluginkit -e use -i local.garrick.status.finder"], calls.splitlines())
 
             log.unlink()
             done, calls = build_app(dest, tmp, {"STUB_ENABLED": "1"})      # the user had it on: off and on again
@@ -304,8 +366,38 @@ class TestInstallBuild(unittest.TestCase):
             done, calls = build_app(dest, tmp)                    # an app signed the old way is replaced
             self.assertEqual(0, done.returncode, done.stderr)
             self.assertEqual(["tccutil reset Accessibility local.garrick.status"], [c for c in calls.splitlines() if c.startswith("tccutil")])
-            self.assertFalse([c for c in calls.splitlines() if "-e " in c])      # never enabled for a user who had it off
+            self.assertEqual(["pluginkit -e use -i local.garrick.status.finder"], [c for c in calls.splitlines() if "-e " in c])
             self.assertIn("Accessibility was reset", done.stderr)
+
+    def test_turned_off_stays_off(self):
+        """#860, decision 3: "finder": false in System/garrick-settings.json is the one way to say off. Such a build, and one
+        whose settings file does not read, registers the extension and switches nothing on. One the user switched on in
+        System Settings all the same is switched off and on, as v0.95.0 did, so Finder runs the new copy."""
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t).resolve()
+            dest, log = tmp / "Applications", tmp / "calls.log"
+            appex = dest / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex"
+            settings = tmp / "ws" / "System" / "garrick-settings.json"
+            settings.parent.mkdir(parents=True)
+            for text, enabled in (('{"finder": false, "zones": {}}', ""), ("{not json", ""), ('["finder"]', "")):
+                with self.subTest(text=text, enabled=enabled):
+                    settings.write_text(text)
+                    if log.exists():
+                        log.unlink()
+                    done, calls = build_app(dest, tmp, {"STUB_ENABLED": enabled} if enabled else None)
+                    self.assertEqual(0, done.returncode, done.stderr)
+                    self.assertEqual(["pluginkit -m -i local.garrick.status.finder", "lsregister -f %s" % (dest / "Garrick.app"),
+                                      "pluginkit -a %s" % appex], calls.splitlines())
+                    self.assertEqual(text, settings.read_text())          # the build writes nothing in the workspace
+            settings.write_text('{"finder": false}')
+            log.unlink()
+            done, calls = build_app(dest, tmp, {"STUB_ENABLED": "1"})
+            self.assertEqual(["pluginkit -e ignore -i local.garrick.status.finder", "pluginkit -e use -i local.garrick.status.finder"],
+                             [c for c in calls.splitlines() if "-e " in c])
+            settings.write_text('{"finder": true}')
+            log.unlink()
+            done, calls = build_app(dest, tmp)
+            self.assertEqual(["pluginkit -e use -i local.garrick.status.finder"], [c for c in calls.splitlines() if "-e " in c])
 
 
 class TestByFolder(unittest.TestCase):

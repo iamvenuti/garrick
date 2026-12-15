@@ -43,6 +43,22 @@ def status_mod():
     return _ST
 
 
+def kept_result(st, ws: Path, out: Path, now) -> Optional[dict]:
+    """The check's kept result, never a run of the check. The page names the workspace as its build was given it; the same folder given
+    by another path (a link, `/var` for `/private/var`) reads that result too."""
+    store = st.check_file(out)
+    C = st.check(ws, store, 1, now)
+    if C and C.get("pending"):
+        try:
+            import json
+            said = json.loads(store.read_text(encoding="utf-8")).get("workspace")
+            if isinstance(said, str) and said != str(ws) and os.path.samefile(said, ws):
+                C = st.check(Path(said), store, 1, now)
+        except (OSError, ValueError, AttributeError):
+            pass
+    return C
+
+
 def page(ws: Path, now: Optional[dt.datetime] = None, launchers: Optional[tuple] = None, status=None) -> Optional[str]:
     """Explore's page, as a build of the status page draws it for the same workspace and clock; None when the last build was told to draw
     no graph. `launchers` is what this Mac has (by default what status.py finds, less cmux when the last build was told --no-cmux)."""
@@ -61,7 +77,7 @@ def page(ws: Path, now: Optional[dt.datetime] = None, launchers: Optional[tuple]
     link = st.Links(ws)
     model = st.view_model(ws, today=now.date())
     T = st.threads(ws, model)
-    C = st.check(ws, st.check_file(out), 1, now)          # the kept result: the check never runs here
+    C = kept_result(st, ws, out, now)                     # the kept result: the check never runs here
     lists = st.todo_lists(ws, link, now.date(), model)
     st.thread_actions(T, lists, C, ws)
     urgent = {(r["zone"], r["project"], "" if r["note"] == r["hub"] else r["thread"])

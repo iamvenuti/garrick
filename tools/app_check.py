@@ -1312,7 +1312,8 @@ def case_the_app_draws_your_work_and_the_page_hides_its_card(d, fx, base):
 
 def case_a_late_tab_from_the_page_does_not_overwrite_the_tab_the_app_chose(d, fx, base):
     """The app chooses a tab and tells the page, which says it back. A tab the page said before it heard that, arriving after the app's choice, is older: the app
-    stays on the tab it chose and the page's web view does not come back over its Overview. A tab the user picks on the page afterwards still wins."""
+    stays on the tab it chose and the page's web view does not come back over its Overview. Since 0.96.0 (P6e) the tab is the app's own: a tab the page says
+    afterwards moves it no more (the page's row is not shown where the app draws its own)."""
     d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw Your work")
     d.ask("todoact", do="tab", tab="status")
     d.ask("contextact", do="chooseandlate", text="overview|status")        # the app chooses the Overview; the page's older "status" lands in the same turn
@@ -1320,8 +1321,9 @@ def case_a_late_tab_from_the_page_does_not_overwrite_the_tab_the_app_chose(d, fx
     assert st["selected"] == "overview", "a late tab from the page put the app on %r after it chose the Overview" % st["selected"]
     assert d.ask("overview")["webShown"] is False, "the page's web view came back over the app's Overview"
     time.sleep(0.8)                                              # the moment in which the page says the tab back is over
-    d.ask("contextact", do="pagetab", text="status")            # the user picks Status on the page itself
-    assert d.ask("todo")["selected"] == "status", "a tab the user picked on the page did not win"
+    d.ask("contextact", do="pagetab", text="status")            # the page says Status, later
+    time.sleep(0.5)
+    assert d.ask("todo")["selected"] == "overview", "a tab the page said moved the app's own tab (P6e)"
     d.ask("todoact", do="tab", tab="overview")
 
 

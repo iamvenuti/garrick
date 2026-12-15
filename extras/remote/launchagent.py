@@ -344,6 +344,11 @@ def _by_app(app: Path, workspace: Path, log_dir: Path, runner: Callable, restart
             except OSError:
                 pass
         got = _ask_app(runner, app, "register")
+        if got["ok"] and (got.get("state") != "enabled" or _print(runner) is None):
+            # Registered, and no job loaded: it did not take (0.95.0, after Pause and Resume). Take it back, so that one job holds
+            # the label: the start-up file's, which the caller writes.
+            _ask_app(runner, app, "unregister")
+            got = {"ok": False, "why": "not_found"}
         if not got["ok"]:
             _note_failure(log_dir, "register", 1, got["why"])
             return got

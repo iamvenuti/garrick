@@ -574,7 +574,9 @@ Which one opens: from the folder you clicked, Garrick goes up one folder at a ti
 
 Outside a project the menu shows nothing: not `Inbox`, not a zone's folder, not the workspace itself, and nothing outside the workspace. A hidden folder on the way, or a folder name with a line break or another control character, shows nothing either. Select several folders and each one opens its project or thread, up to five; two folders of one thread open it once. With several, the items say only *Open in Claude*, and so on.
 
-To turn it on, open Settings › *Finder menu* and choose *Open Login Items & Extensions*. In System Settings, under General, then Login Items & Extensions, open Extensions, Finder, and switch Garrick on. Settings says whether it is on. macOS needs this switch once, and a build made with `make-app.sh` into `~/Applications` or `/Applications` switches it off and on again for you if it was on. A build into any other `--dest` leaves macOS's lists, and the Accessibility permission, alone, and says so. It never switches it on for you.
+It is on in every install. A build made with `make-app.sh` into `~/Applications` or `/Applications` switches it on, and switches it off and on again if it was on, so Finder runs the new copy. A build into any other `--dest`, and a `--scratch` build, leave macOS's lists, and the Accessibility permission, alone, and say so. Settings › *Finder menu* says whether it is on, and *Open Login Items & Extensions* opens the pane where macOS keeps the switch: under General, then Login Items & Extensions, open Extensions, Finder.
+
+To turn it off and keep it off, set `"finder": false` in `System/garrick-settings.json`, or ask your assistant to turn the Finder menu off, then switch Garrick off in that pane. A build then switches nothing on. A switch made only in System Settings lasts until the next build. If that file does not read, a build switches nothing on either.
 
 How it works, and what it cannot do:
 

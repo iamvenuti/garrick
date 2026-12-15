@@ -349,10 +349,10 @@ class TestInstallBuild(unittest.TestCase):
             dest, log = tmp / "Applications", tmp / "calls.log"
             appex = dest / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex"
 
-            done, calls = build_app(dest, tmp)                    # first build: nothing there, extension never turned on
+            done, calls = build_app(dest, tmp)                    # first build: nothing there, the extension is switched on (#860)
             self.assertEqual(0, done.returncode, done.stderr)
             self.assertEqual(["pluginkit -m -i local.garrick.status.finder", "lsregister -f %s" % (dest / "Garrick.app"),
-                              "pluginkit -a %s" % appex], calls.splitlines())
+                              "pluginkit -a %s" % appex, "pluginkit -e use -i local.garrick.status.finder"], calls.splitlines())
 
             log.unlink()
             done, calls = build_app(dest, tmp, {"STUB_ENABLED": "1"})      # the user had it on: off and on again
@@ -366,8 +366,38 @@ class TestInstallBuild(unittest.TestCase):
             done, calls = build_app(dest, tmp)                    # an app signed the old way is replaced
             self.assertEqual(0, done.returncode, done.stderr)
             self.assertEqual(["tccutil reset Accessibility local.garrick.status"], [c for c in calls.splitlines() if c.startswith("tccutil")])
-            self.assertFalse([c for c in calls.splitlines() if "-e " in c])      # never enabled for a user who had it off
+            self.assertEqual(["pluginkit -e use -i local.garrick.status.finder"], [c for c in calls.splitlines() if "-e " in c])
             self.assertIn("Accessibility was reset", done.stderr)
+
+    def test_turned_off_stays_off(self):
+        """#860, decision 3: "finder": false in System/garrick-settings.json is the one way to say off. Such a build, and one
+        whose settings file does not read, registers the extension and switches nothing on. One the user switched on in
+        System Settings all the same is switched off and on, as v0.95.0 did, so Finder runs the new copy."""
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t).resolve()
+            dest, log = tmp / "Applications", tmp / "calls.log"
+            appex = dest / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex"
+            settings = tmp / "ws" / "System" / "garrick-settings.json"
+            settings.parent.mkdir(parents=True)
+            for text, enabled in (('{"finder": false, "zones": {}}', ""), ("{not json", ""), ('["finder"]', "")):
+                with self.subTest(text=text, enabled=enabled):
+                    settings.write_text(text)
+                    if log.exists():
+                        log.unlink()
+                    done, calls = build_app(dest, tmp, {"STUB_ENABLED": enabled} if enabled else None)
+                    self.assertEqual(0, done.returncode, done.stderr)
+                    self.assertEqual(["pluginkit -m -i local.garrick.status.finder", "lsregister -f %s" % (dest / "Garrick.app"),
+                                      "pluginkit -a %s" % appex], calls.splitlines())
+                    self.assertEqual(text, settings.read_text())          # the build writes nothing in the workspace
+            settings.write_text('{"finder": false}')
+            log.unlink()
+            done, calls = build_app(dest, tmp, {"STUB_ENABLED": "1"})
+            self.assertEqual(["pluginkit -e ignore -i local.garrick.status.finder", "pluginkit -e use -i local.garrick.status.finder"],
+                             [c for c in calls.splitlines() if "-e " in c])
+            settings.write_text('{"finder": true}')
+            log.unlink()
+            done, calls = build_app(dest, tmp)
+            self.assertEqual(["pluginkit -e use -i local.garrick.status.finder"], [c for c in calls.splitlines() if "-e " in c])
 
 
 class TestByFolder(unittest.TestCase):

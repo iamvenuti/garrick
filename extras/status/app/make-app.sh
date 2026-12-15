@@ -256,12 +256,26 @@ if [ "$SCRATCH" = 0 ]; then
   done
   [ "$SYSTEM_STEPS" = 1 ] || echo "make-app: $DEST is not an Applications folder, so the Accessibility reset and the Finder extension steps are skipped." >&2
 fi
-# Whether the user has the Finder extension switched on, read before this build replaces it: the
-# choice stays with the user. Never asked for a scratch build, which touches no election.
+# Whether the user has the Finder extension switched on, read before this build replaces it. Never
+# asked for a scratch build, which touches no election. The menu is on in every install (#860): the
+# one way to say off is "finder": false in System/garrick-settings.json, read here as JSON. A file
+# that does not read counts as off, so a build never switches on what it cannot read.
 WAS_ON=0
+FINDER_OFF=0
 if [ "$SYSTEM_STEPS" = 1 ]; then
   ELECTION="$(pluginkit -m -i "$EXT_ID" 2>/dev/null || true)"
   case "$ELECTION" in "+"*|" +"*) WAS_ON=1 ;; esac
+  "$PY" -I - "$WS/System/garrick-settings.json" <<'PYOFF' || FINDER_OFF=1
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        saved = json.load(f)
+except FileNotFoundError:
+    sys.exit(0)
+except (OSError, ValueError):
+    sys.exit(1)
+sys.exit(1 if not isinstance(saved, dict) or saved.get("finder") is False else 0)
+PYOFF
 fi
 # Replace only an earlier build of this app, under either name, never another
 # app of that name.
@@ -291,11 +305,13 @@ if [ "$SCRATCH" = 0 ]; then
   "${GARRICK_LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}" -f "$DEST/$NAME" 2>/dev/null || true
   # The new extension is made known to macOS. Finder keeps running the copy it started until the
   # extension is switched off and on, so for a user who had it on it is switched off and on again
-  # here; one who had it off, or never turned it on, is left as they were: nothing is enabled for them.
+  # here. One who had it off is switched on (#860), unless "finder" is false in the settings.
   if [ "$SYSTEM_STEPS" = 1 ] && [ -d "$DEST/$NAME/Contents/PlugIns/GarrickFinder.appex" ]; then
     pluginkit -a "$DEST/$NAME/Contents/PlugIns/GarrickFinder.appex" >/dev/null 2>&1 || true
     if [ "$WAS_ON" = 1 ]; then
       pluginkit -e ignore -i "$EXT_ID" >/dev/null 2>&1 || true
+      pluginkit -e use -i "$EXT_ID" >/dev/null 2>&1 || true
+    elif [ "$FINDER_OFF" = 0 ]; then
       pluginkit -e use -i "$EXT_ID" >/dev/null 2>&1 || true
     fi
   fi

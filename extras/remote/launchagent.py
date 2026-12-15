@@ -344,6 +344,15 @@ def _by_app(app: Path, workspace: Path, log_dir: Path, runner: Callable, restart
             except OSError:
                 pass
         got = _ask_app(runner, app, "register")
+        if got["ok"] and got.get("state") == "enabled":
+            # launchd may load the job a moment after the register answers (L1): it is asked again before the registration is taken back.
+            for _ in range(BOOTOUT_POLLS):
+                if _print(runner) is not None:
+                    break
+                pause(BOOTOUT_STEP)
+        if not got["ok"] and got.get("why") == "approval":
+            # Waiting for approval in System Settings (L1): taken back, so an approval given later never starts a second job under the label.
+            _ask_app(runner, app, "unregister")
         if got["ok"] and (got.get("state") != "enabled" or _print(runner) is None):
             # Registered, and no job loaded: it did not take (0.95.0, after Pause and Resume). Take it back, so that one job holds
             # the label: the start-up file's, which the caller writes.
@@ -365,8 +374,11 @@ def remove(runner: Optional[Callable] = None, log_dir: Optional[Path] = None) ->
     left = False
     with (_one_at_a_time(log_dir) if log_dir is not None else contextlib.nullcontext()):
         app = app_bundle()
-        if app is not None and not _ask_app(runner, app, "unregister")["ok"]:     # the app's way (#848), then the file's
-            left = True
+        if app is not None:                                                     # the app's way (#848), then the file's
+            got = _ask_app(runner, app, "unregister")
+            # macOS 12 has no Service Management for agents (`unavailable`): nothing of the app's way can be there to take back (L1).
+            if not got["ok"] and got.get("why") != "unavailable":
+                left = True
         _call(runner, "bootout", _domain() + "/" + LABEL)
         try:
             plist_path().unlink()

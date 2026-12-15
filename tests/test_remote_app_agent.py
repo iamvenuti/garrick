@@ -40,6 +40,8 @@ class FakeMac:
         self.says = says                   # with takes False, the state the app reports after its register
         self.loaded = None                 # the plist path a job was bootstrapped from, or "app"
         self.running = True                # False: the job is loaded and its service exited
+        self.unregister_why = None         # L1: the app's refusal of an unregister, such as macOS 12's "unavailable"
+        self.late = 0                      # L1: how many `print`s after a register still find no job (launchd loads it a moment later)
 
     def __call__(self, argv, **kw):
         self.calls.append(tuple(argv))
@@ -51,14 +53,25 @@ class FakeMac:
                 if not self.takes:
                     self.state = self.says or self.state
                 elif self.state != "enabled":              # registered already is left as it is, as the app does
-                    self.state, self.loaded = "enabled", "app"
+                    self.state = "enabled"
+                    if self.late:
+                        self.pending = "app"
+                    else:
+                        self.loaded = "app"
             elif verb == "unregister":
+                if self.unregister_why:
+                    return SimpleNamespace(returncode=1, stdout=json.dumps({"ok": False, "why": self.unregister_why}) + "\n", stderr="")
                 self.state = "not_registered"
                 if self.loaded == "app":
                     self.loaded = None
             return SimpleNamespace(returncode=0, stdout=json.dumps({"ok": True, "state": self.state}) + "\n", stderr="")
         verb = argv[1]
         if verb == "print":
+            if getattr(self, "pending", None):
+                if self.late:
+                    self.late -= 1
+                else:
+                    self.loaded, self.pending = self.pending, None
             if self.loaded is None:
                 return SimpleNamespace(returncode=113, stdout="", stderr="")
             return SimpleNamespace(returncode=0, stdout="gui/501/garrick.remote = {\n\tstate = %s\n\tpath = %s\n}\n" % ("running" if self.running else "not running", self.loaded), stderr="")
@@ -128,6 +141,39 @@ class ARegisterThatDoesNotTake(Case):
         text = APP_SWIFT.read_text(encoding="utf-8")
         i = text.index('case "register":'); j = text.index('case "unregister":')
         self.assertIn('if service.state != "enabled" { return ["ok": false, "why": "not_found"] }', text[i:j])
+
+
+class TheLowPointsOfL1(Case):
+    """L1 (0.95.0's L2, carried into 0.96.0): what the review found still standing around the app's way."""
+
+    def test_a_registration_waiting_for_approval_is_taken_back(self):
+        # The app answers `approval`: the start-up file's job runs, and the registration that waits is taken back, so that approving it later
+        # in System Settings never starts a second job under the label.
+        self.make_app()
+        fake = FakeMac(answer="approval")
+        self.assertEqual({"ok": True}, self.install(fake, restart=True))
+        self.assertEqual(["register", "unregister"], fake.app_verbs())
+        self.assertEqual(str(self.la.plist_path()), fake.loaded)
+
+    def test_turn_off_on_a_mac_with_no_service_management_is_no_failure(self):
+        # macOS 12 answers `unavailable` to an unregister: there is nothing of the app's way to take back, so Turn off is whole.
+        self.make_app()
+        fake = FakeMac(answer="unavailable")
+        self.install(fake, restart=True)
+        fake.unregister_why = "unavailable"
+        self.assertTrue(self.la.remove(runner=fake, log_dir=self.logs))
+        self.assertFalse(self.la.plist_path().exists())
+
+    def test_a_job_launchd_loads_a_moment_after_the_register_counts(self):
+        # launchd may load the job a moment after the register answers: the app's way is kept, not taken back for the file's.
+        self.make_app()
+        fake = FakeMac()
+        fake.late = 2
+        self.assertEqual({"ok": True}, self.install(fake, restart=True))
+        self.assertEqual(["register"], fake.app_verbs())
+        self.assertEqual("app", fake.loaded)
+        self.assertEqual({"how": "app"}, self.la.how(self.logs))
+        self.assertFalse(self.la.plist_path().exists())
 
 
 class TheAppRegisters(Case):
@@ -292,6 +338,24 @@ class TheAgentTheAppCarries(unittest.TestCase):
         self.assertEqual(0, run().returncode)
         self.assertEqual("%s --workspace %s" % (ws / "System" / "remote" / "service.py", ws), (home / "ran").read_text().strip())
         self.assertTrue((state / "logs").is_dir())
+        # L1: the named workspace is taken only as an absolute path with no `..` in it, whose service.py is a file and not a link.
+        (home / "Acme workspace" / "System" / "remote").mkdir(parents=True, exist_ok=True)
+        (home / "elsewhere").mkdir()
+        (home / "elsewhere" / "service.py").write_text("")
+        for named in ("Acme workspace", str(home / "x" / ".." / "Acme workspace"), "-c"):
+            with self.subTest(named=named):
+                (home / "ran").unlink(missing_ok=True)
+                (state / "agent-workspace").write_text(named + "\n")
+                self.assertEqual(0, subprocess.run(["/bin/sh", str(AGENT / "garrick-remote")], env=env, capture_output=True, text=True,
+                                                   timeout=30, cwd=str(home)).returncode)
+                self.assertFalse((home / "ran").exists(), named)
+        svc = ws / "System" / "remote" / "service.py"
+        svc.unlink()
+        svc.symlink_to(home / "elsewhere" / "service.py")
+        (state / "agent-workspace").write_text(str(ws) + "\n")
+        (home / "ran").unlink(missing_ok=True)
+        self.assertEqual(0, run().returncode)
+        self.assertFalse((home / "ran").exists(), "a service.py that is a link")
 
 
 @unittest.skipUnless(shutil.which("xcrun") and sys.platform == "darwin", "no Swift compiler here")

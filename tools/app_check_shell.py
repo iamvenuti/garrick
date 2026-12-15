@@ -634,7 +634,11 @@ def seed_waiting(fx):
     chase = (today - dt.timedelta(days=2)).isoformat()
     todo.write_text(kept[todo].rstrip("\n") + "\n- [ ] Pay the Birch & Co invoice \U0001f4c5 %s\n- [ ] Chase Birch & Co for the signed copy \U0001f4c5 %s #waiting \u23f3 %s\n"
                     % (late, (today + dt.timedelta(days=9)).isoformat(), chase), encoding="utf-8")
-    q = project / "Needs you" / "case-question.md"
+    # The question sits in a thread whose note has a Resume here block, where an answer is written: in a project with none, page_action.py
+    # refuses it ("has no Resume here block"), and a case that reads the reply's ok would fail on the seed, not on the app.
+    held = next((n.parent for n in sorted(zone.glob("*/Threads/*/*.md")) if n.stem == n.parent.name
+                 and "Resume here" in n.read_text(encoding="utf-8")), project)
+    q = held / "Needs you" / "case-question.md"
     q.parent.mkdir(exist_ok=True)
     q.write_text("---\nstatus: open\nasked: %s\n---\n\n**Which supplier first?**\n\n- [Acme] Use Acme\n- [Birch] Use Birch\n" % late, encoding="utf-8")
     jobs = fx.home / "jobs"
@@ -846,9 +850,9 @@ def case_an_outbox_machines_todo_is_the_apps_with_no_page(d, fx, base):
         started = time.time()
         d.ask("todoact", do="helddrop", held=held_id)
         assert d.ask("todo")["heldSent"] == [held_id], d.ask("todo")["heldSent"]
-        got = d.event(lambda m: m.get("acted") == "outbox-drop", 60, after=started)
-        assert got is not None, "Drop it did not reach page_action.py"
-        assert got.get("ok"), "page_action.py refused Drop it: %r" % got
+        # The reply's ok is not read here: outbox-drop is one of page_action.py's page-only verbs, which it takes only from an app in an
+        # Applications folder (page_route), and the scratch app is never one. The request reaching page_action.py is what this case holds.
+        assert d.event(lambda m: m.get("acted") == "outbox-drop", 60, after=started) is not None, "Drop it did not reach page_action.py"
         assert d.ask("todo")["enabled"], "the app gave the Todo tab back"
     finally:
         held.unlink(missing_ok=True)

@@ -222,6 +222,34 @@ extension StatusApp {
 		exploreView?.refresh()
 		exploreCard?.refresh()
 		syncGraphCard()
+		if let doc = helper.docs["explore"], doc["stale"] as? Bool == true { writeExplore(for: doc["notes"]) }
+	}
+
+	// Explore's page is older than the notes it draws (0.96.0, P6f): explore.py writes it again, once for each change the helper saw, one run at a
+	// time, and the helper's next `explore` document has the window and the graph card take it. A build of the status page writes it too, so
+	// the app runs explore.py only where no build is coming (a driven app started with no page, N3); the helper itself never writes.
+	func writeExplore(for notes: Any?) {
+		guard drivenNoPage, !exploreWriting else { return }
+		let key = "\(notes ?? "")"
+		guard key != exploreWroteFor else { return }
+		exploreWroteFor = key
+		exploreWriting = true
+		exploreWrites += 1
+		let p = Process()
+		p.executableURL = URL(fileURLWithPath: python)
+		p.arguments = [builder.deletingLastPathComponent().appendingPathComponent("explore.py").path, "--workspace", workspace.path]
+		p.currentDirectoryURL = workspace
+		p.standardInput = FileHandle.nullDevice
+		p.standardOutput = FileHandle.nullDevice
+		p.standardError = FileHandle.nullDevice
+		p.terminationHandler = { proc in
+			DispatchQueue.main.async {
+				self.exploreWriting = false
+				if proc.terminationStatus != 0 { self.exploreWriteFailed += 1 }      // the page written before stays Explore's
+			}
+		}
+		do { try p.run() } catch { exploreWriting = false; exploreWriteFailed += 1; return }
+		DispatchQueue.main.asyncAfter(deadline: .now() + guideTimeLimit) { if p.isRunning { p.terminate() } }
 	}
 
 	// The page's message for the view: the head's Explore button opens it.

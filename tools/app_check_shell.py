@@ -725,6 +725,30 @@ def case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_dif
         fx.build_page()
 
 
+@no_page
+def case_a_stale_explore_is_written_by_its_own_writer_with_no_page(d, fx, base):
+    """P6f: with no page and so no build, a note added makes the helper say Explore's page is stale; the app has explore.py write it, and the graph
+    card takes the new page, which holds the note. The helper writes nothing. Fails on v0.95.0, where only a build writes Explore's page."""
+    explore = fx.page.parent / "explore.html"
+    kept = explore.read_bytes()
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    project = next(p for p in sorted(zone.iterdir()) if p.is_dir() and (p / (p.name + ".md")).is_file())
+    note = project / "Birch and Co supply notes.md"
+    try:
+        tabs_on(d)
+        d.wait(lambda: d.ask("overview")["graphLoads"] >= 1, 30, "the graph card, with no status page")
+        before, writes = d.ask("overview")["graphLoads"], A.live(d).get("exploreWrites", 0)
+        assert "Birch and Co supply notes" not in explore.read_text(encoding="utf-8")
+        note.write_text("---\nupdated: 2026-11-20\n---\n\n# Birch and Co supply notes\n\nThe posts come from Birch & Co.\n", encoding="utf-8")
+        d.wait(lambda: A.live(d).get("exploreWrites", 0) > writes, 60, "the app to have explore.py write Explore's page")
+        d.wait(lambda: "Birch and Co supply notes" in explore.read_text(encoding="utf-8"), 60, "Explore's page to hold the new note")
+        d.wait(lambda: d.ask("overview")["graphLoads"] > before, 30, "the graph card to take the new page")
+        assert A.live(d).get("exploreWriteFailed") == 0, A.live(d)
+        assert A.live(d)["notBuilt"] >= 0 and not fx.page.exists(), "a page was built"
+    finally:
+        note.unlink(missing_ok=True)
+        explore.write_bytes(kept)
+
 
 
 CASES = [
@@ -747,4 +771,5 @@ CASES = [
     ("Waiting on you now is whole from the helper, with no page", case_waiting_on_you_now_is_whole_from_the_helper_with_no_page),
     ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),
     ("the inboxes' row is drawn once when the page and the helper count it differently", case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently),
+    ("a stale Explore is written by its own writer, with no page", case_a_stale_explore_is_written_by_its_own_writer_with_no_page),
 ]

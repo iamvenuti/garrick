@@ -694,12 +694,15 @@ class Builder:
 
     def _explore(self) -> dict:
         """Explore's own page (0.95.0, P5): whether it is there and when it was written. The app's Explore window and graph card load a
-        newer one when this changes, so they follow the page a build writes, not the status page's load. Reads one stat; writes nothing."""
+        newer one when this changes, so they follow the page a build writes, not the status page's load. `stale` (0.96.0, P6f) says a note
+        changed after the page was written, or there is no page while a note changed (`notes`, when this helper last saw one change): the app
+        then has explore.py write it, unless a build of the status page is coming. Reads one stat; writes nothing."""
+        notes = getattr(self, "notes_at", None)
         try:
             st = os.stat(str(self.ws.joinpath(*EXPLORE_NAME)))
         except OSError:
-            return {"api": 1, "page": False, "modified": None}
-        return {"api": 1, "page": True, "modified": st.st_mtime_ns}
+            return {"api": 1, "page": False, "modified": None, "notes": notes, "stale": notes is not None}
+        return {"api": 1, "page": True, "modified": st.st_mtime_ns, "notes": notes, "stale": notes is not None and notes > st.st_mtime_ns}
 
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent
@@ -1377,6 +1380,9 @@ class Helper:
                 event = None
             if event and event[0] == "fs":
                 self.mark(event[1])
+                if "work" in event[1] and self.builder is not None:        # a note changed: Explore's page may now be older than its notes (P6f)
+                    self.builder.notes_at = time.time_ns()
+                    self.mark(["explore"])
             elif event and event[0] == "input":
                 try:
                     item = self.lines.get_nowait()

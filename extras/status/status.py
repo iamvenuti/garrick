@@ -1643,6 +1643,19 @@ def guide_tab(ws: Path) -> Tuple[str, str]:
     return body, held
 
 
+_EX = None
+
+
+def explore_mod():
+    """explore.py, beside this file: Explore's own page, and its one writer (0.96.0, P6f)."""
+    global _EX
+    if _EX is None:
+        spec = importlib.util.spec_from_file_location("garrick_explore", str(Path(__file__).with_name("explore.py")))
+        _EX = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_EX)
+    return _EX
+
+
 _EF = None
 
 
@@ -8739,6 +8752,47 @@ def attention(ws: Path, now: dt.datetime, C: Optional[dict], J: List[dict], L: O
     return attn, detail
 
 
+def graph_cards(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: bool, acting: bool, S, DK: bool, urgent: set, model,
+                GS: dict, ZS: dict) -> Tuple[str, str, List[Tuple[str, str, str]]]:
+    """The graph behind Explore (0.96.0, P6f: out of build(), so Explore's own writer, explore.py, draws the same card from the same
+    inputs): the Overview's card, folded shut; the same card for Explore's own page, open and fixed, whose notes carry no request that
+    changes a thread; and each kind as shipped, for Settings (#291)."""
+    GR = graph(ws, T, link, now, cmux, acting, S, DK, urgent, model)
+    GK = [(k, plural(k), c) for k, c in zip(GR["keys"], GR["colors"])]    # each kind as shipped, for Settings (#291)
+    GR["colors"] = graph_colours(GR["keys"], GR["colors"], GS)
+    core = sum(1 for n in GR["nodes"] if n["c"])
+    # each kind a toggle that shows or hides it (#250), then the two states
+    legend = "".join('<button type="button" data-k="%d" aria-pressed="true"><i style="background:%s"></i>%s</button>'
+                     % (i, GR["colors"][i], E(plural(GR["keys"][i]))) for i, _ in GR["kinds"])
+    legend = ('<div class="legend glegend">%s<span><i class="ring" style="border-color:var(--critical)"></i>Next action late'
+              '</span><button type="button" id="gparked" aria-pressed="false" aria-label="Parked notes, hidden. Press to show them and their links."><i style="background:var(--muted)"></i>Parked</button></div>' % legend)
+    data = script_json(GR)
+    places = list(dict.fromkeys(n["z"] for n in GR["nodes"]))
+    places = sorted(places, key=lambda z: (z != "Work", z not in T, places.index(z)))      # Work, the other zones, then the wikis
+    # one place at a time, the zones and the wikis under a heading each (#250)
+    zoned = [z for z in places if GR["pr"].get(z, "").startswith("Zones/")]
+    switch = "".join('<optgroup label="%s">%s</optgroup>' % (head, "".join(
+        '<option value="%s"%s>%s</option>' % (E(z), zone_attr(z, ZS), E(z)) for z in group))
+        for head, group in (("Zones", zoned), ("Wikis", [z for z in places if z not in zoned])) if group)
+    # a select cannot draw an icon in its options, so the chosen place's icon sits over its left edge
+    marks = "".join('<span class="gzi%s" data-z="%s" hidden>%s</span>' % (zone_class(z, ZS), E(z), zone_icon(ZS[z]["icon"]))
+                    for z in places if ZS.get(z, {}).get("icon"))
+    def graph_body(graph_data: str) -> str:
+        return ('<div class="gwrap"><canvas id="gcv" role="img" aria-label="Graph of the notes in a zone or wiki, and the links between them"></canvas>'
+                '<div class="gbar"><span class="gzw">' + marks + '<select class="gzsel" aria-label="Place">' + switch + '</select></span>'
+                '<input type="search" class="gfind" id="gfind" placeholder="Find a note" aria-label="Find a note on the graph" autocomplete="off" spellcheck="false">'
+                '<button id="gfmore" type="button" hidden></button></div>'
+                '<div class="gbar gcorner"><button id="gspin"></button><button id="gfit">Fit</button></div>'
+                '<div class="gpop" id="gpop" hidden></div></div>%s<p class="hint gsum" id="gsum">%s, %s · %s · names only</p>'
+                '<script type="application/json" id="graph-data">%s</script>' % (legend, counted(len(GR["nodes"]), "note"), counted(len(GR["edges"]), "link"),
+                                                                                 counted(core, "project or thread", "projects and threads"), graph_data))
+    graph_card = card("graph", "Explore", "", graph_body(data), open_=False)
+    # The same card for an app that draws Explore in a view of its own (AppExplore.swift): the view opens notes and sessions and
+    # never writes, so a note carries no request that changes a thread (park, wake, the desk's close). Nothing else differs.
+    read_only = dict(GR, nodes=[{k: v for k, v in n.items() if k not in ("pa", "pp", "dk")} for n in GR["nodes"]])
+    return graph_card, card("graph", "Explore", "", graph_body(script_json(read_only)), open_=True, fixed=True), GK
+
+
 def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = None,
           show_graph: bool = True, out: Optional[Path] = None,
           cmux: bool = False, flags: Tuple[str, ...] = (), launchers: Optional[Tuple[str, ...]] = None,
@@ -9137,40 +9191,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     graph_card = ""
     EXPLORE_BUILT.clear()
     if show_graph:
-        GR = graph(ws, T, link, now, cmux, acting, S, DK, urgent, model)
-        GK = [(k, plural(k), c) for k, c in zip(GR["keys"], GR["colors"])]    # each kind as shipped, for Settings (#291)
-        GR["colors"] = graph_colours(GR["keys"], GR["colors"], GS)
-        core = sum(1 for n in GR["nodes"] if n["c"])
-        # each kind a toggle that shows or hides it (#250), then the two states
-        legend = "".join('<button type="button" data-k="%d" aria-pressed="true"><i style="background:%s"></i>%s</button>'
-                         % (i, GR["colors"][i], E(plural(GR["keys"][i]))) for i, _ in GR["kinds"])
-        legend = ('<div class="legend glegend">%s<span><i class="ring" style="border-color:var(--critical)"></i>Next action late'
-                  '</span><button type="button" id="gparked" aria-pressed="false" aria-label="Parked notes, hidden. Press to show them and their links."><i style="background:var(--muted)"></i>Parked</button></div>' % legend)
-        data = script_json(GR)
-        places = list(dict.fromkeys(n["z"] for n in GR["nodes"]))
-        places = sorted(places, key=lambda z: (z != "Work", z not in T, places.index(z)))      # Work, the other zones, then the wikis
-        # one place at a time, the zones and the wikis under a heading each (#250)
-        zoned = [z for z in places if GR["pr"].get(z, "").startswith("Zones/")]
-        switch = "".join('<optgroup label="%s">%s</optgroup>' % (head, "".join(
-            '<option value="%s"%s>%s</option>' % (E(z), zone_attr(z, ZS), E(z)) for z in group))
-            for head, group in (("Zones", zoned), ("Wikis", [z for z in places if z not in zoned])) if group)
-        # a select cannot draw an icon in its options, so the chosen place's icon sits over its left edge
-        marks = "".join('<span class="gzi%s" data-z="%s" hidden>%s</span>' % (zone_class(z, ZS), E(z), zone_icon(ZS[z]["icon"]))
-                        for z in places if ZS.get(z, {}).get("icon"))
-        def graph_body(graph_data: str) -> str:
-            return ('<div class="gwrap"><canvas id="gcv" role="img" aria-label="Graph of the notes in a zone or wiki, and the links between them"></canvas>'
-                    '<div class="gbar"><span class="gzw">' + marks + '<select class="gzsel" aria-label="Place">' + switch + '</select></span>'
-                    '<input type="search" class="gfind" id="gfind" placeholder="Find a note" aria-label="Find a note on the graph" autocomplete="off" spellcheck="false">'
-                    '<button id="gfmore" type="button" hidden></button></div>'
-                    '<div class="gbar gcorner"><button id="gspin"></button><button id="gfit">Fit</button></div>'
-                    '<div class="gpop" id="gpop" hidden></div></div>%s<p class="hint gsum" id="gsum">%s, %s · %s · names only</p>'
-                    '<script type="application/json" id="graph-data">%s</script>' % (legend, counted(len(GR["nodes"]), "note"), counted(len(GR["edges"]), "link"),
-                                                                                     counted(core, "project or thread", "projects and threads"), graph_data))
-        graph_card = card("graph", "Explore", "", graph_body(data), open_=False)
-        # The same card for an app that draws Explore in a view of its own (AppExplore.swift): the view opens notes and sessions and
-        # never writes, so a note carries no request that changes a thread (park, wake, the desk's close). Nothing else differs.
-        read_only = dict(GR, nodes=[{k: v for k, v in n.items() if k not in ("pa", "pp", "dk")} for n in GR["nodes"]])
-        EXPLORE_BUILT["card"] = card("graph", "Explore", "", graph_body(script_json(read_only)), open_=True, fixed=True)
+        graph_card, EXPLORE_BUILT["card"], GK = graph_cards(ws, T, link, now, cmux, acting, S, DK, urgent, model, GS, ZS)
 
     todo_tab = todo_list_card(lists, now.date(), acting, add_projects(T), link, ZS) if lists else ""
     # Four tabs: Overview for where the work stands, Todo for the list, Status
@@ -9582,16 +9603,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         return rerun(argv)                    # an update replaced this file meanwhile: the page is the new code's to draw
     published = publish_page(out, page, generation)   # a build that finishes after a newer one leaves the newer page in place
     # Explore's own page beside it, for an app that draws Explore in a view of its own; with no graph, none is left from an earlier build.
+    # Its writer is explore.py's (0.96.0, P6f), which the app also runs with no build: it is handed the page this build drew.
     explore = out.with_name("explore.html")
     if published and out.name == "status.html":      # only beside the page the app loads: another --out may hold a file of that name that is not ours
         try:
-            if EXPLORE_BUILT.get("page"):
-                write_page(explore, EXPLORE_BUILT["page"])
-            else:
-                explore.unlink()
+            explore_mod().write(ws, explore, EXPLORE_BUILT.get("page"), put=write_page)
         except FileNotFoundError:
             pass
-        except OSError as e:
+        except Exception as e:
             print("status: Explore's page was not written (%s); the Overview's card is unchanged." % e, file=sys.stderr)
     if not published:
         print("status: a newer page was already in place, so this build's page was not put there.", file=sys.stderr)

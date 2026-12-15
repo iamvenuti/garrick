@@ -159,7 +159,7 @@ class TheExploreDocument(unittest.TestCase):
         h.get(pred=lambda m: m["type"] == "hello")
         h.send({"type": "inputs", "draws": ["menu", "explore"]})
         first = h.doc("explore", timeout=30)["body"]
-        self.assertEqual({"api": 1, "page": True, "modified": page.stat().st_mtime_ns}, first)
+        self.assertEqual({"api": 1, "page": True, "modified": page.stat().st_mtime_ns, "notes": None, "stale": False}, first)     # no note changed yet (P6f)
         later = page.stat().st_mtime_ns + 5_000_000_000
         page.write_text("<!doctype html><title>Explore, again</title>", encoding="utf-8")
         os.utime(page, ns=(later, later))

@@ -17,6 +17,10 @@ struct NeedButton: Identifiable {
 	let alt: Bool
 	let nav: Bool           // a link on the page (it goes somewhere), not a button (it may write)
 	var href = ""           // where a link goes on the page: "#repos" or "#jobs" is a card of the Status tab (L4)
+	var req: [String: Any]? = nil      // the request the page's own button sends, for act() (0.96.0, P6a)
+	var say = ""                       // what is said while it runs
+	var tz = ""                        // the zone a link to the Todo list opens on
+	var setting = ""                   // a section of the app's Settings (the update's Try again, which has no verb of its own)
 }
 
 // One part of a row that is not its first line: a late action, a follow-up, a note (Committing, a refusal, Undo, a draft), each with its own buttons.
@@ -37,6 +41,8 @@ struct NeedRow: Identifiable {
 	let buttons: [NeedButton]
 	let session: String?       // a waiting session's id; nil for what the page knows from its records
 	let place: String          // where a session that cannot be brought forward is
+	var nz = ""                // the zone whose view shows it, "" for every view (the page's W7 rule)
+	var kind = ""              // the helper's kind of row: "inbox" is the inboxes' row (L4)
 }
 
 struct NeedGroup: Identifiable {
@@ -60,6 +66,12 @@ final class NeedsModel: ObservableObject {
 	var helper: [String: Any]?                        // the helper's `waiting` document (P3); nil: the page's card alone
 	var page: (lead: String, calm: Bool, groups: [NeedGroup], sessions: [NeedRow], loaded: Bool) = ("", true, [], [], false)
 	var card: (String) -> Bool = { _ in false }       // a link to a card of the Status tab the app draws: the app opens the tab at that card (L4)
+	var act: ([String: Any], String) -> Void = { _, _ in }      // a button's request, through the app's one owner of what is in flight (P6a)
+	var nav: (String, String) -> Void = { _, _ in }             // a link of a row the helper sent: a tab of the app, a file or a page (P6a)
+	var settings: (String) -> Void = { _ in }                   // the update's Try again: Settings at its section (P6a)
+	var place: () -> String = { "" }                            // the zone in view, the app's own (the page's W7 rule)
+	var whole = false                                           // the helper sent every row (P6a): the page's card is not read
+	var acted: [String] = []                                    // --drive: the requests the buttons handed to act()
 
 	// The page's card as JSON. Every old number is taken off first, and each button of a row in view gets "<read>-<n>", so a click can reach
 	// only a button this read numbered. A row that is hidden (another zone) has no number and is not drawn.
@@ -118,18 +130,77 @@ final class NeedsModel: ObservableObject {
 
 	// The helper's `waiting` document (P3), or nil when the helper is gone: the page's card alone again.
 	func document(_ doc: [String: Any]?) {
-		helper = doc
+		helper = pageOnly ? nil : doc
 		compose()
 	}
+	var pageOnly = false        // --drive: a case reads the page's card alone, whatever the helper sends meanwhile (the fallback where no document is)
 
 	// The list from the two sources. The sessions and the inboxes' row are the helper's; the rest is the page's card, where one is loaded. Where
 	// the page has its own row for the inboxes, that row stays, with its Process button asking the app, so it is never there twice. The lead sentence is the page's while a page
 	// counts what only it knows, and the helper's where there is no page.
+	static func leadSaid(_ n: Int) -> String {
+		let words = ["Nothing", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
+		if n <= 0 { return "Nothing needs you right now." }
+		if n == 1 { return "One thing needs you." }
+		return "\(n < words.count ? words[n] : String(n)) things need you."
+	}
+
+	static func helperButtons(_ list: [[String: Any]], _ key: String) -> [NeedButton] {
+		list.enumerated().map { j, b in
+			NeedButton(id: b["inbox"] as? Bool == true ? "inbox" : "\(key)-\(j)", label: b["label"] as? String ?? "", alt: b["alt"] as? Bool ?? false,
+			           nav: b["nav"] as? Bool ?? false, href: b["href"] as? String ?? "", req: b["req"] as? [String: Any], say: b["say"] as? String ?? "",
+			           tz: b["tz"] as? String ?? "", setting: b["settings"] as? String ?? "")
+		}
+	}
+
+	// Every row from the helper (0.96.0, P6a): the page's own rows, drawn by its code and read back as this app reads its card, in the page's two groups
+	// and with the zone in view as the page's W7 rule shows it. The inboxes' row is among them once (L4).
+	func composeWhole(_ h: [String: Any], _ all: [[String: Any]]) {
+		let zones = h["zones"] as? [String] ?? []
+		let mine = place()
+		let view = zones.contains(mine) ? mine : h["view"] as? String ?? ""
+		var broken: [NeedRow] = [], todo: [NeedRow] = []
+		for (i, n) in all.enumerated() {
+			let nz = n["nz"] as? String ?? ""
+			if !nz.isEmpty && nz != view { continue }
+			let key = "w\(i)"
+			let row = NeedRow(id: key, text: n["text"] as? String ?? "", zone: n["zone"] as? String ?? "", late: n["late"] as? String ?? "",
+			                  level: n["level"] as? String ?? "",
+			                  parts: (n["parts"] as? [[String: Any]] ?? []).enumerated().map { j, p in
+				                  NeedPart(id: j, kind: p["kind"] as? String ?? "line", text: p["text"] as? String ?? "",
+				                           buttons: NeedsModel.helperButtons(p["buttons"] as? [[String: Any]] ?? [], "\(key)p\(j)"))
+			                  },
+			                  buttons: NeedsModel.helperButtons(n["buttons"] as? [[String: Any]] ?? [], key), session: nil, place: "", nz: nz,
+			                  kind: n["kind"] as? String ?? "")
+			if n["group"] as? String == "broken" { broken.append(row) } else { todo.append(row) }
+		}
+		groups = (broken.isEmpty ? [] : [NeedGroup(id: "broken", name: "Broken", rows: broken)]) + (todo.isEmpty ? [] : [NeedGroup(id: "todo", name: "To do", rows: todo)])
+	}
+
+	// The page's row for the inboxes, whatever count its words say: its main button is the app's Process the Inbox, or its links open an inbox, or its
+	// words are the page's sentence for them (L4).
+	static func isInboxRow(_ r: NeedRow, label: String?) -> Bool {
+		if let label, !label.isEmpty, r.buttons.contains(where: { !$0.nav && $0.label == label }) { return true }
+		if r.buttons.contains(where: { $0.nav && $0.label.hasPrefix("Open the ") && $0.label.hasSuffix(" inbox") }) { return true }
+		return r.text.range(of: #"^\d+ items? waiting in the inbox(es)?$"#, options: .regularExpression) != nil
+	}
+
 	func compose() {
 		guard let h = helper else {
+			whole = false
 			(lead, calm, groups, sessions, loaded) = (page.lead, page.calm, page.groups, page.sessions, page.loaded)
 			return
 		}
+		if let all = h["all"] as? [[String: Any]] {
+			whole = true
+			composeWhole(h, all)
+			composeSessions(h)
+			lead = NeedsModel.leadSaid(groups.reduce(0) { $0 + $1.rows.count } + sessions.count)
+			calm = groups.allSatisfy { $0.rows.isEmpty } && sessions.isEmpty
+			loaded = true
+			return
+		}
+		whole = false
 		let mine = (h["needs"] as? [[String: Any]] ?? []).enumerated().map { i, n -> (String, NeedRow) in
 			let start = n["act"] as? String == "start" && !(n["button"] as? String ?? "").isEmpty
 			let level = ["critical": "crit", "warning": "warn"][n["level"] as? String ?? ""] ?? "warn"
@@ -138,37 +209,52 @@ final class NeedsModel: ObservableObject {
 			                buttons: start ? [NeedButton(id: "inbox", label: n["button"] as? String ?? "", alt: false, nav: false)] : [], session: nil, place: ""))
 		}
 		var out = page.loaded ? page.groups : []
-		for (g, row) in mine {
-			if let gi = out.firstIndex(where: { $0.id == g }) {
+		for (i, (g, row)) in mine.enumerated() {
+			let n = (h["needs"] as? [[String: Any]] ?? [])[i]
+			let inbox = n["kind"] as? String == "inbox"
+			// The page's row for the same thing: the inboxes' row by its kind (L4), so a count that moved between the page's build and the
+			// helper's read never draws it twice; any other row by its words.
+			var at: (Int, Int)?
+			for (gi, group) in out.enumerated() {
+				if let ri = group.rows.firstIndex(where: { inbox ? NeedsModel.isInboxRow($0, label: row.buttons.first?.label) : $0.text == row.text }) { at = (gi, ri); break }
+			}
+			if let (gi, ri) = at {
+				// The page's own row for the inboxes keeps its links beside; its Process button asks the app, and its words are the helper's, which is newer.
 				var rows = out[gi].rows
-				if let ri = rows.firstIndex(where: { $0.text == row.text }) {
-					// The page's own row for the inboxes stays as the page draws it, its links beside; its Process button asks the app.
-					let old = rows[ri], label = row.buttons.first?.label
-					rows[ri] = NeedRow(id: old.id, text: old.text, zone: old.zone, late: old.late, level: old.level, parts: old.parts,
-					                   buttons: old.buttons.map { $0.label == label && !$0.nav ? NeedButton(id: "inbox", label: $0.label, alt: $0.alt, nav: false) : $0 },
-					                   session: nil, place: old.place)
-				} else { rows.append(row) }
-				out[gi] = NeedGroup(id: g, name: out[gi].name, rows: rows)
+				let old = rows[ri], label = row.buttons.first?.label
+				rows[ri] = NeedRow(id: old.id, text: inbox ? row.text : old.text, zone: inbox ? row.zone : old.zone, late: old.late, level: old.level, parts: old.parts,
+				                   buttons: old.buttons.map { $0.label == label && !$0.nav ? NeedButton(id: "inbox", label: $0.label, alt: $0.alt, nav: false) : $0 },
+				                   session: nil, place: old.place)
+				out[gi] = NeedGroup(id: out[gi].id, name: out[gi].name, rows: rows)
+			} else if let gi = out.firstIndex(where: { $0.id == g }) {
+				out[gi] = NeedGroup(id: g, name: out[gi].name, rows: out[gi].rows + [row])
 			} else {
 				out.append(NeedGroup(id: g, name: g == "broken" ? "Broken" : "To do", rows: [row]))
 			}
 		}
 		groups = out
+		composeSessions(h)
+		lead = page.loaded ? page.lead : h["lead"] as? String ?? ""
+		calm = groups.allSatisfy { $0.rows.isEmpty } && sessions.isEmpty
+		loaded = true
+	}
+
+	func composeSessions(_ h: [String: Any]) {
 		sessions = (h["rows"] as? [[String: Any]] ?? []).map { r in
 			let id = r["id"].map { "\($0)" } ?? "", go = r["go"] as? Bool == true
 			return NeedRow(id: "s" + id, text: r["name"] as? String ?? "", zone: r["what"] as? String ?? "", late: "", level: "", parts: [],
 			               buttons: go ? [NeedButton(id: "go", label: "Go to it", alt: false, nav: false)] : [], session: go ? id : nil, place: r["place"] as? String ?? "")
 		}
-		lead = page.loaded ? page.lead : h["lead"] as? String ?? ""
-		calm = groups.allSatisfy { $0.rows.isEmpty } && sessions.isEmpty
-		loaded = true
 	}
 
 	func tap(_ row: NeedRow, _ b: NeedButton) {
 		sent.append(b.label)
 		if let s = row.session { go(s) }
 		else if b.id == "inbox" { inbox() }
+		else if let req = b.req { act(req, b.say) }          // P6a: the page's request, through act(), which notes it once handed on
+		else if !b.setting.isEmpty { settings(b.setting) }
 		else if b.nav, b.href.hasPrefix("#"), card(String(b.href.dropFirst())) { return }
+		else if whole { if b.nav { nav(b.href, b.tz) } }        // a row the helper sent has no button on a page to press
 		else { press(b.id) }
 	}
 

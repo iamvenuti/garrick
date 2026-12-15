@@ -1312,7 +1312,8 @@ def case_the_app_draws_your_work_and_the_page_hides_its_card(d, fx, base):
 
 def case_a_late_tab_from_the_page_does_not_overwrite_the_tab_the_app_chose(d, fx, base):
     """The app chooses a tab and tells the page, which says it back. A tab the page said before it heard that, arriving after the app's choice, is older: the app
-    stays on the tab it chose and the page's web view does not come back over its Overview. A tab the user picks on the page afterwards still wins."""
+    stays on the tab it chose and the page's web view does not come back over its Overview. Since 0.96.0 (P6e) the tab is the app's own: a tab the page says
+    afterwards moves it no more (the page's row is not shown where the app draws its own)."""
     d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw Your work")
     d.ask("todoact", do="tab", tab="status")
     d.ask("contextact", do="chooseandlate", text="overview|status")        # the app chooses the Overview; the page's older "status" lands in the same turn
@@ -1320,8 +1321,9 @@ def case_a_late_tab_from_the_page_does_not_overwrite_the_tab_the_app_chose(d, fx
     assert st["selected"] == "overview", "a late tab from the page put the app on %r after it chose the Overview" % st["selected"]
     assert d.ask("overview")["webShown"] is False, "the page's web view came back over the app's Overview"
     time.sleep(0.8)                                              # the moment in which the page says the tab back is over
-    d.ask("contextact", do="pagetab", text="status")            # the user picks Status on the page itself
-    assert d.ask("todo")["selected"] == "status", "a tab the user picked on the page did not win"
+    d.ask("contextact", do="pagetab", text="status")            # the page says Status, later
+    time.sleep(0.5)
+    assert d.ask("todo")["selected"] == "overview", "a tab the page said moved the app's own tab (P6e)"
     d.ask("todoact", do="tab", tab="overview")
 
 
@@ -1453,6 +1455,15 @@ def case_a_waiting_button_reaches_only_its_own_row(d, fx, base):
     the page's card has them, and a button the page hides is not offered twice."""
     d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
     d.ask("todoact", do="tab", tab="overview")
+    # Since 0.96.0 (P6a) the list is whole from the helper; the page's card is read where the helper's document is missing, as here.
+    d.ask("waitingfeed", pageonly=True)
+    try:
+        waiting_button_rows(d)
+    finally:
+        d.ask("waitingfeed", pageonly=False)
+
+
+def waiting_button_rows(d):
     d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
          "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.dataset.t);e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(WAITING_TEST_ROWS))
     zone = lambda a, b: d.js("var A=document.querySelector('[data-nz=A]'),B=document.querySelector('[data-nz=B]');A.hidden=%s;B.hidden=%s;0" % (json.dumps(a), json.dumps(b)))
@@ -1616,16 +1627,17 @@ def case_a_page_that_does_not_say_its_tabs_keeps_its_own_row(d, fx, base):
 
 
 def case_a_machine_with_an_outbox_keeps_the_pages_todo_tab(d, fx, base):
-    """A roaming or server machine holds ticks in its outbox, which the page's tab shows and the app's does not: the page's Todo tab and row stay."""
+    """A roaming or server machine holds ticks in its outbox. Until 0.96.0 the page's tab showed them and the app's did not, so the page's Todo tab
+    and row stayed. Since 0.96.0 (P6d) the helper's `todo` document says it read the outbox (`outboxRead`) and carries what it holds: a page that says
+    outbox leaves the app's own tab in place. (The case keeps its name, so the count and the list of cases stay as they were.)"""
     native_ready(d)
+    d.wait(lambda: d.ask("todo").get("outboxRead"), 30, "the helper's todo document to say it read the outbox")
     load_page_as(d, fx, base, "outbox", lambda t: t.replace("<body ", '<body data-outbox-role="1" ', 1))
-    end = time.time() + 30
-    while time.time() < end and d.ask("todo")["enabled"]:
-        time.sleep(1)
-    assert not d.ask("todo")["enabled"], d.ask("todo")
-    assert d.js("getComputedStyle(document.querySelector('.bar .tabs')).visibility") == "visible"
-    d.js("document.querySelector('[data-tab=\"todo\"]').click();0")
-    assert d.js("document.querySelectorAll('#tab-todo .trow').length") > 0
+    d.wait(lambda: d.ask("todo").get("outbox"), 30, "the app to hear the page's outbox")
+    end = time.time() + 5
+    while time.time() < end:
+        assert d.ask("todo")["enabled"], "the app gave an outbox machine's Todo tab to the page with the helper's outbox read: %r" % d.ask("todo")
+        time.sleep(0.5)
 
 
 def zone_rows(d):
@@ -3147,17 +3159,18 @@ def case_the_graph_switch_takes_the_card_off_and_is_kept(d, fx, base):
         code = ("import sys,pathlib;sys.path.insert(0,sys.argv[1]);import page_action as p;ws=pathlib.Path(sys.argv[2]);"
                 "print(p.save_settings(ws,{'verb':'settings','graph-place':sys.argv[3]}))")
         out = run([sys.executable, "-c", code, str(fx.ws / "System" / "status"), str(fx.ws), "window"], fx.env, cwd=str(fx.ws))
-        assert "Settings saved" in (out or ""), out
+        assert "Settings saved" in (out or ""), "page_action.py's save_settings said %r" % out
         d.wait(lambda: json.loads(path.read_text(encoding="utf-8")).get("graph-place") == "window", 30, "the choice to be kept in the settings file")
         d.ask("overviewact", do="graphsync")
         d.wait(lambda: "graph" not in d.ask("overview")["visible"] and d.ask("overview")["graphOn"] is False, 20, "the card to go")
-        assert "graph" not in native_cards(d) and not tree_measures(tree_of(d))["graphs"]
+        # the accessibility tree may hold the card's view a moment after the card went (L5: this read was the case's one failure in four)
+        d.wait(lambda: "graph" not in native_cards(d) and not tree_measures(tree_of(d))["graphs"], 10, "the card's view to leave the window's tree")
         d.ask("headact", do="graph")
         d.wait(lambda: d.ask("explorestate").get("open") is True, 20, "the window to open from the head's icon")
         # a page built again and an app started again
         before = d.loads()
         d.js("location.reload();0")
-        d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
+        d.wait(lambda: d.loads() >= before + 1, 30, "the page to load again")        # a build the settings writes started may land in the same poll (L5)
         time.sleep(SETTLE)
         assert d.ask("overview")["graphOn"] is False, "a rebuild put the card back"
         d.close()
@@ -3171,7 +3184,7 @@ def case_the_graph_switch_takes_the_card_off_and_is_kept(d, fx, base):
             assert d2.ask("overview")["graphOn"] is False and d2.ask("overview")["graphPlace"] == "window", "the restart put the card back"
         finally:
             d2.close()
-        assert json.loads(path.read_text(encoding="utf-8")).get("graph-place") == "window"
+        assert json.loads(path.read_text(encoding="utf-8")).get("graph-place") == "window", "the choice is no longer kept: %r" % path.read_text(encoding="utf-8")
     finally:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -3230,27 +3243,27 @@ def case_the_heads_built_words_follow_the_page_shown(d, fx, base):
 
 
 def case_the_heads_buttons_refresh_open_the_graph_and_settings(d, fx, base):
-    """Refresh rebuilds; the graph opens Explore; Settings shows the page's dialog over a tab the app draws, and the tab is back when it closes."""
+    """Refresh rebuilds; the graph opens Explore; Settings is always the app's own (0.96.0, P6e): with the app's turned off, the page's dialog is not shown
+    over the tab, the tab stays, and the app asks the helper for its document again."""
     native_ready(d)
-    d.ask("settingsfeed", forced=True)             # 0.93.0: the app draws Settings in a window of its own; the page's dialog is checked with that turned off
+    d.ask("settingsfeed", forced=True)             # the app's own Settings turned off: before 0.96.0 the page's dialog came over the tab
     d.ask("todoact", do="tab", tab="todo")
     d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
     before = d.loads()
     d.ask("headact", do="refresh")
     d.wait(lambda: d.loads() > before, 60, "the page to be built again and loaded")
-    time.sleep(SETTLE + 2)                  # a page that loads again takes the open Settings dialog with it (settingsGone): let the rebuild's loads end first
+    time.sleep(SETTLE + 2)
     d.ask("headact", do="graph")
     assert head_of(d)["clicks"][-2:] == ["refresh", "graph"], head_of(d)["clicks"]
     d.ask("todoact", do="tab", tab="todo")           # the graph button went to the card, on the Overview: the Settings check is made over the Todo tab, as before
     d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
+    asked = head_of(d)["settingsAsked"]
     d.ask("headact", do="settings")
+    d.wait(lambda: head_of(d)["settingsAsked"] == asked + 1, 10, "Settings to be asked of the helper again")
     st = d.ask("todo")
-    assert st["webShown"] and not st["paneShown"] and head_of(d)["settingsOver"], st
-    d.wait(lambda: d.js("document.getElementById('settings').open===true"), 10, "the page's Settings dialog")
-    d.js("document.getElementById('settings').close();0")
-    d.wait(lambda: head_of(d)["settingsOver"] is False, 10, "the page to say Settings closed")
-    st = d.ask("todo")
-    assert st["paneShown"] and not st["webShown"], st
+    assert st["paneShown"] and not st["webShown"] and not head_of(d)["settingsOver"], st
+    time.sleep(1)
+    assert not d.js("document.getElementById('settings').open===true"), "the page's Settings dialog was opened"
 
 
 def case_the_heads_theme_buttons_switch_the_app_and_the_page(d, fx, base):
@@ -3329,16 +3342,16 @@ def card_tops(d):
 
 
 def case_settings_left_open_by_a_page_that_loads_again_gives_the_app_its_overview_back(d, fx, base):
-    """Settings is open over the Overview, and the page is loaded again: no `close` comes from the dialog that is gone, and the page's own Overview must not stay over the app's."""
+    """Settings never leaves the page over the app's Overview: since 0.96.0 (P6e) the page's dialog is not opened from the app, so with the app's own
+    Settings off nothing comes over the Overview, and a page that loads again leaves the app's Overview shown."""
     overview_ready(d)
-    d.ask("settingsfeed", forced=True)             # 0.93.0: the page's own dialog, as when the app draws no Settings
+    d.ask("settingsfeed", forced=True)
     d.ask("headact", do="settings")
-    d.wait(lambda: head_of(d)["settingsOver"] is True, 10, "Settings to be open over the Overview")
-    assert d.ask("overview")["webShown"] is True
+    time.sleep(1)
+    assert head_of(d)["settingsOver"] is False and d.ask("overview")["webShown"] is False, d.ask("overview")
     before = d.loads()
     d.js("location.reload();0")
     d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
-    d.wait(lambda: head_of(d)["settingsOver"] is False, 10, "the app to take its Overview back")
     st = d.ask("overview")
     assert st["shown"] is True and st["webShown"] is False, st
 
@@ -3471,6 +3484,18 @@ def case_the_layout_the_page_kept_is_read_once(d, fx, base):
         d.js("localStorage.removeItem('garrick-status-layout');0")
 
 
+def same_zone(d):
+    """Since 0.96.0 (P6a) the app's rows are the helper's, shown for the app's zone in view, and the page's for the page's. A case that holds the two
+    against each other seeds one zone in both, Work first as the page's own build chooses: the page by its own picker's hook, the app by its place.
+    Returns the app's place before, for the case to put back."""
+    zs = json.loads(d.js("(document.getElementById('waiting-now')||{dataset:{}}).dataset.zones||'[]'") or "[]")
+    z = "Work" if "Work" in zs else (zs[0] if zs else "")
+    if not z:
+        return None
+    d.js("window.GarrickWaitingZone&&GarrickWaitingZone(%s);0" % json.dumps(z))
+    return d.ask("shellplace", zone=z).get("was")
+
+
 def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it(d, fx, base):
     """A layout the page kept before 0.91.0 can put Waiting on you now on the Status tab, or hide it in the page. The page's own card then sits under a hidden
     tab, and the app, which keeps the page on the Overview, reads it there: its buttons are still the card's, so the app's card still has each of them
@@ -3481,6 +3506,7 @@ def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_o
     def page_labels():
         page = json.loads(d.js(PAGE_NEEDS_LINES))
         return sorted(page_card_button_labels([l for l in page if l.startswith("    need: ") or l.startswith("      ")]))
+    was = same_zone(d)
     default = page_labels()
     assert default, "the page's card has no button with the default layout"
 
@@ -3501,6 +3527,7 @@ def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_o
             d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
             if imp:
                 d.ask("overviewact", do="import")
+            same_zone(d)
             d.ask("todoact", do="tab", tab="overview")
             d.wait(lambda: d.ask("overview")["shown"] and d.ask("worklist").get("needsDrawn") and "waiting-now" in d.ask("overview")["visible"], 60, "the app's Overview with the card (%s)" % name)
             assert page_labels() == default, "%s: the page's card has %s, not %s" % (name, page_labels(), default)
@@ -3511,6 +3538,7 @@ def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_o
     finally:
         d.ask("overviewact", do="forget")
         d.js("localStorage.removeItem('garrick-status-layout');0")
+        d.ask("shellplace", zone=was or "")
 
 
 case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it.seed = "overview"
@@ -3636,6 +3664,8 @@ def case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview(d, fx,
         assert d.ask("overview")["thought"] is None, "the note came back"
     finally:
         d.js("localStorage.removeItem('garrick-thought');0")
+        for key in ("overview.thought", "overview.thoughtRead"):          # 0.96.0: the app keeps a thought once read (P6e)
+            subprocess.run(["defaults", "delete", "local.garrick.status.scratch", key], capture_output=True)
 
 
 # 0.91.1 (#790, #791, #797): the Overview's two columns on a laptop, one Explore title in the graph card, and the card's own scrolling.
@@ -3809,16 +3839,27 @@ def case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibil
     lines does not show a button the view draws as something else."""
     overview_ready(d)
     d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
-    page = json.loads(d.js(PAGE_NEEDS_LINES))
-    lines = [l for l in page if l.startswith("    need: ") or l.startswith("      ")]
-    want = sorted(page_card_button_labels(lines))
-    assert want, "the page's card has no button"
-    got = card_buttons_in_the_tree(d)
-    lead = next(l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("waiting: "))[len("waiting: "):]
-    shown = sorted(label for role, label in got if role == "AXButton" and label not in ("Fold " + lead, "Open " + lead, "Hide " + lead))
-    links = [label for role, label in got if role == "AXLink"]
-    assert not links, "the card has links in the accessibility tree, not buttons: %s" % links
-    assert shown == want, "the card's buttons in the accessibility tree are %s, the page's are %s" % (shown, want)
+    was = same_zone(d)
+    try:
+        page = json.loads(d.js(PAGE_NEEDS_LINES))
+        lines = [l for l in page if l.startswith("    need: ") or l.startswith("      ")]
+        want = sorted(page_card_button_labels(lines))
+        assert want, "the page's card has no button"
+
+        def read():
+            got = card_buttons_in_the_tree(d)
+            lead = next(l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("waiting: "))[len("waiting: "):]
+            return got, sorted(label for role, label in got if role == "AXButton" and label not in ("Fold " + lead, "Open " + lead, "Hide " + lead))
+        try:
+            d.wait(lambda: read()[1] == want, 15, "the app's card in the zone in view")
+        except AssertionError:
+            pass                                    # the assertion below says what differs
+        got, shown = read()
+        links = [label for role, label in got if role == "AXLink"]
+        assert not links, "the card has links in the accessibility tree, not buttons: %s" % links
+        assert shown == want, "the card's buttons in the accessibility tree are %s, the page's are %s" % (shown, want)
+    finally:
+        d.ask("shellplace", zone=was or "")
 
 
 case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree.seed = "overview"

@@ -14,6 +14,7 @@ struct TodoRow: Identifiable, Equatable {
 	var zone = "", file = "", key = "", section = "", text = ""
 	var label: String?, project = "", tname = "", unsure = false, note: String?
 	var when: String?, late = false, done = false, waiting = false, priority: String?, also = 0, source = ""
+	var waits = ""            // on a roaming machine, a tick ("todo-done") or an untick ("todo-undo") waiting for the server (P6d)
 	var id: String { zone + "\u{1}" + file + "\u{1}" + key }
 
 	// The name column, as Your work draws it (and status.py's todo_place): the thread in bold with the zone and project under it; a project
@@ -36,7 +37,30 @@ struct TodoZone: Identifiable {
 	var name: String, file: String?
 	var groups: [TodoGroup], done: [TodoRow]
 	var open = 0, late = 0, undated = 0
+	var held: [TodoHeld] = []
 	var id: String { name }
+}
+
+// A request the server held because its line is not as it was (#612, drawn by the app since 0.96.0, P6d): what was asked, by which
+// machine, the line as it was, and the open lines of Todo.md that read nearest to it now.
+struct TodoHeld: Identifiable, Equatable {
+	var id = "", zone = "", verb = "", line = "", text = "", machine = "", role = ""
+	var now: [String] = []
+
+	// The page's own sentence (status.py held_block).
+	var said: String {
+		let word = ["todo-done": "ticked", "todo-undo": "reopened", "todo-edit": "reworded", "todo-add": "added"][verb] ?? "changed"
+		return "A line \(word) on \(machine.isEmpty ? "another machine" : machine) was not changed \(role == "roaming" ? "on the server" : "here"), because the line is not as it was. Nothing was applied."
+	}
+	var was: String { line.isEmpty ? (text.isEmpty ? "(no text)" : text) : line }
+}
+
+func todoHeld(_ list: [[String: Any]]) -> [TodoHeld] {
+	list.prefix(50).map { h in
+		TodoHeld(id: h["id"] as? String ?? "", zone: h["zone"] as? String ?? "", verb: h["verb"] as? String ?? "", line: h["line"] as? String ?? "",
+		         text: h["text"] as? String ?? "", machine: h["machine"] as? String ?? "", role: h["role"] as? String ?? "",
+		         now: (h["now"] as? [String] ?? []).prefix(5).map { todoSplit($0).text })
+	}
 }
 
 let todoSourcePattern = try! NSRegularExpression(pattern: #"\s+·\s+(\[[^\[\]]*\]\([^()\s]*\)|\[\[[^\[\]]*\]\])\s*$"#)
@@ -64,7 +88,7 @@ func todoRows(_ list: [[String: Any]], zone: String) -> [TodoRow] {
 		               text: split.text, label: r["label"] as? String, project: r["project"] as? String ?? "", tname: r["tname"] as? String ?? "",
 		               unsure: r["unsure"] as? Bool == true, note: r["note"] as? String, when: r["when"] as? String,
 		               late: r["late"] as? Bool == true, done: r["done"] as? Bool == true, waiting: r["waiting"] as? Bool == true,
-		               priority: r["priority"] as? String, also: (r["also"] as? [Any])?.count ?? 0, source: split.source)
+		               priority: r["priority"] as? String, also: (r["also"] as? [Any])?.count ?? 0, source: split.source, waits: r["waits"] as? String ?? "")
 	}
 }
 
@@ -90,6 +114,10 @@ func todoChip(_ row: TodoRow, today: String) -> String {
 
 final class TodoModel: ObservableObject {
 	@Published var zones: [TodoZone] = []
+	@Published var heldOpen: Set<String> = []          // the held requests whose line is shown (P6d)
+	@Published var dropping: Set<String> = []          // the held requests asked to be dropped, until the list no longer holds them
+	var heldSent: [String] = []                        // --drive: each Drop it sent
+	var outboxRead = false                             // the helper's document says what this machine's outbox holds: the app may draw its Todo (P6d)
 	@Published var today = ""
 	@Published var zone = ""
 	@Published var filter = "all"            // all, late, nodate
@@ -153,9 +181,14 @@ final class TodoModel: ObservableObject {
 				groups.append(TodoGroup(name: g["name"] as? String ?? "", rows: todoRows(g["rows"] as? [[String: Any]] ?? [], zone: name)))
 			}
 			out.append(TodoZone(name: name, file: z["file"] as? String, groups: groups, done: todoRows(z["done"] as? [[String: Any]] ?? [], zone: name),
-			                    open: z["open"] as? Int ?? 0, late: z["late"] as? Int ?? 0, undated: z["undated"] as? Int ?? 0))
+			                    open: z["open"] as? Int ?? 0, late: z["late"] as? Int ?? 0, undated: z["undated"] as? Int ?? 0,
+			                    held: todoHeld(z["held"] as? [[String: Any]] ?? [])))
 		}
+		outboxRead = doc["outboxRead"] as? Bool == true
 		zones = out
+		let heldIds = Set(out.flatMap { $0.held.map { $0.id } })
+		heldOpen = heldOpen.intersection(heldIds)
+		dropping = dropping.intersection(heldIds)
 		let looks = readZoneLooks()
 		if looks != self.looks { self.looks = looks }
 		if !out.contains(where: { $0.name == zone }) { zone = out.first(where: { $0.name == "Work" })?.name ?? out.first?.name ?? "" }
@@ -210,7 +243,18 @@ final class TodoModel: ObservableObject {
 		if dating.contains(old) { dating.remove(old); dating.insert(new) }
 	}
 
-	func shownDone(_ row: TodoRow) -> Bool { overrides[row.id] ?? row.done }
+	// A tick or an untick waiting for the server shows as asked, as the page shows it (P6d).
+	func shownDone(_ row: TodoRow) -> Bool { overrides[row.id] ?? ((row.done || row.waits == "todo-done") && row.waits != "todo-undo") }
+
+	// A held request's two answers (P6d): Show me the line opens what it was and what reads nearest now; Drop it asks page_action.py, through the
+	// app's one owner of what is in flight, with the page's own verb. Applying it anyway is not one.
+	func showHeld(_ h: TodoHeld) { if heldOpen.contains(h.id) { heldOpen.remove(h.id) } else { heldOpen.insert(h.id) } }
+	func dropHeld(_ h: TodoHeld) {
+		guard !dropping.contains(h.id) else { return }
+		dropping.insert(h.id)
+		heldSent.append(h.id)
+		workActions.act(["verb": "outbox-drop", "zone": h.zone, "id": h.id], say: "Dropping it…", lines: nil)
+	}
 
 	func tick(_ row: TodoRow) {
 		let d = !shownDone(row)
@@ -299,6 +343,7 @@ final class TodoModel: ObservableObject {
 		           + " | view: " + (threaded ? "threaded*" : "flat*") + " | sort: " + sort + "*")
 		guard let z = current else { return out }
 		out.append("  summary: \(z.open) open, \(z.late) late, \(z.undated) without a date")
+		for h in z.held { out.append("  held: " + h.said + " | " + h.was + " | Show me the line, Drop it") }
 		func row(_ r: TodoRow) -> String {
 			let p = r.place
 			var meta: [String] = []
@@ -306,6 +351,7 @@ final class TodoModel: ObservableObject {
 			if r.priority == "🔺" || r.priority == "⏫" { meta.append((r.priority == "🔺" ? "highest" : "high") + " priority") }
 			if r.also > 0 { meta.append("also in \(r.also) more") }
 			if r.file != "Todo.md" { meta.append("in the thread note") }
+			if !r.waits.isEmpty { meta.append((r.waits == "todo-undo" ? "reopened" : "ticked") + ", waits for the server") }
 			return "    row: [" + (shownDone(r) ? "x" : " ") + "] " + p.name + " | " + p.below + " | " + r.text + " | " + todoChip(r, today: today)
 				+ (meta.isEmpty ? "" : " | " + meta.joined(separator: "; "))
 		}
@@ -462,6 +508,7 @@ struct TodoRowView: View {
 		if row.priority == "🔺" || row.priority == "⏫" { out.append(((row.priority == "🔺" ? "highest" : "high") + " priority", false)) }
 		if row.also > 0 { out.append(("also in \(row.also) more", false)) }
 		if row.file != "Todo.md" { out.append(("in the thread note", false)) }
+		if !row.waits.isEmpty { out.append(((row.waits == "todo-undo" ? "reopened" : "ticked") + ", waits for the server", false)) }
 		return out
 	}
 	var rest: [String] { parts.map { $0.text } }
@@ -609,6 +656,7 @@ struct TodoTabView: View {
 					bar.padding(.bottom, 14)
 					if let z = m.current {
 						summary(z).padding(.bottom, 12)
+						if !z.held.isEmpty { heldBlock(z).padding(.bottom, 14) }
 						addLine(z).padding(.bottom, 14)
 						if m.threaded {
 							threadedList(z)
@@ -681,6 +729,32 @@ struct TodoTabView: View {
 	}
 
 	// The page's count line (.tsum): open, late, without a date; the numbers in the ink, the rest in the page's second ink.
+	// The question the zone asks about the requests the server did not apply (P6d), as the page's held_block says it.
+	func heldBlock(_ z: TodoZone) -> some View {
+		VStack(alignment: .leading, spacing: 10) {
+			ForEach(z.held) { h in
+				VStack(alignment: .leading, spacing: 6) {
+					Text(h.said).font(PageMeasure.font(PageMeasure.body))
+					HStack(spacing: 8) {
+						Button("Show me the line") { m.showHeld(h) }
+						Button("Drop it") { m.dropHeld(h) }.disabled(m.dropping.contains(h.id))
+					}
+					if m.heldOpen.contains(h.id) {
+						Text("As it was: " + h.was).font(PageMeasure.font(PageMeasure.meta))
+						Text("Now in Todo.md, nearest first:").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.secondary)
+						ForEach(Array((h.now.isEmpty ? ["No line reads like it."] : h.now).enumerated()), id: \.offset) { _, l in
+							Text("• " + l).font(PageMeasure.font(PageMeasure.meta))
+						}
+					}
+				}
+				.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+				.background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.10)))
+				.opacity(m.dropping.contains(h.id) ? 0.6 : 1)
+				.accessibilityElement(children: .contain)
+			}
+		}
+	}
+
 	func summary(_ z: TodoZone) -> some View {
 		HStack(spacing: 4) {
 			Text("\(z.open)").fontWeight(.bold).foregroundColor(.primary); Text("open ·")
@@ -909,7 +983,9 @@ final class NativeTodo {
 			guard let id = t["t"] as? String, !id.isEmpty else { return nil }
 			return TabItem(t: id, l: t["l"] as? String ?? id, b: t["b"] as? String ?? "", w: t["w"] as? String ?? "", c: t["c"] as? Bool == true)
 		}
-		if helperTabs {
+		if helperTabs && helperMarks {
+			// The helper said each tab's badge (0.96.0, P6b): it wins, and the page's are not read.
+		} else if helperTabs {
 			let badges = Dictionary(said.map { ($0.t, $0) }, uniquingKeysWith: { a, _ in a })
 			tabs.items = tabs.items.map { i in badges[i.t].map { TabItem(t: i.t, l: i.l, b: $0.b, w: $0.w, c: $0.c) } ?? i }
 		} else {
@@ -922,18 +998,21 @@ final class NativeTodo {
 		outbox = helperOutbox || pageOutbox
 		tabsHeard = true
 		pageSilent = false
-		if enabled && outbox { disable() }
+		if enabled && outbox && !todo.outboxRead { disable() }       // an outbox machine's Todo is the app's once the helper reads its outbox (P6d)
 		maybeEnable()
 		context.refresh()
 		nativeStatus.refresh()
 	}
 
-	// The helper's `tabs` document: the row, the Todo add targets and the outbox role, with no page needed. A badge the page said is kept on its tab.
+	// The helper's `tabs` document: the row, each tab's badge, the Todo add targets and the outbox role, with no page needed. A document
+	// that says no badge (a helper that could not read them, or one of before 0.96.0) keeps the badge the page said on its tab.
 	func helperTabsDocument(_ body: [String: Any]) {
 		guard body["api"] as? Int == 1, let list = body["tabs"] as? [[String: Any]] else { return }
 		let old = Dictionary(tabs.items.map { ($0.t, $0) }, uniquingKeysWith: { a, _ in a })
+		helperMarks = !list.isEmpty && list.allSatisfy { $0["b"] is String }
 		tabs.items = list.prefix(12).compactMap { t -> TabItem? in
 			guard let id = t["t"] as? String, !id.isEmpty else { return nil }
+			if helperMarks { return TabItem(t: id, l: t["l"] as? String ?? id, b: String((t["b"] as? String ?? "").prefix(6)), w: String((t["w"] as? String ?? "").prefix(80)), c: t["c"] as? Bool == true) }
 			let kept = old[id]
 			return TabItem(t: id, l: t["l"] as? String ?? id, b: kept?.b ?? "", w: kept?.w ?? "", c: kept?.c ?? false)
 		}
@@ -944,7 +1023,7 @@ final class NativeTodo {
 		helperOutbox = body["outbox"] as? Bool == true
 		headFromHelper()
 		outbox = helperOutbox || pageOutbox
-		if enabled && outbox { disable() }
+		if enabled && outbox && !todo.outboxRead { disable() }       // an outbox machine's Todo is the app's once the helper reads its outbox (P6d)
 		maybeEnable()
 		context.refresh()
 		nativeStatus.refresh()
@@ -989,7 +1068,7 @@ final class NativeTodo {
 
 	func maybeEnable() {
 		// The row is said by the page or by the helper's `tabs` document (P1). A page that loaded and said nothing keeps its own row.
-		guard !enabled, !forcedOff, haveDocument, tabsHeard || (helperTabs && !pageSilent), !outbox, tabs.items.contains(where: { $0.t == "todo" }) else { return }
+		guard !enabled, !forcedOff, haveDocument, tabsHeard || (helperTabs && !pageSilent), !outbox || todo.outboxRead, tabs.items.contains(where: { $0.t == "todo" }) else { return }
 		enable()
 	}
 
@@ -1004,6 +1083,7 @@ final class NativeTodo {
 		headTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.headModel.now = Date() }      // "Built … ago" moves
 		reshow()
 		workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add"], ticks: ["todo-done", "todo-undo"])
+		if workActions.app == nil { workActions.app = app }      // with no page, nothing else names the app the tab's requests leave through (P6d)
 		app?.web.evaluateJavaScript("window.GarrickNative&&GarrickNative(true)")
 		app?.pushAppState()
 		context.refresh()
@@ -1034,7 +1114,20 @@ final class NativeTodo {
 	// A tab the app chose itself is said back by the page. Until it is said back (for a moment only), a different tab the page says is an older one that was
 	// still on its way: it never overwrites the app's choice. A tab the user picks on the page after that moment, or the one the app asked for, goes through.
 	var awaiting: (name: String, until: Date)?
+	let kTabRead = "tabs.pageTabRead"        // the page's saved tab was read once (P6e): 0.97.0 may delete the read
+	var helperMarks = false               // the helper's `tabs` document said every tab's badge (P6b): the page's are not read
+	var settingsAsked = 0                 // --drive: Settings asked for while the app had no document to draw it from (P6e)
+	var tabChosen = false                 // a tab was chosen in the app this launch: the page's saved tab is read no more (P6e)
+	var tabsToldPage: [Bool] = []         // --drive: for each tab chosen, whether the page was told (only a tab the app does not draw)
+	var tabsIgnored = 0                   // --drive: the page's reports of its own tab that the app's row did not follow (P6e)
 	func pageTab(_ name: String) {
+		// The app's row is its own (P6e): once the app draws the row from the helper, the page's tab moves it only where the app draws neither that tab
+		// nor the one in view. Before any choice in the app, the page's first report is its saved tab, read once at its first load, as the app's start.
+		if helperTabs && (drawsTab(name) || drawsTab(tabs.selected)) {
+			if tabChosen || defaults.bool(forKey: kTabRead) { tabsIgnored += 1; return }
+			defaults.set(true, forKey: kTabRead)
+			tabChosen = true
+		}
 		if let a = awaiting {
 			awaiting = nil
 			if a.until > Date() && a.name != name { awaiting = a; return }
@@ -1077,20 +1170,37 @@ final class NativeTodo {
 		choose(names.contains("questions") ? "questions" : "status")
 	}
 
-	// A tab chosen in the app's row: the page is told, which keeps the saved tab as it did, and it says it back.
+	// A tab chosen in the app's row is the app's own (0.96.0, P6e): the page underneath is not told, and what it says of its own tab does not move
+	// the app's. Only a tab the app does not draw itself (an older helper that sends no document for it) is still the page's, which is then told.
 	func choose(_ name: String) {
 		// The Guide is a window of its own (P4): its tab opens the window and the tab in view stays.
 		if name == "guide" && enabled && helperTabs { app?.openGuide(nil); return }
-		awaiting = (name, Date().addingTimeInterval(0.6))
 		tabs.selected = name
+		tabChosen = true
 		show(name)
 		context.userBack()
+		guard !drawsTab(name) else { tabsToldPage.append(false); return }
+		awaiting = (name, Date().addingTimeInterval(0.6))
+		tabsToldPage.append(true)
 		let quoted = (try? String(data: JSONSerialization.data(withJSONObject: [name]), encoding: .utf8)) ?? "[\"overview\"]"
 		app?.web.evaluateJavaScript("(function(a){window.StatusTab&&StatusTab(a[0])})(\(quoted))")
 	}
 
+	// Whether the app draws a tab itself, from the helper's documents: then the page is never told of it (P6e).
+	func drawsTab(_ name: String) -> Bool {
+		guard enabled, helperTabs else { return false }
+		switch name {
+		case "overview": return nativeWork.enabled
+		case "todo": return true
+		case "status": return nativeStatus.enabled
+		case "questions": return context.enabled
+		case "guide": return true
+		default: return false
+		}
+	}
+
 	func state() -> [String: Any] {
-		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "badge": tabs.todoLate, "zone": todo.current?.name ?? "",
+		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "toldPage": tabsToldPage, "pageTabsIgnored": tabsIgnored, "badge": tabs.todoLate, "helperMarks": helperMarks, "outbox": outbox, "outboxRead": todo.outboxRead, "heldSent": todo.heldSent, "heldOpen": Array(todo.heldOpen), "marks": Dictionary(tabs.items.map { ($0.t, ["b": $0.b, "w": $0.w, "c": $0.c] as [String: Any]) }, uniquingKeysWith: { a, _ in a }), "zone": todo.current?.name ?? "",
 		 "draft": todo.draft, "field": todo.fieldAppeared, "selectedRow": todo.selected ?? NSNull(), "said": todo.said, "busy": todo.busy,
 		 "paneShown": !pane.isHidden, "head": headState(), "webShown": !(app?.web.isHidden ?? false), "opened": todo.opened,
 		 "overrides": todo.overrides.mapValues { $0 as Any }, "native": workActions.native,

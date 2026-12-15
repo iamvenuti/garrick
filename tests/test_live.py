@@ -237,6 +237,24 @@ class TestProtocol(Case):
         self.assertEqual(("bad-input", "sessions"), (err["code"], err["field"]))
         self.assertTrue(h.doc("menu", pred=lambda b: b["launchers"]["drive"])["body"]["launchers"]["drive"])
 
+    def test_the_helper_judges_the_desk_itself_by_the_pages_rule_when_the_app_says_nothing(self):
+        # 0.96.0, P6c: an app of this release sends no `drive`; the helper reads the page's own rule (`status.desk_ready`: the cmux
+        # extra is here and finds cmux) and every document that carries the desk says it. A `drive` the app does send still wins.
+        fake = self.home / "bin" / "cmux"
+        fake.parent.mkdir()
+        fake.write_text("#!/bin/sh\nexit 99\n")
+        fake.chmod(0o755)
+        h = self.start(GARRICK_CMUX=str(fake))
+        docs = h.first_docs()
+        self.assertIs(True, docs["menu"]["body"]["launchers"]["drive"])
+        self.assertIs(True, docs["sessions"]["body"]["desk"])
+        h.send({"type": "inputs", "drive": False})
+        self.assertIs(False, h.doc("menu", pred=lambda b: not b["launchers"]["drive"])["body"]["launchers"]["drive"])
+        gone = self.start()                                    # GARRICK_CMUX names nothing: no desk
+        docs = gone.first_docs()
+        self.assertIs(False, docs["menu"]["body"]["launchers"]["drive"])
+        self.assertIs(False, docs["sessions"]["body"]["desk"])
+
     def test_a_document_the_app_does_not_draw_is_not_built(self):
         h = self.start()
         h.first_docs()
@@ -335,9 +353,9 @@ class TestDocuments(Case):
         want = json.loads(json.dumps(view_menu.menu(self.ws)))
         self.assertEqual(want, docs["menu"]["body"])
         today = lc.cf.TODAY
-        self.assertEqual(json.loads(json.dumps(view_todo.tab(self.ws, today))), docs["todo"]["body"])
+        self.assertEqual(dict(json.loads(json.dumps(view_todo.tab(self.ws, today))), outboxRead=True), docs["todo"]["body"])
         self.assertEqual(sorted(view_menu.FIELDS["menu"]), sorted(docs["menu"]["body"]))
-        self.assertEqual(sorted(view_todo.FIELDS["tab"]), sorted(docs["todo"]["body"]))
+        self.assertEqual(sorted(list(view_todo.FIELDS["tab"]) + ["outboxRead"]), sorted(docs["todo"]["body"]))     # P6d: the helper adds what it read of the outbox
 
     def test_what_the_app_passes_in_goes_into_the_menu_as_arguments(self):
         h = self.start()
@@ -454,7 +472,7 @@ class Reread:
         doc = h.doc("todo", timeout=8, pred=lambda b: b["today"] == "2026-11-23")
         now = [r for z in doc["body"]["zones"] for g in z["groups"] for r in g["rows"] if r["text"] == "Send the plan"][0]
         self.assertTrue(now["late"])
-        self.assertEqual(json.loads(json.dumps(view_todo.tab(self.ws, __import__("datetime").date(2026, 11, 23)))), doc["body"])
+        self.assertEqual(dict(json.loads(json.dumps(view_todo.tab(self.ws, __import__("datetime").date(2026, 11, 23)))), outboxRead=True), doc["body"])
 
     def test_after_wake_everything_is_read_again_and_sent_even_when_nothing_changed(self):
         h = self.start()
@@ -567,7 +585,7 @@ class TestWatchers(unittest.TestCase):
             self.assertEqual(notes, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
             self.assertEqual(notes, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
             self.assertEqual(notes | {"settings"}, c.kinds(str(ws / "System" / "garrick-checks.json")))      # 0.93.0: a path under System/ also builds Settings
-            self.assertEqual({"check", "menu", "context", "tabs"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
+            self.assertEqual({"check", "menu", "context", "tabs", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))     # the check's errors are a row (P6a)
             for name in ("status-later.json", "status-answers.json", "status-tidy.json", "nurture/2026-11-22.json"):      # what the Context queue is made of (0.92.0)
                 self.assertEqual({"context"}, c.kinds(str(ws / "System" / "generated" / name)), name)
             self.assertEqual({"inbox", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status-inbox.json")))
@@ -614,6 +632,7 @@ class TestNever(unittest.TestCase):
     def test_it_needs_nothing_but_the_standard_library(self):
         allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "inspect", "json", "os", "queue", "re", "secrets", "sys", "threading", "time", "unicodedata",
                    "traceback", "pathlib", "typing",
+                   "html",     # html.parser, to read the rows the page's own need_row() draws (0.96.0, P6a)
                    "job"}      # the jobs extra's own lock rule (`job.holder`), loaded where the extra is installed, as the page loads it
         imported = set()
         for node in ast.walk(self.tree()):

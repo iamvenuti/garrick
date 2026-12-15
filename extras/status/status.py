@@ -1643,6 +1643,19 @@ def guide_tab(ws: Path) -> Tuple[str, str]:
     return body, held
 
 
+_EX = None
+
+
+def explore_mod():
+    """explore.py, beside this file: Explore's own page, and its one writer (0.96.0, P6f)."""
+    global _EX
+    if _EX is None:
+        spec = importlib.util.spec_from_file_location("garrick_explore", str(Path(__file__).with_name("explore.py")))
+        _EX = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_EX)
+    return _EX
+
+
 _EF = None
 
 
@@ -8641,53 +8654,10 @@ def generation_meta(generation: Optional[int]) -> str:
     return '<meta name="%s" content="%d">' % (GENERATION_NAME, generation) if generation is not None else ""
 
 
-def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = None,
-          show_graph: bool = True, out: Optional[Path] = None,
-          cmux: bool = False, flags: Tuple[str, ...] = (), launchers: Optional[Tuple[str, ...]] = None,
-          also: Tuple[str, ...] = (), moved: Optional[Dict[str, str]] = None,
-          managed: Optional[List[Path]] = None, cli: Optional[bool] = None, page_at: Optional[Path] = None,
-          reuse_check: Optional[float] = None, waiting_now: Optional[List[dict]] = None,
-          generation: Optional[int] = None) -> str:
-    """The page. `launchers` says what this machine has (main() asks
-    launchers_installed()); `cmux=True` alone
-    stands for launchers=("cmux",). `flags` go into the rebuild command as
-    given. `also` and `moved` reach effort.py: folders the workspace used to
-    live in, and folders renamed or moved since, old path to new. `managed`
-    names the files where a managed setting may switch Claude's local
-    sessions off (main() passes this Mac's); without it only the record
-    Continue keeps is read, as a test needs. `cli` says whether Claude Code's
-    command-line tool is here (main() asks handoff.py's find_claude()); since
-    0.80.0 (#682) no launcher on the page uses it: Claude opens a new session
-    through its link. `page_at` is where the page
-    goes (main() passes it): beside it the build keeps the check's result,
-    which a build given `reuse_check` shows, whatever its age, instead of
-    running the check (#382), and what the effort ledger read
-    of each transcript, so one unchanged is not read again (#260). Without it
-    nothing is kept, the check always runs and every transcript is read.
-    `waiting_now` is the sessions waiting on the user now (main() reads them with
-    waiting_rows()); without it the Overview's card is empty, so a build never
-    reads this Mac's transcripts by itself. `generation` is the number main()
-    took when the build started (next_generation()); the page carries it in one
-    meta element, which publish_page() and the app read to tell a newer page
-    from an older one. Without it the page carries none, as before."""
-    now = now or dt.datetime.now()
-    _SAID.clear()
-    _NURTURE.pop(ws, None)                    # what nurture.py reads, it reads afresh each build
-    launch = tuple(launchers) if launchers is not None else (("cmux",) if cmux else ())
-    cmux = bool(launch)                       # a card carries its folder when anything can open it
-    agent = load_agent(ws)
-    folder = folder or jobs_dir(agent)
-    link = Links(ws)
-    model = view_model(ws, today=now.date())              # the one document of the workspace this page draws from (#650)
-    T, IB, C, R, W = (threads(ws, model), inboxes(ws, model), check(ws, check_file(page_at) if page_at else None, reuse_check, now),
-                           repos(ws, model), wikis(ws, model))
-    sched = launchd_jobs()       # only plists that run job.py: the jobs extra's, run or not
-    J, L = jobs(folder, now, sched), ledger(agent, folder, now, sched)
-    S = sessions(ws)                                       # None without the cmux extra
-    qdata = questions_data(ws, C, now.date(), link)        # the Context tab (#224), None where it cannot be placed
-    allowed = allowed_data(ws, link)                       # the Context card's Kept by you (#447, #582): what the user let through, once
-
-    # ---- what needs attention, worst first
+def attention(ws: Path, now: dt.datetime, C: Optional[dict], J: List[dict], L: Optional[dict], IB, R: List[dict], link: "Links") -> Tuple[List[tuple], Dict[str, dict]]:
+    """What needs attention, worst first: the attention list (level, line, link) and what the Overview's rows know of each line beyond its
+    text (#559), by that text. Moved out of build() (0.96.0, P6a) so the read helper builds *Waiting on you now* with the page's own code:
+    the page and the helper cannot give different rows."""
     attn = []
     detail: Dict[str, dict] = {}               # what the Overview's rows know of a line beyond its text (#559), by that text
     check_age = kept_said(C, now)              # a kept result's counts say how old they are, wherever they show (#298)
@@ -8779,6 +8749,99 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
                                                        "file": f["file"]} if f["both"] else None}))
         detail[f["text"]] = {"label": "See the file"}
     attn.sort(key=lambda a: a[0] != "critical")
+    return attn, detail
+
+
+def graph_cards(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: bool, acting: bool, S, DK: bool, urgent: set, model,
+                GS: dict, ZS: dict) -> Tuple[str, str, List[Tuple[str, str, str]]]:
+    """The graph behind Explore (0.96.0, P6f: out of build(), so Explore's own writer, explore.py, draws the same card from the same
+    inputs): the Overview's card, folded shut; the same card for Explore's own page, open and fixed, whose notes carry no request that
+    changes a thread; and each kind as shipped, for Settings (#291)."""
+    GR = graph(ws, T, link, now, cmux, acting, S, DK, urgent, model)
+    GK = [(k, plural(k), c) for k, c in zip(GR["keys"], GR["colors"])]    # each kind as shipped, for Settings (#291)
+    GR["colors"] = graph_colours(GR["keys"], GR["colors"], GS)
+    core = sum(1 for n in GR["nodes"] if n["c"])
+    # each kind a toggle that shows or hides it (#250), then the two states
+    legend = "".join('<button type="button" data-k="%d" aria-pressed="true"><i style="background:%s"></i>%s</button>'
+                     % (i, GR["colors"][i], E(plural(GR["keys"][i]))) for i, _ in GR["kinds"])
+    legend = ('<div class="legend glegend">%s<span><i class="ring" style="border-color:var(--critical)"></i>Next action late'
+              '</span><button type="button" id="gparked" aria-pressed="false" aria-label="Parked notes, hidden. Press to show them and their links."><i style="background:var(--muted)"></i>Parked</button></div>' % legend)
+    data = script_json(GR)
+    places = list(dict.fromkeys(n["z"] for n in GR["nodes"]))
+    places = sorted(places, key=lambda z: (z != "Work", z not in T, places.index(z)))      # Work, the other zones, then the wikis
+    # one place at a time, the zones and the wikis under a heading each (#250)
+    zoned = [z for z in places if GR["pr"].get(z, "").startswith("Zones/")]
+    switch = "".join('<optgroup label="%s">%s</optgroup>' % (head, "".join(
+        '<option value="%s"%s>%s</option>' % (E(z), zone_attr(z, ZS), E(z)) for z in group))
+        for head, group in (("Zones", zoned), ("Wikis", [z for z in places if z not in zoned])) if group)
+    # a select cannot draw an icon in its options, so the chosen place's icon sits over its left edge
+    marks = "".join('<span class="gzi%s" data-z="%s" hidden>%s</span>' % (zone_class(z, ZS), E(z), zone_icon(ZS[z]["icon"]))
+                    for z in places if ZS.get(z, {}).get("icon"))
+    def graph_body(graph_data: str) -> str:
+        return ('<div class="gwrap"><canvas id="gcv" role="img" aria-label="Graph of the notes in a zone or wiki, and the links between them"></canvas>'
+                '<div class="gbar"><span class="gzw">' + marks + '<select class="gzsel" aria-label="Place">' + switch + '</select></span>'
+                '<input type="search" class="gfind" id="gfind" placeholder="Find a note" aria-label="Find a note on the graph" autocomplete="off" spellcheck="false">'
+                '<button id="gfmore" type="button" hidden></button></div>'
+                '<div class="gbar gcorner"><button id="gspin"></button><button id="gfit">Fit</button></div>'
+                '<div class="gpop" id="gpop" hidden></div></div>%s<p class="hint gsum" id="gsum">%s, %s · %s · names only</p>'
+                '<script type="application/json" id="graph-data">%s</script>' % (legend, counted(len(GR["nodes"]), "note"), counted(len(GR["edges"]), "link"),
+                                                                                 counted(core, "project or thread", "projects and threads"), graph_data))
+    graph_card = card("graph", "Explore", "", graph_body(data), open_=False)
+    # The same card for an app that draws Explore in a view of its own (AppExplore.swift): the view opens notes and sessions and
+    # never writes, so a note carries no request that changes a thread (park, wake, the desk's close). Nothing else differs.
+    read_only = dict(GR, nodes=[{k: v for k, v in n.items() if k not in ("pa", "pp", "dk")} for n in GR["nodes"]])
+    return graph_card, card("graph", "Explore", "", graph_body(script_json(read_only)), open_=True, fixed=True), GK
+
+
+def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = None,
+          show_graph: bool = True, out: Optional[Path] = None,
+          cmux: bool = False, flags: Tuple[str, ...] = (), launchers: Optional[Tuple[str, ...]] = None,
+          also: Tuple[str, ...] = (), moved: Optional[Dict[str, str]] = None,
+          managed: Optional[List[Path]] = None, cli: Optional[bool] = None, page_at: Optional[Path] = None,
+          reuse_check: Optional[float] = None, waiting_now: Optional[List[dict]] = None,
+          generation: Optional[int] = None) -> str:
+    """The page. `launchers` says what this machine has (main() asks
+    launchers_installed()); `cmux=True` alone
+    stands for launchers=("cmux",). `flags` go into the rebuild command as
+    given. `also` and `moved` reach effort.py: folders the workspace used to
+    live in, and folders renamed or moved since, old path to new. `managed`
+    names the files where a managed setting may switch Claude's local
+    sessions off (main() passes this Mac's); without it only the record
+    Continue keeps is read, as a test needs. `cli` says whether Claude Code's
+    command-line tool is here (main() asks handoff.py's find_claude()); since
+    0.80.0 (#682) no launcher on the page uses it: Claude opens a new session
+    through its link. `page_at` is where the page
+    goes (main() passes it): beside it the build keeps the check's result,
+    which a build given `reuse_check` shows, whatever its age, instead of
+    running the check (#382), and what the effort ledger read
+    of each transcript, so one unchanged is not read again (#260). Without it
+    nothing is kept, the check always runs and every transcript is read.
+    `waiting_now` is the sessions waiting on the user now (main() reads them with
+    waiting_rows()); without it the Overview's card is empty, so a build never
+    reads this Mac's transcripts by itself. `generation` is the number main()
+    took when the build started (next_generation()); the page carries it in one
+    meta element, which publish_page() and the app read to tell a newer page
+    from an older one. Without it the page carries none, as before."""
+    now = now or dt.datetime.now()
+    _SAID.clear()
+    _NURTURE.pop(ws, None)                    # what nurture.py reads, it reads afresh each build
+    launch = tuple(launchers) if launchers is not None else (("cmux",) if cmux else ())
+    cmux = bool(launch)                       # a card carries its folder when anything can open it
+    agent = load_agent(ws)
+    folder = folder or jobs_dir(agent)
+    link = Links(ws)
+    model = view_model(ws, today=now.date())              # the one document of the workspace this page draws from (#650)
+    T, IB, C, R, W = (threads(ws, model), inboxes(ws, model), check(ws, check_file(page_at) if page_at else None, reuse_check, now),
+                           repos(ws, model), wikis(ws, model))
+    sched = launchd_jobs()       # only plists that run job.py: the jobs extra's, run or not
+    J, L = jobs(folder, now, sched), ledger(agent, folder, now, sched)
+    S = sessions(ws)                                       # None without the cmux extra
+    qdata = questions_data(ws, C, now.date(), link)        # the Context tab (#224), None where it cannot be placed
+    allowed = allowed_data(ws, link)                       # the Context card's Kept by you (#447, #582): what the user let through, once
+
+    # ---- what needs attention, worst first (attention(), which the read helper also calls: 0.96.0, P6a)
+    attn, detail = attention(ws, now, C, J, L, IB, R, link)
+    check_age = kept_said(C, now)              # a kept result's counts say how old they are, wherever they show (#298)
     # Where each trouble shows (#443): on its own card, so a tab carries a dot for the cards it holds. A newer Garrick
     # and a drifted shared file show at the head of the Repositories card; a thread's row, on its own.
     troubled = [(k, "repos" if isinstance(h, dict) or h.startswith("https://") else "waiting-now" if h.startswith("file:") else h.lstrip("#"), t) for k, t, h in attn]
@@ -9128,40 +9191,7 @@ def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = 
     graph_card = ""
     EXPLORE_BUILT.clear()
     if show_graph:
-        GR = graph(ws, T, link, now, cmux, acting, S, DK, urgent, model)
-        GK = [(k, plural(k), c) for k, c in zip(GR["keys"], GR["colors"])]    # each kind as shipped, for Settings (#291)
-        GR["colors"] = graph_colours(GR["keys"], GR["colors"], GS)
-        core = sum(1 for n in GR["nodes"] if n["c"])
-        # each kind a toggle that shows or hides it (#250), then the two states
-        legend = "".join('<button type="button" data-k="%d" aria-pressed="true"><i style="background:%s"></i>%s</button>'
-                         % (i, GR["colors"][i], E(plural(GR["keys"][i]))) for i, _ in GR["kinds"])
-        legend = ('<div class="legend glegend">%s<span><i class="ring" style="border-color:var(--critical)"></i>Next action late'
-                  '</span><button type="button" id="gparked" aria-pressed="false" aria-label="Parked notes, hidden. Press to show them and their links."><i style="background:var(--muted)"></i>Parked</button></div>' % legend)
-        data = script_json(GR)
-        places = list(dict.fromkeys(n["z"] for n in GR["nodes"]))
-        places = sorted(places, key=lambda z: (z != "Work", z not in T, places.index(z)))      # Work, the other zones, then the wikis
-        # one place at a time, the zones and the wikis under a heading each (#250)
-        zoned = [z for z in places if GR["pr"].get(z, "").startswith("Zones/")]
-        switch = "".join('<optgroup label="%s">%s</optgroup>' % (head, "".join(
-            '<option value="%s"%s>%s</option>' % (E(z), zone_attr(z, ZS), E(z)) for z in group))
-            for head, group in (("Zones", zoned), ("Wikis", [z for z in places if z not in zoned])) if group)
-        # a select cannot draw an icon in its options, so the chosen place's icon sits over its left edge
-        marks = "".join('<span class="gzi%s" data-z="%s" hidden>%s</span>' % (zone_class(z, ZS), E(z), zone_icon(ZS[z]["icon"]))
-                        for z in places if ZS.get(z, {}).get("icon"))
-        def graph_body(graph_data: str) -> str:
-            return ('<div class="gwrap"><canvas id="gcv" role="img" aria-label="Graph of the notes in a zone or wiki, and the links between them"></canvas>'
-                    '<div class="gbar"><span class="gzw">' + marks + '<select class="gzsel" aria-label="Place">' + switch + '</select></span>'
-                    '<input type="search" class="gfind" id="gfind" placeholder="Find a note" aria-label="Find a note on the graph" autocomplete="off" spellcheck="false">'
-                    '<button id="gfmore" type="button" hidden></button></div>'
-                    '<div class="gbar gcorner"><button id="gspin"></button><button id="gfit">Fit</button></div>'
-                    '<div class="gpop" id="gpop" hidden></div></div>%s<p class="hint gsum" id="gsum">%s, %s · %s · names only</p>'
-                    '<script type="application/json" id="graph-data">%s</script>' % (legend, counted(len(GR["nodes"]), "note"), counted(len(GR["edges"]), "link"),
-                                                                                     counted(core, "project or thread", "projects and threads"), graph_data))
-        graph_card = card("graph", "Explore", "", graph_body(data), open_=False)
-        # The same card for an app that draws Explore in a view of its own (AppExplore.swift): the view opens notes and sessions and
-        # never writes, so a note carries no request that changes a thread (park, wake, the desk's close). Nothing else differs.
-        read_only = dict(GR, nodes=[{k: v for k, v in n.items() if k not in ("pa", "pp", "dk")} for n in GR["nodes"]])
-        EXPLORE_BUILT["card"] = card("graph", "Explore", "", graph_body(script_json(read_only)), open_=True, fixed=True)
+        graph_card, EXPLORE_BUILT["card"], GK = graph_cards(ws, T, link, now, cmux, acting, S, DK, urgent, model, GS, ZS)
 
     todo_tab = todo_list_card(lists, now.date(), acting, add_projects(T), link, ZS) if lists else ""
     # Four tabs: Overview for where the work stands, Todo for the list, Status
@@ -9573,16 +9603,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         return rerun(argv)                    # an update replaced this file meanwhile: the page is the new code's to draw
     published = publish_page(out, page, generation)   # a build that finishes after a newer one leaves the newer page in place
     # Explore's own page beside it, for an app that draws Explore in a view of its own; with no graph, none is left from an earlier build.
+    # Its writer is explore.py's (0.96.0, P6f), which the app also runs with no build: it is handed the page this build drew.
     explore = out.with_name("explore.html")
     if published and out.name == "status.html":      # only beside the page the app loads: another --out may hold a file of that name that is not ours
         try:
-            if EXPLORE_BUILT.get("page"):
-                write_page(explore, EXPLORE_BUILT["page"])
-            else:
-                explore.unlink()
+            explore_mod().write(ws, explore, EXPLORE_BUILT.get("page"), put=write_page)
         except FileNotFoundError:
             pass
-        except OSError as e:
+        except Exception as e:
             print("status: Explore's page was not written (%s); the Overview's card is unchanged." % e, file=sys.stderr)
     if not published:
         print("status: a newer page was already in place, so this build's page was not put there.", file=sys.stderr)

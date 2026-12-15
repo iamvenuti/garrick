@@ -497,6 +497,12 @@ TOUCH_MAP["extras/status/app/AppOpen.swift"] = TOUCH_MAP.get("extras/status/app/
 for _key in ("install.py", "update.py", "extras/cmux/garrick-sidebar.js", "template/System/tools/check.py"):   # 0.96.0 I1 to I5: the parts outside
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_outside_parts"]
 TOUCH_MAP["extras/mods/README.md"] = TOUCH_MAP.get("extras/mods/README.md", []) + ["test_docs", "test_wrap", "test_mod"]   # the band's README
+# 0.96.0 (shell-0960, P6a): Waiting on you now whole from the helper, by the page's own code
+for _key in ("extras/status/live.py", "extras/status/status.py", "template/System/tools/view_waiting.py", "tests/live_case.py", "tests/test_live_waiting.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_live_waiting"]
+# 0.96.0 (shell-0960, P6f): Explore's own page from a writer of its own
+for _key in ("extras/status/explore.py", "extras/status/status.py", "extras/status/live.py", "tests/live_case.py", "tests/test_explore_writer.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_explore_writer"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

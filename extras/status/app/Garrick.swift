@@ -120,6 +120,10 @@ let driving = CommandLine.arguments.contains("--drive") && (info["CFBundleIdenti
 
 let checking = CommandLine.arguments.contains("--check") || driving
 
+// N3 (0.96.0): a driven app started on a workspace with no page builds none, whatever a reply or a document asks: the cases with no page read only
+// what the helper and the app hold, and a build that landed in one of them, or in the next, would race it. Fixed at the start, never changed.
+let drivenNoPage = driving && !FileManager.default.fileExists(atPath: page.path)
+
 // What the app keeps between launches, in its own defaults: the three menu bar
 // settings, the menu as the page last gave it, and whether the window was open.
 let defaults = UserDefaults.standard

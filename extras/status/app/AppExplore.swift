@@ -66,6 +66,7 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 	var log: [[String: Any]] = []          // --drive: every message the view sent, in order
 	var again = false                      // a newer page is waiting for the preview to close
 	var opened: [[String: Any]] = []       // --drive: what the view asked the app to open, recorded where a case must open nothing
+	var followed: [String] = []            // --drive: each zone the view was told to follow (N4)
 
 	let card: Bool                         // the view is a card of the Overview (E1), not the Explore window: its window is never shown
 
@@ -132,7 +133,10 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 
 	// The zone picked in the menu, the panel or the page, shown as a pick is, and the zone the Threads card follows.
 	func show(zone: String) { web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.set&&window.GarrickGraph.set(\(jsString(zone)))") }
-	func follow(_ zone: String) { web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.follow&&window.GarrickGraph.follow(\(jsString(zone)))") }
+	func follow(_ zone: String) {
+		if driving { followed.append(zone) }
+		web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.follow&&window.GarrickGraph.follow(\(jsString(zone)))")
+	}
 
 	func jsString(_ s: String) -> String {
 		(try? JSONSerialization.data(withJSONObject: [s])).flatMap { String(data: $0, encoding: .utf8) }.map { String($0.dropFirst().dropLast()) } ?? "\"\""

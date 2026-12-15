@@ -303,6 +303,7 @@ def case_reset_view_stays_reset_after_the_next_page_load(d, fx, base):
     default = {"top": ["start", "waiting-now", "your-work"], "left": ["threads"], "right": ["graph"], "bottom": []}
     old = json.dumps({"v": 2, "c": {"top": ["your-work", "waiting-now"], "left": ["threads"], "right": [], "bottom": []}, "h": ["threads"]})
     seeded = {"garrick-status-layout": old, "garrick-graph-view": "{\"z\":\"Acme\"}", "garrick-graph-filter": "parked",
+              "garrick-tab": "status",                          # a key the page writes itself (N4): the tab it had open
               "garrick-status-theme": "dark", "garrick-launchers": "{\"note\":true}"}
     kept_before = {k: d.js("localStorage.getItem(%s)" % json.dumps(k)) for k in ("garrick-status-theme", "garrick-launchers")}
     S.need_screen()
@@ -314,6 +315,10 @@ def case_reset_view_stays_reset_after_the_next_page_load(d, fx, base):
         d.wait(lambda: d.ask("overview")["imported"], 10, "the page's old layout to be read")
         assert d.ask("overview")["hidden"] == ["threads"], d.ask("overview")
         S.feed(d, S.seed(fx))
+        d.ask("todoact", do="tab", tab="status")                  # a tab other than the Overview, for Reset view to put back (N4)
+        d.wait(lambda: d.ask("overview")["graphOn"], 60, "the graph card")
+        d.wait(lambda: d.ask("explorestate").get("cardLoads", 0) >= 1, 30, "Explore's card to load")
+        explore_before = d.ask("explorestate").get("cardLoads", 0)
         d.ask("settingsact", do="open", text="look")
         before = d.loads()
         S.press(d, "set-reset-view")
@@ -324,6 +329,10 @@ def case_reset_view_stays_reset_after_the_next_page_load(d, fx, base):
         assert st["places"] == default and st["hidden"] == [] and st["imported"], (st["places"], st["hidden"], st["imported"])
         left = {k: d.js("localStorage.getItem(%s)" % json.dumps(k)) for k in seeded}
         assert left["garrick-status-layout"] is None and left["garrick-graph-view"] is None and left["garrick-graph-filter"] is None, left
+        # the seeded tab is gone: the page may write back the tab Reset view puts in view, the Overview, and nothing else
+        assert left["garrick-tab"] in (None, "overview"), "Reset view left the page's open tab: %r" % left
+        assert d.ask("todo")["selected"] == "overview", "Reset view did not put the Overview back in view: %r" % d.ask("todo")["selected"]
+        d.wait(lambda: d.ask("explorestate").get("cardLoads", 0) > explore_before, 30, "Explore's card to load again after Reset view")
         assert left["garrick-status-theme"] == "dark" and left["garrick-launchers"] == seeded["garrick-launchers"], "Reset view took the theme or the launchers: %r" % left
         # The M2 scenario: the old layout is still in the page's storage, as a person's page from before 0.91.0 holds it, and a build loads the page.
         d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(old))
@@ -373,6 +382,16 @@ def case_the_graphs_following_is_carried_over_once_and_set_on_the_page(d, fx, ba
         d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "1", 10, "the page to be told the app's setting at its load")
         assert S.state(d).get("follows") is True, "the page's value was read a second time"
         assert S.sent(d) == [], "the box sent a request"
+        # N4: the zone changes in the page's Threads list, as FOLLOW_JS tells it; Explore is told only while the app's box is on.
+        d.wait(lambda: d.ask("overview")["graphOn"], 60, "the graph card, to be told")
+        told = len(d.ask("explorestate").get("followed", []))
+        d.js("window.GarrickGraph&&window.GarrickGraph.follow('Birch');0")
+        d.wait(lambda: d.ask("explorestate").get("followed", [])[told:] == ["Birch"], 10, "Explore to be told the zone while the box is on")
+        S.press(d, "set-graph-follow")
+        d.wait(lambda: S.state(d).get("follows") is False, 5, "the box to turn off")
+        d.js("window.GarrickGraph&&window.GarrickGraph.follow('Work');0")
+        time.sleep(1)
+        assert d.ask("explorestate").get("followed", [])[told:] == ["Birch"], "Explore was told a zone with the box off: %r" % d.ask("explorestate").get("followed", [])
     finally:
         S.clean(d)
         d.js("localStorage.removeItem('garrick-graph-follow');0")

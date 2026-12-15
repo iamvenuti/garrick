@@ -555,7 +555,7 @@ class Builder:
             today = now.date()
             link = status.Links(ws)
             model = status.view_model(ws, today=today)
-            C = status.check(ws, status.check_file(ws / "System" / "generated" / "status.html"), 1, now)
+            C = kept_result(status, ws, now)
             attn, detail, _, _ = self.trouble(status, now, C, model, link)
             lists = status.todo_lists(ws, link, today, model)
             needs = status.needs_you(attn, lists, today, detail, True, status.followup_entries(ws, lists, link, today)) \
@@ -662,7 +662,7 @@ class Builder:
         link = status.Links(ws)
         model = status.view_model(ws, today=today)
         lists = status.todo_lists(ws, link, today, model)
-        kept = status.check(ws, status.check_file(ws / "System" / "generated" / "status.html"), 1, now)     # the kept result: the check never runs here
+        kept = kept_result(status, ws, now)     # the kept result: the check never runs here
         qdata = status.questions_data(ws, kept, today, link)
         questions = qdata is not None
         tabs = [{"t": "overview", "l": "Overview"}] + ([{"t": "todo", "l": "Todo"}] if lists else []) + [{"t": "status", "l": "Status"}] \
@@ -783,6 +783,22 @@ class _El:
 
 
 VOID = {"br", "hr", "img", "input", "meta", "link", "wbr", "source", "area", "col", "embed", "param", "track", "base"}
+
+
+def kept_result(status, ws: Path, now) -> Optional[dict]:
+    """The check's kept result, as a build that does not run the check reads it (`status.check` with `reuse`), here and never run. The page
+    names the workspace as its build was given it; a helper or a writer given the same folder by another path (a link, `/var` for
+    `/private/var`) reads that result too, and not "no check result yet"."""
+    store = status.check_file(ws / "System" / "generated" / "status.html")
+    C = status.check(ws, store, 1, now)
+    if C and C.get("pending"):
+        try:
+            said = json.loads(store.read_text(encoding="utf-8")).get("workspace")
+            if isinstance(said, str) and said != str(ws) and os.path.samefile(said, ws):
+                C = status.check(Path(said), store, 1, now)
+        except (OSError, ValueError, AttributeError):
+            pass
+    return C
 
 
 def parse_html(text: str) -> _El:

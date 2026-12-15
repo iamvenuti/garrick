@@ -94,6 +94,19 @@ class Seeded(unittest.TestCase):
     def page(self) -> str:
         return self.status.build(self.ws, now=NOW, folder=self.jobs, page_at=self.ws / "System" / "generated" / "status.html", reuse_check=1)
 
+    def test_a_kept_result_named_by_another_path_to_the_same_folder_is_read(self):
+        # The page names the workspace as its build was given it (here by a link to it); the helper given the folder itself reads the result,
+        # and never says there is no check result yet.
+        link = Path(self._tmp.name) / "by-a-link"
+        link.symlink_to(self.ws, target_is_directory=True)
+        store = self.ws / "System" / "generated" / "status.check.json"
+        data = json.loads(store.read_text(encoding="utf-8"))
+        store.write_text(json.dumps(dict(data, workspace=str(link))), encoding="utf-8")
+        texts = [n["text"] for n in self.builder._waiting()["all"]]
+        self.assertNotIn("No check result yet", texts)
+        self.assertTrue(any(t.startswith("The check found 1 error") for t in texts), texts)
+        self.assertEqual(1, live.kept_result(self.status, self.ws, NOW)["errors"])
+
     def test_the_helpers_rows_are_the_pages_own_card(self):
         doc = self.builder._waiting()
         self.assertIn("all", doc)

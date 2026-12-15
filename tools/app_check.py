@@ -3484,6 +3484,18 @@ def case_the_layout_the_page_kept_is_read_once(d, fx, base):
         d.js("localStorage.removeItem('garrick-status-layout');0")
 
 
+def same_zone(d):
+    """Since 0.96.0 (P6a) the app's rows are the helper's, shown for the app's zone in view, and the page's for the page's. A case that holds the two
+    against each other seeds one zone in both, Work first as the page's own build chooses: the page by its own picker's hook, the app by its place.
+    Returns the app's place before, for the case to put back."""
+    zs = json.loads(d.js("(document.getElementById('waiting-now')||{dataset:{}}).dataset.zones||'[]'") or "[]")
+    z = "Work" if "Work" in zs else (zs[0] if zs else "")
+    if not z:
+        return None
+    d.js("window.GarrickWaitingZone&&GarrickWaitingZone(%s);0" % json.dumps(z))
+    return d.ask("shellplace", zone=z).get("was")
+
+
 def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it(d, fx, base):
     """A layout the page kept before 0.91.0 can put Waiting on you now on the Status tab, or hide it in the page. The page's own card then sits under a hidden
     tab, and the app, which keeps the page on the Overview, reads it there: its buttons are still the card's, so the app's card still has each of them
@@ -3494,6 +3506,7 @@ def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_o
     def page_labels():
         page = json.loads(d.js(PAGE_NEEDS_LINES))
         return sorted(page_card_button_labels([l for l in page if l.startswith("    need: ") or l.startswith("      ")]))
+    was = same_zone(d)
     default = page_labels()
     assert default, "the page's card has no button with the default layout"
 
@@ -3514,6 +3527,7 @@ def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_o
             d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
             if imp:
                 d.ask("overviewact", do="import")
+            same_zone(d)
             d.ask("todoact", do="tab", tab="overview")
             d.wait(lambda: d.ask("overview")["shown"] and d.ask("worklist").get("needsDrawn") and "waiting-now" in d.ask("overview")["visible"], 60, "the app's Overview with the card (%s)" % name)
             assert page_labels() == default, "%s: the page's card has %s, not %s" % (name, page_labels(), default)
@@ -3524,6 +3538,7 @@ def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_o
     finally:
         d.ask("overviewact", do="forget")
         d.js("localStorage.removeItem('garrick-status-layout');0")
+        d.ask("shellplace", zone=was or "")
 
 
 case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it.seed = "overview"
@@ -3824,16 +3839,27 @@ def case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibil
     lines does not show a button the view draws as something else."""
     overview_ready(d)
     d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
-    page = json.loads(d.js(PAGE_NEEDS_LINES))
-    lines = [l for l in page if l.startswith("    need: ") or l.startswith("      ")]
-    want = sorted(page_card_button_labels(lines))
-    assert want, "the page's card has no button"
-    got = card_buttons_in_the_tree(d)
-    lead = next(l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("waiting: "))[len("waiting: "):]
-    shown = sorted(label for role, label in got if role == "AXButton" and label not in ("Fold " + lead, "Open " + lead, "Hide " + lead))
-    links = [label for role, label in got if role == "AXLink"]
-    assert not links, "the card has links in the accessibility tree, not buttons: %s" % links
-    assert shown == want, "the card's buttons in the accessibility tree are %s, the page's are %s" % (shown, want)
+    was = same_zone(d)
+    try:
+        page = json.loads(d.js(PAGE_NEEDS_LINES))
+        lines = [l for l in page if l.startswith("    need: ") or l.startswith("      ")]
+        want = sorted(page_card_button_labels(lines))
+        assert want, "the page's card has no button"
+
+        def read():
+            got = card_buttons_in_the_tree(d)
+            lead = next(l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("waiting: "))[len("waiting: "):]
+            return got, sorted(label for role, label in got if role == "AXButton" and label not in ("Fold " + lead, "Open " + lead, "Hide " + lead))
+        try:
+            d.wait(lambda: read()[1] == want, 15, "the app's card in the zone in view")
+        except AssertionError:
+            pass                                    # the assertion below says what differs
+        got, shown = read()
+        links = [label for role, label in got if role == "AXLink"]
+        assert not links, "the card has links in the accessibility tree, not buttons: %s" % links
+        assert shown == want, "the card's buttons in the accessibility tree are %s, the page's are %s" % (shown, want)
+    finally:
+        d.ask("shellplace", zone=was or "")
 
 
 case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree.seed = "overview"

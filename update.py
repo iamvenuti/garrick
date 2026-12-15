@@ -1837,6 +1837,110 @@ def refresh_band(root, top, old, new):
     return "Garrick band: %s is now Garrick %s; the old copy, Garrick %s, is at %s." % (top, new, old, aside)
 
 
+# --------------------------------------------------------------------------- the parts outside the workspace (#860, #862)
+
+# The files of the kept copy that the parts run from, and the VERSION the band reads its commit from: when one differs
+# from this Garrick's, the update replaces the kept copy.
+KEPT_PARTS = (("VERSION",), install.BAND_IN_RELEASE)
+
+
+def kept_files(top):
+    out = []
+    for rel in KEPT_PARTS:
+        there = Path(top).joinpath(*rel)
+        if there.is_dir():
+            out += [f.relative_to(top) for f in sorted(there.rglob("*")) if f.is_file()]
+        else:
+            out.append(Path(*rel))
+    return out
+
+
+def kept_stale(root):
+    """The kept copy (install.kept_release()), when it is a Garrick that is not this one and its parts differ
+    from this Garrick's; None otherwise. A copy in the workspace, or one that holds it, is never touched."""
+    kept = install.kept_release()
+    if not install.is_garrick(kept) or kept.is_symlink() or same_place(kept, REPO) or inside(kept, root) or inside(root, kept):
+        return None
+    mine, theirs = set(kept_files(REPO)), set(kept_files(kept))
+    if mine != theirs or any(read(kept / rel) != read(REPO / rel) for rel in mine):
+        return kept
+    return None
+
+
+def kept_aside(kept):
+    name = "%s-%s" % (kept.name, version_commit(kept) or release_of(kept) or datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    aside = kept.with_name(name)
+    n = 1
+    while aside.exists() or aside.is_symlink():
+        n += 1
+        aside = kept.with_name("%s-%d" % (name, n))
+    return aside
+
+
+def refresh_kept(kept):
+    """Move the kept copy aside, never deleting it, and put a copy of this Garrick in its place, so every path
+    that names it stays right. A copy that cannot be made puts the old one back."""
+    aside = kept_aside(kept)
+    try:
+        os.rename(str(kept), str(aside))
+        try:
+            shutil.copytree(str(REPO), str(kept), symlinks=True, ignore=install._copy_ignore)
+        except OSError:
+            shutil.rmtree(str(kept), ignore_errors=True)
+            os.rename(str(aside), str(kept))
+            raise
+    except OSError as exc:
+        return "The Garrick kept at %s was not refreshed: %s." % (kept, exc.strerror or exc)
+    return "The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)
+
+
+def band_step(root, first):
+    """Turn the band on, or keep it on: the kept copy, then the settings line. Once it is on the first time, the
+    marker records it, so the update says it only once."""
+    try:
+        said = install.band_on(REPO)
+    except OSError as exc:
+        return "The Garrick band is not on: %s." % (exc.strerror or exc)
+    if first and install.band_line_state()[0] == "on":
+        install.set_markers(root, ["band"])
+    return " ".join(said) or "The Garrick band was already on."
+
+
+def outside_steps(root):
+    """The steps that turn on, or keep on, the parts outside the workspace (#860, #862): none for a part whose marker
+    is false, or whose program this Mac lacks; none at all when System/garrick-settings.json does not read (an update
+    never turns on what it cannot read). A part with no marker is turned on once, and the step says how to turn it off."""
+    if os.environ.get(install.NO_OUTSIDE) == "1":
+        return []
+    claude = install.claude_installed()
+    markers = install.part_markers(root)
+    if markers is None:
+        if claude:
+            return [("System/garrick-settings.json does not read, so the Garrick band is left as it is. "
+                     "Mend the file, then update again", None)]
+        return []
+    steps = []
+    band = markers.get("band", True) and claude
+    stale = kept_stale(root) if band else None
+    if stale:
+        steps.append(("Refresh the Garrick kept at %s, which the band runs from: move it beside itself, never deleting it, "
+                      "and copy this Garrick in its place" % stale, lambda kept=stale: refresh_kept(kept)))
+    if band:
+        state, why = install.band_line_state()
+        first = "band" not in markers
+        if state == "left":
+            steps.append(("%s. To load the band, add %s to %s in its env block" % (
+                why, install.kept_release().joinpath(*install.BAND_IN_RELEASE), install.PLUGIN_DIRS), None))
+        elif state == "missing":
+            what = ("Turn the Garrick band on, once, as every install now has it: keep a copy of this Garrick at %s and "
+                    "add its band to %s in ~/.claude/settings.json, after a backup. To turn it off, %s" if first else
+                    "Keep the Garrick band on: keep a copy of this Garrick at %s and add its band to %s in "
+                    "~/.claude/settings.json, after a backup. To turn it off, %s") % (
+                install.kept_release(), install.PLUGIN_DIRS, install.TURN_OFF["band"])
+            steps.append((what, lambda first=first: band_step(root, first)))
+    return steps
+
+
 def inside(a, b):
     """Whether folder `a` is `b` or lies under it, by resolved paths."""
     try:
@@ -1959,6 +2063,10 @@ def next_steps(root, p, done=None):
                               "Garrick over them. Your settings are not changed" % (lines, shown_folder, ", ".join(names)),
                               lambda folder=folder, shown_folder=shown_folder: refresh_hooks(root, folder, shown_folder)))
             continue
+        if what == "the Garrick band" and install.part_markers(root) is not None and \
+                same_place(install.kept_release().joinpath(*install.BAND_IN_RELEASE), path) and install.claude_installed() and \
+                (install.part_markers(root) or {}).get("band", True):
+            continue                     # the kept copy: outside_steps() replaces it from this Garrick
         again = band_refresh(path, root) if what == "the Garrick band" else None
         if again:
             top, old, new = again
@@ -1972,6 +2080,7 @@ def next_steps(root, p, done=None):
         if what == "the Garrick band":
             line += ". " + BAND_BY_HAND % Path(path).parent.parent.parent
         steps.append((line, None))
+    steps.extend(outside_steps(root))
     for folder, (shown_folder, names) in kept.items():
         if folder not in said:           # both guards match, another hook file of the folder does not
             steps.append(("The kept hooks at %s differ from this Garrick's in %s. Refresh them: with --refresh-hooks, the "

@@ -893,6 +893,230 @@ def install(cfg, target, force=False, quiet=False):
     return root
 
 
+# --------------------------------------------------------------------------- the parts outside the workspace (#860, #862)
+
+# The band, the Finder menu and the cmux sidebar come on with every install. Each has an off: the key of
+# its name in System/garrick-settings.json set to false, which Settings and the setup skill write. The file
+# is read here as JSON, since garrick_lib's preferences() keeps only the choices it knows.
+PARTS = ("band", "finder", "cmux-sidebar")
+# Where the install keeps a copy of this Garrick, outside the workspace, for the band and the sidebar to run
+# from. The update replaces it in place, so a path that names it stays right.
+KEPT_RELEASE = ("Library", "Application Support", "Garrick", "garrick")
+BAND_IN_RELEASE = ("extras", "mods", "garrick-band")
+CLAUDE_SETTINGS_FILE = (".claude", "settings.json")
+PLUGIN_DIRS = "CLAUDE_CODE_PLUGIN_DIRS"
+# Where Claude Code's installers put `claude`, besides PATH.
+CLAUDE_PLACES = ((".local", "bin", "claude"), (".claude", "local", "claude"))
+# Set to 1, install and update write nothing outside the workspace.
+NO_OUTSIDE = "GARRICK_NO_OUTSIDE"
+TURN_OFF = {
+    "band": 'set "band": false in System/garrick-settings.json, or ask your assistant to turn the band off',
+    "finder": 'set "finder": false in System/garrick-settings.json, or ask your assistant to turn the Finder menu off',
+    "cmux-sidebar": 'set "cmux-sidebar": false in System/garrick-settings.json, or ask your assistant to turn the sidebar off',
+}
+
+
+def part_markers(root):
+    """{part: True or False} for each of PARTS that System/garrick-settings.json names; a value that is not
+    true counts as off. {} when there is no file, None when it is there and does not read: an update then
+    turns nothing on, and a fresh install reads it as no marker."""
+    path = Path(root) / "System" / "garrick-settings.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return {k: data[k] is True for k in PARTS if k in data}
+
+
+def set_markers(root, parts):
+    """Record each of `parts` as on (true) in System/garrick-settings.json, keeping every other key. Nothing is
+    written when the file does not read. Written beside the file and renamed over it."""
+    path = Path(root) / "System" / "garrick-settings.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    data.update({k: True for k in parts})
+    _replace(path, json.dumps(data, indent=1) + "\n")
+    return True
+
+
+def _replace(path, text):
+    tmp = path.with_name(".%s.garrick-tmp" % path.name)
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(str(tmp), str(path))
+
+
+def account_home():
+    """The home folder of the account this runs as, whatever HOME says."""
+    import pwd
+    try:
+        return Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+    except (KeyError, OSError):
+        return None
+
+
+def fake_home():
+    """Whether HOME names another folder than the account's: a test's home. There only a program the
+    environment names (GARRICK_CLAUDE, GARRICK_CMUX) counts as installed, so no test reaches this Mac's."""
+    try:
+        return Path.home().resolve() != account_home()
+    except (OSError, RuntimeError):
+        return True
+
+
+def _program(path):
+    p = Path(path).expanduser()
+    return p.is_file() and os.access(str(p), os.X_OK)
+
+
+def claude_installed():
+    """Whether Claude Code is on this Mac: GARRICK_CLAUDE when it is set, else `claude` on PATH or in one of
+    CLAUDE_PLACES, or the ~/.claude folder Claude Code keeps. In a fake home, only GARRICK_CLAUDE."""
+    named = os.environ.get("GARRICK_CLAUDE")
+    if named:
+        return _program(named)
+    if fake_home():
+        return False
+    return bool(shutil.which("claude")) or any(_program(Path.home().joinpath(*p)) for p in CLAUDE_PLACES) \
+        or (Path.home() / ".claude").is_dir()
+
+
+def kept_release():
+    return Path.home().joinpath(*KEPT_RELEASE)
+
+
+def is_garrick(top):
+    top = Path(top)
+    return (top / "install.py").is_file() and (top / "update.py").is_file() and top.joinpath(*BAND_IN_RELEASE).is_dir()
+
+
+def _copy_ignore(folder, names):
+    return [n for n in names if n in (".git", "__pycache__", ".DS_Store")]
+
+
+def put_kept_release(source=None):
+    """The kept copy of Garrick, put in place from `source` (this Garrick) when there is none: (its folder,
+    a sentence when it was made, or why not). A folder already there that is a Garrick is used as it is; anything
+    else there is left alone, and nothing is kept."""
+    source = Path(source or REPO)
+    kept = kept_release()
+    if kept.exists() or kept.is_symlink():
+        if is_garrick(kept):
+            return kept, ""
+        return None, "%s is there and is not a Garrick, so it is left as it is" % kept
+    if not is_garrick(source):
+        return None, "this Garrick has no band to copy"
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    tmp = kept.with_name(".%s-copying" % kept.name)
+    if tmp.exists():
+        shutil.rmtree(str(tmp))
+    shutil.copytree(str(source), str(tmp), symlinks=True, ignore=_copy_ignore)
+    os.rename(str(tmp), str(kept))
+    return kept, "Kept a copy of this Garrick at %s, for the band to run from" % kept
+
+
+def backup(path):
+    """Copy `path` beside itself as <name>.garrick-backup-<time>, never over a file; the copy's path."""
+    import time
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for n in range(100):
+        there = path.with_name("%s.garrick-backup-%s%s" % (path.name, stamp, "" if n == 0 else "-%d" % n))
+        if not there.exists():
+            shutil.copy2(str(path), str(there))
+            return there
+    raise OSError("no free name for a backup of %s" % path)
+
+
+def plugin_dirs_value(data):
+    """The CLAUDE_CODE_PLUGIN_DIRS string in Claude Code's settings, "" when there is none; None when the
+    settings hold something other than an object there, which is left alone."""
+    if not isinstance(data, dict):
+        return None
+    env = data.get("env", {})
+    if not isinstance(env, dict):
+        return None
+    value = env.get(PLUGIN_DIRS, "")
+    return value if isinstance(value, str) else None
+
+
+def names_a_band(value):
+    return any(d.strip().rstrip("/").endswith("garrick-band") for d in re.split(r"[:,]", value or ""))
+
+
+def band_line_state():
+    """("on", "") when Claude Code's settings already load a Garrick band, ("missing", "") when the line can be
+    added, ("left", why) when the settings file does not read as JSON or holds something unexpected."""
+    path = Path.home().joinpath(*CLAUDE_SETTINGS_FILE)
+    if not path.exists():
+        return "missing", ""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "left", "~/.claude/settings.json does not read as JSON (it may hold a comment), so it is left as it is"
+    value = plugin_dirs_value(data)
+    if value is None:
+        return "left", "~/.claude/settings.json holds no env object with a text %s, so it is left as it is" % PLUGIN_DIRS
+    return ("on" if names_a_band(value) else "missing"), ""
+
+
+def add_band_line(band):
+    """Add `band` to CLAUDE_CODE_PLUGIN_DIRS in ~/.claude/settings.json, keeping every other path and key, after
+    a backup beside the file. A sentence: what was done, or why nothing was."""
+    path = Path.home().joinpath(*CLAUDE_SETTINGS_FILE)
+    state, why = band_line_state()
+    if state == "on":
+        return ""
+    if state == "left":
+        return "%s. To load the band, add %s to %s in its env block by hand" % (why, band, PLUGIN_DIRS)
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    value = plugin_dirs_value(data)
+    sep = "," if ("," in value and ":" not in value) else ":"
+    data.setdefault("env", {})[PLUGIN_DIRS] = (value.rstrip(sep) + sep + str(band)) if value else str(band)
+    saved = backup(path) if path.exists() else None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _replace(path, json.dumps(data, indent=2) + "\n")
+    return "Claude Code loads the Garrick band from %s: added to %s in ~/.claude/settings.json%s" % (
+        band, PLUGIN_DIRS, " (the file as it was is at %s)" % saved if saved else "")
+
+
+def band_on(source=None):
+    """Put the band in place: the kept copy, then the settings line. [sentence]."""
+    said = []
+    kept, why = put_kept_release(source)
+    if kept is None:
+        return ["The Garrick band is not on: %s." % why]
+    if why:
+        said.append(why + ".")
+    line = add_band_line(kept.joinpath(*BAND_IN_RELEASE))
+    if line:
+        said.append(line + ".")
+    return said
+
+
+def outside_parts(root, source=None):
+    """At install: turn on what this Mac has, unless its marker is false. Only where the account's own home is
+    HOME, or the environment names the program, and never with GARRICK_NO_OUTSIDE=1. [sentence]."""
+    if os.environ.get(NO_OUTSIDE) == "1":
+        return []
+    markers = part_markers(root) or {}          # a file that does not read is no marker, at install only
+    said = []
+    if markers.get("band", True) and claude_installed():
+        try:
+            said += band_on(source)
+        except OSError as exc:
+            said.append("The Garrick band is not on: %s." % (exc.strerror or exc))
+        if said:
+            said.append("To turn the band off, %s." % TURN_OFF["band"])
+    return said
+
+
 # --------------------------------------------------------------------------- the status page
 
 
@@ -1081,6 +1305,8 @@ def main(argv=None):
         else:
             cfg, target = interview(lib(), args.target, args.force)
         root = install(cfg, Path(target).expanduser(), force=args.force)
+        for line in outside_parts(root):
+            print("  " + line)
         if args.example:
             add_example(root)
             if (root / "System" / "status" / "status.py").is_file() and os.environ.get(NO_PAGE) != "1":

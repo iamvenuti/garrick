@@ -68,6 +68,8 @@ def as_line(n: dict):
 class Seeded(unittest.TestCase):
     def setUp(self):
         sys.modules.pop("garrick_live_status", None)       # the page's code keeps the readers of the first workspace it read: one per test
+        for key in [k for k in sys.modules if k.startswith("garrick_view")]:
+            sys.modules.pop(key, None)                      # and the core's readers, which another module's workspace, gone now, may have left
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.forget, os.path.realpath(self._tmp.name))
         self.addCleanup(self._tmp.cleanup)

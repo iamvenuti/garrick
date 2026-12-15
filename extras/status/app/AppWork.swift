@@ -403,9 +403,10 @@ final class NativeWork {
 		// 0.96.0 (P6a): the rows the helper sends whole. A button's request goes through the app's one owner of what is in flight, to page_action.py,
 		// as the page's own button sends it; a link opens the app's tab (the Todo list on its zone, Status at a card, the Context tab for the checks),
 		// a file of the workspace through the app's own check, or a page in the browser; Try again opens Settings at the update.
-		needs.act = { [weak app] req, say in
+		needs.act = { [weak app, weak self] req, say in
 			if workActions.app == nil { workActions.app = app }       // with no page, nothing else has named the app the requests leave through
 			workActions.act(req, say: say, lines: nil)
+			self?.needs.acted.append(req["verb"] as? String ?? "")        // --drive: written once the request was handed on, never at the press
 		}
 		needs.settings = { section in if nativeSettings.enabled { nativeSettings.open(section) } }
 		needs.place = { defaults.string(forKey: kPlace) ?? "" }

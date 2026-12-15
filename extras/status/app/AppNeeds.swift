@@ -250,7 +250,7 @@ final class NeedsModel: ObservableObject {
 		sent.append(b.label)
 		if let s = row.session { go(s) }
 		else if b.id == "inbox" { inbox() }
-		else if let req = b.req { acted.append(req["verb"] as? String ?? ""); act(req, b.say) }          // P6a: the page's request, through act()
+		else if let req = b.req { act(req, b.say) }          // P6a: the page's request, through act(), which notes it once handed on
 		else if !b.setting.isEmpty { settings(b.setting) }
 		else if b.nav, b.href.hasPrefix("#"), card(String(b.href.dropFirst())) { return }
 		else if whole { if b.nav { nav(b.href, b.tz) } }        // a row the helper sent has no button on a page to press

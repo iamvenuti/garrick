@@ -1934,6 +1934,27 @@ def sidebar_needs(kept):
     return out
 
 
+def finder_steps(root, folder):
+    """The Finder menu after a rebuild into an Applications folder (#860): make-app.sh switches it on unless "finder" is false.
+    With no marker, the step says so once, with how to turn it off, and records it."""
+    if os.environ.get(install.NO_OUTSIDE) == "1" or not any(
+            same_place(folder, there) for there in (Path.home() / "Applications", Path("/Applications"))):
+        return []
+    markers = install.part_markers(root)
+    if markers is None:
+        return [("System/garrick-settings.json does not read, so the rebuild leaves the Finder menu as it is", None)]
+    if "finder" in markers:
+        return []
+    return [("The Finder menu comes on with this rebuild, once, as every install now has it. To turn it off, %s"
+             % install.TURN_OFF["finder"], lambda: finder_said(root))]
+
+
+def finder_said(root):
+    install.set_markers(root, ["finder"])
+    return "The Finder menu is on: right-click a folder of a project in Finder and choose Garrick. To turn it off, %s." % (
+        install.TURN_OFF["finder"])
+
+
 def outside_steps(root):
     """The steps that turn on, or keep on, the parts outside the workspace (#860, #862): none for a part whose marker
     is false, or whose program this Mac lacks; none at all when System/garrick-settings.json does not read (an update
@@ -2040,6 +2061,7 @@ def next_steps(root, p, done=None):
                    "--dest", str(app.parent), "--"] + args
             steps.append(("Rebuild Garrick.app in %s, with the flags it was built with%s" % (
                 app.parent, ": " + " ".join(args) if args else " (none)"), lambda cmd=cmd: say_make_app(cmd)))
+            steps += finder_steps(root, app.parent)
 
     # The page a build left is the replaced code's, and the app shows it as
     # current until it is old enough to rebuild, so it is built again here,

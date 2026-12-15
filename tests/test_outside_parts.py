@@ -445,6 +445,27 @@ class TestUpdateKeepsTheSidebarOn(Cmux):
         self.assertEqual([], self.steps("sidebar"))
 
 
+class TestUpdateSaysTheFinderMenuOnce(Home):
+    """make-app.sh switches the Finder menu on for a build into an Applications folder; the update's report says so once."""
+
+    def test_no_marker_said_once_and_recorded(self):
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        self.assertIn("once", what)
+        self.assertIn('"finder": false', what)
+        self.assertIn('"finder": false', fn())
+        self.assertIs(True, json.loads((self.root / "System" / "garrick-settings.json").read_text())["finder"])
+        self.assertEqual([], update.finder_steps(self.root, self.home / "Applications"))
+
+    def test_off_another_folder_or_a_file_that_does_not_read(self):
+        self.assertEqual([], update.finder_steps(self.root, self.tmp / "Elsewhere"))
+        self.marker(finder=False)
+        self.assertEqual([], update.finder_steps(self.root, self.home / "Applications"))
+        (self.root / "System" / "garrick-settings.json").write_text("{not json")
+        [(what, fn)] = update.finder_steps(self.root, Path("/Applications"))
+        self.assertIsNone(fn)
+        self.assertIn("does not read", what)
+
+
 JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
 NODE = shutil.which("node")
 JS_HARNESS = """

@@ -130,9 +130,10 @@ final class NeedsModel: ObservableObject {
 
 	// The helper's `waiting` document (P3), or nil when the helper is gone: the page's card alone again.
 	func document(_ doc: [String: Any]?) {
-		helper = doc
+		helper = pageOnly ? nil : doc
 		compose()
 	}
+	var pageOnly = false        // --drive: a case reads the page's card alone, whatever the helper sends meanwhile (the fallback where no document is)
 
 	// The list from the two sources. The sessions and the inboxes' row are the helper's; the rest is the page's card, where one is loaded. Where
 	// the page has its own row for the inboxes, that row stays, with its Process button asking the app, so it is never there twice. The lead sentence is the page's while a page

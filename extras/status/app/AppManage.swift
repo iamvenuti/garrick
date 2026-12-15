@@ -145,6 +145,9 @@ extension StatusApp {
 				guard var doc = helper.docs["waiting"], let all = doc["all"] as? [[String: Any]] else { driveSay(["id": id, "error": "no whole document"]); return true }
 				doc["all"] = all + [row]
 				w.needs.document(doc)
+			} else if let only = command["pageonly"] as? Bool {
+				w.needs.pageOnly = only                           // the page's card alone until a case lets go, then the helper's own document again
+				w.needs.document(only ? nil : helper.docs["waiting"])
 			} else {
 				w.needs.document(command["off"] as? Bool == true ? nil : command["doc"] as? [String: Any])
 			}

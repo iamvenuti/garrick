@@ -1453,6 +1453,15 @@ def case_a_waiting_button_reaches_only_its_own_row(d, fx, base):
     the page's card has them, and a button the page hides is not offered twice."""
     d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
     d.ask("todoact", do="tab", tab="overview")
+    # Since 0.96.0 (P6a) the list is whole from the helper; the page's card is read where the helper's document is missing, as here.
+    d.ask("waitingfeed", pageonly=True)
+    try:
+        waiting_button_rows(d)
+    finally:
+        d.ask("waitingfeed", pageonly=False)
+
+
+def waiting_button_rows(d):
     d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
          "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.dataset.t);e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(WAITING_TEST_ROWS))
     zone = lambda a, b: d.js("var A=document.querySelector('[data-nz=A]'),B=document.querySelector('[data-nz=B]');A.hidden=%s;B.hidden=%s;0" % (json.dumps(a), json.dumps(b)))

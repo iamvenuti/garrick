@@ -859,6 +859,50 @@ def case_an_outbox_machines_todo_is_the_apps_with_no_page(d, fx, base):
 case_an_outbox_machines_todo_is_the_apps_with_no_page.live = True        # Drop it reaches page_action.py (--worklive)
 
 
+def case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded(d, fx, base):
+    """M4 (0.96.0 fix round): while a page is loaded, *Commit them* on a row the helper sent is the page's own button, as v0.95.0 had it: the commit is
+    made through page_action.py, and the page's note with *Undo* shows in the app's list, though the helper has dropped the row by then. Undo is the
+    page's too, and its reply is read. Fails on 58dac1e3, whose row sends the request itself and draws no Undo."""
+    import subprocess
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    note = zone / "Case commit note.md"
+    git = lambda *a: subprocess.run(["git", "-C", str(zone), *a], capture_output=True, text=True, env=fx.env)
+    head = git("rev-parse", "HEAD").stdout.strip()
+    try:
+        note.write_text("# Case commit note\n\nThe Birch & Co quote, kept for the case.\n", encoding="utf-8")
+        d.ask("shellplace", zone=zone.name)
+        fx.build_page()
+        reload_page(d)
+        tabs_on(d)
+        rows = lambda: d.ask("worklist", rows=True)["rows"]
+        commit = lambda: [l for l in rows() if l.startswith("    need: ") and l.endswith("Commit them")]
+        d.wait(lambda: d.ask("worklist").get("needsWhole") and commit(), 90, "the row with Commit them, from the helper with a page loaded")
+        started = time.time()
+        said = d.ask("needsact", row=commit()[0][len("    need: "):].split(" | ")[0], label="Commit them")
+        assert said.get("ok"), "Commit them: %r in %r" % (said, rows())
+        got = d.event(lambda m: m.get("acted") == "commit-files", 60, after=started)
+        assert got is not None and got.get("ok"), "the commit did not reach page_action.py, or it refused: %r" % got
+        undo = lambda: [l for l in rows() if l.startswith("      note: ") and l.endswith("Undo")]
+        d.wait(undo, 30, "the page's note with Undo in the app's list once the commit is made")
+        assert git("rev-parse", "HEAD").stdout.strip() != head, "no commit was made"
+        row = next(l for l in rows()[rows().index(undo()[0]) - 1::-1] if l.startswith("    need: "))
+        started = time.time()
+        said = d.ask("needsact", row=row[len("    need: "):].split(" | ")[0], label="Undo")
+        assert said.get("ok"), "Undo: %r in %r" % (said, rows())
+        got = d.event(lambda m: m.get("acted") == "commit-files" and m.get("ok"), 60, after=started)
+        assert got is not None, "Undo did not reach page_action.py, or it refused"
+        d.wait(lambda: git("rev-parse", "HEAD").stdout.strip() == head, 30, "Undo to take the commit back")
+    finally:
+        if git("rev-parse", "HEAD").stdout.strip() != head:
+            git("reset", "-q", "--mixed", head)
+        note.unlink(missing_ok=True)
+        d.ask("shellplace", zone="")
+        fx.build_page()
+
+
+case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded.live = True        # the commit reaches page_action.py (--worklive)
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -882,4 +926,5 @@ CASES = [
     ("a stale Explore is written by its own writer, with no page", case_a_stale_explore_is_written_by_its_own_writer_with_no_page),
     ("the head says the older of the page's time and the helper's", case_the_head_says_the_older_of_the_pages_time_and_the_helpers),
     ("an outbox machine's Todo is the app's, with no page", case_an_outbox_machines_todo_is_the_apps_with_no_page),
+    ("Commit them keeps the page's Undo while a page is loaded", case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded),
 ]

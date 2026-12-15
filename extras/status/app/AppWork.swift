@@ -416,6 +416,7 @@ final class NativeWork {
 				let to = String(href.dropFirst())
 				if to == "todolist" { todo.choose("todo"); if !tz.isEmpty { todo.todo.choose(zone: tz) } }
 				else if to == "checks" { todo.openChecks() }
+				else if nativeStatus.enabled, nativeStatus.model.cards.contains(to) { todo.choose("status"); nativeStatus.model.scrollTarget = to }      // M4: any card of Status, at that card
 				else if ["calls", "jobs", "repos"].contains(to) { todo.choose("status") }
 				else { todo.choose("overview") }
 			} else if let url = URL(string: href), url.isFileURL { app.openLink(url) }

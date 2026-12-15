@@ -153,6 +153,29 @@ final class NeedsModel: ObservableObject {
 		}
 	}
 
+	// M4 (0.96.0 fix round): four buttons of a row the helper sends do less than the page's, and page_action.py has no verb for what the page's do:
+	// Try again (the page opens Settings and starts the update), Commit them (the page adds a note with Undo once the commit is made), a link to
+	// a place of the page the app has no tab for (a drifted file's row, with Show both beside it; a card such as #wikis). While a page is loaded,
+	// each stays the page's press, as v0.95.0 had it (decision 4); with no page, the helper's request is all there is.
+	static let tabCards: Set<String> = ["todolist", "checks", "calls", "jobs", "repos"]
+	static func lessThanThePage(_ b: NeedButton) -> Bool {
+		if !b.setting.isEmpty { return true }
+		if b.req?["verb"] as? String == "commit-files" { return true }
+		if b.nav && b.href.hasPrefix("#") { return !tabCards.contains(String(b.href.dropFirst())) }
+		return false
+	}
+	static func isPageToken(_ id: String) -> Bool { id.range(of: "^[0-9]+-[0-9]+$", options: .regularExpression) != nil }
+
+	// The page's own row for a row the helper sent, by its words, and its button of the same label in the same place (the row's own, or the part's).
+	func pageRow(_ text: String) -> NeedRow? {
+		guard page.loaded else { return nil }
+		for g in page.groups { if let r = g.rows.first(where: { $0.text == text }) { return r } }
+		return nil
+	}
+	static func swapped(_ list: [NeedButton], _ theirs: [NeedButton]) -> [NeedButton] {
+		list.map { b in lessThanThePage(b) ? theirs.first(where: { $0.label == b.label && isPageToken($0.id) }) ?? b : b }
+	}
+
 	// Every row from the helper (0.96.0, P6a): the page's own rows, drawn by its code and read back as this app reads its card, in the page's two groups
 	// and with the zone in view as the page's W7 rule shows it. The inboxes' row is among them once (L4).
 	func composeWhole(_ h: [String: Any], _ all: [[String: Any]]) {
@@ -163,16 +186,30 @@ final class NeedsModel: ObservableObject {
 		for (i, n) in all.enumerated() {
 			let nz = n["nz"] as? String ?? ""
 			if !nz.isEmpty && nz != view { continue }
-			let key = "w\(i)"
-			let row = NeedRow(id: key, text: n["text"] as? String ?? "", zone: n["zone"] as? String ?? "", late: n["late"] as? String ?? "",
-			                  level: n["level"] as? String ?? "",
-			                  parts: (n["parts"] as? [[String: Any]] ?? []).enumerated().map { j, p in
-				                  NeedPart(id: j, kind: p["kind"] as? String ?? "line", text: p["text"] as? String ?? "",
-				                           buttons: NeedsModel.helperButtons(p["buttons"] as? [[String: Any]] ?? [], "\(key)p\(j)"))
-			                  },
-			                  buttons: NeedsModel.helperButtons(n["buttons"] as? [[String: Any]] ?? [], key), session: nil, place: "", nz: nz,
-			                  kind: n["kind"] as? String ?? "")
+			let key = "w\(i)", text = n["text"] as? String ?? ""
+			let theirs = pageRow(text)
+			var parts = (n["parts"] as? [[String: Any]] ?? []).enumerated().map { j, p in
+				NeedPart(id: j, kind: p["kind"] as? String ?? "line", text: p["text"] as? String ?? "",
+				         buttons: NeedsModel.swapped(NeedsModel.helperButtons(p["buttons"] as? [[String: Any]] ?? [], "\(key)p\(j)"),
+				                                     theirs?.parts.first(where: { $0.text == p["text"] as? String ?? "" })?.buttons ?? []))
+			}
+			// A note the page drew on its row once a button was pressed (Committing, the commit's Undo, a refusal): the helper's row has none (M4).
+			for note in theirs?.parts ?? [] where note.kind == "note" && !parts.contains(where: { $0.kind == "note" && $0.text == note.text }) {
+				parts.append(NeedPart(id: parts.count, kind: "note", text: note.text, buttons: note.buttons))
+			}
+			let row = NeedRow(id: key, text: text, zone: n["zone"] as? String ?? "", late: n["late"] as? String ?? "",
+			                  level: n["level"] as? String ?? "", parts: parts,
+			                  buttons: NeedsModel.swapped(NeedsModel.helperButtons(n["buttons"] as? [[String: Any]] ?? [], key), theirs?.buttons ?? []),
+			                  session: nil, place: "", nz: nz, kind: n["kind"] as? String ?? "")
 			if n["group"] as? String == "broken" { broken.append(row) } else { todo.append(row) }
+		}
+		// A row the page still shows with a note on it, such as the commit's Undo, after the helper has dropped it (the files are committed): the
+		// page's row stays, with its own buttons, as the page keeps it until its next build (M4).
+		let sent = Set(all.map { $0["text"] as? String ?? "" })
+		for g in page.loaded ? page.groups : [] {
+			for r in g.rows where !sent.contains(r.text) && r.parts.contains(where: { $0.kind == "note" && $0.buttons.contains { NeedsModel.isPageToken($0.id) } }) {
+				if g.id == "broken" { broken.append(r) } else { todo.append(r) }
+			}
 		}
 		groups = (broken.isEmpty ? [] : [NeedGroup(id: "broken", name: "Broken", rows: broken)]) + (todo.isEmpty ? [] : [NeedGroup(id: "todo", name: "To do", rows: todo)])
 	}
@@ -254,7 +291,10 @@ final class NeedsModel: ObservableObject {
 		else if let req = b.req { act(req, b.say) }          // P6a: the page's request, through act(), which notes it once handed on
 		else if !b.setting.isEmpty { settings(b.setting) }
 		else if b.nav, b.href.hasPrefix("#"), card(String(b.href.dropFirst())) { return }
-		else if whole { if b.nav { nav(b.href, b.tz) } }        // a row the helper sent has no button on a page to press
+		else if whole {
+			if NeedsModel.isPageToken(b.id) { press(b.id) }      // M4: the page's own button, where the helper's would do less (decision 4)
+			else if b.nav { nav(b.href, b.tz) }                    // a row the helper sent has no button on a page to press
+		}
 		else { press(b.id) }
 	}
 

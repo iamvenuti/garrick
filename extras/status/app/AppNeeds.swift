@@ -176,6 +176,14 @@ final class NeedsModel: ObservableObject {
 		groups = (broken.isEmpty ? [] : [NeedGroup(id: "broken", name: "Broken", rows: broken)]) + (todo.isEmpty ? [] : [NeedGroup(id: "todo", name: "To do", rows: todo)])
 	}
 
+	// The page's row for the inboxes, whatever count its words say: its main button is the app's Process the Inbox, or its links open an inbox, or its
+	// words are the page's sentence for them (L4).
+	static func isInboxRow(_ r: NeedRow, label: String?) -> Bool {
+		if let label, !label.isEmpty, r.buttons.contains(where: { !$0.nav && $0.label == label }) { return true }
+		if r.buttons.contains(where: { $0.nav && $0.label.hasPrefix("Open the ") && $0.label.hasSuffix(" inbox") }) { return true }
+		return r.text.range(of: #"^\d+ items? waiting in the inbox(es)?$"#, options: .regularExpression) != nil
+	}
+
 	func compose() {
 		guard let h = helper else {
 			whole = false
@@ -200,17 +208,25 @@ final class NeedsModel: ObservableObject {
 			                buttons: start ? [NeedButton(id: "inbox", label: n["button"] as? String ?? "", alt: false, nav: false)] : [], session: nil, place: ""))
 		}
 		var out = page.loaded ? page.groups : []
-		for (g, row) in mine {
-			if let gi = out.firstIndex(where: { $0.id == g }) {
+		for (i, (g, row)) in mine.enumerated() {
+			let n = (h["needs"] as? [[String: Any]] ?? [])[i]
+			let inbox = n["kind"] as? String == "inbox"
+			// The page's row for the same thing: the inboxes' row by its kind (L4), so a count that moved between the page's build and the
+			// helper's read never draws it twice; any other row by its words.
+			var at: (Int, Int)?
+			for (gi, group) in out.enumerated() {
+				if let ri = group.rows.firstIndex(where: { inbox ? NeedsModel.isInboxRow($0, label: row.buttons.first?.label) : $0.text == row.text }) { at = (gi, ri); break }
+			}
+			if let (gi, ri) = at {
+				// The page's own row for the inboxes keeps its links beside; its Process button asks the app, and its words are the helper's, which is newer.
 				var rows = out[gi].rows
-				if let ri = rows.firstIndex(where: { $0.text == row.text }) {
-					// The page's own row for the inboxes stays as the page draws it, its links beside; its Process button asks the app.
-					let old = rows[ri], label = row.buttons.first?.label
-					rows[ri] = NeedRow(id: old.id, text: old.text, zone: old.zone, late: old.late, level: old.level, parts: old.parts,
-					                   buttons: old.buttons.map { $0.label == label && !$0.nav ? NeedButton(id: "inbox", label: $0.label, alt: $0.alt, nav: false) : $0 },
-					                   session: nil, place: old.place)
-				} else { rows.append(row) }
-				out[gi] = NeedGroup(id: g, name: out[gi].name, rows: rows)
+				let old = rows[ri], label = row.buttons.first?.label
+				rows[ri] = NeedRow(id: old.id, text: inbox ? row.text : old.text, zone: inbox ? row.zone : old.zone, late: old.late, level: old.level, parts: old.parts,
+				                   buttons: old.buttons.map { $0.label == label && !$0.nav ? NeedButton(id: "inbox", label: $0.label, alt: $0.alt, nav: false) : $0 },
+				                   session: nil, place: old.place)
+				out[gi] = NeedGroup(id: out[gi].id, name: out[gi].name, rows: rows)
+			} else if let gi = out.firstIndex(where: { $0.id == g }) {
+				out[gi] = NeedGroup(id: g, name: out[gi].name, rows: out[gi].rows + [row])
 			} else {
 				out.append(NeedGroup(id: g, name: g == "broken" ? "Broken" : "To do", rows: [row]))
 			}

@@ -676,6 +676,38 @@ case_waiting_on_you_now_is_whole_from_the_helper_with_no_page.live = True       
 
 
 
+def case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently(d, fx, base):
+    """L4: a helper of before 0.96.0 sends the inboxes' row alone, and the page's card has its own. The two are one row, matched by its kind and not
+    by its words, so a count that moved between the page's build and the helper's read is drawn once, with the helper's newer words. Fails on
+    v0.95.0, which matched the two by their words and drew both."""
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    mail = zone / "Inbox" / "case-mail.md"
+    made = not mail.parent.exists()
+    mail.parent.mkdir(exist_ok=True)
+    mail.write_text("---\nfrom: Birch & Co\n---\n\nThe signed copy is attached.\n", encoding="utf-8")
+    try:
+        d.ask("shellplace", zone=zone.name)            # the zone in view: its rows show, on the page's card and in the app's
+        fx.build_page()
+        reload_page(d)
+        d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "Waiting on you now")
+        inboxes = lambda: [l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("    need: ") and "in the inbox" in l]
+        d.wait(lambda: inboxes(), 30, "the page's row for the inboxes")
+        doc = dict(WAITING_DOC, rows=[], lead="One thing needs you.", count=1,
+                   needs=[dict(WAITING_DOC["needs"][0], text="41 items waiting in the inboxes", zone=zone.name, late="")])
+        def fed():
+            d.ask("waitingfeed", doc=doc)
+            return inboxes()
+        d.wait(lambda: [l for l in fed() if "41 items waiting in the inboxes" in l], 10, "the helper's words on the inboxes' row")
+        assert len(fed()) == 1, "the inboxes' row twice: %r" % fed()
+        assert "Process the Inbox" in fed()[0], fed()
+    finally:
+        mail.unlink(missing_ok=True)
+        if made:
+            mail.parent.rmdir()
+        d.ask("waitingfeed", off=True)
+        d.ask("shellplace", zone="")
+        fx.build_page()
+
 
 
 
@@ -697,4 +729,5 @@ CASES = [
     ("Settings from the head never opens the page's dialog", case_settings_from_the_head_never_opens_the_pages_dialog),
     ("the page's theme and thought are read once and kept by the app", case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app),
     ("Waiting on you now is whole from the helper, with no page", case_waiting_on_you_now_is_whole_from_the_helper_with_no_page),
+    ("the inboxes' row is drawn once when the page and the helper count it differently", case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently),
 ]

@@ -751,18 +751,16 @@ def case_a_stale_explore_is_written_by_its_own_writer_with_no_page(d, fx, base):
 
 
 def case_the_head_says_the_older_of_the_pages_time_and_the_helpers(d, fx, base):
-    """L6: while a page is loaded, *Built* says the older of the page's build and the helper's last read. A page built after the helper last read
-    is newer than what the helper's rows say, so the head keeps the helper's time. Fails on v0.95.0, whose head said the page's time alone."""
+    """L6: while a page is loaded, *Built* says the older of the page's build and the helper's last read. A helper's read older than the page
+    is said, and a newer one leaves the page's time. Fails on v0.95.0, whose head said the page's time whenever one was loaded."""
     tabs_on(d)
     head = lambda: d.ask("todo")["head"]
-    d.wait(lambda: A.live(d).get("built") and head().get("pageBuilt"), 60, "the helper's time and the page's")
-    time.sleep(1.2)                       # the page's time is to the second: the new one is surely later than the helper's last read
-    fx.build_page()
-    reload_page(d)
-    def older():
-        h, b = head(), A.live(d)["built"]
-        return h.get("pageBuilt") and b and h["pageBuilt"] > b and abs(h["built"] - b) < 1
-    d.wait(older, 30, "the head to say the helper's older time while the newer page is loaded")
+    d.wait(lambda: head().get("pageBuilt"), 60, "the page's time")
+    page = head()["pageBuilt"]
+    d.ask("headact", do="helperbuilt", ms=page - 3_600_000)          # the helper last read an hour before the page was built
+    assert abs(head()["built"] - (page - 3_600_000)) < 1, "the head did not say the helper's older time: %r" % head()
+    d.ask("headact", do="helperbuilt", ms=page + 60_000)             # and a minute after
+    assert abs(head()["built"] - page) < 1, "the head did not say the page's older time: %r" % head()
 
 
 CASES = [

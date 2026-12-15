@@ -111,6 +111,8 @@ extension StatusApp {
 			case "theme": n.headModel.clicks.append("theme:" + (command["theme"] as? String ?? "")); n.chooseTheme(command["theme"] as? String ?? "")
 			case "closesettings": n.settingsClosed()
 			case "settingsgone": n.settingsGone()           // the page loads again under Settings: no act of the user
+			case "helperbuilt":                              // the helper's last read at a given time (ms), as its next document would say it (L6)
+				helper.built = Date(timeIntervalSince1970: (command["ms"] as? Double ?? 0) / 1000); n.helperBuilt(helper.built!)
 			default: driveSay(["id": id, "error": "unknown action"]); return true
 			}
 			driveSay(["id": id, "ok": true])

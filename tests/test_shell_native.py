@@ -96,6 +96,13 @@ class NoPageCodeIsLeft(unittest.TestCase):
         self.assertIn('.accessibilityIdentifier("ctx-kept-details")', view)
         self.assertEqual(2, view.count(".fixedSize(horizontal: false, vertical: true)"))     # both wrap at 840 and below
 
+    def test_kept_by_you_help_lines_up_left_at_every_width(self):
+        # Round 2 of the design gate: at 1280 the help text started 160 points right of its heading. Each text fills the width, from the left.
+        lower = read(APP / "AppContextLower.swift")
+        view = lower[lower.index("struct ContextKeptHelpView"):lower.index("struct ContextLowerRowView")]
+        self.assertEqual(3, view.count(".frame(maxWidth: .infinity, alignment: .leading)"))    # the help, the Details text, the Details line
+        self.assertEqual(2, view.count(".multilineTextAlignment(.leading)"))
+
     def test_the_dialogs_say_where_their_data_comes_from(self):
         # Gate finding 5 of the 0.97.0 gates: the comment named the page's GarrickManageRead and appScript, both gone
         head = read(APP / "AppDialogs.swift").split("import AppKit", 1)[0]

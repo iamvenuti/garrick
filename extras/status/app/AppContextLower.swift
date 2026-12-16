@@ -154,16 +154,20 @@ struct ContextKeptHelpView: View {
 	var scope: String
 	var body: some View {
 		if !l.keptHelp.isEmpty {
-			Text(verbatim: l.keptHelp).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+			// Left, from the heading's edge, its frame the width of the list (round 2 of the design gate: at 1280 it sat 160 points in)
+			Text(verbatim: l.keptHelp).font(.caption).foregroundColor(.secondary).multilineTextAlignment(.leading)
+				.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
 				.accessibilityIdentifier("ctx-kept-help")
 		}
 		if !l.keptDetails.isEmpty {
 			DisclosureGroup(isExpanded: m.lowerOpenBinding("keptdetails:" + scope)) {
-				Text(verbatim: l.keptDetails).font(.caption).foregroundColor(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+				Text(verbatim: l.keptDetails).font(.caption).foregroundColor(.secondary).textSelection(.enabled).multilineTextAlignment(.leading)
+					.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
 					.accessibilityIdentifier("ctx-kept-details")
 			} label: {
 				Text(verbatim: "Details").font(.caption)
 			}
+			.frame(maxWidth: .infinity, alignment: .leading)
 			.accessibilityIdentifier("ctx-kept-details-line")
 		}
 	}

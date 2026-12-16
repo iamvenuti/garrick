@@ -10,8 +10,8 @@ Nothing retires unnamed: a case taken out of CASES that is not here fails the pi
 HOLD = ("The reload hold went with AppPage.swift (P7b, the main window holds no web view): the window loads no page, so nothing a person "
         "typed, opened, dragged or ticked can be lost under a newer one, and no subtitle says a newer page waits.")
 GENERATION = ("The window's page generation (pageGeneration, generationInRange) went with AppPage.swift (P7b), and the app starts no build "
-              "(P7a: rebuild() and liveAskBuild() went from AppLive.swift and AppActions.swift), so no two builds can race in the window.")
-NO_BUILD = ("The app's build after an action's reply (rebuild() and liveAskBuild() in AppLive.swift and AppActions.swift) went in P7a: no "
+              "(P7a: liveAskBuild() went from AppLive.swift, and rebuild() with AppPage.swift), so no two builds can race in the window.")
+NO_BUILD = ("The app's build after an action's reply (liveAskBuild() in AppLive.swift, and rebuild() in AppPage.swift) went in P7a: no "
             "reply starts a build.")
 
 RETIRED = [

@@ -97,6 +97,15 @@ class OnlyAScratchAppIsStarted(unittest.TestCase):
             self.assertIn(want, retired)
             self.assertIn("AppPage.swift", retired[want][2])
 
+    def test_the_no_build_reasons_name_where_the_build_was(self):
+        # Gate finding 4 of the 0.97.0 gates: liveAskBuild() was only in AppLive.swift, and rebuild() in AppPage.swift, never AppActions.swift
+        mod = load(ROOT / "tools" / "app_check_retired.py", "app_check_retired")
+        for reason in (mod.NO_BUILD, mod.GENERATION):
+            self.assertNotIn("AppActions.swift", reason)
+            self.assertIn("liveAskBuild() in AppLive.swift" if reason is mod.NO_BUILD else "liveAskBuild() went from AppLive.swift", reason)
+            self.assertIn("rebuild() ", reason)
+            self.assertIn("AppPage.swift", reason)
+
 
 class TheTestSwitchIsShutInEveryOtherBuild(unittest.TestCase):
     def test_the_switch_needs_the_argument_and_the_scratch_identity(self):

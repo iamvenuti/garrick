@@ -347,6 +347,14 @@ class TheComparisonOfTwoBuilds(unittest.TestCase):
 
     OUT = "## rows\nmenu: Acme\n  item: Harbour deal\n## axtree\n{\"label\": \"Todo\", \"role\": \"AXRadioButton\"}\n"
 
+    def test_the_status_dump_is_asked_on_the_status_tab(self):
+        # Gate finding 1 of the 0.97.0 gates: asked from the Overview, statusax had no items and the app said it was not trusted
+        src = COMPARE.read_text(encoding="utf-8")
+        fn = src[src.index("def dumps("):src.index("def main(")]
+        loop = fn[fn.index("for name in DUMPS:"):]
+        self.assertLess(loop.index('d.ask("todoact", do="tab", tab="status")'), loop.index("lines += as_lines(name, d.ask(name))"))
+        self.assertIn('if name == "statusax":', loop)
+
     def test_the_same_output_has_no_difference(self):
         self.assertIsNone(self.mod.first_difference(self.OUT, self.OUT))
 

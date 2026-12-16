@@ -208,7 +208,12 @@ def dumps(app: Path, ws: Path, base: Path, label: str) -> str:
         settled_rows(d, ws)
         lines = []
         for name in DUMPS:
+            if name == "statusax":
+                # The Status pane is drawn only on its tab: asked from the Overview it has no items, and the app says it is not trusted (gate 4)
+                d.ask("todoact", do="tab", tab="status")
+                time.sleep(0.5)
             if name == "settingsax":
+                d.ask("todoact", do="tab", tab="overview")
                 d.ask("settingsact", do="open", text="Opening work")
                 d.ask("settingsact", do="size", width=1280, height=800, dark=False)
                 time.sleep(0.5)

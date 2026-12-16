@@ -4,6 +4,30 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Changed
+
+- The Mac app's main window has no web page in it any more: every tab, the head, the menus and the badges are drawn by the app from its reader, and the app never builds `status.html`; Explore and the Guide keep their own views.
+- One *Refresh* (⌘R) in the head and the View menu replaces Reload and Rebuild: the reader reads everything again and the background duties run, the tidy-ups with them; Open in Browser, Actual Size and the zoom items are gone.
+- The duties keep their times with no page build: at launch, at *Refresh*, every hour, and at once when a zone's outbox changes on a machine with an outbox.
+- The Context tab draws its lower part itself: the context lines, *Kept by you* and *Tidied for you*, each with its *Undo*.
+- In *Waiting on you now*, *Try again* starts the update and shows its answer in Settings, *Commit them* shows its note with an *Undo*, a drifted file's link opens its project unfolded, and a link to a Status card opens that card.
+- The app keeps every view it was sent, so a launch draws the last state at once and the head says it may be old; with nothing kept and no reader, the window says "Garrick cannot read this workspace.", with the reason, *Try again* and *Show the log*.
+- A dialog with nothing read yet says "Not read yet. Try again in a moment." and writes nothing.
+- Choices made in the old status page are no longer read; an update of a workspace older than 0.96.0 says in one line that they were not carried over.
+- Settings says that the time and cost of each thread are recorded and not shown (#877).
+- `check.py` names each placeholder in a code span, and a placeholder in a note the person wrote, in a finished install, is a warning that says to put it in backticks if it is quoted; a file the installer or `scaffold.py` writes keeps the error (#875).
+- `scaffold.py` refuses to write a note that would keep a placeholder.
+
+### Fixed
+
+- *Resume* when remote access is already on says "Remote access is already on.", and *Pause* when it is already paused says "Remote access is already paused.", both as a success.
+- *Waiting on you now* shows the rows of the zone in view when that zone changes.
+- The app with the 0.96.0 reader draws without the newer parts, and no longer stops because that reader refuses a list it does not know.
+- A settings file with a broken character stops the installer with a sentence instead of a traceback.
+- Remote access uses the start-up file when Garrick.app would refuse the path, takes back an approval left waiting, and says when Turn off is not available on macOS 12.
+- An update keeps only the last old copy of the kept Garrick.
+- `check.py` calls `pluginkit` and `defaults` by their full paths.
+
 ## [0.96.0] - 2026-12-16
 
 ### Changed

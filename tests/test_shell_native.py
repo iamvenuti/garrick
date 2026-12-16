@@ -159,6 +159,15 @@ class WaitingOnYouNowFromTheHelper(unittest.TestCase):
         self.assertIn('if name == "waiting", let doc = helper.docs["waiting"], let w = nativeTodo?.nativeWork { w.needs.document(doc); w.layout() }', live)
         self.assertNotIn("liveAskBuild", live)          # a session that starts waiting builds no page: no document asks for one (0.97.0, P7a)
 
+    def test_a_new_zone_in_view_draws_the_rows_again_from_the_document_held(self):
+        # 0.97.0: the rows follow the zone in view (W7) when it changes, not when the next document comes; a case that set the zone after
+        # the document had come saw only the rows of every view.
+        shared = read(APP / "AppShared.swift")
+        place = shared[shared.index("func setPlace(_ zone: String, from surface: String) {"):]
+        place = place[:place.index("\n\t}\n")]
+        self.assertIn("if let needs = nativeTodo?.nativeWork.needs, needs.helper != nil { needs.compose(); needs.redraw() }", place)
+        self.assertNotIn("liveSend", place)                 # read only: nothing is asked of the helper
+
     def test_the_helpers_rows_go_through_the_app(self):
         needs = read(APP / "AppNeeds.swift")
         tap = needs[needs.index("func tap("):]

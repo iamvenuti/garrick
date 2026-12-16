@@ -278,6 +278,9 @@ extension StatusApp {
 		defaults.set(zone, forKey: kPlace)
 		if var m = menuState { m["place"] = zone; menuState = m }
 		sharedRefresh()
+		// Waiting on you now shows the zone in view (the page's W7 rule): its rows are drawn again from the document held, at once, not when the
+		// next document comes (0.97.0). Read only: nothing is asked of the helper.
+		if let needs = nativeTodo?.nativeWork.needs, needs.helper != nil { needs.compose(); needs.redraw() }
 		if surface == "page" { exploreViews.forEach { $0.show(zone: zone) } }
 	}
 

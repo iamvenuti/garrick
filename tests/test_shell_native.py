@@ -58,6 +58,7 @@ class TheTabRow(unittest.TestCase):
         self.assertIn('message["code"] as? String == "build-failed", message["document"] as? String == "todo" { nativeTodo?.todoNotRead() }', live)
         ended = live[live.index("\tfunc liveEnded("):live.index("\tfunc liveSchedule(")]
         self.assertIn('if !helper.fresh.contains("todo") { nativeTodo?.todoNotRead() }', ended)
+        self.assertNotIn("sends the app back to the page", live)          # no page to go back to (0.97.0)
 
     def test_a_driven_app_starts_with_no_page_and_a_plain_check_is_retired(self):
         # 0.97.0 (decision 7): --check was the page's self-test; with no page it says it is retired and exits, and no window reads a page

@@ -231,7 +231,7 @@ final class LiveHelper {
 	var noPython = false                  // the Python the app runs the helper with is not there (P7d)
 
 	var running: Bool { process?.isRunning == true }
-	// A usable `menu` document: one the helper sent this launch or one kept, and no fatal error that sends the app back to the page.
+	// A usable `menu` document: one the helper sent this launch or one kept, and no fatal error that sets every document aside.
 	var usable: Bool { fatal == nil && docs["menu"] != nil }
 	// The rows may be old: they come from a helper that is not running now.
 	var old: Bool { usable && !running && started0 > 0 }

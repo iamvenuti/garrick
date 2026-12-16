@@ -1079,45 +1079,48 @@ def case_explore_keeps_its_zone_its_preview_its_open_action_and_its_count_in_its
     other_zone = fx.ws / "Zones" / "Personal" / "Garden bench" / "Garden bench.md"      # a second place to pick: a zone with a note in it
     other_zone.parent.mkdir(parents=True, exist_ok=True)
     other_zone.write_text("---\ntype: project\nzone: Personal\nstatus: active\n---\n# Garden bench\n\nAn invented project.\n", encoding="utf-8")
-    fx.build_page()                      # Explore's page, with the new zone's note in it; the builder's status.html is taken away at once
-    fx.page.unlink(missing_ok=True)
-    explore_ready(d)
-    # its count: the figure under the graph is what the graph draws
-    said = ejs(d, "document.getElementById('gsum').textContent")
-    m = re.match(r"^(.+) · (\d+) notes?, (\d+) links? · names only$", said or "")
-    assert m, "the count reads %r" % said
-    drawn = int(ejs(d, "GarrickGraph.cam.notes().length"))
-    assert int(m.group(2)) == drawn and drawn > 0, (said, drawn)
-    # its note preview: a note's preview button reads the note through the app and shows it
-    note = json.loads(ejs(d, """(function(){var G=JSON.parse(document.getElementById('graph-data').textContent),z=GarrickGraph.place();
-        var n=G.nodes.filter(function(x){return x.z===z&&x.m!=null&&G.pr[x.z]})[0];if(!n)return 'null';
-        return JSON.stringify({path:G.pr[n.z]+'/'+n.m+'.md',title:n.n})})()"""))
-    assert note, "no note in the zone the view shows"
-    ejs(d, """(function(p,t){var h=document.createElement('div');h.innerHTML=GarrickNote.button(p,t);var b=h.firstChild;document.body.appendChild(b);b.click()})(%s,%s);0""" % (json.dumps(note["path"]), json.dumps(note["title"])))
     try:
-        d.wait(lambda: (ejs(d, "var b=document.querySelector('dialog.nview[open] .nv-body');b?b.textContent.length:0") or 0) > 0, 60, "the preview to show the note")
-    except AssertionError as e:
-        raise AssertionError("%s; the view says %r (path %s)" % (e, ejs(d, "var s=document.querySelector('.nv-said');s?s.textContent:'no dialog'"), note["path"]))
-    assert ejs(d, "GarrickNote.shown()") is True
-    ejs(d, "document.querySelector('dialog.nview [data-nv=close]').click();0")
-    # its zone choice: picked here, kept by the app, shown by the page and the menu, and still chosen after the view loads again
-    options = json.loads(ejs(d, "JSON.stringify([].map.call(document.querySelector('.gzsel').options,function(o){return o.value}))"))
-    here = ejs(d, "GarrickGraph.place()")
-    other = next(o for o in options if o != here)
-    ejs(d, "(function(s){s.value=%s;s.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('.gzsel'));0" % json.dumps(other))
-    d.wait(lambda: shared(d)["place"] == other, 10, "the app to keep the zone")
-    ejs(d, "setTimeout(function(){location.reload()},50);0")
-    d.wait(lambda: ejs(d, "document.readyState==='complete'&&!!window.GarrickGraph?GarrickGraph.place():''") == other, 30, "the view to open on the zone it was left on")
-    assert ejs(d, "GarrickNote.button('Zones/x.md','x')!==''") is True, "after the view loads again the preview is not offered: %s" % ejs(d, "JSON.stringify([window.GarrickReadsNotes,window.GarrickPrefs&&GarrickPrefs.launchers(),window.GarrickShared&&GarrickShared.launch])")
-    # its open action: a double-click on a note asks the app to open that note's file, with the place the page gives it
-    node = json.loads(ejs(d, FIRST_NODE))
-    assert node, "no note with a file in the view"
-    ejs(d, """(function(x,y){var cv=document.getElementById('gcv'),r=cv.getBoundingClientRect();
-        cv.dispatchEvent(new MouseEvent('dblclick',{clientX:r.left+x,clientY:r.top+y,bubbles:true}))})(%s,%s);0""" % (node["x"], node["y"]))
-    d.wait(lambda: d.ask("explorestate")["opened"], 10, "the view to ask the app to open the note")
-    opened = d.ask("explorestate")["opened"][-1]
-    flat = lambda u: u.replace("file:///private/", "file:///").replace("/private/var/", "/var/")
-    assert flat(opened["open"]) == flat(node["u"]), (opened, node)
+        fx.build_page()                      # Explore's page, with the new zone's note in it; the builder's status.html is taken away at once
+        fx.page.unlink(missing_ok=True)
+        explore_ready(d)
+        # its count: the figure under the graph is what the graph draws
+        said = ejs(d, "document.getElementById('gsum').textContent")
+        m = re.match(r"^(.+) · (\d+) notes?, (\d+) links? · names only$", said or "")
+        assert m, "the count reads %r" % said
+        drawn = int(ejs(d, "GarrickGraph.cam.notes().length"))
+        assert int(m.group(2)) == drawn and drawn > 0, (said, drawn)
+        # its note preview: a note's preview button reads the note through the app and shows it
+        note = json.loads(ejs(d, """(function(){var G=JSON.parse(document.getElementById('graph-data').textContent),z=GarrickGraph.place();
+            var n=G.nodes.filter(function(x){return x.z===z&&x.m!=null&&G.pr[x.z]})[0];if(!n)return 'null';
+            return JSON.stringify({path:G.pr[n.z]+'/'+n.m+'.md',title:n.n})})()"""))
+        assert note, "no note in the zone the view shows"
+        ejs(d, """(function(p,t){var h=document.createElement('div');h.innerHTML=GarrickNote.button(p,t);var b=h.firstChild;document.body.appendChild(b);b.click()})(%s,%s);0""" % (json.dumps(note["path"]), json.dumps(note["title"])))
+        try:
+            d.wait(lambda: (ejs(d, "var b=document.querySelector('dialog.nview[open] .nv-body');b?b.textContent.length:0") or 0) > 0, 60, "the preview to show the note")
+        except AssertionError as e:
+            raise AssertionError("%s; the view says %r (path %s)" % (e, ejs(d, "var s=document.querySelector('.nv-said');s?s.textContent:'no dialog'"), note["path"]))
+        assert ejs(d, "GarrickNote.shown()") is True
+        ejs(d, "document.querySelector('dialog.nview [data-nv=close]').click();0")
+        # its zone choice: picked here, kept by the app, shown by the page and the menu, and still chosen after the view loads again
+        options = json.loads(ejs(d, "JSON.stringify([].map.call(document.querySelector('.gzsel').options,function(o){return o.value}))"))
+        here = ejs(d, "GarrickGraph.place()")
+        other = next(o for o in options if o != here)
+        ejs(d, "(function(s){s.value=%s;s.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('.gzsel'));0" % json.dumps(other))
+        d.wait(lambda: shared(d)["place"] == other, 10, "the app to keep the zone")
+        ejs(d, "setTimeout(function(){location.reload()},50);0")
+        d.wait(lambda: ejs(d, "document.readyState==='complete'&&!!window.GarrickGraph?GarrickGraph.place():''") == other, 30, "the view to open on the zone it was left on")
+        assert ejs(d, "GarrickNote.button('Zones/x.md','x')!==''") is True, "after the view loads again the preview is not offered: %s" % ejs(d, "JSON.stringify([window.GarrickReadsNotes,window.GarrickPrefs&&GarrickPrefs.launchers(),window.GarrickShared&&GarrickShared.launch])")
+        # its open action: a double-click on a note asks the app to open that note's file, with the place the page gives it
+        node = json.loads(ejs(d, FIRST_NODE))
+        assert node, "no note with a file in the view"
+        ejs(d, """(function(x,y){var cv=document.getElementById('gcv'),r=cv.getBoundingClientRect();
+            cv.dispatchEvent(new MouseEvent('dblclick',{clientX:r.left+x,clientY:r.top+y,bubbles:true}))})(%s,%s);0""" % (node["x"], node["y"]))
+        d.wait(lambda: d.ask("explorestate")["opened"], 10, "the view to ask the app to open the note")
+        opened = d.ask("explorestate")["opened"][-1]
+        flat = lambda u: u.replace("file:///private/", "file:///").replace("/private/var/", "/var/")
+        assert flat(opened["open"]) == flat(node["u"]), (opened, node)
+    finally:
+        shutil.rmtree(other_zone.parent, ignore_errors=True)      # the zone's repository is left as it was, for the cases after this one
 
 
 def case_a_request_that_changes_a_thread_is_refused_in_the_explore_view(d, fx, base):
@@ -2256,7 +2259,12 @@ def whole_overview(d, big=False):
     if big:
         assert d.ask("worklist")["rows"] == G1_WORK, "the app lists %s pieces of work, not %d" % (d.ask("worklist")["rows"], G1_WORK)
         needs = d.ask("worklist", rows=True)["rows"]           # the app's Waiting on you now: the page's card was the count's reference until 0.97.0 (P7e)
-        assert sum(1 for l in needs if l.startswith("    need: ")) == G1_NEEDS, [l for l in needs if "need" in l][:8]
+        # The seed's 17 needs are the helper's whole list over its three zones; the app lists the zone in view, as many as the document counts
+        waiting = d.ask("todo", docname="waiting").get("doc") or {}
+        assert len(waiting.get("all") or []) == G1_NEEDS, "the helper lists %d needs over the zones, not %d" % (len(waiting.get("all") or []), G1_NEEDS)
+        shown = sum(1 for l in needs if l.startswith("    need: "))
+        assert shown == waiting.get("count"), "the app lists %d needs for %s, the document counts %s: %s" % (
+            shown, waiting.get("view"), waiting.get("count"), [l for l in needs if "need" in l][:8])
     d.ask("worklistfeed", off=True)                           # the helper's work document gone: the app's list is not drawn, and no page comes back
     st = d.ask("overview")
     assert d.ask("worklist")["shown"] is False, st

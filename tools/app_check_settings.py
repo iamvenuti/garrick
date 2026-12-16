@@ -607,7 +607,7 @@ def case_settings_ask_reads_the_document_and_sends_the_pages_request(d, fx, base
             assert "set-note-held" in items and txt(items["set-note-held"]) == "Nothing runs until you say so:"
         each_view(d, "ask", check, shot="Ask")
         items = ax(d)
-        words_are_the_pages(d, items, "ask-settings", skip=("Telegram is not connected", "Nothing runs until you say so"), page_skip=("Telegram is not connected", "Dictation shortcut"))      # the shortcut row is drawn only for the dictation app
+        words_are_the_pages(d, items, "ask-settings", skip=("Telegram is not connected", "Nothing runs until you say so", "until you set another"), page_skip=("Telegram is not connected", "Dictation shortcut"))      # the shortcut row is drawn only for the dictation app; the key's hint was filled in by the page's script from the app's state, and a built page never ran it (P7e)
         sent(d)
         press(d, "set-ch-ask-faster")
         press(d, "set-ch-telegram-fuller")

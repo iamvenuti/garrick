@@ -252,7 +252,6 @@ def case_a_projects_fold_in_the_threaded_todo_view_survives_a_relaunch(d, fx, ba
         assert "todo-project-" + PROJECT in drawn(d), "the folded project has no heading"
         assert d.ask("todo")["folds"] == ["%s-%s" % (ZONE, PROJECT)], d.ask("todo")["folds"]
         assert drawn(d)["todo-project-" + PROJECT]["text"] == "%s 6 1 late" % PROJECT, "a folded project lost its counts: %s" % drawn(d)["todo-project-" + PROJECT]
-        assert d.js("localStorage.getItem('garrick-todo-fold-%s-%s')" % (ZONE, PROJECT)) is None, "the page's storage was written"
         d.close()
         d2 = A.Drive(d.app, fx, fx.base / "app-todo-fold-restart.log")
         A.native_ready(d2)

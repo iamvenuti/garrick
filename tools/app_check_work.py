@@ -135,7 +135,6 @@ def _body_case_a_projects_threads_fold_under_its_row_and_the_fold_is_kept(d, fx,
     tree = frames(d, present=["threads-resume-Plan", "threads-resume-Launch"])
     assert "threads-resume-Plan" in tree and "threads-resume-Launch" in tree, "the threads did not show after a click: %s" % sorted(tree)[:40]
     assert d.ask("worklist")["folds"] == ["sub-work-acme-rollout"]
-    assert d.js("localStorage.getItem('garrick-fold-sub-work-acme-rollout')") is None, "the page's storage was written"
     # a launch again keeps it open
     d.close()
     d2 = A.Drive(d.app, fx, fx.base / "app-fold-restart.log")
@@ -342,16 +341,6 @@ def case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
 case_a_click_opens_a_rows_card_and_hover_only_lights_it.seed = "overview"
 
 
-# ---- T1, on the page: the same rule in the page's own Threads card --------------------------------------------------------
-
-PAGE_ROW = "document.querySelector('.thread:not(.proj)[data-card]')"
-PAGE_CARD = "(function(){var c=document.getElementById('tcard');return!c||c.hidden})()"          # the card is made when a first row opens it
-
-
-def page_event(d, code):
-    d.js("(function(){var r=%s;%s;return 0})()" % (PAGE_ROW, code))
-
-
 # ---- T2: one button named after the default way, and one menu ---------------------------------------------------------
 
 def one_job_units():
@@ -368,7 +357,7 @@ def set_offers(d):
 
 
 def set_default(d, way):
-    d.js("localStorage.setItem('garrick-default',%s);document.dispatchEvent(new Event('change',{bubbles:true}));0" % json.dumps(way))
+    A.set_launch(d, way=way, on={"note": True, "finder": True, "cmux": True, "claude": True, "codex": True})
     d.wait(lambda: d.ask("worklist")["default"] == way, 10, "the default way to be " + way)
 
 
@@ -377,9 +366,7 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
     ways and then what the card lists, in the same order, for a thread, a one-job project and a separate-jobs project; Delete is last and set apart. No row has
     More and the card has no Checks button."""
     d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw its lists")
-    d.wait(lambda: d.ask("worklist")["launchers"], 30, "the page's launchers to reach the list")
-    kept = d.js("localStorage.getItem('garrick-launchers')")
-    d.js("localStorage.setItem('garrick-launchers',JSON.stringify({cmux:true,claude:true,codex:true}));document.dispatchEvent(new Event('change',{bubbles:true}));0")
+    A.set_launch(d, on={"note": True, "finder": True, "cmux": True, "claude": True, "codex": True})      # Settings' launchers (the page's storage until 0.97.0)
     apps = Path(tempfile.mkdtemp(prefix="garrick-apps-"))
     try:
         d.ask("launcherfolders", folders=[str(apps)])
@@ -433,8 +420,7 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
         assert "threads-menu-Plan" in tree and "threads-menu-Acme Rollout" in tree and "threads-menu-Birch Fence" in tree, sorted(tree)[:50]
     finally:
         try:
-            d.js("localStorage.removeItem('garrick-default');localStorage.%s;document.dispatchEvent(new Event('change',{bubbles:true}));0"
-                 % ("removeItem('garrick-launchers')" if kept is None else "setItem('garrick-launchers'," + json.dumps(kept) + ")"))
+            A.put_back_launch(d)
         finally:
             d.ask("launcherfolders", folders=None)
             shutil.rmtree(apps, ignore_errors=True)
@@ -607,7 +593,6 @@ def _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
     """Each zone's heading has a chevron: a click on it folds or opens the zone, its Parked fold with it; a folded zone keeps its live and late counts; the
     fold is kept across a launch, starts open, and Reset view opens it again."""
     d.ask("back")
-    stored = d.js("localStorage.getItem('garrick-fold-zone-work')")
     feed(d, units=zone_units(), parked=[unit("Old Barn", [trow("Roof", "Old Barn", state="parked")])])
     d.ask("focus")
     tree = frames(d, present=["threads-zone-work", "threads-name-Acme Rollout"])
@@ -617,7 +602,6 @@ def _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
     tree = frames(d, absent=["threads-name-Acme Rollout", "threads-name-Birch Fence"], what="the zone's rows to go")
     assert "threads-zone-work" in tree and d.ask("worklist")["zoneFolds"] == ["zone-work"], d.ask("worklist")["zoneFolds"]
     assert d.ask("worklist")["zoneSaid"]["Work"] == "3 live · 1 late", "a folded zone lost its counts"
-    assert d.js("localStorage.getItem('garrick-fold-zone-work')") == stored, "the page's storage was written"
     # a launch again keeps it folded
     d.close()
     d2 = A.Drive(d.app, fx, fx.base / "app-zone-restart.log")
@@ -636,7 +620,7 @@ def _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
         # Reset view opens a folded zone
         d2.ask("rowact", do="zonefold", zone="Work", value=True)
         frames(d2, absent=["threads-name-Acme Rollout"])
-        d2.js("window.webkit.messageHandlers.garrick.postMessage({resetOverview:true});0")
+        A.press_reset_view(d2)
         d2.wait(lambda: d2.ask("worklist")["zoneFolds"] == [], 10, "Reset view to open the zone")
         frames(d2, present=["threads-name-Acme Rollout"])
     finally:

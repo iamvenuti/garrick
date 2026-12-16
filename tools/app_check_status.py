@@ -239,16 +239,15 @@ def clean(d):
 
 # ---- the cases ------------------------------------------------------------------------------------------------------------
 
-def case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden(d, fx, base):
-    """The tab is drawn from the document: every card, in the page's order (0.94.0: the page's two columns read one after the other), and the page's own Status tab is hidden beside it. Without a readable document (the helper gone, or the
-    app told not to draw it) the page's tab is the page's again."""
+def case_status_is_drawn_by_the_app_from_the_document(d, fx, base):
+    """The tab is drawn from the document: every card, in the page's order (0.94.0: the page's two columns read one after the other). Without a readable
+    document (the helper gone, or the app told not to draw it) the app draws no Status. (Until 0.97.0 the page's own tab was held hidden beside it, and came
+    back; there is no page now, P7e.)"""
     need_screen()
     try:
         feed(d, doc())
         st = state(d)
         assert st["enabled"] and st["shown"] and st["readable"], st
-        assert d.js("document.documentElement.classList.contains('appstatus')") is True, "the page was not told the app draws Status"
-        assert d.js("getComputedStyle(document.getElementById('tab-status')).display") == "none", "the page's own Status tab is not hidden"
         assert st["jobs"] == ["brief", "digest", "acme-export", "birch-sync"] and st["repos"] == ["Work", "Personal"] and st["wikis"] == ["Meetings", "Knowledge"], st
         cards = page_order(calls=True, checks=not st["contextTab"])       # the findings are on the Context tab when the page has one
 
@@ -262,8 +261,6 @@ def case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden(d, fx, base)
         d.ask("statusfeed", off=True)
         st = state(d)
         assert not st["enabled"] and not st["shown"], "the helper is gone and the app still draws Status: %s" % st
-        assert d.js("document.documentElement.classList.contains('appstatus')") is False
-        assert d.js("getComputedStyle(document.getElementById('tab-status')).display") != "none" or d.js("document.documentElement.dataset.tab") != "status", "the page's tab did not come back"
     finally:
         clean(d)
 
@@ -463,9 +460,9 @@ def case_status_job_rows_keep_one_column_each(d, fx, base):
         clean(d)
 
 
-def case_status_stays_chosen_after_run_now_and_a_page_rebuild(d, fx, base):
-    """*Run now* (and *Show both*) make the helper build the page again. The page that loads says its saved tab, and the app's Status tab must still be the one chosen and shown:
-    the pane drawn, the page's web view hidden behind it, the tab row on Status."""
+def case_status_stays_chosen_after_run_now(d, fx, base):
+    """After *Run now* and its answer the app's Status tab is still the one chosen and shown: the pane drawn, the tab row on Status. (Until 0.97.0 a page
+    built again after the run said its own saved tab; no page is built or loaded now, P7a and P7b.)"""
     need_screen()
     try:
         feed(d, doc(), context_tab=False)
@@ -477,13 +474,12 @@ def case_status_stays_chosen_after_run_now_and_a_page_rebuild(d, fx, base):
         d.bridge(clear=True)
         press(d, "status-run-acme-export")
         d.ask("statusact", do="answer", request={"verb": "run", "job": "acme-export"}, reply={"ok": True})
-        mark = "rebuilt-after-run"
-        A.load_page_as(d, fx, base, mark, lambda t: t, hello=False)
         for _ in range(3):
             time.sleep(1.5)
             st, tab = state(d), d.ask("todo")
-            assert tab["selected"] == "status", "a page rebuild sent the window to the %s tab" % tab["selected"]
-            assert st["shown"] and tab["paneShown"] is not None and tab["webShown"] is False, "Status is hidden after a page rebuild: %s %s" % (st["shown"], tab["webShown"])
+            assert tab["selected"] == "status", "the run sent the window to the %s tab" % tab["selected"]
+            assert st["shown"] and tab["paneShown"] is not None, "Status is hidden after the run: %s" % st["shown"]
+        assert not fx.page.exists(), "the run built a page"
     finally:
         clean(d)
 
@@ -843,7 +839,7 @@ def case_status_the_attention_switch_is_kept_across_a_start(d, fx, base):
 
 
 CASES = [
-    ("Status is drawn by the app and the page's own tab is hidden", case_status_is_drawn_by_the_app_and_the_pages_own_tab_is_hidden),
+    ("Status is drawn by the app from the document", case_status_is_drawn_by_the_app_from_the_document),
     ("Status, a failed job says so and Run now sends the page's request", case_status_a_failed_job_says_so_and_run_now_sends_the_pages_request),
     ("Status, an old check result says how old it is", case_status_an_old_check_result_says_how_old_it_is),
     ("Status, with a Context tab there is no Checks card", case_status_with_a_context_tab_there_is_no_checks_card),
@@ -851,7 +847,7 @@ CASES = [
     ("Status, Show both is drawn for a drifted file and asks for the page's reveal", case_status_show_both_is_drawn_for_a_drifted_file_and_asks_for_the_pages_reveal),
     ("Status, the calls card is the cut-down one", case_status_the_calls_card_is_the_cut_down_one),
     ("Status, the job rows keep one column each and the cards equal margins", case_status_job_rows_keep_one_column_each),
-    ("Status, stays chosen after Run now and a page rebuild", case_status_stays_chosen_after_run_now_and_a_page_rebuild),
+    ("Status, stays chosen after Run now", case_status_stays_chosen_after_run_now),
     ("Status, the job and pill icons are the page's", case_status_the_job_and_pill_icons_are_the_pages),
     ("Status, repositories are the page's tiles two to a row", case_status_repositories_are_the_pages_tiles_two_to_a_row),
     ("Status, the cards come in the page's order", case_status_the_cards_come_in_the_pages_order),

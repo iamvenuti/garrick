@@ -173,11 +173,12 @@ class TheMeasuresAreHeldAndEachFaultIsNamed(unittest.TestCase):
         self.assertIn("40 other views", faults[0])
         self.assertLess(len(faults[0]), 600)
 
-    def test_the_case_measures_again_after_the_page_loads_again(self):
+    def test_the_case_measures_twice_and_no_page_loads_again(self):
+        # 0.97.0 (P7e): the third measure, after the page loaded again, went with the page; the window is still measured twice to settle
         src = inspect.getsource(CHECK.case_the_overview_is_one_surface) + inspect.getsource(CHECK.g2_measure_once)
-        self.assertIn("location.reload()", src)
-        self.assertIn("after the page loaded again", src)
-        self.assertGreaterEqual(src.count("overview_measures(d)"), 3)       # twice before, once after
+        self.assertNotIn("location.reload()", src)
+        self.assertNotIn("d.js(", src)
+        self.assertEqual(src.count("overview_measures(d)"), 2)
 
     def test_the_case_waits_for_the_helper_and_swallows_nothing(self):
         src = inspect.getsource(CHECK.case_the_overview_is_one_surface) + inspect.getsource(CHECK.g2_measure_once)

@@ -58,13 +58,13 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(29, len(self.cases.CASES))                    # remote-0950 (R1, R5): four cases of its own block
+        self.assertEqual(28, len(self.cases.CASES))                    # remote-0950 (R1, R5): four cases of its own block; 0.97.0 (P7e): less the page's dialog
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
 
     def test_every_section_has_a_case(self):
         names = " ".join(n for n, _ in self.cases.CASES)
         for word in ("Opening work", "Ask", "Notifications", "Older pages", "Walls", "Remote access", "Look", "About", "role change refused", "⌘,", "typed in",
-                     "its own domain", "Update now", "address of its own", "page's dialog is open", "one at a time", "reads the document when it opens"):
+                     "its own domain", "Update now", "address of its own", "one at a time", "reads the document when it opens"):      # "page's dialog is open" retired (P7e)
             self.assertIn(word, names)
 
     def test_each_drive_command_a_case_sends_is_answered_by_the_app(self):

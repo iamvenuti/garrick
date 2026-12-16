@@ -67,7 +67,7 @@ class TestTheCases(unittest.TestCase):
         self.assertEqual(16, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
         names = " ".join(n for n, _ in self.cases.CASES)
-        for word in ("failed job", "old check result", "Fix", "calls card", "page's own tab is hidden", "Show both", "Context tab"):
+        for word in ("failed job", "old check result", "Fix", "calls card", "from the document", "Show both", "Context tab"):      # 0.97.0: the page's own tab is gone
             self.assertIn(word, names)
 
     def test_each_drive_command_a_case_sends_is_answered_by_the_app(self):

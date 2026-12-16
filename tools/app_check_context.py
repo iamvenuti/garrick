@@ -156,7 +156,6 @@ def case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_documen
             assert s["minutes"] == max(5, -(-raw // 5) * 5), "%s says about %s minutes" % (s["name"], s["minutes"])
         d.ask("todoact", do="tab", tab="questions")
         d.wait(lambda: state(d)["paneShown"] and d.ask("todo")["selected"] == "questions", 15, "the queue on the Context tab")
-        assert d.ask("todo")["webShown"], "the page's own Context card is not shown beside the queue"
         st = open_scope(d)
         first = [s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"][0]
         assert st["current"] == "Zones/Work" and st["question"] == first["gk"], "the first question is %r, not the document's %r" % (st["question"], first["gk"])
@@ -719,7 +718,7 @@ def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
         d.ask("headact", do="settings")
         d.wait(lambda: d.ask("todo")["head"]["settingsAsked"] == asked + 1, 10, "Settings to be asked of the helper again")
         assert state(d)["paneShown"] and state(d)["current"] == "Zones/Work", "Settings hid or closed the queue"
-        assert not d.ask("todo")["head"]["settingsOver"] and not d.js("!!(document.getElementById('settings')&&document.getElementById('settings').open)"), "the page's dialog was opened"
+        assert not d.ask("todo")["head"]["settingsOver"], "Settings came over the queue"
         # (b) the day picker of Later, on a wiki question
         d.ask("contextact", do="reset")
         feed(d, one_place(fq, vc, wiki))

@@ -83,10 +83,6 @@ def case_the_tab_row_turns_on_with_no_page(d, fx, base):
     assert not fx.page.exists(), "a page was built during the case: what it shows proves nothing"
 
 
-L4_ROW = ('<section class="wgroup" data-g="todo" id="zz-l4"><h3 class="wgh">To do <span class="wgn">1</span></h3>'
-          '<div class="wrow wneed"><span class="wico warn"></span><span class="wname">Acme files not committed</span><span class="wwhat">Acme</span>'
-          '<span class="wacts"><a class="act" href="#repos">See the changes</a></span></div></section>')
-
 L4_HELPER_ROW = {"kind": "", "group": "todo", "level": "warn", "text": "Acme files not committed", "zone": "Acme", "late": "", "nz": "", "parts": [],
                  "buttons": [{"label": "See the changes", "alt": False, "nav": True, "href": "#repos"}]}
 
@@ -94,15 +90,13 @@ L4_HELPER_ROW = {"kind": "", "group": "todo", "level": "warn", "text": "Acme fil
 
 def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, base):
     """L4 (0.94.0's review): a row of *Waiting on you now* whose link leads to the Repositories card opens the Status tab the app draws at that card, not at
-    its top, and the page's own link is not pressed for it. The tab's scroll position is read, not only that the scroll was asked for. Fails on
-    v0.94.0, where the row presses the page's link and the app's Status shows its top."""
+    its top. The tab's scroll position is read, not only that the scroll was asked for. Fails on v0.94.0, where the row presses the page's link and the
+    app's Status shows its top. (Until 0.97.0 the row was also put on the page's card, and the page's link held unpressed; there is no page now, P7e.)"""
     import json
     d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
     d.wait(lambda: d.ask("status").get("enabled"), 90, "the app to draw Status")
     d.ask("todoact", do="tab", tab="overview")
-    d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
-         "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.textContent.trim());e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(L4_ROW))
-    # P6a: the list is whole from the helper; the row is added to its document as the helper sends one, and to the page's card for a v0.95.0 app
+    # P6a: the list is whole from the helper; the row is added to its document as the helper sends one
     d.wait(lambda: d.ask("worklist").get("needsWhole"), 60, "the helper's whole list")
     d.ask("waitingfeed", addrow=L4_HELPER_ROW)
     d.wait(lambda: any("need: Acme files not committed" in l for l in d.ask("worklist", rows=True)["rows"]), 15, "the row in the app's list")
@@ -123,7 +117,6 @@ def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, ba
             raise AssertionError("the tab is not scrolled to the Repositories card: %r" % (d.ask("status").get("scroll"),))
     finally:
         d.ask("size", width=1280, height=800, dark=False)
-    assert json.loads(d.js("JSON.stringify(window.__nat)")) == [], "the page's own link was pressed too"
 
 
 SCRATCH = "local.garrick.status.scratch"
@@ -271,16 +264,6 @@ def case_asks_layout_and_the_graph_controls_need_no_page(d, fx, base):
         subprocess.run(["defaults", "delete", SCRATCH, "graphFollows"], capture_output=True)
         subprocess.run(["defaults", "delete", SCRATCH, "graphFollowsRead"], capture_output=True)
         S.clean(d)
-
-
-def reload_page(d):
-    """The page loads again, as a build that publishes makes it."""
-    import time
-    before = d.loads()
-    d.js("location.reload();0")
-    d.wait(lambda: d.loads() >= before + 1, 30, "the page to load again")
-    d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
-    time.sleep(1.0)
 
 
 WAITING_DOC = {"api": 1, "rows": [{"id": "s7", "name": "Pricing", "what": "an answer", "since": "2026-11-22T08:55:00Z", "waited": "3 min", "where": "cmux",
@@ -676,7 +659,7 @@ case_an_outbox_machines_todo_is_the_apps_with_no_page.live = True        # Drop 
 
 def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, base):
     """N1 (0.96.0 second fix round): two zones whose repositories each have one file not committed say the same words. With the second zone in
-    view, the page still shows the first zone's row (built in view) beside it, first. *Commit them* on the app's row commits the second zone's
+    view, *Commit them* on the app's row commits the second zone's
     repository, read in the fixture's git, and the commit's *Undo* shows on that row only. The scratch app is in no Applications folder, so the
     fixture's page_action.py is changed for the case to take the app's bridge as the page's (page_route), and put back after. Fails on a3d8c739,
     whose row matches the page's by its words alone and presses the first zone's button: the first zone's file is committed."""
@@ -704,17 +687,13 @@ def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, bas
             n.write_text("# Case commit note\n\nA note of the %s zone, kept for the case.\n" % n.parent.name, encoding="utf-8")
             os.utime(n, (two_days, two_days))
         d.ask("shellplace", zone="Personal")
-        fx.build_page()
-        reload_page(d)
         tabs_on(d)
         words = "1 file not committed"
-        shown = lambda: d.js("JSON.stringify([].map.call(document.querySelectorAll('#waiting-now .wneed:not([hidden]) .wname'),function(e){return e.textContent}))")
-        d.wait(lambda: (shown() or "").count(words) == 2, 60, "both zones' rows of the same words on the page")
         rows = lambda: d.ask("worklist", rows=True)["rows"]
         mine = lambda: [l for l in rows() if l.startswith("    need: " + words)]
         try:
             d.wait(lambda: d.ask("worklist").get("needsWhole") and any("Commit them" in l.split(" | ")[-1] for l in mine()), 90,
-                   "the second zone's row with Commit them, from the helper with a page loaded")
+                   "the second zone's row with Commit them, from the helper")
         except AssertionError as e:
             raise AssertionError("%s; whole: %r; the app's rows: %r" % (e, d.ask("worklist").get("needsWhole"), [l for l in rows() if "need:" in l]))
         assert len(mine()) == 1 and " | Personal | " in mine()[0], "the app's rows: %r" % rows()
@@ -725,8 +704,7 @@ def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, bas
         assert got is not None, "the commit did not reach page_action.py"
         if not got.get("ok"):
             time.sleep(3)
-            said = d.js("JSON.stringify([].map.call(document.querySelectorAll('#waiting-now .wnote'),function(e){return e.textContent}))")
-            raise AssertionError("page_action.py refused the commit: %r; the page's notes: %s; the app's rows: %r" % (got, said, rows()))
+            raise AssertionError("page_action.py refused the commit: %r; the app's rows: %r" % (got, rows()))
         moved = lambda z, h: git(z, "rev-parse", "HEAD").stdout.strip() != h
         assert moved(zones[1], heads[1]), "the second zone's repository has no new commit"
         assert not moved(zones[0], heads[0]), "the first zone's repository was committed: Commit them pressed the other zone's button"
@@ -748,7 +726,6 @@ def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, bas
                 git(z, "reset", "-q", "--mixed", h)
             n.unlink(missing_ok=True)
         d.ask("shellplace", zone="")
-        fx.build_page()
 
 
 case_commit_them_commits_its_own_zone_when_two_zones_say_the_same.live = True        # the commit reaches page_action.py (--worklive)

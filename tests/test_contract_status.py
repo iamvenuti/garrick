@@ -619,3 +619,23 @@ class TestTheHelperServesItOnlyWhenTheAppDrawsIt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestThePlaceholdersPlainWords(unittest.TestCase):
+    """L2 of 0.97.0's review: K1's warning has a plain row of its own, and both rows keep each name in its code span, unquoted, so a
+    note that keeps the plain words is not read as unfinished (#875)."""
+
+    def test_the_error_and_the_warning(self):
+        err = status.explained({"check": "placeholders", "severity": "error",
+                                "message": "unfilled `{{PROJECT}}`, `{{ZONE}}`; the install did not finish"})
+        self.assertIn("`{{PROJECT}}`, `{{ZONE}}`", err["what"])
+        self.assertNotIn("\u201c", err["what"])
+        for message, names in (("holds an installer placeholder (`{{THREAD}}`) in a note of yours; if it is quoted, put it in backticks",
+                                "`{{THREAD}}`"),
+                               ("holds installer placeholders (`{{PROJECT}}`, `{{THREAD}}`) in a note of yours; if they are quoted, "
+                                "put them in backticks", "`{{PROJECT}}`, `{{THREAD}}`")):
+            said = status.explained({"check": "placeholders", "severity": "warning", "message": message})
+            self.assertIsNotNone(said, message)
+            self.assertIn(names, said["what"])
+            self.assertIn("backticks", said["fix"])
+            self.assertNotIn("installer should have filled", said["what"])

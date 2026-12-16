@@ -998,9 +998,14 @@ CHECK_SAID = (
     (("links",), r"links (?P<v>.+), in the (?P<zone>.+) zone; zones never reference each other unless asked$",
      "It links into the {zone} zone, and zones never link to each other.",
      "Take the link out, or keep what it points at in this zone.", "nurture"),
-    (("placeholders",), r"unfilled (?P<v>.+); the install did not finish$",
-     "It still holds {v}, which the installer should have filled in.",
+    # The names keep their code spans and no quotes (`key` is not quoted), so a note that keeps these words is not read as
+    # unfinished (#875). The second row is K1's warning (0.97.0): a placeholder in the body of a note of the person's own.
+    (("placeholders",), r"unfilled (?P<key>.+); the install did not finish$",
+     "It still holds {key}, which the installer should have filled in.",
      "Fill each one in, or take it out.", "nurture"),
+    (("placeholders",), r"holds (?:an installer placeholder|installer placeholders) \((?P<key>.+)\) in a note of yours; ",
+     "A note of yours holds {key}, a mark the installer fills in with a value.",
+     "If you quoted it, put it in backticks. If not, fill it in or take it out.", "nurture"),
     (("walls",), r"",
      "It names, links or quotes something from the far side of a wall, so its zone will not commit it.",
      "Take that material out. Nurture names the file and the wall, and takes it out only on your yes.", "nurture"),

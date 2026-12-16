@@ -1394,19 +1394,25 @@ def check_placeholders(ws: Workspace, only: Optional[List[Path]] = None) -> List
         where = rel(ws, path)
         in_name = PLACEHOLDER_RE.findall(where)
         found = list(in_name)
+        in_front = []
         if path.suffix.lower() in TEXT_SUFFIXES or path.suffix == "":
             text = read_text(path)
             if text and path.suffix.lower() in (".md", ".markdown"):
+                head = re.match(r"---[ \t]*\r?\n(.*?)(?:^---[ \t]*$|\Z)", text, re.S | re.M)
+                in_front = PLACEHOLDER_RE.findall(head.group(1)) if head else []    # nobody quotes a message there (M4)
                 text = CODE_RE.sub("", text)     # a note may quote a placeholder as code
             if text:
                 found += PLACEHOLDER_RE.findall(text)
         if found:
             names = ", ".join("`%s`" % n for n in sorted(set(found)))
-            persons = (finished and not in_name and path.suffix.lower() in (".md", ".markdown")
+            persons = (finished and not in_name and not in_front and path.suffix.lower() in (".md", ".markdown")
                        and where not in garricks and not is_instruction_file(where) and not where.startswith("System/"))
             if persons:
+                several = len(set(found)) > 1
                 out.append(Finding(WARNING, "placeholders", where,
-                                   "holds %s, an installer placeholder, in a note of yours; if it is quoted, put it in backticks"
+                                   ("holds installer placeholders (%s) in a note of yours; if they are quoted, put them in backticks"
+                                    if several else
+                                    "holds an installer placeholder (%s) in a note of yours; if it is quoted, put it in backticks")
                                    % names, "A note holds an installer placeholder"))
             else:
                 out.append(Finding(ERROR, "placeholders", where,

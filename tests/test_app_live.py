@@ -195,6 +195,27 @@ class FindHasItemsWithNoPage(unittest.TestCase):
         self.assertIn('("n", "k", "p", "z", "s", "sp", "psp")', src)
 
 
+class TheListsOpenWorkAsSettingsSays(unittest.TestCase):
+    """0.97.0: the default way and the launchers that are on reached the menu and the lists in the page's menu message. With no page, Settings'
+    document says them: the menu is composed from it, the shared launch choices read it, and a new settings document draws the menu again."""
+
+    def test_the_menu_and_the_lists_read_settings(self):
+        compose = LIVE_SWIFT[LIVE_SWIFT.index("func composeMenu()"):LIVE_SWIFT.index("func settingsLaunch()")]
+        self.assertIn("let chosen = settingsLaunch()", compose)
+        self.assertIn('if let way = chosen.def ?? defaults.string(forKey: kWay) { out["def"] = way }', compose)
+        self.assertIn("if let on = chosen.on ?? kept {", compose)
+        shared = (APP / "AppShared.swift").read_text(encoding="utf-8")
+        self.assertIn("if let on = settingsLaunch().on ?? kept {", shared)
+        body = LIVE_SWIFT[LIVE_SWIFT.index('if name == "settings", let doc = helper.docs["settings"] {'):]
+        self.assertIn("showMenu(composeMenu())", body[:body.index("\n\t\t}\n")])
+
+    def test_a_new_sessions_name_is_its_apps(self):
+        fn = LIVE_SWIFT[LIVE_SWIFT.index("func settingsLaunch()"):]
+        fn = fn[:fn.index("\n\t}\n")]
+        self.assertIn('if def == "claude-new" { def = "claude" } else if def == "codex-new" { def = "codex" }', fn)
+        self.assertIn("guard nativeSettings.model.readable else { return (nil, nil) }", fn)
+
+
 class Compiled(unittest.TestCase):
     """Pure parts of AppLive.swift, cut out of the file and compiled with a main of their own."""
 

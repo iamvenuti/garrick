@@ -200,7 +200,8 @@ extension StatusApp {
 		l.launchers = menuState?["launchers"] as? [String] ?? []
 		l.def = menuState?["def"] as? String ?? "note"
 		l.note = menuState?["note"] as? Bool != false
-		if let kept = defaults.data(forKey: kWays), let on = (try? JSONSerialization.jsonObject(with: kept)) as? [String: Any] {
+		let kept = defaults.data(forKey: kWays).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+		if let on = settingsLaunch().on ?? kept {          // Settings' word first (0.97.0, P7b)
 			for (k, v) in on { if let b = v as? Bool { l.on[k] = b } }
 		}
 		return l

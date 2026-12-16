@@ -506,6 +506,7 @@ extension StatusApp {
 		if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }
 		if name == "settings", let doc = helper.docs["settings"] {
 			nativeSettings.document(doc)          // Settings, drawn by the app (AppSettings.swift)
+			showMenu(composeMenu())              // the default way and the launchers: Settings says them (0.97.0, P7b)
 			syncGraphCard()                       // the graph's place may have changed: no page load does this any more (0.97.0, P7b)
 		}
 		if name == "status", let doc = helper.docs["status"] { nativeStatus.document(doc) }            // Status, drawn by the app (AppStatus.swift)
@@ -589,13 +590,32 @@ extension StatusApp {
 		let counts = (helper.docs["tabs"]?["questions"]).flatMap { $0 is NSNull ? nil : $0 } ?? (base?["data"] as? [String: Any])?["questions"]
 		out["data"] = liveMenuData(doc, questions: counts)
 		if let place = defaults.string(forKey: kPlace) { out["place"] = place }
-		if let way = defaults.string(forKey: kWay) { out["def"] = way }
-		if let kept = defaults.data(forKey: kWays), let on = (try? JSONSerialization.jsonObject(with: kept)) as? [String: Any] {
+		// The default way and the launchers that are on: what Settings holds (the helper's `settings` document) since 0.97.0, when the page,
+		// which said them in its menu message, went (P7b); what an older page left in the app's defaults only where Settings has no word.
+		let chosen = settingsLaunch()
+		if let way = chosen.def ?? defaults.string(forKey: kWay) { out["def"] = way }
+		let kept = defaults.data(forKey: kWays).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+		if let on = chosen.on ?? kept {
 			let installed = (doc["launchers"] as? [String: Any])?["installed"] as? [String] ?? []
 			out["note"] = on["note"] as? Bool != false
 			out["launchers"] = installed.filter { on[$0] as? Bool != false }
 		}
 		return out
+	}
+
+	// Settings' word on opening work, from the document it shows: the default way (a new session's name as its app's) and each launcher on
+	// or off. Nil where the document is not read or says nothing.
+	func settingsLaunch() -> (def: String?, on: [String: Any]?) {
+		guard nativeSettings.model.readable else { return (nil, nil) }
+		let doc = nativeSettings.model.doc
+		var def = doc["default"] as? String
+		if def == "claude-new" { def = "claude" } else if def == "codex-new" { def = "codex" }
+		if def?.isEmpty == true { def = nil }
+		switch doc["launchers"] {
+		case let m as [String: Any]: return (def, m)
+		case let l as [String]: return (def, Dictionary(uniqueKeysWithValues: launchKeys.map { ($0, l.contains($0)) }))
+		default: return (def, nil)
+		}
 	}
 
 	// What --drive says of the helper: whether it runs, its identity, the generation held for each document, what it applied.

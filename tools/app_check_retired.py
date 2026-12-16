@@ -86,4 +86,15 @@ RETIRED += [
      PAGE_ONLY + ": Commit them is the app's own button with its own note and Undo (P7c, AppNeeds.swift)."),
     ("on the page a click opens a row's card and resting the pointer opens none", "a click opens a row's card and hover only lights it", PAGE_ONLY + "."),
     ("on the page a one-job project's row has the button", "a one-job project has the button and a separate-jobs project has none", PAGE_ONLY + "."),
+    ("the app's rename plan says what the page's dialog says and an app without it gets the page's dialog", "the app's rename shows its plan before it writes and cancel writes nothing",
+     PAGE_ONLY + ": the page's dialog (GarrickManage in status.py) is not loaded, and AppDialogs.swift's dialogs read the helper's document (AppManage.swift), not the page."),
+    ("one click sends one request", "a native tick is one request and a refused one puts the box back",
+     PAGE_ONLY + ": the page's tick reached the app through AppBridge.swift's message handler, which went; the app's own tick is the one."),
+    ("a waiting button reaches only its own row", "Waiting on you now is whole from the helper, with no page",
+     CARD_READ + ": the app no longer presses the page's own buttons (NeedsModel's press went from AppNeeds.swift)."),
+    ("the window has a smallest width", "P7b: at its least width the tab row and the head cut nothing",
+     "The width was measured on the page's own Todo tab and head (TODO_ROWS, HEAD_FIT), which are not in the window since P7b (AppPage.swift deleted); "
+     "the app's tab row and head are measured at the least width by the replacement."),
+    ("the native tab says what the page tab says", "the flat todo list holds one line for each action at the least width and at 1280, light and dark",
+     PAGE_ONLY + ": the page's Todo tab (PAGE_TODO_LINES) is not loaded, so there is nothing to compare the app's tab with (AppTodo.swift's lines() is the one list)."),
 ]

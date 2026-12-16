@@ -733,7 +733,7 @@ def case_status_a_check_that_did_not_run_is_said_in_the_pages_words(d, fx, base)
         assert state(d)["notRun"] is False, "a later run kept a result and the line stays up (M1)"
         d.ask("statusfeed", duties={"check": {"failed": True}})
         d.ask("statusfeed", contextTab=True)
-        assert "card-checks" not in marks(d)[0], "a Checks card is drawn beside a Context tab"
+        d.wait(lambda: "card-checks" not in marks(d)[0], 5, "no Checks card beside a Context tab (the view is drawn again after the switch)")
         assert state(d)["notRun"] is True
         drawn_line(d, "status-notrun", words)
         # N1: at the app's start no document is held. The check fails at once, and the first document carries the result kept before: it does not take the line away.

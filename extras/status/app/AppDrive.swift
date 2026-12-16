@@ -256,6 +256,14 @@ extension StatusApp {
 		case "act":
 			act(command["request"] as? [String: Any] ?? [:])
 			driveSay(["id": id, "ok": true])
+		case "workact":
+			// An action handed to the owner of what is in flight (AppActions.swift) as the page's GarrickAct handed it, for the cases of
+			// a reply that is late, lost or doubled (0.97.0, P7e: there is no page to start one). `lost` shortens the time a reply is
+			// waited for, as the page's numbers did. It sends through act(), to page_action.py --via page, with the request's own verb.
+			workActions.app = self
+			if let lost = (command["lost"] as? NSNumber)?.doubleValue, lost.isFinite { workActions.lostSeconds = min(max(lost, 5), 86400) }
+			let took = workActions.act(command["request"] as? [String: Any] ?? [:], say: command["say"] as? String ?? "Working…", lines: nil)
+			driveSay(["id": id, "ok": took])
 		case "work":
 			// What the owner of what is in flight holds (AppActions.swift), for the cases to read.
 			var said = workActions.summary()
@@ -275,6 +283,8 @@ extension StatusApp {
 			said["id"] = id
 			if command["rows"] as? Bool == true { said["rows"] = nativeTodo?.todo.lines() ?? [] }
 			if command["doc"] as? Bool == true { said["doc"] = helper.docs["todo"] ?? NSNull() }
+			// Another of the helper's documents, by name, for a case that reads what the page used to hold (0.97.0, P7e). Read only.
+			if let name = command["docname"] as? String { said["doc"] = helper.docs[name] ?? NSNull() }
 			driveSay(said)
 		case "worklist":
 			// What the app's own Your work list holds (AppWork.swift), for the cases to read; with `rows`, its lines as text.

@@ -219,6 +219,11 @@ class Drive:
         raise AssertionError("gave up waiting for %s" % what)
 
     def close(self):
+        for undo in reversed(getattr(self, "undo", [])):        # what a case's helpers set in the scratch settings, put back (0.97.0, P7e)
+            try:
+                undo()
+            except Exception:
+                pass
         try:
             self.proc.stdin.close()
             self.proc.wait(timeout=10)
@@ -257,17 +262,6 @@ def settle_page(d: Drive, fx: Fixture, base: str, mark: str, generation=None):
     fx.put(variant(base, mark, generation if generation is not None else generation_of(base) + 1000 * fx.later))
 
 
-def case_one_click_one_request(d, fx, base):
-    """One click on a line's box sends one request over the bridge, however long the page waits."""
-    d.bridge(clear=True)
-    d.js("document.querySelector('.trow .tick').click();0")
-    time.sleep(BATCH + 1.5)
-    # The page also reads the record of what is running ("operations"), which changes nothing: only a request that acts counts.
-    acts = [m for m in d.bridge() if "act" in m and m["act"].get("verb") != "operations"]
-    assert len(acts) == 1, "%d requests at the bridge, not one: %r" % (len(acts), acts)
-    assert acts[0]["act"].get("verb") in ("todo-done", "todo-undo"), acts[0]
-
-
 def stand_in_for_the_action_script(fx: Fixture, reply: dict):
     """Put a script in page_action.py's place that answers every request with `reply`, and say how to put it back.
     The scratch app is not the installed one, so page_action.py takes its requests for a session's (page_route) and
@@ -296,147 +290,8 @@ def case_an_older_action_script_still_asks_for_the_page(d, fx, base):
         restore()
 
 
-# The Todo tab's rows, as the page lays them out at the window's width: whether the page scrolls sideways, and for each row on show whether
-# its text, its tick or its date is cut off by the window's edge. The page's narrow layout (820 px and under, the date under the text)
-# is a layout that works: wrapped text is not a cut. A group is opened to be read.
-TODO_OPEN = ("(function(){document.querySelector('button[data-tab=\"todo\"]').click();"
-             "var z=[].filter.call(document.querySelectorAll('#todolist .tz'),function(p){return p.querySelector('.trow')})[0];if(z&&window.TodoZone)TodoZone(z.dataset.zone);"
-             "[].forEach.call(document.querySelectorAll('#todolist details'),function(g){g.open=true});return 0})()")
-TODO_ROWS = ("(function(){var W=window.innerWidth;return JSON.stringify({scroll:document.documentElement.scrollWidth>W,rows:[].filter.call("
-             "document.querySelectorAll('#todolist .trow'),function(r){return r.offsetParent!==null}).map(function(r){"
-             "return [].some.call(r.querySelectorAll('.tick,.ttext,.tdate'),function(e){var b=e.getBoundingClientRect();"
-             "return b.width>0&&(b.left<-0.5||b.right>W+0.5)})?1:0})})})()")
-
-
-# Long Todo lines (about 90 characters), put in the visible zone's first group as copies of its first row: the fixture's own lines are
-# short. They make the page's rows long, so that a cut would show. The text carries no markup; the copies are the page's own markup.
-LONG_LINES = ("Send the revised price book to the Birch and Co finance team and confirm the review date with Theo",
-              "Write up the Harbour renewal options for the steering group, with the three prices side by side",
-              "Ask Dana to check the Maple contract terms against the last version before the call on Friday")
-
-
-def add_long_rows(d):
-    d.js(TODO_OPEN)
-    d.js("(function(L){var r=[].filter.call(document.querySelectorAll('#todolist .trow'),function(x){return x.offsetParent!==null})[0];"
-         "if(!r)return 0;L.forEach(function(t){var c=r.cloneNode(true);c.querySelector('.ttext').textContent=t;r.parentNode.insertBefore(c,r)});return L.length})(%s)"
-         % json.dumps(list(LONG_LINES)))
-
-
-# The page's head, as the window's width lays it out (Marco's answer 1, 0.88.0: measure with the head): the mark and name, the tab row,
-# the buttons at its end with the theme control, and the Todo tab's zone strip and filters. Nothing may be cut by the window's edge or by
-# the box that holds it, nothing may lie outside the header's own height (where a wrapped row lay over the first heading; a tab's underline may sit two points over the header's border, as
-# the page draws it), and no two of
-# the header's groups may overlap, the theme control among them.
-HEAD_FIT = ("(function(){var W=window.innerWidth,h=document.querySelector('header.bar'),bad=[];if(!h)return JSON.stringify(['no header']);"
-            "var R=function(e){return e.getBoundingClientRect()},vis=function(e){return e.offsetParent!==null&&R(e).width>0},hb=R(h);"
-            "var inside=function(e,name,box){var b=R(e);if(b.left<-0.5||b.right>W+0.5)bad.push(name+' is cut by the window');"
-            "if(box){var c=R(box);if(b.right>c.right+0.5||b.left<c.left-0.5)bad.push(name+' is cut by its box')}};"
-            "var tabs=h.querySelector('.tabs');[].filter.call(h.querySelectorAll('.brand,.tabs button,.bacts,.bacts button,.seg button'),vis).forEach(function(e,i){"
-            "var n=(e.dataset&&e.dataset.tab)||e.className||e.tagName;inside(e,n,e.closest('.tabs')?tabs:null);var b=R(e);"
-            "if(b.bottom>hb.bottom+2.5||b.top<hb.top-2.5)bad.push(n+' lies outside the header')});"
-            "var g=['.brand','.tabs','.bacts'].map(function(q){return h.querySelector(q)}).filter(function(e){return e&&vis(e)});"
-            "for(var i=0;i<g.length;i++)for(var j=i+1;j<g.length;j++){var a=R(g[i]),b=R(g[j]);"
-            "if(a.left<b.right-0.5&&b.left<a.right-0.5&&a.top<b.bottom-0.5&&b.top<a.bottom-0.5)bad.push(g[i].className+' overlaps '+g[j].className)}"
-            "[].filter.call(document.querySelectorAll('.tbar,.tbar .seg'),vis).forEach(function(e){inside(e,'the zone strip')});"
-            "if(document.documentElement.scrollWidth>W)bad.push('the page scrolls sideways');return JSON.stringify(bad)})()")
-
-
-def head_all(d):
-    """The head's trouble on every tab, Overview first, then Status and Todo (the page's head is the same markup on each, but a tab's own
-    content decides how the header wraps: the Overview's row lay over its first card up to 836 points when only Todo was read). It ends on Todo."""
-    out = []
-    for tab in ("overview", "status", "todo"):
-        d.js("(function(){var b=document.querySelector('button[data-tab=\"%s\"]');if(b)b.click();return 0})()" % tab)
-        time.sleep(0.2)
-        out += ["%s tab: %s" % (tab, x) for x in json.loads(d.js(HEAD_FIT))]
-    return sorted(set(out))
-
-
-def head_trouble(d, width):
-    """What is cut or overlapping in the page's head at `width`, as a list of sentences; empty where it fits."""
-    d.ask("size", width=width, height=800, dark=False)
-    time.sleep(0.5)
-    return head_all(d)
-
-
-def todo_layout(d, width):
-    """The page's layout with the window `width` points wide: {scroll, rows: [1 where a row is cut], head: [what the head cuts or overlaps]},
-    and the width the window really has. Every width is reached from the wide window, and read again until two readings 0.4 s apart agree: a page that has just been given
-    another width lays itself out in steps, and what it says in the middle of them is neither the old width's nor the new one's."""
-    d.ask("size", width=1280, height=800, dark=False)          # always from the wide window, as a window pulled narrower comes to it
-    d.js(TODO_OPEN)
-    time.sleep(0.3)
-    got = d.ask("size", width=width, height=800, dark=False)
-    d.js(TODO_OPEN)
-    time.sleep(0.4)
-    seen = None
-    for _ in range(12):
-        head = head_all(d)
-        d.js(TODO_OPEN)
-        layout = json.loads(d.js(TODO_ROWS))
-        layout["head"] = head
-        if layout == seen:
-            break
-        seen = layout
-        time.sleep(0.4)
-    return layout, got.get("width")
-
-
-def cut_at(d, width, count=None):
-    """Whether the page scrolls sideways at `width`, or a Todo row is cut by the window's edge, or its head is cut or overlaps. The rows on show are counted: a row that
-    is missing is a cut too."""
-    layout, got = todo_layout(d, width)
-    assert got == width, "the window is %r wide, not %r" % (got, width)
-    assert layout["rows"], "no Todo row is on show at %d" % width
-    if count is not None and len(layout["rows"]) != count:
-        return True
-    return layout["scroll"] or any(layout["rows"]) or bool(layout["head"])
-
-
-def measure_todo_width(d, count, low=100, high=1280):
-    """The narrowest width, to a point, at which the page needs no sideways scroll, no Todo row is cut and its head (the tab row, the
-    theme control, the zone strip) is neither cut nor overlapping: found by halving. The drive's
-    `size` sets the content size outright, so the search goes below the window's own least width. It assumes a page that fits at a
-    width fits at every width above it, and the case checks that at a few."""
-    assert not cut_at(d, high, count), "the page is cut in the widest window"
-    assert cut_at(d, low, count), "the page is not cut at %d points: nothing to measure" % low
-    while high - low > 1:
-        mid = (low + high) // 2
-        if cut_at(d, mid, count):
-            low = mid
-        else:
-            high = mid
-    return high
-
-
-def case_the_window_has_a_smallest_width(d, fx, base):
-    """The window keeps a least width: the narrowest at which the page needs no sideways scroll, cuts no Todo row, and cuts or overlaps nothing
-    in its head (the tab row, the theme buttons, the zone strip). The width is measured here, on the fixture with long Todo lines, rounded
-    up to ten. From 820 points down the page's narrow layout puts the head in two rows that the header's own height does not hold, so
-    the tab row lies over the first lines of the page, and on the Overview tab the row still wraps over its first card up to 836; the head
-    clears on all three tabs from 838, and the long Todo lines of the fixture are not cut.
-    What the drag step proves: the number the window keeps (its contentMinSize) is the one measured. What it does not prove: that AppKit
-    holds a user's drag to it. A frame set from code is not held, so the drive raises the width itself; AppKit's own enforcement of a drag
-    is the operating system's and is not tested here."""
-    d.ask("todoact", do="off")      # this measures the page's own Todo tab, which an app that does not draw it, or a machine with an outbox, still shows
-    pulled = d.ask("drag", width=200)
-    assert pulled["least"] == WIDTH_LEAST, "the window keeps a least width of %r, not %d" % (pulled["least"], WIDTH_LEAST)
-    assert pulled["width"] == WIDTH_LEAST, "the window's edge was pulled to 200 and it is %r wide: it should stop at %d" % (pulled["width"], WIDTH_LEAST)
-    d.ask("size", width=1280, height=800, dark=False)
-    add_long_rows(d)
-    count = len(todo_layout(d, 1280)[0]["rows"])
-    assert count > len(LONG_LINES), "the long rows are not on show: %d rows" % count
-    measured = measure_todo_width(d, count)
-    print("      the page fits from %d points; the least width is %d" % (measured, WIDTH_LEAST))
-    assert measured <= WIDTH_LEAST < measured + 10, \
-        "the least width, %d, is not the measure, %d, to the next ten" % (WIDTH_LEAST, measured)
-    assert not cut_at(d, WIDTH_LEAST, count), "the page is cut at the least width, %d" % WIDTH_LEAST
-    for width in (WIDTH_LEAST + 10, 900, 1000, 1200):
-        assert not cut_at(d, width, count), "the page is cut at %d, wider than the least width" % width
-    if measured > 10 and WIDTH_LEAST < measured + 10:
-        assert cut_at(d, WIDTH_LEAST - 10, count), "the page fits ten points under the least width: it could be narrower"
-    d.ask("size", width=1280, height=800, dark=False)
-    assert d.ask("drag", width=200)["width"] == WIDTH_LEAST, "the least width is gone after the measure"
+# The page's Todo tab and head were measured here to find the window's least width (TODO_ROWS, HEAD_FIT) until 0.97.0. The page is not in
+# the window any more (P7b): the app's own tab row and head are measured at the least width by app_check_nopage.py's P7b case.
 
 
 # ---- the read helper, from the app's side (AppLive.swift, #650). Each case starts a scratch app that starts the fixture's own live.py.
@@ -453,15 +308,15 @@ def rows_text(d):
     return "\n".join(d.ask("rows")["rows"])
 
 
-def first_project(d):
-    """(zone, project, folder) of a row the menu lists: the first project of the first zone that has one, with the graph told to show that
-    zone (the menu lists the zone the graph shows) and the menu waited for until it does."""
-    sent = [m["menu"] for m in d.bridge() if "menu" in m]
-    assert sent, "the page sent no menu"
-    zones = [z for z in sent[-1]["data"]["zones"] if z["p"]]
+def first_project(d, fx):
+    """(zone, project, folder) of a row the menu lists: the first project of the first zone that has one, with the zone in view set to
+    it (the menu lists that zone) and the menu waited for until it does. The fixture's zones are read from the builder's own menu data
+    (page_menu_reference), and the zone is set as Explore sets it (the drive's `shellplace`): no page is read (0.97.0, P7e)."""
+    zones = [z for z in page_menu_reference(fx)["data"]["zones"] if z["p"]]
     assert zones, "no zone of the fixture has a live project"
     zone, row = zones[0]["z"], zones[0]["p"][0]
-    d.js("localStorage.setItem('garrick-graph-place',%s);document.dispatchEvent(new Event('change',{bubbles:true}));0" % json.dumps(zone))
+    was = d.ask("shellplace", zone=zone).get("was")
+    d.undo = getattr(d, "undo", []) + [lambda: d.ask("shellplace", zone=was or "")]
     d.wait(lambda: ("row: " + row["n"]) in rows_text(d), 10, "the menu to list %s" % row["n"])
     return zone, row["n"], row.get("f")
 
@@ -480,42 +335,59 @@ def mark_says_trouble(d):
     return "mark: Garrick: something on the status tab failed" in rows_text(d)
 
 
+def builder_data(fx, name) -> dict:
+    """The JSON a page built for the comparison only holds in its <script id="NAME">, the page taken away at once: the app never sees it
+    (0.97.0, P7e). status.py still writes the page for browsers, so its data is a reference the app's own reading can be held to."""
+    text = fx.build_page()
+    fx.page.unlink(missing_ok=True)
+    found = re.search(r'<script[^>]*id="%s"[^>]*>(.*?)</script>' % re.escape(name), text, re.S)
+    assert found, "the reference page has no %s" % name
+    return json.loads(found.group(1))
+
+
+def page_menu_reference(fx) -> dict:
+    """The menu message the page would send, read from a page built for the comparison only and taken away at once: the app never sees
+    it (0.97.0, P7e). The builder still writes the page in 0.97.0, so its menu data is the reference the helper's rows are held to."""
+    text = fx.build_page()
+    fx.page.unlink(missing_ok=True)
+    found = re.search(r'<script[^>]*id="menu-data"[^>]*>(.*?)</script>', text, re.S)
+    assert found, "the reference page has no menu data"
+    on = re.search(r'data-launchers="([^"]*)"', text)
+    return {"data": json.loads(found.group(1)), "place": "", "def": "note", "note": True,
+            "launchers": [k for k in (on.group(1) if on else "").split(",") if k]}
+
+
 def case_the_helper_starts_and_the_menu_reads_its_document(d, fx, base):
     """The app starts the helper, which answers with an identity and its documents, and the menu and the panel are drawn from the
-    `menu` document: they say what the page's own rows say, line for line."""
+    `menu` document: they say what the page's rows would say, line for line (0.97.0: the page is built for the comparison and never shown)."""
     import app_snapshot
     wait_helper(d)
     st = live(d)
     assert st["running"] and st["identity"] and st["held"].get("menu", 0) >= 1, st
     assert sorted(st["applied"]) == ["check", "jobs", "menu", "todo"] or {"menu", "todo"} <= set(st["applied"]), st
-    sent = [m["menu"] for m in d.bridge() if "menu" in m]
-    assert sent, "the page sent no menu"
-    left = app_snapshot.differences(app_snapshot.normalise(d.ask("rows")["rows"], fx.ws), app_snapshot.page_rows(sent[-1]), "fixture")
+    rows = d.ask("rows")["rows"]
+    assert rows == d.ask("rows")["rows"], "two readings of the rows differ"
+    left = app_snapshot.differences(app_snapshot.normalise(rows, fx.ws), app_snapshot.page_rows(page_menu_reference(fx)), "fixture")
     assert not left, "the rows differ from the page's: %r" % (left[:3],)
 
 
 def case_a_note_edited_with_the_window_closed_shows_in_the_menu_within_two_seconds(d, fx, base):
     """The helper reads a new thread while the window is out of sight, and the menu lists it two seconds later at most."""
     wait_helper(d)
-    zone, project, _ = first_project(d)
+    zone, project, _ = first_project(d, fx)
     d.ask("leave")
     add_thread(fx, zone, project, "Fresh Cedar")
     start = time.time()
     d.wait(lambda: "row: Fresh Cedar" in rows_text(d), 2.0, "the new thread in the menu")
     print("      the thread showed %.1f s after it was written" % (time.time() - start))
-    # The change also asks for a page build, with no 30 minute age rule and no button: the web tabs then show the thread too.
-    before = d.loads()
-    assert d.event(lambda m: m.get("rebuilt") == 0, 45, after=start), "the change asked for no page build"
-    d.wait(lambda: d.loads() > before, 30, "the page the helper's change asked for")
-    d.wait(lambda: "Fresh Cedar" in (d.js("(document.getElementById('menu-data')||{}).textContent") or ""), 15, "the new thread in the page's own menu data")
-    d.ask("back")
+    # 0.97.0 (P7a, P7b): the change asks for no page build, and there is no page in the window to show it
 
 
 def case_a_job_a_check_result_and_a_session_reach_the_menu_with_no_note_changed(d, fx, base):
     """A failed job in the jobs folder, a new check result and a waiting session each reach the menu, and no note or Todo list was
     written: the Todo document is the one it was."""
     wait_helper(d)
-    zone, project, folder = first_project(d)
+    zone, project, folder = first_project(d, fx)
     jobs = fx.home / "jobs"
     jobs.mkdir(exist_ok=True)
     keep_check(fx, 0)
@@ -550,7 +422,7 @@ def case_a_killed_helper_is_replaced_and_the_menu_shows_the_action(d, fx, base):
     """The helper is killed; the rows stay, saying they may be old; an action is saved; the menu is opened: a new helper starts
     (a new identity) and the menu shows what the action did."""
     wait_helper(d)
-    zone, project, _ = first_project(d)
+    zone, project, _ = first_project(d, fx)
     before = live(d)
     time.sleep(11)                                           # the menu starts a helper again no sooner than ten seconds after the last start
     d.ask("livekill")
@@ -637,10 +509,9 @@ STUB_MISMATCH = ("import json, sys\nsys.stdin.readline()\nprint(json.dumps({'typ
                  "'message': 'The app speaks protocol 1 and the helper speaks protocol 2.', 'fatal': True}), flush=True)\nsys.exit(3)\n")
 
 
-def case_a_helper_of_another_protocol_sends_the_app_back_to_the_pages_rows(d, fx, base):
-    """A helper that answers with a protocol error ends for good: the app tries it no more and the menu and the panel are the
-    page's rows, as they were."""
-    import app_snapshot
+def case_a_helper_of_another_protocol_is_not_started_again(d, fx, base):
+    """A helper that answers with a protocol error ends for good: the app tries it no more. (Before 0.97.0 the menu went back to the
+    page's rows; there is no page now, so what is on show is what the app kept, P7d.)"""
     script = fx.ws / "System" / "status" / "live.py"
     original = script.read_text(encoding="utf-8")
     script.write_text(STUB_MISMATCH, encoding="utf-8")
@@ -649,18 +520,14 @@ def case_a_helper_of_another_protocol_sends_the_app_back_to_the_pages_rows(d, fx
         d2.wait(lambda: live(d2)["fatal"] == "protocol-mismatch", 30, "the fatal error")
         time.sleep(1)
         assert not live(d2)["running"] and live(d2)["started"] == 1, "the app started the helper again: %r" % live(d2)
-        sent = [m["menu"] for m in d2.bridge() if "menu" in m]
-        left = app_snapshot.differences(app_snapshot.normalise(d2.ask("rows")["rows"], fx.ws), app_snapshot.page_rows(sent[-1]), "fixture")
-        assert not left and "Live view" not in rows_text(d2), "the rows are not the page's: %r" % (left[:3],)
     finally:
         d2.close()
         script.write_text(original, encoding="utf-8")
 
 
-def case_without_a_helper_the_page_fills_the_menu_and_actions_work(d, fx, base):
-    """This app with no live.py and v0.87.0's page_action.py: the page's rows fill the menu, nothing says they may be old, and an
-    action is answered."""
-    import app_snapshot
+def case_without_a_helper_an_action_is_still_answered(d, fx, base):
+    """This app with no live.py and v0.87.0's page_action.py: no helper runs, and an action is answered. (Before 0.97.0 the page's rows
+    filled the menu; there is no page now, and the window says it cannot read the workspace, P7d.)"""
     script, action = fx.ws / "System" / "status" / "live.py", fx.ws / "System" / "status" / "page_action.py"
     kept_script, kept_action = script.read_text(encoding="utf-8"), action.read_text(encoding="utf-8")
     script.unlink()
@@ -670,9 +537,6 @@ def case_without_a_helper_the_page_fills_the_menu_and_actions_work(d, fx, base):
     d2 = Drive(d.app, fx, d.log.name + ".none")
     try:
         assert live(d2)["missing"] and not live(d2)["running"], live(d2)
-        sent = [m["menu"] for m in d2.bridge() if "menu" in m]
-        left = app_snapshot.differences(app_snapshot.normalise(d2.ask("rows")["rows"], fx.ws), app_snapshot.page_rows(sent[-1]), "fixture")
-        assert not left and "Live view" not in rows_text(d2), "the rows are not the page's: %r" % (left[:3],)
         start = time.time()
         d2.ask("act", request={"verb": "memory-preview"})
         assert d2.event(lambda m: "acted" in m, 30, after=start), "the action was not answered"
@@ -684,7 +548,12 @@ def case_without_a_helper_the_page_fills_the_menu_and_actions_work(d, fx, base):
 
 # What is in flight, as the app keeps it (0.89.0, AppActions.swift). These cases ask the scratch app to send what the page asks for, for real.
 WORK_OP = "dddddddddddddddd"
-PARK_ASK = "GarrickAct({verb:'park',zone:'Example',file:'Birch/Birch.md',op:'%s'},'Parking…')"
+PARK = {"verb": "park", "zone": "Example", "file": "Birch/Birch.md", "op": WORK_OP}
+
+
+def work_act(d, request, say="Working…", **kw):
+    """An action handed to the app's owner of what is in flight, as the page's GarrickAct handed it (0.97.0, P7e: the drive's `workact`)."""
+    return d.ask("workact", request=request, say=say, **kw)["ok"]
 PAGE_ZONED = ["park", "wake", "todo-done", "todo-undo", "todo-date", "todo-add"]
 
 
@@ -721,20 +590,16 @@ def case_a_reply_that_never_comes_ends_lost_and_the_zone_is_free(d, fx, base):
     """A request with no reply is given up after the lost time: the zone is free, the end says so, nothing is sent again, and a late reply changes nothing."""
     restore = stand_in_with_record(fx, {"ok": True, "outcome": "saved", "say": "Saved."}, silent_record(), sleep=18)
     try:
-        load_page_as(d, fx, base, "lost", lambda t: re.sub(r"LOST=\d+,", "LOST=6,", t, count=1))
-        d.bridge(clear=True)
-        assert d.js(PARK_ASK % WORK_OP) is True
-        d.wait(lambda: d.js("GarrickBusy('Example')"), 10, "the zone to be busy")
-        d.wait(lambda: d.js("GarrickBusy('Example')") == "", 20, "the zone to be free again")
-        said = d.js("document.getElementById('work').textContent")
-        assert "No reply after" in said, "the page says: %r" % said
+        native_ready(d)
+        assert work_act(d, PARK, "Parking…", lost=6) is True
+        d.wait(lambda: d.ask("work")["busy"] == ["Example"], 10, "the zone to be busy")
+        d.wait(lambda: d.ask("work")["busy"] == [], 20, "the zone to be free again")
         w = d.ask("work")
         assert w["lost"] == 1 and w["busy"] == [], w
         time.sleep(14)                                        # the late reply comes, and changes nothing
         w = d.ask("work")
         assert w["lost"] == 1 and w["busy"] == [] and w["open"] == 0, w
-        acts = [m for m in d.bridge() if "act" in m and m["act"].get("verb") != "operations"]
-        assert len(acts) == 1, "%d requests were sent: %r" % (len(acts), acts)
+        assert w["ops"] == [WORK_OP] and w["entries"] == 1, "the action was sent again: %r" % w
     finally:
         restore()
 
@@ -743,7 +608,8 @@ def case_a_restart_in_the_middle_shows_the_end_once(d, fx, base):
     """The app is quit while an action runs. The next one asks the record at launch, shows the end it finds once, and never again."""
     restore = stand_in_with_record(fx, {"ok": True, "outcome": "saved", "say": "Saved."}, silent_record(), sleep=30)
     try:
-        d.js(PARK_ASK % WORK_OP)
+        native_ready(d)
+        work_act(d, PARK, "Parking…")
         d.wait(lambda: d.ask("work")["busy"] == ["Example"], 10, "the action to run")
         log = Path(d.log.name).with_suffix(".again.log")
         d.close()
@@ -755,22 +621,15 @@ def case_a_restart_in_the_middle_shows_the_end_once(d, fx, base):
         restore = stand_in_with_record(fx, {"ok": True, "outcome": "saved", "say": "Saved."}, record)
         d2 = Drive(d.app, fx, log, live=True)
         try:
+            native_ready(d2)
             d2.wait(lambda: WORK_OP in d2.ask("work")["seen"], 20, "the record to be read at launch")
-            assert "Parked Birch." in d2.js("document.getElementById('work').textContent"), "the end is not shown"
             assert d2.ask("work")["busy"] == []
             d2.wait(lambda: d2.ask("work")["entries"] == 0, 20, "the card to fade")
-            # The relaunched app may ask for a build of its own a few seconds after it starts (the read helper finds the page differs from
-            # what it read, AppLive.liveAskBuild), and a build is numbered by the clock, far past base + 1000: a page numbered from `base`
-            # would be older than the page on show and rightly not loaded. So the build is waited out, and the page this case publishes
-            # is numbered past whatever the file holds.
-            d2.event(lambda m: "rebuilt" in m, 10)
-            wait_for_builds(fx)
-            settle_page(d2, fx, base, "again", generation_of(fx.page.read_text(encoding="utf-8")) + 1000)    # a page loaded later does not show it again
-            d2.wait(lambda: d2.js(MARK) == "again", 30, "the page")
-            time.sleep(BATCH + 2)
+            # the record is read again at each poll, and still holds the end: it is not shown again (before 0.97.0 a page that loaded
+            # asked the record again; there is no page now, so the polls stand in)
+            time.sleep(max(BATCH, 3) * 3 + 2)
             w = d2.ask("work")
             assert w["entries"] == 0 and w["seen"].count(WORK_OP) == 1, w
-            assert d2.js("document.getElementById('work').textContent") == "", "the end was shown twice"
         finally:
             d2.close()
     finally:
@@ -783,7 +642,8 @@ def case_the_same_reply_twice_is_applied_once(d, fx, base):
     try:
         saved_op, refused_op = "eeeeeeeeeeeeeeee", "ffffffffffffffff"
         ticks = {"verb": "todo-done", "zone": "Example", "file": "Todo.md", "keys": ["0000000000000001"], "op": saved_op}
-        d.js("GarrickAct(%s,'Ticking it…')" % json.dumps(ticks))
+        native_ready(d)
+        work_act(d, ticks, "Ticking it…")
         d.wait(lambda: d.ask("work")["open"] == 1, 10, "the action to run")
         before = d.ask("work")["toasts"]
         for _ in range(2):
@@ -791,13 +651,12 @@ def case_the_same_reply_twice_is_applied_once(d, fx, base):
         w = d.ask("work")
         assert w["toasts"] == before + 1 and w["entries"] == 0 and w["busy"] == [], "applied more than once: %r" % w
         refused = {"verb": "park", "zone": "Example", "file": "Birch/Birch.md", "op": refused_op}
-        d.js("GarrickAct(%s,'Parking…')" % json.dumps(refused))
+        work_act(d, refused, "Parking…")
         d.wait(lambda: d.ask("work")["open"] == 1, 10, "the second action to run")
         for _ in range(2):
             d.ask("reply", request=refused, said={"ok": False, "say": "No."})
         w = d.ask("work")
         assert w["entries"] == 1 and w["ended"] == [refused_op] and w["busy"] == [], w
-        d.wait(lambda: d.js("document.querySelectorAll('#work .wk').length") == 1, 10, "the card")
     finally:
         restore()
 
@@ -904,52 +763,44 @@ if(n>10){var b=c.querySelector('#yall');out.push('  more: '+(b?b.textContent.tri
 return JSON.stringify(out)})()"""
 
 
-def case_the_app_draws_your_work_and_the_page_hides_its_card(d, fx, base):
-    """The app draws Your work above the page once the helper has sent its `work` document, the page's own card is hidden (one place, never two),
-    the app's lines are the card's, Resume opens the row, and with the helper gone the page's card comes back."""
+def case_the_app_draws_your_work_from_the_helper(d, fx, base):
+    """The app draws Your work once the helper has sent its `work` document, on the Overview only; Resume opens the row; and with the
+    document gone the list is not drawn. (Before 0.97.0 its lines were held to the page's card, and the page's card came back without the
+    helper; there is no page now: the lines are held by tests/test_work_rows.py.)"""
     d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw Your work")
     d.ask("todoact", do="tab", tab="status")             # on another tab the list is not drawn
     assert d.ask("worklist")["shown"] is False
     d.ask("todoact", do="tab", tab="overview")
     st = d.ask("worklist")
     assert st["shown"] and st["rows"] > 0 and len(st["ids"]) > 0, st
-    assert d.ask("overview")["webShown"] is False, "the page's web view is shown under the app's Overview"
-    try:
-        d.wait(lambda: d.ask("worklist", rows=True)["rows"] == page_rows_of_work(d), 20, "the app's lines to be the page's card")
-    except AssertionError:
-        import difflib
-        raise AssertionError("the lines differ: %s" % list(difflib.unified_diff(page_rows_of_work(d), d.ask("worklist", rows=True)["rows"], "page", "app", lineterm="", n=0))[:12])
     d.ask("worklistact", **{"do": "resume", "row": st["ids"][0]})
     assert len(d.ask("worklist")["opened"]) == 1
     d.ask("worklistfeed", off=True)
-    assert d.ask("overview")["webShown"] is True, "the page's own Overview is not back without the helper"
     assert d.ask("worklist")["shown"] is False
 
 
 PAGE_FIND_KEYS = ("(function(q){return JSON.stringify(window.GarrickFind.find(q).map(function(h){return h.z+'\\n'+(h.k==='p'?h.n:h.p)+'\\n'+(h.k==='p'?'':h.n)}))})(%s)")
 
 
-def case_a_search_in_the_apps_threads_list_shows_what_the_pages_search_shows(d, fx, base):
-    """The app's Threads list has a search box. A word typed there gives the results the page's own search gives for it, in the same order
-    and with the same words over them; cleared, the whole list returns; a helper document that lands while a word is typed leaves it be;
-    and the box never holds the page: a newer page loads under a typed word, which stays."""
+def case_a_search_in_the_apps_threads_list_finds_and_keeps_its_word(d, fx, base):
+    """The app's Threads list has a search box. A word from a name gives results and says so, a word with none says the sentence; cleared,
+    the whole list returns; a helper document that lands while a word is typed leaves it be. (Before 0.97.0 the results were held to the
+    page's own search, in the same order, and a newer page loaded under the word; there is no page now, so neither is held.)"""
     wait_helper(d)
     d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
     d.ask("todoact", do="tab", tab="overview")
     d.wait(lambda: d.ask("worklist")["search"]["ready"], 30, "Find to know what it looks through")
-    items = json.loads(d.js("JSON.stringify(JSON.parse(document.getElementById('find-data').textContent).items.map(function(i){return i.n}))"))
+    items = [i["n"] for i in builder_data(fx, "find-data")["items"]]
     word = next(w for n in items for w in re.findall(r"[A-Za-z]{4,}", n))[:4].lower()
     full = d.ask("worklist", rows=True)["rows"]
     rows_before = len(d.ask("worklist")["threadRows"])
     for q in (word, word + "q" * 6):                         # a word with results, and one with none
         d.ask("worklistact", do="search", text=q)
         st = d.ask("worklist")["search"]
-        want = json.loads(d.js(PAGE_FIND_KEYS % json.dumps(q)))[:60]
+        want = q == word
         assert st["finding"] and st["q"] == q, st
-        assert st["keys"] == want, "the app's results differ from the page's for %r: %r against %r" % (q, st["keys"], want)
-        d.wait(lambda: d.js("document.getElementById('tfound-n').textContent") == d.ask("worklist")["search"]["said"], 10,
-               "the words over the results to be the page's")
-        assert bool(want) == ("match" in st["said"]), st["said"]
+        assert bool(st["keys"]) == want, "the results for %r: %r" % (q, st["keys"])
+        assert want == ("match" in st["said"]), st["said"]
         if not want:
             assert st["said"] == "Nothing by that name in any zone, live, parked or finished.", st["said"]
     d.ask("worklistact", do="search", text="")
@@ -958,29 +809,26 @@ def case_a_search_in_the_apps_threads_list_shows_what_the_pages_search_shows(d, 
     assert d.ask("worklist", rows=True)["rows"] == full, "the whole list did not return"
     # A helper document while a word is typed, and a newer page: the word stays, and the page is not held.
     d.ask("worklistact", do="search", text=word)
-    zone, project, _ = first_project(d)
+    zone, project, _ = first_project(d, fx)
     add_thread(fx, zone, project, "Saved While Typing")
     d.wait(lambda: len(d.ask("worklist")["threadRows"]) > rows_before, 20, "the helper's new thread")
     st = d.ask("worklist")["search"]
     assert st["q"] == word and st["finding"], "the word did not stay: %r" % st
-    before = d.loads()
-    settle_page(d, fx, base, "b")
-    d.wait(lambda: d.js(MARK) == "b", 10, "the newer page, which the app's own box does not hold")
-    assert d.loads() > before
-    assert d.ask("worklist")["search"]["q"] == word, "the page's load took the word"
     d.ask("worklistact", do="search", text="")
 
 
-def case_park_and_wake_in_the_apps_list_are_the_web_buttons_request(d, fx, base):
-    """The app draws the Threads card; Park sends the bytes the page's own button sends (the card's `pa`), the row moves at once, a refusal puts it
-    back with the words the reply gave, and Wake is the same request the other way. The page's card is hidden while the list is drawn."""
+def case_park_and_wake_in_the_apps_list_send_one_request(d, fx, base):
+    """The app draws the Threads card; Park sends the bytes the page's own button sent (zone and the note's file under it), the row moves at
+    once, a refusal puts it back with the words the reply gave, and Wake is the same request the other way. The rows are the app's own
+    (0.97.0, P7e: they were matched to the page's cards before)."""
     d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
     d.ask("todoact", do="tab", tab="overview")
-    assert d.ask("overview")["webShown"] is False
-    cards = json.loads(d.js("JSON.stringify([].map.call(document.querySelectorAll('.tview .thread[data-card]'),function(r){try{var c=JSON.parse(r.dataset.card);"
-                            "return c.pa&&!c.h?{pa:c.pa,s:c.s}:null}catch(e){return null}}).filter(Boolean))"))
-    pa = next(c["pa"] for c in cards if not c["s"])
     rows = d.ask("worklist")["threadRows"]
+    def pa_of(key):
+        zone, path = key.split("\x01")[0], key.split("\x01")[3]
+        return [zone, path[len("Zones/%s/" % zone):]]
+    cards = [{"pa": pa_of(k), "s": v} for k, v in rows.items() if k.split("\x01")[3].startswith("Zones/")]
+    pa = next(c["pa"] for c in cards if not c["s"])
     row = next(i for i in rows if i.split("\x01")[0] == pa[0] and i.split("\x01")[3] == "Zones/%s/%s" % (pa[0], pa[1]))
     assert rows[row] is False
     d.bridge(clear=True)
@@ -1025,20 +873,6 @@ WAITING_TEST_ROWS = (
     '<button class="alt" type="button" data-t="A-done">Done</button></span></div></div></section>')
 
 
-def case_a_waiting_button_reaches_only_its_own_row(d, fx, base):
-    """Two zones with a need each, the zone in view changed twice: the one button the app draws presses the button of its own row, never an old one
-    in a row that is hidden. A refused commit's sentence with its button, and a follow-up row with a button for each action, are in the list as
-    the page's card has them, and a button the page hides is not offered twice."""
-    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
-    d.ask("todoact", do="tab", tab="overview")
-    # Since 0.96.0 (P6a) the list is whole from the helper; the page's card is read where the helper's document is missing, as here.
-    d.ask("waitingfeed", pageonly=True)
-    try:
-        waiting_button_rows(d)
-    finally:
-        d.ask("waitingfeed", pageonly=False)
-
-
 def waiting_button_rows(d):
     d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
          "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.dataset.t);e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(WAITING_TEST_ROWS))
@@ -1059,24 +893,13 @@ def waiting_button_rows(d):
     assert json.loads(d.js("JSON.stringify(window.__nat)")) == ["A"], d.js("JSON.stringify(window.__nat)")
 
 
-def case_a_launcher_change_reaches_the_apps_lists(d, fx, base):
-    """What the page says about the launchers (which are on, the default way) reaches the app's lists; a change in the page's storage changes what
-    the list offers, and a cmux session needs no note. The list's own words come from the app's shared state."""
+def case_an_app_installed_or_removed_reaches_the_apps_lists(d, fx, base):
+    """An app installed and one removed reach the app's lists, with no note changed and no page build. (Before 0.97.0 the case first set
+    the launchers and the default way in the page's storage; the app reads its own choices now, P7b and decision 3.)"""
     d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw its lists")
-    d.js("localStorage.setItem('garrick-default','note');document.dispatchEvent(new Event('change',{bubbles:true}));0")
-    d.wait(lambda: d.ask("worklist")["default"] == "note", 10, "the default way to be the note")
-    d.wait(lambda: d.ask("worklist")["launchers"], 30, "the page's launchers to reach the list")
-    before = d.ask("worklist")["launchers"]
-    off = json.dumps({name: False for name in before} or {"finder": False})
-    d.js("localStorage.setItem('garrick-launchers',JSON.stringify(%s));document.dispatchEvent(new Event('change',{bubbles:true}));0" % off)
-    d.wait(lambda: not d.ask("worklist")["launchers"], 10, "the launchers that are off to leave the list (was %s, now %s, storage %s)"
-           % (before, d.ask("worklist")["launchers"], d.js("localStorage.getItem('garrick-launchers')")))
-    on = json.dumps({name: True for name in before})
-    d.js("localStorage.setItem('garrick-launchers',JSON.stringify(%s));document.dispatchEvent(new Event('change',{bubbles:true}));0" % on)
-    d.wait(lambda: d.ask("worklist")["launchers"] == before, 10, "the launchers that are on again to come back (was %s, now %s)" % (before, d.ask("worklist")["launchers"]))
     # An app installed and one removed (fake apps in a folder of their own, not the on/off choice): no note changed, no page build.
     apps = Path(tempfile.mkdtemp(prefix="garrick-apps-"))
-    built = lambda: d.js("document.body.dataset.built")
+    built = lambda: fx.page.exists()          # every case starts with no page (P7e): a build would write one
     page = built()
     try:
         d.ask("launcherfolders", folders=[str(apps)])
@@ -1106,7 +929,7 @@ def case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed(d, fx, base)
     folder show it; it closes and the mark goes. No note and no Todo list was written."""
     wait_helper(d)
     wait_helper(d, "todo")
-    zone, project, folder = first_project(d)
+    zone, project, folder = first_project(d, fx)
     cmux = fx.ws / "System" / "cmux"
     if not (cmux / "cmuxlib.py").is_file():                 # a session shows where the cmux extra is: the fixture has its library
         cmux.mkdir(exist_ok=True)
@@ -1123,7 +946,7 @@ def case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed(d, fx, base)
     assert not marked(), "a mark before any session"
     notes = lambda: sorted((str(f), f.stat().st_mtime_ns) for f in (fx.ws / "Zones").rglob("*.md"))
     before_notes = notes()
-    built = lambda: d.js("document.body.dataset.built")
+    built = lambda: fx.page.exists()          # every case starts with no page (P7e): a build would write one
     page = built()
     d.ask("livewatch", rows=[{"id": "s1", "folder": folder, "state": "waiting", "where": "cmux"}])
     d.wait(lambda: marked(), 10, "a thread row to show the session open under its folder")
@@ -1149,33 +972,38 @@ def case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed(d, fx, base)
     assert built() == page, "a page build was asked for"
 
 
-def case_a_machine_with_an_outbox_keeps_the_pages_todo_tab(d, fx, base):
+def case_a_machine_with_an_outbox_keeps_the_apps_todo_tab(d, fx, base):
     """A roaming or server machine holds ticks in its outbox. Until 0.96.0 the page's tab showed them and the app's did not, so the page's Todo tab
     and row stayed. Since 0.96.0 (P6d) the helper's `todo` document says it read the outbox (`outboxRead`) and carries what it holds: a page that says
-    outbox leaves the app's own tab in place. (The case keeps its name, so the count and the list of cases stay as they were.)"""
+    outbox leaves the app's own tab in place. Since 0.97.0 (P7e) there is no page to say outbox: the helper's document is the one word, and
+    the tab stays."""
     native_ready(d)
     d.wait(lambda: d.ask("todo").get("outboxRead"), 30, "the helper's todo document to say it read the outbox")
-    load_page_as(d, fx, base, "outbox", lambda t: t.replace("<body ", '<body data-outbox-role="1" ', 1))
-    d.wait(lambda: d.ask("todo").get("outbox"), 30, "the app to hear the page's outbox")
     end = time.time() + 5
     while time.time() < end:
         assert d.ask("todo")["enabled"], "the app gave an outbox machine's Todo tab to the page with the helper's outbox read: %r" % d.ask("todo")
         time.sleep(0.5)
 
 
-def zone_rows(d):
-    """(zone, file, key) of each line the page holds for the zone the page shows, from its own markup."""
-    return json.loads(d.js("JSON.stringify([].map.call(document.querySelectorAll('.tz:not([hidden]) .tflat .trow:not(.done)'),function(r){return [r.dataset.z,r.dataset.f,r.dataset.k]}))"))
+def zone_rows(d, zone=None):
+    """(zone, file, key) of each open line the helper's `todo` document holds for `zone`, else for the first zone with a line, with the
+    app's Todo tab set to that zone. It read the page's markup before 0.97.0 (P7e)."""
+    doc = d.ask("todo", doc=True)["doc"]
+    zones = [z for z in doc["zones"] if (zone is None or z["zone"] == zone) and any(not r.get("done") for g in z["groups"] for r in g["rows"])]
+    assert zones, "the todo document has no open line%s" % (" in " + zone if zone else "")
+    z = zones[0]
+    d.ask("todoact", do="zone", zone=z["zone"])
+    return [[z["zone"], r["file"], r["key"]] for g in z["groups"] for r in g["rows"] if not r.get("done")]
 
 
-def case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts_the_box_back(d, fx, base):
-    """Ticks go as one request for one zone, file and verb, with the bytes the web tab's tick sends; a refusal puts the box back and says the sentence."""
+def case_a_native_tick_is_one_request_and_a_refused_one_puts_the_box_back(d, fx, base):
+    """Ticks go as one request for one zone, file and verb; a refusal puts the box back and says the sentence. (Before 0.97.0 a tick on
+    the web tab was held to send the same bytes; there is no web tab now, so a third native tick is held to the same shape.)"""
     sentence = "A wall holds some material back from this project, so I have not used it. Nothing was written."
     restore, log = recording_stand_in(fx, {"ok": False, "outcome": "refused", "say": sentence})
     try:
         native_ready(d)
-        d.js("window.TodoZone&&TodoZone('Example');0")             # the page keeps its zone from one run to the next; choose it, as the case below does
-        rows = zone_rows(d)
+        rows = zone_rows(d, "Example")
         assert len(rows) >= 3, rows
         (z, f, k1), (_, f2, k2) = rows[0], rows[1]
         d.ask("todoact", do="tick", key=k1)
@@ -1188,14 +1016,14 @@ def case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts_the_box_b
         d.wait(lambda: d.ask("todo")["said"] == sentence, 45, "the refusal's sentence, word for word")
         d.wait(lambda: not d.ask("todo")["overrides"], 45, "the boxes put back")
         n_native = len(sent)
-        # a tick on the web tab (the page's own button, through the same owner) sends the same request
-        d.js("document.querySelector('.tz:not([hidden]) .tflat .trow[data-k=\"%s\"] .tick').click();0" % rows[2][2])
+        # a third tick, alone, sends one request of the same shape
+        d.ask("todoact", do="tick", key=rows[2][2])
         time.sleep(BATCH + 3)
         sent = requests_of(log)
         assert len(sent) == n_native + 1, sent
-        web = sent[-1]
-        shape = lambda r: {k: v for k, v in r.items() if k not in ("op", "keys", "file")}
-        assert all(shape(r) == shape(web) for r in sent), sent
+        last = sent[-1]
+        shape = lambda r: {k: v for k, v in r.items() if k not in ("op", "keys", "key", "file")}
+        assert all(shape(r) == shape(last) for r in sent), sent
         assert sorted(sent[0]["keys"]) == sorted([k1, k2]) if f == f2 else True, sent
     finally:
         restore()
@@ -1236,21 +1064,21 @@ def case_a_session_editing_todo_md_updates_the_list_and_the_draft_stays(d, fx, b
     assert after["draft"] == "harbour deal, the second draft" and after["field"] == built, after
 
 
-def case_a_click_on_a_name_opens_the_note_the_page_link_opens(d, fx, base):
-    """The bold name opens what the same line's link on the page opens, with the same place (recorded; nothing is opened)."""
+def case_a_click_on_a_name_opens_the_lines_note_at_its_place(d, fx, base):
+    """The bold name opens the note the line's place names, inside the workspace (recorded; nothing is opened). Before 0.97.0 it was held to
+    what the page's link opened; the page's link is gone (P7b), so the note is held to the line's own place in the helper's document."""
     native_ready(d)
-    d.js("window.TodoZone&&TodoZone('Example');0")        # the zone with lines, whatever zone the page opened on
-    d.bridge(clear=True)
-    info = json.loads(d.js("""(function(){var a=document.querySelector('.tz:not([hidden]) .tflat .trow .tplace a.thr');if(!a)return 'null';
-        var r=a.closest('.trow');return JSON.stringify({z:r.dataset.z,f:r.dataset.f,k:r.dataset.k,href:a.href,place:a.dataset.place||''})})()"""))
-    assert info, "no line with a linked name in the fixture"
-    d.js("document.querySelector('.tz:not([hidden]) .tflat .trow[data-k=\"%s\"] .tplace a.thr').click();0" % info["k"])
-    web = [m for m in d.bridge() if "open" in m]
-    d.ask("todoact", do="open", key=info["k"])
+    zone_rows(d, "Example")
+    doc = d.ask("todo", doc=True)["doc"]
+    rows = [r for z in doc["zones"] if z["zone"] == "Example" for g in z["groups"] for r in g["rows"] if r.get("project") and not r.get("done")]
+    assert rows, "no line with a project in the fixture"
+    d.ask("todoact", do="open", key=rows[0]["key"])
     opened = d.ask("todo")["opened"]
-    assert web and opened, (web, opened)
+    assert opened, opened
     flat = lambda t: t.replace("file:///private/", "file:///").replace("/private/var/", "/var/")
-    assert flat(opened[-1]["open"]) == flat(web[-1]["open"]) and flat(opened[-1]["place"]) == flat(web[-1].get("place") or ""), (opened, web)
+    target = flat(opened[-1]["open"])
+    assert target.startswith(flat(fx.ws.as_uri())) and target.endswith(".md"), (opened, rows[0])
+    assert rows[0]["project"].split("/")[-1].replace(" ", "%20") in target, (opened, rows[0])
 
 
 def case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place(d, fx, base):
@@ -1286,15 +1114,6 @@ def case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place(d, 
         assert opened[-1]["place"] == "" and opened[-1]["open"].endswith("Call%20notes.md"), opened
 
 
-def case_the_native_tab_says_what_the_page_tab_says(d, fx, base):
-    """The tab's lines, a zone at a time, equal the page's own Todo rows by name, place, action, date and meta line."""
-    import app_snapshot
-    native_ready(d)
-    d.wait(lambda: d.ask("todo", rows=True)["rows"] and len(d.ask("todo", rows=True)["rows"]) > 3, 30, "the tab's rows")
-    left = app_snapshot.differences(d.ask("todo", rows=True)["rows"], page_rows_of_todo(d), "fixture")
-    assert not left, "the tab differs from the page's rows: %r" % (left[:3],)
-
-
 def case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date(d, fx, base):
     """The new line is one todo-add request with what the page's dialog sends (zone, target, date, text), and the field empties."""
     restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Saved."})
@@ -1322,7 +1141,7 @@ def case_every_rows_action_text_starts_at_one_place_in_the_native_tab(d, fx, bas
         assert len(xs) == 1, "the text starts at %r at %d points" % (xs, width)
 
 
-for _live in (case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts_the_box_back,
+for _live in (case_a_native_tick_is_one_request_and_a_refused_one_puts_the_box_back,
               case_the_selected_line_stays_selected_after_an_edit_changes_its_key,
               case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date):
     _live.live = True
@@ -1475,54 +1294,35 @@ def case_a_request_that_changes_a_thread_is_refused_in_the_explore_view(d, fx, b
         restore()
 
 
-def case_find_started_in_one_surface_shows_in_each(d, fx, base):
-    """S1: one Find. Typed in the page, it is the query, the results and the selection of the menu and the panel; started in the menu or the
-    panel, it shows in the page; the owner's results are the page's own."""
-    d.wait(lambda: shared(d)["find"]["q"] == "" and d.js("typeof GarrickFind")  == "object", 30, "the page's Find")
-    d.js("(function(){var f=document.getElementById('tfind');f.value='kestle';f.dispatchEvent(new Event('input',{bubbles:true}))})();0")
-    d.wait(lambda: shared(d)["find"]["q"] == "kestle", 10, "the app to hold the query typed in the page")
-    s = shared(d)
-    assert s["find"]["n"] >= 1, s["find"]
-    mine = json.loads(d.js("JSON.stringify(GarrickFind.keys('kestle'))"))
-    assert s["find"]["keys"] == mine, ("the owner's results are not the page's", s["find"]["keys"], mine)
-    lines = d.ask("sharedlines")
-    assert lines["panel"]["filter"] == "kestle" and lines["menu"]["field"] == "kestle", lines
+def case_find_started_in_the_menu_or_the_panel_shows_in_both(d, fx, base):
+    """S1: one Find. Started in the menu, it is the query and the results of the panel; started in the panel, it is the menu's; cleared,
+    both are empty. (Before 0.97.0 the page was a third surface and the owner's results were held to the page's own; there is no page now.)"""
+    d.wait(lambda: shared(d)["find"]["q"] == "", 30, "the owner's Find")
     # started in the menu
     d.ask("sharedfind", **{"from": "menu", "text": "stand"})
-    d.wait(lambda: d.js("document.getElementById('tfind').value") == "stand", 10, "the page's box to show what the menu typed")
-    mine = json.loads(d.js("JSON.stringify(GarrickFind.keys('stand'))"))
-    assert shared(d)["find"]["keys"] == mine and mine, (shared(d)["find"], mine)
+    d.wait(lambda: shared(d)["find"]["q"] == "stand", 10, "the owner to hold what the menu typed")
+    assert shared(d)["find"]["keys"], shared(d)["find"]
     assert d.ask("sharedlines")["panel"]["filter"] == "stand"
     # started in the panel
     d.ask("sharedfind", **{"from": "panel", "text": "pitch"})
-    d.wait(lambda: d.js("document.getElementById('tfind').value") == "pitch", 10, "the page's box to show what the panel typed")
+    d.wait(lambda: shared(d)["find"]["q"] == "pitch", 10, "the owner to hold what the panel typed")
     assert d.ask("sharedlines")["menu"]["field"] == "pitch"
-    # the selection: a result the page moves to is the selection everywhere
-    d.js("(function(){var a=document.querySelector('#tfound-list .sres .t>a');a.dispatchEvent(new FocusEvent('focusin',{bubbles:true}))})();0")
-    d.wait(lambda: shared(d)["find"]["sel"], 10, "the selection")
-    key = shared(d)["find"]["sel"]
-    assert key in shared(d)["find"]["keys"], (key, shared(d)["find"])
-    assert d.js("document.querySelectorAll('#tfound-list .sres[aria-current]').length") == 1
     # cleared where it was started
-    d.ask("sharedfind", **{"from": "page", "text": ""})
-    d.wait(lambda: d.js("document.getElementById('tfind').value") == "", 10, "the box to clear")
+    d.ask("sharedfind", **{"from": "panel", "text": ""})
+    d.wait(lambda: shared(d)["find"]["q"] == "", 10, "the query to clear")
     lines = d.ask("sharedlines")
     assert lines["panel"]["filter"] == "" and lines["menu"]["field"] == "", lines
 
 
-def inbox_count_on_the_page(d):
-    return json.loads(d.js("JSON.stringify((JSON.parse(document.getElementById('menu-data').textContent).intake||{}).c)"))
-
-
-def case_the_counts_are_the_same_on_the_page_the_menu_the_panel_and_the_icon(d, fx, base):
+def case_the_counts_are_the_same_in_the_owner_the_menu_and_the_panel(d, fx, base):
     """S1: the inbox, the questions and the sessions that wait are counted once. With files waiting, the page's figure, the owner's, the menu's,
-    the panel's and the icon's say the same."""
+    the panel's say the same, and the builder counts the same files. (Before 0.97.0 the figure was read from the page in the window; it is
+    read now from a page built for the comparison and taken away, P7e.)"""
     inbox = fx.ws / "Zones" / "Example" / "Inbox"
     inbox.mkdir(exist_ok=True)
     for n in range(3):
         (inbox / ("invented-%d.md" % n)).write_text("# Invented %d\n" % n, encoding="utf-8")
-    fx.build_page()
-    d.wait(lambda: inbox_count_on_the_page(d) == 3, 90, "the page that counts the files")
+    assert (builder_data(fx, "menu-data").get("intake") or {}).get("c") == 3, "the builder does not count the three files"
     d.wait(lambda: shared(d)["counts"]["inbox"] == 3, 60, "the owner to count them")
     lines = d.ask("sharedlines")
     assert "3 waiting" in lines["menu"]["inbox"] and "3 waiting" in lines["panel"]["inbox"], lines
@@ -1531,8 +1331,8 @@ def case_the_counts_are_the_same_on_the_page_the_menu_the_panel_and_the_icon(d, 
     d.wait(lambda: shared(d)["counts"]["waiting"] == 1, 10, "the owner to count the waiting session")
 
 
-def case_one_actions_feedback_is_the_same_in_the_page_and_the_view(d, fx, base):
-    """S1: an action's feedback has one owner: the same sentence, in the owner, the page and the Explore view."""
+def case_one_actions_feedback_is_the_same_in_the_owner_and_the_view(d, fx, base):
+    """S1: an action's feedback has one owner: the same sentence, in the owner and the Explore view (the page was a third, until 0.97.0)."""
     explore_ready(d)
     stand_in = {"ok": False, "say": "Nothing was changed: that line is not there any more."}
     restore, log = recording_stand_in(fx, stand_in)
@@ -1541,9 +1341,8 @@ def case_one_actions_feedback_is_the_same_in_the_page_and_the_view(d, fx, base):
         d.wait(lambda: shared(d)["feedback"]["seq"] >= 1 and shared(d)["feedback"]["ok"] is False, 30, "the feedback")
         owner = shared(d)["feedback"]["sentence"]
         assert owner, shared(d)["feedback"]
-        page = d.js("document.getElementById('toast').textContent")
         view = ejs(d, "document.getElementById('toast').textContent")
-        assert page == owner == view, (page, owner, view)
+        assert owner == view, (owner, view)
     finally:
         restore()
 
@@ -1617,51 +1416,27 @@ for _live in (case_this_app_with_the_last_releases_page_action_ticks_natively,):
 COMMIT = "ab" * 20
 
 
+def manage_doc(d, seconds=60):
+    """The `manage` part of the helper's `tabs` document, which the dialogs read (AppManage.swift): zones, order, cards and names."""
+    d.wait(lambda: isinstance(d.ask("todo", docname="tabs").get("doc"), dict), seconds, "the helper's tabs document")
+    return d.ask("todo", docname="tabs")["doc"]["manage"]
+
+
 def dialog_cards(d):
-    """The `mg` of every card the page holds that its own dialogs would act on: [zone, project, thread, files, open, threads, layout]."""
-    return json.loads(d.js("JSON.stringify([].map.call(document.querySelectorAll('[data-card]'),function(e){try{var c=JSON.parse(e.dataset.card);"
-                           "return c.mg&&!c.held?c.mg:null}catch(x){return null}}).filter(Boolean))"))
+    """The `mg` of every card the dialogs would act on: [zone, project, thread, files, open, threads, layout], from the helper's document.
+    It read the page's cards before 0.97.0 (P7e); the helper's cards are taken where the page took them (live.py's _manage)."""
+    return [mg for mg in manage_doc(d)["cards"].values() if mg]
 
 
 def dialog_target(d, thread):
     """The card of a thread (thread=True) or of a project the dialogs can act on, as [zone, project, thread, ...]."""
     cards = [m for m in dialog_cards(d) if bool(m[2]) == thread]
-    assert cards, "the fixture's page holds no %s card with dialog data" % ("thread" if thread else "project")
+    assert cards, "the helper's document holds no %s card with dialog data" % ("thread" if thread else "project")
     return cards[0]
 
 
 def dialog(d, do, **kw):
     return d.ask("dialog", **dict(kw, do=do))
-
-
-# The page's own button for a dialog, as its card's menu draws it (the cards are drawn in a panel when asked for), pressed.
-CLICK_MANAGE = ("function(m,k){var h=document.getElementById('case-manage');if(!h){h=document.createElement('div');h.id='case-manage';h.hidden=true;document.body.appendChild(h)}"
-                "h.innerHTML=window.GarrickManage({mg:m});h.querySelector('[data-manage=\"'+k+'\"]').click()}")
-
-
-def web_dialog(d, mg, kind, fill=None, go=False):
-    """The page's own dialog for `kind`, opened as an app that does not draw it would: the dialog's text, and with `go` its request sent."""
-    d.js("window.GarrickDialogs=[];0")
-    d.js("(%s)(%s,%s);0" % (CLICK_MANAGE, json.dumps(mg), json.dumps(kind)))
-    d.wait(lambda: d.js("!!document.getElementById('gmanage')"), 10, "the page's dialog")
-    if fill:
-        for k, v in fill.items():
-            d.js("(function(){var i=document.getElementById(%s);i.value=%s;i.dispatchEvent(new Event('input',{bubbles:true}))})();0" % (json.dumps(k), json.dumps(v)))
-    text = json.loads(d.js("JSON.stringify({title:document.querySelector('#gmanage h3').textContent,notes:[].map.call(document.querySelectorAll('#gmanage .mg-msg:not(.mg-dup)'),function(x){return x.textContent}).filter(Boolean),"
-                           "items:[].map.call(document.querySelectorAll('#gmanage li'),function(x){return x.textContent})})"))
-    if go:
-        d.js("document.querySelector('#gmanage [data-go]').click();0")
-    else:
-        d.js("document.getElementById('gmanage').close();0")
-    return text
-
-
-def page_offers_no_undo(d):
-    """The page keeps no Undo of its own for a change the app's dialog made: nothing stored for it, and no bar to press (a second undo of one commit)."""
-    time.sleep(1.5)                                   # the reply reaches the page after the dialog
-    stored = d.js("localStorage.getItem('garrick-undo')")
-    bar = d.js("!!document.getElementById('mg-undo')")
-    assert stored is None and bar is False, "the page offers its own Undo beside the dialog's: %r %r" % (stored, bar)
 
 
 def without_op(q):
@@ -1676,7 +1451,6 @@ def case_the_apps_rename_shows_its_plan_before_it_writes_and_cancel_writes_nothi
     restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Renamed.", "commit": COMMIT})
     try:
         native_ready(d)
-        assert d.js("window.GarrickDialogs") == ["rename", "move", "delete", "new-thread", "new-project", "layout"], d.js("window.GarrickDialogs")
         zone, project, thread = dialog_target(d, True)[:3]
         st = dialog(d, "open", kind="rename", zone=zone, project=project, thread=thread)
         assert st["open"] and st["stage"] == "form" and st["kind"] == "rename", st
@@ -1716,22 +1490,15 @@ def case_the_apps_rename_shows_its_plan_before_it_writes_and_cancel_writes_nothi
 case_the_apps_rename_shows_its_plan_before_it_writes_and_cancel_writes_nothing.live = True
 
 
-def case_the_apps_rename_sends_the_web_dialogs_request_once_and_undo_puts_it_back(d, fx, base):
-    """Confirm sends exactly one request through the owner of what is in flight, the bytes the page's own dialog sends; a double confirm sends nothing more; the saved
-    reply offers Undo, and Undo sends the page's undo request once. A refusal is shown in the reply's words and nothing else is sent."""
+def case_the_apps_rename_sends_one_request_and_undo_puts_it_back(d, fx, base):
+    """Confirm sends exactly one request through the owner of what is in flight, the bytes the page's own dialog sent (held here; the page's
+    dialog went in 0.97.0, P7b); a double confirm sends nothing more; the saved reply offers Undo, and Undo sends the undo request once.
+    A refusal is shown in the reply's words and nothing else is sent."""
     restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Renamed.", "commit": COMMIT})
     try:
         native_ready(d)
         zone, project, thread = dialog_target(d, True)[:3]
-        web = web_dialog(d, [zone, project, thread] + dialog_target(d, True)[3:], "rename", fill={"mg-name": thread + " Two"}, go=True)
-        d.wait(lambda: len(requests_of(log)) == 1, 30, "the page's own request")
-        time.sleep(3)
-        wire = without_op(requests_of(log)[0])
-        assert wire == {"verb": "rename", "zone": zone, "project": project, "thread": thread, "to": thread + " Two"}, wire
-        d.js("window.GarrickDialogs=['rename'];0")
-        wait_for_builds(fx)
-        d.js("try{localStorage.removeItem('garrick-undo')}catch(e){};var u=document.getElementById('mg-undo');u&&u.remove();0")       # the page's own dialog stored its Undo; the app's is the one under test
-        log.unlink()
+        wire = {"verb": "rename", "zone": zone, "project": project, "thread": thread, "to": thread + " Two"}
         dialog(d, "open", kind="rename", zone=zone, project=project, thread=thread)
         dialog(d, "set", field="name", value=thread + " Two")
         dialog(d, "review")
@@ -1745,7 +1512,6 @@ def case_the_apps_rename_sends_the_web_dialogs_request_once_and_undo_puts_it_bac
         d.wait(lambda: d.ask("dialog", do="state")["stage"] == "done", 30, "the saved reply")
         st = d.ask("dialog", do="state")
         assert st["result"]["ok"] and st["result"]["undo"], st
-        page_offers_no_undo(d)
         for _ in range(2):
             dialog(d, "undo")
         d.wait(lambda: len(requests_of(log)) >= 2, 30, "the undo request")
@@ -1774,38 +1540,7 @@ def case_the_apps_rename_sends_the_web_dialogs_request_once_and_undo_puts_it_bac
         restore()
 
 
-case_the_apps_rename_sends_the_web_dialogs_request_once_and_undo_puts_it_back.live = True
-
-
-def case_the_apps_rename_plan_says_what_the_pages_dialog_says_and_an_app_without_it_gets_the_page_dialog(d, fx, base):
-    """The plan's title and sentence are the page dialog's, on the same card. A page told the app draws Rename opens no dialog of its own and tells the app; a page
-    told nothing (an older app, a browser) opens its own, and tells the app nothing."""
-    native_ready(d)
-    mg = dialog_target(d, True)
-    zone, project, thread = mg[:3]
-    web = web_dialog(d, mg, "rename", fill={"mg-name": thread + " Two"})
-    d.js("window.GarrickDialogs=['rename'];0")
-    st = dialog(d, "open", kind="rename", zone=zone, project=project, thread=thread)
-    dialog(d, "set", field="name", value=thread + " Two")
-    st = dialog(d, "review")
-    assert st["rows"][0] == "dialog: " + web["title"], (st["rows"], web)
-    assert [r[len("  plan: "):] for r in st["rows"] if r.startswith("  plan: ")][1:] == web["notes"], (st["rows"], web)
-    dialog(d, "cancel")
-    # the card's own button, with the flag: the app is told, the page draws nothing
-    click = "(function(){(%s)(%s,'rename');return !!document.getElementById('gmanage')})()" % (CLICK_MANAGE, json.dumps(mg))
-    d.bridge(clear=True)
-    assert d.js(click) is False, "the page drew a dialog the app draws"
-    d.wait(lambda: any("dialog" in m for m in d.bridge()), 10, "the page to tell the app")
-    sent = [m["dialog"] for m in d.bridge() if "dialog" in m]
-    assert sent == [{"kind": "rename", "zone": zone, "project": project, "thread": thread}], sent
-    d.wait(lambda: d.ask("dialog", do="state")["open"], 10, "the app's dialog")
-    dialog(d, "cancel")
-    # an app that does not say it draws Rename
-    d.js("window.GarrickDialogs=undefined;0")
-    d.bridge(clear=True)
-    assert d.js(click) is True, "the page drew no dialog of its own"
-    assert not [m for m in d.bridge() if "dialog" in m], d.bridge()
-    d.js("document.getElementById('gmanage').close();0")
+case_the_apps_rename_sends_one_request_and_undo_puts_it_back.live = True
 
 
 def case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_back(d, fx, base):
@@ -1839,33 +1574,6 @@ def case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_ba
 case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_back.live = True
 
 
-def case_an_older_app_with_this_page_keeps_every_dialog_usable_from_the_page(d, fx, base):
-    """An app that does not say it draws the dialogs (the last release's, and the one before this run's): the card's button opens the page's own Rename, and its request,
-    sent once, is the bytes the app that draws it sends. Nothing is told to an app that does not know the message."""
-    restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Renamed.", "commit": COMMIT})
-    try:
-        d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
-        assert d.js("typeof window.GarrickDialogs") == "undefined", "the older app says it draws dialogs"
-        mg = dialog_target_page(d)
-        zone, project, thread = mg[:3]
-        d.bridge(clear=True)
-        web_dialog(d, mg, "rename", fill={"mg-name": thread + " Two"}, go=True)
-        # An older build runs the page_action.py that came with it, not this workspace's stand-in, so what it was sent is read at the bridge,
-        # and that the change was done by the folder.
-        want = {"verb": "rename", "zone": zone, "project": project, "thread": thread, "to": thread + " Two"}
-        d.wait(lambda: [m for m in d.bridge() if isinstance(m.get("act"), dict) and m["act"].get("verb") == "rename"], 30, "the page's own request")
-        sent = [without_op(m["act"]) for m in d.bridge() if isinstance(m.get("act"), dict) and m["act"].get("verb") == "rename"]
-        assert sent == [want], sent
-        folder = fx.ws / "Zones" / zone / project / "Threads"
-        d.wait(lambda: (folder / (thread + " Two")).is_dir(), 90, "the older app to do the rename")
-        assert not [m for m in d.bridge() if "dialog" in m], d.bridge()
-    finally:
-        restore()
-
-
-case_an_older_app_with_this_page_keeps_every_dialog_usable_from_the_page.live = True
-
-
 def dialog_target_page(d):
     """dialog_target for an app that has no dialog command: the same cards, read from the page."""
     cards = json.loads(d.js("JSON.stringify([].map.call(document.querySelectorAll('[data-card]'),function(e){try{var c=JSON.parse(e.dataset.card);"
@@ -1880,7 +1588,9 @@ def dialog_kinds(d):
     th = dialog_target(d, True)
     pr = dialog_target(d, False)
     zone, project, thread = th[:3]
-    zones = json.loads(d.js(MANAGE_READ))
+    zones = dict(manage_doc(d))
+    zones["place"] = dialog(d, "open", kind="new-project", zone="", project="", thread="")["place"]       # the zone a new project starts on, as the dialog says it
+    dialog(d, "cancel")
     mine = zones["zones"][zone]["projects"]
     return {
         "move": dict(open=dict(zone=zone, project=project, thread=thread), mg=th, type={"project": [p for p in mine if p != project][0]}, web={"mg-project": [p for p in mine if p != project][0]},
@@ -1896,9 +1606,6 @@ def dialog_kinds(d):
                        request={"verb": "delete", "zone": zone, "project": project, "thread": thread, "confirm": thread},
                        plan="Deleting %s removes:" % thread, undo=True),
     }
-
-
-MANAGE_READ = "(function(){return window.GarrickManageRead('','','')})()"
 
 
 def case_each_dialog_shows_its_plan_before_it_writes_and_cancel_writes_nothing(d, fx, base):
@@ -1961,9 +1668,10 @@ def case_each_dialog_shows_its_plan_before_it_writes_and_cancel_writes_nothing(d
 case_each_dialog_shows_its_plan_before_it_writes_and_cancel_writes_nothing.live = True
 
 
-def case_each_dialog_sends_the_web_dialogs_request_once(d, fx, base):
-    """For move, delete, new thread and new project: Confirm sends exactly one request, the bytes the page's own dialog sends; a double confirm sends nothing more;
-    a saved reply that names its commit offers Undo where the page's dialog has one, and a refusal is shown in the reply's words."""
+def case_each_dialog_sends_its_request_once(d, fx, base):
+    """For move, delete, new thread and new project: Confirm sends exactly one request, the bytes the page's own dialog sent (held as each
+    kind's `request`; the page's dialog itself went in 0.97.0, P7b); a double confirm sends nothing more; a saved reply that names its
+    commit offers Undo where the page's dialog had one, and a refusal is shown in the reply's words."""
     restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Done.", "commit": COMMIT})
     try:
         native_ready(d)
@@ -1971,16 +1679,6 @@ def case_each_dialog_sends_the_web_dialogs_request_once(d, fx, base):
         for kind in NATIVE_KINDS:
             spec = kinds[kind]
             log.unlink(missing_ok=True)
-            d.js("window.GarrickDialogs=[];0")
-            web = web_dialog(d, spec["mg"], kind if kind != "new-project" else "new-project", fill=spec["web"], go=True) if spec["mg"] else web_new_project(d, spec["web"])
-            d.wait(lambda: len(requests_of(log)) == 1, 30, "the page's own %s request" % kind)
-            time.sleep(1.5)
-            wire = without_op(requests_of(log)[0])
-            assert wire == spec["request"], (kind, wire, spec["request"])
-            wait_for_builds(fx)
-            d.js("window.GarrickDialogs=%s;0" % json.dumps(NATIVE_KINDS))
-            d.js("try{localStorage.removeItem('garrick-undo')}catch(e){};var u=document.getElementById('mg-undo');u&&u.remove();0")
-            log.unlink()
             dialog(d, "open", kind=kind, **spec["open"])
             for k, v in spec["type"].items():
                 dialog(d, "set", field=k, value=v)
@@ -1998,7 +1696,6 @@ def case_each_dialog_sends_the_web_dialogs_request_once(d, fx, base):
             d.wait(lambda: d.ask("dialog", do="state")["stage"] == "done", 30, "the saved reply")
             st = d.ask("dialog", do="state")
             assert st["result"]["ok"] and bool(st["result"]["undo"]) == spec["undo"], (kind, st)
-            page_offers_no_undo(d)
             if spec["undo"]:
                 dialog(d, "undo")
                 dialog(d, "undo")
@@ -2006,7 +1703,6 @@ def case_each_dialog_sends_the_web_dialogs_request_once(d, fx, base):
                 time.sleep(1.5)
                 sent = requests_of(log)
                 assert len(sent) == 2 and without_op(sent[1]) == {"verb": "undo", "zone": spec["request"]["zone"], "commit": COMMIT}, (kind, sent)
-                page_offers_no_undo(d)
             dialog(d, "cancel")
             wait_for_builds(fx)
     finally:
@@ -2033,16 +1729,7 @@ def case_each_dialog_sends_the_web_dialogs_request_once(d, fx, base):
         restore()
 
 
-case_each_dialog_sends_the_web_dialogs_request_once.live = True
-
-
-def web_new_project(d, fill):
-    d.js("window.GarrickDialogs=[];0")
-    d.js("document.querySelector('button[data-manage=\"new-project\"]').click();0")
-    d.wait(lambda: d.js("!!document.getElementById('gmanage')"), 10, "the page's dialog")
-    for k, v in fill.items():
-        d.js("(function(){var i=document.getElementById(%s);i.value=%s;i.dispatchEvent(new Event('input',{bubbles:true}))})();0" % (json.dumps(k), json.dumps(v)))
-    d.js("document.querySelector('#gmanage [data-go]').click();0")
+case_each_dialog_sends_its_request_once.live = True
 
 
 NATIVE_KINDS = ["move", "delete", "new-thread", "new-project"]      # the kinds this run has made native, in order; each commit adds its own
@@ -2053,7 +1740,7 @@ def layout_card(d):
     for m in dialog_cards(d):
         if not m[2] and len(m) > 6 and m[6]:
             return m, ("split" if "split" in m[6] else "join")
-    raise Cannot("the fixture's page holds no project that offers a change of layout")
+    raise Cannot("the helper's document holds no project that offers a change of layout")
 
 
 LAYOUT_PLAN = {"what": "Split the project into separate jobs", "moves": [["Papers/Notes.md", "Threads/First/Notes.md"]], "left": [["Papers/Loose.md", "no thread named in it"]], "threads": ["First"],
@@ -2111,7 +1798,6 @@ def case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_
         d.wait(lambda: d.ask("dialog", do="state")["stage"] == "done", 120, "the change")
         st = d.ask("dialog", do="state")
         assert st["result"]["ok"] and st["result"]["say"] == "Split the project into separate jobs. It was committed." and st["result"]["undo"], st
-        page_offers_no_undo(d)
         time.sleep(1.5)
         changes = [without_op(q) for q in requests_of(log) if not q.get("check")]
         assert changes == [{"verb": "layout", "zone": zone, "project": project, key: True}], changes
@@ -2120,7 +1806,6 @@ def case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_
         d.wait(lambda: [q for q in requests_of(log) if q.get("verb") == "undo"], 60, "the undo")
         time.sleep(1.5)
         assert [without_op(q) for q in requests_of(log) if q.get("verb") == "undo"] == [{"verb": "undo", "zone": zone, "commit": COMMIT}], requests_of(log)
-        page_offers_no_undo(d)
         dialog(d, "cancel")
     finally:
         restore()
@@ -2175,18 +1860,6 @@ OVERVIEW_CARDS = ("(function(){var out=[];[].forEach.call(document.querySelector
                   "needs:document.querySelectorAll('#waiting-now .wneed').length,"
                   "work:(function(){var m=document.querySelector('#your-work .meta');return m?m.textContent:''})()})})()")
 NAMED_CARDS = ("waiting-now", "your-work", "threads")
-
-
-def clear_layout(d):
-    """The web view keeps a card's place and what was hidden in its own storage, which a scratch app shares from one run to the next (it is kept by the
-    app's identifier). A case that reads the cards as the build wrote them starts from none, and one that changes them puts none back."""
-    if d.js("localStorage.getItem('garrick-status-layout')") is None:
-        return
-    before = d.loads()
-    d.js("localStorage.removeItem('garrick-status-layout');location.reload();0")
-    d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
-    d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
-    time.sleep(1.0)
 
 
 def tree_of(d):
@@ -2532,7 +2205,6 @@ def g2_measure_once(d, size, graph, fx=None):
     d.wait(lambda: d.ask("todo").get("enabled"), 90, "the app's tab row")
     d.ask("size", width=size[0], height=size[1], dark=False)
     d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
-    clear_layout(d)
     d.js("(function(){var b=document.querySelector('[data-tab=overview]');b&&b.click();return 0})()")
     wait_helper(d, "work")                  # the helper's document has come: an app that draws lists draws them now, and one that does not, never will
     if graph == "on" and fx is not None:
@@ -2556,7 +2228,6 @@ def app_is_older(said):
 
 
 def case_the_overview_is_one_surface(d, fx, base):
-    clear_layout(d)
     # An app from before 0.91.0 (--app-from, or a gate's tree of an older release under these tools) has no native Overview and no graph card. It is
     # measured as the page's own Overview, with no graph state: the case still names 0.90.0's faults there and still passes 0.90.1's page.
     older = app_is_older(d.ask("overview"))
@@ -2605,7 +2276,6 @@ def card_js(d, code):
 
 
 def case_the_graph_card_is_explores_own_view_with_its_grip_move_and_hide(d, fx, base):
-    clear_layout(d)
     set_graph_place(d, fx, "on")
     try:
         overview_ready(d)
@@ -2629,7 +2299,6 @@ def case_the_graph_card_is_explores_own_view_with_its_grip_move_and_hide(d, fx, 
 def case_the_graph_switch_takes_the_card_off_and_is_kept(d, fx, base):
     """Settings › Look › The graph, as the page sends it (`settings` with graph-place): In its own window takes the card away and the head's icon still opens the window;
     the choice is in the settings file, and a page built again, an app started again and a Settings that saves another choice leave it as it was."""
-    clear_layout(d)
     set_graph_place(d, fx, None)
     path = fx.ws / "System" / "garrick-settings.json"
     try:
@@ -2746,7 +2415,6 @@ case_the_overview_is_one_surface.seed = "overview"
 # N1 and N2 (0.91.0): the app draws the whole Overview, and keeps where each card is.
 def overview_ready(d):
     d.ask("overviewact", do="forget")
-    clear_layout(d)
     native_ready(d)
     wait_helper(d, "work")
     d.ask("todoact", do="tab", tab="overview")
@@ -2822,7 +2490,6 @@ def case_reset_view_clears_the_apps_overview_layout(d, fx, base):
 
 def case_the_heads_graph_button_goes_to_the_card_when_there_is_one_else_the_window(d, fx, base):
     """The head's graph button: with the graph on the Overview and drawn, it shows the Overview and scrolls to the card; with the card off it opens Explore's window."""
-    clear_layout(d)
     set_graph_place(d, fx, "on")
     try:
         overview_ready(d)
@@ -3105,9 +2772,7 @@ def case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab(d, fx, base):
 case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab.seed = "overview"
 
 
-CASES = [("one click sends one request", case_one_click_one_request),
-         ("an older action script still asks for the page", case_an_older_action_script_still_asks_for_the_page),
-         ("the window has a smallest width", case_the_window_has_a_smallest_width),
+CASES = [("an older action script still asks for the page", case_an_older_action_script_still_asks_for_the_page),
          ("the helper starts and the menu reads its document", case_the_helper_starts_and_the_menu_reads_its_document),
          ("a note edited with the window closed shows in the menu", case_a_note_edited_with_the_window_closed_shows_in_the_menu_within_two_seconds),
          ("a job, a check result and a session reach the menu", case_a_job_a_check_result_and_a_session_reach_the_menu_with_no_note_changed),
@@ -3116,38 +2781,35 @@ CASES = [("one click sends one request", case_one_click_one_request),
          ("after the Mac wakes everything is read again", case_after_the_mac_wakes_everything_is_read_again),
          ("the helper gets the request for the duties", case_the_helper_gets_the_request_for_the_duties),
          ("the helper gets none of the test variables", case_the_helper_gets_none_of_the_test_variables),
-         ("a helper of another protocol sends the app back to the page", case_a_helper_of_another_protocol_sends_the_app_back_to_the_pages_rows),
-         ("without a helper the page fills the menu", case_without_a_helper_the_page_fills_the_menu_and_actions_work),
+         ("a helper of another protocol is not started again", case_a_helper_of_another_protocol_is_not_started_again),
+         ("without a helper an action is still answered", case_without_a_helper_an_action_is_still_answered),
          ("a reply that never comes ends lost and the zone is free", case_a_reply_that_never_comes_ends_lost_and_the_zone_is_free),
          ("a restart in the middle shows the end once", case_a_restart_in_the_middle_shows_the_end_once),
          ("the same reply twice is applied once", case_the_same_reply_twice_is_applied_once),
-         ("a search in the apps threads list shows what the pages search shows", case_a_search_in_the_apps_threads_list_shows_what_the_pages_search_shows),
-         ("park and wake in the apps list are the web buttons request", case_park_and_wake_in_the_apps_list_are_the_web_buttons_request),
+         ("a search in the apps threads list finds and keeps its word", case_a_search_in_the_apps_threads_list_finds_and_keeps_its_word),
+         ("park and wake in the apps list send one request", case_park_and_wake_in_the_apps_list_send_one_request),
          ("a cmux session reaches the apps lists with no note changed", case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed),
-         ("the app draws your work and the page hides its card", case_the_app_draws_your_work_and_the_page_hides_its_card),
-         ("a waiting button reaches only its own row", case_a_waiting_button_reaches_only_its_own_row),
-         ("a launcher change reaches the apps lists", case_a_launcher_change_reaches_the_apps_lists),
-         ("a machine with an outbox keeps the pages todo tab", case_a_machine_with_an_outbox_keeps_the_pages_todo_tab),
-         ("a native tick is the web ticks request and a refused one puts the box back", case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts_the_box_back),
+         ("the app draws your work from the helper", case_the_app_draws_your_work_from_the_helper),
+         ("an app installed or removed reaches the apps lists", case_an_app_installed_or_removed_reaches_the_apps_lists),
+         ("a machine with an outbox keeps the apps todo tab", case_a_machine_with_an_outbox_keeps_the_apps_todo_tab),
+         ("a native tick is one request and a refused one puts the box back", case_a_native_tick_is_one_request_and_a_refused_one_puts_the_box_back),
          ("the selected line stays selected after an edit changes its key", case_the_selected_line_stays_selected_after_an_edit_changes_its_key),
          ("a session editing todo md updates the list and the draft stays", case_a_session_editing_todo_md_updates_the_list_and_the_draft_stays),
-         ("a click on a name opens the note the page link opens", case_a_click_on_a_name_opens_the_note_the_page_link_opens),
-         ("the native tab says what the page tab says", case_the_native_tab_says_what_the_page_tab_says),
+         ("a click on a name opens the line's note at its place", case_a_click_on_a_name_opens_the_lines_note_at_its_place),
          ("a line typed in the tab is added", case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date),
          ("every row's action text starts at one place in the native tab", case_every_rows_action_text_starts_at_one_place_in_the_native_tab),
          ("a click on a name of a note that is no hub or thread gives no place", case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place),
          ("explore keeps its zone, its preview, its open action and its count in its own view", case_explore_keeps_its_zone_its_preview_its_open_action_and_its_count_in_its_own_view),
          ("a request that changes a thread is refused in the explore view", case_a_request_that_changes_a_thread_is_refused_in_the_explore_view),
-         ("find started in one surface shows in each", case_find_started_in_one_surface_shows_in_each),
-         ("the counts are the same on the page, the menu, the panel and the icon", case_the_counts_are_the_same_on_the_page_the_menu_the_panel_and_the_icon),
-         ("one action's feedback is the same in the page and the view", case_one_actions_feedback_is_the_same_in_the_page_and_the_view),
+         ("find started in the menu or the panel shows in both", case_find_started_in_the_menu_or_the_panel_shows_in_both),
+         ("the counts are the same in the owner, the menu and the panel", case_the_counts_are_the_same_in_the_owner_the_menu_and_the_panel),
+         ("one action's feedback is the same in the owner and the view", case_one_actions_feedback_is_the_same_in_the_owner_and_the_view),
          ("the explore view stays on its page, takes no find from it and offers a new session", case_the_explore_view_stays_on_its_page_takes_no_find_from_it_and_offers_a_new_session),
          ("the app's rename shows its plan before it writes and cancel writes nothing", case_the_apps_rename_shows_its_plan_before_it_writes_and_cancel_writes_nothing),
-         ("the app's rename sends the web dialog's request once and undo puts it back", case_the_apps_rename_sends_the_web_dialogs_request_once_and_undo_puts_it_back),
-         ("the app's rename plan says what the page's dialog says and an app without it gets the page's dialog", case_the_apps_rename_plan_says_what_the_pages_dialog_says_and_an_app_without_it_gets_the_page_dialog),
+         ("the app's rename sends one request and undo puts it back", case_the_apps_rename_sends_one_request_and_undo_puts_it_back),
          ("this app with the last release's page_action renames and undo puts it back", case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_back),
          ("each dialog the app draws shows its plan before it writes and cancel writes nothing", case_each_dialog_shows_its_plan_before_it_writes_and_cancel_writes_nothing),
-         ("each dialog the app draws sends the web dialog's request once", case_each_dialog_sends_the_web_dialogs_request_once),
+         ("each dialog the app draws sends its request once", case_each_dialog_sends_its_request_once),
          ("the app's layout dialog asks for its plan first and changes the project only on its confirm", case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only_on_its_confirm),
          ("a held return confirms nothing and a page message does not replace a dialog", case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog),
          ("the Overview is one surface", case_the_overview_is_one_surface),
@@ -3303,7 +2965,10 @@ def main(argv=None) -> int:
             fx.install()
             app = fx.build_app(base / "app")
             refuse_unless_scratch(app)
-            original = ""                  # no case is given a page (P7e): the argument stays for the cases' one signature
+            # The builder's page, as reference data for the cases that compare with what status.py writes (the tab row's buttons, the
+            # menu's rows). It is taken away at once: no case runs with a page in place, and the app never reads one (P7e).
+            original = fx.build_page()
+            fx.page.unlink(missing_ok=True)
         if args.width_shots:
             d = Drive(app, fx, base / "app-width-shots.log")
             try:
@@ -3364,6 +3029,9 @@ def main(argv=None) -> int:
                 print("FAIL  %s: %s" % (name, e))
                 if os.environ.get("APP_CHECK_TRACE"):
                     traceback.print_exc()
+            except Cannot as e:              # one case that cannot run is no pass, and the next case still runs (0.97.0)
+                failed += 1
+                print("CANNOT  %s: %s" % (name, e))
             finally:
                 if d:
                     d.close()

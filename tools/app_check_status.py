@@ -729,14 +729,15 @@ def case_status_a_check_that_did_not_run_is_said_in_the_pages_words(d, fx, base)
         assert state(d)["notRun"] is False, "a later run kept a result and the line stays up (M1)"
         d.ask("statusfeed", duties={"check": {"failed": True}})
         d.ask("statusfeed", contextTab=True)
-        # The tab is chosen again, as feed() does after every document: with no web view in the window (0.97.0) a window the cases never bring
-        # forward is drawn again only when something in it changes, and the marks stayed as they were with the model right. In the app the
-        # switch comes with the tabs document, which redraws the tab row in the same window.
+        # The tab is left and chosen again, so the pane is shown anew: with no web view in the window (0.97.0) a window the cases never bring
+        # forward is not drawn again on a model change alone, and the marks stayed as they were with the model right (choosing the tab it
+        # was on passed alone and failed in a group). In the app the switch comes with the tabs document, which redraws the tab row.
+        d.ask("todoact", do="tab", tab="overview")
         d.ask("statusact", do="tab")
         try:
             d.wait(lambda: "card-checks" not in marks(d)[0], 5, "no Checks card beside a Context tab (the view is drawn again after the switch)")
         except AssertionError as e:
-            raise AssertionError("%s: state %s, marks %s" % (e, state(d), sorted(marks(d)[0])))
+            raise AssertionError("%s: window %s, state %s, marks %s" % (e, d.ask("state"), state(d), sorted(marks(d)[0])))
         assert state(d)["notRun"] is True
         drawn_line(d, "status-notrun", words)
         # N1: at the app's start no document is held. The check fails at once, and the first document carries the result kept before: it does not take the line away.

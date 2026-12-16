@@ -1391,6 +1391,16 @@ def case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_ba
         zone, project, thread = dialog_target(d, True)[:3]
         folder = fx.ws / "Zones" / zone / project / "Threads"
         assert (folder / thread).is_dir(), folder
+        # The last release's page_action.py refuses a rename while the zone has changes not committed (this tree's does too, for the files
+        # it moves). Cases before this one in a run write into the zone (a tick, a line typed, a park), and left changes there in round 4 of
+        # the final run (log final-1: "Brannock delivery problem.md, Todo.md has changes not committed"); it passes alone. The case starts
+        # from a committed zone, in the fixture, and says what it committed, so a case that leaves changes shows here.
+        zdir = fx.ws / "Zones" / zone
+        left = subprocess.run(["git", "-C", str(zdir), "status", "--porcelain"], capture_output=True, text=True, env=fx.env).stdout.strip()
+        if left:
+            print("      committed in the fixture first, left by cases before: %s" % " ; ".join(left.splitlines()))
+            subprocess.run(["git", "-C", str(zdir), "add", "-A"], capture_output=True, env=fx.env)
+            subprocess.run(["git", "-C", str(zdir), "commit", "-q", "-m", "case: what the cases before left"], capture_output=True, env=fx.env)
         dialog(d, "open", kind="rename", zone=zone, project=project, thread=thread)
         dialog(d, "set", field="name", value=thread + " Two")
         dialog(d, "review")

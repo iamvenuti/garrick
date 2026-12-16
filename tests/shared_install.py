@@ -15,7 +15,8 @@ master that changed fails the module.
     SHARED = SharedInstall(make)           make(base) installs into base, as the test's own setUp did
     def setUpModule(): SHARED.make()
     def tearDownModule(): SHARED.close()   raises when a test wrote the master
-    (a module that only imports the test case gets the master at its first copy, closed when it ends)
+    (a module that only imports the test case gets the master at its first copy; it still needs a tearDownModule,
+     `from test_update import tearDownModule`, since Python 3.9 runs module cleanups only for a module that has one)
     base = SHARED.copy()                   in setUp: a fresh copy at the master's own path
     SHARED.release()                       in tearDown
 """
@@ -81,7 +82,8 @@ class SharedInstall:
     def copy(self) -> Path:
         if self.master is None:
             # A module that imports another's test case (test_split takes test_update's Case) has no setUpModule for it:
-            # the master is made at its first test, and checked and removed when that module ends.
+            # the master is made at its first test. Its tearDownModule checks and removes it; on Python 3.11 and later the
+            # cleanup below does it too, but Python 3.9 runs module cleanups only for a module with a tearDownModule (M1).
             self.make()
             unittest.addModuleCleanup(self.close)
         if os.path.lexists(self.base):          # a copy an earlier test left behind is never reused

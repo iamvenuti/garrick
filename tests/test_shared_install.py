@@ -4,11 +4,18 @@
 """
 
 import os
+import re
 import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 import shared_install
 from shared_install import MasterChanged, SharedInstall
+
+HERE = Path(__file__).resolve().parent
 
 
 def make(base):
@@ -55,18 +62,72 @@ class SharedInstallTest(unittest.TestCase):
 
 
 class MadeAtTheFirstCopy(unittest.TestCase):
-    """A module that imports another's test case, with no setUpModule of its own, gets the master at its first copy."""
+    """A module that imports another's test case gets the master at its first copy. The master is checked and removed
+    when that module ends only through a tearDownModule: Python 3.9's unittest runs module cleanups only for a module
+    that has one (M1). Each case runs a real suite in a child process, on this Python and on /usr/bin/python3, with a
+    TMPDIR of its own, so a master left behind shows."""
 
-    def test_the_first_copy_makes_the_master_and_the_module_closes_it(self):
-        shared = SharedInstall(make)
-        base = shared.copy()
-        self.assertTrue((base / "ws" / "note.md").is_file())
-        self.assertIsNotNone(shared.master)
-        root = shared.root
-        self.addCleanup(shutil.rmtree, root, True)
-        unittest.case.doModuleCleanups()            # as unittest does when the module ends
-        self.assertIsNone(shared.master)
-        self.assertFalse(root.exists())
+    MODULE = (
+        "import unittest\n"
+        "from shared_install import SharedInstall\n"
+        "def make(base):\n"
+        "    (base / 'ws').mkdir()\n"
+        "    (base / 'ws' / 'note.md').write_text('# note')\n"
+        "SHARED = SharedInstall(make)\n"
+        "class Case(unittest.TestCase):\n"
+        "    def setUp(self):\n"
+        "        self.base = SHARED.copy()\n"
+        "    def tearDown(self):\n"
+        "        SHARED.release()\n"
+        "    def test_one(self):\n"
+        "        {write}\n"
+        "    def test_two(self):\n"
+        "        self.assertEqual('# note', (self.base / 'ws' / 'note.md').read_text())\n"
+        "{teardown}"
+    )
+    TEARDOWN = "def tearDownModule():\n    SHARED.close()\n"
+
+    def run_suite(self, python, write, teardown):
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        own = tmp / "tmp"
+        own.mkdir()
+        (tmp / "test_fixture_shared.py").write_text(self.MODULE.format(
+            write="(SHARED.master / 'ws' / 'note.md').write_text('written')" if write else "pass",
+            teardown=self.TEARDOWN if teardown else ""))
+        env = dict(os.environ, TMPDIR=str(own), PYTHONPATH=os.pathsep.join([str(tmp), str(HERE)]), PYTHONDONTWRITEBYTECODE="1")
+        done = subprocess.run([python, "-m", "unittest", "test_fixture_shared"], cwd=str(tmp), env=env,
+                              capture_output=True, text=True, timeout=120)
+        return done, sorted(p.name for p in own.iterdir())
+
+    def pythons(self):
+        found = [sys.executable]
+        if os.path.exists("/usr/bin/python3") and os.path.realpath("/usr/bin/python3") != os.path.realpath(sys.executable):
+            found.append("/usr/bin/python3")
+        return found
+
+    def test_a_module_with_a_teardown_that_writes_the_master_fails_and_leaves_nothing(self):
+        for python in self.pythons():
+            with self.subTest(python=python):
+                done, left = self.run_suite(python, write=True, teardown=True)
+                self.assertNotEqual(0, done.returncode, done.stderr)
+                self.assertIn("MasterChanged", done.stderr)
+                self.assertEqual([], [n for n in left if n.startswith("garrick-shared-")])
+
+    def test_a_module_with_a_teardown_that_leaves_the_master_passes_and_leaves_nothing(self):
+        for python in self.pythons():
+            with self.subTest(python=python):
+                done, left = self.run_suite(python, write=False, teardown=True)
+                self.assertEqual(0, done.returncode, done.stderr)
+                self.assertEqual([], [n for n in left if n.startswith("garrick-shared-")])
+
+    def test_every_module_that_takes_test_updates_case_has_a_teardown(self):
+        takes = re.compile(r"^\s*(?:import test_update\b|from test_update import )", re.M)
+        teardown = re.compile(r"^(?:def tearDownModule\(|tearDownModule\s*=|from test_update import [^\n]*\btearDownModule\b)", re.M)
+        missing = [p.name for p in sorted(HERE.glob("test*.py"))
+                   if p.name != "test_update.py" and takes.search(p.read_text(encoding="utf-8"))
+                   and not teardown.search(p.read_text(encoding="utf-8"))]
+        self.assertEqual([], missing, "a module that takes test_update's Case needs tearDownModule, or Python 3.9 never checks its master")
 
 
 if __name__ == "__main__":

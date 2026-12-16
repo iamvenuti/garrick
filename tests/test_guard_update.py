@@ -18,6 +18,7 @@ from unittest import mock
 sys.dont_write_bytecode = True
 
 import test_update as tu  # noqa: E402
+from test_update import tearDownModule  # noqa: E402,F401  M1: checks and removes the shared master on Python 3.9 too
 
 update = tu.update
 REPO = tu.REPO

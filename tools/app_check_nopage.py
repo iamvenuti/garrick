@@ -549,6 +549,110 @@ def case_the_lists_open_work_as_settings_says_and_find_has_its_names(d, fx, base
         d.ask("worklistact", do="search", text="")
 
 
+# ---- P7f: mixed versions, each through the existing --app-from harness ---------------------------------------------------------------------
+# The last release's app with this tree's helper and page_action.py: an update writes the new System/status and leaves the app to be
+# rebuilt by hand. This app with the last release's helper: a workspace not yet updated under a newer app. An update from that release
+# whose app rebuild is left for later: the last release's app on a workspace this tree's update.py brought up, with its builder still run.
+
+LAST_TAG = "v0.96.0"
+HELPER_FILES = ("System/status/live.py", "System/status/duties.py", "System/status/finding_queue.py", "System/tools/view_context.py")
+
+
+def last_release_file(rel):
+    """`rel` as the last release shipped it: extras/status/ for System/status/, template/ for the rest."""
+    src = ("extras/status/" + rel[len("System/status/"):]) if rel.startswith("System/status/") else ("template/" + rel)
+    got = subprocess.run(["git", "-C", str(A.ROOT), "show", "%s:%s" % (LAST_TAG, src)], capture_output=True, text=True)
+    if got.returncode:
+        raise A.Cannot("%s is not in this clone: fetch the tags to run the mixed cases." % LAST_TAG)
+    return got.stdout
+
+
+def wait_for_actions(fx, seconds=60):
+    script = str(fx.ws / "System" / "status" / "page_action.py")
+    end = time.time() + seconds
+    while time.time() < end and subprocess.run(["pgrep", "-f", script], capture_output=True).returncode == 0:
+        time.sleep(1)
+
+
+def older_app_works(d, fx):
+    """What the last release's app needs of this tree's helper and page_action.py: the helper runs with no protocol error, the menu has its
+    rows, the Todo tab its lines, and a tick is written to the file. Only drive commands the last release answers are sent."""
+    d.wait(lambda: A.live(d).get("running") and (A.live(d).get("applied") or {}).get("menu"), 90,
+           "this tree's helper to run under the older app and send its menu (%s)" % A.live(d))
+    assert not A.live(d).get("fatal"), "the older app gave this tree's helper up: %s" % A.live(d)
+    rows = d.ask("rows").get("rows") or []
+    assert any(r.strip().startswith("item:") for r in rows), "the older app drew no menu rows from this tree's helper: %s" % rows[:8]
+    tabs_on(d)
+    d.wait(lambda: d.ask("todo").get("ids"), 60, "the Todo tab's lines from this tree's helper")
+    row = d.ask("todo")["ids"][0]
+    z, f, k = row.split("\x01")
+    todo = fx.ws / "Zones" / z / f
+    kept = todo.read_text(encoding="utf-8")
+    try:
+        d.ask("todoact", do="tick", row=row, key=k)
+        d.wait(lambda: todo.read_text(encoding="utf-8").count("- [x]") > kept.count("- [x]"), 90,
+               "the tick to be written by this tree's page_action.py (%s)" % d.ask("todo").get("said"))
+    finally:
+        wait_for_actions(fx)
+        todo.write_text(kept, encoding="utf-8")
+
+
+def case_the_last_releases_app_with_this_trees_helper_and_page_action(d, fx, base):
+    """P7f, state 1: with --app-from v0.96.0, the last release's app on a workspace this tree installed, so its helper and page_action.py are
+    this tree's: an update writes them and the app waits for a rebuild by hand. The menu, the Todo tab and a tick still work."""
+    older_app_works(d, fx)
+
+
+case_the_last_releases_app_with_this_trees_helper_and_page_action.seed = "overview"
+case_the_last_releases_app_with_this_trees_helper_and_page_action.app_from = True
+
+
+def case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later(d, fx, base):
+    """P7f, state 3: with --app-from v0.96.0, a workspace the last release installed and this tree's update.py brought up (in the fixture's own
+    home, with no app built for it, so the update rebuilds none: the rebuild is left for later). The last release's app still works on it,
+    and still has its page, since it runs the builder, which 0.97.0 keeps for browsers."""
+    assert (fx.ws / "System" / "status" / "live.py").read_text(encoding="utf-8") == (A.ROOT / "extras" / "status" / "live.py").read_text(encoding="utf-8"), \
+        "the update did not write this tree's helper"
+    older_app_works(d, fx)
+    d.wait(lambda: fx.page.exists(), 120, "the last release's app to build its page, as its builder still runs")
+
+
+case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later.seed = "updated-" + LAST_TAG
+case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later.app_from = True
+
+
+def case_this_app_with_the_last_releases_helper_draws_without_the_new_parts(d, fx, base):
+    """P7f, state 2: this app with the last release's helper (live.py and the modules it loads). The documents lack what 0.97.0 added (the
+    names' places for Find, the kept and tidied queue data): each tab is drawn without them, the helper is not given up, and no error is
+    said. The window still holds no page."""
+    kept = {rel: (fx.ws / rel).read_text(encoding="utf-8") for rel in HELPER_FILES if (fx.ws / rel).exists()}
+    old = {rel: last_release_file(rel) for rel in HELPER_FILES}
+    for rel, text in old.items():
+        (fx.ws / rel).write_text(text, encoding="utf-8")
+    d2 = None
+    try:
+        d2 = A.Drive(d.app, fx, d.log.name + ".oldhelper")
+        d2.wait(lambda: A.live(d2).get("running") and (A.live(d2).get("applied") or {}).get("menu"), 90,
+                "the last release's helper to run and send its menu (%s)" % A.live(d2))
+        tabs_on(d2)
+        d2.wait(lambda: d2.ask("worklist").get("enabled"), 60, "the lists from the last release's helper")
+        d2.wait(lambda: d2.ask("todo").get("ids"), 60, "the Todo tab's lines from the last release's helper")
+        assert any(r.strip().startswith("item:") for r in d2.ask("rows").get("rows") or []), "no menu rows from the last release's helper"
+        for tab in ("status", "context", "overview"):
+            d2.ask("todoact", do="tab", tab=tab)
+            time.sleep(1)
+        state = A.live(d2)
+        assert state.get("running") and not state.get("fatal"), "the app gave the last release's helper up: %s" % state
+        assert not d2.ask("todo").get("said"), "the app said an error: %s" % d2.ask("todo").get("said")
+        assert d2.proc.poll() is None, "the app ended"
+        assert not fx.page.exists(), "a page was built"
+    finally:
+        if d2:
+            d2.close()
+        for rel, text in kept.items():
+            (fx.ws / rel).write_text(text, encoding="utf-8")
+
+
 CASES = [
     ("P7a: a press, a Refresh and a saved action start no build", case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action),
     ("P7a: a server applies an outbox request with no build", case_a_server_applies_an_outbox_request_with_no_build),
@@ -564,4 +668,7 @@ CASES = [
     ("P7c: a dialog with no helper data says Not read yet and writes nothing", case_a_dialog_with_no_helper_data_says_not_read_yet_and_writes_nothing),
     ("P7h: a second try at Settings with no document names the log", case_a_second_try_at_settings_with_no_document_names_the_log),
     ("P7b: the lists open work as Settings says, and Find has its names", case_the_lists_open_work_as_settings_says_and_find_has_its_names),
+    ("P7f: the last release's app with this tree's helper and page_action", case_the_last_releases_app_with_this_trees_helper_and_page_action),
+    ("P7f: this app with the last release's helper draws without the new parts", case_this_app_with_the_last_releases_helper_draws_without_the_new_parts),
+    ("P7f: an update from the last release with the app rebuild left for later", case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later),
 ]

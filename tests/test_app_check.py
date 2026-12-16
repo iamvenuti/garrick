@@ -296,6 +296,34 @@ def inspect_source(fn):
     return inspect.getsource(fn)
 
 
+class TheMixedVersionsRunThroughAppFrom(unittest.TestCase):
+    """0.97.0 (P7f): three mixed-version states, each a case run by the existing --app-from harness, with no new tool."""
+
+    def test_the_three_states_are_cases(self):
+        cases = dict(load().CASES)
+        old_app = cases["P7f: the last release's app with this tree's helper and page_action"]
+        updated = cases["P7f: an update from the last release with the app rebuild left for later"]
+        old_helper = cases["P7f: this app with the last release's helper draws without the new parts"]
+        self.assertEqual(("overview", True), (old_app.seed, old_app.app_from))
+        self.assertEqual(("updated-v0.96.0", True), (updated.seed, updated.app_from))
+        self.assertFalse(getattr(old_helper, "app_from", False))
+        self.assertIsNone(getattr(old_helper, "seed", None))
+
+    def test_an_older_apps_case_runs_only_under_app_from_and_the_seed_is_a_release_updated_by_this_tree(self):
+        src = (ROOT / "tools" / "app_check.py").read_text(encoding="utf-8")
+        self.assertIn('if getattr(case, "app_from", False) and not args.app_from:', src)
+        self.assertIn('if name.startswith("updated-"):', src)
+        self.assertIn('str(ROOT / "update.py"), str(self.ws), "--apply", "--yes"]', src)
+        self.assertIn("app_compare.archive_tree(ref, self.base / \"release-tree\", path=\".\")", src)
+
+    def test_the_old_helper_is_the_last_releases_files_and_they_are_put_back(self):
+        src = (ROOT / "tools" / "app_check_nopage.py").read_text(encoding="utf-8")
+        self.assertIn('LAST_TAG = "v0.96.0"', src)
+        fn = src[src.index("def case_this_app_with_the_last_releases_helper_draws_without_the_new_parts"):]
+        fn = fn[:fn.index("\n\n\n")]
+        self.assertIn("for rel, text in kept.items():", fn[fn.index("finally:"):])
+
+
 class TheComparisonOfTwoBuilds(unittest.TestCase):
     """tools/app_compare.py: the four --drive dumps of two builds are the same, or the first differing line is named. --check went with the
     page (0.97.0, decision 7). The builds themselves need a compiler and are run by the gate (python3 tools/app_compare.py WORKSPACE ...)."""

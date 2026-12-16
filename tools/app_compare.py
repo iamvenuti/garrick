@@ -99,15 +99,15 @@ def last_tag() -> str:
     return r.stdout.strip()
 
 
-def archive_tree(rev: str, dest: Path) -> Path:
-    """extras/status as `rev` shipped it, into dest. Returns the tree's app folder."""
+def archive_tree(rev: str, dest: Path, path: str = "extras/status") -> Path:
+    """extras/status as `rev` shipped it, into dest. Returns the tree's app folder; with `path` "." the whole tree, and returns dest."""
     dest.mkdir(parents=True)
-    git = subprocess.Popen(["git", "-C", str(ROOT), "archive", rev, "extras/status"], stdout=subprocess.PIPE)
+    git = subprocess.Popen(["git", "-C", str(ROOT), "archive", rev, path], stdout=subprocess.PIPE)
     tar = subprocess.run(["tar", "-x", "-C", str(dest)], stdin=git.stdout, capture_output=True)
     git.stdout.close()
     if git.wait() != 0 or tar.returncode != 0:
-        raise Cannot("git archive %s extras/status failed: %s" % (rev, tar.stderr.decode()[-300:]))
-    return dest / "extras" / "status" / "app"
+        raise Cannot("git archive %s %s failed: %s" % (rev, path, tar.stderr.decode()[-300:]))
+    return dest if path == "." else dest / "extras" / "status" / "app"
 
 
 def copy_tree(dest: Path) -> Path:

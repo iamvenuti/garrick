@@ -88,7 +88,17 @@ class Fixture:
         self.page.unlink(missing_ok=True)
 
     def install_seed(self, name="overview"):
-        """A workspace of a seed of this repository's own (tools/app_seed_overview.py) in place of the example, with its page built."""
+        """A workspace of a seed of this repository's own (tools/app_seed_overview.py) in place of the example. `updated-REF`: the workspace
+        REF's own installer makes, brought up by this tree's update.py in the fixture's home, where no app is built for it (P7f)."""
+        if name.startswith("updated-"):
+            import app_compare
+            ref = name[len("updated-"):]
+            tree = app_compare.archive_tree(ref, self.base / "release-tree", path=".")
+            run([sys.executable, str(tree / "install.py"), "--config", str(tree / "examples" / "acme.json"), "--example",
+                 "--target", str(self.ws)], self.env)
+            run([sys.executable, str(ROOT / "update.py"), str(self.ws), "--apply", "--yes"], self.env, cwd=str(self.base))
+            self.page.unlink(missing_ok=True)
+            return
         if name != "overview":
             raise Cannot("no seed named %s" % name)
         import app_seed_overview
@@ -2756,16 +2766,22 @@ def main(argv=None) -> int:
         seeded = {}
         for n, (name, case) in enumerate(chosen):
             use_fx, use_app = fx, app
+            if getattr(case, "app_from", False) and not args.app_from:
+                print("not run (an older app's case: use --app-from %s)  %s" % (app_check_nopage.LAST_TAG, name))
+                continue
             if getattr(case, "seed", None):
                 if case.seed not in seeded:
                     sfx = Fixture(base / ("seed-" + case.seed))
                     sfx.install_seed(case.seed)
                     if args.app_from:
                         import app_compare
-                        tree = app_compare.archive_tree(args.app_from, base / "old-tree-seed")
-                        shutil.copy(ROOT / "extras" / "status" / "app" / "AppDrive.swift", tree / "AppDrive.swift")
+                        tree = app_compare.archive_tree(args.app_from, base / ("old-tree-seed-" + case.seed))
+                        # A REF before the drive's `viewtree` gets this tree's AppDrive.swift laid over it; one that has it (0.91.0 on) is built as it is,
+                        # since this tree's drive names code REF does not have.
+                        if '"viewtree"' not in (tree / "AppDrive.swift").read_text(encoding="utf-8"):
+                            shutil.copy(ROOT / "extras" / "status" / "app" / "AppDrive.swift", tree / "AppDrive.swift")
                         os.environ.setdefault("GARRICK_SWIFT_OPT", "-Onone")
-                        sapp = app_compare.build(tree, sfx.ws, base / "old-app-seed", base, "oldseed")
+                        sapp = app_compare.build(tree, sfx.ws, base / ("old-app-seed-" + case.seed), base, "oldseed-" + case.seed)
                     else:
                         sapp = sfx.build_app(base / ("app-seed-" + case.seed))
                     refuse_unless_scratch(sapp)

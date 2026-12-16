@@ -1855,11 +1855,19 @@ def kept_files(top):
     return out
 
 
+def kept_refreshable(root):
+    """Whether the update may refresh the kept copy: a Garrick, no link, not this Garrick, neither in the workspace nor
+    holding it. One it may not is said by the band's own step instead (L11)."""
+    kept = install.kept_release()
+    return install.is_garrick(kept) and not kept.is_symlink() and not same_place(kept, REPO) and not inside(kept, root) \
+        and not inside(root, kept)
+
+
 def kept_stale(root):
     """The kept copy (install.kept_release()), when it is a Garrick that is not this one and its parts differ
     from this Garrick's; None otherwise. A copy in the workspace, or one that holds it, is never touched."""
     kept = install.kept_release()
-    if not install.is_garrick(kept) or kept.is_symlink() or same_place(kept, REPO) or inside(kept, root) or inside(root, kept):
+    if not kept_refreshable(root):
         return None
     mine, theirs = set(kept_files(REPO)), set(kept_files(kept))
     if mine != theirs or any(read(kept / rel) != read(REPO / rel) for rel in mine):
@@ -1937,8 +1945,9 @@ def sidebar_step(root, first):
         said = install.sidebar_on(REPO)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         return "The cmux sidebar is not on: %s." % install.outside_failed(exc)
-    if first and Path.home().joinpath(*install.SIDEBAR_LINK).is_symlink():
-        said.append(marker_said(root, "cmux-sidebar"))
+    link = Path.home().joinpath(*install.SIDEBAR_LINK)
+    if first and link.is_symlink() and same_place(link, install.kept_release().joinpath(*install.SIDEBAR_IN_RELEASE)):
+        said.append(marker_said(root, "cmux-sidebar"))    # only Garrick's own link: one of the person's is theirs (L11)
     return " ".join(said) or "The cmux sidebar was already on."
 
 
@@ -2006,6 +2015,9 @@ def finder_steps(root, folder):
     if before == "-":
         return [("The Finder menu stays off, as you switched it off in System Settings. To turn it on, switch Garrick on under "
                  "Login Items & Extensions", None)]
+    if before == "+":                    # on already, as a 0.96.0 install leaves it, with no marker (L11): not said to come on
+        return [("The Finder menu is on and stays on with this rebuild. To turn it off, %s" % install.TURN_OFF["finder"],
+                 lambda: finder_said(root) if finder_election() == "+" else finder_kept())]
     return [("The Finder menu comes on with this rebuild, once, as every install now has it. To turn it off, %s"
              % install.TURN_OFF["finder"], lambda: finder_said(root))]
 
@@ -2200,7 +2212,7 @@ def next_steps(root, p, done=None):
             continue
         if what == "the Garrick band" and install.part_markers(root) is not None and \
                 same_place(install.kept_release().joinpath(*install.BAND_IN_RELEASE), path) and install.claude_installed() and \
-                (install.part_markers(root) or {}).get("band", True):
+                (install.part_markers(root) or {}).get("band", True) and kept_refreshable(root):
             continue                     # the kept copy: outside_steps() replaces it from this Garrick
         again = band_refresh(path, root) if what == "the Garrick band" else None
         if again:

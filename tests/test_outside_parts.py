@@ -413,6 +413,19 @@ class TestUpdateKeepsTheBandOn(Home):
         self.assertEqual("an older band\n", (self.band / ".claude-plugin" / "plugin.json").read_text())
         self.assertEqual([], [p for p in self.kept.parent.iterdir() if p.name.startswith("garrick-")])
 
+    def test_an_old_kept_copy_that_is_a_link_is_said(self):
+        """L11: a kept copy that is a link is never refreshed (kept_stale), and the band's own "differs" step skipped it as the kept
+        copy. An old one is now said, with what to do by hand, and nothing behind the link is changed."""
+        install.outside_parts(self.root)
+        elsewhere = self.tmp / "my-garrick"
+        shutil.move(str(self.kept), str(elsewhere))
+        os.symlink(str(elsewhere), str(self.kept))
+        (elsewhere / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json").write_text("an older band\n")
+        self.assertEqual([], self.steps("Refresh the Garrick kept at"))
+        steps = [(w, fn) for w, fn in update.next_steps(self.root, update.plan(self.root)) if "band" in w.lower()]
+        self.assertTrue([w for w, _ in steps if "differs" in w and str(self.kept) in w], steps)
+        self.assertEqual("an older band\n", (elsewhere / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json").read_text())
+
     def test_the_kept_copy_is_not_also_downloaded(self):
         install.outside_parts(self.root)
         (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
@@ -615,6 +628,18 @@ class TestUpdateKeepsTheSidebarOn(Cmux):
         self.marker(cmux_sidebar=False)
         self.assertEqual([], self.steps("sidebar"))
 
+    def test_a_link_of_the_persons_own_records_no_marker(self):
+        """L11: the link in place is the person's own, to a sidebar of theirs: the step leaves it, and records no marker, so the
+        sidebar is not counted as Garrick's and on."""
+        theirs = self.tmp / "my-sidebar.js"
+        theirs.write_text("// mine\n")
+        self.link.parent.mkdir(parents=True)
+        os.symlink(str(theirs), str(self.link))
+        said = update.sidebar_step(self.root, True)
+        self.assertEqual(str(theirs), os.readlink(str(self.link)))
+        self.assertNotIn("cmux-sidebar", json.loads((self.root / "System" / "garrick-settings.json").read_text()))
+        self.assertNotIn("now says", said)
+
 
 class TestUpdateSaysTheFinderMenuOnce(Home):
     """make-app.sh switches the Finder menu on for a build into an Applications folder; the update's report says so once."""
@@ -627,12 +652,32 @@ class TestUpdateSaysTheFinderMenuOnce(Home):
         recorder(self.bin, "pluginkit", self.log, self.ON)         # never this Mac's pluginkit: the election is the test's
 
     def test_no_marker_said_once_and_recorded(self):
+        recorder(self.bin, "pluginkit", self.log, "     local.garrick.status.finder(1.0)\n")     # no election before the rebuild
         [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        recorder(self.bin, "pluginkit", self.log, self.ON)                                      # on after it
         self.assertIn("once", what)
         self.assertIn('"finder": false', what)
         self.assertIn('"finder": false', fn())
         self.assertIs(True, json.loads((self.root / "System" / "garrick-settings.json").read_text())["finder"])
         self.assertFalse([w for w, _ in update.finder_steps(self.root, self.home / "Applications") if "comes on" in w])     # once
+
+    def test_no_marker_and_already_on_is_not_said_to_come_on(self):
+        """L11: a fresh 0.96.0 install has the menu on and no marker. Its first update does not say the menu comes on with
+        this rebuild; it says it stays on, and records the marker once it is still on after the rebuild."""
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        self.assertNotIn("comes on", what)
+        self.assertIn("stays on", what)
+        self.assertIn('"finder": false', what)
+        said = fn()
+        self.assertIn("is on", said)
+        self.assertIs(True, self.saved()["finder"])
+        data = self.saved()
+        data.pop("finder")
+        (self.root / "System" / "garrick-settings.json").write_text(json.dumps(data))
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        recorder(self.bin, "pluginkit", self.log, self.OFF)                  # the rebuild's second switch failed
+        self.assertIn("could not switch it back on", fn())
+        self.assertNotIn("finder", self.saved())
 
     def test_off_another_folder_or_a_file_that_does_not_read(self):
         self.assertEqual([], update.finder_steps(self.root, self.tmp / "Elsewhere"))

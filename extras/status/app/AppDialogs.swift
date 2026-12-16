@@ -4,9 +4,9 @@
 // ShownPlan, only a dialog that reached its plan makes one, and the one function that hands a request to the owner of what is in flight
 // (AppActions.swift) takes a ShownPlan. Closing the dialog, Escape and Cancel end it at any stage and send nothing.
 //
-// The data a dialog needs (each zone's projects and parties, a card's counts) comes from the page, which built it for its own dialogs
-// (window.GarrickManageRead, status.py's MANAGE_JS). The page says which dialogs the app draws with window.GarrickDialogs (appScript);
-// a page that is not told draws its own, and a click is answered once, never in both places.
+// The data a dialog needs (each zone's projects and parties, a card's counts) comes from the read helper's documents (ManageData,
+// AppManage.swift). With none read yet, a dialog says so and writes nothing (0.97.0, P7c). The app draws every dialog: the window holds
+// no page that could draw one too, so a click is answered once.
 // Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
 
 import AppKit

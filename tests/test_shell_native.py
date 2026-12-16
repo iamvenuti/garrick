@@ -85,6 +85,13 @@ class NoPageCodeIsLeft(unittest.TestCase):
         self.assertNotIn("whose Todo tab stays the page's", live)
         self.assertNotIn("leaves an outbox machine's Todo to the page", live)
 
+    def test_the_dialogs_say_where_their_data_comes_from(self):
+        # Gate finding 5 of the 0.97.0 gates: the comment named the page's GarrickManageRead and appScript, both gone
+        head = read(APP / "AppDialogs.swift").split("import AppKit", 1)[0]
+        self.assertNotIn("GarrickManageRead", head)
+        self.assertNotIn("appScript", head)
+        self.assertIn("comes from the read helper's documents (ManageData,", head)
+
 
 class AnOverviewRowToACard(unittest.TestCase):
     """L4: a row's link to the Repositories or the Jobs card opens the Status tab the app draws at that card, and the page's link is not pressed for it."""

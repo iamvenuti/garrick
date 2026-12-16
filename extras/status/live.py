@@ -424,6 +424,9 @@ class Builder:
         self.ws, self.jobs, self.readers, self.inputs, self.clock = ws, jobs, readers, inputs, clock
         self._holder = False
         self.plans: dict = {}       # the Context queue's long-note plans across builds, by path, size and mtime (0.92.0)
+        self.passes = 0             # the build pass under way: what needs attention is built once in it for `waiting` and `tabs` (L8)
+        self._trouble: Optional[tuple] = None
+        self.troubles_built = 0     # how often `status.attention` ran, for the tests (L8)
 
     def build(self, name: str) -> dict:
         return getattr(self, "_" + name)()
@@ -574,7 +577,16 @@ class Builder:
             return None
 
     def trouble(self, status, now, C, model, link):
-        """What needs attention, as the page lists it (`status.attention`), with the jobs and the calls it was read from. Read only."""
+        """What needs attention, as the page lists it (`status.attention`), with the jobs and the calls it was read from. Read only.
+        Built once in a build pass (L8, 0.97.0): `waiting` and `tabs` both ask in the same pass, and the second takes the first's."""
+        if self.passes and self._trouble is not None and self._trouble[0] == self.passes:      # outside a pass (a test's own call) it is built anew
+            return self._trouble[1]
+        got = self._trouble_now(status, now, C, model, link)
+        self._trouble = (self.passes, got)
+        return got
+
+    def _trouble_now(self, status, now, C, model, link):
+        self.troubles_built += 1
         agent = getattr(self, "status_agent", None) or status.load_agent(self.ws)
         self.status_agent = agent
         sched = status.launchd_jobs()
@@ -1419,6 +1431,8 @@ class Helper:
         names, forced = [n for n in ALL if n in self.dirty and (n in drawn if drawn is not None else n not in NAMED_ONLY)], set(self.forced)
         self.dirty.clear()
         self.forced.clear()
+        if self.builder is not None:
+            self.builder.passes += 1          # one pass: what needs attention is built once for every document in it (L8)
         for name in names:
             try:
                 body = self.builder.build(name)

@@ -33,6 +33,9 @@ final class HeadModel: ObservableObject {
 	var clicks: [String] = []            // --drive: what the head's buttons were asked, in order
 }
 
+let settingsStillRead = "Settings is still being read. Try again in a moment."
+let settingsNotRead = "Settings could not be read. The helper's log is open: it says why."
+
 struct HeadView: View {
 	@ObservedObject var m: HeadModel
 	var body: some View {
@@ -108,11 +111,15 @@ extension NativeTodo {
 
 	// Settings is always the app's, in a window of its own (AppSettings.swift; 0.96.0, P6e): the page's dialog is never opened from the app. Before the
 	// helper's `settings` document has come, or where it could not be read, the app asks for it again and says so; nothing else opens.
+	// L2 (0.97.0, P7h): a second try that still finds no document says Settings could not be read, and opens the helper's log, which says why.
 	func openSettings() {
-		if nativeSettings.enabled { return nativeSettings.open() }
+		if nativeSettings.enabled { settingsTries = 0; return nativeSettings.open() }
 		settingsAsked += 1
+		settingsTries += 1
 		app?.liveSend(["type": "reread", "documents": ["settings"]])
-		nativeWork.shared.say("Settings is still being read. Try again in a moment.")
+		if settingsTries < 2 { return nativeWork.shared.say(settingsStillRead) }
+		nativeWork.shared.say(settingsNotRead)
+		app?.showLiveLog()
 	}
 
 	func applyAppearance(_ t: String) {

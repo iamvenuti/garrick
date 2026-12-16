@@ -501,6 +501,24 @@ def case_at_its_least_width_the_tab_row_and_the_head_cut_nothing(d, fx, base):
     d.ask("size", width=1200, height=800)
 
 
+@no_page
+def case_a_second_try_at_settings_with_no_document_names_the_log(d, fx, base):
+    """P7h (L2): with no `settings` document, the first press of Settings says it is still being read; the second says Settings could not be
+    read and opens the helper's log. Fails on v0.96.0, which said "still being read" at every try and showed no log."""
+    tabs_on(d)
+    try:
+        d.ask("settingsfeed", frozen=True, off=True)
+        before = A.live(d).get("logShown", 0)
+        d.ask("headact", do="settings")
+        first = d.ask("context").get("toast")
+        assert first == "Settings is still being read. Try again in a moment.", first
+        d.ask("headact", do="settings")
+        second = d.ask("context").get("toast")
+        assert second == "Settings could not be read. The helper's log is open: it says why.", second
+        d.wait(lambda: A.live(d).get("logShown", 0) == before + 1, 5, "the helper's log to be shown")
+    finally:
+        d.ask("settingsfeed", frozen=False)          # the helper's next `settings` document is applied again
+
 CASES = [
     ("P7a: a press, a Refresh and a saved action start no build", case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action),
     ("P7a: a server applies an outbox request with no build", case_a_server_applies_an_outbox_request_with_no_build),
@@ -514,4 +532,5 @@ CASES = [
     ("P7c: Commit them draws its note and Undo with no page", case_commit_them_draws_its_note_and_undo_with_no_page),
     ("P7c: a drifted file's link unfolds its project on the Overview", case_a_drifted_files_link_unfolds_its_project_on_the_overview),
     ("P7c: a dialog with no helper data says Not read yet and writes nothing", case_a_dialog_with_no_helper_data_says_not_read_yet_and_writes_nothing),
+    ("P7h: a second try at Settings with no document names the log", case_a_second_try_at_settings_with_no_document_names_the_log),
 ]

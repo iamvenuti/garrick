@@ -1106,6 +1106,7 @@ final class NativeTodo {
 
 	var helperMarks = false               // the helper's `tabs` document said every tab's badge (P6b)
 	var settingsAsked = 0                 // --drive: Settings asked for while the app had no document to draw it from (P6e)
+	var settingsTries = 0                 // the tries since Settings last opened: the second with no document names the log (L2)
 
 	// The window shows one of the app's tabs under the head: Todo, the Overview, Status or Context, each once its helper's document has come.
 	func show(_ name: String) {

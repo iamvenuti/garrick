@@ -56,7 +56,7 @@ extension StatusApp {
 			// What the Overview holds: each card's place and whether it is hidden or folded, the order, the moves made, and where the layout came from.
 			var said: [String: Any] = ["id": id, "places": o.layout.places, "hidden": o.layout.hidden, "folded": Array(o.folded).sorted(), "moves": o.moves,
 			                           "imported": o.imported, "copied": o.copied, "saved": defaults.string(forKey: "overview.layout") ?? NSNull(),
-			                           "shown": !n.nativeWork.pane.isHidden, "webShown": !web.isHidden, "drawn": n.nativeWork.enabled, "head": n.headState(),
+			                           "shown": !n.nativeWork.pane.isHidden, "drawn": n.nativeWork.enabled, "head": n.headState(),
 			                           "thought": o.thought ?? NSNull(), "thoughtDone": o.thoughtDone, "graphOn": o.graphOn, "narrow": o.narrow,
 			                           "graphLoads": exploreCard?.loads ?? 0, "graphPlace": graphPlaceIsOverview() ? "overview" : "window"]
 			said["visible"] = overviewCardIds.filter { cid in
@@ -92,12 +92,10 @@ extension StatusApp {
 				defaults.removeObject(forKey: "overview.imported")
 				o.layout = OverviewLayout()
 				o.imported = false
-			case "import": n.nativeWork.importLayout()
 			case "thoughtread": n.nativeWork.readThought()
 			case "graphsync": syncGraphCard()
 			case "thoughtcopy": o.thoughtDone.append("copy"); o.onThought("copy")
 			case "thoughtclose": o.thoughtDone.append("close"); o.onThought("close")
-			case "importtext": o.importPage(command["text"] as? String)
 			case "reload": if let saved = OverviewLayout.from(saved: defaults.string(forKey: "overview.layout")) { o.layout = saved }     // what a restart reads
 			default: driveSay(["id": id, "error": "unknown action"]); return true
 			}
@@ -109,8 +107,6 @@ extension StatusApp {
 			case "graph": n.headModel.clicks.append("graph"); n.headModel.graph()
 			case "settings": n.headModel.clicks.append("settings"); n.headModel.settings()
 			case "theme": n.headModel.clicks.append("theme:" + (command["theme"] as? String ?? "")); n.chooseTheme(command["theme"] as? String ?? "")
-			case "closesettings": n.settingsClosed()
-			case "settingsgone": n.settingsGone()           // the page loads again under Settings: no act of the user
 			case "helperbuilt":                              // the helper's last read at a given time (ms), as its next document would say it (L6)
 				helper.built = Date(timeIntervalSince1970: (command["ms"] as? Double ?? 0) / 1000); n.helperBuilt(helper.built!)
 			default: driveSay(["id": id, "error": "unknown action"]); return true

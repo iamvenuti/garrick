@@ -138,16 +138,13 @@ extension StatusApp {
 			openQuestions()
 			driveSay(["id": id, "ok": true])
 		case "waitingfeed":
-			// A `waiting` document as the helper would send it (P3), or with `off`, none: the page's card alone.
+			// A `waiting` document as the helper would send it (P3), or with `off`, none.
 			guard let w = nativeTodo?.nativeWork else { driveSay(["id": id, "error": "no list"]); return true }
 			if let row = command["addrow"] as? [String: Any] {
 				// The helper's own document with one more row in its whole list (P6a): a case adds a row the way the helper would send it.
 				guard var doc = helper.docs["waiting"], let all = doc["all"] as? [[String: Any]] else { driveSay(["id": id, "error": "no whole document"]); return true }
 				doc["all"] = all + [row]
 				w.needs.document(doc)
-			} else if let only = command["pageonly"] as? Bool {
-				w.needs.pageOnly = only                           // the page's card alone until a case lets go, then the helper's own document again
-				w.needs.document(only ? nil : helper.docs["waiting"])
 			} else {
 				w.needs.document(command["off"] as? Bool == true ? nil : command["doc"] as? [String: Any])
 			}

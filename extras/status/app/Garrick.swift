@@ -1,28 +1,16 @@
-// Garrick.app: the status page in a window of its own, for the Dock
-// and the app launcher. It shows System/generated/status.html and nothing else,
-// so the page is still made in one place, status.py. Built by make-app.sh,
-// which writes the workspace, the Python to run and status.py's flags into
-// Info.plist.
+// Garrick.app: the Garrick App in a window of its own, for the Dock and the app launcher. Since 0.97.0 (P7b) the window holds no web
+// page: the read helper (live.py) reads the workspace, and the app draws every tab, the head, the menu and the panel from what it sends,
+// and keeps what it applied, so a launch opens on the last state. Built by make-app.sh, which writes the workspace, the Python to run
+// and status.py's flags into Info.plist. status.py still writes status.html for a browser and the plugin; the app never reads it.
 //
-// What it adds to a browser, and only that:
-//   - it rebuilds the page when the read helper (live.py) says something it read has changed; with no helper running, when it is
-//     over 30 minutes old, at launch and whenever the app comes forward. It reloads whenever the page is rewritten, by itself, a
-//     schedule or a terminal;
-//   - it answers the page's buttons: Copy puts the text on the clipboard,
-//     Rebuild now runs status.py, and Open in cmux opens a cmux tab in a
-//     project's or thread's folder. The page offers Open in cmux only where
-//     cmux was installed when it was built; the app checks again on the click;
-//   - it gives the page each app's icon, so a card's ways to open a note
-//     show as the icons its menu bar draws, where a browser shows words;
-//   - every link the page holds to a file of this workspace opens as a row
-//     does when it is a project's hub or a thread's note, and otherwise in the
-//     app macOS uses for it, a folder in Finder; a link that leads out of the
-//     workspace, or through a symlink, opens nothing (#318). The web goes to
-//     the browser;
+// What it does:
+//   - it builds no page (0.97.0, P7a): Refresh (⌘R, and the head's button) asks the helper to read again and runs the duties;
+//   - its buttons send their requests through act() to page_action.py, which checks and does them;
+//   - every link to a file of this workspace opens as a row does when it is a project's hub or a thread's note, and otherwise in the
+//     app macOS uses for it, a folder in Finder; a link that leads out of the workspace, or through a symlink, opens nothing (#318).
+//     The web goes to the browser;
 //   - Add your own work opens macOS's folder picker, which grants the app
 //     access to the folder picked, and hands it to page_action.py (#182);
-//   - Save a copy, on an earlier version of a work's file, opens macOS's
-//     Save panel and hands the place chosen to page_action.py (#189);
 //   - an icon in the menu bar listing the live
 //     threads of the zone the graph shows, each opening a session, with a red
 //     dot when the Status tab has one, and Keep awake: for a time, until
@@ -65,8 +53,6 @@ let info = Bundle.main.infoDictionary ?? [:]
 let workspace = URL(fileURLWithPath: info["GarrickWorkspace"] as? String ?? NSHomeDirectory() + "/Garrick", isDirectory: true)
 
 let generated = workspace.appendingPathComponent("System/generated", isDirectory: true)
-
-let page = generated.appendingPathComponent("status.html")
 
 let builder = URL(fileURLWithPath: info["GarrickStatusScript"] as? String ?? workspace.path + "/System/status/status.py")
 
@@ -119,10 +105,6 @@ let menuReport = jobsDir.appendingPathComponent("garrick-app-menu.json")
 let driving = CommandLine.arguments.contains("--drive") && (info["CFBundleIdentifier"] as? String ?? "").hasSuffix(".scratch")
 
 let checking = CommandLine.arguments.contains("--check") || driving
-
-// N3 (0.96.0): a driven app started on a workspace with no page builds none, whatever a reply or a document asks: the cases with no page read only
-// what the helper and the app hold, and a build that landed in one of them, or in the next, would race it. Fixed at the start, never changed.
-let drivenNoPage = driving && !FileManager.default.fileExists(atPath: page.path)
 
 // What the app keeps between launches, in its own defaults: the three menu bar
 // settings, the menu as the page last gave it, and whether the window was open.
@@ -228,15 +210,6 @@ let askMoreLink = "garrick-ask-more:"
 // A failed turn says one plain sentence (page_action.py's FAILURES, as the reply's "plain"), the one next step, and the tool's own
 // words under Details, closed until clicked (#511). These two rows are the ones Ask says for what happens before ask.py answers:
 // it could not be run, or it ended with no reply. They are the table's rows "ask-start" and "ask-stopped", and a test holds them.
-// The window's subtitle when a rebuild failed or could not start (#511): the page shown is the last good one, so say it may be old.
-let pageDidNotRebuild = "This page did not rebuild, so it may be old."
-
-// The window's subtitle while a newer page waits for the page on show to have nothing to lose (V1).
-let pageWaiting = "A newer page is waiting"
-
-// The same, once a refused action has shown the page on show is old and typed text keeps it from loading (S4).
-let pageWaitingHint = "A newer page is waiting. Choose Reload to see it."
-
 let askDetailLink = "garrick-ask-details:"
 
 let askTryLink = "garrick-ask-again:"

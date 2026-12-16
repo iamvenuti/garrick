@@ -1,0 +1,165 @@
+import AppKit
+import SwiftUI
+
+// The Context tab's lower part, drawn by the app (0.97.0, P7c): the card's own lines, *Kept by you* with its Remove and Undo, *Tidied for you* with
+// its Undo, and the wall overrides' line. All of it comes in the helper's `context` document (`lines`, `kept`, `tidied`, `overrides`, `wallgo`), read
+// from the functions the page's card was built from. A button sends the request the page's button sent, through the one owner of requests
+// (AppActions.swift `act()`, then page_action.py). Nothing here writes a file.
+
+struct CtxLowerRow: Identifiable {
+	var id: String
+	var where_ = "", name = "", text = "", note = "", button = ""
+	var send: CtxJSON = [:]
+}
+
+struct CtxKept: Identifiable {
+	var id: String { scope }
+	var scope = "", name = ""
+	var rows: [CtxLowerRow] = []
+}
+
+struct CtxLower {
+	var lines: [String] = []
+	var kept: [CtxKept] = []
+	var tidied: [CtxLowerRow] = []
+	var overrides: [Date] = []
+	var wallgo = ""
+}
+
+func ctxLowerRow(_ r: Any) -> CtxLowerRow? {
+	guard let r = r as? CtxJSON, let send = r["send"] as? CtxJSON, let verb = send["verb"] as? String, !verb.isEmpty else { return nil }
+	let key = (try? JSONSerialization.data(withJSONObject: send, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? verb
+	return CtxLowerRow(id: key, where_: ctxText(r, "where"), name: ctxText(r, "name"), text: ctxText(r, "text"), note: ctxText(r, "note"),
+	                   button: ctxText(r, "button"), send: send)
+}
+
+let ctxOverTime: DateFormatter = {
+	let f = DateFormatter()
+	f.locale = Locale(identifier: "en_US_POSIX")
+	f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+	return f
+}()
+
+// The lower part of a `context` document; a document of an extra of before 0.97.0 has none, and each part is then empty.
+func ctxLowerParse(_ doc: CtxJSON) -> CtxLower {
+	var out = CtxLower()
+	out.lines = (doc["lines"] as? [Any] ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
+	for k in doc["kept"] as? [CtxJSON] ?? [] {
+		let rows = (k["rows"] as? [Any] ?? []).compactMap(ctxLowerRow)
+		if !rows.isEmpty { out.kept.append(CtxKept(scope: ctxText(k, "scope"), name: ctxText(k, "name"), rows: rows)) }
+	}
+	out.tidied = (doc["tidied"] as? [Any] ?? []).compactMap(ctxLowerRow)
+	out.overrides = (doc["overrides"] as? [Any] ?? []).compactMap { ($0 as? String).flatMap { ctxOverTime.date(from: String($0.prefix(19))) } }
+	out.wallgo = doc["wallgo"] as? String ?? ""
+	return out
+}
+
+// The overrides' line, as the page said it: "2 wall overrides since Monday", for the ones newer than the last time it was seen; none the first time.
+func ctxOverLine(_ times: [Date], seen: Date?, now: Date = Date()) -> String {
+	guard let seen else { return "" }
+	let n = times.filter { $0 > seen }.count
+	guard n > 0 else { return "" }
+	let days = now.timeIntervalSince(seen) / 86400
+	let f = DateFormatter()
+	f.locale = Locale(identifier: "en_GB")
+	f.dateFormat = days < 6 ? "EEEE" : "d MMM"
+	let when = Calendar.current.isDate(seen, inSameDayAs: now) ? "earlier today" : f.string(from: seen)
+	return "\(n) wall override\(n == 1 ? "" : "s") since \(when)"
+}
+
+extension ContextModel {
+	var lowerShown: CtxLower {
+		var l = lower
+		l.kept = l.kept.map { k in var k = k; k.rows = k.rows.filter { !lowerSent.contains($0.id) }; return k }.filter { !$0.rows.isEmpty }
+		l.tidied = l.tidied.filter { !lowerSent.contains($0.id) }
+		return l
+	}
+
+	// A row's button: the page's request, through act(). The row goes at once, as the page's did on an ok reply; the next document shows it again
+	// if the request did not take.
+	func lowerPress(_ row: CtxLowerRow) {
+		lowerSent.insert(row.id)
+		send(row.send)
+		redraw()
+	}
+
+	// Which of the lower part's lists are open: collapsed at first, as the page's were; for the session only.
+	func lowerOpenBinding(_ key: String) -> Binding<Bool> {
+		Binding(get: { [weak self] in self?.lowerOpen.contains(key) ?? false },
+		        set: { [weak self] on in if on { self?.lowerOpen.insert(key) } else { self?.lowerOpen.remove(key) }; self?.redraw() })
+	}
+
+	func overLine() -> String { ctxOverLine(lower.overrides, seen: overSeen) }
+
+	func overPressed() {
+		overSeen = Date()
+		overSeenChanged?(overSeen!)
+		if !lower.wallgo.isEmpty { open(lower.wallgo) }
+		redraw()
+	}
+
+	func lowerState() -> [String: Any] {
+		let l = lowerShown
+		return ["lines": l.lines, "kept": l.kept.map { ["scope": $0.scope, "name": $0.name, "rows": $0.rows.map { ["where": $0.where_, "name": $0.name, "text": $0.text, "note": $0.note, "button": $0.button] }] },
+		        "tidied": l.tidied.map { ["text": $0.text, "note": $0.note, "button": $0.button] }, "over": overLine(), "lowerSent": lowerSent.count]
+	}
+}
+
+struct ContextLowerView: View {
+	@ObservedObject var m: ContextModel
+	var body: some View {
+		let l = m.lowerShown
+		let over = m.overLine()
+		if !over.isEmpty {
+			Button(over) { m.overPressed() }.buttonStyle(.link).font(.callout).accessibilityIdentifier("ctx-over")
+		}
+		ForEach(Array(l.lines.enumerated()), id: \.offset) { _, line in
+			Text(verbatim: line).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-line")
+		}
+		if !l.kept.isEmpty {
+			VStack(alignment: .leading, spacing: 4) {
+				ForEach(l.kept) { k in
+					DisclosureGroup(isExpanded: m.lowerOpenBinding("kept:" + k.scope)) {
+						ForEach(k.rows) { r in ContextLowerRowView(m: m, r: r, ident: "ctx-kept") }
+					} label: {
+						HStack(spacing: 6) {
+							Text(verbatim: "Kept by you \u{00B7} \(k.rows.count)").font(.callout.weight(.semibold))
+							if !k.name.isEmpty { Text(verbatim: k.name).font(.callout).foregroundColor(.secondary) }
+						}
+					}
+					.accessibilityIdentifier("ctx-kept-" + (k.scope.isEmpty ? "other" : k.scope))
+				}
+			}
+			.padding(.top, 6)
+		}
+		if !l.tidied.isEmpty {
+			DisclosureGroup(isExpanded: m.lowerOpenBinding("tidied")) {
+				ForEach(l.tidied) { r in ContextLowerRowView(m: m, r: r, ident: "ctx-tidied") }
+			} label: {
+				Text(verbatim: "Tidied for you \u{00B7} \(l.tidied.count)").font(.callout.weight(.semibold))
+			}
+			.accessibilityIdentifier("ctx-tidied")
+			.padding(.top, 6)
+		}
+	}
+}
+
+struct ContextLowerRowView: View {
+	@ObservedObject var m: ContextModel
+	var r: CtxLowerRow
+	var ident: String
+	var body: some View {
+		HStack(alignment: .top, spacing: 10) {
+			VStack(alignment: .leading, spacing: 2) {
+				if !r.where_.isEmpty { Text(verbatim: r.where_).font(.caption).foregroundColor(.secondary) }
+				if !r.name.isEmpty { Text(verbatim: r.name).font(.callout) }
+				if !r.text.isEmpty { Text(verbatim: r.text).font(.callout).fixedSize(horizontal: false, vertical: true) }
+				if !r.note.isEmpty { Text(verbatim: r.note).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+			}
+			Spacer()
+			Button(r.button.isEmpty ? "Undo" : r.button) { m.lowerPress(r) }.controlSize(.small).accessibilityIdentifier(ident + "-button")
+		}
+		.padding(.vertical, 3)
+		.accessibilityIdentifier(ident + "-row")
+	}
+}

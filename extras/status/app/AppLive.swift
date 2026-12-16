@@ -36,24 +36,67 @@ let liveNudgeGap: TimeInterval = 10
 // The tries come back only after a helper has stayed up this long (five minutes), not when it has sent a document.
 let liveStableFor: TimeInterval = 5 * 60
 
-// A change in a document asks for a page build once the burst has settled.
-let liveBuildDelay: TimeInterval = 3
-
-// Without a helper, the page is rebuilt at launch and whenever the app comes forward after this long. With one, a change asks.
-let rebuildWithoutHelperAfter: TimeInterval = 30 * 60
+// A change in a zone's outbox folder asks for the outbox duty once the burst has settled (0.97.0, P7a): the app builds no page.
+let liveOutboxDelay: TimeInterval = 2
 
 // What the app keeps in its own defaults for the helper's documents and for the three choices the menu used to read from the
 // page's storage: the zone the graph shows, the default way to open, and which launchers are on. The apps that work on this Mac
 // are kept too, as the page last said them.
 let kLiveDocs = "liveDocuments." + liveScope, kLiveDigests = "liveDigests." + liveScope, kPlace = "menuPlace." + liveScope
+let kLiveBuilt = "liveBuilt." + liveScope       // when the helper last read the documents kept (P7d): the head's time on a cold start
 let kWay = "menuDefault." + liveScope, kWays = "menuLaunchers." + liveScope, kInstalled = "menuInstalled." + liveScope
 
 // Each is kept for this workspace alone: the app's defaults belong to the app, and one app may have served another workspace.
 let liveScope = SHA256.hash(data: Data(workspace.path.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
 
-// The one document the app keeps whole between launches: what the menu and the panel draw. Of every document it keeps a digest, so that a
-// change made while the app was closed is a change when the helper first speaks, without storing a Todo list in the app's defaults.
-let liveKept = ["menu"]
+// Every document the app applied is kept whole between launches (0.97.0, P7d, decision 8), so a cold start draws the last state, and the head says it
+// may be old until the helper sends its own. A digest of each is kept too, so that a change made while the app was closed is a change when the
+// helper first speaks. A document larger than liveKeptMost is not kept whole (its digest is).
+// The documents the app draws, and those of them a helper of the last release does not know. A helper refuses the whole `draws` list for
+// one name it does not know (bad-input) and then builds only its defaults: no tab row. So a refusal sends the list again without the newer
+// names, once a start, and the window is drawn without what they carry (0.97.0, P7f: this app with the last release's helper).
+let liveDraws = ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]
+let liveDrawsNewer: Set<String> = ["outbox"]            // 0.97.0, P7a
+
+let liveKept = ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]
+let liveKeptMost = 4 * 1024 * 1024
+
+// Where they are kept (L4 of the 0.97.0 review): one file per document, in a folder of this workspace's own under the app's Application Support,
+// named by the app's bundle identifier, only the person's to read (0700, each file 0600). Not the app's defaults: there every document was
+// written again, whole, each time any one was applied, into one value. HOME is read as the app was started with it.
+let liveKeptFolder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory(), isDirectory: true)
+	.appendingPathComponent("Library/Application Support", isDirectory: true)
+	.appendingPathComponent(Bundle.main.bundleIdentifier ?? "local.garrick.status", isDirectory: true)
+	.appendingPathComponent("kept", isDirectory: true).appendingPathComponent(liveScope, isDirectory: true)
+let liveKeepQueue = DispatchQueue(label: "garrick.live.keep")          // the writes, one after another, never on the main queue
+
+// One document written: whole, to a file of its own, by a rename over the last (.atomic), or nothing kept for it. A body larger than
+// liveKeptMost, one that cannot be written, or nil removes the file: a part is never kept.
+func liveKeepWrite(_ name: String, _ body: [String: Any]?) {
+	let file = liveKeptFolder.appendingPathComponent(name + ".json")
+	let fm = FileManager.default
+	guard let body, let data = try? JSONSerialization.data(withJSONObject: body), data.count <= liveKeptMost else {
+		try? fm.removeItem(at: file)
+		return
+	}
+	do {
+		try fm.createDirectory(at: liveKeptFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+		try data.write(to: file, options: [.atomic])
+		try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+	} catch {
+		try? fm.removeItem(at: file)
+	}
+}
+
+// What a launch reads: each document's file, whole or not at all.
+func liveKeptRead(_ name: String) -> [String: Any]? {
+	guard let data = try? Data(contentsOf: liveKeptFolder.appendingPathComponent(name + ".json")) else { return nil }
+	return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+}
+
+// The pane a window shows when it has no document at all (P7d): what it says, and why.
+let liveCannotRead = "Garrick cannot read this workspace."
+let liveLogMost = 64 * 1024              // the helper's standard error the app keeps in memory for Show the log: the last 64 KB, never a file
 
 // The one place the name of the helper's feature shows: the menu and the panel say the rows may be old.
 let liveOld = "Live view has stopped, so these rows may be old."
@@ -154,19 +197,23 @@ final class LiveHelper {
 	var held: [String: Int] = [:]         // the generation applied for each document
 	var docs: [String: [String: Any]] = [:]    // the last documents applied, and those kept from the last launch
 	var digests: [String: String] = [:]        // the digest of the last body applied or kept, by name
+	var keptDigests: [String: String] = [:]    // the digest of the body last written to its file this launch, by name (L4)
+	var keptWrites = 0                         // --drive: the documents written to their files this launch (L4)
 	var started = false                   // a helper was started at least once this launch
 	var missing = false                   // there is no live.py to start
-	var fatal: String?                    // the code of an error the helper ended with: no tries, the page's rows are used
+	var fatal: String?                    // the code of an error the helper ended with: no tries; the window says it cannot read the workspace
 	var tries = 0                         // starts since a document was last applied
 	var lastStart = Date.distantPast
 	var waiting = false                   // the three tries are used: Refresh or the next launch
 	var retry: DispatchWorkItem?
-	var build: DispatchWorkItem?
+	var outboxRun: DispatchWorkItem?      // the outbox duty asked for after a change in a zone's outbox folder, once the burst has settled (P7a)
+	var tidyNext = false                  // Refresh asked for the tidy-ups while no helper ran: the next start's duties carry them (P7a)
+	var outboxAsked = 0                   // --drive: the outbox duties asked for because an outbox folder changed (P7a)
+	var outboxNames: Set<String>?         // the request files of the last `outbox` document, by zone and name: only a new one asks for the duty (L6)
+	var hourlyStarts = 0                  // --drive: the starts the hourly tick made after the tries ran out (M2)
 	var lastInputs = ""                   // the last inputs sent, as text, so one that changes nothing is not sent again
+	var olderDraws = false                // this start refused the draws for a name it does not know: it is an older helper (P7f)
 	var applied: [String: Int] = [:]      // how many documents of each name were applied this launch
-	var page: [String: Any]?              // the page's last menu message
-	var pageHeard = false                 // the page has sent one this launch (nil then is the page saying it has no menu)
-	var askedFor = ""                     // the `menu` document a build was last asked for because the page's names differed from it
 	var watched: [String: String] = [:]   // folders of waiting cmux sessions the app's minute watch named
 	var open: [String: String]?           // every session open in cmux, as the desk lists them (nil: not read yet)
 	var scanning = false                  // a read of the desk's list is running
@@ -179,12 +226,26 @@ final class LiveHelper {
 	var dutiesRan: [String] = []          // the duties the last answer says were run or held, by name
 	var built: Date?                      // when the helper last read a document it sent: the head's "Built … ago" (0.95.0, P2)
 	var explores = false                  // the helper has sent the `explore` document: Explore follows it, not the page's load (P5)
+	var fresh: Set<String> = []           // the documents the helper sent this launch; the others on show are kept from the last (P7d)
+	var log = Data()                      // the helper's standard error, the last liveLogMost bytes, in memory only (P7d)
+	var noPython = false                  // the Python the app runs the helper with is not there (P7d)
 
 	var running: Bool { process?.isRunning == true }
 	// A usable `menu` document: one the helper sent this launch or one kept, and no fatal error that sends the app back to the page.
 	var usable: Bool { fatal == nil && docs["menu"] != nil }
 	// The rows may be old: they come from a helper that is not running now.
 	var old: Bool { usable && !running && started0 > 0 }
+	// What the window shows may be old (P7d): documents are on show and the helper is not running, or has sent none of its own yet this launch.
+	var stale: Bool { !docs.isEmpty && (!running || fresh.isEmpty) }
+	// The window has nothing to draw and the helper is not going to send it now: the native pane says so (P7d).
+	var cannotRead: Bool { docs.isEmpty && (missing || noPython || fatal != nil || (started0 > 0 && !running)) }
+	// Why, in one sentence, for the pane.
+	var reason: String {
+		if missing { return "The helper, live.py, is not in this workspace's System/status folder." }
+		if noPython { return "There is no Python 3 at \(python) to run the helper with." }
+		if let fatal { return "The helper refused to start (\(fatal)). Update Garrick, then try again." }
+		return "The helper stopped before it could read anything."
+	}
 }
 
 let helper = LiveHelper()
@@ -193,14 +254,31 @@ extension StatusApp {
 	// At launch: the documents kept last time, then the helper. Never in a plain --check; in --drive the cases start it.
 	func startLive() {
 		signal(SIGPIPE, SIG_IGN)       // a helper that went away closes its pipe: a write is then an error to read, never a signal
-		if !FileManager.default.fileExists(atPath: liveScript.path) {
-			helper.missing = true
-			return
+		// The documents kept from the last launch are drawn first, whatever the helper does next (P7d): the head says they may be old.
+		// A driven app (the cases) reads only the kept menu, as before, unless a case starts it with --kept: each case seeds what it reads.
+		// The first launch of this release reads once what the app's defaults held (0.97.0 before L4), writes each to its file, and deletes it.
+		if let data = defaults.data(forKey: kLiveDocs) {
+			let old = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+			defaults.removeObject(forKey: kLiveDocs)
+			for name in liveKept {
+				let body = old[name] as? [String: Any]
+				liveKeepQueue.async { if liveKeptRead(name) == nil, let body { liveKeepWrite(name, body) } }
+			}
+			for name in liveKept where !driving || name == "menu" || CommandLine.arguments.contains("--kept") {
+				if let body = old[name] as? [String: Any] { helper.docs[name] = body }
+			}
 		}
-		if let data = defaults.data(forKey: kLiveDocs), let kept = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-			for name in liveKept { if let body = kept[name] as? [String: Any] { helper.docs[name] = body } }
+		for name in liveKept where helper.docs[name] == nil && (!driving || name == "menu" || CommandLine.arguments.contains("--kept")) {
+			if let body = liveKeptRead(name) { helper.docs[name] = body }
 		}
 		helper.digests = defaults.dictionary(forKey: kLiveDigests) as? [String: String] ?? [:]
+		if !helper.docs.isEmpty, let ms = defaults.object(forKey: kLiveBuilt) as? Double { helper.built = Date(timeIntervalSince1970: ms / 1000) }
+		for name in liveKept where helper.docs[name] != nil { liveApplied(name, changed: false) }
+		if let at = helper.built, !helper.docs.isEmpty { nativeTodo?.helperBuilt(at) }
+		if !FileManager.default.fileExists(atPath: liveScript.path) {
+			helper.missing = true
+			return liveShowState()
+		}
 		NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
 			self?.liveWake()
 		}
@@ -219,7 +297,18 @@ extension StatusApp {
 		let toHelper = Pipe(), fromHelper = Pipe()
 		p.standardInput = toHelper
 		p.standardOutput = fromHelper
-		p.standardError = FileHandle.nullDevice
+		// The helper's standard error is kept in memory, its last liveLogMost bytes, for Show the log (P7d); never written to a file.
+		let errors = Pipe()
+		p.standardError = errors
+		errors.fileHandleForReading.readabilityHandler = { handle in
+			let chunk = handle.availableData
+			if chunk.isEmpty { handle.readabilityHandler = nil; return }
+			DispatchQueue.main.async {
+				guard mine == helper.token else { return }
+				helper.log.append(chunk)
+				if helper.log.count > liveLogMost { helper.log = helper.log.suffix(liveLogMost) }
+			}
+		}
 		fromHelper.fileHandleForReading.readabilityHandler = { [weak self] handle in
 			let chunk = handle.availableData
 			if chunk.isEmpty { handle.readabilityHandler = nil; return }
@@ -233,30 +322,49 @@ extension StatusApp {
 		helper.lastStart = Date()
 		helper.started = true
 		helper.started0 += 1
+		helper.noPython = !FileManager.default.isExecutableFile(atPath: python)
 		do {
 			try p.run()
 		} catch {
 			fromHelper.fileHandleForReading.readabilityHandler = nil
+			errors.fileHandleForReading.readabilityHandler = nil
+			helper.tidyNext = false          // a person's Refresh asked this start; a later one, at a wake or a retry, is no one's (L3, decision 5)
 			return liveEnded(token: mine)
 		}
 		helper.process = p
 		helper.input = toHelper.fileHandleForWriting
 		helper.lastInputs = ""
+		helper.olderDraws = false
 		liveSend(["type": "hello", "protocol": liveProtocol, "workspace": workspace.path, "jobs": jobsDir.path])
 		liveSendInputs()
-		// At start, where a page build runs them. With no page yet, freshen() builds at once, and that build runs the three itself and sends its own
-		// request (rebuild()), so the start sends none: each runs once at the app's start (L1, 0.95.0 L7). With a page, no build starts and the request asks for all three.
-		if modified(page) != nil { liveDuties(check: true) }
+		// At start: the app builds no page (0.97.0, P7a), so the start asks for every duty, once. A Refresh that came while no helper ran asks for the tidy-ups too.
+		let tidy = helper.tidyNext
+		helper.tidyNext = false
+		liveDuties(check: true, tidy: tidy)
 	}
 
-	// The page build's three duties (0.93.1), which the helper owns while the app is open: the outbox replay, the check's kept result
-	// and the release check. A request only: the helper runs them through duties.py, and nothing of the app writes. Sent where a page
-	// build runs them (at the helper's start and at each build); only the start asks for the check, because each build runs it or keeps its result.
-	// In the cases (--drive) it is sent only when a case asks (`asked`): a duty writes the kept check result, which other cases seed.
-	func liveDuties(check: Bool, asked: Bool = false) {
+	// The duties (0.93.1), which the helper owns while the app is open: the outbox replay, the check's kept result, the release check and,
+	// on a person's Refresh only, the tidy-ups (0.97.0, P7a, decision 5). A request only: the helper runs them through duties.py, and nothing of the
+	// app writes. The app builds no page, so it asks for them at the helper's start, at Refresh and hourly, and for the outbox alone when a zone's
+	// outbox folder changes. In the cases (--drive) it is sent only when a case asks (`asked`): a duty writes the kept check result, which other cases seed.
+	func liveDuties(check: Bool, tidy: Bool = false, only: [String]? = nil, asked: Bool = false) {
 		guard helper.running, !checking || (driving && asked) else { return }
 		helper.dutiesAsked += 1
-		liveSend(["type": "duties", "run": check ? ["outbox", "check", "release"] : ["outbox", "release"]])
+		var run = only ?? (check ? ["outbox", "check", "release"] : ["outbox", "release"])
+		if tidy { run.append("tidy") }
+		liveSend(["type": "duties", "run": run, "asked": tidy])
+	}
+
+	// Refresh (0.97.0, P7a, decision 4): the head's button and View › Refresh. The helper reads everything again and the duties run, the tidy-ups
+	// with them where a person asked. No page is built. A helper that is not running starts afresh and its start asks for them.
+	func refresh(asked: Bool = false) {
+		if helper.running {
+			liveSend(["type": "reread"])
+			liveDuties(check: true, tidy: asked, asked: asked && driving)
+		} else {
+			helper.tidyNext = helper.tidyNext || asked
+			liveRefresh()
+		}
 	}
 
 	func liveSend(_ message: [String: Any]) {
@@ -299,32 +407,42 @@ extension StatusApp {
 			      liveAccepts(identity: helper.identity, held: helper.held, name: name, docIdentity: message["identity"] as? String,
 			                  generation: message["generation"] as? Int) else { return }
 			helper.held[name] = message["generation"] as? Int ?? 0
-			// A document that differs from the one held, or from the one the app kept, asks for a build. The first of a name with
-			// nothing held asks for none; the menu's is held to the page's own names instead (liveNamesDiffer).
+			helper.fresh.insert(name)
+			// A document that differs from the one held, or from the one the app kept, is a change. The first of a name with nothing held is none.
 			let digest = liveDigest(body)
-			// With no digest kept (the first launch with this code) the first `menu` document asks for one build: the page may be old.
-			let changed = helper.digests[name].map { $0 != digest } ?? (name == "menu" && !driving)
+			let changed = helper.digests[name].map { $0 != digest } ?? false
 			helper.digests[name] = digest
 			helper.docs[name] = body
 			helper.applied[name, default: 0] += 1
-			if let at = liveTime(message["built"] as? String) { helper.built = max(helper.built ?? at, at); nativeTodo?.helperBuilt(helper.built!) }
-			liveKeep()
+			if let at = liveTime(message["built"] as? String) {
+				helper.built = helper.fresh.count == 1 ? at : max(helper.built ?? at, at)          // the first fresh document's time replaces the kept one
+				nativeTodo?.helperBuilt(helper.built!)
+			}
+			if changed || helper.keptDigests[name] != digest { liveKeep(name, body, digest) }          // only the document that changed is written (L4)
 			liveApplied(name, changed: changed)
+			liveShowState()
 		case "duties":
 			helper.dutiesAnswered += 1
 			helper.dutiesRan = ((message["ran"] as? [String: Any]).map { Array($0.keys) } ?? []).sorted()
 			nativeStatus.duties(message["ran"] as? [String: Any] ?? [:])          // the Checks card says a check that did not run, in the page's words
 		case "error":
 			// A helper's error that is not fatal says one thing the person must see: the disk allows no file locks, so no duty ran (M3). The rest stay with the helper.
+			if message["fatal"] as? Bool != true, message["code"] as? String == "bad-input", message["field"] as? String == "draws", !helper.olderDraws {
+				helper.olderDraws = true
+				liveSendInputs()
+			}
 			if message["fatal"] as? Bool != true, message["code"] as? String == "no-lock" { nativeStatus.noLock(message["message"] as? String ?? "") }
 			if message["fatal"] as? Bool == true, let code = message["code"] as? String {
-				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, the page's rows are.
+				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, and the window says why (P7d).
 				helper.fatal = code
 				helper.docs = [:]
 				nativeTodo?.helperGone(); nativeSettings.gone()
 				defaults.removeObject(forKey: kLiveDocs)
 				defaults.removeObject(forKey: kLiveDigests)
+				helper.keptDigests = [:]
+				liveKeepQueue.async { for name in liveKept { liveKeepWrite(name, nil) } }          // nothing kept of a helper refused for good
 				showMenu(composeMenu())
+				liveShowState()
 			}
 		default:
 			break
@@ -340,9 +458,10 @@ extension StatusApp {
 		// A helper that stayed up for liveStableFor has earned its tries back; one that sends a document and dies at once has not.
 		if Date().timeIntervalSince(helper.lastStart) >= liveStableFor { helper.tries = 0; helper.waiting = false }
 		showMenu(composeMenu())            // the rows stay, now with a note that they may be old
-		// The app's Todo tab shows no old list: a helper not running a few seconds on gives the page its own tab back.
+		// The window keeps what it draws (P7d): with no page behind it, a helper gone leaves the documents on show, and the head says they may be old.
+		// A window with nothing on show says it cannot read the workspace, after a few seconds' grace for a helper that starts again at once.
 		DispatchQueue.main.asyncAfter(deadline: .now() + liveTodoGrace) { [weak self] in
-			if let self, !helper.running { nativeTodo?.helperGone(); nativeSettings.gone() }
+			if let self, !helper.running { self.liveShowState() }
 		}
 		liveSchedule()
 	}
@@ -359,6 +478,18 @@ extension StatusApp {
 		}
 		helper.retry = work
 		DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+	}
+
+	// The hourly tick (M2): the duties, as a build ran them each hour until 0.96.0. A helper that is not running, and has used its tries,
+	// gets them back and starts: its start asks for the duties. One that is missing or refused for good is left as it is.
+	func liveHourly() {
+		if helper.running { return liveDuties(check: true) }
+		guard helper.process == nil, helper.fatal == nil, !helper.missing, helper.started else { return }
+		helper.retry?.cancel()
+		helper.tries = 0
+		helper.waiting = false
+		helper.hourlyStarts += 1
+		liveLaunch()
 	}
 
 	// The menu opened: a helper that is not running and has tries left starts now, unless it started a moment ago.
@@ -389,69 +520,107 @@ extension StatusApp {
 		if helper.running { liveSend(["type": "wake"]) } else { liveNudge() }
 	}
 
-	// The documents the app keeps: the last ones applied, in its own defaults.
-	func liveKeep() {
-		var kept: [String: Any] = [:]
-		for name in liveKept { if let body = helper.docs[name] { kept[name] = body } }
+	// The documents the app keeps: the last ones applied, every one (P7d), each in its own file (L4), written off the main queue. The digests and
+	// the time stay in the app's defaults: they are small.
+	func liveKeep(_ name: String, _ body: [String: Any], _ digest: String) {
+		guard liveKept.contains(name) else { return }
+		helper.keptDigests[name] = digest
+		helper.keptWrites += 1
+		liveKeepQueue.async { liveKeepWrite(name, body) }
 		defaults.set(helper.digests, forKey: kLiveDigests)
-		guard !kept.isEmpty, let data = try? JSONSerialization.data(withJSONObject: kept) else { return }
-		defaults.set(data, forKey: kLiveDocs)
+		if let at = helper.built { defaults.set(at.timeIntervalSince1970 * 1000, forKey: kLiveBuilt) }
 	}
 
-	// A document applied. The menu and the panel are drawn from the `menu` document; a changed one asks for a page build.
+	// What the window says of its data (P7d): the head, that what it shows may be old; the native pane, that the workspace cannot be read.
+	func liveShowState() {
+		nativeTodo?.liveState(stale: helper.stale, cannotRead: helper.cannotRead, reason: helper.reason)
+	}
+
+	// The pane's Try again: the helper starts afresh, its tries given back, as Refresh does.
+	@objc func liveTryAgain(_ sender: Any? = nil) {
+		helper.missing = !FileManager.default.fileExists(atPath: liveScript.path)
+		helper.fatal = nil
+		liveTries += 1
+		liveRefresh()
+		liveShowState()
+	}
+
+	// Show the log (P7d): the helper's standard error, as the app kept it in memory, in a window of its own. Nothing is written.
+	@objc func showLiveLog(_ sender: Any? = nil) {
+		let text = String(decoding: helper.log, as: UTF8.self)
+		let shown = text.isEmpty ? "The helper has written nothing to its log since Garrick started." : text
+		liveLogShown += 1
+		if driving { return }
+		let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 420), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+		w.title = "Garrick: the helper's log"
+		w.isReleasedWhenClosed = false
+		let scroll = NSScrollView(frame: w.contentView!.bounds)
+		scroll.autoresizingMask = [.width, .height]
+		scroll.hasVerticalScroller = true
+		let view = NSTextView(frame: scroll.bounds)
+		view.isEditable = false
+		view.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+		view.string = shown
+		view.autoresizingMask = [.width]
+		scroll.documentView = view
+		w.contentView = scroll
+		w.center()
+		w.makeKeyAndOrderFront(nil)
+		liveLogWindow = w
+	}
+
+	// A document applied. The menu and the panel are drawn from the `menu` document. No document asks for a page build (0.97.0, P7a).
 	func liveApplied(_ name: String, changed: Bool) {
 		if name == "menu" { showMenu(composeMenu()) }
 		if name == "todo", let doc = helper.docs["todo"] { nativeTodo?.document(doc) }
 		if name == "work", let doc = helper.docs["work"] { nativeTodo?.nativeWork.document(doc) }
 		if name == "waiting", let doc = helper.docs["waiting"], let w = nativeTodo?.nativeWork { w.needs.document(doc); w.layout() }      // Waiting on you now's sessions and inboxes' row (P3)
 		if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }
-		if name == "settings", let doc = helper.docs["settings"] { nativeSettings.document(doc) }      // Settings, drawn by the app (AppSettings.swift)
+		if name == "settings", let doc = helper.docs["settings"] {
+			nativeSettings.document(doc)          // Settings, drawn by the app (AppSettings.swift)
+			showMenu(composeMenu())              // the default way and the launchers: Settings says them (0.97.0, P7b)
+			syncGraphCard()                       // the graph's place may have changed: no page load does this any more (0.97.0, P7b)
+		}
 		if name == "status", let doc = helper.docs["status"] { nativeStatus.document(doc) }            // Status, drawn by the app (AppStatus.swift)
-		if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu()) }     // the tab row, the head's role and the menu's Context counts, with no page needed (P1, P2)
+		if name == "tabs", let doc = helper.docs["tabs"] {
+			nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu())     // the tab row, the head's role and the menu's Context counts, with no page needed (P1, P2)
+			nativeTodo?.nativeWork.threads.refreshOffers()                // each card's layout switch is in its manage data: no page load asks again (0.97.0, P7b)
+			// What Find looks through, for the menu, the panel and the Threads list: the page said it until 0.97.0; the helper's names say it now.
+			if let names = (doc["manage"] as? [String: Any])?["names"] as? [[String: Any]] { sharedState.setItems(["items": names]) }
+		}
 		if name == "explore" { exploreFromHelper() }      // Explore's page is newer: its window and the graph card take it (P5, AppExplore.swift)
 		if name == "jobs" || name == "check" { nativeStatus.reread() }     // the helper does not watch what Status reads: the app asks again, at most once in two seconds
 		// The kept check result's stamp: a look at a wall file is of one result, and a new result forgets it (a question that names no finding by its own words).
 		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
-		nativeTodo?.nativeWork.refreshNeeds()
 		if name == "launchers" { showMenu(composeMenu()) }
-		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are. The launchers are
-		// drawn by the menu and the ways list, which need no page.
-		if (changed && name != "check" && name != "launchers" && name != "status" && name != "tabs" && name != "waiting" && name != "explore") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
-	}
-
-	// The names the page lists for the menu, as zone, project and thread: a page built before a note was added lacks it. Compared
-	// once for each `menu` document, so a difference that a build does not mend asks for one build, never a loop.
-	func liveNames(_ data: [String: Any]?) -> [String] {
-		var out: [String] = []
-		for z in data?["zones"] as? [[String: Any]] ?? [] {
-			let zone = z["z"] as? String ?? ""
-			for p in z["p"] as? [[String: Any]] ?? [] {
-				let project = zone + "|" + (p["n"] as? String ?? "")
-				out.append(project)
-				for t in p["t"] as? [[String: Any]] ?? [] { out.append(project + "|" + (t["n"] as? String ?? "")) }
-			}
+		// A zone's outbox folder changed (the helper's `outbox` document): a server applies a roaming request now, not at the next hour (P7a).
+		// Only a request file that was not there before asks (L6): the duty's own writes (a request joined to an operation, one removed or held)
+		// change the document too, and asking again for them ran the duty for nothing. A file in the first document asks too: the start's own
+		// duties may have run before it arrived.
+		if name == "outbox", changed, let doc = helper.docs["outbox"] {
+			let names = Set((doc["requests"] as? [[Any]] ?? []).compactMap { r -> String? in
+				guard r.count >= 2, let z = r[0] as? String, let n = r[1] as? String else { return nil }
+				return z + "/" + n
+			})
+			if !names.subtracting(helper.outboxNames ?? []).isEmpty { liveAskOutbox() }
+			helper.outboxNames = names
 		}
-		return out
+		// A roaming or server machine (M3): a tick made in a Todo.md by hand is queued by the outbox duty (outbox.hand_ticks), so a changed `todo`
+		// asks for it, as each build did until 0.96.0.
+		if name == "todo" && changed && nativeTodo?.outbox == true { liveAskOutbox() }
 	}
 
-	func liveNamesDiffer() -> Bool {
-		guard helper.pageHeard, let page = helper.page, let doc = helper.docs["menu"],
-		      let text = (try? JSONSerialization.data(withJSONObject: doc, options: [.sortedKeys])).flatMap({ String(data: $0, encoding: .utf8) }),
-		      text != helper.askedFor else { return false }
-		let differ = liveNames(page["data"] as? [String: Any]) != liveNames(liveMenuData(doc, questions: nil))
-		if differ { helper.askedFor = text }
-		return differ
-	}
-
-	// The web tabs show the page: a change in what the helper read asks for a build after the burst has settled, with the check's
-	// kept result, as a build after an action that saved does. The publication order and the hold of a page being typed in are the
-	// page's own and are not changed here.
-	func liveAskBuild() {
-		guard !checking || driving else { return }       // a plain --check builds nothing; the cases (--drive) see what a change asks for
-		helper.build?.cancel()
-		let work = DispatchWorkItem { [weak self] in self?.rebuild(queue: true, kept: true) }
-		helper.build = work
-		DispatchQueue.main.asyncAfter(deadline: .now() + liveBuildDelay, execute: work)
+	// The outbox duty, once a burst of changes in the outbox folders has settled. A server applied a roaming request at every build the helper's
+	// change asked for until 0.96.0; with no build, this is what applies it.
+	func liveAskOutbox() {
+		helper.outboxRun?.cancel()
+		let work = DispatchWorkItem { [weak self] in
+			guard let self else { return }
+			helper.outboxAsked += 1
+			self.liveDuties(check: false, only: ["outbox"], asked: driving)
+		}
+		helper.outboxRun = work
+		DispatchQueue.main.asyncAfter(deadline: .now() + liveOutboxDelay, execute: work)
 	}
 
 	// What only the app knows, as the helper takes it: the sessions and the apps that work. Whether the desk can act is the helper's own
@@ -473,7 +642,7 @@ extension StatusApp {
 			sessions = helper.open ?? helper.watched        // what the desk lists now, once read; else the waiting sessions the app's watch found
 		}
 		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy,
-		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore"]]
+		        "draws": liveDraws.filter { !helper.olderDraws || !liveDrawsNewer.contains($0) }]
 	}
 
 	func liveSendInputs() {
@@ -496,60 +665,52 @@ extension StatusApp {
 		liveSendInputs()
 	}
 
-	// What the page says, kept: the zone the graph shows, the way a thread opens by default, which launchers are on and which work
-	// here, which the page's storage held until now. The app's copy is the one the menu reads when the page is not there. Read from
-	// the page's own script at each load and after each message; where it cannot be read, what the app has stays.
-	func liveLearnPage() {
-		guard web != nil else { return }
-		// What the page itself holds, as its own script reads it: from the workspace's saved choices where the page is in the app
-		// and has them (#launch-settings), else from this window's storage. A value the page does not hold comes back null, and the
-		// app keeps the one it has: a storage that was cleared must not clear a choice.
-		web.evaluateJavaScript("""
-			(function(){try{var P=window.GarrickPrefs,shared=!!document.getElementById('launch-settings'),ls=function(k){try{return localStorage.getItem(k)}catch(e){return null}};
-			var on=null;if(P&&shared){on=P.launchers()}else{try{on=JSON.parse(ls('garrick-launchers')||'null')}catch(e){}}
-			return JSON.stringify({place:ls('garrick-graph-place')||null,way:P&&shared?P.def():ls('garrick-default'),on:on,
-			installed:document.body?(document.body.dataset.launchers||''):null})}catch(e){return null}})()
-			""") { [weak self] result, _ in
-			guard let self, let text = result as? String, let data = text.data(using: .utf8),
-			      let got = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
-			if let place = got["place"] as? String, !place.isEmpty { defaults.set(place, forKey: kPlace) }
-			if let way = got["way"] as? String, !way.isEmpty { defaults.set(way == "claude-new" ? "claude" : way == "codex-new" ? "codex" : way, forKey: kWay) }
-			if let on = got["on"] as? [String: Any], !on.isEmpty, let kept = try? JSONSerialization.data(withJSONObject: on) { defaults.set(kept, forKey: kWays) }
-			if let installed = got["installed"] as? String, !helper.scanned {
-				defaults.set(installed.split(separator: ",").map(String.init).filter { !$0.isEmpty }, forKey: kInstalled)
-			}
-			self.liveSendInputs()
-			if helper.usable { self.showMenu(self.composeMenu()) }
-		}
-	}
-
-	// The menu the app draws: the page's own message, with its rows replaced by the helper's `menu` document when there is one, and
-	// the three choices the page's storage held taken from the app's own copy. No document, no change.
+	// The menu the app draws: the menu last saved, with its rows replaced by the helper's `menu` document when there is one, and
+	// the three choices taken from the app's own copy. No document, no change.
 	func composeMenu() -> [String: Any]? {
-		let base = helper.pageHeard ? helper.page : savedMenu()
+		let base = savedMenu()
 		guard helper.usable, let doc = helper.docs["menu"] else { return base }
-		if helper.pageHeard && helper.page == nil { return nil }        // the page says there is no menu: there is none
 		var out = base ?? [:]
-		// The Context row's counts: the helper's `tabs` document says them (P2); a page's message only where the helper has not.
+		// The Context row's counts: the helper's `tabs` document says them (P2); the saved menu's only where the helper has not.
 		let counts = (helper.docs["tabs"]?["questions"]).flatMap { $0 is NSNull ? nil : $0 } ?? (base?["data"] as? [String: Any])?["questions"]
 		out["data"] = liveMenuData(doc, questions: counts)
 		if let place = defaults.string(forKey: kPlace) { out["place"] = place }
-		if let way = defaults.string(forKey: kWay) { out["def"] = way }
-		if let kept = defaults.data(forKey: kWays), let on = (try? JSONSerialization.jsonObject(with: kept)) as? [String: Any] {
-			let installed = (doc["launchers"] as? [String: Any])?["installed"] as? [String] ?? []
-			out["note"] = on["note"] as? Bool != false
-			out["launchers"] = installed.filter { on[$0] as? Bool != false }
-		}
+		// The default way and the launchers that are on: what Settings holds (the helper's `settings` document) since 0.97.0, when the page,
+		// which said them in its menu message, went (P7b); what an older page left in the app's defaults only where Settings has no word.
+		let chosen = settingsLaunch()
+		if let way = chosen.def ?? defaults.string(forKey: kWay) { out["def"] = way }
+		let kept = defaults.data(forKey: kWays).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+		// Nothing saved anywhere (a new workspace, with no page to have said it): every app installed is on, as Settings draws it (P7b).
+		let on = chosen.on ?? kept ?? [:]
+		let installed = (doc["launchers"] as? [String: Any])?["installed"] as? [String] ?? []
+		out["note"] = on["note"] as? Bool != false
+		out["launchers"] = installed.filter { on[$0] as? Bool != false }
 		return out
+	}
+
+	// Settings' word on opening work, from the document it shows: the default way (a new session's name as its app's) and each launcher on
+	// or off. Nil where the document is not read or says nothing.
+	func settingsLaunch() -> (def: String?, on: [String: Any]?) {
+		guard nativeSettings.model.readable else { return (nil, nil) }
+		let doc = nativeSettings.model.doc
+		var def = doc["default"] as? String
+		if def == "claude-new" { def = "claude" } else if def == "codex-new" { def = "codex" }
+		if def?.isEmpty == true { def = nil }
+		switch doc["launchers"] {
+		case let m as [String: Any]: return (def, m)
+		case let l as [String]: return (def, Dictionary(uniqueKeysWithValues: launchKeys.map { ($0, l.contains($0)) }))
+		default: return (def, nil)
+		}
 	}
 
 	// What --drive says of the helper: whether it runs, its identity, the generation held for each document, what it applied.
 	func liveState() -> [String: Any] {
 		["running": helper.running, "identity": helper.identity ?? NSNull(), "held": helper.held, "applied": helper.applied,
 		 "fatal": helper.fatal ?? NSNull(), "missing": helper.missing, "tries": helper.tries, "waiting": helper.waiting,
-		 "old": helper.old, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs,
+		 "old": helper.old, "stale": helper.stale, "cannotRead": helper.cannotRead, "reason": helper.reason, "fresh": helper.fresh.sorted(),
+		 "logBytes": helper.log.count, "logTail": String(decoding: helper.log.suffix(1500), as: UTF8.self), "logShown": liveLogShown, "tryAgain": liveTries, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs, "olderDraws": helper.olderDraws,
 		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
 		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan,
-		 "deskReady": deskReady(), "notBuilt": notBuilt, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
+		 "deskReady": deskReady(), "outboxAsked": helper.outboxAsked, "hourlyStarts": helper.hourlyStarts, "keptWrites": helper.keptWrites, "keptFolder": liveKeptFolder.path, "tidyNext": helper.tidyNext, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
 	}
 }

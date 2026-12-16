@@ -31,7 +31,11 @@ final class AppActions {
 
 	// The page's own numbers (status.py's ACTION_*), as its `hello` gives them.
 	var toastSeconds = 4.0, whySeconds = 10.0, lostSeconds = 960.0, pollSeconds = 3.0, unknownSeconds = 60.0, batchSeconds = 2.0
-	var zoned: [String] = [], ticks = ["todo-done", "todo-undo"]
+	var zoned: [String] = AppActions.zoneVerbs, ticks = ["todo-done", "todo-undo"]
+	// The verbs that hold their zone while they run: status.py's ZONE_VERBS, which the page's hello named until 0.97.0. With no page
+	// (P7b) no hello comes, and without this list a Fix, an answer or Commit them went out with no operation id and no busy zone.
+	static let zoneVerbs = ["todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "new-project", "new-project-party", "new-thread", "rename", "move",
+	                        "layout", "delete", "undo", "answer", "later", "continue", "fix", "suggestion", "start", "stop-using", "bring-back", "files"]
 	let sentFor = 180.0
 	// What the app holds for a page is capped: 500 ticks waiting, 200 entries, 100 zoned verbs, 10 tick verbs. A request past
 	// a cap is refused with a word, as a busy zone is, and never dropped in silence.
@@ -346,7 +350,7 @@ final class AppActions {
 	func heard(_ out: WorkJSON) {
 		if out["ok"] as? Bool != true || out["durable"] as? Bool == false {
 			durable = false
-			if !said { said = true; note("Actions are not recoverable here: if this page reloads while one is running, look at git status in its zone.") }
+			if !said { said = true; note("Actions are not recoverable here: if Garrick quits while one is running, look at git status in its zone.") }
 			publish()
 			return ensureTimer()
 		}
@@ -518,12 +522,7 @@ final class AppActions {
 		guard live, let app else { return }
 		generation += 1
 		onChange?()
-		guard active else { return }
-		let state = snapshot()
-		// A value JSON cannot carry would raise, not throw: it is checked first, and the snapshot is skipped.
-		guard JSONSerialization.isValidJSONObject(state), let data = try? JSONSerialization.data(withJSONObject: state),
-		      let text = String(data: data, encoding: .utf8) else { return }
-		app.web.evaluateJavaScript("window.GarrickWorkSet&&window.GarrickWorkSet(\(text))")
+		_ = app        // the app's own rows read the snapshot through onChange; no page is told (0.97.0, P7b)
 	}
 
 	// A timer runs only while something is in flight, queued or about to fade, as the page's own did.

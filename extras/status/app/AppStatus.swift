@@ -766,9 +766,9 @@ final class NativeStatus {
 	var pane: NSHostingView<StatusTabView>!
 	var forcedOff = false                // the drive's switch: an app that does not draw Status, as a test has it
 	var frozen = false                   // the drive's switch: a document of the helper's is passed over, so a case's own stays
-	var shown = false                    // the page has been told the app draws Status
+	var shown = false                    // the app draws Status (its document is read): the reread runs only then
 	var onTab = false
-	var tabOverride: Bool?               // the drive's switch: whether the page has a Context tab, as a case has it
+	var tabOverride: Bool?               // the drive's switch: whether there is a Context tab, as a case has it
 	var rereadAt = Date.distantPast
 	var timer: Timer?
 	var later: Timer?
@@ -863,26 +863,16 @@ final class NativeStatus {
 		app?.liveSend(["type": "reread", "documents": ["status"]])
 	}
 
-	// The page is told whether the app draws Status, which hides its own tab.
+	// Whether the app draws Status now, and the window shown again with it.
 	func refresh() {
 		model.contextTab = tabOverride ?? (app?.nativeTodo?.tabs.items.contains { $0.t == "questions" } ?? false)
-		let on = enabled
-		if on != shown {
-			shown = on
-			app?.web.evaluateJavaScript("window.GarrickStatusNative&&GarrickStatusNative(\(on))")
-			app?.pushAppState()
-		}
-		if let todo = app?.nativeTodo { todo.reshow() } else { show("") }     // the web view is hidden or shown with the pane
+		shown = enabled
+		if let todo = app?.nativeTodo { todo.reshow() } else { show("") }
 	}
 
-	func syncPage() {
-		guard shown else { return }
-		app?.web.evaluateJavaScript("window.GarrickStatusNative&&GarrickStatusNative(true)")
-	}
-
-	// The window shows the pane over the page's web view when the Status tab is the tab chosen.
+	// The window shows the pane when the Status tab is the tab chosen.
 	func show(_ name: String) {
-		let on = enabled && name == "status" && app?.nativeTodo?.settingsOver != true
+		let on = enabled && name == "status"
 		let was = onTab
 		onTab = on
 		pane.isHidden = !on

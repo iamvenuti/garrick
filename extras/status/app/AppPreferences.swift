@@ -41,8 +41,8 @@ extension StatusApp {
 				toast(whereItIs())
 			} else {
 				takeAway()
-				toast(on ? "Rebuilding the page for the menu." : "The menu is off. The window stays.")
-				if on { freshen(force: true) }
+				toast(on ? "Reading the workspace for the menu." : "The menu is off. The window stays.")
+				if on { refresh() }
 			}
 		}
 		if let on = request["login"] as? Bool, driving {
@@ -77,6 +77,5 @@ extension StatusApp {
 		if request["finder"] as? String == "settings" {
 			if driving { nativeSettings.model.opened.append("finder-extensions") } else { openExtensionSettings() }      // --drive opens no pane of this Mac's System Settings
 		}
-		pushAppState()
 	}
 }

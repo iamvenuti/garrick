@@ -327,7 +327,9 @@ class TestTheMenu(unittest.TestCase):
         self.assertNotIn("reduce(0)", self.swift[self.swift.index("func questionGroups"):self.swift.index("@objc func openQuestions")])    # no group is added to another
 
     def test_it_brings_the_window_forward_on_the_panel_the_page_defines(self):
-        self.assertIn("window.GarrickQuestions && window.GarrickQuestions.open()", self.swift)
+        # The menu's row opens the window on the Questions tab the app draws (0.97.0, P7b), not the page's panel
+        self.assertNotIn("window.GarrickQuestions && window.GarrickQuestions.open()", self.swift)
+        self.assertIn('if let t = nativeTodo, t.enabled, t.tabs.items.contains(where: { $0.t == "questions" }) { t.choose("questions") }', self.swift)
         self.assertIn("window.GarrickQuestions={open:", status.CONTEXT_JS)
 
     def test_the_page_sends_the_count_per_zone_in_the_menu_data(self):

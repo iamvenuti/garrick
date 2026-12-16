@@ -86,9 +86,10 @@ class TheSource(unittest.TestCase):
         self.assertIn("Date().timeIntervalSince(helper.lastStart) >= liveStableFor { helper.tries = 0", ended)
         self.assertLess(ended.index("liveStableFor"), ended.index("liveSchedule()"))
 
-    def test_the_first_menu_document_with_no_kept_digest_asks_for_one_build(self):
+    def test_the_first_document_with_no_kept_digest_is_no_change_and_asks_for_no_build(self):
+        # 0.97.0 (P7a): the app builds no page, so a change made while it was closed asks for nothing; the first document is drawn as it comes
         doc = between(LIVE_SWIFT, 'case "doc":', 'case "error":')
-        self.assertIn('?? (name == "menu" && !driving)', doc)
+        self.assertIn("let changed = helper.digests[name].map { $0 != digest } ?? false", doc)
 
     def test_a_line_from_the_helper_past_sixteen_mebibytes_is_dropped_and_never_held(self):
         self.assertIn("let liveMaxLine = 16 * 1024 * 1024", LIVE_SWIFT)
@@ -103,6 +104,7 @@ class TheSource(unittest.TestCase):
         self.assertIn("helper.fatal = code", out)
         self.assertIn("helper.docs = [:]", out)
         self.assertIn("defaults.removeObject(forKey: kLiveDocs)", out)
+        self.assertIn("liveKeepQueue.async { for name in liveKept { liveKeepWrite(name, nil) } }", out)          # L4: the files go too
         self.assertIn("var usable: Bool { fatal == nil && docs[\"menu\"] != nil }", LIVE_SWIFT)
         self.assertIn("guard helper.usable, let doc = helper.docs[\"menu\"] else { return base }", LIVE_SWIFT)
         self.assertIn("if helper.fatal != nil { return }", between(LIVE_SWIFT, "func liveEnded(", "func liveSchedule("))
@@ -121,29 +123,33 @@ class TheSource(unittest.TestCase):
 
     def test_what_it_keeps_is_in_the_apps_own_defaults_and_nothing_is_written_to_the_workspace(self):
         for line in re.findall(r".*(?:write\(|createFile|\.write\(to).*", LIVE_SWIFT):
+            if "data.write(to: file, options: [.atomic])" in line:       # L4: the kept documents' own files, under the app's Application Support
+                continue
             self.assertIn("input.write(contentsOf", line)          # the helper's pipe, which is no file
-        self.assertIn("defaults.set(data, forKey: kLiveDocs)", LIVE_SWIFT)
+        folder = LIVE_SWIFT[LIVE_SWIFT.index("let liveKeptFolder = "):LIVE_SWIFT.index("let liveKeepQueue")]
+        self.assertNotIn("workspace", folder)                      # never under the workspace
+        self.assertNotIn("defaults.set(data, forKey: kLiveDocs)", LIVE_SWIFT)          # L4: one file per document, not one defaults value
         self.assertIn('kPlace = "menuPlace." + liveScope', LIVE_SWIFT)        # each key is this workspace's alone
-        self.assertIn('let liveKept = ["menu"]', LIVE_SWIFT)               # the one document kept whole; the rest by digest
+        # 0.97.0 (P7d): every document is kept whole, each up to a size, so a cold start with no helper draws the last state
+        self.assertIn('let liveKept = ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]', LIVE_SWIFT)
+        self.assertIn("let liveKeptMost = 4 * 1024 * 1024", LIVE_SWIFT)
         self.assertIn("defaults.set(helper.digests, forKey: kLiveDigests)", LIVE_SWIFT)
 
-    def test_the_30_minute_rule_is_gone_and_a_change_asks_for_a_build(self):
+    def test_the_app_starts_no_page_build_at_all(self):
+        # 0.97.0 (P7a, decision 4): no rebuild, no freshen, no build after a change, an action, a press or the hour; status.py is started by no Swift file
         self.assertNotIn("maxAge", ALL)
         self.assertNotIn("maxAge", "\n".join(p.read_text(encoding="utf-8") for p in (lc.REPO / "tools").glob("*.py")))
-        page = (APP / "AppPage.swift").read_text(encoding="utf-8")
-        fresh = between(page, "func freshen(", "// A rebuild asked for")
-        self.assertIn("!helper.running && age >= rebuildWithoutHelperAfter", fresh)
-        self.assertIn("modified(page) == nil", fresh)                    # no page is a build, helper or not
-        self.assertIn("rebuildWithoutHelperAfter: TimeInterval = 30 * 60", LIVE_SWIFT)       # the one place the figure stands, for no helper
-        ask = between(LIVE_SWIFT, "func liveAskBuild()", "// What only the app knows")
-        self.assertIn("self?.rebuild(queue: true, kept: true)", ask)
-        self.assertIn("if (changed && name != \"check\" && name != \"launchers\" && name != \"status\" && name != \"tabs\" && name != \"waiting\" && name != \"explore\") || (name == \"menu\" && liveNamesDiffer()) { liveAskBuild() }", LIVE_SWIFT)
-        self.assertIn("let changed = helper.digests[name].map { $0 != digest } ?? (name == \"menu\" && !driving)", LIVE_SWIFT)     # a change made while the app was closed counts
+        for gone in ("func freshen(", "func rebuild(", "liveAskBuild", "rebuildWithoutHelperAfter", "liveBuildDelay", "askedNext", "againKept"):
+            self.assertNotIn(gone, ALL, gone)
+        self.assertNotIn('"status.py"', ALL)
 
-    def test_a_build_is_asked_for_once_a_burst_has_settled_and_never_in_a_loop(self):
-        self.assertIn("let liveBuildDelay: TimeInterval = 3", LIVE_SWIFT)
-        self.assertIn("helper.build?.cancel()", LIVE_SWIFT)
-        self.assertIn("text != helper.askedFor", LIVE_SWIFT)                # a difference a build does not mend asks once
+    def test_a_change_to_the_outbox_asks_for_the_outbox_duty_once_a_burst_has_settled(self):
+        # 0.97.0 (P7a): the build a change asked for applied a server's outbox; the helper's `outbox` document now asks for the duty itself
+        self.assertIn("let liveOutboxDelay: TimeInterval = 2", LIVE_SWIFT)
+        self.assertIn("if !names.subtracting(helper.outboxNames ?? []).isEmpty { liveAskOutbox() }", LIVE_SWIFT)       # L6: a new file only
+        ask = between(LIVE_SWIFT, "func liveAskOutbox()", "\n\t}\n")
+        self.assertIn("helper.outboxRun?.cancel()", ask)
+        self.assertIn('only: ["outbox"]', ask)
 
     def test_the_menu_and_the_panel_say_when_the_rows_may_be_old_and_say_it_nowhere_else(self):
         self.assertIn('let liveOld = "Live view has stopped, so these rows may be old."', LIVE_SWIFT)
@@ -155,25 +161,19 @@ class TheSource(unittest.TestCase):
 
     def test_the_menu_reads_the_document_until_a_first_one_and_the_page_before(self):
         compose = between(LIVE_SWIFT, "func composeMenu()", "// What --drive says")
-        self.assertIn("let base = helper.pageHeard ? helper.page : savedMenu()", compose)
+        self.assertIn("let base = savedMenu()", compose)             # 0.97.0: no page's menu message
         self.assertIn("guard helper.usable", compose)
-        self.assertIn('if helper.pageHeard && helper.page == nil { return nil }', compose)     # the page says there is no menu
+        self.assertNotIn("pageHeard", compose)     # the page says there is no menu
 
-    def test_the_choices_are_taken_from_the_page_and_never_cleared_by_a_page_that_has_none(self):
-        learn = between(LIVE_SWIFT, "func liveLearnPage()", "// The menu the app draws")
-        self.assertIn("!place.isEmpty", learn)
-        self.assertIn("!way.isEmpty", learn)
-        self.assertIn("!on.isEmpty", learn)
-        self.assertIn("ls('garrick-graph-place')", learn)
-        self.assertIn("garrick-default", learn)
-        self.assertIn("garrick-launchers", learn)
-        self.assertIn("launch-settings", learn)                          # the workspace's saved choices come first where the page has them
-        self.assertIn("liveLearnPage()", (APP / "AppPage.swift").read_text(encoding="utf-8"))
-        self.assertIn("liveLearnPage()", (APP / "AppMenu.swift").read_text(encoding="utf-8"))
+    def test_the_choices_are_no_longer_read_from_a_page(self):
+        # 0.97.0 (decision 3): the one-time reads of the page's storage are gone; the app's own copy of the choices is the one.
+        self.assertNotIn("liveLearnPage", LIVE_SWIFT)
+        self.assertNotIn("liveLearnPage", (APP / "AppMenu.swift").read_text(encoding="utf-8"))
+        self.assertNotIn("garrick-graph-place", LIVE_SWIFT)
 
     def test_the_helper_starts_in_a_normal_launch_and_in_the_cases_and_never_in_a_plain_check(self):
         status_app = (APP / "StatusApp.swift").read_text(encoding="utf-8")
-        self.assertIn("if driving {\n\t\t\t\tstartDriving(); startLive()", status_app)          # 0.95.0: a driven app may start with no page
+        self.assertIn("if driving { startDriving(); startLive(); return }", status_app)          # 0.97.0: no window loads a page
         self.assertIn("startLive()", status_app.split("menuState = savedMenu()")[1])
 
     def test_the_drive_commands_for_the_cases_exist_only_in_the_drive(self):
@@ -185,6 +185,128 @@ class TheSource(unittest.TestCase):
 
 
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
+class FindHasItemsWithNoPage(unittest.TestCase):
+    """0.97.0: what Find looks through was the page's word alone (its `shared` message). With no page, the helper's `tabs` document says it:
+    the names live.py's _manage lists, a project's spoken name with them, are handed to the shared Find when the document lands."""
+
+    def test_the_tabs_document_sets_finds_items(self):
+        body = LIVE_SWIFT[LIVE_SWIFT.index('if name == "tabs", let doc = helper.docs["tabs"] {'):]
+        body = body[:body.index("\n\t\t}\n")]
+        self.assertIn('sharedState.setItems(["items": names])', body)
+        self.assertIn('(doc["manage"] as? [String: Any])?["names"]', body)
+
+    def test_the_names_carry_the_projects_spoken_name(self):
+        src = (lc.REPO / "extras" / "status" / "live.py").read_text(encoding="utf-8")
+        self.assertIn('("n", "k", "p", "z", "s", "sp", "psp")', src)
+
+
+class AnOlderHelperGetsTheDrawsItKnows(unittest.TestCase):
+    """0.97.0 (P7f): the last release's helper refuses the whole `draws` list for the one name it does not know (`outbox`, P7a) and then
+    builds only its defaults, with no tab row. The app sends the list again without the newer names, once a start."""
+
+    def test_a_refused_draws_list_is_sent_again_without_the_newer_names(self):
+        self.assertIn('let liveDrawsNewer: Set<String> = ["outbox"]', LIVE_SWIFT)
+        self.assertIn('"draws": liveDraws.filter { !helper.olderDraws || !liveDrawsNewer.contains($0) }]', LIVE_SWIFT)
+        on_error = LIVE_SWIFT[LIVE_SWIFT.index('message["code"] as? String == "bad-input", message["field"] as? String == "draws", !helper.olderDraws {'):]
+        on_error = on_error[:on_error.index("}")]
+        self.assertIn("helper.olderDraws = true", on_error)
+        self.assertIn("liveSendInputs()", on_error)
+        start = LIVE_SWIFT[LIVE_SWIFT.index('helper.lastInputs = ""\n'):]
+        self.assertTrue(start.split("\n")[1].strip() == "helper.olderDraws = false", start[:200])
+
+    def test_every_newer_name_is_drawn_and_the_last_release_did_not_know_it(self):
+        import subprocess
+        draws = re.search(r"let liveDraws = \[(.*?)\]", LIVE_SWIFT).group(1)
+        names = re.findall(r'"([a-z]+)"', draws)
+        self.assertIn("outbox", names)
+        old = subprocess.run(["git", "-C", str(lc.REPO), "show", "v0.96.0:extras/status/live.py"], capture_output=True, text=True)
+        if old.returncode:
+            self.skipTest("v0.96.0 is not in this clone")
+        known = re.search(r'^DOCUMENTS = \((.*?)\)', old.stdout, re.M).group(1) + re.search(r'^NAMED_ONLY = \((.*?)\)', old.stdout, re.M).group(1)
+        self.assertEqual({"outbox"}, {n for n in names if '"%s"' % n not in known})
+
+
+class TheListsOpenWorkAsSettingsSays(unittest.TestCase):
+    """0.97.0: the default way and the launchers that are on reached the menu and the lists in the page's menu message. With no page, Settings'
+    document says them: the menu is composed from it, the shared launch choices read it, and a new settings document draws the menu again."""
+
+    def test_the_menu_and_the_lists_read_settings(self):
+        compose = LIVE_SWIFT[LIVE_SWIFT.index("func composeMenu()"):LIVE_SWIFT.index("func settingsLaunch()")]
+        self.assertIn("let chosen = settingsLaunch()", compose)
+        self.assertIn('if let way = chosen.def ?? defaults.string(forKey: kWay) { out["def"] = way }', compose)
+        self.assertIn("let on = chosen.on ?? kept ?? [:]", compose)          # nothing saved: every app installed is on
+        self.assertIn('out["launchers"] = installed.filter { on[$0] as? Bool != false }', compose)
+        self.assertNotIn("if let on = chosen.on ?? kept {", compose)
+        shared = (APP / "AppShared.swift").read_text(encoding="utf-8")
+        self.assertIn("if let on = settingsLaunch().on ?? kept {", shared)
+        body = LIVE_SWIFT[LIVE_SWIFT.index('if name == "settings", let doc = helper.docs["settings"] {'):]
+        self.assertIn("showMenu(composeMenu())", body[:body.index("\n\t\t}\n")])
+
+    def test_a_new_sessions_name_is_its_apps(self):
+        fn = LIVE_SWIFT[LIVE_SWIFT.index("func settingsLaunch()"):]
+        fn = fn[:fn.index("\n\t}\n")]
+        self.assertIn('if def == "claude-new" { def = "claude" } else if def == "codex-new" { def = "codex" }', fn)
+        self.assertIn("guard nativeSettings.model.readable else { return (nil, nil) }", fn)
+
+
+class TheReviewsFixes(unittest.TestCase):
+    """The 0.97.0 release review (M2, M3, L3, L6): what keeps the duties' cadence with no page build."""
+
+    def fn(self, name):
+        body = LIVE_SWIFT[LIVE_SWIFT.index("func %s(" % name):]
+        return body[:body.index("\n\t}\n")]
+
+    def test_the_hourly_tick_starts_a_helper_whose_tries_ran_out(self):          # M2
+        app = (APP / "StatusApp.swift").read_text(encoding="utf-8")
+        self.assertIn("withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveHourly() }", app)
+        hourly = self.fn("liveHourly")
+        self.assertIn("if helper.running { return liveDuties(check: true) }", hourly)
+        self.assertIn("guard helper.process == nil, helper.fatal == nil, !helper.missing, helper.started else { return }", hourly)
+        self.assertLess(hourly.index("helper.tries = 0"), hourly.index("liveLaunch()"))
+
+    def test_a_changed_todo_on_an_outbox_machine_asks_for_the_outbox_duty(self):          # M3
+        applied = self.fn("liveApplied")
+        self.assertIn('if name == "todo" && changed && nativeTodo?.outbox == true { liveAskOutbox() }', applied)
+
+    def test_a_start_that_throws_drops_the_tidy_request(self):          # L3
+        launch = self.fn("liveLaunch")
+        failed = launch[launch.index("} catch {"):launch.index("return liveEnded(token: mine)")]
+        self.assertIn("helper.tidyNext = false", failed)
+
+    def test_only_a_new_request_file_asks_for_the_outbox_duty(self):          # L6
+        applied = self.fn("liveApplied")
+        self.assertNotIn('if name == "outbox" && changed { liveAskOutbox() }', applied)
+        self.assertIn("if !names.subtracting(helper.outboxNames ?? []).isEmpty { liveAskOutbox() }", applied)
+
+
+class TheKeptDocumentsAreFiles(unittest.TestCase):
+    """L4 of the 0.97.0 review: each kept document in its own file under the app's Application Support, written off the main queue, whole or
+    not at all, only when it changed; what the defaults held is read once and deleted."""
+
+    def test_one_file_per_document_the_persons_alone(self):
+        self.assertIn('.appendingPathComponent("Library/Application Support", isDirectory: true)', LIVE_SWIFT)
+        self.assertIn('.appendingPathComponent("kept", isDirectory: true).appendingPathComponent(liveScope, isDirectory: true)', LIVE_SWIFT)
+        self.assertIn('ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()', LIVE_SWIFT)
+        write = between(LIVE_SWIFT, "func liveKeepWrite(", "func liveKeptRead(")
+        self.assertIn("try data.write(to: file, options: [.atomic])", write)
+        self.assertIn("[.posixPermissions: 0o600]", write)
+        self.assertIn("[.posixPermissions: 0o700]", write)
+        self.assertIn("data.count <= liveKeptMost else {\n\t\ttry? fm.removeItem(at: file)", write)          # too large or unreadable: nothing kept
+        self.assertIn("} catch {\n\t\ttry? fm.removeItem(at: file)", write)                                  # a write that failed keeps no part
+
+    def test_only_the_document_that_changed_is_written_off_the_main_queue(self):
+        doc = between(LIVE_SWIFT, 'case "doc":', 'case "duties":')
+        self.assertIn("if changed || helper.keptDigests[name] != digest { liveKeep(name, body, digest) }", doc)
+        keep = between(LIVE_SWIFT, "func liveKeep(", "func liveShowState(")
+        self.assertIn("liveKeepQueue.async { liveKeepWrite(name, body) }", keep)
+        self.assertNotIn("for name in liveKept", keep)
+
+    def test_what_the_defaults_held_is_read_once_and_deleted(self):
+        start = between(LIVE_SWIFT, "func startLive()", "func liveLaunch()")
+        self.assertIn("if let data = defaults.data(forKey: kLiveDocs) {", start)
+        self.assertLess(start.index("defaults.removeObject(forKey: kLiveDocs)"), start.index("liveKeptRead(name)"))
+
+
 class Compiled(unittest.TestCase):
     """Pure parts of AppLive.swift, cut out of the file and compiled with a main of their own."""
 

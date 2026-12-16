@@ -50,22 +50,6 @@ struct OverviewLayout: Equatable {
 		places[place] = list
 	}
 
-	// A layout from what the page kept. Only a layout whose `v` is 2 is read; anything else (absent, another version, not JSON) is no layout, and the cards take their default places.
-	// A card the page had on another tab (a slot that is not one of the four) comes back to its default place on the Overview; a hidden card stays hidden.
-	static func from(page text: String?) -> OverviewLayout {
-		var out = OverviewLayout()
-		guard let text, let data = text.data(using: .utf8), let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-		      top["v"] as? Int == 2 else { return out }
-		var places: [String: [String]] = [:]
-		for (slot, ids) in top["c"] as? [String: Any] ?? [:] where overviewPlaces.contains(slot) {
-			places[slot] = (ids as? [Any] ?? []).compactMap { $0 as? String }
-		}
-		out.places = places
-		out.hidden = (top["h"] as? [Any] ?? []).compactMap { $0 as? String }
-		out.normalise()
-		return out
-	}
-
 	var json: String {
 		let obj: [String: Any] = ["v": 1, "c": places, "h": hidden]
 		return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
@@ -110,15 +94,6 @@ final class OverviewModel: ObservableObject {
 		defaults.set("1", forKey: "overview.imported")
 		imported = true
 		defaults.set(Array(folded).sorted(), forKey: "overview.folded")
-	}
-
-	// The first launch of this release: what the page kept, read once. A reading that failed to run, or that finds nothing, is tried again at the next load; one that
-	// cannot be understood takes the default order. Nothing is written back to the page's storage.
-	// A page that has kept nothing yet says nothing, and the app tries again at its next load: only a layout that is there, whether it can be read or not, ends the reading.
-	func importPage(_ text: String?) {
-		guard !imported, let text, !text.isEmpty else { return }
-		layout = OverviewLayout.from(page: text)
-		save()
 	}
 
 	func move(_ id: String, to place: String, before: String? = nil) {

@@ -34,7 +34,7 @@ class TheHeadIsTheAppsAndTheOnlyOne(unittest.TestCase):
         self.assertIn("html.apphead header.bar{display:none!important}", STATUS)
         self.assertIn("if(window.GarrickHead)document.documentElement.classList.add('apphead')", STATUS)
         self.assertIn("document.documentElement.classList.toggle('apphead',!!on)", STATUS)
-        self.assertIn("window.GarrickHead=true", BRIDGE)
+        self.assertNotIn("window.GarrickHead=true", BRIDGE)          # 0.97.0: the app loads no page to tell
 
     def test_the_head_sits_between_the_tab_row_and_every_tab(self):
         self.assertIn("head.topAnchor.constraint(equalTo: bar.bottomAnchor)", TODO)
@@ -43,17 +43,17 @@ class TheHeadIsTheAppsAndTheOnlyOne(unittest.TestCase):
         self.assertIn('setAccessibilityIdentifier("app-head")', TODO)
 
     def test_the_buttons_do_what_the_pages_did(self):
-        self.assertIn("app?.freshen(force: true)", TODO)
+        self.assertIn("app?.refresh(asked: true)", TODO)          # Refresh reads again and runs the duties: no page is built (0.97.0, P7a)
         self.assertIn("app?.openExplore(nil)", TODO)
         self.assertIn("self?.openSettings()", TODO)
-        self.assertIn("'.seg.theme [data-t=", HEAD)
+        self.assertNotIn("'.seg.theme [data-t=", HEAD)                # 0.97.0: the theme is the app's alone, with no page to tell
         self.assertIn("NSApp.appearance", HEAD)
 
     def test_settings_is_the_pages_dialog_shown_over_a_tab_the_app_draws(self):
-        self.assertIn("settingsOver", HEAD)
-        self.assertIn("app?.web.isHidden = (todoNative || overviewNative || nativeStatus.onTab) && !settingsOver", TODO)
-        self.assertIn("settingsClosed", BRIDGE)
-        self.assertIn("host.postMessage({settingsClosed:true})", STATUS)
+        # 0.97.0 (P7b): Settings is the app's own window; no page dialog is shown over a tab
+        self.assertNotIn("settingsOver", HEAD + TODO)
+        self.assertNotIn("settingsClosed", BRIDGE)
+        self.assertNotIn("web.isHidden", TODO)
         self.assertIn("n.openSettings()", MENU)
 
     def test_built_words_are_the_pages_words(self):
@@ -61,12 +61,13 @@ class TheHeadIsTheAppsAndTheOnlyOne(unittest.TestCase):
         self.assertIn("min ago", HEAD)
         self.assertIn("h ago", HEAD)
         self.assertIn("days ago", HEAD)
-        self.assertIn("document.body.dataset.built", HEAD)
+        self.assertNotIn("document.body.dataset.built", HEAD)        # 0.97.0: the helper's time, never the page's
 
     def test_the_cases_for_each_part_are_there(self):
         names = [n for n, _ in CHECK.CASES]
-        for want in ("every tab shows the same one head", "the head's built words follow the page shown",
-                     "the head's buttons refresh, open the graph and settings", "the head's theme buttons switch the app and the page"):
+        # 0.97.0 (P7e): the built words and the theme buttons are held by one case with no page (tools/app_check_retired.py)
+        for want in ("every tab shows the same one head", "the head says the helper's time and role and the theme is the app's, with no page",
+                     "the head's buttons refresh, open the graph and settings"):
             self.assertIn(want, names)
 
 

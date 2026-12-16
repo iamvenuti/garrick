@@ -143,8 +143,8 @@ class TestTheAppsCodeIsBuiltToShowItsPlanFirst(unittest.TestCase):
 
     def test_the_app_tells_the_page_which_dialogs_it_draws(self):
         bridge = (APP / "AppBridge.swift").read_text(encoding="utf-8")
-        self.assertIn("window.GarrickDialogs=\\(dialogFlags());", bridge)
-        self.assertIn('if let dialog = body["dialog"] as? [String: Any], !checking || driving { return dialogMessage(dialog) }', bridge)
+        self.assertNotIn("window.GarrickDialogs=", bridge)              # 0.97.0 (P7b): no page to tell, and no page asks for a dialog
+        self.assertNotIn('body["dialog"]', bridge)
         self.assertIn("dialogCenter.replied(request, said)", bridge)
 
 

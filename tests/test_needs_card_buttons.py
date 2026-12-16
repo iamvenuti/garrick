@@ -28,13 +28,16 @@ class TheNeedsCardButtons(unittest.TestCase):
         self.assertIn("b.nav", body)           # a first button that is not a link may write: the row click does nothing
         self.assertIn("tap(row, b)", body)
 
-    def test_the_extract_says_which_buttons_are_links(self):
+    def test_the_helpers_rows_say_which_buttons_are_links(self):
+        # 0.97.0 (P7b): the card's rows come from the helper's document only; the page's extract (nav:e.tagName==='A') went with the page
         needs = app_source.read(APP, only="AppNeeds.swift")
-        self.assertIn("nav:e.tagName==='A'", needs)
-        self.assertIn('nav: $0["nav"] as? Bool ?? false', needs)
+        self.assertNotIn("nav:e.tagName==='A'", needs)
+        self.assertIn('nav: b["nav"] as? Bool ?? false', needs)
 
     def test_the_cases_read_the_cards_buttons_from_the_accessibility_tree(self):
-        self.assertIn("case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree", CHECK)
+        # 0.97.0 (P7e): the case that held the tree to the page's buttons is retired (tools/app_check_retired.py); its replacement reads the helper
+        self.assertIn("Waiting on you now is whole from the helper, with no page", (ROOT / "tools" / "app_check_nopage.py").read_text(encoding="utf-8")
+                      + (ROOT / "tools" / "app_check_shell.py").read_text(encoding="utf-8"))
         self.assertIn("case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab", CHECK)
         drive = app_source.read(APP, only="AppDrive.swift")
         self.assertIn('case "axtree":', drive)

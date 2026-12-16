@@ -135,7 +135,6 @@ def _body_case_a_projects_threads_fold_under_its_row_and_the_fold_is_kept(d, fx,
     tree = frames(d, present=["threads-resume-Plan", "threads-resume-Launch"])
     assert "threads-resume-Plan" in tree and "threads-resume-Launch" in tree, "the threads did not show after a click: %s" % sorted(tree)[:40]
     assert d.ask("worklist")["folds"] == ["sub-work-acme-rollout"]
-    assert d.js("localStorage.getItem('garrick-fold-sub-work-acme-rollout')") is None, "the page's storage was written"
     # a launch again keeps it open
     d.close()
     d2 = A.Drive(d.app, fx, fx.base / "app-fold-restart.log")
@@ -342,72 +341,6 @@ def case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
 case_a_click_opens_a_rows_card_and_hover_only_lights_it.seed = "overview"
 
 
-# ---- T1, on the page: the same rule in the page's own Threads card --------------------------------------------------------
-
-PAGE_ROW = "document.querySelector('.thread:not(.proj)[data-card]')"
-PAGE_CARD = "(function(){var c=document.getElementById('tcard');return!c||c.hidden})()"          # the card is made when a first row opens it
-
-
-def page_event(d, code):
-    d.js("(function(){var r=%s;%s;return 0})()" % (PAGE_ROW, code))
-
-
-def case_on_the_page_a_click_opens_a_rows_card_and_resting_the_pointer_opens_none(d, fx, base):
-    """The page's own card: the pointer rests on a row for a second and no card opens; a click opens it and a second click closes it; a click outside the
-    card and its row, and Escape, close it; a click on another row moves the card there."""
-    d.wait(lambda: d.js("!!" + PAGE_ROW), 60, "the page's Threads card")
-    try:
-        page_event(d, "r.dispatchEvent(new MouseEvent('mouseenter',{bubbles:false}))")
-        time.sleep(1.0)
-        assert d.js(PAGE_CARD) is True, "the pointer resting on a row opened its card"
-        page_event(d, "r.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
-        assert d.js(PAGE_CARD) is False and d.js("%s.classList.contains('on')" % PAGE_ROW) is True, "a click on the row did not open its card"
-        page_event(d, "r.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
-        assert d.js(PAGE_CARD) is True, "a second click did not close the card"
-        page_event(d, "r.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
-        d.js("(function(){document.body.dispatchEvent(new MouseEvent('click',{bubbles:true}));return 0})()")
-        assert d.js(PAGE_CARD) is True, "a click outside the card and its row did not close it"
-        page_event(d, "r.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
-        d.js("(function(){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return 0})()")
-        assert d.js(PAGE_CARD) is True, "Escape did not close the card"
-        # Space on the focused row opens it
-        page_event(d, "r.focus();r.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}))")
-        assert d.js(PAGE_CARD) is False, "Space on the row did not open its card"
-        # a click on another row moves the card
-        d.js("(function(){var rs=document.querySelectorAll('.thread:not(.proj)[data-card]');rs[rs.length-1].dispatchEvent(new MouseEvent('click',{bubbles:true}));return 0})()")
-        assert d.js(PAGE_CARD) is False and d.js("%s.classList.contains('on')" % PAGE_ROW) is False, "a click on another row did not move the card"
-    finally:
-        d.js("(function(){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return 0})()")
-
-
-def case_on_the_page_a_one_job_projects_row_has_the_button(d, fx, base):
-    """The page's project row of a project set to one job has a button named after the default way, Reveal, Resume or Open, that opens no card; a project set
-    to separate jobs, and a thread, have none; a click on the project's name opens its card."""
-    d.wait(lambda: d.js("!!document.querySelector('.thread.proj[data-card]')"), 60, "the page's project rows")
-    kept = d.js("localStorage.getItem('garrick-default')")
-    try:
-        found = d.js("JSON.stringify([].map.call(document.querySelectorAll('.thread.proj'),function(r){var b=r.querySelector('.rbtn');return[r.querySelector('.t>a').textContent,b?b.textContent:null]}))")
-        rows = json.loads(found)
-        with_button = [r for r in rows if r[1]]
-        assert with_button, "no project row of the page has the button (rows: %s)" % rows
-        assert not d.js("!!document.querySelector('.thread:not(.proj) .rbtn')"), "a thread's row has the button"
-        for way, word in (("finder", "Reveal"), ("cmux", "Resume"), ("note", "Open")):
-            d.js("localStorage.setItem('garrick-default',%s);0" % json.dumps(way))
-            d.js("(function(){var r=document.querySelector('.thread.proj .rbtn').closest('.thread');r.dispatchEvent(new MouseEvent('mouseenter',{bubbles:false}));return 0})()")
-            got = d.js("document.querySelector('.thread.proj .rbtn').textContent")
-            if way == "cmux" and got == "Open":
-                continue          # the page has cmux only where it is installed; the word then follows the note
-            assert got == word, "with %s as the default the button says %r, not %r" % (way, got, word)
-        d.js("(function(){document.querySelector('.thread.proj .rbtn').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return 0})()")
-        assert d.js(PAGE_CARD) is True, "the button opened the card"
-        d.js("(function(){var rs=[].slice.call(document.querySelectorAll('.thread.proj .rbtn')).map(function(b){return b.closest('.thread')}),r=rs.filter(function(r){var t=r.getBoundingClientRect().top;return t>=0&&t<innerHeight-60})[0]||rs[0];r.id='t0912';r.style.cssText='position:fixed;top:20px;left:20px;width:600px;background:#fff;z-index:50';return 0})()")
-        d.js("(function(){document.getElementById('t0912').querySelector('.t>a').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return 0})()")
-        assert d.js(PAGE_CARD) is False, "a click on the project's name did not open its card (%s)" % d.js("(function(){var r=document.getElementById('t0912'),b=r.getBoundingClientRect(),c=document.getElementById('tcard');return JSON.stringify({top:b.top,bottom:b.bottom,h:innerHeight,on:r.classList.contains('on'),card:c?c.getAttribute('aria-label'):null,listing:!!r.querySelector('.tpop:not([hidden])'),name:r.querySelector('.t>a').textContent})})()")
-    finally:
-        d.js("(function(){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));var k=%s;if(k===null)localStorage.removeItem('garrick-default');else localStorage.setItem('garrick-default',k);return 0})()" % json.dumps(kept))
-
-
-
 # ---- T2: one button named after the default way, and one menu ---------------------------------------------------------
 
 def one_job_units():
@@ -424,7 +357,7 @@ def set_offers(d):
 
 
 def set_default(d, way):
-    d.js("localStorage.setItem('garrick-default',%s);document.dispatchEvent(new Event('change',{bubbles:true}));0" % json.dumps(way))
+    A.set_launch(d, way=way, on={"note": True, "finder": True, "cmux": True, "claude": True, "codex": True})
     d.wait(lambda: d.ask("worklist")["default"] == way, 10, "the default way to be " + way)
 
 
@@ -433,9 +366,7 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
     ways and then what the card lists, in the same order, for a thread, a one-job project and a separate-jobs project; Delete is last and set apart. No row has
     More and the card has no Checks button."""
     d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw its lists")
-    d.wait(lambda: d.ask("worklist")["launchers"], 30, "the page's launchers to reach the list")
-    kept = d.js("localStorage.getItem('garrick-launchers')")
-    d.js("localStorage.setItem('garrick-launchers',JSON.stringify({cmux:true,claude:true,codex:true}));document.dispatchEvent(new Event('change',{bubbles:true}));0")
+    A.set_launch(d, on={"note": True, "finder": True, "cmux": True, "claude": True, "codex": True})      # Settings' launchers (the page's storage until 0.97.0)
     apps = Path(tempfile.mkdtemp(prefix="garrick-apps-"))
     try:
         d.ask("launcherfolders", folders=[str(apps)])
@@ -489,8 +420,7 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
         assert "threads-menu-Plan" in tree and "threads-menu-Acme Rollout" in tree and "threads-menu-Birch Fence" in tree, sorted(tree)[:50]
     finally:
         try:
-            d.js("localStorage.removeItem('garrick-default');localStorage.%s;document.dispatchEvent(new Event('change',{bubbles:true}));0"
-                 % ("removeItem('garrick-launchers')" if kept is None else "setItem('garrick-launchers'," + json.dumps(kept) + ")"))
+            A.put_back_launch(d)
         finally:
             d.ask("launcherfolders", folders=None)
             shutil.rmtree(apps, ignore_errors=True)
@@ -663,7 +593,6 @@ def _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
     """Each zone's heading has a chevron: a click on it folds or opens the zone, its Parked fold with it; a folded zone keeps its live and late counts; the
     fold is kept across a launch, starts open, and Reset view opens it again."""
     d.ask("back")
-    stored = d.js("localStorage.getItem('garrick-fold-zone-work')")
     feed(d, units=zone_units(), parked=[unit("Old Barn", [trow("Roof", "Old Barn", state="parked")])])
     d.ask("focus")
     tree = frames(d, present=["threads-zone-work", "threads-name-Acme Rollout"])
@@ -673,7 +602,6 @@ def _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
     tree = frames(d, absent=["threads-name-Acme Rollout", "threads-name-Birch Fence"], what="the zone's rows to go")
     assert "threads-zone-work" in tree and d.ask("worklist")["zoneFolds"] == ["zone-work"], d.ask("worklist")["zoneFolds"]
     assert d.ask("worklist")["zoneSaid"]["Work"] == "3 live · 1 late", "a folded zone lost its counts"
-    assert d.js("localStorage.getItem('garrick-fold-zone-work')") == stored, "the page's storage was written"
     # a launch again keeps it folded
     d.close()
     d2 = A.Drive(d.app, fx, fx.base / "app-zone-restart.log")
@@ -692,7 +620,7 @@ def _body_case_a_zone_folds_from_its_heading_and_the_fold_is_kept(d, fx, base):
         # Reset view opens a folded zone
         d2.ask("rowact", do="zonefold", zone="Work", value=True)
         frames(d2, absent=["threads-name-Acme Rollout"])
-        d2.js("window.webkit.messageHandlers.garrick.postMessage({resetOverview:true});0")
+        A.press_reset_view(d2)
         d2.wait(lambda: d2.ask("worklist")["zoneFolds"] == [], 10, "Reset view to open the zone")
         frames(d2, present=["threads-name-Acme Rollout"])
     finally:
@@ -765,8 +693,6 @@ case_one_click_on_a_rows_chip_acts_while_its_card_is_open.seed = "overview"
 CASES = [("a project's threads fold under its row and the fold is kept", case_a_projects_threads_fold_under_its_row_and_the_fold_is_kept),
          ("the todo chip is a button that lists its lines and ticks them", case_the_todo_chip_is_a_button_that_lists_its_lines_and_ticks_them),
          ("a click opens a row's card and hover only lights it", case_a_click_opens_a_rows_card_and_hover_only_lights_it),
-         ("on the page a click opens a row's card and resting the pointer opens none", case_on_the_page_a_click_opens_a_rows_card_and_resting_the_pointer_opens_none),
-         ("on the page a one-job project's row has the button", case_on_the_page_a_one_job_projects_row_has_the_button),
          ("one click on a row's chip acts while its card is open", case_one_click_on_a_rows_chip_acts_while_its_card_is_open),
          ("the graph card's details panel leaves at least half the graph visible", case_the_graph_cards_details_panel_leaves_at_least_half_the_graph_visible),
          ("a one-job project has the button and a separate-jobs project has none", case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none),

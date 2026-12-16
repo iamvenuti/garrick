@@ -11,22 +11,7 @@ import UserNotifications
 import WebKit
 
 extension StatusApp {
-	// The page sends the menu at every load and change; nil means the flag is
-	// off, which takes the icon or the panel away and brings the window back if it was hidden.
-	func setMenu(_ m: [String: Any]?) {
-		helper.page = m
-		helper.pageHeard = true
-		showMenu(composeMenu())
-		liveSendInputs()
-		liveLearnPage()
-		if liveNamesDiffer() { liveAskBuild() }       // a page built before what the helper has read: build it again
-		recording = false     // a page loaded again has no field with the keys
-		if askOn() != askKept { askKeep() }     // a change in Settings starts or stops the session at once
-		applyHotKeys()        // the page is loaded again whenever it is rebuilt, so the flag is read often
-	}
-
-	// What the menu and the panel draw, from the page's message and the helper's `menu` document where there is one (composeMenu).
-	// The helper's documents come here as well as the page's message: neither leaves the window's hotkeys alone, so this does.
+	// What the menu and the panel draw, from the helper's `menu` document over the menu last saved (composeMenu).
 	func showMenu(_ m: [String: Any]?) {
 		menuState = m
 		syncFinderOpeners()
@@ -36,7 +21,7 @@ extension StatusApp {
 			defaults.removeObject(forKey: kMenu)
 		}
 		present()
-		sharedRefresh()        // the launch choices, the counts and the zone, from what the page and the helper said (AppShared.swift)
+		sharedRefresh()        // the launch choices, the counts and the zone, from what the helper said (AppShared.swift)
 	}
 
 	// The icon or the panel, whichever Settings picks, or neither.
@@ -133,13 +118,11 @@ extension StatusApp {
 		}
 	}
 
-	// Filled as it opens, so it is always the page's latest; an old page is
-	// rebuilt meanwhile, and the next opening shows the result.
+	// Filled as it opens, from the helper's latest `menu` document; nothing is built (0.97.0, P7a).
 	func menuNeedsUpdate(_ menu: NSMenu) {
 		guard menu === statusItem?.menu else { return }   // a row's submenu is built with its row
 		menuOpened()
 		fill(menu)
-		freshen()
 	}
 
 	// A menu opened: a helper that ended and has tries left starts again now, and the rows say, until it does, that they may be old.
@@ -198,9 +181,7 @@ extension StatusApp {
 	// What a fill had to go on, left in the jobs folder as garrick-app-menu.json:
 	// the menu or the panel, the style, the zones it held with a count of
 	// projects each (-1: not a list the app can read), the zones shown, the
-	// length of what the field held and the rows built; when the page last
-	// sent its menu (a post comes just before the load it belongs to ends),
-	// with rows or not, and its script errors since; and the menu saved for the
+	// length of what the field held and the rows built; and the menu saved for the
 	// next launch. Zone names and counts only. A failure to write is no failure to fill.
 	func reportMenu(_ place: String, query: String, rows: Int) {
 		guard !checking else { return }
@@ -218,9 +199,6 @@ extension StatusApp {
 			"zones": zones(data), "place": menuState?["place"] as? String ?? "",
 			"shownZones": shownZones().map { $0["z"] as? String ?? "?" },
 			"query": query.trimmingCharacters(in: .whitespacesAndNewlines).count, "rows": rows,
-			"pagePost": menuHeard.map { ["time": iso.string(from: $0.at), "data": $0.data, "zones": $0.zones, "posts": $0.count] as [String: Any] } ?? NSNull(),
-			"pageLoaded": pageLoaded.map { iso.string(from: $0) } ?? NSNull(),
-			"pageErrors": pageErrors,
 			"saved": zones(savedMenu()?["data"] as? [String: Any]),
 		]
 		guard JSONSerialization.isValidJSONObject(report),

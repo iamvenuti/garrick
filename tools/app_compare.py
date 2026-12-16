@@ -1,37 +1,39 @@
 #!/usr/bin/env python3
-"""Compare what two builds of Garrick.app print for `--check`, byte for byte, on workspaces you name.
+"""Compare what two builds of Garrick.app draw, through their `--drive` dumps, on workspaces you name.
 
-A development tool, not shipped. It builds the app of an earlier release (git archive of that tag's
-extras/status, built with that tree's own make-app.sh --scratch) and the app of this working tree, each as a scratch
-app in a temporary folder, runs both with `--check` on each workspace, and says where the two outputs first differ.
+A development tool, not shipped. It builds the app of an earlier release (git archive of that tag's extras/status, built with that tree's
+own make-app.sh --scratch) and the app of this working tree, each as a scratch app in a temporary folder, starts each with `--drive` on each
+workspace, and asks it for four dumps: `rows` (the menu's and the panel's rows, AppSnapshot.swift), `axtree` (the window as an assistive
+client reads it), `statusax` (the Status pane's controls) and `settingsax` (the Settings window's). It says where the two first differ.
 
     python3 tools/app_compare.py WORKSPACE [WORKSPACE ...]
-    python3 tools/app_compare.py --against v0.86.0 --workspaces-file LIST
+    python3 tools/app_compare.py --against v0.96.0 --workspaces-file LIST
 
-A workspace must hold its page (System/generated/status.html): `--check` loads that page and acts on nothing.
-Nothing outside the temporary folder is written: each run has a home folder of its own (so the app's defaults and
-the web view's storage start empty, and the stored key `--check` flips is the same for both builds), a jobs folder of
-its own, and the scratch identity. No installed app, no browser, no network.
+Until 0.97.0 it compared the two builds' `--check` output, which loaded the page; the app holds no page now (P7b), and `--check` went with
+it (decision 7). The dumps are read once the read helper has sent its menu document and two readings of the rows agree.
 
-What can differ between two runs of one app: the stored key on the first line (`"stored":null` when the web view's
-storage is empty, the time of the earlier run otherwise), and nothing else that `--check` prints: the page is one
-file both builds load, and no other line carries a time or a path. The storage is kept by the app's identifier, not
-by the home folder, so a run that finds the key stored is run again until one finds none, and that output is the
-sample. Nothing is normalised or cut: a line that did carry a time or a path would show as a difference.
+Nothing outside the temporary folder is written: each run has a home folder of its own, a jobs folder of its own, and the scratch identity.
+No installed app, no browser, no network. The workspace's folder is written as <ws> and the run's home as <home>, so two runs on one
+workspace can be held side by side; nothing else is changed, so a line that carries a time shows as a difference.
 
-Exit status: 0 when every workspace gives the same output twice over, 1 on a difference, 2 when it could not run.
+The dumps read the app's own accessibility tree, so they run only on a Mac whose screen is not locked, with the scratch app trusted.
+
+Exit status: 0 when every workspace gives the same dumps twice over, 1 on a difference, 2 when it could not run.
 """
 
 import argparse
+import json
 import os
 import plistlib
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 TIMEOUT = 180
 
 
@@ -89,15 +91,23 @@ def fresh_home(base: Path, name: str) -> Path:
     return home
 
 
-def archive_tree(rev: str, dest: Path) -> Path:
-    """extras/status as `rev` shipped it, into dest. Returns the tree's app folder."""
+def last_tag() -> str:
+    """The newest release tag this clone has: the app a release is compared with."""
+    r = subprocess.run(["git", "-C", str(ROOT), "describe", "--tags", "--abbrev=0", "--match", "v*"], capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        raise Cannot("no release tag in this clone: name one with --against or --app-from")
+    return r.stdout.strip()
+
+
+def archive_tree(rev: str, dest: Path, path: str = "extras/status") -> Path:
+    """extras/status as `rev` shipped it, into dest. Returns the tree's app folder; with `path` "." the whole tree, and returns dest."""
     dest.mkdir(parents=True)
-    git = subprocess.Popen(["git", "-C", str(ROOT), "archive", rev, "extras/status"], stdout=subprocess.PIPE)
+    git = subprocess.Popen(["git", "-C", str(ROOT), "archive", rev, path], stdout=subprocess.PIPE)
     tar = subprocess.run(["tar", "-x", "-C", str(dest)], stdin=git.stdout, capture_output=True)
     git.stdout.close()
     if git.wait() != 0 or tar.returncode != 0:
-        raise Cannot("git archive %s extras/status failed: %s" % (rev, tar.stderr.decode()[-300:]))
-    return dest / "extras" / "status" / "app"
+        raise Cannot("git archive %s %s failed: %s" % (rev, path, tar.stderr.decode()[-300:]))
+    return dest if path == "." else dest / "extras" / "status" / "app"
 
 
 def copy_tree(dest: Path) -> Path:
@@ -133,41 +143,86 @@ def retarget(app: Path, ws: Path, base: Path, label: str) -> Path:
     return copy
 
 
-def stored_nothing(output: str) -> bool:
-    """Whether this --check found no key stored by an earlier one. The page's first line carries it as `"stored":null`
-    when the web view's storage was empty, and as the time the earlier run stored it otherwise."""
-    return '"stored":null' in output.split("\n", 1)[0]
+DUMPS = ("rows", "axtree", "statusax", "settingsax")
 
 
-def check(app: Path, ws: Path, base: Path, label: str) -> str:
-    """The app's --check output on the workspace, with its storage empty.
-    --check stores a key the first time and takes it out the second, in the web view's own storage, which is kept by the
-    app's identifier and not by the home folder. So a run that finds the key stored (it prints the time it was stored,
-    which no two runs share) has removed it, and the next run finds none. The runs go on until one finds none, and
-    that run's output is the sample: nothing in it is changed. Never run two comparisons at once on one Mac."""
-    for n in range(4):
-        out = check_once(app, ws, base, "%s-%d" % (label, n))
-        if stored_nothing(out):
-            return out
-    raise Cannot("--check on %s never found its storage empty: another run may be using it." % ws)
+class Shim:
+    """What app_check.Drive needs of a fixture: a folder of its own, an environment with a home of its own, and the workspace."""
+
+    def __init__(self, base: Path, ws: Path, label: str):
+        self.base = base / ("run-" + label)
+        self.base.mkdir(parents=True)
+        self.ws = ws
+        self.home = fresh_home(self.base, "home")
+        self.env = clean_env(self.home)
+        self.page = ws / "System" / "generated" / "status.html"
 
 
-def check_once(app: Path, ws: Path, base: Path, label: str) -> str:
-    """One run of the app's --check on the workspace, from a home folder of its own and nothing else shared."""
-    app = retarget(app, ws, base, label)
-    home = fresh_home(base, "home-" + label)
-    r = subprocess.run([str(app / "Contents" / "MacOS" / "Garrick"), "--check"], env=clean_env(home), cwd=str(ws),
-                       capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
-    if r.returncode != 0:
-        raise Cannot("--check on %s ended with %d:\n%s%s" % (ws, r.returncode, r.stdout[-600:], r.stderr[-600:]))
-    return r.stdout
+def settled_rows(d, ws, seconds=40):
+    """The rows the app draws, once the helper has sent its menu document and two readings two seconds apart agree."""
+    end = time.time() + seconds
+    state = d.ask("live")
+    while time.time() < end and not state.get("applied", {}).get("menu"):
+        time.sleep(0.3)
+        state = d.ask("live")
+    if not state.get("applied", {}).get("menu"):
+        raise Cannot("the helper sent no menu document for %s in %d seconds" % (ws, seconds))
+    last = None
+    while time.time() < end + 20:
+        rows = d.ask("rows").get("rows")
+        if rows == last:
+            return rows
+        last = rows
+        time.sleep(2)
+    raise Cannot("the rows of %s did not settle" % ws)
+
+
+def as_lines(name: str, answer) -> list:
+    """One dump as lines: its name, then one line for each row or element, its keys in order. Nothing is cut."""
+    if name == "rows":
+        items = answer.get("rows") or []
+        return ["## rows"] + [str(r) for r in items]
+    items = answer.get("items") or []
+    if not items and answer.get("trusted") is False:
+        raise Cannot("the scratch app has no accessibility permission, so its tree is not read")
+    return ["## " + name] + [json.dumps(i, sort_keys=True, ensure_ascii=False) for i in items]
+
+
+def written_as(text: str, ws: Path, home: Path) -> str:
+    """The workspace's folder as <ws> and the run's home as <home>: two runs differ in nothing else that is theirs."""
+    for real, said in ((str(home), "<home>"), (str(ws), "<ws>")):
+        text = text.replace(real, said)
+        if real.startswith("/private/"):
+            text = text.replace(real[len("/private"):], said)
+    return text
+
+
+def dumps(app: Path, ws: Path, base: Path, label: str) -> str:
+    """The four dumps of one launch of the app on the workspace, from a home folder of its own and nothing else shared."""
+    import app_check
+    copy = retarget(app, ws, base, label)
+    fx = Shim(base, ws, label)
+    d = app_check.Drive(copy, fx, fx.base / "app.log")
+    try:
+        d.ask("size", width=1280, height=800, dark=False)
+        settled_rows(d, ws)
+        lines = []
+        for name in DUMPS:
+            if name == "settingsax":
+                d.ask("settingsact", do="open", text="Opening work")
+                d.ask("settingsact", do="size", width=1280, height=800, dark=False)
+                time.sleep(0.5)
+            lines += as_lines(name, d.ask(name))
+        return written_as("\n".join(lines) + "\n", ws, fx.home)
+    finally:
+        d.close()
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Compare two builds of Garrick.app by their --check output, byte for byte.")
-    ap.add_argument("workspaces", nargs="*", help="a workspace, with its page built")
+    ap = argparse.ArgumentParser(description="Compare two builds of Garrick.app by their --drive dumps (rows, axtree, statusax, settingsax).")
+    ap.add_argument("workspaces", nargs="*", help="a workspace")
     ap.add_argument("--workspaces-file", metavar="LIST", help="a file with one workspace a line")
-    ap.add_argument("--against", default="v0.86.0", metavar="REV", help="the release to compare with (default v0.86.0)")
+    ap.add_argument("--against", default=None, metavar="REV", help="the release to compare with (default: the last tag)")
     ap.add_argument("--keep", action="store_true", help="leave the temporary folder where it is, and say where")
     args = ap.parse_args(argv)
     spaces = list(args.workspaces)
@@ -181,18 +236,16 @@ def main(argv=None) -> int:
     base = Path(tempfile.mkdtemp(prefix="garrick-app-compare-"))
     differ = 0
     try:
-        for s in spaces:
-            if not (Path(s) / "System" / "generated" / "status.html").is_file():
-                raise Cannot("%s has no page (System/generated/status.html): build it first." % s)
-        old = build(archive_tree(args.against, base / "old-tree"), Path(spaces[0]).resolve(), base / "old-app", base, "old")
+        against = args.against or last_tag()
+        old = build(archive_tree(against, base / "old-tree"), Path(spaces[0]).resolve(), base / "old-app", base, "old")
         new = build(copy_tree(base / "new-tree"), Path(spaces[0]).resolve(), base / "new-app", base, "new")
         for n, s in enumerate(spaces):
             ws = Path(s).resolve()
-            a = check(old, ws, base, "old-%d" % n)
-            b = check(new, ws, base, "new-%d" % n)
+            a = dumps(old, ws, base, "old-%d" % n)
+            b = dumps(new, ws, base, "new-%d" % n)
             # Once more in the other order: a difference that follows the order is the run's, not the build's.
-            b2 = check(new, ws, base, "new2-%d" % n)
-            a2 = check(old, ws, base, "old2-%d" % n)
+            b2 = dumps(new, ws, base, "new2-%d" % n)
+            a2 = dumps(old, ws, base, "old2-%d" % n)
             diff = first_difference(a, b) or first_difference(a2, b2) or first_difference(a, a2)
             if diff:
                 differ += 1
@@ -207,7 +260,7 @@ def main(argv=None) -> int:
             print("kept: %s" % base)
         else:
             shutil.rmtree(base, ignore_errors=True)
-    print("%d of %d workspaces differ" % (differ, len(spaces)) if differ else "all %d workspaces give the same output" % len(spaces))
+    print("%d of %d workspaces differ" % (differ, len(spaces)) if differ else "all %d workspaces give the same dumps" % len(spaces))
     return 1 if differ else 0
 
 

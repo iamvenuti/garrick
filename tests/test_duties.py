@@ -261,20 +261,17 @@ class TheAppAsksForThem(unittest.TestCase):
         self.assertIn("liveDuties(check: ", start)
         self.assertLess(start.index("liveSendInputs()"), start.index("liveDuties(check: "))
 
-    def test_the_helpers_start_leaves_out_the_check_when_the_first_build_runs_it(self):          # L1's rest: one check at the app's start, not two
+    def test_the_helpers_start_asks_for_every_duty_since_no_build_runs_them(self):          # 0.97.0, P7a: the app builds no page, so the start always asks
         live = self.code("AppLive.swift")
         start = live.split('"type": "hello"', 1)[1].split("\n\t}\n", 1)[0]
-        # 0.95.0, L7: with no page the first build runs all three and sends its own request, so the start sends none; with a page it asks for all three.
-        self.assertIn("if modified(page) != nil { liveDuties(check: true) }", start, "the start asks whatever the first build does")
+        self.assertIn("liveDuties(check: true, tidy: tidy)", start)
+        self.assertNotIn("modified(page)", start)
         self.assertEqual(1, start.count("liveDuties("))
-        page = self.code("AppPage.swift")
-        self.assertIn("modified(page) == nil || (!helper.running", page.split("func freshen(", 1)[1].split("\n\t}\n", 1)[0],
-                      "freshen no longer builds at once when there is no page: the start's request must ask for the check again")
 
-    def test_a_build_for_an_app_gone_keeps_the_checks_result(self):          # 0.95.0, L7: a launch from a link never starts a second check beside the start's
+    def test_an_app_gone_reads_the_launchers_again_and_builds_nothing(self):          # 0.97.0, P7a
         opens = self.code("AppOpen.swift")
-        self.assertEqual(3, opens.count("freshen(force: true, kept: true)"))
-        self.assertNotIn("freshen(force: true)", opens)
+        self.assertNotIn("freshen(", opens)
+        self.assertEqual(3, opens.count("rescanLaunchers()"))
 
     def test_the_helpers_no_lock_error_reaches_the_status_tab_in_its_own_words(self):          # M3: the error stream is the null device, so the error line is all the app has
         live = self.code("AppLive.swift")
@@ -291,20 +288,96 @@ class TheAppAsksForThem(unittest.TestCase):
         answer = live.split('case "duties":', 1)[1].split('case "error":', 1)[0]
         self.assertIn('nativeStatus.duties(message["ran"] as? [String: Any] ?? [:])', answer)
 
-    def test_each_page_build_asks_for_the_outbox_and_the_release_and_never_for_a_second_check(self):
-        page = self.code("AppPage.swift")
-        build = page.split("func rebuild(", 1)[1].split("let p = Process()", 1)[0]
-        self.assertIn("liveDuties(check: false)", build)
-        self.assertNotIn("check: true", build)
-        self.assertNotIn("check: !kept", build)
-        self.assertEqual(1, page.count("liveDuties("), "the page build has one request")
-
     def test_the_request_is_a_request_only_and_names_the_duties_it_asks_for(self):
         live = self.code("AppLive.swift")
         send = live.split("func liveDuties(", 1)[1].split("\n\t}\n", 1)[0]
         self.assertIn('["outbox", "check", "release"] : ["outbox", "release"]', send)
         self.assertIn('"type": "duties"', send)
-        self.assertEqual(2, sum(self.code(n).count("liveDuties(") for n in ("AppLive.swift", "AppPage.swift")) - 1, "the definition and two calls")
+        self.assertIn('if tidy { run.append("tidy") }', send)
+        self.assertIn('"asked": tidy', send)
+
+    def test_the_duties_keep_a_builds_cadence_with_no_build(self):          # 0.97.0, P7a: at the start, at Refresh, hourly, and the outbox when its folder changes
+        app = self.code("StatusApp.swift")
+        self.assertIn("withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveHourly() }", app)       # M2: liveHourly asks for the duties
+        self.assertIn("if helper.running { return liveDuties(check: true) }", self.code("AppLive.swift"))
+        live = self.code("AppLive.swift")
+        refresh = live.split("func refresh(asked: Bool = false) {", 1)[1].split("\n\t}\n", 1)[0]
+        self.assertIn("liveDuties(check: true, tidy: asked", refresh)
+        self.assertIn("if !names.subtracting(helper.outboxNames ?? []).isEmpty { liveAskOutbox() }", live)
+        self.assertIn('only: ["outbox"]', live.split("func liveAskOutbox()", 1)[1].split("\n\t}\n", 1)[0])
+        self.assertIn('"explore", "outbox"]', live.split("let liveDraws = ", 1)[1].split("\n", 1)[0], "the app names the outbox document in its draws")
+        self.assertIn('"draws": liveDraws.filter', live.split("func liveInputs()", 1)[1])
+
+    def test_only_the_persons_refresh_asks_for_the_tidy_ups(self):          # decision 5: the head's button and View › Refresh, nothing else
+        calls = []
+        for f in sorted(self.APP.glob("*.swift")):
+            code = self.code(f.name)
+            calls += [(f.name, line.strip()) for line in code.splitlines() if "refresh(asked: true)" in line]
+        self.assertEqual({"AppTodo.swift", "AppMainMenu.swift"}, {n for n, _ in calls}, calls)
+        self.assertNotIn("tidy: true", "".join(self.code(f.name) for f in self.APP.glob("*.swift")))
+
+
+class TheTidyDuty(unittest.TestCase):
+    """0.97.0, decision 5: a fourth duty starts the tidy-ups (#763), only on a person's Refresh, never from a headless call."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws = Path(self._tmp.name) / "ws"
+        (self.ws / "System" / "generated").mkdir(parents=True)
+        self.calls = []
+
+    def fake(self, ws):
+        self.calls.append(ws)
+        return {"started": True}
+
+    def test_asked_it_starts_the_tidy_ups(self):
+        done = duties.run(self.ws, ["tidy"], asked=True, tidy=self.fake)
+        self.assertEqual({"started": True}, done["tidy"])
+        self.assertEqual(1, len(self.calls))
+
+    def test_not_asked_it_starts_nothing(self):
+        done = duties.run(self.ws, ["outbox", "tidy"], outbox=lambda ws: {"role": "solo"}, tidy=self.fake)
+        self.assertEqual({"started": False, "why": "not asked"}, done["tidy"])
+        self.assertEqual([], self.calls)
+
+    def test_a_headless_job_or_a_background_process_never_starts_it_even_asked(self):
+        for name in ("GARRICK_HEADLESS", "GARRICK_BACKGROUND"):
+            with mock.patch.dict("os.environ", {name: "1"}):
+                done = duties.run(self.ws, ["tidy"], asked=True, tidy=self.fake)
+            self.assertEqual({"started": False, "why": "not asked"}, done["tidy"], name)
+        self.assertEqual([], self.calls)
+
+    def test_the_command_line_refuses_it(self):           # a headless call: the nightly job, a shell
+        with mock.patch.object(duties, "run", side_effect=AssertionError("ran")), mock.patch("sys.stderr"):
+            with self.assertRaises(SystemExit) as e:
+                duties.main(["--workspace", str(self.ws), "tidy"])
+        self.assertEqual(2, e.exception.code)
+
+    def test_the_command_lines_default_is_the_three(self):
+        seen = {}
+        with mock.patch.object(duties, "run", side_effect=lambda ws, names: seen.setdefault("names", names) and {}), mock.patch("builtins.print"):
+            duties.main(["--workspace", str(self.ws)])
+        self.assertEqual(("outbox", "check", "release"), tuple(seen["names"]))
+
+    def test_its_start_marks_the_run_present_and_builds_no_page(self):
+        import finding_queue as fq
+        started = []
+        with mock.patch.object(fq, "tidy_jobs", return_value=[{"path": "x"}]), mock.patch.object(fq, "tidy_present", return_value=False), \
+                mock.patch.object(fq, "spawn", side_effect=lambda cmd, **kw: started.append((cmd, kw)) or mock.MagicMock()):
+            self.assertFalse(fq.tidy_start(self.ws, [{"kind": "x"}]))        # a build that was not asked: nobody present, nothing starts
+            self.assertTrue(fq.tidy_start(self.ws, [{"kind": "x"}], present=True, page=False))
+        cmd, kw = started[0]
+        self.assertEqual("--no-page", cmd[-1])
+        self.assertEqual("1", kw["env"][fq.TIDY_BUILD])
+
+    def test_the_tidy_run_with_no_page_builds_none_after(self):
+        import finding_queue as fq
+        with mock.patch.object(fq, "tidy_present", return_value=True), mock.patch.object(fq, "tidy_lock", return_value="t"), \
+                mock.patch.object(fq, "tidy_unlock"), mock.patch.object(fq, "tidy_run", return_value=[{"made": 1}]), \
+                mock.patch.object(fq, "tidy_rebuild", side_effect=AssertionError("a page was built")), mock.patch("sys.stdin", mock.MagicMock(read=lambda *a: "[]")), \
+                mock.patch.object(fq.json, "load", return_value=[]):
+            self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.ws), "--no-page"]))
 
 
 class TheHelperRunsThemWhenAsked(unittest.TestCase):
@@ -342,6 +415,16 @@ class TheHelperRunsThemWhenAsked(unittest.TestCase):
         h.send({"type": "duties", "run": ["release", "teleport"]})
         said = h.get(pred=lambda m: m["type"] == "duties")
         self.assertEqual(["release"], list(said["ran"]))
+
+    def test_the_tidy_duty_is_left_out_unless_the_request_says_asked(self):          # 0.97.0, decision 5
+        h = self.start()
+        h.send({"type": "duties", "run": ["release", "tidy"]})
+        said = h.get(pred=lambda m: m["type"] == "duties")
+        self.assertEqual(["release"], list(said["ran"]))
+        h.send({"type": "duties", "run": ["tidy"], "asked": True})
+        said = h.get(pred=lambda m: m["type"] == "duties")
+        self.assertEqual(["tidy"], list(said["ran"]))
+        self.assertIn("started", said["ran"]["tidy"])
 
     def slow_check(self, seconds=1.5):
         """A workspace whose check takes a moment and leaves a mark when it starts and when it ends; returns the two mark files."""

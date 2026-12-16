@@ -33,7 +33,7 @@ extension StatusApp {
 			if command["clear"] as? Bool == true { m.sent = []; m.handed = []; m.opened = [] }
 			if let hold = command["hold"] as? Bool { m.hold = hold; if !hold { m.abandon() } }
 			if command["off"] as? Bool == true { let held = n.frozen; n.frozen = false; n.gone(); n.frozen = held }
-			else if let doc = command["doc"] as? [String: Any] { n.feed(doc) }
+			else if let doc = command["doc"] as? [String: Any] { n.feed(doc); showMenu(composeMenu()) }      // the lists follow Settings' launchers, as the helper's document does
 			else { n.refresh() }
 			driveSay(["id": id, "ok": true])
 			return true

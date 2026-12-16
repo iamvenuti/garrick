@@ -83,10 +83,6 @@ def case_the_tab_row_turns_on_with_no_page(d, fx, base):
     assert not fx.page.exists(), "a page was built during the case: what it shows proves nothing"
 
 
-L4_ROW = ('<section class="wgroup" data-g="todo" id="zz-l4"><h3 class="wgh">To do <span class="wgn">1</span></h3>'
-          '<div class="wrow wneed"><span class="wico warn"></span><span class="wname">Acme files not committed</span><span class="wwhat">Acme</span>'
-          '<span class="wacts"><a class="act" href="#repos">See the changes</a></span></div></section>')
-
 L4_HELPER_ROW = {"kind": "", "group": "todo", "level": "warn", "text": "Acme files not committed", "zone": "Acme", "late": "", "nz": "", "parts": [],
                  "buttons": [{"label": "See the changes", "alt": False, "nav": True, "href": "#repos"}]}
 
@@ -94,15 +90,13 @@ L4_HELPER_ROW = {"kind": "", "group": "todo", "level": "warn", "text": "Acme fil
 
 def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, base):
     """L4 (0.94.0's review): a row of *Waiting on you now* whose link leads to the Repositories card opens the Status tab the app draws at that card, not at
-    its top, and the page's own link is not pressed for it. The tab's scroll position is read, not only that the scroll was asked for. Fails on
-    v0.94.0, where the row presses the page's link and the app's Status shows its top."""
+    its top. The tab's scroll position is read, not only that the scroll was asked for. Fails on v0.94.0, where the row presses the page's link and the
+    app's Status shows its top. (Until 0.97.0 the row was also put on the page's card, and the page's link held unpressed; there is no page now, P7e.)"""
     import json
     d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
     d.wait(lambda: d.ask("status").get("enabled"), 90, "the app to draw Status")
     d.ask("todoact", do="tab", tab="overview")
-    d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
-         "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.textContent.trim());e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(L4_ROW))
-    # P6a: the list is whole from the helper; the row is added to its document as the helper sends one, and to the page's card for a v0.95.0 app
+    # P6a: the list is whole from the helper; the row is added to its document as the helper sends one
     d.wait(lambda: d.ask("worklist").get("needsWhole"), 60, "the helper's whole list")
     d.ask("waitingfeed", addrow=L4_HELPER_ROW)
     d.wait(lambda: any("need: Acme files not committed" in l for l in d.ask("worklist", rows=True)["rows"]), 15, "the row in the app's list")
@@ -123,7 +117,6 @@ def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, ba
             raise AssertionError("the tab is not scrolled to the Repositories card: %r" % (d.ask("status").get("scroll"),))
     finally:
         d.ask("size", width=1280, height=800, dark=False)
-    assert json.loads(d.js("JSON.stringify(window.__nat)")) == [], "the page's own link was pressed too"
 
 
 SCRATCH = "local.garrick.status.scratch"
@@ -237,20 +230,6 @@ def case_the_dialogs_read_the_helpers_data_with_no_page(d, fx, base):
         d.ask("dialog", do="cancel")
 
 
-def case_the_apps_test_for_names_alike_is_the_pages(d, fx, base):
-    """P2: the app's test for a name close to another (the dialogs' warning, from the helper's data) says what the page's own test says, for
-    names that differ in case, accents, spelling, one letter, a digit and a word."""
-    import json
-    pairs = [["Acme Corp", "acme corp"], ["Café", "Cafe"], ["Phillips", "Filips"], ["Knight", "Night"], ["Pricing", "Pricng"], ["Plan 2", "Plan two"],
-             ["Birch & Co", "Birch and Co"], ["Cedar", "Ceder"], ["Roadmap", "Road-map"], ["Dana", "Dane"], ["Ops", "Opt"], ["Quarter", "Kwarter"],
-             ["Schedule", "Skedule"], ["Xeno", "Zeno"], ["Wright", "Right"], ["Acme", "Birch"], ["Thomas", "Tomas"], ["Löwe", "Lowe"]]
-    d.wait(lambda: d.js("typeof window.GarrickManageSounds") == "function", 60, "the page's own test")
-    page = [bool(json.loads(d.js("GarrickManageSounds(%s,[%s])" % (json.dumps(a), json.dumps(b))))) for a, b in pairs]
-    app = d.ask("sounds", pairs=pairs)["alike"]
-    assert app == page, [(p, a, w) for p, a, w in zip(pairs, app, page) if a != w]
-    assert any(page) and not all(page), page
-
-
 @no_page
 def case_asks_layout_and_the_graph_controls_need_no_page(d, fx, base):
     """P2: with no page, a change of layout chosen under an Ask reply opens the app's own layout dialog, and Settings' two graph controls act on the
@@ -285,125 +264,6 @@ def case_asks_layout_and_the_graph_controls_need_no_page(d, fx, base):
         subprocess.run(["defaults", "delete", SCRATCH, "graphFollows"], capture_output=True)
         subprocess.run(["defaults", "delete", SCRATCH, "graphFollowsRead"], capture_output=True)
         S.clean(d)
-
-
-def reload_page(d):
-    """The page loads again, as a build that publishes makes it."""
-    import time
-    before = d.loads()
-    d.js("location.reload();0")
-    d.wait(lambda: d.loads() >= before + 1, 30, "the page to load again")
-    d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
-    time.sleep(1.0)
-
-
-def case_reset_view_stays_reset_after_the_next_page_load(d, fx, base):
-    """M2: with a page underneath that still holds a layout made before 0.91.0, Reset view puts the app's Overview back as built, clears what the page
-    and Explore keep (the graph's view and filter, the open tab, the page's layout; never the theme or the launchers), and the next page load does
-    not read the old layout in again. Fails on c1042bd1, where Reset view marks the page's layout as not read and leaves it in the page's storage,
-    so the next load brings the old arrangement back."""
-    import json
-    import subprocess
-    import app_check_settings as S
-    A.native_ready(d)
-    A.wait_helper(d, "work")
-    default = {"top": ["start", "waiting-now", "your-work"], "left": ["threads"], "right": ["graph"], "bottom": []}
-    old = json.dumps({"v": 2, "c": {"top": ["your-work", "waiting-now"], "left": ["threads"], "right": [], "bottom": []}, "h": ["threads"]})
-    seeded = {"garrick-status-layout": old, "garrick-graph-view": "{\"z\":\"Acme\"}", "garrick-graph-filter": "parked",
-              "garrick-tab": "status",                          # a key the page writes itself (N4): the tab it had open
-              "garrick-status-theme": "dark", "garrick-launchers": "{\"note\":true}"}
-    kept_before = {k: d.js("localStorage.getItem(%s)" % json.dumps(k)) for k in ("garrick-status-theme", "garrick-launchers")}
-    S.need_screen()
-    try:
-        d.ask("overviewact", do="forget")
-        for k, v in seeded.items():
-            d.js("localStorage.setItem(%s,%s);0" % (json.dumps(k), json.dumps(v)))
-        d.ask("overviewact", do="import")
-        d.wait(lambda: d.ask("overview")["imported"], 10, "the page's old layout to be read")
-        assert d.ask("overview")["hidden"] == ["threads"], d.ask("overview")
-        S.feed(d, S.seed(fx))
-        d.ask("todoact", do="tab", tab="status")                  # a tab other than the Overview, for Reset view to put back (N4)
-        d.wait(lambda: d.ask("overview")["graphOn"], 60, "the graph card")
-        d.wait(lambda: d.ask("explorestate").get("cardLoads", 0) >= 1, 30, "Explore's card to load")
-        explore_before = d.ask("explorestate").get("cardLoads", 0)
-        d.ask("settingsact", do="open", text="look")
-        before = d.loads()
-        S.press(d, "set-reset-view")
-        d.wait(lambda: S.state(d).get("resets") == 1, 5, "Reset view")
-        d.wait(lambda: d.loads() >= before + 1, 30, "the page to load again after Reset view, as its own button made it")
-        d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
-        st = d.ask("overview")
-        assert st["places"] == default and st["hidden"] == [] and st["imported"], (st["places"], st["hidden"], st["imported"])
-        left = {k: d.js("localStorage.getItem(%s)" % json.dumps(k)) for k in seeded}
-        assert left["garrick-status-layout"] is None and left["garrick-graph-view"] is None and left["garrick-graph-filter"] is None, left
-        # the seeded tab is gone: the page may write back the tab Reset view puts in view, the Overview, and nothing else
-        assert left["garrick-tab"] in (None, "overview"), "Reset view left the page's open tab: %r" % left
-        assert d.ask("todo")["selected"] == "overview", "Reset view did not put the Overview back in view: %r" % d.ask("todo")["selected"]
-        d.wait(lambda: d.ask("explorestate").get("cardLoads", 0) > explore_before, 30, "Explore's card to load again after Reset view")
-        assert left["garrick-status-theme"] == "dark" and left["garrick-launchers"] == seeded["garrick-launchers"], "Reset view took the theme or the launchers: %r" % left
-        # The M2 scenario: the old layout is still in the page's storage, as a person's page from before 0.91.0 holds it, and a build loads the page.
-        d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(old))
-        reload_page(d)
-        st = d.ask("overview")
-        assert st["places"] == default and st["hidden"] == [], "the next page load read the old layout in again: %r %r" % (st["places"], st["hidden"])
-    finally:
-        S.clean(d)
-        d.ask("overviewact", do="forget")
-        for k in seeded:
-            if k in kept_before and kept_before[k] is not None:
-                d.js("localStorage.setItem(%s,%s);0" % (json.dumps(k), json.dumps(kept_before[k])))
-            else:
-                d.js("localStorage.removeItem(%s);0" % json.dumps(k))
-        subprocess.run(["defaults", "delete", SCRATCH, "graphFollows"], capture_output=True)
-        subprocess.run(["defaults", "delete", SCRATCH, "graphFollowsRead"], capture_output=True)
-
-
-def case_the_graphs_following_is_carried_over_once_and_set_on_the_page(d, fx, base):
-    """M4: a person who turned "The graph follows the zone you read" off in the page before 0.95.0 sees it off in the app's Settings, read once from the
-    page as the theme is; and while a page is underneath, the app's box sets the page's, so a `follow` is sent only when the app's box is on. Fails on
-    c1042bd1, where the app shows it on and never tells the page."""
-    import json
-    import subprocess
-    import app_check_settings as S
-    A.native_ready(d)
-    for key in ("graphFollows", "graphFollowsRead"):
-        subprocess.run(["defaults", "delete", SCRATCH, key], capture_output=True)
-    S.need_screen()
-    try:
-        d.js("localStorage.setItem('garrick-graph-follow','0');0")
-        reload_page(d)
-        d.wait(lambda: scratch_key("graphFollowsRead") == "1", 10, "the page's setting to be read once")
-        S.feed(d, S.seed(fx))
-        d.ask("settingsact", do="open", text="look")
-        d.wait(lambda: S.state(d).get("follows") is False, 10, "the box to say off, as the page had it")
-        assert scratch_key("graphFollows") == "0", scratch_key("graphFollows")
-        S.press(d, "set-graph-follow")
-        d.wait(lambda: S.state(d).get("follows") is True, 5, "the box to turn on")
-        d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "1", 5, "the page's own box to be set on")
-        S.press(d, "set-graph-follow")
-        d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "0", 5, "the page's own box to be set off")
-        S.press(d, "set-graph-follow")
-        # Read once: the page's value does not take the app's place again at the next load.
-        d.js("localStorage.setItem('garrick-graph-follow','0');0")
-        reload_page(d)
-        d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "1", 10, "the page to be told the app's setting at its load")
-        assert S.state(d).get("follows") is True, "the page's value was read a second time"
-        assert S.sent(d) == [], "the box sent a request"
-        # N4: the zone changes in the page's Threads list, as FOLLOW_JS tells it; Explore is told only while the app's box is on.
-        d.wait(lambda: d.ask("overview")["graphOn"], 60, "the graph card, to be told")
-        told = len(d.ask("explorestate").get("followed", []))
-        d.js("window.GarrickGraph&&window.GarrickGraph.follow('Birch');0")
-        d.wait(lambda: d.ask("explorestate").get("followed", [])[told:] == ["Birch"], 10, "Explore to be told the zone while the box is on")
-        S.press(d, "set-graph-follow")
-        d.wait(lambda: S.state(d).get("follows") is False, 5, "the box to turn off")
-        d.js("window.GarrickGraph&&window.GarrickGraph.follow('Work');0")
-        time.sleep(1)
-        assert d.ask("explorestate").get("followed", [])[told:] == ["Birch"], "Explore was told a zone with the box off: %r" % d.ask("explorestate").get("followed", [])
-    finally:
-        S.clean(d)
-        d.js("localStorage.removeItem('garrick-graph-follow');0")
-        for key in ("graphFollows", "graphFollowsRead"):
-            subprocess.run(["defaults", "delete", SCRATCH, key], capture_output=True)
 
 
 WAITING_DOC = {"api": 1, "rows": [{"id": "s7", "name": "Pricing", "what": "an answer", "since": "2026-11-22T08:55:00Z", "waited": "3 min", "where": "cmux",
@@ -549,80 +409,12 @@ def forget(*keys):
         subprocess.run(["defaults", "delete", SCRATCH, key], capture_output=True)
 
 
-def case_a_tab_chosen_in_the_app_is_the_apps_own_and_the_page_is_not_told(d, fx, base):
-    """P6e: a tab the app draws is chosen in the app's row and the page underneath is not told (its saved tab stays), and the page's own report of its
-    tab at its next load does not move the app's row. Fails on v0.95.0, which calls the page's StatusTab and so saves the tab in the page's storage."""
-    import json
-    A.native_ready(d)
-    d.wait(lambda: d.ask("live")["applied"].get("tabs", 0) >= 1, 60, "the helper's tabs document")
-    d.ask("todoact", do="tab", tab="overview")
-    d.js("localStorage.setItem('garrick-tab','overview');0")
-    try:
-        d.ask("todoact", do="tab", tab="todo")
-        d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
-        import time
-        time.sleep(1.5)
-        assert d.js("localStorage.getItem('garrick-tab')") == "overview", "the page was told the tab: %r" % d.js("localStorage.getItem('garrick-tab')")
-        reload_page(d)
-        time.sleep(2)
-        st = d.ask("todo")
-        assert st["selected"] == "todo" and st["paneShown"], "the page's own tab moved the app's row: %r" % {k: st[k] for k in ("selected", "paneShown")}
-    finally:
-        d.ask("todoact", do="tab", tab="overview")
-        d.js("localStorage.removeItem('garrick-tab');0")
-        forget("tabs.pageTabRead")
-
-
-def case_settings_from_the_head_never_opens_the_pages_dialog(d, fx, base):
-    """P6e: Settings is always the app's. With the app's own Settings turned off (no document to draw it from), the head's Settings does not open the
-    page's dialog over the tab: the tab stays and the helper is asked for the document again. Fails on v0.95.0, which opens the page's dialog."""
-    import time
-    A.native_ready(d)
-    d.ask("settingsfeed", forced=True)
-    d.ask("todoact", do="tab", tab="todo")
-    d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
-    d.ask("headact", do="settings")
-    time.sleep(1.5)
-    assert not d.js("!!(document.getElementById('settings')&&document.getElementById('settings').open)"), "the page's Settings dialog was opened"
-    st = d.ask("todo")
-    assert st["paneShown"] and not st["webShown"], st
-    assert st["head"]["settingsAsked"] >= 1, "the helper was not asked for Settings again: %r" % st["head"]
-
-
-def case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app(d, fx, base):
-    """P6e: the one-time reads of the page's storage read once and mark it. The page's theme, read at a load while the app keeps none, is not read
-    again at the next load; a thought found in the page is kept by the app and still shown when the page's copy is gone. Fails on v0.95.0, which
-    reads both from the page at every load."""
-    import time
-    A.native_ready(d)
-    forget("headTheme", "headThemeRead", "overview.thought", "overview.thoughtRead")
-    try:
-        d.js("localStorage.setItem('garrick-status-theme','dark');0")
-        reload_page(d)
-        d.wait(lambda: d.ask("todo")["head"]["theme"] == "dark", 10, "the page's theme to be read")
-        d.js("localStorage.setItem('garrick-status-theme','light');0")
-        reload_page(d)
-        time.sleep(1.5)
-        assert d.ask("todo")["head"]["theme"] == "dark", "the page's theme was read again: %r" % d.ask("todo")["head"]["theme"]
-        d.js("localStorage.setItem('garrick-thought','call the boatyard on Friday');0")
-        d.ask("overviewact", do="thoughtread")
-        d.wait(lambda: d.ask("overview")["thought"] == "call the boatyard on Friday", 10, "the thought to be shown")
-        d.js("localStorage.removeItem('garrick-thought');0")
-        reload_page(d)
-        time.sleep(1.5)
-        assert d.ask("overview")["thought"] == "call the boatyard on Friday", "the thought was read from the page again: %r" % d.ask("overview")["thought"]
-        d.ask("overviewact", do="thoughtclose")
-        d.wait(lambda: d.ask("overview")["thought"] is None, 10, "Close to take the thought away")
-    finally:
-        d.js("localStorage.removeItem('garrick-status-theme');localStorage.removeItem('garrick-thought');0")
-        forget("headTheme", "headThemeRead", "overview.thought", "overview.thoughtRead")
-
-
 def seed_waiting(fx):
     """Each kind of row the fixture can be given at once, written into it: a job that failed, the check's errors (its kept result), a late action and a
     Waiting on line whose chase day has come (a follow-up), in a zone's Todo.md, and a question in a project's Needs you folder. Returns what to put back."""
     import datetime as dt
     import json
+    import subprocess
     import time
     today = dt.date.today()
     zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
@@ -630,6 +422,11 @@ def seed_waiting(fx):
     todo = zone / "Todo.md"
     check = fx.ws / "System" / "generated" / "status.check.json"
     kept = {todo: todo.read_text(encoding="utf-8"), check: check.read_text(encoding="utf-8") if check.is_file() else None}
+    # The zone's repository as it was: an answer pressed in a case writes into the zone and may commit there, and what was left made later
+    # cases in the run fail on "changes not committed" (logs final-1, p7e-run11). unseed_waiting puts the repository back to this.
+    head = subprocess.run(["git", "-C", str(zone), "rev-parse", "HEAD"], capture_output=True, text=True, env=fx.env).stdout.strip()
+    if head:
+        kept[("repo", str(zone), head)] = fx.env
     late = (today - dt.timedelta(days=5)).isoformat()
     chase = (today - dt.timedelta(days=2)).isoformat()
     todo.write_text(kept[todo].rstrip("\n") + "\n- [ ] Pay the Birch & Co invoice \U0001f4c5 %s\n- [ ] Chase Birch & Co for the signed copy \U0001f4c5 %s #waiting \u23f3 %s\n"
@@ -651,7 +448,12 @@ def seed_waiting(fx):
 
 
 def unseed_waiting(kept, made):
+    import subprocess
     for path, text in kept.items():
+        if isinstance(path, tuple):          # the zone's repository, back to its HEAD before the seed, with no change left in it (a fixture)
+            _, repo, head = path
+            subprocess.run(["git", "-C", repo, "reset", "-q", "--hard", head], capture_output=True, env=text)
+            continue
         if text is None:
             path.unlink(missing_ok=True)
         else:
@@ -673,8 +475,11 @@ def case_waiting_on_you_now_is_whole_from_the_helper_with_no_page(d, fx, base):
         d.ask("shellplace", zone=zone)                 # the zone in view: its rows show, as the page's W7 rule shows them
         rows = lambda: d.ask("worklist", rows=True)["rows"]
         need = lambda words: [l for l in rows() if l.startswith("    need: ") and words in l]
-        d.wait(lambda: d.ask("worklist").get("needsWhole") and need("Which supplier first?") and need(" failed") and need("error"), 90,
-               "every kind of row from the helper, with no page")
+        try:
+            d.wait(lambda: d.ask("worklist").get("needsWhole") and need("Which supplier first?") and need(" failed") and need("error"), 90,
+                   "every kind of row from the helper, with no page")
+        except AssertionError as e:
+            raise AssertionError("%s; whole: %r; the rows: %r" % (e, d.ask("worklist").get("needsWhole"), [l for l in rows() if "need:" in l or "group:" in l]))
         lines = rows()
         assert [l for l in lines if l.startswith("  group: ")][0].startswith("  group: Broken"), lines
         for words in ("late action", "follow-up", "Which supplier first?", " failed", "The check found 1 error"):
@@ -777,39 +582,6 @@ def case_each_tabs_badge_comes_from_the_helper_with_no_page(d, fx, base):
         unseed_waiting(kept, made)
 
 
-def case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently(d, fx, base):
-    """L4: a helper of before 0.96.0 sends the inboxes' row alone, and the page's card has its own. The two are one row, matched by its kind and not
-    by its words, so a count that moved between the page's build and the helper's read is drawn once, with the helper's newer words. Fails on
-    v0.95.0, which matched the two by their words and drew both."""
-    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
-    mail = zone / "Inbox" / "case-mail.md"
-    made = not mail.parent.exists()
-    mail.parent.mkdir(exist_ok=True)
-    mail.write_text("---\nfrom: Birch & Co\n---\n\nThe signed copy is attached.\n", encoding="utf-8")
-    try:
-        d.ask("shellplace", zone=zone.name)            # the zone in view: its rows show, on the page's card and in the app's
-        fx.build_page()
-        reload_page(d)
-        d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "Waiting on you now")
-        inboxes = lambda: [l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("    need: ") and "in the inbox" in l]
-        d.wait(lambda: inboxes(), 30, "the page's row for the inboxes")
-        doc = dict(WAITING_DOC, rows=[], lead="One thing needs you.", count=1,
-                   needs=[dict(WAITING_DOC["needs"][0], text="41 items waiting in the inboxes", zone=zone.name, late="")])
-        def fed():
-            d.ask("waitingfeed", doc=doc)
-            return inboxes()
-        d.wait(lambda: [l for l in fed() if "41 items waiting in the inboxes" in l], 10, "the helper's words on the inboxes' row")
-        assert len(fed()) == 1, "the inboxes' row twice: %r" % fed()
-        assert "Process the Inbox" in fed()[0], fed()
-    finally:
-        mail.unlink(missing_ok=True)
-        if made:
-            mail.parent.rmdir()
-        d.ask("waitingfeed", off=True)
-        d.ask("shellplace", zone="")
-        fx.build_page()
-
-
 @no_page
 def case_a_stale_explore_is_written_by_its_own_writer_with_no_page(d, fx, base):
     """P6f: with no page and so no build, a note added makes the helper say Explore's page is stale; the app has explore.py write it, and the graph
@@ -829,23 +601,10 @@ def case_a_stale_explore_is_written_by_its_own_writer_with_no_page(d, fx, base):
         d.wait(lambda: "Birch and Co supply notes" in explore.read_text(encoding="utf-8"), 60, "Explore's page to hold the new note")
         d.wait(lambda: d.ask("overview")["graphLoads"] > before, 30, "the graph card to take the new page")
         assert A.live(d).get("exploreWriteFailed") == 0, A.live(d)
-        assert A.live(d)["notBuilt"] >= 0 and not fx.page.exists(), "a page was built"
+        assert not fx.page.exists(), "a page was built"
     finally:
         note.unlink(missing_ok=True)
         explore.write_bytes(kept)
-
-
-def case_the_head_says_the_older_of_the_pages_time_and_the_helpers(d, fx, base):
-    """L6: while a page is loaded, *Built* says the older of the page's build and the helper's last read. A helper's read older than the page
-    is said, and a newer one leaves the page's time. Fails on v0.95.0, whose head said the page's time whenever one was loaded."""
-    tabs_on(d)
-    head = lambda: d.ask("todo")["head"]
-    d.wait(lambda: head().get("pageBuilt"), 60, "the page's time")
-    page = head()["pageBuilt"]
-    d.ask("headact", do="helperbuilt", ms=page - 3_600_000)          # the helper last read an hour before the page was built
-    assert abs(head()["built"] - (page - 3_600_000)) < 1, "the head did not say the helper's older time: %r" % head()
-    d.ask("headact", do="helperbuilt", ms=page + 60_000)             # and a minute after
-    assert abs(head()["built"] - page) < 1, "the head did not say the page's older time: %r" % head()
 
 
 @no_page
@@ -899,59 +658,9 @@ def case_an_outbox_machines_todo_is_the_apps_with_no_page(d, fx, base):
 case_an_outbox_machines_todo_is_the_apps_with_no_page.live = True        # Drop it reaches page_action.py (--worklive)
 
 
-def case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded(d, fx, base):
-    """M4 (0.96.0 fix round): while a page is loaded, *Commit them* on a row the helper sent is the page's own button, as v0.95.0 had it, and the
-    note the page then draws on its row (*Committing…*, then the commit's *Undo* or its refusal) shows in the app's list. The scratch app is not
-    in an Applications folder, so page_action.py refuses its page-only `commit-files` (page_route): the note read is the page's refusal, and
-    Undo itself is not reached here. Fails on 58dac1e3, whose row sends the request itself and shows no note of the page's."""
-    import subprocess
-    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
-    note = zone / "Case commit note.md"
-    git = lambda *a: subprocess.run(["git", "-C", str(zone), *a], capture_output=True, text=True, env=fx.env)
-    head = git("rev-parse", "HEAD").stdout.strip()
-    try:
-        note.write_text("# Case commit note\n\nThe Birch & Co quote, kept for the case.\n", encoding="utf-8")
-        two_days = time.time() - 2 * 86400                  # a change older than a day is raised, and one younger than thirty days offers Commit them
-        os.utime(note, (two_days, two_days))
-        d.ask("shellplace", zone=zone.name)
-        fx.build_page()
-        reload_page(d)
-        tabs_on(d)
-        rows = lambda: d.ask("worklist", rows=True)["rows"]
-        commit = lambda: [l for l in rows() if l.startswith("    need: ") and "Commit them" in l.split(" | ")[-1]]
-        d.wait(lambda: d.ask("worklist").get("needsWhole") and commit(), 90, "the row with Commit them, from the helper with a page loaded")
-        words = commit()[0][len("    need: "):].split(" | ")[0]
-        started = time.time()
-        said = d.ask("needsact", row=words, label="Commit them")
-        assert said.get("ok"), "Commit them: %r in %r" % (said, rows())
-        assert d.event(lambda m: m.get("acted") == "commit-files", 60, after=started) is not None, "the commit did not reach page_action.py"
-
-        def noted():
-            lines = rows()
-            at = next((i for i, l in enumerate(lines) if l.startswith("    need: " + words)), None)
-            if at is None:
-                return False
-            own = []
-            for l in lines[at + 1:]:
-                if not l.startswith("      "):
-                    break
-                own.append(l)
-            return any(l.startswith("      note: ") for l in own)
-        d.wait(noted, 30, "the page's note on the row, in the app's list")
-    finally:
-        if git("rev-parse", "HEAD").stdout.strip() != head:
-            git("reset", "-q", "--mixed", head)
-        note.unlink(missing_ok=True)
-        d.ask("shellplace", zone="")
-        fx.build_page()
-
-
-case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded.live = True        # the commit reaches page_action.py (--worklive)
-
-
 def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, base):
     """N1 (0.96.0 second fix round): two zones whose repositories each have one file not committed say the same words. With the second zone in
-    view, the page still shows the first zone's row (built in view) beside it, first. *Commit them* on the app's row commits the second zone's
+    view, *Commit them* on the app's row commits the second zone's
     repository, read in the fixture's git, and the commit's *Undo* shows on that row only. The scratch app is in no Applications folder, so the
     fixture's page_action.py is changed for the case to take the app's bridge as the page's (page_route), and put back after. Fails on a3d8c739,
     whose row matches the page's by its words alone and presses the first zone's button: the first zone's file is committed."""
@@ -979,17 +688,13 @@ def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, bas
             n.write_text("# Case commit note\n\nA note of the %s zone, kept for the case.\n" % n.parent.name, encoding="utf-8")
             os.utime(n, (two_days, two_days))
         d.ask("shellplace", zone="Personal")
-        fx.build_page()
-        reload_page(d)
         tabs_on(d)
         words = "1 file not committed"
-        shown = lambda: d.js("JSON.stringify([].map.call(document.querySelectorAll('#waiting-now .wneed:not([hidden]) .wname'),function(e){return e.textContent}))")
-        d.wait(lambda: (shown() or "").count(words) == 2, 60, "both zones' rows of the same words on the page")
         rows = lambda: d.ask("worklist", rows=True)["rows"]
         mine = lambda: [l for l in rows() if l.startswith("    need: " + words)]
         try:
             d.wait(lambda: d.ask("worklist").get("needsWhole") and any("Commit them" in l.split(" | ")[-1] for l in mine()), 90,
-                   "the second zone's row with Commit them, from the helper with a page loaded")
+                   "the second zone's row with Commit them, from the helper")
         except AssertionError as e:
             raise AssertionError("%s; whole: %r; the app's rows: %r" % (e, d.ask("worklist").get("needsWhole"), [l for l in rows() if "need:" in l]))
         assert len(mine()) == 1 and " | Personal | " in mine()[0], "the app's rows: %r" % rows()
@@ -1000,8 +705,7 @@ def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, bas
         assert got is not None, "the commit did not reach page_action.py"
         if not got.get("ok"):
             time.sleep(3)
-            said = d.js("JSON.stringify([].map.call(document.querySelectorAll('#waiting-now .wnote'),function(e){return e.textContent}))")
-            raise AssertionError("page_action.py refused the commit: %r; the page's notes: %s; the app's rows: %r" % (got, said, rows()))
+            raise AssertionError("page_action.py refused the commit: %r; the app's rows: %r" % (got, rows()))
         moved = lambda z, h: git(z, "rev-parse", "HEAD").stdout.strip() != h
         assert moved(zones[1], heads[1]), "the second zone's repository has no new commit"
         assert not moved(zones[0], heads[0]), "the first zone's repository was committed: Commit them pressed the other zone's button"
@@ -1023,7 +727,6 @@ def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, bas
                 git(z, "reset", "-q", "--mixed", h)
             n.unlink(missing_ok=True)
         d.ask("shellplace", zone="")
-        fx.build_page()
 
 
 case_commit_them_commits_its_own_zone_when_two_zones_say_the_same.live = True        # the commit reaches page_action.py (--worklive)
@@ -1035,24 +738,15 @@ CASES = [
     ("the head says the helper's time and role and the theme is the app's, with no page", case_the_head_says_the_helpers_time_and_role_and_the_theme_is_the_apps_with_no_page),
     ("the menu's Context row comes from the helper, with no page", case_the_menus_context_row_comes_from_the_helper_with_no_page),
     ("the dialogs read the helper's data, with no page", case_the_dialogs_read_the_helpers_data_with_no_page),
-    ("the app's test for names alike is the page's", case_the_apps_test_for_names_alike_is_the_pages),
     ("Ask's layout and the graph controls need no page", case_asks_layout_and_the_graph_controls_need_no_page),
     ("Waiting on you now reads the helper's document, with no page", case_waiting_on_you_now_reads_the_helpers_document_with_no_page),
     ("Explore follows its own page from the helper, with no page", case_explore_follows_its_own_page_from_the_helper_with_no_page),
     ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
-    ("Reset view stays reset after the next page load", case_reset_view_stays_reset_after_the_next_page_load),
-    ("the graph's following is carried over once and set on the page", case_the_graphs_following_is_carried_over_once_and_set_on_the_page),
     ("the desk and the sessions come from the helper, with no page", case_the_desk_and_the_sessions_come_from_the_helper_with_no_page),
-    ("a tab chosen in the app is the app's own and the page is not told", case_a_tab_chosen_in_the_app_is_the_apps_own_and_the_page_is_not_told),
-    ("Settings from the head never opens the page's dialog", case_settings_from_the_head_never_opens_the_pages_dialog),
-    ("the page's theme and thought are read once and kept by the app", case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app),
     ("Waiting on you now is whole from the helper, with no page", case_waiting_on_you_now_is_whole_from_the_helper_with_no_page),
     ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),
     ("the Todo badge is the zone in view's, with a page loaded", case_the_todo_badge_is_the_zone_in_views_with_a_page_loaded),
-    ("the inboxes' row is drawn once when the page and the helper count it differently", case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently),
     ("a stale Explore is written by its own writer, with no page", case_a_stale_explore_is_written_by_its_own_writer_with_no_page),
-    ("the head says the older of the page's time and the helper's", case_the_head_says_the_older_of_the_pages_time_and_the_helpers),
     ("an outbox machine's Todo is the app's, with no page", case_an_outbox_machines_todo_is_the_apps_with_no_page),
-    ("Commit them keeps the page's Undo while a page is loaded", case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded),
     ("Commit them commits its own zone when two zones say the same", case_commit_them_commits_its_own_zone_when_two_zones_say_the_same),
 ]

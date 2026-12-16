@@ -3249,11 +3249,17 @@ class TestApp(unittest.TestCase):
         swift = app_source.read(self.APP)
         # It only looks, but for what it last filled its menu with, in the jobs folder, outside the workspace.
         # contentsOfDirectory lists the zones for the Ask window's selector (#317). Codex opens through its link since 0.80.0 (#682),
-        # so the app no longer looks for its command-line launcher (isExecutableFile).
-        self.assertEqual({"attributesOfItem", "fileExists", "createDirectory", "contentsOfDirectory"},
+        # so the app no longer looks for its command-line launcher; isExecutableFile asks only whether the read helper's Python is there (P7d).
+        self.assertEqual({"attributesOfItem", "fileExists", "createDirectory", "contentsOfDirectory", "isExecutableFile"},
                          set(re.findall(r"FileManager\.default\.(\w+)", swift)))
+        self.assertEqual(["helper.noPython = !FileManager.default.isExecutableFile(atPath: python)"],
+                         re.findall(r".*FileManager\.default\.isExecutableFile.*", swift.replace("\t", "")))
         self.assertEqual(["try? FileManager.default.createDirectory(at: jobsDir,"], re.findall(r"try\? FileManager\.default\.createDirectory\(at: \w+,", swift))
-        self.assertEqual(["write(to: menuReport,"], re.findall(r"write\(to: \w+,", swift))
+        # The kept documents (L4 of the 0.97.0 review): one file each, in the app's own folder under Application Support, never in the workspace
+        self.assertEqual(["write(to: file,", "write(to: menuReport,"], sorted(re.findall(r"write\(to: \w+,", swift)))
+        keep = swift[swift.index("func liveKeepWrite("):swift.index("func liveKeptRead(")]
+        self.assertIn('let file = liveKeptFolder.appendingPathComponent(name + ".json")', keep)
+        self.assertIn("try data.write(to: file, options: [.atomic])", keep)
         self.assertIn("withBundleIdentifier: cmuxBundle", swift)               # cmux through Launch Services, no socket
         self.assertIn("withBundleIdentifier: claudeBundle", swift)
         # Claude and Codex share one launcher since 0.80.0 (#682): each still found through Launch Services by its bundle id
@@ -3400,7 +3406,8 @@ class TestApp(unittest.TestCase):
         self.assertIn("if !outOfSight { showWindow() }", swift)
         self.assertIn("event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)", swift)
         self.assertIn("if !hasVisibleWindows { showWindow() }", swift)          # and a second one, while it runs
-        self.assertIn('print("saved menu: "', swift)                              # --check says what a launch shows first
+        self.assertNotIn('print("saved menu: "', swift)                           # --check is retired with the page (0.97.0, decision 7)
+        self.assertIn('print("--check is retired: Garrick.app has no page to check (0.97.0).', swift)
 
     def test_a_launch_goes_straight_to_the_window(self):
         # Made an accessory before it ran and a regular app again when the
@@ -3412,7 +3419,8 @@ class TestApp(unittest.TestCase):
         self.assertNotIn("startHidden ? .accessory", swift)
         launch = swift[swift.index("	func applicationDidFinishLaunching("):swift.index("	func applicationShouldTerminateAfterLastWindowClosed(")]
         self.assertEqual(1, launch.count("setActivationPolicy"))
-        self.assertLess(launch.index("if outOfSight { NSApp.setActivationPolicy(.accessory) }"), launch.index("WKWebView("))   # first thing
+        self.assertLess(launch.index("if outOfSight { NSApp.setActivationPolicy(.accessory) }"), launch.index("window = NSWindow("))   # first thing
+        self.assertNotIn("WKWebView(", launch)                                  # the window holds no web view (0.97.0, P7b)
 
     def test_the_app_says_what_it_filled_its_menu_with(self):
         # For a menu that lists less than the page holds: each fill leaves
@@ -3427,16 +3435,19 @@ class TestApp(unittest.TestCase):
         self.assertIn('reportMenu("panel", query: m.filter, rows: m.zones.reduce(0) { $0 + $1.rows.count })', panel)
         report = swift[swift.index("	func reportMenu("):swift.index("	// A row's actions, as its card offers them")]
         self.assertIn("guard !checking else { return }", report)                          # a check never writes over the app's
-        for key in ('"style"', '"zones"', '"place"', '"shownZones"', '"query"', '"rows"', '"pagePost"', '"pageLoaded"', '"pageErrors"', '"saved"'):
+        for key in ('"style"', '"zones"', '"place"', '"shownZones"', '"query"', '"rows"', '"saved"'):
             self.assertIn(key, report)
+        for key in ('"pagePost"', '"pageLoaded"', '"pageErrors"'):
+            self.assertNotIn(key, report)                                                  # no page, nothing of a page to say (0.97.0)
         self.assertIn('"z": $0["z"] as? String ?? "?", "projects":', report)                # zone names and counts
         for name in ('["n"]', '["w"]', '["u"]', '["f"]'):
             self.assertNotIn(name, report)                                                 # never a project's or thread's name, link or folder
         self.assertIn(".count, \"rows\": rows", report.replace("\n", " ").replace("\t", ""))  # the query's length, not its words
-        self.assertIn('menuHeard = (Date(), data != nil, (data?["zones"] as? [Any])?.count ?? -1, (menuHeard?.count ?? 0) + 1)', swift)
-        self.assertIn("guard checking else {\n\t\t\tpageLoaded = Date()\n", swift)                 # and Settings asked for (#34)
-        self.assertIn("window.addEventListener('error',function(e){try{window.webkit.messageHandlers.garrick.postMessage({pageError:", swift)
-        self.assertIn('print("page errors: ', swift)                                        # --check says them too
+        self.assertNotIn("menuHeard", swift)                                                # the page's menu posts went with the page (0.97.0, P7b)
+        self.assertNotIn("pageLoaded = Date()", swift)
+        listener = "window.webkit.messageHandlers.garrick.postMessage({pageError:"
+        self.assertEqual(swift.count(listener), app_source.read(self.APP, only="AppExplore.swift").count(listener))   # the Explore window's page only
+        self.assertNotIn('print("page errors: ', swift)
 
     def test_a_field_records_a_key_this_app_holds(self):
         # Carbon's hot keys are taken before any window sees the key, so while
@@ -3445,7 +3456,7 @@ class TestApp(unittest.TestCase):
         swift = app_source.read(self.APP)
         self.assertIn('if let on = request["recording"] as? Bool, on != recording {', swift)
         self.assertIn("if !recording && !checking, let spec = defaults.dictionary(forKey: kHotkey)", swift)
-        self.assertIn("recording = false     // a page loaded again has no field with the keys", swift)
+        self.assertNotIn("a page loaded again has no field with the keys", swift)  # no page to load again (0.97.0): the window's close lets go
         self.assertIn("if recording { recording = false; applyHotKeys() }", swift)      # nor a closed window
         self.assertIn("if sameKey(spec, other) {", swift)
         self.assertIn("if status == OSStatus(eventHotKeyExistsErr) {", swift)
@@ -3571,23 +3582,15 @@ class TestLinksOpenAsChosen(StatusCase):
 
     def test_the_app_opens_a_link_as_chosen(self):
         swift = app_source.read(self.SWIFT.parent)
-        decide = swift[swift.index("decidePolicyFor nav: WKNavigationAction"):swift.index("func openJobLog(")]
-        self.assertIn("follow(url)", decide)
-        self.assertNotIn("NSWorkspace", decide)
+        # The window's lists hand a link to follow() (0.97.0, P7b): the Todo tab's and the Status tab's, as the page's links did
+        self.assertIn("todo.open = { [weak app] url, place in app?.follow(url, place: place) }", swift)
+        self.assertIn("self?.app?.follow(url) }", swift)
+        self.assertNotIn("decidePolicyFor nav: WKNavigationAction", swift)
         follow = self.body("follow")
         self.assertLess(follow.index("if openJobLog(url) { return }"), follow.index("if url.isFileURL { return openLink(url, place: place) }"))
         self.assertIn('if ["http", "https"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }', follow)
-        self.assertNotIn("obsidian", (decide + follow).lower())
-        made = swift[swift.index("createWebViewWith config: WKWebViewConfiguration"):swift.index("func webViewWebContentProcessDidTerminate")]
-        self.assertIn("if let url = nav.request.url, !checking { follow(url) }", made)  # window.open goes the same way
-        self.assertNotIn("NSWorkspace", made)
-        bridge = self.body("userContentController")
-        self.assertIn('if let u = body["open"] as? String, let url = URL(string: u) { return follow(url, place: body["place"] as? String) }',
-                      bridge)
-        # --check clicks a file link and hears it over the bridge, the way a real click goes, without acting on it
-        self.assertIn("a.href='file:///garrick-check';document.body.appendChild(a);a.click()", swift)
-        self.assertLess(bridge.index('if checking { return heard.append(body.keys.sorted().joined(separator: "+")) }'),
-                        bridge.index('body["open"]'))
+        self.assertNotIn("obsidian", follow.lower())
+        self.assertNotIn("a.href='file:///garrick-check'", swift)                  # --check is retired with the page
         opened = self.body("openLink")
         self.assertIn("guard let file = workspaceFile(url,", opened)                     # the one check, before anything opens
         self.assertIn("openAsRow([", opened)                                             # a note with its place: as its row
@@ -3853,7 +3856,7 @@ class TestDriftRows(StatusCase):
         self.assertIn('f["state"] as? String == "drifted"', copies)
         self.assertIn("workspaceFile(workspace.appendingPathComponent(here)", copies)    # the copy here, as any link
         self.assertIn('let share = root + "/Zones/" + zone + "/.shared/"', copies)       # the shared one only through .shared/
-        self.assertIn('if let row = body["reveal"] as? [String: Any] { return revealBoth(row) }', self.body("userContentController"))
+        self.assertIn("model.reveal = { [weak self] row in self?.app?.revealBoth(row) }", app_source.read(self.SWIFT.parent))   # the Status tab's button
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
     def test_show_both_refuses_anything_but_the_rows_two_copies(self):

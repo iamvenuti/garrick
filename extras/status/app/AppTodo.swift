@@ -118,6 +118,7 @@ final class TodoModel: ObservableObject {
 	@Published var dropping: Set<String> = []          // the held requests asked to be dropped, until the list no longer holds them
 	var heldSent: [String] = []                        // --drive: each Drop it sent
 	var outboxRead = false                             // the helper's document says what this machine's outbox holds: the app may draw its Todo (P6d)
+	@Published var why = ""                            // why the list cannot be drawn, said in its own pane (M1): the other tabs stand without it
 	@Published var today = ""
 	@Published var zone = ""
 	@Published var filter = "all"            // all, late, nodate
@@ -644,6 +645,10 @@ struct TodoTabView: View {
 	@ObservedObject var m: TodoModel
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
+			if !m.why.isEmpty {
+				Text(m.why).foregroundColor(.secondary).padding(20).frame(maxWidth: .infinity, alignment: .leading)
+					.accessibilityIdentifier("todo-why").accessibilityLabel(m.why)
+			} else {
 			if !m.said.isEmpty {
 				Text(m.said).font(PageMeasure.font(PageMeasure.meta)).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange.opacity(0.12))
 					.accessibilityLabel(m.said)
@@ -673,6 +678,7 @@ struct TodoTabView: View {
 				.coordinateSpace(name: "todotab")
 			}
 			.todoMark("todo-scroll")
+			}
 		}
 		.coordinateSpace(name: "todowin")
 		.onPreferenceChange(TodoMarks.self) { m.marks = $0 }
@@ -892,6 +898,33 @@ struct TodoTabView: View {
 	}
 }
 
+// The window with no document at all (0.97.0, P7d): one native pane says the workspace cannot be read, why, and offers Try again and Show the log.
+final class CannotReadModel: ObservableObject {
+	@Published var reason = ""
+	var tryAgain: () -> Void = {}
+	var showLog: () -> Void = {}
+}
+
+struct CannotReadView: View {
+	@ObservedObject var m: CannotReadModel
+	var body: some View {
+		VStack(spacing: 12) {
+			Text(liveCannotRead).font(.title3.weight(.semibold)).accessibilityIdentifier("cannot-read-title")
+			Text(m.reason).font(.callout).foregroundColor(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
+				.accessibilityIdentifier("cannot-read-reason")
+			HStack(spacing: 10) {
+				Button("Try again") { m.tryAgain() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("cannot-read-again")
+				Button("Show the log") { m.showLog() }.accessibilityIdentifier("cannot-read-log")
+			}
+		}
+		.padding(32)
+		.frame(maxWidth: .infinity, maxHeight: .infinity)
+		.background(Color(NSColor.windowBackgroundColor))
+		.accessibilityElement(children: .contain)
+		.accessibilityIdentifier("cannot-read")
+	}
+}
+
 // What the sweep's untriaged lines are called where they are shown once, as a group.
 let todoNewName = "Not sorted yet"          // the sweep's lines and a line just typed: true of both (0.95.0, L8)
 
@@ -902,25 +935,21 @@ final class NativeTodo {
 	let tabs = TabsModel(), todo = TodoModel()
 	var bar: NSHostingView<TabRowView>!
 	var pane: NSHostingView<TodoTabView>!
+	let cannotModel = CannotReadModel()
+	var cannot: NSHostingView<CannotReadView>!      // the pane of a window with no document (P7d), over everything
 	var barHeight: NSLayoutConstraint!
 	let headModel = HeadModel()
 	var head: NSHostingView<HeadView>!       // the head under the tab row (AppHead.swift), shown with the row
 	var headConstraint: NSLayoutConstraint!
 	var headTimer: Timer?
-	var settingsOver = false                  // the page's Settings dialog is open over what the app draws
-	var enabled = false             // the app draws the tab row and Todo: only once the page has said it has a tab row and the helper has sent its document
-	var tabsHeard = false           // this page has said which tabs it has
+	var enabled = false             // the app draws the tab row and the head: once the helper's `tabs` document has come (M1)
 	var haveDocument = false
 	var forcedOff = false           // the drive's switch: an app that does not draw this tab, as a test has it
 	let nativeWork: NativeWork
-	let context: NativeContext      // the Context queue the app draws over the page's Context tab (AppContext.swift)
-	var outbox = false              // the page keeps what this machine's outbox holds (a roaming or server machine): its Todo tab stays the page's
-	// The helper's `tabs` document (0.95.0, P1): the tabs, the Todo add targets and the outbox role, so the row turns on with no page. The page's own message,
-	// where a page is loaded, adds the badges it draws and may say an outbox too; a page that loads and says nothing (one of before 0.87.0) still gives the row back.
+	let context: NativeContext      // the Context tab the app draws (AppContext.swift)
+	var outbox = false              // this machine keeps an outbox (a roaming or server machine): Todo waits until the helper reads it (P6d)
+	// The helper's `tabs` document (0.95.0, P1): the tabs, each badge, the Todo add targets and the outbox role. There is no page to say them (0.97.0, P7b).
 	var helperTabs = false          // the tab row came from the helper's document
-	var helperOutbox = false, pageOutbox = false
-	var pageSilent = false          // a page loaded and did not say its tabs: the page keeps its own row until one says them
-	var pageBody: [String: Any]?    // the page's last tab message, for a helper that goes
 
 	init(app: StatusApp) {
 		self.app = app
@@ -933,7 +962,11 @@ final class NativeTodo {
 		head = NSHostingView(rootView: HeadView(m: headModel))
 		head.isHidden = true
 		head.setAccessibilityIdentifier("app-head")
-		headModel.refresh = { [weak app] in app?.askedNext = true; app?.freshen(force: true) }
+		cannot = NSHostingView(rootView: CannotReadView(m: cannotModel))
+		cannot.isHidden = true
+		cannotModel.tryAgain = { [weak app] in app?.liveTryAgain() }
+		cannotModel.showLog = { [weak app] in app?.showLiveLog() }
+		headModel.refresh = { [weak app] in app?.refresh(asked: true) }      // reads again and runs the duties, the tidy-ups with them: no page is built (P7a)
 		headModel.graph = { [weak self] in self?.graphButton() }
 		headModel.settings = { [weak self] in self?.openSettings() }
 		headModel.choose = { [weak self] t in self?.chooseTheme(t) }
@@ -945,13 +978,13 @@ final class NativeTodo {
 		todo.chose = { [weak self] in self?.tabs.todoLate = self?.todo.late ?? 0 }
 	}
 
-	// The window's content: the tab row over the page's web view and the Todo tab, which share the room under it.
-	func content(web: WKWebView) -> NSView {
+	// The window's content: the tab row and the head over the app's own tabs, which share the room under them. No web view (0.97.0, P7b).
+	func content() -> NSView {
 		let root = NSView()
 		let list = nativeWork.pane!
 		let ctx = context.pane!
 		let status = nativeStatus.pane!
-		for v in [bar!, head!, list, ctx, web, pane!, status] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+		for v in [bar!, head!, list, ctx, pane!, status, cannot!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
 		barHeight = bar.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint = ctx.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint.priority = .defaultHigh
@@ -964,48 +997,21 @@ final class NativeTodo {
 			head.trailingAnchor.constraint(equalTo: root.trailingAnchor), headConstraint,
 			list.topAnchor.constraint(equalTo: head.bottomAnchor), list.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			list.trailingAnchor.constraint(equalTo: root.trailingAnchor), list.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-			// The Context queue sits over the page's Context tab and takes the room its content needs, at most seven tenths of the window; the page has the rest.
+			// The Context tab takes the whole room under the head: the queue, and the card's lower part under it (P7c).
 			ctx.topAnchor.constraint(equalTo: head.bottomAnchor), ctx.leadingAnchor.constraint(equalTo: root.leadingAnchor), ctx.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-			ctx.heightAnchor.constraint(lessThanOrEqualTo: root.heightAnchor, multiplier: 0.7),
-			web.topAnchor.constraint(equalTo: ctx.bottomAnchor), web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-			web.trailingAnchor.constraint(equalTo: root.trailingAnchor), web.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+			ctx.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor),
 			pane.topAnchor.constraint(equalTo: head.bottomAnchor), pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-			// The Status tab the app draws (AppStatus.swift) covers the page's web view under the head, as the Todo tab does.
+			// The Status tab the app draws (AppStatus.swift), under the head, as the Todo tab is.
 			status.topAnchor.constraint(equalTo: head.bottomAnchor), status.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-			status.trailingAnchor.constraint(equalTo: root.trailingAnchor), status.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
-		// The window's least width is measured on the page (WIDTH_LEAST): the hosting views ask for none of their own.
-		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = []; ctx.sizingOptions = []; status.sizingOptions = [] }
+			status.trailingAnchor.constraint(equalTo: root.trailingAnchor), status.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+			// The pane of a window with no document covers the whole window (P7d).
+			cannot.topAnchor.constraint(equalTo: root.topAnchor), cannot.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			cannot.trailingAnchor.constraint(equalTo: root.trailingAnchor), cannot.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
+		// The window's least width is the one StatusApp.swift sets, held on the app's own rows: the hosting views ask for none of their own.
+		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = []; ctx.sizingOptions = []; status.sizingOptions = []; cannot.sizingOptions = [] }
 		bar.isHidden = true
 		return root
-	}
-
-	// The tabs the page has, as its own row says them. With the helper's document held, the page gives only what it draws itself: each tab's badge, and its outbox.
-	func pageTabs(_ body: [String: Any]) {
-		pageBody = body
-		let said = (body["tabs"] as? [[String: Any]] ?? []).prefix(12).compactMap { t -> TabItem? in
-			guard let id = t["t"] as? String, !id.isEmpty else { return nil }
-			return TabItem(t: id, l: t["l"] as? String ?? id, b: t["b"] as? String ?? "", w: t["w"] as? String ?? "", c: t["c"] as? Bool == true)
-		}
-		if helperTabs && helperMarks {
-			// The helper said each tab's badge (0.96.0, P6b): it wins, and the page's are not read.
-		} else if helperTabs {
-			let badges = Dictionary(said.map { ($0.t, $0) }, uniquingKeysWith: { a, _ in a })
-			tabs.items = tabs.items.map { i in badges[i.t].map { TabItem(t: i.t, l: i.l, b: $0.b, w: $0.w, c: $0.c) } ?? i }
-		} else {
-			tabs.items = said
-			var targets: [String: [String]] = [:]
-			for (zone, list) in body["add"] as? [String: Any] ?? [:] { targets[zone] = (list as? [String])?.prefix(400).map { $0 } ?? [] }
-			todo.targets = targets
-		}
-		pageOutbox = body["outbox"] as? Bool == true
-		outbox = helperOutbox || pageOutbox
-		tabsHeard = true
-		pageSilent = false
-		if enabled && outbox && !todo.outboxRead { disable() }       // an outbox machine's Todo is the app's once the helper reads its outbox (P6d)
-		maybeEnable()
-		context.refresh()
-		nativeStatus.refresh()
 	}
 
 	// The helper's `tabs` document: the row, each tab's badge, the Todo add targets and the outbox role, with no page needed. A document
@@ -1024,27 +1030,18 @@ final class NativeTodo {
 		for (zone, list) in body["add"] as? [String: Any] ?? [:] { targets[zone] = (list as? [String])?.prefix(400).map { $0 } ?? [] }
 		todo.targets = targets
 		helperTabs = true
-		helperOutbox = body["outbox"] as? Bool == true
+		outbox = body["outbox"] as? Bool == true
 		headFromHelper()
-		outbox = helperOutbox || pageOutbox
-		if enabled && outbox && !todo.outboxRead { disable() }       // an outbox machine's Todo is the app's once the helper reads its outbox (P6d)
+		todoWhy()                      // an outbox machine's Todo is drawn once the helper reads its outbox (P6d); until then its pane says why (M1)
+		if enabled, !tabs.items.contains(where: { $0.t == tabs.selected }), let first = tabs.items.first?.t { choose(first) }     // no Todo tab: the first there is
 		maybeEnable()
 		context.refresh()
 		nativeStatus.refresh()
 	}
 
-	// A page is loading: it must say its tabs again. One that does not (a page of before this release) leaves the app drawing nothing of its own.
-	func pageLoading() {
-		tabsHeard = false
-		DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-			if let me = self, !me.tabsHeard { me.pageSilent = true; if me.enabled { me.disable() } }
-		}
-	}
-
-	// The helper is gone (a fatal error, or not running for a few seconds): its list is old, so the page's own Todo tab and row come back,
-	// and the app's list is dropped. The next `todo` document draws the app's tab again.
+	// The helper is gone (a fatal error, or not running for a few seconds) and nothing it sent is kept: the app's list is dropped. The next
+	// `todo` document draws the app's tab again.
 	func helperGone() {
-		helper.explores = false          // Explore follows the page's load again until the helper says otherwise (P5)
 		nativeWork.gone()
 		context.gone()
 		nativeStatus.gone()
@@ -1053,13 +1050,18 @@ final class NativeTodo {
 		todo.selected = nil
 		todo.overrides = [:]
 		if enabled { disable() }
-		// The helper's row is old with it: the page's own, where one was said, is the row again.
+		// The helper's row is old with it.
 		if helperTabs {
 			helperTabs = false
-			helperOutbox = false
 			tabs.items = []
-			if let body = pageBody { pageTabs(body) } else { outbox = pageOutbox }
 		}
+	}
+
+	// What the window says of its data (P7d): the head, that what is on show may be old; the pane, that the workspace cannot be read and why.
+	func liveState(stale: Bool, cannotRead: Bool, reason: String) {
+		headModel.old = stale
+		cannotModel.reason = reason
+		cannot.isHidden = !cannotRead
 	}
 
 	// The helper's `todo` document.
@@ -1067,13 +1069,25 @@ final class NativeTodo {
 		todo.apply(doc)
 		tabs.todoLate = todo.late
 		haveDocument = true
+		todoWhy()
 		maybeEnable()
 	}
 
 	func maybeEnable() {
-		// The row is said by the page or by the helper's `tabs` document (P1). A page that loaded and said nothing keeps its own row.
-		guard !enabled, !forcedOff, haveDocument, tabsHeard || (helperTabs && !pageSilent), !outbox || todo.outboxRead, tabs.items.contains(where: { $0.t == "todo" }) else { return }
+		// The row and the head are said by the helper's `tabs` document alone (P1; M1 of the 0.97.0 review): each tab stands on its own document,
+		// so a workspace with no Todo.md, an outbox that could not be read or a Todo reader that failed leaves the other tabs drawn.
+		guard !enabled, !forcedOff, helperTabs else { return }
 		enable()
+		if !tabs.items.contains(where: { $0.t == tabs.selected }), let first = tabs.items.first?.t { choose(first) }
+	}
+
+	// Whether the Todo list can be drawn: its document has come and, on a machine that keeps an outbox, the outbox was read with it.
+	var todoReady: Bool { haveDocument && (!outbox || todo.outboxRead) }
+
+	// What the Todo pane says when it cannot draw the list (M1).
+	func todoWhy() {
+		todo.why = !haveDocument ? "The Todo list has not been read yet."
+			: (outbox && !todo.outboxRead ? "The outbox could not be read, so this machine's Todo list is not drawn. Show the log says why." : "")
 	}
 
 	func enable() {
@@ -1082,21 +1096,19 @@ final class NativeTodo {
 		barHeight.constant = 36
 		head.isHidden = false
 		headConstraint.constant = headHeight
-		readHead()
+		headFromHelper()
 		headTimer?.invalidate()
 		headTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.headModel.now = Date() }      // "Built … ago" moves
 		reshow()
 		workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add"], ticks: ["todo-done", "todo-undo"])
-		if workActions.app == nil { workActions.app = app }      // with no page, nothing else names the app the tab's requests leave through (P6d)
-		app?.web.evaluateJavaScript("window.GarrickNative&&GarrickNative(true)")
-		app?.pushAppState()
+		if workActions.app == nil { workActions.app = app }      // nothing else names the app the tab's requests leave through (P6d)
 		context.refresh()
 		nativeStatus.refresh()
 	}
 
-	// An app that draws this tab no more (a test switch, or a rebuilt app with the page's own): the page's Todo tab and row are back.
+	// An app that draws this tab no more (a test switch, an outbox not read yet, or no document): the row and the tabs go, and the window
+	// shows what it can (the pane that says the workspace cannot be read, P7d).
 	func disable() {
-		settingsOver = false
 		headTimer?.invalidate()
 		headTimer = nil
 		enabled = false
@@ -1106,50 +1118,21 @@ final class NativeTodo {
 		pane.isHidden = true
 		nativeWork.pane.isHidden = true
 		nativeStatus.refresh()
-		app?.web.isHidden = false
 		barHeight.constant = 0
 		workActions.native = false
-		app?.web.evaluateJavaScript("window.GarrickNative&&GarrickNative(false)")
-		app?.pushAppState()
 		context.refresh()
 	}
 
-	// The page says which tab it shows, and the app's row follows it.
-	// A tab the app chose itself is said back by the page. Until it is said back (for a moment only), a different tab the page says is an older one that was
-	// still on its way: it never overwrites the app's choice. A tab the user picks on the page after that moment, or the one the app asked for, goes through.
-	var awaiting: (name: String, until: Date)?
-	let kTabRead = "tabs.pageTabRead"        // the page's saved tab was read once (P6e): 0.97.0 may delete the read
-	var helperMarks = false               // the helper's `tabs` document said every tab's badge (P6b): the page's are not read
+	var helperMarks = false               // the helper's `tabs` document said every tab's badge (P6b)
 	var settingsAsked = 0                 // --drive: Settings asked for while the app had no document to draw it from (P6e)
-	var tabChosen = false                 // a tab was chosen in the app this launch: the page's saved tab is read no more (P6e)
-	var tabsToldPage: [Bool] = []         // --drive: for each tab chosen, whether the page was told (only a tab the app does not draw)
-	var tabsIgnored = 0                   // --drive: the page's reports of its own tab that the app's row did not follow (P6e)
-	func pageTab(_ name: String) {
-		// The app's row is its own (P6e): once the app draws the row from the helper, the page's tab moves it only where the app draws neither that tab
-		// nor the one in view. Before any choice in the app, the page's first report is its saved tab, read once at its first load, as the app's start.
-		if helperTabs && (drawsTab(name) || drawsTab(tabs.selected)) {
-			if tabChosen || defaults.bool(forKey: kTabRead) { tabsIgnored += 1; return }
-			defaults.set(true, forKey: kTabRead)
-			tabChosen = true
-		}
-		if let a = awaiting {
-			awaiting = nil
-			if a.until > Date() && a.name != name { awaiting = a; return }
-		}
-		tabs.selected = name
-		show(name)
-	}
+	var settingsTries = 0                 // the tries since Settings last opened: the second with no document names the log (L2)
 
-	// The window shows one of three things under the head: the page's web view, the app's Todo tab, or the app's Overview (once its helper's document has come).
-	// Settings is the page's dialog, so while it is open the web view is shown over whichever the app draws.
+	// The window shows one of the app's tabs under the head: Todo, the Overview, Status or Context, each once its helper's document has come.
 	func show(_ name: String) {
 		nativeWork.show(name)
-		let todoNative = enabled && name == "todo"
-		let overviewNative = enabled && nativeWork.enabled && name == "overview"
-		pane.isHidden = !todoNative || settingsOver
-		nativeWork.pane.isHidden = !overviewNative || settingsOver
+		pane.isHidden = !(enabled && name == "todo")
+		nativeWork.pane.isHidden = !(enabled && nativeWork.enabled && name == "overview")
 		nativeStatus.show(name)
-		app?.web.isHidden = (todoNative || overviewNative || nativeStatus.onTab) && !settingsOver
 		context.show(name)
 	}
 
@@ -1174,28 +1157,21 @@ final class NativeTodo {
 		choose(names.contains("questions") ? "questions" : "status")
 	}
 
-	// A tab chosen in the app's row is the app's own (0.96.0, P6e): the page underneath is not told, and what it says of its own tab does not move
-	// the app's. Only a tab the app does not draw itself (an older helper that sends no document for it) is still the page's, which is then told.
+	// A tab chosen in the app's row (0.96.0, P6e). A tab the app does not draw (an older helper that sends no document for it) shows nothing.
 	func choose(_ name: String) {
 		// The Guide is a window of its own (P4): its tab opens the window and the tab in view stays.
 		if name == "guide" && enabled && helperTabs { app?.openGuide(nil); return }
 		tabs.selected = name
-		tabChosen = true
 		show(name)
 		context.userBack()
-		guard !drawsTab(name) else { tabsToldPage.append(false); return }
-		awaiting = (name, Date().addingTimeInterval(0.6))
-		tabsToldPage.append(true)
-		let quoted = (try? String(data: JSONSerialization.data(withJSONObject: [name]), encoding: .utf8)) ?? "[\"overview\"]"
-		app?.web.evaluateJavaScript("(function(a){window.StatusTab&&StatusTab(a[0])})(\(quoted))")
 	}
 
-	// Whether the app draws a tab itself, from the helper's documents: then the page is never told of it (P6e).
+	// Whether the app draws a tab itself, from the helper's documents.
 	func drawsTab(_ name: String) -> Bool {
 		guard enabled, helperTabs else { return false }
 		switch name {
 		case "overview": return nativeWork.enabled
-		case "todo": return true
+		case "todo": return true                 // its pane says why when the list cannot be drawn (M1)
 		case "status": return nativeStatus.enabled
 		case "questions": return context.enabled
 		case "guide": return true
@@ -1204,9 +1180,9 @@ final class NativeTodo {
 	}
 
 	func state() -> [String: Any] {
-		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "toldPage": tabsToldPage, "pageTabsIgnored": tabsIgnored, "badge": tabs.todoLate, "helperMarks": helperMarks, "outbox": outbox, "outboxRead": todo.outboxRead, "heldSent": todo.heldSent, "heldOpen": Array(todo.heldOpen), "marks": Dictionary(tabs.items.map { ($0.t, ["b": $0.b, "w": $0.w, "c": $0.c] as [String: Any]) }, uniquingKeysWith: { a, _ in a }), "zone": todo.current?.name ?? "",
+		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "badge": tabs.todoLate, "helperMarks": helperMarks, "outbox": outbox, "outboxRead": todo.outboxRead, "todoReady": todoReady, "why": todo.why, "heldSent": todo.heldSent, "heldOpen": Array(todo.heldOpen), "marks": Dictionary(tabs.items.map { ($0.t, ["b": $0.b, "w": $0.w, "c": $0.c] as [String: Any]) }, uniquingKeysWith: { a, _ in a }), "zone": todo.current?.name ?? "",
 		 "draft": todo.draft, "field": todo.fieldAppeared, "selectedRow": todo.selected ?? NSNull(), "said": todo.said, "busy": todo.busy,
-		 "paneShown": !pane.isHidden, "head": headState(), "webShown": !(app?.web.isHidden ?? false), "opened": todo.opened,
+		 "paneShown": !pane.isHidden, "cannotRead": !cannot.isHidden, "cannotReason": cannotModel.reason, "head": headState(), "opened": todo.opened,
 		 "overrides": todo.overrides.mapValues { $0 as Any }, "native": workActions.native,
 		 "queued": workActions.queue.count, "textX": Array(Set(todo.textX.values.map { Int($0.rounded()) })).sorted(), "textRows": todo.textX.count, "folds": todo.folded.sorted(), "ids": todo.zones.flatMap { $0.groups.flatMap { $0.rows } + $0.done }.map { $0.id }]
 	}

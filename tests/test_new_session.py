@@ -378,7 +378,7 @@ class TestTheAppCode(unittest.TestCase):
         body = src[src.index("func openNewSession"):src.index("// Whether the page says the desk opens cmux here")]
         self.assertIn("GarrickSession.link(key: key", body)
         self.assertIn("GarrickSession.open(url, prompt: prompt", body)
-        self.assertIn('"session-url"', src[src.index("func reading("):src.index("func rebuilds(")])   # a read: no rebuild under the page
+        self.assertIn('"session-url"', src[src.index("func reading("):src.index("func acted(")])   # a read: no rebuild under the page
         self.assertNotIn("body[\"url\"]", src)            # the page's message never carries a link to open
 
     def test_the_app_opens_claude_and_codex_by_their_link_and_never_runs_the_command_line_tool(self):

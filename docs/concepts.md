@@ -313,7 +313,7 @@ The one JSON document the core builds of your workspace, and the only thing the 
 
 ### Live view
 
-One small helper process that the Mac app starts to read your workspace while its window is closed, so the menu bar icon and the panel stay current without the page. It only reads: it never writes a file, and an action never goes through it. The app names it only where it has to explain old data. Decided in [#650](https://github.com/iamvenuti/garrick/issues/650). See [The read helper](architecture.md#the-read-helper).
+One small helper process that the Mac app starts to read your workspace, and the only thing the app draws from: every tab of its window, the menu bar icon and the panel. It only reads: it never writes a file, and an action never goes through it. The app keeps what it last read, so it opens on that and says it may be old; when it has nothing at all, the window says it cannot read the workspace, says why, and offers *Try again* and *Show the log*. Decided in [#650](https://github.com/iamvenuti/garrick/issues/650). See [The read helper](architecture.md#the-read-helper).
 
 ### Usage counts
 
@@ -321,7 +321,7 @@ The Mac app's count of which cards you open: a card's name, a day and a number, 
 
 ### The Mac app
 
-*Garrick.app*, which shows the Garrick App in a window of its own, in the Dock and the menu bar. It rebuilds the page when it is old, and its buttons act. `make-app.sh` builds it on your Mac, signed for that Mac only, and "Set up Garrick" offers to run it. See [A Mac app](extras/status-page.md#a-mac-app).
+*Garrick.app*, which shows the Garrick App in a window of its own, in the Dock and the menu bar. It draws the window itself from what the read helper reads and builds no page; *Refresh* reads everything again, and its buttons act. `make-app.sh` builds it on your Mac, signed for that Mac only, and "Set up Garrick" offers to run it. See [A Mac app](extras/status-page.md#a-mac-app).
 
 ### Your work
 

@@ -110,8 +110,8 @@ extension StatusApp {
 			// not sent, through the link page_action.py's session-url also builds. A cold Claude is started first.
 			let (bundle, label) = app == "claude" ? (claudeBundle, "Claude") : (codexBundle, "Codex")
 			guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
-				toast("\(label) is not installed here any more. Rebuilding the page without it.")
-				freshen(force: true, kept: true)      // an app gone changes nothing the check reads: the build keeps its result (0.95.0, L7)
+				toast("\(label) is not installed here any more. Garrick no longer offers it.")
+				rescanLaunchers()      // the apps that work are read again and the helper told: no page is built (0.97.0, P7a)
 				return false
 			}
 			guard let url = GarrickSession.make(key: app, folder: folder.path, prompt: phrase) else { return false }
@@ -194,8 +194,8 @@ extension StatusApp {
 			return toast("That did not open a new session. Nothing was opened.")
 		}
 		guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
-			toast("\(app) is not installed here any more. Rebuilding the page without it.")
-			return freshen(force: true, kept: true)      // the check is not run again for it (L7)
+			toast("\(app) is not installed here any more. Garrick no longer offers it.")
+			return rescanLaunchers()      // no page is built (P7a)
 		}
 		let prompt = said["prompt"] as? String ?? ""
 		let fallback = said["fallback"] as? String ?? "\(app) did not open a new session."
@@ -238,8 +238,8 @@ extension StatusApp {
 	func openInCmux(_ path: String, phrase: String = "") -> Bool {
 		guard let folder = inWorkspace(path) else { return false }
 		guard let cmux = NSWorkspace.shared.urlForApplication(withBundleIdentifier: cmuxBundle) else {
-			toast("cmux is not installed here any more. Rebuilding the page without it.")
-			freshen(force: true, kept: true)      // the check is not run again for it (L7)
+			toast("cmux is not installed here any more. Garrick no longer offers it.")
+			rescanLaunchers()      // no page is built (P7a)
 			return false
 		}
 		NSWorkspace.shared.open([folder], withApplicationAt: cmux, configuration: NSWorkspace.OpenConfiguration()) { _, error in

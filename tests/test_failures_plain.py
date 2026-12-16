@@ -103,7 +103,6 @@ ARRIVES_WITH = {"guard-service": "set_connected_service"}
 # Failures drawn outside the table: where the sentence and the next step are written, and the test that holds them.
 OUTSIDE = {
     "page-old": (STATUS / "status.py", "This page is ", "Refresh", "TestThePage"),
-    "page-rebuild": (STATUS / "app" / "Garrick.swift", "This page did not rebuild, so it may be old.", "Refresh", "TestThePage"),
 }
 
 # A failure on the issue's list that no code produces, and why.
@@ -112,6 +111,8 @@ NOT_PRODUCED = {
                         "and a refresh that fails closes the index and returns None, which every search reads as no results, "
                         "never as the rows it held before (#511's rest). So no index can be read stale, no answer says it used "
                         "old records, and no button writes to the index.",
+    "page-rebuild": "Garrick.app builds no page and shows none since 0.97.0 (P7a, P7b), so no build of its can fail. What it shows comes "
+                    "from the read helper; when that is old, the head says \"may be old\" and Refresh reads again (P7d).",
 }
 
 
@@ -292,8 +293,9 @@ class TestThePage(unittest.TestCase):
                 self.assertIn("Built '+document.body.dataset.built", text)
 
     def test_the_rebuild_failure_shows_no_path(self):
-        body = SWIFT.split("func rebuild(")[1].split("\n\t// ")[0]
-        self.assertNotIn("Cannot run", body)
+        # 0.97.0 (P7a): the app runs no build, so no failure of one can show a path
+        self.assertNotIn("func rebuild(", SWIFT)
+        self.assertNotIn('"--reuse-check"', SWIFT)
 
 
 PAGE = (STATUS / "status.py").read_text(encoding="utf-8")

@@ -156,7 +156,6 @@ def case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_documen
             assert s["minutes"] == max(5, -(-raw // 5) * 5), "%s says about %s minutes" % (s["name"], s["minutes"])
         d.ask("todoact", do="tab", tab="questions")
         d.wait(lambda: state(d)["paneShown"] and d.ask("todo")["selected"] == "questions", 15, "the queue on the Context tab")
-        assert d.ask("todo")["webShown"], "the page's own Context card is not shown beside the queue"
         st = open_scope(d)
         first = [s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"][0]
         assert st["current"] == "Zones/Work" and st["question"] == first["gk"], "the first question is %r, not the document's %r" % (st["question"], first["gk"])
@@ -459,42 +458,6 @@ def case_a_bounded_edit_runs_in_the_background_one_at_a_time_and_can_be_undone(d
 
 # ---- the page --------------------------------------------------------------------------------------------------------
 
-def case_the_pages_own_queue_is_hidden_while_the_app_draws_it_and_is_the_pages_again_when_it_does_not(d, fx, base):
-    """The page's Context tab shows no line for a place and no dialog while the app draws the queue; the rest of its Context card stays. With no readable document,
-    or with the helper gone, or with the tab drawn by the page, the page's queue is back."""
-    fq, seeds, vc = modules()
-    doc = whole_queue(fq, seeds, vc)
-    probe = ("(function(){var h=document.documentElement.classList.contains('appcontext');var n=document.getElementById('case-need');"
-             "var c=document.getElementById('checks');return JSON.stringify({on:h,card:!!c,need:n?getComputedStyle(n).display:null,"
-             "cardShown:c?getComputedStyle(c).display!=='none':null})})()")
-    try:
-        A.native_ready(d)
-        # a line of the page's queue, as its card draws one for a place (the fixture may have no question of its own)
-        d.js("(function(){var c=document.getElementById('checks');var b=c&&c.querySelector('.body');if(!b)return 0;var x=document.createElement('div');"
-             "x.className='need';x.id='case-need';x.setAttribute('data-scope','Zones/Work');x.textContent='Work: 1 question';b.appendChild(x);return 1})()")
-        assert json.loads(d.js(probe))["need"] not in (None, "none"), "the case's line of the page's queue is not shown before the app draws one: %s" % d.js(probe)
-        assert not json.loads(d.js(probe))["on"], "the page hides its queue before the app draws one"
-        feed(d, doc)
-        d.wait(lambda: json.loads(d.js(probe))["on"], 20, "the page to hide its own queue")
-        got = json.loads(d.js(probe))
-        assert got["need"] == "none", "a line of the page's queue is shown beside the app's: %s" % got
-        assert got["card"] and got["cardShown"] is not False, "the rest of the page's Context card went with its queue: %s" % got
-        d.ask("contextfeed", doc={"api": 1, "today": TODAY, "readable": False, "scopes": [], "left": []})
-        d.wait(lambda: not json.loads(d.js(probe))["on"], 20, "the page's own queue to come back")
-        assert not state(d)["enabled"] and not state(d)["paneShown"], "the app draws a queue it could not read"
-        feed(d, doc)
-        d.wait(lambda: json.loads(d.js(probe))["on"], 20, "the page to hide its queue again")
-        d.ask("contextfeed", off=True)
-        d.wait(lambda: not json.loads(d.js(probe))["on"], 20, "the page's queue to come back with the helper gone")
-        feed(d, doc)
-        d.ask("contextfeed", forced=True, doc=doc)
-        d.wait(lambda: not json.loads(d.js(probe))["on"], 20, "the page's queue to come back when the app does not draw it")
-        assert json.loads(d.js(probe))["need"] != "none", "the page's line did not come back"
-    finally:
-        d.js("(function(){var x=document.getElementById('case-need');if(x)x.remove();return 0})()")
-        clean(d)
-
-
 def case_the_helper_is_asked_for_the_context_document(d, fx, base):
     """The app names `context` in the documents it draws, and the helper sends it: the live state lists it among the documents held."""
     try:
@@ -510,29 +473,6 @@ def case_the_helper_is_asked_for_the_context_document(d, fx, base):
 def empty_doc():
     """A readable document that names no place: nothing needs the user now."""
     return {"api": 1, "today": TODAY, "readable": True, "scopes": [], "left": []}
-
-
-def case_a_page_queue_left_open_when_the_app_takes_over_is_closed_and_the_page_takes_clicks(d, fx, base):
-    """The page's own queue is open (a modal dialog) when the helper's document arrives: it is closed and forgotten, so a button of the page outside it takes a click
-    again. An open modal dialog makes the rest of the page inert even when it is hidden."""
-    fq, seeds, vc = modules()
-    doc = whole_queue(fq, seeds, vc)
-    probe = ("(function(){var b=document.getElementById('case-btn');var r=document.elementFromPoint(12,12);"
-             "var q=document.getElementById('queue');return JSON.stringify({hit:!!r&&r.id==='case-btn',open:!!(q&&q.open),kept:sessionStorage.getItem('garrick-queue')})})()")
-    try:
-        A.native_ready(d)
-        d.js("(function(){var b=document.createElement('button');b.id='case-btn';b.type='button';b.textContent='x';b.style.cssText='position:fixed;left:0;top:0;width:40px;height:40px;z-index:99999';document.body.appendChild(b);"
-             "var q=document.getElementById('queue');if(!q){q=document.createElement('dialog');q.id='queue';q.textContent='queue';document.body.appendChild(q)}"
-             "q.showModal();sessionStorage.setItem('garrick-queue','{\"t\":'+Date.now()+'}');return 1})()")
-        assert not json.loads(d.js(probe))["hit"], "the case's page queue is not modal"
-        feed(d, doc)
-        d.wait(lambda: not json.loads(d.js(probe))["open"], 20, "the page's queue to be closed when the app takes over")
-        got = json.loads(d.js(probe))
-        assert got["hit"], "a button of the page cannot take a click after the app took over: %s" % got
-        assert got["kept"] is None, "the page keeps its queue's place for the next load: %s" % got
-    finally:
-        d.js("(function(){var b=document.getElementById('case-btn');if(b)b.remove();return 0})()")
-        clean(d)
 
 
 def case_answering_the_last_question_keeps_the_queue_until_it_is_closed_and_works_in_what_it_took(d, fx, base):
@@ -778,7 +718,7 @@ def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
         d.ask("headact", do="settings")
         d.wait(lambda: d.ask("todo")["head"]["settingsAsked"] == asked + 1, 10, "Settings to be asked of the helper again")
         assert state(d)["paneShown"] and state(d)["current"] == "Zones/Work", "Settings hid or closed the queue"
-        assert not d.ask("todo")["head"]["settingsOver"] and not d.js("!!(document.getElementById('settings')&&document.getElementById('settings').open)"), "the page's dialog was opened"
+        assert not d.ask("todo")["head"]["settingsOver"], "Settings came over the queue"
         # (b) the day picker of Later, on a wiki question
         d.ask("contextact", do="reset")
         feed(d, one_place(fq, vc, wiki))
@@ -1089,9 +1029,7 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("closing the queue works in the answers it took and only those", case_closing_the_queue_works_in_the_answers_it_took_and_only_those),
          ("a refused answer stays open and the one that stands in for it takes its place", case_a_refused_answer_stays_open_and_the_one_that_stands_in_for_it_takes_its_place),
          ("a bounded edit runs in the background one at a time and can be undone", case_a_bounded_edit_runs_in_the_background_one_at_a_time_and_can_be_undone),
-         ("the page's own queue is hidden while the app draws it and is the page's again when it does not", case_the_pages_own_queue_is_hidden_while_the_app_draws_it_and_is_the_pages_again_when_it_does_not),
          ("the helper is asked for the context document", case_the_helper_is_asked_for_the_context_document),
-         ("a page queue left open when the app takes over is closed and the page takes clicks", case_a_page_queue_left_open_when_the_app_takes_over_is_closed_and_the_page_takes_clicks),
          ("answering the last question keeps the queue until it is closed and works in what it took", case_answering_the_last_question_keeps_the_queue_until_it_is_closed_and_works_in_what_it_took),
          ("closing while a wall question checks the file asks again when it opens again", case_closing_while_a_wall_question_checks_the_file_asks_again_when_it_opens_again),
          ("what a look taught is forgotten when the question leaves the document", case_what_a_look_taught_is_forgotten_when_the_question_leaves_the_document),

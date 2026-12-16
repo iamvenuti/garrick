@@ -788,5 +788,55 @@ class TestHandlerSource(unittest.TestCase):
         self.assertNotRegex(shared, r"token\s*==|==\s*token|given\s*==")
 
 
+
+class TestTheMainWindowHasNoPage(unittest.TestCase):
+    """0.97.0 (P7b): the main window holds no web view. Only Explore's and the Guide's own views (AppExplore.swift, AppGuide.swift) and the
+    drive's probes of them (AppDrive*.swift) name WKWebView; anywhere else a script is run only in an Explore view (`$0.web`, `view.web`)."""
+
+    OWN = re.compile(r"^(AppExplore|AppGuide|AppDrive[A-Za-z]*)\.swift$")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.names = [n for n in (APP / "sources.txt").read_text(encoding="utf-8").split() if n.endswith(".swift")]
+        cls.text = {n: (APP / n).read_text(encoding="utf-8") for n in cls.names if (APP / n).is_file()}
+
+    def test_the_page_files_are_gone_from_the_build_and_the_folder(self):
+        for name in ("AppPage.swift", "AppWebView.swift"):
+            self.assertNotIn(name, self.names)
+            self.assertFalse((APP / name).exists(), name)
+
+    def test_no_file_but_explore_the_guide_and_their_probes_names_a_web_view(self):
+        named = sorted(n for n, t in self.text.items() if "WKWebView" in t and not self.OWN.match(n))
+        self.assertEqual(named, [])
+
+    def test_a_script_runs_only_in_an_explore_view_outside_their_files(self):
+        bad = []
+        for n, t in self.text.items():
+            if self.OWN.match(n):
+                continue
+            for m in re.finditer(r"([\w$?.]*)\.evaluateJavaScript\(", t):
+                if m.group(1) not in ("$0.web", "view.web"):
+                    bad.append("%s: %s" % (n, m.group(0)))
+        self.assertEqual(bad, [])
+
+    def test_the_app_is_no_delegate_of_a_web_view_and_keeps_none(self):
+        app = self.text["StatusApp.swift"]
+        decl = app[app.index("final class StatusApp"):app.index("{", app.index("final class StatusApp"))]
+        for proto in ("WKNavigationDelegate", "WKUIDelegate", "WKScriptMessageHandler"):
+            self.assertNotIn(proto, decl)
+        self.assertNotRegex(app, r"\bvar web\b")
+        self.assertNotIn("userContentController", "".join(t for n, t in self.text.items() if not self.OWN.match(n)))
+
+    def test_the_view_menu_has_one_refresh_and_no_page_items(self):
+        menu = self.text["AppMainMenu.swift"]
+        self.assertIn('item("Refresh", #selector(refreshAll(_:)), "r")', menu)
+        for gone in ('"Open in Browser"', '"Reload"', '"Rebuild"', '"Actual Size"', '"Zoom In"', '"Zoom Out"'):
+            self.assertNotIn(gone, menu)
+
+    def test_the_window_keeps_its_least_width(self):
+        self.assertIn("let windowWidthLeast: CGFloat = 840", self.text["StatusApp.swift"])
+        self.assertIn("window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)", self.text["StatusApp.swift"])
+
+
 if __name__ == "__main__":
     unittest.main()

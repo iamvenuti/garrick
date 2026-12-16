@@ -187,7 +187,7 @@ class TheDialogsData(unittest.TestCase):
         self.assertEqual(body["cards"], cards)
         find = json.loads(htmllib.unescape(re.search(r'<script type="application/json" id="find-data">(.*?)</script>', page, re.S).group(1)))
         said = sorted(json.dumps(h, sort_keys=True) for h in body["names"])
-        want = sorted(json.dumps({k: it[k] for k in ("n", "k", "p", "z", "s", "sp") if k in it}, sort_keys=True) for it in find["items"])
+        want = sorted(json.dumps({k: it[k] for k in ("n", "k", "p", "z", "s", "sp", "psp") if k in it}, sort_keys=True) for it in find["items"])      # psp: Find matches a project's spoken name (0.97.0)
         self.assertEqual(said, want)
         order = [(h["s"], h["n"]) for h in body["names"]]
         self.assertEqual(order, sorted(order, key=lambda x: ({"live": 0, "parked": 1, "done": 2}[x[0]], x[1].casefold())) if all(

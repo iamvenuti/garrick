@@ -517,6 +517,14 @@ TOUCH_MAP["tests/shared_install.py"] = TOUCH_MAP.get("tests/shared_install.py", 
 TOUCH_MAP["tools/app_check.py"] = TOUCH_MAP.get("tools/app_check.py", []) + ["test_status_finder"]
 # The modules that take test_update's Case run when it changes.
 TOUCH_MAP["tests/test_update.py"] = TOUCH_MAP.get("tests/test_update.py", []) + ["test_update", "test_split", "test_names", "test_guard_update"]
+# 0.97.0 (shell-0970): the app with no page. Its cases (tools/app_check_nopage.py) are counted by test_app_check and test_app_snapshot; the
+# Context card's lower part in the helper's document is held against the page's card by test_context_lower.
+TOUCH_MAP["tools/app_check_nopage.py"] = TOUCH_MAP.get("tools/app_check_nopage.py", []) + ["test_app_check", "test_app_snapshot", "test_shell_native"]
+for _key in ("extras/status/finding_queue.py", "extras/status/status.py", "extras/status/questions_panel.py", "template/System/tools/view_context.py",
+             "tests/test_context_lower.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_lower"]
+# 0.97.0 (shell-0970, P7e): the table of the cases taken out with the page, which the pins in test_app_check and test_app_snapshot read.
+TOUCH_MAP["tools/app_check_retired.py"] = TOUCH_MAP.get("tools/app_check_retired.py", []) + ["test_app_check", "test_app_snapshot"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

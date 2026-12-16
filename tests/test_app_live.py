@@ -180,6 +180,21 @@ class TheSource(unittest.TestCase):
 
 
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
+class FindHasItemsWithNoPage(unittest.TestCase):
+    """0.97.0: what Find looks through was the page's word alone (its `shared` message). With no page, the helper's `tabs` document says it:
+    the names live.py's _manage lists, a project's spoken name with them, are handed to the shared Find when the document lands."""
+
+    def test_the_tabs_document_sets_finds_items(self):
+        body = LIVE_SWIFT[LIVE_SWIFT.index('if name == "tabs", let doc = helper.docs["tabs"] {'):]
+        body = body[:body.index("\n\t\t}\n")]
+        self.assertIn('sharedState.setItems(["items": names])', body)
+        self.assertIn('(doc["manage"] as? [String: Any])?["names"]', body)
+
+    def test_the_names_carry_the_projects_spoken_name(self):
+        src = (lc.REPO / "extras" / "status" / "live.py").read_text(encoding="utf-8")
+        self.assertIn('("n", "k", "p", "z", "s", "sp", "psp")', src)
+
+
 class Compiled(unittest.TestCase):
     """Pure parts of AppLive.swift, cut out of the file and compiled with a main of their own."""
 

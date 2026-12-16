@@ -731,7 +731,7 @@ class Builder:
                                              [zone, project, r["thread"], r["files"], r["open"], [], []])
         rank = {"live": 0, "parked": 1, "done": 2}
         items = status.find_data(T, link, {}, False, today)["items"]
-        names = [{k: it[k] for k in ("n", "k", "p", "z", "s", "sp") if k in it} for it in items]
+        names = [{k: it[k] for k in ("n", "k", "p", "z", "s", "sp", "psp") if k in it} for it in items]
         names.sort(key=lambda h: (rank.get(h["s"], 3), find_fold(h["n"]), find_fold(h.get("p") or ""), find_fold(h["z"])))
         return {"zones": zones, "order": list(zones), "cards": cards, "names": names}
 

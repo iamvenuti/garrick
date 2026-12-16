@@ -512,6 +512,8 @@ extension StatusApp {
 		if name == "tabs", let doc = helper.docs["tabs"] {
 			nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu())     // the tab row, the head's role and the menu's Context counts, with no page needed (P1, P2)
 			nativeTodo?.nativeWork.threads.refreshOffers()                // each card's layout switch is in its manage data: no page load asks again (0.97.0, P7b)
+			// What Find looks through, for the menu, the panel and the Threads list: the page said it until 0.97.0; the helper's names say it now.
+			if let names = (doc["manage"] as? [String: Any])?["names"] as? [[String: Any]] { sharedState.setItems(["items": names]) }
 		}
 		if name == "explore" { exploreFromHelper() }      // Explore's page is newer: its window and the graph card take it (P5, AppExplore.swift)
 		if name == "jobs" || name == "check" { nativeStatus.reread() }     // the helper does not watch what Status reads: the app asks again, at most once in two seconds

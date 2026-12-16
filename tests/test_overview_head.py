@@ -65,8 +65,9 @@ class TheHeadIsTheAppsAndTheOnlyOne(unittest.TestCase):
 
     def test_the_cases_for_each_part_are_there(self):
         names = [n for n, _ in CHECK.CASES]
-        for want in ("every tab shows the same one head", "the head's built words follow the page shown",
-                     "the head's buttons refresh, open the graph and settings", "the head's theme buttons switch the app and the page"):
+        # 0.97.0 (P7e): the built words and the theme buttons are held by one case with no page (tools/app_check_retired.py)
+        for want in ("every tab shows the same one head", "the head says the helper's time and role and the theme is the app's, with no page",
+                     "the head's buttons refresh, open the graph and settings"):
             self.assertIn(want, names)
 
 

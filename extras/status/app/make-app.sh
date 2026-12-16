@@ -21,7 +21,8 @@
 # GARRICK_SWIFT_CACHE, a folder, is for tests and the app cases only; nothing a
 # person runs sets it. When it is set, the two compiled binaries are kept there
 # under a key: a hash of every file sources.txt names, GarrickFinder.swift, this
-# script, the flags, the SDK and `swiftc --version`. A build whose key is there
+# script, the flags, the SDK (path, version and build), macOS's build and
+# `swiftc --version`. A build whose key is there
 # copies them instead of compiling; every later step runs as always. --cache-key
 # prints the key and stops.
 #
@@ -63,6 +64,9 @@ cache_key() {
 opt ${OPT[*]}
 sdkroot ${SDKROOT:-}
 sdk $(xcrun --show-sdk-path 2>&1 || true)
+sdk-version $(xcrun --show-sdk-version 2>&1 || true)
+sdk-build $(xcrun --show-sdk-build-version 2>&1 || true)
+macos $(sw_vers -buildVersion 2>&1 || true)
 swiftc $(xcrun swiftc --version 2>&1 || true)"
   "$PY" -I - "$HERE" "$tools" <<'PY'
 import hashlib, os, sys

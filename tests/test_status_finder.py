@@ -549,6 +549,8 @@ XCRUN_KEY = """#!/bin/sh
 case "$1" in
   --find) exit 0 ;;
   --show-sdk-path) echo "$FAKE_SDK" ;;
+  --show-sdk-version) echo "$FAKE_SDK_VERSION" ;;
+  --show-sdk-build-version) echo "$FAKE_SDK_BUILD" ;;
   swiftc) [ "$2" = --version ] && echo "$FAKE_SWIFTC_VERSION" ;;
 esac
 """
@@ -570,13 +572,16 @@ class TestBuildCacheKey(unittest.TestCase):
         stubs.mkdir()
         (stubs / "xcrun").write_text(XCRUN_KEY)
         (stubs / "xcrun").chmod(0o755)
+        (stubs / "sw_vers").write_text('#!/bin/sh\n[ "$1" = -buildVersion ] && echo "$FAKE_OS_BUILD"\n')
+        (stubs / "sw_vers").chmod(0o755)
         ws = self.tmp / "ws"
         (ws / "Zones").mkdir(parents=True)
         (ws / "System").mkdir()
         (ws / "System" / "rules.md").write_text("x")
         self.env = {k: v for k, v in os.environ.items() if k not in ("SDKROOT", "GARRICK_SWIFT_OPT", "GARRICK_SWIFT_CACHE")}
         self.env.update(HOME=str(self.tmp), PATH=str(stubs) + os.pathsep + os.environ["PATH"], GARRICK_WORKSPACE=str(ws),
-                        FAKE_SDK="/Library/Fake/SDKs/MacOSX26.5.sdk", FAKE_SWIFTC_VERSION="Apple Swift version 6.2 (swiftlang-6.2.0.1)")
+                        FAKE_SDK="/Library/Fake/SDKs/MacOSX26.5.sdk", FAKE_SWIFTC_VERSION="Apple Swift version 6.2 (swiftlang-6.2.0.1)",
+                        FAKE_SDK_VERSION="26.5", FAKE_SDK_BUILD="25F70", FAKE_OS_BUILD="27C5042")
 
     def key(self, **env):
         done = subprocess.run(["bash", str(self.app / "make-app.sh"), "--cache-key", "--dest", str(self.tmp / "out")],
@@ -609,6 +614,14 @@ class TestBuildCacheKey(unittest.TestCase):
         self.assertNotEqual(before, self.key(FAKE_SWIFTC_VERSION="Apple Swift version 6.3 (swiftlang-6.3.0.1)"))
         self.assertNotEqual(before, self.key(FAKE_SDK="/Library/Fake/SDKs/MacOSX27.2.sdk"))
         self.assertNotEqual(before, self.key(SDKROOT="/Library/Fake/SDKs/MacOSX26.5.sdk"))
+
+    def test_an_sdk_behind_the_same_link_or_another_macos_changes_the_key(self):
+        # L4: the default SDK path is a link (MacOSX.sdk), which a tools update points elsewhere; and the host's
+        # macOS is in the binary. The SDK's version and build, and macOS's build, are in the key.
+        before = self.key()
+        self.assertNotEqual(before, self.key(FAKE_SDK_VERSION="27.3"))
+        self.assertNotEqual(before, self.key(FAKE_SDK_BUILD="26A101"))
+        self.assertNotEqual(before, self.key(FAKE_OS_BUILD="27D10"))
 
     def test_a_change_to_the_script_or_the_list_changes_the_key(self):
         before = self.key()

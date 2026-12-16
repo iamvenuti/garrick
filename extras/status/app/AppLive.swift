@@ -166,7 +166,7 @@ final class LiveHelper {
 	var digests: [String: String] = [:]        // the digest of the last body applied or kept, by name
 	var started = false                   // a helper was started at least once this launch
 	var missing = false                   // there is no live.py to start
-	var fatal: String?                    // the code of an error the helper ended with: no tries, the page's rows are used
+	var fatal: String?                    // the code of an error the helper ended with: no tries; the window says it cannot read the workspace
 	var tries = 0                         // starts since a document was last applied
 	var lastStart = Date.distantPast
 	var waiting = false                   // the three tries are used: Refresh or the next launch
@@ -388,7 +388,7 @@ extension StatusApp {
 			}
 			if message["fatal"] as? Bool != true, message["code"] as? String == "no-lock" { nativeStatus.noLock(message["message"] as? String ?? "") }
 			if message["fatal"] as? Bool == true, let code = message["code"] as? String {
-				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, the page's rows are.
+				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, and the window says why (P7d).
 				helper.fatal = code
 				helper.docs = [:]
 				nativeTodo?.helperGone(); nativeSettings.gone()
@@ -550,13 +550,14 @@ extension StatusApp {
 		if name == "launchers" { showMenu(composeMenu()) }
 		// A zone's outbox folder changed (the helper's `outbox` document): a server applies a roaming request now, not at the next hour (P7a).
 		// Only a request file that was not there before asks (L6): the duty's own writes (a request joined to an operation, one removed or held)
-		// change the document too, and asking again for them ran the duty for nothing. The first document comes with the start's own duties.
+		// change the document too, and asking again for them ran the duty for nothing. A file in the first document asks too: the start's own
+		// duties may have run before it arrived.
 		if name == "outbox", changed, let doc = helper.docs["outbox"] {
 			let names = Set((doc["requests"] as? [[Any]] ?? []).compactMap { r -> String? in
 				guard r.count >= 2, let z = r[0] as? String, let n = r[1] as? String else { return nil }
 				return z + "/" + n
 			})
-			if let was = helper.outboxNames, !names.subtracting(was).isEmpty { liveAskOutbox() }
+			if !names.subtracting(helper.outboxNames ?? []).isEmpty { liveAskOutbox() }
 			helper.outboxNames = names
 		}
 		// A roaming or server machine (M3): a tick made in a Todo.md by hand is queued by the outbox duty (outbox.hand_ticks), so a changed `todo`

@@ -141,7 +141,7 @@ class TheSource(unittest.TestCase):
     def test_a_change_to_the_outbox_asks_for_the_outbox_duty_once_a_burst_has_settled(self):
         # 0.97.0 (P7a): the build a change asked for applied a server's outbox; the helper's `outbox` document now asks for the duty itself
         self.assertIn("let liveOutboxDelay: TimeInterval = 2", LIVE_SWIFT)
-        self.assertIn("if let was = helper.outboxNames, !names.subtracting(was).isEmpty { liveAskOutbox() }", LIVE_SWIFT)       # L6: a new file only
+        self.assertIn("if !names.subtracting(helper.outboxNames ?? []).isEmpty { liveAskOutbox() }", LIVE_SWIFT)       # L6: a new file only
         ask = between(LIVE_SWIFT, "func liveAskOutbox()", "\n\t}\n")
         self.assertIn("helper.outboxRun?.cancel()", ask)
         self.assertIn('only: ["outbox"]', ask)
@@ -271,7 +271,7 @@ class TheReviewsFixes(unittest.TestCase):
     def test_only_a_new_request_file_asks_for_the_outbox_duty(self):          # L6
         applied = self.fn("liveApplied")
         self.assertNotIn('if name == "outbox" && changed { liveAskOutbox() }', applied)
-        self.assertIn("if let was = helper.outboxNames, !names.subtracting(was).isEmpty { liveAskOutbox() }", applied)
+        self.assertIn("if !names.subtracting(helper.outboxNames ?? []).isEmpty { liveAskOutbox() }", applied)
 
 
 class Compiled(unittest.TestCase):

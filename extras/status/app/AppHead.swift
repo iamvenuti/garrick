@@ -43,7 +43,7 @@ struct HeadView: View {
 			Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
 			VStack(alignment: .leading, spacing: 1) {
 				Text("Garrick").font(.title3.weight(.semibold)).accessibilityIdentifier("head-name")
-				Text("Built \(m.age)" + (m.old ? " · may be old" : "") + (m.role.isEmpty ? "" : " · " + m.role)).font(.caption).foregroundColor(.secondary).accessibilityIdentifier("head-built")
+				Text("Updated \(m.age)" + (m.old ? " · may be old" : "") + (m.role.isEmpty ? "" : " · " + m.role)).font(.caption).foregroundColor(.secondary).accessibilityIdentifier("head-built")
 			}
 			Spacer(minLength: 8)
 			button("arrow.clockwise", "Refresh", "head-refresh") { m.clicks.append("refresh"); m.refresh() }

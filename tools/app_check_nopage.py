@@ -290,6 +290,7 @@ def case_a_helper_that_stops_leaves_the_kept_documents_marked_old_on_the_next_la
         assert st["head"].get("old") is True, st["head"]
         built = [i for i in ax_items(d2) if i.get("ident") == "head-built"]
         assert built and "may be old" in (built[0].get("label") or built[0].get("value") or ""), built
+        assert (built[0].get("label") or built[0].get("value") or "").startswith("Updated "), built      # the app builds nothing: "Updated", not "Built"
         d2.ask("todoact", do="tab", tab="todo")
         assert d2.ask("todo", rows=True).get("rows"), "no Todo line drawn from the kept document"
     finally:

@@ -513,6 +513,8 @@ for _key in ("install.py", "update.py", "examples/demo/build.py", "examples/exam
 # 0.97.0 (T1): one install per module, copied for each test.
 TOUCH_MAP["tests/shared_install.py"] = TOUCH_MAP.get("tests/shared_install.py", []) + ["test_update", "test_shared_install", "test_split",
                                                                                     "test_names", "test_guard_update"]
+# L2: app_check.py's --swift-cache is tested in test_status_finder.
+TOUCH_MAP["tools/app_check.py"] = TOUCH_MAP.get("tools/app_check.py", []) + ["test_status_finder"]
 # The modules that take test_update's Case run when it changes.
 TOUCH_MAP["tests/test_update.py"] = TOUCH_MAP.get("tests/test_update.py", []) + ["test_update", "test_split", "test_names", "test_guard_update"]
 

@@ -146,6 +146,10 @@ class Touched(unittest.TestCase):
             self.assertIsNone(shard.touched([path]), path)
         self.assertIsNone(shard.touched(["extras/status/questions_panel.py", "unknown.bin"]))
 
+    def test_the_app_cases_run_the_test_of_their_build_cache_option(self):
+        # L2 (0.97.0): --swift-cache is tested in test_status_finder, beside make-app.sh's cache.
+        self.assertIn("test_status_finder", shard.touched(["tools/app_check.py"]))
+
     def test_a_changed_test_module_runs_itself(self):
         self.assertEqual(shard.touched(["tests/test_shard.py"]), ["test_shard"])
 

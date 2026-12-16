@@ -596,19 +596,6 @@ def case_a_stale_explore_is_written_by_its_own_writer_with_no_page(d, fx, base):
         explore.write_bytes(kept)
 
 
-def case_the_head_says_the_older_of_the_pages_time_and_the_helpers(d, fx, base):
-    """L6: while a page is loaded, *Built* says the older of the page's build and the helper's last read. A helper's read older than the page
-    is said, and a newer one leaves the page's time. Fails on v0.95.0, whose head said the page's time whenever one was loaded."""
-    tabs_on(d)
-    head = lambda: d.ask("todo")["head"]
-    d.wait(lambda: head().get("pageBuilt"), 60, "the page's time")
-    page = head()["pageBuilt"]
-    d.ask("headact", do="helperbuilt", ms=page - 3_600_000)          # the helper last read an hour before the page was built
-    assert abs(head()["built"] - (page - 3_600_000)) < 1, "the head did not say the helper's older time: %r" % head()
-    d.ask("headact", do="helperbuilt", ms=page + 60_000)             # and a minute after
-    assert abs(head()["built"] - page) < 1, "the head did not say the page's older time: %r" % head()
-
-
 @no_page
 def case_an_outbox_machines_todo_is_the_apps_with_no_page(d, fx, base):
     """P6d: on a roaming machine (a machine.json in the fake home) with no page, the Todo tab is the app's: it says the request the server held,
@@ -749,7 +736,6 @@ CASES = [
     ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),
     ("the Todo badge is the zone in view's, with a page loaded", case_the_todo_badge_is_the_zone_in_views_with_a_page_loaded),
     ("a stale Explore is written by its own writer, with no page", case_a_stale_explore_is_written_by_its_own_writer_with_no_page),
-    ("the head says the older of the page's time and the helper's", case_the_head_says_the_older_of_the_pages_time_and_the_helpers),
     ("an outbox machine's Todo is the app's, with no page", case_an_outbox_machines_todo_is_the_apps_with_no_page),
     ("Commit them commits its own zone when two zones say the same", case_commit_them_commits_its_own_zone_when_two_zones_say_the_same),
 ]

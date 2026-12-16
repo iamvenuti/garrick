@@ -95,6 +95,8 @@ RETIRED += [
     ("the window has a smallest width", "P7b: at its least width the tab row and the head cut nothing",
      "The width was measured on the page's own Todo tab and head (TODO_ROWS, HEAD_FIT), which are not in the window since P7b (AppPage.swift deleted); "
      "the app's tab row and head are measured at the least width by the replacement."),
+    ("the head says the older of the page's time and the helper's", "the head says the helper's time and role and the theme is the app's, with no page",
+     "No page is loaded to have a time (P7b: pageBuiltMs left AppHead.swift, and the head's state has no pageBuilt); the head says the helper's time alone."),
     ("the native tab says what the page tab says", "the flat todo list holds one line for each action at the least width and at 1280, light and dark",
      PAGE_ONLY + ": the page's Todo tab (PAGE_TODO_LINES) is not loaded, so there is nothing to compare the app's tab with (AppTodo.swift's lines() is the one list)."),
 ]

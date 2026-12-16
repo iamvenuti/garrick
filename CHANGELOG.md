@@ -6,7 +6,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ### Changed
 
-- The Mac app's main window has no web page in it any more: every tab, the head, the menus and the badges are drawn by the app from its reader, and the app never builds `status.html`; Explore and the Guide keep their own views.
+- The Mac app's main window has no web page in it any more: every tab, the head, the menus and the badges are drawn by the app from its reader, and the app never builds `status.html`; Explore and the Guide keep their own views, and the head says when it was *Updated*, not *Built*.
 - One *Refresh* (⌘R) in the head and the View menu replaces Reload and Rebuild: the reader reads everything again and the background duties run, the tidy-ups with them; Open in Browser, Actual Size and the zoom items are gone.
 - The duties keep their times with no page build: at launch, at *Refresh*, every hour, and at once when a zone's outbox changes on a machine with an outbox.
 - The Context tab draws its lower part itself: the context lines, *Kept by you* and *Tidied for you*, each with its *Undo*.

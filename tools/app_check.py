@@ -677,6 +677,7 @@ def case_the_app_draws_your_work_from_the_helper(d, fx, base):
     document gone the list is not drawn. (Before 0.97.0 its lines were held to the page's card, and the page's card came back without the
     helper; there is no page now: the lines are held by tests/test_work_rows.py.)"""
     d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw Your work")
+    native_ready(d)                                       # the Overview is shown once the tab row is (the helper's tabs document)
     d.ask("todoact", do="tab", tab="status")             # on another tab the list is not drawn
     assert d.ask("worklist")["shown"] is False
     d.ask("todoact", do="tab", tab="overview")
@@ -728,6 +729,7 @@ def case_park_and_wake_in_the_apps_list_send_one_request(d, fx, base):
     once, a refusal puts it back with the words the reply gave, and Wake is the same request the other way. The rows are the app's own
     (0.97.0, P7e: they were matched to the page's cards before)."""
     d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
+    native_ready(d)                                       # a person sees the list once the tab row is drawn; its requests' owner is live from then
     d.ask("todoact", do="tab", tab="overview")
     rows = d.ask("worklist")["threadRows"]
     def pa_of(key):

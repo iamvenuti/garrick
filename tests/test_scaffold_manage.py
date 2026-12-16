@@ -1454,3 +1454,28 @@ class TestATemplateLeftUnfilled(Installed):
         r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Alpha", "--thread", "Pricing")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertTrue((self.root / "Zones" / "Work" / "Alpha" / "Threads" / "Pricing" / "Pricing.md").is_file())
+
+    def test_a_placeholder_quoted_in_a_code_span_in_a_template_is_no_refusal(self):
+        """Confirmation pass, fault 3: the refusal takes code spans out as check.py does, so a template that quotes a
+        placeholder in backticks still makes its project; one outside them is still refused."""
+        note = next((self.root / "System" / "templates" / "project").glob("*.md"))
+        note.write_text(note.read_text(encoding="utf-8") + "\nThe installer fills `%s`.\n\n```\n%s\n```\n" % (self.BAD, self.BAD),
+                        encoding="utf-8")
+        r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Alpha")
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertTrue((self.root / "Zones" / "Work" / "Alpha" / "Alpha.md").is_file())
+
+    def test_the_code_span_rule_is_the_checks_own(self):
+        import importlib.util as iu
+        tools = REPO / "template" / "System" / "tools"
+        sys.path.insert(0, str(tools))
+        self.addCleanup(sys.path.remove, str(tools))
+        loaded = []
+        for name in ("check", "scaffold"):
+            spec = iu.spec_from_file_location("k1_code_re_" + name, str(tools / (name + ".py")))
+            mod = iu.module_from_spec(spec)
+            sys.modules[spec.name] = mod                   # its dataclasses look their module up by name
+            self.addCleanup(sys.modules.pop, spec.name, None)
+            spec.loader.exec_module(mod)
+            loaded.append((mod.CODE_RE.pattern, mod.CODE_RE.flags))
+        self.assertEqual(loaded[0], loaded[1])

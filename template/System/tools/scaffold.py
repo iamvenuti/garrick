@@ -233,6 +233,9 @@ def fill(text, values):
 
 # What fill() leaves of a placeholder: the check's own pattern, spelled without the braces as ph() is.
 LEFT_RE = re.compile(re.escape("{" * 2) + r"[A-Z][A-Z0-9_]*" + re.escape("}" * 2))
+# A Markdown template may quote a placeholder as code: check.py's own code-span rule, the same pattern
+# (a test holds the two equal), is taken out first, as check_placeholders does.
+CODE_RE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
 
 
 def refuse_unfilled(root, src, values):
@@ -248,7 +251,10 @@ def refuse_unfilled(root, src, values):
         found = LEFT_RE.findall(fill(rel.as_posix(), values))
         if item.is_file() and not found:
             try:
-                found = LEFT_RE.findall(fill(item.read_text(encoding="utf-8"), values))
+                text = fill(item.read_text(encoding="utf-8"), values)
+                if item.suffix.lower() in (".md", ".markdown"):
+                    text = CODE_RE.sub("", text)
+                found = LEFT_RE.findall(text)
             except (UnicodeDecodeError, OSError):
                 found = []
         if found:

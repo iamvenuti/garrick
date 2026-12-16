@@ -31,7 +31,11 @@ final class AppActions {
 
 	// The page's own numbers (status.py's ACTION_*), as its `hello` gives them.
 	var toastSeconds = 4.0, whySeconds = 10.0, lostSeconds = 960.0, pollSeconds = 3.0, unknownSeconds = 60.0, batchSeconds = 2.0
-	var zoned: [String] = [], ticks = ["todo-done", "todo-undo"]
+	var zoned: [String] = AppActions.zoneVerbs, ticks = ["todo-done", "todo-undo"]
+	// The verbs that hold their zone while they run: status.py's ZONE_VERBS, which the page's hello named until 0.97.0. With no page
+	// (P7b) no hello comes, and without this list a Fix, an answer or Commit them went out with no operation id and no busy zone.
+	static let zoneVerbs = ["todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "new-project", "new-project-party", "new-thread", "rename", "move",
+	                        "layout", "delete", "undo", "answer", "later", "continue", "fix", "suggestion", "start", "stop-using", "bring-back", "files"]
 	let sentFor = 180.0
 	// What the app holds for a page is capped: 500 ticks waiting, 200 entries, 100 zoned verbs, 10 tick verbs. A request past
 	// a cap is refused with a word, as a busy zone is, and never dropped in silence.

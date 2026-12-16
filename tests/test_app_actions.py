@@ -32,6 +32,18 @@ def build(source: Path, work: Path) -> Path:
     return exe
 
 
+class TheZonedVerbsAreTheAppsOwn(unittest.TestCase):
+    """0.97.0 (P7b): the page's hello named the verbs that hold a zone. With no page, the app starts with status.py's list itself."""
+
+    def test_the_app_starts_with_status_pys_zone_verbs(self):
+        src = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("var zoned: [String] = AppActions.zoneVerbs,", src)
+        listed = re.search(r"static let zoneVerbs = \[(.*?)\]", src, re.S).group(1)
+        sys.path.insert(0, str(ROOT / "extras" / "status"))
+        import status
+        self.assertEqual(re.findall(r'"([^"]+)"', listed), list(status.ZONE_VERBS))
+
+
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
 class TestAppActions(unittest.TestCase):
     source = SOURCE

@@ -1,9 +1,12 @@
 // garrick-sidebar.js: a cmux sidebar for a Garrick workspace (#22).
 //
 // Each cmux workspace by name, with its unread count, and its tabs under it,
-// one line each. A tab titled by a path, or with a title that says only which
+// one line each. A tab whose agent started in a project of the workspace is
+// named by its work: "Project" in the project or a folder of it, "Project /
+// Thread" in a thread or below (#862), by the rule of page_action.cmux_folder.
+// Elsewhere, a tab titled by a path, or with a title that says only which
 // program runs in it (Claude Code, Codex, a shell), shows the last part of its
-// folder instead: the thread's name, for a tab desk opened. Each tab's dot is
+// folder instead. Each tab's dot is
 // blue while its agent is working, orange when it has an unread notification,
 // grey otherwise. cmux reports every finished turn as needs_input, so that
 // state alone does not colour it. A workspace with a colour in cmux has a bar
@@ -14,7 +17,10 @@
 // one place the status page opens, and the app has no link a sidebar can follow
 // to show its window, so the mark opens nothing.
 //
-// Install: copy or link this file to ~/.config/cmux/sidebars/garrick.js, then
+// Install: where cmux is installed, install.py links
+// ~/.config/cmux/sidebars/garrick.js to this file in the copy of Garrick it
+// keeps, and selects it unless another sidebar is selected; every update keeps
+// the link on the new release (#862). By hand: link it there, then
 // `cmux sidebar select garrick`. Right-click the sidebar button to go back to
 // cmux's own, which can still drag workspaces into another order.
 //
@@ -33,7 +39,38 @@ const GREY = "#8A8F98";
 // an agent puts in front of it.
 const GENERIC = /^(claude code|claude|codex|zsh|bash|fish|sh|login|terminal)$/i;
 
-function tabName(t) {
+// A name page_action.cmux_folder takes for a project or a thread: not empty,
+// not hidden, not starting with "_", and not "Threads". A sidebar cannot read
+// files, so whether the note is there is not checked; the names a project is
+// never (Inbox, Sources, Deliverables) are left out, as the Finder menu leaves them.
+const NOT_A_PROJECT = ["Inbox", "Sources", "Deliverables"];
+
+function named(n) {
+  return !!n && n.charAt(0) !== "." && n.charAt(0) !== "_" && n !== "Threads";
+}
+
+// The work a folder is in: "Project" for a project or any folder of it,
+// "Project / Thread" for a thread or any folder below it, "" outside the
+// Zones/<Zone>/<Project> of a workspace. Sources/Threads/X is no thread.
+function workName(folder) {
+  const parts = (folder || "").replace(/\/+$/, "").split("/");
+  const z = parts.indexOf("Zones");
+  if (z < 0 || parts.length < z + 3) return "";
+  const zone = parts[z + 1], project = parts[z + 2];
+  if (!named(zone) || !named(project) || NOT_A_PROJECT.indexOf(project) >= 0) return "";
+  const thread = parts[z + 3] === "Threads" ? parts[z + 4] : "";
+  return named(thread) ? project + " / " + thread : project;
+}
+
+// Where the tab's agent started: its own folder when cmux gives one, else the tab's.
+function startFolder(w, t) {
+  const agent = (w && w.agents ? w.agents : []).find((a) => a.panelId === t.id) || {};
+  return [agent.cwd, agent.workingDirectory, t.directory].find((d) => typeof d === "string" && d) || "";
+}
+
+function tabName(t, w) {
+  const work = workName(startFolder(w, t));
+  if (work) return work;
   const title = (t.title || "").replace(/^[^A-Za-z0-9~\/]+/, "").trim();
   if (title && !GENERIC.test(title) && title.indexOf("/") < 0 && title.charAt(0) !== "~") return title;
   const folder = (t.directory || "").replace(/\/+$/, "");
@@ -83,7 +120,7 @@ sidebar(() =>
         ForEach({ items: () => w().tabs ?? [], key: (t) => t.id }, (t) =>
           HStack({ spacing: 7 }, [
             Circle({ size: 7 }).fill(() => dot(w(), t())),
-            Text(() => tabName(t())).lineLimit(1).secondary(),
+            Text(() => tabName(t(), w())).lineLimit(1).secondary(),
             Spacer(),
           ])
             .paddingHorizontal(18)

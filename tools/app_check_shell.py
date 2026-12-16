@@ -8,7 +8,9 @@ the accessibility tree (the drive's `axtree`, the app reading its own tree throu
 is not here.
 """
 import html
+import os
 import re
+import time
 
 A = None          # tools/app_check.py, as the run loaded it
 
@@ -85,6 +87,10 @@ L4_ROW = ('<section class="wgroup" data-g="todo" id="zz-l4"><h3 class="wgh">To d
           '<div class="wrow wneed"><span class="wico warn"></span><span class="wname">Acme files not committed</span><span class="wwhat">Acme</span>'
           '<span class="wacts"><a class="act" href="#repos">See the changes</a></span></div></section>')
 
+L4_HELPER_ROW = {"kind": "", "group": "todo", "level": "warn", "text": "Acme files not committed", "zone": "Acme", "late": "", "nz": "", "parts": [],
+                 "buttons": [{"label": "See the changes", "alt": False, "nav": True, "href": "#repos"}]}
+
+
 
 def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, base):
     """L4 (0.94.0's review): a row of *Waiting on you now* whose link leads to the Repositories card opens the Status tab the app draws at that card, not at
@@ -96,6 +102,9 @@ def case_an_overview_row_to_the_repositories_opens_status_at_that_card(d, fx, ba
     d.ask("todoact", do="tab", tab="overview")
     d.js("document.getElementById('wneeds').insertAdjacentHTML('beforeend',%s);window.__nat=[];"
          "document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.textContent.trim());e.preventDefault();e.stopPropagation()}},true);0" % json.dumps(L4_ROW))
+    # P6a: the list is whole from the helper; the row is added to its document as the helper sends one, and to the page's card for a v0.95.0 app
+    d.wait(lambda: d.ask("worklist").get("needsWhole"), 60, "the helper's whole list")
+    d.ask("waitingfeed", addrow=L4_HELPER_ROW)
     d.wait(lambda: any("need: Acme files not committed" in l for l in d.ask("worklist", rows=True)["rows"]), 15, "the row in the app's list")
     d.ask("size", width=1280, height=420, dark=False)            # a window short enough that the Status tab must scroll to reach the card
     try:
@@ -301,6 +310,7 @@ def case_reset_view_stays_reset_after_the_next_page_load(d, fx, base):
     default = {"top": ["start", "waiting-now", "your-work"], "left": ["threads"], "right": ["graph"], "bottom": []}
     old = json.dumps({"v": 2, "c": {"top": ["your-work", "waiting-now"], "left": ["threads"], "right": [], "bottom": []}, "h": ["threads"]})
     seeded = {"garrick-status-layout": old, "garrick-graph-view": "{\"z\":\"Acme\"}", "garrick-graph-filter": "parked",
+              "garrick-tab": "status",                          # a key the page writes itself (N4): the tab it had open
               "garrick-status-theme": "dark", "garrick-launchers": "{\"note\":true}"}
     kept_before = {k: d.js("localStorage.getItem(%s)" % json.dumps(k)) for k in ("garrick-status-theme", "garrick-launchers")}
     S.need_screen()
@@ -312,6 +322,10 @@ def case_reset_view_stays_reset_after_the_next_page_load(d, fx, base):
         d.wait(lambda: d.ask("overview")["imported"], 10, "the page's old layout to be read")
         assert d.ask("overview")["hidden"] == ["threads"], d.ask("overview")
         S.feed(d, S.seed(fx))
+        d.ask("todoact", do="tab", tab="status")                  # a tab other than the Overview, for Reset view to put back (N4)
+        d.wait(lambda: d.ask("overview")["graphOn"], 60, "the graph card")
+        d.wait(lambda: d.ask("explorestate").get("cardLoads", 0) >= 1, 30, "Explore's card to load")
+        explore_before = d.ask("explorestate").get("cardLoads", 0)
         d.ask("settingsact", do="open", text="look")
         before = d.loads()
         S.press(d, "set-reset-view")
@@ -322,6 +336,10 @@ def case_reset_view_stays_reset_after_the_next_page_load(d, fx, base):
         assert st["places"] == default and st["hidden"] == [] and st["imported"], (st["places"], st["hidden"], st["imported"])
         left = {k: d.js("localStorage.getItem(%s)" % json.dumps(k)) for k in seeded}
         assert left["garrick-status-layout"] is None and left["garrick-graph-view"] is None and left["garrick-graph-filter"] is None, left
+        # the seeded tab is gone: the page may write back the tab Reset view puts in view, the Overview, and nothing else
+        assert left["garrick-tab"] in (None, "overview"), "Reset view left the page's open tab: %r" % left
+        assert d.ask("todo")["selected"] == "overview", "Reset view did not put the Overview back in view: %r" % d.ask("todo")["selected"]
+        d.wait(lambda: d.ask("explorestate").get("cardLoads", 0) > explore_before, 30, "Explore's card to load again after Reset view")
         assert left["garrick-status-theme"] == "dark" and left["garrick-launchers"] == seeded["garrick-launchers"], "Reset view took the theme or the launchers: %r" % left
         # The M2 scenario: the old layout is still in the page's storage, as a person's page from before 0.91.0 holds it, and a build loads the page.
         d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(old))
@@ -371,6 +389,16 @@ def case_the_graphs_following_is_carried_over_once_and_set_on_the_page(d, fx, ba
         d.wait(lambda: d.js("localStorage.getItem('garrick-graph-follow')") == "1", 10, "the page to be told the app's setting at its load")
         assert S.state(d).get("follows") is True, "the page's value was read a second time"
         assert S.sent(d) == [], "the box sent a request"
+        # N4: the zone changes in the page's Threads list, as FOLLOW_JS tells it; Explore is told only while the app's box is on.
+        d.wait(lambda: d.ask("overview")["graphOn"], 60, "the graph card, to be told")
+        told = len(d.ask("explorestate").get("followed", []))
+        d.js("window.GarrickGraph&&window.GarrickGraph.follow('Birch');0")
+        d.wait(lambda: d.ask("explorestate").get("followed", [])[told:] == ["Birch"], 10, "Explore to be told the zone while the box is on")
+        S.press(d, "set-graph-follow")
+        d.wait(lambda: S.state(d).get("follows") is False, 5, "the box to turn off")
+        d.js("window.GarrickGraph&&window.GarrickGraph.follow('Work');0")
+        time.sleep(1)
+        assert d.ask("explorestate").get("followed", [])[told:] == ["Birch"], "Explore was told a zone with the box off: %r" % d.ask("explorestate").get("followed", [])
     finally:
         S.clean(d)
         d.js("localStorage.removeItem('garrick-graph-follow');0")
@@ -431,6 +459,8 @@ def case_explore_follows_its_own_page_from_the_helper_with_no_page(d, fx, base):
     explore.write_text(explore.read_text(encoding="utf-8") + "\n<!-- written again -->\n", encoding="utf-8")
     os.utime(explore, ns=(later, later))
     d.wait(lambda: d.ask("overview")["graphLoads"] > before, 30, "the graph card to take Explore's new page")
+    time.sleep(3)
+    assert d.ask("overview")["graphLoads"] == before + 1, "%d loads of the graph card for one new page (L5)" % (d.ask("overview")["graphLoads"] - before)
 
 
 
@@ -467,6 +497,538 @@ def case_the_guide_opens_in_a_window_of_its_own_with_no_page(d, fx, base):
     assert d.ask("guide")["url"] == "guide.html", "the window followed a link out"
 
 
+# ---- 0.96.0, shell-0960: the page's last uses into the helper
+
+def fixture_cmux(d, fx):
+    """The fixture with the cmux extra's library, and a helper started after it was put there (the app reads it at a start)."""
+    import shutil
+    import time
+    cmux = fx.ws / "System" / "cmux"
+    if (cmux / "cmuxlib.py").is_file():
+        return cmux / "cmuxlib.py"
+    cmux.mkdir(exist_ok=True)
+    shutil.copy(A.ROOT / "extras" / "cmux" / "cmuxlib.py", cmux / "cmuxlib.py")
+    before = A.live(d)["identity"]
+    time.sleep(11)                     # the menu starts a helper again no sooner than ten seconds after the last start
+    d.ask("livekill")
+    d.wait(lambda: not A.live(d)["running"], 5, "the helper to end")
+    d.ask("liveopen")
+    d.wait(lambda: A.live(d)["running"] and A.live(d)["identity"] != before, 30, "a new helper, which sees the cmux library")
+    return cmux / "cmuxlib.py"
+
+
+@no_page
+def case_the_desk_and_the_sessions_come_from_the_helper_with_no_page(d, fx, base):
+    """P6c: the app no longer sends whether the desk can act (the page's `DK`, read from its menu message): the helper judges it by the page's own
+    rule and the menu document carries it, which is what the app's desk controls read. The sessions the app sends are only what the desk lists, or
+    the app's own minute watch before that, never rows of a page. Fails on v0.95.0, whose inputs carry the page's `drive`."""
+    import importlib.util
+    import json
+    A.wait_helper(d)
+    lib = fixture_cmux(d, fx)
+    A.wait_helper(d)
+    spec = importlib.util.spec_from_file_location("case_cmuxlib", str(lib))
+    cmuxlib = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cmuxlib)
+    want = bool(cmuxlib.installed())                   # the page's rule, in this run's own environment, which the app and its helper inherit
+    d.wait(lambda: A.live(d)["inputs"], 30, "the app's inputs")
+    sent = json.loads(A.live(d)["inputs"])
+    assert "drive" not in sent, "the app still sends the desk's state: %r" % sent
+    d.wait(lambda: A.live(d)["deskReady"] is want, 30, "the desk's controls to follow the helper's judgment (%r)" % want)
+    folder = str(fx.ws / "Zones")
+    d.ask("deskstatus", json=json.dumps([{"session_id": "x1", "agent": "claude", "tab": "t", "state": "working", "folder": folder, "note": None}]))
+    real = lambda: {os.path.realpath(k): v for k, v in (json.loads(A.live(d)["inputs"]).get("sessions") or {}).items()}      # the app's own resolving may drop /private
+    d.wait(lambda: real() == {os.path.realpath(folder): "working"}, 10, "the desk's list as the sessions")
+    d.ask("deskstatus", json="")
+    d.wait(lambda: json.loads(A.live(d)["inputs"]).get("sessions") == {}, 10, "no sessions when the desk's read gave nothing, and no page's rows")
+
+
+def forget(*keys):
+    import subprocess
+    for key in keys:
+        subprocess.run(["defaults", "delete", SCRATCH, key], capture_output=True)
+
+
+def case_a_tab_chosen_in_the_app_is_the_apps_own_and_the_page_is_not_told(d, fx, base):
+    """P6e: a tab the app draws is chosen in the app's row and the page underneath is not told (its saved tab stays), and the page's own report of its
+    tab at its next load does not move the app's row. Fails on v0.95.0, which calls the page's StatusTab and so saves the tab in the page's storage."""
+    import json
+    A.native_ready(d)
+    d.wait(lambda: d.ask("live")["applied"].get("tabs", 0) >= 1, 60, "the helper's tabs document")
+    d.ask("todoact", do="tab", tab="overview")
+    d.js("localStorage.setItem('garrick-tab','overview');0")
+    try:
+        d.ask("todoact", do="tab", tab="todo")
+        d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
+        import time
+        time.sleep(1.5)
+        assert d.js("localStorage.getItem('garrick-tab')") == "overview", "the page was told the tab: %r" % d.js("localStorage.getItem('garrick-tab')")
+        reload_page(d)
+        time.sleep(2)
+        st = d.ask("todo")
+        assert st["selected"] == "todo" and st["paneShown"], "the page's own tab moved the app's row: %r" % {k: st[k] for k in ("selected", "paneShown")}
+    finally:
+        d.ask("todoact", do="tab", tab="overview")
+        d.js("localStorage.removeItem('garrick-tab');0")
+        forget("tabs.pageTabRead")
+
+
+def case_settings_from_the_head_never_opens_the_pages_dialog(d, fx, base):
+    """P6e: Settings is always the app's. With the app's own Settings turned off (no document to draw it from), the head's Settings does not open the
+    page's dialog over the tab: the tab stays and the helper is asked for the document again. Fails on v0.95.0, which opens the page's dialog."""
+    import time
+    A.native_ready(d)
+    d.ask("settingsfeed", forced=True)
+    d.ask("todoact", do="tab", tab="todo")
+    d.wait(lambda: d.ask("todo")["paneShown"], 10, "the Todo tab")
+    d.ask("headact", do="settings")
+    time.sleep(1.5)
+    assert not d.js("!!(document.getElementById('settings')&&document.getElementById('settings').open)"), "the page's Settings dialog was opened"
+    st = d.ask("todo")
+    assert st["paneShown"] and not st["webShown"], st
+    assert st["head"]["settingsAsked"] >= 1, "the helper was not asked for Settings again: %r" % st["head"]
+
+
+def case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app(d, fx, base):
+    """P6e: the one-time reads of the page's storage read once and mark it. The page's theme, read at a load while the app keeps none, is not read
+    again at the next load; a thought found in the page is kept by the app and still shown when the page's copy is gone. Fails on v0.95.0, which
+    reads both from the page at every load."""
+    import time
+    A.native_ready(d)
+    forget("headTheme", "headThemeRead", "overview.thought", "overview.thoughtRead")
+    try:
+        d.js("localStorage.setItem('garrick-status-theme','dark');0")
+        reload_page(d)
+        d.wait(lambda: d.ask("todo")["head"]["theme"] == "dark", 10, "the page's theme to be read")
+        d.js("localStorage.setItem('garrick-status-theme','light');0")
+        reload_page(d)
+        time.sleep(1.5)
+        assert d.ask("todo")["head"]["theme"] == "dark", "the page's theme was read again: %r" % d.ask("todo")["head"]["theme"]
+        d.js("localStorage.setItem('garrick-thought','call the boatyard on Friday');0")
+        d.ask("overviewact", do="thoughtread")
+        d.wait(lambda: d.ask("overview")["thought"] == "call the boatyard on Friday", 10, "the thought to be shown")
+        d.js("localStorage.removeItem('garrick-thought');0")
+        reload_page(d)
+        time.sleep(1.5)
+        assert d.ask("overview")["thought"] == "call the boatyard on Friday", "the thought was read from the page again: %r" % d.ask("overview")["thought"]
+        d.ask("overviewact", do="thoughtclose")
+        d.wait(lambda: d.ask("overview")["thought"] is None, 10, "Close to take the thought away")
+    finally:
+        d.js("localStorage.removeItem('garrick-status-theme');localStorage.removeItem('garrick-thought');0")
+        forget("headTheme", "headThemeRead", "overview.thought", "overview.thoughtRead")
+
+
+def seed_waiting(fx):
+    """Each kind of row the fixture can be given at once, written into it: a job that failed, the check's errors (its kept result), a late action and a
+    Waiting on line whose chase day has come (a follow-up), in a zone's Todo.md, and a question in a project's Needs you folder. Returns what to put back."""
+    import datetime as dt
+    import json
+    import time
+    today = dt.date.today()
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    project = next(p for p in sorted(zone.iterdir()) if p.is_dir() and (p / (p.name + ".md")).is_file())
+    todo = zone / "Todo.md"
+    check = fx.ws / "System" / "generated" / "status.check.json"
+    kept = {todo: todo.read_text(encoding="utf-8"), check: check.read_text(encoding="utf-8") if check.is_file() else None}
+    late = (today - dt.timedelta(days=5)).isoformat()
+    chase = (today - dt.timedelta(days=2)).isoformat()
+    todo.write_text(kept[todo].rstrip("\n") + "\n- [ ] Pay the Birch & Co invoice \U0001f4c5 %s\n- [ ] Chase Birch & Co for the signed copy \U0001f4c5 %s #waiting \u23f3 %s\n"
+                    % (late, (today + dt.timedelta(days=9)).isoformat(), chase), encoding="utf-8")
+    # The question sits in a thread whose note has a Resume here block, where an answer is written: in a project with none, page_action.py
+    # refuses it ("has no Resume here block"), and a case that reads the reply's ok would fail on the seed, not on the app.
+    held = next((n.parent for n in sorted(zone.glob("*/Threads/*/*.md")) if n.stem == n.parent.name
+                 and "Resume here" in n.read_text(encoding="utf-8")), project)
+    q = held / "Needs you" / "case-question.md"
+    q.parent.mkdir(exist_ok=True)
+    q.write_text("---\nstatus: open\nasked: %s\n---\n\n**Which supplier first?**\n\n- [Acme] Use Acme\n- [Birch] Use Birch\n" % late, encoding="utf-8")
+    jobs = fx.home / "jobs"
+    jobs.mkdir(exist_ok=True)
+    beat = jobs / "gr-brief.heartbeat.json"
+    beat.write_text(json.dumps({"job": "gr-brief", "exit": 1, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
+    finding = {"severity": "error", "path": "%s/Todo.md" % zone.relative_to(fx.ws).as_posix(), "message": "A broken link", "rule": "links"}
+    check.write_text(json.dumps({"workspace": str(fx.ws), "at": time.time() - 600, "result": {"errors": 1, "warnings": 0, "findings": [finding]}}), encoding="utf-8")
+    return zone.name, kept, [q, beat]
+
+
+def unseed_waiting(kept, made):
+    for path, text in kept.items():
+        if text is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(text, encoding="utf-8")
+    for path in made:
+        path.unlink(missing_ok=True)
+
+
+@no_page
+def case_waiting_on_you_now_is_whole_from_the_helper_with_no_page(d, fx, base):
+    """P6a: with no page, *Waiting on you now* has every row the page's card has, from the helper's `waiting` document built by the page's own code: a
+    job that failed and the check's errors under Broken, a zone's late actions and follow-ups, a question, the inboxes' row once (L4). One button of
+    each kind is pressed: a question's answer and a follow-up's Tick it reach page_action.py (its reply is read, not a flag written at the press), Open
+    the list opens the app's Todo tab and See the errors the checks. Fails on v0.95.0, whose document leaves all but the sessions and the inboxes'
+    row to the page."""
+    zone, kept, made = seed_waiting(fx)
+    try:
+        tabs_on(d)
+        d.ask("shellplace", zone=zone)                 # the zone in view: its rows show, as the page's W7 rule shows them
+        rows = lambda: d.ask("worklist", rows=True)["rows"]
+        need = lambda words: [l for l in rows() if l.startswith("    need: ") and words in l]
+        d.wait(lambda: d.ask("worklist").get("needsWhole") and need("Which supplier first?") and need(" failed") and need("error"), 90,
+               "every kind of row from the helper, with no page")
+        lines = rows()
+        assert [l for l in lines if l.startswith("  group: ")][0].startswith("  group: Broken"), lines
+        for words in ("late action", "follow-up", "Which supplier first?", " failed", "The check found 1 error"):
+            assert need(words), "no row says %r: %r" % (words, lines)
+        assert len(need("waiting in the inboxes")) <= 1, "the inboxes' row twice (L4): %r" % lines
+        press = lambda row, label: d.ask("needsact", row=row, label=label)
+        started = time.time()
+        said = press("Which supplier first?", "Acme")
+        assert said.get("ok"), "the answer's button: %r in %r" % (said, need("Which supplier first?"))
+        got = d.event(lambda m: m.get("acted") == "answer", 60, after=started)
+        assert got is not None, "the answer did not reach page_action.py: %r" % d.ask("worklist").get("needsActed")
+        assert got.get("ok"), "page_action.py refused the answer: %r" % got
+        said = press("follow-up", "Tick it")
+        assert said.get("ok"), "Tick it: %r in %r" % (said, rows())
+        got = d.event(lambda m: m.get("acted") == "todo-done", 60, after=started)
+        assert got is not None, "Tick it did not reach page_action.py"
+        assert got.get("ok"), "page_action.py refused Tick it: %r" % got
+        assert d.ask("worklist")["needsActed"][:2] == ["answer", "todo-done"], d.ask("worklist")["needsActed"]
+        said = press("late action", "Open the list")
+        assert said.get("ok"), "Open the list: %r in %r" % (said, need("late action"))
+        d.wait(lambda: d.ask("todo")["selected"] == "todo", 10, "Open the list to open the app's Todo tab")
+        d.ask("todoact", do="tab", tab="overview")
+        said = press("The check found 1 error", "See the errors")
+        assert said.get("ok"), "See the errors: %r in %r" % (said, need("The check found 1 error"))
+        d.wait(lambda: d.ask("todo")["selected"] in ("questions", "status"), 10, "See the errors to open the checks")
+        d.ask("todoact", do="tab", tab="overview")
+    finally:
+        unseed_waiting(kept, made)
+        d.ask("shellplace", zone="")
+
+
+case_waiting_on_you_now_is_whole_from_the_helper_with_no_page.live = True        # the requests reach page_action.py (--worklive)
+
+
+
+def late_in(d, zone):
+    """The late actions of `zone`, as the helper's todo document the app holds counts them."""
+    doc = d.ask("todo", doc=True).get("doc") or {}
+    return next((int(z.get("late") or 0) for z in doc.get("zones", []) if z.get("zone") == zone), 0)
+
+
+def badge_follows_the_zone(d, zones):
+    """Each zone picked in the Todo list, in turn: the tab row's badge is that zone's late count at once (L9), before the helper says anything."""
+    for z in zones:
+        d.ask("todoact", do="zone", zone=z)
+        state = d.ask("todo")
+        assert state["zone"] == z, "the Todo list is on %r, not %r" % (state["zone"], z)
+        assert int(state["badge"]) == late_in(d, z), "on %s the badge is %r and %s has %d late" % (z, state["badge"], z, late_in(d, z))
+
+
+def case_the_todo_badge_is_the_zone_in_views_with_a_page_loaded(d, fx, base):
+    """L9, with a page: picking a zone in the Todo list makes the tab row's badge that zone's late count at once, as with no page (the case
+    below): the two give the same count for the zone in view. A late action is seeded in the first zone, so two zones differ. Fails on a3d8c739,
+    whose choose(zone:) leaves the badge on the last zone's count until the helper's next todo document."""
+    zone, kept, made = seed_waiting(fx)
+    try:
+        tabs_on(d)
+        d.wait(lambda: late_in(d, zone) >= 1, 60, "the helper's todo document to count the seeded late action")
+        others = [z for z in ("Work", "Personal") if z != zone and late_in(d, z) != late_in(d, zone)]
+        assert others, "no zone with a late count other than %s's" % zone
+        badge_follows_the_zone(d, [zone, others[0], zone])
+    finally:
+        unseed_waiting(kept, made)
+
+
+@no_page
+def case_each_tabs_badge_comes_from_the_helper_with_no_page(d, fx, base):
+    """P6b: with no page, the tab row's badges are the helper's: Status counts the failed job and the check's errors, critical, and the words are
+    the page's. Fails on v0.95.0, whose `tabs` document carries no badge and leaves them to a page."""
+    zone, kept, made = seed_waiting(fx)
+    try:
+        tabs_on(d)
+        d.wait(lambda: d.ask("todo").get("helperMarks"), 60, "the helper's tabs document to say each tab's badge")
+        d.wait(lambda: (d.ask("todo")["marks"].get("status") or {}).get("b"), 60, "a badge on Status, with no page")
+        st = d.ask("todo")["marks"]["status"]
+        assert st["c"] is True and st["w"].endswith(("thing needs attention", "things need attention")), st
+        assert int(st["b"]) >= 1, st
+        assert not d.ask("todo")["marks"]["overview"]["b"], "the Overview carries no badge"
+        # The counts follow the seed, not any number: one more failed job is one more on Status, and one more late action in the zone the Todo
+        # list opens on (Work) one more on Todo (the review's weak case).
+        import datetime as dt
+        import json
+        d.ask("todoact", do="zone", zone="Work")       # L9: the badge the row draws is the late count of the zone the app's Todo list shows
+        d.wait(lambda: d.ask("todo")["zone"] == "Work", 30, "the Todo list on Work")
+        n, late = int(st["b"]), int((d.ask("todo")["marks"].get("todo") or {}).get("b") or 0)
+        drawn = int(d.ask("todo")["badge"])
+        # At once, not at the helper's next todo document: an earlier case may have left the list on another zone (gate 8's order).
+        assert drawn == late_in(d, "Work"), "the badge the row draws is %d, and Work has %d late" % (drawn, late_in(d, "Work"))
+        beat = fx.home / "jobs" / "gr-digest.heartbeat.json"
+        beat.write_text(json.dumps({"job": "gr-digest", "exit": 1, "finished": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
+        made.append(beat)
+        work = fx.ws / "Zones" / "Work" / "Todo.md"
+        kept.setdefault(work, work.read_text(encoding="utf-8"))
+        work.write_text(kept[work].rstrip("\n") + "\n- [ ] Send Acme the revised plan \U0001f4c5 %s\n" % (dt.date.today() - dt.timedelta(days=3)).isoformat(),
+                        encoding="utf-8")
+        d.wait(lambda: (d.ask("todo")["marks"].get("status") or {}).get("b") == str(n + 1), 60, "Status's badge to count the second failed job")
+        d.wait(lambda: (d.ask("todo")["marks"].get("todo") or {}).get("b") == str(late + 1), 60, "Todo's badge to count the new late action in Work")
+        d.wait(lambda: int(d.ask("todo")["badge"]) == drawn + 1, 60, "the badge the row draws to count it, for the zone in view")
+    finally:
+        unseed_waiting(kept, made)
+
+
+def case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently(d, fx, base):
+    """L4: a helper of before 0.96.0 sends the inboxes' row alone, and the page's card has its own. The two are one row, matched by its kind and not
+    by its words, so a count that moved between the page's build and the helper's read is drawn once, with the helper's newer words. Fails on
+    v0.95.0, which matched the two by their words and drew both."""
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    mail = zone / "Inbox" / "case-mail.md"
+    made = not mail.parent.exists()
+    mail.parent.mkdir(exist_ok=True)
+    mail.write_text("---\nfrom: Birch & Co\n---\n\nThe signed copy is attached.\n", encoding="utf-8")
+    try:
+        d.ask("shellplace", zone=zone.name)            # the zone in view: its rows show, on the page's card and in the app's
+        fx.build_page()
+        reload_page(d)
+        d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "Waiting on you now")
+        inboxes = lambda: [l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("    need: ") and "in the inbox" in l]
+        d.wait(lambda: inboxes(), 30, "the page's row for the inboxes")
+        doc = dict(WAITING_DOC, rows=[], lead="One thing needs you.", count=1,
+                   needs=[dict(WAITING_DOC["needs"][0], text="41 items waiting in the inboxes", zone=zone.name, late="")])
+        def fed():
+            d.ask("waitingfeed", doc=doc)
+            return inboxes()
+        d.wait(lambda: [l for l in fed() if "41 items waiting in the inboxes" in l], 10, "the helper's words on the inboxes' row")
+        assert len(fed()) == 1, "the inboxes' row twice: %r" % fed()
+        assert "Process the Inbox" in fed()[0], fed()
+    finally:
+        mail.unlink(missing_ok=True)
+        if made:
+            mail.parent.rmdir()
+        d.ask("waitingfeed", off=True)
+        d.ask("shellplace", zone="")
+        fx.build_page()
+
+
+@no_page
+def case_a_stale_explore_is_written_by_its_own_writer_with_no_page(d, fx, base):
+    """P6f: with no page and so no build, a note added makes the helper say Explore's page is stale; the app has explore.py write it, and the graph
+    card takes the new page, which holds the note. The helper writes nothing. Fails on v0.95.0, where only a build writes Explore's page."""
+    explore = fx.page.parent / "explore.html"
+    kept = explore.read_bytes()
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    project = next(p for p in sorted(zone.iterdir()) if p.is_dir() and (p / (p.name + ".md")).is_file())
+    note = project / "Birch and Co supply notes.md"
+    try:
+        tabs_on(d)
+        d.wait(lambda: d.ask("overview")["graphLoads"] >= 1, 30, "the graph card, with no status page")
+        before, writes = d.ask("overview")["graphLoads"], A.live(d).get("exploreWrites", 0)
+        assert "Birch and Co supply notes" not in explore.read_text(encoding="utf-8")
+        note.write_text("---\nupdated: 2026-11-20\n---\n\n# Birch and Co supply notes\n\nThe posts come from Birch & Co.\n", encoding="utf-8")
+        d.wait(lambda: A.live(d).get("exploreWrites", 0) > writes, 60, "the app to have explore.py write Explore's page")
+        d.wait(lambda: "Birch and Co supply notes" in explore.read_text(encoding="utf-8"), 60, "Explore's page to hold the new note")
+        d.wait(lambda: d.ask("overview")["graphLoads"] > before, 30, "the graph card to take the new page")
+        assert A.live(d).get("exploreWriteFailed") == 0, A.live(d)
+        assert A.live(d)["notBuilt"] >= 0 and not fx.page.exists(), "a page was built"
+    finally:
+        note.unlink(missing_ok=True)
+        explore.write_bytes(kept)
+
+
+def case_the_head_says_the_older_of_the_pages_time_and_the_helpers(d, fx, base):
+    """L6: while a page is loaded, *Built* says the older of the page's build and the helper's last read. A helper's read older than the page
+    is said, and a newer one leaves the page's time. Fails on v0.95.0, whose head said the page's time whenever one was loaded."""
+    tabs_on(d)
+    head = lambda: d.ask("todo")["head"]
+    d.wait(lambda: head().get("pageBuilt"), 60, "the page's time")
+    page = head()["pageBuilt"]
+    d.ask("headact", do="helperbuilt", ms=page - 3_600_000)          # the helper last read an hour before the page was built
+    assert abs(head()["built"] - (page - 3_600_000)) < 1, "the head did not say the helper's older time: %r" % head()
+    d.ask("headact", do="helperbuilt", ms=page + 60_000)             # and a minute after
+    assert abs(head()["built"] - page) < 1, "the head did not say the page's older time: %r" % head()
+
+
+@no_page
+def case_an_outbox_machines_todo_is_the_apps_with_no_page(d, fx, base):
+    """P6d: on a roaming machine (a machine.json in the fake home) with no page, the Todo tab is the app's: it says the request the server held,
+    in the page's words, shows the line as it was on Show me the line, and Drop it sends the page's own outbox-drop through the app's one owner of
+    what is in flight, read as page_action.py's reply. Fails on v0.95.0, which hands an outbox machine's Todo to the page, and with no page there
+    is none."""
+    import json
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    cfg = fx.home / ".config" / "garrick"
+    made = [p for p in (fx.home / ".config", cfg) if not p.exists()]
+    cfg.mkdir(parents=True, exist_ok=True)
+    machine = cfg / "machine.json"
+    box = zone / "Inbox" / ".outbox"
+    made += [p for p in (zone / "Inbox", box) if not p.exists()]
+    held_id = "3c4d5e6f7a8b9c0d"
+    held = box / (held_id + ".held.json")
+    try:
+        machine.write_text(json.dumps({"role": "roaming", "name": "Birch laptop", "server": "birch-server"}), encoding="utf-8")
+        box.mkdir(parents=True, exist_ok=True)
+        held.write_text(json.dumps({"id": held_id, "made": "2026-11-22T08:01:00", "machine": "Birch laptop", "line": "- [ ] Send the Birch & Co quote",
+                                    "held": "the line is not as it was", "request": {"verb": "todo-done", "zone": zone.name, "key": "gone"}}), encoding="utf-8")
+        d.wait(lambda: d.ask("todo").get("outbox") and d.ask("todo").get("outboxRead") and d.ask("todo").get("enabled"), 90,
+               "the app to draw an outbox machine's Todo, with no page")
+        d.ask("todoact", do="zone", zone=zone.name)
+        rows = lambda: d.ask("todo", rows=True)["rows"]
+        d.wait(lambda: [l for l in rows() if l.startswith("  held: ")], 30, "the held request in the zone's list")
+        line = [l for l in rows() if l.startswith("  held: ")][0]
+        assert "A line ticked on Birch laptop was not changed on the server, because the line is not as it was. Nothing was applied." in line, line
+        assert "Send the Birch & Co quote" in line and "Show me the line, Drop it" in line, line
+        d.ask("todoact", do="heldshow", held=held_id)
+        assert held_id in d.ask("todo")["heldOpen"], d.ask("todo")
+        started = time.time()
+        d.ask("todoact", do="helddrop", held=held_id)
+        assert d.ask("todo")["heldSent"] == [held_id], d.ask("todo")["heldSent"]
+        # The reply's ok is not read here: outbox-drop is one of page_action.py's page-only verbs, which it takes only from an app in an
+        # Applications folder (page_route), and the scratch app is never one. The request reaching page_action.py is what this case holds.
+        assert d.event(lambda m: m.get("acted") == "outbox-drop", 60, after=started) is not None, "Drop it did not reach page_action.py"
+        assert d.ask("todo")["enabled"], "the app gave the Todo tab back"
+    finally:
+        held.unlink(missing_ok=True)
+        machine.unlink(missing_ok=True)
+        for p in reversed(made):
+            try:
+                p.rmdir()
+            except OSError:
+                pass
+
+
+case_an_outbox_machines_todo_is_the_apps_with_no_page.live = True        # Drop it reaches page_action.py (--worklive)
+
+
+def case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded(d, fx, base):
+    """M4 (0.96.0 fix round): while a page is loaded, *Commit them* on a row the helper sent is the page's own button, as v0.95.0 had it, and the
+    note the page then draws on its row (*Committing…*, then the commit's *Undo* or its refusal) shows in the app's list. The scratch app is not
+    in an Applications folder, so page_action.py refuses its page-only `commit-files` (page_route): the note read is the page's refusal, and
+    Undo itself is not reached here. Fails on 58dac1e3, whose row sends the request itself and shows no note of the page's."""
+    import subprocess
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    note = zone / "Case commit note.md"
+    git = lambda *a: subprocess.run(["git", "-C", str(zone), *a], capture_output=True, text=True, env=fx.env)
+    head = git("rev-parse", "HEAD").stdout.strip()
+    try:
+        note.write_text("# Case commit note\n\nThe Birch & Co quote, kept for the case.\n", encoding="utf-8")
+        two_days = time.time() - 2 * 86400                  # a change older than a day is raised, and one younger than thirty days offers Commit them
+        os.utime(note, (two_days, two_days))
+        d.ask("shellplace", zone=zone.name)
+        fx.build_page()
+        reload_page(d)
+        tabs_on(d)
+        rows = lambda: d.ask("worklist", rows=True)["rows"]
+        commit = lambda: [l for l in rows() if l.startswith("    need: ") and "Commit them" in l.split(" | ")[-1]]
+        d.wait(lambda: d.ask("worklist").get("needsWhole") and commit(), 90, "the row with Commit them, from the helper with a page loaded")
+        words = commit()[0][len("    need: "):].split(" | ")[0]
+        started = time.time()
+        said = d.ask("needsact", row=words, label="Commit them")
+        assert said.get("ok"), "Commit them: %r in %r" % (said, rows())
+        assert d.event(lambda m: m.get("acted") == "commit-files", 60, after=started) is not None, "the commit did not reach page_action.py"
+
+        def noted():
+            lines = rows()
+            at = next((i for i, l in enumerate(lines) if l.startswith("    need: " + words)), None)
+            if at is None:
+                return False
+            own = []
+            for l in lines[at + 1:]:
+                if not l.startswith("      "):
+                    break
+                own.append(l)
+            return any(l.startswith("      note: ") for l in own)
+        d.wait(noted, 30, "the page's note on the row, in the app's list")
+    finally:
+        if git("rev-parse", "HEAD").stdout.strip() != head:
+            git("reset", "-q", "--mixed", head)
+        note.unlink(missing_ok=True)
+        d.ask("shellplace", zone="")
+        fx.build_page()
+
+
+case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded.live = True        # the commit reaches page_action.py (--worklive)
+
+
+def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, base):
+    """N1 (0.96.0 second fix round): two zones whose repositories each have one file not committed say the same words. With the second zone in
+    view, the page still shows the first zone's row (built in view) beside it, first. *Commit them* on the app's row commits the second zone's
+    repository, read in the fixture's git, and the commit's *Undo* shows on that row only. The scratch app is in no Applications folder, so the
+    fixture's page_action.py is changed for the case to take the app's bridge as the page's (page_route), and put back after. Fails on a3d8c739,
+    whose row matches the page's by its words alone and presses the first zone's button: the first zone's file is committed."""
+    import subprocess
+    zones = [fx.ws / "Zones" / z for z in ("Work", "Personal")]
+    notes = [z / "Case commit note.md" for z in zones]
+    git = lambda z, *a: subprocess.run(["git", "-C", str(z), *a], capture_output=True, text=True, env=fx.env)
+    heads = [git(z, "rev-parse", "HEAD").stdout.strip() for z in zones]
+    script = fx.ws / "System" / "status" / "page_action.py"
+    original = script.read_text(encoding="utf-8")
+    marker = "def page_route(ws: Path) -> bool:\n"
+    assert marker in original, "page_action.py has no page_route to stand in for"
+    try:
+        future = "from __future__ import annotations\n"
+        # Each request, and the reply, kept beside the fixture (or where GARRICK_CASE_REQUESTS says), so a refusal can be read after the run.
+        log = ("import io, sys\nif __name__ == '__main__':\n    _raw = sys.stdin.read()\n    _log = %r\n    open(_log, 'a').write(_raw + '\\n')\n"
+               "    sys.stdin = io.StringIO(_raw)\n    _out = sys.stdout\n\n    class _Tee:\n        def write(self, s):\n            open(_log, 'a').write(s)\n"
+               "            return _out.write(s)\n\n        def flush(self):\n            _out.flush()\n    sys.stdout = _Tee()\n"
+               % os.environ.get("GARRICK_CASE_REQUESTS", str(fx.base / "case-requests.log")))
+        script.write_text(original.replace(future, future + log, 1)
+                          .replace(marker, marker + "    return True        # the case's stand-in: the scratch app counts as the page's\n", 1), encoding="utf-8")
+        two_days = time.time() - 2 * 86400                  # older than a day is raised; younger than thirty days offers Commit them
+        for n in notes:
+            # Each zone's own words: the same file in two walled zones is a copy across the wall, which the commit's wall check refuses.
+            n.write_text("# Case commit note\n\nA note of the %s zone, kept for the case.\n" % n.parent.name, encoding="utf-8")
+            os.utime(n, (two_days, two_days))
+        d.ask("shellplace", zone="Personal")
+        fx.build_page()
+        reload_page(d)
+        tabs_on(d)
+        words = "1 file not committed"
+        shown = lambda: d.js("JSON.stringify([].map.call(document.querySelectorAll('#waiting-now .wneed:not([hidden]) .wname'),function(e){return e.textContent}))")
+        d.wait(lambda: (shown() or "").count(words) == 2, 60, "both zones' rows of the same words on the page")
+        rows = lambda: d.ask("worklist", rows=True)["rows"]
+        mine = lambda: [l for l in rows() if l.startswith("    need: " + words)]
+        try:
+            d.wait(lambda: d.ask("worklist").get("needsWhole") and any("Commit them" in l.split(" | ")[-1] for l in mine()), 90,
+                   "the second zone's row with Commit them, from the helper with a page loaded")
+        except AssertionError as e:
+            raise AssertionError("%s; whole: %r; the app's rows: %r" % (e, d.ask("worklist").get("needsWhole"), [l for l in rows() if "need:" in l]))
+        assert len(mine()) == 1 and " | Personal | " in mine()[0], "the app's rows: %r" % rows()
+        started = time.time()
+        said = d.ask("needsact", row=words, label="Commit them")
+        assert said.get("ok"), "Commit them: %r in %r" % (said, rows())
+        got = d.event(lambda m: m.get("acted") == "commit-files", 60, after=started)
+        assert got is not None, "the commit did not reach page_action.py"
+        if not got.get("ok"):
+            time.sleep(3)
+            said = d.js("JSON.stringify([].map.call(document.querySelectorAll('#waiting-now .wnote'),function(e){return e.textContent}))")
+            raise AssertionError("page_action.py refused the commit: %r; the page's notes: %s; the app's rows: %r" % (got, said, rows()))
+        moved = lambda z, h: git(z, "rev-parse", "HEAD").stdout.strip() != h
+        assert moved(zones[1], heads[1]), "the second zone's repository has no new commit"
+        assert not moved(zones[0], heads[0]), "the first zone's repository was committed: Commit them pressed the other zone's button"
+
+        def undo_rows():
+            lines, out, at = rows(), [], None
+            for l in lines:
+                if l.startswith("    need: "):
+                    at = l
+                elif at and l.startswith("      ") and "Undo" in l:
+                    out.append(at)
+            return out
+        d.wait(lambda: undo_rows(), 30, "the commit's Undo on the row, in the app's list")
+        assert len(set(undo_rows())) == 1 and " | Personal | " in undo_rows()[0], "Undo shows on: %r" % undo_rows()
+    finally:
+        script.write_text(original, encoding="utf-8")
+        for z, h, n in zip(zones, heads, notes):
+            if git(z, "rev-parse", "HEAD").stdout.strip() != h:
+                git(z, "reset", "-q", "--mixed", h)
+            n.unlink(missing_ok=True)
+        d.ask("shellplace", zone="")
+        fx.build_page()
+
+
+case_commit_them_commits_its_own_zone_when_two_zones_say_the_same.live = True        # the commit reaches page_action.py (--worklive)
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -480,4 +1042,17 @@ CASES = [
     ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
     ("Reset view stays reset after the next page load", case_reset_view_stays_reset_after_the_next_page_load),
     ("the graph's following is carried over once and set on the page", case_the_graphs_following_is_carried_over_once_and_set_on_the_page),
+    ("the desk and the sessions come from the helper, with no page", case_the_desk_and_the_sessions_come_from_the_helper_with_no_page),
+    ("a tab chosen in the app is the app's own and the page is not told", case_a_tab_chosen_in_the_app_is_the_apps_own_and_the_page_is_not_told),
+    ("Settings from the head never opens the page's dialog", case_settings_from_the_head_never_opens_the_pages_dialog),
+    ("the page's theme and thought are read once and kept by the app", case_the_pages_theme_and_thought_are_read_once_and_kept_by_the_app),
+    ("Waiting on you now is whole from the helper, with no page", case_waiting_on_you_now_is_whole_from_the_helper_with_no_page),
+    ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),
+    ("the Todo badge is the zone in view's, with a page loaded", case_the_todo_badge_is_the_zone_in_views_with_a_page_loaded),
+    ("the inboxes' row is drawn once when the page and the helper count it differently", case_the_inboxes_row_is_drawn_once_when_the_page_and_the_helper_count_it_differently),
+    ("a stale Explore is written by its own writer, with no page", case_a_stale_explore_is_written_by_its_own_writer_with_no_page),
+    ("the head says the older of the page's time and the helper's", case_the_head_says_the_older_of_the_pages_time_and_the_helpers),
+    ("an outbox machine's Todo is the app's, with no page", case_an_outbox_machines_todo_is_the_apps_with_no_page),
+    ("Commit them keeps the page's Undo while a page is loaded", case_commit_them_keeps_the_pages_undo_while_a_page_is_loaded),
+    ("Commit them commits its own zone when two zones say the same", case_commit_them_commits_its_own_zone_when_two_zones_say_the_same),
 ]

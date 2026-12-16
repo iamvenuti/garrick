@@ -53,6 +53,8 @@ Accept `~/Garrick` as the workspace folder unless you have a reason to choose an
 
 The installer also puts your home page in place and builds it: the [Garrick App](extras/status-page.md), opening on your work, in `System/generated/status.html`. There is nothing to copy or build by hand. When you say "Set up Garrick" in step 4, the assistant offers to make it an app on your Mac, so it opens from the Dock.
 
+Three more parts come on by themselves, where your Mac has what they need: the Garrick band above the prompt in Claude Code, Garrick's sidebar in cmux, and, once the app is made, Garrick in Finder's right-click menu. The installer keeps a copy of Garrick outside your workspace for the first two to run from, and backs up any settings file it changes. To turn one off, ask your assistant, for example "turn the band off".
+
 You can close Terminal when installation finishes. The assistant runs the tools for everyday work, and asks you to approve commands as your app settings say. [The commands it asks to approve](#the-commands-it-asks-to-approve) explains them.
 
 ## 4. Open the workspace in your app

@@ -60,12 +60,13 @@ enum RemoteAgent {
 			if service.state == "enabled" { return ["ok": true, "state": "enabled"] }
 			do { try service.register() } catch {
 				let w = why(error)
-				if (error as NSError).code == kSMErrorAlreadyRegistered { return ["ok": true, "state": service.state] }
-				return ["ok": false, "why": w]
+				if (error as NSError).code != kSMErrorAlreadyRegistered { return ["ok": false, "why": w] }
 			}
 			// A registration the person must still allow in System Settings is not running: the start-up file stays the way it starts.
 			if service.state == "requires_approval" { return ["ok": false, "why": "approval"] }
-			return ["ok": true, "state": service.state]
+			// Anything but enabled did not take (0.95.0: not_found after Pause and Resume): say so, so the start-up file starts the service.
+			if service.state != "enabled" { return ["ok": false, "why": "not_found"] }
+			return ["ok": true, "state": "enabled"]
 		case "unregister":
 			if service.state == "not_registered" || service.state == "not_found" { return ["ok": true, "state": service.state] }
 			do { try service.unregister() } catch {

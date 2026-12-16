@@ -1837,6 +1837,219 @@ def refresh_band(root, top, old, new):
     return "Garrick band: %s is now Garrick %s; the old copy, Garrick %s, is at %s." % (top, new, old, aside)
 
 
+# --------------------------------------------------------------------------- the parts outside the workspace (#860, #862)
+
+# The files of the kept copy that the parts run from, and the VERSION the band reads its commit from: when one differs
+# from this Garrick's, the update replaces the kept copy.
+KEPT_PARTS = (("VERSION",), install.BAND_IN_RELEASE, install.SIDEBAR_IN_RELEASE)
+
+
+def kept_files(top):
+    out = []
+    for rel in KEPT_PARTS:
+        there = Path(top).joinpath(*rel)
+        if there.is_dir():
+            out += [f.relative_to(top) for f in sorted(there.rglob("*")) if f.is_file()]
+        else:
+            out.append(Path(*rel))
+    return out
+
+
+def kept_stale(root):
+    """The kept copy (install.kept_release()), when it is a Garrick that is not this one and its parts differ
+    from this Garrick's; None otherwise. A copy in the workspace, or one that holds it, is never touched."""
+    kept = install.kept_release()
+    if not install.is_garrick(kept) or kept.is_symlink() or same_place(kept, REPO) or inside(kept, root) or inside(root, kept):
+        return None
+    mine, theirs = set(kept_files(REPO)), set(kept_files(kept))
+    if mine != theirs or any(read(kept / rel) != read(REPO / rel) for rel in mine):
+        return kept
+    return None
+
+
+def kept_aside(kept):
+    name = "%s-%s" % (kept.name, version_commit(kept) or release_of(kept) or datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    aside = kept.with_name(name)
+    n = 1
+    while aside.exists() or aside.is_symlink():
+        n += 1
+        aside = kept.with_name("%s-%d" % (name, n))
+    return aside
+
+
+def refresh_kept(kept):
+    """Move the kept copy aside, never deleting it, and put a copy of this Garrick in its place, so every path
+    that names it stays right. A copy that cannot be made puts the old one back."""
+    aside = kept_aside(kept)
+    try:
+        os.rename(str(kept), str(aside))
+        try:
+            install.copy_garrick(REPO, kept)
+        except (OSError, subprocess.SubprocessError):         # a git that timed out is no OSError (L3)
+            shutil.rmtree(str(kept), ignore_errors=True)
+            os.rename(str(aside), str(kept))
+            raise
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "The Garrick kept at %s was not refreshed: %s." % (kept, getattr(exc, "strerror", None) or exc)
+    return "The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)
+
+
+def band_step(root, first):
+    """Turn the band on, or keep it on: the kept copy, then the settings line. Once it is on the first time, the
+    marker records it, so the update says it only once."""
+    try:
+        said = install.band_on(REPO)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "The Garrick band is not on: %s." % (getattr(exc, "strerror", None) or exc)
+    if first and install.band_line_state()[0] == "on":
+        said.append(marker_said(root, "band"))
+    return " ".join(said) or "The Garrick band was already on."
+
+
+def sidebar_step(root, first):
+    """Turn the cmux sidebar on, or keep it on. Once it is on the first time, the marker records it."""
+    try:
+        said = install.sidebar_on(REPO)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "The cmux sidebar is not on: %s." % (getattr(exc, "strerror", None) or exc)
+    if first and Path.home().joinpath(*install.SIDEBAR_LINK).is_symlink():
+        said.append(marker_said(root, "cmux-sidebar"))
+    return " ".join(said) or "The cmux sidebar was already on."
+
+
+def marker_said(root, part):
+    """Record `part` as on, once, and say what that changed: the steps run after the update's own commits, so the settings file is left
+    changed and not committed (L5). A file that is a link, or does not read, is not written, and that is said."""
+    if install.set_markers(root, [part]):
+        return ('System/garrick-settings.json now says "%s": true, so the update says this once; that change is not committed, '
+                "so commit it with your next one." % part)
+    return ('"%s": true was not recorded in System/garrick-settings.json, which is a link or does not read, so the next update says this '
+            "again." % part)
+
+
+def sidebar_needs(kept):
+    """What of the sidebar is not in place: the link, or a key of cmux.json. [] when nothing is missing, or when what is
+    there is the user's own (a file in the link's place, a cmux.json that does not read), which the step leaves."""
+    out = []
+    link = Path.home().joinpath(*install.SIDEBAR_LINK)
+    if not (link.exists() or link.is_symlink()) or not install.is_garrick(kept):
+        out.append("the link")
+    path = Path.home().joinpath(*install.CMUX_JSON)
+    try:
+        data = install.read_jsonc(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("sidebar", {}), dict) and install.sidebar_missing(data):
+        out.append("its settings in ~/.config/cmux/cmux.json")
+    return out
+
+
+FINDER_ID = "local.garrick.status.finder"
+
+
+def finder_election():
+    """The Finder menu's election as pluginkit answers it, read as make-app.sh reads it: "+" on, "-" switched off in System
+    Settings, "" none made, None when pluginkit does not answer."""
+    try:
+        done = subprocess.run(["pluginkit", "-m", "-i", FINDER_ID], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    for line in done.stdout.splitlines():
+        if line.strip().startswith(("+", "-")):
+            return line.strip()[0]
+    return ""
+
+
+def finder_steps(root, folder):
+    """The Finder menu after a rebuild into an Applications folder (#860): make-app.sh switches it on unless "finder" is false
+    or the person switched it off in System Settings (a "-" election), which the build keeps (N2). With no marker, the step
+    says so once, with how to turn it off, and records it, only once the menu is on after the rebuild. A menu that was on and
+    is not after the rebuild is said, not taken for the person's own off."""
+    if os.environ.get(install.NO_OUTSIDE) == "1" or not any(
+            same_place(folder, there) for there in (Path.home() / "Applications", Path("/Applications"))):
+        return []
+    markers = install.part_markers(root)
+    if markers is None:
+        return [("System/garrick-settings.json does not read, so the rebuild leaves the Finder menu as it is", None)]
+    if markers.get("finder") is False:
+        return []
+    before = finder_election()
+    if "finder" in markers:
+        return [("Check that the Finder menu, on before this rebuild, is still on after it", finder_kept)] if before == "+" else []
+    if before == "-":
+        return [("The Finder menu stays off, as you switched it off in System Settings. To turn it on, switch Garrick on under "
+                 "Login Items & Extensions", None)]
+    return [("The Finder menu comes on with this rebuild, once, as every install now has it. To turn it off, %s"
+             % install.TURN_OFF["finder"], lambda: finder_said(root))]
+
+
+def finder_said(root):
+    after = finder_election()
+    if after != "+":
+        return ("The Finder menu is not on after the rebuild (%s), so nothing was recorded and the next update says this again. "
+                "To turn it on, switch Garrick on under Login Items & Extensions." % (
+                    "pluginkit did not answer" if after is None else "it is switched off" if after == "-" else "no choice is made"))
+    return "The Finder menu is on: right-click a folder of a project in Finder and choose Garrick. To turn it off, %s. %s" % (
+        install.TURN_OFF["finder"], marker_said(root, "finder"))
+
+
+def finder_kept():
+    """A menu that was on before the rebuild: make-app.sh switches it off and on again, and a failed second switch leaves it
+    off. That off is the build's, not the person's, so it is said here (N2)."""
+    if finder_election() == "+":
+        return "The Finder menu is still on."
+    return ("The Finder menu was on before this rebuild and is not now: the rebuild could not switch it back on. Switch Garrick "
+            "on under Login Items & Extensions; the next rebuild would take this off for your own choice and leave it off.")
+
+
+def outside_steps(root):
+    """The steps that turn on, or keep on, the parts outside the workspace (#860, #862): none for a part whose marker
+    is false, or whose program this Mac lacks; none at all when System/garrick-settings.json does not read (an update
+    never turns on what it cannot read). A part with no marker is turned on once, and the step says how to turn it off."""
+    if os.environ.get(install.NO_OUTSIDE) == "1":
+        return []
+    claude = install.claude_installed()
+    markers = install.part_markers(root)
+    cmux = install.cmux_cli()
+    if markers is None:
+        if claude or cmux:
+            return [("System/garrick-settings.json does not read, so the Garrick band and the cmux sidebar are left as they "
+                     "are. Mend the file, then update again", None)]
+        return []
+    steps = []
+    band = markers.get("band", True) and claude
+    side = markers.get("cmux-sidebar", True) and bool(cmux)
+    stale = kept_stale(root) if band or side else None
+    if stale:
+        steps.append(("Refresh the Garrick kept at %s, which the band and the cmux sidebar run from: move it beside itself, "
+                      "never deleting it, and copy this Garrick in its place" % stale, lambda kept=stale: refresh_kept(kept)))
+    if band:
+        state, why = install.band_line_state()
+        first = "band" not in markers
+        if state == "left":
+            steps.append(("%s. To load the band, add %s to %s in its env block" % (
+                why, install.kept_release().joinpath(*install.BAND_IN_RELEASE), install.PLUGIN_DIRS), None))
+        elif state == "missing":
+            what = ("Turn the Garrick band on, once, as every install now has it: keep a copy of this Garrick at %s and "
+                    "add its band to %s in ~/.claude/settings.json, after a backup. To turn it off, %s" if first else
+                    "Keep the Garrick band on: keep a copy of this Garrick at %s and add its band to %s in "
+                    "~/.claude/settings.json, after a backup. To turn it off, %s") % (
+                install.kept_release(), install.PLUGIN_DIRS, install.TURN_OFF["band"])
+            steps.append((what, lambda first=first: band_step(root, first)))
+    if side:
+        needs = sidebar_needs(install.kept_release())
+        first = "cmux-sidebar" not in markers
+        if needs:
+            what = ("Turn the cmux sidebar on, once, as every install now has it: put in place %s, after a backup of any file "
+                    "changed, and select it in cmux unless another sidebar is selected. To turn it off, %s" if first else
+                    "Keep the cmux sidebar on: put back %s, after a backup of any file changed. To turn it off, %s") % (
+                " and ".join(needs), install.TURN_OFF["cmux-sidebar"])
+            steps.append((what, lambda first=first: sidebar_step(root, first)))
+    return steps
+
+
 def inside(a, b):
     """Whether folder `a` is `b` or lies under it, by resolved paths."""
     try:
@@ -1897,6 +2110,7 @@ def next_steps(root, p, done=None):
                    "--dest", str(app.parent), "--"] + args
             steps.append(("Rebuild Garrick.app in %s, with the flags it was built with%s" % (
                 app.parent, ": " + " ".join(args) if args else " (none)"), lambda cmd=cmd: say_make_app(cmd)))
+            steps += finder_steps(root, app.parent)
 
     # The page a build left is the replaced code's, and the app shows it as
     # current until it is old enough to rebuild, so it is built again here,
@@ -1959,6 +2173,10 @@ def next_steps(root, p, done=None):
                               "Garrick over them. Your settings are not changed" % (lines, shown_folder, ", ".join(names)),
                               lambda folder=folder, shown_folder=shown_folder: refresh_hooks(root, folder, shown_folder)))
             continue
+        if what == "the Garrick band" and install.part_markers(root) is not None and \
+                same_place(install.kept_release().joinpath(*install.BAND_IN_RELEASE), path) and install.claude_installed() and \
+                (install.part_markers(root) or {}).get("band", True):
+            continue                     # the kept copy: outside_steps() replaces it from this Garrick
         again = band_refresh(path, root) if what == "the Garrick band" else None
         if again:
             top, old, new = again
@@ -1972,6 +2190,7 @@ def next_steps(root, p, done=None):
         if what == "the Garrick band":
             line += ". " + BAND_BY_HAND % Path(path).parent.parent.parent
         steps.append((line, None))
+    steps.extend(outside_steps(root))
     for folder, (shown_folder, names) in kept.items():
         if folder not in said:           # both guards match, another hook file of the folder does not
             steps.append(("The kept hooks at %s differ from this Garrick's in %s. Refresh them: with --refresh-hooks, the "

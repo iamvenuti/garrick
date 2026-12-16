@@ -8,7 +8,8 @@ description: >
   Garrick", "first run", "get me started", "check my setup", "what do you
   know about my setup", "I've installed Obsidian" (or cmux, or another
   assistant), "fill in my resume points", "add a rule", "make that a
-  rule", "set up notifications" or "tell me when a session needs me", and
+  rule", "set up notifications", "tell me when a session needs me", "turn
+  the band off", "turn the Finder menu off" or "turn the sidebar off", and
   when the check reports a thread with no real resume point yet.
 ---
 
@@ -52,10 +53,12 @@ mode* in the `threads` skill describes.
      it for them.
    - Only if there is more than one assistant or app: "Which one will you
      use day to day?"
-   - Only if Claude Code runs in a terminal: "Do you want the Garrick band,
-     the thread you're in and where it stands, above the prompt?" A yes
-     means loading the mod in `extras/mods/garrick-band/` of the Garrick
-     download: say how, from its README, never change the settings for them.
+   - Ask nothing about the Garrick band, the Finder menu or the cmux
+     sidebar: they come on with every install and every update. Say it once,
+     as a statement, for the ones this Mac has: the band above the prompt
+     where Claude Code is installed, Garrick in Finder's right-click menu once
+     the app is made, and Garrick's sidebar where cmux is installed. Add that
+     the user can ask you to turn any of them off.
    - Only if the assistant is Claude Code or Codex: "Do you want me to stop
      and check with you before I change a file outside the project you
      opened me in?" A yes means the zone guard in `extras/hooks/` of the
@@ -141,9 +144,8 @@ mode* in the `threads` skill describes.
    and puts it in `~/Applications`, printing its place as its last line.
    Then: "It's in your Applications folder as Garrick. Drag it to the Dock
    to keep it there." Add, as a statement and not a question, that the app
-   can also put Garrick in Finder's right-click menu for project and thread
-   folders, that this is optional, and that Settings in the app, under
-   Finder menu, turns it on. If it fails, say what its last line means in plain
+   put Garrick in Finder's right-click menu, on any folder of a project or a
+   thread, and that you can turn it off. If it fails, say what its last line means in plain
    words. When the last line says there is no Swift compiler, this Mac lacks
    Apple's command line tools, and the app cannot be made until they are
    there. Say so: "Making the app needs Apple's command line tools, and this
@@ -151,6 +153,20 @@ mode* in the `threads` skill describes.
    Terminal and follow what Apple shows. Then ask me again to make the app.
    Until then Garrick works here, in your assistant." Name no other way to
    see the home. On a no, leave it there.
+
+   **Turning a part off.** On "turn the band off", "turn the Finder menu
+   off" or "turn the sidebar off", set `"band"`, `"finder"` or
+   `"cmux-sidebar"` to `false` in `System/garrick-settings.json`, keeping
+   every other key, so no install, update or rebuild turns it on again.
+   Then say the one step outside the workspace that takes it away now, and
+   do not take it yourself: for the band, remove its path from
+   `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json`; for the Finder
+   menu, switch Garrick off in System Settings, under Login Items &
+   Extensions, Extensions, Finder; for the sidebar, run `cmux sidebar
+   select` for another one and delete `~/.config/cmux/sidebars/garrick.js`.
+   "Turn it on again" sets the key to `true`, and the next update puts it
+   back.
+
 7. **Hand over.** Read `System/context.md` and list the projects:
    - No parties and no projects yet: offer the short way first, and the
      interview as the fuller one. "Tell me one thing you need to prepare,

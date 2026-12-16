@@ -343,6 +343,8 @@ extension StatusApp {
 		case "explorestate":
 			var said = exploreView?.state() ?? ["open": false]
 			said["id"] = id
+			said["followed"] = exploreViews.flatMap { $0.followed }          // the window's and the Overview card's (N4)
+			said["cardLoads"] = exploreCard?.loads ?? 0
 			if command["bridge"] as? Bool == true { said["bridge"] = exploreView?.log ?? [] }
 			if command["clear"] as? Bool == true { exploreView?.log = [] }
 			driveSay(said)

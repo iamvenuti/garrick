@@ -9,6 +9,8 @@ fingerprint in the stamp; the user's changes are committed on top.
 """
 
 import json
+import os
+os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home (H1)
 import subprocess
 import sys
 import unittest

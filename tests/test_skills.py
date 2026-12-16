@@ -11,6 +11,7 @@ intake alone; meetings and knowledge are the procedures it calls.
 from __future__ import annotations
 
 import os
+os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home (H1)
 import re
 import shutil
 import subprocess

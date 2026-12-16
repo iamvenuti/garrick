@@ -8,8 +8,11 @@ H="$HOME/Library/Application Support/Garrick/remote"
 F="$H/agent-workspace"
 [ -f "$F" ] || exit 0
 IFS= read -r WS < "$F" || [ -n "$WS" ] || exit 0
+# Only an absolute path with no .. in it names a workspace (L1); anything else runs nothing.
+case "$WS" in /*) ;; *) exit 0 ;; esac
+case "/$WS/" in */../*|*/./*) exit 0 ;; esac
 PY="$H/runtime/python/bin/python3"
 SVC="$WS/System/remote/service.py"
-{ [ -x "$PY" ] && [ -f "$SVC" ]; } || exit 0
+{ [ -x "$PY" ] && [ -f "$SVC" ] && [ ! -L "$SVC" ]; } || exit 0
 mkdir -p "$H/logs"
 exec "$PY" "$SVC" --workspace "$WS" >>"$H/logs/launchd.out" 2>>"$H/logs/launchd.err"

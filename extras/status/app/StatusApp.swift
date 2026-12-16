@@ -28,6 +28,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var watcher: DispatchSourceFileSystemObject?
 	var shown: Date?
 	var rebuilding = false
+	var notBuilt = 0
+	var exploreWriting = false, exploreWroteFor = "", exploreWrites = 0, exploreWriteFailed = 0     // explore.py's runs, for a stale Explore (P6f)              // --drive: builds asked for and not made, in a driven app started with no page (N3)
 	var pendingReload: DispatchWorkItem?
 	var busy = false                  // BUSY_JS says the page has something a reload would lose (V1)
 	var hinted = false                // the subtitle has told the user to choose Reload
@@ -289,8 +291,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	@objc func showSettings(_ sender: Any? = nil) {
 		if nativeSettings.enabled { return nativeSettings.open() }       // Settings, drawn by the app: its window comes forward, not the page's
 		showWindow()
-		settingsAsked = Date()
-		if pageLoaded != nil && !web.isLoading { openSettings(nil) }
+		openSettings(nil)          // never the page's dialog (0.96.0, P6e): the app's own, or the helper asked again, so no page load is waited for
 	}
 
 	// Left in the Dock for days, it still checks the page's age when it comes forward.

@@ -41,11 +41,12 @@ Every message has a string `type`.
    `{"type":"inputs","sessions":{"/abs/folder":"idle"|"working"},"launchers":["finder","cmux"],"why":{"claude":"Not installed on this computer"},"waiting":[{...}],"drive":false,"warning":{"on":false,"why":[]}}`.
    `sessions` is the open sessions as the app finds them (the cmux extra's tabs, once a minute), as `{resolved folder: state}`, or `null` for no
    cmux extra. `launchers` is the keys of the apps that will work on this Mac, in the order the page offers them. `drive` says
-   the desk can act here. `why` is the reason each launcher that will not work gives (0.90.0), as `{key: reason}`; `waiting` is the
+   the desk can act here; an app of 0.96.0 sends none, and the helper then judges it itself by the page's own rule (`status.desk_ready`:
+   the cmux extra is installed and finds cmux), so the desk's controls need no page (0.96.0, P6c). `why` is the reason each launcher that will not work gives (0.90.0), as `{key: reason}`; `waiting` is the
    rows the app's once-a-minute watch calls waiting (0.90.0), each an object with an `id`, at most 200. `draws` (0.90.0) names the documents the app draws; one not named is not built, and none is built until it is named (absent: every one but `context` and `settings`, which only a list that names them gets, 0.92.0 and 0.93.0). A document is built when it is newly named; the same list again builds nothing. `warning` is the Status warning (the red dot) as the app judges it, or `null` for no dot; the helper
    uses it only when it cannot judge for itself.
    A field that is present replaces the value the helper holds; a field that is absent keeps it. Before the first `inputs`
-   the helper holds `sessions` null, `launchers` empty, `drive` false and `warning` null. A field of the wrong shape is
+   the helper holds `sessions` null, `launchers` empty, `drive` its own judgment and `warning` null. A field of the wrong shape is
    refused with the error `bad-input` naming the field, and the other fields still apply. A change gives the menu document
    a new generation.
 3. `wake`: `{"type":"wake"}`. The Mac woke. Every document is read again and sent, changed or not.
@@ -108,7 +109,8 @@ or failed, or the assistant refused a call today. The helper reads the jobs fold
 check's kept result for it, and sends it as the field `warning` of the `jobs` document, so the page and the app use one rule.
 The `warning` the app passes in `inputs` is used only when the verdict cannot be read.
 
-The facts the app passes in, never read by the helper: `sessions`, `launchers` and `drive`.
+The facts the app passes in, never read by the helper: `sessions` and `launchers`. `drive` is the helper's own judgment
+(the page's `DK`) unless the app sends one (0.96.0, P6c).
 
 ## Ordering: the rule the app applies
 
@@ -346,7 +348,7 @@ class Inputs:
         self.launchers: List[str] = []
         self.why: Dict[str, Optional[str]] = {}
         self.waiting: List[dict] = []
-        self.drive = False
+        self.drive: Optional[bool] = None     # None: the helper judges it (0.96.0, P6c); a bool the app sent wins
         self.warning: Optional[dict] = None
         self.draws: Optional[List[str]] = None      # the documents the app draws (0.90.0); None: every one. A document not drawn is not built.
 
@@ -452,14 +454,49 @@ class Builder:
             say("could not judge the jobs: %s" % traceback.format_exc())
             return None
 
+    def drive(self) -> bool:
+        """Whether the desk can act here: what the app said, else the page's own rule (`DK`: the cmux extra is installed and finds
+        cmux, `status.desk_ready`), read beside this file and never run as a build (0.96.0, P6c). A fault is False: no desk control."""
+        if self.inputs.drive is not None:
+            return self.inputs.drive
+        try:
+            here = Path(__file__).resolve().parent
+            return bool(self.sibling("garrick_live_status", here / "status.py").desk_ready())
+        except Exception:
+            return False
+
     def _menu(self) -> dict:
         i = self.inputs
         warning = self.verdict()
-        return self.readers.menu.menu(self.ws, sessions=i.sessions, launchers=i.launchers, drive=i.drive,
+        return self.readers.menu.menu(self.ws, sessions=i.sessions, launchers=i.launchers, drive=self.drive(),
                                       warning=warning if warning is not None else i.warning)
 
     def _todo(self) -> dict:
-        return self.readers.todo.tab(self.ws, today=self.clock.today())
+        doc = self.readers.todo.tab(self.ws, today=self.clock.today())
+        try:
+            self.outbox_parts(doc)
+        except Exception:
+            say("could not read the outbox's requests: %s" % traceback.format_exc())       # no `outboxRead`: the app leaves an outbox machine's Todo to the page
+        return doc
+
+    def outbox_parts(self, doc: dict) -> None:
+        """What the page's Todo tab adds on a machine that keeps an outbox (0.96.0, P6d), from the page's own reads (`status.machine_role`,
+        `outbox.pending_marks`, `outbox.held_requests`): on a roaming machine each line's tick or untick still waiting for the server (`waits`),
+        and on a roaming machine or the server the requests the server held, each with what was asked, the line as it was and the lines that
+        read nearest to it now (`held`). `outboxRead` says they were read, so the app may draw such a machine's Todo. Read only."""
+        here = Path(__file__).resolve().parent
+        status = self.sibling("garrick_live_status", here / "status.py")
+        role = status.machine_role(self.ws)
+        if role in ("server", "roaming"):
+            ob = status.outbox_mod()
+            for z in doc.get("zones", []):
+                waits = ob.pending_marks(self.ws, z["zone"]) if role == "roaming" else {}
+                for row in [r for g in z.get("groups", []) for r in g.get("rows", [])] + list(z.get("done", [])):
+                    row["waits"] = waits.get(row.get("key"), "")
+                held = [dict(h, role=role) for h in ob.held_requests(self.ws, z["zone"])]
+                if held:
+                    z["held"] = held
+        doc["outboxRead"] = True
 
     def _jobs(self) -> dict:
         folder, files = self.jobs, []
@@ -482,11 +519,11 @@ class Builder:
 
     def _work(self) -> dict:
         i = self.inputs
-        return self.readers.work.document(self.ws, today=self.clock.today(), sessions=i.sessions, desk=i.drive)
+        return self.readers.work.document(self.ws, today=self.clock.today(), sessions=i.sessions, desk=self.drive())
 
     def _sessions(self) -> dict:
         i = self.inputs
-        return self.readers.sessions.document(self.ws, i.sessions, i.drive)
+        return self.readers.sessions.document(self.ws, i.sessions, self.drive())
 
     def _launchers(self) -> dict:
         i = self.inputs
@@ -496,7 +533,69 @@ class Builder:
         return self.readers.inbox.document(self.ws, now=self.clock.now(), jobs=self.jobs)
 
     def _waiting(self) -> dict:
-        return self.readers.waiting.document(self.inputs.waiting, self.clock.now(), inbox=self._inbox())
+        doc = self.readers.waiting.document(self.inputs.waiting, self.clock.now(), inbox=self._inbox())
+        whole = self.page_needs()
+        if whole is not None:          # 0.96.0, P6a: every row the page's card has, so nothing is left to the page
+            seen = [r for r in whole["all"] if not r["nz"] or r["nz"] == whole["view"]]
+            n = len(doc.get("rows") or []) + len(seen)
+            doc = dict(doc, all=whole["all"], zones=whole["zones"], view=whole["view"], left=[], count=n, lead=self.readers.waiting.lead_said(n))
+        return doc
+
+    def page_needs(self) -> Optional[dict]:
+        """*Waiting on you now* whole (0.96.0, P6a): what the page's card lists from its records, built by the page's own code (`status.attention`,
+        `needs_you`, `followup_entries`, `question_needs`, loaded beside this file and never run as a build) from what a build reads (the check's
+        kept result, never a run of the check), each row drawn by the page's `need_row` and read back as the app reads the page's card (`card_rows`),
+        so the two cannot differ. Each button carries the request the page's own button sends. None on any fault: the app then reads the page."""
+        here = Path(__file__).resolve().parent
+        try:
+            status = self.sibling("garrick_live_status", here / "status.py")
+            if not hasattr(status, "attention"):
+                return None
+            ws, now = self.ws, self.clock.now()
+            today = now.date()
+            link = status.Links(ws)
+            model = status.view_model(ws, today=today)
+            C = kept_result(status, ws, now)
+            attn, detail, _, _ = self.trouble(status, now, C, model, link)
+            lists = status.todo_lists(ws, link, today, model)
+            needs = status.needs_you(attn, lists, today, detail, True, status.followup_entries(ws, lists, link, today)) \
+                + status.question_needs(ws, today, model)
+            zones = tuple(status.threads(ws, model))
+            view = ("Work" if "Work" in zones else zones[0]) if zones else None
+            return {"all": card_rows(status, needs, zones), "zones": list(zones), "view": view}
+        except Exception:
+            say("could not read the rows of Waiting on you now: %s" % traceback.format_exc())
+            return None
+
+    def trouble(self, status, now, C, model, link):
+        """What needs attention, as the page lists it (`status.attention`), with the jobs and the calls it was read from. Read only."""
+        agent = getattr(self, "status_agent", None) or status.load_agent(self.ws)
+        self.status_agent = agent
+        sched = status.launchd_jobs()
+        J, L = status.jobs(self.jobs, now, sched), status.ledger(agent, self.jobs, now, sched)
+        attn, detail = status.attention(self.ws, now, C, J, L, status.inboxes(self.ws, model), status.repos(self.ws, model), link)
+        return attn, detail, J, L
+
+    def badges(self, status, now, C, model, link, lists, questions: bool) -> Dict[str, dict]:
+        """Each tab's one badge, as the page draws it (0.96.0, P6b): on Todo the late actions of the zone the list opens on, on Status the
+        troubles that show on a card that tab holds (critical when one failed), counted by the page's own rule (#711). The Overview, the Context
+        tab (the count of one place, which the app draws itself) and the Guide carry none. `b` is the number, `w` its words, `c` critical."""
+        out: Dict[str, dict] = {}
+        late_by = {z["zone"]: z["late"] for z in lists}
+        late = late_by.get("Work" if "Work" in late_by else next(iter(late_by), ""), 0)
+        if late:
+            out["todo"] = {"b": str(late), "w": "%d%s" % (late, " action is late" if late == 1 else " actions are late"), "c": True}
+        attn, _, J, L = self.trouble(status, now, C, model, link)
+        troubled = [(k, "repos" if isinstance(h, dict) or h.startswith("https://") else "waiting-now" if h.startswith("file:") else h.lstrip("#"), t)
+                    for k, t, h in attn]
+        on_context = questions               # the Checks card sits under the findings it explains (#443): then its trouble is no item of Status
+        ids = {"repos", "wikis"} | ({"jobs"} if J else set()) | ({"calls"} if L else set()) | (set() if on_context else {"checks"})
+        on_status = [t for t in troubled if t[1] in ids]
+        if on_status:
+            n = len(on_status)
+            out["status"] = {"b": str(n), "w": "%d%s" % (n, " thing needs attention" if n == 1 else " things need attention"),
+                             "c": any(t[0] == "critical" for t in on_status)}
+        return out
 
     def _context(self) -> dict:
         """The Context queue's questions (0.92.0, C1). The core's reader names the document; the questions are the status extra's, built
@@ -554,8 +653,8 @@ class Builder:
     def _tabs(self) -> dict:
         """The window's tab row (0.95.0, P1): which tabs there are, in the page's order and with its words, the places a new Todo line can
         go in each zone, and whether this machine keeps an outbox (a roaming or server machine, whose Todo tab stays the page's). Each is
-        decided by the page's own functions, loaded here and never run as a build, so the app needs no page to turn its tabs on. No badge:
-        the Todo tab's count is the app's own, and the others are said by the page while one is loaded."""
+        decided by the page's own functions, loaded here and never run as a build, so the app needs no page to turn its tabs on. Each tab
+        carries its badge (0.96.0, P6b: `badges`); a tab with no `b` key had its badge left to the page, because they could not be read."""
         here = Path(__file__).resolve().parent
         status = self.sibling("garrick_live_status", here / "status.py")
         ws, now = self.ws, self.clock.now()
@@ -563,11 +662,19 @@ class Builder:
         link = status.Links(ws)
         model = status.view_model(ws, today=today)
         lists = status.todo_lists(ws, link, today, model)
-        kept = status.check(ws, status.check_file(ws / "System" / "generated" / "status.html"), 1, now)     # the kept result: the check never runs here
+        kept = kept_result(status, ws, now)     # the kept result: the check never runs here
         qdata = status.questions_data(ws, kept, today, link)
         questions = qdata is not None
         tabs = [{"t": "overview", "l": "Overview"}] + ([{"t": "todo", "l": "Todo"}] if lists else []) + [{"t": "status", "l": "Status"}] \
             + ([{"t": "questions", "l": "Context"}] if questions else []) + [{"t": "guide", "l": "Guide"}]
+        try:
+            marks = self.badges(status, now, kept, model, link, lists, bool(qdata))
+        except Exception:
+            say("could not read the tabs' badges: %s" % traceback.format_exc())
+            marks = None               # the page's badges stand, while one is loaded
+        for t in tabs:
+            if marks is not None:
+                t.update(marks.get(t["t"], {"b": "", "w": "", "c": False}))
         T = status.threads(ws, model)
         projects = status.add_projects(T)
         add = {}
@@ -611,12 +718,15 @@ class Builder:
 
     def _explore(self) -> dict:
         """Explore's own page (0.95.0, P5): whether it is there and when it was written. The app's Explore window and graph card load a
-        newer one when this changes, so they follow the page a build writes, not the status page's load. Reads one stat; writes nothing."""
+        newer one when this changes, so they follow the page a build writes, not the status page's load. `stale` (0.96.0, P6f) says a note
+        changed after the page was written, or there is no page while a note changed (`notes`, when this helper last saw one change): the app
+        then has explore.py write it, unless a build of the status page is coming. Reads one stat; writes nothing."""
+        notes = getattr(self, "notes_at", None)
         try:
             st = os.stat(str(self.ws.joinpath(*EXPLORE_NAME)))
         except OSError:
-            return {"api": 1, "page": False, "modified": None}
-        return {"api": 1, "page": True, "modified": st.st_mtime_ns}
+            return {"api": 1, "page": False, "modified": None, "notes": notes, "stale": notes is not None}
+        return {"api": 1, "page": True, "modified": st.st_mtime_ns, "notes": notes, "stale": notes is not None and notes > st.st_mtime_ns}
 
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent
@@ -637,6 +747,194 @@ class Builder:
                 sys.modules.pop(key, None)
                 raise
         return mod
+
+
+# --------------------------------------------------------------------------- Waiting on you now, as the app reads the page's card (P6a)
+
+class _El:
+    __slots__ = ("tag", "attrs", "kids", "up")
+
+    def __init__(self, tag, attrs, up):
+        self.tag, self.attrs, self.kids, self.up = tag, dict(attrs), [], up
+
+    def cls(self) -> List[str]:
+        return (self.attrs.get("class") or "").split()
+
+    def walk(self):
+        for k in self.kids:
+            if isinstance(k, _El):
+                yield k
+                yield from k.walk()
+
+    def texts(self):
+        for k in self.kids:
+            if isinstance(k, _El):
+                yield from k.texts()
+            else:
+                yield k
+
+    def closest(self, test, stop=None):
+        e = self
+        while e is not None and e is not stop:
+            if test(e):
+                return e
+            e = e.up
+        return None
+
+
+VOID = {"br", "hr", "img", "input", "meta", "link", "wbr", "source", "area", "col", "embed", "param", "track", "base"}
+
+
+def kept_result(status, ws: Path, now) -> Optional[dict]:
+    """The check's kept result, as a build that does not run the check reads it (`status.check` with `reuse`), here and never run. The page
+    names the workspace as its build was given it; a helper or a writer given the same folder by another path (a link, `/var` for
+    `/private/var`) reads that result too, and not "no check result yet"."""
+    store = status.check_file(ws / "System" / "generated" / "status.html")
+    C = status.check(ws, store, 1, now)
+    if C and C.get("pending"):
+        try:
+            said = json.loads(store.read_text(encoding="utf-8")).get("workspace")
+            if isinstance(said, str) and said != str(ws) and os.path.samefile(said, ws):
+                C = status.check(Path(said), store, 1, now)
+        except (OSError, ValueError, AttributeError):
+            pass
+    return C
+
+
+def parse_html(text: str) -> _El:
+    """A small tree of an HTML fragment the page drew: enough to read it as the app's script reads the page's card."""
+    from html.parser import HTMLParser
+    root = _El("root", {}, None)
+
+    class P(HTMLParser):
+        cur = root
+
+        def handle_starttag(self, tag, attrs):
+            e = _El(tag, [(k, v if v is not None else "") for k, v in attrs], self.cur)
+            self.cur.kids.append(e)
+            if tag not in VOID:
+                self.cur = e
+
+        def handle_startendtag(self, tag, attrs):
+            self.cur.kids.append(_El(tag, [(k, v if v is not None else "") for k, v in attrs], self.cur))
+
+        def handle_endtag(self, tag):
+            e = self.cur
+            while e is not None and e.tag != tag:
+                e = e.up
+            if e is not None and e.up is not None:
+                self.cur = e.up
+
+        def handle_data(self, data):
+            self.cur.kids.append(data)
+    p = P(convert_charrefs=True)
+    p.feed(text)
+    p.close()
+    return root
+
+
+def said_text(e: Optional[_El]) -> str:
+    """An element's words, as the app's reading of the page's card (`NeedsModel.extract`'s `t`) gives them."""
+    if e is None:
+        return ""
+    s = " ".join(u for u in e.texts() if u.strip())
+    s = re.sub(r"\s+", " ", s)
+    s = re.sub(r" ([,.;:!?)\u201d]|['\u2019]s\b)", r"\1", s)
+    s = re.sub(r"([(\u201c\u2018]) ", r"\1", s)
+    return s.strip()
+
+
+def _is_part(e: _El) -> bool:
+    c = e.cls()
+    return "wfu" in c or "wnote" in c or ("trow" in c and e.up is not None and e.up.closest(lambda x: "wlate" in x.cls()) is not None)
+
+
+def _request(e: _El, row_kind: str) -> dict:
+    """What a button of the card does, as the page's own script does it: a request for page_action.py, the app's Process the Inbox, a link,
+    or the update's Try again (which has no verb of its own: Settings' update section)."""
+    a = e.attrs
+    if e.tag == "a":
+        return dict({"nav": True, "href": a.get("href", "")}, **({"tz": a["data-tz-go"]} if a.get("data-tz-go") else {}))
+    if row_kind == "inbox":
+        return {"inbox": True}
+    if "data-act" in a:
+        try:
+            req = json.loads(a["data-act"])
+        except ValueError:
+            return {}
+        return {"req": req, "say": a.get("data-say", "")} if isinstance(req, dict) else {}
+    if "data-commit" in a:
+        try:
+            files = json.loads(a.get("data-files") or "[]")
+        except ValueError:
+            files = []
+        return {"req": {"verb": "commit-files", "zone": a["data-commit"], "files": files}, "say": "Committing\u2026"} if files else {}
+    if "data-fu" in a:
+        fu = e.closest(lambda x: "wfu" in x.cls())
+        if fu is None:
+            return {}
+        verb = a["data-fu"]
+        req = {"verb": verb, "zone": fu.attrs.get("data-z", ""), "file": fu.attrs.get("data-f", ""), "key": fu.attrs.get("data-k", "")}
+        if verb == "todo-date":
+            req["date"] = a.get("data-date", "")
+        return {"req": req, "say": "Preparing the follow-up\u2026" if verb == "chase" else "Ticking it\u2026" if verb == "todo-done" else "Moving the day on\u2026"}
+    if "data-try-update" in a:
+        return {"settings": "about"}
+    return {}
+
+
+def card_rows(status, needs: List[dict], zones: Tuple[str, ...]) -> List[dict]:
+    """Each thing that waits, drawn by the page's own `need_row` and read back as the app reads the page's card: its group, level, words, zone,
+    how late, its parts (late lines, follow-ups) and its buttons, each with what it does. `nz` is the zone whose view shows it ("" for every view)."""
+    out = []
+    for n in needs:
+        root = parse_html(status.need_row(n))
+        r = next((e for e in root.walk() if "wneed" in e.cls()), None)
+        if r is not None:
+            out.append(read_need(r, n.get("kind", ""), "broken" if n.get("group") == "broken" else "todo", n.get("zone") or "", zones))
+    return out
+
+
+def read_need(r: _El, kind: str, group: str, zone: str, zones) -> dict:
+    """One row of the card (a `.wneed`), as the app's reading of the page's card gives it (`NeedsModel.extract`), with what each button does."""
+    def first(c):
+        return next((e for e in r.walk() if c in e.cls()), None)
+
+    def btns(scope):
+        got = []
+        for e in scope.walk():
+            c = e.cls()
+            if not ("act" in c or "alt" in c):
+                continue
+            if e.closest(lambda x: "webonly" in x.cls(), r.up) or e.closest(lambda x: "hidden" in x.attrs, r):
+                continue
+            own = e.closest(_is_part, r.up)
+            if (scope is r and own is not None) or (scope is not r and own is not scope):
+                continue
+            got.append(dict({"label": said_text(e), "alt": "alt" in c}, **_request(e, kind)))
+        return got
+
+    def bare(p):
+        words = []
+
+        def keep(e):
+            for k in e.kids:
+                if isinstance(k, _El):
+                    if k.tag == "button" or "act" in k.cls() or "alt" in k.cls():
+                        continue
+                    keep(k)
+                elif k.strip():
+                    words.append(k)
+        keep(p)
+        holder = _El("x", {}, None)
+        holder.kids = words
+        return said_text(holder)
+    parts = [{"kind": "followup" if "wfu" in p.cls() else "note" if "wnote" in p.cls() else "line", "text": bare(p), "buttons": btns(p)}
+             for p in r.walk() if _is_part(p)]
+    ico = first("wico")
+    return {"kind": kind, "group": group, "level": " ".join(x for x in (ico.cls() if ico else []) if x != "wico"),
+            "text": said_text(first("wname")), "zone": said_text(first("wwhat")), "late": said_text(first("wfor")),
+            "nz": zone if zone in zones else "", "parts": parts, "buttons": btns(r)}
 
 
 def find_fold(s: str) -> str:
@@ -682,7 +980,7 @@ class Classifier:
         if not rel or rel[0] not in WATCHED or ignored(rel):
             return set()
         if rel == CHECK_NAME:
-            return {"check", "menu", "context", "tabs"}
+            return {"check", "menu", "context", "tabs", "waiting"}       # the check's errors are a row of Waiting on you now (0.96.0, P6a)
         if rel == INBOX_NAME:
             return {"inbox", "waiting"}
         if rel == EXPLORE_NAME:
@@ -1122,6 +1420,9 @@ class Helper:
                 event = None
             if event and event[0] == "fs":
                 self.mark(event[1])
+                if "work" in event[1] and self.builder is not None:        # a note changed: Explore's page may now be older than its notes (P6f)
+                    self.builder.notes_at = time.time_ns()
+                    self.mark(["explore"])
             elif event and event[0] == "input":
                 try:
                     item = self.lines.get_nowait()

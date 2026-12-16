@@ -555,6 +555,9 @@ def git_env(when):
         "GARRICK_CALLER_BUILDS_PAGE": "1",
         # install.py would build the empty page; build() builds the finished one (see rebuild_page).
         "GARRICK_INSTALL_NO_PAGE": "1",
+        # A demo is no install of the parts outside the workspace: the kept copy, Claude Code's settings and cmux's
+        # sidebar are never touched, whatever HOME says.
+        "GARRICK_NO_OUTSIDE": "1",
     })
     return env
 

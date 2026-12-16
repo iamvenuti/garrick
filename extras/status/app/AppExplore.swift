@@ -47,9 +47,13 @@ final class CardWebView: WKWebView {
 }
 
 // Where the graph is drawn: "overview" (a card, the default) or "window" (the Explore window only), kept as "graph-place" in the settings file.
+// A file that is there but cannot be read (caught in the middle of a write) keeps the last answer (0.96.0, L5); no file is the default.
+var graphPlaceLast = true
 func graphPlaceIsOverview() -> Bool {
-	guard let data = try? Data(contentsOf: settingsFile), let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return true }
-	return saved["graph-place"] as? String != "window"
+	guard FileManager.default.fileExists(atPath: settingsFile.path) else { graphPlaceLast = true; return true }
+	guard let data = try? Data(contentsOf: settingsFile), let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return graphPlaceLast }
+	graphPlaceLast = saved["graph-place"] as? String != "window"
+	return graphPlaceLast
 }
 
 final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate {
@@ -62,6 +66,7 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 	var log: [[String: Any]] = []          // --drive: every message the view sent, in order
 	var again = false                      // a newer page is waiting for the preview to close
 	var opened: [[String: Any]] = []       // --drive: what the view asked the app to open, recorded where a case must open nothing
+	var followed: [String] = []            // --drive: each zone the view was told to follow (N4)
 
 	let card: Bool                         // the view is a card of the Overview (E1), not the Explore window: its window is never shown
 
@@ -115,7 +120,8 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 		guard FileManager.default.fileExists(atPath: explorePage.path), let now = modified(explorePage), now != shown else { return }
 		web.evaluateJavaScript("window.GarrickExploreBusy?window.GarrickExploreBusy():false") { [weak self] busy, _ in
 			guard let self else { return }
-			if busy as? Bool == true { self.again = true } else { self.again = false; self.load() }
+			// The page may have been loaded while the question was out (syncGraphCard loads a newer page at once): one load for one page (L5).
+			if busy as? Bool == true { self.again = true } else { self.again = false; if modified(explorePage) != self.shown { self.load() } }
 		}
 	}
 
@@ -127,7 +133,7 @@ final class ExploreWindow: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 
 	// The zone picked in the menu, the panel or the page, shown as a pick is, and the zone the Threads card follows.
 	func show(zone: String) { web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.set&&window.GarrickGraph.set(\(jsString(zone)))") }
-	func follow(_ zone: String) { web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.follow&&window.GarrickGraph.follow(\(jsString(zone)))") }
+	func follow(_ zone: String) { if driving { followed.append(zone) }; web.evaluateJavaScript("window.GarrickGraph&&window.GarrickGraph.follow&&window.GarrickGraph.follow(\(jsString(zone)))") }
 
 	func jsString(_ s: String) -> String {
 		(try? JSONSerialization.data(withJSONObject: [s])).flatMap { String(data: $0, encoding: .utf8) }.map { String($0.dropFirst().dropLast()) } ?? "\"\""
@@ -222,6 +228,34 @@ extension StatusApp {
 		exploreView?.refresh()
 		exploreCard?.refresh()
 		syncGraphCard()
+		if let doc = helper.docs["explore"], doc["stale"] as? Bool == true { writeExplore(for: doc["notes"]) }
+	}
+
+	// Explore's page is older than the notes it draws (0.96.0, P6f): explore.py writes it again, once for each change the helper saw, one run at a
+	// time, and the helper's next `explore` document has the window and the graph card take it. A build of the status page writes it too, so
+	// the app runs explore.py only where no build is coming (a driven app started with no page, N3); the helper itself never writes.
+	func writeExplore(for notes: Any?) {
+		guard drivenNoPage, !exploreWriting else { return }
+		let key = "\(notes ?? "")"
+		guard key != exploreWroteFor else { return }
+		exploreWroteFor = key
+		exploreWriting = true
+		exploreWrites += 1
+		let p = Process()
+		p.executableURL = URL(fileURLWithPath: python)
+		p.arguments = [builder.deletingLastPathComponent().appendingPathComponent("explore.py").path, "--workspace", workspace.path]
+		p.currentDirectoryURL = workspace
+		p.standardInput = FileHandle.nullDevice
+		p.standardOutput = FileHandle.nullDevice
+		p.standardError = FileHandle.nullDevice
+		p.terminationHandler = { proc in
+			DispatchQueue.main.async {
+				self.exploreWriting = false
+				if proc.terminationStatus != 0 { self.exploreWriteFailed += 1 }      // the page written before stays Explore's
+			}
+		}
+		do { try p.run() } catch { exploreWriting = false; exploreWriteFailed += 1; return }
+		DispatchQueue.main.asyncAfter(deadline: .now() + guideTimeLimit) { if p.isRunning { p.terminate() } }
 	}
 
 	// The page's message for the view: the head's Explore button opens it.

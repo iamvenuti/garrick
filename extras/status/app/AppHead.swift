@@ -80,15 +80,21 @@ struct HeadView: View {
 
 // The theme the head's buttons choose, kept in the app's own settings (0.95.0, P2): "auto", "light" or "dark". No key: the page's choice is read once.
 let kTheme = "headTheme"
+let kThemeRead = "headThemeRead"           // the page's theme was read once (0.96.0, P6e): 0.97.0 may delete the read
 let kGraphFollows = "graphFollows"         // the graph follows the zone you read (P2): false while off, no key while on
 
 extension NativeTodo {
-	// When the helper last read what the window shows (P2): the head says it when no page is loaded. While a page is loaded underneath it still
-	// feeds rows (Waiting on you now, the badges), so its own time is the honest one and the head keeps it (the review's L6).
+	// When the helper last read what the window shows (P2): the head says it when no page is loaded. While a page is loaded underneath, the head says
+	// the older of the page's time and the helper's (0.96.0, L6): what the window shows is no newer than the older of its two sources.
 	func helperBuilt(_ at: Date) {
 		headModel.now = Date()
-		if headModel.pageBuiltMs != nil, app?.web.url != nil { return }
-		headModel.builtMs = at.timeIntervalSince1970 * 1000
+		headModel.builtMs = headTime()
+	}
+
+	func headTime() -> Double? {
+		let mine = helper.built.map { $0.timeIntervalSince1970 * 1000 }
+		guard let page = headModel.pageBuiltMs, app?.web.url != nil else { return mine }
+		return mine.map { min($0, page) } ?? page
 	}
 
 	// The head's own parts with no page: the role from the helper's `tabs` document, and the theme from the app's own setting.
@@ -113,11 +119,11 @@ extension NativeTodo {
 			self.headModel.now = Date()
 			let ms = body["built"] as? Double
 			self.headModel.pageBuiltMs = (ms?.isNaN ?? true) ? nil : ms
-			if let page = self.headModel.pageBuiltMs { self.headModel.builtMs = page }
-			else if let at = helper.built { self.headModel.builtMs = at.timeIntervalSince1970 * 1000 }
-			else { self.headModel.builtMs = nil }
+			self.headModel.builtMs = self.headTime()
 			if helper.docs["tabs"]?["role"] == nil { self.headModel.role = body["role"] as? String ?? "" }
-			if defaults.string(forKey: kTheme) == nil {
+			// The page's theme is read once, whatever it says, and marked (P6e); from then on the app's own setting is the theme.
+			if defaults.string(forKey: kTheme) == nil && !defaults.bool(forKey: kThemeRead) {
+				defaults.set(true, forKey: kThemeRead)
 				let t = body["theme"] as? String ?? "auto"
 				self.headModel.theme = ["auto", "light", "dark"].contains(t) ? t : "auto"
 				if t != "auto", ["light", "dark"].contains(t), !driving { defaults.set(t, forKey: kTheme) }      // the page's choice becomes the app's, once
@@ -136,13 +142,13 @@ extension NativeTodo {
 		applyAppearance(t)
 	}
 
-	// Settings is the page's dialog, and the page's web view is hidden under a tab the app draws: the view is shown over it while the dialog is open,
-	// and given back when the page says it closed.
+	// Settings is always the app's, in a window of its own (AppSettings.swift; 0.96.0, P6e): the page's dialog is never opened from the app. Before the
+	// helper's `settings` document has come, or where it could not be read, the app asks for it again and says so; nothing else opens.
 	func openSettings() {
-		if nativeSettings.enabled { return nativeSettings.open() }       // Settings, drawn by the app in a window of its own (AppSettings.swift)
-		settingsOver = true
-		show(tabs.selected)
-		app?.web.evaluateJavaScript("window.StatusSettings&&window.StatusSettings.open()")
+		if nativeSettings.enabled { return nativeSettings.open() }
+		settingsAsked += 1
+		app?.liveSend(["type": "reread", "documents": ["settings"]])
+		nativeWork.shared.say("Settings is still being read. Try again in a moment.")
 	}
 
 	// A page that loads again has no dialog open, and a helper that goes has none to close: the page's own Overview must not stay over the app's.
@@ -166,6 +172,7 @@ extension NativeTodo {
 
 	func headState() -> [String: Any] {
 		["shown": !head.isHidden, "height": Double(head.frame.height), "age": headModel.age, "built": headModel.builtMs.map { $0 as Any } ?? NSNull(), "theme": headModel.theme,
-		 "clicks": headModel.clicks, "graphWent": headModel.graphWent, "role": headModel.role, "settingsOver": settingsOver]
+		 "clicks": headModel.clicks, "graphWent": headModel.graphWent, "role": headModel.role, "settingsOver": settingsOver,
+		 "settingsAsked": settingsAsked, "themeRead": defaults.bool(forKey: kThemeRead), "pageBuilt": headModel.pageBuiltMs.map { $0 as Any } ?? NSNull()]
 	}
 }

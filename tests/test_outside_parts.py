@@ -1,0 +1,766 @@
+"""The parts outside the workspace that every install now turns on (#860, #862): the Garrick band, through a kept copy
+of Garrick and CLAUDE_CODE_PLUGIN_DIRS in Claude Code's settings, and the cmux sidebar, through a link, its settings in
+cmux.json and cmux's selection. Each has an off: its key false in System/garrick-settings.json.
+
+Every case runs in a home folder of its own, with a fake `claude`, `cmux` and `defaults` that only write down how they
+were called. A case refuses to run when HOME is this account's own home folder, so none can reach this Mac's settings.
+
+    python3 -m unittest test_outside_parts
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import pwd
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+
+REPO = Path(__file__).resolve().parent.parent
+EXAMPLE = REPO / "examples" / "acme.json"
+PLUGIN = REPO / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json"
+SIDEBAR = REPO / "extras" / "cmux" / "garrick-sidebar.js"
+ACCOUNT_HOME = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, str(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+sys.path.insert(0, str(REPO))
+import install  # noqa: E402
+import update  # noqa: E402
+
+
+def recorder(folder, name, log, out="", code=0):
+    """A program called `name` in `folder` that writes its arguments to `log` and prints `out`."""
+    path = Path(folder) / name
+    path.write_text("#!/bin/sh\necho \"%s $*\" >> \"%s\"\nprintf '%%s' '%s'\nexit %d\n" % (name, log, out, code))
+    path.chmod(0o755)
+    return path
+
+
+class Home(unittest.TestCase):
+    """A home of its own, a fake `claude` named by GARRICK_CLAUDE, fake programs first on PATH, and an installed workspace."""
+
+    claude = True
+    workspace = True
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.log = self.tmp / "calls.log"
+        self.log.write_text("")
+        gitconfig = self.tmp / "gitconfig"
+        gitconfig.write_text("[user]\n\tname = Test Runner\n\temail = test@example.invalid\n[commit]\n\tgpgsign = false\n")
+        env = {"HOME": str(self.home), "PATH": str(self.bin) + os.pathsep + "/usr/bin:/bin",
+               "GIT_CONFIG_GLOBAL": str(gitconfig), "GIT_CONFIG_NOSYSTEM": "1", "GARRICK_INSTALL_NO_PAGE": "1",
+               "GARRICK_CALLER_BUILDS_PAGE": "1", "GARRICK_CMUX": str(self.tmp / "no-cmux"),
+               "GARRICK_CLAUDE": str(recorder(self.bin, "claude", self.log) if self.claude else self.tmp / "no-claude")}
+        patch = mock.patch.dict(os.environ, env)
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.environ.pop("GARRICK_NO_OUTSIDE", None)
+        # Never this account's own home: every write below lands in the folder made above.
+        self.assertNotEqual(ACCOUNT_HOME, Path.home().resolve())
+        self.assertFalse(str(Path.home().resolve()).startswith(str(ACCOUNT_HOME) + "/"))
+        self.settings = self.home / ".claude" / "settings.json"
+        self.kept = self.home / "Library" / "Application Support" / "Garrick" / "garrick"
+        self.band = self.kept / "extras" / "mods" / "garrick-band"
+        if self.workspace:
+            self.root = install.install(json.loads(EXAMPLE.read_text()), self.tmp / "ws", quiet=True)
+
+    def marker(self, **parts):
+        path = self.root / "System" / "garrick-settings.json"
+        data = json.loads(path.read_text())
+        data.update({k.replace("_", "-"): v for k, v in parts.items()})
+        path.write_text(json.dumps(data, indent=1) + "\n")
+
+    def dirs(self):
+        return json.loads(self.settings.read_text())["env"]["CLAUDE_CODE_PLUGIN_DIRS"]
+
+    def backups(self):
+        return sorted(self.settings.parent.glob("settings.json.garrick-backup-*"))
+
+    def steps(self, word):
+        return [(w, fn) for w, fn in update.next_steps(self.root, update.plan(self.root)) if word in w]
+
+
+class TestInstallTurnsTheBandOn(Home):
+    def test_fresh_the_kept_copy_and_the_line(self):
+        said = install.outside_parts(self.root)
+        self.assertTrue(install.is_garrick(self.kept))
+        self.assertFalse((self.kept / ".git").exists())
+        self.assertEqual(PLUGIN.read_bytes(), (self.band / ".claude-plugin" / "plugin.json").read_bytes())
+        self.assertEqual(str(self.band), self.dirs())
+        self.assertEqual([], self.backups())                       # nothing was there to back up
+        text = " ".join(said)
+        self.assertIn(str(self.kept), text)
+        self.assertIn('"band": false', text)                      # how to turn it off
+
+    def test_other_plugin_dirs_are_kept_and_the_file_is_backed_up(self):
+        self.settings.parent.mkdir(parents=True)
+        before = json.dumps({"model": "x", "env": {"CLAUDE_CODE_PLUGIN_DIRS": "/opt/one:/opt/two", "OTHER": "1"}}, indent=4)
+        self.settings.write_text(before)
+        install.outside_parts(self.root)
+        data = json.loads(self.settings.read_text())
+        self.assertEqual("/opt/one:/opt/two:%s" % self.band, data["env"]["CLAUDE_CODE_PLUGIN_DIRS"])
+        self.assertEqual(("x", "1"), (data["model"], data["env"]["OTHER"]))
+        [saved] = self.backups()
+        self.assertEqual(before, saved.read_text())
+
+    def test_the_settings_file_keeps_its_mode_and_its_characters(self):
+        """M1: a settings file kept private stays private, and a value with characters outside ASCII is written as it was."""
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text(json.dumps({"env": {"ANTHROPIC_API_KEY": "sk-test", "NOTE": "Café Ł"}}, ensure_ascii=False),
+                                 encoding="utf-8")
+        self.settings.chmod(0o600)
+        install.outside_parts(self.root)
+        self.assertEqual(str(self.band), self.dirs())
+        self.assertEqual(0o600, self.settings.stat().st_mode & 0o777)
+        self.assertIn("Café Ł", self.settings.read_text(encoding="utf-8"))
+
+    def test_a_new_settings_file_is_the_accounts_alone(self):
+        install.outside_parts(self.root)
+        self.assertEqual(0o600, self.settings.stat().st_mode & 0o777)
+
+    def test_a_comma_list_gets_a_comma(self):
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text(json.dumps({"env": {"CLAUDE_CODE_PLUGIN_DIRS": "/opt/one,/opt/two"}}))
+        install.outside_parts(self.root)
+        self.assertEqual("/opt/one,/opt/two,%s" % self.band, self.dirs())
+
+    def test_a_band_of_the_users_own_is_left(self):
+        self.settings.parent.mkdir(parents=True)
+        before = json.dumps({"env": {"CLAUDE_CODE_PLUGIN_DIRS": "/opt/garrick/extras/mods/garrick-band/"}})
+        self.settings.write_text(before)
+        install.outside_parts(self.root)
+        self.assertEqual(before, self.settings.read_text())
+        self.assertEqual([], self.backups())
+
+    def test_a_jsonc_file_is_left_alone_and_said(self):
+        self.settings.parent.mkdir(parents=True)
+        before = '{\n  // my own note\n  "env": {"CLAUDE_CODE_PLUGIN_DIRS": "/opt/one"}\n}\n'
+        self.settings.write_text(before)
+        said = " ".join(install.outside_parts(self.root))
+        self.assertEqual(before, self.settings.read_text())
+        self.assertEqual([], self.backups())
+        self.assertIn("does not read as JSON", said)
+        self.assertIn("by hand", said)
+
+    def test_an_env_that_is_not_an_object_is_left(self):
+        self.settings.parent.mkdir(parents=True)
+        before = json.dumps({"env": ["CLAUDE_CODE_PLUGIN_DIRS"]})
+        self.settings.write_text(before)
+        install.outside_parts(self.root)
+        self.assertEqual(before, self.settings.read_text())
+
+    def test_turned_off_stays_off(self):
+        self.marker(band=False)
+        self.assertEqual([], install.outside_parts(self.root))
+        self.assertFalse(self.settings.exists())
+        self.assertFalse(self.kept.exists())
+
+    def test_a_settings_file_that_does_not_read_is_no_marker_at_install(self):
+        (self.root / "System" / "garrick-settings.json").write_text("{not json")
+        install.outside_parts(self.root)
+        self.assertEqual(str(self.band), self.dirs())
+
+    def test_garrick_no_outside_writes_nothing(self):
+        with mock.patch.dict(os.environ, {install.NO_OUTSIDE: "1"}):
+            self.assertEqual([], install.outside_parts(self.root))
+        self.assertFalse(self.settings.exists())
+
+    def test_a_linked_settings_file_is_left(self):
+        self.settings.parent.mkdir(parents=True)
+        mine = self.tmp / "dotfiles-settings.json"
+        mine.write_text("{}")
+        self.settings.symlink_to(mine)
+        said = " ".join(install.outside_parts(self.root))
+        self.assertTrue(self.settings.is_symlink())
+        self.assertEqual("{}", mine.read_text())
+        self.assertIn("is a link", said)
+
+    def test_a_clone_gives_only_the_files_git_tracks(self):
+        src = self.tmp / "clone"
+        shutil.copytree(str(REPO / "extras" / "mods"), str(src / "extras" / "mods"))
+        for name in ("install.py", "update.py"):
+            (src / name).write_text("# x\n")
+        subprocess.run(["git", "init", "-q", str(src)], check=True)
+        subprocess.run(["git", "-C", str(src), "add", "-A"], check=True)
+        (src / ".venv").mkdir()
+        (src / ".venv" / "big").write_text("not Garrick's")
+        install.outside_parts(self.root, source=src)
+        self.assertTrue(install.is_garrick(self.kept))
+        self.assertFalse((self.kept / ".venv").exists())
+        self.assertFalse((self.kept / ".git").exists())
+
+    def test_a_clone_git_will_not_list_is_not_copied(self):
+        """L3: a clone whose `git ls-files` answers an error (here a .git that names no repository) is not copied whole: nothing is kept, the band is
+        not on, and it is said."""
+        src = self.tmp / "clone"
+        shutil.copytree(str(REPO / "extras" / "mods"), str(src / "extras" / "mods"))
+        for name in ("install.py", "update.py"):
+            (src / name).write_text("# x\n")
+        (src / ".git").write_text("gitdir: %s\n" % (self.tmp / "no-such-repository"))
+        (src / ".env").write_text("SECRET=not Garrick's\n")
+        said = " ".join(install.outside_parts(self.root, source=src))
+        self.assertFalse(self.kept.exists())
+        self.assertFalse(self.settings.exists())
+        self.assertIn("The Garrick band is not on", said)
+        self.assertEqual([], [p.name for p in self.kept.parent.iterdir()] if self.kept.parent.exists() else [])
+
+    def test_a_git_that_times_out_leaves_no_traceback(self):
+        """L3: subprocess.TimeoutExpired is no OSError; the install says the band is not on, and no half copy is left."""
+        with mock.patch.object(install, "copy_garrick", side_effect=subprocess.TimeoutExpired(["git"], 60)):
+            said = " ".join(install.outside_parts(self.root))
+        self.assertIn("The Garrick band is not on", said)
+        self.assertFalse(self.kept.exists())
+
+    def test_something_else_where_the_copy_goes_is_left(self):
+        self.kept.mkdir(parents=True)
+        (self.kept / "mine.txt").write_text("x")
+        said = " ".join(install.outside_parts(self.root))
+        self.assertEqual(["mine.txt"], [p.name for p in self.kept.iterdir()])
+        self.assertFalse(self.settings.exists())
+        self.assertIn("is not a Garrick", said)
+
+
+class TestNoClaude(Home):
+    claude = False
+
+    def test_without_claude_code_nothing_is_written(self):
+        self.assertEqual([], install.outside_parts(self.root))
+        self.assertFalse((self.home / ".claude").exists())
+        self.assertFalse(self.kept.exists())
+
+    def test_in_a_fake_home_a_claude_on_the_path_does_not_count(self):
+        self.assertTrue(install.fake_home())
+        recorder(self.bin, "claude", self.log)
+        (self.home / ".claude").mkdir()
+        os.environ.pop("GARRICK_CLAUDE")
+        self.assertFalse(install.claude_installed())
+        self.assertEqual([], install.outside_parts(self.root))
+        self.assertFalse(self.settings.exists())
+
+
+class TestTheInstallerSaysIt(Home):
+    workspace = False
+
+    def test_install_py_turns_the_band_on_and_says_how_to_turn_it_off(self):
+        done = subprocess.run([sys.executable, str(REPO / "install.py"), "--config", str(EXAMPLE), "--target", str(self.tmp / "ws")],
+                              capture_output=True, text=True, env=dict(os.environ), timeout=300)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual(str(self.band), self.dirs())
+        self.assertIn('"band": false', done.stdout)
+
+
+class TestUpdateKeepsTheBandOn(Home):
+    def test_no_marker_the_report_says_it_and_writes_nothing(self):
+        [(what, fn)] = self.steps("Garrick band on")
+        self.assertIn("once", what)
+        self.assertIn('"band": false', what)
+        with mock.patch("sys.stdout"):
+            self.assertEqual(0, update.main([str(self.root)]))          # the report alone: nothing runs
+        self.assertFalse(self.settings.exists())
+        self.assertFalse(self.kept.exists())
+        self.assertNotIn("band", json.loads((self.root / "System" / "garrick-settings.json").read_text()))
+
+    def test_no_marker_apply_turns_it_on_once_and_records_it(self):
+        [(_, fn)] = self.steps("Garrick band on")
+        fn()
+        self.assertEqual(str(self.band), self.dirs())
+        self.assertIs(True, json.loads((self.root / "System" / "garrick-settings.json").read_text())["band"])
+        self.assertEqual([], self.steps("Garrick band on"))               # done once: nothing more to say
+
+    def test_the_first_turn_on_says_it_changed_the_settings_file(self):
+        """L5: the marker is written after the update's commits, so the step says System/garrick-settings.json changed and is not committed."""
+        [(_, fn)] = self.steps("Garrick band on")
+        said = fn()
+        self.assertIn("System/garrick-settings.json", said)
+        self.assertIn("not committed", said)
+
+    def test_a_linked_settings_file_is_not_replaced_by_a_plain_one(self):
+        """L5: the marker is never written through a link: the link stays, and the step says the marker was not recorded."""
+        path = self.root / "System" / "garrick-settings.json"
+        real = self.tmp / "kept-settings.json"
+        real.write_text(path.read_text())
+        path.unlink()
+        path.symlink_to(real)
+        before = real.read_text()
+        [(_, fn)] = self.steps("Garrick band on")
+        said = fn()
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(before, real.read_text())
+        self.assertIn("not recorded", said)
+
+    def test_the_line_taken_out_with_the_marker_true_is_put_back(self):
+        self.marker(band=True)
+        install.outside_parts(self.root)
+        self.settings.write_text(json.dumps({"env": {}}))
+        [(what, fn)] = self.steps("Garrick band on")
+        self.assertTrue(what.startswith("Keep the Garrick band on"))
+        fn()
+        self.assertEqual(str(self.band), self.dirs())
+
+    def test_the_marker_false_is_left_off(self):
+        self.marker(band=False)
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text("{}")
+        self.assertEqual([], self.steps("band"))
+        self.assertEqual("{}", self.settings.read_text())
+
+    def test_a_settings_file_that_does_not_read_turns_nothing_on(self):
+        (self.root / "System" / "garrick-settings.json").write_text("{not json")
+        [(what, fn)] = self.steps("does not read")
+        self.assertIsNone(fn)
+        self.assertEqual([], self.steps("Garrick band on"))
+
+    def test_a_kept_copy_of_another_garrick_is_moved_aside_and_replaced(self):
+        install.outside_parts(self.root)
+        (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
+        [(what, fn)] = self.steps("Refresh the Garrick kept at")
+        said = fn()
+        self.assertEqual(PLUGIN.read_bytes(), (self.band / ".claude-plugin" / "plugin.json").read_bytes())
+        asides = [p for p in self.kept.parent.iterdir() if p.name.startswith("garrick-")]
+        self.assertEqual(1, len(asides))
+        self.assertEqual("an older band\n", (asides[0] / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json").read_text())
+        self.assertIn(str(asides[0]), said)
+        self.assertEqual([], self.steps("Refresh the Garrick kept at"))
+
+    def test_a_refresh_that_times_out_puts_the_old_copy_back(self):
+        """L3: a refresh whose git times out puts the old copy back and says so; the update does not end in a traceback."""
+        install.outside_parts(self.root)
+        (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
+        [(what, fn)] = self.steps("Refresh the Garrick kept at")
+        with mock.patch.object(install, "copy_garrick", side_effect=subprocess.TimeoutExpired(["git"], 60)):
+            said = fn()
+        self.assertIn("was not refreshed", said)
+        self.assertEqual("an older band\n", (self.band / ".claude-plugin" / "plugin.json").read_text())
+        self.assertEqual([], [p for p in self.kept.parent.iterdir() if p.name.startswith("garrick-")])
+
+    def test_the_kept_copy_is_not_also_downloaded(self):
+        install.outside_parts(self.root)
+        (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
+        self.assertEqual([], self.steps("download Garrick"))
+
+
+class Cmux(Home):
+    """A fake cmux named by GARRICK_CMUX, and a fake `defaults` that answers which sidebar cmux has selected."""
+
+    selected = None             # None: cmux's own (no key); else the id it answers
+
+    def setUp(self):
+        super().setUp()
+        os.environ["GARRICK_CMUX"] = str(recorder(self.bin, "cmux", self.log))
+        if self.selected is None:
+            path = self.bin / "defaults"
+            path.write_text("#!/bin/sh\necho \"defaults $*\" >> \"%s\"\necho 'The domain/default pair of (com.cmuxterm.app, "
+                            "cmuxExtensionSidebarProviderId) does not exist' >&2\nexit 1\n" % self.log)
+            path.chmod(0o755)
+        else:
+            recorder(self.bin, "defaults", self.log, self.selected + "\n")
+        self.link = self.home / ".config" / "cmux" / "sidebars" / "garrick.js"
+        self.cmux_json = self.home / ".config" / "cmux" / "cmux.json"
+
+    def calls(self):
+        return [l for l in self.log.read_text().splitlines() if l.startswith(("cmux ", "defaults "))]
+
+    def cmux_backups(self):
+        return sorted(self.cmux_json.parent.glob("cmux.json.garrick-backup-*"))
+
+
+class TestInstallTurnsTheSidebarOn(Cmux):
+    claude = False
+
+    def test_fresh_link_settings_and_selection(self):
+        said = " ".join(install.outside_parts(self.root))
+        self.assertTrue(self.link.is_symlink())
+        self.assertEqual(str(self.kept / "extras" / "cmux" / "garrick-sidebar.js"), os.readlink(str(self.link)))
+        self.assertEqual(SIDEBAR.read_bytes(), self.link.read_bytes())
+        self.assertEqual({"sidebar": {"branchLayout": "inline", "pathLastSegmentOnly": True, "notificationMessageLineLimit": 1}},
+                         json.loads(self.cmux_json.read_text()))
+        self.assertEqual(["defaults read com.cmuxterm.app cmuxExtensionSidebarProviderId", "cmux sidebar select garrick"], self.calls())
+        self.assertIn('"cmux-sidebar": false', said)
+        self.assertFalse(self.settings.exists())                     # no Claude Code: no band
+
+    def test_a_jsonc_file_keeps_its_comments_and_the_users_values(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        before = ('{\n  // cmux settings\n  "app": {"appearance": "dark"}, /* mine */\n'
+                  '  "sidebar": {\n    // my own\n    "branchLayout": "vertical"\n  }\n}\n')
+        self.cmux_json.write_text(before)
+        install.outside_parts(self.root)
+        text = self.cmux_json.read_text()
+        self.assertIn("// cmux settings", text)
+        self.assertIn("/* mine */", text)
+        self.assertIn("// my own", text)
+        data = install.read_jsonc(text)
+        self.assertEqual({"branchLayout": "vertical", "pathLastSegmentOnly": True, "notificationMessageLineLimit": 1}, data["sidebar"])
+        self.assertEqual({"appearance": "dark"}, data["app"])
+        [saved] = self.cmux_backups()
+        self.assertEqual(before, saved.read_text())
+
+    def test_a_commented_out_block_gets_a_block_of_its_own(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        self.cmux_json.write_text('{\n  // "sidebar": {"branchLayout": "vertical"},\n  "sidebar.showPorts": false\n}\n')
+        install.outside_parts(self.root)
+        data = install.read_jsonc(self.cmux_json.read_text())
+        self.assertEqual("inline", data["sidebar"]["branchLayout"])
+        self.assertIs(False, data["sidebar.showPorts"])
+
+    def test_an_empty_object_and_a_dotted_key(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        self.cmux_json.write_text('{"sidebar.pathLastSegmentOnly": false, "sidebar": {}}')
+        install.outside_parts(self.root)
+        data = install.read_jsonc(self.cmux_json.read_text())
+        self.assertEqual({"branchLayout": "inline", "notificationMessageLineLimit": 1}, data["sidebar"])
+        self.assertIs(False, data["sidebar.pathLastSegmentOnly"])
+
+    def test_a_linked_cmux_json_is_left(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        mine = self.tmp / "dotfiles-cmux.json"
+        mine.write_text("{}")
+        self.cmux_json.symlink_to(mine)
+        said = " ".join(install.outside_parts(self.root))
+        self.assertTrue(self.cmux_json.is_symlink())
+        self.assertEqual("{}", mine.read_text())
+        self.assertIn("is a link", said)
+
+    def test_cmux_json_keeps_its_mode_and_its_characters(self):
+        """M1: cmux.json, written whole or with keys added, keeps its mode and its characters."""
+        self.cmux_json.parent.mkdir(parents=True)
+        self.cmux_json.write_text('{"title": "Café Ł", "sidebar": {}}', encoding="utf-8")
+        self.cmux_json.chmod(0o600)
+        install.outside_parts(self.root)
+        self.assertEqual(0o600, self.cmux_json.stat().st_mode & 0o777)
+        self.assertIn("Café Ł", self.cmux_json.read_text(encoding="utf-8"))
+        self.assertEqual("inline", install.read_jsonc(self.cmux_json.read_text(encoding="utf-8"))["sidebar"]["branchLayout"])
+
+    def test_nothing_missing_writes_nothing(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        before = '{"sidebar": {"branchLayout": "stacked", "pathLastSegmentOnly": false, "notificationMessageLineLimit": 3}}'
+        self.cmux_json.write_text(before)
+        install.outside_parts(self.root)
+        self.assertEqual(before, self.cmux_json.read_text())
+        self.assertEqual([], self.cmux_backups())
+
+    def test_a_file_that_does_not_read_is_left_and_said(self):
+        self.cmux_json.parent.mkdir(parents=True)
+        before = '{"sidebar": {"branchLayout": "vertical",}, oops}'
+        self.cmux_json.write_text(before)
+        said = " ".join(install.outside_parts(self.root))
+        self.assertEqual(before, self.cmux_json.read_text())
+        self.assertEqual([], self.cmux_backups())
+        self.assertIn("does not read", said)
+        self.assertTrue(self.link.is_symlink())                       # the link and the selection do not wait on it
+
+    def test_a_file_of_the_users_in_the_links_place_is_left(self):
+        self.link.parent.mkdir(parents=True)
+        self.link.write_text("// mine\n")
+        said = " ".join(install.outside_parts(self.root))
+        self.assertEqual("// mine\n", self.link.read_text())
+        self.assertNotIn("cmux sidebar select garrick", self.calls())
+        self.assertIn("left as it is", said)
+
+    def test_turned_off_stays_off(self):
+        self.marker(cmux_sidebar=False)
+        self.assertEqual([], install.outside_parts(self.root))
+        self.assertFalse(self.link.exists() or self.link.is_symlink())
+        self.assertFalse(self.cmux_json.exists())
+        self.assertEqual([], self.calls())
+
+
+class TestAnotherSidebarStaysSelected(Cmux):
+    claude = False
+    selected = "cmux.sidebar.custom.zones"
+
+    def test_the_link_and_settings_but_no_selection(self):
+        said = " ".join(install.outside_parts(self.root))
+        self.assertTrue(self.link.is_symlink())
+        self.assertEqual(["defaults read com.cmuxterm.app cmuxExtensionSidebarProviderId"], self.calls())
+        self.assertIn("another sidebar selected", said)
+
+
+class TestNoCmux(Home):
+    claude = False
+
+    def test_without_cmux_nothing_is_written(self):
+        self.assertEqual([], install.outside_parts(self.root))
+        self.assertFalse((self.home / ".config").exists())
+
+    def test_in_a_fake_home_a_cmux_on_the_path_does_not_count(self):
+        recorder(self.bin, "cmux", self.log)
+        os.environ.pop("GARRICK_CMUX")
+        self.assertIsNone(install.cmux_cli())
+        self.assertEqual([], install.outside_parts(self.root))
+        self.assertEqual("", self.log.read_text())
+
+
+class TestTheInstallerSelectsIt(Cmux):
+    claude = False
+    workspace = False
+
+    def test_install_py_links_and_selects_the_sidebar(self):
+        done = subprocess.run([sys.executable, str(REPO / "install.py"), "--config", str(EXAMPLE), "--target", str(self.tmp / "ws")],
+                              capture_output=True, text=True, env=dict(os.environ), timeout=300)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual(SIDEBAR.read_bytes(), self.link.read_bytes())
+        self.assertIn("cmux sidebar select garrick", self.calls())
+        self.assertIn('"cmux-sidebar": false', done.stdout)
+
+
+class TestUpdateKeepsTheSidebarOn(Cmux):
+    claude = False
+
+    def test_no_marker_report_then_apply_once(self):
+        [(what, fn)] = self.steps("cmux sidebar on")
+        self.assertIn("once", what)
+        self.assertIn('"cmux-sidebar": false', what)
+        self.assertFalse(self.link.exists() or self.link.is_symlink())          # the report wrote nothing
+        fn()
+        self.assertTrue(self.link.is_symlink())
+        self.assertIn("cmux sidebar select garrick", self.calls())
+        self.assertIs(True, json.loads((self.root / "System" / "garrick-settings.json").read_text())["cmux-sidebar"])
+        self.assertEqual([], self.steps("cmux sidebar on"))
+
+    def test_a_missing_key_is_added_and_the_link_follows_the_new_copy(self):
+        self.marker(cmux_sidebar=True)
+        install.outside_parts(self.root)
+        self.cmux_json.write_text('{"sidebar": {"branchLayout": "vertical"}}')
+        (self.kept / "extras" / "cmux" / "garrick-sidebar.js").write_text("// an older sidebar\n")
+        refresh = self.steps("Refresh the Garrick kept at")
+        keep = self.steps("Keep the cmux sidebar on")
+        self.assertEqual((1, 1), (len(refresh), len(keep)))
+        refresh[0][1]()
+        keep[0][1]()
+        self.assertEqual(SIDEBAR.read_bytes(), self.link.read_bytes())            # the same link, the new release
+        self.assertEqual({"branchLayout": "vertical", "pathLastSegmentOnly": True, "notificationMessageLineLimit": 1},
+                         install.read_jsonc(self.cmux_json.read_text())["sidebar"])
+
+    def test_the_marker_false_is_left_off(self):
+        self.marker(cmux_sidebar=False)
+        self.assertEqual([], self.steps("sidebar"))
+
+
+class TestUpdateSaysTheFinderMenuOnce(Home):
+    """make-app.sh switches the Finder menu on for a build into an Applications folder; the update's report says so once."""
+
+    ON = "+    local.garrick.status.finder(1.0)\n"
+    OFF = "-    local.garrick.status.finder(1.0)\n"
+
+    def setUp(self):
+        super().setUp()
+        recorder(self.bin, "pluginkit", self.log, self.ON)         # never this Mac's pluginkit: the election is the test's
+
+    def test_no_marker_said_once_and_recorded(self):
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        self.assertIn("once", what)
+        self.assertIn('"finder": false', what)
+        self.assertIn('"finder": false', fn())
+        self.assertIs(True, json.loads((self.root / "System" / "garrick-settings.json").read_text())["finder"])
+        self.assertFalse([w for w, _ in update.finder_steps(self.root, self.home / "Applications") if "comes on" in w])     # once
+
+    def test_off_another_folder_or_a_file_that_does_not_read(self):
+        self.assertEqual([], update.finder_steps(self.root, self.tmp / "Elsewhere"))
+        self.marker(finder=False)
+        self.assertEqual([], update.finder_steps(self.root, self.home / "Applications"))
+        (self.root / "System" / "garrick-settings.json").write_text("{not json")
+        [(what, fn)] = update.finder_steps(self.root, Path("/Applications"))
+        self.assertIsNone(fn)
+        self.assertIn("does not read", what)
+
+    def saved(self):
+        return json.loads((self.root / "System" / "garrick-settings.json").read_text())
+
+    def test_a_minus_election_stays_off_and_is_not_recorded(self):
+        """N2: the person switched the menu off in System Settings; the build keeps it off, so the update says so and writes nothing."""
+        recorder(self.bin, "pluginkit", self.log, self.OFF)
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        self.assertIsNone(fn)
+        self.assertIn("stays off", what)
+        self.assertNotIn("comes on", what)
+        self.assertNotIn("finder", self.saved())
+        self.assertFalse([l for l in self.log.read_text().splitlines() if l.startswith("pluginkit -e")])      # reads only
+
+    def test_not_on_after_the_rebuild_is_not_recorded(self):
+        """No election before; the rebuild leaves none on (a pluginkit that failed): nothing is recorded, and it is not said to be on."""
+        recorder(self.bin, "pluginkit", self.log, "     local.garrick.status.finder(1.0)\n")
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        said = fn()
+        self.assertNotIn("is on", said)
+        self.assertIn("nothing was recorded", said)
+        self.assertNotIn("finder", self.saved())
+
+    def test_a_failed_second_switch_is_not_the_persons_off(self):
+        """On before the rebuild, "-" after it: make-app.sh's second `pluginkit -e use` failed. The update says the rebuild could not
+        switch it back on, never that it stays off as the person set it, and writes no marker either way."""
+        self.marker(finder=True)
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        recorder(self.bin, "pluginkit", self.log, self.OFF)         # after the rebuild
+        said = fn()
+        self.assertIn("could not switch it back on", said)
+        self.assertNotIn("as you switched it off", said)
+        self.assertIs(True, self.saved()["finder"])
+
+    def test_on_with_a_marker_and_still_on(self):
+        self.marker(finder=True)
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        self.assertEqual("The Finder menu is still on.", fn())
+
+
+class TestTheCheckSaysWhatIsMissing(Cmux):
+    """I5: check.py warns when a part is missing on a Mac that has its program, and not when it was turned off."""
+
+    def setUp(self):
+        super().setUp()
+        sys.path.insert(0, str(REPO / "template" / "System" / "tools"))
+        self.addCleanup(sys.path.remove, str(REPO / "template" / "System" / "tools"))
+        self.check = load("check_outside_i5", REPO / "template" / "System" / "tools" / "check.py")
+        (self.root / "System" / "setup.md").write_text("# Setup\n")
+
+    def test_a_workspace_not_set_up_is_not_read(self):
+        (self.root / "System" / "setup.md").unlink()
+        self.assertEqual([], self.found())
+
+    def found(self):
+        import types
+        return sorted((f.check, f.ear) for f in self.check.check_outside_parts(types.SimpleNamespace(root=self.root)))
+
+    def test_in_the_checks_every_run_makes(self):
+        self.assertIn(self.check.check_outside_parts, self.check.ALL_CHECKS)
+
+    def test_all_missing_then_all_in_place(self):
+        appex = self.home / "Applications" / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex"
+        appex.mkdir(parents=True)
+        recorder(self.bin, "pluginkit", self.log, "     local.garrick.status.finder(1.0)\n")     # no election
+        self.assertEqual([("band", "The Garrick band is not on"), ("cmux", "The cmux sidebar is not linked"),
+                          ("finder", "The Finder menu is off")], self.found())
+        install.outside_parts(self.root)
+        recorder(self.bin, "pluginkit", self.log, "+    local.garrick.status.finder(1.0)\n")
+        recorder(self.bin, "defaults", self.log, "cmux.sidebar.custom.garrick\n")
+        self.assertEqual([], self.found())
+        recorder(self.bin, "defaults", self.log, "cmux.sidebar.custom.zones\n")
+        self.assertEqual([], self.found())             # L6: another sidebar selected is left on purpose (decision 7): nothing to say
+        path = self.bin / "defaults"                    # cmux's own sidebar, no key: the install would have selected Garrick's
+        path.write_text("#!/bin/sh\necho 'The domain/default pair of (com.cmuxterm.app, cmuxExtensionSidebarProviderId) does not exist' >&2\n"
+                        "exit 1\n")
+        path.chmod(0o755)
+        self.assertEqual([("cmux", "The cmux sidebar is not selected")], self.found())
+        self.assertFalse([l for l in self.log.read_text().splitlines() if l.startswith("pluginkit -e")])   # reads only
+
+    def test_turned_off_says_nothing(self):
+        (self.home / "Applications" / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex").mkdir(parents=True)
+        recorder(self.bin, "pluginkit", self.log, "-    local.garrick.status.finder(1.0)\n")
+        self.marker(band=False, finder=False, cmux_sidebar=False)
+        self.assertEqual([], self.found())
+
+    def test_switched_off_in_system_settings_says_nothing(self):
+        """M2: a `-` election is the person's own off, made where the app's Settings sends them: the build keeps it, and
+        the check does not ask for a rebuild that would not switch it on."""
+        (self.home / "Applications" / "Garrick.app" / "Contents" / "PlugIns" / "GarrickFinder.appex").mkdir(parents=True)
+        recorder(self.bin, "pluginkit", self.log, "-    local.garrick.status.finder(1.0)\n")
+        self.marker(band=False, cmux_sidebar=False)
+        self.assertEqual([], self.found())
+
+    def test_make_app_counts_a_minus_election_as_off(self):
+        """M2, read from make-app.sh: the election it reads before the build sets the off for a `-` as for a false marker.
+        test_status_finder builds the app against a `-` election and holds the calls."""
+        text = (REPO / "extras" / "status" / "app" / "make-app.sh").read_text(encoding="utf-8")
+        self.assertRegex(text, r'case "\$ELECTION" in [^\n]*"-"\*[^\n]*FINDER_OFF=1')
+
+    def test_without_the_programs_nothing_is_said(self):
+        os.environ["GARRICK_CLAUDE"] = str(self.tmp / "no-claude")
+        os.environ["GARRICK_CMUX"] = str(self.tmp / "no-cmux")
+        self.assertEqual([], self.found())
+
+
+JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+NODE = shutil.which("node")
+JS_HARNESS = """
+var sidebar = function () {};
+var run = function (code, calls) {
+  var f = new Function("sidebar", code + "\\nreturn {workName: typeof workName === 'function' ? workName : null, tabName: tabName};");
+  var api = f(sidebar);
+  return JSON.stringify(calls.map(function (c) { return api[c[0]].apply(null, c[1]); }));
+};
+"""
+
+
+@unittest.skipUnless(NODE or os.path.exists(JSC), "no JavaScript runtime")
+class TestTheSidebarNamesTheWork(unittest.TestCase):
+    """#862: a tab is named "Project" or "Project / Thread" from the folder its agent started in, by the rule
+    page_action.cmux_folder holds for a project and a thread."""
+
+    def js(self, *calls):
+        code = SIDEBAR.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as t:
+            script = Path(t) / "h.js"
+            if NODE:
+                script.write_text(JS_HARNESS + "process.stdout.write(run(require('fs').readFileSync(process.argv[2], 'utf8'), "
+                                  "JSON.parse(process.argv[3])));\n")
+                args = [NODE, str(script), str(SIDEBAR), json.dumps(calls)]
+            else:
+                script.write_text(JS_HARNESS + "print(run(readFile(arguments[0]), JSON.parse(arguments[1])));\n")
+                args = [JSC, str(script), "--", str(SIDEBAR), json.dumps(calls)]
+            done = subprocess.run(args, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_the_name_is_cmux_folders_for_every_project_and_thread(self):
+        pa = load("page_action_sidebar", REPO / "extras" / "status" / "page_action.py")
+        with tempfile.TemporaryDirectory() as t:
+            ws = Path(t).resolve()
+            cases = []
+            for zone, project, thread in (("Work", "Acme Corp", None), ("Work", "Acme Corp", "Pricing"),
+                                          ("Personal", "Birch & Co", "Q3 plan"), ("Work", "Birch & Co", "Pricing")):
+                folder = ws / "Zones" / zone / project / ("Threads/" + thread if thread else "")
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / (folder.name + ".md")).write_text("x")
+                hub = ws / "Zones" / zone / project
+                (hub / (project + ".md")).write_text("x")
+                _, said = pa.cmux_folder(ws, {"zone": zone, "project": project, "thread": thread})
+                want = " / ".join(said.split(", "))
+                for below in ("", "/Sources", "/Drafts/old"):
+                    cases.append((str(folder).rstrip("/") + below, want))
+            got = self.js(*[["workName", [f]] for f, _ in cases])
+            self.assertEqual([w for _, w in cases], got)
+
+    def test_a_project_folder_that_is_no_thread_names_the_project(self):
+        got = self.js(["workName", ["/w/Zones/Work/Acme Corp/Sources/Threads/X"]], ["workName", ["/w/Zones/Work/Acme Corp/Threads"]],
+                      ["workName", ["/w/Zones/Work/Acme Corp/Threads/_old"]])
+        self.assertEqual(["Acme Corp", "Acme Corp", "Acme Corp"], got)
+
+    def test_outside_a_project_there_is_no_work_name(self):
+        got = self.js(*[["workName", [f]] for f in ("/w/Zones/Work", "/w/Zones/Work/Inbox/x", "/w/Zones/.shared/Acme",
+                                                     "/w/Zones/Work/.hidden", "/w/System", "/tmp", "", "/w/Zones/Work/Sources/Threads/X")])
+        self.assertEqual([""] * 8, got)
+
+    def test_the_tab_takes_the_work_name_else_keeps_its_rule(self):
+        pricing = "/Users/sam/Garrick/Zones/Work/Acme Review/Threads/Pricing"
+        got = self.js(["tabName", [{"title": "Pricing terms", "directory": pricing}, {}]],
+                      ["tabName", [{"id": "a", "title": "✳ Claude Code", "directory": "/Users/sam"},
+                                   {"agents": [{"panelId": "a", "cwd": pricing + "/Sources"}]}]],
+                      ["tabName", [{"title": "Notes", "directory": "/Users/sam/Garrick/System"}, {}]],
+                      ["tabName", [{"title": "-zsh", "directory": "/Users/sam/Garrick/System"}, {}]],
+                      ["tabName", [{"title": "", "directory": ""}, {}]])
+        self.assertEqual(["Acme Review / Pricing", "Acme Review / Pricing", "Notes", "System", "Tab"], got)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,7 +2,7 @@
 
 A session opened in a thread folder doesn't know where it is until the assistant has read the thread note. That takes a turn, and the answer scrolls away. When the assistant names a file in a reply, the path is plain text, so you go to Finder and look for it. `garrick-band` fixes both in Claude Code, and spends no tokens until you press one of its buttons.
 
-It is Claude Code only, and optional. Core Garrick never depends on it. It displays what your notes already say and enforces nothing, so a Codex session misses only the display.
+It is Claude Code only, and on in every install where Claude Code is. Core Garrick never depends on it. It displays what your notes already say and enforces nothing, so a Codex session misses only the display.
 
 ## What it shows
 
@@ -30,7 +30,7 @@ Above the prompt, two lines beside the mark:
 
 When the band is older than the workspace, a third, dim line says so: "This band is from <commit>; the workspace runs <commit>. Run `python3 update.py` from the newer Garrick, or see Updating." The band reads the `VERSION` file of the Garrick it runs from (two folders above the plugin) and the workspace's `System/garrick-version.json` when the session starts and after every turn, and compares their commits. It says nothing when they match, when a file does not read or names no commit (a clone's `VERSION` names none), or when the band's date is later than the workspace's. `python3 System/tools/check.py --version` and the status page report the same mismatch.
 
-The update keeps the copy current when it can. When the band runs from a release download that sits outside the workspace (its `VERSION` names a commit and the folder is not a git clone), `python3 update.py --apply` lists a step for it: it downloads the release the workspace now runs from GitHub, checks the old copy against the release it names, moves the old copy beside itself with its commit in the name (it never deletes it), and puts the new one in its place, so the path in your settings stays the same. A copy whose files differ from its release, and a clone, are left as they are, and the report prints the command that updates them: `git -C <folder> pull`, or a download and a new path in `~/.claude/settings.json`.
+The update keeps the copy current. The copy the installer keeps, at `~/Library/Application Support/Garrick/garrick`, is replaced from the newer Garrick by every update that changes the band: the old copy is moved beside it with its commit in the name, never deleted, so the path in your settings stays the same. When the band runs from a release download of your own that sits outside the workspace (its `VERSION` names a commit and the folder is not a git clone), `python3 update.py --apply` lists a step for it: it downloads the release the workspace now runs from GitHub, checks the old copy against the release it names, moves the old copy beside itself with its commit in the name (it never deletes it), and puts the new one in its place, so the path in your settings stays the same. A copy whose files differ from its release, and a clone, are left as they are, and the report prints the command that updates them: `git -C <folder> pull`, or a download and a new path in `~/.claude/settings.json`.
 
 The band does not repeat what the session already shows: no Resume here paragraph, and no echo of your last prompt or the step the assistant is on.
 
@@ -73,23 +73,25 @@ The conversation is never deleted: `/resume` brings it back, and in the desktop 
 
 You need Claude Code 2.1.289 or later. This version was tested on 2.1.295. The mods API is new and may change between Claude Code releases.
 
-To try it in one session:
+It comes on with every install. Where Claude Code is installed (`claude` on the PATH or in its usual places, or a `~/.claude` folder), `install.py` keeps a copy of the Garrick it runs from at `~/Library/Application Support/Garrick/garrick`, outside the workspace, and adds its `extras/mods/garrick-band` to `CLAUDE_CODE_PLUGIN_DIRS` in the `env` block of `~/.claude/settings.json`:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_PLUGIN_DIRS": "/Users/you/Library/Application Support/Garrick/garrick/extras/mods/garrick-band"
+  }
+}
+```
+
+Any paths already there are kept, and the file as it was is kept beside it as `settings.json.garrick-backup-<time>`. A settings file that does not read as JSON, such as one with a comment in it, is left as it is, and the installer says what to add by hand. A band your settings already name, from a Garrick you keep yourself, is left as it is. Every update keeps it on: it adds the line if it is missing and refreshes the kept copy. The first update to a Garrick that does this turns the band on once for a workspace that never said, and says so.
+
+To try it in one session without the installer:
 
 ```sh
 claude --plugin-dir /path/to/garrick/extras/mods/garrick-band
 ```
 
-To load it in every session, add it to the `env` block of `~/.claude/settings.json`:
-
-```json
-{
-  "env": {
-    "CLAUDE_CODE_PLUGIN_DIRS": "/path/to/garrick/extras/mods/garrick-band"
-  }
-}
-```
-
-Point it at the folder of the Garrick download you keep. When you replace that download with a newer one, the next session loads the new copy. The update command does not change it, since it lives outside your workspace, but its report names the band when the copy your settings point at differs from the newer Garrick's. To stop loading it, remove the line.
+To turn it off and keep it off, set `"band": false` in `System/garrick-settings.json`, or ask your assistant to turn the band off, then remove its path from `CLAUDE_CODE_PLUGIN_DIRS`. No install or update adds it again. In a workspace set up on this Mac, `python3 System/tools/check.py` warns when Claude Code is installed, the band is not loaded and it was not turned off.
 
 ## Check it
 

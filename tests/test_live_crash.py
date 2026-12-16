@@ -246,7 +246,7 @@ class TestShadow(Case):
                          json.dumps(view_menu.to_menu_data(menu, links), ensure_ascii=False, sort_keys=True))
         self.assertEqual(json.loads(json.dumps(view_menu.menu(ws, sessions=given.get("sessions"), launchers=launchers,
                                                                 drive=given.get("drive", True), warning=given.get("warning")))), menu)
-        self.assertEqual(json.loads(json.dumps(view_todo.tab(ws, lc.cf.TODAY))), todo)
+        self.assertEqual(dict(json.loads(json.dumps(view_todo.tab(ws, lc.cf.TODAY))), outboxRead=True), todo)
         old = {z["zone"]: z for z in status.todo_list(ws, link, lc.cf.TODAY)}
         self.assertEqual(sorted(old), sorted(z["zone"] for z in todo["zones"]))
         for z in todo["zones"]:

@@ -759,40 +759,26 @@ def case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard(d, fx, ba
 
 
 def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
-    """N7 and N6, with real key events. Settings open over a queue that holds answers: the pane is hidden, and a digit takes no answer (neither a real one nor the
-    queue's own key). On a wiki question, with the keyboard in the day picker of Later, "15" and Return are the picker's: no answer is taken, no request leaves."""
+    """N7 and N6, with real key events. Settings over a queue that holds answers: since 0.96.0 (P6e) the page's dialog is never opened, so the queue stays
+    (no pane is hidden by Settings any more). On a wiki question, with the keyboard in the day picker of Later, "15" and Return are the picker's: no answer is taken, no request leaves."""
     fq, seeds, vc = modules()
     q = fq.question(seeds.plain_item("note-long"), "Zones/Work", seeds.PLAN_MOVES)
     wiki = fq.wiki_question(seeds.wiki_q())
     fq.settle({"Zones/Work": [q, wiki]})
     try:
         A.native_ready(d)
-        # (a) Settings over an open queue
+        # (a) Settings over an open queue. Since 0.96.0 (P6e) Settings is always the app's window: with the app's turned off the page's dialog is not
+        # opened over the queue, so the pane stays and keeps the queue, and the app asks the helper for its document again.
         feed(d, one_place(fq, vc, q))
         d.ask("todoact", do="tab", tab="questions")
         d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
         open_scope(d)
-        d.ask("contextact", do="focus", text="pane")
-        d.ask("settingsfeed", forced=True)             # 0.93.0: the page's own dialog, as when the app draws no Settings
+        d.ask("settingsfeed", forced=True)
+        asked = d.ask("todo")["head"]["settingsAsked"]
         d.ask("headact", do="settings")
-        d.wait(lambda: not state(d)["paneShown"], 15, "Settings to hide the pane")
-        assert state(d)["current"] == "Zones/Work", "Settings closed the queue: %s" % state(d)["current"]
-        d.ask("bridge", clear=True)
-        d.ask("contextact", do="keys", text="1")
-        time.sleep(1.2)
-        got = d.ask("contextact", do="key", text="1")
-        time.sleep(0.3)
-        st = state(d)
-        assert "error" in got and not acts(d), "a digit took an answer of a queue that is hidden: %s, sent %s" % (got, acts(d, clear=False))
-        assert st["tally"]["done"] == 0 and st["handedOver"] == [] and st["taken"] == {}, "a hidden queue took an answer: %s" % {k: st[k] for k in ("tally", "taken", "handedOver")}
-        # the page loads again under Settings: no act of the user, so the queue does not take the keyboard, and a digit is not its
-        d.ask("headact", do="settingsgone")
-        d.wait(lambda: state(d)["paneShown"], 15, "the pane to come back when the page loads again")
-        d.ask("bridge", clear=True)
-        d.ask("contextact", do="keys", text="1")
-        time.sleep(1.2)
-        st = state(d)
-        assert not acts(d) and st["tally"]["done"] == 0 and st["taken"] == {}, "a page that loaded again under Settings gave the queue the keyboard: sent %s" % acts(d, clear=False)
+        d.wait(lambda: d.ask("todo")["head"]["settingsAsked"] == asked + 1, 10, "Settings to be asked of the helper again")
+        assert state(d)["paneShown"] and state(d)["current"] == "Zones/Work", "Settings hid or closed the queue"
+        assert not d.ask("todo")["head"]["settingsOver"] and not d.js("!!(document.getElementById('settings')&&document.getElementById('settings').open)"), "the page's dialog was opened"
         # (b) the day picker of Later, on a wiki question
         d.ask("contextact", do="reset")
         feed(d, one_place(fq, vc, wiki))

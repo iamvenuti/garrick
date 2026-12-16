@@ -17,6 +17,7 @@ import hashlib
 import importlib.util
 import json
 import os
+os.environ["GARRICK_NO_OUTSIDE"] = "1"   # no install or update started here reaches this Mac's home (H1)
 import re
 import shutil
 import subprocess

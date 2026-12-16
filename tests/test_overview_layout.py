@@ -25,6 +25,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 spec = importlib.util.spec_from_file_location("app_check", ROOT / "tools" / "app_check.py")
 CHECK = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(CHECK)
+import app_check_retired  # noqa: E402
+RETIRED = app_check_retired.RETIRED
 
 
 class TheLayoutIsTheAppsAndTheFirstReadIsTheLast(unittest.TestCase):
@@ -54,16 +56,11 @@ class TheLayoutIsTheAppsAndTheFirstReadIsTheLast(unittest.TestCase):
 
     def test_the_cases_are_listed(self):
         names = [n for n, _ in CHECK.CASES]
-        for want in ("a card moved, hidden or dragged stays so after a rebuild and a restart",
-                     "the layout the page kept is read once, and a layout that cannot be read gives the default order",
+        self.assertIn("a card moved, hidden or dragged stays so after a rebuild and a restart", names)
+        retired = [r[0] for r in RETIRED]          # 0.97.0 (P7e, decision 3): the page's layout is never read
+        for gone in ("the layout the page kept is read once, and a layout that cannot be read gives the default order",
                      "a layout made by the last release survives the update"):
-            self.assertIn(want, names)
-
-    def test_a_case_that_puts_a_layout_in_the_pages_storage_leaves_none(self):
-        # Every launch of the scratch app shares the page's storage: a layout left there hides a card in the next case's window and stops the next --check.
-        for case in (CHECK.case_the_layout_the_page_kept_is_read_once, CHECK.case_a_layout_made_by_the_last_release_survives_the_update):
-            last = inspect.getsource(case).rsplit("finally:", 1)[-1]
-            self.assertIn("localStorage.removeItem('garrick-status-layout')", last, case.__name__)
+            self.assertIn(gone, retired)
 
 
 if __name__ == "__main__":

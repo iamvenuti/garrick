@@ -439,17 +439,6 @@ def case_the_window_has_a_smallest_width(d, fx, base):
     assert d.ask("drag", width=200)["width"] == WIDTH_LEAST, "the least width is gone after the measure"
 
 
-def case_the_menu_and_the_panel_say_the_page_rows(d, fx, base):
-    """The rows the app would draw for its menu and its panel are the rows the page sent, line for line, and the same twice."""
-    import app_snapshot
-    sent = [m["menu"] for m in d.bridge() if "menu" in m]
-    assert sent, "the page sent no menu"
-    rows = d.ask("rows")["rows"]
-    assert rows == d.ask("rows")["rows"], "two readings of the rows differ"
-    left = app_snapshot.differences(app_snapshot.normalise(rows, fx.ws), app_snapshot.page_rows(sent[-1]), "fixture")
-    assert not left, "the rows differ from the page's: %r" % (left[:3],)
-
-
 # ---- the read helper, from the app's side (AppLive.swift, #650). Each case starts a scratch app that starts the fixture's own live.py.
 
 def live(d):
@@ -693,68 +682,6 @@ def case_without_a_helper_the_page_fills_the_menu_and_actions_work(d, fx, base):
         action.write_text(kept_action, encoding="utf-8")
 
 
-def case_the_menu_keeps_the_choices_the_page_stored(d, fx, base):
-    """The zone the graph shows, the way a thread opens and the launchers that are on were in the page's storage. The app takes them
-    over, and a new launch whose page has lost its storage still draws the menu with them."""
-    wait_helper(d)
-    sent = [m["menu"] for m in d.bridge() if "menu" in m]
-    zones = [z["z"] for z in sent[-1]["data"]["zones"]]
-    assert len(zones) >= 1
-    pick = zones[-1]
-    d.js("localStorage.setItem('garrick-graph-place',%s);localStorage.setItem('garrick-default','note');"
-         "localStorage.setItem('garrick-launchers',JSON.stringify({finder:false}));document.dispatchEvent(new Event('change',{bubbles:true}));0" % json.dumps(pick))
-    d.wait(lambda: ("header: " + pick) in rows_text(d), 10, "the zone the page now shows")
-    d.js("localStorage.removeItem('garrick-graph-place');localStorage.removeItem('garrick-default');localStorage.removeItem('garrick-launchers');0")
-    d.close()
-    d2 = Drive(d.app, fx, d.log.name + ".again")
-    try:
-        d2.js("localStorage.removeItem('garrick-graph-place');0")
-        wait_helper(d2)
-        assert ("header: " + pick) in rows_text(d2), "the zone the page showed is not the one the menu has"
-        assert "Reveal in Finder" not in rows_text(d2), "a launcher that was off is on"
-    finally:
-        d2.close()
-
-
-def case_the_update_from_the_last_release_keeps_the_saved_choices(d, fx, base):
-    """A workspace installed from the last release (v0.87.0) holds, in its page's storage, the choices Settings saved: the launchers that
-    are on and the default way. The update from this tree, then the new app, keep them: the menu offers the launchers that were on and
-    starts the default way, with no choice made again. (The release is taken from this clone's tags.)"""
-    rev = "v0.87.0"
-    if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", rev + "^{commit}"], capture_output=True).returncode:
-        raise Cannot("%s is not in this clone: fetch the tags to run this case." % rev)
-    work = fx.base / "update-from"
-    release = work / "release"
-    release.mkdir(parents=True)
-    git = subprocess.Popen(["git", "-C", str(ROOT), "archive", rev], stdout=subprocess.PIPE)
-    subprocess.run(["tar", "-x", "-C", str(release)], stdin=git.stdout, check=True)
-    git.stdout.close()
-    git.wait()
-    old = Fixture(work)
-    run([sys.executable, str(release / "install.py"), "--config", str(release / "examples" / "acme.json"), "--example",
-         "--target", str(old.ws)], old.env)
-    old.build_page()
-    old_app = old.build_app(work / "old-app")
-    d1 = Drive(old_app, old, work / "old.log")
-    try:
-        zone = next((z["z"] for z in [m["menu"] for m in d1.bridge() if "menu" in m][-1]["data"]["zones"] if z["p"]), "Example")
-        d1.js("localStorage.setItem('garrick-launchers',JSON.stringify({note:true,finder:false,cmux:true}));"
-              "localStorage.setItem('garrick-default','cmux');localStorage.setItem('garrick-graph-place',%s);0" % json.dumps(zone))
-        assert "finder" in d1.js("document.body.dataset.launchers"), "the release's page lists no Finder to switch off"
-    finally:
-        d1.close()
-    run([sys.executable, str(ROOT / "install.py"), "--update", str(old.ws), "--apply"], old.env)
-    assert (old.ws / "System" / "status" / "live.py").is_file(), "the update brought no helper"
-    new_app = old.build_app(work / "new-app")
-    d2 = Drive(new_app, old, work / "new.log")
-    try:
-        wait_helper(d2)
-        d2.wait(lambda: "Open in cmux*" in rows_text(d2), 20, "the default way the release's page had saved")
-        assert "Reveal in Finder" not in rows_text(d2), "a launcher that was off is on"
-    finally:
-        d2.close()
-
-
 # What is in flight, as the app keeps it (0.89.0, AppActions.swift). These cases ask the scratch app to send what the page asks for, for real.
 WORK_OP = "dddddddddddddddd"
 PARK_ASK = "GarrickAct({verb:'park',zone:'Example',file:'Birch/Birch.md',op:'%s'},'Parking…')"
@@ -875,64 +802,8 @@ def case_the_same_reply_twice_is_applied_once(d, fx, base):
         restore()
 
 
-def case_the_app_and_the_web_overview_agree_a_zone_is_busy(d, fx, base):
-    """What the app says is busy and what the page holds are the same zone, and both let go together."""
-    restore = stand_in_with_record(fx, {"ok": True, "outcome": "saved", "say": "Saved."}, silent_record(), sleep=8)
-    try:
-        d.js(PARK_ASK % WORK_OP)
-        d.wait(lambda: d.js("GarrickBusy('Example')"), 10, "the page to hold the zone")
-        w = d.ask("work")
-        assert w["busy"] == ["Example"], w
-        held = d.js("(document.getElementById('work-hold')||{textContent:''}).textContent")
-        assert '[data-zone="Example"]' in held, "the page holds nothing for the zone: %r" % held
-        d.wait(lambda: d.ask("work")["busy"] == [], 30, "the app to let the zone go")
-        d.wait(lambda: d.js("GarrickBusy('Example')") == "", 10, "the page to let the zone go")
-        assert (d.js("(document.getElementById('work-hold')||{textContent:''}).textContent") or "") == ""
-    finally:
-        restore()
-
-
-def case_an_older_app_with_the_new_page_still_acts(d, fx, base):
-    """An app that does not say it owns what is in flight: the page keeps its own, sends each request once and shows its end."""
-    restore = stand_in_with_record(fx, {"ok": False, "say": "No."}, silent_record(), sleep=2)
-    try:
-        d.ask("workoff", off=True)
-        d.wait(lambda: d.js("typeof window.GarrickWork") == "undefined" and d.js("typeof window.GarrickAct") == "function", 30, "the page without the flag")
-        d.bridge(clear=True)
-        d.js(PARK_ASK % WORK_OP)
-        d.wait(lambda: d.js("GarrickBusy('Example')"), 10, "the page to hold the zone itself")
-        assert d.ask("work")["entries"] == 0 and not d.ask("work")["active"], d.ask("work")
-        try:
-            d.wait(lambda: "This was not saved" in d.js("document.getElementById('work').textContent"), 30, "the failure shown")
-        except AssertionError as e:
-            raise AssertionError("%s; the box says %r, the bridge %r" % (e, d.js("document.getElementById('work').innerHTML"), d.bridge()))
-        sent = d.bridge()
-        acts = [m for m in sent if "act" in m and m["act"].get("verb") != "operations"]
-        assert len(acts) == 1 and not [m for m in sent if "work" in m], sent
-    finally:
-        restore()
-
-
-def case_a_new_app_with_an_older_page_leaves_the_pages_own_state_alone(d, fx, base):
-    """A page that does not say it reads the snapshot keeps what it did: the app starts no queue and no poll of its own."""
-    restore = stand_in_with_record(fx, {"ok": False, "say": "No."}, silent_record(), sleep=2)
-    try:
-        load_page_as(d, fx, base, "older", lambda t: t.replace("var NEW=!!window.GarrickWork;", "var NEW=false;", 1), hello=False)
-        d.bridge(clear=True)
-        d.js(PARK_ASK % WORK_OP)
-        d.wait(lambda: d.js("GarrickBusy('Example')"), 10, "the page to hold the zone itself")
-        w = d.ask("work")
-        assert not w["active"] and w["entries"] == 0, w
-        d.wait(lambda: "This was not saved" in d.js("document.getElementById('work').textContent"), 30, "the failure shown")
-        sent = d.bridge()
-        assert len([m for m in sent if "act" in m and m["act"].get("verb") != "operations"]) == 1 and not [m for m in sent if "work" in m], sent
-    finally:
-        restore()
-
-
 for _live in (case_a_reply_that_never_comes_ends_lost_and_the_zone_is_free, case_a_restart_in_the_middle_shows_the_end_once,
-              case_the_same_reply_twice_is_applied_once, case_the_app_and_the_web_overview_agree_a_zone_is_busy,
-              case_an_older_app_with_the_new_page_still_acts, case_a_new_app_with_an_older_page_leaves_the_pages_own_state_alone):
+              case_the_same_reply_twice_is_applied_once):
     _live.live = True
 
 
@@ -1055,23 +926,6 @@ def case_the_app_draws_your_work_and_the_page_hides_its_card(d, fx, base):
     assert d.ask("worklist")["shown"] is False
 
 
-def case_a_late_tab_from_the_page_does_not_overwrite_the_tab_the_app_chose(d, fx, base):
-    """The app chooses a tab and tells the page, which says it back. A tab the page said before it heard that, arriving after the app's choice, is older: the app
-    stays on the tab it chose and the page's web view does not come back over its Overview. Since 0.96.0 (P6e) the tab is the app's own: a tab the page says
-    afterwards moves it no more (the page's row is not shown where the app draws its own)."""
-    d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw Your work")
-    d.ask("todoact", do="tab", tab="status")
-    d.ask("contextact", do="chooseandlate", text="overview|status")        # the app chooses the Overview; the page's older "status" lands in the same turn
-    st = d.ask("todo")
-    assert st["selected"] == "overview", "a late tab from the page put the app on %r after it chose the Overview" % st["selected"]
-    assert d.ask("overview")["webShown"] is False, "the page's web view came back over the app's Overview"
-    time.sleep(0.8)                                              # the moment in which the page says the tab back is over
-    d.ask("contextact", do="pagetab", text="status")            # the page says Status, later
-    time.sleep(0.5)
-    assert d.ask("todo")["selected"] == "overview", "a tab the page said moved the app's own tab (P6e)"
-    d.ask("todoact", do="tab", tab="overview")
-
-
 PAGE_FIND_KEYS = ("(function(q){return JSON.stringify(window.GarrickFind.find(q).map(function(h){return h.z+'\\n'+(h.k==='p'?h.n:h.p)+'\\n'+(h.k==='p'?'':h.n)}))})(%s)")
 
 
@@ -1158,29 +1012,6 @@ def case_park_and_wake_in_the_apps_list_are_the_web_buttons_request(d, fx, base)
         q = dict([m["act"] for m in d.bridge() if "act" in m][-1])
         q.pop("op", None)
         assert q == {"verb": "wake", "zone": parked[0][0], "file": parked[0][1]}, q
-
-
-def case_the_app_draws_waiting_on_you_now_and_the_page_hides_its_card(d, fx, base):
-    """The app draws the whole card above the page: the lead sentence, the needs by group (the inbox row among them) and the waiting sessions. The page's
-    own card is hidden while it does, the app's lines are the card's, and a button in the list presses the page's own button; with the helper gone the
-    page's card comes back."""
-    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
-    d.ask("todoact", do="tab", tab="overview")
-    assert d.ask("overview")["webShown"] is False
-    d.wait(lambda: d.ask("worklist", rows=True)["rows"] == page_rows_of_work(d), 20, "the app's lines to be the page's card")
-    lines = d.ask("worklist", rows=True)["rows"]
-    assert any(l.startswith("waiting: ") for l in lines), lines
-    needs = [l for l in lines if l.startswith("    need: ")]
-    assert needs, "the fixture's card has no need"
-    pressed = [(l.split(" | ")[0][len("    need: "):], l.split(" | ")[3].split(", ")[0]) for l in needs if l.split(" | ")[3]]
-    assert pressed, "no need has a button"
-    text, label = pressed[0]
-    d.js("window.__nat=[];document.addEventListener('click',function(e){var b=e.target.closest('[data-nat]');if(b){window.__nat.push(b.textContent.trim());e.preventDefault();e.stopPropagation()}},true);0")
-    d.ask("needsact", row=text, label=label)
-    d.wait(lambda: label in json.loads(d.js("JSON.stringify(window.__nat||[])")), 10, "the page's own button to be pressed")
-    assert label in d.ask("worklist")["needsSent"]
-    d.ask("worklistfeed", off=True)
-    assert d.ask("overview")["webShown"] is True
 
 
 WAITING_TEST_ROWS = (
@@ -1318,59 +1149,6 @@ def case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed(d, fx, base)
     assert built() == page, "a page build was asked for"
 
 
-def case_the_app_draws_the_tab_row_and_the_todo_tab(d, fx, base):
-    """The app draws the row and Todo; the other tabs stay the page's, chosen from the app's row; the saved tab is kept, and an unknown one opens Overview."""
-    st = native_ready(d)
-    assert st["tabs"][:2] == ["overview", "todo"] and "status" in st["tabs"] and "guide" in st["tabs"], st
-    assert d.js("document.documentElement.classList.contains('apptodo')") is True
-    assert d.js("getComputedStyle(document.querySelector('.bar .tabs')).visibility") == "hidden"
-    d.ask("todoact", do="tab", tab="todo")
-    st = d.ask("todo")
-    assert st["selected"] == "todo" and st["paneShown"] and not st["webShown"], st
-    d.wait(lambda: d.js("localStorage.getItem('garrick-tab')") == "todo", 10, "the saved tab to be Todo")
-    d.ask("todoact", do="tab", tab="status")
-    st = d.ask("todo")
-    assert st["selected"] == "status" and st["webShown"] and not st["paneShown"], st
-    assert d.js("document.documentElement.getAttribute('data-tab')") == "status" and d.js("document.body.dataset.tab") == "status"
-    # the page chooses a tab (a link inside it): the app's row follows
-    d.js("StatusTab('guide');0")
-    d.wait(lambda: d.ask("todo")["selected"] == "guide", 10, "the app's row to follow the page")
-    # the saved tab is kept across a load; an unknown one opens Overview
-    d.js("localStorage.setItem('garrick-tab','nothing');0")
-    before = d.loads()
-    d.js("location.reload();0")
-    d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
-    d.wait(lambda: d.ask("todo")["selected"] == "overview" and d.js("document.body.dataset.tab") == "overview", 20, "Overview for an unknown saved tab")
-
-
-def case_an_older_app_gets_the_pages_todo_tab_and_row(d, fx, base):
-    """An app that does not draw Todo (a build that failed, an older one): the page's row and its Todo tab are as they were and work."""
-    native_ready(d)
-    d.ask("todoact", do="off")
-    d.wait(lambda: d.js("document.documentElement.classList.contains('apptodo')") is False, 10, "the page's own row back")
-    assert d.js("getComputedStyle(document.querySelector('.bar .tabs')).visibility") == "visible"
-    d.js("document.querySelector('[data-tab=\"todo\"]').click();0")
-    assert d.js("(function(){var s=document.getElementById('tab-todo');return !s.hidden&&getComputedStyle(s).display!=='none'})()") is True
-    assert d.js("document.querySelectorAll('#tab-todo .trow').length") > 0
-    assert d.ask("todo")["webShown"] and not d.ask("todo")["paneShown"]
-
-
-def case_a_page_that_does_not_say_its_tabs_keeps_its_own_row(d, fx, base):
-    """A page of before this release sends no tab row: the app draws none, and the page's Todo tab is as it was."""
-    load_page_as(d, fx, base, "older", lambda t: t.replace("tabHost.postMessage({tabs:rows,add:add,outbox:ob})", "0", 1).replace("if(tabHost&&window.GarrickTabs)tabHost.postMessage({tab:n})", "0", 1))
-    seen = []
-    def gone():
-        seen.append((d.ask("todo")["enabled"], [list(m)[0] for m in d.bridge()][-6:]))
-        return not seen[-1][0]
-    end = time.time() + 30
-    while time.time() < end and not gone():
-        time.sleep(1)
-    assert seen[-1][0] is False, "the app still draws its own row for a page that says no tabs: %r" % (seen[-2:],)
-    st = d.ask("todo")
-    d.js("document.querySelector('[data-tab=\"todo\"]').click();0")
-    assert d.js("document.querySelectorAll('#tab-todo .trow').length") > 0 and d.js("document.documentElement.classList.contains('apptodo')") is False
-
-
 def case_a_machine_with_an_outbox_keeps_the_pages_todo_tab(d, fx, base):
     """A roaming or server machine holds ticks in its outbox. Until 0.96.0 the page's tab showed them and the app's did not, so the page's Todo tab
     and row stayed. Since 0.96.0 (P6d) the helper's `todo` document says it read the outbox (`outboxRead`) and carries what it holds: a page that says
@@ -1458,20 +1236,6 @@ def case_a_session_editing_todo_md_updates_the_list_and_the_draft_stays(d, fx, b
     assert after["draft"] == "harbour deal, the second draft" and after["field"] == built, after
 
 
-def case_native_todo_and_web_overview_agree_a_zone_is_busy(d, fx, base):
-    """What the app's Todo tab and the page's Overview hold busy is one set, from the one owner."""
-    restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Saved."}, sleep=8)
-    try:
-        native_ready(d)
-        d.js(PARK_ASK % WORK_OP)
-        d.wait(lambda: d.js("GarrickBusy('Example')"), 10, "the page to hold the zone")
-        d.wait(lambda: d.ask("todo")["busy"] == ["Example"], 10, "the native tab to hold the zone")
-        assert d.ask("work")["busy"] == ["Example"], d.ask("work")
-        d.wait(lambda: d.ask("todo")["busy"] == [] and d.js("GarrickBusy('Example')") == "", 30, "both to let it go")
-    finally:
-        restore()
-
-
 def case_a_click_on_a_name_opens_the_note_the_page_link_opens(d, fx, base):
     """The bold name opens what the same line's link on the page opens, with the same place (recorded; nothing is opened)."""
     native_ready(d)
@@ -1522,23 +1286,6 @@ def case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place(d, 
         assert opened[-1]["place"] == "" and opened[-1]["open"].endswith("Call%20notes.md"), opened
 
 
-def case_a_helper_that_stops_with_the_tab_on_gives_the_page_its_tab_back(d, fx, base):
-    """C1: the app draws the Todo tab only while the helper gives it a list. The helper is killed: after a few seconds the page's own Todo tab and
-    row are back and the app's list is gone; a new helper brings the app's tab back."""
-    native_ready(d)
-    assert d.js("document.documentElement.classList.contains('apptodo')") is True
-    d.ask("livekill")
-    d.wait(lambda: not live(d)["running"], 10, "the helper to end")
-    d.wait(lambda: d.ask("todo").get("enabled") is False, 30, "the app's tab to go when the helper is not running")
-    assert d.js("document.documentElement.classList.contains('apptodo')") is False, "the page's Todo tab is still hidden"
-    state = d.ask("todo")
-    assert not state.get("ids") and not state.get("selectedRow"), "a stale list stays: %s" % state.get("ids")
-    time.sleep(11)                                           # the menu starts a helper again no sooner than ten seconds after the last start
-    d.ask("liveopen")
-    d.wait(lambda: live(d)["running"], 30, "a new helper")
-    native_ready(d, 60)
-
-
 def case_the_native_tab_says_what_the_page_tab_says(d, fx, base):
     """The tab's lines, a zone at a time, equal the page's own Todo rows by name, place, action, date and meta line."""
     import app_snapshot
@@ -1576,7 +1323,7 @@ def case_every_rows_action_text_starts_at_one_place_in_the_native_tab(d, fx, bas
 
 
 for _live in (case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts_the_box_back,
-              case_the_selected_line_stays_selected_after_an_edit_changes_its_key, case_native_todo_and_web_overview_agree_a_zone_is_busy,
+              case_the_selected_line_stays_selected_after_an_edit_changes_its_key,
               case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date):
     _live.live = True
 
@@ -1819,15 +1566,6 @@ def case_the_explore_view_stays_on_its_page_takes_no_find_from_it_and_offers_a_n
     time.sleep(3)
     verbs = [m["act"]["verb"] for m in d.ask("explorestate", bridge=True)["bridge"] if "act" in m]
     assert verbs == ["session-url"], verbs
-
-
-def case_a_graph_choice_made_on_the_page_is_read_in_the_explore_view(d, fx, base):
-    """Fix round: the two web views are the app's, and the graph's display choices live in the page's storage. Set one on the page and read it in
-    Explore's view: the docs say whichever this shows."""
-    d.js("localStorage.setItem('garrick-graph-spin','off-from-the-page');0")
-    explore_ready(d)
-    got = ejs(d, "localStorage.getItem('garrick-graph-spin')")
-    assert got == "off-from-the-page", "the view's storage is its own: %r" % got
 
 
 SHARED_FIVE = ("explore keeps its zone, its preview, its open action and its count in its own view", "a request that changes a thread is refused in the explore view",
@@ -2974,19 +2712,6 @@ def case_every_tab_shows_the_same_one_head(d, fx, base):
     assert head_of(d)["shown"] is False
 
 
-def case_the_heads_built_words_follow_the_page_shown(d, fx, base):
-    """Built ... ago says the page's own words for the page shown, and follows a newer page."""
-    native_ready(d)
-    d.wait(lambda: head_of(d)["built"] is not None, 20, "the head to read when the page was built")
-    st = head_of(d)
-    built = d.js("Date.parse(document.body.dataset.built)")
-    assert abs(st["built"] - built) < 1.0, (st["built"], built)
-    assert re.fullmatch(r"(\d+ min ago|\d+ h ago|\d+ days ago|just now)", st["age"]), st["age"]
-    settle_page(d, fx, base, "newer")
-    d.wait(lambda: d.js(MARK) == "newer", 20, "a newer page")
-    d.wait(lambda: abs((head_of(d)["built"] or 0) - d.js("Date.parse(document.body.dataset.built)")) < 1.0, 20, "the head to follow the newer page")
-
-
 def case_the_heads_buttons_refresh_open_the_graph_and_settings(d, fx, base):
     """Refresh rebuilds; the graph opens Explore; Settings is always the app's own (0.96.0, P6e): with the app's turned off, the page's dialog is not shown
     over the tab, the tab stays, and the app asks the helper for its document again."""
@@ -3009,17 +2734,6 @@ def case_the_heads_buttons_refresh_open_the_graph_and_settings(d, fx, base):
     assert st["paneShown"] and not st["webShown"] and not head_of(d)["settingsOver"], st
     time.sleep(1)
     assert not d.js("document.getElementById('settings').open===true"), "the page's Settings dialog was opened"
-
-
-def case_the_heads_theme_buttons_switch_the_app_and_the_page(d, fx, base):
-    """A theme button sets the theme the page keeps, and the head says it; each of the three."""
-    native_ready(d)
-    for t in ("dark", "light", "auto"):
-        d.ask("headact", do="theme", theme=t)
-        d.wait(lambda: head_of(d)["theme"] == t, 5, "the head's theme " + t)
-        want = None if t == "auto" else t
-        assert d.js("document.documentElement.getAttribute('data-theme')") == want, t
-        assert d.js("localStorage.getItem('garrick-status-theme')") == t
 
 
 def base_dir_of(fx):
@@ -3084,21 +2798,6 @@ case_the_app_draws_the_whole_overview_on_70_pieces_of_work.seed = "overview"
 
 def card_tops(d):
     return [cid for cid, c in sorted(native_cards(d).items(), key=lambda kv: (kv[1]["box"][0], kv[1]["box"][2]))]
-
-
-def case_settings_left_open_by_a_page_that_loads_again_gives_the_app_its_overview_back(d, fx, base):
-    """Settings never leaves the page over the app's Overview: since 0.96.0 (P6e) the page's dialog is not opened from the app, so with the app's own
-    Settings off nothing comes over the Overview, and a page that loads again leaves the app's Overview shown."""
-    overview_ready(d)
-    d.ask("settingsfeed", forced=True)
-    d.ask("headact", do="settings")
-    time.sleep(1)
-    assert head_of(d)["settingsOver"] is False and d.ask("overview")["webShown"] is False, d.ask("overview")
-    before = d.loads()
-    d.js("location.reload();0")
-    d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
-    st = d.ask("overview")
-    assert st["shown"] is True and st["webShown"] is False, st
 
 
 def case_reset_view_clears_the_apps_overview_layout(d, fx, base):
@@ -3190,45 +2889,6 @@ def case_a_card_moved_hidden_or_dragged_stays_so_after_a_rebuild_and_a_restart(d
             pass
 
 
-def case_the_layout_the_page_kept_is_read_once(d, fx, base):
-    """The first launch reads the page's `garrick-status-layout` once: the order, the tab and the hidden cards. Absent, another version or not JSON: the default order,
-    and nothing else is lost. Nothing is written back to the page's storage."""
-    native_ready(d)
-    wait_helper(d, "work")
-    default = {"top": ["start", "waiting-now", "your-work"], "left": ["threads"], "right": ["graph"], "bottom": []}
-    page = json.dumps({"v": 2, "c": {"top": ["your-work", "waiting-now"], "left": ["threads"], "right": [], "bottom": [], "status-left": ["checks"], "status-right": ["start"]}, "h": ["threads"]})
-    def read(text):
-        d.ask("overviewact", do="forget")
-        if text is None:
-            d.js("localStorage.removeItem('garrick-status-layout');0")
-        else:
-            d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(text))
-        d.ask("overviewact", do="import")
-        if text:
-            d.wait(lambda: d.ask("overview")["imported"], 10, "the page's layout to be read")      # a page with nothing kept says nothing, and the app asks again at its next load
-        else:
-            time.sleep(1.5)
-        return d.ask("overview")
-    try:
-        st = read(page)
-        assert st["places"]["top"] == ["your-work", "waiting-now", "start"] and st["places"]["left"] == ["threads"], st["places"]
-        assert st["hidden"] == ["threads"], st["hidden"]             # the order, the hidden card, and a card the page had on another tab is back at its default place
-        assert d.js("localStorage.getItem('garrick-status-layout')") == page, "the page's key was written"
-        d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(json.dumps({"v": 2, "c": {"top": ["threads"]}, "h": []})))
-        d.ask("overviewact", do="import")
-        time.sleep(1)
-        assert d.ask("overview")["hidden"] == ["threads"], "the page's layout was read a second time"
-        d.ask("overviewact", do="reload")
-        assert d.ask("overview")["places"]["top"] == ["your-work", "waiting-now", "start"], "the layout read was not kept in the app's own settings"
-        for text in (None, "", json.dumps({"v": 1, "c": {"top": ["threads"]}, "h": ["your-work"]}), "this is not json", json.dumps([1, 2, 3])):
-            st = read(text)
-            assert st["places"] == default and st["hidden"] == [], (text, st["places"], st["hidden"])
-            assert st["head"]["shown"] is True and d.ask("todo")["enabled"], "something else was lost"
-    finally:
-        d.ask("overviewact", do="forget")
-        d.js("localStorage.removeItem('garrick-status-layout');0")
-
-
 def same_zone(d):
     """Since 0.96.0 (P6a) the app's rows are the helper's, shown for the app's zone in view, and the page's for the page's. A case that holds the two
     against each other seeds one zone in both, Work first as the page's own build chooses: the page by its own picker's hook, the app by its place.
@@ -3239,54 +2899,6 @@ def same_zone(d):
         return None
     d.js("window.GarrickWaitingZone&&GarrickWaitingZone(%s);0" % json.dumps(z))
     return d.ask("shellplace", zone=z).get("was")
-
-
-def case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it(d, fx, base):
-    """A layout the page kept before 0.91.0 can put Waiting on you now on the Status tab, or hide it in the page. The page's own card then sits under a hidden
-    tab, and the app, which keeps the page on the Overview, reads it there: its buttons are still the card's, so the app's card still has each of them
-    (the extract once dropped a button under any hidden ancestor, the card's own tab among them, and the press refused the click)."""
-    overview_ready(d)
-    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
-
-    def page_labels():
-        page = json.loads(d.js(PAGE_NEEDS_LINES))
-        return sorted(page_card_button_labels([l for l in page if l.startswith("    need: ") or l.startswith("      ")]))
-    was = same_zone(d)
-    default = page_labels()
-    assert default, "the page's card has no button with the default layout"
-
-    def chosen(label):
-        lead = next((l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("waiting: ")), "waiting: ")[len("waiting: "):]
-        return sorted(lb for role, lb in card_buttons_in_the_tree(d) if role == "AXButton" and lb not in ("Fold " + lead, "Open " + lead, "Hide " + lead))
-    try:
-        # The app reads the page's layout once, and takes a hidden card as hidden in its own Overview too; so the hidden layout is set after the app has its own,
-        # and only the page's copy of it is read again (a person who hid the card in the page before the app, and showed it in the app).
-        for name, layout, imp in (("the card on the Status tab", {"v": 2, "c": {"status-left": ["waiting-now"]}, "h": []}, True),
-                                  ("the card hidden in the page", {"v": 2, "c": {}, "h": ["waiting-now"]}, False)):
-            if imp:
-                d.ask("overviewact", do="forget")
-            d.js("localStorage.setItem('garrick-status-layout',%s);0" % json.dumps(json.dumps(layout)))
-            before = d.loads()
-            d.js("location.reload();0")
-            d.wait(lambda: d.loads() == before + 1, 30, "the page to load again")
-            d.wait(lambda: d.js("document.readyState") == "complete", 30, "the page")
-            if imp:
-                d.ask("overviewact", do="import")
-            same_zone(d)
-            d.ask("todoact", do="tab", tab="overview")
-            d.wait(lambda: d.ask("overview")["shown"] and d.ask("worklist").get("needsDrawn") and "waiting-now" in d.ask("overview")["visible"], 60, "the app's Overview with the card (%s)" % name)
-            assert page_labels() == default, "%s: the page's card has %s, not %s" % (name, page_labels(), default)
-            try:
-                d.wait(lambda: chosen(name) == default, 30, "the card's buttons (%s)" % name)
-            except AssertionError:
-                raise AssertionError("%s: the card's buttons in the accessibility tree are %s, the page's are %s" % (name, chosen(name), default))
-    finally:
-        d.ask("overviewact", do="forget")
-        d.js("localStorage.removeItem('garrick-status-layout');0")
-        d.ask("shellplace", zone=was or "")
-
-
-case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it.seed = "overview"
 
 
 def case_a_click_on_a_waiting_row_acts_only_when_its_first_button_is_a_link(d, fx, base):
@@ -3310,107 +2922,6 @@ def case_a_click_on_a_waiting_row_acts_only_when_its_first_button_is_a_link(d, f
 
 
 case_a_click_on_a_waiting_row_acts_only_when_its_first_button_is_a_link.seed = "overview"
-
-
-def case_a_layout_made_by_the_last_release_survives_the_update(d, fx, base):
-    """A layout made in v0.90.1's own app and page (a card hidden, another moved to the Status tab) is read by this app after the update."""
-    rev = "v0.90.1"
-    if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", rev + "^{commit}"], capture_output=True).returncode:
-        raise Cannot("%s is not in this clone: fetch the tags to run this case." % rev)
-    work = fx.base / "update-from-layout"
-    release = work / "release"
-    release.mkdir(parents=True)
-    git = subprocess.Popen(["git", "-C", str(ROOT), "archive", rev], stdout=subprocess.PIPE)
-    subprocess.run(["tar", "-x", "-C", str(release)], stdin=git.stdout, check=True)
-    git.stdout.close()
-    git.wait()
-    old = Fixture(work)
-    run([sys.executable, str(release / "install.py"), "--config", str(release / "examples" / "acme.json"), "--example", "--target", str(old.ws)], old.env)
-    old.build_page()
-    old_app = old.build_app(work / "old-app")
-    d1 = Drive(old_app, old, work / "old.log")
-    try:
-        d1.js("localStorage.removeItem('garrick-status-layout');0")
-        d1.js("document.querySelector('#threads .hide').click();0")
-        d1.js("document.querySelector('#your-work .totab').click();0")
-        d1.js("(function(){var b=document.querySelector('.moveto [data-to=tab-status]');b&&b.click();return 0})()")
-        d1.wait(lambda: d1.js("!!document.querySelector('#tab-status #your-work')") is True, 10, "Your work on the Status tab")
-        kept = json.loads(d1.js("localStorage.getItem('garrick-status-layout')"))
-        assert kept["v"] == 2 and "threads" in kept["h"], kept
-    finally:
-        d1.close()
-    run([sys.executable, str(ROOT / "install.py"), "--update", str(old.ws), "--apply"], old.env)
-    new_app = old.build_app(work / "new-app")
-    d.ask("overviewact", do="forget")                         # the scratch app's settings are shared by every run: the new app has not read a layout yet
-    time.sleep(6)                                             # the old page's storage reaches the disk some seconds after its app is closed; a person's update comes long after
-    d2 = Drive(new_app, old, work / "new.log")
-    try:
-        native_ready(d2)
-        wait_helper(d2, "work")
-        d2.ask("todoact", do="tab", tab="overview")
-        d2.wait(lambda: d2.ask("overview")["imported"] and d2.ask("overview")["shown"], 90, "the new app to read the old layout and draw the Overview")
-        st = d2.ask("overview")
-        assert "threads" in st["hidden"] and "threads" not in st["visible"], "the old layout was not read (the page's storage holds %r): hidden %s, saved %s" % (
-            d2.js("localStorage.getItem('garrick-status-layout')"), st["hidden"], st["saved"])
-        assert "your-work" in st["visible"] or d2.ask("worklist")["rows"] == 0, "the card the old page had put on another tab is lost: %s" % st
-        assert d2.js("localStorage.getItem('garrick-status-layout')") == json.dumps(kept, separators=(",", ":")) or d2.js("JSON.parse(localStorage.getItem('garrick-status-layout')).v") == 2
-    finally:
-        # No layout left for the next case or the next run: every launch of the scratch app shares the page's storage and the app's own settings.
-        try:
-            d2.ask("overviewact", do="forget")
-            d2.js("localStorage.removeItem('garrick-status-layout');0")
-        except (Cannot, AssertionError):
-            pass
-        d2.close()
-        time.sleep(6)                                         # the removal reaches the disk as the old page's write did, some seconds after its app is closed
-
-
-def case_the_pages_own_park_and_wake_buttons_are_still_the_apps(d, fx, base):
-    native_ready(d)
-    wait_helper(d, "work")
-    time.sleep(SETTLE)
-    d.ask("todoact", do="tab", tab="overview")
-    cards = json.loads(d.js("JSON.stringify([].map.call(document.querySelectorAll('.tview .thread[data-card]'),function(r){try{var c=JSON.parse(r.dataset.card);"
-                            "return c.pa&&!c.h?{pa:c.pa,s:c.s}:null}catch(e){return null}}).filter(Boolean))"))
-    assert cards, "the page's Threads card names no thread to park"
-    pa = next(c["pa"] for c in cards if not c["s"])
-    d.bridge(clear=True)
-    before = d.ask("work")["entries"]
-    d.wait(lambda: d.js("typeof window.GarrickAct") == "function", 20, "the page to have the app's owner")
-    took = d.js("(function(){var r=GarrickAct({verb:'park',zone:%s,file:%s},'Parking\u2026');return r===true})()" % (json.dumps(pa[0]), json.dumps(pa[1])))
-    assert took is True, "the page did not hand Park to the app: the app does not own it"
-    d.wait(lambda: d.ask("work")["entries"] == before + 1, 10, "the app's list of requests to hold Park")
-    sent = [m["act"] for m in d.bridge() if "act" in m]
-    assert len(sent) == 1 and sent[0]["verb"] == "park" and sent[0]["zone"] == pa[0] and sent[0]["file"] == pa[1], sent
-    d.ask("reply", request=sent[0], said={"ok": False, "say": "Not now."})
-    d.wait(lambda: not d.ask("work")["busy"], 10, "the zone to be free again")
-
-
-def case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview(d, fx, base):
-    """The page's old A thought card is gone; text still held in its storage is shown once at the top of the Overview with Copy and Close, and Close takes it out of the
-    page's storage. Blank text is dropped without being shown. (Copy needs the clipboard, which a case never touches: it is held by the unit test.)"""
-    st = overview_ready(d)
-    try:
-        assert st["thought"] is None, st["thought"]
-        d.js("localStorage.setItem('garrick-thought','   ');0")
-        d.ask("overviewact", do="thoughtread")
-        d.wait(lambda: d.js("localStorage.getItem('garrick-thought')") is None, 10, "the blank note to be dropped")
-        assert d.ask("overview")["thought"] is None
-        d.js("localStorage.setItem('garrick-thought','ring the harbour office on Monday');0")
-        d.ask("overviewact", do="thoughtread")
-        d.wait(lambda: d.ask("overview")["thought"] == "ring the harbour office on Monday", 10, "the note to be shown")
-        d.wait(lambda: any(e["ident"] == "overview-card-waiting-now" for e in d.ask("overview").get("frames") or []), 10, "the cards")
-        assert d.js("localStorage.getItem('garrick-thought')") == "ring the harbour office on Monday", "showing it took it from the page"
-        d.ask("overviewact", do="thoughtclose")
-        d.wait(lambda: d.js("localStorage.getItem('garrick-thought')") is None, 10, "Close to take the note out of the page's storage")
-        assert d.ask("overview")["thought"] is None and d.ask("overview")["thoughtDone"] == ["close"]
-        d.ask("overviewact", do="thoughtread")
-        time.sleep(1)
-        assert d.ask("overview")["thought"] is None, "the note came back"
-    finally:
-        d.js("localStorage.removeItem('garrick-thought');0")
-        for key in ("overview.thought", "overview.thoughtRead"):          # 0.96.0: the app keeps a thought once read (P6e)
-            subprocess.run(["defaults", "delete", "local.garrick.status.scratch", key], capture_output=True)
 
 
 # 0.91.1 (#790, #791, #797): the Overview's two columns on a laptop, one Explore title in the graph card, and the card's own scrolling.
@@ -3579,37 +3090,6 @@ def page_card_button_labels(lines):
     return out
 
 
-def case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree(d, fx, base):
-    """Read as a screen reader reads it, the card has one button for each button the page's card has, with the page's label, and no link. A read of the model's
-    lines does not show a button the view draws as something else."""
-    overview_ready(d)
-    d.wait(lambda: d.ask("worklist").get("needsDrawn"), 90, "the app to draw Waiting on you now")
-    was = same_zone(d)
-    try:
-        page = json.loads(d.js(PAGE_NEEDS_LINES))
-        lines = [l for l in page if l.startswith("    need: ") or l.startswith("      ")]
-        want = sorted(page_card_button_labels(lines))
-        assert want, "the page's card has no button"
-
-        def read():
-            got = card_buttons_in_the_tree(d)
-            lead = next(l for l in d.ask("worklist", rows=True)["rows"] if l.startswith("waiting: "))[len("waiting: "):]
-            return got, sorted(label for role, label in got if role == "AXButton" and label not in ("Fold " + lead, "Open " + lead, "Hide " + lead))
-        try:
-            d.wait(lambda: read()[1] == want, 15, "the app's card in the zone in view")
-        except AssertionError:
-            pass                                    # the assertion below says what differs
-        got, shown = read()
-        links = [label for role, label in got if role == "AXLink"]
-        assert not links, "the card has links in the accessibility tree, not buttons: %s" % links
-        assert shown == want, "the card's buttons in the accessibility tree are %s, the page's are %s" % (shown, want)
-    finally:
-        d.ask("shellplace", zone=was or "")
-
-
-case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree.seed = "overview"
-
-
 def case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab(d, fx, base):
     """The press a screen reader sends to the button of the late-actions row does what the page's button does: the Todo tab is shown."""
     overview_ready(d)
@@ -3628,7 +3108,6 @@ case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab.seed = "overview"
 CASES = [("one click sends one request", case_one_click_one_request),
          ("an older action script still asks for the page", case_an_older_action_script_still_asks_for_the_page),
          ("the window has a smallest width", case_the_window_has_a_smallest_width),
-         ("the menu and the panel say the page's rows", case_the_menu_and_the_panel_say_the_page_rows),
          ("the helper starts and the menu reads its document", case_the_helper_starts_and_the_menu_reads_its_document),
          ("a note edited with the window closed shows in the menu", case_a_note_edited_with_the_window_closed_shows_in_the_menu_within_two_seconds),
          ("a job, a check result and a session reach the menu", case_a_job_a_check_result_and_a_session_reach_the_menu_with_no_note_changed),
@@ -3639,43 +3118,30 @@ CASES = [("one click sends one request", case_one_click_one_request),
          ("the helper gets none of the test variables", case_the_helper_gets_none_of_the_test_variables),
          ("a helper of another protocol sends the app back to the page", case_a_helper_of_another_protocol_sends_the_app_back_to_the_pages_rows),
          ("without a helper the page fills the menu", case_without_a_helper_the_page_fills_the_menu_and_actions_work),
-         ("the menu keeps the choices the page stored", case_the_menu_keeps_the_choices_the_page_stored),
-         ("the update from the last release keeps the saved choices", case_the_update_from_the_last_release_keeps_the_saved_choices),
          ("a reply that never comes ends lost and the zone is free", case_a_reply_that_never_comes_ends_lost_and_the_zone_is_free),
          ("a restart in the middle shows the end once", case_a_restart_in_the_middle_shows_the_end_once),
          ("the same reply twice is applied once", case_the_same_reply_twice_is_applied_once),
-         ("the app and the web Overview agree a zone is busy", case_the_app_and_the_web_overview_agree_a_zone_is_busy),
-         ("an older app with the new page still acts", case_an_older_app_with_the_new_page_still_acts),
-         ("a new app with an older page leaves the page's own state alone", case_a_new_app_with_an_older_page_leaves_the_pages_own_state_alone),
          ("a search in the apps threads list shows what the pages search shows", case_a_search_in_the_apps_threads_list_shows_what_the_pages_search_shows),
          ("park and wake in the apps list are the web buttons request", case_park_and_wake_in_the_apps_list_are_the_web_buttons_request),
          ("a cmux session reaches the apps lists with no note changed", case_a_cmux_session_reaches_the_apps_lists_with_no_note_changed),
          ("the app draws your work and the page hides its card", case_the_app_draws_your_work_and_the_page_hides_its_card),
-         ("a late tab from the page does not overwrite the tab the app chose", case_a_late_tab_from_the_page_does_not_overwrite_the_tab_the_app_chose),
-         ("the app draws waiting on you now and the page hides its card", case_the_app_draws_waiting_on_you_now_and_the_page_hides_its_card),
          ("a waiting button reaches only its own row", case_a_waiting_button_reaches_only_its_own_row),
          ("a launcher change reaches the apps lists", case_a_launcher_change_reaches_the_apps_lists),
-         ("the app draws the tab row and the todo tab", case_the_app_draws_the_tab_row_and_the_todo_tab),
-         ("an older app gets the pages todo tab and row", case_an_older_app_gets_the_pages_todo_tab_and_row),
-         ("a page that does not say its tabs keeps its own row", case_a_page_that_does_not_say_its_tabs_keeps_its_own_row),
          ("a machine with an outbox keeps the pages todo tab", case_a_machine_with_an_outbox_keeps_the_pages_todo_tab),
          ("a native tick is the web ticks request and a refused one puts the box back", case_a_native_tick_is_the_web_ticks_request_and_a_refused_one_puts_the_box_back),
          ("the selected line stays selected after an edit changes its key", case_the_selected_line_stays_selected_after_an_edit_changes_its_key),
          ("a session editing todo md updates the list and the draft stays", case_a_session_editing_todo_md_updates_the_list_and_the_draft_stays),
-         ("native todo and web overview agree a zone is busy", case_native_todo_and_web_overview_agree_a_zone_is_busy),
          ("a click on a name opens the note the page link opens", case_a_click_on_a_name_opens_the_note_the_page_link_opens),
          ("the native tab says what the page tab says", case_the_native_tab_says_what_the_page_tab_says),
          ("a line typed in the tab is added", case_a_line_typed_in_the_tab_is_added_with_its_zone_thread_and_date),
          ("every row's action text starts at one place in the native tab", case_every_rows_action_text_starts_at_one_place_in_the_native_tab),
          ("a click on a name of a note that is no hub or thread gives no place", case_a_click_on_a_name_of_a_note_that_is_no_hub_or_thread_gives_no_place),
-         ("a helper that stops with the tab on gives the page its tab back", case_a_helper_that_stops_with_the_tab_on_gives_the_page_its_tab_back),
          ("explore keeps its zone, its preview, its open action and its count in its own view", case_explore_keeps_its_zone_its_preview_its_open_action_and_its_count_in_its_own_view),
          ("a request that changes a thread is refused in the explore view", case_a_request_that_changes_a_thread_is_refused_in_the_explore_view),
          ("find started in one surface shows in each", case_find_started_in_one_surface_shows_in_each),
          ("the counts are the same on the page, the menu, the panel and the icon", case_the_counts_are_the_same_on_the_page_the_menu_the_panel_and_the_icon),
          ("one action's feedback is the same in the page and the view", case_one_actions_feedback_is_the_same_in_the_page_and_the_view),
          ("the explore view stays on its page, takes no find from it and offers a new session", case_the_explore_view_stays_on_its_page_takes_no_find_from_it_and_offers_a_new_session),
-         ("a graph choice made on the page is read in the explore view", case_a_graph_choice_made_on_the_page_is_read_in_the_explore_view),
          ("the app's rename shows its plan before it writes and cancel writes nothing", case_the_apps_rename_shows_its_plan_before_it_writes_and_cancel_writes_nothing),
          ("the app's rename sends the web dialog's request once and undo puts it back", case_the_apps_rename_sends_the_web_dialogs_request_once_and_undo_puts_it_back),
          ("the app's rename plan says what the page's dialog says and an app without it gets the page's dialog", case_the_apps_rename_plan_says_what_the_pages_dialog_says_and_an_app_without_it_gets_the_page_dialog),
@@ -3686,27 +3152,18 @@ CASES = [("one click sends one request", case_one_click_one_request),
          ("a held return confirms nothing and a page message does not replace a dialog", case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog),
          ("the Overview is one surface", case_the_overview_is_one_surface),
          ("every tab shows the same one head", case_every_tab_shows_the_same_one_head),
-         ("the head's built words follow the page shown", case_the_heads_built_words_follow_the_page_shown),
          ("the head's buttons refresh, open the graph and settings", case_the_heads_buttons_refresh_open_the_graph_and_settings),
-         ("Settings left open by a page that loads again gives the app its Overview back", case_settings_left_open_by_a_page_that_loads_again_gives_the_app_its_overview_back),
          ("Reset view clears the app's Overview layout", case_reset_view_clears_the_apps_overview_layout),
          ("the head's graph button goes to the card when there is one, else the window", case_the_heads_graph_button_goes_to_the_card_when_there_is_one_else_the_window),
-         ("the head's theme buttons switch the app and the page", case_the_heads_theme_buttons_switch_the_app_and_the_page),
          ("the app draws the whole Overview and the page's own is back without the helper", case_the_app_draws_the_whole_overview),
          ("the app draws the whole Overview on 70 pieces of work", case_the_app_draws_the_whole_overview_on_70_pieces_of_work),
          ("a card moved, hidden or dragged stays so after a rebuild and a restart", case_a_card_moved_hidden_or_dragged_stays_so_after_a_rebuild_and_a_restart),
-         ("the layout the page kept is read once, and a layout that cannot be read gives the default order", case_the_layout_the_page_kept_is_read_once),
-         ("the Waiting card keeps its buttons when the page's saved layout put it on another tab or hid it", case_the_waiting_card_keeps_its_buttons_when_the_pages_saved_layout_put_it_on_another_tab_or_hid_it),
          ("a click on a waiting row acts only when its first button is a link", case_a_click_on_a_waiting_row_acts_only_when_its_first_button_is_a_link),
-         ("a layout made by the last release survives the update", case_a_layout_made_by_the_last_release_survives_the_update),
-         ("the page's own Park and Wake buttons are still the app's", case_the_pages_own_park_and_wake_buttons_are_still_the_apps),
-         ("a thought left in the page shows once at the top of the Overview", case_a_thought_left_in_the_page_shows_once_at_the_top_of_the_overview),
          ("the graph card is Explore's own view with its grip, Move to and Hide", case_the_graph_card_is_explores_own_view_with_its_grip_move_and_hide),
          ("the graph switch takes the card off and is kept", case_the_graph_switch_takes_the_card_off_and_is_kept),
          ("a left and a right card sit side by side on a laptop and stack when narrow", case_a_left_and_a_right_card_sit_side_by_side_on_a_laptop_and_stack_when_narrow),
          ("the graph card shows one Explore title and the graph fills it", case_the_graph_card_shows_one_explore_title_and_the_graph_fills_it),
          ("a scroll over the details panel moves it and over the graph moves the Overview", case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_overview),
-         ("every row of Waiting on you now has the page's buttons in the accessibility tree", case_every_row_of_waiting_on_you_now_has_the_pages_buttons_in_the_accessibility_tree),
          ("Open the list on a late-action row lands on the Todo tab", case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab)]
 
 

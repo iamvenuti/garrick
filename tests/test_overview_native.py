@@ -30,6 +30,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 spec = importlib.util.spec_from_file_location("app_check", ROOT / "tools" / "app_check.py")
 CHECK = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(CHECK)
+import app_check_retired  # noqa: E402
+RETIRED = app_check_retired.RETIRED
 
 
 class TheAppDrawsTheWholeOverview(unittest.TestCase):
@@ -97,10 +99,11 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
         names = [n for n, _ in CHECK.CASES]
         for want in ("the app draws the whole Overview and the page's own is back without the helper",
                      "the app draws the whole Overview on 70 pieces of work",
-                     "a card moved, hidden or dragged stays so after a rebuild and a restart",
-                     "the page's own Park and Wake buttons are still the app's",
-                     "a thought left in the page shows once at the top of the Overview"):
+                     "a card moved, hidden or dragged stays so after a rebuild and a restart"):
             self.assertIn(want, names)
+        retired = [r[0] for r in RETIRED]          # 0.97.0 (P7e): these two went with the page, each with its reason
+        for gone in ("the page's own Park and Wake buttons are still the app's", "a thought left in the page shows once at the top of the Overview"):
+            self.assertIn(gone, retired)
         self.assertEqual([], [n for n in names if n.startswith("with the lists off")])
         self.assertFalse(hasattr(CHECK, "lists_are_off"))
 

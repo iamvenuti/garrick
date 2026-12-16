@@ -263,8 +263,7 @@ class TheCases(unittest.TestCase):
         import app_check_shell as cases
         self.assertTrue(getattr(cases.case_the_tab_row_turns_on_with_no_page, "no_page", False))
         src = read(REPO / "tools" / "app_check.py")
-        self.assertIn('use_fx.page.unlink()', src)
-        self.assertIn('page=not getattr(case, "no_page", False)', src)
+        self.assertIn('use_fx.page.unlink(missing_ok=True)', src)      # 0.97.0 (P7e): every case starts with no page
 
     def test_no_case_posts_a_pointer_or_a_key(self):
         src = read(REPO / "tools" / "app_check_shell.py")

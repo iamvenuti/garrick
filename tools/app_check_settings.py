@@ -1165,35 +1165,6 @@ def case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_
 
 # ---- the page's dialog open when the app takes Settings over (M1) -----------------------------------------------------------
 
-def case_settings_taken_over_while_the_pages_dialog_is_open_closes_it_and_opens_the_window(d, fx, base):
-    """M1: the page's Settings dialog is open when the helper's first document arrives. The dialog is closed through its own close path (it saves, and says it closed) and the
-    window opens where the dialog was; the page takes clicks again, and nothing is left hidden over it."""
-    need_screen()
-    try:
-        d.ask("settingsfeed", frozen=False, forced=False, off=True, clear=True)
-        assert d.js("document.documentElement.classList.contains('appsettings')") is False
-        d.js("window.StatusSettings.open('#remote-settings');0")
-        time.sleep(0.5)
-        assert d.js("document.getElementById('settings').open") is True, "the page's dialog did not open with no document"
-        # a change made in the dialog: the close the takeover makes saves it (M6: a close that dropped the changes must not pass)
-        d.ask("bridge", clear=True)
-        place = d.js("(function(){var s=document.getElementById('graph-place');if(!s)return null;s.value=s.value==='window'?'overview':'window';"
-                     "s.dispatchEvent(new Event('change',{bubbles:true}));return s.value})()")
-        assert place in ("window", "overview"), "the page's dialog has no graph place to change: %r" % place
-        d.ask("settingsfeed", frozen=True, forced=False, doc=seed(fx))
-        end = time.time() + 10
-        while time.time() < end and not state(d)["open"]:
-            time.sleep(0.2)
-        st = state(d)
-        assert st["open"] and st["section"] == "remote", "the window did not open at the section the dialog was at: %s" % st
-        assert d.js("document.getElementById('settings').open") is False, "the page's dialog is still open (hidden)"
-        assert d.js("document.querySelector('dialog[open]')") is None, "a modal dialog still blocks the page"
-        saved = [m["act"] for m in d.ask("bridge", clear=True)["messages"] if isinstance(m.get("act"), dict) and m["act"].get("verb") == "settings"]
-        assert saved == [{"verb": "settings", "graph-place": place}], "the close did not save what was changed in the dialog: %s" % saved
-    finally:
-        clean(d)
-
-
 # ---- one request at a time (M2) --------------------------------------------------------------------------------------------
 
 def case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change(d, fx, base):
@@ -1480,7 +1451,6 @@ CASES = [
     ("Settings, Opening work's menu rows and shortcuts are the app's own and keep in its own domain", case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain),
     ("Settings, Update now draws the held files, the three answers and the report", case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report),
     ("Settings, Remote access with an address of its own sends that way and never a relay", case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_relay),
-    ("Settings taken over while the page's dialog is open closes it and opens the window", case_settings_taken_over_while_the_pages_dialog_is_open_closes_it_and_opens_the_window),
     ("Settings, saves leave one at a time and a refusal puts back only its own change", case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change),
     ("Settings, the window reads the document when it opens and keeps a typed field when the helper goes", case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes),
     ("Settings, a role change refused while remote access serves says its sentence beside the role", case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role),

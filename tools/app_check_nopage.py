@@ -473,8 +473,9 @@ def case_a_broken_page_in_place_is_never_read_and_every_tab_is_drawn(d, fx, base
         tree = d2.ask("viewtree")
         webs = [n for n in tree.get("nodes", []) if "WKWebView" in n.get("class", "") or n.get("role") == "web"]
         assert not webs, "the window holds a web view: %r" % webs[:3]
-        loads = d2.ask("state").get("loads", 0)
-        assert loads == 0, "the page was loaded %s times" % loads
+        # The window has no page to load, so its state says no count of loads (L1: the count went with StatusApp.loads; a 0 read from a key
+        # that is never sent proved nothing). The web view's absence is held by the view tree above.
+        assert "loads" not in d2.ask("state"), "the window's state says page loads: %r" % d2.ask("state")
     finally:
         if d2:
             d2.close()

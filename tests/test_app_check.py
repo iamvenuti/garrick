@@ -236,6 +236,11 @@ class NoCaseRetiresUnnamed(unittest.TestCase):
         for new in ADDED:
             self.assertIn(new, names)
 
+    def test_no_case_reads_a_count_the_app_does_not_send(self):
+        # L1 of the 0.97.0 review: the window's state has no `loads` since the page went; a case that read it with a default of 0 held a constant
+        for f in sorted((ROOT / "tools").glob("app_check*.py")):
+            self.assertNotIn('ask("state").get("loads", 0)', f.read_text(encoding="utf-8"), f.name)
+
     def test_no_case_reads_the_page(self):
         # the drive's js answers "no page" (0.97.0): a case that asked it for the window's page would fail, so none does
         for f in sorted((ROOT / "tools").glob("app_check*.py")):

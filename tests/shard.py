@@ -5,8 +5,11 @@ CI splits the test modules into shards that run side by side. This script
 lists the modules the way `unittest discover` finds them, and deals them out by
 the run times in `shard-times.json` beside it: the slowest module first, each to
 the shard with the least time so far. A module with no recorded time still runs:
-it goes to the lightest shard once the timed ones are placed. So every module
-runs in exactly one shard, and a new one needs no list to edit.
+it counts as the median time, goes to the lightest shard once the timed ones are
+placed, and starts first in its shard, since an unknown module may be a slow one.
+So every module runs in exactly one shard, and a new one needs no list to edit.
+A run says how many of its modules have no recorded time; refresh the file from
+a full CI run's logs with --merge-times when that number grows.
 
     python3 tests/shard.py 2/4            run shard 2 of 4, then print each module's time
     python3 tests/shard.py 2/4 --jobs 3   the same, three modules at a time, each in a process
@@ -507,6 +510,13 @@ for _key in ("extras/status/explore.py", "extras/status/status.py", "extras/stat
 for _key in ("install.py", "update.py", "examples/demo/build.py", "examples/example-work/build.py", "tests/test_outside_parts.py",
              "tests/test_outside_home.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_outside_home"]
+# 0.97.0 (T1): one install per module, copied for each test.
+TOUCH_MAP["tests/shared_install.py"] = TOUCH_MAP.get("tests/shared_install.py", []) + ["test_update", "test_shared_install", "test_split",
+                                                                                    "test_names", "test_guard_update"]
+# L2: app_check.py's --swift-cache is tested in test_status_finder.
+TOUCH_MAP["tools/app_check.py"] = TOUCH_MAP.get("tools/app_check.py", []) + ["test_status_finder"]
+# The modules that take test_update's Case run when it changes.
+TOUCH_MAP["tests/test_update.py"] = TOUCH_MAP.get("tests/test_update.py", []) + ["test_update", "test_split", "test_names", "test_guard_update"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""
@@ -593,6 +603,30 @@ def plan(names, times, count):
     return [sorted(s) for s in shards]
 
 
+def untimed(names, times):
+    """The names with no recorded time, sorted."""
+    return sorted(n for n in names if n not in times)
+
+
+def order(names, times):
+    """The order a shard starts its modules in: those with no recorded time first, then slowest first.
+
+    A module with no time is new or was never measured, and may be the slowest of all: started
+    last, it would run alone at the end of the job (S1, 0.97.0).
+    """
+    timed = sorted((n for n in names if n in times), key=lambda n: (-times[n], n))
+    return untimed(names, times) + timed
+
+
+def say_untimed(names, times, stream=None):
+    missing = untimed(names, times)
+    if missing:
+        noun = "module has" if len(missing) == 1 else "modules have"
+        print(f"{len(missing)} {noun} no recorded time in {TIMES.name}, so start first: {', '.join(missing)}",
+              file=stream or sys.stdout, flush=True)
+    return missing
+
+
 def shard(spec, names=None, times=None):
     """The module names in shard spec, written "2/4": the second of four."""
     index, count = parse(spec)
@@ -634,10 +668,12 @@ def failed_import(name, text):
     return unittest.FunctionTestCase(load, description=name)
 
 
-def run(names):
-    """Run the modules one after another in this process, as discover does."""
+def run(names, times=None):
+    """Run the modules one after another in this process, those with no time first."""
     sys.path.insert(0, str(HERE))
-    timed = Timed(names)
+    times = load_times() if times is None else times
+    say_untimed(names, times)
+    timed = Timed(order(names, times))
     result = unittest.TextTestRunner().run(timed)
     print_times(timed.times)
     return result.wasSuccessful()
@@ -664,9 +700,9 @@ def run_parallel(names, jobs, times):
             if proc.returncode:
                 failed.append(name)
 
-    order = sorted(names, key=lambda n: (-times.get(n, 0.0), n))
+    say_untimed(names, times)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        list(pool.map(one, order))
+        list(pool.map(one, order(names, times)))
     print_times(took)
     print(f"\nRan {sum(ran)} tests in {len(names)} modules, {jobs} at a time.")
     if failed:
@@ -741,6 +777,7 @@ def main(argv=None):
     except argparse.ArgumentTypeError as exc:
         parser.error(str(exc))
     if args.list:
+        say_untimed(names, load_times(), sys.stderr)
         print("\n".join(names))
         return 0
     if args.jobs > 1:

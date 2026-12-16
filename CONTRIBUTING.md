@@ -30,13 +30,13 @@ python3 tests/shard.py --list 2/4
 
 `--jobs 3` runs three modules at a time, each in a process of its own, as CI does; leave it out to run them one after another in one process.
 
-`tests/shard.py` deals the modules out by the times in `tests/shard-times.json`; a new module with no time yet still runs, in the lightest shard. A test that passes in the full run and fails in its shard, or the other way round, depends on what ran before it: fix the test. When the shards drift apart in length, refresh the times from a run's log: `gh run view <run> --log > run.log`, then `python3 tests/shard.py --merge-times run.log`.
+`tests/shard.py` deals the modules out by the times in `tests/shard-times.json`; a new module with no time yet still runs, counted at the median, and starts first in its shard; each shard says how many modules have no time. A test that passes in the full run and fails in its shard, or the other way round, depends on what ran before it: fix the test. When the shards drift apart in length, refresh the times from a run's log: `gh run view <run> --log > run.log`, then `python3 tests/shard.py --merge-times run.log`.
 
 Keep commits small, with a subject line that says what changed.
 
 ## A decision note
 
-A pull request that adds a heading to `docs/concepts.md`, or changes the first sentence under one, adds a concept, and a concept is decided before it is built. A check on every pull request (`tests/concept_gate.py`) reads the description. It fails the merge when the description has no `## Decisions` section with a line under it, and when such a heading has no decision note linked. A wording fix below an unchanged first sentence needs no note, but its description still has the section, with a line that says no concept is added.
+A pull request that adds a heading to `docs/concepts.md`, or changes the first sentence under one, adds a concept, and a concept is decided before it is built. A check on every pull request (`tests/concept_gate.py`) reads the description. It fails the merge when the description has no `## Decisions` section with a line under it, and when such a heading has no decision note linked. A wording fix below an unchanged first sentence needs no note, but its description still has the section, with a line that says no concept is added. Changing a pull request's base branch fails the check until the tests run against the new base: push a commit, or close and reopen the pull request.
 
 A decision note holds four things:
 

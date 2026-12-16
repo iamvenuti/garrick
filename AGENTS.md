@@ -39,6 +39,8 @@ With the notes for the new version written in `CHANGELOG.md` and the work on `ma
 
 A change to how the wall check reads a token is released only when `python3 tests/wall_diff.py <last tag>` shows no row going from refused to passed. That diff is the gate for the token reading: no round of review can reach a fixed edge. A form the last release also lets through is a factor for the next release, not a blocker. CI runs it on a pull request that changes `check.py` or `garrick_lib.py` (`.github/workflows/wall-diff.yml`), and `tests/walls/forms/` keeps the reviewers' cases.
 
+Before the tag, refresh the shard times from the release pull request's last full CI run, so every module has a time and the shards stay level: save each shard job's log (`gh run view <run> --log --job <job> > shard-<job>.log`, one per shard job of both Pythons), then run `python3 tests/shard.py --merge-times shard-*.log` and commit `tests/shard-times.json`. A module with no time runs first in its shard, counted at the median, and each shard says how many it has.
+
 Then, from a clone:
 
 ```sh

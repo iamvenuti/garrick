@@ -18,6 +18,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 from test_update import Case, REPO  # noqa: E402
+from test_update import tearDownModule  # noqa: E402,F401  M1: checks and removes the shared master on Python 3.9 too
 
 sys.path.insert(0, str(REPO / "template" / "System" / "tools"))
 import check  # noqa: E402

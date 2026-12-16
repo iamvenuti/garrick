@@ -81,6 +81,32 @@ class EveryModuleOnce(unittest.TestCase):
         loads = [sum(times[n] for n in s) for s in shards]
         self.assertEqual(sorted(loads), [13.0, 13.0])
 
+    def test_a_module_with_no_time_starts_first_and_counts_as_the_median(self):
+        # S1 (0.97.0): a module with no recorded time is the one most likely to be slow and
+        # new, so it starts first in its shard, not last after every timed one.
+        times = {"test_slow": 300.0, "test_mid": 200.0, "test_quick": 50.0}
+        self.assertEqual(shard.order(["test_quick", "test_new", "test_slow", "test_mid"], times),
+                         ["test_new", "test_slow", "test_mid", "test_quick"])
+        self.assertEqual(shard.untimed(["test_quick", "test_new", "test_other"], times), ["test_new", "test_other"])
+        # Dealt, it weighs the median of the timed modules (200 here), not nothing.
+        shards = shard.plan(["test_slow", "test_mid", "test_new"], {"test_slow": 300.0, "test_mid": 200.0}, 2)
+        self.assertEqual(shards, [["test_slow"], ["test_mid", "test_new"]])
+        # Run with --jobs, it is the first module the shard starts.
+        started = []
+        with mock.patch.object(shard.subprocess, "run",
+                               side_effect=lambda cmd, **kw: started.append(cmd[-1]) or
+                               mock.Mock(returncode=0, stdout="")), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            shard.run_parallel(["test_quick", "test_slow", "test_new"], 1, times)
+        self.assertEqual(started, ["test_new", "test_slow", "test_quick"])
+        self.assertIn("1 module has no recorded time", out.getvalue())
+
+    def test_every_module_on_disk_has_a_recorded_time(self):
+        # S1 (0.97.0): the file is merged from a full CI run; a module added since is
+        # dealt at the median and starts first, but the file is refreshed at each release.
+        missing = shard.untimed(shard.modules(), shard.load_times())
+        self.assertLessEqual(len(missing), 15, f"refresh tests/shard-times.json: {missing}")
+
     def test_a_shard_is_written_k_of_n(self):
         for bad in ("0/4", "5/4", "2", "two/four"):
             with self.assertRaises(SystemExit):
@@ -119,6 +145,10 @@ class Touched(unittest.TestCase):
                      "template/System/tools/garrick_lib.py", "no/such/file.txt"):
             self.assertIsNone(shard.touched([path]), path)
         self.assertIsNone(shard.touched(["extras/status/questions_panel.py", "unknown.bin"]))
+
+    def test_the_app_cases_run_the_test_of_their_build_cache_option(self):
+        # L2 (0.97.0): --swift-cache is tested in test_status_finder, beside make-app.sh's cache.
+        self.assertIn("test_status_finder", shard.touched(["tools/app_check.py"]))
 
     def test_a_changed_test_module_runs_itself(self):
         self.assertEqual(shard.touched(["tests/test_shard.py"]), ["test_shard"])

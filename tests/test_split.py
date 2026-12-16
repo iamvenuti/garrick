@@ -19,6 +19,7 @@ from unittest import mock
 sys.dont_write_bytecode = True
 
 from test_update import INSTALL, OLDER, Case, sha  # noqa: E402
+from test_update import tearDownModule  # noqa: E402,F401  M1: checks and removes the shared master on Python 3.9 too
 
 import split  # noqa: E402  (test_update puts the repository on sys.path)
 import update  # noqa: E402

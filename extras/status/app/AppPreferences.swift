@@ -77,6 +77,5 @@ extension StatusApp {
 		if request["finder"] as? String == "settings" {
 			if driving { nativeSettings.model.opened.append("finder-extensions") } else { openExtensionSettings() }      // --drive opens no pane of this Mac's System Settings
 		}
-		pushAppState()
 	}
 }

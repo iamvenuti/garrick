@@ -67,11 +67,6 @@ extension StatusApp {
 					}
 				}
 				driveSay(["id": id, "ok": true, "after": at]); return true
-			case "pagetab": nativeTodo?.pageTab(text)         // the tab the page says, as the bridge hands it over
-			case "chooseandlate":
-				// "chosen|late": the app chooses a tab and, in the same turn (before the page can say it back), the page says an older one, as the race does.
-				let names = text.components(separatedBy: "|")
-				if names.count == 2 { nativeTodo?.choose(names[0]); nativeTodo?.pageTab(names[1]) }
 			case "key": if !m.key(text) { driveSay(["id": id, "error": "no key"]); return true }
 			case "reset": m.reset()
 			case "loweropen": m.lowerOpen.insert(text); m.redraw()      // a list of the lower part opened, as a click on its line (P7c): `text` is "kept:<scope>" or "tidied"

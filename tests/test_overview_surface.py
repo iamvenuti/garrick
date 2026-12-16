@@ -510,8 +510,9 @@ class TheDriveReadsTheWindowsViews(unittest.TestCase):
 
     def test_the_viewtree_command_walks_the_content_view_and_changes_nothing(self):
         body = DRIVE[DRIVE.index('case "viewtree":'):DRIVE.index('case "windowshot":')]
-        for want in ("window.contentView", '"scroll": v is NSScrollView', "isHidden", '"web"', '"tabrow"', '"lists"', "WKWebView", "accessibilityIdentifier", "accessibilityChildren"):
+        for want in ("window.contentView", '"scroll": v is NSScrollView', "isHidden", '"tabrow"', '"lists"', "accessibilityIdentifier", "accessibilityChildren"):
             self.assertIn(want, body)
+        self.assertNotIn('"web"', body)                  # 0.97.0 (P7b): the window holds no web view to name
         for never in ("evaluateJavaScript", "setFrame", "isHidden =", "makeKey", "layout()"):
             self.assertNotIn(never, body)
 

@@ -155,45 +155,13 @@ class TheShotsReachTheWaitingScreen(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
 class AClockSetBackDoesNotPassOverNewPages(unittest.TestCase):
-    """F1 (b): the generation the window keeps of the page on show is read by the same rule as one a page carries.
-    The rule itself is compiled and run; the app case (tools/app_check.py, 'a clock set back') holds it in the window."""
+    """F1 (b) read the generation of the page on show. 0.97.0 (P7b): the window shows no page, so it keeps no generation and the rule
+    went with AppPage.swift; the helper's documents carry their own generation, which live.py counts up and never reads from a clock."""
 
-    @classmethod
-    def setUpClass(cls):
-        page = app_source.read(ROOT / "extras" / "status" / "app", only="AppPage.swift")
-        start = page.index("func generationInRange(")
-        rule = page[start:page.index("\n}\n", start) + 3]
-        cls.tmp = Path(tempfile.mkdtemp())
-        (cls.tmp / "main.swift").write_text(
-            "import Foundation\n" + rule + "\n"
-            "let now = Date(timeIntervalSince1970: 1_800_000_000)\n"
-            "for a in CommandLine.arguments.dropFirst() { print(generationInRange(Int64(a)!, now: now).map { String($0) } ?? \"nil\") }\n",
-            encoding="utf-8")
-        built = subprocess.run(["xcrun", "swiftc", "-o", str(cls.tmp / "run"), str(cls.tmp / "main.swift")], capture_output=True, text=True)
-        assert built.returncode == 0, built.stderr
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.tmp, ignore_errors=True)
-
-    def rule(self, *numbers):
-        done = subprocess.run([str(self.tmp / "run")] + [str(n) for n in numbers], capture_output=True, text=True)
-        return done.stdout.split()
-
-    def test_a_generation_more_than_a_day_past_the_clock_is_unreadable(self):
-        ns = 10 ** 9
-        now = 1_800_000_000 * ns
-        self.assertEqual(["nil", "nil"], self.rule(now + 86400 * ns + 10 ** 6, now + 3 * 86400 * ns))
-
-    def test_a_generation_within_the_day_is_read_as_it_is(self):
-        ns = 10 ** 9
-        now = 1_800_000_000 * ns
-        self.assertEqual([str(now - 5), str(now + 3600 * ns), str(now + 86400 * ns)], self.rule(now - 5, now + 3600 * ns, now + 86400 * ns))
-
-    def test_the_window_reads_the_one_it_keeps_by_that_rule(self):
-        page = app_source.read(ROOT / "extras" / "status" / "app", only="AppPage.swift")
-        self.assertIn("shownGeneration.flatMap({ generationInRange($0) })", page)
-        self.assertIn("return generationInRange(number)", page)
+    def test_the_rule_went_with_the_page(self):
+        app = app_source.read(ROOT / "extras" / "status" / "app")
+        self.assertNotIn("func generationInRange(", app)
+        self.assertNotIn("shownGeneration", app)
 
 
 class TheCasesNeverTakeTheKeys(unittest.TestCase):
@@ -206,9 +174,10 @@ class TheCasesNeverTakeTheKeys(unittest.TestCase):
         start = self.DRIVE.index('case "%s":' % name)
         return self.DRIVE[start:self.DRIVE.index("\t\tcase ", start + 10)]
 
-    def test_the_focus_step_gives_the_web_view_the_keys_inside_the_app_only(self):
+    def test_the_focus_step_gives_the_window_the_keys_inside_the_app_only(self):
         focus = self.op("focus")
-        self.assertIn("window.makeFirstResponder(web)", focus)
+        self.assertIn("window.makeKey()", focus)
+        self.assertNotIn("web", focus)          # 0.97.0 (P7b): the window holds no web view
         for forbidden in ("NSApp.activate", "makeKeyAndOrderFront", "orderFront", "ignoringOtherApps"):
             self.assertNotIn(forbidden, focus)
 
@@ -243,7 +212,7 @@ class TheCasesNeverTakeTheKeys(unittest.TestCase):
 
     def test_there_are_forty_eight_cases(self):
         # 16 at 0.86.0, the clock set back, the smallest width, the snapshot, eleven for the read helper, six for what is in flight, twelve for the app's own Todo tab, five for what the surfaces share and Explore's view, two for the fix round, three for the app's own lists, one for the search in the Threads list, eight for the dialogs the app draws (rename's three, the mixed one, the shared two and the layout one), one for the Overview as one surface and four for the lists off (0.90.1), three for the columns, the graph card's title and its scrolling (0.91.1), five for Your work and the Threads rows (0.91.1: the fold, the todo chip, the hover card, Park in More), four for the buttons of Waiting on you now, the page's one-job button (0.91.2), three for the Threaded Todo view (0.91.2: one list with no box, twelve actions in a tall window, the fold kept), three for the Threads card (0.92.0: the lone project, the zone headings, the first paint), nine for the Context queue the app draws (0.92.0: the places, the answers in the page's order, each answer's request, the wall's gates, closing, a refusal, a bounded edit, the page's own queue hidden, the helper's document), and seven for the Context queue's fix round (0.92.0: the page's open queue closed, the done screen, looks forgotten, numbers, keys, undo once, the logs), and one for the queue's keys with real key events, and one for a late tab from the page (0.92.0), and one for the queue's keys when the pane is hidden (0.92.1: Settings over an open queue), and one for the queue's keys when the pane is hidden or the day picker has the keyboard, two for the closing request with no assistant and one unreadable document, and one for a look forgotten when the kept check result changes (0.92.1), and twelve for the Settings the app draws (0.93.0: ⌘, and the page's dialog, the eight sections, the app's own choices, a typed field kept when the window closes, the role refusal), and four for the held words (0.93.0: a queue that gives way on two unreadable documents, on the wait and when the helper stops shows them, and they are kept through a quit) Seven more for the 0.93.0 fix round (update held, remote own address, Settings taken over, saves one at a time, window read on open, opening work shortcuts, helper stops with words held). One for the request the helper gets for the page build's three duties (0.93.1). Nine for 0.93.1's status-0931 (five for Status drawn by the app, four for the Settings leftovers). Nine for look-0940 (0.94.0: three for the flat Todo list, six for Status as the page draws it). One for remote-0940 (0.94.0: the remote access text in a region that groups digits). One for the fix round (0.94.0). shell-0950 (0.95.0, tools/app_check_shell.py): one for the tab row with no page, one for an Overview row to the repositories (L4), five for P2 (the head, the menu's Context row, the dialogs, the test for names alike, Ask's layout and the graph controls), one for P3 (Waiting on you now from the helper), one for P5 (Explore from the helper), one for P4 (the Guide in a window). Four for remote-0950 (0.95.0: Remote access spaced, and Release notes with the links, the help buttons and the Ask box's Escape pressed). Two for the 0.95.0 fix round (Reset view stays reset after the next page load, M2; the graph's following carried over once, M4). shell-0960 (0.96.0): one for P6c (the desk and the sessions from the helper), three for P6e (the tab the app's own, Settings never the page's, the one-time reads).
-        self.assertEqual(227, len(load().CASES))     # and one for the 0.96.0 fix round (M4: Commit them keeps the page's Undo), and two for its second (N1: two zones that say the same; L9: the Todo badge with a page). shell-0970 (0.97.0, tools/app_check_nopage.py): three for P7a (no build, the outbox applied, Explore written with a page), two for P7d (the pane with no helper, the kept documents marked old), five for P7c (Kept by you, Try again, Commit them, a drifted file's link, a dialog with no data)
+        self.assertEqual(229, len(load().CASES))     # and one for the 0.96.0 fix round (M4: Commit them keeps the page's Undo), and two for its second (N1: two zones that say the same; L9: the Todo badge with a page). shell-0970 (0.97.0, tools/app_check_nopage.py): three for P7a (no build, the outbox applied, Explore written with a page), two for P7d (the pane with no helper, the kept documents marked old), five for P7c (Kept by you, Try again, Commit them, a drifted file's link, a dialog with no data), two for P7b (a broken page never read, the least width)
 
 
 class TheFixtureIsBuiltAgainWhenItsNotesChange(unittest.TestCase):

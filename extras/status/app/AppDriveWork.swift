@@ -118,7 +118,7 @@ extension StatusApp {
 		case "offersread":
 			// What the app holds for a project's layout switch, and how often the page has finished loading since the app began to watch it (0.92.0). Asks nothing.
 			let key = zone + "\u{1}" + project
-			driveSay(["id": id, "held": threads.offers[key] != nil, "value": threads.offers[key] ?? [], "pageLoads": threads.pageLoads])
+			driveSay(["id": id, "held": threads.offers[key] != nil, "value": threads.offers[key] ?? []])
 			return true
 		case "offersreset":
 			// The project as a row not yet drawn leaves it: nothing held, and not pinned by a case.

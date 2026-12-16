@@ -10,43 +10,27 @@ import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
-// The narrowest the window goes, in points: the width where the page needs no sideways scroll, cuts no Todo row, and cuts or overlaps nothing
-// in its head (the tab row, the theme buttons, the zone strip) on the Overview, Status and Todo tabs, rounded up to ten. Measured on the
-// fixture with long Todo lines (tools/app_check.py measures it and holds this number to the measure): the page fits from 838 points. Under
-// that the head wraps into rows that the header's own height does not hold, and the second lies over the page's first lines.
+// The narrowest the window goes, in points: the width where the app's own tab row, head and rows cut and overlap nothing on the Overview,
+// Status, Todo and Context tabs, rounded up to ten. It was the page's measure (838 points) until 0.96.0; with no page (0.97.0, P7b) it is held
+// on the app's own rows (tools/app_check_nopage.py measures them at this width).
 let windowWidthLeast: CGFloat = 840
 
-final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation, NSTextViewDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation, NSTextViewDelegate {
 	var window: NSWindow!
-	var web: WKWebView!
 	var nativeTodo: NativeTodo?       // the app's own Todo tab and tab row (AppTodo.swift), drawn once the page and the helper allow it
 	var exploreView: ExploreWindow?   // Explore, in a web view of its own (AppExplore.swift)
 	var exploreCard: ExploreWindow?   // the same view, drawn as a card of the Overview while the setting says so (AppExplore.swift)
 	var exploreViews: [ExploreWindow] { [exploreView, exploreCard].compactMap { $0 } }
 	var guideView: GuideWindow?       // the Guide, in a window of its own (AppGuide.swift, 0.95.0 P4)
 	var guideWrites = 0, guideFailed = 0       // --drive: how often guide.py was asked to write the Guide's page, and how often it failed
-	var watcher: DispatchSourceFileSystemObject?
-	var shown: Date?
 	var exploreWriting = false, exploreWroteFor = "", exploreWrites = 0, exploreWriteFailed = 0     // explore.py's runs, for a stale Explore (P6f, P7a)
-	var pendingReload: DispatchWorkItem?
-	var busy = false                  // BUSY_JS says the page has something a reload would lose (V1)
-	var hinted = false                // the subtitle has told the user to choose Reload
-	var waitingLine: String { hinted ? pageWaitingHint : pageWaiting }
-	var typedDraft = false            // and whether text a user typed is what holds it (BUSY_JS's "typed")
-	var newerWaiting = false          // a newer page is waiting for the page to be idle
-	var shownGeneration: Int64?       // the generation of the page on show, where it carries one (V2: an older page never replaces a newer)
-	var heard: [String] = []          // what --check caught instead of acting on
-	var bridgeLog: [[String: Any]] = []   // --drive: every message the page sent over the bridge, in order
-	var loads = 0                     // --drive: how many times the page finished loading
+	var heard: [String] = []          // --drive: what a case caught instead of acting on (a launch, a dictation, a menu's row)
+	var bridgeLog: [[String: Any]] = []   // --drive: every request the app's own controls handed to act(), in order
 	var statusItem: NSStatusItem?
 	var edgePanel: EdgePanel?
 	// Living outside the window, as an icon or a panel: closing the window keeps the app.
 	var resident: Bool { statusItem != nil || edgePanel != nil }
-	var menuState: [String: Any]?     // what the page last said the menu lists
-	var menuHeard: (at: Date, data: Bool, zones: Int, count: Int)?   // when the page last said it, with rows or not, and how often since launch
-	var pageLoaded: Date?             // when the page last finished loading
-	var settingsAsked: Date?          // Settings asked for from the menu or the panel, opened at the next load within a minute
-	var pageErrors: [[String: Any]] = []   // the page's script errors since, where and of what kind
+	var menuState: [String: Any]?     // what the menu lists: the helper's `menu` document, else the menu last saved
 	let launched = Date()
 	var hotKey: EventHotKeyRef?
 	var keySpec: [String: Any]?       // the hotkey Settings set, as registered
@@ -68,7 +52,6 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	// Waiting on you now (#474): the sessions stopped on a question or an approval, from the last minute's
 	// agents_working.py --json. Rows carry ids, folders, states and times, never a question's text.
 	var waitingRows: [[String: Any]] = []
-	var waitingJSON = ""                       // the same result as text, for the page
 	var waitingTimer: Timer?
 	var waitingRunning = false
 	var awakeTimer: Timer?
@@ -107,9 +90,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var pendingLinks: [URL] = []      // links that arrived while the app was starting
 	var askZoneAfterStop = false      // a zone picked during a request: it is stopped, then a new conversation starts under a divider
 
-	// Each installed app's icon as --icon-<key> on the page's root, with
-	// .appicons, which the page reads as "draw the ways to open a note as
-	// icons". The note's own is the app macOS opens a .md file in (#318). Made once.
+	// Each installed app's icon as --icon-<key> on Explore's root, with .appicons, which Explore reads as "draw the ways to open a
+	// note as icons". The note's own is the app macOS opens a .md file in (#318). Made once.
 	lazy var iconJSON: String = {
 		var urls: [String: String] = [:]
 		let bundles = ["finder": "com.apple.finder", "cmux": cmuxBundle, "codex": codexBundle, "claude": claudeBundle]
@@ -171,17 +153,11 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		let outOfSight = startHidden && launchedAtLogin()
 		if outOfSight { NSApp.setActivationPolicy(.accessory) }
 		NSApp.mainMenu = menu()
-		let config = WKWebViewConfiguration()
-		// So the page, and Safari's Web Inspector, can tell the app's view from a browser's.
-		config.applicationNameForUserAgent = "GarrickApp"
-		config.userContentController.add(self, name: "garrick")
-		config.userContentController.addUserScript(appScript())
-		web = WKWebView(frame: .zero, configuration: config)
-		web.navigationDelegate = self
-		web.uiDelegate = self
-		// Safari › Develop › this Mac lists the page, for its console and its storage.
-		if #available(macOS 13.3, *) { web.isInspectable = true }
-		web.allowsMagnification = true
+		// --check was the page's self-test; with no page it is retired (0.97.0, decision 7): the cases drive the app with --drive.
+		if checking && !driving {
+			print("--check is retired: Garrick.app has no page to check (0.97.0). Run tools/app_check.py, which drives the app with --drive.")
+			exit(2)
+		}
 
 		window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
 		                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -192,28 +168,14 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		sharedState.watch("redraw", [.find, .counts, .launch]) { [weak self] in self?.sharedRedraw() }
 		let native = NativeTodo(app: self)
 		nativeTodo = native
-		window.contentView = native.content(web: web)
-		window.initialFirstResponder = web   // the page has the keys, as when it was the window's whole content
-		window.makeFirstResponder(web)
-		window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)   // no narrower than where the page's head and Todo rows fit
+		window.contentView = native.content()      // the app's own tab row, head and tabs: the window holds no web view (0.97.0, P7b)
+		window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)   // no narrower than where the app's head and rows fit
 		window.isReleasedWhenClosed = false   // closed into the menu bar, it opens again
 		window.delegate = self
 		window.acceptsMouseMovedEvents = true   // so the panel's edge is felt with this window in front too
 		window.center()
 		window.setFrameAutosaveName("GarrickStatus")   // the name it had as Garrick, so the window keeps its place
-		if checking {
-			// The cases (--drive) may start on a workspace with no page (0.95.0): the app's tabs come from the helper, and the window loads no page.
-			if driving {
-				startDriving(); startLive()
-				if FileManager.default.fileExists(atPath: page.path) { load() }
-				return
-			}
-			guard FileManager.default.fileExists(atPath: page.path) else {
-				print("no page at \(page.path): build it with status.py first")   // the check would wait for it forever
-				exit(1)
-			}
-			return load()
-		}
+		if driving { startDriving(); startLive(); return }      // the cases (--drive): the app's tabs come from the helper, as in every start
 		menuState = savedMenu()
 		present()
 		applyHotKeys()    // the menu's, and the Ask box's with Ask on
@@ -224,9 +186,6 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		// when a zone's outbox folder changes (AppLive.swift).
 		hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveDuties(check: true) }
 		if !outOfSight { showWindow() }   // a launch you make always shows something
-
-		watch()
-		if FileManager.default.fileExists(atPath: page.path) { load() }
 		// The Ask session starts once the window is up, never before it: askCall() runs ask.py off
 		// the main queue, so the window waits for none of it (#261).
 		DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -282,13 +241,11 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		defaults.set(true, forKey: kWindowShown)
 	}
 
-	// Settings from the menu or the panel (#34): the window forward, as Open
-	// Garrick brings it, then Settings, as ⌘, opens it. A page not loaded yet, or
-	// reloaded by the rebuild that coming forward can start, opens it once loaded.
+	// Settings from the menu or the panel (#34): the window forward, as Open Garrick brings it, then Settings, as ⌘, opens it.
 	@objc func showSettings(_ sender: Any? = nil) {
 		if nativeSettings.enabled { return nativeSettings.open() }       // Settings, drawn by the app: its window comes forward, not the page's
 		showWindow()
-		openSettings(nil)          // never the page's dialog (0.96.0, P6e): the app's own, or the helper asked again, so no page load is waited for
+		openSettings(nil)          // the app's own Settings, or the helper asked again (0.96.0, P6e)
 	}
 
 	// Coming forward builds nothing (0.97.0, P7a): a helper that ended and has tries left starts again; the helper reads what changed by itself.

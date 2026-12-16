@@ -733,12 +733,12 @@ class TestSessions(StatusCase):
                       launch[rule:])                                    # an Ask open's assistant goes with it (#307)
         self.assertIn('if !agent.isEmpty {', launch[rule:launch.index("switch app {")])    # no desk: refused, never a bare cmux
         self.assertIn('(menuState?["data"] as? [String: Any])?["dk"] as? Int == 1', swift)       # the page's word for it
-        self.assertEqual(3, swift.count("openInCmux("))          # itself, launch()'s plain cmux, and a page from before 0.5
+        self.assertEqual(2, swift.count("openInCmux("))          # itself and launch()'s plain cmux (0.97.0: no page in the window asks)
         self.assertEqual(1, swift.count("withApplicationAt: cmux"))
         for route in ('launch(k, f, phrase: act["w"] ?? "")',                                 # Process the Inbox, menu and panel (#311)
-                      'self.launch(app, folder, phrase: item["phrase"] as? String ?? "", desk: item["dk"] != nil, agent: agent)',   # Ask
-                      'launch(app, folder, phrase: body["phrase"] as? String ?? "", desk: body["dk"] != nil)'):         # the page
+                      'self.launch(app, folder, phrase: item["phrase"] as? String ?? "", desk: item["dk"] != nil, agent: agent)'):   # Ask
             self.assertIn(route, swift)
+        self.assertNotIn('desk: body["dk"] != nil)', swift)          # 0.97.0 (P7b): no page in the window asks to open
         self.assertNotIn('launch(app, workspace.path, phrase: text)', swift)   # the fields find, and never open an assistant (#310)
         self.assertNotIn('["verb": "open", "zone"', swift)        # rows open by folder too, through the same rule
 

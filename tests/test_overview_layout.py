@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "extras" / "status" / "app"
 OVERVIEW = app_source.read(APP, only="AppOverview.swift")
 WORK = app_source.read(APP, only="AppWork.swift")
-PAGE = app_source.read(APP, only="AppPage.swift")
 sys.path.insert(0, str(ROOT / "tools"))
 spec = importlib.util.spec_from_file_location("app_check", ROOT / "tools" / "app_check.py")
 CHECK = importlib.util.module_from_spec(spec)
@@ -32,13 +31,10 @@ class TheLayoutIsTheAppsAndTheFirstReadIsTheLast(unittest.TestCase):
     def test_only_a_layout_of_version_two_is_read_from_the_page(self):
         self.assertIn('top["v"] as? Int == 2 else { return out }', OVERVIEW)
 
-    def test_the_page_is_read_never_written(self):
-        reading = [l for l in (OVERVIEW + WORK).splitlines() if "garrick-status-layout" in l and not l.lstrip().startswith("//")]
-        self.assertTrue(reading)
-        for line in reading:
-            self.assertIn("getItem", line)
-            self.assertNotIn("setItem", line)
-            self.assertNotIn("removeItem", line)
+    def test_the_page_is_never_read_or_written(self):
+        # 0.97.0 (decision 3): the one-time read of the page's storage is gone with the page
+        reading = [l for l in app_source.read(APP).splitlines() if "garrick-status-layout" in l and not l.lstrip().startswith("//")]
+        self.assertEqual([], reading)
 
     def test_what_is_read_is_kept_in_the_apps_own_settings(self):
         for key in ("overview.layout", "overview.imported", "overview.folded"):
@@ -49,8 +45,8 @@ class TheLayoutIsTheAppsAndTheFirstReadIsTheLast(unittest.TestCase):
         self.assertIn("guard !imported, let text, !text.isEmpty else { return }", OVERVIEW)
         self.assertIn("return out }", OVERVIEW)
 
-    def test_the_read_happens_when_a_page_loads(self):
-        self.assertIn("nativeTodo?.nativeWork.importLayout()", PAGE)
+    def test_no_page_load_reads_a_layout(self):
+        self.assertNotIn("importLayout", app_source.read(APP))
 
     def test_every_card_is_in_exactly_one_place(self):
         self.assertIn("mutating func normalise()", OVERVIEW)

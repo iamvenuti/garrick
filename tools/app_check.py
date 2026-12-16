@@ -143,7 +143,9 @@ class Drive:
         threading.Thread(target=self._read, daemon=True).start()
         if not self._wait(lambda m: m.get("ready"), 60):
             raise Cannot("the scratch app did not start (see %s)" % log)
-        if page:          # a case with no page (0.95.0) waits for no load: the window has none
+        # A case with no page (0.95.0) waits for no load, and neither does an app of 0.97.0 or later, whose window holds no web view (P7b):
+        # its `js` says so. Only an older app (--app-from, --fail-first-on) is waited for, as it loads the page into its window.
+        if page and not str(self.ask("js", code="1").get("error") or "").startswith("no page"):
             self.wait(lambda: self.js("document.readyState") == "complete" and self.loads() >= 1, 60, "the page to load")
 
     def _read(self):

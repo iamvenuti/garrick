@@ -1,4 +1,4 @@
-// The bridge to the page: its messages, act() and what the page is told of the app.
+// act(), the one way the app's controls write, its reply, and the app's feedback line. The page and its bridge went in 0.97.0 (P7b).
 // Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
 
 import AppKit
@@ -18,7 +18,7 @@ extension StatusApp {
 	// `detail` is the tool's own text behind a plain sentence (#511): the window's toast keeps it as its title, and the
 	// notification line carries the sentence alone.
 	func toast(_ text: String, alsoNotify: Bool = true, detail: String = "", ok: Bool? = nil, verb: String = "") {
-		sharedState.say(text, detail: detail, ok: ok, verb: verb)      // the one owner of feedback (AppShared.swift): the page and Explore draw it
+		sharedState.say(text, detail: detail, ok: ok, verb: verb)      // the one owner of feedback (AppShared.swift): the app's line and Explore draw it
 		drawFeedback(text, detail)
 		// The toast lives in the window. Asked from the menu, the panel or the
 		// Ask box with the window out of sight, the answer would go unseen, so it
@@ -26,14 +26,13 @@ extension StatusApp {
 		if alsoNotify, window == nil || !window.isVisible || !NSApp.isActive { notify(text) }
 	}
 
-	// The toast element of each web view the app has, from the owner's one line: the page's and Explore's say the same.
+	// The toast element of Explore's web views, from the owner's one line.
 	func drawFeedback(_ text: String, _ detail: String) {
 		let quoted = (try? String(data: JSONSerialization.data(withJSONObject: [text, detail]), encoding: .utf8)) ?? "[\"\",\"\"]"
 		let code = """
 			(function(a){var t=document.getElementById('toast');if(!t)return;t.textContent=a[0];t.title=a[1];t.style.opacity=1;
 			clearTimeout(window.GarrickToastTimer);window.GarrickToastTimer=setTimeout(function(){t.style.opacity=0},4000)})(\(quoted))
 			"""
-		web.evaluateJavaScript(code)
 		exploreViews.forEach { $0.web.evaluateJavaScript(code) }
 	}
 
@@ -46,81 +45,6 @@ extension StatusApp {
 			note.title = "Garrick"
 			note.body = text
 			center.add(UNNotificationRequest(identifier: UUID().uuidString, content: note, trigger: nil))
-		}
-	}
-
-	func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
-		guard let body = message.body as? [String: Any] else { return }
-		if driving { bridgeLog.append(body) }          // what the page sent, for the cases to count
-		// BUSY_JS's: whether the page has text, a dialog, a drag or ticks a reload would lose. Read only: it never reaches act().
-		if let b = body["busy"] as? Bool { return setBusy(b, typed: body["typed"] as? Bool) }
-		if let e = body["pageError"] as? [String: Any] {   // appScript's: the page's script stopped somewhere
-			pageErrors = Array((pageErrors + [e]).suffix(5))
-			return
-		}
-		if let m = body["menu"] {
-			if checking { helper.page = m as? [String: Any]; helper.pageHeard = true; menuState = composeMenu(); liveSendInputs(); liveLearnPage(); return heard.append("menu") }  // --drive and --check build no page of their own: only the cases ask
-			let data = (m as? [String: Any])?["data"] as? [String: Any]
-			menuHeard = (Date(), data != nil, (data?["zones"] as? [Any])?.count ?? -1, (menuHeard?.count ?? 0) + 1)
-			return setMenu(m as? [String: Any])
-		}
-		// What is in flight is the app's (AppActions.swift): the page asks it to act and to queue a tick. --check
-		// builds no page of its own, and --drive only counts what would go (unless a case says --worklive).
-		if let work = body["work"] as? [String: Any], !checking || driving { return workMessage(work) }
-		// What the page tells the owner of Find, the zone and the launch choices (AppShared.swift): never a write.
-		if let shared = body["shared"] as? [String: Any], !checking || driving { return sharedMessage(shared, from: "page") }
-		if let open = body["explore"] as? [String: Any], !checking || driving { return exploreMessage(open) }
-		// A button the page drew for a dialog the app draws (AppDialogs.swift): the app opens it, and the page draws none.
-		if let dialog = body["dialog"] as? [String: Any], !checking || driving { return dialogMessage(dialog) }
-		// The page's tab row, and the tab it shows (AppTodo.swift): the app draws the row once it can draw Todo.
-		if body["tabs"] is [Any] { return nativeTodo?.pageTabs(body) ?? () }
-		if let name = body["tab"] as? String { return nativeTodo?.pageTab(name) ?? () }
-		if let c = body["context"] as? [String: Any] { return nativeTodo?.context.openFromPage(c) ?? () }      // a link the page draws that names a place (AppContext.swift)
-		if let s = body["settings"] as? [String: Any] { return nativeSettings.openFromPage(s) }      // a link or a button of the page that names Settings (AppSettings.swift)
-		if body["resetOverview"] as? Bool == true { nativeTodo?.nativeWork.threads.resetFolds(); return nativeTodo?.nativeWork.overview.reset() ?? () }      // Reset view in Settings: the app's Overview layout goes too
-		if body["settingsClosed"] as? Bool == true { return nativeTodo?.settingsClosed() ?? () }      // Settings, shown over a tab the app draws, is closed (AppHead.swift)
-		// A case that asked for --worklive also has the page's own requests sent, as an app that is not checking does.
-		if driving, CommandLine.arguments.contains("--worklive"), let request = body["act"] as? [String: Any] { return act(request) }
-		if checking { return heard.append(body.keys.sorted().joined(separator: "+")) }
-		if let u = body["open"] as? String, let url = URL(string: u) { return follow(url, place: body["place"] as? String) }
-		if let row = body["reveal"] as? [String: Any] { return revealBoth(row) }
-		if let save = body["save"] as? [String: Any] { return saveVersion(save) }
-		if let request = body["app"] as? [String: Any] { return setting(request) }
-		if let id = body["waitingGo"] as? String { return goToWaiting(id) }
-		// A Copy button's own text. A launch carries the phrase too, for an app
-		// built before 0.28.0; here the launcher owns the clipboard and says
-		// when it replaced it, so the copy is left to it and never happens twice.
-		if let text = body["copy"] as? String, !text.isEmpty, body["launch"] == nil {
-			NSPasteboard.general.clearContents()
-			NSPasteboard.general.setString(text, forType: .string)
-		}
-		if let app = body["launch"] as? String, let folder = body["folder"] as? String {
-			launch(app, folder, phrase: body["phrase"] as? String ?? "", desk: body["dk"] != nil)
-		} else if let folder = body["cmux"] as? String {
-			openInCmux(folder)                 // a page built before Open in Claude and Codex
-		}
-		if body["rebuild"] as? Bool == true { refresh(asked: body["asked"] as? Bool == true) }      // the page's own Rebuild reads again; it builds nothing (P7a)
-		if let request = body["act"] as? [String: Any] { act(request) }
-	}
-
-	// Save a copy, on an earlier version of a work's file (#189): macOS's own
-	// Save panel, as a sheet on the window, on Downloads, with the name the
-	// page gives it ("Launch brief, 3 days ago.docx"). The place chosen goes
-	// to page_action.py's `work-file`, which writes the version there as a
-	// file of its own and refuses the user's folder and Garrick's copy. Nothing
-	// is ever put back over the file itself.
-	func saveVersion(_ save: [String: Any]) {
-		guard var request = save["act"] as? [String: Any] else { return }
-		let panel = NSSavePanel()
-		panel.canCreateDirectories = true
-		panel.nameFieldStringValue = save["name"] as? String ?? "Earlier version"
-		panel.message = "Save this version as a separate file. The file in the work is not changed."
-		panel.prompt = "Save"
-		panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Downloads", isDirectory: true)
-		panel.beginSheetModal(for: window) { [weak self] response in
-			guard let self, response == .OK, let url = panel.url else { return }
-			request["to"] = url.path
-			self.act(request)
 		}
 	}
 
@@ -177,7 +101,6 @@ extension StatusApp {
 			DispatchQueue.main.async {
 				let reply = said ?? ["ok": false, "say": "That did not work."]
 				self.acted(request, reply)
-				self.refusedWhileHeld(request, reply)
 				// No build follows a reply (0.97.0, P7a): the helper reads the files the action changed and sends the documents again.
 			}
 		}
@@ -231,8 +154,8 @@ extension StatusApp {
 		if request["verb"] as? String == "session-url" { openNewSession(request, said) }
 		// The record's answer to the app's own read, and only while one is waiting, goes to its owner of what is in flight.
 		if workActions.live && request["verb"] as? String == "operations" && toasting && workActions.takeRead() { return workActions.heard(said) }
-		// The reply settles the entry it belongs to, once; the page is told what it must still do with it.
-		let settled = workActions.replied(request, said)
+		// The reply settles the entry it belongs to, once.
+		_ = workActions.replied(request, said)
 		nativeTodo?.todo.replied(request, said)
 		dialogCenter.replied(request, said)     // the dialog that sent it hears the reply (AppDialogs.swift)
 		nativeSettings.replied(request, said)   // Settings, drawn by the app, hears the reply to a request it sent (AppSettings.swift)
@@ -245,7 +168,6 @@ extension StatusApp {
 		if let both = try? JSONSerialization.data(withJSONObject: [request, said]),
 		   let text = String(data: both, encoding: .utf8) {
 			exploreViews.forEach { $0.heard(text, request) }
-			web.evaluateJavaScript("(function(a){window.GarrickWorkFlags={swallow:\(settled.swallow),hide:\(settled.hide)};window.GarrickActed&&window.GarrickActed(a[0],a[1])})(\(text))")
 		}
 	}
 
@@ -267,8 +189,7 @@ extension StatusApp {
 		return (own, "")
 	}
 
-	// Settings › Opening work and Ask show the app's own values: they are put in the page
-	// before it runs, and again whenever one changes.
+	// Settings › Opening work and Ask show the app's own values (Settings reads them, Explore is told them at its start).
 	func appState() -> [String: Any] {
 		var login: Any = NSNull()             // null: this macOS cannot add a login item this way
 		if driving { login = defaults.bool(forKey: "driveLogin") }          // --drive: never the real login items (AppPreferences.swift)
@@ -283,30 +204,5 @@ extension StatusApp {
 
 	func appJSON() -> String {
 		(try? JSONSerialization.data(withJSONObject: appState())).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-	}
-
-	// GarrickReads tells the page this app answers a request that only reads, so
-	// it may ask what is running (page_action.py's "operations"); GarrickReadsFiles,
-	// that it answers how far a copy or a move has got (#189); GarrickReadsMemory,
-	// that it counts what Settings › Memory would do (#108); GarrickReadsNotes,
-	// that it reads a note for Explore's Preview (#206); and GarrickSaves,
-	// that Save a copy opens its Save panel. An app without
-	// it is never asked, and the page works as it did before the record. It is
-	// set at document start, before the page's own scripts run.
-	func appScript() -> WKUserScript {
-		WKUserScript(source: """
-			window.GarrickApp=\(appJSON());window.GarrickReads=true;window.GarrickTabs=true;\(nativeTodo?.enabled == true ? "window.GarrickTodo=true;window.GarrickHead=true;" : "")\(nativeTodo?.context.enabled == true ? "window.GarrickContext=true;" : "")\(nativeSettings.enabled ? "window.GarrickSettings=true;" : "")\(nativeStatus.enabled ? "window.GarrickStatus=true;" : "")\(workActions.withheld ? "" : "window.GarrickWork=true;")window.GarrickReadsFiles=true;window.GarrickSaves=true;window.GarrickReadsMemory=true;window.GarrickReadsNotes=true;window.GarrickExplore=true;window.GarrickShared=\(sharedText());
-			window.GarrickDialogs=\(dialogFlags());
-			(function(i){var r=document.documentElement;r.classList.add('appicons');
-			for(var k in i)r.style.setProperty('--icon-'+k,i[k])})(\(iconJSON));
-			window.addEventListener('error',function(e){try{window.webkit.messageHandlers.garrick.postMessage({pageError:{line:e.lineno||0,
-			col:e.colno||0,msg:String(e.message||'').replace(/(["'`]).*?\\1/g,'…').slice(0,160)}})}catch(x){}});
-			""", injectionTime: .atDocumentStart, forMainFrameOnly: true)
-	}
-
-	func pushAppState() {
-		web.configuration.userContentController.removeAllUserScripts()
-		web.configuration.userContentController.addUserScript(appScript())
-		web.evaluateJavaScript("window.GarrickAppSet&&window.GarrickAppSet(\(appJSON()))")
 	}
 }

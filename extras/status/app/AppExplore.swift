@@ -22,6 +22,11 @@ let exploreReplied = ["note-read", "note-open"]
 // part of the page that scrolls (the details panel and its linked notes, an open zone list) moves that part, and the Overview takes it over at the part's end.
 // The page says, over the bridge, whether the pointer is over such a part and whether it is at its top or its bottom. The choice is made when a gesture
 // begins and kept to its last momentum event, so a gesture that began on the graph never turns into a scroll of the panel half way, nor the other way.
+// A file's modification time, or nil: Explore's page is loaded again only when it changed.
+func modified(_ url: URL) -> Date? {
+	(try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+}
+
 final class CardWebView: WKWebView {
 	var over = false                               // the pointer is over a part of the page that scrolls
 	var atTop = false, atBottom = false            // and that part is at its top, at its bottom

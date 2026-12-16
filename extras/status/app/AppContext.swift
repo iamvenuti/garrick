@@ -1231,19 +1231,15 @@ final class NativeContext {
 		// Worked out after the close: closing a queue with no assistant switched on holds its words, and they keep the pane drawn (a queue that gave way shows them).
 		// Since 0.97.0 (P7c) the pane draws the card's lower part too, so it is drawn for any document read, a queue or none: the page keeps nothing of the tab.
 		let has = todo.enabled && !forcedOff && (model.loaded || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
-		if has != enabled {
-			enabled = has
-			app?.web.evaluateJavaScript("window.GarrickContextNative&&GarrickContextNative(\(has))")
-			app?.pushAppState()
-		}
+		enabled = has
 		show(todo.tabs.selected)
 	}
 
 	func show(_ name: String) {
-		let on = enabled && name == "questions" && app?.nativeTodo?.settingsOver != true
+		let on = enabled && name == "questions"
 		onTab = on
 		// The queue cannot be closed from a tab that is not shown: what it took is worked in now, and the next opening starts at the places.
-		if !on && model.current != nil && !model.taken.isEmpty && app?.nativeTodo?.settingsOver != true { model.close() }
+		if !on && model.current != nil && !model.taken.isEmpty { model.close() }
 		pane.isHidden = !on
 		heightConstraint?.constant = on ? content : 0
 	}
@@ -1260,12 +1256,6 @@ final class NativeContext {
 		guard enabled, let scope = m["open"] as? String else { return }
 		app?.nativeTodo?.choose("questions")
 		model.open(scope)
-	}
-
-	// The page loaded: its flag is set again, which a page of the app's own scripts does at its start.
-	func syncPage() {
-		guard enabled else { return }
-		app?.web.evaluateJavaScript("window.GarrickContextNative&&GarrickContextNative(true)")
 	}
 
 	func state() -> [String: Any] {

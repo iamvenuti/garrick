@@ -12,15 +12,14 @@ import WebKit
 
 extension StatusApp {
 	// Only with --drive, which does nothing in a build that is not a scratch build (see `driving`). One JSON command per
-	// line on stdin, one answer per line on stdout, starting "@drive ". The commands: `js` evaluates a script in the
-	// page's own web view; `state` says how often the page loaded, the window's subtitle and how many bridge messages
-	// came; `bridge` returns the messages the page sent (and clears them with "clear"); `leave` and `back` take the
+	// line on stdin, one answer per line on stdout, starting "@drive ". The commands: `js` answers that the main window
+	// holds no web view (0.97.0, P7b: Explore's and the Guide's have their own); `state` says the window's subtitle and how many requests
+	// the app's controls handed to act(); `bridge` returns those requests (and clears them with "clear"); `leave` and `back` take the
 	// window out of sight and bring it back; `size` sets the window's size and `drag` pulls its edge, held to its least width; `rows` says the menu's and the panel's rows as text; `act` hands a request to act() for real, as the page's button does; `live`, `livekill`, `livefeed`, `livewatch`, `livewake` and `liveopen` read and move the read helper's side (AppLive.swift).
 	func startDriving() {
 		NSApp.setActivationPolicy(.accessory)           // a window that stays, and no Dock icon
 		window.setFrame(NSRect(x: 60, y: 60, width: 1200, height: 800), display: true)
 		window.orderFrontRegardless()
-		watch()
 		var pending = Data()
 		FileHandle.standardInput.readabilityHandler = { handle in
 			let more = handle.availableData
@@ -52,17 +51,10 @@ extension StatusApp {
 		if driveTodo(op, command, id) { return }            // AppDriveTodo.swift's op: the Threaded view's folds
 		switch op {
 		case "js":
-			web.evaluateJavaScript(command["code"] as? String ?? "null") { result, error in
-				let said: Any = (result.flatMap { JSONSerialization.isValidJSONObject([$0]) ? $0 : "\($0)" }) ?? NSNull()
-				self.driveSay(["id": id, "result": said, "error": error.map { "\($0)" } ?? NSNull()])
-			}
+			driveSay(["id": id, "result": NSNull(), "error": "no page: the main window holds no web view (0.97.0)"])
 		case "state":
-			driveSay(["id": id, "loads": loads, "subtitle": window.subtitle, "bridge": bridgeLog.count, "active": NSApp.isActive,
-			          "visible": window.isVisible, "key": window.isKeyWindow, "busy": busy, "held": newerWaiting])
-		case "shown":
-			// The generation of the page on show, as the window keeps it, for the case of a clock set back (a string, for 19 digits).
-			shownGeneration = (command["generation"] as? String).flatMap { Int64($0) }
-			driveSay(["id": id, "ok": true])
+			driveSay(["id": id, "subtitle": window.subtitle, "bridge": bridgeLog.count, "active": NSApp.isActive,
+			          "visible": window.isVisible, "key": window.isKeyWindow])
 		case "bridge":
 			driveSay(["id": id, "messages": bridgeLog])
 			if command["clear"] as? Bool == true { bridgeLog = [] }
@@ -70,10 +62,9 @@ extension StatusApp {
 			NSApp.hide(nil)                 // not orderOut: the last window out of sight ends this app
 			driveSay(["id": id, "ok": true])
 		case "focus":
-			// The page's own view given the keys inside this app, for the case that needs a field to have them. The app is
-			// never made active and the window is not brought forward, so whatever the person is working in keeps the keyboard.
+			// The window given the keys inside this app, for the case that needs a field to have them. The app is never made
+			// active and the window is not brought forward, so whatever the person is working in keeps the keyboard.
 			window.makeKey()
-			window.makeFirstResponder(web)
 			driveSay(["id": id, "ok": true])
 		case "back":
 			NSApp.unhideWithoutActivation()    // the app is back in its own windows' order; it never takes the keys from what is in front
@@ -106,10 +97,9 @@ extension StatusApp {
 		case "viewtree":
 			// The window's content as the views it holds, for the case *the Overview is one surface* (tools/app_check.py): each view's class, its
 			// place in the content view's own coordinates (top, left, width, height, from the top edge), whether it or a view above it is hidden, and
-			// whether it is a scroll area. The page's web view is one node: what it holds is the page's, and it is the one view that may scroll. A hidden
-			// view is a node and nothing under it. Nothing is drawn or changed.
+			// whether it is a scroll area. A hidden view is a node and nothing under it. Nothing is drawn or changed.
 			guard let root = window.contentView else { return driveSay(["id": id, "error": "no content view"]) }
-			var roles: [ObjectIdentifier: String] = [ObjectIdentifier(web): "web"]
+			var roles: [ObjectIdentifier: String] = [:]
 			if let n = nativeTodo {
 				roles[ObjectIdentifier(n.bar)] = "tabrow"
 				roles[ObjectIdentifier(n.pane)] = "todo"
@@ -191,16 +181,15 @@ extension StatusApp {
 				driveSay(["id": id, "items": found.map { $0.1 }])
 			}
 		case "windowshot":
-			// The window as `snapshot` draws it, with the page's web view drawn in its place (its own snapshot, asked of WebKit), for the case
+			// The window as `snapshot` draws it, with the graph card's web view drawn in its place (its own snapshot, asked of WebKit), for the case
 			// *the Overview is one surface* to keep a picture a person can look at. Scratch builds only, as every command here; nothing is shown or changed.
 			guard let path = command["path"] as? String, let frame = window.contentView?.superview,
 			      let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else {
 				return driveSay(["id": id, "error": "no snapshot"])
 			}
 			frame.cacheDisplay(in: frame.bounds, to: rep)
-			let place = frame.convert(web.bounds, from: web)
-			web.takeSnapshot(with: nil) { image, _ in
-				// A second web view on the window (the graph's card) is drawn in its place too: WebKit draws it, the window's own snapshot does not.
+			do {
+				// A web view on the window (the graph's card) is drawn in its place too: WebKit draws it, the window's own snapshot does not.
 				func find(_ v: NSView) -> WKWebView? {
 					if let w = v as? WKWebView, w.accessibilityIdentifier() == "overview-graph", !w.isHidden { return w }
 					for sub in v.subviews where !sub.isHidden { if let w = find(sub) { return w } }
@@ -212,7 +201,6 @@ extension StatusApp {
 					let out = NSImage(size: frame.bounds.size)
 					out.lockFocus()
 					rep.draw(in: frame.bounds)
-					if !self.web.isHidden { image?.draw(in: place) }          // a hidden page is not on the window (the app draws the tab)
 					if let card, let cardImage { cardImage.draw(in: frame.convert(card.bounds, from: card)) }
 					out.unlockFocus()
 					var ok = false
@@ -278,10 +266,8 @@ extension StatusApp {
 			acted(command["request"] as? [String: Any] ?? [:], command["said"] as? [String: Any] ?? [:])
 			driveSay(["id": id, "ok": true])
 		case "workoff":
-			// The page told nothing of this app's ownership, as an older app tells it nothing: the page is read again.
+			// The app's ownership of what is in flight withheld, as an older app's (no page is told: 0.97.0).
 			workActions.withheld = command["off"] as? Bool ?? true
-			pushAppState()
-			reload(force: true)
 			driveSay(["id": id, "ok": true])
 		case "todo":
 			// What the app's own Todo tab and tab row hold (AppTodo.swift), for the cases to read; with `rows`, its lines as text.

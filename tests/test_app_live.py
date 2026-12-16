@@ -156,25 +156,19 @@ class TheSource(unittest.TestCase):
 
     def test_the_menu_reads_the_document_until_a_first_one_and_the_page_before(self):
         compose = between(LIVE_SWIFT, "func composeMenu()", "// What --drive says")
-        self.assertIn("let base = helper.pageHeard ? helper.page : savedMenu()", compose)
+        self.assertIn("let base = savedMenu()", compose)             # 0.97.0: no page's menu message
         self.assertIn("guard helper.usable", compose)
-        self.assertIn('if helper.pageHeard && helper.page == nil { return nil }', compose)     # the page says there is no menu
+        self.assertNotIn("pageHeard", compose)     # the page says there is no menu
 
-    def test_the_choices_are_taken_from_the_page_and_never_cleared_by_a_page_that_has_none(self):
-        learn = between(LIVE_SWIFT, "func liveLearnPage()", "// The menu the app draws")
-        self.assertIn("!place.isEmpty", learn)
-        self.assertIn("!way.isEmpty", learn)
-        self.assertIn("!on.isEmpty", learn)
-        self.assertIn("ls('garrick-graph-place')", learn)
-        self.assertIn("garrick-default", learn)
-        self.assertIn("garrick-launchers", learn)
-        self.assertIn("launch-settings", learn)                          # the workspace's saved choices come first where the page has them
-        self.assertIn("liveLearnPage()", (APP / "AppPage.swift").read_text(encoding="utf-8"))
-        self.assertIn("liveLearnPage()", (APP / "AppMenu.swift").read_text(encoding="utf-8"))
+    def test_the_choices_are_no_longer_read_from_a_page(self):
+        # 0.97.0 (decision 3): the one-time reads of the page's storage are gone; the app's own copy of the choices is the one.
+        self.assertNotIn("liveLearnPage", LIVE_SWIFT)
+        self.assertNotIn("liveLearnPage", (APP / "AppMenu.swift").read_text(encoding="utf-8"))
+        self.assertNotIn("garrick-graph-place", LIVE_SWIFT)
 
     def test_the_helper_starts_in_a_normal_launch_and_in_the_cases_and_never_in_a_plain_check(self):
         status_app = (APP / "StatusApp.swift").read_text(encoding="utf-8")
-        self.assertIn("if driving {\n\t\t\t\tstartDriving(); startLive()", status_app)          # 0.95.0: a driven app may start with no page
+        self.assertIn("if driving { startDriving(); startLive(); return }", status_app)          # 0.97.0: no window loads a page
         self.assertIn("startLive()", status_app.split("menuState = savedMenu()")[1])
 
     def test_the_drive_commands_for_the_cases_exist_only_in_the_drive(self):

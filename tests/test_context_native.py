@@ -137,8 +137,8 @@ class TestTheApp(unittest.TestCase):
         self.assertIn('if a.gate == "seen" && seen[q.gk] == nil { visible = false }', self.context)
 
     def test_the_page_only_answers_are_the_users_own_press_and_the_page_is_told_the_app_draws(self):
-        self.assertIn('window.GarrickContext=true;', self.swift)
-        self.assertIn("window.GarrickContextNative&&GarrickContextNative(", self.context)
+        self.assertNotIn('window.GarrickContext=true;', self.swift)          # 0.97.0 (P7b): no page to tell
+        self.assertNotIn("GarrickContextNative(", self.context)
         # an unreadable document, or none, draws nothing: the page's queue stays
         self.assertIn("model.readable && (!model.scopes.isEmpty || model.current != nil)", self.context)
         self.assertIn("let has = todo.enabled && !forcedOff &&", self.context)

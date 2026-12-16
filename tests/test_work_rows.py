@@ -55,15 +55,16 @@ class AZoneAndALoneProjectLookTheirPart(unittest.TestCase):
 
 
 class TheCardAsksAgainWhenThePageHasLoaded(unittest.TestCase):
-    def test_the_app_asks_for_every_shown_projects_layout_when_the_page_finishes_loading(self):
-        self.assertIn("web.observe(\\.isLoading", THREADS)                                  # the web view says so itself: no other file is touched
-        self.assertIn("change.newValue == false", THREADS)
-        body = THREADS[THREADS.index("func pageLoaded()"):]
-        body = body[:body.index("\n\t}\n")]
-        self.assertNotIn("refreshOffers()", body)                                          # one ask for each project, not two (L9)
-        self.assertIn("loadOffers(u.zone, u.project)", body)                               # every project shown, asked of or not
-        self.assertIn("readZoneLooks()", body)                                             # a saved setting loads the page: the zones' looks are read again (L8)
-        self.assertIn("watchPage()", THREADS[THREADS.index("func apply(_ doc"):])           # watched from the first document, once
+    def test_the_app_asks_again_for_the_layouts_when_the_manage_data_comes(self):
+        # 0.97.0 (P7b): no page loads, so the ask again follows the helper's tabs document, which carries each card's manage data,
+        # and a thread document reads the zones' looks again (L8 of 0.92.0)
+        self.assertNotIn("func pageLoaded()", THREADS)
+        self.assertNotIn("web.observe", THREADS)
+        live = (APP / "AppLive.swift").read_text(encoding="utf-8")
+        tabs = live[live.index('if name == "tabs"'):]
+        self.assertIn("threads.refreshOffers()", tabs[:400])
+        apply = THREADS[THREADS.index("func apply(_ doc"):]
+        self.assertIn("readZoneLooks()", apply[:200])
 
     def test_the_cases_for_the_card_are_in_the_module_of_their_own(self):
         cases = (ROOT / "tools" / "app_check_threads.py").read_text(encoding="utf-8")

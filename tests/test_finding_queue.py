@@ -2807,13 +2807,14 @@ class TestTheAppAsksForATidyUpOnlyOnRefresh(unittest.TestCase):
     def source(self, name):
         return (Path(status.__file__).parent / "app" / name).read_text(encoding="utf-8")
 
-    def test_the_menu_item_the_heads_refresh_and_the_pages_button_ask_and_no_other_caller_does(self):
-        # 0.97.0 (P7a, decision 5): Refresh builds no page; it asks the helper for the duties with the tidy-ups (`asked`), and only these three ask
+    def test_the_menu_item_and_the_heads_refresh_ask_and_no_other_caller_does(self):
+        # 0.97.0 (P7a, decision 5): Refresh builds no page; it asks the helper for the duties with the tidy-ups (`asked`), and only these two ask
+        # (P7b: the page's own button went with the page)
         self.assertIn("refresh(asked: true)", self.source("AppMainMenu.swift"))
-        self.assertIn('refresh(asked: body["asked"] as? Bool == true)', self.source("AppBridge.swift"))
+        self.assertNotIn('body["asked"]', self.source("AppBridge.swift"))
         self.assertIn("app?.refresh(asked: true)", self.source("AppTodo.swift"))
         every = "".join(self.source(n) for n in sorted(os.listdir(str(Path(status.__file__).parent / "app"))) if n.endswith(".swift"))
-        self.assertEqual(3, len(re.findall(r"refresh\(asked: (?!asked|Bool)", every)))
+        self.assertEqual(2, len(re.findall(r"refresh\(asked: (?!asked|Bool)", every)))
 
     def test_the_tidy_ups_are_asked_of_the_helper_only_with_the_persons_refresh(self):
         live = self.source("AppLive.swift")

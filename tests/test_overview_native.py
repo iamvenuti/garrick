@@ -37,9 +37,8 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
         self.assertIn("AppOverview.swift", SOURCES.split())
 
     def test_the_web_view_is_hidden_over_the_overview_and_back_without_the_helper(self):
-        self.assertIn("let overviewNative = enabled && nativeWork.enabled && name == \"overview\"", TODO)
-        self.assertIn("app?.web.isHidden = (todoNative || overviewNative || nativeStatus.onTab) && !settingsOver", TODO)
-        self.assertIn("nativeWork.pane.isHidden = !overviewNative || settingsOver", TODO)
+        self.assertNotIn("web.isHidden", TODO)                 # 0.97.0 (P7b): no web view to hide
+        self.assertIn('nativeWork.pane.isHidden = !(enabled && nativeWork.enabled && name == "overview")', TODO)
 
     def test_the_page_is_told_to_hide_no_card_and_the_lists_have_no_switch(self):
         for never in ("GarrickWorkList", "GarrickThreadsList", "GarrickWaitingList"):
@@ -71,8 +70,8 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
     def test_a_thought_the_page_still_holds_is_shown_once_with_copy_and_close(self):
         self.assertIn("struct ThoughtLeftView", OVERVIEW)
         self.assertIn("if let t = o.thought { ThoughtLeftView(o: o, text: t) }", OVERVIEW)
-        self.assertIn("localStorage.getItem('garrick-thought')", WORK)
-        self.assertIn("localStorage.removeItem('garrick-thought')", WORK)
+        self.assertNotIn("garrick-thought", WORK)             # 0.97.0 (decision 3): the page's storage is never read; the app's own copy is
+        self.assertIn('defaults.string(forKey: kThought)', WORK)
         self.assertIn("NSPasteboard.general.setString(t, forType: .string)", WORK)
         self.assertNotIn("setItem('garrick-thought'", WORK)
 
@@ -92,7 +91,7 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
 
     def test_the_picture_of_the_window_leaves_out_a_page_that_is_not_on_it(self):
         drive = app_source.read(APP, only="AppDrive.swift")
-        self.assertIn("if !self.web.isHidden { image?.draw(in: place) }", drive)
+        self.assertNotIn("self.web", drive)                    # 0.97.0 (P7b): there is no page on the window to leave out
 
     def test_the_cases_are_listed_and_the_lists_off_cases_are_gone(self):
         names = [n for n, _ in CHECK.CASES]

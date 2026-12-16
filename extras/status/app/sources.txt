@@ -21,7 +21,6 @@ AppMainMenu.swift
 AppMenu.swift
 AppMenuViews.swift
 AppOpen.swift
-AppPage.swift
 AppPanel.swift
 AppPreferences.swift
 AppTodo.swift
@@ -35,7 +34,6 @@ AppThreads.swift
 OverviewShared.swift
 AppSnapshot.swift
 AppWaiting.swift
-AppWebView.swift
 StatusApp.swift
 AppDialogs.swift
 AppManage.swift

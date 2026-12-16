@@ -72,7 +72,7 @@ extension StatusApp {
 			DispatchQueue.main.async {
 				guard let self, self.finderOn != on else { return }
 				self.finderOn = on
-				self.pushAppState()
+				nativeSettings.model.appv = self.appState()      // Settings shows the extension as it now is
 			}
 		}
 	}

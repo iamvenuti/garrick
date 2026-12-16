@@ -518,12 +518,7 @@ final class AppActions {
 		guard live, let app else { return }
 		generation += 1
 		onChange?()
-		guard active else { return }
-		let state = snapshot()
-		// A value JSON cannot carry would raise, not throw: it is checked first, and the snapshot is skipped.
-		guard JSONSerialization.isValidJSONObject(state), let data = try? JSONSerialization.data(withJSONObject: state),
-		      let text = String(data: data, encoding: .utf8) else { return }
-		app.web.evaluateJavaScript("window.GarrickWorkSet&&window.GarrickWorkSet(\(text))")
+		_ = app        // the app's own rows read the snapshot through onChange; no page is told (0.97.0, P7b)
 	}
 
 	// A timer runs only while something is in flight, queued or about to fade, as the page's own did.

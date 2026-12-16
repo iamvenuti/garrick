@@ -32,23 +32,24 @@ class TheTabRow(unittest.TestCase):
         live = read(APP / "AppLive.swift")
         draws = re.search(r'"draws": \[([^\]]*)\]', live).group(1)
         self.assertIn('"tabs"', draws)
-        self.assertIn('if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu()) }', live)
+        self.assertIn('if name == "tabs", let doc = helper.docs["tabs"] {\n\t\t\tnativeTodo?.helperTabsDocument(doc); showMenu(composeMenu())', live)
         self.assertNotIn("liveAskBuild", live)          # no document asks for a page build (0.97.0, P7a)
 
     def test_the_row_turns_on_from_the_helper_unless_a_page_said_nothing(self):
         todo = read(APP / "AppTodo.swift")
         guard = re.search(r"func maybeEnable\(\) \{\n(.*?)\n\t\}", todo, re.S).group(1)
-        self.assertIn("tabsHeard || (helperTabs && !pageSilent)", guard)
+        self.assertIn("helperTabs", guard)                     # 0.97.0 (P7b): the helper alone says the row; no page is heard
+        self.assertNotIn("pageSilent", todo)
         self.assertIn("!outbox", guard)
-        self.assertIn("outbox = helperOutbox || pageOutbox", todo)      # either one saying an outbox keeps the page's Todo tab
-        self.assertIn("me.pageSilent = true", todo)
 
-    def test_a_driven_app_starts_with_no_page_and_a_checked_one_still_refuses(self):
+    def test_a_driven_app_starts_with_no_page_and_a_plain_check_is_retired(self):
+        # 0.97.0 (decision 7): --check was the page's self-test; with no page it says it is retired and exits, and no window reads a page
         app = read(APP / "StatusApp.swift")
-        at = app.index("if checking {")
-        block = app[at:app.index("menuState = savedMenu()", at)]
-        self.assertLess(block.index("if driving {"), block.index("guard FileManager.default.fileExists(atPath: page.path)"))
-        self.assertIn("exit(1)", block)
+        at = app.index("if checking && !driving {")
+        block = app[at:app.index("\n\t\t}\n", at)]
+        self.assertIn("--check is retired", block)
+        self.assertIn("exit(2)", block)
+        self.assertNotIn("page.path", app)
 
 
 
@@ -57,7 +58,7 @@ class AnOverviewRowToACard(unittest.TestCase):
 
     def test_the_row_asks_the_app_first_and_status_scrolls_to_the_card(self):
         needs = read(APP / "AppNeeds.swift")
-        self.assertIn("href:e.tagName==='A'?(e.getAttribute('href')||''):''", needs)
+        self.assertNotIn("href:e.tagName==='A'", needs)          # 0.97.0 (P7b): the rows are the helper's, never read from a page
         self.assertIn('else if b.nav, b.href.hasPrefix("#"), card(String(b.href.dropFirst())) { return }', needs)
         work = read(APP / "AppWork.swift")
         self.assertIn('guard ["repos", "jobs"].contains(card), nativeStatus.enabled, nativeStatus.model.cards.contains(card)', work)
@@ -84,7 +85,7 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         body = head[head.index("func chooseTheme("):]
         body = body[:body.index("\n\t}\n")]
         self.assertIn("defaults.set(t, forKey: kTheme)", body)
-        self.assertIn("if app?.web.url != nil", body)          # a page underneath is told only where one is loaded
+        self.assertNotIn("web", body)                           # 0.97.0 (P7b): no page to tell          # a page underneath is told only where one is loaded
 
     def test_the_graph_controls_press_no_page(self):
         settings = read(APP / "AppSettings.swift") + read(APP / "AppSettingsViews.swift")
@@ -98,10 +99,11 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         settings = read(APP / "AppSettings.swift")
         body = settings[settings.index("func resetView() {"):]
         body = body[:body.index("\n\t}\n")]
-        self.assertLess(body.index("overview.reset()"), body.index("overview.markImported()"))
+        # 0.97.0 (P7b, decision 3): no page's layout is read in, so there is none to mark read; Explore's own storage still goes
+        self.assertIn("overview.reset()", body)
+        self.assertNotIn("markImported", body)
         self.assertIn("resetStorageJS", body)
-        self.assertIn("k!=='garrick-status-theme'&&k!=='garrick-launchers'", settings)
-        self.assertIn('defaults.set("1", forKey: "overview.imported")', read(APP / "AppOverview.swift"))
+        self.assertIn("app.exploreViews", body)
 
     def test_reset_view_keeps_a_thought_and_its_undo(self):
         # N1 of the confirmation: the thought at the top of the Overview and the 60-second Undo live only in the page's storage; a reset
@@ -114,12 +116,11 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
 
     def test_the_graphs_following_is_read_from_the_page_once_and_told_to_it(self):
         # M4: as the theme, the page's own setting is read once while the app has none; the app's box then sets the page's.
+        # 0.97.0 (decision 3): the page's storage is never read, and there is no page to tell
         settings = read(APP / "AppSettings.swift")
-        self.assertIn("localStorage.getItem('garrick-graph-follow')", settings)
-        self.assertIn("if defaults.bool(forKey: kGraphFollowsRead) { return tellPageFollows(model.follows) }", settings)
-        self.assertIn("if follows != oldValue { nativeSettings.tellPageFollows(follows) }", settings)
-        sync = settings[settings.index("func syncPage() {"):]
-        self.assertIn("readPageFollows()", sync[:sync.index("\n\t}\n")])
+        self.assertNotIn("garrick-graph-follow", settings)
+        self.assertNotIn("tellPageFollows", settings)
+        self.assertNotIn("func syncPage()", settings)
 
     def test_asks_layout_and_the_context_row_reach_no_page_function(self):
         self.assertNotIn("GarrickLayout", read(APP / "AppAsk.swift"))
@@ -127,7 +128,8 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         inbox = read(APP / "AppInbox.swift")
         at = inbox.index("@objc func openQuestions(")
         body = inbox[at:inbox.index("\n\t}\n", at)]
-        self.assertLess(body.index('t.choose("questions")'), body.index("GarrickQuestions"))
+        self.assertIn('t.choose("questions")', body)
+        self.assertNotIn("GarrickQuestions", body)            # 0.97.0 (P7b): no page to fall back to
 
     def test_the_dialogs_ask_the_helpers_data_first(self):
         dialogs = read(APP / "AppDialogs.swift")
@@ -161,7 +163,8 @@ class WaitingOnYouNowFromTheHelper(unittest.TestCase):
         needs = read(APP / "AppNeeds.swift")
         tap = needs[needs.index("func tap("):]
         tap = tap[:tap.index("\n\t}\n")]
-        self.assertLess(tap.index('b.id == "inbox"'), tap.index("press(b.id)"))
+        self.assertIn('b.id == "inbox"', tap)
+        self.assertNotIn("press(b.id)", tap)                     # 0.97.0 (P7b): no page's button is pressed
         self.assertIn('needs.inbox = { [weak app] in if let app { if let act = app.inbox()?.act { app.runInbox(act) } else { app.act(["verb": "inbox-run"]) } } }',
                       read(APP / "AppWork.swift"))
 
@@ -192,10 +195,11 @@ class ExploreFollowsTheHelper(unittest.TestCase):
             self.assertIn(line, body)
 
     def test_the_pages_load_refreshes_explore_only_with_no_helper_saying_it(self):
-        page = read(APP / "AppPage.swift")
-        self.assertIn("if !helper.explores { exploreView?.refresh(); exploreCard?.refresh() }", page)
-        self.assertNotIn("\t\texploreView?.refresh()          // Explore's page is built with this one", page)
-        self.assertIn("helper.explores = false", read(APP / "AppTodo.swift"))
+        # 0.97.0 (P7b): no page loads, so only the helper's explore document refreshes Explore
+        self.assertFalse((APP / "AppPage.swift").exists())
+        explore = read(APP / "AppExplore.swift")
+        body = explore[explore.index("func exploreFromHelper()"):]
+        self.assertIn("exploreView?.refresh()", body[:300])
 
 
 class TheGuideInAWindow(unittest.TestCase):

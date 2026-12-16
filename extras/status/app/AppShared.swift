@@ -256,26 +256,18 @@ extension StatusApp {
 		(try? JSONSerialization.data(withJSONObject: sharedJSON())).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
 	}
 
-	// Told to the page and to the Explore view when a part changes. The page's script (SHARED_JS) draws what it holds.
+	// Told to the Explore views when a part changes (the page that drew them too went in 0.97.0, P7b).
 	func pushShared(_ parts: Set<SharedPart>) {
 		guard !checking || driving else { return }
 		let names = parts.map { "\"" + $0.rawValue + "\"" }.sorted().joined(separator: ",")
 		let call = "window.GarrickSharedSet&&window.GarrickSharedSet(\(sharedText()),[\(names)])"
-		web?.evaluateJavaScript(call)
 		exploreViews.forEach { $0.web.evaluateJavaScript(call) }
 	}
 
-	// What the page and the Explore view tell the owner: the query typed in the Find box, the result chosen, what Find looks
-	// through, and the zone the graph shows. Nothing here writes the workspace.
+	// What the Explore view tells the owner: the zone the graph shows. Nothing here writes the workspace. What Find looks through and
+	// what is typed in it came from the page alone, which went in 0.97.0 (P7b); the drive's `shared` op still sets them for the cases.
 	func sharedMessage(_ m: [String: Any], from surface: String) {
-		// What Find looks through and what is typed in it come from the page alone: Explore's view sends the zone it shows, and no more.
-		if surface == "page", let data = m["findData"] as? [String: Any] { sharedState.setItems(data) }
-		if surface == "page", let f = m["find"] as? [String: Any] {
-			if let q = f["q"] as? String { sharedState.setQuery(q, from: surface) }
-			if f.keys.contains("sel") { sharedState.select(f["sel"] as? String) }
-		}
 		if let z = m["place"] as? String, !z.isEmpty { setPlace(z, from: surface) }
-		if let z = m["follow"] as? String, surface == "page", nativeSettings.model.follows { exploreViews.forEach { $0.follow(z) } }      // the app's own setting says whether (P2)
 		if m["ready"] as? Bool == true { pushShared(Set(SharedPart.allCases)) }
 	}
 
@@ -284,7 +276,6 @@ extension StatusApp {
 	func setPlace(_ zone: String, from surface: String) {
 		defaults.set(zone, forKey: kPlace)
 		if var m = menuState { m["place"] = zone; menuState = m }
-		helper.page?["place"] = zone
 		sharedRefresh()
 		if surface == "page" { exploreViews.forEach { $0.show(zone: zone) } }
 	}

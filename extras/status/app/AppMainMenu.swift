@@ -20,9 +20,8 @@ extension StatusApp {
 		return true
 	}
 
-	@objc func reloadPage(_ sender: Any?) { reload(force: true) }
-
-	@objc func rebuildPage(_ sender: Any?) { refresh(asked: true) }      // reads again and runs the duties: no page is built (P7a)
+	// View › Refresh (⌘R): the helper reads everything again and the duties run, the tidy-ups with them (decision 4; no page is built, P7a).
+	@objc func refreshAll(_ sender: Any?) { refresh(asked: true) }
 
 	// Settings is always the app's (0.96.0, P6e): the page's dialog is never opened from the menu. With no document yet, the app asks for it again.
 	@objc func openSettings(_ sender: Any?) {
@@ -30,14 +29,6 @@ extension StatusApp {
 		if let n = nativeTodo { return n.openSettings() }                  // asks the helper again (AppHead.swift)
 		liveSend(["type": "reread", "documents": ["settings"]])
 	}
-
-	@objc func openInBrowser(_ sender: Any?) { NSWorkspace.shared.open(page) }
-
-	@objc func actualSize(_ sender: Any?) { web.pageZoom = 1 }
-
-	@objc func zoomIn(_ sender: Any?) { web.pageZoom = min(web.pageZoom + 0.1, 3) }
-
-	@objc func zoomOut(_ sender: Any?) { web.pageZoom = max(web.pageZoom - 0.1, 0.5) }
 
 	func menu() -> NSMenu {
 		let bar = NSMenu()
@@ -67,12 +58,11 @@ extension StatusApp {
 		askMenuItem = ask
 		sub("File", [
 			ask,
-			item("Context", #selector(openQuestions(_:)), ""),   // the page's Context tab (#224, #433)
-			item("Open in Browser", #selector(openInBrowser(_:)), "o"),
+			item("Context", #selector(openQuestions(_:)), ""),   // the Context tab (#224, #433)
 			.separator(),
 			item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
 		])
-		// The standard actions, so ⌘V and the rest reach a text field: the page's
+		// The standard actions, so ⌘V and the rest reach a text field: the app's
 		// own (adding a Todo line, the panel's filter) and the Ask box. AppKit
 		// sends each to whatever has the keyboard.
 		sub("Edit", [
@@ -87,12 +77,7 @@ extension StatusApp {
 		sub("View", [
 			item("Explore", #selector(openExplore(_:)), "e"),      // the graph of notes, in a window of its own (AppExplore.swift)
 			item("Guide", #selector(openGuide(_:)), ""),           // Garrick's own docs, in a window of their own (AppGuide.swift, 0.95.0 P4)
-			item("Reload", #selector(reloadPage(_:)), "r"),
-			item("Rebuild", #selector(rebuildPage(_:)), "r", [.command, .shift]),
-			.separator(),
-			item("Actual Size", #selector(actualSize(_:)), "0"),
-			item("Zoom In", #selector(zoomIn(_:)), "+"),
-			item("Zoom Out", #selector(zoomOut(_:)), "-"),
+			item("Refresh", #selector(refreshAll(_:)), "r"),        // one Refresh for Reload and Rebuild (0.97.0, decision 4)
 			.separator(),
 			item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
 		])

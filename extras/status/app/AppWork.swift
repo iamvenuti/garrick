@@ -341,7 +341,6 @@ final class NativeWork {
 	var unfolded: (zone: String, project: String)?          // --drive: the project a link to a row of the Threads card last unfolded (P7c)
 	let needs = NeedsModel()
 	let overview = OverviewModel()
-	var needsTimer: Timer?
 	var todoWatch: AnyCancellable?
 	var needsDrawn: Bool { enabled && needs.loaded }
 	var shared: OverviewShared
@@ -385,19 +384,10 @@ final class NativeWork {
 				NSPasteboard.general.setString(t, forType: .string)
 				self.shared.say("Copied your thought. It is gone from this app.")
 			}
-			self.app?.web?.evaluateJavaScript("try{localStorage.removeItem('garrick-thought')}catch(e){};0")
-			defaults.removeObject(forKey: kThought)
+			defaults.removeObject(forKey: self.kThought)
 			self.overview.thought = nil
 		}
 		overview.onCopy = { [weak self] in self?.shared.say("Copied the request. Paste it to your assistant.") }
-		needs.read = { [weak app] script, done in
-			app?.web?.evaluateJavaScript(script) { result, _ in done(result as? String ?? "") }
-		}
-		needs.press = { [weak self] token in
-			guard token.range(of: "^[0-9]+-[0-9]+$", options: .regularExpression) != nil else { return }
-			self?.app?.web?.evaluateJavaScript("var e=document.querySelector('[data-nat=\"\(token)\"]'),c=document.getElementById('waiting-now'),h=e&&e.closest('[hidden]');e&&!(h&&c&&h!==c&&c.contains(h))&&e.click()")
-			for after in [1.0, 4.0] { DispatchQueue.main.asyncAfter(deadline: .now() + after) { self?.refreshNeeds() } }
-		}
 		needs.go = { [weak app] id in app?.goToWaiting(id) }
 		// Process the Inbox from the helper's row, as the menu's row runs it, with the same visible session to fall back on (P3)
 		needs.inbox = { [weak app] in if let app { if let act = app.inbox()?.act { app.runInbox(act) } else { app.act(["verb": "inbox-run"]) } } }
@@ -405,7 +395,7 @@ final class NativeWork {
 		// as the page's own button sends it; a link opens the app's tab (the Todo list on its zone, Status at a card, the Context tab for the checks),
 		// a file of the workspace through the app's own check, or a page in the browser; Try again opens Settings at the update.
 		needs.act = { [weak app, weak self] req, say in
-			if workActions.app == nil { workActions.app = app }       // with no page, nothing else has named the app the requests leave through
+			if workActions.app == nil { workActions.app = app }       // nothing else may have named the app the requests leave through yet
 			workActions.act(req, say: say, lines: nil)
 			self?.needs.acted.append(req["verb"] as? String ?? "")        // --drive: written once the request was handed on, never at the press
 		}
@@ -454,48 +444,10 @@ final class NativeWork {
 		return false
 	}
 
-	let kThought = "overview.thought", kThoughtRead = "overview.thoughtRead"      // the page's thought, kept by the app once read (P6e)
-
-	// N2: what the page kept of the layout, read once on the first launch of this release. A page that cannot be asked yet is asked again at its next load.
-	// What the page's old A thought card still holds, shown once at the top of the Overview. Blank text is dropped; nothing else is written to the page's storage.
-	// 0.96.0 (P6e): a thought found is read once into the app's own settings and marked, and shown from there: the page is not asked again, and
-	// Reset view, which clears the page's storage, leaves it (the confirmation's N1). 0.97.0 may delete the read.
-	func readThought() {
-		if defaults.bool(forKey: kThoughtRead) { overview.thought = defaults.string(forKey: kThought); return }
-		let script = "(function(){try{return localStorage.getItem('garrick-thought')}catch(e){return null}})()"
-		app?.web?.evaluateJavaScript(script) { [weak self] result, error in
-			guard let self, error == nil, !defaults.bool(forKey: kThoughtRead) else { return }
-			guard let t = result as? String else { self.overview.thought = nil; return }
-			if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-				self.app?.web?.evaluateJavaScript("try{localStorage.removeItem('garrick-thought')}catch(e){};0")
-				self.overview.thought = nil
-			} else {
-				defaults.set(t, forKey: kThought)
-				defaults.set(true, forKey: kThoughtRead)
-				self.overview.thought = t
-			}
-		}
-	}
-
-	func importLayout() {
-		guard !overview.imported else { return }
-		let script = "(function(){try{return localStorage.getItem('garrick-status-layout')||''}catch(e){return null}})()"
-		app?.web?.evaluateJavaScript(script) { [weak self] result, error in
-			guard let self, error == nil, !self.overview.imported else { return }
-			self.overview.importPage(result as? String ?? "")
-		}
-	}
-
-	// Read the page's card again: when a document arrives, a minute passes, the page is built anew or a button was pressed.
-	func refreshNeeds() {
-		guard enabled else { return }
-		needs.reads += 1
-		needs.read(NeedsModel.extract(needs.reads)) { [weak self] json in
-			guard let self else { return }
-			self.needs.apply(json)
-			self.layout()
-		}
-	}
+	// What the page's old A thought card held, read once into the app's own settings by 0.96.0 (P6e) and shown from there at the top of the
+	// Overview until it is copied or closed. The page's storage is not read any more (0.97.0, decision 3).
+	let kThought = "overview.thought"
+	func readThought() { overview.thought = defaults.string(forKey: kThought) }
 
 	func document(_ doc: [String: Any]) {
 		if todoWatch == nil, let t = app?.nativeTodo?.todo {        // a box ticked in a chip's list is drawn from the Todo tab's model: redraw with it
@@ -510,13 +462,9 @@ final class NativeWork {
 			workActions.nativeZoned += ["park", "wake"].filter { !workActions.nativeZoned.contains($0) }      // the page names them too; the list needs them either way
 			workActions.addNativeVerbs()
 		}
-		guard !enabled, !forcedOff else { refreshNeeds(); return layout() }
+		guard !enabled, !forcedOff else { return layout() }
 		enabled = true
-		needsTimer?.invalidate()
-		needsTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refreshNeeds() }
-		refreshNeeds()
-		importLayout()
-		app?.pushAppState()
+		readThought()
 		layout()
 	}
 
@@ -525,12 +473,10 @@ final class NativeWork {
 		needs.helper = nil                // the helper's rows are old with it (P3)
 		guard enabled else { return }
 		enabled = false
-		needsTimer?.invalidate()
 		needs.loaded = false
 		work.rows = []
 		threads.zones = []
 		layout()
-		app?.pushAppState()
 	}
 
 	func tell() {}              // the page is hidden on this tab, not asked to hide cards one by one (0.91.0)
@@ -557,7 +503,7 @@ final class NativeWork {
 	}
 
 	func state() -> [String: Any] {
-		["enabled": enabled, "listsOn": listsOn, "needsReads": needs.reads, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "zoneFolds": threads.zonesFolded.sorted(), "zoneSaid": Dictionary(uniqueKeysWithValues: threads.zones.map { ($0.name, threads.zoneSaid($0)) }), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "threadsOpened": threads.opened.count, "threadsOpenedLast": threads.opened.last ?? [:], "lit": threads.lit ?? NSNull(), "overCard": threads.overCard, "card": threads.openInfo()?.lines() ?? [], "cardEntries": threads.openInfo()?.entryWords() ?? [],
+		["enabled": enabled, "listsOn": listsOn, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "zoneFolds": threads.zonesFolded.sorted(), "zoneSaid": Dictionary(uniqueKeysWithValues: threads.zones.map { ($0.name, threads.zoneSaid($0)) }), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "threadsOpened": threads.opened.count, "threadsOpenedLast": threads.opened.last ?? [:], "lit": threads.lit ?? NSNull(), "overCard": threads.overCard, "card": threads.openInfo()?.lines() ?? [], "cardEntries": threads.openInfo()?.entryWords() ?? [],
 		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "needsWhole": needs.whole, "needsActed": needs.acted, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened,
 		 "search": ["q": threads.query, "finding": threads.finding, "ready": threads.findReady, "said": threads.findSaid(), "names": threads.found.prefix(threads.findMax).map { $0.name }, "keys": threads.found.prefix(threads.findMax).map { $0.key }, "shownRows": threads.found.prefix(threads.findMax).filter { threads.row(for: $0) != nil }.count] as [String: Any]]
 	}

@@ -170,8 +170,6 @@ final class LiveHelper {
 	var outboxAsked = 0                   // --drive: the outbox duties asked for because an outbox folder changed (P7a)
 	var lastInputs = ""                   // the last inputs sent, as text, so one that changes nothing is not sent again
 	var applied: [String: Int] = [:]      // how many documents of each name were applied this launch
-	var page: [String: Any]?              // the page's last menu message
-	var pageHeard = false                 // the page has sent one this launch (nil then is the page saying it has no menu)
 	var watched: [String: String] = [:]   // folders of waiting cmux sessions the app's minute watch named
 	var open: [String: String]?           // every session open in cmux, as the desk lists them (nil: not read yet)
 	var scanning = false                  // a read of the desk's list is running
@@ -506,14 +504,19 @@ extension StatusApp {
 		if name == "work", let doc = helper.docs["work"] { nativeTodo?.nativeWork.document(doc) }
 		if name == "waiting", let doc = helper.docs["waiting"], let w = nativeTodo?.nativeWork { w.needs.document(doc); w.layout() }      // Waiting on you now's sessions and inboxes' row (P3)
 		if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }
-		if name == "settings", let doc = helper.docs["settings"] { nativeSettings.document(doc) }      // Settings, drawn by the app (AppSettings.swift)
+		if name == "settings", let doc = helper.docs["settings"] {
+			nativeSettings.document(doc)          // Settings, drawn by the app (AppSettings.swift)
+			syncGraphCard()                       // the graph's place may have changed: no page load does this any more (0.97.0, P7b)
+		}
 		if name == "status", let doc = helper.docs["status"] { nativeStatus.document(doc) }            // Status, drawn by the app (AppStatus.swift)
-		if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu()) }     // the tab row, the head's role and the menu's Context counts, with no page needed (P1, P2)
+		if name == "tabs", let doc = helper.docs["tabs"] {
+			nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu())     // the tab row, the head's role and the menu's Context counts, with no page needed (P1, P2)
+			nativeTodo?.nativeWork.threads.refreshOffers()                // each card's layout switch is in its manage data: no page load asks again (0.97.0, P7b)
+		}
 		if name == "explore" { exploreFromHelper() }      // Explore's page is newer: its window and the graph card take it (P5, AppExplore.swift)
 		if name == "jobs" || name == "check" { nativeStatus.reread() }     // the helper does not watch what Status reads: the app asks again, at most once in two seconds
 		// The kept check result's stamp: a look at a wall file is of one result, and a new result forgets it (a question that names no finding by its own words).
 		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
-		nativeTodo?.nativeWork.refreshNeeds()
 		if name == "launchers" { showMenu(composeMenu()) }
 		// A zone's outbox folder changed (the helper's `outbox` document): a server applies a roaming request now, not at the next hour (P7a).
 		if name == "outbox" && changed { liveAskOutbox() }
@@ -574,41 +577,13 @@ extension StatusApp {
 		liveSendInputs()
 	}
 
-	// What the page says, kept: the zone the graph shows, the way a thread opens by default, which launchers are on and which work
-	// here, which the page's storage held until now. The app's copy is the one the menu reads when the page is not there. Read from
-	// the page's own script at each load and after each message; where it cannot be read, what the app has stays.
-	func liveLearnPage() {
-		guard web != nil else { return }
-		// What the page itself holds, as its own script reads it: from the workspace's saved choices where the page is in the app
-		// and has them (#launch-settings), else from this window's storage. A value the page does not hold comes back null, and the
-		// app keeps the one it has: a storage that was cleared must not clear a choice.
-		web.evaluateJavaScript("""
-			(function(){try{var P=window.GarrickPrefs,shared=!!document.getElementById('launch-settings'),ls=function(k){try{return localStorage.getItem(k)}catch(e){return null}};
-			var on=null;if(P&&shared){on=P.launchers()}else{try{on=JSON.parse(ls('garrick-launchers')||'null')}catch(e){}}
-			return JSON.stringify({place:ls('garrick-graph-place')||null,way:P&&shared?P.def():ls('garrick-default'),on:on,
-			installed:document.body?(document.body.dataset.launchers||''):null})}catch(e){return null}})()
-			""") { [weak self] result, _ in
-			guard let self, let text = result as? String, let data = text.data(using: .utf8),
-			      let got = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
-			if let place = got["place"] as? String, !place.isEmpty { defaults.set(place, forKey: kPlace) }
-			if let way = got["way"] as? String, !way.isEmpty { defaults.set(way == "claude-new" ? "claude" : way == "codex-new" ? "codex" : way, forKey: kWay) }
-			if let on = got["on"] as? [String: Any], !on.isEmpty, let kept = try? JSONSerialization.data(withJSONObject: on) { defaults.set(kept, forKey: kWays) }
-			if let installed = got["installed"] as? String, !helper.scanned {
-				defaults.set(installed.split(separator: ",").map(String.init).filter { !$0.isEmpty }, forKey: kInstalled)
-			}
-			self.liveSendInputs()
-			if helper.usable { self.showMenu(self.composeMenu()) }
-		}
-	}
-
-	// The menu the app draws: the page's own message, with its rows replaced by the helper's `menu` document when there is one, and
-	// the three choices the page's storage held taken from the app's own copy. No document, no change.
+	// The menu the app draws: the menu last saved, with its rows replaced by the helper's `menu` document when there is one, and
+	// the three choices taken from the app's own copy. No document, no change.
 	func composeMenu() -> [String: Any]? {
-		let base = helper.pageHeard ? helper.page : savedMenu()
+		let base = savedMenu()
 		guard helper.usable, let doc = helper.docs["menu"] else { return base }
-		if helper.pageHeard && helper.page == nil { return nil }        // the page says there is no menu: there is none
 		var out = base ?? [:]
-		// The Context row's counts: the helper's `tabs` document says them (P2); a page's message only where the helper has not.
+		// The Context row's counts: the helper's `tabs` document says them (P2); the saved menu's only where the helper has not.
 		let counts = (helper.docs["tabs"]?["questions"]).flatMap { $0 is NSNull ? nil : $0 } ?? (base?["data"] as? [String: Any])?["questions"]
 		out["data"] = liveMenuData(doc, questions: counts)
 		if let place = defaults.string(forKey: kPlace) { out["place"] = place }

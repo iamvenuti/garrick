@@ -1577,8 +1577,12 @@ struct AboutSettingsView: View {
 			VStack(alignment: .leading, spacing: 4) {
 				Text("Not released yet. Ask your assistant to switch one on.").foregroundColor(PageMeasure.muted)
 				if flags["effort"] != nil {
+					// Decision 6 (0.97.0): the figures are still recorded, and no view of the app shows them since the page went (it was the page's Threads card alone).
 					HStack(spacing: 8) { Text("Time and cost per thread").bold(); Text(flags["effort"] as? Bool == true ? "on" : "off").font(PageMeasure.font(PageMeasure.meta)) }
-						.help("On Overview, how long the assistant worked on each thread, and what that would cost at list price, over 7 days, 30 days or all time.")
+						.help("How long the assistant worked on each thread, and what that would cost at list price. The figures are recorded and not shown.")
+						.accessibilityIdentifier("set-preview-effort")
+					Text("The figures are recorded and not shown.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+						.accessibilityIdentifier("set-preview-effort-said")
 				}
 			}.padding(.top, 4)
 		}

@@ -446,12 +446,69 @@ def case_a_dialog_with_no_helper_data_says_not_read_yet_and_writes_nothing(d, fx
         forget_kept(fx)
 
 
+
+def case_a_broken_page_in_place_is_never_read_and_every_tab_is_drawn(d, fx, base):
+    """P7b: with status.html in place but garbage, a launch draws the tab row with every tab, the head, the menu's rows and the Todo badge, the
+    window holds no web view, and the page is never loaded (the drive's `state` counts no load). Fails on v0.96.0, which loads the page into the
+    window's web view at its launch."""
+    page = fx.page
+    had = page.read_bytes() if page.exists() else None
+    d.close()
+    page.write_bytes(bytes(range(256)) * 64 + b"\xff\xfe<html")
+    d2 = None
+    try:
+        d2 = A.Drive(d.app, fx, Path(d.log.name).with_name(Path(d.log.name).stem + "-garbage.log"), page=False)      # no load waited for
+        tabs_on(d2)
+        todo = d2.ask("todo")
+        for t in ("overview", "todo", "status"):
+            assert t in todo["tabs"], "the tab row lacks %s: %r" % (t, todo["tabs"])
+        assert todo["head"].get("shown"), "no head: %r" % todo["head"]
+        assert "b" in (todo.get("marks") or {}).get("todo", {}), "no Todo badge said: %r" % todo.get("marks")
+        d2.wait(lambda: any(r for r in d2.ask("rows").get("rows", []) if r.strip()), 30, "the menu's rows")
+        tree = d2.ask("viewtree")
+        webs = [n for n in tree.get("nodes", []) if "WKWebView" in n.get("class", "") or n.get("role") == "web"]
+        assert not webs, "the window holds a web view: %r" % webs[:3]
+        loads = d2.ask("state").get("loads", 0)
+        assert loads == 0, "the page was loaded %s times" % loads
+    finally:
+        if d2:
+            d2.close()
+        if had is None:
+            page.unlink(missing_ok=True)
+        else:
+            page.write_bytes(had)
+
+
+@no_page
+def case_at_its_least_width_the_tab_row_and_the_head_cut_nothing(d, fx, base):
+    """P7b: the window's least width stays 840 points and is held on the app's own rows: pulled to the narrowest, the window is 840 wide, and
+    every element of the tab row and the head (the elements above the tabs' room) lies inside it. A hold, not a fail-first case: v0.96.0 kept
+    the same width, measured on the page."""
+    tabs_on(d)
+    head = d.ask("todo")["head"]
+    pulled = d.ask("drag", width=600)
+    assert pulled.get("least") == 840 and abs(pulled.get("width", 0) - 840) < 1, pulled
+    time.sleep(1)
+    tree = d.ask("viewtree")
+    width = tree["width"]
+    room = 36 + (head.get("height") or 0)
+    views = [n for n in tree.get("nodes", []) if not n.get("hidden") and n.get("depth", 0) > 0 and n.get("width", 0) > 0
+             and n.get("top", 1e9) < room - 1 and n.get("top", 0) + n.get("height", 0) <= room + 1]
+    assert any(n.get("role") == "tabrow" for n in views), "the tab row is not above the tabs' room: %r" % [(n["class"], n["role"], n["top"]) for n in tree.get("nodes", [])[:12]]
+    top = views + [e for e in tree.get("ax", []) if e.get("top", 1e9) < room - 1 and e.get("width", 0) > 0]
+    out = [e for e in top if e["left"] < -1 or e["left"] + e["width"] > width + 1]
+    assert not out, "cut at %d points: %r" % (width, [(e.get("ident") or e.get("label") or e.get("class"), e["left"], e["width"]) for e in out][:8])
+    d.ask("size", width=1200, height=800)
+
+
 CASES = [
     ("P7a: a press, a Refresh and a saved action start no build", case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action),
     ("P7a: a server applies an outbox request with no build", case_a_server_applies_an_outbox_request_with_no_build),
     ("P7a: a stale Explore is written in a start with a page", case_a_stale_explore_is_written_in_a_start_with_a_page),
     ("P7d: with no helper the window says it cannot read the workspace", case_with_no_helper_the_window_says_it_cannot_read_the_workspace),
     ("P7d: a helper that stops leaves the kept documents marked old on the next launch", case_a_helper_that_stops_leaves_the_kept_documents_marked_old_on_the_next_launch),
+    ("P7b: a broken page in place is never read and every tab is drawn", case_a_broken_page_in_place_is_never_read_and_every_tab_is_drawn),
+    ("P7b: at its least width the tab row and the head cut nothing", case_at_its_least_width_the_tab_row_and_the_head_cut_nothing),
     ("P7c: Kept by you is drawn under the queue and its Remove is answered", case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered),
     ("P7c: Try again starts the update in Settings with no page", case_try_again_starts_the_update_in_settings_with_no_page),
     ("P7c: Commit them draws its note and Undo with no page", case_commit_them_draws_its_note_and_undo_with_no_page),

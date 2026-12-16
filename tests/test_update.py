@@ -1887,21 +1887,21 @@ class TestWhatExtrasNeedNext(ExtrasCase):
         listed = [n.strip() for n in (folder / "sources.txt").read_text().splitlines() if n.strip()]
         self.assertEqual(names, listed)
         self.assertEqual([], [n for n in listed if not (folder / n).is_file()])     # every file of the list is there
-        self.assertIn("System/status/app/AppPage.swift", result["done"]["add"])
+        self.assertIn("System/status/app/AppHead.swift", result["done"]["add"])
         self.assertIn("System/status/app/sources.txt", result["done"]["add"])
-        self.assertIn("// The page: its load, hold and generation", (folder / "AppPage.swift").read_text())
+        self.assertIn("// The head, drawn by the app", (folder / "AppHead.swift").read_text())
         self.assertEqual(1, make.call_count)                                         # and the app is built from them
         self.assertIn("Rebuilt Garrick.app: /Applications/Garrick.app.", result["then"])
 
     def test_the_app_is_not_rebuilt_from_some_of_the_files_its_list_names(self):
         self.older_app()
         self.built_app()
-        (self.root / "System/status/app/AppPage.swift").unlink()            # an update that stopped halfway
+        (self.root / "System/status/app/AppHead.swift").unlink()            # an update that stopped halfway
         with mock.patch.object(update, "on_mac", lambda: True), \
                 mock.patch.object(update, "make_app", return_value=(0, "/Applications/Garrick.app")) as make:
             result = self.apply()
         self.assertFalse(make.called)                                       # no build from some of the files
-        self.assertTrue(any("AppPage.swift is not in System/status/app" in w for w in result["then"]), result["then"])
+        self.assertTrue(any("AppHead.swift is not in System/status/app" in w for w in result["then"]), result["then"])
 
     def test_a_changed_entry_file_is_kept_beside_the_new_one_and_the_app_is_not_rebuilt(self):
         self.one_file_app()
@@ -1912,7 +1912,7 @@ class TestWhatExtrasNeedNext(ExtrasCase):
         self.assertFalse(make.called)
         self.assertEqual("// one file, and mine\n", (self.root / "System/status/app/Garrick.swift").read_text())
         self.assertTrue((self.root / "System/status/app/Garrick.swift.new").is_file())
-        self.assertTrue((self.root / "System/status/app/AppPage.swift").is_file())      # the files of its concerns are installed
+        self.assertTrue((self.root / "System/status/app/AppHead.swift").is_file())      # the files of its concerns are installed
         self.assertTrue(any("merge the .new files under System/status first" in w for w in result["then"]), result["then"])
 
     def test_a_rebuild_reports_only_the_notices_make_app_writes_for_the_user(self):

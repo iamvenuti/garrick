@@ -129,10 +129,8 @@ class TestTheApp(unittest.TestCase):
         model = read(APP / "AppStatus.swift")
         self.assertIn('doc["drift"] as? [StJSON]', model)
         self.assertIn('Button("Show both") { m.showBoth(reveal) }', model)
-        self.assertIn("self?.app?.revealBoth(row)", model, "the one owner of the Finder windows, which the page's own button reaches through the bridge")
+        self.assertIn("self?.app?.revealBoth(row)", model, "the one owner of the Finder windows")
         self.assertIn("if driving { return }", model, "a case opens no Finder window")
-        bridge = read(APP / "AppBridge.swift")
-        self.assertIn('body["reveal"] as? [String: Any] { return revealBoth(row) }', bridge)
 
     def test_a_request_the_owner_turns_away_leaves_the_button_pressable_and_the_working_line_is_the_pages(self):          # L5
         model = read(APP / "AppStatus.swift")
@@ -221,7 +219,7 @@ class TestTheApp(unittest.TestCase):
         self.assertIn("nativeStatus.gone()", todo)
         self.assertIn("nativeStatus.show(name)", todo)
         bridge = read(APP / "AppBridge.swift")
-        self.assertIn('nativeStatus.enabled ? "window.GarrickStatus=true;"', bridge)
+        self.assertNotIn("window.GarrickStatus=true;", bridge)            # 0.97.0 (P7b): no page to tell
         self.assertIn("nativeStatus.replied(request, said)", bridge)
 
 

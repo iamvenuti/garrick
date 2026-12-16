@@ -379,7 +379,7 @@ def case_commit_them_draws_its_note_and_undo_with_no_page(d, fx, base):
         started = time.time()
         assert d.ask("needsact", row=words, label="Commit them").get("ok")
         got = d.event(lambda m: m.get("acted") == "commit-files", 60, after=started)
-        assert got is not None and got.get("ok") is True, "the commit: %r" % got
+        assert got is not None and got.get("ok") is True, "the commit: %r, said %r" % (got, d.ask("context").get("toast"))
         assert git_in(fx, zone, "rev-parse", "HEAD").stdout.strip() != head, "no commit was made"
         d.wait(lambda: any(l.startswith("      note: ") and l.endswith("| Undo") for l in rows()), 30, "the reply's note with Undo on the row")
         started = time.time()

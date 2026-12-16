@@ -290,6 +290,7 @@ def case_a_helper_that_stops_leaves_the_kept_documents_marked_old_on_the_next_la
         assert st["head"].get("old") is True, st["head"]
         built = [i for i in ax_items(d2) if i.get("ident") == "head-built"]
         assert built and "may be old" in (built[0].get("label") or built[0].get("value") or ""), built
+        assert (built[0].get("label") or built[0].get("value") or "").startswith("Updated "), built      # the app builds nothing: "Updated", not "Built"
         d2.ask("todoact", do="tab", tab="todo")
         assert d2.ask("todo", rows=True).get("rows"), "no Todo line drawn from the kept document"
     finally:
@@ -343,6 +344,13 @@ def case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered(d, fx, 
         kept = d.ask("context")["lower"]["kept"]
         d.ask("contextact", do="loweropen", text="kept:" + kept[0]["scope"])
         d.wait(lambda: ax_find(d, "AXButton", "Remove"), 10, "Remove in the accessibility tree")
+        # The design gate of 0.97.0: the help text and the Details line the page drew under Kept by you, read through the accessibility tree
+        lower = d.ask("context")["lower"]
+        assert "Editing the file ends it." in lower.get("keptHelp", ""), "no help text under Kept by you: %r" % lower
+        assert ax_find(d, "AXStaticText", lower["keptHelp"]), "the help text is not in the accessibility tree"
+        d.ask("contextact", do="loweropen", text="keptdetails:" + kept[0]["scope"])
+        d.wait(lambda: ax_find(d, "AXStaticText", lower.get("keptDetails", "")), 10, "the Details line in the accessibility tree")
+        assert "python3 System/tools/check.py allow" in lower["keptDetails"], lower
         started = time.time()
         assert d.ask("axtree", press={"role": "AXButton", "label": "Remove"}).get("pressed") == 0
         got = d.event(lambda m: m.get("acted") == "walls-unallow", 60, after=started)

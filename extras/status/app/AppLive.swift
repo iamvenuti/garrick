@@ -224,7 +224,7 @@ final class LiveHelper {
 	var dutiesAsked = 0                   // the requests to run the page build's duties that were sent this launch (0.93.1)
 	var dutiesAnswered = 0                // the helper's answers to them
 	var dutiesRan: [String] = []          // the duties the last answer says were run or held, by name
-	var built: Date?                      // when the helper last read a document it sent: the head's "Built … ago" (0.95.0, P2)
+	var built: Date?                      // when the helper last read a document it sent: the head's "Updated … ago" (0.95.0, P2; "Built" until 0.97.0)
 	var explores = false                  // the helper has sent the `explore` document: Explore follows it, not the page's load (P5)
 	var fresh: Set<String> = []           // the documents the helper sent this launch; the others on show are kept from the last (P7d)
 	var log = Data()                      // the helper's standard error, the last liveLogMost bytes, in memory only (P7d)

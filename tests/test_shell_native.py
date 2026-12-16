@@ -85,6 +85,17 @@ class NoPageCodeIsLeft(unittest.TestCase):
         self.assertNotIn("whose Todo tab stays the page's", live)
         self.assertNotIn("leaves an outbox machine's Todo to the page", live)
 
+    def test_kept_by_you_draws_its_help_text_and_details_line(self):
+        # The design gate of 0.97.0 (pair 2): the page drew a help text and a Details line under each Kept by you; the document carries them
+        lower = read(APP / "AppContextLower.swift")
+        self.assertIn('if let h = doc["kepthelp"] as? CtxJSON { out.keptHelp = ctxText(h, "text"); out.keptDetails = ctxText(h, "details") }', lower)
+        kept = lower[lower.index('DisclosureGroup(isExpanded: m.lowerOpenBinding("kept:" + k.scope))'):]
+        self.assertLess(kept.index("ContextKeptHelpView(m: m, l: l, scope: k.scope)"), kept.index('ContextLowerRowView(m: m, r: r, ident: "ctx-kept")'))
+        view = lower[lower.index("struct ContextKeptHelpView"):lower.index("struct ContextLowerRowView")]
+        self.assertIn('.accessibilityIdentifier("ctx-kept-help")', view)
+        self.assertIn('.accessibilityIdentifier("ctx-kept-details")', view)
+        self.assertEqual(2, view.count(".fixedSize(horizontal: false, vertical: true)"))     # both wrap at 840 and below
+
     def test_the_dialogs_say_where_their_data_comes_from(self):
         # Gate finding 5 of the 0.97.0 gates: the comment named the page's GarrickManageRead and appScript, both gone
         head = read(APP / "AppDialogs.swift").split("import AppKit", 1)[0]
@@ -119,6 +130,16 @@ class AnOverviewRowToACard(unittest.TestCase):
 class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
     """P2: what the head, the menu's Context row and the six dialogs show comes from the helper; the theme, the graph's following and Reset view
     are the app's own; Ask's layout and the Context row open the app's own dialog and tab. No page is pressed for any of them."""
+
+    def test_the_head_says_updated_not_built(self):
+        # 0.97.0, the maintainer's call: the app builds nothing, so its head says when Garrick last read the workspace, "Updated 1 min ago"
+        head = read(APP / "AppHead.swift")
+        self.assertIn('Text("Updated \\(m.age)" + (m.old ? " \u00b7 may be old" : "")', head)
+        self.assertNotIn('"Built \\(', head)
+        self.assertIn('.accessibilityIdentifier("head-built")', head)          # the identifier the cases read stays
+        doc = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        self.assertIn("and *Updated* with how long ago Garrick last read the workspace", doc)
+        self.assertNotIn("*Built* says how long ago", doc)
 
     def test_the_theme_is_the_apps_own_setting(self):
         head = read(APP / "AppHead.swift")

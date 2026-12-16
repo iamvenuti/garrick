@@ -389,6 +389,20 @@ def keep_row(r: dict) -> str:
             % (_e(r["kind"]), _e(r["path"]), _e(r.get("which") or ""), '<small class="cxa-where">%s</small>' % _e(where) if where else "", _e(r["sentence"])))
 
 
+# Kept by you's help text and its Details line: the page's card draws them under each place, and the `context` document carries them as
+# `kepthelp` (0.97.0, P7c), so the app draws the same words. One source for both.
+KEPT_HELP = ('You kept these once, each for the file as it was. An allowance comes from <i>The words are mine, keep them</i> '
+             'in the queue, or from the command line; <i>Leave it as it is</i> in the queue leaves a finding alone. Editing the file ends it.')
+KEPT_DETAILS = 'From the command line, <code>python3 System/tools/check.py allow</code> adds one.'
+
+
+def kept_help() -> dict:
+    """KEPT_HELP and KEPT_DETAILS as plain text, for the `context` document's `kepthelp`."""
+    import html as _html
+    import re as _re
+    return {"text": _html.unescape(_re.sub(r"<[^>]+>", "", KEPT_HELP)), "details": _html.unescape(_re.sub(r"<[^>]+>", "", KEPT_DETAILS))}
+
+
 def kept_card(rows: List[dict], title: Callable[[str], str], keeps=()) -> str:
     """Kept by you (#582), under the Context card's queue: what the user let through the wall check, once, a collapsed line
     for each place with its own count (two places' counts are never added) and, opened, its rows with Remove; "" with none.
@@ -400,10 +414,7 @@ def kept_card(rows: List[dict], title: Callable[[str], str], keeps=()) -> str:
         groups.setdefault(kept_place(r["path"]), []).append(r)
     if not groups:
         return ""
-    help_ = ('<p class="hint">You kept these once, each for the file as it was. An allowance comes from <i>The words are mine, keep them</i> '
-             'in the queue, or from the command line; <i>Leave it as it is</i> in the queue leaves a finding alone. Editing the file ends it.</p>'
-             '<details class="kdet"><summary>Details</summary><p class="hint">From the command line, '
-             '<code>python3 System/tools/check.py allow</code> adds one.</p></details>')
+    help_ = ('<p class="hint">%s</p><details class="kdet"><summary>Details</summary><p class="hint">%s</p></details>' % (KEPT_HELP, KEPT_DETAILS))
     out = ""
     for place in sorted(groups, key=lambda sc: (sc == "", sc)):
         n = len(groups[place])

@@ -322,7 +322,7 @@ class TestProtocol(Case):
         got = h.doc("context")
         self.assertEqual((1, 1, []), (got["generation"], got["body"]["api"], got["body"]["left"]))          # nothing is left to the page (0.97.0, P7c)
         self.assertIn("readable", got["body"])
-        self.assertEqual({"api", "today", "readable", "scopes", "left", "lines", "kept", "tidied", "overrides", "wallgo"}, set(got["body"]))
+        self.assertEqual({"api", "today", "readable", "scopes", "left", "lines", "kept", "kepthelp", "tidied", "overrides", "wallgo"}, set(got["body"]))
         h.send({"type": "inputs", "draws": ["menu", "todo", "context"]})
         self.assertEqual([], self.docs_in(h), "the same list again built a document")
         h.send({"type": "reread", "documents": ["context"]})

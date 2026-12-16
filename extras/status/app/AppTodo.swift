@@ -1107,7 +1107,7 @@ final class NativeTodo {
 		headConstraint.constant = headHeight
 		headFromHelper()
 		headTimer?.invalidate()
-		headTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.headModel.now = Date() }      // "Built … ago" moves
+		headTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.headModel.now = Date() }      // "Updated … ago" moves
 		reshow()
 		workActions.startNative(zoned: ["todo-done", "todo-undo", "todo-date", "todo-add"], ticks: ["todo-done", "todo-undo"])
 		if workActions.app == nil { workActions.app = app }      // nothing else names the app the tab's requests leave through (P6d)

@@ -110,7 +110,7 @@ class TestTheApp(unittest.TestCase):
         live = read(APP / "AppLive.swift")
         self.assertRegex(live, r'"draws": \[[^\]]*"context", "settings", "status"')
         self.assertIn("nativeStatus.document(doc)", live)
-        self.assertIn('name != "status"', live, "a Status document that changes never asks for a page build: its own ages would loop")
+        self.assertNotIn("liveAskBuild", live, "no document asks for a page build: the app builds none (0.97.0, P7a)")
 
     def test_run_now_and_fix_send_through_the_one_owner_of_what_is_in_flight(self):
         model = read(APP / "AppStatus.swift")

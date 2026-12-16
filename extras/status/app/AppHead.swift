@@ -1,6 +1,6 @@
 // The head, drawn by the app (0.91.0): the mark, the name and when the page was built, then refresh, the graph, Settings and the theme buttons.
 // It sits under the tab row and above every tab, so no tab draws a head of its own and every tab shows the same one at the same height. The page's
-// own head is not drawn while the app hosts this one (`apphead` on the page's root). The buttons do what the page's did: refresh rebuilds the page,
+// own head is not drawn while the app hosts this one (`apphead` on the page's root). Refresh reads the workspace again and runs the duties (0.97.0, P7a),
 // the graph opens Explore (or goes to the card, where the switch says so), Settings opens Settings, and the theme buttons set the theme for the
 // app and the page together.
 // Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
@@ -45,7 +45,7 @@ struct HeadView: View {
 				Text("Built \(m.age)" + (m.role.isEmpty ? "" : " · " + m.role)).font(.caption).foregroundColor(.secondary).accessibilityIdentifier("head-built")
 			}
 			Spacer(minLength: 8)
-			button("arrow.clockwise", "Rebuild the page", "head-refresh") { m.clicks.append("refresh"); m.refresh() }
+			button("arrow.clockwise", "Refresh", "head-refresh") { m.clicks.append("refresh"); m.refresh() }
 			button("point.3.connected.trianglepath.dotted", "Explore the graph", "head-graph") { m.clicks.append("graph"); m.graph() }
 			button("gearshape", "Settings", "head-settings") { m.clicks.append("settings"); m.settings() }
 			HStack(spacing: 0) {

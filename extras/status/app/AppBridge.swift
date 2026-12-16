@@ -99,7 +99,7 @@ extension StatusApp {
 		} else if let folder = body["cmux"] as? String {
 			openInCmux(folder)                 // a page built before Open in Claude and Codex
 		}
-		if body["rebuild"] as? Bool == true { if body["asked"] as? Bool == true { askedNext = true }; freshen(force: true) }
+		if body["rebuild"] as? Bool == true { refresh(asked: body["asked"] as? Bool == true) }      // the page's own Rebuild reads again; it builds nothing (P7a)
 		if let request = body["act"] as? [String: Any] { act(request) }
 	}
 
@@ -124,15 +124,15 @@ extension StatusApp {
 		}
 	}
 
-	// A folder of this workspace that still exists, or nil, with the page rebuilt.
+	// A folder of this workspace that still exists, or nil, with the workspace read again.
 	func inWorkspace(_ path: String) -> URL? {
 		let folder = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
 		let root = workspace.standardizedFileURL.path
 		var isDir: ObjCBool = false
 		guard folder.path == root || folder.path.hasPrefix(root + "/"),     // the root: Process the Inbox
 		      FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDir), isDir.boolValue else {
-			toast("That folder is not in this workspace any more. Rebuilding the page.")
-			freshen(force: true)
+			toast("That folder is not in this workspace any more. Reading the workspace again.")
+			refresh()
 			return nil
 		}
 		return folder
@@ -178,11 +178,7 @@ extension StatusApp {
 				let reply = said ?? ["ok": false, "say": "That did not work."]
 				self.acted(request, reply)
 				self.refusedWhileHeld(request, reply)
-				// A reply that says `"built": true` has settled the page itself: page_action.py asked for the one
-				// build (#344), which an older page_action.py still does for this app's own actions. One without the key
-				// (a refusal, a read, a verb it does not build for, and since 0.86.0 every action that saved) rebuilds here,
-				// at once. A reply that says it saved builds with the check's kept result, as the asked-for build does.
-				if self.rebuilds(request) && reply["built"] == nil { self.freshen(force: true, kept: reply["outcome"] as? String == "saved") }
+				// No build follows a reply (0.97.0, P7a): the helper reads the files the action changed and sends the documents again.
 			}
 		}
 		do {

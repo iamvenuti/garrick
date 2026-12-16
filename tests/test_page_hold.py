@@ -123,9 +123,11 @@ class TheApp(unittest.TestCase):
         self.assertIn("reload(force: true)", SWIFT)
         self.assertIn("clearHold()", self.body("load"))
 
-    def test_a_build_that_lands_while_the_subtitle_says_rebuilding_does_not_lose_the_waiting_note(self):
-        self.assertIn("(self.newerWaiting ? self.waitingLine : \"\")", SWIFT)
-        self.assertIn("(self.newerWaiting ? self.waitingLine : pageDidNotRebuild)", SWIFT)          # C5: a failed build keeps the waiting line
+    def test_the_app_starts_no_build_so_no_subtitle_says_rebuilding(self):
+        # 0.97.0 (P7a): the app builds no page, so the subtitle never says a build runs or failed; the waiting note is the hold's alone
+        self.assertNotIn('"Rebuilding', SWIFT)
+        self.assertNotIn("window.subtitle = pageDidNotRebuild", SWIFT)
+        self.assertIn("window.subtitle = waitingLine", SWIFT)
 
     # C2: a field that is saved, reverted or only has the cursor in it is nothing to lose.
     def test_a_field_is_busy_only_while_its_value_differs_from_what_the_page_rendered(self):
@@ -161,7 +163,7 @@ class TheRefusalAndTheFailedBuild(unittest.TestCase):
         self.assertNotIn("reload(", refused)
         self.assertNotIn("load()", refused)
         self.assertIn('"A newer page is waiting. Choose Reload to see it."', SWIFT)
-        self.assertLess(SWIFT.index("self.refusedWhileHeld(request, reply)"), SWIFT.index("self.freshen(force: true, kept:"))
+        self.assertIn("self.refusedWhileHeld(request, reply)", SWIFT)
 
     def test_a_generation_a_day_ahead_of_the_clock_is_unreadable_in_the_app(self):   # C6
         self.assertIn("86400", self.body("pageGeneration") if "func pageGeneration(" in SWIFT[SWIFT.index("func pageGeneration"):][:30] else SWIFT[SWIFT.index("func pageGeneration"):][:900])

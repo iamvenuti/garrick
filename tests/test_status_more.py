@@ -2841,7 +2841,7 @@ class TestSettingsFromTheMenu(unittest.TestCase):
 
     def test_the_click_is_never_lost(self):
         s = self.swift
-        show = s[s.index("@objc func showSettings("):s.index("// Left in the Dock for days")]
+        show = s[s.index("@objc func showSettings("):s.index("// Coming forward builds nothing")]
         self.assertLess(show.index("showWindow()"), show.index("openSettings(nil)"))           # the window first, as Open Garrick
         self.assertNotIn("pageLoaded", show)          # 0.96.0, P6e: Settings is the app's, so no page load is waited for
         menu = s[s.index("@objc func openSettings(_ sender: Any?)"):]

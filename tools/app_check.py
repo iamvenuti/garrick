@@ -130,7 +130,7 @@ def variant(text: str, mark: str, generation=None) -> str:
 class Drive:
     """One scratch app, started with --drive, and the lines it answers."""
 
-    def __init__(self, app: Path, fx: Fixture, log: Path, live=False, page=True):
+    def __init__(self, app: Path, fx: Fixture, log: Path, live=False, page=True, extra=()):
         refuse_unless_scratch(app)
         self.app = app
         self.fx = fx
@@ -138,7 +138,7 @@ class Drive:
         self.lines: "Queue[dict]" = Queue()
         self.events = []
         self.log = open(log, "w")
-        self.proc = subprocess.Popen([str(app / "Contents" / "MacOS" / "Garrick"), "--drive", str(fx.base)] + (["--worklive"] if live else []) + [], env=fx.env,
+        self.proc = subprocess.Popen([str(app / "Contents" / "MacOS" / "Garrick"), "--drive", str(fx.base)] + (["--worklive"] if live else []) + list(extra), env=fx.env,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, cwd=str(fx.ws))
         threading.Thread(target=self._read, daemon=True).start()
         if not self._wait(lambda m: m.get("ready"), 60):
@@ -4091,6 +4091,8 @@ def main(argv=None) -> int:
     ap.add_argument("--mixed-shared", action="store_true", help="run the two mixed-version cases of the shared state and Explore's view: the last release's app on this page, and this app with the last release's page_action.py")
     ap.add_argument("--mixed-dialogs", action="store_true", help="run the mixed-version cases of the dialogs the app draws: the last release's app and the one before this run's, each on this page, and this app with the last release's page_action.py")
     ap.add_argument("--fail-first", nargs="?", const="v0.89.1", metavar="REF", help="REF (the last release by default) is the tree whose app the cases run against. Run the five cases of the shared state and Explore's view against the last release's app: each must fail there, as its test failed before the work was done")
+    ap.add_argument("--fail-first-on", metavar="REF", help="run the cases --only chooses against the app of REF (the tree before the work), built from REF's "
+                    "extras/status/app on this fixture: each must fail there. A case that passes there proves nothing, and the run fails")
     ap.add_argument("--fail-first-settings", metavar="REF", help="run the cases of the Settings the app draws (0.93.0) against the app of REF, the tree before the work: each must fail there")
     ap.add_argument("--front", action="store_true", help="run with a window of another app in front, and fail if a case takes the front or the keys from it")
     ap.add_argument("--g1-shot", metavar="PATH", help="where the case *the Overview is one surface* saves its pictures, one per size and graph state: a folder, or a path ending .png taken as a stem (a temporary folder by default)")
@@ -4117,7 +4119,7 @@ def main(argv=None) -> int:
     front = None
     G1_SHOT["path"] = args.g1_shot
     G2_ONLY["sizes"] = args.g2_size or None
-    only_seed = bool(chosen) and all(getattr(c, "seed", None) for _, c in chosen) and not (args.shots or args.width_shots or args.mixed or args.mixed_shared or args.mixed_dialogs or args.fail_first)
+    only_seed = bool(chosen) and all(getattr(c, "seed", None) for _, c in chosen) and not (args.shots or args.width_shots or args.mixed or args.mixed_shared or args.mixed_dialogs or args.fail_first or args.fail_first_on)
     try:
         fx = Fixture(base)
         if only_seed:
@@ -4176,6 +4178,30 @@ def main(argv=None) -> int:
                     print("failed first, as it must  %s: %s" % (name, str(e)[:120]))
                 finally:
                     d.close()
+                    wait_for_builds(fx)
+            return 1 if failed else 0
+        if args.fail_first_on:
+            import app_compare
+            tree = app_compare.archive_tree(args.fail_first_on, base / "old-tree-on")
+            which = app_compare.build(tree, fx.ws, base / "old-app-on", base, "oldon")
+            for name, case in chosen:
+                if getattr(case, "seed", None):
+                    print("not run (a seed case: use --app-from)  %s" % name)
+                    continue
+                fx.put(original)
+                if getattr(case, "no_page", False):
+                    fx.page.unlink()
+                d = None
+                try:
+                    d = Drive(which, fx, base / "app-ffon.log", live=getattr(case, "live", False), page=not getattr(case, "no_page", False))
+                    case(d, fx, original)
+                    print("PASSED (the case proves nothing)  %s" % name)
+                    failed += 1
+                except Exception as e:
+                    print("failed first, as it must  %s: %s" % (name, str(e)[:160]))
+                finally:
+                    if d:
+                        d.close()
                     wait_for_builds(fx)
             return 1 if failed else 0
         if args.fail_first_settings:
@@ -4341,6 +4367,9 @@ app_check_status.attach(globals())
 import app_check_shell                     # the cases of the app's data without the page (0.95.0, run 1), in a file of their own
 
 app_check_shell.attach(globals())
+import app_check_nopage                    # the cases of the window with no page (0.97.0, P7), in a file of their own
+
+app_check_nopage.attach(globals())
 
 
 if __name__ == "__main__":

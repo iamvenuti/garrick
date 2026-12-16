@@ -54,8 +54,10 @@ Every message has a string `type`.
    are read again and sent, changed or not. This is the app's Refresh.
 
 5. `duties` (0.93.1): `{"type":"duties","run":["outbox","check","release"]}`. Run the named duties of `duties.py` once each, in a
-   thread, and answer with a `duties` line. `run` absent means all three; a name that is not one is left out. The app sends it at
-   its launch of the helper and at each page build it makes (the check only when that build runs the check). One request runs at
+   thread, and answer with a `duties` line. `run` absent means all three; a name that is not one is left out. `tidy` (0.97.0) is a
+   fourth, run only where the request also says `"asked":true`, which the app sends for a person's Refresh alone; without it, `tidy` is left out. The app
+   builds no page (0.97.0): it sends it at its launch of the helper, at Refresh and hourly, and for the outbox alone when the `outbox` document changes. An app
+   of before 0.97.0 sent it at its launch of the helper and at each page build it made. One request runs at
    a time: one that comes while another runs is answered `{"type":"duties","busy":true,"kept":true,"ran":{}}` and is kept: its duties run once
    after the running one, together with any other kept request, and answer with a `duties` line of their own (0.94.0). When the app
    quits, the helper finishes the run it has begun, so that a replay is never cut part-way, starts none that was only kept, and writes
@@ -101,6 +103,7 @@ again at the next trigger.
 | `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`; each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
 | `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`. Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
 | `tabs` | The window's tab row (0.95.0): `api`, `tabs` (each `{t, l}`: overview, todo where there is a list, status, questions where the Context tab has a place, guide), `add` (each zone's places for a new Todo line, as the page's + dialog offers them) `outbox` (this machine keeps an outbox: the Todo tab stays the page's), `role` (the head's words for this machine's role, "" for solo) and `questions` (the menu's Context counts, as the page gives them, or `null` with no Context tab). Built only when the app names it in `draws`. A note, a setting or the check's kept result builds it again | the page's own functions in `status.py` (`todo_lists`, `questions_data` over the kept check result, `add_projects`, `machine_role`), loaded and never run as a build |
+| `outbox` | The zones' outbox folders (0.97.0): `api`, `requests` (each `[zone, file, size, mtime_ns]`, at most 500). Built only when the app names it in `draws`. The app asks for the outbox duty when it changes, since it builds no page that would run it | the folders `Zones/<Zone>/Inbox/.outbox/`, listed |
 | `explore` | Explore's own page (0.95.0, P5): `api`, `page` (whether `System/generated/explore.html` is there) and `modified` (its time, in nanoseconds, or `null`). The app's Explore window and graph card take a newer page when this changes, not when the status page loads |
 | `status` | What the Status tab shows (0.93.1): `api`, `readable`, `now`, `warning`, `jobs`, `calls`, `check`, `repos`, `wikis`, `left`; each part as `view_status.document` says. A part that cannot be read is empty or `null`, never made up; `readable` false says the document could not be built. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. The watch does not build it: the app sends `reread` for `status` when it shows the tab, when the jobs or the check change, and once a minute while the tab is shown, as it does for `settings` | `view_status.document(root, jobs, now, agents, holder, agent, model, explain, plain)`, the model being `view.build(only=("repos", "wikis"))` |
 
@@ -193,7 +196,9 @@ sys.dont_write_bytecode = True
 
 PROTOCOL = 1
 DOCUMENTS = ("menu", "todo", "jobs", "check", "work", "sessions", "launchers", "inbox", "waiting")
-NAMED_ONLY = ("context", "settings", "status", "tabs", "explore")      # 0.92.0, 0.93.0, 0.93.1, 0.95.0: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
+NAMED_ONLY = ("context", "settings", "status", "tabs", "explore", "outbox")      # 0.92.0, 0.93.0, 0.93.1, 0.95.0, 0.97.0: built only when the app names it in `draws`; an app that never names it (and `draws` absent) gets none
+OUTBOX_FOLDER = ("Inbox", ".outbox")      # outbox.FOLDER: a zone's drop folder for the requests of a roaming machine (#612)
+OUTBOX_MOST = 500                         # the request files the `outbox` document lists at most
 ALL = DOCUMENTS + NAMED_ONLY
 MAX_LINE = 4 * 1024 * 1024          # a line from the app longer than this is refused
 LINE_QUEUE = 4                      # lines read and not yet handled: the reader waits, and the pipe pushes back
@@ -213,6 +218,7 @@ APP_REPORT = "garrick-app-menu.json"     # what the app leaves in the jobs folde
 EXIT_NO_HELLO, EXIT_MISMATCH = 2, 3
 DUTY_QUIT_WAIT = 330.0                 # seconds: a run in flight is finished at a quit, and the longest is the check's own 300 s limit, with a margin
 DUTY_NAMES = ("outbox", "check", "release")      # duties.py's owners of what a page build does in passing (0.93.1)
+ASKED_DUTIES = ("tidy",)                          # run only when the request says `asked`: a person's Refresh (0.97.0, decision 5)
 WATCHED = ("Zones", "Wikis", "System")
 STATES = ("idle", "working")
 WHY = ("job-critical", "check-errors", "check-failed", "refused-today")
@@ -716,6 +722,26 @@ class Builder:
         names.sort(key=lambda h: (rank.get(h["s"], 3), find_fold(h["n"]), find_fold(h.get("p") or ""), find_fold(h["z"])))
         return {"zones": zones, "order": list(zones), "cards": cards, "names": names}
 
+    def _outbox(self) -> dict:
+        """The zones' outbox folders (0.97.0, P7a): each request file waiting there, by zone, name, size and time. The app asks for the outbox duty
+        when this changes, so a server applies a roaming machine's request when it arrives, as the build the helper's change asked for did until
+        0.96.0. Reads the folders only; writes nothing."""
+        found = []
+        zones = self.ws / "Zones"
+        try:
+            names = sorted(e.name for e in os.scandir(str(zones)) if e.is_dir(follow_symlinks=False))
+        except OSError:
+            names = []
+        for zone in names:
+            try:
+                for e in sorted(os.scandir(str(zones.joinpath(zone, *OUTBOX_FOLDER))), key=lambda e: e.name):
+                    if e.name.endswith(".json") and e.is_file(follow_symlinks=False):
+                        st = e.stat(follow_symlinks=False)
+                        found.append([zone, e.name, st.st_size, st.st_mtime_ns])
+            except OSError:
+                continue
+        return {"api": 1, "requests": found[:OUTBOX_MOST]}
+
     def _explore(self) -> dict:
         """Explore's own page (0.95.0, P5): whether it is there and when it was written. The app's Explore window and graph card load a
         newer one when this changes, so they follow the page a build writes, not the status page's load. `stale` (0.96.0, P6f) says a note
@@ -988,6 +1014,8 @@ class Classifier:
         if rel in QUEUE_NAMES or rel[:3] == NURTURE_DIR:
             return {"context"}
         kinds = {"menu", "todo", "work", "sessions", "inbox", "waiting", "context", "tabs"}
+        if rel[0] == "Zones" and rel[2:4] == OUTBOX_FOLDER:
+            kinds = kinds | {"outbox"}          # a zone's outbox folder: the app asks for the outbox duty when it changes (0.97.0, P7a)
         return kinds | {"settings"} if rel[0] == "System" else kinds       # a choice is kept under System/; a note never changes Settings (0.93.0)
 
 
@@ -1319,7 +1347,7 @@ class Helper:
                 if "draws" in fields:                  # only a document that is newly drawn is built again; the same list builds nothing
                     self.mark(set(self.inputs.draws or []) - drawn_before, force=True)
         elif kind == "duties":
-            self.duties(msg.get("run"))
+            self.duties(msg.get("run"), msg.get("asked") is True)
         elif kind == "wake":
             self.mark(ALL, force=True)
         elif kind == "reread":
@@ -1331,11 +1359,13 @@ class Helper:
             self.error("unknown-message", "The helper does not know that message.")
 
     # ---- the page build's three duties, run when the app asks (0.93.1): duties.py owns them; the helper only starts them
-    def duties(self, asked) -> None:
+    def duties(self, asked, person: bool = False) -> None:
         """Run the duties the app named (all three when it names none), once each and one request at a time. A request that
         comes while one runs is answered `busy` with `kept`, and its duties run after it, once, together with any other kept
-        request (L2). The answer to a run is the `duties` line, with what each did."""
-        names = [n for n in (asked if isinstance(asked, list) else DUTY_NAMES) if n in DUTY_NAMES]
+        request (L2). The answer to a run is the `duties` line, with what each did. `tidy` (0.97.0) is run only where the request
+        says `asked` (a person's Refresh, `person`); named without it, it is left out."""
+        allowed = DUTY_NAMES + (ASKED_DUTIES if person else ())
+        names = [n for n in (asked if isinstance(asked, list) else DUTY_NAMES) if n in allowed]
         with self.duty_lock:
             if self.duty_busy:
                 self.duty_kept |= set(names)
@@ -1358,13 +1388,13 @@ class Helper:
                     spec = importlib.util.spec_from_file_location("garrick_live_duties", str(Path(__file__).resolve().with_name("duties.py")))
                     mod = importlib.util.module_from_spec(spec)
                     spec.loader.exec_module(mod)
-                    ran = mod.run(self.ws, todo)
+                    ran = mod.run(self.ws, todo, asked=True) if any(n in ASKED_DUTIES for n in todo) else mod.run(self.ws, todo)
                 except Exception:
                     say("the duties did not run: %s" % traceback.format_exc())
                     ran = {n: {"failed": True} for n in todo}
                 with self.duty_lock:
                     # The kept request runs after this one, unless the app has gone: a quit finishes the run it began and starts no other.
-                    kept, self.duty_kept = [n for n in DUTY_NAMES if n in self.duty_kept], set()
+                    kept, self.duty_kept = [n for n in DUTY_NAMES + ASKED_DUTIES if n in self.duty_kept], set()
                     if self.closing:
                         kept = []
                     if not kept:

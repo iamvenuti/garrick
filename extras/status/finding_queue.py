@@ -1478,16 +1478,19 @@ def spawn(cmd, **kw):
     return subprocess.Popen(cmd, **kw)
 
 
-def tidy_start(ws, items: List[dict]) -> bool:
+def tidy_start(ws, items: List[dict], present: Optional[bool] = None, page: bool = True) -> bool:
     """After a page build the user asked for: start the tidy-ups in a process of their own, so the build never waits for an
     assistant. Nothing starts with nobody present (tidy_present), with `tidy` on `ask`, or with nothing to do. True when one
-    started."""
+    started. `present` True is the `tidy` duty's own word that a person asked (tidy_asked): the run it starts carries the signal, and
+    with `page` False it builds no page after (the app's helper reads the files the tidy-up changed)."""
     try:
-        if not tidy_present() or not tidy_jobs(ws, items):
+        here = tidy_present() if present is None else bool(present) and not os.environ.get("GARRICK_HEADLESS") and not os.environ.get("GARRICK_BACKGROUND")
+        if not here or not tidy_jobs(ws, items):
             return False
         keep = [{k: it.get(k) for k in ("kind", "check", "path", "line", "message", "scope")} for it in items]
-        proc = spawn([sys.executable, "-B", str(Path(__file__).resolve()), "tidy", "--workspace", str(ws)], stdin=subprocess.PIPE,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        kw = {"env": dict(os.environ, **{TIDY_BUILD: "1"})} if present else {}
+        proc = spawn([sys.executable, "-B", str(Path(__file__).resolve()), "tidy", "--workspace", str(ws)] + ([] if page else ["--no-page"]),
+                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, **kw)
         proc.stdin.write(json.dumps(keep).encode("utf-8"))
         proc.stdin.close()
         return True
@@ -1495,11 +1498,33 @@ def tidy_start(ws, items: List[dict]) -> bool:
         return False
 
 
+def tidy_asked(ws, S, now: dt.datetime) -> bool:
+    """The `tidy` duty (duties.py, 0.97.0, decision 5): a person chose Refresh in the app, so somebody is present. The findings are read as
+    `status.build()` reads them for its Context card (`S` is the status module, loaded and never run; the check's kept result, never the check),
+    and the tidy-ups they allow start in a process of their own, which builds no page. Nothing starts in a headless job or a background
+    process. True when one started."""
+    if os.environ.get("GARRICK_HEADLESS") or os.environ.get("GARRICK_BACKGROUND"):
+        return False
+    ws = Path(ws)
+    today = now.date()
+    getattr(S, "_SAID", {}).clear()
+    getattr(S, "_NURTURE", {}).pop(ws, None)
+    C = S.check(ws, S.check_file(ws / "System" / "generated" / "status.html"), 1, now)
+    history, said = S.debt_history(ws, today)
+    items: List[dict] = []
+    S.finding_queues(ws, history, C, today, said, [], items)
+    return tidy_start(ws, items, present=True, page=False)
+
+
 def main(argv=None) -> int:
-    """`finding_queue.py tidy --workspace <folder>`, with the findings as a JSON list on stdin: what tidy_start runs."""
+    """`finding_queue.py tidy --workspace <folder> [--no-page]`, with the findings as a JSON list on stdin: what tidy_start runs. With
+    `--no-page` (the `tidy` duty's run) no page is built after a tidy-up."""
     args = list(sys.argv[1:] if argv is None else argv)
+    page = True
+    if len(args) == 4 and args[3] == "--no-page":
+        args, page = args[:3], False
     if len(args) != 3 or args[0] != "tidy" or args[1] != "--workspace":
-        print("usage: finding_queue.py tidy --workspace <folder>", file=sys.stderr)
+        print("usage: finding_queue.py tidy --workspace <folder> [--no-page]", file=sys.stderr)
         return 2
     ws = Path(args[2]).expanduser().resolve()
     try:
@@ -1513,7 +1538,7 @@ def main(argv=None) -> int:
         made = tidy_run(ws, [i for i in items if isinstance(i, dict)], token=token)
     finally:
         tidy_unlock(ws, token)
-    if made:
+    if made and page:
         tidy_rebuild(ws)
     return 0
 

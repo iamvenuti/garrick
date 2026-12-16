@@ -22,7 +22,7 @@ extension StatusApp {
 
 	@objc func reloadPage(_ sender: Any?) { reload(force: true) }
 
-	@objc func rebuildPage(_ sender: Any?) { askedNext = true; freshen(force: true) }
+	@objc func rebuildPage(_ sender: Any?) { refresh(asked: true) }      // reads again and runs the duties: no page is built (P7a)
 
 	// Settings is always the app's (0.96.0, P6e): the page's dialog is never opened from the menu. With no document yet, the app asks for it again.
 	@objc func openSettings(_ sender: Any?) {

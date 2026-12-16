@@ -892,6 +892,7 @@ struct TodoTabView: View {
 	}
 }
 
+
 // What the sweep's untriaged lines are called where they are shown once, as a group.
 let todoNewName = "Not sorted yet"          // the sweep's lines and a line just typed: true of both (0.95.0, L8)
 
@@ -933,7 +934,7 @@ final class NativeTodo {
 		head = NSHostingView(rootView: HeadView(m: headModel))
 		head.isHidden = true
 		head.setAccessibilityIdentifier("app-head")
-		headModel.refresh = { [weak app] in app?.askedNext = true; app?.freshen(force: true) }
+		headModel.refresh = { [weak app] in app?.refresh(asked: true) }      // reads again and runs the duties, the tidy-ups with them: no page is built (P7a)
 		headModel.graph = { [weak self] in self?.graphButton() }
 		headModel.settings = { [weak self] in self?.openSettings() }
 		headModel.choose = { [weak self] t in self?.chooseTheme(t) }
@@ -1061,6 +1062,7 @@ final class NativeTodo {
 			if let body = pageBody { pageTabs(body) } else { outbox = pageOutbox }
 		}
 	}
+
 
 	// The helper's `todo` document.
 	func document(_ doc: [String: Any]) {

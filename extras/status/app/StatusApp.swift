@@ -27,9 +27,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var guideWrites = 0, guideFailed = 0       // --drive: how often guide.py was asked to write the Guide's page, and how often it failed
 	var watcher: DispatchSourceFileSystemObject?
 	var shown: Date?
-	var rebuilding = false
-	var notBuilt = 0
-	var exploreWriting = false, exploreWroteFor = "", exploreWrites = 0, exploreWriteFailed = 0     // explore.py's runs, for a stale Explore (P6f)              // --drive: builds asked for and not made, in a driven app started with no page (N3)
+	var exploreWriting = false, exploreWroteFor = "", exploreWrites = 0, exploreWriteFailed = 0     // explore.py's runs, for a stale Explore (P6f, P7a)
 	var pendingReload: DispatchWorkItem?
 	var busy = false                  // BUSY_JS says the page has something a reload would lose (V1)
 	var hinted = false                // the subtitle has told the user to choose Reload
@@ -50,9 +48,6 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var settingsAsked: Date?          // Settings asked for from the menu or the panel, opened at the next load within a minute
 	var pageErrors: [[String: Any]] = []   // the page's script errors since, where and of what kind
 	let launched = Date()
-	var again = false                 // a rebuild asked for during one: one more after it
-	var againKept = false             // and whether that one may use the check's kept result
-	var askedNext = false             // a person pressed Refresh: the next build passes --asked, which lets Garrick tidy long notes after it (#763)
 	var hotKey: EventHotKeyRef?
 	var keySpec: [String: Any]?       // the hotkey Settings set, as registered
 	var askKey: EventHotKeyRef?       // the Ask box's, from any app
@@ -223,13 +218,13 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		if resident && defaults.bool(forKey: kAwakeWorking) { setAwake(.whileWorking) }
 		if resident { startWaitingWatch() }
 		startLive()
-		// Out of sight, nothing brings the app forward to check the page's age.
-		hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.freshen() }
+		// The duties a page build ran in passing keep its cadence with no build (0.97.0, P7a): at the helper's start, at Refresh, hourly, and the outbox
+		// when a zone's outbox folder changes (AppLive.swift).
+		hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveDuties(check: true) }
 		if !outOfSight { showWindow() }   // a launch you make always shows something
 
 		watch()
 		if FileManager.default.fileExists(atPath: page.path) { load() }
-		freshen()
 		// The Ask session starts once the window is up, never before it: askCall() runs ask.py off
 		// the main queue, so the window waits for none of it (#261).
 		DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -294,6 +289,6 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		openSettings(nil)          // never the page's dialog (0.96.0, P6e): the app's own, or the helper asked again, so no page load is waited for
 	}
 
-	// Left in the Dock for days, it still checks the page's age when it comes forward.
-	func applicationDidBecomeActive(_ note: Notification) { if !checking { freshen(); syncFinderOpeners(); refreshFinder() } }
+	// Coming forward builds nothing (0.97.0, P7a): a helper that ended and has tries left starts again; the helper reads what changed by itself.
+	func applicationDidBecomeActive(_ note: Notification) { if !checking { liveNudge(); syncFinderOpeners(); refreshFinder() } }
 }

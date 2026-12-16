@@ -232,10 +232,10 @@ extension StatusApp {
 	}
 
 	// Explore's page is older than the notes it draws (0.96.0, P6f): explore.py writes it again, once for each change the helper saw, one run at a
-	// time, and the helper's next `explore` document has the window and the graph card take it. A build of the status page writes it too, so
-	// the app runs explore.py only where no build is coming (a driven app started with no page, N3); the helper itself never writes.
+	// time, and the helper's next `explore` document has the window and the graph card take it. The app builds no status page (0.97.0, P7a), so
+	// it runs explore.py in every start where the helper says Explore is stale, page or none (M5 of 0.96.0); the helper itself never writes.
 	func writeExplore(for notes: Any?) {
-		guard drivenNoPage, !exploreWriting else { return }
+		guard !exploreWriting else { return }
 		let key = "\(notes ?? "")"
 		guard key != exploreWroteFor else { return }
 		exploreWroteFor = key
@@ -265,7 +265,7 @@ extension StatusApp {
 
 	@objc func openExplore(_ sender: Any?) {
 		guard FileManager.default.fileExists(atPath: explorePage.path) else {
-			return toast("Explore has no page yet. Rebuild the page and try again.")
+			return toast("Explore has no page yet. Choose Refresh and try again in a moment.")
 		}
 		if exploreView == nil { exploreView = ExploreWindow(app: self) }
 		exploreView?.open()

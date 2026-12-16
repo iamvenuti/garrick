@@ -19,7 +19,6 @@ extension StatusApp {
 		showMenu(composeMenu())
 		liveSendInputs()
 		liveLearnPage()
-		if liveNamesDiffer() { liveAskBuild() }       // a page built before what the helper has read: build it again
 		recording = false     // a page loaded again has no field with the keys
 		if askOn() != askKept { askKeep() }     // a change in Settings starts or stops the session at once
 		applyHotKeys()        // the page is loaded again whenever it is rebuilt, so the flag is read often
@@ -133,13 +132,11 @@ extension StatusApp {
 		}
 	}
 
-	// Filled as it opens, so it is always the page's latest; an old page is
-	// rebuilt meanwhile, and the next opening shows the result.
+	// Filled as it opens, from the helper's latest `menu` document; nothing is built (0.97.0, P7a).
 	func menuNeedsUpdate(_ menu: NSMenu) {
 		guard menu === statusItem?.menu else { return }   // a row's submenu is built with its row
 		menuOpened()
 		fill(menu)
-		freshen()
 	}
 
 	// A menu opened: a helper that ended and has tries left starts again now, and the rows say, until it does, that they may be old.

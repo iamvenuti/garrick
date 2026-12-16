@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""duties.py: the owners of the three things a page build does in passing (0.93.1).
+"""duties.py: the owners of the three things a page build does in passing (0.93.1), and the tidy-ups a person's Refresh starts (0.97.0).
 
 `extras/status/duties.py`. A page build (`status.py`) replays the outbox, keeps the check's result and starts the release
 check, as a side effect of drawing a page. Each has an owner here that needs no page build: it imports nothing that draws
@@ -8,11 +8,14 @@ still does what it did.
 
     python3 duties.py --workspace /path/to/workspace [outbox] [check] [release]
 
+The command line runs the three and never `tidy`: a call from a shell or a job is nobody present, and is refused.
+
 | Duty | What it does | When it runs | What it writes |
 |---|---|---|---|
 | `outbox` | On a server, applies what each zone's outbox holds, through `page_action.py` with its lock, commit and wall check; on a roaming machine, turns a Todo tick made by hand into a queued request; on a solo machine, nothing (#612) | The Mac app asks the read helper at launch and at each page build; the nightly job through its page build | The zones' Todo files and outbox folders, as `outbox.py` does |
 | `check` | Runs the workspace's `check.py --json` (`--quick` where it has it) and keeps the result | The same | `System/generated/status.check.json`, beside the page and never committed |
 | `release` | Starts `release.py latest --background` in a process of its own, only when the release notice is switched on and has not asked within its cadence | The same | `System/generated/garrick-release.json`, by `release.py`; the one duty that can reach the network, and only so |
+| `tidy` | Starts the tidy-ups Garrick may make itself (#763), in a process of their own, through `finding_queue.tidy_asked`: the long notes' older entries to history, one commit each with Undo | Only on a person's Refresh in the app (0.97.0, decision 5): the helper passes `asked`, and nothing else does. Never from the command line, the nightly job or a background process | What `finding_queue.py tidy` writes; no page |
 
 **Who runs a duty.** With the app open, its read helper (`live.py`) runs them when the app asks. With the app closed, the
 nightly job's page build does, as before. With neither, nobody does: a workspace with no app and no jobs extra runs no duty.
@@ -45,6 +48,8 @@ from typing import Callable, Dict, Iterator, List, Optional
 
 HERE = Path(__file__).resolve().parent
 DUTIES = ("outbox", "check", "release")
+ASKED_ONLY = ("tidy",)                    # a duty only a person's Refresh starts (0.97.0, decision 5): never the command line or a job
+NOT_ASKED = {"started": False, "why": "not asked"}
 NO_LOCK_LINE = "No duty ran: this disk does not allow file locks, so nothing here can run one at a time."
 GENERATED = ("System", "generated")
 CHECK_FILE = "status.check.json"          # status.py's check_file(System/generated/status.html), which the core reads back
@@ -186,16 +191,36 @@ def release_check(ws: Path, spawn: Optional[Callable[[List[str], str], object]] 
         return {"started": False}
 
 
-def run(ws: Path, names=DUTIES, **fakes) -> Dict[str, dict]:
+def nobody_present() -> bool:
+    """A headless job or a background process is running this: nobody is there to see a tidy-up and undo it."""
+    return bool(os.environ.get("GARRICK_HEADLESS") or os.environ.get("GARRICK_BACKGROUND"))
+
+
+def tidy_start(ws: Path) -> dict:
+    """The tidy-ups (#763), started as a build the user asked for started them until 0.96.0: `finding_queue.tidy_asked` reads the findings from
+    the kept check result and starts `finding_queue.py tidy` in a process of its own, which builds no page. Never raises."""
+    try:
+        S = _load(HERE / "status.py", "garrick_duties_status")       # loaded as a library, as the helper loads it; its `main` never runs
+        fq = _load(HERE / "finding_queue.py", "garrick_duties_finding_queue")
+        return {"started": bool(fq.tidy_asked(ws, S, dt.datetime.now()))}
+    except Exception as e:
+        return {"started": False, "failed": type(e).__name__}
+
+
+def run(ws: Path, names=DUTIES, asked: bool = False, **fakes) -> Dict[str, dict]:
     """Each named duty, once, under its lock. A duty another runner holds is `busy`; on a disk that refuses locks no duty runs, and each
-    is `no-lock` (said apart, never as `busy`). `fakes` names a duty's function
+    is `no-lock` (said apart, never as `busy`). `tidy` runs only when `asked` (a person's Refresh, passed by the helper alone) and never
+    in a headless job or a background process; otherwise it answers `not asked` and starts nothing. `fakes` names a duty's function
     to use in its place (for tests)."""
     ws = Path(ws).resolve()                 # the page accepts a kept check by this spelling, as the helper's main already gives it (M4)
-    owners = {"outbox": outbox_replay, "check": check_refresh, "release": release_check}
+    owners = {"outbox": outbox_replay, "check": check_refresh, "release": release_check, "tidy": tidy_start}
     owners.update({k: v for k, v in fakes.items() if k in owners})
     done: Dict[str, dict] = {}
     for name in names:
         if name not in owners:
+            continue
+        if name in ASKED_ONLY and (not asked or nobody_present()):
+            done[name] = dict(NOT_ASKED)
             continue
         with one_at_a_time(ws, name) as state:
             done[name] = owners[name](ws) if state == MINE else {"busy": True} if state == BUSY else {"no-lock": True}
@@ -208,6 +233,8 @@ def main(argv=None) -> int:
     ap.add_argument("duty", nargs="*", default=[])
     args = ap.parse_args(argv)
     for d in args.duty:
+        if d in ASKED_ONLY:
+            ap.error("%s runs only when a person chooses Refresh in the app" % d)
         if d not in DUTIES:
             ap.error("a duty is one of %s" % ", ".join(DUTIES))
     ws = Path(args.workspace).resolve()

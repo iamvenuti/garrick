@@ -43,7 +43,7 @@ class TheHeadIsTheAppsAndTheOnlyOne(unittest.TestCase):
         self.assertIn('setAccessibilityIdentifier("app-head")', TODO)
 
     def test_the_buttons_do_what_the_pages_did(self):
-        self.assertIn("app?.freshen(force: true)", TODO)
+        self.assertIn("app?.refresh(asked: true)", TODO)          # Refresh reads again and runs the duties: no page is built (0.97.0, P7a)
         self.assertIn("app?.openExplore(nil)", TODO)
         self.assertIn("self?.openSettings()", TODO)
         self.assertIn("'.seg.theme [data-t=", HEAD)

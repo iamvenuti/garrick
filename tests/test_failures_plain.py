@@ -292,8 +292,9 @@ class TestThePage(unittest.TestCase):
                 self.assertIn("Built '+document.body.dataset.built", text)
 
     def test_the_rebuild_failure_shows_no_path(self):
-        body = SWIFT.split("func rebuild(")[1].split("\n\t// ")[0]
-        self.assertNotIn("Cannot run", body)
+        # 0.97.0 (P7a): the app runs no build, so no failure of one can show a path
+        self.assertNotIn("func rebuild(", SWIFT)
+        self.assertNotIn('"--reuse-check"', SWIFT)
 
 
 PAGE = (STATUS / "status.py").read_text(encoding="utf-8")

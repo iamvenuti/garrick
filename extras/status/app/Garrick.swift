@@ -5,11 +5,10 @@
 // Info.plist.
 //
 // What it adds to a browser, and only that:
-//   - it rebuilds the page when the read helper (live.py) says something it read has changed; with no helper running, when it is
-//     over 30 minutes old, at launch and whenever the app comes forward. It reloads whenever the page is rewritten, by itself, a
-//     schedule or a terminal;
+//   - it builds no page (0.97.0, P7a): the read helper (live.py) reads the workspace and the app draws what it sends; Refresh reads
+//     again and runs the duties. It reloads whenever the page is rewritten, by a schedule or a terminal;
 //   - it answers the page's buttons: Copy puts the text on the clipboard,
-//     Rebuild now runs status.py, and Open in cmux opens a cmux tab in a
+//     Rebuild now reads again, and Open in cmux opens a cmux tab in a
 //     project's or thread's folder. The page offers Open in cmux only where
 //     cmux was installed when it was built; the app checks again on the click;
 //   - it gives the page each app's icon, so a card's ways to open a note
@@ -119,10 +118,6 @@ let menuReport = jobsDir.appendingPathComponent("garrick-app-menu.json")
 let driving = CommandLine.arguments.contains("--drive") && (info["CFBundleIdentifier"] as? String ?? "").hasSuffix(".scratch")
 
 let checking = CommandLine.arguments.contains("--check") || driving
-
-// N3 (0.96.0): a driven app started on a workspace with no page builds none, whatever a reply or a document asks: the cases with no page read only
-// what the helper and the app hold, and a build that landed in one of them, or in the next, would race it. Fixed at the start, never changed.
-let drivenNoPage = driving && !FileManager.default.fileExists(atPath: page.path)
 
 // What the app keeps between launches, in its own defaults: the three menu bar
 // settings, the menu as the page last gave it, and whether the window was open.

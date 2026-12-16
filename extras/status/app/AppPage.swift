@@ -1,4 +1,4 @@
-// The page: its load, hold and generation, and the rebuilds that make a new one.
+// The page: its load, hold and generation. The app makes no page of its own (0.97.0, P7a): a page another build wrote is loaded.
 // Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
 
 import AppKit
@@ -92,60 +92,6 @@ extension StatusApp {
 		newerWaiting = false
 		hinted = false
 		if window.subtitle == pageWaiting || window.subtitle == pageWaitingHint { window.subtitle = "" }
-	}
-
-	// With the read helper running, a change in what it reads asks for a build (AppLive.swift), so coming forward asks for none.
-	// Without one, the page is rebuilt at launch and when the app comes forward once it is old, as it always was. Refresh also
-	// tells the helper to read everything again.
-	func freshen(force: Bool = false, kept: Bool = false) {
-		if force { liveRefresh() }
-		let age = modified(page).map { -$0.timeIntervalSinceNow } ?? .infinity
-		// No page yet is a build whatever the helper does: there is nothing for it to have changed.
-		if force || modified(page) == nil || (!helper.running && age >= rebuildWithoutHelperAfter) { rebuild(queue: force, kept: kept) }
-	}
-
-	// A rebuild asked for (queue) while one runs follows it: the one running may
-	// have read the workspace before a button changed it.
-	// `kept` builds with the check's last result, never running the check (--reuse-check): the build after an action that
-	// saved, which changed nothing the check reads. The one queued behind a running build keeps it only if every request
-	// for it asked for it.
-	func rebuild(queue: Bool = false, kept: Bool = false) {
-		if drivenNoPage { notBuilt += 1; return }       // N3: a driven app started with no page builds none
-		guard !rebuilding else {
-			if queue { againKept = again ? againKept && kept : kept }
-			again = again || queue
-			return
-		}
-		rebuilding = true
-		// Only a person's own Refresh passes --asked; a rebuild the app makes itself never does, and one that keeps the check's result never.
-		let asked = askedNext && !kept
-		askedNext = false
-		window.subtitle = "Rebuilding…"
-		// The helper owns the page build's duties while the app is open (a request only). The build runs the check itself, or keeps its last result,
-		// so the request leaves the check out: two runs of the check at one moment cost a second full check and settle nothing (L1). The helper's
-		// start asks for the check once.
-		liveDuties(check: false)
-		let p = Process()
-		p.executableURL = URL(fileURLWithPath: python)
-		p.arguments = [builder.path, "--workspace", workspace.path] + flags + (kept ? ["--reuse-check"] : []) + (asked ? ["--asked"] : [])
-		p.currentDirectoryURL = workspace
-		p.standardInput = FileHandle.nullDevice     // a build reads nothing; it must not share the app's own input (--drive reads it)
-		p.standardOutput = FileHandle.nullDevice
-		p.standardError = FileHandle.nullDevice
-		p.terminationHandler = { proc in
-			DispatchQueue.main.async {
-				self.rebuilding = false
-				if driving { self.driveSay(["rebuilt": Int(proc.terminationStatus)]) }
-				self.window.subtitle = proc.terminationStatus == 0 ? (self.newerWaiting ? self.waitingLine : "") : (self.newerWaiting ? self.waitingLine : pageDidNotRebuild)
-				if self.watcher == nil { self.watch() }
-				if self.web.url == nil { self.load() }
-				if self.again { self.again = false; self.rebuild(kept: self.againKept) }
-			}
-		}
-		do { try p.run() } catch {
-			rebuilding = false
-			window.subtitle = pageDidNotRebuild
-		}
 	}
 
 	// status.py writes a temporary file and renames it over status.html, so the

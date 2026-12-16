@@ -86,9 +86,10 @@ class TheSource(unittest.TestCase):
         self.assertIn("Date().timeIntervalSince(helper.lastStart) >= liveStableFor { helper.tries = 0", ended)
         self.assertLess(ended.index("liveStableFor"), ended.index("liveSchedule()"))
 
-    def test_the_first_menu_document_with_no_kept_digest_asks_for_one_build(self):
+    def test_the_first_document_with_no_kept_digest_is_no_change_and_asks_for_no_build(self):
+        # 0.97.0 (P7a): the app builds no page, so a change made while it was closed asks for nothing; the first document is drawn as it comes
         doc = between(LIVE_SWIFT, 'case "doc":', 'case "error":')
-        self.assertIn('?? (name == "menu" && !driving)', doc)
+        self.assertIn("let changed = helper.digests[name].map { $0 != digest } ?? false", doc)
 
     def test_a_line_from_the_helper_past_sixteen_mebibytes_is_dropped_and_never_held(self):
         self.assertIn("let liveMaxLine = 16 * 1024 * 1024", LIVE_SWIFT)
@@ -127,23 +128,21 @@ class TheSource(unittest.TestCase):
         self.assertIn('let liveKept = ["menu"]', LIVE_SWIFT)               # the one document kept whole; the rest by digest
         self.assertIn("defaults.set(helper.digests, forKey: kLiveDigests)", LIVE_SWIFT)
 
-    def test_the_30_minute_rule_is_gone_and_a_change_asks_for_a_build(self):
+    def test_the_app_starts_no_page_build_at_all(self):
+        # 0.97.0 (P7a, decision 4): no rebuild, no freshen, no build after a change, an action, a press or the hour; status.py is started by no Swift file
         self.assertNotIn("maxAge", ALL)
         self.assertNotIn("maxAge", "\n".join(p.read_text(encoding="utf-8") for p in (lc.REPO / "tools").glob("*.py")))
-        page = (APP / "AppPage.swift").read_text(encoding="utf-8")
-        fresh = between(page, "func freshen(", "// A rebuild asked for")
-        self.assertIn("!helper.running && age >= rebuildWithoutHelperAfter", fresh)
-        self.assertIn("modified(page) == nil", fresh)                    # no page is a build, helper or not
-        self.assertIn("rebuildWithoutHelperAfter: TimeInterval = 30 * 60", LIVE_SWIFT)       # the one place the figure stands, for no helper
-        ask = between(LIVE_SWIFT, "func liveAskBuild()", "// What only the app knows")
-        self.assertIn("self?.rebuild(queue: true, kept: true)", ask)
-        self.assertIn("if (changed && name != \"check\" && name != \"launchers\" && name != \"status\" && name != \"tabs\" && name != \"waiting\" && name != \"explore\") || (name == \"menu\" && liveNamesDiffer()) { liveAskBuild() }", LIVE_SWIFT)
-        self.assertIn("let changed = helper.digests[name].map { $0 != digest } ?? (name == \"menu\" && !driving)", LIVE_SWIFT)     # a change made while the app was closed counts
+        for gone in ("func freshen(", "func rebuild(", "liveAskBuild", "rebuildWithoutHelperAfter", "liveBuildDelay", "askedNext", "againKept"):
+            self.assertNotIn(gone, ALL, gone)
+        self.assertNotIn('"status.py"', ALL)
 
-    def test_a_build_is_asked_for_once_a_burst_has_settled_and_never_in_a_loop(self):
-        self.assertIn("let liveBuildDelay: TimeInterval = 3", LIVE_SWIFT)
-        self.assertIn("helper.build?.cancel()", LIVE_SWIFT)
-        self.assertIn("text != helper.askedFor", LIVE_SWIFT)                # a difference a build does not mend asks once
+    def test_a_change_to_the_outbox_asks_for_the_outbox_duty_once_a_burst_has_settled(self):
+        # 0.97.0 (P7a): the build a change asked for applied a server's outbox; the helper's `outbox` document now asks for the duty itself
+        self.assertIn("let liveOutboxDelay: TimeInterval = 2", LIVE_SWIFT)
+        self.assertIn('if name == "outbox" && changed { liveAskOutbox() }', LIVE_SWIFT)
+        ask = between(LIVE_SWIFT, "func liveAskOutbox()", "\n\t}\n")
+        self.assertIn("helper.outboxRun?.cancel()", ask)
+        self.assertIn('only: ["outbox"]', ask)
 
     def test_the_menu_and_the_panel_say_when_the_rows_may_be_old_and_say_it_nowhere_else(self):
         self.assertIn('let liveOld = "Live view has stopped, so these rows may be old."', LIVE_SWIFT)

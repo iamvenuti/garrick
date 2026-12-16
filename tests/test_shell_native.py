@@ -33,7 +33,7 @@ class TheTabRow(unittest.TestCase):
         draws = re.search(r'"draws": \[([^\]]*)\]', live).group(1)
         self.assertIn('"tabs"', draws)
         self.assertIn('if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu()) }', live)
-        self.assertIn('name != "tabs"', live)          # the row's document asks for no page build
+        self.assertNotIn("liveAskBuild", live)          # no document asks for a page build (0.97.0, P7a)
 
     def test_the_row_turns_on_from_the_helper_unless_a_page_said_nothing(self):
         todo = read(APP / "AppTodo.swift")
@@ -155,7 +155,7 @@ class WaitingOnYouNowFromTheHelper(unittest.TestCase):
         live = read(APP / "AppLive.swift")
         self.assertRegex(live, r'"draws": \[[^\]]*"tabs", "waiting"')
         self.assertIn('if name == "waiting", let doc = helper.docs["waiting"], let w = nativeTodo?.nativeWork { w.needs.document(doc); w.layout() }', live)
-        self.assertIn('name != "tabs" && name != "waiting"', live)          # a session that starts waiting builds no page
+        self.assertNotIn("liveAskBuild", live)          # a session that starts waiting builds no page: no document asks for one (0.97.0, P7a)
 
     def test_the_helpers_rows_go_through_the_app(self):
         needs = read(APP / "AppNeeds.swift")
@@ -182,9 +182,9 @@ class ExploreFollowsTheHelper(unittest.TestCase):
 
     def test_the_app_names_the_explore_document_and_follows_it(self):
         live = read(APP / "AppLive.swift")
-        self.assertRegex(live, r'"draws": \[[^\]]*"waiting", "explore"\]')
+        self.assertRegex(live, r'"draws": \[[^\]]*"waiting", "explore", "outbox"\]')
         self.assertIn('if name == "explore" { exploreFromHelper() }', live)
-        self.assertIn('name != "waiting" && name != "explore")', live)
+        self.assertNotIn("liveAskBuild", live)
         explore = read(APP / "AppExplore.swift")
         body = explore[explore.index("func exploreFromHelper()"):]
         body = body[:body.index("\n\t}\n")]

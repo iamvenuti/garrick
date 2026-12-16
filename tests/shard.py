@@ -517,6 +517,8 @@ TOUCH_MAP["tests/shared_install.py"] = TOUCH_MAP.get("tests/shared_install.py", 
 TOUCH_MAP["tools/app_check.py"] = TOUCH_MAP.get("tools/app_check.py", []) + ["test_status_finder"]
 # The modules that take test_update's Case run when it changes.
 TOUCH_MAP["tests/test_update.py"] = TOUCH_MAP.get("tests/test_update.py", []) + ["test_update", "test_split", "test_names", "test_guard_update"]
+# 0.97.0 (shell-0970): the app with no page. Its cases (tools/app_check_nopage.py) are counted by test_app_check and test_app_snapshot.
+TOUCH_MAP["tools/app_check_nopage.py"] = TOUCH_MAP.get("tools/app_check_nopage.py", []) + ["test_app_check", "test_app_snapshot", "test_shell_native"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

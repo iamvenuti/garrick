@@ -36,11 +36,8 @@ let liveNudgeGap: TimeInterval = 10
 // The tries come back only after a helper has stayed up this long (five minutes), not when it has sent a document.
 let liveStableFor: TimeInterval = 5 * 60
 
-// A change in a document asks for a page build once the burst has settled.
-let liveBuildDelay: TimeInterval = 3
-
-// Without a helper, the page is rebuilt at launch and whenever the app comes forward after this long. With one, a change asks.
-let rebuildWithoutHelperAfter: TimeInterval = 30 * 60
+// A change in a zone's outbox folder asks for the outbox duty once the burst has settled (0.97.0, P7a): the app builds no page.
+let liveOutboxDelay: TimeInterval = 2
 
 // What the app keeps in its own defaults for the helper's documents and for the three choices the menu used to read from the
 // page's storage: the zone the graph shows, the default way to open, and which launchers are on. The apps that work on this Mac
@@ -161,12 +158,13 @@ final class LiveHelper {
 	var lastStart = Date.distantPast
 	var waiting = false                   // the three tries are used: Refresh or the next launch
 	var retry: DispatchWorkItem?
-	var build: DispatchWorkItem?
+	var outboxRun: DispatchWorkItem?      // the outbox duty asked for after a change in a zone's outbox folder, once the burst has settled (P7a)
+	var tidyNext = false                  // Refresh asked for the tidy-ups while no helper ran: the next start's duties carry them (P7a)
+	var outboxAsked = 0                   // --drive: the outbox duties asked for because an outbox folder changed (P7a)
 	var lastInputs = ""                   // the last inputs sent, as text, so one that changes nothing is not sent again
 	var applied: [String: Int] = [:]      // how many documents of each name were applied this launch
 	var page: [String: Any]?              // the page's last menu message
 	var pageHeard = false                 // the page has sent one this launch (nil then is the page saying it has no menu)
-	var askedFor = ""                     // the `menu` document a build was last asked for because the page's names differed from it
 	var watched: [String: String] = [:]   // folders of waiting cmux sessions the app's minute watch named
 	var open: [String: String]?           // every session open in cmux, as the desk lists them (nil: not read yet)
 	var scanning = false                  // a read of the desk's list is running
@@ -244,19 +242,34 @@ extension StatusApp {
 		helper.lastInputs = ""
 		liveSend(["type": "hello", "protocol": liveProtocol, "workspace": workspace.path, "jobs": jobsDir.path])
 		liveSendInputs()
-		// At start, where a page build runs them. With no page yet, freshen() builds at once, and that build runs the three itself and sends its own
-		// request (rebuild()), so the start sends none: each runs once at the app's start (L1, 0.95.0 L7). With a page, no build starts and the request asks for all three.
-		if modified(page) != nil { liveDuties(check: true) }
+		// At start: the app builds no page (0.97.0, P7a), so the start asks for every duty, once. A Refresh that came while no helper ran asks for the tidy-ups too.
+		let tidy = helper.tidyNext
+		helper.tidyNext = false
+		liveDuties(check: true, tidy: tidy)
 	}
 
-	// The page build's three duties (0.93.1), which the helper owns while the app is open: the outbox replay, the check's kept result
-	// and the release check. A request only: the helper runs them through duties.py, and nothing of the app writes. Sent where a page
-	// build runs them (at the helper's start and at each build); only the start asks for the check, because each build runs it or keeps its result.
-	// In the cases (--drive) it is sent only when a case asks (`asked`): a duty writes the kept check result, which other cases seed.
-	func liveDuties(check: Bool, asked: Bool = false) {
+	// The duties (0.93.1), which the helper owns while the app is open: the outbox replay, the check's kept result, the release check and,
+	// on a person's Refresh only, the tidy-ups (0.97.0, P7a, decision 5). A request only: the helper runs them through duties.py, and nothing of the
+	// app writes. The app builds no page, so it asks for them at the helper's start, at Refresh and hourly, and for the outbox alone when a zone's
+	// outbox folder changes. In the cases (--drive) it is sent only when a case asks (`asked`): a duty writes the kept check result, which other cases seed.
+	func liveDuties(check: Bool, tidy: Bool = false, only: [String]? = nil, asked: Bool = false) {
 		guard helper.running, !checking || (driving && asked) else { return }
 		helper.dutiesAsked += 1
-		liveSend(["type": "duties", "run": check ? ["outbox", "check", "release"] : ["outbox", "release"]])
+		var run = only ?? (check ? ["outbox", "check", "release"] : ["outbox", "release"])
+		if tidy { run.append("tidy") }
+		liveSend(["type": "duties", "run": run, "asked": tidy])
+	}
+
+	// Refresh (0.97.0, P7a, decision 4): the head's button and View › Refresh. The helper reads everything again and the duties run, the tidy-ups
+	// with them where a person asked. No page is built. A helper that is not running starts afresh and its start asks for them.
+	func refresh(asked: Bool = false) {
+		if helper.running {
+			liveSend(["type": "reread"])
+			liveDuties(check: true, tidy: asked, asked: asked && driving)
+		} else {
+			helper.tidyNext = helper.tidyNext || asked
+			liveRefresh()
+		}
 	}
 
 	func liveSend(_ message: [String: Any]) {
@@ -299,11 +312,9 @@ extension StatusApp {
 			      liveAccepts(identity: helper.identity, held: helper.held, name: name, docIdentity: message["identity"] as? String,
 			                  generation: message["generation"] as? Int) else { return }
 			helper.held[name] = message["generation"] as? Int ?? 0
-			// A document that differs from the one held, or from the one the app kept, asks for a build. The first of a name with
-			// nothing held asks for none; the menu's is held to the page's own names instead (liveNamesDiffer).
+			// A document that differs from the one held, or from the one the app kept, is a change. The first of a name with nothing held is none.
 			let digest = liveDigest(body)
-			// With no digest kept (the first launch with this code) the first `menu` document asks for one build: the page may be old.
-			let changed = helper.digests[name].map { $0 != digest } ?? (name == "menu" && !driving)
+			let changed = helper.digests[name].map { $0 != digest } ?? false
 			helper.digests[name] = digest
 			helper.docs[name] = body
 			helper.applied[name, default: 0] += 1
@@ -398,7 +409,7 @@ extension StatusApp {
 		defaults.set(data, forKey: kLiveDocs)
 	}
 
-	// A document applied. The menu and the panel are drawn from the `menu` document; a changed one asks for a page build.
+	// A document applied. The menu and the panel are drawn from the `menu` document. No document asks for a page build (0.97.0, P7a).
 	func liveApplied(_ name: String, changed: Bool) {
 		if name == "menu" { showMenu(composeMenu()) }
 		if name == "todo", let doc = helper.docs["todo"] { nativeTodo?.document(doc) }
@@ -414,44 +425,21 @@ extension StatusApp {
 		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
 		nativeTodo?.nativeWork.refreshNeeds()
 		if name == "launchers" { showMenu(composeMenu()) }
-		// The check's result is written by the page's own build, so a change in it is no reason for another; the others are. The launchers are
-		// drawn by the menu and the ways list, which need no page.
-		if (changed && name != "check" && name != "launchers" && name != "status" && name != "tabs" && name != "waiting" && name != "explore") || (name == "menu" && liveNamesDiffer()) { liveAskBuild() }
+		// A zone's outbox folder changed (the helper's `outbox` document): a server applies a roaming request now, not at the next hour (P7a).
+		if name == "outbox" && changed { liveAskOutbox() }
 	}
 
-	// The names the page lists for the menu, as zone, project and thread: a page built before a note was added lacks it. Compared
-	// once for each `menu` document, so a difference that a build does not mend asks for one build, never a loop.
-	func liveNames(_ data: [String: Any]?) -> [String] {
-		var out: [String] = []
-		for z in data?["zones"] as? [[String: Any]] ?? [] {
-			let zone = z["z"] as? String ?? ""
-			for p in z["p"] as? [[String: Any]] ?? [] {
-				let project = zone + "|" + (p["n"] as? String ?? "")
-				out.append(project)
-				for t in p["t"] as? [[String: Any]] ?? [] { out.append(project + "|" + (t["n"] as? String ?? "")) }
-			}
+	// The outbox duty, once a burst of changes in the outbox folders has settled. A server applied a roaming request at every build the helper's
+	// change asked for until 0.96.0; with no build, this is what applies it.
+	func liveAskOutbox() {
+		helper.outboxRun?.cancel()
+		let work = DispatchWorkItem { [weak self] in
+			guard let self else { return }
+			helper.outboxAsked += 1
+			self.liveDuties(check: false, only: ["outbox"], asked: driving)
 		}
-		return out
-	}
-
-	func liveNamesDiffer() -> Bool {
-		guard helper.pageHeard, let page = helper.page, let doc = helper.docs["menu"],
-		      let text = (try? JSONSerialization.data(withJSONObject: doc, options: [.sortedKeys])).flatMap({ String(data: $0, encoding: .utf8) }),
-		      text != helper.askedFor else { return false }
-		let differ = liveNames(page["data"] as? [String: Any]) != liveNames(liveMenuData(doc, questions: nil))
-		if differ { helper.askedFor = text }
-		return differ
-	}
-
-	// The web tabs show the page: a change in what the helper read asks for a build after the burst has settled, with the check's
-	// kept result, as a build after an action that saved does. The publication order and the hold of a page being typed in are the
-	// page's own and are not changed here.
-	func liveAskBuild() {
-		guard !checking || driving else { return }       // a plain --check builds nothing; the cases (--drive) see what a change asks for
-		helper.build?.cancel()
-		let work = DispatchWorkItem { [weak self] in self?.rebuild(queue: true, kept: true) }
-		helper.build = work
-		DispatchQueue.main.asyncAfter(deadline: .now() + liveBuildDelay, execute: work)
+		helper.outboxRun = work
+		DispatchQueue.main.asyncAfter(deadline: .now() + liveOutboxDelay, execute: work)
 	}
 
 	// What only the app knows, as the helper takes it: the sessions and the apps that work. Whether the desk can act is the helper's own
@@ -473,7 +461,7 @@ extension StatusApp {
 			sessions = helper.open ?? helper.watched        // what the desk lists now, once read; else the waiting sessions the app's watch found
 		}
 		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy,
-		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore"]]
+		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]]
 	}
 
 	func liveSendInputs() {
@@ -550,6 +538,6 @@ extension StatusApp {
 		 "old": helper.old, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs,
 		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
 		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan,
-		 "deskReady": deskReady(), "notBuilt": notBuilt, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
+		 "deskReady": deskReady(), "outboxAsked": helper.outboxAsked, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
 	}
 }

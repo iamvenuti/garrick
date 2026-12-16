@@ -167,6 +167,9 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		sharedState.send = { [weak self] parts in self?.pushShared(parts) }   // AppShared.swift: what the surfaces share has one owner
 		sharedState.watch("redraw", [.find, .counts, .launch]) { [weak self] in self?.sharedRedraw() }
 		let native = NativeTodo(app: self)
+		// The app is where every request leaves for page_action.py. The page's first message named it until 0.97.0; with no page, a list drawn
+		// before the Todo tab (the Threads list's Park, a Waiting row's button) would send to no one (P7b).
+		workActions.app = self
 		nativeTodo = native
 		window.contentView = native.content()      // the app's own tab row, head and tabs: the window holds no web view (0.97.0, P7b)
 		window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)   // no narrower than where the app's head and rows fit

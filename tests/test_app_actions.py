@@ -44,6 +44,17 @@ class TheZonedVerbsAreTheAppsOwn(unittest.TestCase):
         self.assertEqual(re.findall(r'"([^"]+)"', listed), list(status.ZONE_VERBS))
 
 
+class TheAppIsTheWayOutFromTheStart(unittest.TestCase):
+    """0.97.0 (P7b): the page's first message named the app as where requests leave. With no page, the app names itself at launch, before any
+    list is drawn, so a Park in the Threads list drawn before the Todo tab is sent and not dropped (an app case found it)."""
+
+    def test_the_launch_names_the_app_before_any_list(self):
+        src = (ROOT / "extras" / "status" / "app" / "StatusApp.swift").read_text(encoding="utf-8")
+        launch = src[src.index("let native = NativeTodo(app: self)"):]
+        self.assertTrue(launch.split("\n", 4)[3].strip() == "workActions.app = self" or "\n\t\tworkActions.app = self\n" in launch[:600], launch[:600])
+        self.assertLess(launch.index("workActions.app = self"), launch.index("window.contentView = native.content()"))
+
+
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
 class TestAppActions(unittest.TestCase):
     source = SOURCE

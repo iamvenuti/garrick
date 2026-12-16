@@ -83,6 +83,7 @@ FIELDS = {
     "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "tidied", "overrides", "wallgo"),
     "kept": ("scope", "name", "rows"),
     "row": ("where", "name", "text", "note", "button", "send"),
+    "tidied": ("text", "note", "button", "send"),          # a Tidied for you row: finding_queue.tidied_document's, with no place or name
     "scope": ("scope", "name", "work", "questions"),
     "question": ("key", "gk", "kind", "scope", "tag", "private", "subject", "sentence", "why", "details", "details_label", "path", "wiki", "file",
                  "wallfile", "fh", "recommended", "answers", "field", "free"),
@@ -95,7 +96,8 @@ TEXT = {"scope": ("scope", "name", "work"),
         "question": ("key", "gk", "kind", "scope", "tag", "subject", "sentence", "why", "details", "details_label", "path", "wiki", "file", "wallfile",
                      "fh", "recommended"),
         "answer": ("id", "label", "does", "action", "gate"), "fallback": ("id", "label", "does", "for"), "field": ("placeholder",), "free": ("prefix", "placeholder"),
-        "kept": ("scope", "name"), "row": ("where", "name", "text", "note", "button")}
+        "kept": ("scope", "name"), "row": ("where", "name", "text", "note", "button"),
+        "tidied": ("text", "note", "button")}
 
 
 class Unreadable(Exception):
@@ -165,6 +167,12 @@ def _row(r) -> dict:
     return out
 
 
+def _tidied(r) -> dict:
+    out = _only("tidied", r)
+    out["send"] = _send(out["send"])
+    return out
+
+
 def _kept(k) -> dict:
     out = _only("kept", k)
     if not isinstance(out["rows"], list):
@@ -178,7 +186,7 @@ def _lower(body) -> dict:
     out = {"lines": [], "kept": [], "tidied": [], "overrides": [], "wallgo": ""}
     wallgo = body.get("wallgo") if isinstance(body, dict) else None
     out["wallgo"] = wallgo if isinstance(wallgo, str) else ""
-    for name, one in (("lines", str), ("kept", _kept), ("tidied", _row), ("overrides", str)):
+    for name, one in (("lines", str), ("kept", _kept), ("tidied", _tidied), ("overrides", str)):
         value = body.get(name) if isinstance(body, dict) else None
         try:
             if isinstance(value, list):

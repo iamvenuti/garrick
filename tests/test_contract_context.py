@@ -42,6 +42,7 @@ FROZEN = {
     "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "tidied", "overrides", "wallgo"),      # the card's lower part since 0.97.0 (P7c)
     "kept": ("scope", "name", "rows"),
     "row": ("where", "name", "text", "note", "button", "send"),
+    "tidied": ("text", "note", "button", "send"),
     "scope": ("scope", "name", "work", "questions"),
     "question": ("key", "gk", "kind", "scope", "tag", "private", "subject", "sentence", "why", "details", "details_label", "path", "wiki", "file",
                  "wallfile", "fh", "recommended", "answers", "field", "free"),

@@ -146,6 +146,17 @@ class TheLowerPartIsThePagesOwn(CardCase):
         self.assertEqual(norm(page_tidied(card)), norm(doc["tidied"]))
         self.assertEqual("undo-bounded", doc["tidied"][0]["send"]["answer"])
 
+    def test_the_reader_keeps_a_tidied_row(self):
+        # 0.97.0 design gate: a Tidied for you row has no place and no name; the reader once checked it as a Kept by you row and dropped it.
+        rel = "Zones/Work/Acme/Acme.md"
+        row = {"text": "Acme.md was shortened.", "note": "Garrick did this on its own. Undo puts the page back as it was.", "button": "Undo",
+               "send": {"verb": "finding", "kind": "note-long", "path": rel, "answer": "undo-bounded", "commit": "abc1234", "repo": "Zones/Work"}}
+        body = {"api": 1, "today": "2026-11-05", "readable": True, "scopes": [], "left": [], "lines": [], "kept": [], "tidied": [row],
+                "overrides": [], "wallgo": ""}
+        read = view_context.normalise(body, "2026-11-05")
+        self.assertEqual([row], read["tidied"])
+        self.assertEqual([], view_context.normalise(dict(body, tidied=[dict(row, extra=1)]), "2026-11-05")["tidied"])     # still exact
+
     def test_the_reader_keeps_all_of_it_and_nothing_is_left_to_the_page(self):
         self.record([{"kind": "judgment", "check": "resume", "path": THREAD, "line": RESUME}])
         with mock.patch.object(status, "allowed_data", lambda ws, link: list(ALLOWED)):

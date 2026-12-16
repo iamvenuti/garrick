@@ -457,9 +457,7 @@ def case_waiting_on_you_now_is_whole_from_the_helper_with_no_page(d, fx, base):
     job that failed and the check's errors under Broken, a zone's late actions and follow-ups, a question, the inboxes' row once (L4). One button of
     each kind is pressed: a question's answer and a follow-up's Tick it reach page_action.py (its reply is read, not a flag written at the press), Open
     the list opens the app's Todo tab and See the errors the checks. Fails on v0.95.0, whose document leaves all but the sessions and the inboxes'
-    row to the page. The start's duties run the check, which writes the kept result: the case seeds once they have answered, so its error
-    is not written over (0.97.0, P7a: the duties run at every start)."""
-    d.wait(lambda: (d.ask("live").get("dutiesAnswered") or 0) >= 1, 120, "the start's duties to answer")
+    row to the page."""
     zone, kept, made = seed_waiting(fx)
     try:
         tabs_on(d)

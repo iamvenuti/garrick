@@ -87,9 +87,6 @@ extension StatusApp {
 			// Where each named view is, in the pane's own coordinates (the top is the top of the scrolled content), and the words it drew.
 			guard n.enabled || !n.pane.isHidden else { driveSay(["id": id, "error": "no tab"]); return true }
 			n.pane.layoutSubtreeIfNeeded()
-			// A window the cases never bring forward is not drawn on its own: with no web view in it since 0.97.0 (P7b), nothing else asks it
-			// to, and the marks a SwiftUI view reports when drawn stay as they were. The read draws it first, as a shown window would be.
-			n.pane.display()
 			driveSay(["id": id, "width": Double(n.pane.bounds.width), "height": Double(n.pane.bounds.height), "marks": m.marks.map { (k, v) in
 				["ident": k, "top": Double(v.rect.minY), "left": Double(v.rect.minX), "width": Double(v.rect.width), "height": Double(v.rect.height), "text": v.text] as [String: Any] }])
 			return true

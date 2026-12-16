@@ -147,6 +147,18 @@ struct ContextLowerView: View {
 	}
 }
 
+// The answer names the page's help text set in italics (questions_panel.KEPT_HELP's <i> spans). The document carries plain text, so the app finds
+// them by their words; a name not found is left plain, and with none found the text is drawn as it came.
+let ctxKeptHelpItalic = ["The words are mine, keep them", "Leave it as it is"]
+
+func ctxEmphasised(_ text: String, _ names: [String] = ctxKeptHelpItalic) -> AttributedString {
+	var out = AttributedString(text)
+	for name in names where !name.isEmpty {
+		if let r = out.range(of: name) { out[r].inlinePresentationIntent = .emphasized }
+	}
+	return out
+}
+
 // Kept by you's help text and its Details line, under each place, as the page's card drew them: the words wrap at any width.
 struct ContextKeptHelpView: View {
 	@ObservedObject var m: ContextModel
@@ -155,7 +167,7 @@ struct ContextKeptHelpView: View {
 	var body: some View {
 		if !l.keptHelp.isEmpty {
 			// Left, from the heading's edge, its frame the width of the list (round 2 of the design gate: at 1280 it sat 160 points in)
-			Text(verbatim: l.keptHelp).font(.caption).foregroundColor(.secondary).multilineTextAlignment(.leading)
+			Text(ctxEmphasised(l.keptHelp)).font(.caption).foregroundColor(.secondary).multilineTextAlignment(.leading)
 				.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
 				.accessibilityIdentifier("ctx-kept-help")
 		}

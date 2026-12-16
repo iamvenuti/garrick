@@ -96,6 +96,19 @@ class NoPageCodeIsLeft(unittest.TestCase):
         self.assertIn('.accessibilityIdentifier("ctx-kept-details")', view)
         self.assertEqual(2, view.count(".fixedSize(horizontal: false, vertical: true)"))     # both wrap at 840 and below
 
+    def test_kept_by_you_help_sets_the_answer_names_in_italics_as_the_page_did(self):
+        # Round 2 of the design gate: the page set the two answer names in italics; the document stays plain text, and the app marks them
+        lower = read(APP / "AppContextLower.swift")
+        panel = read(REPO / "extras" / "status" / "questions_panel.py")
+        kept_help = re.search(r"KEPT_HELP = \((.*?)\)\n", panel, re.S).group(1)
+        spans = re.findall(r"<i>(.*?)</i>", "".join(re.findall(r"'([^']*)'", kept_help)))
+        self.assertEqual(["The words are mine, keep them", "Leave it as it is"], spans)
+        self.assertIn("let ctxKeptHelpItalic = %s" % ("[" + ", ".join('"%s"' % x for x in spans) + "]"), lower)
+        fn = lower[lower.index("func ctxEmphasised("):lower.index("struct ContextKeptHelpView")]
+        self.assertIn("if let r = out.range(of: name) { out[r].inlinePresentationIntent = .emphasized }", fn)   # not found: left plain
+        self.assertIn("Text(ctxEmphasised(l.keptHelp)).font(.caption)", lower)
+        self.assertNotIn("Text(verbatim: l.keptHelp)", lower)
+
     def test_kept_by_you_help_lines_up_left_at_every_width(self):
         # Round 2 of the design gate: at 1280 the help text started 160 points right of its heading. Each text fills the width, from the left.
         lower = read(APP / "AppContextLower.swift")

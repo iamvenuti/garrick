@@ -12,7 +12,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 - The cmux sidebar names a tab *Project* or *Project / Thread* after the folder its session started in (#862).
 - `check.py` warns when one of the three is missing and was not turned off, and the setup skill says they are on and how to turn each off instead of asking.
 - In the Mac app, *Waiting on you now* takes its rows from the app's own reader: late jobs, the check's errors, late actions, follow-ups, questions, repositories, a newer release, drifted files and spending; while a page is loaded, its buttons are the page's own.
-- The tab badges, the desk's controls and the Todo of a machine with an outbox come from the app's reader too, so *Drop it* works with no page.
+- The tab badges, the desk's controls and the Todo of a machine with an outbox come from the app's reader too, so *Drop it* works with no page; the Todo badge counts the late actions of the zone the Todo list shows.
 - The app's own tab and Settings are always the ones shown, and the page's stored layout, thought, theme and graph setting are read once.
 
 ### Fixed

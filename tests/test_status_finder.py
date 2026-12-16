@@ -17,6 +17,7 @@ import importlib.util
 import io
 import os
 import plistlib
+import pwd
 import re
 import shutil
 import subprocess
@@ -642,6 +643,24 @@ class TestBuildCacheKey(unittest.TestCase):
             self.assertEqual(0, app_check.main(["--swift-cache", str(self.tmp / "cache"), "--list"]))
             self.assertEqual(str(self.tmp / "cache"), os.environ["GARRICK_SWIFT_CACHE"])
 
+    def check(self, *flags, **env):
+        done = subprocess.run(["bash", str(self.app / "make-app.sh"), "--cache-check", "--dest", str(self.tmp / "out"), *flags],
+                              env=dict(self.env, **env), capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertFalse((self.tmp / "out").exists())
+        return done.stdout.strip()
+
+    def test_only_a_scratch_build_or_a_home_of_its_own_takes_the_cache(self):
+        # L5: the script is shipped. A build into the account's own home that is not --scratch is a real install,
+        # and never takes a binary from a cache, whatever the environment holds.
+        cache = str(self.tmp / "cache")
+        own = pwd.getpwuid(os.getuid()).pw_dir
+        self.assertEqual("off", self.check())
+        self.assertEqual("use", self.check(GARRICK_SWIFT_CACHE=cache))                       # a home of its own
+        self.assertEqual("use", self.check("--scratch", GARRICK_SWIFT_CACHE=cache, HOME=own))
+        self.assertEqual("ignore", self.check(GARRICK_SWIFT_CACHE=cache, HOME=own))
+        self.assertEqual("ignore", self.check(GARRICK_SWIFT_CACHE=cache, HOME=own + "/"))
+
     def test_no_install_or_update_sets_the_cache(self):
         for name in ("install.py", "update.py"):
             self.assertNotIn("GARRICK_SWIFT_CACHE", (REPO / name).read_text(encoding="utf-8"), name)
@@ -664,6 +683,8 @@ class TestBuildCacheHit(unittest.TestCase):
             (stored[0] / "marker").write_text("")
             second, _ = build_app(tmp / "two", tmp, {"GARRICK_SWIFT_CACHE": str(cache)}, "--scratch")
             self.assertEqual(0, second.returncode, second.stderr)
+            self.assertNotIn("from the build cache", first.stderr)
+            self.assertIn("make-app: the app's binaries are from the build cache %s" % stored[0], second.stderr)    # L5: a hit says so
             self.assertEqual([stored[0]], [p for p in cache.iterdir() if not p.name.startswith(".")])
             apps = [tmp / d / "Garrick.app" for d in ("one", "two")]
             for app in apps:

@@ -23,8 +23,9 @@
 # under a key: a hash of every file sources.txt names, GarrickFinder.swift, this
 # script, the flags, the SDK (path, version and build), macOS's build and
 # `swiftc --version`. A build whose key is there
-# copies them instead of compiling; every later step runs as always. --cache-key
-# prints the key and stops.
+# copies them instead of compiling, and says so; every later step runs as always.
+# Only a --scratch build, or one whose HOME is not the account's own, takes it.
+# --cache-key prints the key and stops; --cache-check prints off, use or ignore.
 #
 # The workspace, the python3 that runs this and the flags go into the app's
 # Info.plist, so run this again after moving the workspace or changing them.
@@ -36,6 +37,7 @@ WS="${GARRICK_WORKSPACE:-$(cd "$HERE/../../.." && pwd)}"
 DEST="$HOME/Applications"
 SCRATCH=0
 CACHE_KEY_ONLY=0
+CACHE_CHECK_ONLY=0
 ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,6 +45,7 @@ while [ $# -gt 0 ]; do
     --dest) DEST="$2"; shift 2 ;;
     --scratch) SCRATCH=1; shift ;;
     --cache-key) CACHE_KEY_ONLY=1; shift ;;
+    --cache-check) CACHE_CHECK_ONLY=1; shift ;;
     --) shift; ARGS=("$@"); break ;;
     *) echo "make-app: unknown option $1" >&2; exit 64 ;;
   esac
@@ -84,7 +87,24 @@ PY
 }
 CACHE=""
 if [ "$CACHE_KEY_ONLY" = 1 ]; then cache_key; exit 0; fi
+# The cache is for test builds only: a --scratch build, or one whose HOME is not the account's own (the tests and the
+# app cases each give the build a home of its own). A real install never takes a binary from it, whatever the
+# environment holds (L5).
+CACHE_USE=off
 if [ -n "${GARRICK_SWIFT_CACHE:-}" ]; then
+  CACHE_USE=use
+  if [ "$SCRATCH" = 0 ]; then
+    "$PY" -I - "$HOME" <<'PY' || CACHE_USE=ignore
+import os, pwd, sys
+own = pwd.getpwuid(os.getuid()).pw_dir
+sys.exit(1 if os.path.realpath(sys.argv[1]) == os.path.realpath(own) else 0)
+PY
+  fi
+fi
+if [ "$CACHE_CHECK_ONLY" = 1 ]; then echo "$CACHE_USE"; exit 0; fi
+if [ "$CACHE_USE" = ignore ]; then
+  echo "make-app: GARRICK_SWIFT_CACHE is for test builds; this build is an install, so it compiles the app." >&2
+elif [ "$CACHE_USE" = use ]; then
   KEY="$(cache_key)" || { echo "make-app: the build cache's key could not be made." >&2; exit 1; }
   CACHE="$GARRICK_SWIFT_CACHE/$KEY"
 fi
@@ -143,6 +163,7 @@ STORE=0
 if [ -n "$CACHE" ] && [ -f "$CACHE/Garrick" ] && [ -f "$CACHE/GarrickFinder" ]; then
   cp "$CACHE/Garrick" "$BUNDLE/MacOS/Garrick"
   HIT=1
+  echo "make-app: the app's binaries are from the build cache $CACHE (GARRICK_SWIFT_CACHE)." >&2
 elif compile_app; then
   [ -z "$CACHE" ] || STORE=1
 else

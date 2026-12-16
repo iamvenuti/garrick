@@ -1883,22 +1883,18 @@ class TestParkLandsAtOnce(StatusCase):
         self.assertIn("if(w.q)window.GarrickRedo=w.q;", status.RELOAD_JS)
         self.assertIn("if(window.GarrickRedo)moved(window.GarrickRedo);", status.PARK_JS)
 
-    def test_the_hosts_hand_over_the_reply(self):
-        swift = app_source.read(Path(status.__file__).parent / "app")
-        act = swift[swift.index("	func act(_ request: [String: Any]) {"):swift.index("	func acted(")]
-        acted = swift[swift.index("	func acted("):swift.index("\n}\n", swift.index("	func acted("))]       # to the end of the bridge's file, where bandLine() ends it
-        self.assertIn("JSONSerialization.data(withJSONObject: [request, said])", acted)
-        self.assertIn("window.GarrickActed&&window.GarrickActed(a[0],a[1])", acted)
-        self.assertLess(act.index("self.acted(request, reply)"), act.index("self.freshen(force: true, kept:"))   # at once, then the rebuild
-        self.assertIn('if self.rebuilds(request) && reply["built"] == nil { self.freshen(force: true, kept: reply["outcome"] as? String == "saved") }', act)   # unless the reply built it (#344)
+    def test_the_page_takes_the_reply_after_its_rows(self):
+        # Since 0.97.0 (P7a, P7b) the app hosts no page and builds none, so only a browser's page runs PARK_JS: it is
+        # defined after the rows it moves. The app's own side is held by test_shell_native and test_app_live.
         page = self.page()
-        self.assertLess(page.index("window.ThreadRows="), page.index("window.GarrickActed="))   # PARK_JS after the rows it moves
+        self.assertLess(page.index("window.ThreadRows="), page.index("window.GarrickActed="))
 
-    def test_a_rebuild_asked_for_during_one_follows_it(self):
-        swift = app_source.read(Path(status.__file__).parent / "app")
-        self.assertIn("if force || modified(page) == nil || (!helper.running && age >= rebuildWithoutHelperAfter) { rebuild(queue: force, kept: kept) }", swift)
-        self.assertIn("guard !rebuilding else {\n\t\t\tif queue { againKept = again ? againKept && kept : kept }\n\t\t\tagain = again || queue\n\t\t\treturn\n\t\t}", swift)
-        self.assertIn("if self.again { self.again = false; self.rebuild(kept: self.againKept) }", swift)
+    def test_the_app_neither_hands_a_page_the_reply_nor_rebuilds(self):
+        app = Path(status.__file__).parent / "app"
+        swift = app_source.read(app)
+        self.assertNotIn("window.GarrickActed", (app / "AppBridge.swift").read_text(encoding="utf-8"))   # Explore keeps its own
+        self.assertNotIn("rebuild(queue:", swift)
+        self.assertNotIn("self.rebuild(kept:", swift)
 
 
 # RENAME_JS (#184), with PARK_JS before it and FIND_JS after, as the page

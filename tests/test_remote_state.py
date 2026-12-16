@@ -199,6 +199,28 @@ class Actions(Case):
         self.assertTrue(self.run_act("resume")["ok"])
         self.assertEqual(self.state.status(), "on")
 
+    def test_a_second_resume_or_pause_answers_as_a_success_and_changes_nothing(self):
+        """R7: a second press says where things stand, not in red, and touches neither the state nor the agent."""
+        self.make_runtime_ready()
+        self.turn_on()
+        before = self.launchctl_log()
+        out = self.run_act("resume")
+        self.assertEqual({"ok": True, "say": "Remote access is already on."}, out)
+        self.assertEqual(self.state.status(), "on")
+        self.assertEqual(before, self.launchctl_log())                     # no restart of a service that runs
+        self.assertTrue(self.run_act("pause")["ok"])
+        before = self.launchctl_log()
+        out = self.run_act("pause")
+        self.assertEqual({"ok": True, "say": "Remote access is already paused."}, out)
+        self.assertEqual(self.state.status(), "paused")
+        self.assertEqual(before, self.launchctl_log())
+
+    def test_resume_and_pause_when_off_are_still_refused(self):
+        for action in ("resume", "pause"):
+            out = self.run_act(action)
+            self.assertFalse(out["ok"], action)
+            self.assertEqual(self.state.status(), "off", action)
+
     def test_off_removes_the_agent_stops_the_relay_and_clears_the_code(self):
         self.make_runtime_ready()
         self.turn_on()

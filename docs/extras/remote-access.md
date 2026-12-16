@@ -226,7 +226,7 @@ When you turn a walled zone on, Garrick keeps a marker of that zone's folder wit
 
 In Settings:
 
-- *Pause* closes access at once, with no restart. Nothing is uninstalled and every grant stays. *Resume* opens it again.
+- *Pause* closes access at once, with no restart. Nothing is uninstalled and every grant stays. *Resume* opens it again. A second *Resume* says "Remote access is already on." and a second *Pause* "Remote access is already paused.": neither is an error, and neither changes anything.
 - *Revoke*, on a connected assistant, removes that grant. Its next call is refused.
 - *Turn off* removes the start-up agent and clears a code that is waiting. Your connected assistants stay listed, and none of them can get in.
 

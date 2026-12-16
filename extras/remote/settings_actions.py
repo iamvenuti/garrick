@@ -124,12 +124,16 @@ def _pause(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     st = _sib("state")
     if st.status() == "off":
         return _no("Remote access is off, so there is nothing to pause.")
+    if st.status() == "paused":                        # a second Pause (R7): where it stands, as a success, and nothing changes
+        return {"ok": True, "say": "Remote access is already paused."}
     st.set_status("paused")
     return {"ok": True, "say": "Remote access is paused. Nothing gets in until you resume it."}
 
 
 def _resume(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     st = _sib("state")
+    if st.status() == "on":                            # a second Resume (R7): where it stands, as a success, and nothing is restarted
+        return {"ok": True, "say": "Remote access is already on."}
     if st.status() != "paused":
         return _no("Remote access is not paused.")
     refusal = st.host_refusal(ws)

@@ -388,6 +388,17 @@ class TheWorkflow(unittest.TestCase):
         self.assertNotRegex(text, r"(?m)^\s*push:")
         self.assertNotIn("shard.py", text)
 
+    def test_a_change_of_base_fails_the_check_until_the_tests_run_again(self):
+        # M2 (0.97.0): GitHub sends "edited" for a change of base too, and tests.yml no longer runs on it, so the green
+        # Tests result of the old base would stay. The concept check fails on such an event and says what to do.
+        text = (REPO / ".github" / "workflows" / "concept.yml").read_text(encoding="utf-8")
+        step = re.search(r"(?s)- name: A change of base runs the tests again\n(.*?)(?=\n      - |\Z)", text)
+        self.assertIsNotNone(step, "concept.yml has no step for a change of base")
+        self.assertIn("if: github.event.action == 'edited' && github.event.changes.base", step.group(1))
+        self.assertIn("exit 1", step.group(1))
+        self.assertRegex(step.group(1), r"(?i)push.*close and reopen")
+        self.assertLess(text.index("A change of base runs the tests again"), text.index("python3 tests/concept_gate.py"))
+
     def test_an_edit_of_the_description_runs_no_test(self):
         text = (REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
         trigger = re.search(r"(?m)^on:\n((?:[ #].*\n|\n)*)", text).group(1)

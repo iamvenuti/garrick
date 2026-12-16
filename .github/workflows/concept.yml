@@ -7,6 +7,8 @@ name: Concept
 # C1 (0.97.0): the check has a workflow of its own. tests.yml does not run on "edited", so an
 # edit of a pull request's text starts this check only: no test job starts, and none in progress
 # is cancelled. Branch protection must name "Concept check" for the check to block a merge.
+# A change of the base is an "edited" event too: the check fails on it until a push, or a close
+# and reopen, runs the tests against the new base.
 
 on:
   pull_request:
@@ -26,6 +28,13 @@ jobs:
     name: Concept check
     runs-on: ubuntu-latest
     steps:
+      # M2: GitHub sends "edited" for a change of the base branch too. tests.yml does not run on "edited", so the Tests
+      # result of the old base would stay on the head. This check fails until the tests run against the new base.
+      - name: A change of base runs the tests again
+        if: github.event.action == 'edited' && github.event.changes.base
+        run: |
+          echo "::error::The base branch changed, so Tests still holds the result for the old base. Push a commit, or close and reopen the pull request, to run the tests against the new base."
+          exit 1
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0

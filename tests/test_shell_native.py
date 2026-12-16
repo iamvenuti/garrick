@@ -85,6 +85,17 @@ class NoPageCodeIsLeft(unittest.TestCase):
         self.assertNotIn("whose Todo tab stays the page's", live)
         self.assertNotIn("leaves an outbox machine's Todo to the page", live)
 
+    def test_kept_by_you_draws_its_help_text_and_details_line(self):
+        # The design gate of 0.97.0 (pair 2): the page drew a help text and a Details line under each Kept by you; the document carries them
+        lower = read(APP / "AppContextLower.swift")
+        self.assertIn('if let h = doc["kepthelp"] as? CtxJSON { out.keptHelp = ctxText(h, "text"); out.keptDetails = ctxText(h, "details") }', lower)
+        kept = lower[lower.index('DisclosureGroup(isExpanded: m.lowerOpenBinding("kept:" + k.scope))'):]
+        self.assertLess(kept.index("ContextKeptHelpView(m: m, l: l, scope: k.scope)"), kept.index('ContextLowerRowView(m: m, r: r, ident: "ctx-kept")'))
+        view = lower[lower.index("struct ContextKeptHelpView"):lower.index("struct ContextLowerRowView")]
+        self.assertIn('.accessibilityIdentifier("ctx-kept-help")', view)
+        self.assertIn('.accessibilityIdentifier("ctx-kept-details")', view)
+        self.assertEqual(2, view.count(".fixedSize(horizontal: false, vertical: true)"))     # both wrap at 840 and below
+
     def test_the_dialogs_say_where_their_data_comes_from(self):
         # Gate finding 5 of the 0.97.0 gates: the comment named the page's GarrickManageRead and appScript, both gone
         head = read(APP / "AppDialogs.swift").split("import AppKit", 1)[0]

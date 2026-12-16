@@ -343,6 +343,13 @@ def case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered(d, fx, 
         kept = d.ask("context")["lower"]["kept"]
         d.ask("contextact", do="loweropen", text="kept:" + kept[0]["scope"])
         d.wait(lambda: ax_find(d, "AXButton", "Remove"), 10, "Remove in the accessibility tree")
+        # The design gate of 0.97.0: the help text and the Details line the page drew under Kept by you, read through the accessibility tree
+        lower = d.ask("context")["lower"]
+        assert "Editing the file ends it." in lower.get("keptHelp", ""), "no help text under Kept by you: %r" % lower
+        assert ax_find(d, "AXStaticText", lower["keptHelp"]), "the help text is not in the accessibility tree"
+        d.ask("contextact", do="loweropen", text="keptdetails:" + kept[0]["scope"])
+        d.wait(lambda: ax_find(d, "AXStaticText", lower.get("keptDetails", "")), 10, "the Details line in the accessibility tree")
+        assert "python3 System/tools/check.py allow" in lower["keptDetails"], lower
         started = time.time()
         assert d.ask("axtree", press={"role": "AXButton", "label": "Remove"}).get("pressed") == 0
         got = d.event(lambda m: m.get("acted") == "walls-unallow", 60, after=started)

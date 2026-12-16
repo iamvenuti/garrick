@@ -1857,7 +1857,7 @@ def document(queues: Dict[str, List[dict]], names: Dict[str, str], places: Optio
 
 # The Context card's lower part (0.97.0, P7c): what the page drew under the queue, as data, so the app draws it with no page. Each is read from the
 # same functions the page's card is built from, in the same order; nothing is a second reading.
-LOWER_EMPTY = {"lines": [], "kept": [], "tidied": [], "overrides": [], "wallgo": ""}
+LOWER_EMPTY = {"lines": [], "kept": [], "kepthelp": {"text": "", "details": ""}, "tidied": [], "overrides": [], "wallgo": ""}
 _BLOCK = re.compile(r'<(p|div)\b([^>]*)>(.*?)</\1>', re.S)
 
 
@@ -1919,7 +1919,7 @@ def tidied_document(ws) -> List[dict]:
 def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, keeps, failed: bool) -> dict:
     """The lower part of the Context card for the document: its lines, Kept by you, Tidied for you, and the wall overrides' times with the place
     whose queue their line opens (the app says the ones it has not shown). Any part that fails is empty, never made up."""
-    out = {k: (list(v) if isinstance(v, list) else v) for k, v in LOWER_EMPTY.items()}
+    out = {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v) for k, v in LOWER_EMPTY.items()}
     try:
         listed = bool(C) and not C.get("failed") and not C.get("pending")
         found = " \u00b7 ".join(S.counted(n, w) for n, w in (((C or {}).get("errors", 0), "error"), ((C or {}).get("warnings", 0), "warning")) if n)
@@ -1941,8 +1941,10 @@ def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, kee
     try:
         qp = S.questions_mod()
         out["kept"] = kept_document(S.allowed_data(ws, S.Links(ws)), keeps, lambda sc: S.scope_title(sc, said), qp)
+        if out["kept"]:
+            out["kepthelp"] = qp.kept_help()          # the help text and Details line the page's card draws under Kept by you, from its own source
     except Exception:
-        out["kept"] = []
+        out["kept"], out["kepthelp"] = [], dict(LOWER_EMPTY["kepthelp"])
     try:
         out["tidied"] = tidied_document(ws)
     except Exception:

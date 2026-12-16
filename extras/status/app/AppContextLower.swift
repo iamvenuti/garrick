@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // The Context tab's lower part, drawn by the app (0.97.0, P7c): the card's own lines, *Kept by you* with its Remove and Undo, *Tidied for you* with
-// its Undo, and the wall overrides' line. All of it comes in the helper's `context` document (`lines`, `kept`, `tidied`, `overrides`, `wallgo`), read
+// its Undo, and the wall overrides' line. All of it comes in the helper's `context` document (`lines`, `kept`, `kepthelp`, `tidied`, `overrides`, `wallgo`), read
 // from the functions the page's card was built from. A button sends the request the page's button sent, through the one owner of requests
 // (AppActions.swift `act()`, then page_action.py). Nothing here writes a file.
 
@@ -21,6 +21,7 @@ struct CtxKept: Identifiable {
 struct CtxLower {
 	var lines: [String] = []
 	var kept: [CtxKept] = []
+	var keptHelp = "", keptDetails = ""       // the help text and Details line under each Kept by you, as the page's card drew them (`kepthelp`)
 	var tidied: [CtxLowerRow] = []
 	var overrides: [Date] = []
 	var wallgo = ""
@@ -48,6 +49,7 @@ func ctxLowerParse(_ doc: CtxJSON) -> CtxLower {
 		let rows = (k["rows"] as? [Any] ?? []).compactMap(ctxLowerRow)
 		if !rows.isEmpty { out.kept.append(CtxKept(scope: ctxText(k, "scope"), name: ctxText(k, "name"), rows: rows)) }
 	}
+	if let h = doc["kepthelp"] as? CtxJSON { out.keptHelp = ctxText(h, "text"); out.keptDetails = ctxText(h, "details") }
 	out.tidied = (doc["tidied"] as? [Any] ?? []).compactMap(ctxLowerRow)
 	out.overrides = (doc["overrides"] as? [Any] ?? []).compactMap { ($0 as? String).flatMap { ctxOverTime.date(from: String($0.prefix(19))) } }
 	out.wallgo = doc["wallgo"] as? String ?? ""
@@ -100,7 +102,7 @@ extension ContextModel {
 
 	func lowerState() -> [String: Any] {
 		let l = lowerShown
-		return ["lines": l.lines, "kept": l.kept.map { ["scope": $0.scope, "name": $0.name, "rows": $0.rows.map { ["where": $0.where_, "name": $0.name, "text": $0.text, "note": $0.note, "button": $0.button] }] },
+		return ["lines": l.lines, "keptHelp": l.keptHelp, "keptDetails": l.keptDetails, "kept": l.kept.map { ["scope": $0.scope, "name": $0.name, "rows": $0.rows.map { ["where": $0.where_, "name": $0.name, "text": $0.text, "note": $0.note, "button": $0.button] }] },
 		        "tidied": l.tidied.map { ["text": $0.text, "note": $0.note, "button": $0.button] }, "over": overLine(), "lowerSent": lowerSent.count]
 	}
 }
@@ -120,6 +122,7 @@ struct ContextLowerView: View {
 			VStack(alignment: .leading, spacing: 4) {
 				ForEach(l.kept) { k in
 					DisclosureGroup(isExpanded: m.lowerOpenBinding("kept:" + k.scope)) {
+						ContextKeptHelpView(m: m, l: l, scope: k.scope)
 						ForEach(k.rows) { r in ContextLowerRowView(m: m, r: r, ident: "ctx-kept") }
 					} label: {
 						HStack(spacing: 6) {
@@ -140,6 +143,28 @@ struct ContextLowerView: View {
 			}
 			.accessibilityIdentifier("ctx-tidied")
 			.padding(.top, 6)
+		}
+	}
+}
+
+// Kept by you's help text and its Details line, under each place, as the page's card drew them: the words wrap at any width.
+struct ContextKeptHelpView: View {
+	@ObservedObject var m: ContextModel
+	var l: CtxLower
+	var scope: String
+	var body: some View {
+		if !l.keptHelp.isEmpty {
+			Text(verbatim: l.keptHelp).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+				.accessibilityIdentifier("ctx-kept-help")
+		}
+		if !l.keptDetails.isEmpty {
+			DisclosureGroup(isExpanded: m.lowerOpenBinding("keptdetails:" + scope)) {
+				Text(verbatim: l.keptDetails).font(.caption).foregroundColor(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+					.accessibilityIdentifier("ctx-kept-details")
+			} label: {
+				Text(verbatim: "Details").font(.caption)
+			}
+			.accessibilityIdentifier("ctx-kept-details-line")
 		}
 	}
 }

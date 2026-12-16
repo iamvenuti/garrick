@@ -66,18 +66,20 @@ class SharedInstall:
         self.digest = None
 
     def make(self) -> Path:
-        self.root = Path(tempfile.mkdtemp(prefix="garrick-shared-")).resolve()
-        self.base = self.root / "t"
-        self.master = self.root / "master"
-        self.base.mkdir()
+        # Nothing is kept until the master is whole (L1): a failed install leaves no name set, so the next copy tries
+        # the install again and shows its own error, and close() has no master to check.
+        root = Path(tempfile.mkdtemp(prefix="garrick-shared-")).resolve()
+        base, master = root / "t", root / "master"
         try:
-            self._make(self.base)
+            base.mkdir()
+            self._make(base)
+            os.rename(base, master)
+            digest = tree_hash(master)
         except BaseException:
-            shutil.rmtree(self.root, ignore_errors=True)
+            shutil.rmtree(root, ignore_errors=True)
             raise
-        os.rename(self.base, self.master)
-        self.digest = tree_hash(self.master)
-        return self.master
+        self.root, self.base, self.master, self.digest = root, base, master, digest
+        return master
 
     def copy(self) -> Path:
         if self.master is None:

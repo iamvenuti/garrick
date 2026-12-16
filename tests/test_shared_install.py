@@ -61,6 +61,34 @@ class SharedInstallTest(unittest.TestCase):
             self.shared.check()
 
 
+class AFailedInstall(unittest.TestCase):
+    """L1: an install that fails leaves nothing set, so the next copy tries the install again and shows its own error."""
+
+    def test_nothing_is_kept_of_a_failed_install(self):
+        calls = []
+
+        def make_fails_once(base):
+            calls.append(base)
+            if len(calls) == 1:
+                raise RuntimeError("the install failed")
+            make(base)
+
+        shared = SharedInstall(make_fails_once)
+        with self.assertRaisesRegex(RuntimeError, "the install failed"):
+            shared.copy()
+        self.assertEqual((None, None, None, None), (shared.root, shared.base, shared.master, shared.digest))
+        self.assertFalse(calls[0].parent.exists())
+        base = shared.copy()
+        self.assertEqual("# note\n", (base / "ws" / "note.md").read_text())
+        shared.close()                  # checks and removes it; the module cleanup the copy registered then finds nothing
+
+    def test_close_after_a_failed_install_says_nothing_of_a_master(self):
+        shared = SharedInstall(lambda base: (_ for _ in ()).throw(RuntimeError("no")))
+        with self.assertRaises(RuntimeError):
+            shared.make()
+        shared.close()
+
+
 class MadeAtTheFirstCopy(unittest.TestCase):
     """A module that imports another's test case gets the master at its first copy. The master is checked and removed
     when that module ends only through a tearDownModule: Python 3.9's unittest runs module cleanups only for a module

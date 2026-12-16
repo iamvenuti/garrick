@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.96.0] - 2026-12-16
+
 ### Changed
 
 - The band, the Finder menu and the cmux sidebar now come on with every install where Claude Code, the Mac app or cmux is installed, and every update keeps them on; the first update to 0.96.0 turns each one on once, and says so, unless the workspace turned it off (#860, #862).

@@ -58,6 +58,21 @@ class TheTabRow(unittest.TestCase):
 
 
 
+class NoPageCodeIsLeft(unittest.TestCase):
+    """L5 of the 0.97.0 review: code and words left from the page, which a later change could wire up again or which say what is no longer true."""
+
+    def test_the_dead_page_code_is_gone(self):
+        swift = "".join(read(f) for f in sorted(APP.glob("*.swift")))
+        for gone in ("func rebuilds(", "func importPage(", "static func from(page", 'case "importtext"', 'let page = generated.appendingPathComponent("status.html")',
+                     "This page's actions need", "the page's rows are used", "the page's rows are.", "gives the tab back to the page",
+                     "if this page reloads", "This page cannot make changes"):
+            self.assertNotIn(gone, swift)
+        live = read(REPO / "extras" / "status" / "live.py")
+        self.assertNotIn("the Todo tab stays the page's", live)
+        self.assertNotIn("whose Todo tab stays the page's", live)
+        self.assertNotIn("leaves an outbox machine's Todo to the page", live)
+
+
 class AnOverviewRowToACard(unittest.TestCase):
     """L4: a row's link to the Repositories or the Jobs card opens the Status tab the app draws at that card, and the page's link is not pressed for it."""
 

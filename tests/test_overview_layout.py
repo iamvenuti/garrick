@@ -30,8 +30,10 @@ RETIRED = app_check_retired.RETIRED
 
 
 class TheLayoutIsTheAppsAndTheFirstReadIsTheLast(unittest.TestCase):
-    def test_only_a_layout_of_version_two_is_read_from_the_page(self):
-        self.assertIn('top["v"] as? Int == 2 else { return out }', OVERVIEW)
+    def test_no_layout_is_read_from_the_page(self):
+        # 0.97.0 (L5 of the review): the reader of the page's layout went with its last caller, the drive's importtext
+        self.assertNotIn("static func from(page", OVERVIEW)
+        self.assertNotIn("func importPage(", OVERVIEW)
 
     def test_the_page_is_never_read_or_written(self):
         # 0.97.0 (decision 3): the one-time read of the page's storage is gone with the page
@@ -41,11 +43,6 @@ class TheLayoutIsTheAppsAndTheFirstReadIsTheLast(unittest.TestCase):
     def test_what_is_read_is_kept_in_the_apps_own_settings(self):
         for key in ("overview.layout", "overview.imported", "overview.folded"):
             self.assertIn('"%s"' % key, OVERVIEW)
-        self.assertIn("guard !imported", OVERVIEW)
-
-    def test_a_page_with_nothing_kept_is_asked_again_and_an_unreadable_one_gives_the_default(self):
-        self.assertIn("guard !imported, let text, !text.isEmpty else { return }", OVERVIEW)
-        self.assertIn("return out }", OVERVIEW)
 
     def test_no_page_load_reads_a_layout(self):
         self.assertNotIn("importLayout", app_source.read(APP))

@@ -96,7 +96,6 @@ extension StatusApp {
 			case "graphsync": syncGraphCard()
 			case "thoughtcopy": o.thoughtDone.append("copy"); o.onThought("copy")
 			case "thoughtclose": o.thoughtDone.append("close"); o.onThought("close")
-			case "importtext": o.importPage(command["text"] as? String)
 			case "reload": if let saved = OverviewLayout.from(saved: defaults.string(forKey: "overview.layout")) { o.layout = saved }     // what a restart reads
 			default: driveSay(["id": id, "error": "unknown action"]); return true
 			}

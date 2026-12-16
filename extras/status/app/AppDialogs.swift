@@ -594,7 +594,7 @@ final class DialogCenter {
 		source { [weak self] result, _ in
 			guard let self, let text = result as? String, let data = text.data(using: .utf8),
 			      let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], doc["acting"] as? Bool == true else {
-				app.toast("This page cannot make changes right now. Nothing was done.")
+				app.toast("Garrick cannot make changes right now. Nothing was done.")
 				then?(nil)
 				return
 			}

@@ -350,7 +350,7 @@ final class AppActions {
 	func heard(_ out: WorkJSON) {
 		if out["ok"] as? Bool != true || out["durable"] as? Bool == false {
 			durable = false
-			if !said { said = true; note("Actions are not recoverable here: if this page reloads while one is running, look at git status in its zone.") }
+			if !said { said = true; note("Actions are not recoverable here: if Garrick quits while one is running, look at git status in its zone.") }
 			publish()
 			return ensureTimer()
 		}

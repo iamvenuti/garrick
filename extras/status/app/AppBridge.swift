@@ -85,7 +85,7 @@ extension StatusApp {
 		}
 		let script = builder.deletingLastPathComponent().appendingPathComponent("page_action.py")
 		guard FileManager.default.fileExists(atPath: script.path) else {
-			return acted(request, ["ok": false, "say": "This page's actions need page_action.py beside status.py."])
+			return acted(request, ["ok": false, "say": "Garrick's actions need page_action.py in System/status."])
 		}
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
@@ -135,15 +135,8 @@ extension StatusApp {
 		return ["operations", "files-progress", "memory-preview", "note-read", "release-check", "release-update", "walls-look"].contains(request["verb"] as? String ?? "")
 	}
 
-	// What changes nothing the page shows is not followed by a rebuild, which
-	// would reload the page under the preview: a request that only reads, and
-	// a note opened in its own app from it ("note-open"), which still toasts.
-	func rebuilds(_ request: [String: Any]) -> Bool { !reading(request) && request["verb"] as? String != "note-open" }
-
-	// The reply: the toast, then the page, which shows a park or a wake at once
-	// (the rebuild confirms it) and ends what it showed running.
-	// An action the Ask box ran (#344) is handed to the page the same way, without the toast: the box
-	// has its own reply, and the row moves as fast as after a button.
+	// The reply: the toast, then each of the app's own surfaces that sent it, which shows a park or a wake at once and ends what it
+	// showed running. An action the Ask box ran (#344) is handed on the same way, without the toast: the box has its own reply.
 	func acted(_ request: [String: Any], _ said: [String: Any], toasting: Bool = true) {
 		if driving { driveSay(["acted": request["verb"] as? String ?? "", "ok": said["ok"] as? Bool ?? false, "built": said["built"] != nil]) }
 		// Process the Inbox from the menu or the panel: with no background run to be had, the visible session opens (#634).

@@ -1216,7 +1216,7 @@ final class NativeContext {
 	if frozen { return }
 	let before = model.held, told = heldToasts
 	model.withdraw()
-	// Words held just now: the pane may be hidden at once (the helper's going gives the tab back to the page), so the note is said whatever the pane shows.
+	// Words held just now: the pane may be hidden at once (the helper's going hides it), so the note is said whatever the pane shows.
 	if model.held != before, told == heldToasts { app?.toast("Nothing was sent. The words for your assistant wait on the Context tab.", alsoNotify: false) }
 	refresh()
 	}

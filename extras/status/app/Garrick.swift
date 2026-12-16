@@ -54,8 +54,6 @@ let workspace = URL(fileURLWithPath: info["GarrickWorkspace"] as? String ?? NSHo
 
 let generated = workspace.appendingPathComponent("System/generated", isDirectory: true)
 
-let page = generated.appendingPathComponent("status.html")
-
 let builder = URL(fileURLWithPath: info["GarrickStatusScript"] as? String ?? workspace.path + "/System/status/status.py")
 
 let python = info["GarrickPython"] as? String ?? "/usr/bin/python3"

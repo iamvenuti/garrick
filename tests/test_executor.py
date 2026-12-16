@@ -362,7 +362,9 @@ class TestTheAppFollowsEveryCaller(unittest.TestCase):
         self.swift = app_source.read(REPO / "extras" / "status" / "app")
 
     def test_the_app_does_not_rebuild_after_a_reply_that_settled_the_page(self):
-        self.assertIn('if self.rebuilds(request) && reply["built"] == nil { self.freshen(force: true, kept: reply["outcome"] as? String == "saved") }', self.swift)
+        # 0.97.0 (P7a): the app starts no build after any reply
+        self.assertNotIn("self.freshen(", self.swift)
+        self.assertNotIn("func rebuilds(", self.swift)
 
     def test_an_ask_action_is_handed_to_the_page_as_a_click_is(self):
         self.assertIn('let ran = out["acted"] as? [[String: Any]] ?? []', self.swift)
@@ -372,9 +374,9 @@ class TestTheAppFollowsEveryCaller(unittest.TestCase):
         self.assertIn("window.GarrickActed&&window.GarrickActed(a[0],a[1])", self.swift)
 
     def test_the_box_rebuilds_only_where_a_reply_has_not_settled_the_page(self):
-        self.assertIn('let settled = !ran.isEmpty && ran.allSatisfy { ($0["reply"] as? [String: Any])?["built"] != nil }',
-                      self.swift)
-        self.assertIn("if !settled && lines.count >", self.swift)
+        # 0.97.0 (P7a): the box starts no build either, settled or not
+        self.assertNotIn("let settled = !ran.isEmpty", self.swift)
+        self.assertNotIn("self.freshen(", self.swift)
 
 
 class TestTheSkillsDegrade(unittest.TestCase):

@@ -244,7 +244,7 @@ class PageScript(unittest.TestCase):
     def test_the_app_treats_the_waiting_read_as_a_read(self):
         """#827: opening the section asks, and a read gets no toast and no rebuild of the page it asks from (AppBridge.swift `reading`)."""
         src = (REPO / "extras" / "status" / "app" / "AppBridge.swift").read_text(encoding="utf-8")
-        body = src[src.index("func reading("):src.index("func rebuilds(")]
+        body = src[src.index("func reading("):src.index("func acted(")]
         self.assertIn('request["verb"] as? String == "remote", request["action"] as? String == "waiting"', body)
         self.assertIn("{ return true }", body[body.index('"waiting"'):][:200])
         self.assertNotIn('"remote"', body.replace('request["verb"] as? String == "remote", request["action"] as? String == "waiting"', ""))   # no other remote action is a read

@@ -726,16 +726,15 @@ class TestWorkHosts(unittest.TestCase):
         self.assertIn("window.GarrickReads=true;", swift)
         self.assertIn("injectionTime: .atDocumentStart", swift)               # before the page's own scripts
         self.assertIn('["operations", "files-progress", "memory-preview", "note-read", "release-check", "release-update", "walls-look"].contains(request["verb"] as? String ?? "")', swift)  # no toast, no rebuild
-        self.assertIn("window.GarrickReadsMemory=true;", swift)
+        self.assertNotIn("window.GarrickReadsMemory=true;", swift)          # 0.97.0 (P7b): Settings › Memory is the app's own, no page reads for it
         self.assertIn("window.GarrickReadsNotes=true;", swift)                # Explore's Preview (#206)
 
     def test_a_note_opened_from_its_preview_toasts_and_rebuilds_nothing(self):
-        # A rebuild would reload the page under the preview (#206); opening changes nothing the page shows.
+        # 0.97.0 (P7a, L5 of the review): no reply starts a build, so the rule of which reply rebuilds went with it
         swift = app_source.read(HERE / "app")
-        self.assertIn('func rebuilds(_ request: [String: Any]) -> Bool { !reading(request) && request["verb"] as? String != "note-open" }', swift)
-        act = swift[swift.index("	func act(_ request: [String: Any]) {"):swift.index("	func acted(")]
-        self.assertIn('if self.rebuilds(request) && reply["built"] == nil { self.freshen(force: true, kept: reply["outcome"] as? String == "saved") }', act)     # #344
-        self.assertIn("if toasting && !reading(request) {\n\t\t\tlet line = bandLine(said)\n\t\t\ttoast(line.sentence, detail: line.detail, ok: said[\"ok\"] as? Bool, verb: request[\"verb\"] as? String ?? \"\")", swift)     # note-open still toasts, in plain words (#511)
+        self.assertNotIn("func rebuilds(", swift)
+        self.assertNotIn("freshen(", swift)
+        self.assertIn("if toasting && !reading(request) {\n\t\t\tlet line = bandLine(said)", swift)
 
     def test_the_app_hands_every_reply_to_the_page(self):
         swift = app_source.read(HERE / "app")

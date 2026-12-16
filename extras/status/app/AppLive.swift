@@ -61,6 +61,39 @@ let liveDrawsNewer: Set<String> = ["outbox"]            // 0.97.0, P7a
 let liveKept = ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]
 let liveKeptMost = 4 * 1024 * 1024
 
+// Where they are kept (L4 of the 0.97.0 review): one file per document, in a folder of this workspace's own under the app's Application Support,
+// named by the app's bundle identifier, only the person's to read (0700, each file 0600). Not the app's defaults: there every document was
+// written again, whole, each time any one was applied, into one value. HOME is read as the app was started with it.
+let liveKeptFolder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory(), isDirectory: true)
+	.appendingPathComponent("Library/Application Support", isDirectory: true)
+	.appendingPathComponent(Bundle.main.bundleIdentifier ?? "local.garrick.status", isDirectory: true)
+	.appendingPathComponent("kept", isDirectory: true).appendingPathComponent(liveScope, isDirectory: true)
+let liveKeepQueue = DispatchQueue(label: "garrick.live.keep")          // the writes, one after another, never on the main queue
+
+// One document written: whole, to a file of its own, by a rename over the last (.atomic), or nothing kept for it. A body larger than
+// liveKeptMost, one that cannot be written, or nil removes the file: a part is never kept.
+func liveKeepWrite(_ name: String, _ body: [String: Any]?) {
+	let file = liveKeptFolder.appendingPathComponent(name + ".json")
+	let fm = FileManager.default
+	guard let body, let data = try? JSONSerialization.data(withJSONObject: body), data.count <= liveKeptMost else {
+		try? fm.removeItem(at: file)
+		return
+	}
+	do {
+		try fm.createDirectory(at: liveKeptFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+		try data.write(to: file, options: [.atomic])
+		try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+	} catch {
+		try? fm.removeItem(at: file)
+	}
+}
+
+// What a launch reads: each document's file, whole or not at all.
+func liveKeptRead(_ name: String) -> [String: Any]? {
+	guard let data = try? Data(contentsOf: liveKeptFolder.appendingPathComponent(name + ".json")) else { return nil }
+	return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+}
+
 // The pane a window shows when it has no document at all (P7d): what it says, and why.
 let liveCannotRead = "Garrick cannot read this workspace."
 let liveLogMost = 64 * 1024              // the helper's standard error the app keeps in memory for Show the log: the last 64 KB, never a file
@@ -164,6 +197,8 @@ final class LiveHelper {
 	var held: [String: Int] = [:]         // the generation applied for each document
 	var docs: [String: [String: Any]] = [:]    // the last documents applied, and those kept from the last launch
 	var digests: [String: String] = [:]        // the digest of the last body applied or kept, by name
+	var keptDigests: [String: String] = [:]    // the digest of the body last written to its file this launch, by name (L4)
+	var keptWrites = 0                         // --drive: the documents written to their files this launch (L4)
 	var started = false                   // a helper was started at least once this launch
 	var missing = false                   // there is no live.py to start
 	var fatal: String?                    // the code of an error the helper ended with: no tries; the window says it cannot read the workspace
@@ -221,10 +256,20 @@ extension StatusApp {
 		signal(SIGPIPE, SIG_IGN)       // a helper that went away closes its pipe: a write is then an error to read, never a signal
 		// The documents kept from the last launch are drawn first, whatever the helper does next (P7d): the head says they may be old.
 		// A driven app (the cases) reads only the kept menu, as before, unless a case starts it with --kept: each case seeds what it reads.
-		if let data = defaults.data(forKey: kLiveDocs), let kept = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-			for name in liveKept where !driving || name == "menu" || CommandLine.arguments.contains("--kept") {
-				if let body = kept[name] as? [String: Any] { helper.docs[name] = body }
+		// The first launch of this release reads once what the app's defaults held (0.97.0 before L4), writes each to its file, and deletes it.
+		if let data = defaults.data(forKey: kLiveDocs) {
+			let old = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+			defaults.removeObject(forKey: kLiveDocs)
+			for name in liveKept {
+				let body = old[name] as? [String: Any]
+				liveKeepQueue.async { if liveKeptRead(name) == nil, let body { liveKeepWrite(name, body) } }
 			}
+			for name in liveKept where !driving || name == "menu" || CommandLine.arguments.contains("--kept") {
+				if let body = old[name] as? [String: Any] { helper.docs[name] = body }
+			}
+		}
+		for name in liveKept where helper.docs[name] == nil && (!driving || name == "menu" || CommandLine.arguments.contains("--kept")) {
+			if let body = liveKeptRead(name) { helper.docs[name] = body }
 		}
 		helper.digests = defaults.dictionary(forKey: kLiveDigests) as? [String: String] ?? [:]
 		if !helper.docs.isEmpty, let ms = defaults.object(forKey: kLiveBuilt) as? Double { helper.built = Date(timeIntervalSince1970: ms / 1000) }
@@ -373,7 +418,7 @@ extension StatusApp {
 				helper.built = helper.fresh.count == 1 ? at : max(helper.built ?? at, at)          // the first fresh document's time replaces the kept one
 				nativeTodo?.helperBuilt(helper.built!)
 			}
-			liveKeep()
+			if changed || helper.keptDigests[name] != digest { liveKeep(name, body, digest) }          // only the document that changed is written (L4)
 			liveApplied(name, changed: changed)
 			liveShowState()
 		case "duties":
@@ -394,6 +439,8 @@ extension StatusApp {
 				nativeTodo?.helperGone(); nativeSettings.gone()
 				defaults.removeObject(forKey: kLiveDocs)
 				defaults.removeObject(forKey: kLiveDigests)
+				helper.keptDigests = [:]
+				liveKeepQueue.async { for name in liveKept { liveKeepWrite(name, nil) } }          // nothing kept of a helper refused for good
 				showMenu(composeMenu())
 				liveShowState()
 			}
@@ -473,17 +520,15 @@ extension StatusApp {
 		if helper.running { liveSend(["type": "wake"]) } else { liveNudge() }
 	}
 
-	// The documents the app keeps: the last ones applied, in its own defaults, every one (P7d), each no larger than liveKeptMost.
-	func liveKeep() {
-		var kept: [String: Any] = [:]
-		for name in liveKept {
-			guard let body = helper.docs[name], let one = try? JSONSerialization.data(withJSONObject: body), one.count <= liveKeptMost else { continue }
-			kept[name] = body
-		}
+	// The documents the app keeps: the last ones applied, every one (P7d), each in its own file (L4), written off the main queue. The digests and
+	// the time stay in the app's defaults: they are small.
+	func liveKeep(_ name: String, _ body: [String: Any], _ digest: String) {
+		guard liveKept.contains(name) else { return }
+		helper.keptDigests[name] = digest
+		helper.keptWrites += 1
+		liveKeepQueue.async { liveKeepWrite(name, body) }
 		defaults.set(helper.digests, forKey: kLiveDigests)
 		if let at = helper.built { defaults.set(at.timeIntervalSince1970 * 1000, forKey: kLiveBuilt) }
-		guard !kept.isEmpty, let data = try? JSONSerialization.data(withJSONObject: kept) else { return }
-		defaults.set(data, forKey: kLiveDocs)
 	}
 
 	// What the window says of its data (P7d): the head, that what it shows may be old; the native pane, that the workspace cannot be read.
@@ -666,6 +711,6 @@ extension StatusApp {
 		 "logBytes": helper.log.count, "logTail": String(decoding: helper.log.suffix(1500), as: UTF8.self), "logShown": liveLogShown, "tryAgain": liveTries, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs, "olderDraws": helper.olderDraws,
 		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
 		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan,
-		 "deskReady": deskReady(), "outboxAsked": helper.outboxAsked, "hourlyStarts": helper.hourlyStarts, "tidyNext": helper.tidyNext, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
+		 "deskReady": deskReady(), "outboxAsked": helper.outboxAsked, "hourlyStarts": helper.hourlyStarts, "keptWrites": helper.keptWrites, "keptFolder": liveKeptFolder.path, "tidyNext": helper.tidyNext, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
 	}
 }

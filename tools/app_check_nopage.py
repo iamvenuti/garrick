@@ -198,10 +198,17 @@ def scope(fx) -> str:
     return hashlib.sha256(str(fx.ws).encode("utf-8")).hexdigest()[:12]
 
 
+def kept_folder(fx) -> Path:
+    """Where the scratch app keeps this workspace's documents, one file each (AppLive.swift's liveKeptFolder, L4): under the fake HOME."""
+    return fx.home / "Library" / "Application Support" / SCRATCH / "kept" / scope(fx)
+
+
 def forget_kept(fx):
     """Take away what the scratch app kept of this workspace's documents, so no case reads another's."""
+    import shutil
     for key in ("liveDocuments.", "liveDigests.", "liveBuilt."):
         subprocess.run(["defaults", "delete", SCRATCH, key + scope(fx)], capture_output=True)
+    shutil.rmtree(kept_folder(fx), ignore_errors=True)
 
 
 def ax_items(d):
@@ -259,6 +266,13 @@ def case_a_helper_that_stops_leaves_the_kept_documents_marked_old_on_the_next_la
             d1.wait(lambda: "todo" in A.live(d1).get("fresh", A.live(d1).get("documents", [])), 30, "the helper's todo document")
         finally:
             d1.close()
+        # L4 of the 0.97.0 review: each document in a file of its own under the app's Application Support, the person's alone, none in the defaults
+        folder = kept_folder(fx)
+        files = {p.stem: p for p in folder.glob("*.json")} if folder.is_dir() else {}
+        assert "todo" in files and "menu" in files, "the kept files: %r in %s" % (sorted(files), folder)
+        assert oct(files["todo"].stat().st_mode & 0o777) == oct(0o600), oct(files["todo"].stat().st_mode)
+        assert subprocess.run(["defaults", "read", SCRATCH, "liveDocuments." + scope(fx)], capture_output=True).returncode != 0, \
+            "the documents are still in the app's defaults"
         os.replace(live, gone)
         d2 = again(d, fx, "second", extra=("--kept",))
         d2.wait(lambda: d2.ask("todo").get("enabled"), 20, "the kept documents drawn with no helper")

@@ -104,6 +104,7 @@ class TheSource(unittest.TestCase):
         self.assertIn("helper.fatal = code", out)
         self.assertIn("helper.docs = [:]", out)
         self.assertIn("defaults.removeObject(forKey: kLiveDocs)", out)
+        self.assertIn("liveKeepQueue.async { for name in liveKept { liveKeepWrite(name, nil) } }", out)          # L4: the files go too
         self.assertIn("var usable: Bool { fatal == nil && docs[\"menu\"] != nil }", LIVE_SWIFT)
         self.assertIn("guard helper.usable, let doc = helper.docs[\"menu\"] else { return base }", LIVE_SWIFT)
         self.assertIn("if helper.fatal != nil { return }", between(LIVE_SWIFT, "func liveEnded(", "func liveSchedule("))
@@ -122,8 +123,12 @@ class TheSource(unittest.TestCase):
 
     def test_what_it_keeps_is_in_the_apps_own_defaults_and_nothing_is_written_to_the_workspace(self):
         for line in re.findall(r".*(?:write\(|createFile|\.write\(to).*", LIVE_SWIFT):
+            if "data.write(to: file, options: [.atomic])" in line:       # L4: the kept documents' own files, under the app's Application Support
+                continue
             self.assertIn("input.write(contentsOf", line)          # the helper's pipe, which is no file
-        self.assertIn("defaults.set(data, forKey: kLiveDocs)", LIVE_SWIFT)
+        folder = LIVE_SWIFT[LIVE_SWIFT.index("let liveKeptFolder = "):LIVE_SWIFT.index("let liveKeepQueue")]
+        self.assertNotIn("workspace", folder)                      # never under the workspace
+        self.assertNotIn("defaults.set(data, forKey: kLiveDocs)", LIVE_SWIFT)          # L4: one file per document, not one defaults value
         self.assertIn('kPlace = "menuPlace." + liveScope', LIVE_SWIFT)        # each key is this workspace's alone
         # 0.97.0 (P7d): every document is kept whole, each up to a size, so a cold start with no helper draws the last state
         self.assertIn('let liveKept = ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]', LIVE_SWIFT)
@@ -272,6 +277,34 @@ class TheReviewsFixes(unittest.TestCase):
         applied = self.fn("liveApplied")
         self.assertNotIn('if name == "outbox" && changed { liveAskOutbox() }', applied)
         self.assertIn("if !names.subtracting(helper.outboxNames ?? []).isEmpty { liveAskOutbox() }", applied)
+
+
+class TheKeptDocumentsAreFiles(unittest.TestCase):
+    """L4 of the 0.97.0 review: each kept document in its own file under the app's Application Support, written off the main queue, whole or
+    not at all, only when it changed; what the defaults held is read once and deleted."""
+
+    def test_one_file_per_document_the_persons_alone(self):
+        self.assertIn('.appendingPathComponent("Library/Application Support", isDirectory: true)', LIVE_SWIFT)
+        self.assertIn('.appendingPathComponent("kept", isDirectory: true).appendingPathComponent(liveScope, isDirectory: true)', LIVE_SWIFT)
+        self.assertIn('ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()', LIVE_SWIFT)
+        write = between(LIVE_SWIFT, "func liveKeepWrite(", "func liveKeptRead(")
+        self.assertIn("try data.write(to: file, options: [.atomic])", write)
+        self.assertIn("[.posixPermissions: 0o600]", write)
+        self.assertIn("[.posixPermissions: 0o700]", write)
+        self.assertIn("data.count <= liveKeptMost else {\n\t\ttry? fm.removeItem(at: file)", write)          # too large or unreadable: nothing kept
+        self.assertIn("} catch {\n\t\ttry? fm.removeItem(at: file)", write)                                  # a write that failed keeps no part
+
+    def test_only_the_document_that_changed_is_written_off_the_main_queue(self):
+        doc = between(LIVE_SWIFT, 'case "doc":', 'case "duties":')
+        self.assertIn("if changed || helper.keptDigests[name] != digest { liveKeep(name, body, digest) }", doc)
+        keep = between(LIVE_SWIFT, "func liveKeep(", "func liveShowState(")
+        self.assertIn("liveKeepQueue.async { liveKeepWrite(name, body) }", keep)
+        self.assertNotIn("for name in liveKept", keep)
+
+    def test_what_the_defaults_held_is_read_once_and_deleted(self):
+        start = between(LIVE_SWIFT, "func startLive()", "func liveLaunch()")
+        self.assertIn("if let data = defaults.data(forKey: kLiveDocs) {", start)
+        self.assertLess(start.index("defaults.removeObject(forKey: kLiveDocs)"), start.index("liveKeptRead(name)"))
 
 
 class Compiled(unittest.TestCase):

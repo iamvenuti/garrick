@@ -383,6 +383,18 @@ class TestPlaceholdersInNotes(CheckCase):
         write(self.acme / "Threads" / "Rates" / "Rates.md", "---\ntype: thread\nstatus: active\n---\n\n" + self.QUOTED)
         self.assertFinds("placeholders", "warning", "`{{THREAD}}`", "Zones/Work/Acme Review/Threads/Rates/Rates.md")
 
+    def test_a_crlf_notes_frontmatter_ends_at_its_closing_line(self):
+        """Confirmation pass, fault 2: with CRLF line ends the closing `---` was not found, so the whole note was read as
+        frontmatter and a placeholder quoted in its body kept the error."""
+        self.stamp()
+        note = self.acme / "Notes" / "crlf review.md"
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_bytes(("---\r\ntype: note\r\n---\r\n\r\n" + self.QUOTED.replace("\n", "\r\n")).encode("utf-8"))
+        self.assertEqual([], [f for f in self.findings("placeholders", "error") if f.path.endswith("crlf review.md")])
+        self.assertFinds("placeholders", "warning", "`{{THREAD}}`", "Zones/Work/Acme Review/Notes/crlf review.md")
+        note.write_bytes("---\r\nparty: {{PARTY}}\r\n---\r\n\r\n# Rates\r\n".encode("utf-8"))
+        self.assertFinds("placeholders", "error", "did not finish", "Zones/Work/Acme Review/Notes/crlf review.md")
+
     def test_the_commit_hooks_files_get_the_same_answer(self):
         self.stamp()
         note = self.acme / "Notes" / "health review.md"

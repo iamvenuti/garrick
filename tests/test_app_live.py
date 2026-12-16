@@ -229,7 +229,9 @@ class TheListsOpenWorkAsSettingsSays(unittest.TestCase):
         compose = LIVE_SWIFT[LIVE_SWIFT.index("func composeMenu()"):LIVE_SWIFT.index("func settingsLaunch()")]
         self.assertIn("let chosen = settingsLaunch()", compose)
         self.assertIn('if let way = chosen.def ?? defaults.string(forKey: kWay) { out["def"] = way }', compose)
-        self.assertIn("if let on = chosen.on ?? kept {", compose)
+        self.assertIn("let on = chosen.on ?? kept ?? [:]", compose)          # nothing saved: every app installed is on
+        self.assertIn('out["launchers"] = installed.filter { on[$0] as? Bool != false }', compose)
+        self.assertNotIn("if let on = chosen.on ?? kept {", compose)
         shared = (APP / "AppShared.swift").read_text(encoding="utf-8")
         self.assertIn("if let on = settingsLaunch().on ?? kept {", shared)
         body = LIVE_SWIFT[LIVE_SWIFT.index('if name == "settings", let doc = helper.docs["settings"] {'):]

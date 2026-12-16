@@ -607,11 +607,11 @@ extension StatusApp {
 		let chosen = settingsLaunch()
 		if let way = chosen.def ?? defaults.string(forKey: kWay) { out["def"] = way }
 		let kept = defaults.data(forKey: kWays).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
-		if let on = chosen.on ?? kept {
-			let installed = (doc["launchers"] as? [String: Any])?["installed"] as? [String] ?? []
-			out["note"] = on["note"] as? Bool != false
-			out["launchers"] = installed.filter { on[$0] as? Bool != false }
-		}
+		// Nothing saved anywhere (a new workspace, with no page to have said it): every app installed is on, as Settings draws it (P7b).
+		let on = chosen.on ?? kept ?? [:]
+		let installed = (doc["launchers"] as? [String: Any])?["installed"] as? [String] ?? []
+		out["note"] = on["note"] as? Bool != false
+		out["launchers"] = installed.filter { on[$0] as? Bool != false }
 		return out
 	}
 

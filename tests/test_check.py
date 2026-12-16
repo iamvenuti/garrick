@@ -362,6 +362,16 @@ class TestPlaceholdersInNotes(CheckCase):
         write(self.root / "System" / "garrick-version.json", "{not json")
         self.assertFinds("placeholders", "error", "did not finish", "Zones/Work/Acme Review/Notes/health review.md")
 
+    def test_a_placeholder_in_a_notes_frontmatter_keeps_the_error(self):
+        """M4 of 0.97.0's review: nobody quotes a check message in frontmatter, where tools read each value. A hub or thread
+        note scaffold.py left unfilled stays an error in a finished install; its body keeps K1's warning."""
+        self.stamp()
+        write(self.acme / "Threads" / "Rates" / "Rates.md", "---\ntype: thread\nparty: {{PARTY}}\nstatus: active\n---\n\n# Rates\n")
+        self.assertFinds("placeholders", "error", "the install did not finish", "Zones/Work/Acme Review/Threads/Rates/Rates.md")
+        self.assertEqual([], [f for f in self.findings("placeholders", "warning") if f.path.endswith("Rates.md")])
+        write(self.acme / "Threads" / "Rates" / "Rates.md", "---\ntype: thread\nstatus: active\n---\n\n" + self.QUOTED)
+        self.assertFinds("placeholders", "warning", "`{{THREAD}}`", "Zones/Work/Acme Review/Threads/Rates/Rates.md")
+
     def test_the_commit_hooks_files_get_the_same_answer(self):
         self.stamp()
         note = self.acme / "Notes" / "health review.md"

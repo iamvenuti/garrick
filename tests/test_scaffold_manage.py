@@ -1408,3 +1408,49 @@ class TestThePageIsAskedFor(ManageCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestATemplateLeftUnfilled(Installed):
+    """M4 of 0.97.0's review: a template that still holds a placeholder after scaffold.py fills it (an edited template with a
+    mistyped name, or templates newer than the script) is refused when it happens: nothing is written, and the refusal names
+    the placeholder, in a code span, and the template it is in."""
+
+    BAD = "{" * 2 + "OWNERX" + "}" * 2
+
+    def spoil(self, kind):
+        note = next((self.root / "System" / "templates" / kind).glob("*.md"))
+        text = note.read_text(encoding="utf-8")
+        note.write_text(text.replace("status: active\n", "status: active\nowner: %s\n" % self.BAD, 1), encoding="utf-8")
+
+    def made(self):
+        return sorted(p.name for p in (self.root / "Zones" / "Work").iterdir())
+
+    def test_a_project_template_with_an_unknown_placeholder_is_refused_and_nothing_is_made(self):
+        self.spoil("project")
+        before = self.made()
+        for extra in ((), ("--check",)):
+            r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Alpha", *extra)
+            self.assertNotEqual(0, r.returncode, r.stdout)
+            said = r.stdout + r.stderr
+            self.assertIn("`%s`" % self.BAD, said)
+            self.assertIn("System/templates/project", said)
+            self.assertEqual(before, self.made())
+
+    def test_a_thread_template_with_an_unknown_placeholder_is_refused_and_nothing_is_made(self):
+        self.spoil("thread")
+        before = self.made()
+        r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Alpha", "--thread", "Pricing")
+        self.assertNotEqual(0, r.returncode, r.stdout)
+        self.assertIn("`%s`" % self.BAD, r.stdout + r.stderr)
+        self.assertEqual(before, self.made())                                  # not even the project
+        r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Beta")
+        self.assertEqual(0, r.returncode, r.stderr)
+        r = self.run_tool("scaffold.py", "thread", "--zone", "Work", "--project", "Beta", "--name", "Freight")
+        self.assertNotEqual(0, r.returncode, r.stdout)
+        self.assertIn("System/templates/thread", r.stdout + r.stderr)
+        self.assertFalse((self.root / "Zones" / "Work" / "Beta" / "Threads" / "Freight").exists())
+
+    def test_the_shipped_templates_still_make_a_project_and_a_thread(self):
+        r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Alpha", "--thread", "Pricing")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertTrue((self.root / "Zones" / "Work" / "Alpha" / "Threads" / "Pricing" / "Pricing.md").is_file())

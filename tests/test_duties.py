@@ -304,7 +304,8 @@ class TheAppAsksForThem(unittest.TestCase):
         self.assertIn("liveDuties(check: true, tidy: asked", refresh)
         self.assertIn('if name == "outbox" && changed { liveAskOutbox() }', live)
         self.assertIn('only: ["outbox"]', live.split("func liveAskOutbox()", 1)[1].split("\n\t}\n", 1)[0])
-        self.assertIn('"outbox"]]', live.split("func liveInputs()", 1)[1], "the app names the outbox document in its draws")
+        self.assertIn('"explore", "outbox"]', live.split("let liveDraws = ", 1)[1].split("\n", 1)[0], "the app names the outbox document in its draws")
+        self.assertIn('"draws": liveDraws.filter', live.split("func liveInputs()", 1)[1])
 
     def test_only_the_persons_refresh_asks_for_the_tidy_ups(self):          # decision 5: the head's button and View › Refresh, nothing else
         calls = []

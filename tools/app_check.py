@@ -327,16 +327,25 @@ def page_menu_reference(fx) -> dict:
 
 def case_the_helper_starts_and_the_menu_reads_its_document(d, fx, base):
     """The app starts the helper, which answers with an identity and its documents, and the menu and the panel are drawn from the
-    `menu` document: they say what the page's rows would say, line for line (0.97.0: the page is built for the comparison and never shown)."""
-    import app_snapshot
+    `menu` document: the zone in view is the document's, with each of its live projects as a row, and two readings agree. (Until 0.97.0 the
+    rows were held line for line to the page's rows; the page's model of them went with the page, and tools/app_snapshot.py holds the
+    rows to the last release's app instead, decision 7.)"""
     wait_helper(d)
     st = live(d)
     assert st["running"] and st["identity"] and st["held"].get("menu", 0) >= 1, st
     assert sorted(st["applied"]) == ["check", "jobs", "menu", "todo"] or {"menu", "todo"} <= set(st["applied"]), st
     rows = d.ask("rows")["rows"]
     assert rows == d.ask("rows")["rows"], "two readings of the rows differ"
-    left = app_snapshot.differences(app_snapshot.normalise(rows, fx.ws), app_snapshot.page_rows(page_menu_reference(fx)), "fixture")
-    assert not left, "the rows differ from the page's: %r" % (left[:3],)
+    doc = d.ask("todo", docname="menu").get("doc") or {}
+    zones = {z.get("zone"): [p.get("name") for p in z.get("projects") or [] if isinstance(p, dict)] for z in doc.get("zones") or [] if isinstance(z, dict)}
+    assert zones, "the helper's menu document has no zones: %r" % (doc if len(str(doc)) < 400 else str(doc)[:400])
+    heads = [r.split("header: ", 1)[1] for r in rows if r.strip().startswith("header: ")]
+    assert heads and heads[0] in zones, "the menu's zone %r is not one of the document's %s" % (heads[:1], sorted(zones))
+    items = [r.strip()[len("item: "):] for r in rows if r.strip().startswith("item: ")]
+    for name in zones[heads[0]]:
+        assert any(i.startswith(name) for i in items), "the document's project %r is not a row of the menu: %s" % (name, rows[:12])
+    if not zones[heads[0]]:
+        assert any(i.startswith("No live projects") for i in items), rows[:12]
 
 
 def case_a_note_edited_with_the_window_closed_shows_in_the_menu_within_two_seconds(d, fx, base):
@@ -1133,10 +1142,12 @@ def case_find_started_in_the_menu_or_the_panel_shows_in_both(d, fx, base):
     """S1: one Find. Started in the menu, it is the query and the results of the panel; started in the panel, it is the menu's; cleared,
     both are empty. (Before 0.97.0 the page was a third surface and the owner's results were held to the page's own; there is no page now.)"""
     d.wait(lambda: shared(d)["find"]["q"] == "", 30, "the owner's Find")
+    # what Find looks through is the helper's names (the tabs document) since there is no page to send them (P7b)
+    d.wait(lambda: "tabs" in (live(d).get("applied") or {}), 90, "the helper's tabs document, with the names Find looks through")
     # started in the menu
     d.ask("sharedfind", **{"from": "menu", "text": "stand"})
     d.wait(lambda: shared(d)["find"]["q"] == "stand", 10, "the owner to hold what the menu typed")
-    assert shared(d)["find"]["keys"], shared(d)["find"]
+    d.wait(lambda: shared(d)["find"]["keys"], 10, "Find to find a name with the word (%s)" % shared(d)["find"])
     assert d.ask("sharedlines")["panel"]["filter"] == "stand"
     # started in the panel
     d.ask("sharedfind", **{"from": "panel", "text": "pitch"})
@@ -1202,7 +1213,7 @@ def case_the_explore_view_stays_on_its_page_takes_no_find_from_it_and_offers_a_n
     assert verbs == ["session-url"], verbs
 
 
-LAST_RELEASE = "v0.89.1"          # what the shared-state cases call the last release: its app, and its page_action.py
+LAST_RELEASE = "v0.96.0"          # what the shared-state cases call the last release: its page_action.py (v0.89.1 until 0.97.0, P7f)
 
 
 def case_this_app_with_the_last_releases_page_action_previews_a_note_in_explore(d, fx, base):
@@ -1360,7 +1371,7 @@ case_the_apps_rename_sends_one_request_and_undo_puts_it_back.live = True
 
 
 def case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_back(d, fx, base):
-    """This app with v0.89.1's page_action.py: the app's Rename is done by it, the folder has the new name, and Undo, the page's own request, puts the old one back."""
+    """This app with the last release's page_action.py (LAST_RELEASE): the app's Rename is done by it, the folder has the new name, and Undo, the page's own request, puts the old one back."""
     script = fx.ws / "System" / "status" / "page_action.py"
     kept = script.read_text(encoding="utf-8")
     script.write_text(old_page_action(LAST_RELEASE), encoding="utf-8")

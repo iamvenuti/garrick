@@ -595,6 +595,9 @@ extension StatusApp {
 		if name == "jobs" || name == "check" { nativeStatus.reread() }     // the helper does not watch what Status reads: the app asks again, at most once in two seconds
 		// The kept check result's stamp: a look at a wall file is of one result, and a new result forgets it (a question that names no finding by its own words).
 		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
+		if name == "check", let doc = helper.docs["check"], let m = nativeTodo?.context.model, m.checkCount != ctxCheckCount(doc) {
+			m.checkCount = ctxCheckCount(doc); m.redraw()          // the card header's "1 error", as the page's card said it (round 2 of the design gate)
+		}
 		if name == "launchers" { showMenu(composeMenu()) }
 		// A zone's outbox folder changed (the helper's `outbox` document): a server applies a roaming request now, not at the next hour (P7a).
 		// Only a request file that was not there before asks (L6): the duty's own writes (a request joined to an operation, one removed or held)

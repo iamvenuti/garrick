@@ -336,11 +336,19 @@ def case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered(d, fx, 
                                                           "by": "page"}]}), encoding="utf-8")
     git_in(fx, fx.ws, "add", "System/walls-allowed.json")
     git_in(fx, fx.ws, "commit", "-q", "-m", "case: one allowance kept by you")
+    kept_check = fx.ws / "System" / "generated" / "status.check.json"
+    had_check = kept_check.read_bytes() if kept_check.exists() else None
     try:
         tabs_on(d)
+        # Round 2 of the design gate: the page's card header said the kept check's count; the app says it, from the `check` document
+        kept_check.parent.mkdir(parents=True, exist_ok=True)
+        kept_check.write_text(json.dumps({"workspace": str(fx.ws), "at": time.time(), "result": {"errors": 1, "warnings": 0, "findings": [],
+                                                                                              "root": str(fx.ws), "titles": {}}}), encoding="utf-8")
+        d.wait(lambda: d.ask("context").get("lower", {}).get("checkCount") == "1 error", 60, "the check's count from the helper's check document")
         d.wait(lambda: any(k["rows"] for k in d.ask("context").get("lower", {}).get("kept", [])), 60, "Kept by you in the helper's context document")
         d.ask("todoact", do="tab", tab="questions")
         d.wait(lambda: d.ask("context").get("paneShown"), 15, "the Context tab drawn by the app")
+        assert ax_find(d, "AXStaticText", "1 error"), "the check's count is not in the Context tab's accessibility tree"
         kept = d.ask("context")["lower"]["kept"]
         d.ask("contextact", do="loweropen", text="kept:" + kept[0]["scope"])
         d.wait(lambda: ax_find(d, "AXButton", "Remove"), 10, "Remove in the accessibility tree")
@@ -357,6 +365,10 @@ def case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered(d, fx, 
         assert got is not None, "Remove did not reach page_action.py"
         assert got.get("ok") is True, "page_action.py refused Remove: %r" % got
     finally:
+        if had_check is None:
+            kept_check.unlink(missing_ok=True)
+        else:
+            kept_check.write_bytes(had_check)
         git_in(fx, fx.ws, "reset", "-q", "--hard", head)
         if had is not None and not ledger.exists():
             ledger.write_bytes(had)

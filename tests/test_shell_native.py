@@ -109,6 +109,23 @@ class NoPageCodeIsLeft(unittest.TestCase):
         self.assertIn("Text(ctxEmphasised(l.keptHelp)).font(.caption)", lower)
         self.assertNotIn("Text(verbatim: l.keptHelp)", lower)
 
+    def test_the_context_tab_says_the_checks_count_as_the_cards_header_did(self):
+        # Round 2 of the design gate: the page's card header said "1 error"; the app says it from the `check` document the helper already sends
+        lower = read(APP / "AppContextLower.swift")
+        fn = lower[lower.index("func ctxCheckCount("):lower.index("// The overrides' line")]
+        self.assertIn('guard let result = (doc["kept"] as? [String: Any])?["result"] as? [String: Any] else { return "" }', fn)   # none kept: nothing said
+        self.assertIn('for (key, one) in [("errors", "error"), ("warnings", "warning")] {', fn)
+        self.assertIn("if let n = result[key] as? Int, n > 0", fn)
+        self.assertIn('parts.joined(separator: " \\u{00B7} ")', fn)                                     # status.py's `found`
+        live = read(APP / "AppLive.swift")
+        self.assertIn('m.checkCount = ctxCheckCount(doc); m.redraw()', live)
+        places = read(APP / "AppContext.swift")
+        places = places[places.index("struct ContextPlaces"):places.index("struct ContextSession")]
+        self.assertLess(places.index('accessibilityIdentifier("ctx-check-count")'), places.index("ContextLowerView(m: m)"))
+        status_py = read(REPO / "extras" / "status" / "status.py")
+        self.assertIn('found = " \u00b7 ".join(counted(n, w) for n, w in\n                       (((C or {}).get("errors", 0), "error"), ((C or {}).get("warnings", 0), "warning")) if n)', status_py)
+        self.assertIn('checks_card = card("checks", "Context", ', status_py)          # the count stood in the Context card's header
+
     def test_kept_by_you_help_lines_up_left_at_every_width(self):
         # Round 2 of the design gate: at 1280 the help text started 160 points right of its heading. Each text fills the width, from the left.
         lower = read(APP / "AppContextLower.swift")

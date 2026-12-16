@@ -56,6 +56,17 @@ func ctxLowerParse(_ doc: CtxJSON) -> CtxLower {
 	return out
 }
 
+// The page's Context card header said the kept check's counts beside its title (status.py's `found`): "1 error · 2 warnings", each only when it
+// is not 0. Read from the helper's `check` document as it came; a result with no count, or none kept, says nothing, never a pass.
+func ctxCheckCount(_ doc: [String: Any]) -> String {
+	guard let result = (doc["kept"] as? [String: Any])?["result"] as? [String: Any] else { return "" }
+	var parts: [String] = []
+	for (key, one) in [("errors", "error"), ("warnings", "warning")] {
+		if let n = result[key] as? Int, n > 0 { parts.append("\(n) \(one)\(n == 1 ? "" : "s")") }
+	}
+	return parts.joined(separator: " \u{00B7} ")
+}
+
 // The overrides' line, as the page said it: "2 wall overrides since Monday", for the ones newer than the last time it was seen; none the first time.
 func ctxOverLine(_ times: [Date], seen: Date?, now: Date = Date()) -> String {
 	guard let seen else { return "" }
@@ -102,7 +113,7 @@ extension ContextModel {
 
 	func lowerState() -> [String: Any] {
 		let l = lowerShown
-		return ["lines": l.lines, "keptHelp": l.keptHelp, "keptDetails": l.keptDetails, "kept": l.kept.map { ["scope": $0.scope, "name": $0.name, "rows": $0.rows.map { ["where": $0.where_, "name": $0.name, "text": $0.text, "note": $0.note, "button": $0.button] }] },
+		return ["checkCount": checkCount, "lines": l.lines, "keptHelp": l.keptHelp, "keptDetails": l.keptDetails, "kept": l.kept.map { ["scope": $0.scope, "name": $0.name, "rows": $0.rows.map { ["where": $0.where_, "name": $0.name, "text": $0.text, "note": $0.note, "button": $0.button] }] },
 		        "tidied": l.tidied.map { ["text": $0.text, "note": $0.note, "button": $0.button] }, "over": overLine(), "lowerSent": lowerSent.count]
 	}
 }

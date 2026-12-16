@@ -159,6 +159,7 @@ final class ContextModel: ObservableObject {
 	var sent: [CtxJSON] = []                 // --drive: what was sent, as the cases read it
 	var handedOver: [String] = []            // --drive: what was handed to the assistant
 	var keptStamp: String?                   // the kept check result as the last `check` document stamped it
+	var checkCount = ""                      // the card header's count, "1 error · 2 warnings", from the `check` document; "" with none (round 2 of the design gate)
 	var handoffWork: ((String) -> Void)?     // the request that closing the queue sends: to the assistant, or, with none switched on, held on the pane
 	var copyHeld: (String) -> Void = { _ in }
 	var heldChanged: (([String]) -> Void)?   // the held words changed: the app keeps them in its own settings, so that a quit does not lose them
@@ -887,6 +888,14 @@ struct ContextPlaces: View {
 	@ObservedObject var m: ContextModel
 	var body: some View {
 		let n = m.scopes.count
+		// The card header, as the page's Context card had it: its title and the kept check's count beside it, only when there is a count.
+		if !m.checkCount.isEmpty {
+			HStack(alignment: .firstTextBaseline, spacing: 8) {
+				Text(verbatim: "Context").font(.headline)
+				Text(verbatim: m.checkCount).font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-check-count")
+			}
+			.frame(maxWidth: .infinity, alignment: .leading)
+		}
 		// The closing request that no assistant took: its words stay here, and the clipboard is replaced only when the button is pressed.
 		ForEach(m.held, id: \.self) { phrase in
 			VStack(alignment: .leading, spacing: 6) {

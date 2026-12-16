@@ -52,7 +52,7 @@ struct CtxScope: Identifiable {
 	}
 }
 
-private func ctxText(_ d: CtxJSON, _ k: String) -> String { d[k] as? String ?? "" }
+func ctxText(_ d: CtxJSON, _ k: String) -> String { d[k] as? String ?? "" }
 
 func ctxParse(_ doc: CtxJSON) -> (readable: Bool, scopes: [CtxScope]) {
 	guard doc["api"] as? Int == 1, doc["readable"] as? Bool == true else { return (false, []) }
@@ -168,6 +168,13 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	var unreadableWait: TimeInterval = 30    // how long one unreadable document is passed over with no readable one after it (--drive may shorten it)
 	var passTimer: DispatchWorkItem?
 	var copied: [String] = []                // --drive: what the button copied
+	// The card's lower part (0.97.0, P7c, AppContextLower.swift): what the document carries, the rows whose button was pressed, and when the wall
+	// overrides' line was last seen (the app's own setting, one for each workspace; the page kept it in its storage).
+	var lower = CtxLower()
+	var lowerSent: Set<String> = []
+	var lowerOpen: Set<String> = []
+	var overSeen: Date?
+	var overSeenChanged: ((Date) -> Void)?
 
 	init() { resetTally() }
 
@@ -179,6 +186,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		field = [:]; free = [:]; day = [:]; hiddenIds = [:]
 		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil
 		sent = []; handedOver = []; held = []; heldChanged?([]); unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
+		lowerSent = []
 		resetTally()
 		redraw()
 	}
@@ -190,6 +198,11 @@ var earlier: Set<String> = []            // the held words read back at a start:
 
 	func apply(_ doc: CtxJSON) {
 		let parsed = ctxParse(doc)
+		// The lower part is the card's whether or not the queue can be read: every document replaces it, and a row pressed is shown again only if
+		// the next document still holds it (the request did not take).
+		lower = ctxLowerParse(doc)
+		lowerSent = []
+		if overSeen == nil { overSeen = Date(); overSeenChanged?(overSeen!) }          // the first read sees every override: none is new, as on the page
 		// One unreadable document does not end an open queue, with its tally and its place: a second one in a row does.
 		if parsed.readable { unreadable = 0; passTimer?.cancel(); passTimer = nil }
 		else if current != nil && unreadable == 0 {
@@ -888,7 +901,10 @@ struct ContextPlaces: View {
 			.padding(.vertical, 4)
 			Divider()
 		}
-		if n > 0 || m.held.isEmpty {
+		if !m.loaded {
+			// No document yet: nothing is claimed and nothing is written (0.97.0, P7c).
+			Text(verbatim: "Not read yet. Try again in a moment.").font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-not-read")
+		} else if m.readable && (n > 0 || m.held.isEmpty) {
 			Text(verbatim: "\(n) place\(n == 1 ? " needs" : "s need") you.").font(.callout).foregroundColor(.secondary).accessibilityIdentifier("ctx-places")
 		}
 		ForEach(m.scopes) { s in
@@ -905,6 +921,7 @@ struct ContextPlaces: View {
 			.padding(.vertical, 4)
 			Divider()
 		}
+		ContextLowerView(m: m)          // the card's lower part, under the places (P7c)
 	}
 }
 
@@ -1085,6 +1102,7 @@ struct CtxOption: ViewModifier {
 // MARK: in the window
 
 let heldPrefix = "work in the answers in "     // all that is ever held: the closing request, which names a zone or a wiki and nothing a finding says
+let kContextOverSeen = "context.overSeen"          // when the wall overrides' line was last seen, one for each workspace (0.97.0, P7c)
 let kContextHeld = "context.held"          // the words held for an assistant that was not switched on, as the app's settings keep them
 
 final class NativeContext {
@@ -1126,6 +1144,8 @@ final class NativeContext {
 		model.earlier = Set(model.held)
 		model.heldChanged = { words in if words.isEmpty { defaults.removeObject(forKey: kContextHeld + "." + liveScope) } else { defaults.set(words, forKey: kContextHeld + "." + liveScope) } }
 		model.band = { [weak self] r in self?.app?.bandLine(r).sentence ?? "" }
+		model.overSeen = (defaults.object(forKey: kContextOverSeen + "." + liveScope) as? Double).map { Date(timeIntervalSince1970: $0) }
+		model.overSeenChanged = { at in defaults.set(at.timeIntervalSince1970, forKey: kContextOverSeen + "." + liveScope) }
 	}
 
 	// A request leaves through the one owner of what is in flight (AppActions.swift), as every request of a native tab does.
@@ -1209,7 +1229,8 @@ final class NativeContext {
 		let readableQueue = todo.enabled && !forcedOff && model.readable && (!model.scopes.isEmpty || model.current != nil) && todo.tabs.items.contains { $0.t == "questions" }
 		if !readableQueue && model.current != nil { model.close() }
 		// Worked out after the close: closing a queue with no assistant switched on holds its words, and they keep the pane drawn (a queue that gave way shows them).
-		let has = todo.enabled && !forcedOff && (model.readable && (!model.scopes.isEmpty || model.current != nil) || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
+		// Since 0.97.0 (P7c) the pane draws the card's lower part too, so it is drawn for any document read, a queue or none: the page keeps nothing of the tab.
+		let has = todo.enabled && !forcedOff && (model.loaded || !model.held.isEmpty) && todo.tabs.items.contains { $0.t == "questions" }
 		if has != enabled {
 			enabled = has
 			app?.web.evaluateJavaScript("window.GarrickContextNative&&GarrickContextNative(\(has))")
@@ -1249,6 +1270,7 @@ final class NativeContext {
 
 	func state() -> [String: Any] {
 		var s = model.state()
+		s["lower"] = model.lowerState()
 		s["enabled"] = enabled
 		s["paneShown"] = !pane.isHidden
 		s["height"] = Int(content)

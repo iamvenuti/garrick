@@ -74,6 +74,7 @@ extension StatusApp {
 				if names.count == 2 { nativeTodo?.choose(names[0]); nativeTodo?.pageTab(names[1]) }
 			case "key": if !m.key(text) { driveSay(["id": id, "error": "no key"]); return true }
 			case "reset": m.reset()
+			case "loweropen": m.lowerOpen.insert(text); m.redraw()      // a list of the lower part opened, as a click on its line (P7c): `text` is "kept:<scope>" or "tidied"
 			case "kept": m.keptCheck(text)                  // the kept check result's stamp, as the `check` document says it
 			case "copyheld": m.copyHeldPhrase(text)         // the button on the held words
 			case "dismissheld": m.dismissHeld(text)

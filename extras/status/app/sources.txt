@@ -43,6 +43,7 @@ AppGuide.swift
 AppDriveWork.swift
 AppDriveTodo.swift
 AppContext.swift
+AppContextLower.swift
 AppDriveContext.swift
 AppSettings.swift
 AppSettingsViews.swift

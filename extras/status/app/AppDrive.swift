@@ -294,6 +294,7 @@ extension StatusApp {
 			// What the app's own Your work list holds (AppWork.swift), for the cases to read; with `rows`, its lines as text.
 			var said = nativeTodo?.nativeWork.state() ?? ["enabled": false]
 			said["id"] = id
+			if let u = nativeTodo?.nativeWork.unfolded { said["unfolded"] = [u.zone, u.project] }      // the project a link to a Threads row unfolded (P7c)
 			if command["rows"] as? Bool == true { said["rows"] = snapshotWork() }
 			driveSay(said)
 		case "needsact":

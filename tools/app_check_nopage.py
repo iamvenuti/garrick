@@ -258,10 +258,189 @@ def case_a_helper_that_stops_leaves_the_kept_documents_marked_old_on_the_next_la
         forget_kept(fx)
 
 
+
+def git_in(fx, folder, *a):
+    return subprocess.run(["git", "-C", str(folder), *a], capture_output=True, text=True, env=fx.env)
+
+
+def page_route_on(fx):
+    """The fixture's page_action.py takes the scratch app's bridge as the page's (`page_route`), as the commit cases of 0.96.0 do: the scratch app
+    sits in no Applications folder. Returns what puts the script back."""
+    script = fx.ws / "System" / "status" / "page_action.py"
+    original = script.read_text(encoding="utf-8")
+    marker = "def page_route(ws: Path) -> bool:\n"
+    assert marker in original, "page_action.py has no page_route to stand in for"
+    script.write_text(original.replace(marker, marker + "    return True        # the case's stand-in: the scratch app counts as the page's\n", 1), encoding="utf-8")
+    return lambda: script.write_text(original, encoding="utf-8")
+
+
+def ax_find(d, role, label):
+    return [i for i in ax_items(d) if i.get("role") == role and (i.get("label") or i.get("value")) == label]
+
+
+@no_page
+def case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered(d, fx, base):
+    """P7c (1): with no page, the Context tab draws the card's lower part from the helper's `context` document: an allowance committed in the
+    workspace's ledger shows under Kept by you, and its Remove, pressed through the accessibility tree, reaches page_action.py, whose reply is
+    read (`ok`). Fails on v0.96.0, whose document left Kept by you to the page (`left`), so no window drew it."""
+    target = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file()) / "Todo.md"
+    rel = target.relative_to(fx.ws).as_posix()
+    blob = git_in(fx, fx.ws, "hash-object", str(target)).stdout.strip()
+    head = git_in(fx, fx.ws, "rev-parse", "HEAD").stdout.strip()
+    ledger = fx.ws / "System" / "walls-allowed.json"
+    had = ledger.read_bytes() if ledger.exists() else None
+    ledger.write_text(json.dumps({"version": 1, "allowed": [{"path": rel, "id": "ca5e0000aa", "blob": blob, "rule": "wording", "date": "2026-12-01",
+                                                          "by": "page"}]}), encoding="utf-8")
+    git_in(fx, fx.ws, "add", "System/walls-allowed.json")
+    git_in(fx, fx.ws, "commit", "-q", "-m", "case: one allowance kept by you")
+    try:
+        tabs_on(d)
+        d.wait(lambda: any(k["rows"] for k in d.ask("context").get("lower", {}).get("kept", [])), 60, "Kept by you in the helper's context document")
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: d.ask("context").get("paneShown"), 15, "the Context tab drawn by the app")
+        kept = d.ask("context")["lower"]["kept"]
+        d.ask("contextact", do="loweropen", text="kept:" + kept[0]["scope"])
+        d.wait(lambda: ax_find(d, "AXButton", "Remove"), 10, "Remove in the accessibility tree")
+        started = time.time()
+        assert d.ask("axtree", press={"role": "AXButton", "label": "Remove"}).get("pressed") == 0
+        got = d.event(lambda m: m.get("acted") == "walls-unallow", 60, after=started)
+        assert got is not None, "Remove did not reach page_action.py"
+        assert got.get("ok") is True, "page_action.py refused Remove: %r" % got
+    finally:
+        git_in(fx, fx.ws, "reset", "-q", "--hard", head)
+        if had is not None and not ledger.exists():
+            ledger.write_bytes(had)
+
+
+case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered.live = True        # Remove reaches page_action.py (--worklive)
+
+
+def feed_waiting(d, rows):
+    """A `waiting` document as the helper sends it (P6a's whole rows), fed in the helper's own start and a generation past its own."""
+    st = A.live(d)
+    d.ask("livefeed", message={"type": "doc", "name": "waiting", "identity": st.get("identity"), "generation": 10 ** 6,
+                               "body": {"api": 1, "rows": [], "needs": [], "left": [], "lead": "", "count": len(rows),
+                                        "all": rows, "zones": [], "view": ""}})
+
+
+@no_page
+def case_try_again_starts_the_update_in_settings_with_no_page(d, fx, base):
+    """P7c (2): with no page, a failed update's Try again opens Settings at About and sends `release-update` through act(), and the reply shows in
+    Settings. The update is not run for real (it would reach the network): the request is read as act() handed it on, and the reply is delivered as
+    page_action.py would. Fails on v0.96.0, where the helper's Try again only opened Settings."""
+    tabs_on(d)
+    d.wait(lambda: A.live(d).get("identity"), 30, "the helper's start")
+    feed_waiting(d, [{"group": "broken", "text": "Garrick's update failed: it did not finish", "zone": "", "late": "", "level": "crit", "kind": "job",
+                      "nz": "", "parts": [], "buttons": [{"label": "Try again", "settings": "about"}]}])
+    d.wait(lambda: any("Try again" in l for l in d.ask("worklist", rows=True)["rows"]), 15, "the row with Try again")
+    said = d.ask("needsact", row="update failed", label="Try again")
+    assert said.get("ok"), said
+    sent = lambda: [b.get("act") for b in d.ask("bridge").get("messages", []) if isinstance(b, dict) and isinstance(b.get("act"), dict)]
+    d.wait(lambda: any(q.get("verb") == "release-update" for q in sent()), 15, "release-update handed to act()")
+    q = next(q for q in sent() if q.get("verb") == "release-update")
+    d.ask("reply", request=q, said={"ok": False, "say": "This Garrick is already the newest release, so nothing was updated."})
+    st = d.ask("settings")
+    assert st.get("section") == "about", "Settings is not at About: %r" % st.get("section")
+    assert "already the newest release" in str(st.get("said", {}).get("release", "")), "the reply does not show in Settings: %r" % st.get("said")
+
+
+@no_page
+def case_commit_them_draws_its_note_and_undo_with_no_page(d, fx, base):
+    """P7c (2): with no page, Commit them on the helper's row commits its zone's files and the row says the reply with an Undo; Undo sends the
+    commit's undo and its reply is read (`ok`). Fails on v0.96.0, whose row with no page drew no note and no Undo."""
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    note = zone / "Case commit note.md"
+    head = git_in(fx, zone, "rev-parse", "HEAD").stdout.strip()
+    restore = page_route_on(fx)
+    try:
+        note.write_text("# Case commit note\n\nThe Birch & Co quote, kept for the case.\n", encoding="utf-8")
+        two_days = time.time() - 2 * 86400
+        os.utime(note, (two_days, two_days))
+        d.ask("shellplace", zone=zone.name)
+        tabs_on(d)
+        rows = lambda: d.ask("worklist", rows=True)["rows"]
+        commit = lambda: [l for l in rows() if l.startswith("    need: ") and "Commit them" in l.split(" | ")[-1]]
+        d.wait(lambda: commit(), 90, "the row with Commit them, from the helper")
+        words = commit()[0][len("    need: "):].split(" | ")[0]
+        started = time.time()
+        assert d.ask("needsact", row=words, label="Commit them").get("ok")
+        got = d.event(lambda m: m.get("acted") == "commit-files", 60, after=started)
+        assert got is not None and got.get("ok") is True, "the commit: %r" % got
+        assert git_in(fx, zone, "rev-parse", "HEAD").stdout.strip() != head, "no commit was made"
+        d.wait(lambda: any(l.startswith("      note: ") and l.endswith("| Undo") for l in rows()), 30, "the reply's note with Undo on the row")
+        started = time.time()
+        assert d.ask("needsact", row=words, label="Undo").get("ok")
+        got = d.event(lambda m: m.get("acted") == "commit-files", 60, after=started)
+        assert got is not None and got.get("ok") is True, "the undo: %r" % got
+        d.wait(lambda: not any(l.endswith("| Undo") for l in rows()), 30, "the note without Undo once undone")
+    finally:
+        restore()
+        if git_in(fx, zone, "rev-parse", "HEAD").stdout.strip() != head:
+            git_in(fx, zone, "reset", "-q", "--mixed", head)
+        note.unlink(missing_ok=True)
+        d.ask("shellplace", zone="")
+
+
+case_commit_them_draws_its_note_and_undo_with_no_page.live = True        # the commit reaches page_action.py (--worklive)
+
+
+@no_page
+def case_a_drifted_files_link_unfolds_its_project_on_the_overview(d, fx, base):
+    """P7c (2): with no page, a drifted file's link in Waiting on you now (`#row-<zone>-<project>`) opens the Overview with that project's zone open and
+    the project unfolded; a link to the Wikis card opens Status at that card. Fails on v0.96.0, where the link fell to the Overview as it was."""
+    tabs_on(d)
+    d.wait(lambda: A.live(d).get("identity"), 30, "the helper's start")
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    project = next(p for p in sorted(zone.iterdir()) if p.is_dir() and (p / (p.name + ".md")).is_file())
+    import re as _re
+    anchor = "row-" + _re.sub(r"[^a-z0-9]+", "-", "/".join((zone.name, project.name)).lower()).strip("-")
+    feed_waiting(d, [{"group": "todo", "text": "A published copy drifted from its shared copy", "zone": zone.name, "late": "", "level": "warn",
+                      "kind": "drift", "nz": "", "parts": [], "buttons": [{"label": "Open it", "nav": True, "href": "#" + anchor}]},
+                     {"group": "todo", "text": "A wiki needs a look", "zone": "", "late": "", "level": "warn", "kind": "wiki", "nz": "", "parts": [],
+                      "buttons": [{"label": "See the wikis", "nav": True, "href": "#wikis"}]}])
+    d.wait(lambda: any("drifted" in l for l in d.ask("worklist", rows=True)["rows"]), 15, "the drifted file's row")
+    d.ask("todoact", do="tab", tab="todo")
+    assert d.ask("needsact", row="drifted", label="Open it").get("ok")
+    d.wait(lambda: d.ask("todo").get("selected") == "overview", 10, "the Overview chosen")
+    went = d.ask("worklist").get("unfolded")
+    assert went == [zone.name, project.name], "the project unfolded: %r" % went
+    assert d.ask("needsact", row="wiki needs", label="See the wikis").get("ok")
+    d.wait(lambda: d.ask("todo").get("selected") == "status", 10, "Status chosen for #wikis")
+
+
+@no_page
+def case_a_dialog_with_no_helper_data_says_not_read_yet_and_writes_nothing(d, fx, base):
+    """P7c (3): with no helper data for the dialogs (live.py away, nothing kept), opening one says "Not read yet. Try again in a moment.", draws no
+    dialog and sends nothing; no page is asked. Fails on v0.96.0, which asked the page's GarrickManageRead and said the page cannot make changes."""
+    live = fx.ws / "System" / "status" / "live.py"
+    gone = live.with_name("live.py.case-away")
+    d.close()
+    forget_kept(fx)
+    os.replace(live, gone)
+    d2 = None
+    try:
+        d2 = again(d, fx, "nodata")
+        time.sleep(2)
+        d2.ask("dialog", do="open", kind="rename", zone="Work", project="Acme", thread="")
+        after = d2.ask("dialog", do="state")
+        assert d2.ask("context").get("toast") == "Not read yet. Try again in a moment.", "the window said: %r" % d2.ask("context").get("toast")
+        assert not after.get("open") and after.get("sent", 0) == 0, after
+    finally:
+        if d2:
+            d2.close()
+        os.replace(gone, live)
+        forget_kept(fx)
+
+
 CASES = [
     ("P7a: a press, a Refresh and a saved action start no build", case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action),
     ("P7a: a server applies an outbox request with no build", case_a_server_applies_an_outbox_request_with_no_build),
     ("P7a: a stale Explore is written in a start with a page", case_a_stale_explore_is_written_in_a_start_with_a_page),
     ("P7d: with no helper the window says it cannot read the workspace", case_with_no_helper_the_window_says_it_cannot_read_the_workspace),
     ("P7d: a helper that stops leaves the kept documents marked old on the next launch", case_a_helper_that_stops_leaves_the_kept_documents_marked_old_on_the_next_launch),
+    ("P7c: Kept by you is drawn under the queue and its Remove is answered", case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered),
+    ("P7c: Try again starts the update in Settings with no page", case_try_again_starts_the_update_in_settings_with_no_page),
+    ("P7c: Commit them draws its note and Undo with no page", case_commit_them_draws_its_note_and_undo_with_no_page),
+    ("P7c: a drifted file's link unfolds its project on the Overview", case_a_drifted_files_link_unfolds_its_project_on_the_overview),
+    ("P7c: a dialog with no helper data says Not read yet and writes nothing", case_a_dialog_with_no_helper_data_says_not_read_yet_and_writes_nothing),
 ]

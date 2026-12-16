@@ -69,6 +69,12 @@ final class NeedsModel: ObservableObject {
 	var act: ([String: Any], String) -> Void = { _, _ in }      // a button's request, through the app's one owner of what is in flight (P6a)
 	var nav: (String, String) -> Void = { _, _ in }             // a link of a row the helper sent: a tab of the app, a file or a page (P6a)
 	var settings: (String) -> Void = { _ in }                   // the update's Try again: Settings at its section (P6a)
+	var retryUpdate: () -> Void = {}                            // the update's Try again with no page: the update starts, in Settings (0.97.0, P7c)
+	// Commit them with no page (0.97.0, P7c): the note the reply leaves on its zone's row, as the page drew it: "Committing…", then the reply's
+	// sentence with Undo (the same verb, `undo` and `repo`), or the refusal. A row the helper no longer sends keeps its note (the files are committed).
+	var commitNotes: [String: (text: String, undo: [String: Any]?)] = [:]
+	var commitRows: [String: NeedRow] = [:]
+	var redraw: () -> Void = {}
 	var place: () -> String = { "" }                            // the zone in view, the app's own (the page's W7 rule)
 	var whole = false                                           // the helper sent every row (P6a): the page's card is not read
 	var acted: [String] = []                                    // --drive: the requests the buttons handed to act()
@@ -199,9 +205,15 @@ final class NeedsModel: ObservableObject {
 			for note in theirs?.parts ?? [] where note.kind == "note" && !parts.contains(where: { $0.kind == "note" && $0.text == note.text }) {
 				parts.append(NeedPart(id: parts.count, kind: "note", text: note.text, buttons: note.buttons))
 			}
+			var buttons = NeedsModel.swapped(NeedsModel.helperButtons(n["buttons"] as? [[String: Any]] ?? [], key), theirs?.buttons ?? [])
+			// The note of a commit this app sent from the row (P7c), when no page drew its own.
+			if theirs == nil, let zone = buttons.first(where: { $0.req?["verb"] as? String == "commit-files" })?.req?["zone"] as? String, let note = commitNotes[zone] {
+				parts.append(NeedsModel.commitPart(parts.count, key, note))
+				if note.undo != nil { buttons.removeAll { $0.req?["verb"] as? String == "commit-files" } }      // committed: Commit them goes, as on the page
+			}
 			let row = NeedRow(id: key, text: text, zone: n["zone"] as? String ?? "", late: n["late"] as? String ?? "",
 			                  level: n["level"] as? String ?? "", parts: parts,
-			                  buttons: NeedsModel.swapped(NeedsModel.helperButtons(n["buttons"] as? [[String: Any]] ?? [], key), theirs?.buttons ?? []),
+			                  buttons: buttons,
 			                  session: nil, place: "", nz: nz, kind: n["kind"] as? String ?? "")
 			if n["group"] as? String == "broken" { broken.append(row) } else { todo.append(row) }
 		}
@@ -213,7 +225,39 @@ final class NeedsModel: ObservableObject {
 				if g.id == "broken" { broken.append(r) } else { todo.append(r) }
 			}
 		}
+		// A row this app committed from, which the helper no longer sends: it stays with its note and its Undo, as the page kept its own (P7c).
+		let shown = Set((broken + todo).map { "\($0.text)\u{1F}\($0.zone)" })
+		for (zone, row) in commitRows.sorted(by: { $0.key < $1.key }) where !shown.contains("\(row.text)\u{1F}\(row.zone)") {
+			guard let note = commitNotes[zone] else { continue }
+			let parts = row.parts.filter { $0.kind != "note" } + [NeedsModel.commitPart(row.parts.count, row.id, note)]
+			todo.append(NeedRow(id: row.id, text: row.text, zone: row.zone, late: row.late, level: row.level, parts: parts,
+			                    buttons: row.buttons.filter { $0.req?["verb"] as? String != "commit-files" }, session: nil, place: "", nz: row.nz, kind: row.kind))
+		}
 		groups = (broken.isEmpty ? [] : [NeedGroup(id: "broken", name: "Broken", rows: broken)]) + (todo.isEmpty ? [] : [NeedGroup(id: "todo", name: "To do", rows: todo)])
+	}
+
+	static func commitPart(_ id: Int, _ key: String, _ note: (text: String, undo: [String: Any]?)) -> NeedPart {
+		NeedPart(id: id, kind: "note", text: note.text,
+		         buttons: note.undo.map { [NeedButton(id: key + "-undo", label: "Undo", alt: false, nav: false, req: $0, say: "Undoing\u{2026}")] } ?? [])
+	}
+
+	// The reply to a commit, or to its Undo, sent from a row with no page (P7c): the row's note says it, as the page's COMMIT_JS did.
+	func replied(_ q: [String: Any], _ out: [String: Any]) {
+		guard q["verb"] as? String == "commit-files" else { return }
+		let ok = out["ok"] as? Bool == true
+		let say = out["say"] as? String ?? (ok ? "Done." : "Nothing was committed.")
+		if let undo = q["undo"] as? String {
+			guard let zone = commitNotes.first(where: { $0.value.undo?["undo"] as? String == undo })?.key else { return }
+			commitNotes[zone] = (say, ok ? nil : commitNotes[zone]?.undo)
+		} else if let zone = q["zone"] as? String {
+			if ok, let b = out["bounded"] as? [String: Any], let commit = b["commit"] as? String {
+				commitNotes[zone] = (say, ["verb": "commit-files", "undo": commit, "repo": b["repo"] as? String ?? ""])
+			} else {
+				commitNotes[zone] = (say, nil)
+			}
+		}
+		compose()
+		redraw()
 	}
 
 	// The page's row for the inboxes, whatever count its words say: its main button is the app's Process the Inbox, or its links open an inbox, or its
@@ -290,8 +334,20 @@ final class NeedsModel: ObservableObject {
 		sent.append(b.label)
 		if let s = row.session { go(s) }
 		else if b.id == "inbox" { inbox() }
+		else if let req = b.req, req["verb"] as? String == "commit-files", !NeedsModel.isPageToken(b.id) {
+			// Commit them, or its Undo, with no page to draw the note (P7c): "Committing…" on the row, then the reply's note
+			if let zone = req["zone"] as? String {
+				commitNotes[zone] = ("Committing\u{2026}", nil)
+				commitRows[zone] = row
+			}
+			act(req, b.say)
+			compose(); redraw()
+		}
 		else if let req = b.req { act(req, b.say) }          // P6a: the page's request, through act(), which notes it once handed on
-		else if !b.setting.isEmpty { settings(b.setting) }
+		else if !b.setting.isEmpty {
+			settings(b.setting)
+			if b.setting == "about" && b.label == "Try again" { retryUpdate() }      // the helper's Try again: the update starts, as the page's did (P7c)
+		}
 		else if b.nav, b.href.hasPrefix("#"), card(String(b.href.dropFirst())) { return }
 		else if whole {
 			if NeedsModel.isPageToken(b.id) { press(b.id) }      // M4: the page's own button, where the helper's would do less (decision 4)

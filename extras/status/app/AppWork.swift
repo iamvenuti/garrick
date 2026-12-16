@@ -338,6 +338,7 @@ final class NativeWork {
 	weak var app: StatusApp?
 	let work = WorkModel()
 	let threads = ThreadsModel()
+	var unfolded: (zone: String, project: String)?          // --drive: the project a link to a row of the Threads card last unfolded (P7c)
 	let needs = NeedsModel()
 	let overview = OverviewModel()
 	var needsTimer: Timer?
@@ -409,8 +410,11 @@ final class NativeWork {
 			self?.needs.acted.append(req["verb"] as? String ?? "")        // --drive: written once the request was handed on, never at the press
 		}
 		needs.settings = { section in if nativeSettings.enabled { nativeSettings.open(section) } }
+		// Try again with no page (P7c): Settings at About, where the reply shows, and the update sent from there through act(), as its own button does.
+		needs.retryUpdate = { if nativeSettings.enabled { nativeSettings.model.update() } }
+		needs.redraw = { [weak self] in self?.layout() }
 		needs.place = { defaults.string(forKey: kPlace) ?? "" }
-		needs.nav = { [weak app] href, tz in
+		needs.nav = { [weak app, weak self] href, tz in
 			guard let app, let todo = app.nativeTodo else { return }
 			if href.hasPrefix("#") {
 				let to = String(href.dropFirst())
@@ -418,6 +422,7 @@ final class NativeWork {
 				else if to == "checks" { todo.openChecks() }
 				else if nativeStatus.enabled, nativeStatus.model.cards.contains(to) { todo.choose("status"); nativeStatus.model.scrollTarget = to }      // M4: any card of Status, at that card
 				else if ["calls", "jobs", "repos"].contains(to) { todo.choose("status") }
+				else if to.hasPrefix("row-"), let self, self.unfold(anchor: to) { todo.choose("overview") }      // a drifted file's project, unfolded (P7c)
 				else { todo.choose("overview") }
 			} else if let url = URL(string: href), url.isFileURL { app.openLink(url) }
 			else if let url = URL(string: href), url.scheme == "https" { NSWorkspace.shared.open(url) }
@@ -429,6 +434,24 @@ final class NativeWork {
 			nativeStatus.model.scrollTarget = card
 			return true
 		}
+	}
+
+	// A link to a row of the Threads card (`#row-<zone>-<project>[-<thread>]`, status.py `row_anchor`), as a drifted file's row in Waiting on you now has
+	// it: its zone opened and its project unfolded on the Overview, as the page's link did (0.97.0, P7c). False when no project of the card has that id.
+	func unfold(anchor: String) -> Bool {
+		func id(_ parts: [String]) -> String {
+			"row-" + parts.filter { !$0.isEmpty }.joined(separator: "/").lowercased()
+				.replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+		}
+		for z in threads.zones {
+			for r in z.rows where id([r.zone, r.project]) == anchor || id([r.zone, r.project, r.thread]) == anchor {
+				threads.setZone(r.zone, folded: false)
+				threads.setFold(zone: r.zone, project: r.project, held: r.held, open: true)
+				unfolded = (r.zone, r.project)
+				return true
+			}
+		}
+		return false
 	}
 
 	let kThought = "overview.thought", kThoughtRead = "overview.thoughtRead"      // the page's thought, kept by the app once read (P6e)

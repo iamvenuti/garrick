@@ -146,9 +146,9 @@ class TestTheApp(unittest.TestCase):
     def test_the_words_of_a_wall_are_held_in_memory_only(self):
         # The one thing the queue keeps is the closing request no assistant took ("work in the answers in <place>"), under one key of the app's own settings (0.93.0).
         kept = [l for l in self.context.splitlines() if "defaults.set" in l or "UserDefaults" in l or "defaults.removeObject" in l or "defaults.stringArray" in l]
-        self.assertEqual(2, len(kept), kept)
+        self.assertEqual(3, len(kept), kept)          # and since 0.97.0 (P7c) when the wall overrides' line was last seen: a time, no word of a wall
         for l in kept:
-            self.assertIn('kContextHeld + "." + liveScope', l)          # one key for each workspace, as every other value the app keeps
+            self.assertTrue('kContextHeld + "." + liveScope' in l or 'kContextOverSeen + "." + liveScope' in l, l)          # one key for each workspace
         rest = "\n".join(l for l in self.context.splitlines() if l not in kept)
         for forbidden in ("defaults.set", "UserDefaults", "write(to", "FileManager", "NSPasteboard"):
             self.assertNotIn(forbidden, rest, forbidden)

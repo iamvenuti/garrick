@@ -39,7 +39,9 @@ sys.path.insert(0, str(TOOLS))
 import view_context  # noqa: E402
 
 FROZEN = {
-    "context": ("api", "today", "readable", "scopes", "left"),
+    "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "tidied", "overrides", "wallgo"),      # the card's lower part since 0.97.0 (P7c)
+    "kept": ("scope", "name", "rows"),
+    "row": ("where", "name", "text", "note", "button", "send"),
     "scope": ("scope", "name", "work", "questions"),
     "question": ("key", "gk", "kind", "scope", "tag", "private", "subject", "sentence", "why", "details", "details_label", "path", "wiki", "file",
                  "wallfile", "fh", "recommended", "answers", "field", "free"),
@@ -372,7 +374,8 @@ class TheReader(unittest.TestCase):
     def test_with_no_source_or_a_source_that_fails_the_queue_is_unreadable_not_empty(self):
         day = dt.date(2026, 11, 22)
         none = view_context.document("/w", day)
-        self.assertEqual({"api": 1, "today": "2026-11-22", "readable": False, "scopes": [], "left": list(view_context.LEFT)}, none)
+        self.assertEqual({"api": 1, "today": "2026-11-22", "readable": False, "scopes": [], "left": list(view_context.LEFT), "lines": [], "kept": [], "tidied": [],
+                          "overrides": [], "wallgo": ""}, none)
 
         def boom(root, today):
             raise OSError("no")

@@ -432,6 +432,40 @@ class TestUpdateKeepsTheBandOn(Home):
         self.assertEqual([], self.steps("download Garrick"))
 
 
+class TestUpdateSaysPageChoicesWereNotCarried(Home):
+    """Decision 3 of 0.97.0: the app no longer reads the old status page's own storage once. A workspace older than 0.96.0, whose
+    app never read those choices into its own settings, is told so in one line; 0.96.0 or newer, or a stamp with no date, is not."""
+
+    claude = False
+    LINE = ("Choices made in the old status page (theme, layout, the graph's zone, the way to open work, which apps are on) were not "
+            "carried over: set them again in Garrick.app.")
+
+    def said(self, date):
+        path = self.root / "System" / "garrick-version.json"
+        stamp = json.loads(path.read_text())
+        if date is None:
+            stamp.pop("date", None)
+        else:
+            stamp["date"] = date
+        path.write_text(json.dumps(stamp))
+        p = update.plan(self.root)
+        steps = [(w, fn) for w, fn in update.next_steps(self.root, p) if "old status page" in w]
+        report = update.report(dict(p, then=[w for w, _ in update.next_steps(self.root, p)]))
+        return steps, report
+
+    def test_older_than_0_96_0_is_told_once_in_the_report_and_on_apply(self):
+        steps, report = self.said("2026-12-14")
+        self.assertEqual(1, len(steps))
+        self.assertEqual(1, report.count(self.LINE))
+        self.assertEqual(self.LINE, steps[0][1]())                  # on apply, the same line, not a to-do
+
+    def test_0_96_0_or_newer_or_no_date_says_nothing(self):
+        for date in ("2026-12-16", "2026-12-20", None, "", "not a date"):
+            steps, report = self.said(date)
+            self.assertEqual([], steps, date)
+            self.assertNotIn("old status page", report, date)
+
+
 class Cmux(Home):
     """A fake cmux named by GARRICK_CMUX, and a fake `defaults` that answers which sidebar cmux has selected."""
 

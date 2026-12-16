@@ -2234,7 +2234,23 @@ def next_steps(root, p, done=None):
                           "update copies %s from this Garrick over them. Your settings are not changed" % (
                               shown_folder, ", ".join(names), ", ".join(names)),
                           lambda folder=folder, shown_folder=shown_folder: refresh_hooks(root, folder, shown_folder)))
+    if page_choices_lost(p):
+        steps.append((PAGE_CHOICES[:-1], lambda: PAGE_CHOICES))
     return steps
+
+
+# Decision 3 of 0.97.0: the app no longer reads the old status page's own storage once. 0.96.0's app read those choices into its
+# own settings, so only a workspace older than 0.96.0 is told. 0.96.0's release commit is dated 16 December 2026.
+PAGE_CHOICES = ("Choices made in the old status page (theme, layout, the graph's zone, the way to open work, which apps are on) were "
+                "not carried over: set them again in Garrick.app.")
+PAGE_CHOICES_UNTIL = "2026-12-16"
+
+
+def page_choices_lost(p):
+    """Whether the workspace's stamp names a Garrick older than 0.96.0, by its date. A stamp with no date, or one that does not
+    read as a date, says nothing (fails closed: no line rather than a guess)."""
+    date = str((p.get("from") or {}).get("date") or "")
+    return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)) and date < PAGE_CHOICES_UNTIL
 
 
 # The commands `desk shutdown` ran before quitting cmux (the `before_quit` setting in

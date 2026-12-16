@@ -1408,8 +1408,11 @@ def check_placeholders(ws: Workspace, only: Optional[List[Path]] = None) -> List
             persons = (finished and not in_name and not in_front and path.suffix.lower() in (".md", ".markdown")
                        and where not in garricks and not is_instruction_file(where) and not where.startswith("System/"))
             if persons:
+                several = len(set(found)) > 1
                 out.append(Finding(WARNING, "placeholders", where,
-                                   "holds %s, an installer placeholder, in a note of yours; if it is quoted, put it in backticks"
+                                   ("holds installer placeholders (%s) in a note of yours; if they are quoted, put them in backticks"
+                                    if several else
+                                    "holds an installer placeholder (%s) in a note of yours; if it is quoted, put it in backticks")
                                    % names, "A note holds an installer placeholder"))
             else:
                 out.append(Finding(ERROR, "placeholders", where,

@@ -362,6 +362,17 @@ class TestPlaceholdersInNotes(CheckCase):
         write(self.root / "System" / "garrick-version.json", "{not json")
         self.assertFinds("placeholders", "error", "did not finish", "Zones/Work/Acme Review/Notes/health review.md")
 
+    def test_the_warning_reads_as_one_sentence_with_one_name_or_several(self):
+        """L2 of 0.97.0's review: with two names it read "holds `A`, `B`, an installer placeholder"."""
+        self.stamp()
+        write(self.acme / "Notes" / "one.md", "See {{THREAD}} here.\n")
+        write(self.acme / "Notes" / "two.md", "See {{PROJECT}} and {{THREAD}} here.\n")
+        one = self.assertFinds("placeholders", "warning", None, "Zones/Work/Acme Review/Notes/one.md")[0].message
+        two = self.assertFinds("placeholders", "warning", None, "Zones/Work/Acme Review/Notes/two.md")[0].message
+        self.assertEqual("holds an installer placeholder (`{{THREAD}}`) in a note of yours; if it is quoted, put it in backticks", one)
+        self.assertEqual("holds installer placeholders (`{{PROJECT}}`, `{{THREAD}}`) in a note of yours; if they are quoted, "
+                         "put them in backticks", two)
+
     def test_a_placeholder_in_a_notes_frontmatter_keeps_the_error(self):
         """M4 of 0.97.0's review: nobody quotes a check message in frontmatter, where tools read each value. A hub or thread
         note scaffold.py left unfilled stays an error in a finished install; its body keeps K1's warning."""

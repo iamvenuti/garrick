@@ -1367,9 +1367,21 @@ def check_placeholders(ws: Workspace, only: Optional[List[Path]] = None) -> List
     Files git ignores are not the install's: a package's own templates may
     hold the same marks. Nor is a Garrick checkout kept in a project, whose
     templates hold them by design (set_apart). With `only`, those files and
-    no others, left out by the same rules."""
+    no others, left out by the same rules.
+
+    Each name is said in a code span, so a note that keeps the message is not
+    read as unfinished (#875). In a finished install, one whose version stamp
+    lists the files Garrick wrote, a Markdown note the person wrote is a
+    warning: it may quote a placeholder. Anything Garrick writes keeps the
+    error: a file the stamp lists, one the installer leaves unlisted, an
+    instruction file, anything under System/, and a placeholder in a file's
+    name. With no stamp, or one that does not read, every file keeps it."""
+    import garrick_lib as _gl
     out = []
     apart = set_apart(ws)
+    written = read_version(ws.root).get("files")
+    finished = isinstance(written, dict) and bool(written)
+    garricks = set(written) | set(_gl.UNLISTED) if finished else set()
     if only is None:
         files = walk_files(ws.root, apart)
     else:
@@ -1379,7 +1391,9 @@ def check_placeholders(ws: Workspace, only: Optional[List[Path]] = None) -> List
             continue
         if rel(ws, path) == "/".join(VERSION_STAMP):
             continue    # it lists the templates' files, whose names hold placeholders by design
-        found = PLACEHOLDER_RE.findall(rel(ws, path))
+        where = rel(ws, path)
+        in_name = PLACEHOLDER_RE.findall(where)
+        found = list(in_name)
         if path.suffix.lower() in TEXT_SUFFIXES or path.suffix == "":
             text = read_text(path)
             if text and path.suffix.lower() in (".md", ".markdown"):
@@ -1387,10 +1401,17 @@ def check_placeholders(ws: Workspace, only: Optional[List[Path]] = None) -> List
             if text:
                 found += PLACEHOLDER_RE.findall(text)
         if found:
-            names = ", ".join(sorted(set(found)))
-            out.append(Finding(ERROR, "placeholders", rel(ws, path),
-                               "unfilled %s; the install did not finish" % names,
-                               "A file still holds installer placeholders"))
+            names = ", ".join("`%s`" % n for n in sorted(set(found)))
+            persons = (finished and not in_name and path.suffix.lower() in (".md", ".markdown")
+                       and where not in garricks and not is_instruction_file(where) and not where.startswith("System/"))
+            if persons:
+                out.append(Finding(WARNING, "placeholders", where,
+                                   "holds %s, an installer placeholder, in a note of yours; if it is quoted, put it in backticks"
+                                   % names, "A note holds an installer placeholder"))
+            else:
+                out.append(Finding(ERROR, "placeholders", where,
+                                   "unfilled %s; the install did not finish" % names,
+                                   "A file still holds installer placeholders"))
     return out
 
 

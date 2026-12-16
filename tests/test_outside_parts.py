@@ -367,6 +367,41 @@ class TestUpdateKeepsTheBandOn(Home):
         self.assertIn(str(asides[0]), said)
         self.assertEqual([], self.steps("Refresh the Garrick kept at"))
 
+    def fake_garrick(self, folder):
+        (folder / "extras" / "mods" / "garrick-band").mkdir(parents=True)
+        for name in ("install.py", "update.py"):
+            (folder / name).write_text("# an older Garrick\n")
+        return folder
+
+    def test_a_refresh_keeps_only_the_last_old_copy(self):
+        """L4: each update that changes VERSION used to leave one more whole Garrick beside the kept copy. Only the copy this refresh
+        moves aside is kept; older copies an earlier refresh put aside go. Anything else beside it stays: a folder named otherwise,
+        a link, a folder that is no Garrick."""
+        install.outside_parts(self.root)
+        (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
+        parent = self.kept.parent
+        older = [self.fake_garrick(parent / n) for n in ("garrick-0a1b2c3", "garrick-0.95.0", "garrick-20261201-101500", "garrick-0a1b2c3-2")]
+        mine = self.fake_garrick(parent / "garrick-mine")
+        not_garrick = parent / "garrick-1234abc"
+        not_garrick.mkdir()
+        (not_garrick / "notes.txt").write_text("mine\n")
+        target = self.fake_garrick(self.tmp / "elsewhere")
+        os.symlink(str(target), str(parent / "garrick-fedcba9"))
+        [(what, fn)] = self.steps("Refresh the Garrick kept at")
+        self.assertNotIn("never deleting", what)
+        said = fn()
+        left = sorted(p.name for p in parent.iterdir() if p.name.startswith("garrick-"))
+        new = [n for n in left if n not in ("garrick-mine", "garrick-1234abc", "garrick-fedcba9")]
+        self.assertEqual(1, len(new), left)
+        self.assertEqual("an older band\n", (parent / new[0] / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json").read_text())
+        for gone in older:
+            self.assertFalse(gone.exists(), gone)
+        self.assertTrue(install.is_garrick(mine))
+        self.assertTrue((not_garrick / "notes.txt").is_file())
+        self.assertTrue((parent / "garrick-fedcba9").is_symlink())
+        self.assertTrue(install.is_garrick(target))
+        self.assertIn("4 older copies", said)
+
     def test_a_refresh_that_times_out_puts_the_old_copy_back(self):
         """L3: a refresh whose git times out puts the old copy back and says so; the update does not end in a traceback."""
         install.outside_parts(self.root)

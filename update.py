@@ -1877,9 +1877,22 @@ def kept_aside(kept):
     return aside
 
 
+def older_asides(kept, keep):
+    """The copies an earlier refresh moved aside beside the kept copy, but `keep` (L4): a folder named as kept_aside names one
+    (the kept copy's name, then a commit, a release or a time, then perhaps a count), that is a Garrick and no link. Anything
+    else beside it is not Garrick's to remove."""
+    name = re.compile(r"^%s-(?:[0-9a-f]{4,40}|\d+(?:\.\d+)+|\d{8}-\d{6})(?:-\d+)?$" % re.escape(kept.name))
+    try:
+        found = sorted(kept.parent.iterdir())
+    except OSError:
+        return []
+    return [p for p in found if name.match(p.name) and not p.is_symlink() and p.is_dir() and install.is_garrick(p)
+            and not same_place(p, keep) and not same_place(p, REPO) and not inside(REPO, p)]
+
+
 def refresh_kept(kept):
-    """Move the kept copy aside, never deleting it, and put a copy of this Garrick in its place, so every path
-    that names it stays right. A copy that cannot be made puts the old one back."""
+    """Move the kept copy aside and put a copy of this Garrick in its place, so every path that names it stays right. A copy
+    that cannot be made puts the old one back. Only the copy just moved aside is kept: older ones an earlier refresh left go (L4)."""
     aside = kept_aside(kept)
     try:
         os.rename(str(kept), str(aside))
@@ -1891,7 +1904,19 @@ def refresh_kept(kept):
             raise
     except (OSError, subprocess.SubprocessError) as exc:
         return "The Garrick kept at %s was not refreshed: %s." % (kept, getattr(exc, "strerror", None) or exc)
-    return "The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)
+    gone, left = 0, []
+    for older in older_asides(kept, aside):
+        try:
+            shutil.rmtree(str(older))
+            gone += 1
+        except OSError:
+            left.append(str(older))
+    said = "The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)
+    if gone:
+        said += " %d older cop%s put aside by earlier updates %s removed." % (gone, "y" if gone == 1 else "ies", "was" if gone == 1 else "were")
+    if left:
+        said += " Could not remove %s." % ", ".join(left)
+    return said
 
 
 def band_step(root, first):
@@ -2024,7 +2049,7 @@ def outside_steps(root):
     stale = kept_stale(root) if band or side else None
     if stale:
         steps.append(("Refresh the Garrick kept at %s, which the band and the cmux sidebar run from: move it beside itself, "
-                      "never deleting it, and copy this Garrick in its place" % stale, lambda kept=stale: refresh_kept(kept)))
+                      "remove any older copy an earlier update put there, and copy this Garrick in its place" % stale, lambda kept=stale: refresh_kept(kept)))
     if band:
         state, why = install.band_line_state()
         first = "band" not in markers

@@ -370,10 +370,6 @@ def case_commit_them_draws_its_note_and_undo_with_no_page(d, fx, base):
     zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
     note = zone / "Case commit note.md"
     head = git_in(fx, zone, "rev-parse", "HEAD").stdout.strip()
-    # The assistant's check, as a case before this one may have kept it in the jobs folder: with it kept as able, the commit asks the
-    # assistant for its message, and the fixture has no jobs extra (no agent.py), so page_action.py fails on a FileNotFoundError (logs
-    # final-4 and p7e-run10; the case passes alone). The case is about the note and Undo, so it starts with no check kept.
-    (fx.home / "jobs" / "channels-capability.json").unlink(missing_ok=True)
     restore = page_route_on(fx)
     try:
         note.write_text("# Case commit note\n\nThe Birch & Co quote, kept for the case.\n", encoding="utf-8")

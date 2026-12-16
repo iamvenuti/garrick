@@ -414,6 +414,7 @@ def seed_waiting(fx):
     Waiting on line whose chase day has come (a follow-up), in a zone's Todo.md, and a question in a project's Needs you folder. Returns what to put back."""
     import datetime as dt
     import json
+    import subprocess
     import time
     today = dt.date.today()
     zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
@@ -421,6 +422,11 @@ def seed_waiting(fx):
     todo = zone / "Todo.md"
     check = fx.ws / "System" / "generated" / "status.check.json"
     kept = {todo: todo.read_text(encoding="utf-8"), check: check.read_text(encoding="utf-8") if check.is_file() else None}
+    # The zone's repository as it was: an answer pressed in a case writes into the zone and may commit there, and what was left made later
+    # cases in the run fail on "changes not committed" (logs final-1, p7e-run11). unseed_waiting puts the repository back to this.
+    head = subprocess.run(["git", "-C", str(zone), "rev-parse", "HEAD"], capture_output=True, text=True, env=fx.env).stdout.strip()
+    if head:
+        kept[("repo", str(zone), head)] = fx.env
     late = (today - dt.timedelta(days=5)).isoformat()
     chase = (today - dt.timedelta(days=2)).isoformat()
     todo.write_text(kept[todo].rstrip("\n") + "\n- [ ] Pay the Birch & Co invoice \U0001f4c5 %s\n- [ ] Chase Birch & Co for the signed copy \U0001f4c5 %s #waiting \u23f3 %s\n"
@@ -442,7 +448,12 @@ def seed_waiting(fx):
 
 
 def unseed_waiting(kept, made):
+    import subprocess
     for path, text in kept.items():
+        if isinstance(path, tuple):          # the zone's repository, back to its HEAD before the seed, with no change left in it (a fixture)
+            _, repo, head = path
+            subprocess.run(["git", "-C", repo, "reset", "-q", "--hard", head], capture_output=True, env=text)
+            continue
         if text is None:
             path.unlink(missing_ok=True)
         else:

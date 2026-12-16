@@ -123,7 +123,7 @@ MOVED = [
 ]
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
-ADDED = []
+ADDED = ["P7b: the lists open work as Settings says, and Find has its names"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

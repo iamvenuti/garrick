@@ -524,6 +524,31 @@ def case_a_second_try_at_settings_with_no_document_names_the_log(d, fx, base):
     finally:
         d.ask("settingsfeed", frozen=False)          # the helper's next `settings` document is applied again
 
+def case_the_lists_open_work_as_settings_says_and_find_has_its_names(d, fx, base):
+    """P7b: two things only the page told the app, now told by the helper's documents. Settings' default way and the launchers that are on
+    reach the menu's and the lists' launch choices (the page's menu message said them), and Find has what it looks through (the page's
+    shared message said it), so the Threads list's search finds. Fails on an app that waits for the page for either."""
+    tabs_on(d)
+    d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw its lists")
+    try:
+        A.set_launch(d, way="finder", on={"note": True, "preview": False, "finder": True, "cmux": False, "codex": False, "claude": False})
+        d.wait(lambda: A.shared(d)["launch"]["def"] == "finder", 10, "Settings' default way in the shared launch choices (%s)" % A.shared(d)["launch"])
+        assert d.ask("worklist")["default"] == "finder", d.ask("worklist")["default"]
+        A.set_launch(d, way="note", on={"note": True, "preview": False, "finder": True, "cmux": False, "codex": False, "claude": False})
+        d.wait(lambda: d.ask("worklist")["default"] == "note", 10, "the lists to follow a new settings document")
+    finally:
+        A.put_back_launch(d)
+    d.ask("todoact", do="tab", tab="overview")
+    d.wait(lambda: d.ask("worklist")["search"]["ready"], 30, "Find to know what it looks through, from the helper's tabs document")
+    word = d.ask("todo", docname="tabs")["doc"]["manage"]["names"][0]["n"].split()[0][:4]
+    d.ask("worklistact", do="search", text=word)
+    try:
+        st = d.ask("worklist")["search"]
+        assert st["finding"] and st["keys"], "a word from a name found nothing: %r" % st
+    finally:
+        d.ask("worklistact", do="search", text="")
+
+
 CASES = [
     ("P7a: a press, a Refresh and a saved action start no build", case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action),
     ("P7a: a server applies an outbox request with no build", case_a_server_applies_an_outbox_request_with_no_build),
@@ -538,4 +563,5 @@ CASES = [
     ("P7c: a drifted file's link unfolds its project on the Overview", case_a_drifted_files_link_unfolds_its_project_on_the_overview),
     ("P7c: a dialog with no helper data says Not read yet and writes nothing", case_a_dialog_with_no_helper_data_says_not_read_yet_and_writes_nothing),
     ("P7h: a second try at Settings with no document names the log", case_a_second_try_at_settings_with_no_document_names_the_log),
+    ("P7b: the lists open work as Settings says, and Find has its names", case_the_lists_open_work_as_settings_says_and_find_has_its_names),
 ]

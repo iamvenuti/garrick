@@ -47,6 +47,18 @@ class TheTabRow(unittest.TestCase):
         self.assertIn('accessibilityIdentifier("todo-why")', todo)
         self.assertIn("var todoReady: Bool { haveDocument && (!outbox || todo.outboxRead) }", todo)
 
+    def test_a_todo_list_that_could_not_be_read_names_the_log(self):
+        # Fault 5 of the 0.97.0 confirmation pass: with `tabs` and no `todo` document, the pane said "not read yet" for good.
+        # Once the helper says it could not build the list, or ends without sending it, the pane says so and names the log.
+        todo = read(APP / "AppTodo.swift")
+        live = read(APP / "AppLive.swift")
+        why = re.search(r"func todoWhy\(\) \{\n(.*?)\n\t\}", todo, re.S).group(1)
+        self.assertIn('todoUnread ? "The Todo list could not be read. Show the log says why." : "The Todo list has not been read yet."', why)
+        self.assertIn("haveDocument = true\n\t\ttodoUnread = false", todo)          # a list that comes later is drawn
+        self.assertIn('message["code"] as? String == "build-failed", message["document"] as? String == "todo" { nativeTodo?.todoNotRead() }', live)
+        ended = live[live.index("\tfunc liveEnded("):live.index("\tfunc liveSchedule(")]
+        self.assertIn('if !helper.fresh.contains("todo") { nativeTodo?.todoNotRead() }', ended)
+
     def test_a_driven_app_starts_with_no_page_and_a_plain_check_is_retired(self):
         # 0.97.0 (decision 7): --check was the page's self-test; with no page it says it is retired and exits, and no window reads a page
         app = read(APP / "StatusApp.swift")

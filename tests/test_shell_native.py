@@ -40,7 +40,12 @@ class TheTabRow(unittest.TestCase):
         guard = re.search(r"func maybeEnable\(\) \{\n(.*?)\n\t\}", todo, re.S).group(1)
         self.assertIn("helperTabs", guard)                     # 0.97.0 (P7b): the helper alone says the row; no page is heard
         self.assertNotIn("pageSilent", todo)
-        self.assertIn("!outbox", guard)
+        # M1 of the 0.97.0 review: the row stands on the `tabs` document alone; Todo, when it cannot be drawn, says why in its own pane
+        self.assertIn("guard !enabled, !forcedOff, helperTabs else { return }", guard)
+        self.assertNotIn("haveDocument", guard)
+        self.assertNotIn("outboxRead", guard)
+        self.assertIn('accessibilityIdentifier("todo-why")', todo)
+        self.assertIn("var todoReady: Bool { haveDocument && (!outbox || todo.outboxRead) }", todo)
 
     def test_a_driven_app_starts_with_no_page_and_a_plain_check_is_retired(self):
         # 0.97.0 (decision 7): --check was the page's self-test; with no page it says it is retired and exits, and no window reads a page

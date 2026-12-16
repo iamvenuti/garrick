@@ -118,6 +118,7 @@ final class TodoModel: ObservableObject {
 	@Published var dropping: Set<String> = []          // the held requests asked to be dropped, until the list no longer holds them
 	var heldSent: [String] = []                        // --drive: each Drop it sent
 	var outboxRead = false                             // the helper's document says what this machine's outbox holds: the app may draw its Todo (P6d)
+	@Published var why = ""                            // why the list cannot be drawn, said in its own pane (M1): the other tabs stand without it
 	@Published var today = ""
 	@Published var zone = ""
 	@Published var filter = "all"            // all, late, nodate
@@ -644,6 +645,10 @@ struct TodoTabView: View {
 	@ObservedObject var m: TodoModel
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
+			if !m.why.isEmpty {
+				Text(m.why).foregroundColor(.secondary).padding(20).frame(maxWidth: .infinity, alignment: .leading)
+					.accessibilityIdentifier("todo-why").accessibilityLabel(m.why)
+			} else {
 			if !m.said.isEmpty {
 				Text(m.said).font(PageMeasure.font(PageMeasure.meta)).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange.opacity(0.12))
 					.accessibilityLabel(m.said)
@@ -673,6 +678,7 @@ struct TodoTabView: View {
 				.coordinateSpace(name: "todotab")
 			}
 			.todoMark("todo-scroll")
+			}
 		}
 		.coordinateSpace(name: "todowin")
 		.onPreferenceChange(TodoMarks.self) { m.marks = $0 }
@@ -936,7 +942,7 @@ final class NativeTodo {
 	var head: NSHostingView<HeadView>!       // the head under the tab row (AppHead.swift), shown with the row
 	var headConstraint: NSLayoutConstraint!
 	var headTimer: Timer?
-	var enabled = false             // the app draws the tab row and Todo: once the helper's `tabs` and `todo` documents have come
+	var enabled = false             // the app draws the tab row and the head: once the helper's `tabs` document has come (M1)
 	var haveDocument = false
 	var forcedOff = false           // the drive's switch: an app that does not draw this tab, as a test has it
 	let nativeWork: NativeWork
@@ -1026,7 +1032,8 @@ final class NativeTodo {
 		helperTabs = true
 		outbox = body["outbox"] as? Bool == true
 		headFromHelper()
-		if enabled && outbox && !todo.outboxRead { disable() }       // an outbox machine's Todo is the app's once the helper reads its outbox (P6d)
+		todoWhy()                      // an outbox machine's Todo is drawn once the helper reads its outbox (P6d); until then its pane says why (M1)
+		if enabled, !tabs.items.contains(where: { $0.t == tabs.selected }), let first = tabs.items.first?.t { choose(first) }     // no Todo tab: the first there is
 		maybeEnable()
 		context.refresh()
 		nativeStatus.refresh()
@@ -1062,13 +1069,25 @@ final class NativeTodo {
 		todo.apply(doc)
 		tabs.todoLate = todo.late
 		haveDocument = true
+		todoWhy()
 		maybeEnable()
 	}
 
 	func maybeEnable() {
-		// The row is said by the helper's `tabs` document (P1).
-		guard !enabled, !forcedOff, haveDocument, helperTabs, !outbox || todo.outboxRead, tabs.items.contains(where: { $0.t == "todo" }) else { return }
+		// The row and the head are said by the helper's `tabs` document alone (P1; M1 of the 0.97.0 review): each tab stands on its own document,
+		// so a workspace with no Todo.md, an outbox that could not be read or a Todo reader that failed leaves the other tabs drawn.
+		guard !enabled, !forcedOff, helperTabs else { return }
 		enable()
+		if !tabs.items.contains(where: { $0.t == tabs.selected }), let first = tabs.items.first?.t { choose(first) }
+	}
+
+	// Whether the Todo list can be drawn: its document has come and, on a machine that keeps an outbox, the outbox was read with it.
+	var todoReady: Bool { haveDocument && (!outbox || todo.outboxRead) }
+
+	// What the Todo pane says when it cannot draw the list (M1).
+	func todoWhy() {
+		todo.why = !haveDocument ? "The Todo list has not been read yet."
+			: (outbox && !todo.outboxRead ? "The outbox could not be read, so this machine's Todo list is not drawn. Show the log says why." : "")
 	}
 
 	func enable() {
@@ -1152,7 +1171,7 @@ final class NativeTodo {
 		guard enabled, helperTabs else { return false }
 		switch name {
 		case "overview": return nativeWork.enabled
-		case "todo": return true
+		case "todo": return true                 // its pane says why when the list cannot be drawn (M1)
 		case "status": return nativeStatus.enabled
 		case "questions": return context.enabled
 		case "guide": return true
@@ -1161,7 +1180,7 @@ final class NativeTodo {
 	}
 
 	func state() -> [String: Any] {
-		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "badge": tabs.todoLate, "helperMarks": helperMarks, "outbox": outbox, "outboxRead": todo.outboxRead, "heldSent": todo.heldSent, "heldOpen": Array(todo.heldOpen), "marks": Dictionary(tabs.items.map { ($0.t, ["b": $0.b, "w": $0.w, "c": $0.c] as [String: Any]) }, uniquingKeysWith: { a, _ in a }), "zone": todo.current?.name ?? "",
+		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "badge": tabs.todoLate, "helperMarks": helperMarks, "outbox": outbox, "outboxRead": todo.outboxRead, "todoReady": todoReady, "why": todo.why, "heldSent": todo.heldSent, "heldOpen": Array(todo.heldOpen), "marks": Dictionary(tabs.items.map { ($0.t, ["b": $0.b, "w": $0.w, "c": $0.c] as [String: Any]) }, uniquingKeysWith: { a, _ in a }), "zone": todo.current?.name ?? "",
 		 "draft": todo.draft, "field": todo.fieldAppeared, "selectedRow": todo.selected ?? NSNull(), "said": todo.said, "busy": todo.busy,
 		 "paneShown": !pane.isHidden, "cannotRead": !cannot.isHidden, "cannotReason": cannotModel.reason, "head": headState(), "opened": todo.opened,
 		 "overrides": todo.overrides.mapValues { $0 as Any }, "native": workActions.native,

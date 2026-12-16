@@ -485,7 +485,7 @@ class Builder:
         try:
             self.outbox_parts(doc)
         except Exception:
-            say("could not read the outbox's requests: %s" % traceback.format_exc())       # no `outboxRead`: the app leaves an outbox machine's Todo to the page
+            say("could not read the outbox's requests: %s" % traceback.format_exc())       # no `outboxRead`: the app's Todo pane says the outbox could not be read
         return doc
 
     def outbox_parts(self, doc: dict) -> None:

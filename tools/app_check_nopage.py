@@ -452,6 +452,33 @@ def case_a_dialog_with_no_helper_data_says_not_read_yet_and_writes_nothing(d, fx
 
 
 
+def case_with_no_todo_list_the_other_tabs_are_drawn(d, fx, base):
+    """M1 of the 0.97.0 review: a workspace with no Todo.md in any zone has a `tabs` document with no Todo tab. A launch draws the tab row, the
+    head and the tabs there are, with a tab of the row chosen. Fails on c2b45f37, which held the row and every tab back until a Todo tab
+    could be drawn, so the window stayed empty."""
+    d.close()
+    moved = []
+    d2 = None
+    try:
+        for todo in sorted((fx.ws / "Zones").glob("*/Todo.md")):
+            away = todo.with_name(".Todo.md.case-away")
+            os.replace(todo, away)
+            moved.append((todo, away))
+        assert moved, "the fixture has no Todo.md to take away"
+        d2 = A.Drive(d.app, fx, Path(d.log.name).with_name(Path(d.log.name).stem + "-notodo.log"))
+        tabs_on(d2)
+        todo = d2.ask("todo")
+        assert "todo" not in todo["tabs"], "a Todo tab with no Todo.md: %r" % todo["tabs"]
+        assert "overview" in todo["tabs"] and "status" in todo["tabs"], "the tab row: %r" % todo["tabs"]
+        assert todo["selected"] in todo["tabs"], "the tab chosen is not in the row: %r in %r" % (todo["selected"], todo["tabs"])
+        assert todo["head"].get("shown"), "no head: %r" % todo["head"]
+    finally:
+        if d2:
+            d2.close()
+        for todo, away in moved:
+            os.replace(away, todo)
+
+
 def case_a_broken_page_in_place_is_never_read_and_every_tab_is_drawn(d, fx, base):
     """P7b: with status.html in place but garbage, a launch draws the tab row with every tab, the head, the menu's rows and the Todo badge, the
     window holds no web view, and the page is never loaded (the drive's `state` counts no load). Fails on v0.96.0, which loads the page into the
@@ -665,6 +692,7 @@ CASES = [
     ("P7d: with no helper the window says it cannot read the workspace", case_with_no_helper_the_window_says_it_cannot_read_the_workspace),
     ("P7d: a helper that stops leaves the kept documents marked old on the next launch", case_a_helper_that_stops_leaves_the_kept_documents_marked_old_on_the_next_launch),
     ("P7b: a broken page in place is never read and every tab is drawn", case_a_broken_page_in_place_is_never_read_and_every_tab_is_drawn),
+    ("M1: with no Todo list the other tabs are drawn", case_with_no_todo_list_the_other_tabs_are_drawn),
     ("P7b: at its least width the tab row and the head cut nothing", case_at_its_least_width_the_tab_row_and_the_head_cut_nothing),
     ("P7c: Kept by you is drawn under the queue and its Remove is answered", case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered),
     ("P7c: Try again starts the update in Settings with no page", case_try_again_starts_the_update_in_settings_with_no_page),

@@ -677,6 +677,9 @@ class TestBuildCacheHit(unittest.TestCase):
             cache = tmp / "cache"
             first, _ = build_app(tmp / "one", tmp, {"GARRICK_SWIFT_CACHE": str(cache)}, "--scratch")
             self.assertEqual(0, first.returncode, first.stderr)
+            if "because the newest one cannot build the app's SwiftUI parts" in first.stderr:
+                self.assertFalse(cache.exists())            # a fallback build is never stored (make-app.sh)
+                self.skipTest("this Mac's newest SDK cannot build SwiftUI (#759), so nothing is stored to hit")
             stored = [p for p in cache.iterdir() if not p.name.startswith(".")]
             self.assertEqual(1, len(stored))
             self.assertEqual(["Garrick", "GarrickFinder"], sorted(p.name for p in stored[0].iterdir()))

@@ -43,14 +43,21 @@ let liveOutboxDelay: TimeInterval = 2
 // page's storage: the zone the graph shows, the default way to open, and which launchers are on. The apps that work on this Mac
 // are kept too, as the page last said them.
 let kLiveDocs = "liveDocuments." + liveScope, kLiveDigests = "liveDigests." + liveScope, kPlace = "menuPlace." + liveScope
+let kLiveBuilt = "liveBuilt." + liveScope       // when the helper last read the documents kept (P7d): the head's time on a cold start
 let kWay = "menuDefault." + liveScope, kWays = "menuLaunchers." + liveScope, kInstalled = "menuInstalled." + liveScope
 
 // Each is kept for this workspace alone: the app's defaults belong to the app, and one app may have served another workspace.
 let liveScope = SHA256.hash(data: Data(workspace.path.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
 
-// The one document the app keeps whole between launches: what the menu and the panel draw. Of every document it keeps a digest, so that a
-// change made while the app was closed is a change when the helper first speaks, without storing a Todo list in the app's defaults.
-let liveKept = ["menu"]
+// Every document the app applied is kept whole between launches (0.97.0, P7d, decision 8), so a cold start draws the last state, and the head says it
+// may be old until the helper sends its own. A digest of each is kept too, so that a change made while the app was closed is a change when the
+// helper first speaks. A document larger than liveKeptMost is not kept whole (its digest is).
+let liveKept = ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]
+let liveKeptMost = 4 * 1024 * 1024
+
+// The pane a window shows when it has no document at all (P7d): what it says, and why.
+let liveCannotRead = "Garrick cannot read this workspace."
+let liveLogMost = 64 * 1024              // the helper's standard error the app keeps in memory for Show the log: the last 64 KB, never a file
 
 // The one place the name of the helper's feature shows: the menu and the panel say the rows may be old.
 let liveOld = "Live view has stopped, so these rows may be old."
@@ -177,12 +184,26 @@ final class LiveHelper {
 	var dutiesRan: [String] = []          // the duties the last answer says were run or held, by name
 	var built: Date?                      // when the helper last read a document it sent: the head's "Built … ago" (0.95.0, P2)
 	var explores = false                  // the helper has sent the `explore` document: Explore follows it, not the page's load (P5)
+	var fresh: Set<String> = []           // the documents the helper sent this launch; the others on show are kept from the last (P7d)
+	var log = Data()                      // the helper's standard error, the last liveLogMost bytes, in memory only (P7d)
+	var noPython = false                  // the Python the app runs the helper with is not there (P7d)
 
 	var running: Bool { process?.isRunning == true }
 	// A usable `menu` document: one the helper sent this launch or one kept, and no fatal error that sends the app back to the page.
 	var usable: Bool { fatal == nil && docs["menu"] != nil }
 	// The rows may be old: they come from a helper that is not running now.
 	var old: Bool { usable && !running && started0 > 0 }
+	// What the window shows may be old (P7d): documents are on show and the helper is not running, or has sent none of its own yet this launch.
+	var stale: Bool { !docs.isEmpty && (!running || fresh.isEmpty) }
+	// The window has nothing to draw and the helper is not going to send it now: the native pane says so (P7d).
+	var cannotRead: Bool { docs.isEmpty && (missing || noPython || fatal != nil || (started0 > 0 && !running)) }
+	// Why, in one sentence, for the pane.
+	var reason: String {
+		if missing { return "The helper, live.py, is not in this workspace's System/status folder." }
+		if noPython { return "There is no Python 3 at \(python) to run the helper with." }
+		if let fatal { return "The helper refused to start (\(fatal)). Update Garrick, then try again." }
+		return "The helper stopped before it could read anything."
+	}
 }
 
 let helper = LiveHelper()
@@ -191,14 +212,21 @@ extension StatusApp {
 	// At launch: the documents kept last time, then the helper. Never in a plain --check; in --drive the cases start it.
 	func startLive() {
 		signal(SIGPIPE, SIG_IGN)       // a helper that went away closes its pipe: a write is then an error to read, never a signal
-		if !FileManager.default.fileExists(atPath: liveScript.path) {
-			helper.missing = true
-			return
-		}
+		// The documents kept from the last launch are drawn first, whatever the helper does next (P7d): the head says they may be old.
+		// A driven app (the cases) reads only the kept menu, as before, unless a case starts it with --kept: each case seeds what it reads.
 		if let data = defaults.data(forKey: kLiveDocs), let kept = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-			for name in liveKept { if let body = kept[name] as? [String: Any] { helper.docs[name] = body } }
+			for name in liveKept where !driving || name == "menu" || CommandLine.arguments.contains("--kept") {
+				if let body = kept[name] as? [String: Any] { helper.docs[name] = body }
+			}
 		}
 		helper.digests = defaults.dictionary(forKey: kLiveDigests) as? [String: String] ?? [:]
+		if !helper.docs.isEmpty, let ms = defaults.object(forKey: kLiveBuilt) as? Double { helper.built = Date(timeIntervalSince1970: ms / 1000) }
+		for name in liveKept where helper.docs[name] != nil { liveApplied(name, changed: false) }
+		if let at = helper.built, !helper.docs.isEmpty { nativeTodo?.helperBuilt(at) }
+		if !FileManager.default.fileExists(atPath: liveScript.path) {
+			helper.missing = true
+			return liveShowState()
+		}
 		NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
 			self?.liveWake()
 		}
@@ -217,7 +245,18 @@ extension StatusApp {
 		let toHelper = Pipe(), fromHelper = Pipe()
 		p.standardInput = toHelper
 		p.standardOutput = fromHelper
-		p.standardError = FileHandle.nullDevice
+		// The helper's standard error is kept in memory, its last liveLogMost bytes, for Show the log (P7d); never written to a file.
+		let errors = Pipe()
+		p.standardError = errors
+		errors.fileHandleForReading.readabilityHandler = { handle in
+			let chunk = handle.availableData
+			if chunk.isEmpty { handle.readabilityHandler = nil; return }
+			DispatchQueue.main.async {
+				guard mine == helper.token else { return }
+				helper.log.append(chunk)
+				if helper.log.count > liveLogMost { helper.log = helper.log.suffix(liveLogMost) }
+			}
+		}
 		fromHelper.fileHandleForReading.readabilityHandler = { [weak self] handle in
 			let chunk = handle.availableData
 			if chunk.isEmpty { handle.readabilityHandler = nil; return }
@@ -231,10 +270,12 @@ extension StatusApp {
 		helper.lastStart = Date()
 		helper.started = true
 		helper.started0 += 1
+		helper.noPython = !FileManager.default.isExecutableFile(atPath: python)
 		do {
 			try p.run()
 		} catch {
 			fromHelper.fileHandleForReading.readabilityHandler = nil
+			errors.fileHandleForReading.readabilityHandler = nil
 			return liveEnded(token: mine)
 		}
 		helper.process = p
@@ -312,15 +353,20 @@ extension StatusApp {
 			      liveAccepts(identity: helper.identity, held: helper.held, name: name, docIdentity: message["identity"] as? String,
 			                  generation: message["generation"] as? Int) else { return }
 			helper.held[name] = message["generation"] as? Int ?? 0
+			helper.fresh.insert(name)
 			// A document that differs from the one held, or from the one the app kept, is a change. The first of a name with nothing held is none.
 			let digest = liveDigest(body)
 			let changed = helper.digests[name].map { $0 != digest } ?? false
 			helper.digests[name] = digest
 			helper.docs[name] = body
 			helper.applied[name, default: 0] += 1
-			if let at = liveTime(message["built"] as? String) { helper.built = max(helper.built ?? at, at); nativeTodo?.helperBuilt(helper.built!) }
+			if let at = liveTime(message["built"] as? String) {
+				helper.built = helper.fresh.count == 1 ? at : max(helper.built ?? at, at)          // the first fresh document's time replaces the kept one
+				nativeTodo?.helperBuilt(helper.built!)
+			}
 			liveKeep()
 			liveApplied(name, changed: changed)
+			liveShowState()
 		case "duties":
 			helper.dutiesAnswered += 1
 			helper.dutiesRan = ((message["ran"] as? [String: Any]).map { Array($0.keys) } ?? []).sorted()
@@ -336,6 +382,7 @@ extension StatusApp {
 				defaults.removeObject(forKey: kLiveDocs)
 				defaults.removeObject(forKey: kLiveDigests)
 				showMenu(composeMenu())
+				liveShowState()
 			}
 		default:
 			break
@@ -351,9 +398,10 @@ extension StatusApp {
 		// A helper that stayed up for liveStableFor has earned its tries back; one that sends a document and dies at once has not.
 		if Date().timeIntervalSince(helper.lastStart) >= liveStableFor { helper.tries = 0; helper.waiting = false }
 		showMenu(composeMenu())            // the rows stay, now with a note that they may be old
-		// The app's Todo tab shows no old list: a helper not running a few seconds on gives the page its own tab back.
+		// The window keeps what it draws (P7d): with no page behind it, a helper gone leaves the documents on show, and the head says they may be old.
+		// A window with nothing on show says it cannot read the workspace, after a few seconds' grace for a helper that starts again at once.
 		DispatchQueue.main.asyncAfter(deadline: .now() + liveTodoGrace) { [weak self] in
-			if let self, !helper.running { nativeTodo?.helperGone(); nativeSettings.gone() }
+			if let self, !helper.running { self.liveShowState() }
 		}
 		liveSchedule()
 	}
@@ -400,13 +448,55 @@ extension StatusApp {
 		if helper.running { liveSend(["type": "wake"]) } else { liveNudge() }
 	}
 
-	// The documents the app keeps: the last ones applied, in its own defaults.
+	// The documents the app keeps: the last ones applied, in its own defaults, every one (P7d), each no larger than liveKeptMost.
 	func liveKeep() {
 		var kept: [String: Any] = [:]
-		for name in liveKept { if let body = helper.docs[name] { kept[name] = body } }
+		for name in liveKept {
+			guard let body = helper.docs[name], let one = try? JSONSerialization.data(withJSONObject: body), one.count <= liveKeptMost else { continue }
+			kept[name] = body
+		}
 		defaults.set(helper.digests, forKey: kLiveDigests)
+		if let at = helper.built { defaults.set(at.timeIntervalSince1970 * 1000, forKey: kLiveBuilt) }
 		guard !kept.isEmpty, let data = try? JSONSerialization.data(withJSONObject: kept) else { return }
 		defaults.set(data, forKey: kLiveDocs)
+	}
+
+	// What the window says of its data (P7d): the head, that what it shows may be old; the native pane, that the workspace cannot be read.
+	func liveShowState() {
+		nativeTodo?.liveState(stale: helper.stale, cannotRead: helper.cannotRead, reason: helper.reason)
+	}
+
+	// The pane's Try again: the helper starts afresh, its tries given back, as Refresh does.
+	@objc func liveTryAgain(_ sender: Any? = nil) {
+		helper.missing = !FileManager.default.fileExists(atPath: liveScript.path)
+		helper.fatal = nil
+		liveTries += 1
+		liveRefresh()
+		liveShowState()
+	}
+
+	// Show the log (P7d): the helper's standard error, as the app kept it in memory, in a window of its own. Nothing is written.
+	@objc func showLiveLog(_ sender: Any? = nil) {
+		let text = String(decoding: helper.log, as: UTF8.self)
+		let shown = text.isEmpty ? "The helper has written nothing to its log since Garrick started." : text
+		liveLogShown += 1
+		if driving { return }
+		let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 420), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+		w.title = "Garrick: the helper's log"
+		w.isReleasedWhenClosed = false
+		let scroll = NSScrollView(frame: w.contentView!.bounds)
+		scroll.autoresizingMask = [.width, .height]
+		scroll.hasVerticalScroller = true
+		let view = NSTextView(frame: scroll.bounds)
+		view.isEditable = false
+		view.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+		view.string = shown
+		view.autoresizingMask = [.width]
+		scroll.documentView = view
+		w.contentView = scroll
+		w.center()
+		w.makeKeyAndOrderFront(nil)
+		liveLogWindow = w
 	}
 
 	// A document applied. The menu and the panel are drawn from the `menu` document. No document asks for a page build (0.97.0, P7a).
@@ -535,7 +625,8 @@ extension StatusApp {
 	func liveState() -> [String: Any] {
 		["running": helper.running, "identity": helper.identity ?? NSNull(), "held": helper.held, "applied": helper.applied,
 		 "fatal": helper.fatal ?? NSNull(), "missing": helper.missing, "tries": helper.tries, "waiting": helper.waiting,
-		 "old": helper.old, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs,
+		 "old": helper.old, "stale": helper.stale, "cannotRead": helper.cannotRead, "reason": helper.reason, "fresh": helper.fresh.sorted(),
+		 "logBytes": helper.log.count, "logTail": String(decoding: helper.log.suffix(1500), as: UTF8.self), "logShown": liveLogShown, "tryAgain": liveTries, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs,
 		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
 		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan,
 		 "deskReady": deskReady(), "outboxAsked": helper.outboxAsked, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]

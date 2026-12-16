@@ -25,6 +25,7 @@ final class HeadModel: ObservableObject {
 	@Published var role = ""
 	@Published var theme = "auto"
 	@Published var now = Date()
+	@Published var old = false           // what the window shows came from the last launch, or from a helper that stopped (P7d)
 	var pageBuiltMs: Double?           // the page's own build time, while a page is loaded underneath and still feeds rows (0.95.0)
 	var age: String { headAge(builtMs: builtMs, now: now) }
 	var refresh: () -> Void = {}
@@ -42,7 +43,7 @@ struct HeadView: View {
 			Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30, height: 30).accessibilityHidden(true)
 			VStack(alignment: .leading, spacing: 1) {
 				Text("Garrick").font(.title3.weight(.semibold)).accessibilityIdentifier("head-name")
-				Text("Built \(m.age)" + (m.role.isEmpty ? "" : " · " + m.role)).font(.caption).foregroundColor(.secondary).accessibilityIdentifier("head-built")
+				Text("Built \(m.age)" + (m.old ? " · may be old" : "") + (m.role.isEmpty ? "" : " · " + m.role)).font(.caption).foregroundColor(.secondary).accessibilityIdentifier("head-built")
 			}
 			Spacer(minLength: 8)
 			button("arrow.clockwise", "Refresh", "head-refresh") { m.clicks.append("refresh"); m.refresh() }
@@ -171,7 +172,7 @@ extension NativeTodo {
 	}
 
 	func headState() -> [String: Any] {
-		["shown": !head.isHidden, "height": Double(head.frame.height), "age": headModel.age, "built": headModel.builtMs.map { $0 as Any } ?? NSNull(), "theme": headModel.theme,
+		["shown": !head.isHidden, "height": Double(head.frame.height), "age": headModel.age, "old": headModel.old, "built": headModel.builtMs.map { $0 as Any } ?? NSNull(), "theme": headModel.theme,
 		 "clicks": headModel.clicks, "graphWent": headModel.graphWent, "role": headModel.role, "settingsOver": settingsOver,
 		 "settingsAsked": settingsAsked, "themeRead": defaults.bool(forKey: kThemeRead), "pageBuilt": headModel.pageBuiltMs.map { $0 as Any } ?? NSNull()]
 	}

@@ -892,6 +892,32 @@ struct TodoTabView: View {
 	}
 }
 
+// The window with no document at all (0.97.0, P7d): one native pane says the workspace cannot be read, why, and offers Try again and Show the log.
+final class CannotReadModel: ObservableObject {
+	@Published var reason = ""
+	var tryAgain: () -> Void = {}
+	var showLog: () -> Void = {}
+}
+
+struct CannotReadView: View {
+	@ObservedObject var m: CannotReadModel
+	var body: some View {
+		VStack(spacing: 12) {
+			Text(liveCannotRead).font(.title3.weight(.semibold)).accessibilityIdentifier("cannot-read-title")
+			Text(m.reason).font(.callout).foregroundColor(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
+				.accessibilityIdentifier("cannot-read-reason")
+			HStack(spacing: 10) {
+				Button("Try again") { m.tryAgain() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("cannot-read-again")
+				Button("Show the log") { m.showLog() }.accessibilityIdentifier("cannot-read-log")
+			}
+		}
+		.padding(32)
+		.frame(maxWidth: .infinity, maxHeight: .infinity)
+		.background(Color(NSColor.windowBackgroundColor))
+		.accessibilityElement(children: .contain)
+		.accessibilityIdentifier("cannot-read")
+	}
+}
 
 // What the sweep's untriaged lines are called where they are shown once, as a group.
 let todoNewName = "Not sorted yet"          // the sweep's lines and a line just typed: true of both (0.95.0, L8)
@@ -903,6 +929,8 @@ final class NativeTodo {
 	let tabs = TabsModel(), todo = TodoModel()
 	var bar: NSHostingView<TabRowView>!
 	var pane: NSHostingView<TodoTabView>!
+	let cannotModel = CannotReadModel()
+	var cannot: NSHostingView<CannotReadView>!      // the pane of a window with no document (P7d), over everything
 	var barHeight: NSLayoutConstraint!
 	let headModel = HeadModel()
 	var head: NSHostingView<HeadView>!       // the head under the tab row (AppHead.swift), shown with the row
@@ -934,6 +962,10 @@ final class NativeTodo {
 		head = NSHostingView(rootView: HeadView(m: headModel))
 		head.isHidden = true
 		head.setAccessibilityIdentifier("app-head")
+		cannot = NSHostingView(rootView: CannotReadView(m: cannotModel))
+		cannot.isHidden = true
+		cannotModel.tryAgain = { [weak app] in app?.liveTryAgain() }
+		cannotModel.showLog = { [weak app] in app?.showLiveLog() }
 		headModel.refresh = { [weak app] in app?.refresh(asked: true) }      // reads again and runs the duties, the tidy-ups with them: no page is built (P7a)
 		headModel.graph = { [weak self] in self?.graphButton() }
 		headModel.settings = { [weak self] in self?.openSettings() }
@@ -952,7 +984,7 @@ final class NativeTodo {
 		let list = nativeWork.pane!
 		let ctx = context.pane!
 		let status = nativeStatus.pane!
-		for v in [bar!, head!, list, ctx, web, pane!, status] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+		for v in [bar!, head!, list, ctx, web, pane!, status, cannot!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
 		barHeight = bar.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint = ctx.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint.priority = .defaultHigh
@@ -974,9 +1006,12 @@ final class NativeTodo {
 			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 			// The Status tab the app draws (AppStatus.swift) covers the page's web view under the head, as the Todo tab does.
 			status.topAnchor.constraint(equalTo: head.bottomAnchor), status.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-			status.trailingAnchor.constraint(equalTo: root.trailingAnchor), status.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
+			status.trailingAnchor.constraint(equalTo: root.trailingAnchor), status.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+			// The pane of a window with no document covers the whole window (P7d).
+			cannot.topAnchor.constraint(equalTo: root.topAnchor), cannot.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			cannot.trailingAnchor.constraint(equalTo: root.trailingAnchor), cannot.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
 		// The window's least width is measured on the page (WIDTH_LEAST): the hosting views ask for none of their own.
-		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = []; ctx.sizingOptions = []; status.sizingOptions = [] }
+		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = []; ctx.sizingOptions = []; status.sizingOptions = []; cannot.sizingOptions = [] }
 		bar.isHidden = true
 		return root
 	}
@@ -1063,6 +1098,12 @@ final class NativeTodo {
 		}
 	}
 
+	// What the window says of its data (P7d): the head, that what is on show may be old; the pane, that the workspace cannot be read and why.
+	func liveState(stale: Bool, cannotRead: Bool, reason: String) {
+		headModel.old = stale
+		cannotModel.reason = reason
+		cannot.isHidden = !cannotRead
+	}
 
 	// The helper's `todo` document.
 	func document(_ doc: [String: Any]) {
@@ -1208,7 +1249,7 @@ final class NativeTodo {
 	func state() -> [String: Any] {
 		["enabled": enabled, "tabs": tabs.items.map { $0.t }, "selected": tabs.selected, "toldPage": tabsToldPage, "pageTabsIgnored": tabsIgnored, "badge": tabs.todoLate, "helperMarks": helperMarks, "outbox": outbox, "outboxRead": todo.outboxRead, "heldSent": todo.heldSent, "heldOpen": Array(todo.heldOpen), "marks": Dictionary(tabs.items.map { ($0.t, ["b": $0.b, "w": $0.w, "c": $0.c] as [String: Any]) }, uniquingKeysWith: { a, _ in a }), "zone": todo.current?.name ?? "",
 		 "draft": todo.draft, "field": todo.fieldAppeared, "selectedRow": todo.selected ?? NSNull(), "said": todo.said, "busy": todo.busy,
-		 "paneShown": !pane.isHidden, "head": headState(), "webShown": !(app?.web.isHidden ?? false), "opened": todo.opened,
+		 "paneShown": !pane.isHidden, "cannotRead": !cannot.isHidden, "cannotReason": cannotModel.reason, "head": headState(), "webShown": !(app?.web.isHidden ?? false), "opened": todo.opened,
 		 "overrides": todo.overrides.mapValues { $0 as Any }, "native": workActions.native,
 		 "queued": workActions.queue.count, "textX": Array(Set(todo.textX.values.map { Int($0.rounded()) })).sorted(), "textRows": todo.textX.count, "folds": todo.folded.sorted(), "ids": todo.zones.flatMap { $0.groups.flatMap { $0.rows } + $0.done }.map { $0.id }]
 	}

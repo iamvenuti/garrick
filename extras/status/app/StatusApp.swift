@@ -60,6 +60,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var menuGaveBack: NSRunningApplication?   // the app in front before the menu made Garrick active (#310)
 	var menuActed = false             // the menu opened something, so the app in front stays where it went
 	var hourly: Timer?
+	var liveLogShown = 0, liveTries = 0    // --drive: how often Show the log and Try again were asked (P7d)
+	var liveLogWindow: NSWindow?      // the helper's log, shown (P7d)
 	var awake: Awake = .off
 	var held: [String: IOPMAssertionID] = [:]   // the sleep assertions this app holds, by type
 	var agentsBusy: Bool?                       // the last check: nil when it could not tell

@@ -160,8 +160,108 @@ def case_a_stale_explore_is_written_in_a_start_with_a_page(d, fx, base):
         explore.write_bytes(kept)
 
 
+def no_page(case):
+    """The case starts with no status.html (tools/app_check.py takes it away and puts it back for the next case), and ends checking none was built."""
+    import functools
+
+    @functools.wraps(case)
+    def checked(d, fx, base):
+        result = case(d, fx, base)
+        assert not fx.page.exists(), "a page was built during the case: what it shows proves nothing"
+        return result
+    checked.no_page = True
+    return checked
+
+
+def scope(fx) -> str:
+    """The app's key for this workspace in its own settings (AppLive.swift's liveScope)."""
+    import hashlib
+    return hashlib.sha256(str(fx.ws).encode("utf-8")).hexdigest()[:12]
+
+
+def forget_kept(fx):
+    """Take away what the scratch app kept of this workspace's documents, so no case reads another's."""
+    for key in ("liveDocuments.", "liveDigests.", "liveBuilt."):
+        subprocess.run(["defaults", "delete", SCRATCH, key + scope(fx)], capture_output=True)
+
+
+def ax_items(d):
+    return d.ask("axtree").get("items", [])
+
+
+def again(d, fx, name, extra=()):
+    """The same scratch app started again on the same fixture, as a person's next launch (the drive starts it with `extra`)."""
+    return A.Drive(d.app, fx, Path(d.log.name).with_name(Path(d.log.name).stem + "-" + name + ".log"), page=fx.page.exists(), extra=extra)
+
+
+@no_page
+def case_with_no_helper_the_window_says_it_cannot_read_the_workspace(d, fx, base):
+    """P7d: with live.py taken away and nothing kept, the window draws one native pane: "Garrick cannot read this workspace.", the reason, and its two
+    buttons, each pressed through the accessibility tree. Fails on v0.96.0, whose window was blank or the page's."""
+    live = fx.ws / "System" / "status" / "live.py"
+    gone = live.with_name("live.py.case-away")
+    d.close()
+    forget_kept(fx)
+    os.replace(live, gone)
+    d2 = None
+    try:
+        d2 = again(d, fx, "nohelper")
+        d2.wait(lambda: d2.ask("todo").get("cannotRead"), 20, "the pane that says the workspace cannot be read")
+        items = ax_items(d2)
+        labels = [i.get("label") or i.get("value") or "" for i in items]          # a static text's words are its value
+        idents = {i.get("ident") for i in items}
+        assert "cannot-read-title" in idents and "Garrick cannot read this workspace." in labels, labels[:30]
+        assert any("live.py" in l for l in labels), "the pane does not say why: %r" % labels[:30]
+        assert d2.ask("axtree", press={"role": "AXButton", "label": "Show the log"}).get("pressed") == 0
+        d2.wait(lambda: A.live(d2).get("logShown") == 1, 5, "Show the log to be asked")
+        assert d2.ask("axtree", press={"role": "AXButton", "label": "Try again"}).get("pressed") == 0
+        d2.wait(lambda: A.live(d2).get("tryAgain") == 1, 5, "Try again to be asked")
+        assert d2.ask("todo").get("cannotRead"), "the pane went with no helper to read"
+    finally:
+        if d2:
+            d2.close()
+        os.replace(gone, live)
+        forget_kept(fx)
+
+
+@no_page
+def case_a_helper_that_stops_leaves_the_kept_documents_marked_old_on_the_next_launch(d, fx, base):
+    """P7d: one launch with the helper keeps every document it applied; on the next, with the helper unable to start, the window draws the kept
+    Todo tab and the head says it may be old. Fails on v0.96.0, which kept only the menu."""
+    live = fx.ws / "System" / "status" / "live.py"
+    gone = live.with_name("live.py.case-away")
+    d2 = None
+    forget_kept(fx)
+    try:
+        d.close()
+        d1 = again(d, fx, "first")
+        try:
+            tabs_on(d1)
+            d1.wait(lambda: "todo" in A.live(d1).get("fresh", A.live(d1).get("documents", [])), 30, "the helper's todo document")
+        finally:
+            d1.close()
+        os.replace(live, gone)
+        d2 = again(d, fx, "second", extra=("--kept",))
+        d2.wait(lambda: d2.ask("todo").get("enabled"), 20, "the kept documents drawn with no helper")
+        st = d2.ask("todo")
+        assert not st.get("cannotRead"), st
+        assert st["head"].get("old") is True, st["head"]
+        built = [i for i in ax_items(d2) if i.get("ident") == "head-built"]
+        assert built and "may be old" in (built[0].get("label") or built[0].get("value") or ""), built
+        d2.ask("todoact", do="tab", tab="todo")
+        assert d2.ask("todo", rows=True).get("rows"), "no Todo line drawn from the kept document"
+    finally:
+        if d2:
+            d2.close()
+        if gone.exists():
+            os.replace(gone, live)
+        forget_kept(fx)
+
+
 CASES = [
     ("P7a: a press, a Refresh and a saved action start no build", case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action),
     ("P7a: a server applies an outbox request with no build", case_a_server_applies_an_outbox_request_with_no_build),
     ("P7a: a stale Explore is written in a start with a page", case_a_stale_explore_is_written_in_a_start_with_a_page),
+    ("P7d: with no helper the window says it cannot read the workspace", case_with_no_helper_the_window_says_it_cannot_read_the_workspace),
+    ("P7d: a helper that stops leaves the kept documents marked old on the next launch", case_a_helper_that_stops_leaves_the_kept_documents_marked_old_on_the_next_launch),
 ]

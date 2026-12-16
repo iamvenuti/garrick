@@ -125,7 +125,9 @@ class TheSource(unittest.TestCase):
             self.assertIn("input.write(contentsOf", line)          # the helper's pipe, which is no file
         self.assertIn("defaults.set(data, forKey: kLiveDocs)", LIVE_SWIFT)
         self.assertIn('kPlace = "menuPlace." + liveScope', LIVE_SWIFT)        # each key is this workspace's alone
-        self.assertIn('let liveKept = ["menu"]', LIVE_SWIFT)               # the one document kept whole; the rest by digest
+        # 0.97.0 (P7d): every document is kept whole, each up to a size, so a cold start with no helper draws the last state
+        self.assertIn('let liveKept = ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]', LIVE_SWIFT)
+        self.assertIn("let liveKeptMost = 4 * 1024 * 1024", LIVE_SWIFT)
         self.assertIn("defaults.set(helper.digests, forKey: kLiveDigests)", LIVE_SWIFT)
 
     def test_the_app_starts_no_page_build_at_all(self):

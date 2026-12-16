@@ -357,6 +357,71 @@ def case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered(d, fx, 
 case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered.live = True        # Remove reaches page_action.py (--worklive)
 
 
+TIDY_SEED = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import finding_queue as fq
+ws, rel, commit, repo = sys.argv[2:6]
+assert fq.tidy_mode(ws) == "auto", fq.tidy_mode(ws)
+fq.tidy_write(ws, {"done": [{"kind": "note-long", "path": rel, "after": fq.file_hash(ws, rel), "commit": commit, "repo": repo}], "tried": {}})
+"""
+
+
+def case_tidied_for_you_is_drawn_and_its_undo_is_answered(d, fx, base):
+    """P7c (design gate): a note Garrick shortened on its own (a bounded commit with its trailer, kept in status-tidy.json, tidy mode auto) shows
+    under Tidied for you in the Context tab the app draws, and its Undo, pressed through the accessibility tree, reaches page_action.py, whose
+    reply is read (`ok`). Fails on c1f21f92, whose reader checked a tidied row as a Kept by you row, which needs a place and a name, and dropped it."""
+    zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
+    note = zone / "Case tidied note.md"
+    rel = note.relative_to(fx.ws).as_posix()
+    repo = "Zones/" + zone.name
+    head = git_in(fx, zone, "rev-parse", "HEAD").stdout.strip()
+    tidy = fx.ws / "System" / "generated" / "status-tidy.json"
+    had = tidy.read_bytes() if tidy.exists() else None
+    d.close()
+    note.write_text("# Case tidied note\n\n" + "".join("Line %d of a long note.\n" % i for i in range(40)), encoding="utf-8")
+    git_in(fx, zone, "add", note.name)
+    git_in(fx, zone, "commit", "-q", "-m", "case: a long note")
+    note.write_text("# Case tidied note\n\nLine 0 of a long note.\n", encoding="utf-8")
+    git_in(fx, zone, "add", note.name)
+    made = git_in(fx, zone, "commit", "-q", "-m", "Garrick shortened Case tidied note\n\nGarrick-Bounded: ca5e7d1d")
+    assert made.returncode == 0, made.stderr
+    commit = git_in(fx, zone, "rev-parse", "HEAD").stdout.strip()
+    seeded = subprocess.run([sys.executable, "-c", TIDY_SEED, str(fx.ws / "System" / "status"), str(fx.ws), rel, commit, repo],
+                            capture_output=True, text=True, env=fx.env)
+    assert seeded.returncode == 0, seeded.stderr
+    d = A.Drive(d.app, fx, Path(d.log.name).with_name(Path(d.log.name).stem + "-tidied.log"), live=True)    # again(), with --worklive
+    try:
+        tabs_on(d)
+        d.wait(lambda: "kept" in d.ask("context").get("lower", {}), 60, "the lower part in the helper's context document")
+        end = time.time() + 20
+        while time.time() < end and not d.ask("context")["lower"].get("tidied"):
+            time.sleep(1)
+        tidied = d.ask("context")["lower"].get("tidied") or []
+        assert len(tidied) == 1, "Tidied for you has %d rows, not the one tidied note: %r" % (len(tidied), d.ask("context")["lower"])
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: d.ask("context").get("paneShown"), 15, "the Context tab drawn by the app")
+        d.ask("contextact", do="loweropen", text="tidied")
+        d.wait(lambda: ax_find(d, "AXButton", "Undo"), 10, "Undo in the accessibility tree")
+        started = time.time()
+        assert d.ask("axtree", press={"role": "AXButton", "label": "Undo"}).get("pressed") == 0
+        got = d.event(lambda m: m.get("acted") == "finding", 60, after=started)
+        assert got is not None, "Undo did not reach page_action.py"
+        assert got.get("ok") is True, "page_action.py refused Undo: %r" % got
+        assert "Line 39 of a long note." in note.read_text(encoding="utf-8"), "the note is not as it was"
+    finally:
+        d.close()
+        git_in(fx, zone, "reset", "-q", "--hard", head)
+        note.unlink(missing_ok=True)
+        if had is None:
+            tidy.unlink(missing_ok=True)
+        else:
+            tidy.write_bytes(had)
+
+
+case_tidied_for_you_is_drawn_and_its_undo_is_answered.live = True        # Undo reaches page_action.py (--worklive)
+
+
 def feed_waiting(d, rows):
     """A `waiting` document as the helper sends it (P6a's whole rows), fed in the helper's own start and a generation past its own."""
     st = A.live(d)
@@ -718,6 +783,7 @@ CASES = [
     ("M1: with no Todo list the other tabs are drawn", case_with_no_todo_list_the_other_tabs_are_drawn),
     ("P7b: at its least width the tab row and the head cut nothing", case_at_its_least_width_the_tab_row_and_the_head_cut_nothing),
     ("P7c: Kept by you is drawn under the queue and its Remove is answered", case_kept_by_you_is_drawn_under_the_queue_and_its_remove_is_answered),
+    ("P7c: Tidied for you is drawn and its Undo is answered", case_tidied_for_you_is_drawn_and_its_undo_is_answered),
     ("P7c: Try again starts the update in Settings with no page", case_try_again_starts_the_update_in_settings_with_no_page),
     ("P7c: Commit them draws its note and Undo with no page", case_commit_them_draws_its_note_and_undo_with_no_page),
     ("P7c: a drifted file's link unfolds its project on the Overview", case_a_drifted_files_link_unfolds_its_project_on_the_overview),

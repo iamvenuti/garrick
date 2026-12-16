@@ -121,7 +121,7 @@ class TestTheApp(unittest.TestCase):
 
     def test_the_helper_is_asked_for_the_settings_document(self):
         live = self.read("AppLive.swift")
-        self.assertRegex(live, r'"draws": \[[^\]]*"context", "settings", "status"')
+        self.assertRegex(live, r'let liveDraws = \[[^\]]*"context", "settings", "status"')
         self.assertIn('nativeSettings.document(doc)', live)
 
     def test_a_control_sends_through_the_one_owner_of_what_is_in_flight(self):

@@ -108,7 +108,7 @@ class TestTheApp(unittest.TestCase):
 
     def test_the_helper_is_asked_for_the_status_document_and_the_app_draws_from_it(self):
         live = read(APP / "AppLive.swift")
-        self.assertRegex(live, r'"draws": \[[^\]]*"context", "settings", "status"')
+        self.assertRegex(live, r'let liveDraws = \[[^\]]*"context", "settings", "status"')
         self.assertIn("nativeStatus.document(doc)", live)
         self.assertNotIn("liveAskBuild", live, "no document asks for a page build: the app builds none (0.97.0, P7a)")
 

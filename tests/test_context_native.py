@@ -122,7 +122,7 @@ class TestTheApp(unittest.TestCase):
         names = (APP / "sources.txt").read_text(encoding="utf-8").split()
         for n in ("AppContext.swift", "AppDriveContext.swift"):
             self.assertIn(n, names)
-        self.assertRegex(self.swift, r'"draws": \[[^\]]*"context"')
+        self.assertRegex(self.swift, r'let liveDraws = \[[^\]]*"context"')
         self.assertIn('if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }', self.swift)
 
     def test_a_request_leaves_through_the_one_owner_of_what_is_in_flight(self):

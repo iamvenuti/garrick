@@ -742,6 +742,22 @@ class TestTheCheckSaysWhatIsMissing(Cmux):
         text = (REPO / "extras" / "status" / "app" / "make-app.sh").read_text(encoding="utf-8")
         self.assertRegex(text, r'case "\$ELECTION" in [^\n]*"-"\*[^\n]*FINDER_OFF=1')
 
+    def test_outside_a_test_the_programs_are_the_systems_own(self):
+        """L10: in the account's own home the region runs /usr/bin/pluginkit and /usr/bin/defaults, never the first on PATH; in a
+        test's home, the fakes on PATH. Nothing real is run here: subprocess.run is replaced."""
+        recorder(self.bin, "pluginkit", self.log, "")
+        recorder(self.bin, "defaults", self.log, "")
+        ran = []
+        fake = lambda argv, **kw: ran.append(argv[0]) or subprocess.CompletedProcess(argv, 0, "", "")
+        with mock.patch.object(self.check.subprocess, "run", side_effect=fake):
+            with mock.patch.object(self.check, "_outside_own_home", return_value=True):
+                self.check._outside_run(["pluginkit", "-m", "-i", self.check.OUTSIDE_FINDER_ID])
+                self.check._outside_run(["defaults", "read", "com.cmuxterm.app", "cmuxExtensionSidebarProviderId"])
+            with mock.patch.object(self.check, "_outside_own_home", return_value=False):
+                self.check._outside_run(["pluginkit", "-m", "-i", self.check.OUTSIDE_FINDER_ID])
+                self.check._outside_run(["defaults", "read", "com.cmuxterm.app", "cmuxExtensionSidebarProviderId"])
+        self.assertEqual(["/usr/bin/pluginkit", "/usr/bin/defaults", str(self.bin / "pluginkit"), str(self.bin / "defaults")], ran)
+
     def test_without_the_programs_nothing_is_said(self):
         os.environ["GARRICK_CLAUDE"] = str(self.tmp / "no-claude")
         os.environ["GARRICK_CMUX"] = str(self.tmp / "no-cmux")

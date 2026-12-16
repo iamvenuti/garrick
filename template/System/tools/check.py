@@ -1761,7 +1761,9 @@ import shutil  # noqa: E402  (this region's own: which() finds the programs it r
 
 
 def _outside_run(args: List[str]) -> Optional[subprocess.CompletedProcess]:
-    tool = shutil.which(args[0]) or "/usr/bin/" + args[0]
+    """Run one of the programs this region reads. In the account's own home, the system's own in /usr/bin, never the first
+    on PATH (L10); in a test's home, the one on PATH, so a test's fake answers."""
+    tool = "/usr/bin/" + args[0] if _outside_own_home() else (shutil.which(args[0]) or "/usr/bin/" + args[0])
     try:
         return subprocess.run([tool] + args[1:], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):

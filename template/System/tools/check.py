@@ -1398,7 +1398,7 @@ def check_placeholders(ws: Workspace, only: Optional[List[Path]] = None) -> List
         if path.suffix.lower() in TEXT_SUFFIXES or path.suffix == "":
             text = read_text(path)
             if text and path.suffix.lower() in (".md", ".markdown"):
-                head = re.match(r"---[ \t]*\r?\n(.*?)(?:^---[ \t]*$|\Z)", text, re.S | re.M)
+                head = re.match(r"---[ \t]*\r?\n(.*?)(?:^---[ \t]*\r?$|\Z)", text, re.S | re.M)
                 in_front = PLACEHOLDER_RE.findall(head.group(1)) if head else []    # nobody quotes a message there (M4)
                 text = CODE_RE.sub("", text)     # a note may quote a placeholder as code
             if text:

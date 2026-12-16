@@ -323,12 +323,23 @@ def install(workspace: Path, python: Path, service: Path, log_dir: Path, runner:
     return {"ok": True}
 
 
+def agent_refuses(workspace) -> bool:
+    """Whether the agent's program (agent/garrick-remote) would exit, running nothing, for this workspace: a path that is not absolute, with a
+    newline, or with `..` or `.` in it, and a `System/remote/service.py` that is a link or is not a file (N4). The app's way is then not taken,
+    so the start-up file's way runs the service."""
+    text = str(workspace)
+    if "\n" in text or not text.startswith("/") or "/../" in "/%s/" % text or "/./" in "/%s/" % text:
+        return True
+    service = Path(text) / "System" / "remote" / "service.py"
+    return service.is_symlink() or not service.is_file()
+
+
 def _by_app(app: Path, workspace: Path, log_dir: Path, runner: Callable, restart: bool) -> dict:
     """The app's way (#848): the workspace written for the agent's program, the start-up file of the other way unloaded and removed, so
     that one job holds the label, then `Garrick --remote-agent register`. {"ok": True} or {"ok": False, "why": reason}; on a refusal the
     caller writes the start-up file as before. With `restart`, a service that runs is started again, and one that is not running is started
     either way, as the other way does."""
-    if "\n" in str(workspace) or not workspace.is_absolute():
+    if agent_refuses(workspace):                                # the program would run nothing: the file's way is used (N4)
         return {"ok": False, "why": "failed"}
     with _one_at_a_time(log_dir):
         if not _write_private(_state_dir(log_dir) / WORKSPACE_FILE, str(workspace) + "\n"):

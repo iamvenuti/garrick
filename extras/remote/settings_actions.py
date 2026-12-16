@@ -124,12 +124,16 @@ def _pause(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     st = _sib("state")
     if st.status() == "off":
         return _no("Remote access is off, so there is nothing to pause.")
+    if st.status() == "paused":                        # a second Pause (R7): where it stands, as a success, and nothing changes
+        return {"ok": True, "say": "Remote access is already paused."}
     st.set_status("paused")
     return {"ok": True, "say": "Remote access is paused. Nothing gets in until you resume it."}
 
 
 def _resume(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     st = _sib("state")
+    if st.status() == "on":                            # a second Resume (R7): where it stands, as a success, and nothing is restarted
+        return {"ok": True, "say": "Remote access is already on."}
     if st.status() != "paused":
         return _no("Remote access is not paused.")
     refusal = st.host_refusal(ws)
@@ -147,12 +151,14 @@ def _off(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     st, la, ad, store = _sib("state"), _sib("launchagent"), _sib("address"), _sib("store")
     cfg = st.settings()
     st.set_status("off")
-    la.remove(log_dir=st.home() / "logs")
     still = ""
+    if not la.remove(log_dir=st.home() / "logs"):      # L1: the app's registration or the start-up file is still there; access stays off
+        still = (" What starts the service when you log in could not all be taken back. Turn remote access off again, or switch Garrick's"
+                 " service off in Login Items in System Settings.")
     if cfg["address"]["adapter"] == "relay":
         stopped = ad.relay_stop_result(cfg["port"])
         if stopped.get("say"):                          # the relay still publishes, and only the person can fix why (#839)
-            still = " The relay still publishes this Mac. " + stopped["say"]
+            still += " The relay still publishes this Mac. " + stopped["say"]
     with store.txn() as db:
         db["pairing"] = {}
     return {"ok": True, "say": "Remote access is off. Your connected assistants stay listed, and none of them can get in." + still}

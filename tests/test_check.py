@@ -302,6 +302,74 @@ class TestPlaceholders(CheckCase):
         self.assertFinds("placeholders", "error", "{{PROJECT}}")
 
 
+class TestPlaceholdersInNotes(CheckCase):
+    """K1 (#875): the check's own message names each placeholder in a code span, and in a finished install a note the person
+    wrote that holds one is a warning, not an error saying the install did not finish. A file the installer writes keeps the
+    error, and so does every file of a workspace with no version stamp."""
+
+    QUOTED = "Last week's check: Zones/Work/Acme Review/x.md unfilled {{THREAD}}; the install did not finish\n"
+
+    def stamp(self, files=None):
+        files = {"Zones/Work/AGENTS.md": "0" * 64} if files is None else files
+        write(self.root / "System" / "garrick-version.json", json.dumps({"commit": "abc1234", "date": "2026-12-01", "files": files}))
+
+    def test_the_message_puts_each_name_in_a_code_span(self):
+        write(self.work / "AGENTS.md", "# {{ZONE}} zone {{DATE}}\n")
+        hit = self.assertFinds("placeholders", "error", "`{{DATE}}`, `{{ZONE}}`", "Zones/Work/AGENTS.md")[0]
+        self.assertNotRegex(check.CODE_RE.sub("", hit.message), r"\{\{")      # a note that keeps the message is not read as unfinished
+
+    def test_a_note_quoting_the_old_message_is_a_warning_in_a_finished_install(self):
+        self.stamp()
+        write(self.acme / "Notes" / "health review.md", self.QUOTED)
+        self.assertEqual([], [f for f in self.findings("placeholders", "error") if f.path.endswith("health review.md")])
+        hit = self.assertFinds("placeholders", "warning", "`{{THREAD}}`", "Zones/Work/Acme Review/Notes/health review.md")[0]
+        self.assertIn("backticks", hit.message)
+        self.assertNotIn("did not finish", hit.message)
+
+    def test_a_note_keeping_the_new_message_has_no_finding(self):
+        self.stamp()
+        write(self.work / "AGENTS.md", "# {{ZONE}} zone\n")
+        said = self.assertFinds("placeholders", "error", None, "Zones/Work/AGENTS.md")[0]
+        write(self.acme / "Notes" / "health review.md", "- %s %s\n" % (said.path, said.message))
+        self.assertEqual([], [f for f in self.findings("placeholders") if f.path.endswith("health review.md")])
+
+    def test_a_file_the_installer_writes_keeps_the_error(self):
+        self.stamp()
+        write(self.work / "AGENTS.md", "# {{ZONE}} zone\n")                       # listed in the stamp
+        self.assertFinds("placeholders", "error", "the install did not finish", "Zones/Work/AGENTS.md")
+        write(self.root / "System" / "context.md", (self.root / "System" / "context.md").read_text() + "\n{{OWNER}}\n")
+        self.assertFinds("placeholders", "error", "`{{OWNER}}`", "System/context.md")      # the installer's, never listed
+
+    def test_an_instruction_file_or_a_system_file_not_listed_keeps_the_error(self):
+        self.stamp(files={"AGENTS.md": "0" * 64})
+        write(self.work / "AGENTS.md", "# {{ZONE}} zone\n")
+        self.assertFinds("placeholders", "error", "did not finish", "Zones/Work/AGENTS.md")
+        write(self.root / "System" / "interviews" / "first.md", "{{ZONE}}\n")
+        self.assertFinds("placeholders", "error", "did not finish", "System/interviews/first.md")
+
+    def test_a_placeholder_in_a_file_name_or_in_a_file_that_is_no_note_keeps_the_error(self):
+        self.stamp()
+        write(self.acme / "Sources" / "{{DATE}} notes.md", "fine\n")
+        self.assertFinds("placeholders", "error", "{{DATE}}", "Zones/Work/Acme Review/Sources/{{DATE}} notes.md")
+        write(self.acme / "Sources" / "rates.json", '{"zone": "{{ZONE}}"}\n')
+        self.assertFinds("placeholders", "error", "{{ZONE}}", "Zones/Work/Acme Review/Sources/rates.json")
+
+    def test_with_no_stamp_or_a_stamp_with_no_files_a_note_keeps_the_error(self):
+        write(self.acme / "Notes" / "health review.md", self.QUOTED)
+        self.assertFinds("placeholders", "error", "did not finish", "Zones/Work/Acme Review/Notes/health review.md")
+        write(self.root / "System" / "garrick-version.json", json.dumps({"commit": "abc1234"}))
+        self.assertFinds("placeholders", "error", "did not finish", "Zones/Work/Acme Review/Notes/health review.md")
+        write(self.root / "System" / "garrick-version.json", "{not json")
+        self.assertFinds("placeholders", "error", "did not finish", "Zones/Work/Acme Review/Notes/health review.md")
+
+    def test_the_commit_hooks_files_get_the_same_answer(self):
+        self.stamp()
+        note = self.acme / "Notes" / "health review.md"
+        write(note, self.QUOTED)
+        found = check.check_placeholders(check.discover(self.root), [note])
+        self.assertEqual(["warning"], [f.severity for f in found])
+
+
 class TestContext(CheckCase):
     def test_pass(self):
         self.assertClean("context")

@@ -199,6 +199,28 @@ class Actions(Case):
         self.assertTrue(self.run_act("resume")["ok"])
         self.assertEqual(self.state.status(), "on")
 
+    def test_a_second_resume_or_pause_answers_as_a_success_and_changes_nothing(self):
+        """R7: a second press says where things stand, not in red, and touches neither the state nor the agent."""
+        self.make_runtime_ready()
+        self.turn_on()
+        before = self.launchctl_log()
+        out = self.run_act("resume")
+        self.assertEqual({"ok": True, "say": "Remote access is already on."}, out)
+        self.assertEqual(self.state.status(), "on")
+        self.assertEqual(before, self.launchctl_log())                     # no restart of a service that runs
+        self.assertTrue(self.run_act("pause")["ok"])
+        before = self.launchctl_log()
+        out = self.run_act("pause")
+        self.assertEqual({"ok": True, "say": "Remote access is already paused."}, out)
+        self.assertEqual(self.state.status(), "paused")
+        self.assertEqual(before, self.launchctl_log())
+
+    def test_resume_and_pause_when_off_are_still_refused(self):
+        for action in ("resume", "pause"):
+            out = self.run_act(action)
+            self.assertFalse(out["ok"], action)
+            self.assertEqual(self.state.status(), "off", action)
+
     def test_off_removes_the_agent_stops_the_relay_and_clears_the_code(self):
         self.make_runtime_ready()
         self.turn_on()
@@ -211,6 +233,21 @@ class Actions(Case):
         self.assertFalse(self.la.written())
         self.assertFalse(self.store.pairing_state()["waiting"])
         self.assertIn("bootout", self.launchctl_log())
+
+    def test_turn_off_says_when_what_starts_the_service_was_not_all_taken_back(self):
+        """L1's rest: remove() answers False when the app's registration could not be taken back (any refusal but macOS 12's
+        `unavailable`, which has nothing to take back) or the start-up file could not be removed. Turn off says so, and is still off."""
+        self.make_runtime_ready()
+        self.turn_on()
+        with mock.patch.object(self.la, "remove", return_value=False):
+            out = self.run_act("off")
+        self.assertTrue(out["ok"])
+        self.assertEqual(self.state.status(), "off")
+        self.assertIn("could not all be taken back", out["say"])
+        self.assertIn("Login Items", out["say"])
+        self.turn_on()
+        with mock.patch.object(self.la, "remove", return_value=True):
+            self.assertNotIn("taken back", self.run_act("off")["say"])
 
     def test_pair_gives_a_six_digit_code_and_keeps_only_its_hash(self):
         self.turn_on()

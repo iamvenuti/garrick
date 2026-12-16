@@ -136,6 +136,29 @@ class TestInstallTurnsTheBandOn(Home):
         self.assertEqual(0o600, self.settings.stat().st_mode & 0o777)
         self.assertIn("Café Ł", self.settings.read_text(encoding="utf-8"))
 
+    def test_a_lone_surrogate_in_the_settings_file_leaves_a_sentence_not_a_traceback(self):
+        """N3: "\\ud83d" alone reads as JSON but cannot be written back unescaped. The install and the update each say the band
+        is not on and why, and the file is left as it was, with nothing half written beside it."""
+        self.settings.parent.mkdir(parents=True)
+        before = '{"env": {"NOTE": "\\ud83d"}}'
+        self.settings.write_text(before, encoding="utf-8")
+        said = " ".join(install.outside_parts(self.root))
+        self.assertIn("The Garrick band is not on", said)
+        self.assertIn("left as it is", said)
+        self.assertEqual(before, self.settings.read_text(encoding="utf-8"))
+        self.assertEqual([], list(self.settings.parent.glob(".*garrick-tmp")))
+        said = update.band_step(self.root, True)
+        self.assertIn("The Garrick band is not on", said)
+        self.assertEqual(before, self.settings.read_text(encoding="utf-8"))
+
+    def test_a_lone_surrogate_in_the_workspaces_settings_records_no_marker_and_raises_nothing(self):
+        """N3: the marker's writer answers False, as for a file that does not read."""
+        path = self.root / "System" / "garrick-settings.json"
+        path.write_text('{"note": "\\ud83d"}\n', encoding="utf-8")
+        self.assertFalse(install.set_markers(self.root, ["band"]))
+        self.assertEqual('{"note": "\\ud83d"}\n', path.read_text(encoding="utf-8"))
+        self.assertIn("was not recorded", update.marker_said(self.root, "band"))
+
     def test_a_new_settings_file_is_the_accounts_alone(self):
         install.outside_parts(self.root)
         self.assertEqual(0o600, self.settings.stat().st_mode & 0o777)
@@ -344,6 +367,41 @@ class TestUpdateKeepsTheBandOn(Home):
         self.assertIn(str(asides[0]), said)
         self.assertEqual([], self.steps("Refresh the Garrick kept at"))
 
+    def fake_garrick(self, folder):
+        (folder / "extras" / "mods" / "garrick-band").mkdir(parents=True)
+        for name in ("install.py", "update.py"):
+            (folder / name).write_text("# an older Garrick\n")
+        return folder
+
+    def test_a_refresh_keeps_only_the_last_old_copy(self):
+        """L4: each update that changes VERSION used to leave one more whole Garrick beside the kept copy. Only the copy this refresh
+        moves aside is kept; older copies an earlier refresh put aside go. Anything else beside it stays: a folder named otherwise,
+        a link, a folder that is no Garrick."""
+        install.outside_parts(self.root)
+        (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
+        parent = self.kept.parent
+        older = [self.fake_garrick(parent / n) for n in ("garrick-0a1b2c3", "garrick-0.95.0", "garrick-20261201-101500", "garrick-0a1b2c3-2")]
+        mine = self.fake_garrick(parent / "garrick-mine")
+        not_garrick = parent / "garrick-1234abc"
+        not_garrick.mkdir()
+        (not_garrick / "notes.txt").write_text("mine\n")
+        target = self.fake_garrick(self.tmp / "elsewhere")
+        os.symlink(str(target), str(parent / "garrick-fedcba9"))
+        [(what, fn)] = self.steps("Refresh the Garrick kept at")
+        self.assertNotIn("never deleting", what)
+        said = fn()
+        left = sorted(p.name for p in parent.iterdir() if p.name.startswith("garrick-"))
+        new = [n for n in left if n not in ("garrick-mine", "garrick-1234abc", "garrick-fedcba9")]
+        self.assertEqual(1, len(new), left)
+        self.assertEqual("an older band\n", (parent / new[0] / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json").read_text())
+        for gone in older:
+            self.assertFalse(gone.exists(), gone)
+        self.assertTrue(install.is_garrick(mine))
+        self.assertTrue((not_garrick / "notes.txt").is_file())
+        self.assertTrue((parent / "garrick-fedcba9").is_symlink())
+        self.assertTrue(install.is_garrick(target))
+        self.assertIn("4 older copies", said)
+
     def test_a_refresh_that_times_out_puts_the_old_copy_back(self):
         """L3: a refresh whose git times out puts the old copy back and says so; the update does not end in a traceback."""
         install.outside_parts(self.root)
@@ -355,10 +413,57 @@ class TestUpdateKeepsTheBandOn(Home):
         self.assertEqual("an older band\n", (self.band / ".claude-plugin" / "plugin.json").read_text())
         self.assertEqual([], [p for p in self.kept.parent.iterdir() if p.name.startswith("garrick-")])
 
+    def test_an_old_kept_copy_that_is_a_link_is_said(self):
+        """L11: a kept copy that is a link is never refreshed (kept_stale), and the band's own "differs" step skipped it as the kept
+        copy. An old one is now said, with what to do by hand, and nothing behind the link is changed."""
+        install.outside_parts(self.root)
+        elsewhere = self.tmp / "my-garrick"
+        shutil.move(str(self.kept), str(elsewhere))
+        os.symlink(str(elsewhere), str(self.kept))
+        (elsewhere / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json").write_text("an older band\n")
+        self.assertEqual([], self.steps("Refresh the Garrick kept at"))
+        steps = [(w, fn) for w, fn in update.next_steps(self.root, update.plan(self.root)) if "band" in w.lower()]
+        self.assertTrue([w for w, _ in steps if "differs" in w and str(self.kept) in w], steps)
+        self.assertEqual("an older band\n", (elsewhere / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json").read_text())
+
     def test_the_kept_copy_is_not_also_downloaded(self):
         install.outside_parts(self.root)
         (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
         self.assertEqual([], self.steps("download Garrick"))
+
+
+class TestUpdateSaysPageChoicesWereNotCarried(Home):
+    """Decision 3 of 0.97.0: the app no longer reads the old status page's own storage once. A workspace older than 0.96.0, whose
+    app never read those choices into its own settings, is told so in one line; 0.96.0 or newer, or a stamp with no date, is not."""
+
+    claude = False
+    LINE = ("Choices made in the old status page (theme, layout, the graph's zone, the way to open work, which apps are on) were not "
+            "carried over: set them again in Garrick.app.")
+
+    def said(self, date):
+        path = self.root / "System" / "garrick-version.json"
+        stamp = json.loads(path.read_text())
+        if date is None:
+            stamp.pop("date", None)
+        else:
+            stamp["date"] = date
+        path.write_text(json.dumps(stamp))
+        p = update.plan(self.root)
+        steps = [(w, fn) for w, fn in update.next_steps(self.root, p) if "old status page" in w]
+        report = update.report(dict(p, then=[w for w, _ in update.next_steps(self.root, p)]))
+        return steps, report
+
+    def test_older_than_0_96_0_is_told_once_in_the_report_and_on_apply(self):
+        steps, report = self.said("2026-12-14")
+        self.assertEqual(1, len(steps))
+        self.assertEqual(1, report.count(self.LINE))
+        self.assertEqual(self.LINE, steps[0][1]())                  # on apply, the same line, not a to-do
+
+    def test_0_96_0_or_newer_or_no_date_says_nothing(self):
+        for date in ("2026-12-16", "2026-12-20", None, "", "not a date"):
+            steps, report = self.said(date)
+            self.assertEqual([], steps, date)
+            self.assertNotIn("old status page", report, date)
 
 
 class Cmux(Home):
@@ -557,6 +662,18 @@ class TestUpdateKeepsTheSidebarOn(Cmux):
         self.marker(cmux_sidebar=False)
         self.assertEqual([], self.steps("sidebar"))
 
+    def test_a_link_of_the_persons_own_records_no_marker(self):
+        """L11: the link in place is the person's own, to a sidebar of theirs: the step leaves it, and records no marker, so the
+        sidebar is not counted as Garrick's and on."""
+        theirs = self.tmp / "my-sidebar.js"
+        theirs.write_text("// mine\n")
+        self.link.parent.mkdir(parents=True)
+        os.symlink(str(theirs), str(self.link))
+        said = update.sidebar_step(self.root, True)
+        self.assertEqual(str(theirs), os.readlink(str(self.link)))
+        self.assertNotIn("cmux-sidebar", json.loads((self.root / "System" / "garrick-settings.json").read_text()))
+        self.assertNotIn("now says", said)
+
 
 class TestUpdateSaysTheFinderMenuOnce(Home):
     """make-app.sh switches the Finder menu on for a build into an Applications folder; the update's report says so once."""
@@ -569,12 +686,32 @@ class TestUpdateSaysTheFinderMenuOnce(Home):
         recorder(self.bin, "pluginkit", self.log, self.ON)         # never this Mac's pluginkit: the election is the test's
 
     def test_no_marker_said_once_and_recorded(self):
+        recorder(self.bin, "pluginkit", self.log, "     local.garrick.status.finder(1.0)\n")     # no election before the rebuild
         [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        recorder(self.bin, "pluginkit", self.log, self.ON)                                      # on after it
         self.assertIn("once", what)
         self.assertIn('"finder": false', what)
         self.assertIn('"finder": false', fn())
         self.assertIs(True, json.loads((self.root / "System" / "garrick-settings.json").read_text())["finder"])
         self.assertFalse([w for w, _ in update.finder_steps(self.root, self.home / "Applications") if "comes on" in w])     # once
+
+    def test_no_marker_and_already_on_is_not_said_to_come_on(self):
+        """L11: a fresh 0.96.0 install has the menu on and no marker. Its first update does not say the menu comes on with
+        this rebuild; it says it stays on, and records the marker once it is still on after the rebuild."""
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        self.assertNotIn("comes on", what)
+        self.assertIn("stays on", what)
+        self.assertIn('"finder": false', what)
+        said = fn()
+        self.assertIn("is on", said)
+        self.assertIs(True, self.saved()["finder"])
+        data = self.saved()
+        data.pop("finder")
+        (self.root / "System" / "garrick-settings.json").write_text(json.dumps(data))
+        [(what, fn)] = update.finder_steps(self.root, self.home / "Applications")
+        recorder(self.bin, "pluginkit", self.log, self.OFF)                  # the rebuild's second switch failed
+        self.assertIn("could not switch it back on", fn())
+        self.assertNotIn("finder", self.saved())
 
     def test_off_another_folder_or_a_file_that_does_not_read(self):
         self.assertEqual([], update.finder_steps(self.root, self.tmp / "Elsewhere"))
@@ -683,6 +820,22 @@ class TestTheCheckSaysWhatIsMissing(Cmux):
         test_status_finder builds the app against a `-` election and holds the calls."""
         text = (REPO / "extras" / "status" / "app" / "make-app.sh").read_text(encoding="utf-8")
         self.assertRegex(text, r'case "\$ELECTION" in [^\n]*"-"\*[^\n]*FINDER_OFF=1')
+
+    def test_outside_a_test_the_programs_are_the_systems_own(self):
+        """L10: in the account's own home the region runs /usr/bin/pluginkit and /usr/bin/defaults, never the first on PATH; in a
+        test's home, the fakes on PATH. Nothing real is run here: subprocess.run is replaced."""
+        recorder(self.bin, "pluginkit", self.log, "")
+        recorder(self.bin, "defaults", self.log, "")
+        ran = []
+        fake = lambda argv, **kw: ran.append(argv[0]) or subprocess.CompletedProcess(argv, 0, "", "")
+        with mock.patch.object(self.check.subprocess, "run", side_effect=fake):
+            with mock.patch.object(self.check, "_outside_own_home", return_value=True):
+                self.check._outside_run(["pluginkit", "-m", "-i", self.check.OUTSIDE_FINDER_ID])
+                self.check._outside_run(["defaults", "read", "com.cmuxterm.app", "cmuxExtensionSidebarProviderId"])
+            with mock.patch.object(self.check, "_outside_own_home", return_value=False):
+                self.check._outside_run(["pluginkit", "-m", "-i", self.check.OUTSIDE_FINDER_ID])
+                self.check._outside_run(["defaults", "read", "com.cmuxterm.app", "cmuxExtensionSidebarProviderId"])
+        self.assertEqual(["/usr/bin/pluginkit", "/usr/bin/defaults", str(self.bin / "pluginkit"), str(self.bin / "defaults")], ran)
 
     def test_without_the_programs_nothing_is_said(self):
         os.environ["GARRICK_CLAUDE"] = str(self.tmp / "no-claude")

@@ -237,7 +237,7 @@ def stand_in_for_the_action_script(fx: Fixture, reply: dict):
     from a script of before this release, one with it. The app's half of that is what these cases are about."""
     script = fx.ws / "System" / "status" / "page_action.py"
     original = script.read_text(encoding="utf-8")
-    script.write_text("import json, sys\nsys.stdin.read()\nprint(json.dumps(%r))\n" % reply, encoding="utf-8")
+    script.write_text(STAND_IN_HEAD + "import json, sys\nsys.stdin.read()\nprint(json.dumps(%r))\n" % reply, encoding="utf-8")
     return lambda: script.write_text(original, encoding="utf-8")
 
 
@@ -538,7 +538,7 @@ def stand_in_with_record(fx: Fixture, reply: dict, ops: dict, sleep=0.0):
     """A script in page_action.py's place: the record's read gets `ops`, every other request gets `reply` after `sleep` seconds."""
     script = fx.ws / "System" / "status" / "page_action.py"
     original = script.read_text(encoding="utf-8")
-    script.write_text("import json, sys, time\nq = json.loads(sys.stdin.read() or '{}')\n"
+    script.write_text(STAND_IN_HEAD + "import json, sys, time\nq = json.loads(sys.stdin.read() or '{}')\n"
                       "if q.get('verb') == 'operations':\n    print(json.dumps(%r))\nelse:\n    time.sleep(%r)\n    print(json.dumps(%r))\n"
                       % (ops, sleep, reply), encoding="utf-8")
     def restore():
@@ -644,13 +644,19 @@ def native_ready(d, seconds=90):
     return d.ask("todo")
 
 
+# The first lines of every script a case puts in page_action.py's place. The read helper loads page_action.py beside status.py for its
+# table of failures (status.failure_table); a stand-in that read its standard input there would read the app's pipe to the helper and
+# hold it (0.97.0, P7e: the helper loads it in its own process). Loaded, it refuses, and the table falls back to its one row.
+STAND_IN_HEAD = 'if __name__ != "__main__":\n    raise ImportError("a case\'s stand-in for page_action.py is run, never loaded")\n'
+
+
 def recording_stand_in(fx: Fixture, reply: dict, sleep=0.0, ops=None):
     """A script in page_action.py's place that writes each request it gets (not the record's read) to requests.jsonl, then answers `reply`."""
     log = fx.base / "requests.jsonl"
     log.unlink(missing_ok=True)
     script = fx.ws / "System" / "status" / "page_action.py"
     original = script.read_text(encoding="utf-8")
-    script.write_text("import json, sys, time\nraw = sys.stdin.read()\nq = json.loads(raw or '{}')\n"
+    script.write_text(STAND_IN_HEAD + "import json, sys, time\nraw = sys.stdin.read()\nq = json.loads(raw or '{}')\n"
                       "if q.get('verb') == 'operations':\n    print(json.dumps(%r))\nelse:\n    open(%r, 'a').write(raw + '\\n')\n    time.sleep(%r)\n    print(json.dumps(%r))\n"
                       % (ops or {"ok": True, "durable": False}, str(log), sleep, reply), encoding="utf-8")
 
@@ -1576,7 +1582,7 @@ def layout_stand_in(fx):
     log.unlink(missing_ok=True)
     script = fx.ws / "System" / "status" / "page_action.py"
     original = script.read_text(encoding="utf-8")
-    script.write_text("import json, sys\nraw = sys.stdin.read()\nq = json.loads(raw or '{}')\nif q.get('verb') == 'operations':\n    print(json.dumps({'ok': True, 'durable': False}))\n"
+    script.write_text(STAND_IN_HEAD + "import json, sys\nraw = sys.stdin.read()\nq = json.loads(raw or '{}')\nif q.get('verb') == 'operations':\n    print(json.dumps({'ok': True, 'durable': False}))\n"
                       "else:\n    open(%r, 'a').write(raw + '\\n')\n    if q.get('check'):\n        print(json.dumps({'ok': True, 'say': 'It would move one file.', 'plan': %r}))\n"
                       "    elif q.get('verb') == 'undo':\n        print(json.dumps({'ok': True, 'outcome': 'saved', 'say': 'Undone.'}))\n"
                       "    else:\n        print(json.dumps({'ok': True, 'outcome': 'saved', 'say': 'Split the project into separate jobs.\\nChanged in commit %s.'}))\n"

@@ -40,21 +40,27 @@ def tabs_on(d, seconds=90):
 
 class Builds:
     """Every start of the fixture's status.py while the case runs, seen by polling the process list (a build is a process of its own, whichever
-    app started it, so the count holds for the last release's app as for this one), and the page's time on disk."""
+    app started it, so the count holds for the last release's app as for this one), and the page's time on disk. A build page_action.py asks for
+    itself after an action it applied (`ask_for_page`, always with --settle; page_action.py is not changed in 0.97.0 and the builder retires in
+    0.98.0) is counted apart, in `settled`: the app's own builds never carried --settle."""
 
     def __init__(self, fx):
         self.script = str(fx.ws / "System" / "status" / "status.py")
         self.page = fx.page
         self.mtime = self.page.stat().st_mtime_ns if self.page.exists() else None
         self.seen = set()
+        self.settled = set()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._poll, daemon=True)
         self._thread.start()
 
     def _poll(self):
         while not self._stop.is_set():
-            r = subprocess.run(["pgrep", "-f", self.script], capture_output=True, text=True)
-            self.seen |= {p for p in r.stdout.split() if p.strip()}
+            r = subprocess.run(["pgrep", "-lf", self.script], capture_output=True, text=True)
+            for row in r.stdout.splitlines():
+                pid, _, command = row.partition(" ")
+                if pid.strip():
+                    (self.settled if " --settle" in command else self.seen).add(pid.strip())
             time.sleep(0.1)
 
     def stop(self):
@@ -100,6 +106,7 @@ def case_a_server_applies_an_outbox_request_with_no_build(d, fx, base):
     spec.loader.exec_module(tl)
     request = {"verb": "todo-done", "zone": zone.name, "file": "Todo.md", "key": tl.key(line)}
     box = zone / "Inbox" / ".outbox"
+    head = git_in(fx, zone, "rev-parse", "HEAD").stdout.strip()          # page_action.py commits what it applies: the zone goes back to this
     builds = None
     try:
         tabs_on(d)
@@ -124,17 +131,24 @@ def case_a_server_applies_an_outbox_request_with_no_build(d, fx, base):
             raise AssertionError("helper log %r; helper reads %s %s; " % (st.get("logTail"), probe.stdout.strip()[:300], probe.stderr.strip()[-300:]) + "the server did not apply the request: applied %r, inputs %r, outboxAsked %r, dutiesAsked %r, dutiesRan %r, in the folder %r" % (st.get("applied"), st.get("inputs"),
                 st.get("outboxAsked"), st.get("dutiesAsked"), st.get("dutiesRan"), sorted(p.name for p in box.iterdir())))
         count, moved = builds.stop()
+        settled = len(builds.settled)
         builds = None
-        assert count == 0 and not moved, "a page build applied it (%d build(s))" % count
+        assert count == 0, "the app built the page (%d build(s)); page_action.py's own settled builds: %d" % (count, settled)
         assert A.live(d).get("outboxAsked", 0) >= 1, A.live(d)
     finally:
         if builds:
             builds.stop()
+        # page_action.py's own settled build of the applied request ends before the next case, which must not meet it
+        end = time.time() + 60
+        while time.time() < end and subprocess.run(["pgrep", "-f", str(fx.ws / "System" / "status" / "status.py")], capture_output=True).returncode == 0:
+            time.sleep(0.5)
         machine.unlink(missing_ok=True)
         for f in box.glob("*") if box.is_dir() else []:
             f.unlink()
         if box.is_dir():
             box.rmdir()
+        if head and git_in(fx, zone, "rev-parse", "HEAD").stdout.strip() != head:
+            git_in(fx, zone, "reset", "-q", "--mixed", head)
         subprocess.run(["git", "-C", str(zone), "checkout", "-q", "--", "Todo.md"], capture_output=True)
         if todo.read_text(encoding="utf-8") != before:
             todo.write_text(before, encoding="utf-8")

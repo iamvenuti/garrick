@@ -136,6 +136,29 @@ class TestInstallTurnsTheBandOn(Home):
         self.assertEqual(0o600, self.settings.stat().st_mode & 0o777)
         self.assertIn("Café Ł", self.settings.read_text(encoding="utf-8"))
 
+    def test_a_lone_surrogate_in_the_settings_file_leaves_a_sentence_not_a_traceback(self):
+        """N3: "\\ud83d" alone reads as JSON but cannot be written back unescaped. The install and the update each say the band
+        is not on and why, and the file is left as it was, with nothing half written beside it."""
+        self.settings.parent.mkdir(parents=True)
+        before = '{"env": {"NOTE": "\\ud83d"}}'
+        self.settings.write_text(before, encoding="utf-8")
+        said = " ".join(install.outside_parts(self.root))
+        self.assertIn("The Garrick band is not on", said)
+        self.assertIn("left as it is", said)
+        self.assertEqual(before, self.settings.read_text(encoding="utf-8"))
+        self.assertEqual([], list(self.settings.parent.glob(".*garrick-tmp")))
+        said = update.band_step(self.root, True)
+        self.assertIn("The Garrick band is not on", said)
+        self.assertEqual(before, self.settings.read_text(encoding="utf-8"))
+
+    def test_a_lone_surrogate_in_the_workspaces_settings_records_no_marker_and_raises_nothing(self):
+        """N3: the marker's writer answers False, as for a file that does not read."""
+        path = self.root / "System" / "garrick-settings.json"
+        path.write_text('{"note": "\\ud83d"}\n', encoding="utf-8")
+        self.assertFalse(install.set_markers(self.root, ["band"]))
+        self.assertEqual('{"note": "\\ud83d"}\n', path.read_text(encoding="utf-8"))
+        self.assertIn("was not recorded", update.marker_said(self.root, "band"))
+
     def test_a_new_settings_file_is_the_accounts_alone(self):
         install.outside_parts(self.root)
         self.assertEqual(0o600, self.settings.stat().st_mode & 0o777)

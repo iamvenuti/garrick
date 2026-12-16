@@ -1899,8 +1899,8 @@ def band_step(root, first):
     marker records it, so the update says it only once."""
     try:
         said = install.band_on(REPO)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return "The Garrick band is not on: %s." % (getattr(exc, "strerror", None) or exc)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:      # a lone surrogate in a settings file (N3)
+        return "The Garrick band is not on: %s." % install.outside_failed(exc)
     if first and install.band_line_state()[0] == "on":
         said.append(marker_said(root, "band"))
     return " ".join(said) or "The Garrick band was already on."
@@ -1910,8 +1910,8 @@ def sidebar_step(root, first):
     """Turn the cmux sidebar on, or keep it on. Once it is on the first time, the marker records it."""
     try:
         said = install.sidebar_on(REPO)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return "The cmux sidebar is not on: %s." % (getattr(exc, "strerror", None) or exc)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return "The cmux sidebar is not on: %s." % install.outside_failed(exc)
     if first and Path.home().joinpath(*install.SIDEBAR_LINK).is_symlink():
         said.append(marker_said(root, "cmux-sidebar"))
     return " ".join(said) or "The cmux sidebar was already on."

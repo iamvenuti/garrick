@@ -945,8 +945,19 @@ def set_markers(root, parts):
     if not isinstance(data, dict):
         return False
     data.update({k: True for k in parts})
-    _replace(path, json.dumps(data, indent=1, ensure_ascii=False) + "\n", new_mode=0o644)
+    try:
+        _replace(path, json.dumps(data, indent=1, ensure_ascii=False) + "\n", new_mode=0o644)
+    except ValueError:                   # a lone surrogate reads as JSON and cannot be written back (N3): the file is left
+        return False
     return True
+
+
+def outside_failed(exc):
+    """Why a part outside the workspace is not on, from what stopped it: a git that timed out is no OSError (L3), and a settings
+    file holding a lone surrogate reads as JSON but cannot be written back, a ValueError (N3). Its file is then left as it is."""
+    if isinstance(exc, ValueError):
+        return "a settings file it writes holds text that cannot be written back, so the file is left as it is"
+    return getattr(exc, "strerror", None) or exc
 
 
 def _replace(path, text, new_mode=0o600):
@@ -1342,15 +1353,15 @@ def outside_parts(root, source=None):
     if markers.get("band", True) and claude_installed():
         try:
             said += band_on(source)
-        except (OSError, subprocess.SubprocessError) as exc:      # a git that timed out is no OSError (L3)
-            said.append("The Garrick band is not on: %s." % (getattr(exc, "strerror", None) or exc))
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:      # a git that timed out (L3), a lone surrogate (N3)
+            said.append("The Garrick band is not on: %s." % outside_failed(exc))
         if said:
             said.append("To turn the band off, %s." % TURN_OFF["band"])
     if markers.get("cmux-sidebar", True) and cmux_cli():
         try:
             mine = sidebar_on(source)
-        except (OSError, subprocess.SubprocessError) as exc:
-            mine = ["The cmux sidebar is not on: %s." % (getattr(exc, "strerror", None) or exc)]
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            mine = ["The cmux sidebar is not on: %s." % outside_failed(exc)]
         if mine:
             said += mine + ["To turn the sidebar off, %s." % TURN_OFF["cmux-sidebar"]]
     return said

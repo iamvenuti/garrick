@@ -30,7 +30,7 @@ class TheTabRow(unittest.TestCase):
 
     def test_the_app_names_the_tabs_document_and_applies_it(self):
         live = read(APP / "AppLive.swift")
-        draws = re.search(r'"draws": \[([^\]]*)\]', live).group(1)
+        draws = re.search(r'let liveDraws = \[([^\]]*)\]', live).group(1)          # 0.97.0 (P7f): the list is named, and sent less its newer names to an older helper
         self.assertIn('"tabs"', draws)
         self.assertIn('if name == "tabs", let doc = helper.docs["tabs"] {\n\t\t\tnativeTodo?.helperTabsDocument(doc); showMenu(composeMenu())', live)
         self.assertNotIn("liveAskBuild", live)          # no document asks for a page build (0.97.0, P7a)
@@ -155,7 +155,7 @@ class WaitingOnYouNowFromTheHelper(unittest.TestCase):
 
     def test_the_app_names_and_applies_the_waiting_document(self):
         live = read(APP / "AppLive.swift")
-        self.assertRegex(live, r'"draws": \[[^\]]*"tabs", "waiting"')
+        self.assertRegex(live, r'let liveDraws = \[[^\]]*"tabs", "waiting"')
         self.assertIn('if name == "waiting", let doc = helper.docs["waiting"], let w = nativeTodo?.nativeWork { w.needs.document(doc); w.layout() }', live)
         self.assertNotIn("liveAskBuild", live)          # a session that starts waiting builds no page: no document asks for one (0.97.0, P7a)
 
@@ -185,7 +185,7 @@ class ExploreFollowsTheHelper(unittest.TestCase):
 
     def test_the_app_names_the_explore_document_and_follows_it(self):
         live = read(APP / "AppLive.swift")
-        self.assertRegex(live, r'"draws": \[[^\]]*"waiting", "explore", "outbox"\]')
+        self.assertRegex(live, r'let liveDraws = \[[^\]]*"waiting", "explore", "outbox"\]')
         self.assertIn('if name == "explore" { exploreFromHelper() }', live)
         self.assertNotIn("liveAskBuild", live)
         explore = read(APP / "AppExplore.swift")

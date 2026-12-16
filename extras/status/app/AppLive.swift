@@ -52,6 +52,12 @@ let liveScope = SHA256.hash(data: Data(workspace.path.utf8)).prefix(6).map { Str
 // Every document the app applied is kept whole between launches (0.97.0, P7d, decision 8), so a cold start draws the last state, and the head says it
 // may be old until the helper sends its own. A digest of each is kept too, so that a change made while the app was closed is a change when the
 // helper first speaks. A document larger than liveKeptMost is not kept whole (its digest is).
+// The documents the app draws, and those of them a helper of the last release does not know. A helper refuses the whole `draws` list for
+// one name it does not know (bad-input) and then builds only its defaults: no tab row. So a refusal sends the list again without the newer
+// names, once a start, and the window is drawn without what they carry (0.97.0, P7f: this app with the last release's helper).
+let liveDraws = ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]
+let liveDrawsNewer: Set<String> = ["outbox"]            // 0.97.0, P7a
+
 let liveKept = ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]
 let liveKeptMost = 4 * 1024 * 1024
 
@@ -169,6 +175,7 @@ final class LiveHelper {
 	var tidyNext = false                  // Refresh asked for the tidy-ups while no helper ran: the next start's duties carry them (P7a)
 	var outboxAsked = 0                   // --drive: the outbox duties asked for because an outbox folder changed (P7a)
 	var lastInputs = ""                   // the last inputs sent, as text, so one that changes nothing is not sent again
+	var olderDraws = false                // this start refused the draws for a name it does not know: it is an older helper (P7f)
 	var applied: [String: Int] = [:]      // how many documents of each name were applied this launch
 	var watched: [String: String] = [:]   // folders of waiting cmux sessions the app's minute watch named
 	var open: [String: String]?           // every session open in cmux, as the desk lists them (nil: not read yet)
@@ -279,6 +286,7 @@ extension StatusApp {
 		helper.process = p
 		helper.input = toHelper.fileHandleForWriting
 		helper.lastInputs = ""
+		helper.olderDraws = false
 		liveSend(["type": "hello", "protocol": liveProtocol, "workspace": workspace.path, "jobs": jobsDir.path])
 		liveSendInputs()
 		// At start: the app builds no page (0.97.0, P7a), so the start asks for every duty, once. A Refresh that came while no helper ran asks for the tidy-ups too.
@@ -371,6 +379,10 @@ extension StatusApp {
 			nativeStatus.duties(message["ran"] as? [String: Any] ?? [:])          // the Checks card says a check that did not run, in the page's words
 		case "error":
 			// A helper's error that is not fatal says one thing the person must see: the disk allows no file locks, so no duty ran (M3). The rest stay with the helper.
+			if message["fatal"] as? Bool != true, message["code"] as? String == "bad-input", message["field"] as? String == "draws", !helper.olderDraws {
+				helper.olderDraws = true
+				liveSendInputs()
+			}
 			if message["fatal"] as? Bool != true, message["code"] as? String == "no-lock" { nativeStatus.noLock(message["message"] as? String ?? "") }
 			if message["fatal"] as? Bool == true, let code = message["code"] as? String {
 				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, the page's rows are.
@@ -557,7 +569,7 @@ extension StatusApp {
 			sessions = helper.open ?? helper.watched        // what the desk lists now, once read; else the waiting sessions the app's watch found
 		}
 		return ["type": "inputs", "sessions": sessions, "launchers": launchers, "why": helper.launcherWhy,
-		        "draws": ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]]
+		        "draws": liveDraws.filter { !helper.olderDraws || !liveDrawsNewer.contains($0) }]
 	}
 
 	func liveSendInputs() {
@@ -623,7 +635,7 @@ extension StatusApp {
 		["running": helper.running, "identity": helper.identity ?? NSNull(), "held": helper.held, "applied": helper.applied,
 		 "fatal": helper.fatal ?? NSNull(), "missing": helper.missing, "tries": helper.tries, "waiting": helper.waiting,
 		 "old": helper.old, "stale": helper.stale, "cannotRead": helper.cannotRead, "reason": helper.reason, "fresh": helper.fresh.sorted(),
-		 "logBytes": helper.log.count, "logTail": String(decoding: helper.log.suffix(1500), as: UTF8.self), "logShown": liveLogShown, "tryAgain": liveTries, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs,
+		 "logBytes": helper.log.count, "logTail": String(decoding: helper.log.suffix(1500), as: UTF8.self), "logShown": liveLogShown, "tryAgain": liveTries, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs, "olderDraws": helper.olderDraws,
 		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
 		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan,
 		 "deskReady": deskReady(), "outboxAsked": helper.outboxAsked, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]

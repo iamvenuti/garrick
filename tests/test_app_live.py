@@ -195,6 +195,32 @@ class FindHasItemsWithNoPage(unittest.TestCase):
         self.assertIn('("n", "k", "p", "z", "s", "sp", "psp")', src)
 
 
+class AnOlderHelperGetsTheDrawsItKnows(unittest.TestCase):
+    """0.97.0 (P7f): the last release's helper refuses the whole `draws` list for the one name it does not know (`outbox`, P7a) and then
+    builds only its defaults, with no tab row. The app sends the list again without the newer names, once a start."""
+
+    def test_a_refused_draws_list_is_sent_again_without_the_newer_names(self):
+        self.assertIn('let liveDrawsNewer: Set<String> = ["outbox"]', LIVE_SWIFT)
+        self.assertIn('"draws": liveDraws.filter { !helper.olderDraws || !liveDrawsNewer.contains($0) }]', LIVE_SWIFT)
+        on_error = LIVE_SWIFT[LIVE_SWIFT.index('message["code"] as? String == "bad-input", message["field"] as? String == "draws", !helper.olderDraws {'):]
+        on_error = on_error[:on_error.index("}")]
+        self.assertIn("helper.olderDraws = true", on_error)
+        self.assertIn("liveSendInputs()", on_error)
+        start = LIVE_SWIFT[LIVE_SWIFT.index('helper.lastInputs = ""\n'):]
+        self.assertTrue(start.split("\n")[1].strip() == "helper.olderDraws = false", start[:200])
+
+    def test_every_newer_name_is_drawn_and_the_last_release_did_not_know_it(self):
+        import subprocess
+        draws = re.search(r"let liveDraws = \[(.*?)\]", LIVE_SWIFT).group(1)
+        names = re.findall(r'"([a-z]+)"', draws)
+        self.assertIn("outbox", names)
+        old = subprocess.run(["git", "-C", str(lc.REPO), "show", "v0.96.0:extras/status/live.py"], capture_output=True, text=True)
+        if old.returncode:
+            self.skipTest("v0.96.0 is not in this clone")
+        known = re.search(r'^DOCUMENTS = \((.*?)\)', old.stdout, re.M).group(1) + re.search(r'^NAMED_ONLY = \((.*?)\)', old.stdout, re.M).group(1)
+        self.assertEqual({"outbox"}, {n for n in names if '"%s"' % n not in known})
+
+
 class TheListsOpenWorkAsSettingsSays(unittest.TestCase):
     """0.97.0: the default way and the launchers that are on reached the menu and the lists in the page's menu message. With no page, Settings'
     document says them: the menu is composed from it, the shared launch choices read it, and a new settings document draws the menu again."""

@@ -605,6 +605,7 @@ def case_the_last_releases_app_with_this_trees_helper_and_page_action(d, fx, bas
 
 case_the_last_releases_app_with_this_trees_helper_and_page_action.seed = "overview"
 case_the_last_releases_app_with_this_trees_helper_and_page_action.app_from = True
+case_the_last_releases_app_with_this_trees_helper_and_page_action.live = True          # the tick goes to page_action.py for real (--worklive)
 
 
 def case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later(d, fx, base):
@@ -619,6 +620,7 @@ def case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later(d, 
 
 case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later.seed = "updated-" + LAST_TAG
 case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later.app_from = True
+case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later.live = True          # the tick goes to page_action.py for real (--worklive)
 
 
 def case_this_app_with_the_last_releases_helper_draws_without_the_new_parts(d, fx, base):
@@ -643,6 +645,8 @@ def case_this_app_with_the_last_releases_helper_draws_without_the_new_parts(d, f
             time.sleep(1)
         state = A.live(d2)
         assert state.get("running") and not state.get("fatal"), "the app gave the last release's helper up: %s" % state
+        assert state.get("olderDraws") is True, "the last release's helper took a draws list with a name it does not know: %s" % state.get("inputs")
+        assert '"outbox"' not in (state.get("inputs") or ""), "the draws sent again still name outbox: %s" % state.get("inputs")
         assert not d2.ask("todo").get("said"), "the app said an error: %s" % d2.ask("todo").get("said")
         assert d2.proc.poll() is None, "the app ended"
         assert not fx.page.exists(), "a page was built"

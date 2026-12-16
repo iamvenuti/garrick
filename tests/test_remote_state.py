@@ -234,6 +234,21 @@ class Actions(Case):
         self.assertFalse(self.store.pairing_state()["waiting"])
         self.assertIn("bootout", self.launchctl_log())
 
+    def test_turn_off_says_when_what_starts_the_service_was_not_all_taken_back(self):
+        """L1's rest: remove() answers False when the app's registration could not be taken back (any refusal but macOS 12's
+        `unavailable`, which has nothing to take back) or the start-up file could not be removed. Turn off says so, and is still off."""
+        self.make_runtime_ready()
+        self.turn_on()
+        with mock.patch.object(self.la, "remove", return_value=False):
+            out = self.run_act("off")
+        self.assertTrue(out["ok"])
+        self.assertEqual(self.state.status(), "off")
+        self.assertIn("could not all be taken back", out["say"])
+        self.assertIn("Login Items", out["say"])
+        self.turn_on()
+        with mock.patch.object(self.la, "remove", return_value=True):
+            self.assertNotIn("taken back", self.run_act("off")["say"])
+
     def test_pair_gives_a_six_digit_code_and_keeps_only_its_hash(self):
         self.turn_on()
         self.store.put_pending({"client": "c1", "name": "Maple phone"})

@@ -590,7 +590,7 @@ def case_a_stale_explore_is_written_by_its_own_writer_with_no_page(d, fx, base):
         d.wait(lambda: "Birch and Co supply notes" in explore.read_text(encoding="utf-8"), 60, "Explore's page to hold the new note")
         d.wait(lambda: d.ask("overview")["graphLoads"] > before, 30, "the graph card to take the new page")
         assert A.live(d).get("exploreWriteFailed") == 0, A.live(d)
-        assert A.live(d)["notBuilt"] >= 0 and not fx.page.exists(), "a page was built"
+        assert not fx.page.exists(), "a page was built"
     finally:
         note.unlink(missing_ok=True)
         explore.write_bytes(kept)

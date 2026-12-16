@@ -226,6 +226,10 @@ extension StatusApp {
 			// reads what the helper answered.
 			liveDuties(check: command["check"] as? Bool ?? true, asked: true)
 			driveSay(["id": id, "ok": helper.running])
+		case "livehourly":
+			// The hourly tick, now (M2): the duties, or a helper whose tries ran out started again.
+			liveHourly()
+			driveSay(["id": id, "ok": true])
 		case "livekill":
 			// The helper killed as a crash would: SIGKILL, no goodbye. The app must see its output close and start another.
 			if let pid = helper.process?.processIdentifier { kill(pid, SIGKILL) }

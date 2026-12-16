@@ -187,7 +187,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		startLive()
 		// The duties a page build ran in passing keep its cadence with no build (0.97.0, P7a): at the helper's start, at Refresh, hourly, and the outbox
 		// when a zone's outbox folder changes (AppLive.swift).
-		hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveDuties(check: true) }
+		hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveHourly() }
 		if !outOfSight { showWindow() }   // a launch you make always shows something
 		// The Ask session starts once the window is up, never before it: askCall() runs ask.py off
 		// the main queue, so the window waits for none of it (#261).

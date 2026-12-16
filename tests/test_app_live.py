@@ -141,7 +141,7 @@ class TheSource(unittest.TestCase):
     def test_a_change_to_the_outbox_asks_for_the_outbox_duty_once_a_burst_has_settled(self):
         # 0.97.0 (P7a): the build a change asked for applied a server's outbox; the helper's `outbox` document now asks for the duty itself
         self.assertIn("let liveOutboxDelay: TimeInterval = 2", LIVE_SWIFT)
-        self.assertIn('if name == "outbox" && changed { liveAskOutbox() }', LIVE_SWIFT)
+        self.assertIn("if let was = helper.outboxNames, !names.subtracting(was).isEmpty { liveAskOutbox() }", LIVE_SWIFT)       # L6: a new file only
         ask = between(LIVE_SWIFT, "func liveAskOutbox()", "\n\t}\n")
         self.assertIn("helper.outboxRun?.cancel()", ask)
         self.assertIn('only: ["outbox"]', ask)
@@ -242,6 +242,36 @@ class TheListsOpenWorkAsSettingsSays(unittest.TestCase):
         fn = fn[:fn.index("\n\t}\n")]
         self.assertIn('if def == "claude-new" { def = "claude" } else if def == "codex-new" { def = "codex" }', fn)
         self.assertIn("guard nativeSettings.model.readable else { return (nil, nil) }", fn)
+
+
+class TheReviewsFixes(unittest.TestCase):
+    """The 0.97.0 release review (M2, M3, L3, L6): what keeps the duties' cadence with no page build."""
+
+    def fn(self, name):
+        body = LIVE_SWIFT[LIVE_SWIFT.index("func %s(" % name):]
+        return body[:body.index("\n\t}\n")]
+
+    def test_the_hourly_tick_starts_a_helper_whose_tries_ran_out(self):          # M2
+        app = (APP / "StatusApp.swift").read_text(encoding="utf-8")
+        self.assertIn("withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveHourly() }", app)
+        hourly = self.fn("liveHourly")
+        self.assertIn("if helper.running { return liveDuties(check: true) }", hourly)
+        self.assertIn("guard helper.process == nil, helper.fatal == nil, !helper.missing, helper.started else { return }", hourly)
+        self.assertLess(hourly.index("helper.tries = 0"), hourly.index("liveLaunch()"))
+
+    def test_a_changed_todo_on_an_outbox_machine_asks_for_the_outbox_duty(self):          # M3
+        applied = self.fn("liveApplied")
+        self.assertIn('if name == "todo" && changed && nativeTodo?.outbox == true { liveAskOutbox() }', applied)
+
+    def test_a_start_that_throws_drops_the_tidy_request(self):          # L3
+        launch = self.fn("liveLaunch")
+        failed = launch[launch.index("} catch {"):launch.index("return liveEnded(token: mine)")]
+        self.assertIn("helper.tidyNext = false", failed)
+
+    def test_only_a_new_request_file_asks_for_the_outbox_duty(self):          # L6
+        applied = self.fn("liveApplied")
+        self.assertNotIn('if name == "outbox" && changed { liveAskOutbox() }', applied)
+        self.assertIn("if let was = helper.outboxNames, !names.subtracting(was).isEmpty { liveAskOutbox() }", applied)
 
 
 class Compiled(unittest.TestCase):

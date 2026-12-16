@@ -174,6 +174,8 @@ final class LiveHelper {
 	var outboxRun: DispatchWorkItem?      // the outbox duty asked for after a change in a zone's outbox folder, once the burst has settled (P7a)
 	var tidyNext = false                  // Refresh asked for the tidy-ups while no helper ran: the next start's duties carry them (P7a)
 	var outboxAsked = 0                   // --drive: the outbox duties asked for because an outbox folder changed (P7a)
+	var outboxNames: Set<String>?         // the request files of the last `outbox` document, by zone and name: only a new one asks for the duty (L6)
+	var hourlyStarts = 0                  // --drive: the starts the hourly tick made after the tries ran out (M2)
 	var lastInputs = ""                   // the last inputs sent, as text, so one that changes nothing is not sent again
 	var olderDraws = false                // this start refused the draws for a name it does not know: it is an older helper (P7f)
 	var applied: [String: Int] = [:]      // how many documents of each name were applied this launch
@@ -281,6 +283,7 @@ extension StatusApp {
 		} catch {
 			fromHelper.fileHandleForReading.readabilityHandler = nil
 			errors.fileHandleForReading.readabilityHandler = nil
+			helper.tidyNext = false          // a person's Refresh asked this start; a later one, at a wake or a retry, is no one's (L3, decision 5)
 			return liveEnded(token: mine)
 		}
 		helper.process = p
@@ -430,6 +433,18 @@ extension StatusApp {
 		DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
 	}
 
+	// The hourly tick (M2): the duties, as a build ran them each hour until 0.96.0. A helper that is not running, and has used its tries,
+	// gets them back and starts: its start asks for the duties. One that is missing or refused for good is left as it is.
+	func liveHourly() {
+		if helper.running { return liveDuties(check: true) }
+		guard helper.process == nil, helper.fatal == nil, !helper.missing, helper.started else { return }
+		helper.retry?.cancel()
+		helper.tries = 0
+		helper.waiting = false
+		helper.hourlyStarts += 1
+		liveLaunch()
+	}
+
 	// The menu opened: a helper that is not running and has tries left starts now, unless it started a moment ago.
 	func liveNudge() {
 		guard helper.process == nil, helper.fatal == nil, !helper.missing, helper.started, helper.tries < liveRetryTries,
@@ -534,7 +549,19 @@ extension StatusApp {
 		if name == "check", let doc = helper.docs["check"] { nativeTodo?.context.model.keptCheck(liveDigest(((doc["kept"] as? [String: Any])?["result"] as? [String: Any]) ?? [:])) }
 		if name == "launchers" { showMenu(composeMenu()) }
 		// A zone's outbox folder changed (the helper's `outbox` document): a server applies a roaming request now, not at the next hour (P7a).
-		if name == "outbox" && changed { liveAskOutbox() }
+		// Only a request file that was not there before asks (L6): the duty's own writes (a request joined to an operation, one removed or held)
+		// change the document too, and asking again for them ran the duty for nothing. The first document comes with the start's own duties.
+		if name == "outbox", changed, let doc = helper.docs["outbox"] {
+			let names = Set((doc["requests"] as? [[Any]] ?? []).compactMap { r -> String? in
+				guard r.count >= 2, let z = r[0] as? String, let n = r[1] as? String else { return nil }
+				return z + "/" + n
+			})
+			if let was = helper.outboxNames, !names.subtracting(was).isEmpty { liveAskOutbox() }
+			helper.outboxNames = names
+		}
+		// A roaming or server machine (M3): a tick made in a Todo.md by hand is queued by the outbox duty (outbox.hand_ticks), so a changed `todo`
+		// asks for it, as each build did until 0.96.0.
+		if name == "todo" && changed && nativeTodo?.outbox == true { liveAskOutbox() }
 	}
 
 	// The outbox duty, once a burst of changes in the outbox folders has settled. A server applied a roaming request at every build the helper's
@@ -638,6 +665,6 @@ extension StatusApp {
 		 "logBytes": helper.log.count, "logTail": String(decoding: helper.log.suffix(1500), as: UTF8.self), "logShown": liveLogShown, "tryAgain": liveTries, "documents": helper.docs.keys.sorted(), "started": helper.started0, "inputs": helper.lastInputs, "olderDraws": helper.olderDraws,
 		 "pid": helper.process.map { Int($0.processIdentifier) } ?? NSNull(),
 		 "dutiesAsked": helper.dutiesAsked, "dutiesAnswered": helper.dutiesAnswered, "dutiesRan": helper.dutiesRan,
-		 "deskReady": deskReady(), "outboxAsked": helper.outboxAsked, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
+		 "deskReady": deskReady(), "outboxAsked": helper.outboxAsked, "hourlyStarts": helper.hourlyStarts, "tidyNext": helper.tidyNext, "exploreWrites": exploreWrites, "exploreWriteFailed": exploreWriteFailed, "built": helper.built.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull()]
 	}
 }

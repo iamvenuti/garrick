@@ -298,11 +298,12 @@ class TheAppAsksForThem(unittest.TestCase):
 
     def test_the_duties_keep_a_builds_cadence_with_no_build(self):          # 0.97.0, P7a: at the start, at Refresh, hourly, and the outbox when its folder changes
         app = self.code("StatusApp.swift")
-        self.assertIn("withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveDuties(check: true) }", app)
+        self.assertIn("withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveHourly() }", app)       # M2: liveHourly asks for the duties
+        self.assertIn("if helper.running { return liveDuties(check: true) }", self.code("AppLive.swift"))
         live = self.code("AppLive.swift")
         refresh = live.split("func refresh(asked: Bool = false) {", 1)[1].split("\n\t}\n", 1)[0]
         self.assertIn("liveDuties(check: true, tidy: asked", refresh)
-        self.assertIn('if name == "outbox" && changed { liveAskOutbox() }', live)
+        self.assertIn("if let was = helper.outboxNames, !names.subtracting(was).isEmpty { liveAskOutbox() }", live)
         self.assertIn('only: ["outbox"]', live.split("func liveAskOutbox()", 1)[1].split("\n\t}\n", 1)[0])
         self.assertIn('"explore", "outbox"]', live.split("let liveDraws = ", 1)[1].split("\n", 1)[0], "the app names the outbox document in its draws")
         self.assertIn('"draws": liveDraws.filter', live.split("func liveInputs()", 1)[1])

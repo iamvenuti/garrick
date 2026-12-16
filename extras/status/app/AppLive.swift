@@ -231,7 +231,7 @@ final class LiveHelper {
 	var noPython = false                  // the Python the app runs the helper with is not there (P7d)
 
 	var running: Bool { process?.isRunning == true }
-	// A usable `menu` document: one the helper sent this launch or one kept, and no fatal error that sends the app back to the page.
+	// A usable `menu` document: one the helper sent this launch or one kept, and no fatal error that sets every document aside.
 	var usable: Bool { fatal == nil && docs["menu"] != nil }
 	// The rows may be old: they come from a helper that is not running now.
 	var old: Bool { usable && !running && started0 > 0 }
@@ -432,6 +432,8 @@ extension StatusApp {
 				liveSendInputs()
 			}
 			if message["fatal"] as? Bool != true, message["code"] as? String == "no-lock" { nativeStatus.noLock(message["message"] as? String ?? "") }
+			// The Todo list could not be built: its pane says so and names the log, never "not read yet" for good.
+			if message["fatal"] as? Bool != true, message["code"] as? String == "build-failed", message["document"] as? String == "todo" { nativeTodo?.todoNotRead() }
 			if message["fatal"] as? Bool == true, let code = message["code"] as? String {
 				// The helper's protocol is not this app's, or its readers are not there: its documents are not used, and the window says why (P7d).
 				helper.fatal = code
@@ -457,6 +459,7 @@ extension StatusApp {
 		if helper.fatal != nil { return }
 		// A helper that stayed up for liveStableFor has earned its tries back; one that sends a document and dies at once has not.
 		if Date().timeIntervalSince(helper.lastStart) >= liveStableFor { helper.tries = 0; helper.waiting = false }
+		if !helper.fresh.contains("todo") { nativeTodo?.todoNotRead() }          // ended with no Todo list sent this launch: the pane names the log
 		showMenu(composeMenu())            // the rows stay, now with a note that they may be old
 		// The window keeps what it draws (P7d): with no page behind it, a helper gone leaves the documents on show, and the head says they may be old.
 		// A window with nothing on show says it cannot read the workspace, after a few seconds' grace for a helper that starts again at once.

@@ -944,6 +944,7 @@ final class NativeTodo {
 	var headTimer: Timer?
 	var enabled = false             // the app draws the tab row and the head: once the helper's `tabs` document has come (M1)
 	var haveDocument = false
+	var todoUnread = false          // the helper said it could not build the `todo` document, or ended without sending it this launch
 	var forcedOff = false           // the drive's switch: an app that does not draw this tab, as a test has it
 	let nativeWork: NativeWork
 	let context: NativeContext      // the Context tab the app draws (AppContext.swift)
@@ -1039,6 +1040,12 @@ final class NativeTodo {
 		nativeStatus.refresh()
 	}
 
+	// The helper could not build the `todo` document, or ended without sending it this launch.
+	func todoNotRead() {
+		todoUnread = true
+		todoWhy()
+	}
+
 	// The helper is gone (a fatal error, or not running for a few seconds) and nothing it sent is kept: the app's list is dropped. The next
 	// `todo` document draws the app's tab again.
 	func helperGone() {
@@ -1069,6 +1076,7 @@ final class NativeTodo {
 		todo.apply(doc)
 		tabs.todoLate = todo.late
 		haveDocument = true
+		todoUnread = false
 		todoWhy()
 		maybeEnable()
 	}
@@ -1084,9 +1092,10 @@ final class NativeTodo {
 	// Whether the Todo list can be drawn: its document has come and, on a machine that keeps an outbox, the outbox was read with it.
 	var todoReady: Bool { haveDocument && (!outbox || todo.outboxRead) }
 
-	// What the Todo pane says when it cannot draw the list (M1).
+	// What the Todo pane says when it cannot draw the list (M1). Once the helper has said it could not build the list, or has ended
+	// without sending it, the pane says so and names the log, as the outbox sentence does: never "not read yet" for good.
 	func todoWhy() {
-		todo.why = !haveDocument ? "The Todo list has not been read yet."
+		todo.why = !haveDocument ? (todoUnread ? "The Todo list could not be read. Show the log says why." : "The Todo list has not been read yet.")
 			: (outbox && !todo.outboxRead ? "The outbox could not be read, so this machine's Todo list is not drawn. Show the log says why." : "")
 	}
 

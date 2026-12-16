@@ -97,6 +97,16 @@ class OnlyAScratchAppIsStarted(unittest.TestCase):
             self.assertIn(want, retired)
             self.assertIn("AppPage.swift", retired[want][2])
 
+    def test_the_no_build_case_starts_with_a_page_in_place(self):
+        # Gate finding 2 of the 0.97.0 gates: v0.96.0's driven app decides at launch whether it builds, so the case passed there with no page
+        src = (ROOT / "tools" / "app_check_nopage.py").read_text(encoding="utf-8")
+        fn = src[src.index("def case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action"):]
+        fn = fn[:fn.index("\n\n\n")]
+        self.assertLess(fn.index("d.close()"), fn.index("fx.build_page()"))
+        self.assertLess(fn.index("fx.build_page()"), fn.index('d = again(d, fx, "with-page")'))
+        self.assertLess(fn.index('d = again(d, fx, "with-page")'), fn.index("tabs_on(d)"))
+        self.assertIn("fx.page.unlink(missing_ok=True)", fn[fn.index("finally:"):])
+
     def test_the_no_build_reasons_name_where_the_build_was(self):
         # Gate finding 4 of the 0.97.0 gates: liveAskBuild() was only in AppLive.swift, and rebuild() in AppPage.swift, never AppActions.swift
         mod = load(ROOT / "tools" / "app_check_retired.py", "app_check_retired")

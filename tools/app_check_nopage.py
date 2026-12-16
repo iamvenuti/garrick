@@ -72,11 +72,18 @@ class Builds:
 
 def case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action(d, fx, base):
     """P7a: a tick pressed in the app's Todo tab, the head's Refresh and a saved action start no status.py, and no status.html is written.
-    Fails on v0.96.0, whose Refresh and whose action replies build the page."""
-    tabs_on(d)
-    restore = A.stand_in_for_the_action_script(fx, {"ok": True, "outcome": "saved", "say": "Saved."})
-    builds = Builds(fx)
+    Fails on v0.96.0, whose Refresh and whose action replies build the page. The page is put in place before the start, as the stale-Explore
+    case does: v0.96.0's driven app decides at launch whether it builds (`drivenNoPage`), so with no page then it builds nothing (gate finding 2)."""
+    d.close()
+    fx.build_page()
+    d = again(d, fx, "with-page")
+    restore = lambda: None
+    builds = None
     try:
+        assert fx.page.exists(), "the case needs a page"
+        tabs_on(d)
+        restore = A.stand_in_for_the_action_script(fx, {"ok": True, "outcome": "saved", "say": "Saved."})
+        builds = Builds(fx)
         rows = d.ask("todo", rows=True).get("ids") or []
         if rows:
             d.ask("todoact", do="tick", row=rows[0])
@@ -84,8 +91,10 @@ def case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action(d, fx,
         d.ask("act", request=A.REQUEST)
         time.sleep(8)                     # 0.96.0 built at once after each; a build takes a second or two on the fixture
     finally:
-        count, moved = builds.stop()
+        count, moved = builds.stop() if builds else (0, False)
         restore()
+        d.close()
+        fx.page.unlink(missing_ok=True)
     assert count == 0, "%d build(s) of the page started" % count
     assert not moved, "status.html was written again"
 

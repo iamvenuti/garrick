@@ -90,11 +90,12 @@ class OnlyAScratchAppIsStarted(unittest.TestCase):
     def test_the_tool_runs_only_on_a_mac(self):
         self.assertIn('sys.platform != "darwin"', TOOL.read_text(encoding="utf-8"))
 
-    def test_the_cases_the_plan_names_are_there(self):
-        names = [n for n, _ in self.mod.CASES]
-        for want in ("edit survives a build", "it survives a loss of focus", "one click sends one request",
-                     "an older build that finishes last loses"):
-            self.assertIn(want, names)
+    def test_the_cases_the_plan_named_are_retired_with_their_reason(self):
+        # 0.97.0 (P7e): the hold's cases went with the page; each is in the table of retired cases, with its reason
+        retired = {r[0]: r for r in load(ROOT / "tools" / "app_check_retired.py", "app_check_retired").RETIRED}
+        for want in ("edit survives a build", "it survives a loss of focus", "an older build that finishes last loses"):
+            self.assertIn(want, retired)
+            self.assertIn("AppPage.swift", retired[want][2])
 
 
 class TheTestSwitchIsShutInEveryOtherBuild(unittest.TestCase):
@@ -140,17 +141,16 @@ class TheTestSwitchIsShutInEveryOtherBuild(unittest.TestCase):
                 self.assertNotIn("--drive", path.read_text(encoding="utf-8", errors="ignore"), str(path))
 
 
-class TheShotsReachTheWaitingScreen(unittest.TestCase):
-    """--shots holds the page with a draft, as the cases do, and not with the search box, which holds nothing now."""
+class TheModesThatDroveThePageAreRetired(unittest.TestCase):
+    """0.97.0 (P7e): --shots held the page with a draft; --mixed, --mixed-shared, --mixed-dialogs, --fail-first and --fail-first-settings
+    drove the page in the app's window. Each now says it is retired and runs nothing; mixed versions run with --app-from."""
 
-    def test_the_shots_type_into_the_draft_field(self):
-        mod = load()
-        import inspect
-        body = inspect.getsource(mod.take_shots)
-        self.assertIn("d.js(ADD_DRAFT)", body)
-        self.assertNotIn("d.js(TYPE)", body)
-        self.assertIn("waiting-%d-%s.png", body)                    # four pictures: two widths, light and dark
-        self.assertIn("for width in (390, 1280)", body)
+    def test_each_says_it_is_retired_and_names_what_to_use(self):
+        main = inspect_source(load().main)
+        for flag in ("--shots", "--mixed", "--mixed-shared", "--mixed-dialogs", "--fail-first", "--fail-first-settings"):
+            self.assertIn('("%s", args.' % flag, main)
+        self.assertIn("is retired: Garrick.app holds no page since 0.97.0. Use --app-from REF or --fail-first-on REF.", main)
+        self.assertFalse(hasattr(load(), "take_shots"))
 
 
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
@@ -188,13 +188,10 @@ class TheCasesNeverTakeTheKeys(unittest.TestCase):
         self.assertNotIn("NSApp.unhide(nil)", code)
         self.assertIn("unhideWithoutActivation", self.op("back"))
 
-    def test_the_search_case_does_not_ask_the_window_for_the_keys(self):
-        mod = load()
-        import inspect
-        body = inspect.getsource(mod.case_a_search_typed_and_cleared_or_left_does_not_hold_the_page)
-        self.assertNotIn('document.hasFocus()")', body)
-        self.assertIn("HAS_KEYS", body)
-        self.assertIn("NO_KEYS", body)
+    def test_the_search_case_that_asked_the_page_for_the_keys_is_retired(self):
+        retired = [r[0] for r in load(ROOT / "tools" / "app_check_retired.py", "app_check_retired").RETIRED]
+        self.assertIn("a search typed and cleared or left does not hold the page", retired)
+        self.assertFalse(hasattr(load(), "case_a_search_typed_and_cleared_or_left_does_not_hold_the_page"))
 
     def test_a_run_with_another_app_in_front_is_offered_and_checks_it(self):
         mod = load()
@@ -212,7 +209,32 @@ class TheCasesNeverTakeTheKeys(unittest.TestCase):
 
     def test_there_are_forty_eight_cases(self):
         # 16 at 0.86.0, the clock set back, the smallest width, the snapshot, eleven for the read helper, six for what is in flight, twelve for the app's own Todo tab, five for what the surfaces share and Explore's view, two for the fix round, three for the app's own lists, one for the search in the Threads list, eight for the dialogs the app draws (rename's three, the mixed one, the shared two and the layout one), one for the Overview as one surface and four for the lists off (0.90.1), three for the columns, the graph card's title and its scrolling (0.91.1), five for Your work and the Threads rows (0.91.1: the fold, the todo chip, the hover card, Park in More), four for the buttons of Waiting on you now, the page's one-job button (0.91.2), three for the Threaded Todo view (0.91.2: one list with no box, twelve actions in a tall window, the fold kept), three for the Threads card (0.92.0: the lone project, the zone headings, the first paint), nine for the Context queue the app draws (0.92.0: the places, the answers in the page's order, each answer's request, the wall's gates, closing, a refusal, a bounded edit, the page's own queue hidden, the helper's document), and seven for the Context queue's fix round (0.92.0: the page's open queue closed, the done screen, looks forgotten, numbers, keys, undo once, the logs), and one for the queue's keys with real key events, and one for a late tab from the page (0.92.0), and one for the queue's keys when the pane is hidden (0.92.1: Settings over an open queue), and one for the queue's keys when the pane is hidden or the day picker has the keyboard, two for the closing request with no assistant and one unreadable document, and one for a look forgotten when the kept check result changes (0.92.1), and twelve for the Settings the app draws (0.93.0: ⌘, and the page's dialog, the eight sections, the app's own choices, a typed field kept when the window closes, the role refusal), and four for the held words (0.93.0: a queue that gives way on two unreadable documents, on the wait and when the helper stops shows them, and they are kept through a quit) Seven more for the 0.93.0 fix round (update held, remote own address, Settings taken over, saves one at a time, window read on open, opening work shortcuts, helper stops with words held). One for the request the helper gets for the page build's three duties (0.93.1). Nine for 0.93.1's status-0931 (five for Status drawn by the app, four for the Settings leftovers). Nine for look-0940 (0.94.0: three for the flat Todo list, six for Status as the page draws it). One for remote-0940 (0.94.0: the remote access text in a region that groups digits). One for the fix round (0.94.0). shell-0950 (0.95.0, tools/app_check_shell.py): one for the tab row with no page, one for an Overview row to the repositories (L4), five for P2 (the head, the menu's Context row, the dialogs, the test for names alike, Ask's layout and the graph controls), one for P3 (Waiting on you now from the helper), one for P5 (Explore from the helper), one for P4 (the Guide in a window). Four for remote-0950 (0.95.0: Remote access spaced, and Release notes with the links, the help buttons and the Ask box's Escape pressed). Two for the 0.95.0 fix round (Reset view stays reset after the next page load, M2; the graph's following carried over once, M4). shell-0960 (0.96.0): one for P6c (the desk and the sessions from the helper), three for P6e (the tab the app's own, Settings never the page's, the one-time reads).
-        self.assertEqual(230, len(load().CASES))     # and one for the 0.96.0 fix round (M4: Commit them keeps the page's Undo), and two for its second (N1: two zones that say the same; L9: the Todo badge with a page). shell-0970 (0.97.0, tools/app_check_nopage.py): three for P7a (no build, the outbox applied, Explore written with a page), two for P7d (the pane with no helper, the kept documents marked old), five for P7c (Kept by you, Try again, Commit them, a drifted file's link, a dialog with no data), two for P7b (a broken page never read, the least width), one for P7h (L2: Settings names the log)
+        self.assertEqual(230 - TAKEN_OUT, len(load().CASES))     # P7e (0.97.0) takes out the cases tools/app_check_retired.py names; and one for the 0.96.0 fix round (M4: Commit them keeps the page's Undo), and two for its second (N1: two zones that say the same; L9: the Todo badge with a page). shell-0970 (0.97.0, tools/app_check_nopage.py): three for P7a (no build, the outbox applied, Explore written with a page), two for P7d (the pane with no helper, the kept documents marked old), five for P7c (Kept by you, Try again, Commit them, a drifted file's link, a dialog with no data), two for P7b (a broken page never read, the least width), one for P7h (L2: Settings names the log)
+
+
+RETIRED = load(ROOT / "tools" / "app_check_retired.py", "app_check_retired").RETIRED
+TAKEN_OUT = len([r for r in RETIRED if r[1] != r[0]])      # a case rewritten in place keeps its name and is not taken out
+
+
+class NoCaseRetiresUnnamed(unittest.TestCase):
+    """0.97.0 (P7e, decision 2): every case taken out of CASES is in tools/app_check_retired.py, with its replacement or its reason."""
+
+    def test_the_cases_before_p7e_are_the_cases_now_and_the_ones_taken_out(self):
+        self.assertEqual(230, len(load().CASES) + TAKEN_OUT)
+
+    def test_each_row_is_an_old_name_a_replacement_in_cases_or_a_reason_that_names_the_code(self):
+        names = [n for n, _ in load().CASES]
+        olds = [r[0] for r in RETIRED]
+        self.assertEqual(len(olds), len(set(olds)), "a case is named twice")
+        for old, replacement, reason in RETIRED:
+            self.assertTrue(reason.strip(), old)
+            if replacement is None:
+                self.assertNotIn(old, names, old)
+                self.assertRegex(reason, r"\w+\.(swift|py)\b", "%s: the reason names no code" % old)
+            else:
+                self.assertIn(replacement, names, "%s: its replacement %r is not a case" % (old, replacement))
+                if replacement != old:
+                    self.assertNotIn(old, names, old)
 
 
 class TheFixtureIsBuiltAgainWhenItsNotesChange(unittest.TestCase):
@@ -236,10 +258,14 @@ class TheFixtureIsBuiltAgainWhenItsNotesChange(unittest.TestCase):
             (ws / "Wikis" / "Harbour.md").write_text("new", encoding="utf-8")
             self.assertNotEqual(before, mod.notes_of(fx))
 
-    def test_a_page_not_built_again_makes_the_case_unrunnable(self):
-        text = inspect_source(load().main)
-        self.assertIn("now = notes_of(fx)", text)
-        self.assertIn("raise Cannot(\"the fixture's notes changed in an earlier case and its page was not built again\")", text)
+    def test_every_case_starts_with_no_page(self):
+        # 0.97.0 (P7e): the fixture keeps no status.html, so there is no page to build again; a case that put one there leaves none for the next
+        mod = load()
+        self.assertIn("self.page.unlink(missing_ok=True)", inspect_source(mod.Fixture.install))
+        main = inspect_source(mod.main)
+        self.assertIn("use_fx.page.unlink(missing_ok=True)", main)
+        self.assertNotIn("fx.put(original)", main)
+        self.assertNotIn("page=", inspect_source(mod.Drive.__init__).split(")")[0])
 
 
 def inspect_source(fn):

@@ -81,9 +81,11 @@ class Fixture:
         (self.home / ".gitconfig").write_text("[user]\n\tname = Fixture\n\temail = fixture@acme.example\n", encoding="utf-8")
 
     def install(self):
+        """The workspace installed, with no status.html: Garrick.app reads no page (0.97.0, P7b), so no case starts with one (P7e). A case
+        that shows a page is never read puts one there itself."""
         run([sys.executable, str(ROOT / "install.py"), "--config", str(ROOT / "examples" / "acme.json"), "--example",
              "--target", str(self.ws)], self.env)
-        self.build_page()
+        self.page.unlink(missing_ok=True)
 
     def install_seed(self, name="overview"):
         """A workspace of a seed of this repository's own (tools/app_seed_overview.py) in place of the example, with its page built."""
@@ -130,7 +132,7 @@ def variant(text: str, mark: str, generation=None) -> str:
 class Drive:
     """One scratch app, started with --drive, and the lines it answers."""
 
-    def __init__(self, app: Path, fx: Fixture, log: Path, live=False, page=True, extra=()):
+    def __init__(self, app: Path, fx: Fixture, log: Path, live=False, extra=()):
         refuse_unless_scratch(app)
         self.app = app
         self.fx = fx
@@ -143,9 +145,9 @@ class Drive:
         threading.Thread(target=self._read, daemon=True).start()
         if not self._wait(lambda m: m.get("ready"), 60):
             raise Cannot("the scratch app did not start (see %s)" % log)
-        # A case with no page (0.95.0) waits for no load, and neither does an app of 0.97.0 or later, whose window holds no web view (P7b):
-        # its `js` says so. Only an older app (--app-from, --fail-first-on) is waited for, as it loads the page into its window.
-        if page and not str(self.ask("js", code="1").get("error") or "").startswith("no page"):
+        # Every case runs on a fixture with no status.html (0.97.0, P7e), and an app of 0.97.0 or later holds no web view (P7b): its `js`
+        # says so. Only an older app (--app-from, --fail-first-on) given a page a case put in place is waited for, as it loads it into its window.
+        if fx.page.exists() and not str(self.ask("js", code="1").get("error") or "").startswith("no page"):
             self.wait(lambda: self.js("document.readyState") == "complete" and self.loads() >= 1, 60, "the page to load")
 
     def _read(self):
@@ -255,36 +257,6 @@ def settle_page(d: Drive, fx: Fixture, base: str, mark: str, generation=None):
     fx.put(variant(base, mark, generation if generation is not None else generation_of(base) + 1000 * fx.later))
 
 
-def case_edit_survives_a_build(d, fx, base):
-    """Text typed in a field stays, with its caret, when a build lands; it loads once the field is empty."""
-    d.js(ADD_DRAFT)
-    typed = d.js(DRAFT)
-    assert typed == "harbour deal|12", "the field did not take the text: %r" % typed
-    before = d.loads()
-    settle_page(d, fx, base, "b")
-    time.sleep(SETTLE)
-    assert d.js(DRAFT) == typed, "the text or the caret moved: %r" % d.js(DRAFT)
-    assert d.loads() == before and d.js(MARK) == "", "the page loaded under the text"
-    d.js(CLEAR_DRAFT)
-    d.wait(lambda: d.js(MARK) == "b", 8, "the newer page, once the field was empty")
-    assert d.loads() == before + 1, "more than one load"
-
-
-def case_edit_survives_a_loss_of_focus(d, fx, base):
-    """The hold stays when the app is left, and when it is brought back."""
-    d.js(ADD_DRAFT)
-    typed = d.js(DRAFT)
-    assert typed.startswith("harbour deal|"), "the textarea did not take the text: %r" % typed
-    before = d.loads()
-    d.ask("leave")
-    settle_page(d, fx, base, "b")
-    time.sleep(SETTLE)
-    assert d.loads() == before and d.js(MARK) == "", "the page loaded while the app was left"
-    d.ask("back")
-    time.sleep(1)
-    assert d.js(DRAFT) == typed and d.loads() == before, "the text did not survive the return: %r then %r" % (typed, d.js(DRAFT))
-
-
 def case_one_click_one_request(d, fx, base):
     """One click on a line's box sends one request over the bridge, however long the page waits."""
     d.bridge(clear=True)
@@ -294,17 +266,6 @@ def case_one_click_one_request(d, fx, base):
     acts = [m for m in d.bridge() if "act" in m and m["act"].get("verb") != "operations"]
     assert len(acts) == 1, "%d requests at the bridge, not one: %r" % (len(acts), acts)
     assert acts[0]["act"].get("verb") in ("todo-done", "todo-undo"), acts[0]
-
-
-def case_an_older_build_that_finishes_last_loses(d, fx, base):
-    """Two builds, the second started later and published first: the window keeps the newer page."""
-    g1, g2 = generation_of(base) + 5, generation_of(base) + 10
-    settle_page(d, fx, base, "g2", g2)
-    d.wait(lambda: d.js(MARK) == "g2", 10, "the newer page")
-    shown = d.loads()
-    settle_page(d, fx, base, "g1", g1)
-    time.sleep(SETTLE)
-    assert d.js(MARK) == "g2" and d.loads() == shown, "the older page replaced the newer: %r" % d.js(MARK)
 
 
 def stand_in_for_the_action_script(fx: Fixture, reply: dict):
@@ -321,42 +282,6 @@ def stand_in_for_the_action_script(fx: Fixture, reply: dict):
 REQUEST = {"verb": "todo-done", "zone": "Example", "file": "Todo.md", "keys": ["0000000000000000"], "op": "00000000000000aa"}
 
 
-def case_a_saved_action_builds_at_once(d, fx, base):
-    """The reply of an action of the app's own that saved says nothing of a build: the app builds at once, with the
-    check's kept result, and the page it makes is in place before the old ten seconds' wait would have ended."""
-    restore = stand_in_for_the_action_script(fx, {"ok": True, "outcome": "saved", "say": "Saved."})
-    check = fx.ws / "System" / "generated" / "status.check.json"
-    try:
-        kept = check.stat().st_mtime_ns
-        before = d.loads()
-        start = time.time()
-        d.ask("act", request=REQUEST)
-        acted = d.event(lambda m: "acted" in m, 30, after=start)
-        assert acted and acted["ok"] and acted["built"] is False, "the reply: %r" % acted
-        d.wait(lambda: d.loads() > before, 60, "the page the app built")
-        page = time.time() - start
-        print("      reply to the new page %.1f s" % page)
-        assert d.event(lambda m: "rebuilt" in m and m["rebuilt"] == 0, 1), "the app did not build the page itself"
-        assert page < 10, "the page took %.1f s: the build waited" % page
-        assert check.stat().st_mtime_ns == kept, "the check ran again: the kept result was not used"
-    finally:
-        restore()
-
-
-def case_a_reply_that_is_not_saved_builds_with_the_check(d, fx, base):
-    """A refusal is followed by a build that runs the check, as it always was."""
-    restore = stand_in_for_the_action_script(fx, {"ok": False, "say": "No."})
-    check = fx.ws / "System" / "generated" / "status.check.json"
-    try:
-        ran = check.stat().st_mtime_ns
-        before = d.loads()
-        d.ask("act", request=REQUEST)
-        d.wait(lambda: d.loads() > before, 90, "the page the app built")
-        assert check.stat().st_mtime_ns != ran, "the check did not run"
-    finally:
-        restore()
-
-
 def case_an_older_action_script_still_asks_for_the_page(d, fx, base):
     """A page_action.py from before this release asks for the page itself and says so: the app builds no second one."""
     restore = stand_in_for_the_action_script(fx, {"ok": True, "outcome": "saved", "say": "Saved.", "built": True})
@@ -369,188 +294,6 @@ def case_an_older_action_script_still_asks_for_the_page(d, fx, base):
         assert not d.event(lambda m: "rebuilt" in m, 0.5, after=start), "the app built a page as well"
     finally:
         restore()
-
-
-def case_a_saved_setting_does_not_hold_the_page(d, fx, base):
-    """A number field changed and left (a setting, saved on change) is nothing to lose: the page loads."""
-    d.js("(function(){var f=document.getElementById('n-after');f.focus();f.value='7';"
-         "f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}));f.blur();0})()")
-    d.wait(lambda: d.state()["busy"] is False, 5, "the page to say it is idle")
-    before = d.loads()
-    settle_page(d, fx, base, "b")
-    d.wait(lambda: d.js(MARK) == "b", 8, "the newer page")
-    assert d.loads() == before + 1
-
-
-def case_a_search_typed_and_cleared_or_left_does_not_hold_the_page(d, fx, base):
-    """A search box has the page's hold only while it has the keys and text in it: cleared, or left, it lets go.
-    The box is the Threads card's, which the app hides while it draws its own list: the case shows the page's card first, by the
-    app's own switch, as a person does."""
-    wait_helper(d)
-    d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
-    # While the app draws the Overview the page's web view is not on the window, so its search box cannot take keys from a person: nothing is held,
-    # and a newer page loads as it does when nothing is typed.
-    assert d.ask("overview")["webShown"] is False, "the page's web view is on the window under the app's Overview"
-    settle_page(d, fx, base, "a")
-    d.wait(lambda: d.js(MARK) == "a", 10, "a newer page, with nothing typed")
-    # The page's own search box is in its document and not drawn (the Overview is the app's): the case shows it, as the page does in a browser, to test
-    # the page's own hold, which is still the page's.
-    d.js("document.getElementById('tab-overview').style.setProperty('display','block','important');document.getElementById('threads').style.setProperty('display','block','important');0")
-    d.ask("focus")                                   # the web view first responder inside the scratch app; the app stays where it is
-    d.js(HAS_KEYS)
-    typed = d.js(TYPE)
-    assert typed == "harbour deal|12|true", "the search box did not take the text: %r" % typed
-    before = d.loads()
-    settle_page(d, fx, base, "b")
-    time.sleep(SETTLE)
-    assert d.loads() == before, "the page loaded under the text"
-    assert d.js(FIELD) == typed, "the text or the caret of the page's own field moved: %r" % d.js(FIELD)
-    d.js(CLEAR)
-    d.wait(lambda: d.js(MARK) == "b", 8, "the newer page, once the box was empty")
-    d.ask("focus")
-    d.js(HAS_KEYS)                                   # the new page is a new document: it is told again
-    d.js(TYPE)                                       # typed again on the new page, and now left without clearing
-    d.js("document.getElementById('tfind').blur();0")
-    d.wait(lambda: d.state()["busy"] is False, 5, "the page to say it is idle")
-    settle_page(d, fx, base, "c")
-    d.wait(lambda: d.js(MARK) == "c", 8, "the newest page, once the box was left")
-    # And with the keys gone to another app, text in the search box is nothing to lose either.
-    d.ask("focus")
-    d.js(HAS_KEYS)
-    d.js(TYPE)
-    d.js(NO_KEYS)
-    d.js("document.dispatchEvent(new Event('focusout',{bubbles:true}));0")
-    d.wait(lambda: d.state()["busy"] is False, 5, "the page to say it is idle, with the keys gone")
-    settle_page(d, fx, base, "d")
-    d.wait(lambda: d.js(MARK) == "d", 8, "the newest page, with the keys gone")
-    d.js("['tab-overview','threads'].forEach(function(i){document.getElementById(i).style.removeProperty('display')});0")
-
-
-def case_a_refusal_only_says_how_to_see_the_newer_page(d, fx, base):
-    """With a newer page held by a dialog, a refused action loads nothing: the subtitle says to choose Reload. A read's
-    reply says nothing. The dialog's end lets the page in."""
-    restore = stand_in_for_the_action_script(fx, {"ok": False, "say": "No."})
-    try:
-        d.js("document.getElementById('tadd').showModal();0")
-        d.wait(lambda: d.state()["busy"] is True, 5, "the page to say it is busy")
-        settle_page(d, fx, base, "b")
-        time.sleep(SETTLE)
-        assert d.js(MARK) == "" and WAITING in d.state()["subtitle"]
-        before = d.loads()
-        d.ask("act", request={"verb": "memory-preview"})              # a read: no word of it
-        d.event(lambda m: "acted" in m, 20)
-        time.sleep(0.5)
-        assert d.state()["subtitle"] == WAITING, d.state()["subtitle"]
-        d.ask("act", request=REQUEST)
-        d.event(lambda m: "acted" in m and m.get("acted") == "todo-done", 20)
-        d.wait(lambda: d.state()["subtitle"] in (HINT, "Rebuilding\u2026"), 5, "the hint")
-        time.sleep(1)
-        assert d.loads() == before and d.js(MARK) == "", "the refusal loaded the page"
-        d.js("document.getElementById('tadd').close();0")
-        d.wait(lambda: d.loads() > before, 10, "the page, once the dialog closed")
-    finally:
-        restore()
-
-
-def case_a_refusal_under_typed_text_says_how_to_see_the_newer_page(d, fx, base):
-    """Text the user typed stays; the subtitle says to choose Reload."""
-    restore = stand_in_for_the_action_script(fx, {"ok": False, "say": "No."})
-    try:
-        d.js(ADD_DRAFT)
-        typed = d.js(DRAFT)
-        before = d.loads()
-        settle_page(d, fx, base, "b")
-        time.sleep(SETTLE)
-        d.ask("act", request=REQUEST)
-        d.event(lambda m: "acted" in m, 20)
-        time.sleep(0.5)
-        assert d.state()["subtitle"] in (HINT, "Rebuilding\u2026"), d.state()["subtitle"]
-        assert d.js(DRAFT) == typed and d.loads() == before, "the text was lost"
-        d.wait(lambda: d.state()["subtitle"] == HINT, 60, "the hint, once the build ended")
-    finally:
-        restore()
-
-
-def case_a_dialog_holds_the_page(d, fx, base):
-    """An open dialog stays open while a build lands, and the page loads once it is closed."""
-    d.js("document.getElementById('tadd').showModal();0")
-    before = d.loads()
-    settle_page(d, fx, base, "b")
-    time.sleep(SETTLE)
-    assert d.js("document.getElementById('tadd').open") is True and d.loads() == before, "the dialog was lost"
-    d.js("document.getElementById('tadd').close();0")
-    d.wait(lambda: d.js(MARK) == "b", 8, "the newer page, once the dialog closed")
-
-
-def case_a_drag_holds_the_page(d, fx, base):
-    """A drag under way holds the page, and its end lets the newer one in."""
-    d.js("document.querySelector('.grip').dispatchEvent(new Event('dragstart',{bubbles:true}));0")
-    before = d.loads()
-    settle_page(d, fx, base, "b")
-    time.sleep(SETTLE)
-    assert d.loads() == before and d.js(MARK) == "", "the page loaded during the drag"
-    d.js("document.querySelector('.grip').dispatchEvent(new Event('dragend',{bubbles:true}));0")
-    d.wait(lambda: d.js(MARK) == "b", 8, "the newer page, once the drag ended")
-
-
-def case_ticks_waiting_survive_a_build(d, fx, base):
-    """A tick not yet sent is the app's, not the page's: a newer page loads at once, draws the line as clicked, and the tick
-    is sent once, as it was clicked (0.89.0: the queue is held where what is in flight is held)."""
-    row = "document.querySelector('.trow')"
-    was = d.js("%s.classList.contains('done')" % row)
-    d.bridge(clear=True)
-    d.js("document.querySelector('.trow .tick').click();0")
-    clicked = d.js("%s.classList.contains('done')" % row)
-    assert clicked != was, "the click did not change the line"
-    before = d.loads()
-    settle_page(d, fx, base, "b")
-    d.wait(lambda: d.js(MARK) == "b", 30, "the newer page: nothing the page holds is the tick's, so nothing holds it")
-    assert d.loads() == before + 1, "%d loads" % (d.loads() - before)
-    d.wait(lambda: d.js("%s.classList.contains('done')" % row) == clicked, 10, "the line drawn as clicked on the new page")
-    time.sleep(BATCH + 1.5)
-    acts = [m for m in d.bridge() if "act" in m and m["act"].get("verb") != "operations"]
-    assert len(acts) == 1 and acts[0]["act"]["verb"] in ("todo-done", "todo-undo"), "the tick went %d times: %r" % (len(acts), acts)
-
-
-def case_three_builds_make_one_load(d, fx, base):
-    """Three builds during one hold end in one load, of the newest."""
-    d.js(ADD_DRAFT)
-    before = d.loads()
-    for i, mark in enumerate(("b1", "b2", "b3")):
-        settle_page(d, fx, base, mark, generation_of(base) + 100 + i)
-        time.sleep(0.8)
-    time.sleep(SETTLE)
-    assert d.loads() == before, "the page loaded during the hold"
-    d.wait(lambda: WAITING in d.state()["subtitle"], 5, "the window to say a page is waiting")
-    d.js(CLEAR_DRAFT)
-    d.wait(lambda: d.js(MARK) == "b3", 8, "the newest page")
-    time.sleep(SETTLE)
-    assert d.loads() == before + 1, "%d loads for one hold" % (d.loads() - before)
-    assert d.state()["subtitle"] == "", "the subtitle stayed after the load"
-
-
-def case_nothing_to_lose_loads_as_before(d, fx, base):
-    """With nothing to lose, a new page loads at once."""
-    before = d.loads()
-    settle_page(d, fx, base, "b")
-    d.wait(lambda: d.js(MARK) == "b", 8, "the page, which has nothing to lose")
-    time.sleep(1)
-    assert d.loads() == before + 1, "%d loads for one page" % (d.loads() - before)
-
-
-def case_a_clock_set_back_does_not_pass_over_new_pages(d, fx, base):
-    """The window keeps the generation of the page on show. One more than a day past the clock (the clock was set back since)
-    is not one a build here made: the next page loads. One within the day still holds an older page back (V2)."""
-    now_ns = time.time_ns()
-    d.ask("shown", generation=str(now_ns + 3 * 86400 * 10 ** 9))
-    before = d.loads()
-    settle_page(d, fx, base, "b", now_ns)
-    d.wait(lambda: d.js(MARK) == "b", 8, "the next build's page, with the clock three days behind the window's generation")
-    assert d.loads() == before + 1, "%d loads for one page" % (d.loads() - before)
-    d.ask("shown", generation=str(now_ns + 3600 * 10 ** 9))
-    settle_page(d, fx, base, "c", now_ns - 10 ** 9)
-    time.sleep(SETTLE)
-    assert d.js(MARK) == "b" and d.loads() == before + 1, "an older page replaced a newer one within the day: %r" % d.js(MARK)
 
 
 # The Todo tab's rows, as the page lays them out at the window's width: whether the page scrolls sideways, and for each row on show whether
@@ -3882,23 +3625,8 @@ def case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab(d, fx, base):
 case_open_the_list_on_a_late_action_row_lands_on_the_todo_tab.seed = "overview"
 
 
-CASES = [("edit survives a build", case_edit_survives_a_build),
-         ("it survives a loss of focus", case_edit_survives_a_loss_of_focus),
-         ("one click sends one request", case_one_click_one_request),
-         ("an older build that finishes last loses", case_an_older_build_that_finishes_last_loses),
-         ("a dialog holds the page", case_a_dialog_holds_the_page),
-         ("a drag holds the page", case_a_drag_holds_the_page),
-         ("a saved setting does not hold the page", case_a_saved_setting_does_not_hold_the_page),
-         ("a search typed and cleared or left does not hold the page", case_a_search_typed_and_cleared_or_left_does_not_hold_the_page),
-         ("a refusal only says how to see the newer page", case_a_refusal_only_says_how_to_see_the_newer_page),
-         ("a refusal under typed text says how to see the newer page", case_a_refusal_under_typed_text_says_how_to_see_the_newer_page),
-         ("ticks waiting survive a build", case_ticks_waiting_survive_a_build),
-         ("three builds make one load", case_three_builds_make_one_load),
-         ("nothing to lose loads as before", case_nothing_to_lose_loads_as_before),
-         ("a saved action builds at once", case_a_saved_action_builds_at_once),
-         ("a reply that is not saved builds with the check", case_a_reply_that_is_not_saved_builds_with_the_check),
+CASES = [("one click sends one request", case_one_click_one_request),
          ("an older action script still asks for the page", case_an_older_action_script_still_asks_for_the_page),
-         ("a clock set back does not pass over new pages", case_a_clock_set_back_does_not_pass_over_new_pages),
          ("the window has a smallest width", case_the_window_has_a_smallest_width),
          ("the menu and the panel say the page's rows", case_the_menu_and_the_panel_say_the_page_rows),
          ("the helper starts and the menu reads its document", case_the_helper_starts_and_the_menu_reads_its_document),
@@ -4016,23 +3744,6 @@ def take_width_shots(d, out: Path):
             print("shot  %s" % path)
 
 
-def take_shots(d, fx, base, out: Path):
-    """The window while a newer page waits, as the app draws it, light and dark, narrow and wide. The app draws its own
-    window into the file: no screen is read and no permission is asked."""
-    out.mkdir(parents=True, exist_ok=True)
-    d.js(ADD_DRAFT)                       # text in a field the page holds a draft in: a search box no longer counts as one to lose
-    settle_page(d, fx, base, "b")
-    time.sleep(SETTLE)
-    assert WAITING in d.state()["subtitle"], "the window did not say a page is waiting"
-    for width in (390, 1280):
-        for dark in (False, True):
-            d.ask("size", width=width, height=800, dark=dark)
-            time.sleep(1.5)
-            path = out / ("waiting-%d-%s.png" % (width, "dark" if dark else "light"))
-            assert d.ask("snapshot", path=str(path)).get("ok"), "no snapshot of the window"
-            print("shot  %s" % path)
-
-
 # A window of another app, to stand in front while the cases run: a few lines of AppKit, compiled into the run's own folder, with no
 # Dock icon and nothing of a user's. It writes a file when it has become the active app and another when it has stopped being one, so
 # a case that took the keys, or the front, from "the app the person works in" shows.
@@ -4121,7 +3832,12 @@ def main(argv=None) -> int:
     front = None
     G1_SHOT["path"] = args.g1_shot
     G2_ONLY["sizes"] = args.g2_size or None
-    only_seed = bool(chosen) and all(getattr(c, "seed", None) for _, c in chosen) and not (args.shots or args.width_shots or args.mixed or args.mixed_shared or args.mixed_dialogs or args.fail_first or args.fail_first_on)
+    gone = [flag for flag, on in (("--shots", args.shots), ("--mixed", args.mixed), ("--mixed-shared", args.mixed_shared), ("--mixed-dialogs", args.mixed_dialogs),
+                                  ("--fail-first", args.fail_first), ("--fail-first-settings", args.fail_first_settings)) if on]
+    if gone:      # each drove the page in the app's window (0.97.0, P7e): mixed versions run with --app-from, and fail-first with --fail-first-on
+        print("app_check: %s is retired: Garrick.app holds no page since 0.97.0. Use --app-from REF or --fail-first-on REF." % ", ".join(gone), file=sys.stderr)
+        return 2
+    only_seed = bool(chosen) and all(getattr(c, "seed", None) for _, c in chosen) and not (args.width_shots or args.fail_first_on)
     try:
         fx = Fixture(base)
         if only_seed:
@@ -4130,15 +3846,7 @@ def main(argv=None) -> int:
             fx.install()
             app = fx.build_app(base / "app")
             refuse_unless_scratch(app)
-            original = fx.page.read_text(encoding="utf-8")
-            notes = notes_of(fx)
-        if args.shots:
-            d = Drive(app, fx, base / "app-shots.log")
-            try:
-                take_shots(d, fx, original, Path(args.shots))
-            finally:
-                d.close()
-            return 0
+            original = ""                  # no case is given a page (P7e): the argument stays for the cases' one signature
         if args.width_shots:
             d = Drive(app, fx, base / "app-width-shots.log")
             try:
@@ -4146,42 +3854,6 @@ def main(argv=None) -> int:
             finally:
                 d.close()
             return 0
-        if args.mixed:
-            import app_compare
-            for label, case, which in (("this app with v0.88.0's page_action.py", case_this_app_with_the_last_releases_page_action_ticks_natively, app),
-                                       ("v0.88.0's app with this page", case_the_last_releases_app_with_this_page_keeps_the_todo_tab_usable, None)):
-                fx.put(original)
-                if which is None:
-                    tree = app_compare.archive_tree("v0.88.0", base / "old-tree")
-                    which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
-                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False))
-                try:
-                    case(d, fx, original)
-                    print("pass  %s" % label)
-                except AssertionError as e:
-                    failed += 1
-                    print("FAIL  %s: %s" % (label, e))
-                finally:
-                    d.close()
-                    wait_for_builds(fx)
-            return 1 if failed else 0
-        if args.fail_first:
-            import app_compare
-            tree = app_compare.archive_tree(args.fail_first, base / "old-tree")
-            which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
-            for name, case in [c for c in CASES if c[0] in (SHARED_FIVE if args.fail_first == LAST_RELEASE else SHARED_FIVE[-2:])]:
-                fx.put(original)
-                d = Drive(which, fx, base / "app-ff.log")
-                try:
-                    case(d, fx, original)
-                    print("PASSED (the case proves nothing)  %s" % name)
-                    failed += 1
-                except Exception as e:
-                    print("failed first, as it must  %s: %s" % (name, str(e)[:120]))
-                finally:
-                    d.close()
-                    wait_for_builds(fx)
-            return 1 if failed else 0
         if args.fail_first_on:
             import app_compare
             tree = app_compare.archive_tree(args.fail_first_on, base / "old-tree-on")
@@ -4190,12 +3862,10 @@ def main(argv=None) -> int:
                 if getattr(case, "seed", None):
                     print("not run (a seed case: use --app-from)  %s" % name)
                     continue
-                fx.put(original)
-                if getattr(case, "no_page", False):
-                    fx.page.unlink()
+                fx.page.unlink(missing_ok=True)          # a case before this one may have put a page there
                 d = None
                 try:
-                    d = Drive(which, fx, base / "app-ffon.log", live=getattr(case, "live", False), page=not getattr(case, "no_page", False))
+                    d = Drive(which, fx, base / "app-ffon.log", live=getattr(case, "live", False))
                     case(d, fx, original)
                     print("PASSED (the case proves nothing)  %s" % name)
                     failed += 1
@@ -4204,77 +3874,6 @@ def main(argv=None) -> int:
                 finally:
                     if d:
                         d.close()
-                    wait_for_builds(fx)
-            return 1 if failed else 0
-        if args.fail_first_settings:
-            import app_compare
-            tree = app_compare.archive_tree(args.fail_first_settings, base / "old-tree")
-            which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
-            for name, case in [c for c in CASES if c[0].startswith("Settings")]:
-                fx.put(original)
-                d = Drive(which, fx, base / "app-ff.log")
-                try:
-                    case(d, fx, original)
-                    print("PASSED (the case proves nothing)  %s" % name)
-                    failed += 1
-                except Exception as e:
-                    print("failed first, as it must  %s: %s" % (name, str(e)[:120]))
-                finally:
-                    d.close()
-                    wait_for_builds(fx)
-            return 1 if failed else 0
-        if args.mixed_shared:
-            import app_compare
-            for label, case, which in (("the last release's app with this page", case_the_last_releases_app_with_this_page_keeps_the_explore_card_and_find, None),
-                                       ("this app with the last release's page_action.py", case_this_app_with_the_last_releases_page_action_previews_a_note_in_explore, app)):
-                fx.put(original)
-                if which is None:
-                    tree = app_compare.archive_tree(LAST_RELEASE, base / "old-tree")
-                    which = app_compare.build(tree, fx.ws, base / "old-app", base, "old")
-                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False))
-                try:
-                    case(d, fx, original)
-                    print("pass  %s" % label)
-                except AssertionError as e:
-                    failed += 1
-                    print("FAIL  %s: %s" % (label, e))
-                finally:
-                    d.close()
-                    wait_for_builds(fx)
-            return 1 if failed else 0
-        if args.mixed_dialogs:
-            import app_compare
-            for label, case, which, rev in (("this app with the last release's page_action.py", case_this_app_with_the_last_releases_page_action_renames_and_undo_puts_it_back, app, None),
-                                            ("the last release's app with this page", case_an_older_app_with_this_page_keeps_every_dialog_usable_from_the_page, None, LAST_RELEASE),
-                                            ("the app before this run's dialogs with this page", case_an_older_app_with_this_page_keeps_every_dialog_usable_from_the_page, None, BEFORE_DIALOGS)):
-                fx.put(original)
-                if which is None:
-                    tree = app_compare.archive_tree(rev, base / ("old-tree-" + rev))
-                    which = app_compare.build(tree, fx.ws, base / ("old-app-" + rev), base, "old" + rev)
-                d = Drive(which, fx, base / ("app-mixed-%d.log" % failed), live=getattr(case, "live", False))
-                try:
-                    case(d, fx, original)
-                    print("pass  %s" % label)
-                except AssertionError as e:
-                    failed += 1
-                    print("FAIL  %s: %s" % (label, e))
-                finally:
-                    d.close()
-                    wait_for_builds(fx)
-            # Fail first: every case of the dialogs, against the app that has none, must fail there (the page has the new buttons; the app has no `dialog` command).
-            tree = app_compare.archive_tree(BEFORE_DIALOGS, base / "old-tree-fail-first")
-            before = app_compare.build(tree, fx.ws, base / "old-app-fail-first", base, "oldff")
-            for name, case in [c for c in CASES if ("dialog" in c[0] or c[0].startswith("the app's rename")) and "older app" not in c[0] and "last release" not in c[0] and c[0] != "a dialog holds the page"]:
-                fx.put(original)
-                d = Drive(before, fx, base / "app-ff.log", live=getattr(case, "live", False))
-                try:
-                    case(d, fx, original)
-                    failed += 1
-                    print("PASSED ON THE OLD APP (should fail)  %s" % name)
-                except (AssertionError, Exception) as e:
-                    print("fails first, as wanted  %s: %s" % (name, str(e)[:80]))
-                finally:
-                    d.close()
                     wait_for_builds(fx)
             return 1 if failed else 0
         if args.front:
@@ -4297,23 +3896,10 @@ def main(argv=None) -> int:
                     refuse_unless_scratch(sapp)
                     seeded[case.seed] = (sfx, sapp)
                 use_fx, use_app = seeded[case.seed]
-            else:
-                # A case before this one may have left the fixture's notes changed. The page put back is then built again from the workspace as it
-                # is, before the app starts: a case that holds what the helper reads against the page's card compares two readings of the same files.
-                # A page that was not built again is no case run (Cannot), never a pass.
-                now = notes_of(fx)
-                if now != notes:
-                    fx.put(original)
-                    built = fx.build_page()
-                    if built == original or generation_of(built) <= generation_of(original):
-                        raise Cannot("the fixture's notes changed in an earlier case and its page was not built again")
-                    original, notes = built, now
-                fx.put(original)
-            if getattr(case, "no_page", False):        # the app starts on a workspace whose page was taken away after the build (0.95.0); the next case puts it back
-                use_fx.page.unlink()
+            use_fx.page.unlink(missing_ok=True)        # every case starts with no page (P7e); one before may have put one there
             d = None
             try:
-                d = Drive(use_app, use_fx, base / ("app-%d.log" % n), live=getattr(case, "live", False), page=not getattr(case, "no_page", False))
+                d = Drive(use_app, use_fx, base / ("app-%d.log" % n), live=getattr(case, "live", False))
                 case(d, use_fx, original)
                 print("pass  %s" % name)
             except AssertionError as e:

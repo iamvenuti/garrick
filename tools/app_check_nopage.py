@@ -71,8 +71,8 @@ class Builds:
 
 
 def case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action(d, fx, base):
-    """P7a: with a page present, a tick pressed in the app's Todo tab, the head's Refresh and a saved action start no status.py, and status.html's
-    time does not move. Fails on v0.96.0, whose Refresh and whose action replies build the page."""
+    """P7a: a tick pressed in the app's Todo tab, the head's Refresh and a saved action start no status.py, and no status.html is written.
+    Fails on v0.96.0, whose Refresh and whose action replies build the page."""
     tabs_on(d)
     restore = A.stand_in_for_the_action_script(fx, {"ok": True, "outcome": "saved", "say": "Saved."})
     builds = Builds(fx)
@@ -158,10 +158,13 @@ def case_a_stale_explore_is_written_in_a_start_with_a_page(d, fx, base):
     """P7a (M5 of 0.96.0): with a page present, a note added makes the helper say Explore's page is stale, and the app has explore.py write it.
     Fails on v0.96.0, whose writer ran only in a driven start with no page (AppExplore.swift's `drivenNoPage`)."""
     explore = fx.page.parent / "explore.html"
-    kept = explore.read_bytes()
     zone = next(z for z in sorted((fx.ws / "Zones").iterdir()) if (z / "Todo.md").is_file())
     project = next(p for p in sorted(zone.iterdir()) if p.is_dir() and (p / (p.name + ".md")).is_file())
     note = project / "Birch and Co yard notes.md"
+    d.close()
+    fx.build_page()                    # the fixture has no page (P7e): this case puts one there, as a workspace whose builder still runs has
+    kept = explore.read_bytes()
+    d = again(d, fx, "with-page")
     try:
         tabs_on(d)
         assert fx.page.exists(), "the case needs a page"
@@ -170,12 +173,14 @@ def case_a_stale_explore_is_written_in_a_start_with_a_page(d, fx, base):
         d.wait(lambda: "Birch and Co yard notes" in explore.read_text(encoding="utf-8"), 60, "explore.py to write Explore's page again")
         assert A.live(d).get("exploreWrites", 0) >= 1, A.live(d)
     finally:
+        d.close()
         note.unlink(missing_ok=True)
         explore.write_bytes(kept)
+        fx.page.unlink(missing_ok=True)
 
 
 def no_page(case):
-    """The case starts with no status.html (tools/app_check.py takes it away and puts it back for the next case), and ends checking none was built."""
+    """The case ends checking no status.html was built (every case starts with none since 0.97.0, P7e)."""
     import functools
 
     @functools.wraps(case)
@@ -205,7 +210,7 @@ def ax_items(d):
 
 def again(d, fx, name, extra=()):
     """The same scratch app started again on the same fixture, as a person's next launch (the drive starts it with `extra`)."""
-    return A.Drive(d.app, fx, Path(d.log.name).with_name(Path(d.log.name).stem + "-" + name + ".log"), page=fx.page.exists(), extra=extra)
+    return A.Drive(d.app, fx, Path(d.log.name).with_name(Path(d.log.name).stem + "-" + name + ".log"), extra=extra)
 
 
 @no_page
@@ -457,7 +462,7 @@ def case_a_broken_page_in_place_is_never_read_and_every_tab_is_drawn(d, fx, base
     page.write_bytes(bytes(range(256)) * 64 + b"\xff\xfe<html")
     d2 = None
     try:
-        d2 = A.Drive(d.app, fx, Path(d.log.name).with_name(Path(d.log.name).stem + "-garbage.log"), page=False)      # no load waited for
+        d2 = A.Drive(d.app, fx, Path(d.log.name).with_name(Path(d.log.name).stem + "-garbage.log"))      # the app reads no page, so none is waited for
         tabs_on(d2)
         todo = d2.ask("todo")
         for t in ("overview", "todo", "status"):

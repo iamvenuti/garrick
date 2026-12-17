@@ -692,8 +692,8 @@ def case_the_lists_open_work_as_settings_says_and_find_has_its_names(d, fx, base
 # rebuilt by hand. This app with the last release's helper: a workspace not yet updated under a newer app. An update from that release
 # whose app rebuild is left for later: the last release's app on a workspace this tree's update.py brought up, with its builder still run.
 
-LAST_TAG = "v0.96.0"
-HELPER_FILES = ("System/status/live.py", "System/status/duties.py", "System/status/finding_queue.py", "System/tools/view_context.py")
+LAST_TAG = "v0.97.0"        # the last release; 0.98.0 moved its readers out of status.py, so the last release's helper needs its status.py too
+HELPER_FILES = ("System/status/live.py", "System/status/status.py", "System/status/duties.py", "System/status/finding_queue.py", "System/tools/view_context.py")
 
 
 def last_release_file(rel):
@@ -736,7 +736,7 @@ def older_app_works(d, fx):
 
 
 def case_the_last_releases_app_with_this_trees_helper_and_page_action(d, fx, base):
-    """P7f, state 1: with --app-from v0.96.0, the last release's app on a workspace this tree installed, so its helper and page_action.py are
+    """P7f, state 1: with --app-from the last release (LAST_TAG), the last release's app on a workspace this tree installed, so its helper and page_action.py are
     this tree's: an update writes them and the app waits for a rebuild by hand. The menu, the Todo tab and a tick still work."""
     older_app_works(d, fx)
 
@@ -747,13 +747,14 @@ case_the_last_releases_app_with_this_trees_helper_and_page_action.live = True   
 
 
 def case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later(d, fx, base):
-    """P7f, state 3: with --app-from v0.96.0, a workspace the last release installed and this tree's update.py brought up (in the fixture's own
+    """P7f, state 3: with --app-from the last release (LAST_TAG), a workspace the last release installed and this tree's update.py brought up (in the fixture's own
     home, with no app built for it, so the update rebuilds none: the rebuild is left for later). The last release's app still works on it,
-    and still has its page, since it runs the builder, which 0.97.0 keeps for browsers."""
+    and no page is written: the last release's app builds none, and this tree's status.py writes none (0.98.0, P7j)."""
     assert (fx.ws / "System" / "status" / "live.py").read_text(encoding="utf-8") == (A.ROOT / "extras" / "status" / "live.py").read_text(encoding="utf-8"), \
         "the update did not write this tree's helper"
     older_app_works(d, fx)
-    d.wait(lambda: fx.page.exists(), 120, "the last release's app to build its page, as its builder still runs")
+    time.sleep(5)
+    assert not fx.page.exists(), "a page was written on a workspace this tree's update brought up"
 
 
 case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later.seed = "updated-" + LAST_TAG
@@ -783,8 +784,11 @@ def case_this_app_with_the_last_releases_helper_draws_without_the_new_parts(d, f
             time.sleep(1)
         state = A.live(d2)
         assert state.get("running") and not state.get("fatal"), "the app gave the last release's helper up: %s" % state
-        assert state.get("olderDraws") is True, "the last release's helper took a draws list with a name it does not know: %s" % state.get("inputs")
-        assert '"outbox"' not in (state.get("inputs") or ""), "the draws sent again still name outbox: %s" % state.get("inputs")
+        if '"outbox"' in old["System/status/live.py"]:          # a last release that knows every draw (0.97.0 on): nothing is refused
+            assert state.get("olderDraws") is False, "the app took the last release's helper for an older one: %s" % state.get("inputs")
+        else:                                                   # 0.96.0: the draws are refused once, and sent again without outbox
+            assert state.get("olderDraws") is True, "the last release's helper took a draws list with a name it does not know: %s" % state.get("inputs")
+            assert '"outbox"' not in (state.get("inputs") or ""), "the draws sent again still name outbox: %s" % state.get("inputs")
         assert not d2.ask("todo").get("said"), "the app said an error: %s" % d2.ask("todo").get("said")
         assert d2.proc.poll() is None, "the app ended"
         assert not fx.page.exists(), "a page was built"

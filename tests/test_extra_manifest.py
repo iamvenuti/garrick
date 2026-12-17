@@ -469,7 +469,7 @@ class SettingsRows(unittest.TestCase):
         self.assertEqual(rows["status"]["why"], "Not so: the app is built in ~/Applications.")
         self.assertEqual(rows["remote"]["state"], "Off")
         self.assertEqual(rows["remote"]["sends"], "Sends to a connected assistant: what its notice says.")
-        self.assertEqual(rows["jobs"]["state"], "Installed")                   # whether a job is loaded is the check's to ask
+        self.assertEqual(rows["jobs"]["state"], "Off")                         # no job's plist in this home's launchd agents folder
         self.assertTrue(rows["jobs"]["sends"].startswith("Sends to your assistant's provider: an assistant job's prompt"))
         app = self.home / "Applications" / "Garrick.app" / "Contents"
         app.mkdir(parents=True)
@@ -477,6 +477,62 @@ class SettingsRows(unittest.TestCase):
         self.assertEqual((self.rows()["status"]["state"], self.rows()["status"]["healthy"]), ("Working", True))
         for r in rows.values():
             self.assertEqual(set(r), {"name", "title", "installed", "on", "healthy", "state", "why", "sends", "page"})
+
+    def agents(self, *labels):
+        folder = self.home / "Library" / "LaunchAgents"
+        folder.mkdir(parents=True, exist_ok=True)
+        for label in labels:
+            (folder / (label + ".plist")).write_text("<plist/>", encoding="utf-8")
+        return folder
+
+    def fetch(self):
+        kept = self.home.joinpath(*self.m.KEPT_RELEASE, "extras", "fetch")
+        kept.mkdir(parents=True)
+        shutil.copy(EXTRAS / "fetch" / "extra.json", kept / "extra.json")
+
+    def test_scheduled_jobs_say_off_working_not_working_and_not_installed(self):
+        folder = self.agents()
+        (folder / "garrick.status.plist.retired").write_text("<plist/>", encoding="utf-8")
+        (folder / "garrick.mine.plist").write_text("<plist/>", encoding="utf-8")
+        r = self.rows()["jobs"]
+        self.assertEqual((r["state"], r["on"]), ("Off", False))                # no plist of a job the manifest names
+        self.agents("garrick.gr-nightly")
+        r = self.rows()["jobs"]
+        self.assertEqual((r["state"], r["on"], r["healthy"]), ("Working", True, True))
+        (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        self.keep([{"check": "extras", "severity": "warning", "path": "System/jobs/extra.json", "message": "x", "ear": "x",
+                    "token": "jobs: the profile that denies every send, share and delete is in place"}])
+        r = self.rows()["jobs"]
+        self.assertEqual((r["state"], r["healthy"]), ("Not working", False))
+        (self.ws / "System" / "jobs" / "job.py").unlink()
+        self.assertEqual(self.rows()["jobs"]["state"], "Not installed")
+
+    def test_mail_and_telegram_say_not_installed_without_telegram_and_follow_the_check_with_it(self):
+        self.fetch()
+        r = self.rows()["fetch"]
+        self.assertEqual((r["state"], r["installed"]), ("Not installed", False))   # no Telegram config, no receiver's plist
+        (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        config = self.home / ".config" / "garrick"
+        config.mkdir(parents=True)
+        (config / "telegram.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(self.rows()["fetch"]["state"], "Not checked yet")       # whether the receiver is loaded is the check's to ask
+        self.keep([])
+        self.assertEqual((self.rows()["fetch"]["state"], self.rows()["fetch"]["healthy"]), ("Working", True))
+        self.keep([{"check": "extras", "severity": "warning", "path": "~/x", "message": "x", "ear": "x",
+                    "token": "fetch: the Telegram receiver is loaded"}])
+        r = self.rows()["fetch"]
+        self.assertEqual((r["state"], r["why"]), ("Not working", "Not so: the Telegram receiver is loaded."))
+        (config / "telegram.json").unlink()
+        self.agents("garrick.gr-telegram")
+        self.keep([])
+        r = self.rows()["fetch"]
+        self.assertEqual((r["state"], r["installed"]), ("Working", True))        # the receiver's plist alone says it is installed
+
+    def test_a_plist_says_installed_or_on_but_never_healthy(self):
+        self.remote_on()
+        (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        self.agents("garrick.remote")
+        self.assertEqual(self.rows()["remote"]["state"], "Not checked yet")      # loaded is the check's to say, never a file's
 
     def test_what_only_the_check_asks_comes_from_its_kept_result(self):
         self.remote_on()
@@ -535,7 +591,6 @@ class HelperSendsTheRows(unittest.TestCase):
         self.assertIn("extras", body, "the settings document has no extras rows")
         self.assertEqual(body["extras"], json.loads(json.dumps(loader().settings_rows(ws, home))))
         self.assertIn("remote", [r["name"] for r in body["extras"]])
-
 
 if __name__ == "__main__":
     unittest.main()

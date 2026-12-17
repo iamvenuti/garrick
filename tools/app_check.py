@@ -1917,7 +1917,7 @@ def one_surface_faults(m, size=G1_SIZE, require_native=False):
         if m["overlaps"]:
             faults.append("%d other view%s lie%s over the web view: %s" % (len(m["overlaps"]), "" if len(m["overlaps"]) == 1 else "s", "s" if len(m["overlaps"]) == 1 else "", m["overlaps"][:3]))
     page = m["page"]
-    if page["tab"] != "overview":
+    if "tab" in page and page["tab"] != "overview":        # 0.97.0 (P7e): no page, so no tab of its own; the native cards below are the Overview's
         faults.append("the page is on %r, not the Overview" % page["tab"])
     ids = list(m.get("axcards") or {}) if native else [c["id"] for c in page["cards"]] + list(m.get("axcards") or {})
     for need in NAMED_CARDS:
@@ -2515,7 +2515,11 @@ def case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_o
         assert r["sent"][-1] is False, "a scroll up at the panel's top did not go on to the Overview: %s" % r
         # the panel moves under the page's own scroll (what a wheel does to it), and the page tells the app it is at its end
         card_js(d, "(function(){var p=document.getElementById('gpop');p.scrollTop=p.scrollHeight;return 0})()")
-        d.wait(lambda: d.ask("cardwheel", dy=0)["atBottom"] is True, 10, "the app to hear that the panel is at its end")
+        try:
+            d.wait(lambda: d.ask("cardwheel", dy=0)["atBottom"] is True, 10, "the app to hear that the panel is at its end")
+        except AssertionError as e:      # say which side failed: the page's own reading of the panel, and what the app last heard
+            raise AssertionError("%s; the page reads %s; the app heard %s" % (e, card_js(d, "(function(){var p=document.getElementById('gpop');return JSON.stringify({top:p.scrollTop,client:p.clientHeight,height:p.scrollHeight,visible:document.visibilityState})})()"),
+                                                                              {k: v for k, v in d.ask("cardwheel", dy=0).items() if k in ("over", "atTop", "atBottom")}))
         assert d.ask("cardwheel", dy=0)["atTop"] is False
         r = d.ask("cardwheel", dy=240, x=panel["x"], y=panel["y"])              # up from the end: the panel's
         assert r["sent"][-1] is True, "a scroll up from the panel's end did not go to the page: %s" % r

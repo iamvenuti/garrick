@@ -672,8 +672,11 @@ def case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard(d, fx, ba
         d.ask("todoact", do="tab", tab="questions")
         open_scope(d)
         d.ask("bridge", clear=True)
-        got = d.ask("contextact", do="focus", text="free")
-        assert got.get("typing"), "the free line did not take the keyboard: %s" % got
+        # Since 0.97.0 (P7c) the pane is drawn once a document is read, and SwiftUI draws the free line a moment after the queue opens: wait for it.
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+        tries = []
+        d.wait(lambda: tries.append(d.ask("contextact", do="focus", text="free")) or tries[-1].get("typing"), 10, "the free line to take the keyboard")
+        got = tries[-1]
         d.ask("contextact", do="keys", text="12")
         time.sleep(1.5)
         assert state(d)["free"] == "12", "the free line holds %r after typing; sent %s; handed %s; resp %s" % (state(d)["free"], acts(d, clear=False), state(d)["handedOver"], got)
@@ -700,7 +703,7 @@ def case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard(d, fx, ba
 
 def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
     """N7 and N6, with real key events. Settings over a queue that holds answers: since 0.96.0 (P6e) the page's dialog is never opened, so the queue stays
-    (no pane is hidden by Settings any more). On a wiki question, with the keyboard in the day picker of Later, "15" and Return are the picker's: no answer is taken, no request leaves."""
+    (no pane is hidden by Settings any more; since 0.97.0 the app has no page, so no `settingsOver` to read). On a wiki question, with the keyboard in the day picker of Later, "15" and Return are the picker's: no answer is taken, no request leaves."""
     fq, seeds, vc = modules()
     q = fq.question(seeds.plain_item("note-long"), "Zones/Work", seeds.PLAN_MOVES)
     wiki = fq.wiki_question(seeds.wiki_q())
@@ -718,7 +721,6 @@ def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
         d.ask("headact", do="settings")
         d.wait(lambda: d.ask("todo")["head"]["settingsAsked"] == asked + 1, 10, "Settings to be asked of the helper again")
         assert state(d)["paneShown"] and state(d)["current"] == "Zones/Work", "Settings hid or closed the queue"
-        assert not d.ask("todo")["head"]["settingsOver"], "Settings came over the queue"
         # (b) the day picker of Later, on a wiki question
         d.ask("contextact", do="reset")
         feed(d, one_place(fq, vc, wiki))

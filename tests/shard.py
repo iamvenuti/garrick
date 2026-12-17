@@ -525,6 +525,8 @@ for _key in ("extras/status/finding_queue.py", "extras/status/status.py", "extra
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_lower"]
 # 0.97.0 (shell-0970, P7e): the table of the cases taken out with the page, which the pins in test_app_check and test_app_snapshot read.
 TOUCH_MAP["tools/app_check_retired.py"] = TOUCH_MAP.get("tools/app_check_retired.py", []) + ["test_app_check", "test_app_snapshot"]
+# 0.98.0 (rests-0980): the cases of the confirmation's Low findings (A1 to A3), counted by test_app_check and test_app_snapshot.
+TOUCH_MAP["tools/app_check_rests.py"] = TOUCH_MAP.get("tools/app_check_rests.py", []) + ["test_app_check", "test_app_snapshot"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

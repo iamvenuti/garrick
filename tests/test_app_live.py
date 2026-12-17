@@ -104,7 +104,8 @@ class TheSource(unittest.TestCase):
         self.assertIn("helper.fatal = code", out)
         self.assertIn("helper.docs = [:]", out)
         self.assertIn("defaults.removeObject(forKey: kLiveDocs)", out)
-        self.assertIn("liveKeepQueue.async { for name in liveKept { liveKeepWrite(name, nil) } }", out)          # L4: the files go too
+        self.assertIn("for name in liveKept { liveKeepWrite(name, nil) }", between(out, "liveKeepQueue.async {", "showMenu("))          # L4: the files go too
+        self.assertIn("defaults.removeObject(forKey: kLiveDigests)", between(out, "liveKeepQueue.async {", "showMenu("))       # A3: after any keep still queued
         self.assertIn("var usable: Bool { fatal == nil && docs[\"menu\"] != nil }", LIVE_SWIFT)
         self.assertIn("guard helper.usable, let doc = helper.docs[\"menu\"] else { return base }", LIVE_SWIFT)
         self.assertIn("if helper.fatal != nil { return }", between(LIVE_SWIFT, "func liveEnded(", "func liveSchedule("))
@@ -133,7 +134,7 @@ class TheSource(unittest.TestCase):
         # 0.97.0 (P7d): every document is kept whole, each up to a size, so a cold start with no helper draws the last state
         self.assertIn('let liveKept = ["menu", "todo", "jobs", "check", "work", "launchers", "context", "settings", "status", "tabs", "waiting", "explore", "outbox"]', LIVE_SWIFT)
         self.assertIn("let liveKeptMost = 4 * 1024 * 1024", LIVE_SWIFT)
-        self.assertIn("defaults.set(helper.digests, forKey: kLiveDigests)", LIVE_SWIFT)
+        self.assertIn("defaults.set(all, forKey: kLiveDigests)", LIVE_SWIFT)          # one name at a time, on the keep queue (A3, 0.98.0)
 
     def test_the_app_starts_no_page_build_at_all(self):
         # 0.97.0 (P7a, decision 4): no rebuild, no freshen, no build after a change, an action, a press or the hour; status.py is started by no Swift file
@@ -298,13 +299,20 @@ class TheKeptDocumentsAreFiles(unittest.TestCase):
         doc = between(LIVE_SWIFT, 'case "doc":', 'case "duties":')
         self.assertIn("if changed || helper.keptDigests[name] != digest { liveKeep(name, body, digest) }", doc)
         keep = between(LIVE_SWIFT, "func liveKeep(", "func liveShowState(")
-        self.assertIn("liveKeepQueue.async { liveKeepWrite(name, body) }", keep)
+        self.assertIn("liveKeepQueue.async { liveKeepDigested(name, body, digest) }", keep)
         self.assertNotIn("for name in liveKept", keep)
+        self.assertNotIn("kLiveDigests", keep)          # A3 (0.98.0): the digest goes to the defaults on the keep queue, after its file
 
     def test_what_the_defaults_held_is_read_once_and_deleted(self):
         start = between(LIVE_SWIFT, "func startLive()", "func liveLaunch()")
         self.assertIn("if let data = defaults.data(forKey: kLiveDocs) {", start)
-        self.assertLess(start.index("defaults.removeObject(forKey: kLiveDocs)"), start.index("liveKeptRead(name)"))
+        # A3 (0.98.0): the old value is deleted on the keep queue, after the files are written (the case: tools/app_check_rests.py)
+        self.assertLess(start.index("liveKeepWrite(name, body)"), start.index("defaults.removeObject(forKey: kLiveDocs)"))
+
+    def test_a_digest_goes_to_the_defaults_after_its_file(self):          # A3 (0.98.0)
+        keep = between(LIVE_SWIFT, "func liveKeepDigested(", "func liveDigestKept(")
+        self.assertLess(keep.index("liveDigestKept(name, nil)"), keep.index("liveKeepWrite(name, body)"))
+        self.assertLess(keep.index("liveKeepWrite(name, body)"), keep.index("liveDigestKept(name, digest)"))
 
 
 class Compiled(unittest.TestCase):

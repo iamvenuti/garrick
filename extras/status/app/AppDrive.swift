@@ -10,6 +10,10 @@ import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
+// The keep queue held, for the cases of a quit while a kept document waits (A3): it waits here until the case's app quits, or 30 seconds at most.
+let driveKeepHold = DispatchSemaphore(value: 0)
+func driveKeepWait() { _ = driveKeepHold.wait(timeout: .now() + 30) }
+
 extension StatusApp {
 	// Only with --drive, which does nothing in a build that is not a scratch build (see `driving`). One JSON command per
 	// line on stdin, one answer per line on stdout, starting "@drive ". The commands: `js` answers that the main window
@@ -18,6 +22,7 @@ extension StatusApp {
 	// window out of sight and bring it back; `size` sets the window's size and `drag` pulls its edge, held to its least width; `rows` says the menu's and the panel's rows as text; `act` hands a request to act() for real, as the page's button does; `live`, `livekill`, `livefeed`, `livewatch`, `livewake` and `liveopen` read and move the read helper's side (AppLive.swift).
 	func startDriving() {
 		NSApp.setActivationPolicy(.accessory)           // a window that stays, and no Dock icon
+		if CommandLine.arguments.contains("--keep-held") { liveKeepQueue.async { driveKeepWait() } }     // before the launch's first write (A3)
 		window.setFrame(NSRect(x: 60, y: 60, width: 1200, height: 800), display: true)
 		window.orderFrontRegardless()
 		var pending = Data()
@@ -229,6 +234,11 @@ extension StatusApp {
 		case "livehourly":
 			// The hourly tick, now (M2): the duties, or a helper whose tries ran out started again.
 			liveHourly()
+			driveSay(["id": id, "ok": true])
+		case "livekeephold":
+			// The keep queue held (A3): `before` holds the next document's whole keep, `between` holds it after its file and before its digest.
+			// The case then quits, as a person may at that moment, and reads what the defaults and the files kept.
+			if command["at"] as? String == "between" { liveKeepBetween = { driveKeepWait() } } else { liveKeepQueue.async { driveKeepWait() } }
 			driveSay(["id": id, "ok": true])
 		case "livekill":
 			// The helper killed as a crash would: SIGKILL, no goodbye. The app must see its output close and start another.

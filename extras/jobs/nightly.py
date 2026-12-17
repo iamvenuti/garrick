@@ -28,10 +28,9 @@
    `System/jobs/nightly.local`, run in the workspace when the file exists
    and is executable. Garrick never ships or changes it. Without it the
    step is skipped, and that is no fault.
-7. **status**: `System/status/status.py --same-flags`, so the page shows
-   what the first four found, with the flags the Mac app last gave it. It runs its own quick check (check.py --quick), as
-   every rebuild does, so the page shows the state after the fixes.
-   Skipped when the status page extra is not there.
+7. **status**: `System/status/status.py`, the status extra's duties: the outbox, the check's kept result, so the app shows
+   the state after the fixes, and the release check; then Explore's page. It builds no page (0.98.0), and its one line in
+   the log says what ran. Skipped when the status extra is not there.
 
 Each step runs whatever happened in the steps before it, in a process group
 of its own, with a time limit of its own: one that hangs is stopped with
@@ -128,7 +127,7 @@ def steps(ws: Path, args: argparse.Namespace) -> List[Tuple[str, Optional[List[s
            if (ws / "System" / "tools" / "recall.py").is_file() else ("recall", None, "no System/tools/recall.py"),
            ("nightly.local", [str(local)], "") if local.is_file() and os.access(str(local), os.X_OK)
            else ("nightly.local", None, NOT_EXECUTABLE % local if local.is_file() else "none"),
-           ("status", [sys.executable, str(STATUS / "status.py"), "--workspace", str(ws), "--same-flags"], "")
+           ("status", [sys.executable, str(STATUS / "status.py"), "--workspace", str(ws)], "")
            if (STATUS / "status.py").is_file() else ("status", None, "no System/status/status.py")]
     return out
 
@@ -268,7 +267,7 @@ def install_hooks_step(ws: Path) -> int:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    ap = argparse.ArgumentParser(description="Garrick's nightly run: nurture, the effort record, your own checks, the page.")
+    ap = argparse.ArgumentParser(description="Garrick's nightly run: nurture, the effort record, your own checks, the status duties.")
     ap.add_argument("--workspace", required=True)
     ap.add_argument("--scope", action="append", default=[], help="for nurture: a zone, project or wiki; repeat for more")
     ap.add_argument("--digest", action="store_true", help="for nurture: send its one line as the Context summary notice")

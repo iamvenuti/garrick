@@ -4,16 +4,17 @@
 The App's Scheduled jobs card reads the jobs folder (a heartbeat, a log, a lock and a list of steps for each job) and the
 launchd agents folder. Until 0.81.0 the page (`extras/status/status.py`) read each file for itself while it worked out
 what each job's state is. This module is the one reader: it reads the same files, writes nothing, starts no process and
-opens no socket, and `status.py` keeps only what a state means (late, idle, failed), how a row is worded and how it is drawn.
+opens no socket. What a state means (late, idle, failed) and how a row is worded is the read helper's (`extras/status/live.py`
+and its readers, since 0.98.0, when no page is built), and the app draws it.
 
 It is not part of `view.build()`. The jobs folder and the launch agents folder are this Mac's, never a workspace's, and a
-document built for one zone must hold nothing from them. `view.jobs_reader()` is the way the page reaches it. Each reader
+document built for one zone must hold nothing from them. `view.jobs_reader()` is the way the helper reaches it. Each reader
 takes the folder it reads as its first argument, as the page's own functions did, and works nothing out more widely: it
 follows no link and no `..` the page's reader did not.
 
 A file that is missing or does not read gives the empty value of its shape (`{}`, `[]`, `None`, `False`), never an
 exception and never a path or the text of an error. Standard library only; it never imports the jobs extra. The jobs
-extra's own lock rule (`job.holder`) stays with the page, which has it loaded or not.
+extra's own lock rule (`job.holder`) stays with the helper, which has it loaded or not.
 
     AGENT   {"agent": true,                    # the plist calls the assistant (`--agent`)
              "env": {"GARRICK_ABOUT": "..."},  # its environment variables, as text or numbers

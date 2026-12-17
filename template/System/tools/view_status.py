@@ -3,8 +3,8 @@
 
 Until 0.88.0 the page (`extras/status/status.py`) judged each job itself while it built the Scheduled jobs card, and the
 Status warning came from that judgement, `view_menu.status_warning()` taking rows already judged. The App's menu needs the same
-verdict without the page. This module is the one rule: the page calls it to judge each heartbeat, and the helper calls it to
-send the verdict in the `status` document. It reads the jobs folder, the launchd agents folder, the check's kept result and
+verdict without the page. This module is the one rule: the helper calls it to judge each heartbeat and to send the verdict in
+the `status` document (no page is built since 0.98.0). It reads the jobs folder, the launchd agents folder, the check's kept result and
 the effort ledger, writes nothing, starts no process and opens no socket. It never imports the jobs extra.
 
     schedule(timing)                    -> (words, late)    a plist's schedule in words, and how long before a missing run is late

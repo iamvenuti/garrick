@@ -4,17 +4,18 @@
 The App's Settings dialog reads a good deal of the workspace: the choices it keeps, the fade settings, the notification
 switches, the channels, the read guard's state and log, the preview flags, this computer's role. Until 0.79.0 the page
 (`extras/status/status.py`) read each one for itself while it drew the dialog. This module is the one reader: it reads
-the same files the page read, writes nothing, and `status.py` only draws what it returns.
+the same files the page read and writes nothing, and the Garrick app draws what it returns through the read helper (no page
+is built since 0.98.0).
 
-`read(root)` returns the document; `view.settings()` is the way the page calls it. It is not part of `view.build()`:
+`read(root)` returns the document; `view.settings()` is the way the helper calls it. It is not part of `view.build()`:
 Settings is the page's own, never scoped to a zone, and it names every zone's walled flag, so it never rides in a
 document built for one zone.
 
 A few readers belong to the status extra (the channels, the Telegram receiver's state, the held actions, the read
 guard's settings reader, this computer's role). They stay where they are; this module loads them from `extras`, the
 folder the page runs from, and a reader that cannot be loaded leaves its field `None`, so the section draws as it does
-when that module is missing. What stays with the page, because it is this Mac's and no workspace's: the apps installed,
-the launchd agents (the page hands them in, for the notice rows), whether cmux is here.
+when that module is missing. What stays with the helper, because it is this Mac's and no workspace's: the apps installed,
+the launchd agents (the helper hands them in, for the notice rows), whether cmux is here.
 
 Standard library only.
 """

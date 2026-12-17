@@ -232,6 +232,71 @@ def render(pages, out_dir, widths=(390, 1280), themes=("light", "dark"), height=
             shutil.rmtree(profile, ignore_errors=True)
 
 
+class Browser:
+    """One headless shell on a pipe, for a probe: `with Browser() as b: b.load(url); b.eval(js)`. Killed on exit. (From
+    first_paint.py, which retired with the page in 0.98.0, P7l; Explore's card test still probes with it.)"""
+
+    def __init__(self, timeout: float = 60):
+        self.exe = find_browser()
+        self.work = Path(tempfile.mkdtemp(prefix="garrick-probe-"))
+        self.deadline = time.monotonic() + timeout
+        self.proc = None
+        self.fds = []
+
+    def __enter__(self):
+        to_r, to_w = os.pipe()
+        from_r, from_w = os.pipe()
+        self.fds = [to_r, to_w, from_r, from_w]
+
+        def wire():
+            os.dup2(to_r, 3)
+            os.dup2(from_w, 4)
+
+        self.proc = subprocess.Popen([self.exe, *FLAGS, "--remote-debugging-pipe", "--user-data-dir=" + str(self.work / "profile"), "about:blank"],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     pass_fds=(3, 4), preexec_fn=wire, start_new_session=True)
+        os.close(to_r)
+        os.close(from_w)
+        self.fds = [to_w, from_r]
+        self.cdp = Pipe(to_w, from_r, self.deadline)
+        target = self.cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+        self.session = self.cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+        self.cdp.call("Page.enable", session=self.session)
+        return self
+
+    def load(self, url: str, width: int = 1280, height: int = 900, theme: str = "light") -> None:
+        self.cdp.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False}, self.session)
+        self.cdp.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": theme}]}, self.session)
+        self.cdp.events.clear()
+        self.cdp.call("Page.navigate", {"url": url}, self.session)
+        self.cdp.wait_event("Page.loadEventFired", self.session)
+
+    def before(self, script: str) -> None:
+        """A script that runs in every page before its own scripts (a stand-in for the app's bridge, for a probe)."""
+        self.cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": script}, self.session)
+
+    def eval(self, expression: str):
+        return self.cdp.call("Runtime.evaluate", {"expression": expression, "returnByValue": True}, self.session)["result"].get("value")
+
+    def shot(self, path) -> None:
+        import base64
+        Path(path).write_bytes(base64.b64decode(self.cdp.call("Page.captureScreenshot", {"format": "png"}, self.session)["data"]))
+
+    def __exit__(self, *exc):
+        for fd in self.fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if self.proc is not None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            self.proc.wait()
+        shutil.rmtree(self.work, ignore_errors=True)
+
+
 def main(argv=None, env=None):
     ap = argparse.ArgumentParser(description="Screenshots of a page in a headless shell.")
     ap.add_argument("page", nargs="+", help="a URL or a file path")

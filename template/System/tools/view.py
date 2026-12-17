@@ -6,8 +6,9 @@
 `operations.DECLARED`), and the queues the page shows. It reads notes and folders and
 writes nothing. Standard library only, and no assistant.
 
-The App's page, `System/status/status.py`, takes this document and draws it. What a
-card means is decided here; how it looks is decided there. A change to wording or layout
+The Garrick app takes this document from its read helper, `System/status/live.py`, and
+draws it; no page is built since 0.98.0. What a card means is decided here; how it looks
+is decided there. A change to wording or layout
 cannot change what is true, and what is true can be tested without drawing a page.
 
 The shape (every field name is stable; `docs/architecture.md` has one example)

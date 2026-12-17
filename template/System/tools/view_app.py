@@ -5,16 +5,17 @@ The App's page reads a handful of small files that belong to no zone: what the d
 stamp, what the last run of Process the Inbox left, the release notes, the check's last result, the Nurture record of a
 day, the check settings, and a zone's follow-up records. Until 0.81.0 the page (`extras/status/status.py`) read each one
 for itself while it worked out what the file means. This module is the one reader: it reads the same files, writes
-nothing, starts no process and opens no socket, and `status.py` keeps what each value means and how it is worded.
+nothing, starts no process and opens no socket. What each value means and how it is worded is the read helper's
+(`extras/status/live.py` and its readers): no page is built since 0.98.0.
 
 It is not part of `view.build()`. These files name every zone, or are this Mac's, so a document built for one zone holds
-none of them. `view.app_reader()` is the way the page reaches it. Each reader takes the folder, or the file, that the
+none of them. `view.app_reader()` is the way the helper reaches it. Each reader takes the folder, or the file, that the
 page's own reader took, and works nothing out more widely.
 
 A file that is missing, is not JSON or does not read gives the empty value of its shape (`{}`, `None`, ""), never an
-exception and never a path or the text of an error. What each file means is the page's: only the read is here. The page
-still writes its own files (the page, its flags, the check's kept result): a file the page both reads and writes has its
-read here and its write there.
+exception and never a path or the text of an error. What each file means is the helper's: only the read is here. The
+status extra's duties write the check's kept result (`duties.py`): a file that is both read and written has its read here
+and its write there.
 
     DRIFT     {"files": [{"state": "drifted", "project": "Acme", "file": "Threads/Pricing/memo.docx", ...}]}   # drift.py's own file
     STAMP     {"from": "release", "tag": "v0.80.0", ...}                  # System/garrick-version.json

@@ -76,14 +76,13 @@ class ExploreCardMode(StatusCase):
             render.find_browser()
         except render.NoBrowser:
             self.skipTest("no headless shell")
-        import first_paint
         page = Path(self._tmp.name) / "explore.html"
         page.write_text(self.page(), encoding="utf-8")
-        with first_paint.Browser() as b:
+        with render.Browser() as b:
             b.before("document.documentElement.classList.add('excard');window.GarrickExploreCard=true")
             b.load(page.as_uri(), 900, 640)
             card = json.loads(b.eval(PROBE))
-        with first_paint.Browser() as b:
+        with render.Browser() as b:
             b.load(page.as_uri(), 900, 640)
             window = json.loads(b.eval(PROBE))
         self.assertEqual(0, card["titles"], card)

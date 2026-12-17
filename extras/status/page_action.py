@@ -13,9 +13,8 @@ options in place of JSON, and reads the sentence it prints:
     python3 System/status/page_action.py park --zone Work --project Acme --thread Pricing
 
 So one action has one executor, whoever asks: the stale check, the zone lock,
-the commit with the wall check, the record, and, as
-the last step of an action that changed what the page shows, one request for
-the page (ask_for_page).
+the commit with the wall check and the record. It asks for no page build
+(0.98.0): no build writes a page, and the app reads the change itself.
 Each verb changes one thing, and the ones that change a note commit it in the
 zone's repository, as the skills would:
 
@@ -326,8 +325,8 @@ nothing else a request carries reaches the log. The host hands the request
 and the reply to the page (window.GarrickActed), which moves a parked or woken
 row at once; the app does the same for each action the ask box ran. The line
 ends with who asked, `page`, `ask` or `session`, and so does the record. The
-reply is one line of JSON: {"ok": true|false, "say": "…"}; an action that asked for the page also says "built":
-true, and then the host does not rebuild a second time. Standard library only.
+reply is one line of JSON: {"ok": true|false, "say": "…"}. Since 0.98.0 it never says "built", which every app already
+reads as "read again yourself". Standard library only.
 """
 
 from __future__ import annotations
@@ -6711,18 +6710,6 @@ def act(ws: Path, req, today=None, now=None):
     return todo(ws, req)
 
 
-# The verbs whose reply asks for the page to be built (#344): what a page, the
-# ask box or a session changes that the page shows. Every other verb leaves the
-# rebuild to the app, as it did. A delete asks for it only once confirmed.
-PAGE_BUILDS = ("todo-done", "todo-undo", "todo-date", "todo-add", "note-add", "park", "wake", "new-project", "new-project-party", "new-thread",
-               "machine-role", "read-guard",
-         "connected-service", "channel-answers",
-               "rename", "move", "delete", "undo",
-               "layout",
-               "todo-edit",
-               "todo-retire",
-               "wrap")
-PAGE_SETTLE = 10        # seconds the build waits for another request first, so a burst makes one page
 CALLERS = ("page", "ask", "session", "outbox", "remote")
 # Verbs only the app's bridge may send (`via: page`): a wall question's look, and the allowance that follows it (#548, #550).
 PAGE_ONLY = ("walls-look", "walls-allow",
@@ -6979,30 +6966,6 @@ def with_plain(out: dict, req, ops) -> dict:
     return out
 
 
-def builds_page(req) -> bool:
-    if not isinstance(req, dict) or req.get("verb") not in PAGE_BUILDS:
-        return False
-    if only_looks(req):
-        return False
-    return not (req["verb"] == "delete" and not req.get("confirm"))       # the first form only says what would go
-
-
-def ask_for_page(ws: Path) -> bool:
-    """Ask for one build of the status page, in the background, and return at
-    once: with `--settle`, so a burst of actions makes one page, and with
-    `--same-flags`, so it keeps the flags the app or the plugin last built it
-    with. The one place any caller's action asks for it (#344). False where
-    the status extra is not installed, or garrick_lib is too old to say how."""
-    try:
-        found = prefs().lib(ws)
-        command = getattr(found, "status_command", None)
-        start = getattr(found, "detach", None)
-        cmd = command(ws, settle=PAGE_SETTLE) if callable(command) and callable(start) else None
-        return bool(cmd) and bool(start(cmd))
-    except Exception:
-        return False
-
-
 _NO_CALLER = object()
 VIA = None              # who the request now being done came from, for the few handlers that differ by caller (#724)
 
@@ -7016,12 +6979,8 @@ def perform(ws: Path, req, ops=None, via=_NO_CALLER):
     take the page's rights by leaving it out: a call without it raises TypeError. A word that is not in CALLERS has no
     page right, as before (#701).
 
-    An action that changed something the page shows ends with the page
-    request (ask_for_page), once, after the commit, and
-    the reply says `"built": true`. Only that: a refusal, a repeat joined or
-    answered, a read, a verb this does not build for, and a page that could
-    not be asked for all leave the key out, and the caller rebuilds as it
-    always did. A refusal such as "it rebuilds now, try again" depends on it.
+    No reply carries `"built"` (0.98.0): nothing asks for a page build, so
+    every caller reads again as it does for a reply without the key.
 
     Returns (the reply, what the audit log says in place of its sentence or
     None, and the refusal or the fault in its own words, "" when there was
@@ -7069,12 +7028,6 @@ def perform(ws: Path, req, ops=None, via=_NO_CALLER):
             outcome, why = "crashed", "%s: %s" % (type(e).__name__, e)
         if run is not None and outcome is not None:
             out = deliver(run, req, out, outcome, why)
-        if builds_page(req):
-            # The Mac app's own saved action asks for no page here: the app builds at once, with the check's kept result,
-            # when the reply says it saved. A reply with no `built` is what an app built before 0.86.0 already rebuilds on.
-            # Ask, a session, a hook and remote access still ask, with the ten seconds that make one page from a burst.
-            if outcome == "saved" and via != "page" and ask_for_page(ws):
-                out["built"] = True         # asked for, once: the app does not rebuild as well
     finally:
         CURRENT = None
         VIA = None

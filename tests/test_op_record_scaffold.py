@@ -23,11 +23,8 @@ class TestRealHandlers(base.ActionCase):
         super().setUp()
         self.ops = pa.ops_lib(self.root)
         self.assertIsNotNone(self.ops)
-        self._ask = pa.ask_for_page
-        pa.ask_for_page = lambda ws: False
 
     def tearDown(self):
-        pa.ask_for_page = self._ask
         super().tearDown()
 
     def commits(self):

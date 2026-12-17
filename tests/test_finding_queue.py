@@ -2397,18 +2397,14 @@ class TestTheTidyProcess(TestTidyUpsAreNotAsked):
         import inspect
         self.assertEqual(["asked", "same_flags", "reuse_check", "settle"], list(inspect.signature(fq.tidy_build_signal).parameters))
 
-    def test_a_tidy_up_that_was_made_builds_the_page_again_without_asking_for_another(self):
-        with mock.patch.object(fq, "spawn") as spawn:
-            self.assertTrue(fq.tidy_rebuild(self.root))
-        cmd = spawn.call_args[0][0]
-        self.assertEqual(["--workspace", str(self.root), "--same-flags", "--reuse-check"], cmd[-4:])
-        self.assertTrue(cmd[-5].endswith("status.py"))
+    def test_a_tidy_up_that_was_made_starts_no_build(self):
+        """0.98.0 (P7k): no build writes a page, so a tidy-up starts none after it; the app reads what was done."""
+        self.assertFalse(hasattr(fq, "tidy_rebuild"))
         with mock.patch.object(sys, "stdin", __import__("io").StringIO(json.dumps([self.note]))), mock.patch.object(fq, "spawn") as spawn:
             self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.root)]))
-        self.assertEqual(1, spawn.call_count)                                           # one tidy-up, one rebuild
-        with mock.patch.object(sys, "stdin", __import__("io").StringIO(json.dumps([self.note]))), mock.patch.object(fq, "spawn") as spawn:
-            self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.root)]))
-        spawn.assert_not_called()                                                      # nothing was tidied the second time
+        spawn.assert_not_called()
+        body = Path(fq.__file__).read_text(encoding="utf-8").split("def main(", 1)[1].split('changes nothing."""', 1)[1].split("\ndef ", 1)[0].split("\nif __name__", 1)[0]
+        self.assertNotIn("status.py", body)          # the docstring names --no-page; the code after it runs no build
 
     def test_a_page_tidied_once_stays_out_of_the_queue_in_a_rebuild_nobody_asked_for(self):
         self.assertEqual(1, len(self.tidy(self.note)))

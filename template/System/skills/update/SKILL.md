@@ -99,8 +99,12 @@ the same line.
    - *Yours*: a starting file the user has filled in, such as a `Todo.md`.
      Left alone for good.
    - *Removed by you*: put back only if the user names it.
-   - *Retired*: Garrick no longer ships it. Never deleted by the update; ask
-     before deleting it yourself.
+   - *Retired*: Garrick no longer ships it. Never deleted by the update, with
+     two exceptions it says in one line each: the old status page
+     (`System/generated/status.html`, which no build writes since 0.98.0) and
+     a file under `System/status/app/` still exactly as a Garrick release
+     shipped it. A retired app file you changed stays, as "Retired, yours to
+     keep or delete"; ask before deleting it yourself.
    - *Then*: what the extras need once their files are written: rebuild
      the Mac app, remove the retired Obsidian plugin, point the `desk` link. Or a
      step that is the user's, such as a zone guard run from an older copy.

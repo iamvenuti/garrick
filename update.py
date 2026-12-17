@@ -31,6 +31,10 @@ it (`System/garrick-version.json`), and sorts each into one of these:
 - **restore**: a file Garrick ships that you deleted. Put back only when named
   with `--only`.
 - **retired**: a file Garrick wrote that it no longer ships. Never deleted.
+- **remove**: a file under `System/status/app/` that Garrick no longer ships and
+  that is exactly as a Garrick release shipped it (`release-hashes.json`), such
+  as 0.96.0's `AppPage.swift`. Removed and committed, and said in one line
+  (0.98.0, U1). One you changed is *retired*, and stays.
 
 A `.gitignore` Garrick writes keeps Garrick's lines between two markers and
 yours outside them. The update replaces only what is between the markers, and
@@ -51,9 +55,7 @@ page in `System/status`, the scheduled jobs in `System/jobs`, and desk in
 `System/cmux` with its skill in `System/skills/desk`. Their files are sorted as
 the core's are, and the report names the extras it found. Once the files are
 written, the update does what an extra needs next, and the report says so
-first: it rebuilds Garrick.app with the flags it was built with, rebuilds the
-status page with the same flags when anything in `System/status` changed, so
-no page drawn by the replaced code stays up, removes the Obsidian plugin from
+first: it rebuilds Garrick.app with the flags it was built with, removes the Obsidian plugin from
 each vault where it is as Garrick wrote it (the Garrick App is the page's only
 host; a plugin with changes of yours stays, and the report names it), and
 points a `desk` command linked
@@ -126,7 +128,7 @@ RELEASE_HASHES = REPO / "release-hashes.json"
 SEEDS = ("Zones/*/Todo.md", "Wikis/*/wiki/index.md", "Wikis/*/wiki/log.md")
 NEW_SUFFIX = ".new"
 
-KINDS = ("replace", "add", "merge", "split", "yours", "restore", "retired")
+KINDS = ("replace", "add", "merge", "split", "yours", "restore", "retired", "remove")
 
 # The extras that live in the workspace: the installer's table, which it reads
 # to put the status page in place. An extra counts as
@@ -291,6 +293,76 @@ def known_hashes(zones=()):
     return known
 
 
+# The Mac app's sources (0.98.0, U1, decision 3). make-app.sh builds the app from what sources.txt names, so a source this
+# Garrick no longer ships is never built again. An update removes one that is still exactly as a Garrick release shipped it,
+# by its path and its SHA-256 in release-hashes.json, and says so; one with any change of yours stays as retired.
+RETIRED_APP = "System/status/app/"
+
+
+def retired_app_files(root, new, known):
+    """Paths under System/status/app/ that are on disk, that some Garrick release shipped under that path, and that this
+    Garrick does not ship: found on disk, since an update that retired them before took them out of the stamp's list."""
+    folder = root / RETIRED_APP
+    if folder.is_symlink() or not folder.is_dir():
+        return set()
+    found = set()
+    for path in folder.rglob("*"):
+        rel = path.relative_to(root).as_posix()
+        if rel not in new and rel in known and (path.is_file() or path.is_symlink()):
+            found.add(rel)
+    return found
+
+
+def retired_app_unchanged(root, path, data, known):
+    """Whether a retired path is an app source an update removes: under System/status/app/, a plain file with no link on the
+    way to it, and its bytes exactly as some release shipped that path."""
+    if not path.startswith(RETIRED_APP) or data is None:
+        return False
+    target = root / path
+    if target.is_symlink() or not target.is_file() or install.lib().link_on_the_way(root, target) is not None:
+        return False
+    return digest(data) in known.get(path, ())
+
+
+def clear_retired_app(root, p, picked=None):
+    """(removed, skipped): the plan's `remove` paths taken out of the workspace and committed in their repository, with
+    git rm; an untracked one is deleted. One with changes not committed, or no longer as the plan read it, is left and
+    named. Only a full update, or one that names the path, removes it."""
+    removed, skipped, by_repo = [], [], {}
+    known = known_hashes()
+    for path in p["actions"].get("remove", []):
+        if picked is not None and path not in picked:
+            continue
+        if not retired_app_unchanged(root, path, read(root / path), known):
+            skipped.append((path, "it changed since the report, so it is left as it is"))
+            continue
+        repo = repo_of(root, path)
+        state = status(repo, path_in_repo(root, path))
+        if state == "??":
+            try:
+                (root / path).unlink()
+                removed.append(path)
+            except OSError as exc:
+                skipped.append((path, "it could not be removed: %s" % exc))
+        elif state:
+            skipped.append((path, "it has changes not committed; commit or discard them, then run again"))
+        else:
+            by_repo.setdefault(repo, []).append(path)
+    for repo, paths in sorted(by_repo.items()):
+        rels = [path_in_repo(root, path) for path in paths]
+        try:
+            git(repo, "rm", "-q", "--", *rels)
+            git(repo, "commit", "-q", "-m", "Garrick: remove %d retired app file%s" % (len(rels), "" if len(rels) == 1 else "s"),
+                "--", *rels)
+        except UpdateError as exc:
+            git(repo, "reset", "-q", "HEAD", "--", *rels, check=False)
+            git(repo, "checkout", "-q", "HEAD", "--", *rels, check=False)
+            skipped += [(path, "its removal was not committed, so it was put back: %s" % exc) for path in paths]
+            continue
+        removed += paths
+    return sorted(removed), skipped
+
+
 # --------------------------------------------------------------------------- the plan
 
 
@@ -320,13 +392,13 @@ def plan(root, zones=None):
     current, kept = [], []
     history = {}        # repository: every path it ever committed, read once, for a stamp with no list
     ignores = lib.garrick_ignores(zones)
-    for path in sorted(set(new) | set(recorded)):
+    for path in sorted(set(new) | set(recorded) | retired_app_files(root, new, known)):
         if path in lib.UNLISTED:
             continue
         on_disk = read(root / path)
         if path not in new:
             if on_disk is not None:
-                actions["retired"].append(path)
+                actions["remove" if retired_app_unchanged(root, path, on_disk, known) else "retired"].append(path)
             continue
         if path in ignores and on_disk is not None:
             # Garrick's block replaced, and every line outside it kept: never a .new.
@@ -467,6 +539,8 @@ LABELS = {
                 "files Garrick still ships. Put back only if you name them with --only"),
     "retired": ("Retired", "file Garrick no longer ships. Yours to keep or delete",
                 "files Garrick no longer ships. Yours to keep or delete"),
+    "remove": ("Remove", "app file Garrick no longer ships, exactly as a release shipped it. Removed with --apply",
+               "app files Garrick no longer ships, each exactly as a release shipped it. Removed with --apply"),
 }
 
 
@@ -520,7 +594,7 @@ def report(p, applied=None):
         lines += ["", "Wall check: Wikis has a pre-commit hook that is not Garrick's, so it is left as it is and the wikis "
                   "do not check the walls before a commit. Add this line to it: "
                   "python3 System/tools/check.py --staged --walls-only"]
-    if not any(p["actions"][k] for k in ("replace", "add", "merge", "split", "restore")) and not p["hooks"] \
+    if not any(p["actions"][k] for k in ("replace", "add", "merge", "split", "restore", "remove")) and not p["hooks"] \
             and wiki not in ("add", "refresh"):
         lines += ["", "Up to date: all %d files Garrick ships are as this Garrick writes them, "
                   "or yours by design." % len(p["files"])]
@@ -846,6 +920,8 @@ def apply(root, p, only=None, today=None):
         tidied += gone
         skipped += left
     page_gone = clear_retired_page(root) if picked is None else []
+    app_gone, app_left = clear_retired_app(root, p, picked)
+    skipped += app_left
     written = [path for kind in ("replace", "add", "restore") for path in done[kind]]
     problems = check_errors(root, written)
     stamped, unstamped = False, ""
@@ -858,7 +934,7 @@ def apply(root, p, only=None, today=None):
     for what, do in next_steps(root, p, done):
         then.append(do() if do else "To do: %s." % what)
     return {"done": done, "skipped": skipped, "commits": commits, "hooks": hooks,
-            "hooks_added": added, "tidied": tidied, "page_gone": page_gone,
+            "hooks_added": added, "tidied": tidied, "page_gone": page_gone, "app_gone": app_gone,
             "problems": problems, "stamped": stamped, "unstamped": unstamped, "then": then,
             "allowlist": allowed}
 
@@ -1062,7 +1138,7 @@ def stamp(root, p, done, today=None):
             files[path] = digest(data)      # listed, so it stays removed by you rather than new
         elif not p["listed"] and path not in files and os.path.lexists(root / path):
             files[path] = None              # there, as yours or left behind; what Garrick gave it is unknown
-    for path in p["actions"]["retired"]:
+    for path in p["actions"]["retired"] + p["actions"].get("remove", []):
         files.pop(path, None)
     offered = [path for kind in ("replace", "add") for path in p["actions"][kind]]
     left = sorted(path for path in offered if path not in written)
@@ -1128,6 +1204,13 @@ def say_applied(p, result):
     if result.get("page_gone"):
         lines.append("Removed the status page (%s): no build writes it any more, and the Garrick app draws every card itself."
                      % ", ".join(result["page_gone"]))
+    if result.get("app_gone"):
+        lines.append("Removed the retired app source%s Garrick shipped, unchanged, which the app is no longer built from: %s."
+                     % ("" if len(result["app_gone"]) == 1 else "s", ", ".join(result["app_gone"])))
+    kept = [path for path in p["actions"]["retired"] if path.startswith(RETIRED_APP)]
+    if kept:
+        lines.append("Kept %s: Retired, yours to keep or delete. Garrick no longer ships %s, and you changed %s."
+                     % (", ".join(kept), "it" if len(kept) == 1 else "them", "it" if len(kept) == 1 else "them"))
     for path, why in result["skipped"]:
         lines.append("Skipped %s: %s." % (path, why))
     if result.get("unstamped"):
@@ -1150,7 +1233,7 @@ def say_applied(p, result):
 
 
 APP_ID = "local.garrick.status"                 # make-app.sh's bundle identifier
-APP_SOURCES = ("System/status/app/", "System/status/status.py")     # the app's code, and the page that draws its icon
+APP_SOURCES = ("System/status/app/", "System/status/status.py", "System/status/mark.py")   # the app's code, and its icon's mark (0.98.0)
 PLUGIN = (".obsidian", "plugins", "garrick-status")
 PLUGIN_FILES = ("main.js", "manifest.json")    # what Garrick shipped in the plugin folder, as System/status/obsidian/ held them
 PLUGIN_SOURCE = "System/status/obsidian/"
@@ -1158,8 +1241,6 @@ PLUGIN_ID = "garrick-status"
 PLUGIN_KEPT = ("data.json",)                   # what Obsidian itself writes there, which goes with the plugin
 DESK = "System/cmux/desk.py"
 STATUS_FOLDER = "System/status/"
-STATUS_PY = "System/status/status.py"
-PAGE = "System/generated/status.html"
 
 
 def on_mac():
@@ -2140,7 +2221,7 @@ def app_sources_missing(root):
 
 def next_steps(root, p, done=None):
     """What the extras need once their files are written: rebuild the Mac
-    app, then the status page with the app's flags, refresh the Obsidian
+    app (no page is built: 0.98.0), refresh the Obsidian
     plugin in each vault, point the desk command at the workspace's copy,
     and say which extras run from a copy outside it.
     `done` is apply()'s record; without it, what the plan would write. Returns
@@ -2172,24 +2253,6 @@ def next_steps(root, p, done=None):
             steps.append(("Rebuild Garrick.app in %s, with the flags it was built with%s" % (
                 app.parent, ": " + " ".join(args) if args else " (none)"), lambda cmd=cmd: say_make_app(cmd)))
             steps += finder_steps(root, app.parent)
-
-    # The page a build left is the replaced code's, and the app shows it as
-    # current until it is old enough to rebuild, so it is built again here,
-    # once every file is in place, with the flags the app builds it with.
-    # Without an app it builds with the flags the last build stored, which may
-    # be the Obsidian plugin's: nobody chose flags here, so it stores none (#246).
-    if any(path.startswith(STATUS_FOLDER) for path in written) and (root / STATUS_PY).is_file() \
-            and (apps or (root / PAGE).is_file()):
-        if any(path.startswith(STATUS_FOLDER) for path in merged):
-            steps.append(("The status page: merge the .new files under System/status first, then rebuild it "
-                          "with python3 %s" % STATUS_PY, None))
-        else:
-            args = apps[0][1] if apps else ["--same-flags"]
-            cmd = [sys.executable or "python3", str(root / STATUS_PY), "--workspace", str(root)] + args
-            steps.append(("Rebuild the status page, %s, %s" % (
-                PAGE, "with the flags Garrick.app was built with" + (": " + " ".join(args) if args else " (none)")
-                if apps else "with the flags its last build used, as no Garrick.app is built for this workspace"),
-                lambda cmd=cmd: say_page(cmd)))
 
     # The Obsidian plugin is gone (#508): the Garrick App is the page's only host. A copy in a vault that is
     # still as a released Garrick wrote it is removed; one with changes stays, and the report names it.
@@ -2425,22 +2488,6 @@ def say_make_app(cmd):
     code, last = make_app(cmd)
     return "Rebuilt Garrick.app: %s." % last if code == 0 else "Garrick.app was not rebuilt: %s. Run %s by hand." % (
         last or "make-app.sh failed", " ".join(cmd[1:2]))
-
-
-def build_page(cmd):
-    """Run status.py; (exit code, the page it wrote, or why it did not)."""
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return 1, str(exc)
-    lines = (r.stdout if r.returncode == 0 else r.stderr + r.stdout).strip().splitlines()
-    return r.returncode, lines[-1] if lines else ""
-
-
-def say_page(cmd):
-    code, last = build_page(cmd)
-    return "Rebuilt the status page: %s." % last if code == 0 else "The status page was not rebuilt: %s. Run python3 %s by hand." % (
-        last or "status.py failed", cmd[1])
 
 
 def plugin_unchanged(copy, known):

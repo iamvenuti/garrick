@@ -94,11 +94,11 @@ TOUCH_MAP = {
     "extras/status/status.py": ["test_status", "test_shared_state", "test_finding_queue", "test_context_card", "test_status_find", "test_status_finder",
                                 "test_status_graph_flat", "test_status_graph_ignored",
                                 "test_status_more", "test_status_work", "test_waiting_card", "test_needs_you_rows", "test_threads_card",
-                                "test_overview_work", "test_status_look", "test_settings_ui",
+                                "test_overview_work", "test_settings_ui",
                                 "test_new_session", "test_view_model", "test_usage_counts"],
     "template/System/tools/view.py": ["test_view_model", "test_status", "test_status_more", "test_status_work", "test_overview_work",
                                       "test_todo_skips", "test_outbox", "test_context_card", "test_threads_card", "test_needs_you_rows",
-                                      "test_inbox_run", "test_knowledge_skill", "test_status_graph_ignored", "test_status_graph_flat", "test_status_look"],
+                                      "test_inbox_run", "test_knowledge_skill", "test_status_graph_ignored", "test_status_graph_flat"],
     "template/System/tools/view_todo.py": ["test_view_model", "test_todo_skips", "test_status", "test_overview_work"],
     "tests/old_status_reads_0770.py": ["test_view_model"],
     "template/System/tools/usage.py": ["test_usage_report"],
@@ -242,17 +242,8 @@ for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):
 # overview-0910 (E4): a zone's graph is readable.
 for _key in ("extras/status/status.py", "template/System/tools/view.py", "tests/test_graph_readable.py", "tests/test_status_graph_flat.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_readable"]
-# reload-0860 (V2): the page is published in order.
-for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]
-# reload-0860 (V1): the hold, read from the page's script and the app's source.
-for _key in ("extras/status/status.py", "extras/status/app/Garrick.swift", "tests/test_page_hold.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_hold"]
-# reload-0860 (V3): the app's own saved actions build at once.
-for _key in ("extras/status/page_action.py", "extras/status/app/Garrick.swift", "tests/test_page_build_at_once.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_build_at_once"]
-# todo-0890 (T3): the first paint; the page's own went with the page (0.98.0, P7j), Explore's card still uses the probe.
-for _key in ("tools/first_paint.py", "tools/render.py"):
+# todo-0890 (T3): Explore's card is probed in a headless shell, render.Browser (first_paint.py retired in 0.98.0, P7l).
+for _key in ("tools/render.py",):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_explore_card"]
 # todo-0890 (T1): the app's own Todo tab and tab row, and the production-identity hold.
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDrive.swift", "extras/status/app/AppBridge.swift", "extras/status/status.py",
@@ -266,8 +257,11 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.sw
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
 # look-0940 (T1, #851): the Todo cases are counted by the two pins of the case list.
 TOUCH_MAP["tools/app_check_todo.py"] = TOUCH_MAP.get("tools/app_check_todo.py", []) + ["test_app_check", "test_app_snapshot"]
-# status-0931 (T4, #842): the control list of the Settings window against the page's dialog.
-for _key in ("tools/settings_controls.py", "tools/settings_pairs.py", "tools/tab_pairs.py", "tests/test_settings_controls.py"):
+# callers-0980 (P7l): the page gates that retired, each named with its replacement.
+for _key in ("tests/retired_gates.json", "tests/test_retired_gates.py", "tests/shard.py", "tests/shard-times.json", "tools/settings_controls.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_retired_gates"]
+# status-0931 (T4, #842): the control list of the Settings window; against the last tag's window since 0.98.0 (P7l).
+for _key in ("tools/settings_controls.py", "tests/test_settings_controls.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_controls"]
 # dialogs-0900 (D1): the dialogs the app draws, and the production-identity hold for their requests.
 for _key in ("extras/status/app/AppDialogs.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppDrive.swift", "extras/status/status.py",
@@ -418,7 +412,6 @@ for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettin
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_native"]
 for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppDriveSettings.swift", "tools/app_check_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
-TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 # status-0931 (T1): the Status document held to the page's own Status tab.
 for _key in ("template/System/tools/view_status.py", "template/System/tools/view.py", "extras/status/status.py", "extras/status/live.py", "tests/test_contract_status.py",
              "tests/test_view_status.py", "tests/test_view_rest.py", "tests/fake_cmux.py"):
@@ -452,8 +445,8 @@ for _key in ("template/System/tools/view_status.py", "template/System/tools/view
 TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_fake_cmux", "test_agents_working", "test_context_card", "test_contract_menu", "test_effort",
     "test_finding_queue", "test_needs_you_rows", "test_notifications",
-    "test_overview_work", "test_page_hold", "test_page_publication", "test_questions_panel", "test_release",
-    "test_shared_state", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
+    "test_overview_work", "test_questions_panel", "test_release",
+    "test_shared_state", "test_status", "test_status_find", "test_status_graph_ignored",
     "test_status_more", "test_status_work", "test_threads_card", "test_usage_counts",
     "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
 

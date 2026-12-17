@@ -192,7 +192,7 @@ class TestTheHelperSendsIt(Fixture):
         import live
         c = live.Classifier(self.ws, self.jobs)
         self.assertEqual({"jobs", "menu", "inbox", "waiting"}, c.kinds(str(self.jobs / "x.heartbeat.json")))
-        self.assertEqual({"check", "menu", "context", "tabs", "waiting"}, c.kinds(str(self.store)))
+        self.assertEqual({"check", "menu", "context", "tabs", "waiting", "settings"}, c.kinds(str(self.store)))
 
 
 if __name__ == "__main__":

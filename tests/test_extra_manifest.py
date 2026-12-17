@@ -659,5 +659,34 @@ class HelperSendsTheRows(unittest.TestCase):
         self.assertEqual(body["extras"], json.loads(json.dumps(loader().settings_rows(ws, home))))
         self.assertIn("remote", [r["name"] for r in body["extras"]])
 
+
+    def test_a_new_kept_check_sends_the_rows_again(self):
+        sys.path.insert(0, str(HERE))
+        import live_case as lc
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ws, home, jobs = lc.workspace(Path(tmp.name))
+        (ws / "System" / "remote").mkdir(parents=True, exist_ok=True)
+        shutil.copy(EXTRAS / "remote" / "extra.json", ws / "System" / "remote" / "extra.json")
+        (ws / "System" / "remote" / "service.py").write_text("", encoding="utf-8")
+        (ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        state = home / "Library" / "Application Support" / "Garrick" / "remote"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "settings.json").write_text(json.dumps({"status": "on"}), encoding="utf-8")
+        (ws / "System" / "generated").mkdir(parents=True, exist_ok=True)         # before the helper starts: only the kept result changes
+        h = lc.Helper(ws, home, jobs)
+        self.addCleanup(h.stop)
+        h.first_docs()
+        h.send({"type": "inputs", "draws": ["settings"]})
+        rows = {r["name"]: r for r in h.doc("settings")["body"]["extras"]}
+        self.assertEqual(rows["remote"]["state"], "Not checked yet")
+        (ws / "System" / "generated" / "status.check.json").write_text(json.dumps(
+            {"workspace": str(ws), "at": 1.0, "result": {"findings": [{"check": "extras", "token": "remote: the service is loaded"}]}}),
+            encoding="utf-8")
+        got = h.doc("settings", timeout=15.0, pred=lambda body: any(r.get("state") == "Not working" for r in body.get("extras", [])))
+        self.assertEqual({r["name"]: r["state"] for r in got["body"]["extras"]}["remote"], "Not working",
+                         "the check's kept result changed and Settings' rows did not follow")
+
+
 if __name__ == "__main__":
     unittest.main()

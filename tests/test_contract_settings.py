@@ -286,7 +286,7 @@ class TestTheHelperSendsIt(unittest.TestCase):
             self.assertIn("settings", c.kinds(str(ws / "System" / "desk.json")))
             self.assertNotIn("settings", c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
             self.assertNotIn("settings", c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
-            self.assertEqual({"check", "menu", "context", "tabs", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
+            self.assertEqual({"check", "menu", "context", "tabs", "waiting", "settings"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
             self.assertEqual(set(), c.kinds(str(ws / "System" / "generated" / "status.html")))
             self.assertIn("settings", live.NAMED_ONLY)
             self.assertIn("settings", live.ALL)

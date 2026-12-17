@@ -429,22 +429,49 @@ def check_result(c: dict, extra_dir: Path, cx: Context, health: bool = False) ->
     if kind == "http":
         if not cx.network:
             return None
-        import urllib.request
-        import urllib.error
-        try:
-            with urllib.request.urlopen(c["url"], timeout=5) as r:       # loopback only, as the schema holds
-                status = r.status
-        except urllib.error.HTTPError as e:
-            status = e.code
-        except (OSError, ValueError):
-            return False
-        return status == c.get("expect", 200)
+        return _loopback_status(c["url"]) == c.get("expect", 200)
     if kind == "any":
         results = [check_result(sub, extra_dir, cx, health) for sub in c["of"]]
         if any(r is True for r in results):
             return True
         return None if any(r is None for r in results) else False
     return False
+
+
+def _loopback_status(url: str) -> Optional[int]:
+    """The HTTP status this Mac's own address answers `url` with, or None. Held here, not only by the schema: a URL that is not
+    http://127.0.0.1 or http://localhost (resolving to loopback only) is never asked; no proxy from the environment is used, and a
+    redirect is never followed, so its own status is the answer."""
+    import ipaddress
+    import socket
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    if not isinstance(url, str) or not LOOPBACK_RE.match(url):
+        return None
+    try:
+        host = urllib.parse.urlsplit(url).hostname
+        if host == "localhost":
+            addrs = {a[4][0] for a in socket.getaddrinfo(host, None)}
+            if not addrs or not all(ipaddress.ip_address(a.split("%")[0]).is_loopback for a in addrs):
+                return None
+        elif host != "127.0.0.1":
+            return None
+    except (OSError, ValueError):
+        return None
+
+    class Refuse(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Refuse())
+    try:
+        with opener.open(url, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except (OSError, ValueError):
+        return None
 
 
 def _any(checks: List[dict], extra_dir: Path, cx: Context) -> Optional[bool]:

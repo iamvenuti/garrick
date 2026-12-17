@@ -259,6 +259,73 @@ class Checks(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GARRICK_EXTRAS_NETWORK": "1"}):
             self.assertTrue(self.m.Context(self.ws, self.home, run=True).network)
 
+    def serve(self, answer):
+        """A server on this Mac's own address that answers each request with `answer(path)`: (status, headers). Its requests listed."""
+        import http.server
+        import threading
+        seen = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.path)
+                status, headers = answer(self.path)
+                self.send_response(status)
+                for k, v in headers.items():
+                    self.send_header(k, v)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1], seen
+
+    def test_a_loopback_check_follows_no_redirect(self):
+        port, seen = self.serve(lambda path: (302, {"Location": "/ok"}) if path == "/health" else (200, {}))
+        cx = self.m.Context(self.ws, self.home, run=True, network=True, runner=self.runner())
+        c = {"kind": "http", "url": "http://127.0.0.1:%d/health" % port, "what": "the service answers"}
+        from unittest import mock
+        import os
+        env = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "no_proxy", "all_proxy")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertFalse(self.m.check_result(c, self.extra, cx))
+        self.assertEqual(seen, ["/health"], "the redirect was followed")
+        self.assertTrue(self.m.check_result(dict(c, expect=302), self.extra, cx))
+
+    def test_a_loopback_check_takes_no_proxy_from_the_environment(self):
+        port, seen = self.serve(lambda path: (200, {}))
+        proxy, through = self.serve(lambda path: (200, {}))
+        cx = self.m.Context(self.ws, self.home, run=True, network=True, runner=self.runner())
+        c = {"kind": "http", "url": "http://127.0.0.1:%d/health" % port, "what": "the service answers"}
+        from unittest import mock
+        import os
+        env = {k: v for k, v in os.environ.items() if k.lower() not in ("no_proxy",)}
+        env.update(http_proxy="http://127.0.0.1:%d" % proxy, HTTP_PROXY="http://127.0.0.1:%d" % proxy)
+        import urllib.request
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(urllib.request, "_opener", None):   # no opener kept from before
+            self.assertTrue(self.m.check_result(c, self.extra, cx))
+        self.assertEqual(through, [], "the check went through the proxy the environment names")
+        self.assertEqual(seen, ["/health"])
+
+    def test_a_check_of_a_host_that_is_not_loopback_never_connects(self):
+        import socket
+        from unittest import mock
+        calls = []
+
+        def connect(address, *a, **k):
+            calls.append(address)
+            raise OSError("no network in a test")
+        cx = self.m.Context(self.ws, self.home, run=True, network=True, runner=self.runner())
+        with mock.patch.object(socket, "create_connection", connect), mock.patch.object(socket, "getaddrinfo",
+                                                                                      lambda *a, **k: calls.append(a) or []):
+            for url in ("http://192.0.2.1/health", "https://127.0.0.1/health", "http://localhost.example.com/health",
+                        "http://127.0.0.1@192.0.2.1/health"):
+                self.assertFalse(self.m.check_result({"kind": "http", "url": url, "what": "x"}, self.extra, cx), url)
+        self.assertEqual(calls, [], "a check that is not of this Mac's own address reached for the network")
+
     def test_no_shipped_manifest_asks_the_network(self):
         for name in SEVEN:
             self.assertNotIn('"http"', (EXTRAS / name / "extra.json").read_text(encoding="utf-8"), name)

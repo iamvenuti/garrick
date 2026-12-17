@@ -672,7 +672,8 @@ class TestShadowQuestions(Case):
     def test_the_fixture_covers_what_the_card_reads(self):
         asks = [r["text"] for r in self.new_rows]
         self.assertEqual(["Cedar: Put off, due", "Cedar: Which fence?", "Fence: Thread question", "File this mail?"], sorted(asks))
-        self.assertTrue(any("data-q=" in r["act"] and "intake-answer" in r["act"] for r in self.new_rows))
+        buttons = [b for r in self.new_rows for b in r.get("buttons") or []]               # a row's buttons are data since 0.98.0 (P7i)
+        self.assertTrue(any(b["req"].get("verb") == "intake-answer" and any(k == "data-q" for k, _ in b.get("attrs") or []) for b in buttons))
 
     def test_a_linked_zone_and_a_linked_project_or_file_hold_none_of_another_zones_questions(self):
         self.assertTrue({"Linked", "Garden"} <= {r["zone"] for r in self.old_rows})

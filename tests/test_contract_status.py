@@ -508,7 +508,7 @@ class TestTheHelpersOwnGlue(Seeded):
         builder = live.Builder(self.ws, self.jobs, live.Readers(self.ws), live.Inputs(), live.Clock(NOW.isoformat()))
         with mock.patch.object(builder.clock, "now", return_value=NOW):
             builder._status()
-            helper_status = sys.modules["garrick_live_status"]
+            helper_status = builder.reads()
             helper_status._NURTURE[self.ws] = "what Nurture knew days ago"
             with mock.patch.object(helper_status, "load_agent", wraps=helper_status.load_agent) as loaded:
                 builder._status()
@@ -524,7 +524,7 @@ class TestTheHelpersOwnGlue(Seeded):
         older = {}
 
         def document(ws, jobs, now, agents, holder, agent, model, explain, plain):          # 0.93.1's reader: no `fresh`, no `drifted`
-            older["kept"] = sys.modules["garrick_live_status"]._NURTURE.get(ws)
+            older["kept"] = builder.reads()._NURTURE.get(ws)
             return {"api": 1, "readable": True, "from": "older"}
 
         class Older:
@@ -535,7 +535,7 @@ class TestTheHelpersOwnGlue(Seeded):
         builder.readers.status = reader
         with mock.patch.object(builder.clock, "now", return_value=NOW):
             builder._status()
-            helper_status = sys.modules["garrick_live_status"]
+            helper_status = builder.reads()
             helper_status._NURTURE[self.ws] = "what Nurture knew days ago"
             body = builder._status()
         self.assertEqual("older", body.get("from"), "the older reader was handed an argument it does not take")

@@ -9,8 +9,8 @@ build of the status page wrote it, so with no page built Explore kept the notes 
 - the app runs `explore.py --workspace WS` when the read helper says Explore's page is older than the notes it draws (`stale` in the helper's
   `explore` document) and no build of the status page is coming to write it. The helper never writes it.
 
-Run on its own, `page()` draws the page from the same inputs a build reads, with the page's own functions (`status.graph_cards`,
-`status.explore_page`), loaded beside this file and never run as a build: the notes and their links, each thread's late next action, the
+Run on its own, `page()` draws the page from the same inputs a build reads, with Explore's own functions (`explore_page.graph_cards`,
+`explore_page.explore_page`; in `status.py` until 0.98.0), loaded beside this file: the notes and their links, each thread's late next action, the
 check's kept result (the check is never run here), the zones' colours, the launchers this Mac has. The flags the last build stored decide
 whether there is a graph at all (`--no-graph`) and whether cmux counts (`--no-cmux`). Nothing in the workspace changes; only the page is written.
 Standard library only, Python 3.9 or later.
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import importlib.util
 import os
 import signal
@@ -33,12 +34,22 @@ _ST = None
 
 
 def status_mod():
-    """status.py, beside this file, loaded once and never run as a build."""
+    """Explore's page and what it reads (`explore_page.py`, which takes `status_reads.py` and `mark.py`), beside this file, loaded once under the
+    name those modules give each other. `status.py`, the page builder, is not loaded (0.98.0, P7i)."""
     global _ST
     if _ST is None:
-        spec = importlib.util.spec_from_file_location("garrick_explore_status", str(Path(__file__).with_name("status.py")))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        here = Path(__file__).resolve().parent
+        key = "garrick_beside_%s_%s" % ("explore_page", hashlib.sha1(str(here).encode("utf-8")).hexdigest()[:12])
+        mod = sys.modules.get(key)
+        if mod is None:
+            spec = importlib.util.spec_from_file_location(key, str(here / "explore_page.py"))
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[key] = mod
+            try:
+                spec.loader.exec_module(mod)
+            except BaseException:
+                sys.modules.pop(key, None)
+                raise
         _ST = mod
     return _ST
 
@@ -61,7 +72,7 @@ def kept_result(st, ws: Path, out: Path, now) -> Optional[dict]:
 
 def page(ws: Path, now: Optional[dt.datetime] = None, launchers: Optional[tuple] = None, status=None) -> Optional[str]:
     """Explore's page, as a build of the status page draws it for the same workspace and clock; None when the last build was told to draw
-    no graph. `launchers` is what this Mac has (by default what status.py finds, less cmux when the last build was told --no-cmux)."""
+    no graph. `launchers` is what this Mac has (by default what the readers find, less cmux when the last build was told --no-cmux)."""
     st = status or status_mod()
     now = now or dt.datetime.now()
     out = ws.joinpath(*GENERATED, "status.html")

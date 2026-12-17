@@ -4475,7 +4475,7 @@ if __name__ == "__main__":
 class TestOneFrontend(unittest.TestCase):
     """#654: the Garrick App is the one frontend. With no host the page only stops its scripts; it draws no browser version."""
 
-    FILES = ("status", "finding_queue", "questions_panel", "settings_guard", "settings_readguard", "settings_remote")
+    FILES = ("status", "explore_page", "finding_queue", "questions_panel", "settings_guard", "settings_readguard", "settings_remote")
     STOPS = re.compile(r"if\((?:[^()]|\([^()]*\))*!host(?:[^()]|\([^()]*\))*\)\s*return\b|!!host&&")
 
     def sources(self):
@@ -4493,4 +4493,4 @@ class TestOneFrontend(unittest.TestCase):
     def test_put_and_the_explore_double_click_start_with_a_guard(self):
         js = self.sources()["status"]
         self.assertIn("function put(text){if(!host)return Promise.resolve();host.postMessage({copy:text})", js)
-        self.assertIn("\nif(!hb||!h.n||!h.n.u)return;if(!/^file:/i.test(h.n.u))", js)
+        self.assertIn("\nif(!hb||!h.n||!h.n.u)return;if(!/^file:/i.test(h.n.u))", self.sources()["explore_page"])     # Explore's page, its own module (0.98.0, P7i)

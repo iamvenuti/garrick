@@ -378,8 +378,8 @@ class TestTheRun(RunCase):
         self.assertFalse((self.work / "Needs you").exists() and list((self.work / "Needs you").iterdir()))
         self.assertFalse((self.home / "Needs you").exists())
         self.assertIn("Meetings: 1 item needs you", out["say"])
-        button, said = status.inbox_act(ir.read_state(self.root), self.root)
-        self.assertIn("Process it with my assistant", button)
+        buttons, said = status.inbox_act(ir.read_state(self.root), self.root)
+        self.assertIn("Process it with my assistant", [b["label"] for b in buttons])
         self.assertIn("1 item needs you", said)
 
     def test_the_result_is_never_a_sum_over_two_zones(self):
@@ -796,7 +796,8 @@ class TestTheRow(unittest.TestCase):
                      "places": {"Work": {"filed": 7, "questions": 2, "needs": 0}}}, **more)
 
     def test_the_button_starts_the_run_in_the_app_and_keeps_the_visible_request_for_a_browser(self):
-        button, said = self.status.inbox_act(None, self.ws)
+        buttons, said = self.status.inbox_act(None, self.ws)          # the row's buttons are data since 0.98.0 (P7i); the page draws them
+        button = "".join(self.status.button_html(b) for b in buttons)
         self.assertIn('data-act="{&quot;verb&quot;: &quot;inbox-run&quot;}"', button)
         self.assertIn("act apponly", button)
         self.assertIn('data-request="process the inbox"', button)
@@ -806,12 +807,14 @@ class TestTheRow(unittest.TestCase):
     def test_the_result_is_one_sentence_a_failure_offers_the_visible_session_and_a_run_going_waits(self):
         button, said = self.status.inbox_act(self.state(), self.ws)
         self.assertEqual("Work: filed 7 · 2 questions", said)
-        button, said = self.status.inbox_act(self.state(state="failed", say=ir.SAY_FAILED), self.ws)
+        buttons, said = self.status.inbox_act(self.state(state="failed", say=ir.SAY_FAILED), self.ws)
+        button = "".join(self.status.button_html(b) for b in buttons)
         self.assertEqual(ir.SAY_FAILED, said)
         self.assertIn("Process it with my assistant", button)
         for shown in (said, button):
             self.assertNotRegex(shown, r"exit|\b124\b|Traceback")
-        button, said = self.status.inbox_act(self.state(state="running"), self.ws)
+        buttons, said = self.status.inbox_act(self.state(state="running"), self.ws)
+        button = "".join(self.status.button_html(b) for b in buttons)
         self.assertIn("disabled", button)
         self.assertEqual("Processing the inbox…", said)
 
@@ -863,9 +866,9 @@ class TestTheRow(unittest.TestCase):
             self.assertEqual(1, len(rows))
             self.assertEqual("Work", rows[0]["zone"])
             self.assertEqual("Acme Review or Birch Entry?", rows[0]["text"])
-            self.assertEqual(3, rows[0]["act"].count("&quot;intake-answer&quot;"))          # two answers and Not now
-            self.assertIn("Not now", rows[0]["act"])
-            self.assertNotIn("&quot;verb&quot;: &quot;answer&quot;", rows[0]["act"])
+            verbs = [b["req"]["verb"] for b in rows[0]["buttons"]]                       # the row's buttons, as data (0.98.0, P7i)
+            self.assertEqual(["intake-answer"] * 3, verbs)                                  # two answers and Not now
+            self.assertIn("Not now", [b["label"] for b in rows[0]["buttons"]])
 
 
 if __name__ == "__main__":

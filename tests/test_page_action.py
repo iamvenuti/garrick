@@ -2417,9 +2417,10 @@ class TestCommitFiles(ActionCase):
              "changes": [(f, {"untracked"}) for f in sorted(changed)]}
         with mock.patch.object(status, "bounded_ready", return_value=True):
             row = status.commit_row(self.root, r, dt.datetime.now())
-        m = re.search(r'data-files="([^"]*)"', row.get("act", ""))
+        m = re.search(r'data-files="([^"]*)"', "".join(status.button_html(b) for b in row.get("buttons", [])))      # as the page draws it
         self.assertTrue(m, row)
         files = json.loads(htmllib.unescape(m.group(1)))
+        self.assertEqual(files, row["buttons"][0]["files"])                                  # and as the helper sends it
         self.assertTrue(files and all(f.startswith("Zones/Work/") for f in files), files)
         out = self.commit(files)
         self.assertEqual([(self.root, "Work", files, "", "")], self.engine.calls)

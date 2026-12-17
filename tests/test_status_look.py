@@ -575,9 +575,9 @@ class WaitingActs(unittest.TestCase):
         self.assertRegex(overview[overview.index('id="waiting-now"'):], r"<h2>One thing needs you\.</h2>")
 
     def test_a_row_with_an_action_has_it_as_the_main_button_and_its_link_secondary(self):
-        need = status.attn_need("warning", "x", "#repos", label="See the changes", act='<button class="act" type="button">Do it</button>')
-        html = status.need_row(need)
-        self.assertIn('<span class="wacts"><button class="act" type="button">Do it</button><a class="alt" href="#repos">See the changes</a></span>', html)
+        need = status.attn_need("warning", "x", "#repos", label="See the changes", buttons=[{"do": "disabled", "label": "Do it", "cls": "act"}])
+        html = status.need_row(need)                                                      # a row's buttons are data since 0.98.0 (P7i); the page draws them
+        self.assertIn('<span class="wacts"><button class="act" type="button" disabled>Do it</button><a class="alt" href="#repos">See the changes</a></span>', html)
         plain = status.need_row(status.attn_need("warning", "x", "#repos", label="See the changes"))
         self.assertIn('<a class="act" href="#repos">See the changes</a>', plain)         # a row with no action keeps its link as its button
         self.assertNotIn("wacts", plain)
@@ -637,7 +637,8 @@ class WaitingActs(unittest.TestCase):
         base = {"name": "Work", "folder": ws / "Zones" / "Work", "dirty": 1, "changes": [("a.md", ("unstaged",))],
                 "since": self.NOW - dt.timedelta(days=3)}
         with mock.patch.object(status, "bounded_ready", return_value=True):
-            self.assertIn("data-commit=\"Work\"", status.commit_row(ws, base, self.NOW)["act"])
+            self.assertEqual([{"do": "commit", "label": "Commit them", "cls": "act apponly", "zone": "Work", "files": ["Zones/Work/a.md"]}],
+                             status.commit_row(ws, base, self.NOW)["buttons"])
             for other in (dict(base, name="Workspace", folder=ws), dict(base, name="Wikis", folder=ws / "Wikis"),
                           dict(base, name="Meetings", folder=ws / "Wikis" / "Meetings"),
                           dict(base, changes=[("a.md", ("conflicted",))]),
@@ -649,11 +650,12 @@ class WaitingActs(unittest.TestCase):
     def test_try_again_is_for_garricks_own_update_job_only(self):
         job = {"title": "Garrick update", "status": "failed", "code": 1, "reason": "no network", "name": "gr-update", "garrick": True}
         need = status.job_need(job)
-        self.assertIn('data-try-update="1"', need["act"])
-        self.assertIn(">Try again<", need["act"])
+        self.assertEqual([status.TRY_AGAIN], need["buttons"])
+        self.assertIn('data-try-update="1"', status.button_html(need["buttons"][0]))
+        self.assertIn(">Try again<", status.button_html(need["buttons"][0]))
         self.assertEqual("See the log", need["label"])                                    # the log is the secondary link
         for other in (dict(job, garrick=False), dict(job, name="gr-nightly"), dict(job, name="update-wiki", garrick=False)):
-            self.assertNotIn("act", status.job_need(other))
+            self.assertNotIn("buttons", status.job_need(other))
 
     def test_the_buttons_that_act_are_for_the_app(self):
         self.assertNotIn("nohost", status.WAITING_CSS)

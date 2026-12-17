@@ -298,7 +298,8 @@ class TestThePage(unittest.TestCase):
         self.assertNotIn('"--reuse-check"', SWIFT)
 
 
-PAGE = (STATUS / "status.py").read_text(encoding="utf-8")
+PAGE = "\n".join((STATUS / name).read_text(encoding="utf-8")            # status.py and, since 0.98.0 (P7i), the modules it runs in its namespace
+                 for name in ("status.py", "status_reads.py", "status_rows.py", "context_lines.py", "explore_page.py", "mark.py"))
 
 
 def block(name, text=PAGE):

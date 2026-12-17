@@ -761,7 +761,7 @@ class TestShadowFinder(Workspace):
         self.assertEqual({"__future__", "os", "sys", "pathlib", "typing"}, found)
 
     def test_the_page_keeps_no_direct_read_of_a_folder_for_it(self):
-        text = (EXTRA / "status.py").read_text(encoding="utf-8")
+        text = (EXTRA / "status_reads.py").read_text(encoding="utf-8")                     # the page's readers, out of status.py since 0.98.0 (P7i)
         self.assertNotIn(".iterdir()", text.split("def finder", 1)[1].split("def load_agent", 1)[0])
 
 

@@ -360,7 +360,15 @@ PY_SHAPES = {'"run"': ("run",),
              # Needs you on the Overview: a question's answers and Not now (#503)
              '"answer"': ("answer",), '"later"': ("later",),
              # Process the Inbox in the background, and the answer to a question it asked (#634)
-             '"inbox-run"': ("inbox-run",), '"intake-answer"': ("intake-answer",)}
+             '"inbox-run"': ("inbox-run",), '"intake-answer"': ("intake-answer",),
+             # 0.98.0 (P7i): the rows of Waiting on you now are data, and a row's buttons carry their requests as dicts
+             # (status_rows.py): Commit them, and a follow-up's Tick it, Still waiting and Chase, which the page's scripts built
+             '"commit-files"': ("commit-files",),
+             'verb': {"todo-done": (), "todo-date": ("date",), "chase": ()}}
+# Where the page's code is, since 0.98.0 (P7i): status.py and the modules it runs in its own namespace.
+STATUS_FILES = ("status.py", "status_reads.py", "status_rows.py", "context_lines.py", "explore_page.py", "mark.py")
+# Where a request is assembled in the Python half: a json.dumps of a literal, or (0.98.0, P7i) a row's request as a dict.
+PY_REQUEST = re.compile(r'(?:json\.dumps\(|\breq\s*=\s*|\bact\(|"req":\s*)(?=\{\s*"verb"\s*:)')
 # Which script each shape is built in, so that a script gaining a shape, or
 # losing the one it had, is a failure rather than a quiet gap.
 SCRIPTS = {"MANAGE_JS": {"onclick: 'new-thread'", "onclick: 'new-project'", "onclick: 'new-project-party'", "onclick: 'rename'", "onclick: 'move'",
@@ -384,7 +392,7 @@ class TestWhatThePageSends(unittest.TestCase):
     """The obligation that comes with refusing an unknown field."""
 
     def setUp(self):
-        self.text = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
+        self.text = "\n".join((REPO / "extras" / "status" / name).read_text(encoding="utf-8") for name in STATUS_FILES)
         self.scripts, self.python = scripts(self.text)
         self.found = {}                         # script name -> the shapes in it
         for name, (body, at) in self.scripts.items():
@@ -409,8 +417,8 @@ class TestWhatThePageSends(unittest.TestCase):
 
     def test_every_shape_assembled_in_python_is_declared_too(self):
         found = {}
-        for m in re.finditer(r"json\.dumps\(\{\s*\"verb\"\s*:", self.python):
-            pairs = dict(_pairs(_literal(self.python, m.start() + len("json.dumps("))))
+        for m in PY_REQUEST.finditer(self.python):
+            pairs = dict(_pairs(_literal(self.python, m.end())))
             found[pairs["verb"]] = set(pairs)
         self.assertEqual(set(PY_SHAPES), set(found), 'a json.dumps({"verb"…}) shape this test does not name')
         for value, fields in found.items():
@@ -421,7 +429,7 @@ class TestWhatThePageSends(unittest.TestCase):
         other way in Python would not be walked above."""
         for line in self.python.splitlines():
             if '{"verb"' in line and not line.lstrip().startswith("#"):
-                self.assertIn("json.dumps({\"verb\"", line.replace(" ", "").replace('{"verb":', '{"verb"'), line)
+                self.assertTrue(PY_REQUEST.search(line), line)
 
     def test_a_shape_the_test_does_not_name_is_a_failure(self):
         found = {value for found in self.found.values() for value, _, _ in found}

@@ -525,6 +525,14 @@ for _key in ("extras/status/finding_queue.py", "extras/status/status.py", "extra
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_lower"]
 # 0.97.0 (shell-0970, P7e): the table of the cases taken out with the page, which the pins in test_app_check and test_app_snapshot read.
 TOUCH_MAP["tools/app_check_retired.py"] = TOUCH_MAP.get("tools/app_check_retired.py", []) + ["test_app_check", "test_app_snapshot"]
+# 0.98.0 (builder-0980, P7i): the readers out of the page builder. status.py runs each of them in its own namespace, and live.py and
+# explore.py load them: a change to one runs what a change to any of the three runs, and the readers' own test.
+for _key in ("extras/status/status.py", "extras/status/live.py", "extras/status/explore.py", "extras/status/app/make-app.sh", "tests/live_case.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status_readers"]
+for _key in ("extras/status/status_reads.py", "extras/status/status_rows.py", "extras/status/context_lines.py", "extras/status/explore_page.py",
+             "extras/status/mark.py"):
+    TOUCH_MAP[_key] = sorted(set(TOUCH_MAP.get(_key, [])) | set(TOUCH_MAP["extras/status/status.py"]) | set(TOUCH_MAP["extras/status/live.py"])
+                             | set(TOUCH_MAP["extras/status/explore.py"]))
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

@@ -200,7 +200,7 @@ class OneButtonAndOneMenu(unittest.TestCase):
         self.assertIn('main: h.kind == "p" && !m.showsButton(u) ? nil : { m.resume(u) }', THREADS)
 
     def test_a_one_job_project_row_on_the_page_has_the_button(self):
-        page = (ROOT / "extras/status/status.py").read_text()
+        page = (ROOT / "extras/status/status.py").read_text() + (ROOT / "extras/status/explore_page.py").read_text()     # Explore's scripts: explore_page.py (0.98.0, P7i)
         self.assertIn('one_job = bool(items[0]["hub"]) and any(x in kept_layout for x in ("split", "mend"))', page)
         self.assertIn("function oneWord(){", page)
 

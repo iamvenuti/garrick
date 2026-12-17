@@ -1755,7 +1755,7 @@ class TestTheZoneSelector(unittest.TestCase):
     def test_the_zone_buttons_take_the_zones_colours_as_the_page_inks_them(self):
         import ast as _ast
         import re
-        src = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
+        src = (REPO / "extras" / "status" / "status_reads.py").read_text(encoding="utf-8")        # the page's readers, out of status.py (0.98.0, P7i)
         start = src.index("ZONE_COLOURS = {")
         page = _ast.literal_eval(src[start + len("ZONE_COLOURS = "):src.index("}", start) + 1])
         table = self.swift[self.swift.index("let askZoneInks"):]

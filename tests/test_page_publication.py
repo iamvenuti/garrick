@@ -173,7 +173,7 @@ class Publication(Workspace):
         self.assertEqual(len(taken), len(set(taken)), "no two builds took the same number")
 
     def test_the_kept_check_result_and_the_flags_keep_their_writer(self):
-        src = STATUS.read_text(encoding="utf-8")
+        src = STATUS.read_text(encoding="utf-8") + STATUS.with_name("status_reads.py").read_text(encoding="utf-8")   # the check's reader, out since 0.98.0 (P7i)
         self.assertIn("publish_page(out, page, generation)", src)
         self.assertIn("write_page(flags_file(out)", src)
         self.assertRegex(src, r'write_page\(store, json\.dumps\(\{"workspace"')

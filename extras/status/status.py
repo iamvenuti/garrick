@@ -118,9 +118,17 @@ except ImportError:       # no file locks here: pages are still renamed whole
 
 sys.dont_write_bytecode = True
 
-E = html.escape
+
+# The readers, the rows of Waiting on you now, Explore's page and Garrick's mark are modules of their own beside this file (0.98.0, P7i):
+# status_reads.py, status_rows.py, context_lines.py, mark.py and explore_page.py. The read helper and Explore's writer load them, never this file.
+# The page runs each one here, in its own namespace, so its code reads and is patched as it was when it was all one file.
+_INCLUDED = True
+for _name in ("status_reads", "mark", "context_lines", "explore_page", "status_rows"):
+    _path = Path(__file__).resolve().with_name(_name + ".py")
+    exec(compile(_path.read_text(encoding="utf-8"), str(_path), "exec"), globals())
+del _name, _path
+
 NAME = "Garrick"     # what the page is called, as the app is; its files and flags keep their names
-DAYS = 14
 EXIT = {0: "ok", 3: "answer incomplete", 4: "could not sign in", 6: "missing connector", 8: "spending cap",
         64: "bad arguments", 75: "skipped, still running", 124: "timed out", 127: "command not found"}
 OK_EXITS = (0, 75)
@@ -136,21 +144,6 @@ UNKNOWN = ("Garrick, version unknown: this workspace has no record of the copy i
 
 # --------------------------------------------------------------------------- where things are
 
-_FIND = None
-
-
-def finder():
-    """workspace_find.py, beside this file: where the workspace is, and the zone folders in it. It runs before any view model
-    exists and must work when the workspace's own tools are older than this page, so it is this extra's, not the core's
-    (#650): it ships in the same folder as this file and updates with it, and loads nothing from a folder before that
-    folder is known to be a workspace."""
-    global _FIND
-    if _FIND is None:
-        spec = importlib.util.spec_from_file_location("garrick_workspace_find", str(Path(__file__).with_name("workspace_find.py")))
-        _FIND = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_FIND)
-    return _FIND
-
 
 def is_workspace(folder: Path) -> bool:
     return finder().is_workspace(folder)
@@ -162,128 +155,7 @@ def find_workspace(given: Optional[str]) -> Path:
     return finder().find_workspace(given)
 
 
-def load_agent(ws: Path):
-    """The jobs extra's agent module, for the ledger and the caps, if it is installed."""
-    here = Path(__file__).resolve().parent
-    for folder in (ws / "System" / "jobs", here.parent / "jobs"):
-        if (folder / "agent.py").is_file():
-            sys.path.insert(0, str(folder))
-            try:
-                import agent  # noqa: F401
-                try:
-                    import job  # noqa: F401  (its lock rule, for "running now")
-                except Exception:
-                    pass
-                return agent
-            except Exception:
-                return None
-    return None
-
-
-# The cmux extra's library, beside this folder as System/cmux/ is beside
-# System/status/. With it, the page shows which projects and threads have a
-# session open, and in the app offers Open and Close session, which the desk
-# carries out. Without it, none of that is drawn.
-CMUXLIB = Path(__file__).resolve().parent.parent / "cmux" / "cmuxlib.py"
-
-
-def cmux_extra(lib: Optional[Path] = None):
-    """The cmux extra's library, loaded; None when it is not here or does not load."""
-    lib = lib or CMUXLIB
-    if not lib.is_file():
-        return None
-    try:
-        spec = importlib.util.spec_from_file_location("garrick_cmuxlib", str(lib))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
-    except Exception:
-        return False
-
-
-def sessions(ws: Path, lib: Optional[Path] = None) -> Optional[Dict[str, str]]:
-    """Resolved folder -> "idle" or "working", for every session the cmux
-    extra knows is open; None when the extra is not installed. A library that
-    fails to load or answer counts as installed with nothing open."""
-    mod = cmux_extra(lib)
-    if mod is None:
-        return None
-    try:
-        found = mod.sessions_by_folder(ws)
-    except Exception:
-        return {}
-    return {os.path.realpath(str(k)): v for k, v in (found or {}).items() if v in ("idle", "working")}
-
-
-def desk_ready(lib: Optional[Path] = None) -> bool:
-    """Whether the desk can act here: the cmux extra is installed and finds
-    cmux (its installed(); a library without that check is taken at its word)."""
-    mod = cmux_extra(lib)
-    if not mod:
-        return False
-    try:
-        check = getattr(mod, "installed", None)
-        return bool(check()) if callable(check) else True
-    except Exception:
-        return False
-
-
-def session_in(open_: Optional[Dict[str, str]], folder: Path) -> Optional[str]:
-    """The state of the sessions open in a folder or below it: working when
-    any is, idle when all are, None when there are none."""
-    if not open_:
-        return None
-    root = os.path.realpath(str(folder))
-    found = [v for k, v in open_.items() if k == root or k.startswith(root + os.sep)]
-    return ("working" if "working" in found else "idle") if found else None
-
-
-def jobs_dir(agent) -> Path:
-    if agent is not None:
-        return agent.jobs_dir()
-    set_to = os.environ.get("GARRICK_JOBS_DIR")
-    if set_to:
-        return Path(set_to).expanduser()
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Logs" / "garrick-jobs"
-    return Path.home() / ".local" / "state" / "garrick-jobs"
-
-
-_LIBS: Dict[Path, object] = {}
-
-
-def workspace_lib(ws: Optional[Path]):
-    """The workspace's own garrick_lib, from System/tools, when it is there:
-    the parser check.py uses, so the page reads a note the way the check does."""
-    if ws is None:
-        return None
-    if ws not in _LIBS:
-        mod, src = None, ws / "System" / "tools" / "garrick_lib.py"
-        if src.is_file():
-            try:
-                spec = importlib.util.spec_from_file_location("garrick_status_lib", str(src))
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                if not callable(getattr(mod, "parse_frontmatter", None)):
-                    mod = None
-            except Exception:
-                mod = None
-        _LIBS[ws] = mod
-    return _LIBS[ws]
-
-
 DRIFT = ("System", "generated", "drift.json")
-# `behind`, a copy the share's colleagues have moved on from, is what the
-# ledger expects of a `share` row, so the page leaves it out: Nurture lists it.
-DRIFT_SAY = {"drifted": "has drifted from its shared copy", "missing": "is missing, here or on the share",
-             "unread": "has a row in published.md that does not read",
-             "conflict": "is a copy a sync conflict left on the share"}
-
-
-def row_anchor(zone: str, project: str, thread: str = "") -> str:
-    """The id of a project's or a thread's row on the Threads card, which a
-    Needs attention row links (#323): "row-work-acme-review-pricing"."""
-    return "row-" + re.sub(r"[^a-z0-9]+", "-", "/".join(x for x in (zone, project, thread) if x).lower()).strip("-")
 
 
 def attn_row(k: str, t: str, h) -> str:
@@ -298,54 +170,6 @@ def attn_row(k: str, t: str, h) -> str:
                    % (row, E(json.dumps(h["reveal"])), E("Show the copy here and the shared copy in Finder, each in its own window")))
         return row
     return '<a href="%s"%s>%s<span>%s</span></a>' % (E(h), ' target="_blank" rel="noopener"' if h.startswith("https://") else "", ICON[k], E(t))
-
-
-def drift_day(iso: object) -> str:
-    """"30 Oct", from the date drift.py recorded; "" for none."""
-    d = as_date(iso)
-    return "%d %s" % (d.day, d.strftime("%b")) if d else ""
-
-
-def drifted(ws: Path) -> List[dict]:
-    """What drift.py last found worth a look, from System/generated/drift.json,
-    which it writes when run from a session or the app: a launchd job may
-    not read a cloud folder, so the page never compares anything itself.
-    Each with the sentence its Needs attention row says, which copy changed
-    and when for one that drifted, and where its row leads: the thread's row
-    on the Threads card for a file in a thread, else the project's (#323).
-    `both` says drift.json names the two copies, for Show both."""
-    mod = app_reader()
-    data = mod.drift(ws) if mod is not None else {}       # the core reads the file (view_app.drift, #650)
-    out = []
-    for f in data.get("files", []):
-        if not (isinstance(f, dict) and f.get("state") in DRIFT_SAY):
-            continue
-        project, name = str(f.get("project") or "?"), str(f.get("file") or "")
-        thread = str(f.get("thread") or "")
-        parts = name.split("/")
-        if not thread and len(parts) > 2 and parts[0] == "Threads":
-            thread = parts[1]                       # kept in a thread's folder, named from the project's
-        where = project + (", " + thread if thread else "")
-        here, shared = drift_day(f.get("here_changed")), drift_day(f.get("shared_changed"))
-        if f["state"] == "drifted" and here and shared and f.get("newer") in ("here", "shared"):
-            first, then = ("the shared copy", "the copy here") if f["newer"] == "shared" else ("the copy here", "the shared copy")
-            said = "%s: %s: %s changed on %s, after %s (%s)" % (
-                where, parts[-1], first, shared if f["newer"] == "shared" else here, then, here if f["newer"] == "shared" else shared)
-        else:
-            said = "%s: %s %s" % (where, name or "published.md", DRIFT_SAY[f["state"]])
-        out.append({"text": said, "zone": str(f.get("zone") or ""), "project": project, "thread": thread,
-                    "ledger": str(f.get("thread") or ""), "file": name,
-                    "both": f["state"] == "drifted" and bool(f.get("here")) and bool(f.get("shared"))})
-    return out
-
-
-def workspace_context(ws: Path) -> dict:
-    """System/context.md as the workspace's own garrick_lib reads it, or {}."""
-    lib = workspace_lib(ws)
-    try:
-        return lib.load_context(ws) if lib is not None and callable(getattr(lib, "load_context", None)) else {}
-    except Exception:
-        return {}
 
 
 def workspace_stamp(ws: Path) -> dict:
@@ -373,22 +197,6 @@ def installed_version(ws: Path) -> str:
         return UNKNOWN
 
 
-def release_notice(ws: Path) -> Optional[Tuple[str, str]]:
-    """With the release notice switched on, the newer Garrick the last question
-    to GitHub found, as (line, link to its release notes); else None. Reads
-    the answer kept in System/generated/, through the workspace's own
-    garrick_lib, and never asks: release_ask() does, in the background."""
-    lib = workspace_lib(ws)
-    on, newer, say = (getattr(lib, n, None) for n in ("release_notice_on", "newer_release", "say_newer_release"))
-    if not (callable(on) and callable(newer) and callable(say)):
-        return None
-    try:
-        found = newer(ws) if on(ws) else None
-        return (say(ws), found["url"]) if found else None
-    except Exception:
-        return None
-
-
 def release_ask(ws: Path) -> bool:
     """Start System/tools/release.py in a process of its own to ask GitHub for
     the newest release, when the release notice is switched on and has not
@@ -414,15 +222,6 @@ def frontmatter(path: Path, ws: Optional[Path] = None) -> dict:
     return view_reader(ws).frontmatter(path, workspace_lib(ws))
 
 
-def as_text(value) -> str:
-    """A frontmatter value as one string: a list joined, nothing as ''."""
-    if value is None:
-        return ""
-    if isinstance(value, list):
-        return ", ".join(str(v) for v in value)
-    return str(value)
-
-
 def visible_dirs(folder: Path) -> List[Path]:
     return finder().subfolders(folder)
 
@@ -436,13 +235,6 @@ def tags(value) -> List[str]:
         if t and t not in out:
             out.append(t)
     return out
-
-
-def as_date(value) -> Optional[dt.date]:
-    try:
-        return dt.date.fromisoformat(as_text(value).strip()[:10])
-    except ValueError:
-        return None
 
 
 # --------------------------------------------------------------------------- what the page reads
@@ -488,117 +280,6 @@ def checkpoint_chip(r: dict) -> str:
           "only a wrap confirms it" % mark["full"]), E(mark["said"]))
 
 
-def work_reader(ws: Path):
-    """work.py, the one reader of the piece of work: the workspace's own copy in System/tools, else the one beside this
-    extra (an installed System/status sits next to System/tools), else the clone's template."""
-    for tools in (ws / "System" / "tools", Path(__file__).resolve().parent.parent / "tools",
-                  Path(__file__).resolve().parent.parent.parent / "template" / "System" / "tools"):
-        src = tools / "work.py"
-        if src.is_file():
-            if src not in _WORKS:
-                spec = importlib.util.spec_from_file_location("garrick_work_status", str(src))
-                _WORKS[src] = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(_WORKS[src])
-            return _WORKS[src]
-    raise FileNotFoundError("System/tools/work.py")
-
-
-_WORKS: dict = {}
-
-
-def view_reader(ws: Optional[Path] = None, need: str = ""):
-    """view.py, the view model (#650): the workspace's own copy in System/tools, else the one beside this extra (an
-    installed System/status sits next to System/tools), else the clone's template. `need` names a function the copy must
-    have, so a workspace's older copy that lacks it is passed over."""
-    homes = ([ws / "System" / "tools"] if ws is not None else []) + [
-        Path(__file__).resolve().parent.parent / "tools", Path(__file__).resolve().parent.parent.parent / "template" / "System" / "tools"]
-    for tools in homes:
-        src = tools / "view.py"
-        if src.is_file():
-            if src not in _VIEWS:
-                spec = importlib.util.spec_from_file_location("garrick_view_status", str(src))
-                _VIEWS[src] = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(_VIEWS[src])
-            if not need or callable(getattr(_VIEWS[src], need, None)):
-                return _VIEWS[src]
-    raise FileNotFoundError("System/tools/view.py")
-
-
-_VIEWS: dict = {}
-
-
-def piece_day(text) -> Optional[dt.date]:
-    return dt.date.fromisoformat(text) if text else None
-
-
-def piece_row(ws: Path, p: dict) -> dict:
-    """One piece of the view model as the Threads card's row has it: paths and dates restored."""
-    note = ws / p["note"]
-    hub = ws / p["hub"] if p["hub"] else None
-    if p["shown"] == "done":
-        return {"zone": p["zone"], "project": p["project"], "thread": p["thread"], "note": note, "hub": hub, "status": "done",
-                "party": list(p["party"]), "updated": piece_day(p["updated"]), "spoken": p["spoken"]}
-    read, mark = p["read"], p["checkpoint"]
-    row = {"zone": p["zone"], "project": p["project"], "thread": p["thread"], "note": note, "rel": p["rel"], "hub": hub,
-           "party": list(p["party"]), "updated": piece_day(p["updated"]), "status": p["state"],
-           "resume": p["resume"], "resumed": piece_day(p["resumed"]),
-           "checkpoint": dict(mark, at=dt.datetime.fromisoformat(mark["at"]) if mark["at"] else None) if mark else None,
-           "touched": piece_day(p["touched"]), "spoken": p["spoken"],
-           "read": dict(read, date=piece_day(read["date"]), rows=dict(read["rows"]),
-                        entry=(piece_day(read["entry"][0]), read["entry"][1]) if read["entry"] else None),
-           "heading": p["heading"]}
-    if "files" in p:
-        row["files"], row["open"] = p["files"], p["open"]
-    if p["held"]:
-        row["held"] = True
-    return row
-
-
-def view_model(ws: Path, only=None, today: Optional[dt.date] = None) -> Optional[dict]:
-    """The view model of the workspace, built once for a page (#650); None while the workspace has no view.py yet.
-    `only` names the parts to build (view.PARTS), for a caller that needs one; `today` is the day it counts as ticked."""
-    try:
-        work_reader(ws)                  # the reader the view model builds on must be there too: 0.76.0's rule, kept
-        mod = view_reader(ws)
-        if not hasattr(mod, "PARTS") or not hasattr(mod, "jobs_reader") or not hasattr(mod, "app_reader"):    # a view.py from before 0.81.0, kept by an update that stopped half way
-            raise FileNotFoundError("System/tools/view.py")
-        mod.app_reader()
-        mod.jobs_reader()                # a reader beside it that an update has not brought yet counts the same
-        return mod.build(ws, only=only, today=today)
-    except FileNotFoundError:
-        return None
-
-
-def threads(ws: Path, model: Optional[dict] = None) -> Dict[str, dict]:
-    """Per zone, what the Threads card and Your work draw: every live thread's project, name, party and the date its
-    note was last updated; whether the note has a Resume here block, with that block's own date, and its unwrapped
-    checkpoint, with `touched`, the later of `updated:` and that checkpoint's day (#650: all of it decided by the
-    view model, System/tools/view.py, which reads the notes; this page only draws it). A project with no thread note
-    is its own single thread, read from its hub. A project whose hub says parked holds every live thread in it
-    parked too, each marked `held`; `held` per zone names those projects.
-
-    For the Threads card's search (#140), names only: `finished` per zone, the threads `done` counts, and
-    `projects`, each project by name with its hub's status (live, parked or done), its spoken form and whether it is
-    its own single thread (`own`). Nothing of a note's body is read here."""
-    model = model or view_model(ws, ("work",))
-    if model is None:
-        # A half-finished update: this page is new and System/tools has no view.py or work.py yet. The page builds and says so.
-        return {zone.name: {"rows": [], "parked": [], "done": 0, "folder": zone, "held": [], "finished": [], "projects": {},
-                            "hubs": [], "needs_update": True} for zone in finder().zone_folders(ws)}
-    out = {}
-    for z in model["zones"]:
-        work = z["work"]
-        out[z["name"]] = {"rows": [piece_row(ws, p) for p in work if p["shown"] == "row"],
-                          "parked": [piece_row(ws, p) for p in work if p["shown"] == "parked"],
-                          "done": z["done"], "folder": finder().zone_folder(ws, z["name"]), "held": list(z["held"]),
-                          "finished": [piece_row(ws, p) for p in work if p["shown"] == "done"],
-                          "projects": {name: dict(v, hub=ws / v["hub"] if v["hub"] else None, party=list(v["party"]))
-                                       for name, v in z["projects"].items()},
-                          "open_links": [list(x) for x in z["open_links"]],
-                          "hubs": [piece_row(ws, p) for p in work if p["shown"] == "hub"]}
-    return out
-
-
 # ---- preview features: in Garrick's source, not yet released. Each is off
 # unless the workspace switches it on in System/garrick-flags.json, as
 # {"effort": true}. A workspace that runs Garrick's main as its own switches
@@ -637,19 +318,6 @@ def preview_flags(ws: Path, data: Optional[dict] = None) -> Dict[str, bool]:
     return {k: flags.get(k) is True for k in FLAGS}
 
 
-_PREFS = None
-
-
-def prefs():
-    """prefs.py, beside this file: the one way to the choices the page keeps."""
-    global _PREFS
-    if _PREFS is None:
-        spec = importlib.util.spec_from_file_location("garrick_prefs", str(Path(__file__).with_name("prefs.py")))
-        _PREFS = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_PREFS)
-    return _PREFS
-
-
 _TL = None
 
 
@@ -661,41 +329,6 @@ def todo_lines():
         _TL = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_TL)
     return _TL
-
-
-_OUTBOX = None
-
-
-def outbox_mod():
-    """outbox.py, beside this file: the roaming machine's queue of Todo actions (#612). None where it does not load."""
-    global _OUTBOX
-    if _OUTBOX is None:
-        try:
-            spec = importlib.util.spec_from_file_location("garrick_status_outbox", str(Path(__file__).with_name("outbox.py")))
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            _OUTBOX = mod
-        except Exception:
-            _OUTBOX = False
-    return _OUTBOX or None
-
-
-def machine_role(ws: Path) -> str:
-    """This machine's role, solo where there is no machine.json (#612)."""
-    box = outbox_mod()
-    try:
-        return box.role(ws) if box else "solo"
-    except Exception:
-        return "solo"
-
-
-def machine_said(ws: Path) -> str:
-    """The header's words for a machine that is not solo: its role and its name. "" for solo, which shows nothing."""
-    role = machine_role(ws)
-    if role == "solo":
-        return ""
-    name = outbox_mod().machine_name(ws)
-    return "%s%s" % (role.capitalize(), " · " + name if name else "")
 
 
 def settle_outbox(ws: Path) -> None:
@@ -729,122 +362,6 @@ def held_block(held: List[dict]) -> str:
                 % (E(h["zone"]), E(h["id"]), HELD_WORD.get(h["verb"], "changed"), E(who), where,
                    md_inline(h["line"] or h["text"] or "(no text)"), now))
     return '<div class="tq">%s</div>' % out if out else ""
-
-
-def todo_list(ws: Path, link: "Links", today: dt.date, model: Optional[dict] = None) -> List[dict]:
-    """Preview: each zone's open actions, never written. Per zone: the lines of Todo.md grouped under its `## `
-    headings in their order, then the lines that sit in thread notes ("In thread notes"), then what was ticked today,
-    with counts of the open, the late and the undated. An empty section is left out, but an empty Inbox is said. A
-    label names a note in the zone or, failing that, a project in System/. The view model reads the notes
-    (view.zone_todo) and decides which note each line names; this decides what late means and how a row is sorted."""
-    model = model or view_model(ws, ("todo",), today)
-    out = []
-    role = machine_role(ws)
-    for z in (model or {}).get("zones", []):
-        if "todo" not in z:
-            continue
-        data = z["todo"]
-        zname = z["name"]
-        todo_md = ws / data["file"] if data["file"] else None
-        waits = outbox_mod().pending_marks(ws, zname) if role == "roaming" else {}
-        held = [dict(h, role=role) for h in outbox_mod().held_requests(ws, zname)] if role in ("server", "roaming") else []
-
-        def row(t, done=False):
-            field = t["scheduled"] if t["waiting"] else t["due"]
-            try:
-                when = dt.date.fromisoformat(field) if field else None
-            except ValueError:
-                when = None
-            late = bool(when and (when <= today if t["waiting"] else when < today)) and not done
-            note = ws / t["note"] if t["note"] else None
-            thread = t["label"]
-            plain = {k: v for k, v in t.items() if k != "note"}
-            plain["also"] = [tuple(a) for a in t["also"]]
-            return dict(plain, when=when, late=late, done=done, field=field if when else "", label=thread, waits=waits.get(t["key"], ""),
-                        project=t["project"], tname=t["tname"],
-                        link=link.attrs(note) if note else "", zone=zname,
-                        alpha=("%s\u0001%s" % (thread or ("￿" if t["unsure"] else ""), plain_text(t["text"]))).casefold())
-
-        rows = [row(t) for t in data["tasks"]]
-        if not rows and not todo_md:
-            continue
-        groups = []
-        for name in data["order"]:
-            if name in (g for g, _ in groups):
-                continue
-            items = [r for r in rows if r["file"] == "Todo.md" and r["section"] == name]
-            if items or name == "Inbox":
-                groups.append((name, sorted(items, key=lambda r: r["alpha"])))
-        loose = [r for r in rows if r["file"] == "Todo.md" and r["section"] not in data["order"]]
-        if loose:
-            groups.append(("Not under a heading", sorted(loose, key=lambda r: r["alpha"])))
-        elsewhere = [r for r in rows if r["file"] != "Todo.md"]
-        if elsewhere:
-            groups.append(("In thread notes", sorted(elsewhere, key=lambda r: (r["file"].lower(), r["alpha"]))))
-        done = [row(t, done=True) for t in data["done"]]
-        out.append(dict({"zone": zname, "file": todo_md, "groups": groups,
-                         "done": sorted(done, key=lambda r: r["alpha"]), "open": len(rows),
-                         "late": sum(1 for r in rows if r["late"]), "undated": sum(1 for r in rows if r["when"] is None)},
-                        **({"held": held} if held else {})))
-    return out
-
-
-def todo_lists(ws: Path, link: "Links", today: dt.date, model: Optional[dict] = None) -> List[dict]:
-    """The Todo tab's lists from the core's reader (`view_todo.tab`, #650): the same lists todo_list() draws, with the page's own
-    parts put back (the link of a note, what the outbox holds, the row order). A workspace whose tools have no reader, or a
-    reader that fails, gets todo_list() as before."""
-    try:
-        reader = view_reader(ws)._todo()
-        if not callable(getattr(reader, "tab", None)):
-            return todo_list(ws, link, today, model)
-        doc = reader.tab(ws, today=today, model=model)
-        role = machine_role(ws)
-        out = []
-        for z in doc["zones"]:
-            zname = z["zone"]
-            waits = outbox_mod().pending_marks(ws, zname) if role == "roaming" else {}
-            held = [dict(h, role=role) for h in outbox_mod().held_requests(ws, zname)] if role in ("server", "roaming") else []
-
-            def row(t):
-                note = ws / t["note"] if t["note"] else None
-                plain = {k: v for k, v in t.items() if k not in ("note", "when", "api")}
-                plain["also"] = [tuple(a) for a in t["also"]]
-                when = dt.date.fromisoformat(t["when"]) if t["when"] else None
-                return dict(plain, when=when, label=t["label"], waits=waits.get(t["key"], ""),
-                            link=link.attrs(note) if note else "", zone=zname,
-                            alpha=("%s\u0001%s" % (t["label"] or ("￿" if t["unsure"] else ""), plain_text(t["text"]))).casefold())
-
-            groups = []
-            for g in z["groups"]:
-                rows = [row(t) for t in g["rows"]]
-                key = (lambda r: (r["file"].lower(), r["alpha"])) if g["name"] == "In thread notes" else (lambda r: r["alpha"])
-                groups.append((g["name"], sorted(rows, key=key)))
-            out.append(dict({"zone": zname, "file": ws / z["file"] if z["file"] else None, "groups": groups,
-                             "done": sorted((row(t) for t in z["done"]), key=lambda r: r["alpha"]), "open": z["open"],
-                             "late": z["late"], "undated": z["undated"]}, **({"held": held} if held else {})))
-        return out
-    except Exception:
-        return todo_list(ws, link, today, model)
-
-
-SECTION_TAGS = ("Inbox", "Waiting on")       # what a line in the threaded view says of the section it sits in (#596)
-
-
-TRAILING_SOURCE = re.compile(r"\s+·\s+(\[[^\[\]]*\]\([^()\s]*\)|\[\[[^\[\]]*\]\])\s*$")
-
-
-def todo_place(r: dict) -> Tuple[str, str]:
-    """The name column of a line (#756), as Your work draws it: the thread in bold with `Zone / Project` under it; a line that
-    names a project and no thread has the project in bold and the zone alone under it. A line with no place has none. An
-    unsure line says `thread?` and nothing under it."""
-    zone, project, thread = r["zone"], r.get("project") or "", r.get("tname") or ""
-    if r["unsure"] and not r["label"]:
-        return "thread?", ""
-    if thread:
-        return thread, "%s / %s" % (zone, project) if project else zone
-    if project:
-        return project, zone
-    return (r["label"] or ""), (zone if r["label"] else "")
 
 
 def todo_row(r: dict, today: dt.date, actions: bool, said_late: bool = False, tag: bool = False, named: bool = False) -> str:
@@ -902,244 +419,6 @@ def todo_row(r: dict, today: dt.date, actions: bool, said_late: bool = False, ta
                '<div class="tmeta">%s</div>' % "".join(meta) if meta else "", date))
 
 
-def thread_actions(T: Dict[str, dict], lists: List[dict], C: Optional[dict], ws: Path) -> None:
-    """Hang what a thread owes on each of its rows: `actions`, its open task
-    lines, the late ones first; `next`, the first of them; `late`, whether
-    one of them is late; `checks`, the error findings
-    against a file in its folder that the page can explain and fix
-    (explained(), with Nurture's mechanical fix where it has one), and
-    `flagged`, how many; and `urgent`, late or flagged.
-
-    The actions are the zone's own task lines, the ones the Todo tab shows: a
-    line in `Todo.md` whose `[[label]]` names the thread, and any line in the
-    thread's own folder. Urgency is the action's and never the row's age. A
-    thread nobody has touched for seven weeks is often simply slow, or
-    waiting on somebody; a thread with nothing open at all is not urgent
-    either. A warning never marks a row, nor an error the page cannot say
-    in plain words with its fix (#179): both stay on the Checks card and in
-    Nurture, where the user goes to tidy up on purpose."""
-    flags: Dict[str, List[dict]] = {}
-    for f in (C or {}).get("findings") or []:
-        if f.get("severity") != "error":
-            continue
-        path = re.sub(r":\d+$", "", str(f.get("path") or ""))
-        said = explained(f)
-        if path and said:
-            flags.setdefault(path, []).append(dict(said, path=path, finding=f))
-    per_zone = {z["zone"]: [r for _, rows in z["groups"] for r in rows] for z in lists}
-    for zone, data in T.items():
-        labels: Dict[str, List[dict]] = {}
-        folders: Dict[str, List[dict]] = {}
-        for a in per_zone.get(zone, []):
-            if a["file"] != "Todo.md":
-                folders.setdefault(Path(a["file"]).parent.as_posix(), []).append(a)
-            elif a["label"]:
-                labels.setdefault(a["label"].casefold(), []).append(a)
-        for r in data["rows"] + data["parked"] + data.get("hubs", []):
-            mine, seen = [], set()
-            for a in labels.get(r["thread"].casefold(), []) + folders.get(Path(r["rel"]).parent.as_posix(), []):
-                if (a["file"], a["key"]) not in seen:
-                    seen.add((a["file"], a["key"]))
-                    mine.append(a)
-            mine.sort(key=lambda a: (0 if a["late"] else 1, a["when"] or dt.date.max, a["alpha"]))
-            here = r["note"].parent.relative_to(ws).as_posix() + "/"
-            r["actions"] = mine
-            r["next"] = mine[0] if mine else None
-            r["late"] = any(a["late"] for a in mine)
-            r["checks"] = []
-            hub_own = r["note"] == r.get("hub")           # a hub's own row leaves its threads' files to their rows
-            for path in sorted(p for p in flags if p.startswith(here) and not (hub_own and p[len(here):].startswith("Threads/"))):
-                for x in flags[path]:
-                    if "fixed_by" not in x:
-                        x["fixed_by"] = nurture_fix(ws, x["finding"])
-                    r["checks"].append(dict(x, shown=path[len(here):]))
-            r["flagged"] = len(r["checks"])
-            r["urgent"] = bool(r["late"] or r["flagged"])
-
-
-# The check chip (#179). An error finding marks a thread's row only where the
-# page can say what is wrong in plain words and what fixes it. Each entry is
-# the checks it is for, a pattern for check.py's message, what is wrong, what
-# fixes it, and the request to copy for the assistant, said with the thread's
-# name: `nurture`, `wrap` or `finish`. A message no entry matches leaves the
-# row as it is. A wall finding is said without its material: no party, file
-# content or words that matched, which the Checks card and Nurture name.
-CHECK_SAID = (
-    (("threads", "projects"), r"`status` is (?P<v>.+?), should be ",
-     "Its status says {v}, a word no tool reads: a thread is active, parked or done.",
-     "Set `status:` to whichever of the three it is.", "nurture"),
-    (("threads", "projects"), r"frontmatter `type` is (?P<v>.+?), should be (?P<want>\w+)$",
-     "It is not marked as a {want}, so the tools do not read it as one.",
-     "Set `type: {want}` in its frontmatter.", "nurture"),
-    (("projects",), r"frontmatter `zone` is (?P<v>.+?) but the project sits in (?P<zone>.+)$",
-     "It names the zone {v}, but the project sits in {zone}.",
-     "Set `zone: {zone}` in its frontmatter.", "nurture"),
-    (("threads", "projects"), r"`(?P<key>created|updated)` is (?P<v>.+?), should be a date written YYYY-MM-DD$",
-     "Its `{key}:` date, {v}, is not one the tools can read.",
-     "Write it as the year, month and day, YYYY-MM-DD.", "nurture"),
-    (("threads",), r"status is done but there is no `### Outcome` block$",
-     "It says done, but has no Outcome block saying what was delivered or decided.",
-     "Finish it: the threads skill writes the Outcome where the resume point was.", "finish"),
-    (("threads",), r"`### Outcome` sits outside `## State of play`$",
-     "Its Outcome block sits outside State of play, where the tools look for it.",
-     "Move `### Outcome` under `## State of play`.", "nurture"),
-    (("threads",), r"no `## State of play` section$",
-     "It has no State of play section, where its resume point lives.",
-     "Wrap it: a wrap writes the section and its Resume here block.", "wrap"),
-    (("threads",), r"no `### Resume here` block$",
-     "It has no Resume here block, so nobody can pick it up cold.",
-     "Wrap it: a wrap writes the block.", "wrap"),
-    (("threads",), r"`### Resume here` sits outside `## State of play`$",
-     "Its Resume here block sits outside State of play, where the tools look for it.",
-     "Move `### Resume here` under `## State of play`.", "nurture"),
-    (("threads", "projects"), r"`party` (?P<v>\S+) is not a tag in the Parties table$",
-     "It names the party {v}, which is not in the Parties table, so no wall can be checked for it.",
-     "Correct the tag, or add the party to the Parties table first.", "nurture"),
-    (("links",), r"links (?P<v>.+), in the (?P<zone>.+) zone; zones never reference each other unless asked$",
-     "It links into the {zone} zone, and zones never link to each other.",
-     "Take the link out, or keep what it points at in this zone.", "nurture"),
-    # The names keep their code spans and no quotes (`key` is not quoted), so a note that keeps these words is not read as
-    # unfinished (#875). The second row is K1's warning (0.97.0): a placeholder in the body of a note of the person's own.
-    (("placeholders",), r"unfilled (?P<key>.+); the install did not finish$",
-     "It still holds {key}, which the installer should have filled in.",
-     "Fill each one in, or take it out.", "nurture"),
-    (("placeholders",), r"holds (?:an installer placeholder|installer placeholders) \((?P<key>.+)\) in a note of yours; ",
-     "A note of yours holds {key}, a mark the installer fills in with a value.",
-     "If you quoted it, put it in backticks. If not, fill it in or take it out.", "nurture"),
-    (("walls",), r"",
-     "It names, links or quotes something from the far side of a wall, so its zone will not commit it.",
-     "Take that material out. Nurture names the file and the wall, and takes it out only on your yes.", "nurture"),
-)
-
-
-def explained(f: dict) -> Optional[dict]:
-    """What the page says of an error finding: `what` is wrong and what `fix`es
-    it, in plain words, and `say`, the request to copy; None for a finding no
-    entry of CHECK_SAID covers, which then marks no row."""
-    check, message = str(f.get("check") or ""), str(f.get("message") or "")
-    for checks, pattern, what, fix, say in CHECK_SAID:
-        m = re.match(pattern, message) if check in checks else None
-        if m:
-            words = {k: (v if k in ("key", "want", "zone") else "“%s”" % v.strip("'\"")) for k, v in m.groupdict().items()}
-            return {"check": check, "what": what.format(**words), "fix": fix.format(**words), "say": say}
-    return None
-
-
-_NURTURE: Dict[Path, object] = {}
-
-
-def nurture_lib(ws: Path):
-    """The workspace's own System/tools/nurture.py and a context for it, once
-    per workspace, or None: the page asks it which findings it has a
-    mechanical fix for, so a Fix button stands exactly where `nurture.py fix`
-    would apply one. What it imports leaves sys.modules and sys.path as they
-    were; the module keeps its own references."""
-    if ws not in _NURTURE:
-        lib, src = None, ws / "System" / "tools" / "nurture.py"
-        if src.is_file():
-            path, before, name = list(sys.path), set(sys.modules), "garrick_status_nurture"
-            try:
-                spec = importlib.util.spec_from_file_location(name, str(src))
-                mod = importlib.util.module_from_spec(spec)
-                sys.modules[name] = mod                 # its dataclasses look their module up by name
-                spec.loader.exec_module(mod)
-                if callable(getattr(mod, "claim_mechanical", None)):
-                    lib = (mod, mod.Ctx(ws, headless=True))
-            except Exception:
-                lib = None
-            finally:
-                sys.path[:] = path
-                for k in set(sys.modules) - before:
-                    sys.modules.pop(k, None)
-        _NURTURE[ws] = lib
-    return _NURTURE[ws]
-
-
-def nurture_fix(ws: Path, f: dict) -> Optional[str]:
-    """Nurture's mechanical fix for a finding, in words, or None where it has
-    none: claimed as `nurture.py` claims it, so the page never offers a Fix
-    the tool would hold or decline."""
-    lib = nurture_lib(ws)
-    if lib is None:
-        return None
-    N, ctx = lib
-    try:
-        item = N.Item("check", str(f.get("check") or ""), N.strip_line(str(f.get("path") or "")),
-                      str(f.get("message") or ""), str(f.get("ear") or ""), str(f.get("severity") or "warning"))
-        if not N.claim_mechanical(ctx, item) or not item.fix:
-            return None
-        if item.fix.get("op") == "status":
-            return "Change it to `%s`, the word every tool reads." % item.fix.get("to")
-        said = N.say_mechanical(item)
-    except Exception:
-        return None
-    said = said[len(item.path) + 2:] if said.startswith(item.path + ": ") else said
-    return said[:1].upper() + said[1:] + "."
-
-
-# Context debt (#69), beside the check's findings: what Nurture left, weighed
-# by kind, as the workspace's own nurture.py keeps it in each day's record.
-# The page reads the records through that module and runs nothing. No record
-# of the whole workspace yet, or a nurture.py older than the debt, shows
-# nothing: a zero would look measured.
-DEBT_DAYS = 30
-
-
-def debt_history(ws: Path, today: dt.date) -> Tuple[List[Tuple[dt.date, dict]], Callable[[str], Tuple[str, str]]]:
-    """(day, debt) for the last DEBT_DAYS days that have a record of the
-    whole workspace, oldest first, and how nurture.py names a scope and the
-    request that nurtures it; [] without a record, or without a nurture.py
-    that keeps them."""
-    lib = nurture_lib(ws)
-    N = lib[0] if lib is not None else None
-    if N is None or not callable(getattr(N, "debt_history", None)) or not callable(getattr(N, "scope_said", None)):
-        return [], lambda scope: (scope, "")
-    try:
-        return [(d, x) for d, x in N.debt_history(ws, today, DEBT_DAYS) if isinstance(x, dict)], N.scope_said
-    except Exception:
-        return [], N.scope_said
-
-
-def debt_line(history: List[Tuple[dt.date, dict]]) -> str:
-    """The one line of the context debt on the Context card (#541, #542): the figure of the latest Nurture record against its
-    threshold, red when over it, and when that run was. Nothing before the first record, which would only be guessing a figure."""
-    if not history:
-        return ""
-    day, debt = history[-1]
-    total, threshold = debt["total"], debt.get("threshold", 40)
-    over = total > threshold
-    return '<p class="hint ndebt"><span%s>%s</span> · Last nurture %s</p>' % (
-        ' class="over"' if over else "", E("Context debt %s, %s %s" % (debt_points(total), "over" if over else "under" if total < threshold else "at",
-                                                                       debt_points(threshold))), E(day.strftime("%a %d %b")))
-
-
-def debt_points(n):
-    return int(n) if float(n).is_integer() else round(n, 2)
-
-
-def nurture_outcome(ws: Path, day: dt.date) -> Optional[dict]:
-    """What Nurture's record for `day` says it fixed, was answered and left,
-    as nurture.py's day_outcome() reads it; None without one."""
-    lib = nurture_lib(ws)
-    N = lib[0] if lib is not None else None
-    if N is None or not callable(getattr(N, "day_outcome", None)):
-        return None
-    try:
-        return N.day_outcome(ws, day)
-    except Exception:
-        return None
-
-
-def noun(n: int, one: str, many: str = "") -> str:
-    """The noun that agrees with a count: "error" for 1, "errors" for any other. Every place the page joins a count to a
-    noun goes through here (or counted(), or the script's pl()), so none reads "1 errors"."""
-    return one if n == 1 else (many or one + "s")
-
-
-def counted(n: int, one: str, many: str = "") -> str:
-    return "%d %s" % (n, noun(n, one, many))
-
-
 def nurture_said(kinds: Dict[str, int]) -> str:
     """What one pass of Nurture over a scope does with what stands there, by
     kind: "2 walls named, 4 fixes on one yes, 1 question one at a time"."""
@@ -1152,42 +431,7 @@ def nurture_said(kinds: Dict[str, int]) -> str:
     return ", ".join(words for n, words in said if n)
 
 
-# What the Context card says (#530, #542): which scopes need the user, and for how long, from the one-pass forecast (the
-# latest Nurture record's standing findings by scope), and one word for the trend over the last TREND_DAYS nights.
-# The minutes are a fixed cost per kind, summed and rounded up to five; never a range.
-MINUTES_WALL, MINUTES_CALL, MINUTES_STEP = 2, 1, 5
 TREND_DAYS, TREND_LEAST, TREND_SHARE = 14, 7, 0.2
-
-
-def minutes_for(walls: int, calls: int) -> int:
-    """About how long a scope takes: two minutes a wall finding and one a judgment call, rounded up to a multiple
-    of five, so at least five."""
-    raw = walls * MINUTES_WALL + calls * MINUTES_CALL
-    return max(MINUTES_STEP, -(-raw // MINUTES_STEP) * MINUTES_STEP)
-
-
-def scope_order(scope: str) -> Tuple[int, str]:
-    """Zones first, by name, then the wikis, then System."""
-    return (0 if scope.startswith("Zones/") else 1 if scope.startswith("Wikis/") else 2, scope.casefold())
-
-
-def needing_you(scopes: Dict[str, Dict[str, int]]) -> List[dict]:
-    """One entry for each scope whose standing findings need the user: `walls`, and `calls`, every kind that is
-    neither a wall nor mechanical. A scope with only mechanical findings has none."""
-    out = []
-    for scope in sorted(scopes, key=scope_order):
-        kinds = scopes[scope]
-        walls = int(kinds.get("wall", 0))
-        calls = sum(int(n) for k, n in kinds.items() if k not in ("wall", "mechanical"))
-        if walls or calls:
-            out.append({"scope": scope, "walls": walls, "calls": calls, "minutes": minutes_for(walls, calls)})
-    return out
-
-
-def need_said(n: dict) -> str:
-    parts = [p for p in (counted(n["walls"], "wall finding") if n["walls"] else "",
-                         counted(n["calls"], "judgment call") if n["calls"] else "") if p]
-    return "%s, about %s" % (" and ".join(parts), counted(n["minutes"], "minute"))
 
 
 def trend_word(history: List[Tuple[dt.date, dict]], today: dt.date) -> str:
@@ -1218,131 +462,6 @@ def trend_chip(word: str) -> str:
         " late" if word == "rising" else "", E("The context debt over the last %d nights" % TREND_DAYS), E(word.capitalize()))
 
 
-_FQ = None
-
-
-def queue_mod():
-    """finding_queue.py, beside this file: the plain wording of a finding and the answers to it (#535)."""
-    global _FQ
-    if _FQ is None:
-        spec = importlib.util.spec_from_file_location("garrick_finding_queue", str(Path(__file__).with_name("finding_queue.py")))
-        _FQ = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_FQ)
-    return _FQ
-
-
-def forecast_items(ws: Path, day: dt.date) -> List[dict]:
-    """The standing findings of the Nurture record of `day` that weigh anything, each with its scope: the one-pass
-    forecast, as nurture.py's day_outcome() counts it. The list the card's lines and the queue are both made from, so
-    a line's number and its queue's are one. [] without a record or a nurture.py that keeps them."""
-    lib = nurture_lib(ws)
-    N = lib[0] if lib is not None else None
-    if N is None or not getattr(N, "REPORTS", None) or not callable(getattr(N, "debt_settings", None)) or not callable(getattr(N, "debt_scope", None)):
-        return []
-    try:
-        mod = app_reader()
-        rec = mod.nurture_report(ws, N.REPORTS, day) if mod is not None else None     # the core reads the record (view_app.nurture_report, #650)
-        if rec is None:
-            return []
-        weights, _ = N.debt_settings(Path(ws))
-    except (OSError, ValueError):
-        return []
-    out = []
-    for f in rec.get("standing") or []:
-        kind = str(f.get("kind", "")) if isinstance(f, dict) else ""
-        # a wall is on the card whatever its weight: the weight sets the debt figure, not whether a wall shows
-        if kind and (kind == "wall" or weights.get(kind, getattr(N, "UNKNOWN_WEIGHT", 1))):
-            path = re.sub(r":\d+$", "", str(f.get("path", "")))
-            out.append({"kind": kind, "path": path, "line": str(f.get("line") or ""), "check": str(f.get("check") or ""),
-                        "scope": N.debt_scope(path)})
-    return out
-
-
-def quick_messages(ws: Path, C: Optional[dict]) -> Dict[Tuple[str, str], str]:
-    """The quick check's own text for each finding, by (path, check), a wall's by (path, "wall"): what the queue's
-    Details and its figures use where the card has them. Nothing run: the card's check result, as it is."""
-    out: Dict[Tuple[str, str], str] = {}
-    lib = nurture_lib(ws)
-    words = tuple(getattr(lib[0], "WALL_WORDS", ())) if lib is not None else ()
-    for f in (C or {}).get("findings", []) if C and not C.get("failed") and not C.get("pending") else []:
-        path, message, check = re.sub(r":\d+$", "", str(f.get("path") or "")), str(f.get("message") or ""), str(f.get("check") or "")
-        wall = check == "walls" or any(w in message for w in words)
-        out.setdefault((path, "wall" if wall else check), message)
-    return out
-
-
-def quick_needs(ws: Path, C: Optional[dict], covered: Dict[str, List[dict]]) -> List[dict]:
-    """The quick check's wall findings and errors in a scope no question covers (#535): items for the queue, built
-    from the card's own check result, so a wall or an error the check lists is never behind "Nothing needs you."
-    A wall is listed, with the check's text, as a record's wall is; any other error is a finding of its own kind."""
-    lib = nurture_lib(ws)
-    N = lib[0] if lib is not None else None
-    if N is None or not callable(getattr(N, "debt_scope", None)) or not C or C.get("failed") or C.get("pending"):
-        return []
-    words = tuple(getattr(N, "WALL_WORDS", ()))
-    out, seen = [], set()
-    for f in C.get("findings", []):
-        path, message, check = re.sub(r":\d+$", "", str(f.get("path") or "")), str(f.get("message") or ""), str(f.get("check") or "")
-        wall = check == "walls" or any(w in message for w in words)
-        if not wall and str(f.get("severity") or "") != "error":
-            continue
-        scope = N.debt_scope(path)
-        if covered.get(scope) or (path, wall, message) in seen:
-            continue
-        seen.add((path, wall, message))
-        out.append({"kind": "wall" if wall else "judgment", "check": "" if wall else check, "path": path, "scope": scope,
-                    "line": "%s: %s" % (path, message) if path else message, "message": message, "listed": True,
-                    "title": check.capitalize() if check else "Check finding"})
-    return out
-
-
-def finding_queues(ws: Path, history: List[Tuple[dt.date, dict]], C: Optional[dict], today: dt.date,
-                   said: Callable[[str], Tuple[str, str]], kept_out: Optional[list] = None,
-                   tidy_items: Optional[list] = None) -> Optional[Dict[str, List[dict]]]:
-    """{scope: its questions} for every scope that needs the user, from the forecast's findings, each enriched with
-    the quick check's text where it has the same path and check (a wall: the same path); None when this page has no
-    queue to build, and the card then keeps its Nurture button. Built for every scope at page build, as the findings
-    list was: it shows no more than that list did."""
-    if not history:
-        return {}
-    try:
-        fq = queue_mod()
-        items = forecast_items(ws, history[-1][0])
-        quick = quick_messages(ws, C)
-        if C and not C.get("failed") and not C.get("pending"):
-            # the quick check is current: a finding it no longer lists is gone now (an answer applied since the record
-            # was written), so it is not asked again. A wall is never dropped this way.
-            items = [it for it in items if it["kind"] == "wall" or (it["path"], it["check"]) in quick]
-        for it in items:
-            plain = fq.plain_kind(it)
-            message = quick.get((it["path"], "wall" if it["kind"] == "wall" else it["check"]))
-            it["ask"] = said(it["scope"])[1]
-            if it["kind"] == "wall":
-                it["listed"] = message is not None
-            if message:
-                it["message"] = message
-            elif plain in fq.PLAIN_KINDS and it["kind"] != "wall":
-                it["message"] = it["line"][len(it["path"]) + 2:] if it["line"].startswith(it["path"] + ": ") else it["line"]
-        if tidy_items is not None:
-            tidy_items.extend(items)       # what Garrick may tidy up itself after this build (#763)
-        hidden = fq.later_hidden(ws, today)
-        planner = fq.Planner(ws)           # one plan budget for the whole build
-        kept = fq.kept_hashes(ws)
-        if kept_out is None:
-            kept_out = []
-        queues = fq.forecast_questions(items, hidden, ws, planner, kept, kept_out)
-        extra = quick_needs(ws, C, queues)
-        kept_paths = {str(r.get("path")) for r in kept_out}
-        extra = [it for it in extra if str(it.get("path")) not in kept_paths]       # a kept finding is never added back as an extra
-        for it in extra:
-            it["ask"] = said(it["scope"])[1]
-        for scope, qs in fq.forecast_questions(extra, hidden, ws, planner, kept, kept_out).items():
-            queues.setdefault(scope, qs)
-        return queues
-    except Exception:
-        return None
-
-
 def tidied_for_you(ws: Path, fq, items: list) -> str:
     """The Context card's *Tidied for you* lines (#763), and, when the build is one the user asked for (`--asked`, see
     finding_queue.tidy_build_signal), the start of the tidy-ups it finds to make, in a process of their own. "" on any fault."""
@@ -1355,107 +474,11 @@ def tidied_for_you(ws: Path, fq, items: list) -> str:
         return ""
 
 
-def scope_title(scope: str, said: Callable[[str], Tuple[str, str]]) -> str:
-    """A place as the card's line and the queue's bar name it: a zone by its name, a wiki as "The Meetings wiki"."""
-    name = said(scope)[0]
-    if name == scope:
-        name = scope.split("/", 1)[-1]
-    return name[:1].upper() + name[1:]
-
-
-def work_place(scope: str, said: Callable[[str], Tuple[str, str]]) -> str:
-    """A place as the request "work in the answers in <place>" names it: a zone by its name, a wiki as "the Knowledge wiki"."""
-    place = said(scope)[0]
-    return scope.split("/", 1)[-1] if place == scope else place
-
-
-def answered_in(qdata: Optional[dict], scope: str) -> int:
-    """How many answers wait to be worked in for one place: a zone's own, or the Knowledge wiki's; 0 for any other, and
-    never the sum of two."""
-    if not qdata:
-        return 0
-    if scope == "Wikis/Knowledge":
-        return int(qdata.get("knowledge_answered") or 0)
-    if scope.startswith("Zones/"):
-        return int(((qdata.get("buckets") or {}).get(scope.split("/", 1)[1]) or {}).get("answered") or 0)
-    return 0
-
-
-def nurture_lines(ws: Path, history: List[Tuple[dt.date, dict]], said: Callable[[str], Tuple[str, str]]) -> str:
-    """Without a findings queue: a line for each place the last Nurture record says needs the user, handing Nurture's
-    request to the assistant. Names of places and counts only."""
-    if not history:
-        return ""
-    out = ""
-    for n in needing_you((nurture_outcome(ws, history[-1][0]) or {}).get("scopes") or {}):
-        name, phrase = said(n["scope"])
-        button = request_button("Nurture", phrase, ws, "act dask") if phrase else ""
-        out += '<div class="need"><span class="nsay">%s: %s</span>%s</div>' % (E(name[:1].upper() + name[1:]), E(need_said(n)), button)
-    return out
-
-
-def need_lines(ws: Path, history: List[Tuple[dt.date, dict]], said: Callable[[str], Tuple[str, str]],
-               queues: Optional[Dict[str, List[dict]]] = None, qdata: Optional[dict] = None, failed: bool = False,
-               clean: bool = False) -> str:
-    """The Context card's lines (#542): one for each zone or wiki that holds something, such as *Work: 6 questions · 4 answers
-    about 10 minutes*, with *Go through them*, which opens that place's queue (#535). A place with nothing has no line, and an
-    answer waiting to be worked in is no line: closing the queue and the nightly run work it in (#550). Under the title, how many places need the user and
-    nothing more, since two places' counts and minutes are never added; with no line at all, *Nothing needs you.*, said only
-    once a Nurture record exists, which would otherwise be guessing. Each count is of one place's queue: its questions,
-    verdicts, decisions and findings together. Without a queue (a page built without one) a line hands Nurture's request to
-    the assistant. Names of places, counts, minutes only: no path, project or finding text of any zone. Before the first Nurture
-    record, `clean` (the quick check ran and lists nothing) lets the card say *Nothing needs you yet.* instead of showing a title alone (#711)."""
-    if queues is None:
-        if not history:
-            return ""
-        return nurture_lines(ws, history, said) or '<p class="hint nonee">Nothing needs you.</p>'
-    places = sorted({sc for sc, qs in queues.items() if qs}, key=scope_order)
-    out = ""
-    for scope in places:
-        qs = queues.get(scope) or []
-        walls = sum(1 for q in qs if q["id"] == "wall")
-        said_ = [counted(len(qs), "question"), "about %s" % counted(minutes_for(walls, len(qs) - walls), "minute")]
-        buttons = '<button class="act primary" type="button" data-qopen="%s">Go through them</button>' % E(scope)
-        out += ('<div class="need" data-scope="%s" data-n="%d"><span class="nsay"><b>%s</b>: %s</span><span class="nbtn">%s</span></div>'
-                % (E(scope), len(qs), E(scope_title(scope, said)), E(" · ".join(said_)), buttons))
-    if failed:              # the findings read failed: the wiki's own questions above, Nurture's lines for the rest, never "Nothing needs you."
-        out += nurture_lines(ws, history, said)
-    if not out:
-        if history and not failed:
-            return '<p class="hint nonee" id="nsum">Nothing needs you.</p>'
-        return '<p class="hint nonee" id="nsum">Nothing needs you yet.</p>' if clean and not history and not failed else ""
-    zones = ('<label class="nzone">Zone <select id="nzone" aria-label="Zone"><option value="*">All</option>%s</select></label>'
-             % "".join('<option value="%s">%s</option>' % (E(sc), E(scope_title(sc, said))) for sc in places) if len(places) > 1 else "")
-    return ('<div class="nhead"><p class="hint nsum" id="nsum" data-some="1">%s need%s you.</p>%s</div>%s'
-            % (E(counted(len(places), "place")), "s" if len(places) == 1 else "", zones, out))
-
-
-def override_times(ws: Path) -> List[str]:
-    """When each wall override of the last 30 days fell, from garrick_lib's read of the refusal record; [] when
-    this workspace's library has no such read."""
-    read = getattr(workspace_lib(ws), "refusal_override_times", None)
-    try:
-        return list(read(ws)) if read else []
-    except Exception:
-        return []
-
-
 def override_note(ws: Path, go: str = "") -> str:
     """The line for a wall override the user has not seen (#530), hidden until CHECKS_JS finds one newer than the
     last time this browser opened the card. The page holds the times only: no count, path, name or text. `go` is the
     place whose queue holds most wall findings (#541): the line opens that queue; without one it is plain text."""
     return '<p class="hint dnew" id="newover" data-over="%s"%s hidden></p>' % (E(json.dumps(override_times(ws))), ' data-go="%s"' % E(go) if go else "")
-
-
-def wall_place(queues: Optional[Dict[str, List[dict]]]) -> str:
-    """The scope whose queue holds the most wall findings, the first by scope_order on a tie; "" with none or no
-    queue. A name the page already carries for its queues, never a count of two places."""
-    best, most = "", 0
-    for scope in sorted(queues or {}, key=scope_order):
-        n = sum(1 for q in queues[scope] if q.get("id") == "wall")
-        if n > most:
-            best, most = scope, n
-    return best
 
 
 CHECKS_JS = r"""
@@ -1516,21 +539,6 @@ DEBT_CSS = r"""
 dialog.findings{width:min(720px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:20px 22px;box-shadow:0 18px 60px rgba(0,0,0,.25)}
 dialog.findings::backdrop{background:rgba(0,0,0,.28)}.fhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}.fhead h3{margin:0;font-size:var(--fs-h3)}
 """
-
-
-def add_projects(T: Dict[str, dict]) -> Dict[str, List[dict]]:
-    """Per zone, the projects the + dialog offers, each with the threads that
-    have notes of their own. A project is parked when all its threads are."""
-    out: Dict[str, List[dict]] = {}
-    for zone, data in T.items():
-        groups: Dict[str, list] = {}
-        for r in data["rows"] + data["parked"]:
-            groups.setdefault(r["project"], []).append(r)
-        out[zone] = [{"name": p, "parked": all(r["status"] == "parked" for r in rs),
-                      "subs": [{"name": r["thread"], "parked": r["status"] == "parked"}
-                               for r in sorted(rs, key=lambda r: r["thread"].casefold()) if r["note"] != r["hub"]]}
-                     for p, rs in groups.items()]
-    return out
 
 
 def threaded_body(z: dict, today: dt.date, actions: bool) -> str:
@@ -1621,19 +629,6 @@ def todo_list_card(lists: List[dict], today: dt.date, actions: bool = False,
            % (" hidden" if len(lists) < 2 else "", zones))      # a box and a date chip explain themselves (#235)
     dialog = add_dialog("".join(add_tree(z["zone"], (projects or {}).get(z["zone"], [])) for z in lists)) if actions else ""
     return '<div id="todolist" class="todotab%s">%s%s%s</div>' % ("" if actions else " ro", bar, panes, dialog)
-
-
-_GD = None
-
-
-def guide_mod():
-    """guide.py, beside this file: the Markdown renderer, and the Guide tab's pages."""
-    global _GD
-    if _GD is None:
-        spec = importlib.util.spec_from_file_location("garrick_guide", str(Path(__file__).with_name("guide.py")))
-        _GD = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_GD)
-    return _GD
 
 
 def guide_tab(ws: Path) -> Tuple[str, str]:
@@ -3023,170 +2018,13 @@ var dc=document.getElementById('menu-dictkey-clear');if(dc)dc.onclick=function()
 """
 
 
-def inboxes(ws: Path, model: Optional[dict] = None) -> List[Tuple[str, Path, int]]:
-    """Files waiting to be filed: each zone's Inbox and the Meetings inbox, as the view model counts them (#650): one
-    zone or one wiki per row, and none for a zone that is a link or an Inbox that leads out of its zone."""
-    model = model or view_model(ws, ("inbox",))
-    if model is None:
-        return []                 # a half-finished update: the Threads card says so
-    return [(q["place"], ws / q["folder"], q["count"]) for q in model["queues"]["inbox"]]
-
-
 INBOX_STATE = ("System", "generated", "status-inbox.json")
-
-
-def inbox_state(ws: Path, now: dt.datetime, folder: Optional[Path] = None) -> Optional[dict]:
-    """What the last background run of Process the Inbox left for the page (#634): `running`, `done` or `failed`, with its one
-    sentence and its figures for each place, never over two. None for none, for one over a day old, and for a `running` that no
-    process holds the run's lock for any more (a run that died)."""
-    mod = app_reader()
-    data = mod.inbox_run(ws) if mod is not None else None     # the core reads the file (view_app.inbox_run, #650)
-    try:
-        at = dt.datetime.fromisoformat(str(data.get("at")))
-    except (ValueError, AttributeError, TypeError):
-        return None
-    if data.get("state") not in ("running", "done", "failed") or abs((now - at).total_seconds()) > 86400:
-        return None
-    if data["state"] == "running":
-        try:
-            import fcntl
-            fd = os.open(str((folder or jobs_dir(None)) / "inbox-run.lock"), os.O_RDWR)
-        except (OSError, ImportError):
-            return None
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return None                 # nobody holds it: the run is not going
-        except OSError:
-            pass
-        finally:
-            os.close(fd)
-    return data
-
-
-def inbox_said(state: dict, only=None) -> str:
-    """The run's result sentence for the places in `only` alone (W4): the row lists some places, and shows nothing of another. A
-    state from before the sentence was kept by place gives its own, which names none."""
-    try:
-        import inbox_run
-        return inbox_run.sentence(state, None if only is None else set(only))
-    except Exception:
-        return str(state.get("say") or "")
-
-
-def inbox_act(state: Optional[dict], ws: Path, only=None) -> Tuple[str, str]:
-    """(the row's button, its result sentence) for Process the Inbox (#634). The main button starts the background run in the
-    Mac app (`inbox-run`); the hidden request button beside it carries the folder and the phrase for the visible session the app opens when no background assistant is there. While a run
-    goes the button waits; a run that failed, or an item that no zone may hold a question about, offers the visible session."""
-    visible = request_button("Process it with my assistant", "process the inbox", ws)
-    if state and state["state"] == "running":
-        return '<button class="act" type="button" disabled>Processing\u2026</button>', "Processing the inbox\u2026"
-    start = act_button(json.dumps({"verb": "inbox-run"}), "Process the Inbox", "Processing the inbox\u2026", "act apponly") + \
-        request_button("Process the Inbox", "process the inbox", ws, cls="act webonly")
-    if state is None:
-        return start, ""
-    said = inbox_said(state, only)
-    if state["state"] == "failed":
-        return visible, said
-    needs = sum(int(v.get("needs") or 0) for v in (state.get("places") or {}).values() if isinstance(v, dict))
-    return (visible if needs else start), said       # the sentence already says "1 item needs you", place by place
-
-
-def check_file(out: Path) -> Path:
-    """Where the check's last result for the page at `out` is kept: beside it, never committed."""
-    return out.with_name(out.stem + ".check.json")
 
 
 def effort_file(out: Path) -> Path:
     """Where the effort ledger keeps what it read of each transcript, for the
     page at `out`: beside it, never committed."""
     return out.with_name(out.stem + ".effort.json")
-
-
-def kept_check(store: Path, ws: Path, now: dt.datetime) -> Optional[dict]:
-    """The result a build kept in `store` for this workspace, of whatever age,
-    marked `kept` and carrying `at`, when the check ran; None when there is
-    none, or it cannot be read (#382)."""
-    mod = app_reader()
-    data = mod.kept_check(store) if mod is not None else None    # the core reads the kept file (view_app.kept_check, #650); this page writes it
-    if data is None:
-        return None
-    try:
-        at, result = float(data["at"]), data["result"]
-    except (ValueError, KeyError, TypeError):
-        return None
-    if data.get("workspace") != str(ws) or not isinstance(result, dict) or result.get("failed"):
-        return None
-    if now.timestamp() < at:
-        return None                           # from the future: not a result to trust
-    return dict(result, at=at, kept=True)
-
-
-def kept_said(C: Optional[dict], now: dt.datetime) -> str:
-    """How old a kept check result is, in the Checks card's words, for every
-    place that shows its counts (#298): "" when this build ran the check."""
-    if not (C and C.get("kept")):
-        return ""
-    return "As the check found it %s" % age(dt.datetime.fromtimestamp(C["at"]), now)
-
-
-def check(ws: Path, store: Optional[Path] = None, reuse: Optional[float] = None,
-          now: Optional[dt.datetime] = None) -> Optional[dict]:
-    """check.py's findings, run as the page is built. With `--quick`, where the
-    workspace's check.py has it: every check but the comparison of wording
-    with the meetings, which on a large workspace is most of a full run's
-    time, and which the commit hook and a scheduled full check still make.
-
-    With `store`, a result is kept there for the next build, and with `reuse`
-    as well, the one kept there is shown, whatever its age, and the check is
-    never run: what scaffold.py's and correct.py's rebuilds ask for (#260,
-    #382), so a thread a session made reaches the page in seconds. The
-    builds that run the check keep it fresh. With no result kept, such a
-    build says there is none yet (`pending`) rather than claim a pass. A
-    check that did not run is never kept."""
-    tool = ws / "System" / "tools" / "check.py"
-    if not tool.is_file():
-        return None
-    now = now or dt.datetime.now()
-    if store is not None and reuse:
-        kept = kept_check(store, ws, now)
-        return kept if kept is not None else {"failed": True, "pending": True}
-    try:
-        quick = ["--quick"] if "--quick" in tool.read_text(encoding="utf-8") else []
-    except OSError:
-        quick = []
-    try:
-        proc = subprocess.run([sys.executable, str(tool), "--root", str(ws), "--json"] + quick,
-                              capture_output=True, text=True, timeout=300)
-        data = json.loads(proc.stdout)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return {"failed": True}
-    titles = {}
-    try:
-        src = tool.read_text(encoding="utf-8")
-        titles = dict(re.findall(r'\(\s*"([a-z-]+)",\s*"([^"]+)"\s*\)', src.split("EAR_GROUP")[0]))
-    except OSError:
-        pass
-    data["titles"] = titles
-    if store is not None:
-        try:
-            write_page(store, json.dumps({"workspace": str(ws), "at": now.timestamp(), "result": data}, ensure_ascii=False) + "\n")
-        except OSError:
-            pass                              # the next build runs the check again
-    return data
-
-
-def repos(ws: Path, model: Optional[dict] = None) -> List[dict]:
-    """The root, each zone, and the wikis: the installer makes one repository at Wikis/ for both. A wiki with a repository
-    of its own is listed too. When git fails or runs out of time, the repository is `unread`, never clean: an empty answer
-    is not a count of nothing. The view model asks git (view.repo_records); this gives each a folder and its times."""
-    model = model or view_model(ws, ("repos",))
-    day = lambda x: dt.datetime.fromisoformat(x) if x else None  # noqa: E731
-    return [{"name": r["name"], "folder": ws / r["folder"], "dirty": r["dirty"],
-             "changes": [(p, tuple(k)) for p, k in r["changes"]], "unread": r["unread"], "since": day(r["since"]),
-             "last": day(r["last"])} for r in (model or {}).get("repos", [])]
-
-
-STALE_CHANGES = dt.timedelta(hours=24)   # uncommitted for longer than this is raised
 
 
 # How `git status --porcelain` marks a file, as the Repositories card says it. A file staged and then edited again is
@@ -3198,10 +2036,6 @@ def changed_files(porcelain: str) -> List[Tuple[str, Tuple[str, ...]]]:
     """(path, kinds) for every file `git status --porcelain -z` lists (view.changed_files, which the view model counts
     them with)."""
     return view_reader().changed_files(porcelain)
-
-
-def say_files(n: int) -> str:
-    return "1 changed file" if n == 1 else "%d changed files" % n
 
 
 def say_kinds(changes) -> str:
@@ -3222,11 +2056,6 @@ def log_entries(text: str) -> Tuple[List[Tuple[dt.date, int, str, str]], bool]:
     return [(when, n, plain_title(title) if markdown else title, target) for when, n, title, target, markdown in entries], tried
 
 
-def plain_title(title: str) -> str:
-    """A log line's title as plain words, or "an entry" where it has none."""
-    return plain_text(title).strip(" .,:") or "an entry"
-
-
 def wikis(ws: Path, model: Optional[dict] = None) -> List[dict]:
     """Per wiki: its log, how many entries it holds, and the newest entry's date and title. Nothing else from the line: not
     its zone, not its parties. An entry with a link opens its page; a log whose entries it cannot read at all says so
@@ -3244,331 +2073,8 @@ def wikis(ws: Path, model: Optional[dict] = None) -> List[dict]:
     return out
 
 
-# What a note is, in the order the legend shows them. Colours are fixed so a
-# kind looks the same in every workspace; none is amber or red, which the
-# rings use for threads gone quiet. Threads take the brand blue, the light
-# theme's accent, which also draws the lines of a selected note. A mail page
-# (`type: email` in the Meetings wiki) has its own kind beside meetings.
-KINDS = [("project", "project", "#e07b39"), ("thread", "thread", "#3d73e0"),
-         ("note", "other notes", "#9aa0a6"), ("meeting", "meeting", "#7a5af8"), ("mail", "mail", "#c94f9c"),
-         ("person", "person", "#13a38a"), ("source", "source", "#7c9a2d"), ("concept", "concept", "#8c6d1f"),
-         ("entity", "entity", "#4b6584"), ("decision", "decision", "#0b7f97")]
-
-# Each place's kinds come from Garrick's own model of it first: a page whose
-# type names a kind of the model's wikis takes it in any wiki, so a Meetings
-# page of `type: entity` is an entity. A type the model does not know, shared
-# by at least KIND_FROM_PAGES pages of one wiki, is a kind of its own, named
-# from the type (`domain`, Domains), coloured from PAGE_COLOURS (#250). Any
-# other page is drawn as other notes. A place's hubs are what its core view
-# joins: a zone's projects and threads, the people and entities in Meetings
-# (#320), the concepts and entities in any other wiki. A place opens on its
-# hubs, but Meetings on its people (OPENS): entities are in the legend there,
-# off until turned on.
-WIKI_KINDS = ("meeting", "mail", "person", "source", "concept", "entity", "decision")
-HUBS = {"": ("project", "thread"), "Meetings": ("person", "entity"), "*": ("concept", "entity")}
-OPENS = {"Meetings": ("person",)}
-# Two hubs are joined only through a page that records something that happened (0.91.0): a meeting or a mail in Meetings, a source in Knowledge or any other
-# wiki. A catalogue page, one that lists or counts the hubs (an index of domains or entities, log.md, a lint report, a domain page), joins nothing: one such
-# page links every hub, and joining through it would draw every pair.
-RECORDS = {"Meetings": ("meeting", "mail"), "*": ("source",)}
-KIND_FROM_PAGES = 3
-# Colours for the kinds found from pages, after KINDS's: none near a shipped
-# kind's, amber, red or another of these, and each at least 2.9 to 1 against
-# the card in both themes. A type keeps the colour its name hashes to, or the
-# next one free, so a kind does not change colour when another one comes.
-PAGE_COLOURS = ("#0099b8", "#a83fbf", "#2f9e44", "#a14a6b", "#6b8fcf", "#9b5d3a")
-# How the legend names each kind: plural, as a filter reads (#250).
-KIND_SAID = {"project": "Projects", "thread": "Threads", "note": "Other notes", "meeting": "Meetings", "mail": "Mail",
-             "person": "People", "source": "Sources", "concept": "Concepts", "entity": "Entities", "decision": "Decisions"}
-WIKI_LABEL = 40          # characters of a wiki page's title drawn on the graph; the card has it whole
-
-
-# The longest name a kind found from pages takes: page_action.py's GRAPH_FOUND
-# holds a kind Settings › Graph colours saves to the same shape (#291).
-FOUND_KIND_MAX = 60
-
-
-def found_kind(typed: str) -> str:
-    """A page's `type:`, lower case, as the kind it would found (#250): its
-    letters, digits, spaces, hyphens and underscores, with no space, hyphen or
-    underscore at either end, cut to FOUND_KIND_MAX. Every name this gives is
-    one Settings › Graph colours can save (#291). "" for none."""
-    word = re.sub(r"[^\w -]+", "", typed).strip(" _-")
-    return word[:FOUND_KIND_MAX].rstrip(" _-")
-
-
-def wiki_kind(wiki: str, kind: str, parts: tuple, source_type: str = "source") -> str:
-    if wiki == "Meetings":
-        return kind if kind in WIKI_KINDS else "note"
-    if kind in (source_type, "source") and (not parts or parts[0] == "sources"):
-        return "source"
-    if kind == "concept" or (parts and parts[0] == "concepts" and kind in ("", "concept")):
-        return "concept"
-    if kind == "entity" or (parts and parts[0] == "entities" and kind in ("", "entity")):
-        return "entity"
-    return kind if kind in ("meeting", "mail", "person") else "note"
-
-
-def plural(word: str) -> str:
-    """A kind as the legend says it: `domain` reads "Domains", `case study` "Case studies"."""
-    w = KIND_SAID.get(word)
-    if w:
-        return w
-    w = word[:-1] + "ies" if re.search(r"[^aeiou]y$", word) else word + "es" if re.search(r"(s|x|z|ch|sh)$", word) else word + "s"
-    return w[:1].upper() + w[1:]
-
-
-def page_kinds(found: Dict[str, Dict[str, int]]) -> List[Tuple[str, str, str]]:
-    """The kinds found from pages (#250): each type no model kind takes that
-    KIND_FROM_PAGES pages of one wiki share, by name, as KINDS lists them."""
-    types = sorted({t for counts in found.values() for t, c in counts.items() if c >= KIND_FROM_PAGES})
-    taken: Dict[int, str] = {}
-    out = []
-    for t in types:
-        at = int(hashlib.sha1(t.encode("utf-8")).hexdigest(), 16) % len(PAGE_COLOURS)
-        free = [(at + i) % len(PAGE_COLOURS) for i in range(len(PAGE_COLOURS)) if (at + i) % len(PAGE_COLOURS) not in taken]
-        slot = free[0] if free else at            # more kinds than colours: two share one
-        taken[slot] = t
-        out.append((t, t, PAGE_COLOURS[slot]))
-    return out
-
-
-def short_label(title: str, limit: int = WIKI_LABEL) -> str:
-    """A title cut at a word to about `limit` characters, with an ellipsis."""
-    if len(title) <= limit:
-        return title
-    cut = title[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-–—")
-    return (cut or title[:limit]) + "…"
-
-
 # The card of the Explore view that the last build made (explore_page() puts the page around it), or nothing where it drew no graph.
 EXPLORE_BUILT: Dict[str, str] = {}
-
-
-def graph(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: bool = False, actions: bool = False,
-          desk: Optional[Dict[str, str]] = None, drive: bool = False, urgent: Optional[set] = None,
-          model: Optional[dict] = None) -> dict:
-    """Every note in the zones and the wikis, and the [[links]] between them.
-    From a note it keeps its title, kind, place, party tags and, for a thread,
-    how long since it moved; from its body only the targets of its links.
-    Instructions (AGENTS.md and AGENTS.local.md) are not notes, and each zone's Todo.md has the
-    Todo card, so neither is drawn. A parked thread, with the notes in
-    its folder, and a project with no live thread left, with everything in it,
-    are marked `s` and drawn only when the page is asked to show them.
-
-    Every note is coloured by its kind, in every place, whether or not it
-    sits inside an Obsidian vault (#292). A vault's ignore filters
-    (.obsidian/app.json) leave notes out, as Obsidian's graph does: a filter
-    for what to draw, not a colour. Every note in a project carries the
-    folder an app opens it in (`f`), its thread's or else its project's,
-    where an app can open one. A thread whose own next action is late, named by zone,
-    project and thread in `urgent`, is marked `lt` and draws the one ring the
-    graph has: age alone never marks a note. Every note carries its path from
-    its place's folder, without `.md` (`m`), and `pr` maps each place to that
-    folder from the workspace's, so Preview can name the note it reads (#206)."""
-    # The notes and the links between them are the view model's (view.graph_records); this draws a node for each.
-    model = model or view_model(ws, ("graph",))
-    found_g = (model or {}).get("graph") or {"places": [], "notes": [], "edges": []}
-    places = [(p["name"], ws / p["folder"]) for p in found_g["places"]]
-    roots = dict(places)
-    notes = [(n["place"], roots[n["place"]], ws / n["path"], n) for n in found_g["notes"]]
-    names = short_names(T)
-    held = {(r["zone"], r["project"], r["thread"]) for z in T.values() for r in z["parked"]}
-    hubs_parked = {zone: set(data.get("held", ())) for zone, data in T.items()}
-    awake = {(r["zone"], r["project"]) for z in T.values() for r in z["rows"]}
-    asleep = {(zone, project) for zone, project, _ in held} - awake
-    nodes = []
-    kinds = [k for k, _, _ in KINDS]
-    found: Dict[str, Dict[str, int]] = {}             # wiki -> type no model kind takes -> its pages (#250)
-    typed_at: List[Tuple[int, str, str]] = []
-    lib, source_type = workspace_lib(ws), "source"
-    try:
-        if lib is not None and callable(getattr(lib, "knowledge_schema", None)):
-            source_type = lib.knowledge_schema(ws)[0]["source"]["type"]     # a wiki that names its sources otherwise
-    except Exception:
-        pass
-    projects = [(place, path.parent.name) for place, root, path, _ in notes
-                if root.parent.name == "Zones" and path.parent.parent == root and path.stem == path.parent.name]
-    threads_said = {t.casefold() for z in T.values() for r in z["rows"] + z["parked"] for t in [r["thread"]]}
-    for place, root, path, rec in notes:
-        parts = path.relative_to(root).parts
-        kind = rec["type"]
-        kind = "mail" if kind in ("email", "mail") else kind
-        in_zone = root.parent.name == "Zones"
-        project = parts[0] if len(parts) > 1 and in_zone else ""
-        wiki = root.parent.name if not in_zone else ""
-        typed = kind
-        if wiki:
-            kind = wiki_kind(wiki, kind, parts, source_type)
-        elif kind == "project" or (len(parts) == 2 and parts[1] == parts[0] + ".md"):
-            kind = "project"
-        elif kind not in ("project", "thread"):
-            kind = "note"
-        thread = parts[2] if kind == "thread" and len(parts) > 3 else ""
-        state = rec["status"]
-        moving = kind == "thread" and state != "done"
-        updated = as_date(rec["updated"])
-        days = (now.date() - updated).days if moving and updated else None
-        party = list(rec["party"])
-        folder_thread = parts[2] if in_zone and len(parts) > 3 and parts[1] == "Threads" else ""
-        parked = (place, project) in asleep or (place, project, folder_thread) in held
-        say = names.get((place, project, thread), "") if thread else ""
-        project_said = project if project and project.casefold() not in threads_said \
-            and sum(1 for _, p in projects if p.casefold() == project.casefold()) == 1 else ""
-        if kind == "project" and project_said:
-            say = project        # "open Acme Review": the threads skill resolves a project name too
-        # Short keys keep the page small. The layout adds x, y, vx, vy, ax, ay, r,
-        # i, adj, deg, lp and tw to each node in the browser, so none of those is used here.
-        # tw holds a name's widths; it was lw, which a note in a project carries for what an app
-        # resumes, so such a note was never named once zoomed in (#252).
-        title = rec["title"] or path.stem
-        hub = kind in HUBS.get(wiki, HUBS["*"]) if wiki else kind in HUBS[""]
-        typed = found_kind(typed) if wiki and kind == "note" else ""
-        if typed and typed not in kinds:
-            seen = found.setdefault(wiki, {})
-            seen[typed] = seen.get(typed, 0) + 1
-            typed_at.append((len(nodes), wiki, typed))      # a kind of its own once enough pages share it (#250)
-        nodes.append({"n": short_label(title) if wiki or kind == "note" else title, "k": kinds.index(kind), "z": place, "p": project,
-                      "t": party, "d": days, "s": 1 if parked else 0,
-                      "c": 1 if hub else 0, "h": 1 if kind == "project" else 0,
-                      "w": say, "u": link(path), "m": path.relative_to(root).as_posix()[:-3]})
-        if link.place(path):
-            nodes[-1]["pl"] = link.place(path)       # a hub or a thread's note: a double-click opens it as its row (#318)
-        if moving and urgent and (place, project, folder_thread) in urgent:
-            nodes[-1]["lt"] = 1                  # its next action is late
-        if (wiki or kind == "note") and nodes[-1]["n"] != title:
-            nodes[-1]["N"] = title                   # the whole title, for the card and the tooltip
-        if in_zone and project:
-            home = root / project / "Threads" / folder_thread if folder_thread else root / project
-            if cmux:
-                nodes[-1]["f"] = str(home)          # where the apps a card offers open it
-                if not say:                          # what they resume there
-                    lw = names.get((place, project, folder_thread), "") if folder_thread else project_said
-                    if lw:
-                        nodes[-1]["lw"] = lw
-            if drive:
-                nodes[-1]["dk"] = [place, project, folder_thread]     # what the desk opens and closes
-            live = session_in(desk, home) if kind in ("project", "thread") else None
-            if live:
-                nodes[-1]["live"] = live
-        if kind == "project" and in_zone and project:
-            nodes[-1]["hp"] = 1 if project in hubs_parked.get(place, ()) else 0
-            if actions:
-                nodes[-1]["pp"] = [place, project]                          # Park and Wake for all of it
-        if kind == "thread" and in_zone and project in hubs_parked.get(place, ()):
-            nodes[-1]["held"] = 1                                           # woken with its project
-        elif actions and kind == "thread" and in_zone and folder_thread:
-            nodes[-1]["pa"] = [place, path.relative_to(root).as_posix()]   # what Park and Wake act on
-        if actions and kind == "thread" and in_zone and folder_thread and path.name == folder_thread + ".md":
-            nodes[-1]["oc"] = [place, path.relative_to(root).as_posix()]   # what Open in Claude continues (#180)
-    every = KINDS + page_kinds(found)
-    keys = [k for k, _, _ in every]
-    for i, wiki, typed in typed_at:
-        if found[wiki][typed] >= KIND_FROM_PAGES:
-            nodes[i]["k"] = keys.index(typed)
-    edges = {tuple(e) for e in found_g["edges"]}
-    # A note in a project that no link joins gets one faint line to its thread's note, else its project's, so a zone's graph has no note adrift (0.91.0, E4).
-    linked = {i for e in edges for i in e}
-    homes: Dict[tuple, int] = {}
-    for i, (place, root, path, _) in enumerate(notes):
-        parts = path.relative_to(root).parts
-        if root.parent.name == "Zones" and len(parts) > 1 and path.stem == parts[0] and len(parts) == 2:
-            homes[(place, parts[0], "")] = i
-        elif root.parent.name == "Zones" and len(parts) > 3 and parts[1] == "Threads" and path.stem == parts[2] and len(parts) == 4:
-            homes[(place, parts[0], parts[2])] = i
-    faint = set()
-    for i, (place, root, path, _) in enumerate(notes):
-        parts = path.relative_to(root).parts
-        if i in linked or root.parent.name != "Zones" or len(parts) < 2 or nodes[i]["k"] != kinds.index("note"):
-            continue
-        home = homes.get((place, parts[0], parts[2])) if len(parts) > 3 and parts[1] == "Threads" else None
-        if home is None:
-            home = homes.get((place, parts[0], ""))
-        if home is not None and home != i:
-            faint.add((min(i, home), max(i, home)))
-    used = sorted({n["k"] for n in nodes})        # each kind the legend offers as a filter (#250)
-    # In a wiki's core view the hubs are joined when one page links both: two
-    # people in the same meeting, a person and the entity met in it (#320),
-    # two concepts cited by the same source. The third number is how many
-    # pages do. A page that joins is one that records something that
-    # happened (RECORDS); a catalogue page joins nothing.
-    wikis = {place for place, root, _, _ in notes if root.parent.name != "Zones"}
-    opens = {place: {keys.index(k) for k in OPENS[place] if k in keys} for place in wikis if place in OPENS}
-    records = {place: {keys.index(k) for k in RECORDS.get(place, RECORDS["*"]) if k in keys} for place in wikis}
-    neighbours: Dict[int, set] = {}
-    for a, b in edges:
-        neighbours.setdefault(a, set()).add(b)
-        neighbours.setdefault(b, set()).add(a)
-    co: Dict[Tuple[int, int], int] = {}
-    for i, n in enumerate(nodes):
-        if n["z"] not in wikis or n["k"] not in records[n["z"]]:
-            continue
-        hubs = sorted(j for j in neighbours.get(i, ()) if j != i and nodes[j]["c"] and nodes[j]["z"] == n["z"])
-        for x in range(len(hubs)):
-            for y in range(x + 1, len(hubs)):
-                co[(hubs[x], hubs[y])] = co.get((hubs[x], hubs[y]), 0) + 1
-    counts: Dict[str, int] = {}
-    for n in nodes:
-        counts[n["z"]] = counts.get(n["z"], 0) + 1
-    return {"nodes": nodes, "edges": sorted(edges), "colors": [c for _, _, c in every],
-            "kinds": [[i, every[i][1]] for i in used], "keys": keys, "known": len(KINDS),
-            "mode": "all" if len(nodes) <= 150 else "core",
-            "modes": {z: "all" if c <= 150 else "core" for z, c in counts.items()},
-            "pr": {place: root.relative_to(ws).as_posix() for place, root in places},
-            "ce": [[a, b, w] for (a, b), w in sorted(co.items())],
-            "fe": [list(e) for e in sorted(faint)],
-            "op": {place: sorted(ks) for place, ks in opens.items()}}
-
-
-_SAID: set = set()
-
-
-def say_once(reader: str, error: Exception) -> None:
-    """One line on stderr, once per build per reader, when a core reader cannot be used for a reason other than a missing file:
-    a fixed sentence and the error's class, never a path or the error's own words. The page is unchanged."""
-    if reader not in _SAID:
-        _SAID.add(reader)
-        print("status: the %s reader of the core could not be used (%s); its cards are empty." % (reader, type(error).__name__), file=sys.stderr)
-
-
-def jobs_reader():
-    """view_jobs.py, the core's reader of the jobs folder and the launchd agents (#650), through view.py; None while the
-    workspace has no copy of it (a half-finished update: the page then says it needs updating, and these cards are empty)."""
-    try:
-        return view_reader(None, "jobs_reader").jobs_reader()
-    except FileNotFoundError:
-        return None                          # not there yet: the page says it needs updating
-    except Exception as e:
-        say_once("jobs", e)
-        return None
-
-
-def status_reader():
-    """view_status.py, the core's one rule for which job is late or failed and for the Status warning (#650), through view.py;
-    None while the workspace has no copy of it (a half-finished update: the jobs card is then empty)."""
-    try:
-        return view_reader(None, "status_reader").status_reader()
-    except FileNotFoundError:
-        return None
-    except Exception as e:
-        say_once("status", e)
-        return None
-
-
-def app_reader():
-    """view_app.py, the core's reader of the files the App keeps under System/ and of the check's kept result (#650), through
-    view.py; None while the workspace has no copy of it (a half-finished update: the page then says it needs updating)."""
-    try:
-        return view_reader(None, "app_reader").app_reader()
-    except FileNotFoundError:
-        return None                          # not there yet: the page says it needs updating
-    except Exception as e:
-        say_once("app", e)
-        return None
-
-
-def launch_agents() -> Path:
-    return Path.home() / "Library" / "LaunchAgents"
 
 
 def _int(entry: dict, key: str) -> Optional[int]:
@@ -3591,10 +2097,6 @@ def when(p: dict) -> Tuple[str, Optional[dt.timedelta]]:
     return status_reader().schedule(p)
 
 
-# The label prefixes of the plists Garrick ships: `garrick.`, which every one
-# has carried, and `gr-`, the prefix of the jobs' own names since #275.
-GARRICK_LABELS = ("garrick.", "gr-")
-GARRICK_PREFIX = "gr-"
 # Garrick's jobs by the names they ran under before #275 and #276, and the
 # names they run under now: agent.py's RENAMED and RETIRED, kept here too so
 # the page reads the jobs folder without the jobs extra; a test holds them
@@ -3605,52 +2107,7 @@ RENAMED_JOBS = {"backup": "gr-backup", "nurture": "gr-nightly", "reading-sweep":
 RETIRED_JOBS = {"status": "gr-nightly"}
 
 
-def garrick_job(label: Optional[str], name: Optional[str] = None) -> bool:
-    """Whether a job is one of those Garrick ships, rather than one the user
-    added: its launchd label starts with one of GARRICK_LABELS. A job with no
-    plist has no label, and is Garrick's only when its name has Garrick's
-    prefix, as a renamed job's does before its new plist is loaded."""
-    if label:
-        return str(label).startswith(GARRICK_LABELS)
-    return bool(name) and str(name).startswith(GARRICK_PREFIX)
-
-
 RENAMED_FROM = "GARRICK_RENAMED_FROM"     # set in a renamed plist by update.py's commands: the old name
-
-
-def superseded(folder: Path, sched: Dict[str, dict]) -> Tuple[Dict[str, List[Tuple[str, float]]], set]:
-    """Garrick's jobs that run under a new name now (#275): new name -> [(old name, cutoff)], the old names whose runs from
-    before `cutoff` (epoch seconds) are read under the new one, and the old names no longer shown as a row of their own.
-    The core reads the jobs folder (view_jobs.superseded, #650), and says what it decides there; with no core reader, none."""
-    mod = jobs_reader()
-    return mod.superseded(folder, sched) if mod is not None else ({}, set())
-
-
-def launchd_jobs(folder: Optional[Path] = None) -> Dict[str, dict]:
-    """Job name -> what its launchd plist says: the schedule in words, how
-    long before a missing run is late, whether it calls the assistant
-    (--agent), the environment it runs with, its label, and the line its
-    GARRICK_ABOUT gives, empty when it gives none. Only plists that run job.py;
-    anything else in the folder, or a plist that does not read, is passed
-    over. Elsewhere than macOS there are none, and schedules are unknown.
-    The core reads the plists (view_jobs.agents, #650); what the schedule says in words and how long
-    before a run is late are this page's."""
-    mod = status_reader()
-    if mod is None or jobs_reader() is None:
-        return {}
-    return {name: dict(e, plist=Path(e["plist"])) for name, e in mod.launchd(folder or launch_agents()).items()}
-
-
-def history(folder: Path, name: str, now: dt.datetime,
-            earlier: Tuple[Tuple[str, float], ...] = ()) -> List[Tuple[dt.datetime, int, bool]]:
-    """(when, exit, quiet) for each run the job's logs record in the last DAYS
-    days, and those the logs of the names it ran under before record from
-    before each one's cutoff (superseded()). The core reads the logs (view_jobs.runs)."""
-    mod = jobs_reader()
-    if mod is None:
-        return []
-    since = (now - dt.timedelta(days=DAYS)).isoformat()
-    return [(dt.datetime.strptime(w, "%Y-%m-%d %H:%M:%S"), c, q) for w, c, q in mod.runs(folder, name, since, earlier)]
 
 
 def quiet_exits(env: dict) -> Tuple[int, ...]:
@@ -3661,44 +2118,6 @@ def quiet_exits(env: dict) -> Tuple[int, ...]:
     return tuple(int(w) for w in re.split(r"[\s,]+", raw) if re.fullmatch(r"-?\d+", w))
 
 
-def pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except (PermissionError, OSError):
-        return True                           # there, but another user's
-    return True
-
-
-def lock_held(lock: Path, now: dt.datetime) -> bool:
-    """Whether a run holds the job's lock now. With the jobs extra loaded,
-    job.py's own rule decides: a run whose job.py lives holds its lock
-    whatever the time on it says, since that time runs on while a Mac
-    sleeps. Without it, the record in `until`, "<until> <pid> [<started>]",
-    holds until that time while its process lives, and a lock without a
-    record counts for three hours. The core reads the lock (view_jobs.lock)."""
-    mod = jobs_reader()
-    seen = mod.lock(lock) if mod is not None else {"dir": False}
-    if not seen["dir"]:
-        return False
-    job = sys.modules.get("job")
-    if job is not None and hasattr(job, "holder"):
-        try:
-            return bool(job.holder(lock, 3 * 3600)[0])
-        except Exception:
-            pass
-    try:
-        if seen["until"] is None:
-            raise OSError
-        words = seen["until"].split()
-        if now.timestamp() >= float(words[0]):
-            return False
-        return pid_alive(int(words[1])) if len(words) > 1 and words[1].isdigit() else True
-    except (OSError, ValueError, IndexError):
-        return seen["mtime"] is not None and now.timestamp() - seen["mtime"] < 3 * 3600
-
-
 def idle_limit(env: dict) -> float:
     """The days of idling a job's plist allows (GARRICK_IDLE_DAYS), or job.py's 7."""
     try:
@@ -3706,99 +2125,6 @@ def idle_limit(env: dict) -> float:
     except (TypeError, ValueError):
         return 7.0
     return value if value >= 0 else 7.0
-
-
-def job_say(state: str, status: str, code: int) -> Tuple[str, str]:
-    """What a job's status cell says beside its pill, and its tooltip (#565). The pill already says
-    Fine, so a fine job says nothing: a quiet exit and a run that called no assistant go to the
-    tooltip. A failure says its reason once; a reason that only restates the code is `exit N`."""
-    if state == "good":
-        if status == "ok":
-            return "", ""
-        if status.startswith("ok, exit "):
-            return "", "Exit %d counts as fine for this job." % code
-        if status == "ok, called no assistant":
-            return "", "It called no assistant: there was nothing to do."
-    prefix = "exit %d: " % code
-    if state == "critical" and status.startswith(prefix):
-        reason = status[len(prefix):]
-        if reason in ("it exited with code %d" % code, "failed"):
-            return "exit %d" % code, ""
-        return reason, "Exit %d" % code
-    return status, ""
-
-
-def jobs(folder: Path, now: dt.datetime, sched: Optional[Dict[str, dict]] = None) -> List[dict]:
-    """One row per heartbeat in the jobs folder. A run whose exit job.py
-    calls fine (the heartbeat's `ok` or `quiet`), or whose code the plist
-    lists in GARRICK_QUIET_EXITS, is fine; a failure is said in the
-    heartbeat's own `reason` when it has one. An idle job (the heartbeat's
-    `idle`; from an older job.py, `idle_days` past the plist's
-    GARRICK_IDLE_DAYS, 7) is a warning. A job whose lock is held is running now.
-    A job whose plist runs job.py but which has no heartbeat yet, never run or
-    not since its plist was added, gets a row too: neutral, "not run yet",
-    with the schedule its plist gives. A heartbeat with no plist is a job a
-    hook or a session starts: "started by a session", and the user's. Each
-    row carries its plist's label, GARRICK_ABOUT and --agent, and whether it
-    is Garrick's (garrick_job). A job of Garrick's that ran under an older
-    name is one row under its new name, with the older runs in its strip
-    (superseded())."""
-    sched = launchd_jobs() if sched is None else sched
-    mod = status_reader()
-    if mod is None or jobs_reader() is None:
-        return []                              # not there yet: the page says it needs updating
-    out = []
-    for r in mod.judged(folder, now, {n: dict(e, plist=str(e["plist"])) for n, e in sched.items()}, lambda lock, at: lock_held(lock, at)):
-        name, hb, when, olds, state, status = r["name"], r["hb"], r["when"], r["olds"], r["state"], r["status"]
-        if not r["heartbeat"]:
-            plist = sched[name]
-            out.append({"name": name, "when": None, "seconds": None, "state": state, "status": status,
-                        "say": status, "tip": "",
-                        "title": job_title(name, {}, plist.get("env", {})), "code": None, "since": None, "reason": "",
-                        "schedule": plist["schedule"], "runs": history(folder, name, now, olds),
-                        "log": job_log(folder, name, olds),
-                        "quiet": r["quiet"], "running": r["running"],
-                        "idle": False, "steps": r["steps"], **plist_facts(plist, name)})
-            continue
-        code, env = r["code"], sched[name].get("env", {}) if name in sched else {}
-        say, tip = job_say(state, status, code)
-        out.append({"name": name, "when": when, "seconds": hb.get("seconds"), "state": state, "status": status,
-                    "say": say, "tip": tip,
-                    "title": job_title(name, hb, env), "code": code, "since": failing_since(hb, when),
-                    "reason": hb["reason"] if isinstance(hb.get("title"), str) and isinstance(hb.get("reason"), str) else "",
-                    "schedule": r["words"], "runs": history(folder, name, now, olds), "log": job_log(folder, name, olds),
-                    "quiet": r["quiet"], "running": r["running"],
-                    "idle": state == "warning" and status.startswith("idle"), "steps": r["steps"],
-                    **plist_facts(sched.get(name), name)})
-    return sorted(out, key=lambda j: j["name"].casefold())
-
-
-def job_title(name: str, hb: dict, env: Optional[dict] = None) -> str:
-    """A job's plain name for the Overview (#559): the `title` job.py wrote into the heartbeat, else the plist's
-    GARRICK_JOB_TITLE, else the name without its `gr-` prefix, hyphens as spaces, first letter capitalised."""
-    for given in ((hb or {}).get("title"), (env or {}).get("GARRICK_JOB_TITLE")):
-        if isinstance(given, str) and given.strip():
-            return given.strip()[:60]
-    base = name[3:] if name.startswith("gr-") and len(name) > 3 else name
-    base = re.sub(r"[-_]+", " ", base).strip()
-    return base[:1].upper() + base[1:] if base else name
-
-
-def failing_since(hb: dict, when: Optional[dt.datetime]) -> Optional[dt.date]:
-    """The day a job began to fail, from its heartbeat's `failing_since`, else the day its last run finished."""
-    try:
-        return dt.datetime.strptime(str(hb.get("failing_since"))[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S").date()
-    except ValueError:
-        return when.date() if when else None
-
-
-def step_reason(steps: Optional[List[dict]]) -> str:
-    """The first step that failed, as job.py words it: "Recall timed out", "Effort failed"; "" when none did."""
-    for x in steps or []:
-        if isinstance(x.get("exit"), int) and x["exit"] != 0:
-            name = re.sub(r"[-_]+", " ", str(x.get("step"))).strip()
-            return "%s %s" % ((name[:1].upper() + name[1:])[:40], "timed out" if x["exit"] == 124 else "failed")
-    return ""
 
 
 def steps_now(folder: Path, name: str) -> Optional[List[dict]]:
@@ -3815,23 +2141,6 @@ def failed_steps(steps: Optional[List[dict]]) -> str:
     """The steps that failed, in words, as job.py says them: `effort (exit 1)`."""
     return ", ".join("%s (exit %s)" % (x.get("step"), x.get("exit")) for x in steps or []
                      if isinstance(x.get("exit"), int) and x["exit"] != 0)
-
-
-def job_log(folder: Path, name: str, earlier: Tuple[Tuple[str, float], ...] = ()) -> Path:
-    """The job's log; before a renamed job's first run under its new name,
-    the log it left under the newest of its old ones (view_jobs.log_name)."""
-    mod = jobs_reader()
-    return folder / (mod.log_name(folder, name, earlier) if mod is not None else name + ".log")
-
-
-def plist_facts(plist: Optional[dict], name: Optional[str] = None) -> dict:
-    """What a job's row takes from its plist: the label, the line it gives in
-    GARRICK_ABOUT, whether it calls the assistant (None with no plist), and
-    whether it is Garrick's."""
-    plist = plist or {}
-    label = plist.get("label")
-    return {"label": label, "about": plist.get("about", ""), "agent": plist.get("agent"),
-            "garrick": garrick_job(label, name)}
 
 
 def log_tail(path: Path, lines: int = 30, width: int = 300) -> List[str]:
@@ -3874,141 +2183,6 @@ def job_panel(j: dict, i: int, ok: bool, log_link: str) -> str:
                '<pre>%s</pre>' % E("\n".join(tail)) if tail else '<p class="muted">No log yet.</p>', E(log_link)))
 
 
-CAP_VARS = (("calls_day", "GARRICK_CAP_CALLS_DAY"), ("calls_hour", "GARRICK_CAP_CALLS_HOUR"), ("cost_day", "GARRICK_CAP_COST_DAY"))
-
-
-def caps_in_use(agent, sched: Dict[str, dict]) -> Tuple[Dict[str, float], str]:
-    """The caps the assistant's calls run under, and where the page read them.
-    agent.py takes its caps from the environment of the job that calls it, so
-    a scheduled job's caps are the ones in its launchd plist, and a cap the
-    plist leaves out is agent.py's default. Where jobs set different caps the
-    lowest is shown: it is the first to stop a call. With no plist for a job
-    that calls the assistant, the caps are this environment's."""
-    defaults = dict(getattr(agent, "DEFAULT_CAPS", None) or {"calls_day": 48, "calls_hour": 12, "cost_day": 20.0})
-
-    def read(env) -> Dict[str, float]:
-        out = {}
-        for key, var in CAP_VARS:
-            try:
-                out[key] = float(env.get(var, defaults[key]))
-            except (TypeError, ValueError):
-                out[key] = float(defaults[key])
-        return out
-    calling = sorted(name for name, j in sched.items() if j.get("agent"))
-    if calling:
-        each = [read(sched[name]["env"]) for name in calling]
-        caps = {key: min([c[key] for c in each if c[key]] or [0.0]) for key, _ in CAP_VARS}
-        if len(calling) == 1:
-            return caps, "Caps from the launchd plist of %s." % calling[0]
-        return caps, "Caps from the launchd plists of %s; where they differ, the lowest." % (
-            ", ".join(calling[:-1]) + " and " + calling[-1])
-    if any(var in os.environ for _, var in CAP_VARS):
-        return agent.caps(), "Caps from the GARRICK_CAP_* settings the page was built with; a scheduled job may run under others."
-    return agent.caps(), "Caps are agent.py's defaults; a job that sets GARRICK_CAP_* runs under its own."
-
-
-def call_budget(agent, sched: Dict[str, dict]) -> float:
-    """What one Claude call may spend before it is stopped: GARRICK_MAX_CALL_USD
-    in the plists of the jobs that call the assistant, the lowest where they
-    differ, or agent.py's default. 0 means no budget."""
-    default = float(getattr(agent, "DEFAULT_MAX_CALL_USD", 5.0))
-    calling = [j for j in sched.values() if j.get("agent")]
-    envs = [j.get("env") or {} for j in calling] or [os.environ]
-    found = []
-    for env in envs:
-        try:
-            found.append(float(env.get("GARRICK_MAX_CALL_USD", default)))
-        except (TypeError, ValueError):
-            found.append(default)
-    return min([b for b in found if b > 0] or [0.0])
-
-
-def deny_list(agent) -> Optional[set]:
-    """The tools a headless call may never use: the deny list in the jobs
-    extra's headless-settings.json, beside agent.py. None when it is missing,
-    does not read or has lost one of the entries every profile must hold
-    (agent.py's own test), which agent.py refuses to run without."""
-    profile = getattr(agent, "PROFILE", None)
-    problem = getattr(agent, "profile_problem", None)
-    try:
-        if problem is not None and problem(Path(profile)):
-            return None
-    except Exception:
-        return None
-    try:
-        data = json.loads(Path(profile).read_text(encoding="utf-8"))
-        deny = data["permissions"]["deny"]
-    except (TypeError, OSError, ValueError, KeyError):
-        return None
-    return {str(t) for t in deny} if isinstance(deny, list) else None
-
-
-def denied_by_list(tool: str, deny: Optional[set]) -> bool:
-    """A refused tool the deny list names: by its name, or by its server for
-    a connector's tool (`mcp__server` covers `mcp__server__tool`). A tool
-    refused only because no allow rule named it is not on the list."""
-    if not deny:
-        return False
-    return tool in deny or any("(" not in d and tool.startswith(d + "__") for d in deny)
-
-
-def ledger(agent, folder: Path, now: dt.datetime, sched: Optional[Dict[str, dict]] = None) -> Optional[dict]:
-    path = folder / "ledger.jsonl"
-    if agent is None or not path.is_file():
-        return None
-    entries = agent.read_ledger(path, now.timestamp(), DAYS * 24)
-    sched = launchd_jobs() if sched is None else sched
-    caps, caps_from = caps_in_use(agent, sched)
-    calls = [e for e in entries if not e.get("refused")]
-    # Ask's calls count against Ask's own caps (#282), so the jobs' meters
-    # count the jobs' calls alone. An agent.py from before that has one
-    # budget for every call, and the meters count them all, as it does.
-    ask = getattr(agent, "ASK", None) if hasattr(agent, "cap_reached") else None
-    jobs = [e for e in calls if ask is None or e.get("job") != ask]
-    day = [e for e in jobs if now.timestamp() - e["ts"] < 86400]
-    hour = [e for e in jobs if now.timestamp() - e["ts"] < 3600]
-    earlier, _ = superseded(folder, sched)
-    was = {old: (new, cut) for new, olds in earlier.items() for old, cut in olds}   # a renamed job's calls from before its cutoff
-
-    def whose(e: dict) -> str:
-        name = e.get("job", "?")
-        new, cut = was.get(name, (None, 0))
-        return new if new and e["ts"] < cut else name
-    by = {}
-    for e in entries:
-        j = by.setdefault(whose(e), {"calls": 0, "cost": 0.0, "failed": 0, "refused": 0, "denied": set(), "denied_n": {}, "turns": [],
-                                              "unknown": 0, "estimated": 0})
-        if e.get("refused"):
-            j["refused"] += 1
-            continue
-        j["calls"] += 1
-        j["cost"] += float(e.get("cost_usd") or 0)
-        j["unknown"] += 1 if e.get("cost_usd") is None else 0      # no cost recorded: not $0.00 (#566)
-        j["estimated"] += 1 if e.get("estimated") and e.get("cost_usd") is not None else 0
-        # A request ended with Ask's Stop is billed with exit 1, but it did not fail (#294).
-        j["failed"] += 1 if e.get("exit") and e.get("subtype") != "stopped" else 0
-        j["denied"] |= set(e.get("denied") or [])
-        for t in set(e.get("denied") or []):           # in how many of the job's calls each tool was refused (#568)
-            j["denied_n"][t] = j["denied_n"].get(t, 0) + 1
-        if isinstance(e.get("turns"), (int, float)):
-            j["turns"].append(e["turns"])
-    per_day: Dict[dt.date, list] = {}
-    for e in calls:
-        d = dt.datetime.fromtimestamp(e["ts"]).date()
-        c = per_day.setdefault(d, [0, 0.0])
-        c[0] += 1
-        c[1] += float(e.get("cost_usd") or 0)
-    days = [(now.date() - dt.timedelta(days=i)) for i in range(DAYS - 1, -1, -1)]
-    return {"caps": caps, "caps_from": caps_from, "day": len(day), "hour": len(hour),
-            "cost_day": sum(float(e.get("cost_usd") or 0) for e in day),
-            "by": by, "refused_today": [e for e in entries if e.get("refused") and now.timestamp() - e["ts"] < 86400],
-            "per_day": [(d,) + tuple(per_day.get(d, (0, 0.0))) for d in days],
-            "began": dt.datetime.fromtimestamp(entries[0]["ts"]) if entries else None,
-            "over_budget": [e for e in calls if now.timestamp() - e["ts"] < 86400 and e.get("subtype") == "error_max_budget_usd"],
-            "budget": call_budget(agent, sched), "deny": deny_list(agent), "ask_job": ask,
-            "ask": ask_calls(agent, calls, now) if ask and any(e.get("job") == ask for e in entries) else None}
-
-
 def call_cost(d: dict) -> str:
     """A job's Cost cell: its spend, never $0.00 for calls that recorded none. A call with no cost recorded is `unknown`; a spend
     that holds a call's estimate carries a tilde."""
@@ -4018,63 +2192,7 @@ def call_cost(d: dict) -> str:
     return text + " + %d unknown" % d["unknown"] if d["unknown"] else text
 
 
-# Which of Ask's own caps refused a call, from the reason agent.py wrote for
-# it, in the words the box uses (ask.capped()): the first that the reason
-# holds. A cap set below zero is named by its variable.
-ASK_CAP_WORDS = (("in the last hour", "requests an hour"), ("_ASK_HOUR", "requests an hour"),
-                 ("spent in", "spending a day"), ("_ASK_COST_DAY", "spending a day"),
-                 ("in the last 24 hours", "requests a day"), ("_ASK_DAY", "requests a day"))
-
-
-def ask_cap(reason) -> str:
-    """Which of Ask's caps refused a call, said as the box says it, or ""."""
-    return next((said for key, said in ASK_CAP_WORDS if key in str(reason)), "")
-
-
-def ask_cap_stopped(cap: str, n: int) -> str:
-    """The Needs attention line for Ask's calls a cap of its own refused: which
-    cap, never "the spending cap" when it was the requests an hour (#294)."""
-    times = "" if n == 1 else " %d times in 24 hours" % n
-    return "Ask's limit on %s stopped it%s" % (cap, times) if cap else "One of Ask's limits stopped it%s" % times
-
-
-def ask_calls(agent, calls: List[dict], now: dt.datetime) -> dict:
-    """The ask box's calls against its own caps (#282), shown once the
-    ledger holds a line of Ask's. Ask runs in the Garrick App's environment,
-    not a launchd plist's, so its caps are the GARRICK_CAP_ASK_* this page
-    was built with, or agent.py's defaults."""
-    mine = [e for e in calls if e.get("job") == agent.ASK]
-    day = [e for e in mine if now.timestamp() - e["ts"] < 86400]
-    hour = [e for e in mine if now.timestamp() - e["ts"] < 3600]
-    named = any(var in os.environ for var in agent.CAP_VARS[agent.ASK].values())
-    return {"caps": agent.caps(agent.ASK), "day": len(day), "hour": len(hour),
-            "cost_day": sum(float(e.get("cost_usd") or 0) for e in day),
-            "caps_from": "Ask's own caps, from the GARRICK_CAP_ASK_* settings the page was built with; the app may run under others."
-                         if named else "Ask's own caps, agent.py's defaults; GARRICK_CAP_ASK_* in the app's environment changes them."}
-
-
 # --------------------------------------------------------------------------- small helpers
-
-def age(t: dt.datetime, now: dt.datetime) -> str:
-    s = (now - t).total_seconds()
-    if s < 3600:
-        return "%d min ago" % max(1, s // 60)
-    if s < 86400 * 2:
-        return "%d h ago" % round(s / 3600)
-    return "%d days ago" % round(s / 86400)
-
-
-# ---- what this machine has. Obsidian and cmux are both optional, so every
-# build asks, and the page offers only what will work on it.
-MAC_APPS = (Path("/Applications"), Path.home() / "Applications")
-
-
-def mac_app(name: str, apps: Optional[List[Path]] = None) -> Optional[Path]:
-    for folder in (MAC_APPS if apps is None else apps):
-        app = Path(folder) / (name + ".app")
-        if app.is_dir():
-            return app
-    return None
 
 
 def cmux_installed(apps: Optional[List[Path]] = None) -> bool:
@@ -4082,125 +2200,14 @@ def cmux_installed(apps: Optional[List[Path]] = None) -> bool:
     return "cmux" in launchers_installed(apps)
 
 
-# The apps a project or thread can be opened in, in the order the page offers
-# them: key, label, bundle id, the names its .app may carry. The page offers
-# the ones installed here, Settings chooses among those, and only Garrick's
-# Status.app can open them. Claude and
-# Codex have one row each (#682): a new session in the app's own window, in the
-# work's folder, with "open <name>" typed in and not sent (#652). It needs no
-# command-line tool, only an app that takes its URL scheme.
-LAUNCHERS = (("finder", "Finder", "com.apple.finder", ()),
-             ("cmux", "cmux", "com.cmuxterm.app", ("cmux",)),
-             ("codex", "Codex", "com.openai.codex", ("Codex", "ChatGPT")),
-             ("claude", "Claude", "com.anthropic.claudefordesktop", ("Claude",)))
 VERB = {"finder": "Reveal in Finder", "cmux": "Open in cmux", "codex": "Codex", "claude": "Claude"}
 LABEL = {k: label for k, label, _, _ in LAUNCHERS}
-# The two that open a new session through the app's URL scheme (#652), and the scheme each app must register.
-NEW_SESSION = {"claude": ("claude", "Claude"), "codex": ("codex", "Codex")}
 # The line under each of them in Settings › Opening work (#682).
 NEW_SESSION_LINE = "Opens a new session on the thread. You press Enter."
 
 
-def url_schemes(app: Path) -> Tuple[str, ...]:
-    """The URL schemes an app's Info.plist registers (CFBundleURLTypes), lower case; none when it does not read.
-    The build never opens the app to ask: a version that does not register the scheme cannot open a session."""
-    try:
-        with (app / "Contents" / "Info.plist").open("rb") as f:
-            types = plistlib.load(f).get("CFBundleURLTypes")
-    except (OSError, ValueError, plistlib.InvalidFileException):
-        return ()
-    out: List[str] = []
-    for t in types if isinstance(types, list) else []:
-        for scheme in (t.get("CFBundleURLSchemes") if isinstance(t, dict) else None) or []:
-            if isinstance(scheme, str):
-                out.append(scheme.lower())
-    return tuple(out)
-
-
-def bundle_id(app: Path) -> Optional[str]:
-    try:
-        with (app / "Contents" / "Info.plist").open("rb") as f:
-            return plistlib.load(f).get("CFBundleIdentifier")
-    except (OSError, ValueError, plistlib.InvalidFileException):
-        return None
-
-
-# A launcher that cannot work is disabled with its reason on it, rather than
-# offered and refused after the click.
-NOT_ON_A_MAC = "Opening an app is a Mac's own; this page was built elsewhere"
-NOT_INSTALLED = "Not installed on this computer"
-NO_NEW_SESSION = "Installed, but this version cannot open a new session: update the %s app"
 # Installed and able to work, but this build was told to leave it out (--no-cmux).
 LEFT_OUT = "Left out when this page was built"
-
-
-def launcher_state(apps: Optional[List[Path]] = None) -> Dict[str, Optional[str]]:
-    """Every launcher of LAUNCHERS, to None where it will work on this Mac or
-    to why it will not. An app is known by its bundle id, so the ChatGPT app is
-    not taken for Codex; one with no readable Info.plist is taken at its name.
-    Settings puts the reason on the row it greys out, and the page offers only
-    the ones with none."""
-    if sys.platform != "darwin":
-        return {key: NOT_ON_A_MAC for key, _, _, _ in LAUNCHERS}
-    state: Dict[str, Optional[str]] = {}
-    for key, _, bundle, names in LAUNCHERS:
-        if key == "finder":
-            state[key] = None                   # every Mac has it
-            continue
-        app = next((a for a in (mac_app(name, apps) for name in names)
-                    if a is not None and bundle_id(a) in (bundle, None)), None)
-        if app is None:
-            state[key] = NOT_INSTALLED
-        elif key in NEW_SESSION and NEW_SESSION[key][0] not in url_schemes(app):
-            state[key] = NO_NEW_SESSION % NEW_SESSION[key][1]
-        else:
-            state[key] = None
-    return state
-
-
-def launchers_installed(apps: Optional[List[Path]] = None) -> Tuple[str, ...]:
-    """Which of LAUNCHERS will work on this Mac: the ones launcher_state()
-    found nothing wrong with, in the order the page offers them."""
-    state = launcher_state(apps)
-    return tuple(key for key, _, _, _ in LAUNCHERS if state[key] is None)
-
-
-class Links:
-    """Every link the page makes to a file or a folder (#318): a file:// URL
-    to the path as it stands in the workspace, never resolved, so a link that
-    is itself a symlink stays one and Garrick.app refuses it, as it refuses a
-    cited record that is. Nothing here asks Obsidian, or any other app, where
-    a note should open: Garrick.app opens a hub or a thread's note as its row
-    does and anything else in the app macOS opens it in, and a link to a web page is the app's to open."""
-
-    def __init__(self, ws: Path):
-        self.ws = ws
-
-    def __call__(self, path: Path) -> str:
-        return Path(os.path.abspath(str(path))).as_uri()
-
-    def place(self, path: Path) -> Optional[str]:
-        """The folder of the project or thread whose note `path` is: a hub,
-        `Zones/<zone>/<project>/<project>.md` or `System/<project>/<project>.md`,
-        or a thread's note, `.../Threads/<thread>/<thread>.md`. None for any
-        other file, which opens as itself."""
-        p = Path(os.path.abspath(str(path)))
-        try:
-            parts = p.relative_to(Path(os.path.abspath(str(self.ws)))).parts
-        except ValueError:
-            return None
-        if p.suffix != ".md" or len(parts) < 3 or p.stem != p.parent.name:
-            return None
-        hub = (parts[0] == "Zones" and len(parts) == 4) or (parts[0] == "System" and len(parts) == 3)
-        thread = len(parts) >= 5 and parts[-3] == "Threads" and parts[0] in ("Zones", "System")
-        return str(p.parent) if hub or thread else None
-
-    def attrs(self, path: Path) -> str:
-        """An <a>'s href to `path`, and where it is a hub or a thread's note,
-        its place, `data-place`: the page hands such a link to the host, which
-        opens it as the row of that project or thread opens (#318)."""
-        place = self.place(path)
-        return 'href="%s"%s' % (E(self(path)), ' data-place="%s"' % E(place) if place else "")
 
 
 def day_cells(runs: List[Tuple[dt.datetime, int]], now: dt.datetime, quiet: Tuple[int, ...] = ()) -> List[Tuple[str, str]]:
@@ -4260,29 +2267,6 @@ def pill(state: str, extra: str = "") -> str:
 
 
 RBTN = '<button type="button" class="act rbtn">Resume</button>'      # a one-job project's button; PANEL_JS words it after the default way
-CHEV = '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-
-
-def short_names(T: Dict[str, dict]) -> Dict[Tuple[str, str, str], str]:
-    """The name to say for each thread, as the threads skill says it: the
-    thread alone when no other thread has that name, else "project, thread",
-    and the zone first as well, "zone, project, thread", when two projects
-    of that name, in two zones, both have the thread. Keyed by zone, project
-    and thread."""
-    every = [(r["zone"], r["project"], r["thread"]) for z in T.values() for r in z["rows"] + z["parked"]]
-    threads_n: Dict[str, int] = {}
-    pairs_n: Dict[Tuple[str, str], int] = {}
-    for _, p, t in every:
-        threads_n[t.lower()] = threads_n.get(t.lower(), 0) + 1
-        pairs_n[(p.lower(), t.lower())] = pairs_n.get((p.lower(), t.lower()), 0) + 1
-    out = {(z, p, t): (t if threads_n[t.lower()] == 1 else "%s, %s" % (p, t) if pairs_n[(p.lower(), t.lower())] == 1
-                       else "%s, %s, %s" % (z, p, t)) for z, p, t in every}
-    # A hub that keeps its own resume point beside its threads is a row of Your work only: it says the project's
-    # name, and it takes no part in how the threads are named.
-    for z, data in T.items():
-        for r in data.get("hubs", []):
-            out.setdefault((r["zone"], r["project"], r["thread"]), r["project"])
-    return out
 
 
 def thread_card(r: dict, names: Dict[Tuple[str, str, str], str], link: "Links", days: Optional[int], cmux: bool = False,
@@ -4333,27 +2317,6 @@ def mixed_papers(project: Path) -> bool:
     return view_reader().mixed_papers(project)
 
 
-def manage_data(T: Dict[str, dict], ctx: dict, acting: bool) -> dict:
-    """For the New project and New thread dialogs: each zone's projects and
-    the parties a project there can be for; and whether the app acts, or the
-    page only copies the phrase to say."""
-    zones = {}
-    for zone, data in T.items():
-        P = data.get("projects", {})
-        projects = sorted({r["project"] for r in data["rows"] + data["parked"] if r.get("hub")}
-                          | {n for n, v in P.items() if v.get("heading") and v.get("hub") and v["status"] != "done"}, key=str.casefold)
-        headings = sorted((n for n in projects if P.get(n, {}).get("heading")), key=str.casefold)
-        parties = sorted([[tag, p.get("party") or tag] for tag, p in ctx.get("parties", {}).items()
-                          if (p.get("zone") or "").strip().lower() in ("", zone.lower())], key=lambda x: x[1].casefold())
-        zones[zone] = {"projects": projects, "parties": parties, "headings": headings}
-        # `folder`: the zone's folder, where a request the layout dialog hands to the assistant starts (#604). Only a
-        # page that acts carries it, and only for a zone with a layout offer: a project with a hub that is not a
-        # heading offers its change to one (layout_offers()). No other page data holds a zone's absolute folder.
-        if acting and data.get("folder") and any(v.get("hub") and not v.get("heading") for v in P.values()):
-            zones[zone]["folder"] = str(data["folder"])
-    return {"zones": zones, "acting": acting}
-
-
 def find_data(T: Dict[str, dict], link: "Links", styles: Dict[str, dict], folders: bool, today: dt.date) -> dict:
     """What the Threads card's search box looks through (#140): every project
     and thread in every zone, live, parked and finished, by its name, its
@@ -4363,41 +2326,7 @@ def find_data(T: Dict[str, dict], link: "Links", styles: Dict[str, dict], folder
     since is what it shows. A finished thread, or a project with no row of its
     own, carries its card here as `c`: the note to open, and nothing that
     changes it. `zones` is each zone's label as the card heads it."""
-    items = []
-    for zone, data in T.items():
-        P = data.get("projects", {})
-        on_card = {r["project"] for r in data["rows"] + data["parked"]}
-        for project, p in sorted(P.items(), key=lambda kv: kv[0].casefold()):
-            if p["own"]:                        # its own single thread: listed once, as the thread
-                continue
-            it = {"k": "p", "z": zone, "n": project, "s": p["status"]}
-            if p["spoken"]:
-                it["sp"] = p["spoken"]
-            if project not in on_card and p["hub"]:
-                c = {"n": project, "kl": "project", "z": zone, "p": "", "t": p["party"], "d": None, "h": 1,
-                     "s": 1 if p["status"] == "parked" else 0, "u": link(p["hub"])}
-                if p["status"] == "done":
-                    c["fin"] = 1
-                if folders:
-                    c["f"] = str(p["hub"].parent)
-                it["c"] = c
-            items.append(it)
-        for state, rs in (("live", data["rows"]), ("parked", data["parked"]), ("done", data.get("finished", []))):
-            for r in rs:
-                it = {"k": "t", "z": zone, "p": r["project"], "n": r["thread"], "s": state}
-                if r.get("spoken"):
-                    it["sp"] = r["spoken"]
-                spoken = P.get(r["project"], {}).get("spoken")
-                if spoken and r["note"] != r["hub"]:
-                    it["psp"] = spoken
-                if state == "done":
-                    c = {"n": r["thread"], "kl": "thread", "z": zone, "p": r["project"], "t": r["party"],
-                         "d": (today - r["updated"]).days if r["updated"] else None, "s": 0, "fin": 1, "h": 0, "u": link(r["note"])}
-                    if folders:
-                        c["f"] = str(r["note"].parent)
-                    it["c"] = c
-                items.append(it)
-    return {"items": items, "zones": {z: "<span%s>%s</span>" % (zone_attr(z, styles), zone_name(z, styles)) for z in T}}
+    return {"items": find_items(T, link, folders, today), "zones": {z: "<span%s>%s</span>" % (zone_attr(z, styles), zone_name(z, styles)) for z in T}}
 
 
 def menu_data(T: Dict[str, dict], names: Dict[Tuple[str, str, str], str], link: "Links", folders: bool, trouble: bool,
@@ -4857,18 +2786,6 @@ REBUILD = ('<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><
            'stroke-linecap="round" stroke-linejoin="round" d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3.4h-3.4"/></svg>')
 
 
-def plain_text(s: str) -> str:
-    """A line of Markdown as a reader hears it, for a label or a sort key: a
-    link's text and never its address, so a Todo line's source, whatever its
-    form, is its title (#318)."""
-    return re.sub(r"[*_`]", "", guide_mod().plain(s))
-
-
-def md_inline(s: str) -> str:
-    """A line of Markdown, through guide.py's renderer: a link keeps its text, since the page links only to Garrick."""
-    return guide_mod().inline(s)
-
-
 def release_number(ws: Path, data: Optional[dict] = None) -> str:
     """"Garrick 0.43.0": the release the workspace runs, the newest in its
     copy of the release notes, through its own garrick_lib. A workspace
@@ -5153,152 +3070,11 @@ def settings(ws: Path, installed: Tuple[str, ...] = (), zones: Tuple[str, ...] =
 SAVED = "Garrick saves your changes."
 
 
-# Explore's Preview (#219, NOTE_JS) is switched on and off beside them, in the
-# same section and the same saved choice, though it opens nothing: it reads the
-# note over the graph. It is never what clicking a thread does.
-LAUNCH_KEYS = ("note", "preview") + tuple(k for k, _, _, _ in LAUNCHERS)
-
-
-def shared_launchers(ws: Path) -> Optional[dict]:
-    """The launcher settings saved for every viewer of the page, in the
-    workspace's own settings file (prefs.FILE, committed with it):
-    {"launchers": the ways to open a thread that cards offer, as {name: true
-    or false} or a list of the names switched on, "default": what clicking a
-    thread does}. The page carries them as a list. The
-    app's Settings writes them, through page_action.py; inside the app they
-    come before what a window remembers. None when there are none, or they do
-    not read; an unknown key is dropped."""
-    data = prefs().read(ws)
-    merge = getattr(prefs(), "launchers_merged", None)
-    on, given = merge(data.get("launchers"), data.get("default")) if merge else (data.get("launchers"), data.get("default"))
-    data = dict(data, default=given)          # 0.79.0's two rows for an app read as one (#682)
-    if isinstance(on, dict):                  # {"note": true, "cmux": false, ...}: a key left out is on
-        chosen = [k for k in LAUNCH_KEYS if on.get(k, True) is True]
-    elif isinstance(on, list):                # the names of those switched on
-        chosen = [k for k in LAUNCH_KEYS if k in on]
-    else:
-        return None
-    default = data.get("default") if data.get("default") in LAUNCH_KEYS and data.get("default") != "preview" else "note"
-    return {"launchers": chosen, "default": default}
-
-
-# A colour and an icon for each zone, chosen in Settings › Zones and saved
-# beside the launchers, in the workspace's own settings file:
-# {"zones": {"Work": {"color": "Teal", "icon": "briefcase"}}}.
-# The colours are cmux's sixteen named workspace colours, so a zone's labels
-# here and its workspace in cmux agree. Each has an ink for a label's text on
-# each ground: on light, cmux's own default value, at 4.9 to 1 or more against
-# the page; on dark, the same hue lightened to 4.8 to 1 or more, the darker of
-# cmux's colours staying the darker, so neighbours such as Red and Crimson
-# stay apart.
-ZONE_COLOURS = {
-    "Red": ("#C0392B", "#E9A39B"), "Crimson": ("#922B21", "#E1857C"), "Orange": ("#A04000", "#ED9960"),
-    "Amber": ("#7D6608", "#D6B018"), "Olive": ("#4A5C18", "#8EB12E"), "Green": ("#196F3D", "#2DC86E"),
-    "Teal": ("#006B6B", "#15C1C1"), "Aqua": ("#0E6B8C", "#3FBDEA"), "Blue": ("#1565C0", "#82B6F1"),
-    "Navy": ("#1A5276", "#50A3D9"), "Indigo": ("#283593", "#7380D9"), "Purple": ("#6A1B9A", "#BB74E7"),
-    "Magenta": ("#AD1457", "#F187B6"), "Rose": ("#880E4F", "#ED5CA9"), "Brown": ("#7B3F00", "#E6851F"),
-    "Charcoal": ("#3E4B5E", "#8798B0"),
-}
-# The icons a zone can take: a fixed set, so each stays legible at label size.
-# Drawn as the page's other icons are, a 16-unit square in one stroke of the
-# text's own colour, so an icon takes its zone's colour with the name.
-ZONE_ICONS = {
-    "briefcase": '<rect x="2.5" y="5" width="11" height="8.5" rx="1.5"/><path d="M6 5V3.8c0-.5.4-.8.8-.8h2.4c.5 0 .8.3.8.8V5M2.5 9h11"/>',
-    "house": '<path d="M2.5 7.5L8 3l5.5 4.5M4 6.5V13h8V6.5M6.7 13V9.8h2.6V13"/>',
-    "flask": '<path d="M6 2.5h4M6.8 2.5v4.2l-3.5 5.8c-.4.7.1 1.5.9 1.5h7.6c.8 0 1.3-.8.9-1.5L9.2 6.7V2.5M4.6 10.5h6.8"/>',
-    "rocket": '<path d="M8 1.8c2.1 1.5 3.1 3.8 2.9 6.7L9.6 11H6.4L5.1 8.5C4.9 5.6 5.9 3.3 8 1.8zM5.1 8.5l-1.6 2.2.4 2 2.5-1.7M10.9 8.5l1.6 2.2-.4 2-2.5-1.7M7 13.4l1 1.3 1-1.3"/>'
-              '<circle cx="8" cy="6.3" r="1.1"/>',
-    "book": '<path d="M8 4.5C6.8 3.6 5 3.2 2.5 3.3v9.2c2.5-.1 4.3.3 5.5 1.2 1.2-.9 3-1.3 5.5-1.2V3.3C11 3.2 9.2 3.6 8 4.5zM8 4.5v9.2"/>',
-    "globe": '<circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5C6.4 4.1 5.6 5.9 5.6 8s.8 3.9 2.4 5.5c1.6-1.6 2.4-3.4 2.4-5.5S9.6 4.1 8 2.5z"/>',
-    "heart": '<path d="M8 13.5S2.5 10.2 2.5 6.3c0-1.7 1.3-3 2.9-3 1.1 0 2 .6 2.6 1.5.6-.9 1.5-1.5 2.6-1.5 1.6 0 2.9 1.3 2.9 3 0 3.9-5.5 7.2-5.5 7.2z"/>',
-    "star": '<path d="M8 2.3l1.75 3.6 3.95.55-2.86 2.78.68 3.94L8 11.3l-3.52 1.87.68-3.94L2.3 6.45l3.95-.55z"/>',
-    "leaf": '<path d="M13.5 2.5C7 2.5 3 5.5 3 10c0 2.4 1.6 4 4 4 4.5 0 6.5-4.5 6.5-11.5zM2.5 13.5C5.5 10.5 8 8 11 5.5"/>',
-    "wrench": '<path d="M10.6 2.6a3.2 3.2 0 0 0-3.9 4.2l-3.9 3.8a1.5 1.5 0 0 0 2.1 2.1l3.9-3.9a3.2 3.2 0 0 0 4.2-3.9l-1.9 1.9-1.6-.5-.5-1.6z"/>',
-    "chart": '<path d="M2.5 2.5v11h11M5.5 11V8.5M8.5 11V5.5M11.5 11V7.5"/>',
-    "shield": '<path d="M8 2l5 2v3.8c0 3-2.1 5.4-5 6.2-2.9-.8-5-3.2-5-6.2V4z"/>',
-}
-
-
-def zone_icon(name: str) -> str:
-    """A zone's icon, drawn inline in its text's colour; "" for none."""
-    body = ZONE_ICONS.get(name)
-    if not body:
-        return ""
-    return ('<svg class="zi" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" '
-            'stroke-linecap="round" stroke-linejoin="round">%s</svg>' % body)
-
-
-def zone_styles(ws: Path) -> Dict[str, dict]:
-    """Settings › Zones, as saved in the workspace's own settings file
-    (prefs.FILE): per zone, {"color": one of cmux's names, "icon": one of
-    ZONE_ICONS}. A colour is matched whatever its case; an unknown colour or
-    icon is dropped, and a zone left with neither is left out, so it looks as
-    it always has."""
-    zones = prefs().read(ws).get("zones")
-    if not isinstance(zones, dict):
-        return {}
-    named = {k.lower(): k for k in ZONE_COLOURS}
-    out = {}
-    for zone, given in zones.items():
-        if not isinstance(given, dict):
-            continue
-        colour = named.get(given["color"].lower()) if isinstance(given.get("color"), str) else None
-        icon = given.get("icon") if given.get("icon") in ZONE_ICONS else None
-        style = {k: v for k, v in (("color", colour), ("icon", icon)) if v}
-        if style:
-            out[zone] = style
-    return out
-
-
-def zone_class(zone: str, styles: Dict[str, dict]) -> str:
-    """The classes that put a zone's colour on a label's text, with a space in front; "" for none."""
-    colour = styles.get(zone, {}).get("color")
-    return " zc zc-%s" % colour.lower() if colour else ""
-
-
-def zone_attr(zone: str, styles: Dict[str, dict]) -> str:
-    """zone_class() as a class attribute, for a label with no class of its own; "" for none."""
-    c = zone_class(zone, styles)
-    return ' class="%s"' % c.strip() if c else ""
-
-
-def zone_name(zone: str, styles: Dict[str, dict]) -> str:
-    """A zone's name as a label shows it: its icon, if it has one, then the name."""
-    return zone_icon(styles.get(zone, {}).get("icon", "")) + E(zone)
-
-
 def zone_label(zone: str, styles: Dict[str, dict]) -> str:
     """A zone's name on the Threads card (#619): its icon, in the zone's colour, then the name in the card's own ink. The
     colour is on the icon alone, so it never reads as the alarm a red label would."""
     icon = zone_icon(styles.get(zone, {}).get("icon", ""))
     return ('<span class="zic%s">%s</span>' % (zone_class(zone, styles), icon) if icon else "") + E(zone)
-
-
-def zone_css() -> str:
-    """Each colour's ink as a variable for each theme, set as the page sets its
-    own, and the rule that puts it on a label. Two classes and the root, so a
-    zone's colour holds over a button's own, selected or hovered."""
-    light = ";".join("--zc-%s:%s" % (k.lower(), on) for k, (on, _) in ZONE_COLOURS.items())
-    dark = ";".join("--zc-%s:%s" % (k.lower(), on) for k, (_, on) in ZONE_COLOURS.items())
-    rules = "".join(":root .zc.zc-%s{color:var(--zc-%s)}" % (k.lower(), k.lower()) for k in ZONE_COLOURS)
-    return ('\n:root{%s}\n@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){%s}}\n'
-            ':root[data-theme="dark"]{%s}\n%s\n'
-            '.zi{width:1.15em;height:1.15em;flex:none;vertical-align:-.2em;margin-right:.4em}.seg button .zi{margin-right:0}\n'
-            '.gzw{position:relative;display:inline-flex;align-items:center}.gzw .gzi{position:absolute;left:9px;display:flex;pointer-events:none}\n'
-            '.gzw .gzi .zi{margin:0}.gzw.hasi .gzsel{padding-left:27px}\n'
-            '.zrow,.gkrow{display:flex;align-items:center;gap:8px;padding:3px 0}.zrow .zprev,.gkrow .zprev{flex:1;min-width:0;font-size:var(--fs-meta);font-weight:560;'
-            'overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gkrow .zprev .zsw{display:inline-block;vertical-align:-.15em;margin-right:.5em}\n'
-            '.zpick{position:relative}.zbtn{display:inline-flex;align-items:center;gap:6px;min-width:112px;font:inherit;font-size:var(--fs-meta);'
-            'color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:4px 9px;cursor:pointer}'
-            '.zbtn .zi{margin:0}.zbtn:focus-visible,.zcell:focus-visible{outline:2px solid var(--accent,#2D6CDF);outline-offset:1px}\n'
-            '.zsw{display:inline-block;width:14px;height:14px;border-radius:50%%;flex:none}'
-            '.znone{display:inline-block;width:14px;height:14px;border-radius:50%%;border:1.5px dashed var(--muted);box-sizing:border-box;flex:none}\n'
-            '.zpop{position:absolute;right:0;top:calc(100%% + 4px);z-index:5;display:grid;gap:4px;padding:8px;background:var(--surface);'
-            'border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}.zpop[hidden]{display:none}'
-            '.zp-col{grid-template-columns:repeat(6,26px)}.zp-ico{grid-template-columns:repeat(5,30px)}\n'
-            '.zcell{display:flex;align-items:center;justify-content:center;height:26px;padding:0;border:1px solid transparent;'
-            'border-radius:7px;background:none;color:var(--ink);cursor:pointer}.zp-ico .zcell{height:30px}.zp-ico .zcell .zi{margin:0;width:16px;height:16px}'
-            '.zcell:hover{background:var(--line)}.zcell.on{border-color:var(--ink)}\n' % (light, dark, dark, rules))
 
 
 def zone_swatch(colour: Optional[str]) -> str:
@@ -5342,36 +3118,6 @@ def zone_settings(zones: List[str], styles: Dict[str, dict]) -> str:
                    for z in zones)
     return ('<div class="setpart apponly" id="zone-settings">%s<script type="application/json" id="zone-icons">%s</script></div>'
             % (rows, script_json({k: zone_icon(k) for k in ZONE_ICONS})))
-
-
-# Settings › Graph colours (#291): a colour for each kind of note Explore
-# draws, from the zones' sixteen less the three that read as the graph's ring
-# for a late next action (--critical) and the page's warnings, so no kind
-# looks like one; KINDS keeps clear of them for the same reason. Saved beside the zones, in the workspace's own
-# settings file: {"graph": {"project": "Teal", "thread": "Indigo"}}. A kind
-# left out keeps its shipped colour (KINDS, PAGE_COLOURS); a chosen one is
-# drawn in its light ink in the light theme and its dark ink in the dark.
-GRAPH_OFF = ("Red", "Crimson", "Amber")
-GRAPH_COLOURS = tuple(k for k in ZONE_COLOURS if k not in GRAPH_OFF)
-
-
-def graph_styles(ws: Path) -> Dict[str, str]:
-    """Settings › Graph colours as saved: {kind: one of GRAPH_COLOURS}. A
-    colour is matched whatever its case; one the graph does not offer, or a
-    value that is not a name, is dropped, and its kind keeps its default."""
-    given = prefs().read(ws).get("graph")
-    if not isinstance(given, dict):
-        return {}
-    named = {k.lower(): k for k in GRAPH_COLOURS}
-    return {k: named[c.lower()] for k, c in given.items()
-            if isinstance(k, str) and isinstance(c, str) and c.lower() in named}
-
-
-def graph_colours(keys: List[str], shipped: List[str], chosen: Dict[str, str]) -> List[str]:
-    """Each kind's colour as the page draws it: a chosen colour as the page's
-    variable for it (zone_css()), which holds a shade for each theme, else
-    the kind's shipped colour. The canvas reads the variable (GRAPH_JS)."""
-    return ["var(--zc-%s)" % chosen[k].lower() if k in chosen else c for k, c in zip(keys, shipped)]
 
 
 def graph_colour_settings(kinds: List[Tuple[str, str, str]], chosen: Dict[str, str]) -> str:
@@ -5475,81 +3221,6 @@ def notify_set_up(ws: Path) -> bool:
     return False
 
 
-def script_json(data) -> str:
-    """JSON safe inside a <script> element: with <, > and & written as escapes,
-    no title can close the element or open a comment in it."""
-    return (json.dumps(data, separators=(",", ":"), ensure_ascii=False)
-            .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
-
-
-# Garrick's mark: a cabinet of three compartments behind walls, a narrow spine
-# on the left, the open one in blue and a closed one beneath. The blue is one
-# colour tuned for each ground: BRAND on light, the lighter BRAND_ON_DARK on
-# dark, where BRAND falls to 3.4 to 1. The small cut, for 32 pixels and below,
-# is drawn on the 16-pixel grid so its walls stay a pixel wide in the tab.
-BRAND = "#3D73E0"
-BRAND_ON_DARK = "#8EB1F5"
-MARK_INK = "#1E2833"
-MARK_INK_ON_DARK = "#F5F0E6"
-_MARK = {
-    True: ("M22.75 6V58H8.5C7.12 58 6 56.88 6 55.5V8.5C6 7.12 7.12 6 8.5 6ZM26.75 32H58V55.5C58 56.88 56.88 58 55.5 58H26.75Z",
-           "M26.75 6H55.5C56.88 6 58 7.12 58 8.5V28H26.75Z"),
-    False: ("M24 4V60H6C4.9 60 4 59.1 4 58V6C4 4.9 4.9 4 6 4ZM28 32H60V58C60 59.1 59.1 60 58 60H28Z",
-            "M28 4H58C59.1 4 60 4.9 60 6V28H28Z"),
-}
-
-
-def mark(full: bool = True, attrs: str = "", image: bool = False) -> str:
-    """The mark as SVG: the full one, or the small cut. Inside the page its
-    colours follow the page's theme through CSS; an SVG used as an image needs
-    its namespace and follows the browser's own light or dark setting."""
-    ink, blue = _MARK[full]
-    if image:
-        style = ("<style>.mi{fill:%s}.mb{fill:%s}@media (prefers-color-scheme:dark){.mi{fill:%s}.mb{fill:%s}}</style>"
-                 % (MARK_INK, BRAND, MARK_INK_ON_DARK, BRAND_ON_DARK))
-        return ('<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">%s<path class="mi" d="%s"/><path class="mb" d="%s"/></svg>'
-                % (style, ink, blue))
-    return ('<svg viewBox="0 0 64 64"%s><path class="mi" fill="%s" d="%s"/><path class="mb" fill="%s" d="%s"/></svg>'
-            % (attrs, MARK_INK, ink, BRAND, blue))
-
-
-def app_icon() -> str:
-    """The Mac app's icon at 1024 pixels: the mark in its dark colours on a navy
-    tile, on the macOS icon grid (an 824-unit rounded square, centred), with
-    the mark at three fifths of the tile. Plain fills, so any rasteriser draws it."""
-    ink, blue = _MARK[True]
-    k = 0.6 * 824 / 52
-    return ('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
-            '<rect x="100" y="100" width="824" height="824" rx="185.4" fill="%s"/>'
-            '<g transform="translate(%.2f %.2f) scale(%.4f)"><path fill="%s" d="%s"/><path fill="%s" d="%s"/></g></svg>'
-            % (MARK_INK, 512 - 32 * k, 512 - 32 * k, k, MARK_INK_ON_DARK, ink, BRAND_ON_DARK, blue))
-
-
-def favicon() -> str:
-    """The tab icon, carried in the page as a data URI: nothing is fetched."""
-    return '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%s">' % urllib.parse.quote(mark(full=False, image=True), safe="")
-
-
-GRIP = ('<svg viewBox="0 0 16 16" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="4" r="1.2"/><circle cx="10" cy="4" r="1.2"/>'
-        '<circle cx="6" cy="8" r="1.2"/><circle cx="10" cy="8" r="1.2"/><circle cx="6" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></g></svg>')
-CLOSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
-
-
-MOVE = ('<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13" fill="none" '
-        'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>')
-
-
-def card(id_: str, title: str, meta: str, body: str, open_: bool = True, fixed: bool = False, chip: str = "") -> str:
-    """A folding card. Unless fixed, its header has a grip to drag it elsewhere
-    and a button to hide it; the browser remembers both."""
-    tools = "" if fixed else ('<span class="tools"><span class="grip" draggable="true" title="Drag to move" aria-hidden="true">%s</span>'
-                              '<button class="totab" type="button" title="Move to…" aria-label="Move %s to another tab" aria-haspopup="menu">%s</button>'
-                              '<button class="hide" type="button" title="Hide this card" aria-label="Hide %s">%s</button></span>'
-                              % (GRIP, E(title), MOVE, E(title), CLOSE))
-    return ('<details class="card" id="%s"%s><summary class="head">%s<h2>%s</h2>%s<span class="meta">%s</span>%s</summary>'
-            '<div class="body">%s</div></details>' % (id_, " open" if open_ else "", CHEV, E(title), chip, E(meta), tools, body))
-
-
 REPO_LIST_CAP = 30   # paths shown per kind; the count above stays exact
 
 
@@ -5614,18 +3285,6 @@ def cost_chart(L: dict) -> str:
 # Nothing here is coloured for age. The days since a note moved are a figure
 # and nothing more; red belongs to the thread's own open actions and errors,
 # which thread_actions() works out.
-
-
-def day_said(when: dt.date, today: dt.date) -> str:
-    """A date as the Todo tab says it: today, tomorrow, or Wed 18 Mar."""
-    return "today" if when == today else "tomorrow" if (when - today).days == 1 else \
-        "%s %d %s" % (when.strftime("%a"), when.day, when.strftime("%b"))
-
-
-def late_said(a: dict, today: dt.date) -> str:
-    """What makes a line late, and since when: a due date that has passed, or
-    a `#waiting` line's chase date that has come."""
-    return ("to chase since %s" if a["waiting"] else "was due %s") % day_said(a["when"], today)
 
 
 def age_said(days, what: str) -> str:
@@ -5779,30 +3438,6 @@ def handoff_mod():
     return _HO
 
 
-# ---- the wikis' questions (#224, #542): what they may show is questions_panel.py's -------------
-_QP = None
-
-
-def questions_mod():
-    """questions_panel.py, beside this file: what the wikis' questions may show,
-    placed by the walls, the tab's button and the user's allowances."""
-    global _QP
-    if _QP is None:
-        spec = importlib.util.spec_from_file_location("garrick_status_questions", str(Path(__file__).with_name("questions_panel.py")))
-        _QP = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_QP)
-    return _QP
-
-
-def questions_data(ws: Path, C: Optional[dict], today: dt.date, link: "Links") -> Optional[dict]:
-    """What the Context card asks of the wikis, or None: no tab. Any fault leaves it out
-    rather than a page that shows what it could not place."""
-    try:
-        return questions_mod().build(ws, C, today, link)
-    except Exception:
-        return None
-
-
 def kept_by_you(rows: list, said: Callable[[str], Tuple[str, str]], keeps: Optional[list] = None) -> str:
     """The Context card's collapsed *Kept by you* lines under the queue (#582), one for each place with its own count; "" with none.
     `keeps` are the findings the user left as it is (#535), listed with the allowances of their own place."""
@@ -5810,14 +3445,6 @@ def kept_by_you(rows: list, said: Callable[[str], Tuple[str, str]], keeps: Optio
         return questions_mod().kept_card(rows, lambda sc: scope_title(sc, said), keeps or ())
     except Exception:
         return ""
-
-
-def allowed_data(ws: Path, link: "Links") -> list:
-    """What the user allowed once, for the Context card's Kept by you; none on any fault."""
-    try:
-        return questions_mod().read_allowed(ws, link)
-    except Exception:
-        return []
 
 
 # A Resume block's Next action ends with whose it is ("…; Robin's", "…; the
@@ -6010,213 +3637,6 @@ def act_button(req: str, label: str, say: str, cls: str = "act", extra: str = ""
 
 # --------------------------------------------------------------------------- the page
 
-CSS = r"""
-:root{color-scheme:light;--fs-meta:13px;--fs-sub:14px;--fs-body:15px;--fs-h3:17px;--fs-h2:20px;--fs-h1:38px;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
---page:#f4f2ed;--side:#ecebe6;--surface:#fbfaf7;--raise:#fff;--sunk:#efede7;--ink:#16150f;--ink2:#45443f;--muted:#6b6963;
---line:rgba(22,21,15,.10);--line2:rgba(22,21,15,.18);--grid:#e4e1d9;--base:#b9b5aa;--accent:#2f5fc4;--accent-ink:#fff;--track:#d3ddf3;--wash:rgba(47,95,196,.09);
---good:#1d7a3a;--good-wash:rgba(29,122,58,.10);--warning:#9a5b00;--warning-wash:rgba(196,128,10,.13);--critical:#b42f2f;--critical-wash:rgba(180,47,47,.10);--none:#e6e3dc;
---shadow:0 1px 2px rgba(22,21,15,.05),0 4px 16px rgba(22,21,15,.04);--mark-ink:#1e2833;--mark-blue:#3d73e0}
-@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){color-scheme:dark;--page:#0f0f0e;--side:#141413;--surface:#1a1a19;--raise:#222120;--sunk:#141413;
---ink:#f3f1ec;--ink2:#cfccc4;--muted:#a29f97;--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.16);--grid:#2c2c2a;--base:#44443f;--accent:#7ea3ee;--accent-ink:#0f0f0e;--track:#1f3568;--wash:rgba(126,163,238,.13);
---good:#6fcf8a;--good-wash:rgba(111,207,138,.12);--warning:#e8a93a;--warning-wash:rgba(232,169,58,.13);--critical:#f08a8a;--critical-wash:rgba(240,138,138,.12);--none:#2a2a28;--shadow:none;--mark-ink:#f5f0e6;--mark-blue:#8eb1f5}}
-:root[data-theme="dark"]{color-scheme:dark;--page:#0f0f0e;--side:#141413;--surface:#1a1a19;--raise:#222120;--sunk:#141413;
---ink:#f3f1ec;--ink2:#cfccc4;--muted:#a29f97;--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.16);--grid:#2c2c2a;--base:#44443f;--accent:#7ea3ee;--accent-ink:#0f0f0e;--track:#1f3568;--wash:rgba(126,163,238,.13);
---good:#6fcf8a;--good-wash:rgba(111,207,138,.12);--warning:#e8a93a;--warning-wash:rgba(232,169,58,.13);--critical:#f08a8a;--critical-wash:rgba(240,138,138,.12);--none:#2a2a28;--shadow:none;--mark-ink:#f5f0e6;--mark-blue:#8eb1f5}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
-button,input,select,textarea{font-family:inherit}
-body{margin:0;background:var(--page);color:var(--ink);font:var(--fs-body)/1.55 var(--sans);-webkit-font-smoothing:antialiased}
-a{color:inherit;text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:2px}
-.app{min-height:100vh}
-.mark .mi{fill:var(--mark-ink)}.mark .mb{fill:var(--mark-blue)}
-.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--none)}.dot.good{background:var(--good)}.dot.warning{background:var(--warning)}.dot.critical{background:var(--critical)}
-.switch{display:flex;align-items:center;gap:8px;font-size:var(--fs-meta);color:var(--ink2);cursor:pointer}
-.switch input{appearance:none;width:30px;height:18px;border-radius:9px;background:var(--base);position:relative;cursor:pointer;margin:0}
-.switch input::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
-.switch input:checked{background:var(--accent)}.switch input:checked::after{left:14px}
-main{padding:22px 30px 80px;min-width:0}
-.stale{display:none;margin:0 0 16px;padding:10px 14px;border-radius:10px;background:var(--surface);border:1px solid var(--critical);font-weight:600}
-a.go{color:inherit;text-decoration:none;cursor:pointer;display:block}a.go:hover{border-color:var(--base)}
-.meter{height:6px;border-radius:3px;background:var(--track);overflow:hidden}.meter i{display:block;height:100%;border-radius:3px;background:var(--accent)}
-.meter.warning i{background:var(--warning)}.meter.critical i{background:var(--critical)}
-.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;align-items:start}
-.full{grid-column:span 12}.stack{grid-column:span 5;display:flex;flex-direction:column;gap:16px;min-width:0}.stack.left{grid-column:span 7}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);min-width:0;scroll-margin-top:80px}
-summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}
-.head{display:flex;align-items:center;gap:10px;padding:14px 16px}.head h2{font:700 var(--fs-h3)/1.25 var(--sans);margin:0}
-.head .meta{color:var(--muted);font-size:var(--fs-meta);margin-left:auto;text-align:right}
-.chev{width:16px;height:16px;flex:none;color:var(--muted);transition:transform .15s}details[open]>summary .chev{transform:rotate(90deg)}
-.body{padding:0 16px 16px}.muted{color:var(--muted)}.ink2{color:var(--ink2)}.num{font-variant-numeric:tabular-nums}
-.row{display:grid;align-items:center;gap:12px;padding:8px 2px;border-top:1px solid var(--grid)}.rows>.row:first-child{border-top:0}
-.jobs .row{grid-template-columns:18px minmax(160px,1fr) 180px 86px minmax(0,300px)}.jobs .row .status{min-width:0;overflow:hidden}.calls td:first-child{white-space:nowrap}.jobs .status .say{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jgroup h3{margin:12px 0 2px;font-size:var(--fs-meta);font-weight:600;color:var(--muted)}.jgroup:first-child h3{margin-top:0}.jgroup>h3+.row{border-top:0}
-.jname{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}.jname:hover{color:var(--accent)}
-.jobs .name small{overflow:hidden;text-overflow:ellipsis}.jobs .name small.about{color:var(--ink2)}
-.jpanel{margin:0 0 8px 30px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--raise);font-size:var(--fs-meta)}
-.jpanel p{margin:0 0 6px}.jpanel dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0}.jpanel dt{color:var(--muted)}.jpanel dd{margin:0}
-.jpanel h4{margin:8px 0 2px;font-size:var(--fs-meta);font-weight:600;color:var(--muted)}.jpanel ul{margin:0;padding-left:18px}
-.jpanel pre{margin:0;max-height:240px;overflow:auto;font:var(--fs-meta)/1.4 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere}
-.row>svg,.item>svg{width:16px;height:16px}
-.name{font-weight:560;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.name small{display:block;font-weight:400;color:var(--muted);font-size:var(--fs-meta)}
-.strip{display:flex;gap:2px}.strip i{width:11px;height:18px;border-radius:3px;background:var(--none);flex:none}
-.strip i.good{background:var(--good)}.strip i.warning{background:var(--warning)}.strip i.critical{background:var(--critical)}.strip i:hover,.strip i:focus{outline:2px solid var(--ink)}
-.status{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-meta);color:var(--ink2);white-space:nowrap}.status svg{width:14px;height:14px;flex:none}
-.legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;color:var(--muted);font-size:var(--fs-meta)}.legend>span{display:inline-flex;align-items:center;gap:6px}.legend>span>i{flex:none}
-.legend i{width:10px;height:10px;border-radius:2px;background:var(--none)}.legend i.good{background:var(--good)}.legend i.warning{background:var(--warning)}.legend i.critical{background:var(--critical)}
-.attn{display:flex;flex-direction:column;gap:6px}.attn a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;background:var(--raise);border:1px solid var(--line)}
-.attn a:hover{text-decoration:none;border-color:var(--base)}.attn svg{width:16px;height:16px;flex:none}
-.attn .adrift{display:flex;align-items:center;gap:6px}.attn .adrift>a{flex:1;min-width:0}.attn .adrift>.act{flex:none}
-.zones{display:grid;grid-template-columns:minmax(0,1fr);max-width:760px}
-/* Zones, projects and threads read as three levels (#619): a zone header is body text at weight 600 in the ink colour, its colour on its icon
-   alone; a 1px rule sits above every zone but the first; a project's name starts 24px in and a thread's 22px further, its chevron in the zone's column. */
-.zone>summary{display:flex;align-items:center;gap:8px;padding:7px 0;cursor:pointer}
-.zone+.zone>summary{border-top:1px solid var(--line)}
-.zone>summary h3{margin:0;display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--fs-body);font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
-.zone>summary .chev{width:14px;height:14px;flex:none;color:var(--muted)}.zone>summary .zic{display:inline-flex;flex:none}
-.zone>summary .meta{margin-left:auto;font-size:var(--fs-meta);color:var(--muted);white-space:nowrap}.zone>summary .meta .late{color:var(--critical)}
-/* the chevrons of a zone and of a project share one column; the names and the project's rule step in 24px, then a thread's 22px more */
-.zone .tunit>.thread{position:relative;border-top:0}.zone .tunit>.thread::before{content:"";position:absolute;top:0;left:24px;right:0;border-top:1px solid var(--grid)}
-.zone .tunit>.thread.proj>.t{display:flex;align-items:center}.zone .tunit>.thread.proj .pchev{margin-right:30px;flex:none}.zone .tunit>.thread.proj>.t>a{min-width:0}.zone .tunit>.thread:not(.proj)>.t{padding-left:46px}.zone .thread.sub{margin-left:68px}
-.thread{display:grid;grid-template-columns:minmax(0,1fr) 70px 34px;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--grid);font-size:var(--fs-body)}
-.thread .t{min-width:0}.thread .t a{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.thread .t small{display:block;color:var(--muted);font-size:var(--fs-meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chip{display:inline-flex;align-items:center;font-size:var(--fs-meta);padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--ink2);margin-left:4px}
-.fresh{height:6px;border-radius:3px;background:var(--grid);position:relative}.fresh i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--good)}
-.fresh.warning i{background:var(--warning)}.fresh.critical i{background:var(--critical)}.fresh.age i{background:var(--base)}
-.group>summary{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;font-size:var(--fs-meta)}.group>summary:hover{background:var(--wash)}
-.group>summary .counts{margin-left:auto;display:flex;gap:6px}
-.group ul{list-style:none;margin:2px 0 8px;padding:0 0 0 32px}.group li{display:flex;gap:8px;padding:5px 0;color:var(--ink2);font-size:var(--fs-meta);border-top:1px solid var(--grid)}
-.group li:first-child{border-top:0}.group li svg{width:14px;height:14px;flex:none;margin-top:2px}
-.group li .cline{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}.group li .act{flex:none;align-self:flex-start;font-size:var(--fs-meta);padding:2px 8px}
-.clean{display:flex;align-items:center;gap:8px;color:var(--ink2);padding:8px 2px}.clean svg{width:16px;height:16px}
-.bullet{display:grid;grid-template-columns:110px minmax(0,1fr) 40px;align-items:center;gap:10px;font-size:var(--fs-meta);padding:5px 0}
-.bar{position:relative;height:10px;background:var(--track);border-radius:3px}.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:3px}
-.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.item{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:10px;background:var(--raise);border:1px solid var(--line);min-width:0}
-.meters{display:flex;flex-direction:column;gap:12px}.meters .m{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:var(--fs-meta)}.meters .m .meter{grid-column:1/-1}
-table{border-collapse:collapse;width:100%;font-size:var(--fs-meta)}th{text-align:left;color:var(--muted);font-weight:500;font-size:var(--fs-meta);padding:6px;border-bottom:1px solid var(--grid)}
-td{padding:6px;border-bottom:1px solid var(--grid)}tr:last-child td{border-bottom:0}th.r,td.r{text-align:right;font-variant-numeric:tabular-nums}.scroll{overflow-x:auto}
-.thread{border-radius:6px;transition:background .1s}.thread:hover,.thread.on{background:var(--wash)}
-.act{font:inherit;font-size:var(--fs-meta);font-weight:560;line-height:1;padding:5px 8px;border-radius:7px;border:1px solid var(--line);background:var(--raise);color:var(--ink2);white-space:nowrap;cursor:pointer}
-.act:hover{color:var(--ink);border-color:var(--base)}.act.wide{display:block;width:100%;padding:8px;font-size:var(--fs-meta)}
-.parked>summary{display:flex;align-items:center;gap:6px;padding:8px 0 4px;font-size:var(--fs-meta);color:var(--muted)}.parked>summary .n{margin-left:auto}
-.parked .chev{width:13px;height:13px}.parked .thread{opacity:.8}
-.thread.proj .rbtn{flex:none;margin-left:8px}
-.pchev{box-sizing:border-box;width:16px;border:0;background:none;padding:0 3px 0 0;margin:0;cursor:pointer;color:var(--muted);line-height:0;vertical-align:-2px}
-.pchev .chev{width:14px;height:14px}.pchev[aria-expanded="true"] .chev{transform:rotate(90deg)}
-/* a project with no chevron keeps its room, so every name starts in one column */
-.tunit>.thread:not(.proj)>.t{padding-left:16px}
-/* the thread count has a column of its own before the bar, and goes where the bar goes in the Time and Cost views (.mu) */
-.thread.proj{grid-template-columns:minmax(0,1fr) auto 70px 34px}.thread .cnt{text-align:right;white-space:nowrap;font-size:var(--fs-meta);color:var(--muted)}
-@media (max-width:520px){.thread .cnt{white-space:normal;max-width:9em;line-height:1.3}}
-.thread:not(.proj)>.t{display:flex;flex-wrap:wrap;align-items:center;column-gap:6px}.thread:not(.proj)>.t>a{flex:0 1 auto;min-width:0;max-width:none}
-.thread:not(.proj)>.t>.live{flex:none}.thread:not(.proj)>.t>.tchips{flex:none;display:inline-flex;align-items:center;gap:4px}
-.thread:not(.proj)>.t>small{flex:0 0 100%;min-width:0}.tchips .chip{margin:0}
-.thread .t .subn{font-size:var(--fs-meta)}.thread.proj .t>a{display:inline}.thread.sub{padding-left:0;border-top:1px dashed var(--grid);font-size:var(--fs-sub)}.thread .num,.thread .chip,.thread .tchips,.thread .thr{font-size:var(--fs-meta)}
-.gsum{margin:6px 0 0}
-.onlybar{display:flex;justify-content:flex-end;margin:-4px 0 12px}
-.phead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:6px 14px 0}.phead h4{margin:0;min-width:0}.gpop .phead{padding-right:34px}
-/* the row card (#620): lines of muted text, Open in, then plain menu rows; the chip is the card's only bordered element */
-.pl{padding:0 14px;margin-top:2px;color:var(--muted);font-size:var(--fs-meta)}.pl1{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.pl1 .chip{margin:0}
-.psess .live{margin:0 6px 1px 0}
-.popen{padding:0 10px;margin:10px 0 8px;align-items:center;gap:4px}.popen .act{border-color:transparent;background:transparent}
-.plbl{display:none;color:var(--muted);font-size:var(--fs-meta);margin:0 6px 0 4px}.appicons .plbl{display:inline}
-.pmenu{border-top:1px solid var(--grid);margin-top:4px;padding-top:4px}.psep{height:1px;background:var(--grid);margin:4px 0}
-.pmi{display:flex;align-items:center;gap:10px;width:100%;border:0;border-radius:0;background:none;font:inherit;font-size:var(--fs-meta);color:var(--ink);padding:6px 14px;text-align:left;cursor:pointer}
-.pmi:hover{background:var(--wash)}.pmi svg{width:15px;height:15px;flex:none;color:var(--muted)}.pmi.del,.pmi.del svg{color:var(--critical)}
-.gzsel{font:inherit;font-size:var(--fs-meta);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:5px 26px 5px 10px;
-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
-background-position:calc(100% - 13px) 50%,calc(100% - 9px) 50%;background-size:4px 4px;background-repeat:no-repeat;cursor:pointer}
-.tabs{display:flex;gap:2px;margin:0 0 18px;border-bottom:1px solid var(--line)}
-.tabs button{border:0;background:none;font:inherit;font-size:var(--fs-sub);font-weight:560;color:var(--ink2);padding:8px 12px 9px;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;display:inline-flex;gap:7px;align-items:center}
-.tabs button:hover{color:var(--ink)}.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
-.tabs .n{font-size:var(--fs-meta);color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
-.tick{width:18px;height:18px;margin-top:1px;border-radius:5px;border:1.5px solid var(--base);background:var(--raise);cursor:pointer;padding:0;display:grid;place-items:center}
-.tick:hover{border-color:var(--accent)}
-.flagrow{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:6px 0;border-top:1px solid var(--line);font-size:var(--fs-meta)}
-.flagrow{cursor:help}.chip.on{color:var(--good);border-color:var(--good)}
-#toast{position:fixed;left:50%;bottom:calc(22px + var(--work-h,0px));transform:translateX(-50%);background:var(--ink);color:var(--surface);font-size:var(--fs-meta);padding:9px 14px;border-radius:10px;opacity:0;transition:opacity .15s;pointer-events:none;z-index:10;max-width:90vw}
-@media (hover:none){.head .tools{opacity:1}}
-#tip{position:fixed;pointer-events:none;z-index:9;background:var(--ink);color:var(--surface);font-size:var(--fs-meta);padding:6px 9px;border-radius:7px;max-width:280px;opacity:0}
-.only [data-ok="1"]{display:none}
-.only .rows:not(:has([data-ok="0"]))::after,.only .zone:not(:has([data-ok="0"]))::after,.only .tiles:not(:has([data-ok="0"]))::after{content:"Nothing wrong here.";display:block;color:var(--muted);font-size:var(--fs-meta);padding:8px 2px}
-.slot{display:flex;flex-direction:column;gap:16px;min-width:0}.slot.full{grid-column:span 12}.slot .card{grid-column:auto}
-.slot:not(:has(>.card:not([hidden]):not(.nowait))){display:none}
-/* one column takes the width when the other is empty, except while a card is dragged: then both show, side by side */
-body:not(.dragging) .grid:not(:has(.stack.right>.card:not([hidden]):not(.nowait))) .stack.left,body:not(.dragging) .grid:not(:has(.stack.left>.card:not([hidden]):not(.nowait))) .stack.right{grid-column:span 12}
-.stack .zones{grid-template-columns:1fr}[hidden]{display:none!important}
-.head .tools{display:flex;gap:2px;align-items:center;opacity:0;transition:opacity .12s;margin-left:2px}
-.head:hover .tools,.head:focus-within .tools{opacity:1}
-.moveto{position:absolute;z-index:30;min-width:150px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:4px;display:flex;flex-direction:column}
-.moveto button{font:inherit;font-size:var(--fs-meta);color:var(--ink);background:none;border:0;border-radius:6px;padding:6px 10px;text-align:left;cursor:pointer}.moveto button:hover{background:var(--wash)}
-.unhide .dot.tr{display:inline-block;margin-left:6px;vertical-align:middle}
-.grip,.hide,.totab{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;color:var(--muted);border:0;background:none;padding:0;cursor:pointer}
-.grip{cursor:grab}.grip:hover,.hide:hover,.totab:hover{background:var(--wash);color:var(--ink)}.grip svg,.hide svg,.totab svg{width:14px;height:14px}
-.dragging .slot{display:flex!important;min-height:64px;border-radius:14px;outline:2px dashed var(--grid);outline-offset:4px}
-.ph{border:2px dashed var(--accent);border-radius:14px;background:var(--wash);flex:none}.card.lifted{display:none}
-.hint{font-size:var(--fs-meta);color:var(--muted);margin:0}
-.changes .hint{margin:6px 0 2px}.paths{margin:0;padding-left:18px;font-size:var(--fs-meta)}.paths code{word-break:break-all}
-.zt{display:flex;align-items:baseline;gap:8px;margin:8px 0 2px}.zt .act{margin-left:auto;align-self:center}a.act:hover{text-decoration:none}
-.gwrap{position:relative;height:560px;border-radius:10px;background:var(--raise);border:1px solid var(--line);overflow:hidden}
-.gwrap canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}.gwrap canvas.drag{cursor:grabbing}.gwrap canvas.hot{cursor:pointer}
-.gbar{position:absolute;left:10px;top:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;pointer-events:none}
-.gbar.gcorner{left:auto;top:auto;bottom:10px;justify-content:flex-end}.gbar>*{pointer-events:auto}
-.gbar .gfind{font:inherit;font-size:var(--fs-meta);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:5px 9px;width:150px;min-width:0}
-.gbar button{border:0;background:none;color:var(--ink2);font:inherit;font-size:var(--fs-meta);padding:4px 9px;border-radius:6px;cursor:pointer}
-.gbar button.on{background:var(--wash);color:var(--ink)}.gbar>button{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:5px 9px}
-.gpop,.tcard{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 0;box-shadow:0 6px 24px rgba(0,0,0,.14);font-size:var(--fs-meta)}
-.gpop{position:absolute;right:10px;top:10px;width:264px;max-height:calc(100% - 20px);overflow:auto}
-.tcard{position:fixed;left:0;top:0;width:264px;max-width:calc(100vw - 16px);z-index:9}
-.gpop h4,.tcard h4{margin:0;font-size:var(--fs-sub);font-weight:640;overflow-wrap:anywhere}
-.gpop .x{position:absolute;right:8px;top:6px;z-index:1;border:0;background:none;color:var(--muted);font-size:var(--fs-h3);line-height:1;cursor:pointer;padding:2px 4px}
-.gacts{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}.gacts a.act:hover{text-decoration:none}
-.gacts.popen{gap:4px;margin:10px 0 8px}
-/* the card's controls (#633): the state is a chip you press, beside the party's label; a finished thread's is a label too */
-.ctl{display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;background:var(--wash);border-radius:999px;padding:0 8px 0 7px;line-height:22px;font:inherit;font-size:var(--fs-meta);color:var(--ink);cursor:pointer}
-.ctl:hover{border-color:var(--line);background:var(--surface)}
-.ctl .dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--good)}.ctl.parked .dot{background:transparent;border:1.5px solid var(--muted)}
-.ctl.done{cursor:default;background:none;border-color:var(--line);color:var(--muted)}.ctl.done:hover{background:none;border-color:var(--line)}
-.ctl svg{width:13px;height:13px;flex:none;color:var(--muted)}
-/* In Garrick.app, which sets --icon-<app> and .appicons: each way to open a note is its app's icon, as in its
-   menu bar, the default on a tinted square. A browser keeps the words. */
-.act[data-k=note]{--ic:var(--icon-note)}
-.act[data-k=finder]{--ic:var(--icon-finder)}.act[data-k=cmux]{--ic:var(--icon-cmux)}.act[data-k=codex]{--ic:var(--icon-codex)}.act[data-k=claude]{--ic:var(--icon-claude)}.act[data-k=claude-new]{--ic:var(--icon-claude)}.act[data-k=codex-new]{--ic:var(--icon-codex)}
-.appicons .gacts{align-items:center}
-.appicons .act[data-k]{position:relative;width:30px;height:30px;padding:0;font-size:0;color:transparent;border:0;border-radius:7px;background:transparent var(--ic) center/22px no-repeat}
-/* the default app, the one a click on the name uses, is the one with a 4px accent dot under it */
-.appicons .act[data-k][data-d]::after{content:"";position:absolute;left:50%;bottom:-3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--accent)}
-.appicons .act[data-k]:hover{background-color:var(--wash)}
-/* five apps fit the card's 264px on one row (#633): Open in, then 28px squares 4px apart; the default keeps its dot */
-.appicons .gacts.popen{flex-wrap:nowrap}.appicons .gacts.popen .plbl{flex:none;margin:0 4px}
-.appicons .gacts.popen .act[data-k]{flex:none;width:28px;height:28px;min-height:0;background-size:20px}
-/* Seven icons are 26px too wide at the card's 264px with 28px squares (#652): from the sixth icon on, 24px squares, 4px gaps, 168 + 24 = 192px beside the label */
-.appicons .gacts.popen:has(>.act[data-k]:nth-child(7)) .act[data-k]{width:24px;height:24px;background-size:18px}
-.gpop .glinks{display:flex;flex-direction:column;margin-top:8px;border-top:1px solid var(--grid);padding-top:6px}
-.gpop .glinks button{display:flex;align-items:center;gap:7px;text-align:left;border:0;background:none;color:var(--ink2);font:inherit;font-size:var(--fs-meta);padding:4px;border-radius:6px;cursor:pointer}
-.gpop .glinks button:hover{background:var(--wash);color:var(--ink)}.gpop .glinks i{width:8px;height:8px;border-radius:50%;flex:none}
-.gpop .glinks span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gpop .glinks small{white-space:nowrap;font-size:var(--fs-meta)}
-.legend i.ring{background:none;border-radius:50%;border:2px solid}
-.glegend>button{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}.glegend>button>i{flex:none}
-.glegend>button:hover{color:var(--ink)}.glegend>button[aria-pressed="false"]{opacity:.5}
-.glegend>button[aria-pressed="false"]>i{background:none!important;border:1.5px solid var(--muted)}
-.live{display:inline-block;width:6px;height:6px;border-radius:50%;flex:none;margin:0 2px 1px 6px;vertical-align:middle;background:var(--good)}
-.live.working{background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent);animation:livepulse 1.4s ease-in-out infinite}
-@keyframes livepulse{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 8%,transparent)}}
-@media (prefers-reduced-motion:reduce){.live.working{animation:none}}
-.thread .t a+.live{margin-left:.4em}.thread.pending{opacity:.55}.tline .live{margin:0 7px 1px 1px}
-.thread .t>a{display:inline-block;max-width:calc(100% - 16px);vertical-align:bottom}
-.chip.nores{color:var(--muted);border-style:dashed}.phead .pbtns{display:flex;gap:6px;flex:none}
-.status.running{color:var(--accent)}
-.cols{display:flex;align-items:flex-end;gap:2px;height:96px;border-bottom:1px solid var(--base);padding-top:16px}
-.cols div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;position:relative}
-.cols b{display:block;width:100%;max-width:22px;background:var(--accent);border-radius:4px 4px 0 0;min-height:0}
-.cols em{position:absolute;top:-16px;font-style:normal;font-size:var(--fs-meta);color:var(--ink2)}
-.ticks{display:flex;gap:2px;font-size:var(--fs-meta);color:var(--muted);margin-top:4px}.ticks span{flex:1;text-align:center}
-.act.armed{background:var(--critical);border-color:var(--critical);color:var(--accent-ink)}
-@media (max-width:1180px){.stack,.stack.left{grid-column:span 12}}
-@media (max-width:820px){main{padding:16px}
-.jobs .row{grid-template-columns:18px minmax(0,1fr) auto}.jobs .row>:nth-child(4){display:none}.jobs .row .strip{grid-column:2/-1;grid-row:2}.tiles{grid-template-columns:1fr}
-.gwrap{height:440px}.gpop{left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:55%}}
-"""
 
 # The top row both pages share: the mark and name with how long ago the page was
 # built (the date and time on hover), the tabs, and the controls, pinned while the
@@ -6371,147 +3791,6 @@ dialog.settings .srow>.slab{grid-column:1;grid-row:1}dialog.settings .srow>.qhel
 dialog.settings .shead{display:none}}
 """
 
-# What a note's panel in the graph and a thread's card in the list both show,
-# built in one place, so the two offer the same actions under the same labels.
-# Each action opens a file or copies a phrase; none acts on the workspace.
-# Inside Garrick.app (extras/status/app/), which answers to
-# window.webkit.messageHandlers.garrick, a project or thread with a folder
-# (`f`, there only where cmux is installed) also gets Open in cmux: a cmux tab
-# in that folder, with the phrase that resumes it on the clipboard. There, the app takes
-# the place of Copy "open X"; where no app is offered, Copy stays.
-# Claude and Codex each open a new session in the app's own window (#652, #682): the
-# button sends page_action.py's `session-url` with the key and the folder, and
-# the app opens the link it gets back, with "open X" typed in for you to send.
-# No route on the page or in the app runs Claude Code's command-line tool.
-PANEL_JS = r"""
-/* Which apps a card offers and what clicking a thread's name does. In the
-   app, the settings saved for every viewer (#launch-settings, written by
-   page_action.py from what Settings sends) come first; a browser keeps its own. */
-var GarrickPrefs=(function(){
-var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick,KEYS=['note','preview','finder','cmux','codex','claude'];
-var el=document.getElementById('launch-settings'),shared=null;if(host&&el){try{shared=JSON.parse(el.textContent)}catch(e){}}
-if(shared&&!Array.isArray(shared.launchers))shared=null;
-function local(k){try{return localStorage.getItem(k)}catch(e){return null}}
-/* 0.79.0's two rows for an app, kept by a window, read as one (#682): on when either is on, a Default of either the app's */
-var OLD={claude:'claude-new',codex:'codex-new'};
-function merged(o){if(!o||typeof o!=='object')return{};Object.keys(OLD).forEach(function(k){var x=OLD[k];if(x in o){o[k]=o[k]!==false||o[x]!==false;delete o[x]}});return o}
-function launchers(){if(shared){var o={};KEYS.forEach(function(k){o[k]=shared.launchers.indexOf(k)>=0});return o}
-try{return merged(JSON.parse(local('garrick-launchers')||'{}')||{})}catch(e){return{}}}
-function def(){var d=(shared?shared['default']:local('garrick-default'))||'note';return d==='claude-new'?'claude':d==='codex-new'?'codex':d}
-function set(on,d){if(shared)shared={launchers:KEYS.filter(function(k){return on[k]!==false}),'default':d||'note'};
-try{localStorage.setItem('garrick-launchers',JSON.stringify(on));localStorage.setItem('garrick-default',d||'note')}catch(e){}}
-function request(){var on=launchers();return{verb:'settings',launchers:KEYS.filter(function(k){return on[k]!==false}),'default':def()}}
-/* The app's one owner of the launch choices (AppShared.swift) says what a window holds, for a view that has no Settings of its own (Explore's) */
-function adopt(o){if(!o||!Array.isArray(o.launchers))return;var on={};
-var had=shared&&shared.launchers;KEYS.forEach(function(k){on[k]=o.on&&k in o.on?o.on[k]!==false:k==='note'?o.note!==false:k==='preview'?(had?had.indexOf(k)>=0:true):o.launchers.indexOf(k)>=0});
-shared={launchers:KEYS.filter(function(k){return on[k]!==false}),'default':o.def||'note'}}
-return{launchers:launchers,def:def,set:set,request:request,adopt:adopt}})();
-var Panel=(function(){
-var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
-function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function copy(p){return'<button class="act" type="button" data-copy="'+esc(p)+'" data-say="'+esc('Copied “'+p+'”. Paste it to your assistant.')+'">Copy “'+esc(p)+'”</button>'}
-var LABEL={claude:'Claude',codex:'Codex',cmux:'cmux',finder:'Finder'};
-/* Claude or Codex (#652, #682): a new session in the app's own window, the work's folder, "open <name>" typed in and not sent */
-var NS={claude:'Claude',codex:'Codex'};
-function prefs(){return GarrickPrefs.launchers()}
-function chosen(){var on=prefs();return(document.body.dataset.launchers||'').split(',').filter(function(k){return k&&on[k]!==false})}
-function phrase(o){return o.w?'open '+o.w:o.lw?'open '+o.lw:''}
-/* What the page says the moment the button is pressed: that it is opening, never that it
-   opened. The host says what opened, and only it can: a cold Claude is started and waited
-   for, Codex and cmux say the clipboard now holds the phrase, Finder names the phrase it
-   cannot take, and a failure says what is left to do. An app built before 0.28.0 says
-   nothing back, and then this line is all there is. */
-function launch(k,o,pl){if(NS[k]){if(!o.f)return'';var nl='A new session in '+NS[k],nt=pl?(pl.i||'')+esc(pl.l)+(pl.t?TICK:''):NS[k],nm=pl?' data-way="'+k+'"':' data-k="'+k+'"'+dmark(k,o),nq={verb:'session-url',key:k,folder:o.f};
-return'<button class="'+(pl?'act ymi':'act')+'" type="button"'+nm+' title="'+(pl?pl.l:nl)+'" aria-label="'+(pl?pl.l:nl)+'" data-act="'+esc(JSON.stringify(nq))+'" data-say="'+esc('Opening a new session in '+NS[k]+'…')+'">'+nt+'</button>'}
-var p=phrase(o),say=k==='finder'?'Showing '+o.n+' in Finder…':'Opening '+o.n+' in '+LABEL[k]+'…';
-var l=pl?pl.l:k==='finder'?'Reveal in Finder':'Open in '+LABEL[k],txt=pl?(pl.i||'')+esc(pl.l)+(pl.t?TICK:''):l,mk=pl?' data-way="'+k+'"':' data-k="'+k+'"'+dmark(k,o),cls=pl?'act ymi':'act';
-if(k==='cmux'&&o.dk)return'<button class="'+cls+'" type="button"'+mk+' title="'+l+'" aria-label="'+l+'" data-act="'+desk(o,'open')+'"'
-+(o.f?' data-expect="'+esc('live:'+o.f)+'"':'')+' data-say="'+esc('Opening '+o.n+' in cmux…')+'">'+txt+'</button>';
-return'<button class="'+cls+'" type="button" data-launch="'+k+'"'+mk+' title="'+l+'" aria-label="'+l+'" data-folder="'+esc(o.f)+'" data-phrase="'+esc(p)+'" data-say="'+esc(say)+'">'+txt+'</button>'}
-/* the cmux extra's desk: open a session for the thread, or close the project's */
-function deskReq(o,v){var q={verb:v,zone:o.dk[0],project:o.dk[1]};if(o.dk[2])q.thread=o.dk[2];return q}
-function desk(o,v){return esc(JSON.stringify(deskReq(o,v)))}
-/* data-k names the app, so Garrick.app can draw the button as its icon, as its menu bar does; data-d marks the default */
-function dmark(k,o){var d=GarrickPrefs.def();if(!d||!o.f||chosen().indexOf(d)<0)d='note';return k===d?' data-d':''}
-function noteLink(o,pl){if(pl)return'<a class="act ymi" href="'+esc(o.u)+'" data-way="note" title="'+pl.l+'" aria-label="'+pl.l+'">'+(pl.i||'')+esc(pl.l)+(pl.t?TICK:'')+'</a>';
-return'<a class="act" href="'+esc(o.u)+'" data-k="note"'+dmark('note',o)+' title="Open the note" aria-label="Open the note">Open</a>'}
-function acts(o,pre){var a=(pre||'')+(prefs().note===false?'':noteLink(o));
-if(o.f&&host)chosen().forEach(function(k){a+=launch(k,o)});
-/* the phrase to copy only where nothing opens it: a browser, or a host with no app offered */
-if(o.w&&!(o.f&&host&&chosen().length))a+=copy('open '+o.w);return'<div class="gacts popen"><span class="plbl">Open in</span>'+a+'</div>'}
-/* One way to resume, for a row of Your work (#523, #559): a text button, Resume, which runs Settings' Default, and beside it a
-   menu of labelled rows, each with a 16 px icon, the default ticked: the ways that are on and installed, then a divider and the
-   folder and the note. One way on: Resume alone. The rows carry no data-k, so the app never draws them as its icons. */
-var IC={cmux:'<path d="M3 4.5l3.5 3.5L3 11.5M8.5 12h4.5"/>',claude:'<path d="M8 2.5v11M2.5 8h11M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/>',codex:'<path d="M6 4L2.5 8 6 12M10 4l3.5 4L10 12"/>',finder:'<path d="M2 4.5h4l1.2 1.5H14v6.5H2z"/>',note:'<path d="M4 2.5h5.5L12 5v8.5H4zM9.5 2.5V5H12"/>'};
-function ico(k){return'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+IC[k]+'</svg>'}
-var TICK='<svg class="ytick" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>';
-var RESUME={cmux:'Resume in cmux',claude:'Resume in Claude',codex:'Resume in Codex',finder:'Open folder',note:'Open the note'};
-function opener(o){var ways=(prefs().note===false?[]:['note']).concat(o.f&&host?chosen():[]),d=GarrickPrefs.def();
-if(!ways.length)ways=['note'];if(ways.indexOf(d)<0)d=ways[0];
-function one(k,pl){return k==='note'?noteLink(o,pl):launch(k,o,pl)}
-var main=one(d,{l:'Resume'});
-if(ways.length<2)return'<span class="ysplit">'+main+'</span>';
-function row(k){return one(k,{l:RESUME[k],i:ico(k),t:k===d}).replace(/^<(button|a) /,'<$1 role="menuitem" ')}
-var apps=['cmux','claude','codex'].filter(function(k){return ways.indexOf(k)>=0}),rest=['finder','note'].filter(function(k){return ways.indexOf(k)>=0});
-var items=apps.map(row).join('')+(apps.length&&rest.length?'<hr class="ydiv" role="separator">':'')+rest.map(row).join('');
-return'<span class="ysplit">'+main+'<details class="ymore"><summary class="act" title="Other ways to resume" aria-label="Other ways to resume" aria-haspopup="menu">▾</summary><div class="ymenu" role="menu">'+items+'</div></details></span>'}
-/* The state, a chip beside the party's on line 1 (#633): Active or Parked, and a button that does what the menu's Park and Wake did, by
-   its note for a thread (pa) or by its name for a project (pp), its hub then holding every thread in it. A finished thread says Done
-   and a thread parked with its project says so, neither a button. In the app it parks or wakes; elsewhere it copies the phrase. */
-function stchip(o){if(o.fin)return'<span class="ctl done">Done</span>';
-if(o.held)return'<span class="ctl done" title="Parked with its project">Parked</span>';
-if(o.pend||(o.h&&o.hp==null))return'';
-var s=o.h?o.hp:o.s,who=o.N||o.n,label=s?'Wake '+who:'Park '+who+(o.h&&o.tn?' and its thread'+(o.tn===1?'':'s'):''),
-inner='<span class="dot"></span>'+(s?'Parked':'Active'),cls='ctl'+(s?' parked':'')+' pflip',
-tip=' title="'+esc(label)+'" aria-label="'+esc(label)+'"';
-if(host&&(o.h?o.pp:o.pa)){var v=s?'wake':'park',q=o.h?{verb:v,zone:o.pp[0],project:o.pp[1]}:{verb:v,zone:o.pa[0],file:o.pa[1]},
-k=o.h?o.pp[0]+'/'+o.pp[1]+'/'+o.pp[1]+'.md':o.pa[0]+'/'+o.pa[1];
-return'<button class="'+cls+'" type="button" data-act="'+esc(JSON.stringify(q))+'" data-expect="'+esc((s?'active:':'parked:')+k)
-+'" data-say="'+(s?'Waking ':'Parking ')+esc(who)+'…"'+tip+'>'+inner+'</button>'}
-if(!o.w)return'<span class="ctl done">'+(s?'Parked':'Active')+'</span>';
-var p=(s?'wake ':'park ')+o.w;
-return'<button class="'+cls+'" type="button" data-copy="'+esc(p)+'" data-say="'+esc('Copied “'+p+'”. Paste it to your assistant.')+'" title="'+esc(label+'. Copies “'+p+'”')+'" aria-label="'+esc(label)+'">'+inner+'</button>'}
-function pi(d){return'<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>'}
-function shut(o){return o.dk&&o.live&&host?'<button class="pmi pflip" type="button" data-act="'+desk(o,'close')+'"'+(o.f?' data-expect="'+esc('none:'+o.f)+'"':'')
-+' data-say="Closing the session…">'+pi('<path d="M4 4l8 8M12 4l-8 8"/>')+'Close session</button>':''}
-function ago(d){return d===0?'today':d===1?'yesterday':d+' days ago'}
-/* how long since the note moved, as a figure: age is not urgency, so nothing here reads as a fault */
-function state(o){if(o.fin)return'Finished'+(o.d!=null?', updated '+ago(o.d):'');if(o.held)return'Parked with its project';if(o.pend)return'Woken with its project';if(o.d==null)return'';
-return'Touched '+ago(o.d)}
-/* the thread's resume point: the date its Resume here block gives, or that it has none */
-function resume(o){if(o.r==null||o.s)return'';if(!o.r)return'No resume block';return o.rd!=null?'Resume point dated '+ago(o.rd):'Resume point not dated'}
-/* A row's card (row) leaves out the kind, zone and project: the section it sits in says the zone, the row above it the project; the
-   graph's panel, which floats free of any list, keeps them. The card reads top to bottom (#620, #633): what it is and what can be changed (line 1:
-   the party as a chip, then the state, Active or Parked, as a button; line 2: when it was touched, a thread's resume point and an open session),
-   where to open it (acts), what is done once (menu), and last, set apart, what removes it. The party's chip is the only bordered label. */
-function head(o,row){var chips=o.t&&o.t.length?o.t.map(function(t){return'<span class="chip">'+esc(t)+'</span>'}).join(''):'',
-ctls=stchip(o)+(window.GarrickLayoutChip?window.GarrickLayoutChip(o):''),st=[state(o),resume(o)].filter(Boolean).join(' · ');
-return'<div class="phead"><h4>'+esc(o.N||o.n)+'</h4></div>'+(row?'':'<div class="pl pkind">'+esc([o.kl,o.z,o.p].filter(Boolean).join(' · '))+'</div>')
-+(chips||ctls?'<div class="pl pl1">'+chips+ctls+'</div>':'')+(st?'<div class="pl pl2">'+esc(st)+'</div>':'')
-+(o.live?'<div class="pl pl2 psess"><span class="live '+esc(o.live)+'"></span>Session open in cmux, '+esc(o.live)+'</div>':'')}
-function menu(o){var mid=shut(o),m=window.GarrickManage?GarrickManage(o,mid):'';return m||(mid?'<div class="pmenu" role="group">'+mid+'</div>':'')}
-function card(o,row,pre){return head(o,row)+acts(o,pre)+menu(o)}
-/* what clicking a thread's name does, on its row or among what the search box found (.sres): its own link,
-   unless Settings picked an app the Mac app can open it in */
-document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('.thread:not(.proj) .t>a,.sres .t>a');if(!a||!host)return;
-var d=GarrickPrefs.def();if(!d||d==='note'||chosen().indexOf(d)<0)return;
-var row=a.closest('.thread,.sres'),o;try{o=JSON.parse(row.dataset.card)}catch(x){return}if(!o.f)return;
-e.preventDefault();e.stopPropagation();if(d==='cmux'&&o.dk){if(o.f&&window.GarrickExpect)GarrickExpect('live:'+o.f);host.postMessage({act:deskReq(o,'open')});return}
-host.postMessage({launch:d,folder:o.f,phrase:phrase(o)})},true);
-/* The button on a one-job project's row (#804, #807): the hub's resume point with the default way, worded as the app words it: Reveal for Finder,
-   Resume for cmux, Claude and Codex, Open for the note. */
-function oneWord(){var d=GarrickPrefs.def();return d==='finder'?'Reveal':d==='cmux'||d==='claude'||d==='codex'?'Resume':'Open'}
-function oneTip(){var d=GarrickPrefs.def();return d==='finder'?'Reveal in Finder':d==='cmux'?'Resume in cmux':d==='claude'?'Resume in Claude':d==='codex'?'Resume in Codex':'Open the note'}
-function oneWords(root){var r=root||document;if(!r.querySelectorAll)return;r.querySelectorAll('.rbtn').forEach(function(b){b.textContent=oneWord();b.title=oneTip();b.setAttribute('aria-label',oneTip()+': '+(b.closest('.thread').querySelector('.t>a')||{textContent:''}).textContent)})}
-document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.rbtn');if(!b)return;
-var row=b.closest('.thread'),a=row&&row.querySelector('.t>a'),o;try{o=JSON.parse(row.dataset.card)}catch(x){return}e.preventDefault();e.stopPropagation();
-var d=GarrickPrefs.def();
-if(host&&d&&d!=='note'&&o.f&&chosen().indexOf(d)>=0){if(d==='cmux'&&o.dk){if(window.GarrickExpect)GarrickExpect('live:'+o.f);host.postMessage({act:deskReq(o,'open')});return}
-host.postMessage({launch:d,folder:o.f,phrase:phrase(o)});return}
-if(host){host.postMessage({open:a.href,place:a.dataset.place||undefined});return}window.open(a.href)},true);
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){oneWords()});else oneWords();
-return{esc:esc,acts:acts,head:head,menu:menu,card:card,opener:opener,oneWords:oneWords}})();
-"""
 
 JS = r"""
 (function(){var root=document.documentElement,st={get:function(k){try{return localStorage.getItem(k)}catch(e){return null}},set:function(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
@@ -7274,401 +4553,6 @@ sync();
 })();
 """
 
-# Preview (#206): a node's note read inside Garrick, over the graph, as Quick
-# Look reads a file. The card offers it where the host reads a note for it
-# (window.GarrickReadsNotes, set by Garrick.app); an
-# app built before it cannot read one, so it never offers it, and neither does a card
-# while Settings › Opening a thread has it switched off (#219: `preview`,
-# among the launchers). The card draws it as a magnifier. The note is read by
-# page_action.py's `note-read`, drawn there by guide.py's renderer, and
-# `note-open` opens it in the app the Mac uses for a .md file, which is not
-# a launcher Settings chooses. A <dialog> shown modal holds it, so the card
-# and the graph underneath keep their selection, place and zoom while it is
-# open, and get them back as they were: it closes on Close, Escape, which it
-# keeps from the card, or a click outside it, and hands the keyboard back to
-# the Preview it was opened from. It never edits, and nothing stays open.
-NOTE_CSS = r"""
-/* Preview on the card, a magnifier: as tall as the card's words outside the app, and in Garrick.app, whose
-   ways to open a note are icons (.appicons), on the same square as they are */
-.act.nv-glass{display:inline-flex;align-items:center;justify-content:center;padding:4px 6px}.act.nv-glass svg{display:block;width:13px;height:13px}
-.appicons .act.nv-glass{width:34px;height:34px;padding:0;border-color:transparent;border-radius:8px;background:transparent}
-.appicons .act.nv-glass svg{width:20px;height:20px}.appicons .act.nv-glass:hover{border-color:var(--base)}
-dialog.nview{padding:0;border:0;background:transparent;color:var(--ink);width:min(820px,calc(100vw - 32px));max-width:none;max-height:none;overflow:visible}
-dialog.nview::backdrop{background:rgba(0,0,0,.32)}
-.nv-panel{display:flex;flex-direction:column;min-height:160px;max-height:calc(100vh - 64px);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.3);overflow:hidden}
-.nv-head{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 12px;padding:14px 16px 12px 24px;border-bottom:1px solid var(--grid)}
-.nv-t{flex:1 1 260px;min-width:0}.nv-t h3{margin:0;font:700 var(--fs-h2)/1.25 var(--sans);overflow-wrap:anywhere}
-.nv-path{display:block;margin-top:3px;font-size:var(--fs-meta);color:var(--muted);overflow-wrap:anywhere}
-.nv-acts{display:flex;gap:6px;flex:none}.nv-acts .act{font-size:var(--fs-meta);padding:5px 10px}
-.nv-said{margin:0;padding:14px 24px 0;font-size:var(--fs-meta);color:var(--ink2)}.nv-said:empty{display:none}.nv-said.bad{color:var(--critical)}
-.nv-body{flex:1 1 auto;min-height:0;overflow:auto;padding:6px 24px 26px;line-height:1.6;font-size:var(--fs-body);overflow-wrap:break-word}
-.nv-body:focus{outline:none}.nv-body:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.nv-body>:not(.gd-table){max-width:70ch}
-.nv-body h1{font:700 var(--fs-h2)/1.2 var(--sans);margin:18px 0 12px}.nv-body h2{font:700 var(--fs-h2)/1.25 var(--sans);margin:24px 0 8px}
-.nv-body h3{font-size:var(--fs-h3);margin:20px 0 6px}.nv-body :is(h4,h5,h6){font-size:var(--fs-body);margin:16px 0 4px}
-.nv-body code{font:var(--fs-meta)/1.4 var(--sans);background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:0 4px}
-.nv-body pre{background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow:auto}
-.nv-body pre code{border:0;padding:0;background:none;white-space:pre}
-.nv-body blockquote{margin:12px 0;padding:2px 16px;border-left:3px solid var(--accent);color:var(--ink2);background:var(--wash);border-radius:0 8px 8px 0}
-.nv-body ul,.nv-body ol{padding-left:22px}.nv-body li{margin:3px 0}.nv-body hr{border:0;border-top:1px solid var(--grid);margin:18px 0}
-.nv-props{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 14px;margin:14px 0 6px;padding:10px 12px;font-size:var(--fs-meta);line-height:1.45;background:var(--raise);border:1px solid var(--line);border-radius:10px}
-.nv-props div{display:contents}.nv-props dt{color:var(--muted)}.nv-props dd{margin:0;color:var(--ink2)}.nv-none{color:var(--muted)}
-@media (max-width:560px){.nv-head{padding-left:16px}.nv-said{padding-left:16px}.nv-body{padding:4px 16px 20px}}
-"""
-
-NOTE_JS = r"""
-(function(){var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick,dlg=null,cur=null,back=null,down=null;
-function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-/* only where the host reads a note for the page: a browser, or an app built before it, offers no Preview; and only while
-   Settings › Opening a thread offers it (PANEL_JS's GarrickPrefs, #219): switched off, nothing here opens the preview */
-function able(){var P=window.GarrickPrefs;return!!host&&!!window.GarrickReadsNotes&&!(P&&P.launchers().preview===false)}
-/* a magnifier, as the card's other actions are icons, named Preview for the pointer and the screen reader */
-var GLASS='<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>'
-+'<path d="M10.2 10.2L14 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-function button(path,title){return path&&able()?'<button class="act nv-glass" type="button" data-note="'+esc(path)+'" data-title="'+esc(title)+'" title="Preview" aria-label="Preview" aria-haspopup="dialog">'+GLASS+'</button>':''}
-function el(s){return dlg.querySelector(s)}
-function make(){dlg=document.createElement('dialog');dlg.className='nview';dlg.setAttribute('role','dialog');dlg.setAttribute('aria-modal','true');dlg.setAttribute('aria-labelledby','nview-h');
-dlg.innerHTML='<div class="nv-panel"><div class="nv-head"><div class="nv-t"><h3 id="nview-h"></h3><small class="nv-path"></small></div>'
-+'<div class="nv-acts"><button class="act" type="button" data-nv="open">Open in default app</button><button class="act" type="button" data-nv="close">Close</button></div></div>'
-+'<p class="nv-said" role="status" aria-live="polite"></p><div class="nv-body" tabindex="0" aria-label="The note"></div></div>';
-document.body.appendChild(dlg);
-/* outside the panel is the dialog itself, behind its backdrop: a press that starts and ends there closes it, and text selected
-   in the note and dragged past its edge does not */
-dlg.addEventListener('pointerdown',function(e){down=e.target});
-dlg.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-nv]');if(b){if(b.dataset.nv==='open')openIn(cur&&cur.path);else shut();return}
-if(e.target===dlg&&down===dlg)shut()});
-/* Escape is the preview's alone, and never reaches the card underneath, whose own Escape closes it */
-dlg.addEventListener('keydown',function(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();shut()}});
-dlg.addEventListener('cancel',function(e){e.preventDefault();shut()})}
-function said(s,bad){var p=el('.nv-said');p.textContent=s||'';p.classList.toggle('bad',!!bad);if(window.GarrickFailClear)GarrickFailClear(p)}
-/* a failed reply (#511): the row's sentence and its one next step, the reply's own text under Details; a note that is not there
-   has nothing to try again */
-function failed(code,out,fallback,again){if(!window.GarrickFail){said((out&&out.say)||fallback,true);return}
-var p=el('.nv-said');p.classList.add('bad');GarrickFail(p,code,out&&out.say,out&&out.missing?null:again)}
-/* the note asked for, named and placed at once, its body once the host has read it */
-function read(path,title,btn){if(!dlg)make();cur={path:path};back=btn||null;
-el('#nview-h').textContent=title||path.split('/').pop().replace(/\.md$/,'');el('.nv-path').textContent=path;
-el('.nv-body').innerHTML='';el('[data-nv="open"]').hidden=false;said('Reading the note…');if(!dlg.open)dlg.showModal();el('.nv-body').focus();
-host.postMessage({act:{verb:'note-read',path:path}})}
-function openIn(path){if(!path)return;said('Opening it…');
-host.postMessage({act:{verb:'note-open',path:path}})}
-function shut(){if(!dlg||!dlg.open)return;dlg.close();cur=null;down=null;
-var b=back&&document.contains(back)?back:document.querySelector('#gpop button[data-note]');back=null;if(b)b.focus({preventScroll:true})}
-/* a reply for a note no longer shown is dropped. A note that is not there has nothing to open, so Open in default app goes */
-function heard(q,out){if(!cur||!dlg.open||q.path!==cur.path)return;if(out&&out.missing)el('[data-nv="open"]').hidden=true;
-if(q.verb==='note-open'){if(out&&out.ok)shut();else failed('note-open',out,'That did not open.',function(){openIn(cur&&cur.path)});return}
-if(out&&out.ok&&typeof out.html==='string'){said('');el('.nv-body').innerHTML=out.html;el('.nv-body').scrollTop=0}
-else{var t=el('#nview-h').textContent,b=back;failed('note-read',out,'That note could not be read.',function(){read(cur.path,t,b)})}}
-var prev=window.GarrickActed;window.GarrickActed=function(q,out){if(q&&(q.verb==='note-read'||q.verb==='note-open')){heard(q,out);return}
-if(prev)return prev(q,out)};
-document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button[data-note]');if(!b||!able())return;e.preventDefault();read(b.dataset.note,b.dataset.title,b)});
-window.GarrickNote={button:button,shown:function(){return!!(dlg&&dlg.open)}};
-})();
-"""
-
-
-# The graph: a force layout on a canvas, written here because the page loads
-# nothing from the network. Each zone and wiki has its own spot, laid along the
-# card in its proportions, so a zone reads as a cluster and the notes fill the
-# card. It sways a few degrees when left alone and stops for a hover, a drag,
-# an open panel, or the system's reduced-motion setting.
-GRAPH_JS = r"""
-(function(){
-/* An app that draws Explore in a view of its own (window.GarrickExplore, AppExplore.swift) has no graph here: the card goes,
-   and what follows the zone in view (FOLLOW_JS) tells that view, through the app. */
-if(window.GarrickExplore){var gone=document.getElementById('graph');if(gone)gone.remove();var hb=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
-window.GarrickGraph={focus:function(){return false},place:function(){var s=window.GarrickShared;return s&&s.place||''},
-follow:function(z){if(hb)hb.postMessage({shared:{follow:z}});return true}};return}
-var src=document.getElementById('graph-data'),cv=document.getElementById('gcv');if(!src||!cv)return;
-var G=JSON.parse(src.textContent),wrap=cv.parentNode,ctx=cv.getContext('2d'),pop=document.getElementById('gpop');
-var st={get:function(k){try{return localStorage.getItem(k)}catch(e){return null}},set:function(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-var hostX=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
-var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
-var places=[];G.nodes.forEach(function(n){if(places.indexOf(n.z)<0)places.push(n.z)});
-/* which place the graph shows: the one asked for last, else Work when there is one, else the first. All went in #250,
-   so a window that stored it, *, falls back too */
-var zsel=st.get('garrick-graph-place');
-/* in its own view the zone is the app's (AppShared.swift): the zone the page and the menu show, which a pick here sets */
-if(window.GarrickExploreView&&window.GarrickShared&&window.GarrickShared.place&&places.indexOf(window.GarrickShared.place)>=0)zsel=window.GarrickShared.place;
-if(places.indexOf(zsel)<0)zsel=places.indexOf('Work')>=0?'Work':places[0]||'';
-/* the Threads card leads with the zone the graph shows, the others after it by name; a wiki puts them all by name */
-function leadZone(z){var box=document.querySelector('.tview .zones');if(!box)return;
-var all=[].slice.call(box.children).filter(function(d){return d.matches('details.zone[data-zone]')});
-all.sort(function(a,b){var x=a.dataset.zone,y=b.dataset.zone;return (x===z?0:1)-(y===z?0:1)||x.localeCompare(y)});
-all.forEach(function(d){box.appendChild(d)})}leadZone(zsel);
-/* Following the zone in view on the Threads card (#142, FOLLOW_JS) changes the graph and the drop-down for this page
-   only. Picking a wiki, which the card cannot be in, pauses it until the page reloads. */
-var held=false;function cardZone(z){return[].some.call(document.querySelectorAll('.tview .zones>details.zone[data-zone]'),function(d){return d.dataset.zone===z})}
-/* The kinds shown, kept for each place (#250): the ones last chosen in its legend; else as the view #250 replaced
-   was left, every kind for Everything and the hubs for the other; else the hubs, or every kind the model knows where
-   the place is small (G.modes) or has no hub. A kind found from the pages starts hidden. */
-function kindsFor(z){var o={},s=st.get('garrick-graph-kinds-'+z),m=st.get('garrick-graph-mode-'+z),all={},hub={},model={},k;
-var op=(G.op||{})[z];      /* Meetings opens on its people, though its entities are hubs too (#320) */
-G.nodes.forEach(function(n){if(n.z!==z)return;all[n.k]=1;if(n.c&&(!op||op.indexOf(n.k)>=0))hub[n.k]=1;if(n.k<G.known)model[n.k]=1});
-if(s)try{JSON.parse(s).forEach(function(x){var i=G.keys.indexOf(x);if(i>=0)o[i]=1});return o}catch(e){}
-var pick=m==='all'?all:m==='core'?hub:((G.modes&&G.modes[z])||G.mode)==='all'?model:hub;for(k in pick)return pick;for(k in model)return model;return all}
-/* Whether the parked notes are drawn is a choice for each place, kept like the kinds shown: the legend's Parked button (E3). A page that kept the one choice of the
-   old button reads it as the place's own until the place has one. */
-function parkedMap(){try{var m=JSON.parse(st.get('garrick-graph-parked-for')||'{}');return m&&typeof m==='object'?m:{}}catch(e){return{}}}
-function parkedFor(z){var m=parkedMap();return m[z]===undefined?st.get('garrick-graph-parked')==='1':m[z]===1}
-function setParked(on){var m=parkedMap();m[zsel]=on?1:0;st.set('garrick-graph-parked-for',JSON.stringify(m))}
-function keep(){st.set('garrick-graph-kinds-'+zsel,JSON.stringify(Object.keys(ks).map(function(k){return G.keys[k]})))}
-var ks=kindsFor(zsel),spin=!reduce&&st.get('garrick-graph-spin')!=='0',parked=parkedFor(zsel),q='',mt={},hits=[],hi=-1,more={};
-/* Settings › Explore no longer offers Obsidian's graph colours (#292): what a window saved for it is dropped, unread */
-try{localStorage.removeItem('garrick-graph-obsidian')}catch(e){}
-var N=G.nodes,seed=7;function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647}
-N.forEach(function(n,i){n.i=i;n.adj=[]});
-G.edges.forEach(function(e){N[e[0]].adj.push(e[1]);N[e[1]].adj.push(e[0])});
-var places=[];N.forEach(function(n){if(places.indexOf(n.z)<0)places.push(n.z);n.r=(n.h?7:n.c?5:4)+Math.min(5,Math.sqrt(n.adj.length)*.8)});
-/* A page that was left in 3D (#372) opens flat: its stored value is dropped, unread */
-try{localStorage.removeItem('garrick-graph-3d')}catch(e){}
-var V=[],E=[],alpha=1,theta=0,phase=0,SWAY=.1,pull=1.4,ticks=0,scale=1,px=0,py=0,auto=true,hover=null,sel=null,drag=null,W=0,H=0,dpr=1,asp=2,running=false,shown=false,glides=0,last=0,idle=0,C={},bar=wrap.querySelector('.gbar'),top=58;
-/* Where each zone and wiki sits: its notes are drawn toward that spot. A few
-   places that fit across the card go in a row, more go round an ellipse in the
-   card's proportions, each given room by how many notes it draws, and in the
-   order that keeps linked places next to each other. */
-function room(k){return 30*Math.sqrt(k)+20}
-function spots(nodes,links){var cnt={},live=[],w={},A={};nodes.forEach(function(n){cnt[n.z]=(cnt[n.z]||0)+1});
-places.forEach(function(p){if(cnt[p])live.push(p)});links.forEach(function(e){var a=N[e[0]].z,b=N[e[1]].z;if(a!==b)w[a+'\n'+b]=w[b+'\n'+a]=(w[a+'\n'+b]||0)+1});
-if(!live.length)return A;if(live.length===1){A[live[0]]=[0,0];return A}
-var long=Math.max(asp,1/asp),gap=40,sum=0,big=0;live.forEach(function(p){var r=room(cnt[p]);sum+=2*r;big=Math.max(big,r)});
-var row=live.length<=3&&(sum+gap*(live.length-1))/(2*big)<=long*1.25;
-live=order(live,w,row);
-if(row){var x=-(sum+gap*(live.length-1))/2;live.forEach(function(p){var r=room(cnt[p]);x+=r;A[p]=asp>=1?[x,0]:[0,x];x+=r+gap});return A}
-var rm=sum/2/live.length,k=rm,a,b,per;
-for(var i=0;i<80;i++){a=asp>=1?k*asp+(asp-1)*rm:k;b=asp>=1?k:k/asp+(1/asp-1)*rm;
-per=Math.PI*(3*(a+b)-Math.sqrt((3*a+b)*(a+3*b)));if(per>=sum*1.15)break;k*=1.08}
-var M=720,cum=[0],pts=[];for(i=0;i<=M;i++){var t=Math.PI+i/M*6.2832;pts.push([a*Math.cos(t),b*Math.sin(t)]);if(i)cum.push(cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]))}
-var at=-room(cnt[live[0]])/sum*cum[M],j=0;
-live.forEach(function(p){var share=2*room(cnt[p])/sum*cum[M],s=((at+share/2)%cum[M]+cum[M])%cum[M];at+=share;
-for(j=0;j<M&&cum[j+1]<s;j++);A[p]=pts[j]});return A}
-/* the order of places along the row or round the ellipse that puts the most
-   links between neighbours: every order is tried when there are few places */
-function order(live,w,row){if(live.length<3||live.length>7)return live;var best=live,score=1e18;
-function cost(o){var c=0,n=o.length;for(var i=0;i<n;i++)for(var j=i+1;j<n;j++){var d=j-i;if(!row)d=Math.min(d,n-d);c+=(w[o[i]+'\n'+o[j]]||0)*d*d}return c}
-(function perm(o,rest){if(!rest.length){var c=cost(o);if(c<score){score=c;best=o}return}
-rest.forEach(function(p,i){perm(o.concat([p]),rest.slice(0,i).concat(rest.slice(i+1)))})})(row?[]:[live[0]],row?live:live.slice(1));return best}
-function anchors(){var A=spots(V,E);V.forEach(function(n){var a=A[n.z]||[0,0];n.ax=a[0];n.ay=a[1]})}
-/* the place shown in its zone's colour, from Settings › Zones, with its icon over the drop-down's left edge */
-function zmark(zs){var o=zs.options[zs.selectedIndex],w=zs.parentNode,on=false;zs.className='gzsel'+(o&&o.className?' '+o.className:'');
-w.querySelectorAll('.gzi').forEach(function(i){i.hidden=i.dataset.z!==zs.value;on=on||!i.hidden});w.classList.toggle('hasi',on)}
-/* parked threads and projects stay off the graph unless asked for, as in the lists */
-function visible(n){return!!ks[n.k]&&(parked||!n.s)&&n.z===zsel}
-/* With only hubs drawn, two are joined where one page links both (ce, from graph()); with any other kind drawn, the
-   lines are the notes' own links (#250) */
-function rebuild(){V=N.filter(visible);var on={};V.forEach(function(n){on[n.i]=1});var hubs=V.every(function(n){return n.c});E=(hubs?G.edges.concat(G.ce||[]):G.edges).filter(function(e){return on[e[0]]&&on[e[1]]});
-/* a note no link joins has one faint line to its thread or project (fe, from graph()): it shapes the layout and is drawn faint, and is no link. It is marked 'f', a value no weight takes: a hub join (ce) carries its number of pages as its third value */
-if(!hubs)(G.fe||[]).forEach(function(e){if(on[e[0]]&&on[e[1]])E.push([e[0],e[1],'f'])});
-N.forEach(function(n){n.deg=0});E.forEach(function(e){if(e[2]==='f')return;N[e[0]].deg++;N[e[1]].deg++});anchors();
-/* the legend offers every kind the place has, pressed when shown */
-var have={};N.forEach(function(n){if(n.z===zsel&&(parked||!n.s))have[n.k]=1});
-document.querySelectorAll('.glegend [data-k]').forEach(function(s){var k=+s.dataset.k;s.hidden=!have[k];s.setAttribute('aria-pressed',ks[k]?'true':'false')});
-var zs=document.querySelector('.gzsel');if(zs){zs.value=zsel;zmark(zs)}
-var faint=E.filter(function(e){return e[2]==='f'}).length,sum=document.getElementById('gsum');if(sum)sum.textContent=zsel+' · '+V.length+(V.length===1?' note, ':' notes, ')+(E.length-faint)+(E.length-faint===1?' link':' links')+' · names only';seek()}
-/* Every note pushes every other away, which costs the square of the notes a
-   step. Past BIG notes a quadtree stands in for each far group by its centre,
-   which keeps a step near n log n; near notes still push one by one. */
-var BIG=400;
-function quad(x,y,s){return{x:x,y:y,s:s,m:0,cx:0,cy:0,kids:null,pts:null}}
-function put(q,n,d){q.cx=(q.cx*q.m+n.x)/(q.m+1);q.cy=(q.cy*q.m+n.y)/(q.m+1);q.m++;if(q.kids)return into(q,n,d);
-if(!q.pts||d>24){(q.pts||(q.pts=[])).push(n);return}var o=q.pts,h=q.s/2;q.pts=null;
-q.kids=[quad(q.x,q.y,h),quad(q.x+h,q.y,h),quad(q.x,q.y+h,h),quad(q.x+h,q.y+h,h)];o.forEach(function(p){into(q,p,d)});into(q,n,d)}
-function into(q,n,d){var h=q.s/2;put(q.kids[(n.x>=q.x+h?1:0)+(n.y>=q.y+h?2:0)],n,d+1)}
-function tree(){var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;V.forEach(function(n){x0=Math.min(x0,n.x);y0=Math.min(y0,n.y);x1=Math.max(x1,n.x);y1=Math.max(y1,n.y)});
-var t=quad(x0,y0,Math.max(x1-x0,y1-y0)+1);V.forEach(function(n){put(t,n,0)});return t}
-function apart(a,b,S){var dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy||1,k,m;if(d2>360000)return;k=S*alpha/d2;a.vx-=dx*k;a.vy-=dy*k;
-m=a.r+b.r+(a.h&&b.h?55:a.h||b.h?28:14);if(d2<m*m){k=(m-Math.sqrt(d2))/Math.sqrt(d2)*.25;a.x-=dx*k;a.y-=dy*k}}
-function shove(q,a,S){if(!q.m)return;if(q.pts){for(var i=0;i<q.pts.length;i++)if(q.pts[i]!==a)apart(a,q.pts[i],S);return}
-var dx=q.cx-a.x,dy=q.cy-a.y,d2=dx*dx+dy*dy,inside=a.x>=q.x&&a.x<q.x+q.s&&a.y>=q.y&&a.y<q.y+q.s;
-if(!inside&&q.s*q.s<.81*d2){if(d2<=360000){var k=S*alpha*q.m/d2;a.vx-=dx*k;a.vy-=dy*k}return}
-for(var j=0;j<4;j++)shove(q.kids[j],a,S)}
-function step(){var L=70,S=900,i,j,a,b,dx,dy,d2,k,m;
-if(V.length>BIG){var t=tree();V.forEach(function(n){shove(t,n,S)})}
-else for(i=0;i<V.length;i++){a=V[i];for(j=i+1;j<V.length;j++){b=V[j];dx=b.x-a.x;dy=b.y-a.y;d2=dx*dx+dy*dy||1;if(d2>360000)continue;
-k=S*alpha/d2;a.vx-=dx*k;a.vy-=dy*k;b.vx+=dx*k;b.vy+=dy*k;
-m=a.r+b.r+(a.h&&b.h?55:a.h||b.h?28:14);if(d2<m*m){k=(m-Math.sqrt(d2))/Math.sqrt(d2)*.25;a.x-=dx*k;a.y-=dy*k;b.x+=dx*k;b.y+=dy*k}}}
-E.forEach(function(e){a=N[e[0]];b=N[e[1]];dx=b.x+b.vx-a.x-a.vx;dy=b.y+b.vy-a.y-a.vy;var d=Math.sqrt(dx*dx+dy*dy)||1;
-k=(d-L)/d*alpha*(a.z===b.z?.3:.09)/Math.max(1,Math.min(a.deg,b.deg));a.vx+=dx*k;a.vy+=dy*k;b.vx-=dx*k;b.vy-=dy*k});
-/* The pull toward a place's spot is weaker across the card than down it, so
-   the notes spread in the card's proportions. Every few steps it is adjusted
-   by how far the notes' own proportions still are from the card's. */
-if(alpha>.05&&++ticks%10===0&&V.length>1){var bx=box2([0]),la=(bx[1]-bx[0]+40)/(bx[3]-bx[2]+40);pull=Math.max(.7,Math.min(4,pull*Math.pow(asp/la,.3)))}
-var q=pull;V.forEach(function(n){var g=(n.deg?.04:.08)*alpha;n.vx-=(n.x-n.ax)*g/q;n.vy-=(n.y-n.ay)*g*q;if(n===drag)return;n.vx*=.6;n.vy*=.6;n.x+=n.vx;n.y+=n.vy});
-var mx=0,my=0;V.forEach(function(n){mx+=n.x;my+=n.y});mx/=V.length||1;my/=V.length||1;if(!drag)V.forEach(function(n){n.x-=mx;n.y-=my});
-alpha=Math.max(0,alpha-(alpha>.02?.005:.0005)*(V.length>BIG?2:1))}
-function tick(){step()}
-function toScreen(n){var c=Math.cos(theta),s=Math.sin(theta);return[W/2+px+scale*(n.x*c-n.y*s),H/2+py+scale*(n.x*s+n.y*c),0,1]}
-function toWorld(x,y){var c2=Math.cos(theta),s2=Math.sin(theta),u2=(x-W/2-px)/scale,v2=(y-H/2-py)/scale;return[u2*c2+v2*s2,-u2*s2+v2*c2]}
-/* Fit: the box the visible notes fill, as drawn, over the whole sway while it
-   sways, scaled the same both ways into the card and centred in it. Room is
-   kept for the buttons at the top and the names under the lowest notes. */
-function box2(turns){var b=[1e9,-1e9,1e9,-1e9];(turns||(spin?[-SWAY,SWAY,theta]:[theta])).forEach(function(t){var c=Math.cos(t),s=Math.sin(t);
-V.forEach(function(n){var x=n.x*c-n.y*s,y=n.x*s+n.y*c;if(x<b[0])b[0]=x;if(x>b[1])b[1]=x;if(y<b[2])b[2]=y;if(y>b[3])b[3]=y})});return b}
-function box(){return box2()}
-function fit(now){if(!W||!H||!V.length)return;var b=box(),l=34,r=34,t=top,u=36,
-k=Math.min((W-l-r)/Math.max(1,b[1]-b[0]),(H-t-u)/Math.max(1,b[3]-b[2]),2.2),
-x=l+(W-l-r)/2-W/2-k*(b[0]+b[1])/2,y=t+(H-t-u)/2-H/2-k*(b[2]+b[3])/2;
-if(now){scale=k;px=x;py=y;return false}var going=Math.abs(k-scale)>scale*.001||Math.abs(x-px)>.2||Math.abs(y-py)>.2;
-scale+=(k-scale)*.08;px+=(x-px)*.08;py+=(y-py)*.08;return going}
-/* the theme's colours, and each kind's chosen in Settings › Graph colours (#291), a variable with a shade for each theme */
-function cvar(c){var m=/^var\((--[\w-]+)\)$/.exec(c||'');return m&&m[1]}
-function colors(){var cs=getComputedStyle(document.documentElement);['--ink','--ink2','--muted','--base','--accent','--warning','--critical','--raise'].concat(G.colors.map(cvar).filter(Boolean)).forEach(function(v){C[v]=cs.getPropertyValue(v).trim()})}
-/* a note takes its kind's colour, in every place (#292): the one chosen for the theme in use, or the one shipped (#291) */
-function fill(n){var c=G.colors[n.k],v=cvar(c);return(v?C[v]:c)||C['--muted']}
-/* a ring for a thread whose own next action is late (lt), never for age alone */
-function ring(n){return n.s||!n.lt?null:C['--critical']}
-function draw(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
-var f=sel||hover,near={},M=q?mt:null;if(f){near[f.i]=1;f.adj.forEach(function(i){near[i]=1})}
-var P={};V.forEach(function(n){P[n.i]=toScreen(n)});
-E.forEach(function(e){var a=P[e[0]],b=P[e[1]],hot=f&&(e[0]===f.i||e[1]===f.i);
-ctx.globalAlpha=(f&&!hot||!f&&M&&!(M[e[0]]&&M[e[1]])?.12:e[2]==='f'?.2:(N[e[0]].s||N[e[1]].s)?.25:.55);ctx.strokeStyle=hot?C['--accent']:C['--base'];ctx.lineWidth=hot?1.6:1;
-ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()});
-var zs=Math.max(.7,Math.min(1.6,scale));
-V.forEach(function(n){var p=P[n.i],r=n.r*zs;ctx.globalAlpha=(f&&!near[n.i]||!f&&M&&!M[n.i]?.15:n.s?.3:1);
-ctx.fillStyle=fill(n);ctx.beginPath();ctx.arc(p[0],p[1],r,0,6.283);ctx.fill();
-var rc=ring(n);if(rc){ctx.strokeStyle=rc;ctx.lineWidth=2.2;ctx.beginPath();ctx.arc(p[0],p[1],r+3.2,0,6.283);ctx.stroke()}
-if(n===sel){ctx.strokeStyle=C['--ink'];ctx.lineWidth=2;ctx.beginPath();ctx.arc(p[0],p[1],r+(rc?6.4:3),0,6.283);ctx.stroke()}});
-ctx.textAlign='left';ctx.textBaseline='top';ctx.lineJoin='round';
-LAB=names(P,f,near,zs);LAB.forEach(function(l){var n=l.n;ctx.globalAlpha=(f&&!near[n.i]||!f&&M&&!M[n.i]?.2:n.s?.45:1);ctx.font=l.font;
-ctx.strokeStyle=C['--raise'];ctx.lineWidth=3.5;ctx.strokeText(n.n,l.x,l.y);ctx.fillStyle=l.big?C['--ink']:C['--ink2'];ctx.fillText(n.n,l.x,l.y)});
-ctx.globalAlpha=1}
-/* Which names to draw, and where. They are placed most wanted first: the note
-   in focus, its linked notes, projects, hubs, then every other note drawn, the
-   most linked first, at any zoom: a kind is drawn because it was asked for (#252).
-   A name whose box would cover one already placed tries above its note, then
-   beside it, and is left out when none of those is free, unless it is the
-   note in focus or a project, which are always named. A name keeps the side it
-   had while that stays free, so names do not hop as the graph moves. The
-   list comes back least wanted first, so the most wanted is drawn on top.
-   Of the notes that are neither in focus, linked, found, projects nor hubs,
-   at most BIG on the card are tried a frame, the most linked first: measured
-   with 2,000 notes drawn, a frame took 6.6 ms trying them all and 2.3 ms so,
-   and with 650 it was 2.2 ms and 1.6 ms. Zooming in leaves the rest off the
-   card, which frees the count for those still on it (#252). */
-var FONT='system-ui,-apple-system,sans-serif',LAB=[];
-function names(P,f,near,zs){var want=[],out=[],cells={},M=q?mt:null,few=M&&hits.length<=20;
-/* a hub of the kinds its place opens on is named before the rest: in Meetings its people, then its entities with the other notes (#320) */
-var op=(G.op||{})[zsel];V.forEach(function(n){want.push([n===f?0:f&&near[n.i]||M&&M[n.i]?1:n.h?2:n.c&&(!op||op.indexOf(n.k)>=0)?3:4,n])});
-want.sort(function(a,b){return a[0]-b[0]||b[1].deg-a[1].deg||a[1].i-b[1].i});
-function each(b,fn){for(var x=Math.floor(b[0]/64);x<=Math.floor(b[2]/64);x++)for(var y=Math.floor(b[1]/64);y<=Math.floor(b[3]/64);y++)if(fn(x+' '+y))return true;return false}
-function free(b,id){return!each(b,function(k){return(cells[k]||[]).some(function(o){return o[4]!==id&&b[0]<o[2]&&o[0]<b[2]&&b[1]<o[3]&&o[1]<b[3]})})}
-/* every dot is taken before any name, so a name never covers a dot (E4) */
-V.forEach(function(n){var p=P[n.i];if(p[0]<-200||p[0]>W+200||p[1]<-40||p[1]>H+40)return;var r=n.r*zs*p[3]+(ring(n)?3.2:0)+1,d=[p[0]-r,p[1]-r,p[0]+r,p[1]+r,n.i];
-each(d,function(k){(cells[k]||(cells[k]=[])).push(d)})});
-var tried=0;want.forEach(function(e){var n=e[1],p=P[n.i],big=n.h||n===f;if(p[0]<-200||p[0]>W+200||p[1]<-40||p[1]>H+40||e[0]===4&&++tried>BIG){n.lp=-1;return}
-var font=(big?'600 12px ':'11px ')+FONT,lw=n.tw||(n.tw={});if(lw[font]==null){ctx.font=font;lw[font]=ctx.measureText(n.n).width}
-var w=lw[font],h=big?14:13,r=n.r*zs*p[3]+(ring(n)?6:3),got=-1,box=null,
-/* a name sits level with its dot, to the right or to the left, and keeps the side it had while that stays free, so names do not hop as the graph moves; it is never above or below, and it is left out where neither side is free: the less wanted of two that would meet (E4) */
-at=[[p[0]+r+4,p[1]-h/2],[p[0]-r-4-w,p[1]-h/2]],tries=n.lp===1?[1,0]:[0,1];
-for(var i=0;i<tries.length&&got<0;i++){var q=at[tries[i]];if(q[0]<2||q[0]+w+2>W)continue;var b=[q[0]-2,q[1],q[0]+w+2,q[1]+h];if(free(b,n.i)){got=tries[i];box=[q[0],q[1],b]}}
-if(got<0&&(n===f||few&&M[n.i])){got=0;box=[Math.max(2,Math.min(W-w-2,p[0]-w/2)),p[1]+r+1];box.push([box[0]-2,box[1],box[0]+w+2,box[1]+h])}
-n.lp=got;if(got<0)return;each(box[2],function(k){(cells[k]||(cells[k]=[])).push(box[2])});out.push({n:n,x:box[0],y:box[1],font:font,big:big})});
-return out.reverse()}
-/* One frame. The loop runs only while something moves: the layout settling,
-   the fit easing, a drag, a glide, or the sway (with its pause after a touch).
-   When all is still it stops, and any touch, button or new size wakes it. */
-function frame(t){if(!running)return;var dt=Math.min(64,t-(last||t)),moving=alpha>0||!!drag||glides>0;last=t;
-if(alpha>0){tick();if(V.length<=BIG)tick()}if(auto&&fit())moving=true;
-idle+=dt;if(spin&&!hover&&!sel&&!drag){moving=true;if(idle>2500){phase+=dt*.0002;theta=SWAY*Math.sin(phase)}}
-if((frame.k=(frame.k||0)+1)%30===0||!C['--ink'])colors();draw();if(moving)requestAnimationFrame(frame);else running=false}
-function size(){var r=wrap.getBoundingClientRect();W=r.width;H=r.height;dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;
-if(bar&&bar.offsetHeight)top=bar.offsetTop+bar.offsetHeight+14;/* the buttons, however many lines they wrap to */
-var a=W>120&&H>top+120?Math.max(.5,Math.min(3,(W-68)/(H-top-36))):asp;if(Math.abs(Math.log(a/asp))>.15){asp=a;return true}}
-function wake(){if(shown&&!running){running=true;last=0;requestAnimationFrame(frame)}}
-function start(){shown=true;wake()}function stop(){shown=false;running=false}
-function at(e){var r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,best=null,bd=1e9;
-/* the note closest to the pointer */
-V.forEach(function(n){var p=toScreen(n),d=Math.hypot(p[0]-x,p[1]-y);if(d<n.r*Math.max(.7,Math.min(1.6,scale))+5&&d<bd){bd=d;best=n}});return{x:x,y:y,n:best}}
-var down=null;
-cv.addEventListener('pointerdown',function(e){var h=at(e);idle=0;down={x:h.x,y:h.y,n:h.n,px:px,py:py,moved:false};if(h.n){drag=h.n;alpha=Math.max(alpha,.25)}cv.classList.add('drag');cv.setPointerCapture(e.pointerId);wake()});
-cv.addEventListener('pointermove',function(e){var h=at(e);idle=0;if(down||h.n!==hover)wake();
-if(down){if(Math.hypot(h.x-down.x,h.y-down.y)>4)down.moved=true;
-if(drag&&down.moved){var w=toWorld(h.x,h.y);drag.x=w[0];drag.y=w[1];drag.vx=drag.vy=0;alpha=Math.max(alpha,.2)}
-else if(!drag&&down.moved){auto=false;
-px=down.px+h.x-down.x;py=down.py+h.y-down.y}return}
-hover=h.n;cv.classList.toggle('hot',!!h.n);
-if(h.n){var n=h.n;cv.dataset.tip=(n.N||n.n)+' · '+G.kinds.filter(function(k){return k[0]===n.k})[0][1]+(n.d!=null?' · updated '+n.d+'d ago':'')+(n.s?' · parked':'')+' · click for options'}else delete cv.dataset.tip});
-cv.addEventListener('pointerup',function(){cv.classList.remove('drag');if(!down)return;if(!down.moved){if(down.n)select(down.n);else close()}drag=null;down=null;wake()});
-cv.addEventListener('pointerleave',function(){if(!down){hover=null;delete cv.dataset.tip;wake()}});
-/* A row in the threads list lights its node as hovering the node does (#62): found by its note's link among the
-   nodes shown, so a node the graph does not show is left alone; nothing is selected, centred or zoomed. */
-var lit=null;
-window.GarrickGraph={focus:function(u){if(down)return false;if(!u){if(lit&&hover===lit)hover=null;lit=null;wake();return false}
-var n=null;V.forEach(function(m){if(m.u===u)n=m});if(!n)return false;lit=hover=n;wake();return true},
-/* the place shown, and showing a zone as the drop-down would, without storing it or reordering the card (#142) */
-cam:{screen:toScreen,world:toWorld,notes:function(){return V},labels:function(){return LAB.map(function(l){return{i:l.n.i,box:[l.x,l.y,l.x+(l.n.tw&&l.n.tw[l.font]||0),l.y+(l.big?14:13)]}})},
-dots:function(){var zs=Math.max(.7,Math.min(1.6,scale));return V.map(function(n){var p=toScreen(n),r=n.r*zs;return{i:n.i,x:p[0],y:p[1],r:r}})}},
-place:function(){return zsel},follow:function(z){if(held||z===zsel||places.indexOf(z)<0)return false;show(z);return true},
-/* the app says the zone was picked elsewhere (the menu, the panel or the page): shown as a pick is, and stored here */
-set:function(z){if(z===zsel||places.indexOf(z)<0)return false;st.set('garrick-graph-place',z);show(z);if(zsl)zsl.value=z;return true}};
-/* a double-click opens the note over the app's bridge, as every file link goes (#318) */
-cv.addEventListener('dblclick',function(e){var h=at(e),hb=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
-if(!hb||!h.n||!h.n.u)return;if(!/^file:/i.test(h.n.u)){location.href=h.n.u;return}hb.postMessage({open:h.n.u,place:h.n.pl||undefined})});
-cv.addEventListener('wheel',function(e){if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();idle=0;auto=false;
-var r=cv.getBoundingClientRect(),x=e.clientX-r.left-W/2,y=e.clientY-r.top-H/2,k=Math.exp(-e.deltaY*.01);k=Math.max(.2,Math.min(5,scale*k))/scale;px=x-(x-px)*k;py=y-(y-py)*k;scale*=k;wake()},{passive:false});
-var esc=Panel.esc;
-/* the note behind a node, from the workspace's folder, for Preview (#206, NOTE_JS) */
-function notePath(n){return n.m!=null&&G.pr&&G.pr[n.z]?G.pr[n.z]+'/'+n.m+'.md':''}
-function kindName(n){var k=G.kinds.filter(function(x){return x[0]===n.k})[0];return k?k[1]:'note'}
-function select(n,centre){sel=n;hover=null;delete cv.dataset.tip;
-var o={n:n.n,kl:kindName(n),z:n.z,p:n.p,t:n.t,d:n.d,s:n.s,w:n.w,h:n.h,u:n.u,f:n.f,lw:n.lw,dk:n.dk,live:n.live,pa:n.pa,pp:n.pp,hp:n.hp,held:n.held};
-var nb=n.adj.map(function(i){return N[i]}).sort(function(a,b){return(b.h-a.h)||(b.c-a.c)||a.n.localeCompare(b.n)});
-/* each linked note's dot in its kind's colour as the page holds it, so a chosen colour follows the theme (#291) */
-var links=nb.map(function(m){return'<button data-i="'+m.i+'"><i style="background:'+esc(G.colors[m.k]||'var(--muted)')+'"></i><span>'+esc(m.n)+'</span>'+(visible(m)?'':'<small class="muted">'+esc(m.z!==zsel?m.z:m.s&&!parked?'parked':'hidden')+'</small>')+'</button>'}).join('');
-pop.innerHTML='<button class="x" aria-label="Close">×</button>'+Panel.card(o,0,window.GarrickNote?GarrickNote.button(notePath(n),n.N||n.n):'')
-+(nb.length?'<div class="glinks"><div class="muted" style="font-size:var(--fs-meta);padding:2px 4px">Linked notes · '+nb.length+'</div>'+links+'</div>':'<p class="muted">No links to or from this note.</p>');
-pop.hidden=false;wake();if(centre){var p=toScreen(n);auto=false;glide(px-(p[0]-W/2)+(W>700?-150:0),py-(p[1]-H/2))}}
-function close(){sel=null;pop.hidden=true;wake()}
-function glide(tx,ty){var sx=px,sy=py,t0=performance.now();glides++;wake();(function g(t){var k=Math.min(1,(t-t0)/350),e=1-Math.pow(1-k,3);px=sx+(tx-sx)*e;py=sy+(ty-sy)*e;if(k<1)requestAnimationFrame(g);else glides--})(t0)}
-pop.addEventListener('click',function(e){if(e.target.closest('.x'))return close();
-/* a linked note not drawn is shown: its place, as following shows one, and its kind (#250) */
-var b=e.target.closest('button[data-i]');if(b){var m=N[+b.dataset.i];if(!visible(m)){if(m.z!==zsel){if(!cardZone(m.z))held=true;show(m.z)}if(!ks[m.k]){ks[m.k]=1;keep()}
-if(m.s&&!parked){parked=true;setParked(true);parkBtn()}rebuild();alpha=Math.max(alpha,.3)}select(m,true)}});
-/* Escape closes the card, unless a preview is open over it: that Escape is the preview's (NOTE_JS) */
-document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sel&&!(window.GarrickNote&&GarrickNote.shown()))close()});
-function redo(){if(sel&&!visible(sel))close();rebuild();alpha=Math.max(alpha,.5);auto=true;wake()}
-function show(z){zsel=z;if(window.GarrickWaitingZone)GarrickWaitingZone(z);ks=kindsFor(z);parked=parkedFor(z);if(typeof parkBtn==='function')parkBtn();if(fq)fq.value='';q='';hi=-1;redo()}
-/* a pick is stored, leads the card (#72) and is what a reload opens on */
-var zsl=document.querySelector('.gzsel');if(zsl)zsl.onchange=function(){var z=zsl.value;st.set('garrick-graph-place',z);leadZone(z);if(!cardZone(z))held=true;show(z);
-if(window.GarrickExploreView&&hostX)hostX.postMessage({shared:{place:z}})};
-/* the legend is the filter: a kind's button shows or hides it, kept for the place (#250) */
-document.querySelectorAll('.glegend [data-k]').forEach(function(b){b.onclick=function(){var k=+b.dataset.k;if(ks[k])delete ks[k];else ks[k]=1;keep();redo()}});
-/* Find a note (#250): from the second letter, the notes whose name holds what is typed, whatever its case and accents,
-   keep their colour and their names, and the rest dim. Enter goes to each in turn and opens its card; Escape clears.
-   A match in a kind not shown is counted beside the box, and the count shows that kind. Nothing is stored. */
-function fold(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase()}
-function kindSaid(k){var b=document.querySelector('.glegend [data-k="'+k+'"]');return b&&b.textContent||G.keys[k]}
-function seek(){mt={};hits=[];more={};if(q)N.forEach(function(n){if(n.z!==zsel||!(parked||!n.s)||fold(n.N||n.n).indexOf(q)<0)return;if(ks[n.k]){mt[n.i]=1;hits.push(n)}else more[n.k]=(more[n.k]||0)+1});
-hits.sort(function(a,b){return(b.h-a.h)||(b.c-a.c)||(a.N||a.n).localeCompare(b.N||b.n)});
-var mk=Object.keys(more),c=0;mk.forEach(function(k){c+=more[k]});if(fm){fm.hidden=!c;fm.textContent=c?c+' more in '+(mk.length===1?kindSaid(mk[0]):mk.length+' hidden kinds'):''}wake()}
-var fq=document.getElementById('gfind'),fm=document.getElementById('gfmore');
-if(fq){fq.value='';fq.addEventListener('input',function(){var v=fold(fq.value.trim());q=v.length>=2?v:'';hi=-1;seek()});
-fq.addEventListener('keydown',function(e){if(e.isComposing)return;if(e.key==='Enter'){e.preventDefault();if(hits.length){hi=(hi+1)%hits.length;select(hits[hi],true)}}
-else if(e.key==='Escape'&&(fq.value||q)){e.preventDefault();e.stopPropagation();fq.value='';q='';hi=-1;seek()}})}
-if(fm)fm.onclick=function(){Object.keys(more).forEach(function(k){ks[k]=1});keep();redo()};
-var sp=document.getElementById('gspin');function spinBtn(){sp.textContent=spin?'Pause rotation':'Rotate';sp.disabled=reduce;if(reduce)sp.title='Reduced motion is on'}
-sp.onclick=function(){spin=!spin;st.set('garrick-graph-spin',spin?'1':'0');spinBtn();wake()};spinBtn();
-document.getElementById('gfit').onclick=function(){auto=true;theta=phase=0;wake()};
-var pk=document.getElementById('gparked');
-function parkBtn(){if(!pk)return;pk.setAttribute('aria-pressed',parked?'true':'false');
-pk.setAttribute('aria-label','Parked notes, '+(parked?'shown. Press to hide them and their links.':'hidden. Press to show them and their links.'))}
-if(pk)pk.onclick=function(){parked=!parked;setParked(parked);parkBtn();if(sel&&!visible(sel))close();rebuild();alpha=Math.max(alpha,.5);auto=true;wake()};parkBtn();
-/* Every note starts near its place's spot, as if everything were drawn, so a
-   note that a wider view brings in arrives from where it belongs. */
-size();var A0=spots(N,G.edges);N.forEach(function(n){var a=A0[n.z]||[0,0],t=rnd()*6.2832,d=Math.sqrt(rnd())*room(8);
-n.x=a[0]+Math.cos(t)*d;n.y=a[1]+Math.sin(t)*d;n.vx=n.vy=0});
-/* The warm-up: 400 steps, or 160 cooling twice as fast past BIG notes, so a
-   large workspace opens in about a second rather than ten. */
-rebuild();for(var i=0;i<(V.length>BIG?160:400);i++)tick();colors();fit(true);
-if('ResizeObserver' in window)new ResizeObserver(function(){if(size()){anchors();alpha=Math.max(alpha,.3)}if(auto)fit(true);draw();wake()}).observe(wrap);
-/* a still graph redraws itself when the theme changes, by the switch or the system */
-function recolor(){colors();draw()}
-if('MutationObserver' in window)new MutationObserver(recolor).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-var dark=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)');if(dark)dark.addEventListener?dark.addEventListener('change',recolor):dark.addListener&&dark.addListener(recolor);
-if('IntersectionObserver' in window)new IntersectionObserver(function(es){es[0].isIntersecting?start():stop()}).observe(wrap);else start();
-})();
-"""
-
 
 # Explore follows the zone you are reading on the Threads card (#142). With
 # the zones stacked, one under another, the zone in view is the one whose
@@ -7775,55 +4659,6 @@ def lead_said(n: int) -> str:
     return "%s things need you." % (NUMBER_WORDS[n] if n < len(NUMBER_WORDS) else n)
 
 
-def attn_need(level: str, line: str, href, **over) -> dict:
-    """One line of the attention list, as one thing that waits. A published file that drifted names its own row.
-    `over` is what the page knows beyond the line (#559): its kind, its figure, the zone it belongs to, the day it
-    began and the button's words. A critical line is Broken; a warning is To do. The button says where it goes."""
-    link = href["href"] if isinstance(href, dict) else href
-    need = {"kind": "problem" if level == "critical" else "other", "group": "broken" if level == "critical" else "todo",
-            "level": level, "zone": "", "text": line, "late": "", "href": link, "tz": "", "count": 1,
-            "blank": link.startswith("https://"), "label": "See the details", "go": "See the details"}
-    need.update(over)
-    if "go" not in over:
-        need["go"] = need["label"]
-    return need
-
-
-LATE_LINES = 8        # the late lines one row shows; the rest are on the list its link opens
-
-
-def due_followups(z: dict) -> List[dict]:
-    """The lines of one zone's Todo.md that a follow-up is about: open, waiting on somebody, and their chase day is today or
-    past. They show in the Follow-ups row (#603), so Late actions leaves them out and no line shows twice. A due waiting
-    line in a thread note stays in Late actions: a follow-up looks at Todo.md alone."""
-    return [r for _, rows in z["groups"] for r in rows if r["waiting"] and r["late"] and not r.get("done") and r.get("file") == "Todo.md"]
-
-
-def late_actions(z: dict) -> List[dict]:
-    """The late lines of one zone that Late actions shows: every late line but the ones due_followups() takes."""
-    own = {id(r) for r in due_followups(z)}
-    return [r for _, rows in z["groups"] for r in rows if r["late"] and id(r) not in own]
-
-
-def late_need(z: dict, today: dt.date, actions: bool = False) -> dict:
-    """One zone's late actions, as one thing that waits: its count, and since when the oldest has been late. It
-    belongs to that zone only; nothing here adds one zone to another. With `actions`, the late lines themselves, each
-    with its tick and its date (#595), the oldest first, at most LATE_LINES of them. The Waiting on lines whose chase
-    day has come are the Follow-ups row's (#603)."""
-    mine = late_actions(z)
-    oldest = None
-    for r in mine:
-        if r["when"] is not None and (oldest is None or r["when"] < oldest["when"]):
-            oldest = r
-    n = len(mine)
-    shown = sorted(mine, key=lambda r: (r["when"] or dt.date.max, r["alpha"]))[:LATE_LINES] if actions else []
-    return {"kind": "late", "group": "todo", "level": "late", "zone": z["zone"], "count": n,
-            "lines": "".join(todo_row(r, today, True, said_late=True) for r in shown),
-            "text": "%d late action%s" % (n, "" if n == 1 else "s"),
-            "late": late_said(oldest, today).replace("was due", "oldest was due").replace("to chase", "oldest to chase") if oldest else "",
-            "href": "#todolist", "tz": z["zone"], "label": "Open the list", "go": "Open the late actions"}
-
-
 # ---- Process the Inbox in the background (#634): the fallback ------------------------------
 # The button sends `inbox-run`, and an answer to a question it asked sends `intake-answer`; with no background assistant
 # the reply says `unavailable`, and the page opens the visible session as the button did before: the request button the row
@@ -7843,79 +4678,6 @@ return prev?prev(q,out):undefined};})();
 # One row for each zone that has a Waiting on line whose chase day has come. What the follow-up found is read from the
 # zone's own .todo-followups.json, written by the todo skill's script; this file only reads it. A line nobody has looked at
 # is still shown, with its words and its day, and the two buttons that need no assistant.
-
-def short_day(day) -> str:
-    """A day as 18 Nov; "" for what is not one."""
-    try:
-        d = dt.date.fromisoformat(str(day)[:10])
-    except ValueError:
-        return ""
-    return "%d %s" % (d.day, d.strftime("%b"))
-
-
-def followup_records(z: dict) -> Dict[str, dict]:
-    """The zone's follow-up records by line key; {} when there are none or the file does not read."""
-    folder = Path(z["file"]).parent if z.get("file") else None
-    mod = app_reader()
-    found = mod.follow_ups(folder) if folder and mod is not None else {}      # the core reads the file (view_app.follow_ups, #650)
-    return {k: v for k, v in found.items() if isinstance(v, dict)}
-
-
-def chase_days_of(ws: Path, zone: str) -> int:
-    """Days *Still waiting* and *Give it a week* move a chase day on: `todo-chase-days` of the check settings, a week
-    when it is 0 or not set, so a button always moves the day."""
-    mod = app_reader()
-    value = (mod.check_settings(ws) if mod is not None else {}).get("todo-chase-days")      # the core reads it (view_app.check_settings, #650)
-    value = value.get(zone) if isinstance(value, dict) else value
-    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 7
-
-
-def followup_entries(ws: Path, lists: List[dict], link: "Links", today: dt.date) -> Dict[str, List[dict]]:
-    """For each zone with a due waiting line, its lines with what a follow-up found: {zone: [{"r": the row, "rec": the
-    record, "href": the attributes of a link to the source's page, "days": days a button moves the day on}]}. A record
-    counts only when it is for this very line, which its key says."""
-    out: Dict[str, List[dict]] = {}
-    for z in lists:
-        due = due_followups(z)
-        if not due:
-            continue
-        records = followup_records(z)
-        days = chase_days_of(ws, z["zone"])
-        entries = []
-        for r in sorted(due, key=lambda r: (r["when"] or dt.date.max, r["alpha"])):
-            rec = records.get(r["key"]) or {}
-            src = rec.get("source") if isinstance(rec.get("source"), str) else ""
-            page = Path(os.path.abspath(str(ws / src))) if src and not src.startswith(("/", "..")) and ".." not in Path(src).parts else None
-            ok = page is not None and (page == Path(os.path.abspath(str(ws))) or Path(os.path.abspath(str(ws))) in page.parents)
-            entries.append({"r": r, "rec": rec, "href": link.attrs(page) if ok else "", "days": days})
-        out[z["zone"]] = entries
-    return out
-
-
-def followup_said(e: dict) -> Tuple[str, str]:
-    """(the sentence, the state) of one follow-up line, the state one of delivered, part, none and unlooked."""
-    r, rec = e["r"], e["rec"]
-    name = (str(rec.get("person") or "").split() or [""])[0]
-    line = plain_text(r["text"])
-    result = rec.get("result")
-    if result in ("delivered", "in part") and rec.get("title"):
-        src = "%s, %s" % (rec["title"], short_day(rec.get("date"))) if short_day(rec.get("date")) else str(rec["title"])
-        who = name or "They"
-        return ("%s %s: \u201c%s\u201d, %s." % (who, "sent it" if result == "delivered" else "sent part of it", line, src),
-                "delivered" if result == "delivered" else "part")
-    if result == "no sign":
-        since = short_day(rec.get("since"))
-        return ("No reply%s%s: \u201c%s\u201d." % (" from " + name if name else "", " since " + since if since else "", line), "none")
-    when = short_day(r["field"])
-    return ("\u201c%s\u201d: chase day %s." % (line, when) if when else "\u201c%s\u201d." % line, "unlooked")
-
-
-FOLLOW_BUTTONS = {
-    "delivered": (("todo-done", "Tick it", True), ("todo-date", "Still waiting", False), ("show", "Show me", False)),
-    "part": (("chase", "Chase", True), ("show", "Show me", False), ("todo-date", "Still waiting", False), ("todo-done", "Tick it", False)),
-    "none": (("chase", "Chase", True), ("todo-date", "Give it a week", False), ("todo-done", "Tick it", False)),
-    "unlooked": (("todo-done", "Tick it", True), ("todo-date", "Give it a week", False)),
-}
 
 
 def followup_row(e: dict, today: dt.date) -> str:
@@ -7937,91 +4699,27 @@ def followup_row(e: dict, today: dt.date) -> str:
             % (E(r["zone"]), E(r["file"]), E(r["key"]), state, E(said), buttons))
 
 
-def followup_need(z: dict, entries: List[dict], today: dt.date) -> dict:
-    """One zone's Follow-ups, as one thing that waits: how many lines are due, since when the oldest has been, and the
-    lines themselves with their buttons. It belongs to that zone only."""
-    n = len(entries)
-    oldest = min((e["r"]["when"] for e in entries if e["r"]["when"]), default=None)
-    return {"kind": "followups", "group": "todo", "level": "late", "zone": z["zone"], "count": n,
-            "lines": "".join(followup_row(e, today) for e in entries),
-            "text": "%d follow-up%s" % (n, "" if n == 1 else "s"),
-            "late": "oldest chase day was %s" % day_said(oldest, today) if oldest else "",
-            "href": "#todolist", "tz": z["zone"], "label": "Open the list", "go": "Open the follow-ups"}
+TRY_AGAIN_BUTTON = ('<button class="act apponly" type="button" data-try-update="1" title="Run the update again; if files have changes not committed it asks first">Try again</button>')
 
 
-def needs_you(attn: List[tuple], lists: List[dict], today: dt.date, detail: Optional[Dict[str, dict]] = None,
-              actions: bool = False, followups: Optional[Dict[str, List[dict]]] = None) -> List[dict]:
-    """What waits on the user, apart from the sessions that wait for an answer (the card draws those live):
-    what failed first, then each zone's late actions, then the warnings. The lead sentence counts these and the
-    sessions; the card lists them, in the same order, so the two always agree. `detail` is what the build knows
-    of a line beyond its text (job_need, the inbox count, a repository's files), keyed by that text."""
-    detail = detail or {}
-    out = [attn_need(k, t, h, **detail.get(t, {})) for k, t, h in attn if k == "critical"]
-    followups = followups or {}
-    for z in lists:
-        if late_actions(z):
-            out.append(late_need(z, today, actions))
-        if followups.get(z["zone"]):
-            out.append(followup_need(z, followups[z["zone"]], today))      # each zone's Follow-ups row follows its Late actions (#603)
-    # The Context queue owns the check's warnings, one finding at a time (#595): they are no row here. An error stays.
-    out += [attn_need(k, t, h, **detail.get(t, {})) for k, t, h in attn if k != "critical" and detail.get(t, {}).get("kind") != "warnings"]
-    return out
+def button_html(b: dict) -> str:
+    """One button of a row (status_rows.py's BUTTON), as the page draws it."""
+    do = b["do"]
+    if do == "act":
+        return act_button(json.dumps(b["req"]), b["label"], b["say"], b["cls"], "".join(' %s="%s"' % (k, E(v)) for k, v in b.get("attrs") or []))
+    if do == "commit":
+        return ('<button class="%s" type="button" data-commit="%s" data-files="%s" title="Commit these files in %s, through its wall check">'
+                '%s</button>' % (b["cls"], E(b["zone"]), E(json.dumps(b["files"])), E(b["zone"]), E(b["label"])))
+    if do == "try-update":
+        return TRY_AGAIN_BUTTON
+    if do == "request":
+        return request_button(b["label"], b["phrase"], b["folder"], cls=b["cls"])
+    return '<button class="%s" type="button" disabled>%s</button>' % (b["cls"], E(b["label"]))       # "disabled": a button that waits
 
 
-def day_name(d: dt.date) -> str:
-    """A date as a day: Fri 13 Nov."""
-    return "%s %d %s" % (d.strftime("%a"), d.day, d.strftime("%b"))
-
-
-UPDATE_JOBS = ("gr-update",)
-TRY_AGAIN = ('<button class="act apponly" type="button" data-try-update="1" title="Run the update again; if files have changes not committed it asks first">Try again</button>')
-
-
-COMMIT_AGE = dt.timedelta(days=30)     # changes older than this are never committed from the page (#595)
-COMMIT_MOST = 50                       # the most files one commit from the page may name
-
-
-def bounded_ready(ws: Optional[Path] = None) -> bool:
-    """Whether the engine beside this file has the bounded commit page_action.py's `commit-files` calls (#592). A cheap
-    look at its text, with nothing imported: without it the row keeps its link as its only button."""
-    try:
-        text = Path(__file__).with_name("engine.py").read_text(encoding="utf-8")
-    except OSError:
-        return False
-    return "def run_bounded(" in text and "def undo_bounded(" in text
-
-
-def commit_row(ws: Path, r: dict, now: dt.datetime) -> dict:
-    """What the row of a repository with changes not committed adds (#595). A zone's repository, whose files are all
-    changed, not in conflict, no more than COMMIT_MOST of them and none of them changed longer ago than COMMIT_AGE, gets
-    *Commit them*, which names the files and the zone and nothing else. A change older than that says the files may
-    belong in .gitignore and offers *Show me* first. Any other repository (the workspace's, the wikis') keeps its link."""
-    folder = Path(r["folder"])
-    if not (folder.parent.name == "Zones" and folder.parent.parent == ws):
-        return {}
-    since = r.get("since")
-    if since and now - since > COMMIT_AGE:
-        return {"label": "Show me", "text": "%d file%s not committed; they may belong in .gitignore" % (r["dirty"], "" if r["dirty"] == 1 else "s")}
-    files = [path for path, kinds in r["changes"]]
-    where = folder.relative_to(ws).as_posix()        # `commit-files` takes workspace-relative paths, the zone's folder first
-    named = ["%s/%s" % (where, f) for f in files]
-    if not files or len(files) > COMMIT_MOST or any("conflicted" in kinds for _, kinds in r["changes"]) or not bounded_ready(ws):
-        return {}
-    return {"act": ('<button class="act apponly" type="button" data-commit="%s" data-files="%s" title="Commit these files in %s, through its wall check">'
-                    'Commit them</button>' % (E(r["name"]), E(json.dumps(named)), E(r["name"])))}
-
-
-def job_need(j: dict) -> dict:
-    """A failed job, in plain words (#559): its title, why in a few words, and the day it began to fail. The button
-    goes to the log. A job that did not run on time says so and since when it last ran."""
-    since = "since %s" % day_name(j["since"]) if j.get("since") else ""
-    again = TRY_AGAIN if j.get("garrick") and str(j.get("name")) in UPDATE_JOBS else ""     # Garrick's own update job, and nothing else (#595)
-    if str(j["status"]).startswith("late"):
-        return {"kind": "job", "text": "%s did not run on time" % j["title"],
-                "late": "last ran %s" % day_name(j["when"].date()) if j.get("when") else "", "label": "See the log"}
-    why = step_reason(j.get("steps")) if "failed in the run under way" in str(j["status"]) else ""
-    why = why or j.get("reason") or ("it exited with code %d" % j["code"] if isinstance(j.get("code"), int) and j["code"] > 0 else "it did not finish")
-    return dict({"kind": "job", "text": "%s failed: %s" % (j["title"], why), "late": since, "label": "See the log"}, **({"act": again} if again else {}))
+def part_html(p: dict) -> str:
+    """One part of a row (status_rows.py's PART): a late line, or a follow-up with its buttons."""
+    return todo_row(p["row"], p["today"], True, said_late=True) if p["kind"] == "line" else followup_row(p["entry"], p["today"])
 
 
 def need_row(n: dict, view: Optional[str] = None, zones: Tuple[str, ...] = ()) -> str:
@@ -8038,10 +4736,10 @@ def need_row(n: dict, view: Optional[str] = None, zones: Tuple[str, ...] = ()) -
         # One link for each place the row names, each its own (W4): never a link to a place the row does not name.
         go = "".join('<a class="act" href="%s">Open the %s inbox</a>' % (E(href), E(name)) for name, href in n["links"])
         go = go.replace('class="act"', 'class="alt"')
-    if n.get("act") or n.get("lines"):
+    if n.get("buttons") or n.get("parts"):
         # The main button does the work, or the late lines themselves do; the link to where the item lives is secondary (#595).
-        go = '<span class="wacts">%s%s</span>' % (n.get("act", ""), go.replace('class="act"', 'class="alt"', 1))
-    lines = '<div class="wlate">%s</div>' % n["lines"] if n.get("lines") else ""
+        go = '<span class="wacts">%s%s</span>' % ("".join(button_html(b) for b in n.get("buttons") or []), go.replace('class="act"', 'class="alt"', 1))
+    lines = '<div class="wlate">%s</div>' % "".join(part_html(p) for p in n["parts"]) if n.get("parts") else ""
     mine = ' data-nz="%s" hidden' % E(n["zone"]) if view is not None and n.get("zone") and n["zone"] in zones and not in_view(n, view, zones) else ""
     return '<div class="wrow wneed"%s><span class="wico %s">%s</span><span class="wname">%s</span>%s%s%s%s</div>' % (mine, cls, icon, E(n["text"]), where, late, go, lines)
 
@@ -8063,46 +4761,6 @@ def need_groups(needs: List[dict], view: Optional[str] = None, zones: Tuple[str,
                  if broken else
                  '<section class="wgroup" data-g="todo" aria-label="To do"><h3 class="wgh">To do <span class="wgn">%d</span></h3>%s</section>' % (shown(todo), rows))
     return html
-
-
-# ---- Waiting on you now > questions (#503) ----------------------------------------------
-# A question Garrick asked is a file in the `Needs you` folder of the work it blocks. It is a row of Waiting on you now in
-# its own zone, with a button for each answer and *Not now*; both go through page_action.py's `answer` and `later`. Each
-# row is one zone's, and nothing here adds one zone to another.
-QUESTION_ASK = 200
-
-
-def question_need(q: dict, today: dt.date) -> dict:
-    """One question as one thing that waits: what it asks, one button for each answer it lists, *Not now*, and a link to
-    the threads. An answer in the user's own words is the assistant's: the row offers the listed answers only."""
-    own = q["own"].casefold()
-    ask = q["ask"] if len(q["ask"]) <= QUESTION_ASK else q["ask"][:QUESTION_ASK - 1].rstrip() + "\u2026"
-    attrs = ' data-q="%s" data-qz="%s"' % (E(q["file"]), E(q["zone"]))
-    if q.get("intake"):                     # a question an unattended inbox run asked, in the zone's own Needs you folder (#634)
-        buttons = "".join(act_button(json.dumps({"verb": "intake-answer", "zone": q["zone"], "file": q["file"], "label": label}),
-                                     label, "Filing it\u2026", "act apponly", attrs)
-                          for label in q["options"] if label.casefold() != own)
-        buttons += act_button(json.dumps({"verb": "intake-answer", "zone": q["zone"], "file": q["file"], "label": "Not now"}), "Not now",
-                              "Putting it off until tomorrow\u2026", "act apponly", attrs)
-    else:
-        buttons = "".join(act_button(json.dumps({"verb": "answer", "zone": q["zone"], "file": q["file"], "label": label}),
-                                     label, "Noting: %s\u2026" % label, "act apponly", attrs)
-                          for label in q["options"] if label.casefold() != own)
-        buttons += act_button(json.dumps({"verb": "later", "zone": q["zone"], "file": q["file"]}), "Not now",
-                              "Putting it off until tomorrow\u2026", "act apponly", attrs)
-    return {"kind": "question", "group": "todo", "level": "warning", "zone": q["zone"], "count": 1,
-            "text": ask if q.get("intake") else "%s: %s" % (q["work"], ask), "late": "asked %s" % day_said(q["asked"], today) if q["asked"] else "",
-            "href": "#threads", "tz": "", "label": "Open the threads", "go": "Open the threads", "act": buttons, "q": q["file"]}
-
-
-def question_needs(ws: Path, today: dt.date, model: Optional[dict] = None) -> List[dict]:
-    """Every zone's open questions as rows, oldest first within the zone, zones in their order. The view model finds
-    the questions (view.zone_questions); this draws each as a row."""
-    model = model or view_model(ws, ("questions",), today)
-    out: List[dict] = []
-    for z in (model or {}).get("zones", []):
-        out += [question_need(dict(q, asked=as_date(q["asked"])), today) for q in z.get("questions", [])]
-    return out
 
 
 LATE_ICON = ('<svg class="bi" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" '
@@ -8471,137 +5129,6 @@ def fs_scale(css: str) -> str:
     return re.sub(r"(\bfont:\s*(?:(?:italic|bold|normal|\d{3})\s+)*)(\d+(?:\.\d+)?)px", token, css)
 
 
-# Last in the page's CSS, so each rule here settles what the blocks before it say at the same weight.
-LOOK_CSS = r"""
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.hint,.head .meta,.name small,.thread .t small,.tmeta,th,.legend{font-size:var(--fs-meta)}
-button.act,a.act,.tabs button,.seg button,.cog,.gbar button,.gbar .gfind,.gzsel,.switch,.zbtn,.moveto button{min-height:40px}
-button.act,a.act{display:inline-flex;align-items:center;justify-content:center}
-.appicons .act[data-k]{width:40px;height:40px}
-.qhelp::after{content:"";position:absolute;inset:-4px}
-dialog.settings .setsec .qhelp{margin-right:4px}   /* the 24px target reaches 4px past the "?"; keep it inside the section, or the section scrolls sideways by 3px */
-.grip,.hide,.totab,.tick,.pchev,button.chip,.jname{position:relative}
-.grip::after,.hide::after,.totab::after,.tick::after,.pchev::after,button.chip::after,.jname::after{content:"";position:absolute;inset:-9px -6px}
-.trow.done .tick::after{inset:auto}
-.act,.btn,.tabs button,.seg button,.cog,.chip,.card,.thread,.trow,.yrow{transition:background-color .18s ease,border-color .18s ease,color .18s ease}
-/* status in words: a pill with an icon and a word, colour as support only */
-.st{display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 8px;border-radius:999px;font-size:var(--fs-meta);font-weight:600;line-height:1.45;white-space:nowrap;flex:none}
-.st svg,.status .st svg{width:15px;height:15px;flex:none}
-.st.good{color:var(--good);background:var(--good-wash)}.st.warn{color:var(--warning);background:var(--warning-wash)}
-.st.crit{color:var(--critical);background:var(--critical-wash)}.st.idle{color:var(--ink2);background:var(--sunk)}
-.item>.st{margin-left:auto}.chip .st{padding:0 8px 0 6px;margin-right:4px}
-.jobs .row{grid-template-columns:18px minmax(160px,1fr) 180px 86px minmax(0,300px)}
-@media (max-width:820px){.jobs .row{grid-template-columns:18px minmax(0,1fr) auto}}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-/* the Overview's lead: one sentence, its reasons, one button */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:8px;border:1px solid var(--line2);background:var(--raise);color:var(--ink);font:600 var(--fs-sub)/1 var(--sans);cursor:pointer;text-decoration:none;white-space:nowrap}
-.btn:hover{border-color:var(--ink2);text-decoration:none}.btn svg{flex:none}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.btn.primary:hover{filter:brightness(1.08)}
-/* Waiting on you now: an icon, one sentence, its zone, how late, one button */
-.wrow{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:10px 0}.wrow .wname{flex:1 1 220px}.wrow .wwhat,.wrow .wfor,.wrow .wwhere{flex:none}
-.wico{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;background:var(--wash);color:var(--accent)}.wico svg{width:18px;height:18px}
-.wico.crit{background:var(--critical-wash);color:var(--critical)}.wico.warn{background:var(--warning-wash);color:var(--warning)}
-.wrow .act{margin-left:auto}.wname{overflow-wrap:anywhere}.wico{flex:none}
-/* the two groups of what waits (#559): Broken, then To do, which starts folded when something is broken */
-.wgroup{margin:0 0 6px}.wgh{display:flex;align-items:baseline;gap:8px;margin:10px 0 2px;font-size:var(--fs-meta);font-weight:600;color:var(--muted);cursor:default;list-style:none}
-details.wgroup>summary.wgh{cursor:pointer}details.wgroup>summary.wgh::-webkit-details-marker{display:none}
-details.wgroup>summary.wgh::before{content:"\25B8";font-size:var(--fs-meta)}details.wgroup[open]>summary.wgh::before{content:"\25BE"}
-.wgn{font-weight:600;color:var(--ink2)}
-/* a tab's count */
-.tabs .n{min-width:22px;height:20px;padding:0 6px;border-radius:10px;background:var(--sunk);color:var(--ink2);font-size:var(--fs-meta);font-weight:700;display:inline-flex;gap:3px;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
-.tabs .n.warn{background:var(--warning-wash);color:var(--warning)}.tabs .n.crit{background:var(--critical-wash);color:var(--critical)}
-.tabs .n .bi{flex:none}.tabs .n:empty,.tabs .n[hidden]{display:none}
-/* a hidden card that holds trouble says so in words (LAYOUT_JS sets the dot's class and title) */
-.unhide .dot.tr{width:auto;height:auto;border-radius:999px;padding:0 8px;font-size:var(--fs-meta);font-weight:600;line-height:20px}
-.unhide .dot.tr::after{content:"Look soon"}.unhide .dot.tr.critical::after{content:"Act now"}
-.unhide .dot.tr.warning{background:var(--warning-wash);color:var(--warning)}
-.unhide .dot.tr.critical{background:var(--critical-wash);color:var(--critical)}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
-"""
-
-
-# ---- Explore, in a web view of its own (AppExplore.swift) -------------------------------------------------------------
-# The same card as the Overview's, with the same script, in a page of its own that only an app that says so loads. It keeps
-# the zone choice, the note preview, the open action and the count; it reads the launch choices, the zone and the feedback
-# from the app's one owner (window.GarrickShared), and it never writes: the notes in it carry no park, wake or close, and
-# the only requests it sends are the note's preview and the note's opening. A browser, or an app that does not say it draws
-# Explore itself, keeps the card on the Overview.
-EXPLORE_CSS = """
-body.explore{margin:0;overflow:hidden}.exview{padding:14px 18px}
-.exview>details.card>summary{pointer-events:none;cursor:default}.exview>details.card>summary .chev{display:none}
-.exview .gwrap{height:calc(100vh - 150px);min-height:340px}
-.exview .gpop{max-height:calc(100% - 20px)}
-/* The card of the Overview (the app puts `excard` on <html> before the first paint): the graph and its controls only. The app's card has the title, the
-   frame and the margin already, so the page draws none, and the graph takes the card's whole height, the legend and the counts under it. */
-html.excard,html.excard body.explore{height:100%;background:transparent}
-html.excard .app{min-height:0;height:100%}
-html.excard .exview{padding:0;height:100%}
-html.excard .exview>details.card{border:0;border-radius:0;box-shadow:none;background:transparent;height:100%}
-html.excard .exview>details.card>summary{display:none}
-html.excard .exview>details.card>.body{padding:0;height:100vh;display:flex;flex-direction:column;gap:6px}
-html.excard .exview .gwrap{flex:1 1 0;height:auto;min-height:200px}
-/* A node's details panel in the card (#806): at the right of the graph, 264 points at most and never more than half its width, as high as the graph less its
-   margins, scrolling inside; where the graph is under about 520 points wide, a bottom sheet no taller than 45% of it, so the top half stays in view. Both rules
-   name the card's panel, so the narrow-page sheet and the window's own panel are as they were. */
-html.excard .exview .gpop{left:auto;right:10px;top:10px;bottom:auto;width:min(264px,50%);max-height:calc(100% - 20px)}
-@media (max-width:520px){html.excard .exview .gpop{left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:45%}}
-html.excard .exview .glegend,html.excard .exview .gsum{flex:none;margin:0}
-"""
-
-EXPLORE_JS = r"""
-(function(){var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick,root=document.documentElement,t=null;
-try{t=localStorage.getItem('garrick-status-theme')}catch(e){}if(t&&t!=='auto')root.setAttribute('data-theme',t);
-var toast=document.getElementById('toast');
-function say(s){if(!toast)return;toast.textContent=s;toast.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(function(){toast.style.opacity=0},2600)}
-window.GarrickSay=say;
-/* a link to a file is the app's to open, as the page's are (#318) */
-document.addEventListener('click',function(e){if(!host||e.defaultPrevented||e.button!==0)return;
-var a=e.target.closest&&e.target.closest('a[href]');if(!a||!/^file:/i.test(a.getAttribute('href')||'')||a.closest('.thread.proj>.t'))return;e.preventDefault();
-host.postMessage({open:a.href,place:a.dataset.place||undefined})},true);
-/* A new session in Claude or Codex: the page's own request, which builds a link and writes nothing; any other button's request is the page's, not this view's */
-document.addEventListener('click',function(e){if(!host)return;var b=e.target.closest&&e.target.closest('button[data-act]');if(!b)return;var r;try{r=JSON.parse(b.dataset.act)}catch(x){return}
-if(!r||r.verb!=='session-url')return;e.preventDefault();host.postMessage({act:r});say(b.dataset.say||'')},true);
-/* the ways to open a note's folder, and the phrase to copy: the buttons the card draws, sent as the page sends them */
-document.addEventListener('click',function(e){if(!host)return;var c=e.target.closest&&e.target.closest('button[data-launch]');
-if(c){var m={launch:c.dataset.launch,folder:c.dataset.folder,phrase:c.dataset.phrase||''};if(m.launch==='cmux'){m.cmux=m.folder;m.copy=m.phrase}host.postMessage(m);say(c.dataset.say);return}
-var b=e.target.closest&&e.target.closest('button[data-copy]');if(b){host.postMessage({copy:b.dataset.copy});say(b.dataset.say)}});
-/* what the app's owner says: the launch choices the card offers, and the zone the graph shows when it was picked elsewhere */
-function adopt(){var S=window.GarrickShared;if(S&&S.launch&&window.GarrickPrefs&&window.GarrickPrefs.adopt)window.GarrickPrefs.adopt(S.launch)}
-window.GarrickSharedSet=function(s,what){window.GarrickShared=s;what=what||[];if(what.indexOf('launch')>=0)adopt();
-if(what.indexOf('place')>=0&&window.GarrickGraph&&window.GarrickGraph.set)window.GarrickGraph.set(s.place)};
-/* the app asks the page whether it can be replaced: not while a note is open in the preview */
-window.GarrickExploreBusy=function(){return!!(window.GarrickNote&&window.GarrickNote.shown())};
-/* the app holds a newer page while a note is open: it is told when the note closes, to take it then */
-var wasBusy=false;setInterval(function(){var b=window.GarrickExploreBusy();if(wasBusy&&!b&&host)host.postMessage({explore:{idle:true}});wasBusy=b},700);
-adopt();if(host)host.postMessage({explore:{ready:true}});
-/* In the Overview's card a scroll over the graph moves the Overview; over a part that scrolls (the details panel and its linked notes) it moves that part. The
-   app cannot see inside the page, so the page says when the pointer is over such a part and whether it is at its top or its bottom (#797). */
-if(window.GarrickExploreCard)(function(){var lastScroll='',cur=null,px=-1,py=-1,again=0;
-function scrollPart(t){for(var e=t;e&&e.nodeType===1&&e!==document.body&&e!==root;e=e.parentNode){var o=getComputedStyle(e).overflowY;
-if((o==='auto'||o==='scroll')&&e.scrollHeight>e.clientHeight+1)return e}return null}
-function tellScroll(t){var p=t&&scrollPart(t);cur=p;var s=p?{over:true,top:p.scrollTop<=0,bottom:p.scrollTop+p.clientHeight>=p.scrollHeight-1}:{over:false},k=JSON.stringify(s);
-if(k===lastScroll)return;lastScroll=k;if(host)host.postMessage({explore:{scroll:s}})}
-document.addEventListener('mousemove',function(e){px=e.clientX;py=e.clientY;tellScroll(e.target)},true);
-/* a panel that opens, closes or fills under a pointer that does not move: read again from where the pointer last was */
-function reread(){again=0;if(px>=0)tellScroll(document.elementFromPoint(px,py))}
-new MutationObserver(function(){if(!again)again=requestAnimationFrame(reread)}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','class','style']});
-document.addEventListener('mouseout',function(e){if(!e.relatedTarget)tellScroll(null)},true);
-document.addEventListener('scroll',function(e){if(e.target&&e.target===cur)tellScroll(cur)},true);
-window.GarrickScrollPart=scrollPart})();
-})();
-"""
-
-
-def explore_page(card_html: str, launch: Tuple[str, ...], shared: Optional[dict], now: dt.datetime, zones: str) -> str:
-    """The page the app loads in Explore's view: the Explore card, and the scripts it needs, nothing of the Overview."""
-    launch_json = '<script type="application/json" id="launch-settings">%s</script>' % script_json(shared) if shared is not None else ""
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>Explore</title>%s<style>%s</style></head><body class="explore" data-built="%s" data-launchers="%s"><div class="app">'
-            '<main class="exview">%s</main></div>%s<div id="tip" role="tooltip"></div><div id="toast" role="status"></div>%s</body></html>'
-            % (favicon(), CSS + NOTE_CSS + LOOK_CSS + zones + EXPLORE_CSS, now.isoformat(timespec="seconds"), E(",".join(launch)), card_html, launch_json,
-               "".join("<script>%s</script>" % js for js in (PANEL_JS, EXPLORE_JS, NOTE_JS, GRAPH_JS))))
-
-
 GENERATION_NAME = "garrick-generation"
 GENERATION_META = re.compile(rb'<meta name="garrick-generation" content="([0-9]{1,30})">')
 
@@ -8657,145 +5184,6 @@ def first_paint_css(tabs: Tuple[str, ...]) -> str:
 def generation_meta(generation: Optional[int]) -> str:
     """The one element that carries a page's generation, or nothing where the build was given none."""
     return '<meta name="%s" content="%d">' % (GENERATION_NAME, generation) if generation is not None else ""
-
-
-def attention(ws: Path, now: dt.datetime, C: Optional[dict], J: List[dict], L: Optional[dict], IB, R: List[dict], link: "Links") -> Tuple[List[tuple], Dict[str, dict]]:
-    """What needs attention, worst first: the attention list (level, line, link) and what the Overview's rows know of each line beyond its
-    text (#559), by that text. Moved out of build() (0.96.0, P6a) so the read helper builds *Waiting on you now* with the page's own code:
-    the page and the helper cannot give different rows."""
-    attn = []
-    detail: Dict[str, dict] = {}               # what the Overview's rows know of a line beyond its text (#559), by that text
-    check_age = kept_said(C, now)              # a kept result's counts say how old they are, wherever they show (#298)
-    of_kept = " (%s)" % (check_age[:1].lower() + check_age[1:]) if check_age else ""
-    if C and C.get("pending"):
-        attn.append(("warning", "No check result yet", "#checks"))
-        detail["No check result yet"] = {"label": "See the check"}
-    elif C and C.get("failed"):
-        attn.append(("critical", "The check did not run", "#checks"))
-        detail["The check did not run"] = {"label": "See the check"}
-    elif C and C.get("errors"):
-        said_errors = "The check found %d error%s%s" % (C["errors"], "" if C["errors"] == 1 else "s", of_kept)
-        attn.append(("critical", said_errors, "#checks"))
-        detail[said_errors] = {"kind": "errors", "count": C["errors"], "label": "See the errors"}
-    for j in J:
-        if j["state"] == "critical":
-            line = "%s: %s" % (j["name"], j["status"])
-            attn.append(("critical", line, "#jobs"))
-            detail[line] = job_need(j)
-    if L:
-        stopped: Dict[str, int] = {}          # one line per job, however many calls it lost
-        capped_ask: Dict[str, int] = {}       # and one per cap of Ask's own, named (#294)
-        for e in L["refused_today"]:
-            job = str(e.get("job") or "a job")
-            if L.get("ask_job") and job == L["ask_job"]:
-                cap = ask_cap(e.get("refused"))
-                capped_ask[cap] = capped_ask.get(cap, 0) + 1
-                continue
-            stopped[job] = stopped.get(job, 0) + 1
-        for job, n in stopped.items():
-            attn.append(("critical", "The spending cap stopped %s%s" % (job, "" if n == 1 else " %d times in 24 hours" % n), "#calls"))
-        for cap, n in capped_ask.items():
-            attn.append(("critical", ask_cap_stopped(cap, n), "#calls"))
-        for tk, tt, th in attn:
-            if th == "#calls" and tt not in detail:
-                detail[tt] = {"label": "See the calls"}
-        over: Dict[str, int] = {}
-        for e in L["over_budget"]:
-            over[str(e.get("job") or "a job")] = over.get(str(e.get("job") or "a job"), 0) + 1
-        for job, n in over.items():
-            attn.append(("critical", "A call by %s stopped at its per-call budget%s" % (job, "" if n == 1 else ", %d times in 24 hours" % n), "#calls"))
-        if L["deny"] is None:
-            attn.append(("critical", "The deny list for scheduled calls, headless-settings.json, is missing, does not read or has lost a core entry", "#calls"))
-        for job, d in sorted(L["by"].items()):
-            hit = sorted(t for t in d["denied"] if denied_by_list(t, L["deny"]))
-            if hit:
-                attn.append(("critical", "%s tried a tool the deny list forbids: %s" % (job, ", ".join(hit)), "#calls"))
-    waiting = sum(n for _, _, n in IB)
-    if waiting:
-        # One row in Waiting on you now (#593): the zones whose inbox holds items in its zone column, Process the Inbox as
-        # its button, a link to the first of those inboxes beside it. The count is the whole-workspace figure the lead shows.
-        said_inbox = "%d item%s waiting in the inboxes" % (waiting, "" if waiting == 1 else "s")
-        full = [(name, f) for name, f, n in IB if n]
-        # A row that names several zones links each one's own inbox, read from the row's own list of zones, so no link points at a
-        # zone the row does not name (W4). With one zone the link is that inbox, as it was; with several, the attention list's own
-        # link is the card, since no single inbox is the row.
-        attn.append(("warning", said_inbox, link(full[0][1]) if len(full) == 1 else "#waiting-now"))
-        inbox_button, inbox_said_text = inbox_act(inbox_state(ws, now), ws, [name for name, _ in full])
-        detail[said_inbox] = {"kind": "inbox", "count": waiting, "label": "Open the inbox", "zone": ", ".join(name for name, _ in full),
-                              "act": inbox_button, "late": inbox_said_text,
-                              "links": [(name, link(f)) for name, f in full] if len(full) > 1 else []}
-    if C and C.get("warnings"):
-        said_warn = "The check found %d warning%s%s" % (C["warnings"], "" if C["warnings"] == 1 else "s", of_kept)
-        attn.append(("warning", said_warn, "#checks"))
-        detail[said_warn] = {"kind": "warnings", "count": C["warnings"], "label": "See the warnings"}
-    for j in J:
-        if j["idle"]:
-            line = "%s: %s" % (j["name"], j["status"])
-            attn.append(("warning", line, "#jobs"))
-            detail[line] = {"text": "%s has done nothing for a while" % j["title"], "label": "See the log"}
-    for r in R:
-        if r["dirty"] and r.get("since") and now - r["since"] > STALE_CHANGES:
-            line = "%s: %s, the oldest changed %s" % (r["name"], say_files(r["dirty"]), age(r["since"], now))
-            attn.append(("warning", line, "#repos"))
-            # the zone in its column, never in the sentence (#559)
-            detail[line] = {"kind": "files", "count": r["dirty"], "zone": r["name"], "tz": "", "label": "See the changes",
-                            "text": "%d file%s not committed" % (r["dirty"], "" if r["dirty"] == 1 else "s"),
-                            "late": "oldest changed %s" % age(r["since"], now)}
-            detail[line].update(commit_row(ws, r, now))
-    notice = release_notice(ws)
-    if notice:
-        attn.append(("warning", notice[0], notice[1]))
-        detail[notice[0]] = {"label": "See the release notes"}
-    for f in drifted(ws):
-        # a drift row leads to the row of its project, or of the thread the file is in, and offers Show both (#323)
-        go = {"row": row_anchor(f["zone"], f["project"], f["thread"]), "up": row_anchor(f["zone"], f["project"])}
-        attn.append(("warning", f["text"], {"href": "#" + go["row"], "go": go,
-                                            "reveal": {"zone": f["zone"], "project": f["project"], "thread": f["ledger"],
-                                                       "file": f["file"]} if f["both"] else None}))
-        detail[f["text"]] = {"label": "See the file"}
-    attn.sort(key=lambda a: a[0] != "critical")
-    return attn, detail
-
-
-def graph_cards(ws: Path, T: Dict[str, dict], link: "Links", now: dt.datetime, cmux: bool, acting: bool, S, DK: bool, urgent: set, model,
-                GS: dict, ZS: dict) -> Tuple[str, str, List[Tuple[str, str, str]]]:
-    """The graph behind Explore (0.96.0, P6f: out of build(), so Explore's own writer, explore.py, draws the same card from the same
-    inputs): the Overview's card, folded shut; the same card for Explore's own page, open and fixed, whose notes carry no request that
-    changes a thread; and each kind as shipped, for Settings (#291)."""
-    GR = graph(ws, T, link, now, cmux, acting, S, DK, urgent, model)
-    GK = [(k, plural(k), c) for k, c in zip(GR["keys"], GR["colors"])]    # each kind as shipped, for Settings (#291)
-    GR["colors"] = graph_colours(GR["keys"], GR["colors"], GS)
-    core = sum(1 for n in GR["nodes"] if n["c"])
-    # each kind a toggle that shows or hides it (#250), then the two states
-    legend = "".join('<button type="button" data-k="%d" aria-pressed="true"><i style="background:%s"></i>%s</button>'
-                     % (i, GR["colors"][i], E(plural(GR["keys"][i]))) for i, _ in GR["kinds"])
-    legend = ('<div class="legend glegend">%s<span><i class="ring" style="border-color:var(--critical)"></i>Next action late'
-              '</span><button type="button" id="gparked" aria-pressed="false" aria-label="Parked notes, hidden. Press to show them and their links."><i style="background:var(--muted)"></i>Parked</button></div>' % legend)
-    data = script_json(GR)
-    places = list(dict.fromkeys(n["z"] for n in GR["nodes"]))
-    places = sorted(places, key=lambda z: (z != "Work", z not in T, places.index(z)))      # Work, the other zones, then the wikis
-    # one place at a time, the zones and the wikis under a heading each (#250)
-    zoned = [z for z in places if GR["pr"].get(z, "").startswith("Zones/")]
-    switch = "".join('<optgroup label="%s">%s</optgroup>' % (head, "".join(
-        '<option value="%s"%s>%s</option>' % (E(z), zone_attr(z, ZS), E(z)) for z in group))
-        for head, group in (("Zones", zoned), ("Wikis", [z for z in places if z not in zoned])) if group)
-    # a select cannot draw an icon in its options, so the chosen place's icon sits over its left edge
-    marks = "".join('<span class="gzi%s" data-z="%s" hidden>%s</span>' % (zone_class(z, ZS), E(z), zone_icon(ZS[z]["icon"]))
-                    for z in places if ZS.get(z, {}).get("icon"))
-    def graph_body(graph_data: str) -> str:
-        return ('<div class="gwrap"><canvas id="gcv" role="img" aria-label="Graph of the notes in a zone or wiki, and the links between them"></canvas>'
-                '<div class="gbar"><span class="gzw">' + marks + '<select class="gzsel" aria-label="Place">' + switch + '</select></span>'
-                '<input type="search" class="gfind" id="gfind" placeholder="Find a note" aria-label="Find a note on the graph" autocomplete="off" spellcheck="false">'
-                '<button id="gfmore" type="button" hidden></button></div>'
-                '<div class="gbar gcorner"><button id="gspin"></button><button id="gfit">Fit</button></div>'
-                '<div class="gpop" id="gpop" hidden></div></div>%s<p class="hint gsum" id="gsum">%s, %s · %s · names only</p>'
-                '<script type="application/json" id="graph-data">%s</script>' % (legend, counted(len(GR["nodes"]), "note"), counted(len(GR["edges"]), "link"),
-                                                                                 counted(core, "project or thread", "projects and threads"), graph_data))
-    graph_card = card("graph", "Explore", "", graph_body(data), open_=False)
-    # The same card for an app that draws Explore in a view of its own (AppExplore.swift): the view opens notes and sessions and
-    # never writes, so a note carries no request that changes a thread (park, wake, the desk's close). Nothing else differs.
-    read_only = dict(GR, nodes=[{k: v for k, v in n.items() if k not in ("pa", "pp", "dk")} for n in GR["nodes"]])
-    return graph_card, card("graph", "Explore", "", graph_body(script_json(read_only)), open_=True, fixed=True), GK
 
 
 def build(ws: Path, now: Optional[dt.datetime] = None, folder: Optional[Path] = None,
@@ -9383,25 +5771,6 @@ def rerun(argv: Optional[List[str]]) -> int:
     return subprocess.call(cmd, env=env)
 
 
-def write_page(out: Path, text: str) -> None:
-    """Put the page in place whole. Each build writes a temporary file of its
-    own beside it and renames that over the page, so builds that overlap never
-    share one: the last to finish wins, and none fails on another's rename. A
-    write that fails takes its temporary file away with it."""
-    fd, tmp = tempfile.mkstemp(dir=str(out.parent), prefix=out.name + ".")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-        mask = os.umask(0o022)
-        os.umask(mask)
-        os.chmod(tmp, 0o666 & ~mask)         # as a plain write would leave it, not mkstemp's owner-only
-        os.replace(tmp, str(out))
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-
-
 GENERATION_AHEAD = 86400 * 10 ** 9      # a generation more than a day past the clock is not one this build's clock could have made
 
 
@@ -9501,26 +5870,11 @@ PAGE_FLAGS = ("no_cmux", "no_graph", "also", "moved")
 GONE_FLAGS = ("obsidian", "no_obsidian", "open")
 
 
-def flags_file(out: Path) -> Path:
-    """Where the flags of the page at `out` are kept: beside it, never committed."""
-    return out.with_name(out.stem + ".flags.json")
-
-
 def page_words(args: argparse.Namespace, moved: Dict[str, str]) -> List[str]:
     """The command-line words that gave this build its page flags."""
     words = [f for f, on in (("--no-cmux", args.no_cmux), ("--no-graph", args.no_graph)) if on]
     return (words + [w for a in args.also for w in ("--also", a)]
             + [w for o, n in moved.items() for w in ("--moved", "%s=%s" % (o, n))])
-
-
-def stored_words(path: Path) -> List[str]:
-    """The page flags the last build stored, or [] where none did or the file
-    is not one a build wrote."""
-    try:
-        words = json.loads(path.read_text(encoding="utf-8")).get("args")
-    except (OSError, ValueError, AttributeError):
-        return []
-    return words if isinstance(words, list) and all(isinstance(w, str) for w in words) else []
 
 
 def main(argv: Optional[List[str]] = None) -> int:

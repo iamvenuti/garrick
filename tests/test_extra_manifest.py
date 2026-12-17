@@ -432,5 +432,110 @@ class Page(unittest.TestCase):
         self.assertIn("Twelve dollars a month", gen.render())
 
 
+class SettingsRows(unittest.TestCase):
+    """Settings › About's extras rows, as the helper reads them: installed, healthy and what it sends, per extra, running nothing."""
+
+    def setUp(self):
+        self.m = loader()
+        self.tmp = Path(tempfile.mkdtemp(prefix="extra-rows-")).resolve()
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.ws, self.home = self.tmp / "ws", self.tmp / "home"
+        for name, folder in (("status", "status"), ("remote", "remote"), ("jobs", "jobs")):
+            (self.ws / "System" / folder).mkdir(parents=True)
+            shutil.copy(EXTRAS / name / "extra.json", self.ws / "System" / folder / "extra.json")
+        (self.ws / "System" / "status" / "live.py").write_text("", encoding="utf-8")
+        (self.ws / "System" / "remote" / "service.py").write_text("raise SystemExit('ran')\n", encoding="utf-8")
+        (self.ws / "System" / "jobs" / "job.py").write_text("", encoding="utf-8")
+        (self.ws / "System" / "jobs" / "headless-settings.json").write_text("{}", encoding="utf-8")
+        self.home.mkdir()
+
+    def rows(self):
+        return {r["name"]: r for r in self.m.settings_rows(self.ws, self.home)}
+
+    def keep(self, findings):
+        (self.ws / "System" / "generated").mkdir(parents=True, exist_ok=True)
+        (self.ws / "System" / "generated" / "status.check.json").write_text(json.dumps(
+            {"workspace": str(self.ws), "at": 1.0, "result": {"findings": findings}}), encoding="utf-8")
+
+    def remote_on(self):
+        state = self.home / "Library" / "Application Support" / "Garrick" / "remote"
+        state.mkdir(parents=True)
+        (state / "settings.json").write_text(json.dumps({"status": "on"}), encoding="utf-8")
+
+    def test_each_row_says_installed_healthy_and_what_it_sends_in_words(self):
+        rows = self.rows()
+        self.assertEqual(list(rows), ["status", "jobs", "remote"])
+        self.assertEqual(rows["status"]["state"], "Not working")             # no app in this home's Applications
+        self.assertEqual(rows["status"]["why"], "Not so: the app is built in ~/Applications.")
+        self.assertEqual(rows["remote"]["state"], "Off")
+        self.assertEqual(rows["remote"]["sends"], "Sends to a connected assistant: what its notice says.")
+        self.assertEqual(rows["jobs"]["state"], "Installed")                   # whether a job is loaded is the check's to ask
+        self.assertTrue(rows["jobs"]["sends"].startswith("Sends to your assistant's provider: an assistant job's prompt"))
+        app = self.home / "Applications" / "Garrick.app" / "Contents"
+        app.mkdir(parents=True)
+        (app / "Info.plist").write_text("", encoding="utf-8")
+        self.assertEqual((self.rows()["status"]["state"], self.rows()["status"]["healthy"]), ("Working", True))
+        for r in rows.values():
+            self.assertEqual(set(r), {"name", "title", "installed", "on", "healthy", "state", "why", "sends", "page"})
+
+    def test_what_only_the_check_asks_comes_from_its_kept_result(self):
+        self.remote_on()
+        self.assertEqual(self.rows()["remote"]["state"], "Installed")           # no setup.md: the check did not read the extras
+        (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        self.assertEqual(self.rows()["remote"]["state"], "Not checked yet")
+        self.keep([])
+        self.assertEqual((self.rows()["remote"]["state"], self.rows()["remote"]["healthy"]), ("Working", True))
+        self.keep([{"check": "extras", "severity": "warning", "path": "System/remote/extra.json", "message": "x", "ear": "x",
+                    "token": "remote: the service is loaded"}])
+        r = self.rows()["remote"]
+        self.assertEqual((r["state"], r["healthy"], r["why"]), ("Not working", False, "Not so: the service is loaded."))
+
+    def test_a_kept_result_of_another_workspace_says_nothing(self):
+        self.remote_on()
+        (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        (self.ws / "System" / "generated").mkdir(parents=True)
+        (self.ws / "System" / "generated" / "status.check.json").write_text(json.dumps(
+            {"workspace": "/elsewhere", "at": 1.0, "result": {"findings": [{"check": "extras", "token": "remote: the service is loaded"}]}}),
+            encoding="utf-8")
+        self.assertEqual(self.rows()["remote"]["state"], "Not checked yet")
+
+    def test_the_rows_run_no_command(self):
+        self.remote_on()
+        (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        calls = []
+        real = subprocess.run
+        try:
+            subprocess.run = lambda *a, **k: calls.append(a) or real(*a, **k)
+            self.m.subprocess.run = subprocess.run
+            self.rows()
+        finally:
+            subprocess.run = real
+            self.m.subprocess.run = real
+        self.assertEqual(calls, [])
+
+
+class HelperSendsTheRows(unittest.TestCase):
+    """live.py's `settings` document carries the rows, as extra_manifest.settings_rows reads them with the helper's own HOME."""
+
+    def test_the_settings_document_holds_the_extras_rows(self):
+        sys.path.insert(0, str(HERE))
+        import live_case as lc
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ws, home, jobs = lc.workspace(Path(tmp.name))
+        (ws / "System" / "remote").mkdir(parents=True, exist_ok=True)
+        if (EXTRAS / "remote" / "extra.json").is_file():          # a tree with no manifests still runs to the assertion below
+            shutil.copy(EXTRAS / "remote" / "extra.json", ws / "System" / "remote" / "extra.json")
+        (ws / "System" / "remote" / "service.py").write_text("", encoding="utf-8")
+        h = lc.Helper(ws, home, jobs)
+        self.addCleanup(h.stop)
+        h.first_docs()
+        h.send({"type": "inputs", "draws": ["settings"]})
+        body = h.doc("settings")["body"]
+        self.assertIn("extras", body, "the settings document has no extras rows")
+        self.assertEqual(body["extras"], json.loads(json.dumps(loader().settings_rows(ws, home))))
+        self.assertIn("remote", [r["name"] for r in body["extras"]])
+
+
 if __name__ == "__main__":
     unittest.main()

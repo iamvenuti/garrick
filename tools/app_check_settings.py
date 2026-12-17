@@ -1682,3 +1682,74 @@ CASES_REMOTE_0950 = [
     ("Settings, the Ask box's Escape is pressed and kept in the app's own domain", case_settings_the_ask_boxs_escape_is_pressed_and_kept_in_the_apps_own_domain),
 ]
 CASES.extend(CASES_REMOTE_0950)
+
+
+# ---- Settings › About's extras rows (extras-0980: G3, #872) -----------------------------------------------------------------
+# This block is extras-0980's. One case: the rows the helper's `settings` document lists under `extras`, drawn in About, read from the
+# tree at the least width and at 1280, light and dark; no control among them, and no request sent. An accessibility read only: no
+# pointer and no key. With APP_CHECK_EXTRAS_SHOTS set, a picture of the window at each width and theme: "Settings, Extras - <theme> - <width>.png".
+
+EXTRAS_SHOTS = os.environ.get("APP_CHECK_EXTRAS_SHOTS")
+EXTRAS_HEIGHT = 1100      # tall enough that About's extras rows are in the picture, under the role and above the links
+
+
+def extras_rows():
+    """Four rows in the four kinds of state, in the words extra_manifest.py gives them, from the manifests this tree ships."""
+    import extra_manifest
+    m = {n: json.loads((ROOT / "extras" / n / "extra.json").read_text(encoding="utf-8")) for n in ("status", "jobs", "cmux", "remote")}
+
+    def row(name, installed, on, healthy, state, why=""):
+        return {"name": name, "title": m[name]["title"], "installed": installed, "on": on, "healthy": healthy, "state": state, "why": why,
+                "sends": extra_manifest.sends_line(m[name]), "page": m[name]["page"]}
+    return [row("status", True, True, True, "Working"),
+            row("jobs", True, True, False, "Not working", "Not so: the profile that denies every send, share and delete is in place."),
+            row("cmux", False, False, None, "Not installed"),
+            row("remote", True, False, None, "Off")]
+
+
+def case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends(d, fx, base):
+    """G3: About draws one row per extra of the document, in its order: the name, what it sends under it, and on the right its state in the
+    helper's words, with what is not so in red. The rows hold no control and send nothing; a document with no `extras` draws no heading."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "about")
+        assert "set-extras" not in ax_wait(d, "set-heading"), "a document with no extras rows drew the extras"
+        rows = extras_rows()
+        doc = seed(fx)
+        doc["extras"] = rows
+        feed(d, doc)
+        sent(d)
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "about", width, EXTRAS_HEIGHT, dark)
+                items = ax_wait(d, "set-extras")
+                labels = ["set-label-extra-" + r["name"] for r in rows]
+                assert [val(items, i) for i in labels] == [r["title"] for r in rows], [val(items, i) for i in labels]
+                ys = [items[i]["y"] for i in labels]
+                assert ys == sorted(ys), "the rows are not in the document's order: %s" % ys
+                for r in rows:
+                    rid = "extra-" + r["name"]
+                    assert val(items, "set-%s-state" % rid) == r["state"], (rid, val(items, "set-%s-state" % rid))
+                    assert val(items, "set-hint-" + rid) == r["sends"], (rid, val(items, "set-hint-" + rid))
+                    assert (("set-%s-why" % rid) in items) == bool(r["why"]), rid
+                    if r["why"]:
+                        assert val(items, "set-%s-why" % rid) == r["why"]
+                own = [i for i in items if "extra-" in i and not re.match(r"^set-(label|hint)-extra-\w+$|^set-extra-\w+-(state|why)$", i)]
+                assert own == [], "the extras rows hold a control: %s" % own
+                held_inside(items, width)
+                if EXTRAS_SHOTS:
+                    folder = Path(EXTRAS_SHOTS)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    path = folder / ("Settings, Extras - %s - %d.png" % ("dark" if dark else "light", width))
+                    got = d.ask("settingsshot", path=str(path))
+                    assert got.get("ok"), "no picture of the extras rows: %s" % got
+        assert sent(d) == [], "reading the extras rows sent a request"
+    finally:
+        clean(d)
+
+
+CASES_EXTRAS_0980 = [
+    ("G3: Settings, About draws each extra installed, healthy and what it sends", case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends),
+]
+CASES.extend(CASES_EXTRAS_0980)

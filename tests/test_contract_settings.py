@@ -398,7 +398,7 @@ class TestTheHelperSendsIt(unittest.TestCase):
         got = h.doc("settings")
         self.assertEqual((1, 1), (got["generation"], got["body"]["api"]))
         self.assertEqual({"api", "desk_agent", "launchers", "default", "zones", "graph", "graph_place", "flags", "release", "usage_counts",
-                          "walls", "notifications", "channels", "memory", "machine", "read_guard", "remote"}, set(got["body"]))
+                          "walls", "notifications", "channels", "memory", "machine", "read_guard", "remote", "extras"}, set(got["body"]))      # G3: the extras rows
         h.send({"type": "inputs", "draws": ["menu", "todo", "settings"]})
         self.assertEqual([], self.docs_in(h), "the same list again built a document")
         h.send({"type": "reread", "documents": ["settings"]})

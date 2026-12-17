@@ -470,6 +470,90 @@ def sends(m: dict) -> List[dict]:
     return [dict(r) for r in lm.get("routes") or []]
 
 
+
+# --------------------------------------------------------------------------- Settings' rows
+
+CHECK_KEPT = ("System", "generated", "status.check.json")
+
+
+def kept_failures(ws: Path) -> Optional[Dict[str, List[str]]]:
+    """{extra: [what failed]} from the check's kept result (System/generated/status.check.json): the extras region's findings, by their
+    token "<extra>: <what>". None when there is no kept result of this workspace, or the check did not read the extras (no
+    System/setup.md): then no finding says nothing."""
+    ws = Path(ws)
+    if not (ws / "System" / "setup.md").is_file():
+        return None
+    try:
+        data = json.loads(ws.joinpath(*CHECK_KEPT).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    mine = {str(ws)}
+    try:
+        mine.add(str(ws.resolve()))
+    except OSError:
+        pass
+    result = data.get("result") if isinstance(data, dict) else None
+    findings = result.get("findings") if isinstance(result, dict) and not result.get("failed") else None
+    if data.get("workspace") not in mine or not isinstance(findings, list):
+        return None
+    out: Dict[str, List[str]] = {}
+    for f in findings:
+        token = f.get("token") if isinstance(f, dict) and f.get("check") == "extras" else None
+        if isinstance(token, str) and ": " in token:
+            name, what = token.split(": ", 1)
+            out.setdefault(name, []).append(what)
+    return out
+
+
+def sends_line(m: dict) -> str:
+    """What leaves the machine, in one line for Settings: each route's destination and what goes, or that its notice says it."""
+    parts = []
+    for r in sends(m):
+        if "notice" in r:
+            parts.append("to %s: what its notice says" % r["to"])
+        else:
+            what = r["what"].rstrip(".")
+            parts.append("to %s: %s" % (r["to"], what[0].lower() + what[1:]))
+    return "Sends " + "; ".join(parts) + "." if parts else "Sends nothing off this Mac."
+
+
+def settings_rows(ws: Path, home: Optional[Path] = None) -> List[dict]:
+    """One row per extra the workspace can see, in the order to set them up, for Settings: {name, title, installed, on, healthy,
+    state, why, sends, page}. Runs no command and asks no launchd: what only the check can ask comes from its kept result. `state` is
+    the words the row shows: Not installed, Not seen, Off, Working, Not working, Not checked yet, Installed."""
+    seen = found(ws, home)
+    cx = Context(ws, home, run=False, network=False)
+    kept = kept_failures(ws)
+    rows = []
+    for name in ordered({n: m for n, (_, m) in seen.items()}):
+        path, m = seen[name]
+        r = evaluate(m, path, cx)
+        failed = list(r["failed"])
+        if r["installed"] and r["on"] is not False and kept is not None:
+            failed += [w for w in kept.get(name, []) if w not in failed]
+        healthy = r["healthy"]
+        if failed:
+            healthy = False
+        elif healthy is None and r["installed"] and r["on"] and kept is not None:
+            healthy = True                       # the check asked what this side cannot, and found nothing wrong
+        if r["installed"] is False:
+            state = "Not installed"
+        elif r["installed"] is None:
+            state = "Not seen"
+        elif failed:
+            state = "Not working"
+        elif r["on"] is False:
+            state = "Off"
+        elif healthy:
+            state = "Working"
+        elif r["on"] and kept is None and (Path(ws) / "System" / "setup.md").is_file():
+            state = "Not checked yet"            # the check reads the extras here, and has not kept a result yet
+        else:
+            state = "Installed"
+        rows.append({"name": name, "title": m["title"], "installed": r["installed"], "on": r["on"], "healthy": healthy, "state": state,
+                     "why": ("Not so: %s." % "; ".join(failed)) if failed else "", "sends": sends_line(m), "page": m["page"]})
+    return rows
+
 def main(argv: Optional[List[str]] = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(description="One manifest per extra: check them, or list the extras a workspace can see.")

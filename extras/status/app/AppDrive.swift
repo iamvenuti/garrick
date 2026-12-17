@@ -253,6 +253,10 @@ extension StatusApp {
 			// The case then quits, as a person may at that moment, and reads what the defaults and the files kept.
 			if command["at"] as? String == "between" { liveKeepBetween = { driveKeepWait() } } else { liveKeepQueue.async { driveKeepWait() } }
 			driveSay(["id": id, "ok": true])
+		case "liverefresh":
+			// Refresh as a person asks it (A1): with no helper running, its start carries the tidy-ups. The answer says what the start left.
+			refresh(asked: true)
+			driveSay(["id": id, "tidyNext": helper.tidyNext, "started": helper.started0, "running": helper.running])
 		case "livekill":
 			// The helper killed as a crash would: SIGKILL, no goodbye. The app must see its output close and start another.
 			if let pid = helper.process?.processIdentifier { kill(pid, SIGKILL) }

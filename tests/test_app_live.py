@@ -251,7 +251,8 @@ class TheListsOpenWorkAsSettingsSays(unittest.TestCase):
 
 
 class TheReviewsFixes(unittest.TestCase):
-    """The 0.97.0 release review (M2, M3, L3, L6): what keeps the duties' cadence with no page build."""
+    """The 0.97.0 release review (M2, M3, L3, L6): what keeps the duties' cadence with no page build. Since 0.98.0 (A1) two app cases hold M2 and
+    L3 by what the app does (tools/app_check_rests.py: four starts an hour, then waiting; a start that throws drops the tidy-ups)."""
 
     def fn(self, name):
         body = LIVE_SWIFT[LIVE_SWIFT.index("func %s(" % name):]

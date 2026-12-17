@@ -243,8 +243,93 @@ def case_on_an_unread_outbox_the_overviews_todo_lines_offer_no_tick_and_say_why(
         undo()
 
 
+def _a_helper_that_ends_at_once(fx):
+    """live.py stood in for by a script that ends as it starts, so every start of the helper fails. Returns what puts it back."""
+    live = fx.ws / "System" / "status" / "live.py"
+    kept = live.read_text(encoding="utf-8")
+    live.write_text("import sys\nsys.exit(3)          # the case's stand-in: a helper that ends at once\n", encoding="utf-8")
+    return lambda: live.write_text(kept, encoding="utf-8")
+
+
+def _starts(d):
+    return A.live(d).get("started", 0)
+
+
+def _nudged(d, seconds):
+    """The menu opened once a second for `seconds`, as a person might: each may start a helper that has tries left (liveNudge)."""
+    end = time.time() + seconds
+    while time.time() < end:
+        d.ask("liveopen")
+        time.sleep(1)
+
+
+def case_the_hourly_start_holds_four_starts_an_hour_then_waits_for_the_next(d, fx, base):
+    """A1 (L1 of 0.97.0's confirmation; M2 of its review): a helper that ends at once is started four times at most, the menu opened all the while,
+    then the app waits; nothing starts in the next minute and more; the hourly tick (`livehourly`) gives the tries back and starts it once, and its
+    four starts are used the same way. Read from `started`, `waiting` and `hourlyStarts`. Each check fails on AppLive.swift with liveSchedule's
+    limit taken out, which starts the helper again each minute for good."""
+    d.close()
+    undo = _a_helper_that_ends_at_once(fx)
+    d1 = None
+    problems = []
+    try:
+        d1 = N.again(d, fx, "hourly")
+        d1.wait(lambda: _starts(d1) >= 1, 20, "the first start")
+        _nudged(d1, 45)
+        st = A.live(d1)
+        if not (st.get("started") == 4 and st.get("waiting")):
+            problems.append("four starts, then waiting: started %s, waiting %s" % (st.get("started"), st.get("waiting")))
+        _nudged(d1, 70)                   # past liveRetryGap: a start the limit did not hold would come in this time
+        st = A.live(d1)
+        if not (st.get("started") == 4 and st.get("waiting")):
+            problems.append("no start until the next hour: started %s, waiting %s" % (st.get("started"), st.get("waiting")))
+        d1.ask("livehourly")
+        st = A.live(d1)
+        if not (st.get("hourlyStarts") == 1 and st.get("started") == 5):
+            problems.append("the hourly tick starts it once: hourlyStarts %s, started %s" % (st.get("hourlyStarts"), st.get("started")))
+        _nudged(d1, 45)
+        st = A.live(d1)
+        if not (st.get("started") == 8 and st.get("waiting") and st.get("hourlyStarts") == 1):
+            problems.append("four starts in the new hour, then waiting: started %s, waiting %s, hourlyStarts %s" % (
+                st.get("started"), st.get("waiting"), st.get("hourlyStarts")))
+        assert not problems, "; ".join(problems)
+    finally:
+        if d1:
+            d1.close()
+        undo()
+
+
+def case_a_start_that_throws_drops_the_tidy_ups_a_refresh_asked(d, fx, base):
+    """A1 (L1 of 0.97.0's confirmation; L3 of its review): Refresh with no helper running asks the next start to carry the tidy-ups (`tidyNext`); when
+    that start throws (the workspace folder is not there for the moment), the request is dropped, never carried to a later start at a wake or a
+    retry that no one asked for. Fails on AppLive.swift with the line that drops it taken out of liveLaunch's catch."""
+    d.close()
+    undo = _a_helper_that_ends_at_once(fx)
+    away = fx.ws.with_name(fx.ws.name + "-case-away")
+    d1 = None
+    try:
+        d1 = N.again(d, fx, "throws")
+        d1.wait(lambda: _starts(d1) >= 1 and not A.live(d1).get("running"), 20, "the first start to end")
+        before = _starts(d1)
+        os.rename(fx.ws, away)
+        try:
+            said = d1.ask("liverefresh")
+        finally:
+            os.rename(away, fx.ws)
+        assert said.get("started") == before + 1 and not said.get("running"), "the Refresh's start did not throw: %r" % said
+        assert said.get("tidyNext") is False, "a start that threw kept the tidy-ups for a later start no one asked: %r" % said
+    finally:
+        if away.exists() and not fx.ws.exists():
+            os.rename(away, fx.ws)
+        if d1:
+            d1.close()
+        undo()
+
+
 CASES = [
     ("A3: a quit while a kept document waits leaves a digest that matches its file", case_a_quit_while_a_kept_document_waits_leaves_a_digest_that_matches_its_file),
     ("A3: the one-time move deletes the old value only after the files are written", case_the_one_time_move_deletes_the_old_value_only_after_the_files_are_written),
     ("A2: on an unread outbox the Overview's Todo lines offer no tick and say why", case_on_an_unread_outbox_the_overviews_todo_lines_offer_no_tick_and_say_why),
+    ("A1: the hourly start holds four starts an hour, then waits for the next", case_the_hourly_start_holds_four_starts_an_hour_then_waits_for_the_next),
+    ("A1: a start that throws drops the tidy-ups a Refresh asked", case_a_start_that_throws_drops_the_tidy_ups_a_refresh_asked),
 ]

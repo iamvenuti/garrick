@@ -135,7 +135,9 @@ ADDED = ["P7b: the lists open work as Settings says, and Find has its names",
          # rests-0980 (0.98.0): the Low findings of 0.97.0's confirmation, held by cases (tools/app_check_rests.py)
          "A3: a quit while a kept document waits leaves a digest that matches its file",
          "A3: the one-time move deletes the old value only after the files are written",
-         "A2: on an unread outbox the Overview's Todo lines offer no tick and say why"]
+         "A2: on an unread outbox the Overview's Todo lines offer no tick and say why",
+         "A1: the hourly start holds four starts an hour, then waits for the next",
+         "A1: a start that throws drops the tidy-ups a Refresh asked"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

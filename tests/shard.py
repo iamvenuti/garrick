@@ -525,6 +525,9 @@ for _key in ("extras/status/finding_queue.py", "extras/status/status.py", "extra
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_lower"]
 # 0.97.0 (shell-0970, P7e): the table of the cases taken out with the page, which the pins in test_app_check and test_app_snapshot read.
 TOUCH_MAP["tools/app_check_retired.py"] = TOUCH_MAP.get("tools/app_check_retired.py", []) + ["test_app_check", "test_app_snapshot"]
+# 0.98.0 (recall-0980, G1): the Recall test's fixture and baseline, and the Base its module borrows.
+TOUCH_MAP["tests/recall_eval/"] = TOUCH_MAP.get("tests/recall_eval/", []) + ["test_recall_eval"]
+TOUCH_MAP["tests/test_recall.py"] = TOUCH_MAP.get("tests/test_recall.py", []) + ["test_recall_eval", "test_recall_walls"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

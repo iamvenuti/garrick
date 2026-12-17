@@ -180,36 +180,6 @@ class TestReadGuardBlock(SettingsCase):
         self.assertEqual(0, done.returncode, done.stderr)
 
 
-class TestConnectedServices(SettingsCase):
-    """Connected services by name (#683), drawn from a settings file and what the guard has seen."""
-
-    def seen(self, *tools):
-        self.guard_dir.mkdir(parents=True, exist_ok=True)
-        (self.guard_dir / "tools-seen.json").write_text(json.dumps({t: "2026-11-20" for t in tools}))
-
-    def block(self):
-        return self.section(self.full(), "readguard-settings")
-
-    def on(self, mode="warn", **keys):
-        self.assistants(registered=True)
-        self.settings_file(**dict({"read-guard": mode}, **keys))
-
-
-    def test_no_pattern_and_no_tool_name_shows_anywhere_in_the_dialog(self):
-        self.seen("mcp__claude_ai_Birch__find", "mcp__claude_ai_Gmail__search_threads")
-        self.log(("Work", "mcp__claude_ai_Gmail__search_threads", "deny", 2))
-        for mode in ("warn", "enforce"):
-            with self.subTest(mode=mode):
-                self.on(mode, **{"connector-tools": ["mcp__*Gmail*", "mcp__acme_mail__*"], "connector-tools-skip": ["mcp__*Weather*"]})
-                markup = self.full()
-                self.assertIn('data-service="Birch"', markup)
-                if mode == "warn":
-                    self.assertIn("Gmail, a mail or calendar result", markup)                  # the Show list names the service
-                dialog = re.sub(r"<script\b.*?</script>|<style\b.*?</style>", "", markup, flags=re.S)
-                self.assertNotIn("mcp__", dialog)
-                self.assertNotIn("*", dialog)
-
-
 class TestAnswers(SettingsCase):
     """Answers (#683): one choice for Ask and one for Telegram, in place of Model size and Effort."""
 

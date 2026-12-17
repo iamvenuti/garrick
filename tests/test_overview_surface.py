@@ -533,27 +533,30 @@ class TheSeedIsMadeOfInventedNamesAndHoldsItsNumbers(unittest.TestCase):
         cls.ws = Path(cls.tmp.name) / "ws"
         env = seed.seed_env(Path(cls.tmp.name) / "home")
         cls.said = seed.make(cls.ws, env)
-        cls.page = (cls.ws / "System" / "generated" / "status.html").read_text(encoding="utf-8")
+        # what the app draws the Overview from: the helper's documents (no build writes a page since 0.98.0, P7j)
+        sys.path.insert(0, str(ROOT / "extras" / "status"))
+        try:
+            import live
+        finally:
+            sys.path.remove(str(ROOT / "extras" / "status"))
+        import datetime as dt
+        b = live.Builder(cls.ws, cls.ws / "System" / "jobs", live.Readers(cls.ws), live.Inputs(),
+                         live.Clock(dt.datetime.now().isoformat(timespec="seconds")))
+        cls.work, cls.waiting = b.build("work"), b.build("waiting")
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
     def test_it_has_70_pieces_of_work_and_17_needs_and_three_zones(self):
-        self.assertIn("70 pieces, most recent first", self.page)
-        self.assertEqual(17, self.page.count('class="wrow wneed"'))
+        self.assertEqual(70, len(self.work["rows"]))
+        self.assertEqual(17, len(self.waiting["all"]))
         zones = sorted(p.name for p in (self.ws / "Zones").iterdir() if p.is_dir())
         self.assertEqual(["Birch", "Personal", "Work"], zones)
         for zone in zones:
             threads = list((self.ws / "Zones" / zone).glob("*/Threads/*/*.md"))
             self.assertGreater(len(threads), 10, zone)
 
-    def test_the_page_draws_each_overview_card_with_its_grip(self):
-        for card in ("waiting-now", "your-work", "threads"):
-            m = re.search(r'<details class="card[^"]*" id="%s".*?</summary>' % card, self.page, re.S)
-            self.assertIsNotNone(m, card)
-            for part in ('class="grip"', 'class="totab"', 'class="hide"'):
-                self.assertIn(part, m.group(0), card)
 
     def test_it_names_only_invented_projects(self):
         seed = load("app_seed_overview")

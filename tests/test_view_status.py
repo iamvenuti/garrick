@@ -145,6 +145,11 @@ class TestTheHelperSendsIt(Fixture):
     def builder(self, warning=None):
         sys.path.insert(0, str(EXTRA))
         import live
+        # view.py's siblings are loaded once per process, by key. A helper serves one workspace, but this process has run others:
+        # one whose folder is gone may have loaded view_menu first. Until 0.98.0 the page build loaded it from the clone first.
+        for key, mod in list(sys.modules.items()):
+            if key.startswith("garrick_view_") and not Path(getattr(mod, "__file__", "") or "/").is_file():
+                sys.modules.pop(key)
         readers = live.Readers(self.ws)
         inputs = live.Inputs()
         inputs.update({"warning": warning})

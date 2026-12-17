@@ -602,6 +602,13 @@ class TestRetiredAppSources(Case):
         self.assertIn("Retired, 1 file Garrick no longer ships. Yours to keep or delete", update.report(p))
         self.assertEqual(["System/status/app/AppWebView.swift"], result["app_gone"])
 
+    def test_an_apply_says_the_changed_copy_it_kept(self):
+        """The gate's run with --apply prints no report: the changed copy is said in what was done too."""
+        self.put(changed=("System/status/app/AppPage.swift",))
+        p = self.plan()
+        said = update.say_applied(p, update.apply(self.root, p))
+        self.assertIn("Kept System/status/app/AppPage.swift: Retired, yours to keep or delete.", said)
+
     def test_a_link_and_a_file_no_release_shipped_are_left(self):
         target = self.base / "elsewhere.swift"
         target.write_text(self.OLD["System/status/app/AppPage.swift"])

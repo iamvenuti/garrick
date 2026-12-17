@@ -1207,6 +1207,10 @@ def say_applied(p, result):
     if result.get("app_gone"):
         lines.append("Removed the retired app source%s Garrick shipped, unchanged, which the app is no longer built from: %s."
                      % ("" if len(result["app_gone"]) == 1 else "s", ", ".join(result["app_gone"])))
+    kept = [path for path in p["actions"]["retired"] if path.startswith(RETIRED_APP)]
+    if kept:
+        lines.append("Kept %s: Retired, yours to keep or delete. Garrick no longer ships %s, and you changed %s."
+                     % (", ".join(kept), "it" if len(kept) == 1 else "them", "it" if len(kept) == 1 else "them"))
     for path, why in result["skipped"]:
         lines.append("Skipped %s: %s." % (path, why))
     if result.get("unstamped"):

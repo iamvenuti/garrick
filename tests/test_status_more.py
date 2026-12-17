@@ -4,59 +4,70 @@ excluded files and the graph's colours, sessions from the cmux extra, shared lau
 --settle and the folders effort.py is told about.
 
     python3 -m unittest discover -s tests
+
+The graph's tests read Explore's page (explore.py, explore_page.py), the one page a build still writes. The tests that ran the status
+page's own scripts went with it in 0.98.0 (P7j); tests/retired_gates.json names each with what holds its fact now.
 """
 
 from __future__ import annotations
 
 import contextlib
 import datetime as dt
-import html as htmllib
 import importlib.util
 import io
-import inspect
 import json
 import os
-import plistlib
 import re
 import shutil
 import subprocess
 import sys
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 sys.dont_write_bytecode = True
 
-from fixtures import project_hub, thread_note, write  # noqa: E402
-from test_status import REPO, StatusCase, attention_text, cards, graph_data, stamp, status, trouble  # noqa: E402
+from fixtures import thread_note, write  # noqa: E402
+from test_status import REPO, StatusCase, graph_data, status  # noqa: E402
 import app_source
 
 
-def attention(html):
-    return attention_text(html)
+def _beside_status(name, key):
+    spec = importlib.util.spec_from_file_location(key, REPO / "extras" / "status" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Explore keeps its page (explore.py writes it, explore_page.py holds its scripts); status.py builds no page since 0.98.0 (P7j).
+EXPLORE_SCRIPTS = _beside_status("explore_page", "garrick_explore_page_status_more")
+EXPLORE_WRITER = _beside_status("explore", "garrick_explore_status_more")
+
+
+def explore_html(case, launchers=()):
+    """Explore's page for the case's workspace, as explore.py writes it: the graph's data, its legend and its scripts."""
+    return EXPLORE_WRITER.page(case.root, now=case.now, launchers=tuple(launchers))
+
+
+def obsidian(folder, groups=None, ignore=None):
+    """A vault's Obsidian settings: colour groups in graph.json, ignore filters in app.json."""
+    conf = folder / ".obsidian"
+    conf.mkdir(parents=True, exist_ok=True)
+    if groups is not None:
+        (conf / "graph.json").write_text(json.dumps({"colorGroups": [{"query": q, "color": {"a": 1, "rgb": rgb}} for q, rgb in groups]}))
+    if ignore is not None:
+        (conf / "app.json").write_text(json.dumps({"userIgnoreFilters": ignore}))
+
+
+class ExploreCase(StatusCase):
+    """A case that reads Explore's page, the one page a build still writes."""
+
+    def page(self, launchers=()):
+        return explore_html(self, launchers)
 
 
 def flags(root, **on):
     write(root / "System" / "garrick-flags.json", json.dumps(on))
-
-
-def without_threaded(tab):
-    """`tab` without the Threaded view's markup (the `tthr` div of each zone, found by counting divs), leaving the Flat view."""
-    out, at = "", 0
-    for m in re.finditer(r'<div class="tthr">', tab):
-        if m.start() < at:
-            continue
-        out += tab[at:m.start()]
-        depth, i = 0, m.start()
-        for t in re.finditer(r"<(/?)div\b", tab[m.start():]):
-            depth += -1 if t.group(1) else 1
-            if depth == 0:
-                i = m.start() + t.end()
-                i = tab.index(">", i) + 1
-                break
-        at = i
-    return out + tab[at:]
 
 
 import fake_cmux  # noqa: E402
@@ -82,75 +93,6 @@ class TestResumePoints(StatusCase):
         self.assertEqual((True, None), status.resume_point(self.note()))
         self.note().write_text(thread_note("Acme Review", "Pricing").replace("### Resume here", "### Notes"))
         self.assertEqual((False, None), status.resume_point(self.note()))
-
-
-class TestManageFromThePage(StatusCase):
-    """New project, New thread, Rename and Delete (#36, #37, #38): the page
-    gives each dialog what it needs, and the script stands alone."""
-
-    def setUp(self):
-        super().setUp()
-        tools = self.root / "System" / "tools"
-        tools.mkdir(parents=True, exist_ok=True)
-        shutil.copy(Path(status.__file__).resolve().parents[2] / "template" / "System" / "tools" / "garrick_lib.py",
-                    tools / "garrick_lib.py")
-
-
-    def test_the_script_parses_and_draws_a_cards_buttons(self):
-        if not shutil.which("node"):
-            self.skipTest("Node is not installed")
-        js = """const vm=require("vm");const code=process.argv[1];const added=[];
-const ctx={JSON,String,Date,Math,setTimeout:()=>0,clearTimeout:()=>0,localStorage:{getItem:()=>null,setItem:()=>0,removeItem:()=>0},
-document:{readyState:"complete",getElementById:(id)=>id==="manage-data"?{textContent:'{"zones":{"Work":{"projects":["Acme"],"parties":[["acme","Acme Corp"]]}},"acting":true}'}:null,
-addEventListener:(k,f)=>added.push(k),body:{appendChild:()=>0}}};
-ctx.window={webkit:{messageHandlers:{garrick:{postMessage:()=>0}}}};vm.createContext(ctx);vm.runInContext(code,ctx);
-const t=ctx.window.GarrickManage({mg:["Work","Acme","Pricing",3,1]}),p=ctx.window.GarrickManage({mg:["Work","Acme","",5,2,["Pricing"]]});
-process.stdout.write(JSON.stringify([t,p,ctx.window.GarrickManage({mg:["Work","Acme","Pricing",3,1],held:1}),added]));"""
-        done = subprocess.run(["node", "-e", js, status.MANAGE_JS], capture_output=True, text=True, timeout=30)
-        self.assertEqual(0, done.returncode, done.stderr)
-        thread, project, held, added = json.loads(done.stdout)
-        self.assertIn("Rename…", thread)
-        self.assertIn("Delete…", thread)
-        self.assertIn("Move…", thread)
-        self.assertNotIn("Move…", project)                                    # only a thread moves
-        self.assertNotIn("New thread here", thread)
-        self.assertIn("New thread here", project)
-        self.assertEqual("", held)                                          # parked with its project: nothing to do here
-        self.assertIn("click", added)
-
-    def test_a_dialog_never_swaps_the_chosen_project_for_the_first(self):
-        """#353: a project the page does not list yet stays the selected one, and a rename or a new project
-        reaches the dialogs' list at once."""
-        if not shutil.which("node"):
-            self.skipTest("Node is not installed")
-        js = """const vm=require("vm");const code=process.argv[1];const L={};const els={};
-function el(k){return els[k]||(els[k]={innerHTML:"",value:"",focus(){},select(){},querySelector:(q)=>el(q),close(){},remove(){},addEventListener(){}})}
-const ctx={JSON,String,Date,Math,Array,setTimeout:()=>0,clearTimeout:()=>0,localStorage:{getItem:()=>null,setItem:()=>0,removeItem:()=>0},
-document:{readyState:"complete",getElementById:(id)=>id==="manage-data"?{textContent:'{"zones":{"Work":{"projects":["Acme","Zeta"],"parties":[]},"Play":{"projects":["Home"],"parties":[]}},"acting":true}'}:null,
-createElement:()=>{const d=el("dialog");d.showModal=()=>0;return d},addEventListener:(k,f)=>{L[k]=f},body:{appendChild:()=>0}}};
-ctx.window={webkit:{messageHandlers:{garrick:{postMessage:()=>0}}}};vm.createContext(ctx);vm.runInContext(code,ctx);
-function open(mg){L.click({target:{closest:()=>({dataset:{manage:"new-thread",mg:JSON.stringify(mg)}})},preventDefault(){},stopPropagation(){}});return el("#mg-p").innerHTML}
-el("#mg-zone").value="Work";
-const a=open(["Work","Birch","",1,0]);
-ctx.window.GarrickActed({verb:"rename",zone:"Work",project:"Acme",to:"Birch"},{ok:true});
-const b=open(["Work","Birch","",1,0]);
-ctx.window.GarrickActed({verb:"new-project",zone:"Work",name:"Cedar"},{ok:true});
-const c=open(["Work","Zeta","",1,0]);
-el("#mg-zone").value="Play";el("#mg-zone").onchange();
-process.stdout.write(JSON.stringify([a,b,c,el("#mg-p").innerHTML]));"""
-        done = subprocess.run(["node", "-e", js, status.MANAGE_JS], capture_output=True, text=True, timeout=30)
-        self.assertEqual(0, done.returncode, done.stderr)
-        before, renamed, made, other_zone = json.loads(done.stdout)
-        self.assertNotIn("Birch", other_zone)                              # another zone's list never shows the first zone's project
-        self.assertNotIn("Zeta", other_zone)
-        self.assertIn('<option value="Home">', other_zone)
-        self.assertIn('<option value="Birch" selected>Birch (not yet on the page)</option>', before)
-        self.assertEqual(1, before.count("selected"))
-        self.assertNotIn("not yet on the page", renamed)                   # the list knows the new name
-        self.assertIn('<option value="Birch" selected>', renamed)
-        self.assertNotIn('value="Acme"', renamed)
-        self.assertIn('<option value="Cedar">', made)
-        self.assertIn('<option value="Zeta" selected>', made)
 
 
 FAKE_CMUXLIB = '''
@@ -269,7 +211,7 @@ class TestGraphColours(StatusCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestGraphColoursDrawn(StatusCase):
+class TestGraphColoursDrawn(ExploreCase):
     """#291: a chosen colour is drawn in the theme's own shade, on the canvas and in a card's links."""
 
     def test_each_theme_its_shade(self):
@@ -284,96 +226,16 @@ class TestGraphColoursDrawn(StatusCase):
             fills = dict(out["fills"])
             self.assertEqual(shade, fills[project])
             self.assertEqual(status.KINDS[1][2], fills[thread])               # a kind left on Default keeps its own
-        self.assertIn("function fill(n){var c=G.colors[n.k],v=cvar(c);return(v?C[v]:c)||C['--muted']}", status.GRAPH_JS)
-        self.assertIn("function recolor(){colors();draw()}", status.GRAPH_JS)  # the theme switched: read again, drawn again
+        self.assertIn("function fill(n){var c=G.colors[n.k],v=cvar(c);return(v?C[v]:c)||C['--muted']}", EXPLORE_SCRIPTS.GRAPH_JS)
+        self.assertIn("function recolor(){colors();draw()}", EXPLORE_SCRIPTS.GRAPH_JS)  # the theme switched: read again, drawn again
 
 
 if __name__ == "__main__":
     unittest.main()
 
 
-def project_cards(html):
-    """Every project row's card in the threads list, by project name."""
-    return {json.loads(htmllib.unescape(raw))["n"]: json.loads(htmllib.unescape(raw))
-            for raw in re.findall(r'class="thread proj"[^>]*data-card="([^"]*)"', html)}
-
-
-PANEL_HARNESS = r"""
-const vm = require("vm");
-const [js, hosted, calls, launchers, cli] = JSON.parse(process.argv[1]);
-const dataset = cli ? { launchers, cli: "1" } : { launchers };
-const ctx = { JSON, String, Array, localStorage: { getItem: () => null, setItem: () => {} },
-              document: { getElementById: () => null, addEventListener: () => {}, body: { dataset } } };
-ctx.window = hosted ? { webkit: { messageHandlers: { garrick: { postMessage: () => {} } } } } : {};
-vm.createContext(ctx);
-vm.runInContext(js + ";this.out=" + JSON.stringify(calls) + ".map(function(c){return Panel[c[0]](c[1],c[2])})", ctx);
-process.stdout.write(JSON.stringify(ctx.out));
-"""
-
-
-def panel(hosted, *calls, launchers="", cli=False):
-    """Panel.head or Panel.acts, run in Node as the app (hosted) or a browser would.
-    A call is (name, card) or, for a row's card, ("head", card, 1). `launchers`
-    is what the page's body carries: the ways to open a thread this Mac has;
-    `cli`, whether it says the build found Claude Code's command-line tool."""
-    import subprocess
-    done = subprocess.run(["node", "-e", PANEL_HARNESS,
-                           json.dumps([status.PANEL_JS, hosted, [list(c) for c in calls], launchers, cli])],
-                          capture_output=True, text=True, timeout=30)
-    if done.returncode:
-        raise AssertionError(done.stderr)
-    return [htmllib.unescape(out) for out in json.loads(done.stdout)]
-
-
-class TestParkAProject(StatusCase):
-    """A project parked as a whole: its hub says parked, and every thread in it
-    is parked with it, on the page, in the graph and out of the menu."""
-
-    def setUp(self):
-        super().setUp()
-        hub = self.root / "Zones" / "Work" / "Acme Review" / "Acme Review.md"
-        hub.write_text(hub.read_text().replace("status: active", "status: parked"))
-
-
-    @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-    def test_the_cards_buttons(self):
-        html = self.page()
-        acme, birch = project_cards(html)["Acme Review"], project_cards(html)["Birch Entry"]
-        pricing = cards(html)[("Acme Review", "Pricing")]
-        wake, park, held = panel(True, ("head", acme, 1), ("head", birch, 1), ("head", pricing, 1))
-        self.assertIn('data-act="{"verb":"wake","zone":"Work","project":"Acme Review"}"', wake)
-        self.assertIn('data-expect="active:Work/Acme Review/Acme Review.md"', wake)
-        self.assertIn('title="Wake Acme Review" aria-label="Wake Acme Review"', wake)
-        self.assertIn('class="ctl parked pflip"', wake)
-        self.assertIn('Parked</button>', wake)
-        self.assertIn('data-act="{"verb":"park","zone":"Work","project":"Birch Entry"}"', park)
-        self.assertIn('data-expect="parked:Work/Birch Entry/Birch Entry.md"', park)
-        self.assertIn('aria-label="Park Birch Entry and its thread', park)
-        self.assertNotIn("<button", held)                                  # parked with its project: a label, no button of its own
-        self.assertIn("Parked with its project", held)
-        browser = panel(False, ("head", dict(birch, pp=None), 1))[0]
-        self.assertIn('data-copy="park Birch Entry"', browser)               # elsewhere it copies the phrase
-
-
 class TestTheThreadsList(StatusCase):
 
-    @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-    def test_no_card_has_a_button_for_its_projects_note(self):
-        # A thread's card opens the thread; the project's note is the project row's.
-        html = self.page()
-        card = cards(html)[("Acme Review", "Pricing")]
-        self.assertNotIn("pu", card)
-        acts = panel(True, ("acts", card))[0]
-        self.assertNotIn("Acme%20Review/Acme%20Review.md", acts)
-        self.assertEqual(1, acts.count('<a class="act"'))                       # Open, and no second link
-        old = dict(card, pu=card["u"].rsplit("/Threads/", 1)[0] + "/Acme%20Review.md")
-        self.assertNotEqual(old["pu"], card["u"])
-        self.assertNotIn("Acme%20Review.md", panel(True, ("acts", old))[0])      # a page built by 0.15.4 still says it
-        for js in (status.PANEL_JS, status.GRAPH_JS):
-            self.assertNotIn("pnote", js)
-            self.assertNotIn("o.pu", js)
-        self.assertNotIn("hubOf", status.GRAPH_JS)
-        self.assertNotIn("pnote", status.CSS)
 
     def test_the_panels_dot_follows_the_name(self):
         swift = app_source.read(Path(status.__file__).parent / "app")
@@ -384,317 +246,17 @@ class TestTheThreadsList(StatusCase):
         self.assertIn("draw(at: NSPoint(x: 21 + indent", menu)               # the menu's names start at 21, dot or not
 
 
-    @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-    def test_a_rows_card_names_no_kind_zone_or_project(self):
-        card = cards(self.page())[("Acme Review", "Pricing")]
-        row, graph = panel(True, ("head", card, 1), ("head", card))
-        self.assertNotIn("thread · Work · Acme Review", row)                    # the section says the zone, the row above the project
-        self.assertNotIn('<div class="muted">', row)
-        self.assertIn('<div class="pl pl1"><span class="chip">acme</span><button class="ctl pflip"', row)
-        self.assertIn("thread · Work · Acme Review", graph)                     # the graph's panel floats free of any list
-        self.assertIn("tc.innerHTML=Panel.card(o,1);", status.JS)
-
-
-# Just enough of a DOM for a script the page ships, run against the page
-# status.py wrote: elements, text, attributes, the selectors it uses, and an
-# HTML reader for well-formed markup. PARK_JS's harness, just below, shares it
-# with LAYOUT_JS's, further down.
-DOM = r"""
-const VOID = new Set(["meta", "link", "input", "br", "img", "hr", "path", "circle", "rect", "line"]);
-const RAW = new Set(["script", "style", "title", "textarea"]);
-const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-const unent = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => e[0] === "#"
-  ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (e in ENT ? ENT[e] : m));
-const escText = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-class Text {
-  constructor(t) { this.nodeType = 3; this.data = t; this.parentNode = null; }
-  get textContent() { return this.data; }
-  get outerHTML() { return escText(this.data); }
-  cloneNode() { return new Text(this.data); }
-}
-const dashed = (k) => "data-" + String(k).replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
-class El {
-  constructor(tag) { this.nodeType = 1; this.localName = tag.toLowerCase(); this.attrs = {}; this.childNodes = []; this.parentNode = null; }
-  get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
-  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  hasAttribute(k) { return k in this.attrs; }
-  get id() { return this.attrs.id || ""; }
-  set id(v) { this.attrs.id = v; }
-  get className() { return this.attrs["class"] || ""; }
-  set className(v) { this.attrs["class"] = v; }
-  get classList() {
-    const el = this, list = () => el.className.split(/\s+/).filter(Boolean);
-    return { contains: (c) => list().includes(c),
-             add: (...cs) => { el.className = list().concat(cs.filter((c) => !list().includes(c))).join(" "); },
-             remove: (...cs) => { el.className = list().filter((c) => !cs.includes(c)).join(" "); },
-             toggle: (c, on) => { if (on === undefined ? !list().includes(c) : on) el.classList.add(c); else el.classList.remove(c); } };
-  }
-  get dataset() {
-    const el = this;
-    return new Proxy({}, { get: (t, k) => { const v = el.getAttribute(dashed(k)); return v === null ? undefined : v; },
-                           set: (t, k, v) => { el.setAttribute(dashed(k), v); return true; } });
-  }
-  get hidden() { return this.hasAttribute("hidden"); }
-  set hidden(v) { if (v) this.attrs.hidden = ""; else delete this.attrs.hidden; }
-  get textContent() { return this.childNodes.map((n) => n.textContent).join(""); }
-  set textContent(v) { this.childNodes.forEach((n) => { n.parentNode = null; }); this.childNodes = []; if (v !== "") this.appendChild(new Text(String(v))); }
-  get innerHTML() { return this.childNodes.map((n) => n.outerHTML).join(""); }
-  set innerHTML(h) { this.childNodes.forEach((n) => { n.parentNode = null; }); this.childNodes = []; parse(h, this); }
-  get outerHTML() {
-    const a = Object.entries(this.attrs).map(([k, v]) => " " + k + (v === "" ? "" : '="' + escText(v).replace(/"/g, "&quot;") + '"')).join("");
-    return "<" + this.localName + a + ">" + (VOID.has(this.localName) ? "" : this.innerHTML + "</" + this.localName + ">");
-  }
-  appendChild(n) { return this.insertBefore(n, null); }
-  insertBefore(n, ref) {
-    if (n.parentNode) n.parentNode.removeChild(n);
-    const i = ref ? this.childNodes.indexOf(ref) : -1;
-    if (ref && i < 0) throw new Error("insertBefore: not a child");
-    if (i < 0) this.childNodes.push(n); else this.childNodes.splice(i, 0, n);
-    n.parentNode = this;
-    return n;
-  }
-  removeChild(n) { const i = this.childNodes.indexOf(n); if (i >= 0) this.childNodes.splice(i, 1); n.parentNode = null; return n; }
-  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
-  cloneNode(deep) { const c = new El(this.localName); c.attrs = Object.assign({}, this.attrs); if (deep) this.childNodes.forEach((n) => c.appendChild(n.cloneNode(true))); return c; }
-  addEventListener() {}
-  matches(sel) { return sel.split(",").some((s) => match(this, parseSel(s.trim()), null)); }
-  closest(sel) { for (let e = this; e && e.nodeType === 1; e = e.parentNode) if (e.matches(sel)) return e; return null; }
-  querySelectorAll(sel) {
-    const parts = sel.split(",").map((s) => parseSel(s.trim())), out = [], root = this;
-    (function walk(e) { e.children.forEach((c) => { if (parts.some((p) => match(c, p, root))) out.push(c); walk(c); }); })(this);
-    return out;
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-}
-function parseCompound(t) {
-  const c = { tag: null, id: null, cls: [], attrs: [], not: [], scope: false };
-  let rest = t, m;
-  if ((m = /^[a-z][\w-]*/i.exec(rest))) { c.tag = m[0].toLowerCase(); rest = rest.slice(m[0].length); }
-  while (rest) {
-    if ((m = /^#([\w-]+)/.exec(rest))) c.id = m[1];
-    else if ((m = /^\.([\w-]+)/.exec(rest))) c.cls.push(m[1]);
-    else if ((m = /^\[([\w-]+)(?:([$^]?=)"([^"]*)")?\]/.exec(rest))) c.attrs.push([m[1], m[2], m[3]]);
-    else if ((m = /^:not\(([^)]*)\)/.exec(rest))) c.not.push(parseCompound(m[1]));
-    else if ((m = /^:scope/.exec(rest))) c.scope = true;
-    else throw new Error("selector: " + t);
-    rest = rest.slice(m[0].length);
-  }
-  return c;
-}
-function parseSel(s) {
-  const steps = [];
-  let i = 0, comb = null;
-  while (i < s.length) {
-    if (s[i] === " ") { comb = comb || " "; i++; continue; }
-    if (s[i] === ">") { comb = ">"; i++; continue; }
-    let j = i, depth = 0;
-    while (j < s.length && (depth || (s[j] !== " " && s[j] !== ">"))) { if ("([".includes(s[j])) depth++; if (")]".includes(s[j])) depth--; j++; }
-    steps.push({ comb: steps.length ? comb || " " : null, c: parseCompound(s.slice(i, j)) });
-    comb = null;
-    i = j;
-  }
-  return steps;
-}
-function one(e, c, root) {
-  if (c.scope && e !== root) return false;
-  if (c.tag && e.localName !== c.tag) return false;
-  if (c.id && e.id !== c.id) return false;
-  if (!c.cls.every((x) => e.classList.contains(x))) return false;
-  for (const [k, op, v] of c.attrs) {
-    const a = e.getAttribute(k);
-    if (a === null || (op === "=" && a !== v) || (op === "$=" && !a.endsWith(v)) || (op === "^=" && !a.startsWith(v))) return false;
-  }
-  return !c.not.some((n) => one(e, n, root));
-}
-function match(e, steps, root) {
-  function at(el, i) {
-    if (!one(el, steps[i].c, root)) return false;
-    if (i === 0) return true;
-    if (steps[i].comb === ">") return !!el.parentNode && el.parentNode.nodeType === 1 && at(el.parentNode, i - 1);
-    for (let p = el.parentNode; p && p.nodeType === 1; p = p.parentNode) if (at(p, i - 1)) return true;
-    return false;
-  }
-  return at(e, steps.length - 1);
-}
-function parse(h, parent) {
-  const stack = [parent], TAG = /<([a-zA-Z][\w-]*)((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>/y;
-  let i = 0;
-  while (i < h.length) {
-    const cur = stack[stack.length - 1];
-    if (h.startsWith("<!--", i)) { const j = h.indexOf("-->", i); i = j < 0 ? h.length : j + 3; continue; }
-    if (h.startsWith("<!", i)) { i = h.indexOf(">", i) + 1; continue; }
-    if (h.startsWith("</", i)) {
-      const j = h.indexOf(">", i), tag = h.slice(i + 2, j).trim().toLowerCase();
-      for (let k = stack.length - 1; k > 0; k--) if (stack[k].localName === tag) { stack.length = k; break; }
-      i = j + 1;
-      continue;
-    }
-    TAG.lastIndex = i;
-    const m = h[i] === "<" ? TAG.exec(h) : null;
-    if (m) {
-      const el = new El(m[1]), ar = /([^\s=>\/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
-      let a;
-      while ((a = ar.exec(m[2]))) el.attrs[a[1].toLowerCase()] = unent(a[2] ?? a[3] ?? a[4] ?? "");
-      cur.appendChild(el);
-      i = TAG.lastIndex;
-      if (RAW.has(el.localName)) {
-        const end = h.toLowerCase().indexOf("</" + el.localName, i), j = end < 0 ? h.length : end;
-        if (j > i) el.appendChild(new Text(h.slice(i, j)));
-        i = end < 0 ? h.length : h.indexOf(">", j) + 1;
-      } else if (!m[3] && !VOID.has(el.localName)) stack.push(el);
-      continue;
-    }
-    const j = h.indexOf("<", i + 1), end = j < 0 ? h.length : j;
-    cur.appendChild(new Text(unent(h.slice(i, end))));
-    i = end;
-  }
-}
-"""
-
-
-# PARK_JS against a page status.py wrote: the requests, each with
-# page_action.py's reply, then what the list shows.
-DOM_HARNESS = r"""
-const vm = require("vm");
-const [html, js, steps, redo, expect] = JSON.parse(process.argv[1]);
-""" + DOM + r"""
-const doc = new El("#document");
-parse(html, doc);
-const store = {};
-if (expect) store["garrick-expect"] = JSON.stringify(expect);
-const calls = { bind: 0, chev: 0, close: 0 };
-const ctx = { JSON, String, Array, Object,
-  localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
-  document: { querySelectorAll: (s) => doc.querySelectorAll(s), querySelector: (s) => doc.querySelector(s), createElement: (t) => new El(t),
-              getElementById: (id) => doc.querySelectorAll("#" + id)[0] || null, addEventListener: () => {} } };
-ctx.window = { ThreadRows: { bind: () => { calls.bind++; }, chev: () => { calls.chev++; }, close: () => { calls.close++; } }, GarrickRedo: redo || undefined };
-vm.createContext(ctx);
-vm.runInContext(js, ctx);
-const done = steps.map(([q, out]) => { ctx.window.GarrickActed(q, out); return null; });
-function row(r) {
-  const c = JSON.parse(r.dataset.card);
-  const o = { n: c.n, s: c.s };
-  ["held", "pend", "hp"].forEach((k) => { if (c[k] != null) o[k] = c[k]; });
-  if (r.classList.contains("pending")) o.pending = 1;
-  return o;
-}
-function unit(u) {
-  const h = u.querySelector(":scope>.thread.proj");
-  if (!h) return row(u.querySelector(":scope>.thread"));
-  return Object.assign(row(h), { subn: h.querySelector(".subn").textContent, sub: u.querySelector(":scope>.subthreads").id,
-                                 chev: h.querySelector(".pchev").getAttribute("data-sub"), threads: u.querySelectorAll(":scope>.subthreads>.thread").map(row) });
-}
-const zones = {};
-doc.querySelectorAll(".tview details.zone").forEach((z) => {
-  const f = z.children.filter((c) => c.matches("details.parked"))[0];
-  zones[z.id] = { meta: z.querySelector(":scope>summary .meta").textContent, none: !!z.querySelector(":scope>p.muted"),
-                  live: z.children.filter((c) => c.classList.contains("tunit")).map(unit),
-                  parked: f ? { id: f.id, n: f.querySelector(":scope>summary .n").textContent, units: f.children.filter((c) => c.classList.contains("tunit")).map(unit) } : null };
-});
-const tile = doc.querySelector('a.tile[href="#threads"] .val');
-process.stdout.write(JSON.stringify({ zones, gsum: doc.querySelector(".tview .gsum").textContent, tile: tile && tile.textContent, calls,
-                                      expect: store["garrick-expect"] ? JSON.parse(store["garrick-expect"]) : null }));
-"""
-
-
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class TestParkLandsAtOnce(StatusCase):
     """Park and Wake move the row as soon as the host says the request was
     done, and the rebuild confirms it."""
 
-    def setUp(self):
-        super().setUp()
-        shutil.rmtree(self.root / "Zones" / "Work" / "Birch Entry" / "Threads")    # its own thread
-        write(self.root / "Zones" / "Work" / "Acme Review" / "Threads" / "Renewal" / "Renewal.md",
-              thread_note("Acme Review", "Renewal", "acme"))
-
-    def run_js(self, *steps, redo=None, expect=None, html=None):
-        import subprocess
-        html = html or self.page(show_graph=False)
-        done = subprocess.run(["node", "-e", DOM_HARNESS, json.dumps([html, status.PARK_JS, [list(s) for s in steps], redo, expect])],
-                              capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
 
     BIRCH = {"verb": "park", "zone": "Work", "file": "Birch Entry/Birch Entry.md"}
     PRICING = {"verb": "park", "zone": "Work", "file": "Acme Review/Threads/Pricing/Pricing.md"}
     ACME = {"verb": "park", "zone": "Work", "project": "Acme Review"}
     OK = {"ok": True, "say": "done"}
 
-    def test_a_project_that_is_its_own_thread(self):
-        out = self.run_js((self.BIRCH, self.OK))
-        work = out["zones"]["zone-work"]
-        self.assertEqual(["Acme Review"], [u["n"] for u in work["live"]])
-        self.assertEqual(("parked-work", "1"), (work["parked"]["id"], work["parked"]["n"]))
-        self.assertEqual({"n": "Birch Entry", "s": 1, "pending": 1}, work["parked"]["units"][0])   # greyed until the rebuild
-        self.assertTrue(work["meta"].startswith("2 live"))
-        self.assertTrue(out["gsum"].startswith("2 live · 1 parked"))
-        self.assertIsNone(out["tile"])                                                          # the Live threads tile is gone (#595)
-        back = self.run_js((self.BIRCH, self.OK), (dict(self.BIRCH, verb="wake"), self.OK))["zones"]["zone-work"]
-        self.assertEqual(["Acme Review", "Birch Entry"], [u["n"] for u in back["live"]])        # by name, as the build lists them
-        self.assertIsNone(back["parked"])                                                     # an empty fold goes
-        self.assertTrue(back["meta"].startswith("3 live"))
-
-    def test_a_thread_in_a_project_of_several(self):
-        out = self.run_js((self.PRICING, self.OK))
-        work = out["zones"]["zone-work"]
-        acme = work["live"][0]
-        self.assertEqual(("1 thread", ["Renewal"]), (acme["subn"], [t["n"] for t in acme["threads"]]))
-        held = work["parked"]["units"][0]
-        self.assertEqual(("Acme Review", 0, "1 thread"), (held["n"], held["hp"], held["subn"]))   # the project itself stays awake
-        self.assertEqual(("sub-work-acme-review-parked", "sub-work-acme-review-parked"), (held["sub"], held["chev"]))
-        self.assertEqual([{"n": "Pricing", "s": 1, "pending": 1}], held["threads"])
-        self.assertEqual({"bind": 1, "chev": 1, "close": 1}, out["calls"])                 # the project's copied row answers as the others
-
-    def test_a_whole_project_and_back(self):
-        out = self.run_js((self.PRICING, self.OK), (self.ACME, self.OK))
-        work = out["zones"]["zone-work"]
-        self.assertEqual(["Birch Entry"], [u["n"] for u in work["live"]])
-        acme = work["parked"]["units"][0]
-        self.assertEqual((1, 1, "2 threads"), (acme["hp"], acme["s"], acme["subn"]))
-        self.assertEqual([{"n": "Pricing", "s": 1, "pending": 1}, {"n": "Renewal", "s": 1, "held": 1, "pending": 1}], acme["threads"])
-        self.assertTrue(out["gsum"].startswith("1 live · 2 parked"))
-        woken = self.run_js((self.PRICING, self.OK), (self.ACME, self.OK), (dict(self.ACME, verb="wake"), self.OK))["zones"]["zone-work"]
-        self.assertEqual(["Acme Review", "Birch Entry"], [u["n"] for u in woken["live"]])
-        self.assertEqual([{"n": "Renewal", "s": 0, "pending": 1}], woken["live"][0]["threads"])
-        self.assertEqual(0, woken["live"][0]["hp"])
-        self.assertEqual(["Pricing"], [t["n"] for t in woken["parked"]["units"][0]["threads"]])  # parked on its own, it stays
-
-    def test_waking_a_project_parked_in_the_note(self):
-        hub = self.root / "Zones" / "Work" / "Acme Review" / "Acme Review.md"
-        hub.write_text(hub.read_text().replace("status: active", "status: parked"))
-        out = self.run_js((dict(self.ACME, verb="wake"), self.OK))
-        acme = out["zones"]["zone-work"]["live"][0]
-        self.assertEqual(("Acme Review", 0), (acme["n"], acme["hp"]))
-        # Its threads had no Park of their own while held: none until the rebuild gives them one.
-        self.assertEqual([{"n": "Pricing", "s": 0, "pend": 1, "pending": 1}, {"n": "Renewal", "s": 0, "pend": 1, "pending": 1}],
-                         acme["threads"])
-        self.assertIsNone(out["zones"]["zone-work"]["parked"])
-
-    def test_nothing_moves_on_a_refusal_or_a_second_reply(self):
-        before = self.run_js()
-        self.assertEqual(before["zones"], self.run_js((self.BIRCH, {"ok": False, "say": "refused"}))["zones"])
-        once = self.run_js((self.BIRCH, self.OK))
-        self.assertEqual(once["zones"], self.run_js((self.BIRCH, self.OK), (self.BIRCH, self.OK))["zones"])
-        self.assertEqual(before["zones"], self.run_js(({"verb": "todo-done", "zone": "Work"}, self.OK))["zones"])
-
-    def test_a_reload_before_the_rebuild_moves_it_again(self):
-        wait = {"x": "parked:Work/Birch Entry/Birch Entry.md", "until": 9e15}
-        out = self.run_js((self.BIRCH, self.OK), expect=wait)
-        self.assertEqual(dict(wait, q=self.BIRCH), out["expect"])                    # kept beside what the page waits for
-        other = {"x": "parked:Work/Acme Review/Acme Review.md", "until": 9e15}
-        self.assertEqual(other, self.run_js((self.BIRCH, self.OK), expect=other)["expect"])    # another click's, left alone
-        again = self.run_js(redo=self.BIRCH)["zones"]["zone-work"]
-        self.assertEqual("Birch Entry", again["parked"]["units"][0]["n"])
-        self.assertIn("if(w.q)window.GarrickRedo=w.q;", status.RELOAD_JS)
-        self.assertIn("if(window.GarrickRedo)moved(window.GarrickRedo);", status.PARK_JS)
-
-    def test_the_page_takes_the_reply_after_its_rows(self):
-        # Since 0.97.0 (P7a, P7b) the app hosts no page and builds none, so only a browser's page runs PARK_JS: it is
-        # defined after the rows it moves. The app's own side is held by test_shell_native and test_app_live.
-        page = self.page()
-        self.assertLess(page.index("window.ThreadRows="), page.index("window.GarrickActed="))
 
     def test_the_app_neither_hands_a_page_the_reply_nor_rebuilds(self):
         app = Path(status.__file__).parent / "app"
@@ -702,243 +264,6 @@ class TestParkLandsAtOnce(StatusCase):
         self.assertNotIn("window.GarrickActed", (app / "AppBridge.swift").read_text(encoding="utf-8"))   # Explore keeps its own
         self.assertNotIn("rebuild(queue:", swift)
         self.assertNotIn("self.rebuild(kept:", swift)
-
-
-# RENAME_JS (#184), with PARK_JS before it and FIND_JS after, as the page
-# runs them: the requests with page_action.py's replies, then every row as its
-# card and its link say it, the order of each list, and what Find finds.
-RENAME_HARNESS = r"""
-const vm = require("vm");
-const [html, js, steps, redo, expect, find] = JSON.parse(process.argv[1]);
-""" + DOM + r"""
-const doc = new El("#document");
-parse(html, doc);
-const store = {};
-if (expect) store["garrick-expect"] = JSON.stringify(expect);
-const ctx = { JSON, String, Array, Object, RegExp,
-  localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
-  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
-  document: { querySelectorAll: (s) => doc.querySelectorAll(s), querySelector: (s) => doc.querySelector(s), createElement: (t) => new El(t),
-              getElementById: (id) => doc.querySelectorAll("#" + id)[0] || null, addEventListener: () => {} } };
-ctx.window = ctx;
-ctx.ThreadRows = { bind: () => {}, chev: () => {}, close: () => { ctx.closed = (ctx.closed || 0) + 1; } };
-ctx.GarrickRedo = redo || undefined;
-ctx.GarrickExpect = (x) => { store["garrick-expect"] = JSON.stringify({ x: x, until: 9e15 }); };
-vm.createContext(ctx);
-vm.runInContext(js, ctx);
-steps.forEach(([q, out]) => ctx.window.GarrickActed(q, out));
-const rows = doc.querySelectorAll(".tview .thread[data-card]").map((r) => {
-  const c = JSON.parse(r.dataset.card), a = r.querySelector(".t>a");
-  return { n: c.n, p: c.p, u: c.u, f: c.f, pa: c.pa, oc: c.oc, mg: c.mg, dk: c.dk, w: c.w, text: a && a.textContent, href: a && a.getAttribute("href") };
-});
-const order = doc.querySelectorAll(".subthreads").map((b) => b.querySelectorAll(":scope>.thread").map((r) => JSON.parse(r.dataset.card).n));
-const units = doc.querySelectorAll(".tview details.zone").map((z) => z.children.filter((c) => c.classList.contains("tunit"))
-  .map((u) => JSON.parse(u.querySelector(".thread").dataset.card).n));
-process.stdout.write(JSON.stringify({ rows, order, units, closed: ctx.closed || 0, find: find ? ctx.GarrickFind.find(find) : null,
-                                      expect: store["garrick-expect"] ? JSON.parse(store["garrick-expect"]) : null }));
-"""
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestRenameLandsAtOnce(StatusCase):
-    """A rename from the page renames the row in place, everything a later
-    click reads from it included, and the rebuild confirms it (#184)."""
-
-    def setUp(self):
-        super().setUp()
-        write(self.root / "Zones" / "Work" / "Acme Review" / "Threads" / "Renewal" / "Renewal.md",
-              thread_note("Acme Review", "Renewal", "acme"))
-
-    def run_js(self, *steps, redo=None, expect=None, find=None):
-        import subprocess
-        html = self.page(show_graph=False)
-        js = status.PARK_JS + status.RENAME_JS + status.FIND_JS
-        done = subprocess.run(["node", "-e", RENAME_HARNESS, json.dumps([html, js, [list(s) for s in steps], redo, expect, find])],
-                              capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-    OK = {"ok": True, "say": "Renamed"}
-    THREAD = {"verb": "rename", "zone": "Work", "project": "Acme Review", "thread": "Pricing", "to": "Zebra Rates"}
-    PROJECT = {"verb": "rename", "zone": "Work", "project": "Acme Review", "to": "Zulu Review"}
-
-    def row(self, out, name):
-        return [r for r in out["rows"] if r["n"] == name][0]
-
-    def test_a_thread_takes_its_new_name_paths_and_place_at_once(self):
-        before = self.row(self.run_js(), "Pricing")
-        out = self.run_js((self.THREAD, self.OK), find="zebra")
-        r = self.row(out, "Zebra Rates")
-        self.assertEqual("Zebra Rates", r["text"])
-        self.assertEqual(r["u"], r["href"])
-        self.assertEqual(before["u"].replace("Threads/Pricing/Pricing", "Threads/Zebra%20Rates/Zebra%20Rates"), r["u"])
-        self.assertEqual(["Work", "Acme Review/Threads/Zebra Rates/Zebra Rates.md"], r["oc"])
-        self.assertEqual(["Work", "Acme Review/Threads/Zebra Rates/Zebra Rates.md"], r["pa"])
-        self.assertEqual(["Work", "Acme Review", "Zebra Rates"], r["mg"][:3])        # Rename… and Delete… act on the new name
-        self.assertEqual(["Renewal", "Zebra Rates"], out["order"][0])                  # its place by name
-        self.assertNotIn("Pricing", [x["n"] for x in out["rows"]])
-        self.assertEqual(1, out["closed"])
-        self.assertEqual(["Zebra Rates"], [h["n"] for h in out["find"]])
-        self.assertEqual({"x": "named:Work/Acme Review/Threads/Zebra Rates/Zebra Rates.md", "until": 9e15, "q": self.THREAD},
-                         out["expect"])
-
-    def test_a_project_takes_its_threads_with_it(self):
-        out = self.run_js((self.PROJECT, self.OK), find="zulu")
-        head = self.row(out, "Zulu Review")
-        self.assertEqual("Zulu Review", head["text"])
-        self.assertEqual(["Work", "Zulu Review"], head["mg"][:2])
-        renewal = self.row(out, "Renewal")
-        self.assertEqual("Zulu Review", renewal["p"])
-        self.assertEqual(["Work", "Zulu Review/Threads/Renewal/Renewal.md"], renewal["oc"])
-        self.assertIn("Zulu%20Review/Threads/Renewal/Renewal", renewal["u"])
-        self.assertEqual(["Birch Entry", "Zulu Review"], out["units"][1])            # its place by name now
-        self.assertTrue(out["find"])
-
-    def test_a_refusal_changes_nothing_and_a_reload_before_the_rebuild_renames_again(self):
-        before = self.run_js()
-        self.assertEqual(before["rows"], self.run_js((self.THREAD, {"ok": False, "say": "refused"}))["rows"])
-        again = self.run_js(redo=self.THREAD, find="zebra")
-        self.assertEqual("Zebra Rates", self.row(again, "Zebra Rates")["text"])
-        self.assertEqual(["Zebra Rates"], [h["n"] for h in again["find"]])
-        self.assertIn("else if(want==='named')now=(S.notes||[]).indexOf(key)>=0?'named':'none';", status.RELOAD_JS)
-        state = json.loads(re.search(r'<script type="application/json" id="state-data">(.*?)</script>',
-                                     self.page(show_graph=False), re.S).group(1))
-        self.assertIn("Work/Acme Review/Threads/Pricing/Pricing.md", state["notes"])
-
-
-SETTINGS_HARNESS = r"""
-const vm = require("vm");
-const [js, app, steps] = JSON.parse(process.argv[1]);
-const els = {}, posted = [];
-function el(id) {
-  if (!els[id]) els[id] = { id, value: "", textContent: "", title: "", hidden: true, checked: false, disabled: false, style: {}, handlers: {},
-    addEventListener(t, f) { (this.handlers[t] = this.handlers[t] || []).push(f); },
-    closest() { return el(id + "-row"); }, blur() { this.fire("blur", {}); },
-    fire(t, e) { (this.handlers[t] || []).forEach((f) => f(e)); } };
-  return els[id];
-}
-const ctx = { JSON, String, Array, setTimeout: () => 0, clearTimeout: () => {},
-              document: { getElementById: (id) => (id === "menu-style" ? null : el(id)) } };
-ctx.window = { GarrickApp: app, webkit: { messageHandlers: { garrick: { postMessage: (m) => posted.push(m) } } } };
-vm.createContext(ctx);
-vm.runInContext(js, ctx);
-for (const [id, type, e] of steps) {
-  const ev = Object.assign({ key: "", code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false,
-                             preventDefault() {}, stopPropagation() {} }, e || {});
-  if (e && "value" in e) el(id).value = e.value;
-  if (e && "checked" in e) el(id).checked = e.checked;
-  el(id).fire(type, ev);
-}
-process.stdout.write(JSON.stringify({ posted, notes: { hotkey: el("menu-hotkey-note").textContent, askhotkey: el("menu-askkey-note").textContent,
-                                                       dictation: el("menu-dictation-note").textContent, dictationkey: el("menu-dictkey-note").textContent },
-                                     askRow: el("menu-askkey-row").style.display, ask: el("menu-askkey").value,
-                                     dictRow: el("menu-dictation-row").style.display, dictKeyRow: el("menu-dictkey-row").style.display,
-                                     closeRow: el("menu-askclose-esc-row").style.display, closeEsc: el("menu-askclose-esc").checked,
-                                     closeClick: el("menu-askclose-click").checked, closeEscOff: el("menu-askclose-esc").disabled,
-                                     closeClickOff: el("menu-askclose-click").disabled, closeEscTitle: el("menu-askclose-esc").title,
-                                     dictation: el("menu-dictation").value, dictkey: el("menu-dictkey").value }));
-"""
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestHotkeyFields(unittest.TestCase):
-    """Settings › Menu bar's two key fields, run in Node against a stand-in DOM."""
-
-    def run_js(self, app, *steps):
-        import subprocess
-        done = subprocess.run(["node", "-e", SETTINGS_HARNESS, json.dumps([status.MENU_SETTINGS_JS, app, [list(s) for s in steps]])],
-                              capture_output=True, text=True, timeout=30)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-    def test_a_field_lets_the_apps_keys_go_while_it_records(self):
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G", "askdefault": True},
-                          ("menu-askkey", "focus"), ("menu-askkey", "keydown", {"key": "g", "code": "KeyG", "metaKey": True}),
-                          ("menu-askkey", "blur"))
-        self.assertEqual([{"app": {"recording": True}},
-                          {"app": {"askhotkey": {"code": "KeyG", "mods": ["cmd"], "label": "⌘G"}}},
-                          {"app": {"recording": False}}], out["posted"])
-        self.assertEqual(("", "⌘G"), (out["askRow"], out["ask"]))
-        self.assertIn("⌘G until you set another", out["notes"]["askhotkey"])
-
-    def test_the_ask_switch_shows_the_app_state_and_saves_through_the_settings_verb(self):
-        """#528: Answer in the Ask box; on unless the app says false; a change is the page's own settings request."""
-        self.assertIn('id="menu-ask"', status.askbox_settings())          # a row of Ask since 0.80.0 (#682)
-        self.assertNotIn('id="menu-ask"', status.menu_settings())
-        self.assertNotIn("preview", status.askbox_settings())
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G", "ask": True}, ("menu-ask", "change", {"checked": False}))
-        self.assertEqual([{"act": {"verb": "settings", "ask": False}}], out["posted"])
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G", "ask": False}, ("menu-ask", "change", {"checked": True}))
-        self.assertEqual([{"act": {"verb": "settings", "ask": True}}], out["posted"])
-
-    def test_the_menu_may_take_cmd_g_from_the_default(self):
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G", "askdefault": True},
-                          ("menu-hotkey", "keydown", {"key": "g", "code": "KeyG", "metaKey": True}))
-        self.assertEqual([{"app": {"hotkey": {"code": "KeyG", "mods": ["cmd"], "label": "⌘G"}}}], out["posted"])
-
-    def test_one_key_never_serves_both(self):
-        out = self.run_js({"hotkey": "⌘G", "askhotkey": "⌃⌥A", "askdefault": False},
-                          ("menu-askkey", "keydown", {"key": "g", "code": "KeyG", "metaKey": True}),
-                          ("menu-hotkey", "keydown", {"key": "a", "code": "KeyA", "ctrlKey": True, "altKey": True}))
-        self.assertEqual([], out["posted"])
-        self.assertEqual("⌘G is already the menu's shortcut. Clear it there, or pick another.", out["notes"]["askhotkey"])
-        self.assertEqual("⌃⌥A is already the Ask box shortcut. Clear it there, or pick another.", out["notes"]["hotkey"])
-
-    def test_what_macos_refuses_is_said_before_asking(self):
-        out = self.run_js({"hotkey": "", "askhotkey": ""},
-                          ("menu-hotkey", "keydown", {"key": " ", "code": "Space", "altKey": True}),
-                          ("menu-hotkey", "keydown", {"key": "k", "code": "KeyK"}),
-                          ("menu-askkey", "keydown", {"key": "Backspace", "code": "Backspace"}))
-        self.assertEqual([{"app": {"askhotkey": None}}], out["posted"])             # Delete clears; the others are refused
-        self.assertEqual("Use ⌘, ⌃ or ⌥ with the key.", out["notes"]["hotkey"])
-        out = self.run_js({"hotkey": "", "askhotkey": ""}, ("menu-hotkey", "keydown", {"key": " ", "code": "Space", "altKey": True, "shiftKey": True}))
-        self.assertEqual([], out["posted"])
-        self.assertEqual("Since macOS 15, a shortcut with only ⌥ or ⌥⇧ never reaches an app: add ⌘ or ⌃.", out["notes"]["hotkey"])
-
-    def test_an_app_without_the_setting_hides_its_row(self):
-        out = self.run_js({"hotkey": "⌥Space"})
-        self.assertEqual("none", out["askRow"])
-        self.assertEqual("Opens the menu from any app.", out["notes"]["hotkey"])
-        self.assertEqual(("none", "none"), (out["dictRow"], out["dictKeyRow"]))   # nor the dictation rows, from an app before #35
-
-    def test_the_ask_box_starts_dictation_as_chosen(self):
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G", "dictation": "off", "dictationkey": ""},
-                          ("menu-dictation", "change", {"value": "fn"}))
-        self.assertEqual([{"app": {"dictation": "fn"}}], out["posted"])
-        self.assertEqual(("", "none"), (out["dictRow"], out["dictKeyRow"]))   # the shortcut field only for a shortcut
-        self.assertEqual("Starts when the Ask box opens.", out["notes"]["dictation"])
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G", "dictation": "fn2", "dictationkey": ""})
-        self.assertIn("Needs the Accessibility permission", out["notes"]["dictation"])
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G", "dictation": "macos", "dictationkey": "",
-                           "said": {"dictation": "Allow Garrick in System Settings"}})
-        self.assertEqual(("macos", "Allow Garrick in System Settings"), (out["dictation"], out["notes"]["dictation"]))   # the app's word wins
-
-    def test_the_dictation_shortcut_is_pressed_not_held(self):
-        app = {"hotkey": "⌃Space", "askhotkey": "⌘G", "dictation": "key", "dictationkey": ""}
-        out = self.run_js(app, ("menu-dictkey", "keydown", {"key": " ", "code": "Space", "altKey": True}))
-        self.assertEqual("", out["dictKeyRow"])
-        self.assertEqual([{"app": {"dictationkey": {"code": "Space", "mods": ["alt"], "label": "⌥Space"}}}], out["posted"])   # ⌥ alone is fine to press
-        out = self.run_js(app, ("menu-dictkey", "keydown", {"key": "g", "code": "KeyG", "metaKey": True}),
-                          ("menu-dictkey", "keydown", {"key": " ", "code": "Space", "ctrlKey": True}),
-                          ("menu-dictkey", "keydown", {"key": "d", "code": "KeyD"}))
-        self.assertEqual([], out["posted"])                                       # neither hotkey, and not a bare letter
-        self.assertEqual("Use ⌘, ⌃ or ⌥ with the key.", out["notes"]["dictationkey"])
-        out = self.run_js(app, ("menu-dictkey", "keydown", {"key": "g", "code": "KeyG", "metaKey": True}))
-        self.assertEqual("⌘G is already one of Garrick's shortcuts. Pick your dictation app's key.", out["notes"]["dictationkey"])
-
-    def test_the_last_ticked_way_to_close_the_ask_box_stays_ticked(self):
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G", "askclose": "escape"})
-        self.assertEqual(("", True, False), (out["closeRow"], out["closeEsc"], out["closeClick"]))
-        self.assertEqual((True, False), (out["closeEscOff"], out["closeClickOff"]))   # Escape is the last one: it cannot be unticked
-        self.assertIn("stays on", out["closeEscTitle"])
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G", "askclose": "escape"},
-                          ("menu-askclose-click", "change", {"checked": True}))
-        self.assertEqual([{"app": {"askclose": "both"}}], out["posted"])
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G", "askclose": "both"},
-                          ("menu-askclose-esc", "change", {"checked": False}))
-        self.assertEqual([{"app": {"askclose": "click"}}], out["posted"])
-        out = self.run_js({"hotkey": "", "askhotkey": "⌘G"})   # an app built before #411 says nothing: the row stays hidden
-        self.assertEqual("none", out["closeRow"])
 
 
 class TestAskCloseSwift(unittest.TestCase):
@@ -992,43 +317,6 @@ class TestAppNotifies(unittest.TestCase):
         toast = swift[swift.index("func toast("):swift.index("func notify(")]
         self.assertIn("!window.isVisible || !NSApp.isActive { notify(text) }", toast)
         self.assertIn("UNUserNotificationCenter.current()", swift[swift.index("func notify("):])
-
-
-GRAPH_HARNESS = r"""
-const vm = require("vm");
-const [js, data, asks] = JSON.parse(process.argv[1]);
-// Everything the graph reaches for on a canvas, a window or a page answers with this, and nothing happens.
-const any = new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : k === "length" ? 0 : any,
-                                        apply: () => any, construct: () => any });
-const ctx = { JSON, String, Array, Object, Math, Date, localStorage: { getItem: () => null, setItem: () => {} },
-              document: new Proxy({}, { get: (t, k) => k === "getElementById" ? (id) => id === "graph-data" ? { textContent: data } : any
-                                                       : k === "querySelectorAll" ? () => [] : any }),
-              Panel: any, requestAnimationFrame: () => 0, setTimeout: () => 0, addEventListener: () => {},
-              matchMedia: () => ({ matches: true }), IntersectionObserver: any, ResizeObserver: any, MutationObserver: any,
-              getComputedStyle: () => any, location: any, navigator: any, innerWidth: 800, innerHeight: 600, devicePixelRatio: 1 };
-ctx.window = ctx;
-vm.createContext(ctx);
-vm.runInContext(js, ctx);
-process.stdout.write(JSON.stringify(asks.map((u) => ctx.window.GarrickGraph.focus(u))));
-"""
-
-
-class TestRowsLightTheGraph(StatusCase):
-    """#62: hovering a project or thread row lights its node in the graph, as hovering the node does."""
-
-
-    @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-    def test_only_a_node_the_graph_shows_is_lit(self):
-        work = self.root / "Zones" / "Work"
-        write(work / "Acme Review" / "Threads" / "Renewal" / "Renewal.md", thread_note("Acme Review", "Renewal", "acme", status="parked"))
-        html = self.page()
-        data = re.search(r'<script type="application/json" id="graph-data">(.*?)</script>', html, re.S).group(1)
-        nodes = {n["n"]: n["u"] for n in graph_data(html)["nodes"]}
-        asks = [nodes["Pricing"], nodes["Renewal"], "file:///nowhere.md", None]
-        done = subprocess.run(["node", "-e", GRAPH_HARNESS, json.dumps([status.GRAPH_JS, data, asks])],
-                              capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        self.assertEqual([True, False, False, False], json.loads(done.stdout))            # a parked thread stays off the graph
 
 
 class TestKindsFromPages(StatusCase):
@@ -1113,7 +401,7 @@ process.stdout.write(JSON.stringify(out));
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestTheLegendFiltersAndTheBoxFinds(StatusCase):
+class TestTheLegendFiltersAndTheBoxFinds(ExploreCase):
     """#250: each kind in the legend shows or hides it, kept per place; the box finds a note by its name."""
 
     def setUp(self):
@@ -1131,7 +419,7 @@ class TestTheLegendFiltersAndTheBoxFinds(StatusCase):
         data = re.search(r'<script type="application/json" id="graph-data">(.*?)</script>', html, re.S).group(1)
         legend = html[html.index('class="legend glegend"'):]
         chips = [[int(k), said] for k, said in re.findall(r'data-k="(\d+)" aria-pressed="true"><i[^>]*></i>([^<]+)</button>', legend)]
-        done = subprocess.run(["node", "-e", FILTER_HARNESS, json.dumps([status.GRAPH_JS, data, chips, saved or {}, [list(s) for s in steps]])],
+        done = subprocess.run(["node", "-e", FILTER_HARNESS, json.dumps([EXPLORE_SCRIPTS.GRAPH_JS, data, chips, saved or {}, [list(s) for s in steps]])],
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(0, done.returncode, done.stderr)
         return json.loads(done.stdout)
@@ -1175,8 +463,8 @@ class TestTheLegendFiltersAndTheBoxFinds(StatusCase):
         self.assertEqual("", out[5]["box"])                                     # a change of place clears it
 
     def test_a_linked_note_not_drawn_brings_its_kind(self):
-        self.assertIn("if(!ks[m.k]){ks[m.k]=1;keep()}", status.GRAPH_JS)
-        self.assertIn("if(m.z!==zsel){if(!cardZone(m.z))held=true;show(m.z)}", status.GRAPH_JS)
+        self.assertIn("if(!ks[m.k]){ks[m.k]=1;keep()}", EXPLORE_SCRIPTS.GRAPH_JS)
+        self.assertIn("if(m.z!==zsel){if(!cardZone(m.z))held=true;show(m.z)}", EXPLORE_SCRIPTS.GRAPH_JS)
 
 
 # GRAPH_JS drawn on a canvas that records its names: a card of a given size,
@@ -1247,7 +535,7 @@ def overlaps(names):
 def run_canvas(html, saved=None, size=(900, 520), steps=(), css=None):
     data = graph_data_text(html)
     legend = {"kinds": [[int(k), said] for k, said in re.findall(r'data-k="(\d+)" aria-pressed="true"><i[^>]*></i>([^<]+)</button>', html)]}
-    done = subprocess.run(["node", "-e", CANVAS_HARNESS, json.dumps([status.GRAPH_JS, data, saved or {}, size[0], size[1], legend,
+    done = subprocess.run(["node", "-e", CANVAS_HARNESS, json.dumps([EXPLORE_SCRIPTS.GRAPH_JS, data, saved or {}, size[0], size[1], legend,
                                                                     [list(s) for s in steps], css or {}])],
                           capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
@@ -1259,7 +547,7 @@ def graph_data_text(html):
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestEveryKindDrawnIsNamed(StatusCase):
+class TestEveryKindDrawnIsNamed(ExploreCase):
     """#252: a kind turned on in the legend is named at any zoom, after projects and hubs, the most linked first."""
 
     def setUp(self):
@@ -1307,22 +595,22 @@ class TestEveryKindDrawnIsNamed(StatusCase):
         out = run_canvas(html, {"garrick-graph-place": "Work", "garrick-graph-kinds-Work": '["project","thread","note"]'})[0]
         self.assertIn("Call notes", [n[0] for n in out["names"]])
         self.assertTrue(all(isinstance(n[1], (int, float)) and isinstance(n[4], (int, float)) for n in out["names"]), out["names"])
-        self.assertNotIn("n.lw||(n.lw={})", status.GRAPH_JS)                   # a name's widths kept apart from it (tw)
-        self.assertIn("lw=n.tw||(n.tw={})", status.GRAPH_JS)
+        self.assertNotIn("n.lw||(n.lw={})", EXPLORE_SCRIPTS.GRAPH_JS)                   # a name's widths kept apart from it (tw)
+        self.assertIn("lw=n.tw||(n.tw={})", EXPLORE_SCRIPTS.GRAPH_JS)
 
     def test_names_stay_cheap_on_a_crowded_graph(self):
         # Measured in Node on 2,000 notes drawn: 6.6 ms a frame trying every name, 2.3 ms trying BIG of the rest.
-        self.assertNotIn("scale>1.4", status.GRAPH_JS)
-        self.assertIn("||e[0]===4&&++tried>BIG){n.lp=-1;return}", status.GRAPH_JS)     # a note off the card is not counted
+        self.assertNotIn("scale>1.4", EXPLORE_SCRIPTS.GRAPH_JS)
+        self.assertIn("||e[0]===4&&++tried>BIG){n.lp=-1;return}", EXPLORE_SCRIPTS.GRAPH_JS)     # a note off the card is not counted
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestExploreNeedsNoObsidian(StatusCase):
+class TestExploreNeedsNoObsidian(ExploreCase):
     """#292: every place is coloured by its kinds, with or without Obsidian; Settings › Explore has no colour switch."""
 
     def setUp(self):
         super().setUp()
-        TestVaultGraph.obsidian(self, self.root / "Zones" / "Work", groups=[("[type:project]", 0xFF0000), ("path:Birch Entry", 0x00FF00)])
+        obsidian(self.root / "Zones" / "Work", groups=[("[type:project]", 0xFF0000), ("path:Birch Entry", 0x00FF00)])
         self.html = self.page()
         self.data = graph_data(self.html)
 
@@ -1341,221 +629,11 @@ class TestExploreNeedsNoObsidian(StatusCase):
         self.assertLess(first.index("Next action late"), first.index("Parked"))
 
     def test_a_wiki_looks_as_it_did(self):
-        TestVaultGraph.obsidian(self, self.root, groups=[("[type:meeting]", 0x123456)])
+        obsidian(self.root, groups=[("[type:meeting]", 0x123456)])
         out = run_canvas(self.page(), {"garrick-graph-place": "Meetings"})[0]
         kind = {n.get("N", n["n"]): self.data["colors"][n["k"]] for n in self.data["nodes"] if n["z"] == "Meetings"}
         self.assertTrue(out["fills"])
         self.assertEqual({n: kind[n] for n, _ in out["fills"]}, dict(out["fills"]))
-
-    def test_settings_explore_has_only_follow(self):
-        explore = self.html[self.html.index('id="follow-settings"'):]
-        explore = explore[:explore.index("</section>")]
-        self.assertIn('<input type="checkbox" id="graph-follow" checked>', explore)
-        self.assertEqual(1, explore.count('type="checkbox"'))
-        self.assertNotIn("Obsidian", explore)
-        self.assertNotIn("graph-obsidian", self.html.replace("localStorage.removeItem('garrick-graph-obsidian')", ""))
-        self.assertNotIn("vc&&", status.GRAPH_JS)
-
-
-# FOLLOW_JS against a page status.py wrote, with the zones' boxes made up
-# rather than laid out, a clock that moves only when told, and a graph that
-# records what it is asked to follow: the steps scroll, hover, click, wait or
-# flip the switch in Settings, and the graph says which zones it followed.
-FOLLOW_HARNESS = r"""
-const vm = require("vm");
-const [html, js, place, boxes, steps, saved] = JSON.parse(process.argv[1]);
-""" + DOM + r"""
-const doc = new El("#document");
-parse(html, doc);
-let geo = boxes, y = 0, now = 0, timers = [];
-const H = 600, zero = { left: 0, top: 0, bottom: 0, width: 0, height: 0 };
-El.prototype.getBoundingClientRect = function () {
-  const b = this.localName === "details" && geo[this.getAttribute("data-zone")];
-  return b ? { left: b[0], width: 300, top: b[1] - y, bottom: b[2] - y, height: b[2] - b[1] } : zero;
-};
-const on = {}, listen = (t, fn) => { (on[t] = on[t] || []).push(fn); };
-const fire = (t, target) => (on[t] || []).forEach((fn) => fn({ target }));
-const store = Object.assign({}, saved || {});
-let cur = place;
-const followed = [];
-const ctx = { JSON, String, Array, Object, Math, innerHeight: H,
-  setTimeout: (fn, ms) => { timers.push({ at: now + ms, fn }); return timers.length; },
-  clearTimeout: (id) => { if (id && timers[id - 1]) timers[id - 1].fn = null; },
-  localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
-  document: { querySelectorAll: (s) => doc.querySelectorAll(s), querySelector: (s) => doc.querySelector(s),
-              getElementById: (id) => doc.querySelectorAll("#" + id)[0] || null, addEventListener: listen },
-  addEventListener: listen };
-ctx.window = ctx;
-ctx.GarrickGraph = { place: () => cur, follow: (z) => { if (z === cur) return false; cur = z; followed.push(z); return true; } };
-vm.createContext(ctx);
-vm.runInContext(js, ctx);
-const zone = (z) => doc.querySelectorAll(".tview .zones>details.zone").filter((d) => d.getAttribute("data-zone") === z)[0];
-const cb = doc.querySelectorAll("#graph-follow")[0];
-for (const [op, arg] of steps) {
-  if (op === "scroll") { y = arg; fire("scroll", doc); }
-  else if (op === "wait") { now += arg; timers.forEach((t) => { if (t.fn && t.at <= now) { const f = t.fn; t.fn = null; f(); } }); }
-  else if (op === "hover") fire("mouseover", arg ? zone(arg).querySelector("summary") : doc.querySelector("header") || doc);
-  else if (op === "open") fire("click", zone(arg).querySelector(".tunit a"));
-  else if (op === "switch") { cb.checked = arg; cb.onchange(); }
-}
-process.stdout.write(JSON.stringify({ followed, place: cur, checked: cb ? cb.checked : null, store,
-  order: doc.querySelectorAll(".tview .zones>details.zone").map((d) => d.getAttribute("data-zone")) }));
-"""
-
-
-# GRAPH_JS with the Threads card's zones and the place drop-down real enough
-# to read: each step follows a zone or picks one, and says what the graph
-# shows, what the window stored and the order of the card's zones.
-PLACE_HARNESS = r"""
-const vm = require("vm");
-const [js, data, html, saved, steps] = JSON.parse(process.argv[1]);
-""" + DOM + r"""
-const doc = new El("#document");
-parse(html, doc);
-const any = new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : k === "length" ? 0 : any,
-                                        apply: () => any, construct: () => any });
-const sel = { value: "", onchange: null, options: [], selectedIndex: 0, className: "",
-              parentNode: { querySelectorAll: () => [], classList: { toggle: () => {} } } };
-const card = (s) => s.indexOf(".tview") === 0;
-const store = Object.assign({}, saved || {});
-const ctx = { JSON, String, Array, Object, Math, Date,
-              localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
-              document: new Proxy({}, { get: (t, k) => k === "getElementById" ? (id) => id === "graph-data" ? { textContent: data } : any
-                                                       : k === "querySelectorAll" ? (s) => card(s) ? doc.querySelectorAll(s) : []
-                                                       : k === "querySelector" ? (s) => s === ".gzsel" ? sel : card(s) ? doc.querySelector(s) : any : any }),
-              Panel: any, requestAnimationFrame: () => 0, setTimeout: () => 0, addEventListener: () => {},
-              matchMedia: () => ({ matches: true }), IntersectionObserver: any, ResizeObserver: any, MutationObserver: any,
-              getComputedStyle: () => any, location: any, navigator: any, innerWidth: 800, innerHeight: 600, devicePixelRatio: 1 };
-ctx.window = ctx;
-vm.createContext(ctx);
-vm.runInContext(js, ctx);
-const G = ctx.window.GarrickGraph;
-const look = (ret) => ({ ret, place: G.place(), shows: sel.value, stored: store["garrick-graph-place"] || null,
-  order: doc.querySelectorAll(".tview .zones>details.zone").map((d) => d.getAttribute("data-zone")) });
-const out = [look(null)];
-for (const [op, z] of steps) {
-  if (op === "follow") out.push(look(G.follow(z)));
-  else { sel.value = z; sel.onchange(); out.push(look(null)); }
-}
-process.stdout.write(JSON.stringify(out));
-"""
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestExploreFollowsTheZoneInView(StatusCase):
-    """#142: Explore follows the zone you are reading on the Threads card,
-    without storing it or reordering the card."""
-
-    def setUp(self):
-        super().setUp()
-        zones = self.root / "Zones"
-        studio = zones / "Studio"
-        (studio / ".git").mkdir(parents=True)
-        write(studio / "AGENTS.md", "# Studio zone\n")
-        write(studio / "Todo.md", "# Studio: open actions\n\n## Inbox\n\n## Done\n")
-        write(studio / "Kiln Build" / "Kiln Build.md", project_hub("Studio", "Kiln Build", "", ["Glazes"]))
-        write(studio / "Kiln Build" / "Threads" / "Glazes" / "Glazes.md", thread_note("Kiln Build", "Glazes", ""))
-        garden = zones / "Personal" / "Garden Plan"
-        write(garden / "Garden Plan.md", project_hub("Personal", "Garden Plan", "", ["Beds"]))
-        write(garden / "Threads" / "Beds" / "Beds.md", thread_note("Garden Plan", "Beds", ""))
-
-    # Three zones, one under another, each 700 pixels tall in a window 600 tall.
-    STACKED = {"Personal": [0, 0, 700], "Studio": [0, 700, 1400], "Work": [0, 1400, 2100]}
-    SIDE = {"Personal": [0, 0, 500], "Studio": [320, 0, 500], "Work": [640, 0, 500]}
-
-    def follow(self, boxes, *steps, place="Personal", saved=None, html=None):
-        html = html or self.page()
-        done = subprocess.run(["node", "-e", FOLLOW_HARNESS, json.dumps([html, status.FOLLOW_JS, place, boxes,
-                                                                          [list(s) for s in steps], saved])],
-                              capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-    def places(self, *steps, saved=None):
-        html = self.page()
-        data = re.search(r'<script type="application/json" id="graph-data">(.*?)</script>', html, re.S).group(1)
-        done = subprocess.run(["node", "-e", PLACE_HARNESS, json.dumps([status.GRAPH_JS, data, html, saved, [list(s) for s in steps]])],
-                              capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-    def test_scrolling_into_the_next_zone_switches_explore_once_it_holds_the_view(self):
-        out = self.follow(self.STACKED, ("scroll", 650), ("wait", 299))
-        self.assertEqual([], out["followed"])                                   # not yet
-        out = self.follow(self.STACKED, ("scroll", 650), ("wait", 300))
-        self.assertEqual(["Studio"], out["followed"])                           # within half a second
-        self.assertEqual(["Personal", "Studio", "Work"], out["order"])          # and the card's order stands
-        self.assertNotIn("garrick-graph-place", out["store"])                   # nor is it stored
-        # Reading on down through the zone keeps the wait it started, rather than starting it again.
-        out = self.follow(self.STACKED, ("scroll", 650), ("wait", 150), ("scroll", 720), ("wait", 150))
-        self.assertEqual(["Studio"], out["followed"])
-
-    def test_a_zone_scrolled_quickly_past_is_not_followed(self):
-        out = self.follow(self.STACKED, ("scroll", 650), ("wait", 120), ("scroll", 1350), ("wait", 120), ("wait", 300))
-        self.assertEqual(["Work"], out["followed"])                             # Studio went by
-        out = self.follow(self.STACKED, ("scroll", 650), ("wait", 120), ("scroll", 0), ("wait", 1000))
-        self.assertEqual([], out["followed"])                                   # back where it started: nothing changes
-        out = self.follow(self.STACKED, ("wait", 1000), ("scroll", 40), ("wait", 1000), place="Meetings")
-        self.assertEqual([], out["followed"])                                   # the zone in view as the page opens is not a change
-
-    def test_side_by_side_a_hover_or_an_open_sets_it(self):
-        out = self.follow(self.SIDE, ("scroll", 200), ("wait", 1000))
-        self.assertEqual([], out["followed"])                                   # every zone is in view: scrolling changes nothing
-        out = self.follow(self.SIDE, ("hover", "Studio"), ("wait", 300))
-        self.assertEqual(["Studio"], out["followed"])
-        out = self.follow(self.SIDE, ("hover", "Studio"), ("wait", 100), ("hover", None), ("wait", 1000))
-        self.assertEqual([], out["followed"])                                   # passing over a column is not resting on it
-        out = self.follow(self.SIDE, ("open", "Work"))
-        self.assertEqual(["Work"], out["followed"])                             # opening a project or thread: at once
-        self.assertEqual(["Personal", "Studio", "Work"], out["order"])
-
-    def test_switched_off_nothing_changes(self):
-        off = {"garrick-graph-follow": "0"}
-        for boxes, steps in ((self.STACKED, [("scroll", 650), ("wait", 1000)]),
-                             (self.SIDE, [("hover", "Studio"), ("wait", 1000), ("open", "Work")])):
-            out = self.follow(boxes, *steps, saved=off)
-            self.assertEqual([], out["followed"])
-            self.assertFalse(out["checked"])                                    # Settings shows it off
-        out = self.follow(self.STACKED, ("scroll", 650), ("wait", 100), ("switch", False), ("wait", 1000), ("scroll", 1350), ("wait", 1000))
-        self.assertEqual([], out["followed"])                                   # switching it off drops a wait under way
-        self.assertEqual("0", out["store"]["garrick-graph-follow"])
-        out = self.follow(self.STACKED, ("switch", True), ("scroll", 650), ("wait", 300), saved=off)
-        self.assertEqual(["Studio"], out["followed"])
-
-    def test_on_by_default_and_only_with_the_graph(self):
-        html = self.page()
-        self.assertIn('<div class="setpart" id="follow-settings">', html)               # one row of Look (#682)
-        self.assertIn('<label class="launcher-choice" for="graph-follow"><span>The graph follows the zone you read', html)
-        self.assertIn(status.FOLLOW_JS, html)
-        bare = self.page(show_graph=False)
-        self.assertNotIn("graph-follow", bare)
-        self.assertNotIn(status.FOLLOW_JS, bare)
-
-    def test_a_followed_zone_is_shown_not_stored_and_the_pick_still_orders_the_card(self):
-        out = self.places(("follow", "Personal"), ("pick", "Studio"), ("follow", "Work"))
-        self.assertEqual({"ret": None, "place": "Work", "shows": "Work", "stored": None,
-                          "order": ["Work", "Personal", "Studio"]}, out[0])     # as #72 leaves it
-        self.assertEqual({"ret": True, "place": "Personal", "shows": "Personal", "stored": None,
-                          "order": ["Work", "Personal", "Studio"]}, out[1])     # shown in the drop-down, not stored, card untouched
-        self.assertEqual({"ret": None, "place": "Studio", "shows": "Studio", "stored": "Studio",
-                          "order": ["Studio", "Personal", "Work"]}, out[2])     # a pick is stored and leads the card
-        self.assertEqual({"ret": True, "place": "Work", "shows": "Work", "stored": "Studio",
-                          "order": ["Studio", "Personal", "Work"]}, out[3])
-        reload = self.places(saved={"garrick-graph-place": "Studio"})[0]
-        self.assertEqual(("Studio", ["Studio", "Personal", "Work"]), (reload["place"], reload["order"]))   # the pick, not the zone last followed
-
-    def test_a_wiki_pauses_following_until_the_page_reloads(self):
-        out = self.places(("pick", "Meetings"), ("follow", "Studio"), ("pick", "Personal"), ("follow", "Studio"))
-        self.assertEqual((False, "Meetings"), (out[2]["ret"], out[2]["place"]))
-        self.assertEqual((False, "Personal"), (out[4]["ret"], out[4]["place"]))
-        again = self.places(("follow", "Studio"), saved={"garrick-graph-place": "Meetings"})
-        self.assertEqual((True, "Studio", "Meetings"), (again[1]["ret"], again[1]["place"], again[1]["stored"]))
-
-    def test_a_stored_all_or_a_place_gone_opens_on_work(self):
-        for saved in ("*", "Gone"):                                             # All went in #250
-            with self.subTest(saved=saved):
-                out = self.places(saved={"garrick-graph-place": saved})[0]
-                self.assertEqual(("Work", "Work", saved), (out["place"], out["shows"], out["stored"]))
 
 
 class TestSettingsFromTheMenu(unittest.TestCase):
@@ -1639,279 +717,6 @@ class TestWhereTheChoicesLive(StatusCase):
         self.assertNotIn("status-settings.json", swift)
 
 
-# LAYOUT_JS against a page status.py wrote, with whatever a window had saved
-# under garrick-status-layout: what each slot then holds, in order, and which
-# cards are hidden.
-LAYOUT_HARNESS = r"""
-const vm = require("vm");
-const [html, js, saved] = JSON.parse(process.argv[1]);
-""" + DOM + r"""
-const doc = new El("#document");
-parse(html, doc);
-const store = {};
-if (saved !== null) store["garrick-status-layout"] = JSON.stringify(saved);
-const ctx = { JSON, String, Array, Object, setTimeout: () => 0, clearTimeout: () => {},
-  localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); },
-                  removeItem: (k) => { delete store[k]; }, get length() { return Object.keys(store).length; },
-                  key: (i) => Object.keys(store)[i] },
-  document: { querySelectorAll: (s) => doc.querySelectorAll(s), querySelector: (s) => doc.querySelector(s),
-              createElement: (t) => new El(t), getElementById: (id) => doc.querySelectorAll("#" + id)[0] || null,
-              addEventListener: () => {} } };
-ctx.window = {};
-vm.createContext(ctx);
-vm.runInContext(js, ctx);
-const slots = {};
-doc.querySelectorAll("[data-slot]").forEach((s) => {
-  slots[s.getAttribute("data-slot")] = s.children.filter((c) => c.classList.contains("card")).map((c) => c.id);
-});
-process.stdout.write(JSON.stringify({ slots, hidden: doc.querySelectorAll("[data-slot]>.card[id]")
-  .filter((c) => c.hidden).map((c) => c.id), saved: store["garrick-status-layout"] || null }));
-"""
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestASavedLayoutSurvivesANewDefault(StatusCase):
-    """#102: the order a build writes is a default. A window that has chosen a
-    layout keeps every card where it put it; *Reset view* is what adopts the
-    new order."""
-
-    def run_js(self, saved, html=None):
-        import subprocess
-        html = html if html is not None else self.page()
-        done = subprocess.run(["node", "-e", LAYOUT_HARNESS, json.dumps([html, status.LAYOUT_JS, saved])],
-                              capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-    # What a window running 0.27.0 could have saved: the old default, with the
-    # graph and the threads at the top, and two cards moved by hand.
-    OLD = {"v": 2, "c": {"top": ["graph", "threads"], "left": ["todo"], "right": ["inboxes"], "bottom": [],
-                         "status-left": ["checks", "repos"], "status-right": ["wikis"], "status-bottom": []}, "h": []}
-
-    # What a window running 0.31.0 saved after its user moved Inboxes to the
-    # left and hid Waiting on you: the four cards #143 took away among the rest.
-    BEFORE_143 = {"v": 2, "c": {"top": ["recent", "due"], "left": ["thought", "inboxes", "todo"], "right": ["waiting"],
-                                "bottom": ["threads", "graph"], "status-left": ["checks", "repos"],
-                                "status-right": ["wikis"], "status-bottom": []}, "h": ["waiting"]}
-
-    def test_a_window_with_nothing_saved_takes_the_new_order(self):
-        out = self.run_js(None)
-        self.assertEqual(["waiting-now", "your-work", "threads"], out["slots"]["top"])          # #143: Threads leads, after the sessions waiting on you (#474)
-        self.assertEqual([], out["slots"]["left"])                                      # the Todo card is gone (#594)
-        self.assertEqual([], out["slots"]["right"])                                     # the summary column is gone (#559), and the Inboxes card with it (#593)
-        self.assertEqual(["graph"], out["slots"]["bottom"])
-        self.assertEqual([], out["hidden"])
-        self.assertIsNone(out["saved"])                     # and nothing is written until something is moved
-
-    def test_a_saved_layout_loses_only_the_cards_that_are_gone(self):
-        out = self.run_js(self.BEFORE_143)
-        self.assertEqual(["waiting-now", "your-work"], out["slots"]["top"])          # Recent work and Due and overdue go; the card they never named stays
-        self.assertEqual([], out["slots"]["left"])                      # A thought goes; the Inboxes (#593) and Todo (#594) cards are skipped
-        self.assertEqual([], out["slots"]["right"])                     # Waiting on you goes, hidden or not
-        self.assertEqual(["threads", "graph"], out["slots"]["bottom"])  # Threads stays where this window put it
-        self.assertEqual(["checks", "repos"], out["slots"]["status-left"])
-        self.assertEqual(["wikis"], out["slots"]["status-right"])
-        self.assertEqual([], out["hidden"])                             # and Settings lists no hidden card
-        self.assertEqual(self.BEFORE_143, json.loads(out["saved"]))    # nothing rewritten just for loading
-
-    def test_a_saved_layout_keeps_every_card_where_it_was_put(self):
-        moved = json.loads(json.dumps(self.OLD))
-        moved["c"]["left"] = ["inboxes", "todo"]            # the user dragged Inboxes over, and hid Wikis
-        moved["c"]["right"] = []
-        moved["c"]["status-right"] = []
-        moved["c"]["status-bottom"] = ["wikis"]
-        moved["h"] = ["wikis"]
-        out = self.run_js(moved)
-        self.assertEqual([], out["slots"]["left"])                     # the Inboxes (#593) and Todo (#594) cards are gone: skipped
-        self.assertEqual([], out["slots"]["right"])          # the card the layout kept in no slot has gone
-        self.assertEqual(["wikis"], out["slots"]["status-bottom"])
-        self.assertEqual(["wikis"], out["hidden"])          # still hidden, and still where it was put
-        self.assertEqual(["waiting-now", "your-work", "graph", "threads"], out["slots"]["top"])
-
-    def test_a_card_the_layout_never_named_keeps_the_place_the_build_gave_it(self):
-        out = self.run_js({"v": 2, "c": {"top": [], "left": ["inboxes"], "right": [], "bottom": ["threads"]}, "h": []})
-        self.assertEqual([], out["slots"]["left"])                      # the Inboxes (#593) and Todo (#594) cards are gone
-        self.assertEqual(["graph", "threads"], out["slots"]["bottom"])
-
-    def test_a_layout_naming_the_tile_row_or_the_lead_loads_without_an_error_and_writes_nothing(self):
-        # #595: the figures row and the lead are gone; a window that saved a layout naming them keeps its other cards where they were
-        saved = {"v": 2, "c": {"top": ["lead", "top", "summary", "waiting-now", "threads"], "left": [], "right": [], "bottom": ["graph"]},
-                 "h": ["lead", "top", "inboxes", "todo"]}
-        out = self.run_js(saved)
-        self.assertEqual(["waiting-now", "threads"], [c for c in out["slots"]["top"] if c in ("waiting-now", "threads", "lead", "top", "summary")])
-        self.assertEqual([], out["hidden"])
-        self.assertEqual(saved, json.loads(out["saved"]))                 # nothing is written back until the layout is changed
-
-    def test_a_layout_naming_a_card_that_is_gone_is_read_without_harm(self):
-        out = self.run_js({"v": 2, "c": {"top": ["ghost", "threads"]}, "h": ["ghost"]})
-        self.assertEqual(["waiting-now", "your-work", "threads"], out["slots"]["top"])
-        self.assertEqual([], out["hidden"])
-
-    def test_an_older_layout_than_the_one_in_use_is_not_replayed(self):
-        out = self.run_js({"v": 1, "c": {"top": ["todo"]}, "h": ["threads"]})
-        self.assertEqual(["waiting-now", "your-work", "threads"], out["slots"]["top"])     # v1 is ignored, as it always was
-        self.assertEqual([], out["hidden"])
-        self.assertIn("{v:2,c:c,", status.LAYOUT_JS)                 # and v2 is still what save() writes
-        self.assertIn("if(L&&L.v===2)", status.LAYOUT_JS)
-
-    def test_reset_view_is_what_adopts_a_new_order(self):
-        self.assertIn("var r=document.getElementById('reset-view');", status.LAYOUT_JS)
-        self.assertIn("if(k.indexOf('garrick-')===0&&k!=='garrick-status-theme'&&k!=='garrick-launchers')ks.push(k)",
-                      status.LAYOUT_JS)                              # the layout goes with the window's own storage
-        self.assertIn("in the order this Garrick builds", self.page())
-
-
-# A script of the page against a page status.py wrote, with what a window had
-# kept under its own keys: then each button's onclick in turn, by id or by
-# data-to, and what the page shows afterwards.
-PAGE_HARNESS = r"""
-const vm = require("vm");
-const [html, js, kept, clicks] = JSON.parse(process.argv[1]);
-""" + DOM + r"""
-const doc = new El("#document");
-parse(html, doc);
-const store = Object.assign({}, kept), said = [], copied = [];
-const ctx = { JSON, String, Array, Object, Promise, setTimeout: () => 0, clearTimeout: () => {},
-  localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); },
-                  removeItem: (k) => { delete store[k]; } },
-  document: { querySelectorAll: (s) => doc.querySelectorAll(s), querySelector: (s) => doc.querySelector(s),
-              createElement: (t) => new El(t), getElementById: (id) => doc.querySelectorAll("#" + id)[0] || null,
-              addEventListener: () => {} } };
-ctx.window = { GarrickCopy: (t) => { copied.push(t); return Promise.resolve(); }, GarrickSay: (t) => { said.push(t); } };
-ctx.GarrickCopy = ctx.window.GarrickCopy;
-vm.createContext(ctx);
-vm.runInContext(js, ctx);
-(async () => {
-  for (const c of clicks) {
-    const b = c.startsWith("to:") ? doc.querySelector('button[data-to="' + c.slice(3) + '"]') : doc.querySelectorAll("#" + c)[0];
-    b.onclick();
-    await new Promise((r) => setImmediate(r));
-  }
-  const names = (sel) => doc.querySelectorAll(sel).map((r) => JSON.parse(r.getAttribute("data-card")).n);
-  const box = doc.querySelectorAll("#thought-left")[0];
-  const gsum = doc.querySelector(".tview .gsum");
-  process.stdout.write(JSON.stringify({ store, said, copied,
-    work: names("#zone-work>.tunit>.thread"), acme: names("#sub-work-acme-review>.thread"),
-    on: doc.querySelectorAll(".torder button").filter((b) => b.classList.contains("on")).map((b) => b.getAttribute("data-to")),
-    gsum: gsum && gsum.textContent,
-    left: box ? { hidden: box.hidden, text: doc.querySelectorAll("#thought-text")[0].textContent } : null }));
-})();
-"""
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestThreadsByNameOrRecent(StatusCase):
-    """#143: the Threads card lists each zone's projects and threads by name,
-    or most recently touched first, and the window remembers which."""
-
-    def setUp(self):
-        super().setUp()
-        acme = self.root / "Zones" / "Work" / "Acme Review" / "Threads"
-        for name, day in (("Renewal", "2026-03-12"), ("Zebra", "2026-03-05")):
-            write(acme / name / (name + ".md"),
-                  thread_note("Acme Review", name).replace("updated: 2026-03-01", "updated: " + day))
-        sizing = self.root / "Zones" / "Work" / "Birch Entry" / "Threads" / "Market Sizing" / "Market Sizing.md"
-        sizing.write_text(sizing.read_text(encoding="utf-8").replace("updated: 2026-03-01", "updated: 2026-03-20"),
-                          encoding="utf-8")
-
-    def run_js(self, kept=None, clicks=()):
-        import subprocess
-        html = self.page(show_graph=False)
-        done = subprocess.run(["node", "-e", PAGE_HARNESS, json.dumps([html, status.TVIEW_JS, kept or {}, list(clicks)])],
-                              capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-    def test_by_name_is_the_default(self):
-        out = self.run_js()
-        self.assertEqual(["Acme Review", "Birch Entry"], out["work"])
-        self.assertEqual(["Pricing", "Renewal", "Zebra"], out["acme"])
-        self.assertEqual(["name"], out["on"])
-        self.assertIn("· by name ·", out["gsum"])
-        self.assertNotIn("garrick-threads-order", out["store"])        # nothing written until a choice is made
-
-    def test_recent_lists_the_most_recently_touched_first_and_is_remembered(self):
-        out = self.run_js(clicks=["to:recent"])
-        self.assertEqual(["Birch Entry", "Acme Review"], out["work"])   # 20 March, then Acme's newest, 12 March
-        self.assertEqual(["Renewal", "Zebra", "Pricing"], out["acme"])
-        self.assertEqual(["recent"], out["on"])
-        self.assertIn("· most recently touched first ·", out["gsum"])
-        self.assertEqual("recent", out["store"]["garrick-threads-order"])
-        again = self.run_js(kept=out["store"])                          # the next load keeps it
-        self.assertEqual(["Birch Entry", "Acme Review"], again["work"])
-        self.assertEqual(["Renewal", "Zebra", "Pricing"], again["acme"])
-        self.assertEqual(["recent"], again["on"])
-        back = self.run_js(kept=out["store"], clicks=["to:name"])
-        self.assertEqual(["Acme Review", "Birch Entry"], back["work"])
-        self.assertEqual(["Pricing", "Renewal", "Zebra"], back["acme"])
-        self.assertIn("· by name ·", back["gsum"])
-        self.assertEqual("name", back["store"]["garrick-threads-order"])
-
-    def test_an_unknown_choice_is_ignored(self):
-        out = self.run_js(kept={"garrick-threads-order": "loudest"})
-        self.assertEqual(["Acme Review", "Birch Entry"], out["work"])
-        self.assertEqual(["name"], out["on"])
-
-    def test_reset_view_forgets_the_choice(self):
-        self.assertIn("if(k.indexOf('garrick-')===0&&k!=='garrick-status-theme'&&k!=='garrick-launchers')ks.push(k)",
-                      status.LAYOUT_JS)                                 # every garrick- key but those two goes
-        self.assertIn("st.set('garrick-threads-order',o)", status.TVIEW_JS)
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestAThoughtLeftBehind(StatusCase):
-    """#143 took the A thought card away. A browser that still holds what was
-    typed into it shows that text once, offering Copy, so nobody loses it; a
-    new browser shows nothing."""
-
-    TEXT = "Ask Birch & Co about the <second> site\nand the dates"
-
-    def run_js(self, kept=None, clicks=()):
-        import subprocess
-        html = self.page(show_graph=False)
-        done = subprocess.run(["node", "-e", PAGE_HARNESS, json.dumps([html, status.HOME_JS, kept or {}, list(clicks)])],
-                              capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-    def test_a_new_browser_has_no_card_and_no_message(self):
-        html = self.page()
-        self.assertNotIn('id="thought"', html)
-        self.assertNotIn("<textarea", html)
-        out = self.run_js()
-        self.assertEqual({"hidden": True, "text": ""}, out["left"])
-        self.assertEqual({}, out["store"])
-
-    def test_a_kept_thought_is_shown_with_copy(self):
-        out = self.run_js(kept={"garrick-thought": self.TEXT})
-        self.assertEqual({"hidden": False, "text": self.TEXT}, out["left"])   # as text, never as markup
-        self.assertEqual(self.TEXT, out["store"]["garrick-thought"])          # kept until it is copied or closed
-        html = self.page()
-        tab = html[html.index('id="tab-overview"'):]
-        self.assertLess(tab.index('id="thought-left"'), tab.index('data-slot="top"'))   # above the cards
-        self.assertIn('<button class="act" type="button" id="thought-copy">Copy</button>', tab)
-
-    def test_copy_copies_it_and_it_is_gone_from_the_browser(self):
-        out = self.run_js(kept={"garrick-thought": self.TEXT}, clicks=["thought-copy"])
-        self.assertEqual([self.TEXT], out["copied"])
-        self.assertNotIn("garrick-thought", out["store"])
-        self.assertEqual(["Copied your thought. It is gone from this browser."], out["said"])
-        self.assertFalse(out["left"]["hidden"])                               # still on screen until this page goes
-        later = self.run_js(kept=out["store"])
-        self.assertTrue(later["left"]["hidden"])                              # once
-
-    def test_close_lets_it_go(self):
-        out = self.run_js(kept={"garrick-thought": self.TEXT}, clicks=["thought-close"])
-        self.assertTrue(out["left"]["hidden"])
-        self.assertNotIn("garrick-thought", out["store"])
-        self.assertEqual([], out["copied"])
-
-    def test_an_empty_box_says_nothing_and_is_cleared(self):
-        out = self.run_js(kept={"garrick-thought": "  \n"})
-        self.assertTrue(out["left"]["hidden"])
-        self.assertNotIn("garrick-thought", out["store"])
-
-
 class TestWhatALaunchSays(StatusCase):
     """Every launcher reports what it achieved, and no launcher replaces the
     clipboard without saying so in the same breath. The page says only that it
@@ -1923,49 +728,6 @@ class TestWhatALaunchSays(StatusCase):
     def swift(self):
         return app_source.read(self.SWIFT.parent)
 
-    @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-    def test_the_page_says_it_is_opening_never_that_it_opened(self):
-        html = self.page(launchers=("finder", "cmux", "codex", "claude"))
-        self.assertIn('data-launchers="finder,cmux,codex,claude"', html)
-        # The desk marker is set here on purpose. Whether a real card carries
-        # one depends on whether the cmux extra and cmux itself are installed
-        # on the machine, and with no desk cmux is a fourth `data-launch`
-        # button rather than a desk button: that branch is the `plain` case
-        # below. Reading the ambient machine instead would make this pass on
-        # one and fail on the other, which is what it did.
-        desk_card = dict(cards(html)[("Acme Review", "Pricing")], dk=["Work", "Acme Review", "Pricing"])
-        acts = panel(True, ("acts", desk_card), launchers="finder,cmux,codex,claude")[0]
-        said = dict(re.findall(r'data-launch="(\w+)"[^>]*?data-say="([^"]*)"', acts))
-        self.assertEqual({"finder": "Showing Pricing in Finder…"}, said)
-        for app in ("Claude", "Codex"):                                       # a new session through its link (#682)
-            self.assertIn('data-say="Opening a new session in %s…"' % app, acts)
-        # cmux here goes through the cmux extra's desk, which has always said this
-        self.assertIn('data-k="cmux"', acts)
-        self.assertIn('data-say="Opening Pricing in cmux…"', acts)
-        for claim in ("Opened Claude in", "Opened Codex in", "Showed Pricing in Finder.", "Paste “open Pricing”"):
-            self.assertNotIn(claim, acts, "the page claims an outcome it cannot know")
-        # a plain cmux, with no desk, says the same and leaves the outcome to the host
-        plain = panel(True, ("acts", dict(cards(html)[("Acme Review", "Pricing")], dk=None)),
-                      launchers="finder,cmux,codex,claude")[0]
-        self.assertIn('data-launch="cmux"', plain)
-        self.assertIn('data-say="Opening Pricing in cmux…"', plain)
-
-    @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-    def test_claude_on_a_thread_opens_a_new_session_and_never_the_command_line_route(self):
-        """#682: one row for Claude, a new session in the work's folder through its link (#652). The command-line route of
-        Open in Claude (Continue's request, #180) left the cards, the graph, the menu and the panel."""
-        html = self.page(launchers=("claude",), cli=True)
-        self.assertNotIn("data-cli", html)
-        card = cards(html)[("Acme Review", "Pricing")]
-        acts = panel(True, ("acts", card), launchers="claude", cli=True)[0]
-        q = re.search(r'data-k="claude"[^>]*data-act="(\{.*?\})" data-say="([^"]*)"', acts)
-        self.assertIsNotNone(q, acts)
-        self.assertEqual({"verb": "session-url", "key": "claude", "folder": card["f"]}, json.loads(q.group(1)))
-        self.assertEqual("Opening a new session in Claude…", q.group(2))
-        self.assertNotIn('"verb":"continue"', acts)
-        self.assertNotIn("claude://", status.PANEL_JS)                          # the page never builds the link itself
-        self.assertNotIn("cont(o)", status.PANEL_JS)
-        self.assertIn("continue", status.ZONE_VERBS)                            # the verb stays page_action.py's; nothing sends it
 
     def test_the_apps_menu_and_panel_open_claude_as_the_page_does(self):
         swift = self.swift()

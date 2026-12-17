@@ -1,8 +1,8 @@
-"""What the app's surfaces share (S1): the page's side of it, and Explore's page.
+"""What the app's surfaces share (S1): Explore's page.
 
-The app's own side (the owner in AppShared.swift, the Explore view's window) is held by the app cases (tools/app_check.py); here is
-what the page builds and says: Find tells the app what is typed only where an app shares it, the card leaves the Overview only for an
-app that says it draws Explore itself, and the second page the build writes holds the graph and nothing that changes a thread.
+The app's own side (the owner in AppShared.swift, the Explore view's window, its thread search) is held by the app cases
+(tools/app_check.py); here is what Explore's page holds: the graph and nothing that changes a thread. The page's Find, which told the
+app what was typed, went with the page in 0.98.0 (P7j; tests/retired_gates.json).
 
     cd tests && python3 -m unittest test_shared_state
 """
@@ -11,16 +11,12 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import subprocess
 import sys
 import unittest
 
 sys.dont_write_bytecode = True
 
 from test_status import REPO, StatusCase, status  # noqa: E402
-import test_status_find  # noqa: E402
-from test_status_find import HARNESS  # noqa: E402
 import fake_cmux  # noqa: E402
 import importlib.util  # noqa: E402
 
@@ -39,58 +35,8 @@ def tearDownModule():
     fake_cmux.stop()
 
 
-# test_status_find's harness, with one more step: the app says what was typed in the menu or the panel.
-SHOW = HARNESS.replace('El.prototype.select = function () {};', 'El.prototype.select = function () {}; El.prototype.removeAttribute = function (k) { delete this.attrs[k]; };').replace('  if (what === "alike")', '  if (what === "show") { ctx.GarrickFind.show(a, b); }\n  if (what === "alike")')
-
-
 def graph_data(html):
     return json.loads(re.search(r'id="graph-data">(.*?)</script>', html, re.S).group(1))
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TheFindIsTheAppsWhereTheAppShares(test_status_find.TestFind):
-
-    def run_shared(self, *steps, shared=True):
-        html = self.page(show_graph=False)
-        js = ("window.GarrickShared={find:{q:'',sel:null},place:''};" if shared else "") + status.MANAGE_JS + status.FIND_JS
-        done = subprocess.run(["node", "-e", SHOW, json.dumps([html, js, [list(s) for s in steps]])], capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-    def sent(self, out):
-        return [m["shared"] for m in out[-1]["session"].get("sent", []) if "shared" in m]
-
-    def test_what_is_typed_goes_to_the_app_that_shares_it_and_what_the_app_says_shows(self):
-        out = self.run_shared(("type", "freight"), ("type", ""))
-        sent = self.sent(out)
-        self.assertTrue(sent[0].get("ready") and "items" in sent[0]["findData"], "the app is told what Find looks through, once")
-        self.assertEqual(1, sum(1 for s in sent if "findData" in s))
-        self.assertIn({"find": {"q": "freight"}}, sent)
-        self.assertEqual({"find": {"q": ""}}, sent[-1])
-        shown = self.run_shared(("show", "freight", None))[-1]
-        self.assertEqual("freight", shown["value"])
-        self.assertTrue(shown["finding"] and len(shown["res"]) >= 3, shown["said"])
-
-    def test_what_the_app_says_is_never_told_back(self):
-        # C1: a push that is stale (the owner already holds a longer query) is shown, and never sent on as a new query
-        out = self.run_shared(("type", "freight"), ("show", "fre", None), ("show", "freight", None))
-        told = [s["find"]["q"] for s in self.sent(out) if "q" in s.get("find", {})]
-        self.assertEqual(["freight"], told, "the page told the app what the app had just said")
-        self.assertEqual("freight", out[-1]["value"])
-
-    def test_a_page_with_no_app_to_share_with_tells_nothing_and_finds_as_it_did(self):
-        out = self.run_shared(("type", "freight"), shared=False)
-        self.assertEqual([], self.sent(out))
-        self.assertTrue(out[-1]["finding"] and len(out[-1]["res"]) >= 3)
-
-    def test_the_result_a_person_moves_to_is_the_selection(self):
-        out = self.run_shared(("type", "freight"), ("key", "ArrowDown", "box"))
-        keys = [s["find"].get("sel") for s in self.sent(out) if "sel" in s.get("find", {})]
-        self.assertTrue(keys == [] or all("\n" in k for k in keys), keys)    # a key is zone, project and thread, as the owner's results are
-
-
-for _name in [n for n in dir(test_status_find.TestFind) if n.startswith("test_") and n not in vars(TheFindIsTheAppsWhereTheAppShares)]:
-    setattr(TheFindIsTheAppsWhereTheAppShares, _name, None)     # the Find fixture is reused, its tests are test_status_find's own
 
 
 class ExploresOwnPage(StatusCase):
@@ -161,73 +107,6 @@ class TheLaunchChoicesAreTheOwnersInAViewWithNoSettings(StatusCase):
     def test_a_view_can_take_the_apps_choices_whole(self):
         self.assertIn("adopt:adopt", XP.PANEL_JS)
         self.assertIn("GarrickPrefs.adopt(S.launch)", XP.EXPLORE_JS)
-
-
-@unittest.skipUnless(shutil.which("node") and sys.platform == "darwin" and shutil.which("xcrun"), "needs Node and the Swift compiler")
-class TheAppsThreadSearchIsThePages(test_status_find.TestFind):
-    """R4 (0.90.0): the search box in the app's own Threads list gives what the page's search gives. The app's side is AppShared.swift's owner
-    and AppThreads.swift's two words functions, cut out of the files and compiled with a main of their own; the page's side is FIND_JS run
-    in Node over the same names. Each query gives the same results in the same order, and the same words over and under them."""
-
-    # The fixture and the page's harness are TestFind's: two zones, live, parked and finished, a spoken form, an accent. Its own tests are not repeated here.
-
-    MAIN = """
-import Foundation
-let data = (try! JSONSerialization.jsonObject(with: Data(CommandLine.arguments[1].utf8))) as! [String: Any]
-sharedState.setItems(data)
-for q in CommandLine.arguments.dropFirst(2) {
-	sharedState.setQuery(q, from: "threads")
-	let hits = sharedState.hits
-	print("Q|" + q)
-	print("S|" + (sharedState.query.isEmpty ? "" : threadsFindSaid(ready: sharedState.items != nil, n: hits.count, live: hits.filter { $0.state == "live" }.count, shown: 60)))
-	for h in hits.prefix(60) { print("H|" + h.name + "|" + threadsFindWhere(kind: h.kind, project: h.project, name: h.name, zone: h.zone) + "|" + (h.state == "live" ? "" : h.state)) }
-	sharedState.setQuery("", from: "threads")
-}
-"""
-
-    def test_each_query_gives_the_results_and_the_words_the_pages_search_gives(self):
-        import subprocess as sp
-        import tempfile
-        from pathlib import Path
-        app = REPO / "extras" / "status" / "app"
-        shared = (app / "AppShared.swift").read_text(encoding="utf-8")
-        threads = (app / "AppThreads.swift").read_text(encoding="utf-8")
-        i, j = shared.index("enum SharedPart"), shared.index("let sharedState = SharedState()")
-        k, end = threads.index("func threadsFindSaid("), threads.index("// MARK: the model")
-        source = "import Foundation\n" + shared[i:j] + "let sharedState = SharedState()\n" + threads[k:end] + self.MAIN
-        html = self.page(show_graph=False)
-        data = test_status_find.find_data(html)
-        queries = ["fr", "freight terms", "terms freight", "q4", "fourth", "cafe", "caf\u00e9 lease", "house", "work", "acme", "zzz", "bed", "garden",
-                   "old", "r", "a", "e", "freight x"]
-        out = self.run_js(*[("type", q) for q in queries], html=html)[1:]
-        with tempfile.TemporaryDirectory() as t:
-            src, exe = Path(t) / "main.swift", Path(t) / "search"
-            src.write_text(source, encoding="utf-8")
-            done = sp.run(["xcrun", "swiftc", "-Onone", "-o", str(exe), str(src)], capture_output=True, text=True, timeout=300)
-            self.assertEqual(0, done.returncode, done.stderr)
-            got = sp.run([str(exe), json.dumps(data)] + queries, capture_output=True, text=True, timeout=60).stdout.split("\n")
-        native = {}
-        for line in got:
-            tag, _, rest = line.partition("|")
-            if tag == "Q":
-                here = native.setdefault(rest, {"said": "", "hits": []})
-            elif tag == "S":
-                here["said"] = rest
-            elif tag == "H":
-                here["hits"].append(tuple(rest.split("|")))
-        self.assertEqual(len(queries), len(native))
-        results = 0
-        for q, seen in zip(queries, out):
-            with self.subTest(q=q):
-                page = [(r["n"], r["under"], r["chip"]) for r in seen["res"]]
-                self.assertEqual(page, native[q]["hits"])
-                self.assertEqual(seen["said"], native[q]["said"])
-                results += len(page)
-        self.assertGreater(results, 12, "the queries found too little to hold the two to each other")
-
-
-for _name in [n for n in dir(test_status_find.TestFind) if n.startswith("test_")]:
-    setattr(TheAppsThreadSearchIsThePages, _name, None)
 
 
 if __name__ == "__main__":

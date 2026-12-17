@@ -182,6 +182,51 @@
     "tests/test_settings_controls.py"
    ],
    "why": "Eight Settings cases held the window's words to the same section of a reference page that status.py built, and one held the update report's words to the page's script. No build writes a page since 0.98.0, so the run had none and these cases could not start. Retired in the review's fix round (fixa-0980, M1); the cases keep every check of the window itself, and the report's words are held to the app's own AppSettingsViews.swift."
+  },
+  {
+   "name": "tests/test_waiting_card.py",
+   "by": "fixe-0980",
+   "replacement": "helper",
+   "held_by": [
+    "tests/test_contract_waiting.py"
+   ],
+   "why": "WAITING_JS, the page's Waiting on you now card, run in node: its rows as text, oldest first, and its live region. The script went with the page; the helper's waiting document holds the rows (test_contract_waiting) and the app draws them."
+  },
+  {
+   "name": "tests/test_work_snapshot.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_work.py"
+   ],
+   "why": "WORK_JS drawing from the app's snapshot of work in flight (window.GarrickWork). No page is left to draw it: the app shows its snapshot natively, held by the work app cases."
+  },
+  {
+   "name": "tests/test_threads_card.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_threads.py"
+   ],
+   "why": "The page's Threads card as three levels and its row card as a menu, read from status.py's build and PANEL_JS. The page is not built; the app's Threads list is held by the threads app cases."
+  },
+  {
+   "name": "tests/test_overview_work.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tests/test_overview_native.py"
+   ],
+   "why": "The page's Overview list of work with Continue, drawn by PANEL_JS and YOURWORK_JS. The app's own Overview draws it, held by test_overview_native and the app cases."
+  },
+  {
+   "name": "tests/test_status_find.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_threads.py"
+   ],
+   "why": "FIND_JS, the Threads card's search box on the page, and the New project and New thread dialogs' already-there line. The app's thread search and dialogs are native, held by the threads app cases; scaffold.py's sounds_alike is held by test_lib."
   }
  ],
  "methods": [
@@ -2030,6 +2075,467 @@
    "why": "It ran the page's memory script in node to hold when Review shows again. The script went with the page.",
    "methods": [
     "test_review_shows_again_when_the_edit_is_saved_or_undone"
+   ]
+  },
+  {
+   "module": "tests/test_status.py",
+   "by": "fixe-0980",
+   "replacement": "test",
+   "held_by": [
+    "tests/test_context_native.py"
+   ],
+   "why": "It ran the page's Checks script in node to show a new wall override once and remember the visit. That script went with the page; the app's Context card draws overrides, held by test_context_native.",
+   "methods": [
+    "test_a_new_override_shows_once_and_the_page_remembers_the_visit"
+   ]
+  },
+  {
+   "module": "tests/test_status.py",
+   "by": "fixe-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It only checked that the page's Settings › Memory script parsed in node. No page carries that script now; the app's Settings window is native Swift.",
+   "methods": [
+    "test_the_script_parses"
+   ]
+  },
+  {
+   "module": "tests/test_usage_counts.py",
+   "by": "fixe-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "The page's script sent a card's id when a closed card was opened, and nothing else. That script went with the page; the app draws its cards itself and the counting it asks for is held by this module's TestCounting and TestWhatIsKept.",
+   "methods": [
+    "test_a_closed_card_that_is_opened_is_sent_by_its_id_and_nothing_else",
+    "test_nothing_is_sent_for_an_open_card_a_row_a_tool_button_or_a_name",
+    "test_nothing_is_sent_in_a_browser_or_with_the_box_clear"
+   ]
+  },
+  {
+   "module": "tests/test_release.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_settings.py"
+   ],
+   "why": "RELEASE_JS, the page's Check for updates panel: the held files' list, its three answers, and an update that waits for Update now. The script went with the page; the app's Settings › About draws the offer, held by the Settings app cases.",
+   "methods": [
+    "test_the_three_answers_are_offered_and_nothing_is_sent_until_one_is_chosen",
+    "test_the_list_is_drawn_by_path_and_repository",
+    "test_newer_posts_no_release_update",
+    "test_not_now_posts_nothing_and_the_next_check_offers_it_again",
+    "test_update_now_posts_release_update",
+    "test_the_source_has_no_automatic_update"
+   ]
+  },
+  {
+   "module": "tests/test_dialogs_native.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check.py"
+   ],
+   "why": "MANAGE_JS's side of the native dialogs: a card's button on the page asked the app for its dialog. No page draws cards now, so nothing asks; the app's own dialogs are held by the dialogs' app cases and this module's source tests.",
+   "methods": [
+    "test_a_page_told_the_app_draws_rename_asks_the_app_and_draws_nothing",
+    "test_a_page_told_nothing_draws_its_own_and_tells_the_app_nothing",
+    "test_the_app_reads_what_a_dialog_needs_back_from_the_page",
+    "test_a_card_that_is_not_there_has_no_data",
+    "test_move",
+    "test_delete",
+    "test_new_thread_here_and_from_the_head",
+    "test_new_project",
+    "test_layout_says_which_way",
+    "test_the_app_can_ask_the_pages_own_tests_for_a_name_close_to_one_there"
+   ]
+  },
+  {
+   "module": "tests/test_status_work.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_work.py",
+    "tests/test_app_actions.py"
+   ],
+   "why": "WORK_JS's work in flight on the page: a request held until its reply, its zone's buttons held, the record asked on load and a lost request given up. The app keeps work in flight itself (AppActions.swift) since 0.89.0, held by the work app cases.",
+   "methods": [
+    "test_a_slow_new_project_shows_it_is_working_until_its_reply_and_the_reply_fades",
+    "test_a_quick_reply_is_the_hosts_toast_as_before",
+    "test_a_refusal_after_a_long_wait_stays_too",
+    "test_a_quick_refusal_of_a_rename_stays_until_it_is_dismissed",
+    "test_the_zone_is_held_and_the_others_are_not",
+    "test_a_request_with_no_reply_is_given_up",
+    "test_a_request_done_already_is_asked_about_and_do_it_again_confirms_it",
+    "test_dismissing_the_question_sends_nothing",
+    "test_a_browser_gets_none_of_it",
+    "test_the_page_asks_on_load_and_a_click_carries_its_op",
+    "test_a_reload_with_nothing_remembered_finds_the_action_and_its_phase",
+    "test_it_asks_again_every_few_seconds_while_something_runs_and_never_otherwise",
+    "test_a_result_that_landed_while_the_page_was_away_shows_and_is_dismissable_once",
+    "test_a_saved_one_that_landed_while_away_is_the_only_one_that_reads_as_a_success",
+    "test_a_reply_that_is_ok_is_not_a_save_unless_its_outcome_says_so",
+    "test_a_join_reply_is_one_toast_and_nothing_is_saved",
+    "test_a_page_entry_the_record_does_not_know_drops_to_lost_after_a_minute",
+    "test_an_action_the_record_does_not_keep_is_left_to_the_old_last_resort",
+    "test_an_unreachable_record_is_said_once",
+    "test_each_load_asks_once_and_a_rebuild_is_a_load",
+    "test_a_host_that_does_not_say_it_reads_is_never_asked",
+    "test_a_reload_keeps_what_was_seen"
+   ]
+  },
+  {
+   "module": "tests/test_status_work.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_todo.py"
+   ],
+   "why": "WORK_JS's queue of Todo ticks on the page: ticks sent once, batched while a commit runs, drawn ticked across a rebuild. The app's Todo pane ticks natively, held by the Todo app cases.",
+   "methods": [
+    "test_five_ticks_while_a_commit_runs_land_in_two_requests",
+    "test_a_batch_that_saved_is_one_small_notice_and_no_card",
+    "test_a_refused_batch_stays_names_its_lines_and_puts_their_boxes_back",
+    "test_ticks_that_were_sent_are_never_queued_and_sent_again",
+    "test_a_tick_sent_and_refused_may_be_sent_again_and_a_reopen_is_not_blocked",
+    "test_a_tick_sent_after_the_page_was_built_is_drawn_ticked_on_load",
+    "test_a_tick_saved_after_the_build_read_the_note_is_drawn_ticked_even_if_sent_before",
+    "test_a_page_built_after_the_save_is_drawn_as_it_has_it",
+    "test_a_reopened_line_is_drawn_open_on_an_older_page",
+    "test_an_entry_older_than_the_window_paints_nothing_and_so_does_a_page_with_no_build_time",
+    "test_a_second_click_before_it_went_sends_nothing",
+    "test_a_rebuild_draws_a_queued_tick_as_clicked",
+    "test_a_reload_finds_a_batch_in_the_record_with_its_lines",
+    "test_a_success_card_of_any_verb_fades_and_hovering_holds_it"
+   ]
+  },
+  {
+   "module": "tests/test_status_work.py",
+   "by": "fixe-0980",
+   "replacement": "test",
+   "held_by": [
+    "tests/test_failures_plain.py"
+   ],
+   "why": "GarrickFail as the page's script drew it: each failure's sentence first, the tool's text under Details, one button. The page went; the failure table and the app's own rows are held by test_failures_plain (TestTheList, TestAsk).",
+   "methods": [
+    "test_refused_says_the_check_refused_it_and_offers_to_show_why",
+    "test_a_crash_says_the_action_stopped_and_offers_to_try_again",
+    "test_an_unknown_end_says_so_and_offers_a_refresh",
+    "test_no_reply_at_all_says_the_page_did_not_hear_back",
+    "test_a_hand_off_that_did_not_open_says_claude_did_not_open",
+    "test_a_host_failure_with_no_outcome_is_not_saved_either",
+    "test_the_rules_sentence_for_a_wall_stands_alone",
+    "test_show_why_opens_details_try_again_sends_it_afresh_and_refresh_rebuilds",
+    "test_every_row_of_the_table_shows_its_sentence_and_its_button",
+    "test_a_failure_not_on_the_list_says_it_did_not_finish",
+    "test_a_reply_that_carries_its_row_is_read_by_its_code",
+    "test_a_details_block_holds_only_the_text_of_the_zone_the_page_shows",
+    "test_a_refused_save_never_shows_as_saved",
+    "test_a_reply_with_no_outcome_is_not_saved_until_the_record_says_so",
+    "test_a_rename_with_no_outcome_still_reaches_the_undo_wrapper_and_ends_on_the_record"
+   ]
+  },
+  {
+   "module": "tests/test_waiting_card.py",
+   "by": "fixe-0980",
+   "replacement": "helper",
+   "held_by": [
+    "tests/test_contract_waiting.py"
+   ],
+   "why": "Its three methods ran WAITING_JS in node over rows the test handed in: names as text, an empty minute said, the live region written only on a change. Gone with the script.",
+   "methods": [
+    "test_the_app_hands_a_minute_and_the_card_shows_only_the_waiting_oldest_first",
+    "test_a_name_is_text_and_an_empty_minute_says_so",
+    "test_the_script_writes_to_it_when_the_count_changes_and_not_when_it_does_not"
+   ]
+  },
+  {
+   "module": "tests/test_work_snapshot.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_work.py"
+   ],
+   "why": "Its twelve methods ran WORK_JS in node with window.GarrickWork set and unset. The page that drew the snapshot is gone; the app's work cases hold what it shows.",
+   "methods": [
+    "test_the_page_says_hello_with_its_numbers_and_keeps_nothing_in_storage",
+    "test_an_action_is_asked_of_the_app_and_shown_at_once_and_a_second_is_held",
+    "test_the_busy_zone_is_the_snapshots_and_a_later_snapshot_replaces_it",
+    "test_what_the_page_asked_stands_until_the_app_acknowledges_it",
+    "test_a_request_the_app_refused_is_dropped_by_the_clock_with_no_snapshot",
+    "test_a_tick_goes_to_the_app_with_its_words_and_nothing_is_stored",
+    "test_the_reply_is_settled_by_the_app_and_the_page_only_hands_it_on",
+    "test_a_page_just_loaded_draws_the_ticks_the_app_holds",
+    "test_a_refused_batch_puts_its_boxes_back_once",
+    "test_a_snapshots_toast_is_said_once_and_not_on_the_first",
+    "test_a_host_without_the_flag_is_served_as_before",
+    "test_no_host_no_state"
+   ]
+  },
+  {
+   "module": "tests/test_threads_card.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_threads.py"
+   ],
+   "why": "Its ten methods read the row card's menu from the page's PANEL_JS: open, park, rename and the rest per level. Gone with the page; the threads app cases hold the app's menu.",
+   "methods": [
+    "test_a_project_reads_header_open_in_actions_then_delete",
+    "test_line_one_is_the_party_and_the_state_and_line_two_when_it_was_touched",
+    "test_no_action_has_a_border_and_the_chip_is_the_only_bordered_element",
+    "test_a_project_shows_its_layout_as_a_chip_and_a_thread_shows_none",
+    "test_the_chips_are_buttons_with_a_label_that_names_the_change",
+    "test_delete_is_critical_icon_included_and_set_apart",
+    "test_every_verb_and_handler_is_kept",
+    "test_a_parked_with_its_project_thread_has_no_menu_of_its_own",
+    "test_open_in_comes_first_and_the_default_is_a_dot_not_a_tint",
+    "test_a_browser_keeps_the_words"
+   ]
+  },
+  {
+   "module": "tests/test_overview_work.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tests/test_overview_native.py"
+   ],
+   "why": "Its eight methods ran the page's PANEL_JS and YOURWORK_JS for the Overview's way to open a piece of work. Gone with the page; the app's Overview is held natively.",
+   "methods": [
+    "test_the_main_button_is_one_text_button_and_the_menu_lists_every_way_that_is_on_and_installed",
+    "test_every_menu_row_has_a_label_and_a_16px_icon_and_the_default_is_ticked",
+    "test_with_codex_turned_off_or_not_installed_the_menu_does_not_offer_it",
+    "test_with_the_default_claude_the_request_is_a_new_session",
+    "test_the_cmux_button_is_the_desks",
+    "test_one_way_on_is_one_plain_button",
+    "test_a_default_that_is_off_falls_back_to_the_first_way_on",
+    "test_enter_resumes_and_alt_down_opens_the_menu"
+   ]
+  },
+  {
+   "module": "tests/test_status_find.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_threads.py"
+   ],
+   "why": "Its twelve methods ran FIND_JS and MANAGE_JS over the built page: the box, the keyboard, spoken forms and the dialogs' already-there line. Gone with the page.",
+   "methods": [
+    "test_the_page_carries_names_only_finished_ones_included",
+    "test_two_letters_find_every_zone_and_status_live_first",
+    "test_spoken_forms_accents_zones_and_word_by_word",
+    "test_clearing_or_esc_puts_the_card_back_exactly",
+    "test_the_query_outlives_a_rebuild_in_the_same_window",
+    "test_a_match_says_what_it_is_once_a_row_has_moved",
+    "test_the_keyboard",
+    "test_slash_reaches_the_box_from_another_tab_but_not_from_the_guide",
+    "test_the_dialogs_name_what_is_already_there",
+    "test_alike_is_scaffolds_own_test",
+    "test_a_finished_ones_card_opens_it_and_changes_nothing",
+    "test_the_page_says_the_box_is_there_in_both_themes_and_at_any_width"
+   ]
+  },
+  {
+   "module": "tests/test_shared_state.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_threads.py"
+   ],
+   "why": "The page's Find told the app what was typed where an app shares it, and one test compiled the app's thread search against the page's FIND_JS. With no page there is nothing to share with or compare against; the app's search is held by the threads app cases.",
+   "methods": [
+    "test_what_is_typed_goes_to_the_app_that_shares_it_and_what_the_app_says_shows",
+    "test_what_the_app_says_is_never_told_back",
+    "test_a_page_with_no_app_to_share_with_tells_nothing_and_finds_as_it_did",
+    "test_the_result_a_person_moves_to_is_the_selection",
+    "test_each_query_gives_the_results_and_the_words_the_pages_search_gives"
+   ]
+  },
+  {
+   "module": "tests/test_failures_plain.py",
+   "by": "fixe-0980",
+   "replacement": "test",
+   "held_by": [
+    "tests/test_failures_plain.py"
+   ],
+   "why": "GarrickFail, the page's drawing of a failure row from WORK_JS, run in node for every panel's row. The function went with the page; the rows themselves are held by TestTheList and TestThePanels, and the app draws them.",
+   "methods": [
+    "test_each_new_row_draws_its_sentence_first_and_its_text_under_details_closed",
+    "test_show_why_opens_details_and_try_again_runs_the_panels_own_request_once",
+    "test_a_refusal_across_a_wall_says_the_rules_sentence_alone",
+    "test_no_button_where_it_could_not_do_what_it_says"
+   ]
+  },
+  {
+   "module": "tests/test_failures_plain.py",
+   "by": "fixe-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "The Context queue's Undo line drawn in node with the page's WORK_JS and QUEUE_JS. No page loads QUEUE_JS now; its text-only rule and the undo row's words stay in TestTheUndoLine.",
+   "methods": [
+    "test_a_refused_undo_says_one_sentence_and_keeps_the_replys_text_under_details_closed",
+    "test_no_reply_and_an_unknown_outcome_never_show_as_undone",
+    "test_an_unconfirmed_undo_says_we_cannot_tell",
+    "test_a_successful_undo_keeps_its_fixed_words_and_never_a_reply_that_is_not_one_of_them",
+    "test_the_failed_line_keeps_its_sentence_after_a_rebuild_and_an_old_stored_line_still_shows",
+    "test_a_forged_stored_line_draws_only_the_undo_rows_and_at_most_600_characters",
+    "test_a_stored_fail_that_is_not_an_object_with_a_code_does_not_break_the_line"
+   ]
+  },
+  {
+   "module": "tests/test_failures_plain.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check.py"
+   ],
+   "why": "MANAGE_JS's layout dialog: lresult drawing each failed reply. The page's dialog is gone; the app's own layout dialog (AppDialogs.swift) is held by the dialogs' app cases, and TestThePanels holds that a refused layout offers no second try.",
+   "methods": [
+    "test_a_refused_change_says_nothing_was_moved_and_offers_show_why_only",
+    "test_a_refused_plan_says_it_could_not_show_and_tries_again_by_asking_again",
+    "test_a_change_the_record_cannot_settle_never_says_nothing_moved_and_offers_refresh",
+    "test_a_crash_and_a_silence_keep_their_sentences_and_never_offer_a_second_try",
+    "test_a_repeat_question_is_unknown_and_offers_refresh_not_a_second_send",
+    "test_a_wall_says_the_rules_sentence_alone",
+    "test_a_change_that_worked_keeps_its_line_and_its_undo",
+    "test_an_ok_reply_with_no_commit_is_not_a_change",
+    "test_the_dialog_asks_for_nothing_new_and_tries_again_only_by_looking"
+   ]
+  },
+  {
+   "module": "tests/test_status_more.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check.py"
+   ],
+   "why": "MANAGE_JS on the page: what each New project, New thread, Rename and Delete dialog was given, and that the script stood alone. The app draws these dialogs natively (AppDialogs.swift), held by the dialogs' app cases.",
+   "methods": [
+    "test_the_script_parses_and_draws_a_cards_buttons",
+    "test_a_dialog_never_swaps_the_chosen_project_for_the_first"
+   ]
+  },
+  {
+   "module": "tests/test_status_more.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_threads.py"
+   ],
+   "why": "A page row's card and its buttons, read with PANEL_JS from the Threads card status.py built: a parked project's buttons, no button for the project's note, no kind or zone named. The app's Threads list and its row menu are held by the threads app cases.",
+   "methods": [
+    "test_the_cards_buttons",
+    "test_no_card_has_a_button_for_its_projects_note",
+    "test_a_rows_card_names_no_kind_zone_or_project"
+   ]
+  },
+  {
+   "module": "tests/test_status_more.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_threads.py"
+   ],
+   "why": "PARK_JS and RENAME_JS moving and renaming a page row as soon as the host said done, before the rebuild. No page row is left to move; the app's own park, wake and rename are held by the threads app cases.",
+   "methods": [
+    "test_a_project_that_is_its_own_thread",
+    "test_a_thread_in_a_project_of_several",
+    "test_a_whole_project_and_back",
+    "test_waking_a_project_parked_in_the_note",
+    "test_nothing_moves_on_a_refusal_or_a_second_reply",
+    "test_a_reload_before_the_rebuild_moves_it_again",
+    "test_the_page_takes_the_reply_after_its_rows",
+    "test_a_thread_takes_its_new_name_paths_and_place_at_once",
+    "test_a_project_takes_its_threads_with_it",
+    "test_a_refusal_changes_nothing_and_a_reload_before_the_rebuild_renames_again"
+   ]
+  },
+  {
+   "module": "tests/test_status_more.py",
+   "by": "fixe-0980",
+   "replacement": "window",
+   "held_by": [
+    "tools/settings_controls.py"
+   ],
+   "why": "Settings as the page drew it: the menu bar's two key fields from MENU_SETTINGS_JS, and Settings › Explore with only its follow switch. The Settings window is the app's own, held control by control against the last tag's window.",
+   "methods": [
+    "test_a_field_lets_the_apps_keys_go_while_it_records",
+    "test_the_ask_switch_shows_the_app_state_and_saves_through_the_settings_verb",
+    "test_the_menu_may_take_cmd_g_from_the_default",
+    "test_one_key_never_serves_both",
+    "test_what_macos_refuses_is_said_before_asking",
+    "test_an_app_without_the_setting_hides_its_row",
+    "test_the_ask_box_starts_dictation_as_chosen",
+    "test_the_dictation_shortcut_is_pressed_not_held",
+    "test_the_last_ticked_way_to_close_the_ask_box_stays_ticked",
+    "test_settings_explore_has_only_follow"
+   ]
+  },
+  {
+   "module": "tests/test_status_more.py",
+   "by": "fixe-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "The page's Threads card and its graph shared one page: a hovered row lit its node and the graph followed the zone scrolled into view (FOLLOW_JS). Explore is a page of its own now, beside no Threads card, so there is nothing to light or follow.",
+   "methods": [
+    "test_only_a_node_the_graph_shows_is_lit",
+    "test_scrolling_into_the_next_zone_switches_explore_once_it_holds_the_view",
+    "test_a_zone_scrolled_quickly_past_is_not_followed",
+    "test_side_by_side_a_hover_or_an_open_sets_it",
+    "test_switched_off_nothing_changes",
+    "test_on_by_default_and_only_with_the_graph",
+    "test_a_followed_zone_is_shown_not_stored_and_the_pick_still_orders_the_card",
+    "test_a_wiki_pauses_following_until_the_page_reloads",
+    "test_a_stored_all_or_a_place_gone_opens_on_work"
+   ]
+  },
+  {
+   "module": "tests/test_status_more.py",
+   "by": "fixe-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Two things a browser kept for the page: the cards' saved layout (LAYOUT_JS) and the text of the old A thought card (HOME_JS). No window opens that page any more, so nothing reads either key.",
+   "methods": [
+    "test_a_window_with_nothing_saved_takes_the_new_order",
+    "test_a_saved_layout_loses_only_the_cards_that_are_gone",
+    "test_a_saved_layout_keeps_every_card_where_it_was_put",
+    "test_a_card_the_layout_never_named_keeps_the_place_the_build_gave_it",
+    "test_a_layout_naming_the_tile_row_or_the_lead_loads_without_an_error_and_writes_nothing",
+    "test_a_layout_naming_a_card_that_is_gone_is_read_without_harm",
+    "test_an_older_layout_than_the_one_in_use_is_not_replayed",
+    "test_reset_view_is_what_adopts_a_new_order",
+    "test_a_new_browser_has_no_card_and_no_message",
+    "test_a_kept_thought_is_shown_with_copy",
+    "test_copy_copies_it_and_it_is_gone_from_the_browser",
+    "test_close_lets_it_go",
+    "test_an_empty_box_says_nothing_and_is_cleared"
+   ]
+  },
+  {
+   "module": "tests/test_status_more.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_threads.py"
+   ],
+   "why": "TVIEW_JS, the page's Threads card listed by name or most recent, and the choice kept by the window. The app's Threads list has its own order, held by the threads app cases.",
+   "methods": [
+    "test_by_name_is_the_default",
+    "test_recent_lists_the_most_recently_touched_first_and_is_remembered",
+    "test_an_unknown_choice_is_ignored",
+    "test_reset_view_forgets_the_choice"
+   ]
+  },
+  {
+   "module": "tests/test_status_more.py",
+   "by": "fixe-0980",
+   "replacement": "test",
+   "held_by": [
+    "tests/test_status_more.py"
+   ],
+   "why": "A page row's launch buttons said only that they were opening, and Claude opened a new session, read from PANEL_JS over the page's cards. The app's menu, panel and launch words are held by TestWhatALaunchSays's other tests in this module.",
+   "methods": [
+    "test_the_page_says_it_is_opening_never_that_it_opened",
+    "test_claude_on_a_thread_opens_a_new_session_and_never_the_command_line_route"
    ]
   }
  ]

@@ -31,9 +31,8 @@ spec.loader.exec_module(CHECK)
 
 class TheHeadIsTheAppsAndTheOnlyOne(unittest.TestCase):
     def test_the_page_draws_no_head_while_the_app_hosts_one(self):
-        self.assertIn("html.apphead header.bar{display:none!important}", STATUS)
-        self.assertIn("if(window.GarrickHead)document.documentElement.classList.add('apphead')", STATUS)
-        self.assertIn("document.documentElement.classList.toggle('apphead',!!on)", STATUS)
+        # no page draws a head of its own any more (0.98.0, P7j): no build writes the page; the app loads none to tell
+        self.assertNotIn("header.bar", STATUS)
         self.assertNotIn("window.GarrickHead=true", BRIDGE)          # 0.97.0: the app loads no page to tell
 
     def test_the_head_sits_between_the_tab_row_and_every_tab(self):

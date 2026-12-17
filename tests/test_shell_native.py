@@ -122,9 +122,7 @@ class NoPageCodeIsLeft(unittest.TestCase):
         places = read(APP / "AppContext.swift")
         places = places[places.index("struct ContextPlaces"):places.index("struct ContextSession")]
         self.assertLess(places.index('accessibilityIdentifier("ctx-check-count")'), places.index("ContextLowerView(m: m)"))
-        status_py = read(REPO / "extras" / "status" / "status.py")
-        self.assertIn('found = " \u00b7 ".join(counted(n, w) for n, w in\n                       (((C or {}).get("errors", 0), "error"), ((C or {}).get("warnings", 0), "warning")) if n)', status_py)
-        self.assertIn('checks_card = card("checks", "Context", ', status_py)          # the count stood in the Context card's header
+        # the page's own line (status.py's `found`, in the Context card's header) went with the page (0.98.0, P7j); the app's is held above
 
     def test_kept_by_you_help_lines_up_left_at_every_width(self):
         # Round 2 of the design gate: at 1280 the help text started 160 points right of its heading. Each text fills the width, from the left.

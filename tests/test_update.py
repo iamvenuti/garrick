@@ -545,6 +545,92 @@ class TestRetiredPage(Case):
         self.assertTrue((self.root / self.PAGE[0]).exists())
 
 
+class TestRetiredAppSources(Case):
+    """0.98.0 (U1, decision 3): a file under System/status/app/ that this Garrick no longer ships is removed when it is exactly
+    as a Garrick release shipped it, by its path and its SHA-256, and the update says so in one line; one with a change stays,
+    said as retired. An update before this one took such files out of the stamp's list, so they are found on disk."""
+
+    OLD = {"System/status/app/AppPage.swift": "// the page's web view, as an older release shipped it\n",
+           "System/status/app/AppWebView.swift": "// the web view's bridge, as an older release shipped it\n"}
+
+    def setUp(self):
+        super().setUp()
+        known = update.known_hashes()
+        for rel, text in self.OLD.items():
+            known[rel] = list(known.get(rel, [])) + [sha(text)]
+        patch = mock.patch.object(update, "known_hashes", lambda zones=(): known)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def put(self, changed=()):
+        for rel, text in self.OLD.items():
+            (self.root / rel).write_text(text + ("// and a line of mine\n" if rel in changed else ""))
+        self.commit(self.root, "the app's sources a release before 0.97.0 left")
+        self.assertNotIn("System/status/app/AppPage.swift", self.stamp()["files"])     # as an update that retired them left the stamp
+
+    def test_unchanged_retired_app_sources_are_removed_and_said_in_one_line(self):
+        self.put()
+        result = self.apply()
+        for rel in self.OLD:
+            self.assertFalse((self.root / rel).exists(), rel)
+        self.assertEqual("", self.git(self.root, "status", "--porcelain", "--", "System/status/app"))     # committed
+        self.assertEqual(sorted(self.OLD), result["app_gone"])
+        said = [line for line in update.say_applied(self.plan(), result).splitlines() if "AppPage.swift" in line]
+        self.assertEqual(1, len(said), said)
+        self.assertTrue(said[0].startswith("Removed the retired app sources Garrick shipped"), said[0])
+        self.assertIn("AppWebView.swift", said[0])
+        again = self.apply()
+        self.assertEqual([], again["app_gone"])
+        self.assertEqual([], self.plan()["actions"]["remove"])
+
+    def test_the_report_names_them_before_anything_is_removed(self):
+        self.put()
+        p = self.plan()
+        self.assertEqual(sorted(self.OLD), p["actions"]["remove"])
+        self.assertEqual([], [r for r in p["actions"]["retired"] if r in self.OLD])
+        self.assertIn("Remove, 2 app files Garrick no longer ships", update.report(p))
+        for rel in self.OLD:
+            self.assertTrue((self.root / rel).is_file(), rel)
+
+    def test_a_changed_copy_stays_and_is_said_as_retired(self):
+        self.put(changed=("System/status/app/AppPage.swift",))
+        result = self.apply()
+        self.assertTrue((self.root / "System/status/app/AppPage.swift").is_file())
+        self.assertFalse((self.root / "System/status/app/AppWebView.swift").exists())
+        p = self.plan()
+        self.assertEqual(["System/status/app/AppPage.swift"], [r for r in p["actions"]["retired"] if r in self.OLD])
+        self.assertIn("Retired, 1 file Garrick no longer ships. Yours to keep or delete", update.report(p))
+        self.assertEqual(["System/status/app/AppWebView.swift"], result["app_gone"])
+
+    def test_a_link_and_a_file_no_release_shipped_are_left(self):
+        target = self.base / "elsewhere.swift"
+        target.write_text(self.OLD["System/status/app/AppPage.swift"])
+        (self.root / "System/status/app/AppPage.swift").symlink_to(target)
+        (self.root / "System/status/app/Mine.swift").write_text("// my own\n")
+        self.commit(self.root, "a link and a file of mine")
+        p = self.plan()
+        self.assertEqual([], p["actions"]["remove"])
+        self.assertIn("System/status/app/AppPage.swift", p["actions"]["retired"])
+        self.assertNotIn("System/status/app/Mine.swift", p["actions"]["retired"])
+        self.apply()
+        self.assertTrue((self.root / "System/status/app/AppPage.swift").is_symlink())
+        self.assertTrue(target.is_file())
+        self.assertTrue((self.root / "System/status/app/Mine.swift").is_file())
+
+    def test_an_update_of_named_files_leaves_them_for_the_full_one(self):
+        self.put()
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        self.apply(only=["System/tools/scaffold.py"])
+        for rel in self.OLD:
+            self.assertTrue((self.root / rel).is_file(), rel)
+
+    def test_the_two_sources_0_97_0_retired_are_known_to_this_garrick(self):
+        known = json.loads(update.RELEASE_HASHES.read_text(encoding="utf-8"))["paths"]
+        for rel in self.OLD:
+            self.assertTrue(known.get(rel), rel)
+            self.assertNotIn(rel, update.extras_shipped(["status"]))
+
+
 class TestRetiredFonts(Case):
     """The status page's old fonts folder (#fonts): taken out when it holds only files Garrick shipped, left, and said, when it holds
     anything else."""

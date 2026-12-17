@@ -81,7 +81,9 @@ class TheTodoChipIsAControl(unittest.TestCase):
         self.assertIn("TodoChip(m: m, n: row.chipN", WORK)
 
     def test_a_tick_goes_the_todo_tabs_way(self):
-        self.assertIn("app?.nativeTodo?.todo.tick(line(a))", WORK)
+        self.assertIn("todo.todo.said = \"\"; todo.todo.tick(line(a))", WORK)
+        # A2 (0.98.0): held back as the Todo pane is, on an outbox machine whose outbox was not read (the case: tools/app_check_rests.py)
+        self.assertIn("guard let todo = app?.nativeTodo, todo.outboxHeld == nil else { return }", WORK)
 
     def test_the_threads_rows_use_the_same_chip(self):
         self.assertIn("TodoChip(m: w, n: row.chipN", THREADS)

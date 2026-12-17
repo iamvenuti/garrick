@@ -185,6 +185,19 @@ extension StatusApp {
 			} else {
 				driveSay(["id": id, "items": found.map { $0.1 }])
 			}
+		case "chipopen":
+			// A todo chip's list opened as its click opens it (A2), for the chip of scope `scope` (a Your work row's id); "" closes every list. The
+			// list is a popover, a window of its own, so the case reads it and presses in it through the accessibility tree.
+			nativeTodo?.nativeWork.work.listOpen = command["scope"] as? String ?? ""
+			driveSay(["id": id, "ok": nativeTodo != nil])
+		case "popshot":
+			// A popover open over the window (a todo chip's list), drawn into a PNG at `path`, for the design gate's pair (A2). Reads only.
+			guard let path = command["path"] as? String,
+			      let w = NSApp.windows.first(where: { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }),
+			      let v = w.contentView?.superview ?? w.contentView,
+			      let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return driveSay(["id": id, "ok": false]) }
+			v.cacheDisplay(in: v.bounds, to: rep)
+			driveSay(["id": id, "ok": rep.representation(using: .png, properties: [:]).map { (try? $0.write(to: URL(fileURLWithPath: path))) != nil } ?? false])
 		case "windowshot":
 			// The window as `snapshot` draws it, with the graph card's web view drawn in its place (its own snapshot, asked of WebKit), for the case
 			// *the Overview is one surface* to keep a picture a person can look at. Scratch builds only, as every command here; nothing is shown or changed.

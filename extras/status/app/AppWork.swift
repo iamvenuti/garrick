@@ -128,6 +128,7 @@ final class WorkModel: ObservableObject {
 	@Published var today = ""
 	@Published var all = defaults.string(forKey: "work.all") == "1"
 	var chipTaps = 0                                    // how often a chip's button took a click (--drive)
+	@Published var listOpen: String?                    // --drive: the scope of the chip whose list a case opened, "" for none (A2)
 	var opened: [[String: String]] = []                 // what a Resume asked to open (--drive records, and opens nothing)
 	var open: (([String: Any]) -> Void)?
 	var ways: (([String: Any]) -> [OpenWay])?
@@ -155,6 +156,7 @@ final class WorkModel: ObservableObject {
 	var tick: ((WorkAction) -> Void)?
 	var isDone: ((WorkAction) -> Bool)?
 	var said: (() -> String)?                           // what the Todo tab's model says of a tick it refused
+	var held: (() -> String?)?                          // why no line can be ticked here: an outbox machine whose outbox was not read (A2)
 	func ticked(_ a: WorkAction) -> Bool { isDone?(a) ?? false }
 
 	func set(all on: Bool) { all = on; defaults.set(on ? "1" : "0", forKey: "work.all") }
@@ -224,6 +226,7 @@ struct TodoChip: View {
 				.accessibilityLabel("todo \(n)" + (late > 0 ? ", \(late) late" : ""))
 				.accessibilityIdentifier("todo-chip-" + scope).reportFrame("todo-chip-" + scope)
 				.popover(isPresented: $shown, arrowEdge: .bottom) { TodoListView(m: m, actions: actions) }
+				.onReceive(m.$listOpen.compactMap { $0 }) { open in shown = open == scope }
 		}
 	}
 }
@@ -245,22 +248,29 @@ struct TodoListView: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
 			Text(todoListHead(actions)).font(.caption.weight(.semibold)).foregroundColor(.secondary)
-			ForEach(actions) { a in
-				let words = todoSplit(a.text).text, done = m.ticked(a)
-				HStack(alignment: .top, spacing: 8) {
-					Button(action: { m.tick?(a) }) {
-						Image(systemName: done ? "checkmark.square.fill" : "square").font(.system(size: 15)).foregroundColor(done ? .green : .secondary)
-					}
-					.buttonStyle(.plain).help(done ? "Reopen" : "Mark done")
-					.accessibilityLabel((done ? "Reopen: " : "Mark done: ") + String(words.prefix(80)))
-					VStack(alignment: .leading, spacing: 2) {
-						Text(words).strikethrough(done).foregroundColor(done ? .secondary : .primary).fixedSize(horizontal: false, vertical: true)
-						let meta = todoListMeta(a, today: m.today)
-						if !meta.isEmpty { Text(meta).font(.caption).foregroundColor(a.late ? .red : .secondary) }
+			// Held back as the Todo pane is (A2): on an outbox machine whose outbox was not read, a line may already wait to be ticked, and
+			// nothing here could show it. So no line and no box, only why.
+			if let why = m.held?() {
+				Text(why).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+					.accessibilityIdentifier("todo-list-held")
+			} else {
+				ForEach(actions) { a in
+					let words = todoSplit(a.text).text, done = m.ticked(a)
+					HStack(alignment: .top, spacing: 8) {
+						Button(action: { m.tick?(a) }) {
+							Image(systemName: done ? "checkmark.square.fill" : "square").font(.system(size: 15)).foregroundColor(done ? .green : .secondary)
+						}
+						.buttonStyle(.plain).help(done ? "Reopen" : "Mark done")
+						.accessibilityLabel((done ? "Reopen: " : "Mark done: ") + String(words.prefix(80)))
+						VStack(alignment: .leading, spacing: 2) {
+							Text(words).strikethrough(done).foregroundColor(done ? .secondary : .primary).fixedSize(horizontal: false, vertical: true)
+							let meta = todoListMeta(a, today: m.today)
+							if !meta.isEmpty { Text(meta).font(.caption).foregroundColor(a.late ? .red : .secondary) }
+						}
 					}
 				}
+				if let refused = m.said?(), !refused.isEmpty { Text(refused).font(.caption).foregroundColor(.red).fixedSize(horizontal: false, vertical: true) }
 			}
-			if let refused = m.said?(), !refused.isEmpty { Text(refused).font(.caption).foregroundColor(.red).fixedSize(horizontal: false, vertical: true) }
 		}.padding(12).frame(minWidth: 260, maxWidth: 420, alignment: .leading)
 	}
 }
@@ -373,7 +383,12 @@ final class NativeWork {
 		work.threads = threads
 		// A tick in a chip's list is the Todo tab's own: its model, its verb, its box as clicked.
 		func line(_ a: WorkAction) -> TodoRow { TodoRow(zone: a.zone, file: a.file, key: a.key, text: a.text) }
-		work.tick = { [weak app] a in app?.nativeTodo?.todo.said = ""; app?.nativeTodo?.todo.tick(line(a)) }
+		// A tick is refused while the outbox is held (A2), whoever asks: the list draws no box then, and the drive's tick meets this too.
+		work.tick = { [weak app] a in
+			guard let todo = app?.nativeTodo, todo.outboxHeld == nil else { return }
+			todo.todo.said = ""; todo.todo.tick(line(a))
+		}
+		work.held = { [weak app] in app?.nativeTodo?.outboxHeld }
 		work.said = { [weak app] in app?.nativeTodo?.todo.said ?? "" }
 		work.isDone = { [weak app] a in app?.nativeTodo?.todo.shownDone(line(a)) ?? false }
 		threads.onSwitch = { [weak self] in self?.tell(); self?.layout() }
@@ -503,7 +518,7 @@ final class NativeWork {
 	}
 
 	func state() -> [String: Any] {
-		["enabled": enabled, "listsOn": listsOn, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "zoneFolds": threads.zonesFolded.sorted(), "zoneSaid": Dictionary(uniqueKeysWithValues: threads.zones.map { ($0.name, threads.zoneSaid($0)) }), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "threadsOpened": threads.opened.count, "threadsOpenedLast": threads.opened.last ?? [:], "lit": threads.lit ?? NSNull(), "overCard": threads.overCard, "card": threads.openInfo()?.lines() ?? [], "cardEntries": threads.openInfo()?.entryWords() ?? [],
+		["enabled": enabled, "held": work.held?() ?? NSNull(), "listsOn": listsOn, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "zoneFolds": threads.zonesFolded.sorted(), "zoneSaid": Dictionary(uniqueKeysWithValues: threads.zones.map { ($0.name, threads.zoneSaid($0)) }), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "threadsOpened": threads.opened.count, "threadsOpenedLast": threads.opened.last ?? [:], "lit": threads.lit ?? NSNull(), "overCard": threads.overCard, "card": threads.openInfo()?.lines() ?? [], "cardEntries": threads.openInfo()?.entryWords() ?? [],
 		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "needsWhole": needs.whole, "needsActed": needs.acted, "needsFirst": needs.groups.flatMap { $0.rows }.map { [$0.text, $0.buttons.first.map { $0.nav ? "link" : "button" } ?? ""] }, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened,
 		 "search": ["q": threads.query, "finding": threads.finding, "ready": threads.findReady, "said": threads.findSaid(), "names": threads.found.prefix(threads.findMax).map { $0.name }, "keys": threads.found.prefix(threads.findMax).map { $0.key }, "shownRows": threads.found.prefix(threads.findMax).filter { threads.row(for: $0) != nil }.count] as [String: Any]]
 	}

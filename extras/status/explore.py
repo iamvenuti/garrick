@@ -4,15 +4,16 @@
 The Mac app shows Explore in a view of its own (AppExplore.swift) and the Overview's graph card is made from the same page. Until 0.96.0 only a
 build of the status page wrote it, so with no page built Explore kept the notes of the last build. Now:
 
-- `status.py`'s `main()` hands the page its build drew to `write()`, which puts it in place or, with no graph, takes it away, as the build
-  did before (one write path, so the two cannot differ);
+- `status.py`'s entry (the installer, the nightly job and the tools run it) calls `write()`, which puts the page in place or, with
+  `--no-graph`, takes it away. Since 0.98.0 no build of the status page draws anything else (P7j);
 - the app runs `explore.py --workspace WS` when the read helper says Explore's page is older than the notes it draws (`stale` in the helper's
-  `explore` document) and no build of the status page is coming to write it. The helper never writes it.
+  `explore` document). The helper never writes it.
 
 Run on its own, `page()` draws the page from the same inputs a build reads, with Explore's own functions (`explore_page.graph_cards`,
 `explore_page.explore_page`; in `status.py` until 0.98.0), loaded beside this file: the notes and their links, each thread's late next action, the
 check's kept result (the check is never run here), the zones' colours, the launchers this Mac has. The flags the last build stored decide
-whether there is a graph at all (`--no-graph`) and whether cmux counts (`--no-cmux`). Nothing in the workspace changes; only the page is written.
+whether there is a graph at all (`--no-graph`) and whether cmux counts (`--no-cmux`); an update takes the stored flags away with the
+page (0.98.0), so with none stored there is a graph and cmux counts. Nothing in the workspace changes; only the page is written.
 Standard library only, Python 3.9 or later.
 """
 
@@ -104,9 +105,8 @@ NOT_GIVEN = object()
 
 
 def write(ws: Path, out: Optional[Path] = None, drawn=NOT_GIVEN, status=None, put=None) -> Optional[Path]:
-    """Puts Explore's page in place whole (a file beside it, then renamed), or takes it away when there is no graph. `drawn` is a page a
-    build already drew (status.py's main(), which hands its own `write_page` as `put`): it is written as it is, so a build never draws
-    Explore twice and never loads the page's code a second time. The path written, or None."""
+    """Puts Explore's page in place whole (a file beside it, then renamed), or takes it away when there is no graph. `drawn` is a page
+    already drawn (status.py's entry hands `page()`'s, or None for `--no-graph`): it is written as it is. The path written, or None."""
     out = out or ws.joinpath(*GENERATED, PAGE_NAME)
     if drawn is NOT_GIVEN:
         status = status or status_mod()

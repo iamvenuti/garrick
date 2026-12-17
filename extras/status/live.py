@@ -17,7 +17,7 @@ state file and no log file. It never writes a file, except through the three dut
 ## What the helper never does
 
 It never loads `status.py` (0.98.0: its readers are `status_reads.py`, `status_rows.py` and `context_lines.py`, beside it), never opens a socket and never writes a file of its own. Three duties are the one
-exception (0.93.1): the outbox replay, the check's kept result and the release check, which a page build also does in passing.
+exception (0.93.1): the outbox replay, the check's kept result and the release check, which status.py's entry also runs (no page is built since 0.98.0).
 Each has an owner in `duties.py`, beside this file, that needs no page build, and the helper runs them only when the app sends
 `duties` (below), never on its own. One thing else it does start (0.92.0): the `context`
 document, built only while the app names it in `draws`, runs `System/tools/history.py dry-run` (read only, a plan, 15 s at most, 60 s for a
@@ -77,7 +77,7 @@ the helper.
    helper's own local time. `body` is the document.
 3. `duties` (0.93.1), the answer to a request: `{"type":"duties","ran":{"outbox":{...},"check":{...},"release":{...}}}`, what each
    duty returned (`duties.run`); `{"type":"duties","busy":true,"kept":true,"ran":{}}` when another request was running. A duty another runner
-   holds (the nightly job's page build, or a second app) answers `{"busy":true}` inside `ran`. On a disk that refuses file locks no
+   holds (the nightly job's run of status.py, or a second app) answers `{"busy":true}` inside `ran`. On a disk that refuses file locks no
    duty runs and each answers `{"no-lock":true}`; the helper also sends the error `no-lock`, once for each run.
 4. `error`: `{"type":"error","code":"...","message":"...","fatal":false}`, with other fields where a code says so. The
    message is a plain sentence: no path, no trace.
@@ -209,7 +209,7 @@ DEBOUNCE = 0.05                     # a burst of events settles before the pass
 TICK = 1.0                          # the poll of the watched trees, and the probe of what exists
 CHECK_NAME = ("System", "generated", "status.check.json")
 INBOX_NAME = ("System", "generated", "status-inbox.json")       # the last background run of Process the Inbox: watched by name (0.90.0)
-EXPLORE_NAME = ("System", "generated", "explore.html")       # Explore's page, which a page build writes: watched by name (0.95.0, P5)
+EXPLORE_NAME = ("System", "generated", "explore.html")       # Explore's page, which explore.py writes: watched by name (0.95.0, P5)
 KEPT_NAMES = (CHECK_NAME, INBOX_NAME, EXPLORE_NAME)
 # What the Context queue is made of besides notes and the kept check (0.92.0, C1): the page's own files of what is put off, what the night
 # could not work in and what it tidied, and the Nurture records, a file a day. Watched by name, or by the folder, and read by `context` alone.

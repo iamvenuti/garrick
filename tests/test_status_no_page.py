@@ -1,0 +1,110 @@
+"""No build writes the status page (0.98.0, P7j).
+
+    cd tests && python3 -m unittest test_status_no_page
+
+The Mac app draws every card from the read helper's documents (0.97.0), so the page `status.py` built is gone. Held here:
+
+    no page        a run of `status.py --workspace W` leaves no System/generated/status.html, no `.settle` file and no flags file
+    the entry      it runs the three duties (the check's kept result is written) and Explore's writer (explore.html is written), and
+                   exits 0 with one line, so the installer, the nightly job and an update that run it still work
+    the command    garrick_lib.status_command, unchanged, gives a command the entry runs: its flags (`--same-flags`, `--settle`)
+                   are taken and change nothing
+    kept names     `mixed_papers`, which check.py's comment names, is still reachable on status.py; the entry draws no page markup
+
+The update's removal of the old page is held in test_update (TestRetiredPage).
+"""
+from __future__ import annotations
+
+import ast
+import importlib.util
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+import live_case as lc  # noqa: E402
+
+EXTRA = lc.REPO / "extras" / "status"
+TOOLS = lc.REPO / "template" / "System" / "tools"
+GONE = ("status.html", "status.html.settle", "status.flags.json")
+
+
+def code_of(path: Path) -> str:
+    """A module's code with its docstrings taken out."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if isinstance(body, list) and body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
+                and isinstance(body[0].value.value, str):
+            body[0] = ast.Pass()
+    return ast.unparse(tree)
+
+
+class Entry(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ws, self.home, self.jobs = lc.workspace(Path(self._tmp.name))
+        here = self.ws / "System" / "status"
+        if here.exists():
+            shutil.rmtree(here)
+        shutil.copytree(EXTRA, here, ignore=shutil.ignore_patterns("__pycache__", "app"))
+        self.gen = self.ws / "System" / "generated"
+        self.env = lc.env_for(self.home, self.jobs)
+
+    def run_it(self, cmd):
+        done = subprocess.run(cmd, env=self.env, cwd=str(self.ws), capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+        self.assertEqual(0, done.returncode, done.stderr[-2000:])
+        return done
+
+    def assert_no_page(self):
+        for name in GONE:
+            self.assertFalse((self.gen / name).exists(), "a run of status.py wrote System/generated/%s" % name)
+
+    def test_a_run_writes_no_page_and_does_the_duties_and_explores_page(self):
+        done = self.run_it([sys.executable, "-B", str(self.ws / "System" / "status" / "status.py"), "--workspace", str(self.ws)])
+        self.assert_no_page()
+        self.assertTrue((self.gen / "explore.html").read_text(encoding="utf-8").lower().startswith("<!doctype html>"))
+        self.assertTrue((self.gen / "status.check.json").is_file(), "the check duty did not run")
+        self.assertEqual(1, len(done.stdout.strip().splitlines()), done.stdout)
+
+    def test_the_command_garrick_lib_gives_still_runs_and_writes_no_page(self):
+        spec = importlib.util.spec_from_file_location("garrick_lib_no_page", str(TOOLS / "garrick_lib.py"))
+        lib = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lib)
+        for settle in (None, 0.2):
+            cmd = lib.status_command(self.ws, settle=settle)
+            self.assertIsNotNone(cmd)
+            self.assertIn("--same-flags", cmd)
+            self.assertIn("--reuse-check", cmd)          # the command it made for v0.97.0's builder, unchanged
+            self.run_it(cmd)
+            self.assert_no_page()
+
+    def test_a_flag_an_older_app_or_job_passes_is_taken(self):
+        for flags in (["--no-cmux", "--out", str(self.gen / "status.html")], ["--reuse-check", "300"], ["--asked"], ["--no-graph"]):
+            self.run_it([sys.executable, "-B", str(self.ws / "System" / "status" / "status.py"), "--workspace", str(self.ws)] + flags)
+            self.assert_no_page()
+        self.assertFalse((self.gen / "explore.html").exists(), "--no-graph: Explore's page was written")
+
+
+class KeptNames(unittest.TestCase):
+    def test_mixed_papers_is_reachable_and_the_entry_draws_no_page(self):
+        spec = importlib.util.spec_from_file_location("garrick_status_no_page", str(EXTRA / "status.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertTrue(callable(getattr(mod, "mixed_papers", None)))
+        code = code_of(EXTRA / "status.py")
+        self.assertNotIn("def build(", code)
+        self.assertIsNone(re.search(r"<(html|body|style|script|div|section)[\s>]", code))
+        for flag in ("publish_page", "next_generation", "hold_page"):
+            self.assertNotIn(flag, code)
+
+
+if __name__ == "__main__":
+    unittest.main()

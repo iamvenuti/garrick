@@ -2221,3 +2221,130 @@ def stored_words(path: Path) -> List[str]:
     except (OSError, ValueError, AttributeError):
         return []
     return words if isinstance(words, list) and all(isinstance(w, str) for w in words) else []
+
+
+def mixed_papers(project: Path) -> bool:
+    """Is this one-job project mixed (view.mixed_papers): a thread holds papers of its own, and the threads do not look
+    like separate jobs. check.py's keeps_papers names this function: it applies the same test."""
+    return view_reader().mixed_papers(project)
+
+
+_TL = None
+
+
+def todo_lines():
+    """todo_lines.py, beside this file: the reader for action lines."""
+    global _TL
+    if _TL is None:
+        spec = importlib.util.spec_from_file_location("garrick_todo_lines", str(Path(__file__).with_name("todo_lines.py")))
+        _TL = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_TL)
+    return _TL
+
+
+# The page's small readers and constants that the frozen shadow tests (tests/old_status_reads*.py, test_view_rest) borrow, and the
+# job card's rules: out of status.py with the page (0.98.0, P7j). No markup.
+
+EXIT = {0: "ok", 3: "answer incomplete", 4: "could not sign in", 6: "missing connector", 8: "spending cap",
+        64: "bad arguments", 75: "skipped, still running", 124: "timed out", 127: "command not found"}
+
+OK_EXITS = (0, 75)
+
+# job.py's end-of-run line; a quiet exit ends with "  quiet" before the rule.
+LOGLINE = re.compile(r"^===== (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)  (\S+)  (?:exit (-?\d+)  \((\d+)s\)(  quiet)?|skipped)")
+
+DRIFT = ("System", "generated", "drift.json")
+
+DONE = {"done", "closed", "archived", "complete", "completed"}
+
+PARKED = {"parked", "dormant", "paused", "on-hold"}
+
+PLACEHOLDER = re.compile(r"^<[^>]*>$")
+
+INBOX_STATE = ("System", "generated", "status-inbox.json")
+
+# Garrick's jobs by the names they ran under before #275 and #276, and the
+# names they run under now: agent.py's RENAMED and RETIRED, kept here too so
+# the page reads the jobs folder without the jobs extra; a test holds them
+# equal. A renamed job's old heartbeat and logs are read under its new name;
+# a retired job's are not, and its row only goes once the nightly is there.
+RENAMED_JOBS = {"backup": "gr-backup", "nurture": "gr-nightly", "reading-sweep": "gr-reading-sweep",
+                "todo-sweep": "gr-todo-sweep", "whats-open": "gr-whats-open"}
+
+# The changelog the workspace was installed with: install.py copies the
+# release's CHANGELOG.md here, so the page knows the release it runs, for
+# About Garrick and the Guide's links, without fetching anything.
+CHANGELOG = ("System", "garrick-changelog.md")
+
+def frontmatter(path: Path, ws: Optional[Path] = None) -> dict:
+    """The note's frontmatter: the workspace's own parser (garrick_lib in System/tools) when it is there, a small one
+    otherwise. The core reads the note (view.frontmatter, #650); no code of the page calls this, the frozen shadow tests
+    borrow it."""
+    return view_reader(ws).frontmatter(path, workspace_lib(ws))
+
+
+def tags(value) -> List[str]:
+    """Party tags from `acme`, `[acme, birch]`, `#acme` or a block list."""
+    items = value if isinstance(value, list) else re.split(r"[,\[\]]", as_text(value))
+    out = []
+    for t in items:
+        t = re.sub(r"\s+#.*$", "", as_text(t)).strip().strip("[]\"'").lstrip("#").strip()
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+def resume_point(note: Path) -> Tuple[bool, Optional[dt.date]]:
+    """Whether a thread note has its `### Resume here` block, as the threads skill writes it, and the date the block
+    gives itself. Read by the view model (view.resume_read); nothing of the block reaches the page from here."""
+    found = view_reader().resume_read(note)
+    return found["block"], found["date"]
+
+
+CHANGE_KINDS = (("conflicted", "conflicted"), ("staged", "staged"), ("unstaged", "not staged"), ("untracked", "untracked"))
+
+
+def changed_files(porcelain: str) -> List[Tuple[str, Tuple[str, ...]]]:
+    """(path, kinds) for every file `git status --porcelain -z` lists (view.changed_files, which the view model counts
+    them with)."""
+    return view_reader().changed_files(porcelain)
+
+
+def say_kinds(changes) -> str:
+    """"2 staged, 5 not staged, 5 untracked": what a repository's changed files are."""
+    counts = [(sum(1 for _, ks in changes if k in ks), label) for k, label in CHANGE_KINDS]
+    return ", ".join("%d %s" % (n, label) for n, label in counts if n)
+
+
+def when(p: dict) -> Tuple[str, Optional[dt.timedelta]]:
+    """A launchd job's schedule in words, and how long before a missing run is late (view_status.schedule, #650)."""
+    return status_reader().schedule(p)
+
+
+def steps_now(folder: Path, name: str) -> Optional[List[dict]]:
+    """The steps a run still going has reported so far (job.py's
+    `<name>.steps.json`, which the nightly job writes after each step), or
+    None. The nightly rebuilds this page as its last step, before its
+    heartbeat is written, so this is how a step that failed tonight shows.
+    The core reads it (view_jobs.steps_now)."""
+    mod = jobs_reader()
+    return mod.steps_now(folder, name) if mod is not None else None
+
+
+def log_tail(path: Path, lines: int = 30, width: int = 300) -> List[str]:
+    """The last lines of a job's log, read from its end, each cut to `width`
+    characters; none when there is no log (view_jobs.log_tail)."""
+    mod = jobs_reader()
+    return mod.log_tail(path, lines, width) if mod is not None else []
+
+
+
+def workspace_stamp(ws: Path) -> dict:
+    """The installer's stamp, System/garrick-version.json, or {}."""
+    mod = app_reader()
+    return mod.version_stamp(ws) if mod is not None else {}      # the core reads it (view_app.version_stamp, #650)
+
+
+RETIRED_JOBS = {"status": "gr-nightly"}
+
+RENAMED_FROM = "GARRICK_RENAMED_FROM"     # set in a renamed plist by update.py's commands: the old name

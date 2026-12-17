@@ -33,7 +33,7 @@ REPO = HERE.parent
 TABLE = HERE / "retired_gates.json"
 KINDS = ("helper", "drive", "window", "test", "none", "untested")     # the kinds the table must define; it may define no other
 EMPTY_KINDS = ("none", "untested")                                   # the only kinds whose rows may name no test or tool
-BY = ("builder-0980", "callers-0980", "fixa-0980", "fixb-0980", "fixc-0980")
+BY = ("builder-0980", "callers-0980", "fixa-0980", "fixb-0980", "fixc-0980", "fixe-0980")
 LAST_TAG = "v0.97.0"            # the release before the page retired
 # Kept on purpose: `--via page` names a right, not the web view (the plan's P7l).
 KEPT = ("tests/test_page_route.py",)

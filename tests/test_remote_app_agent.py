@@ -176,6 +176,47 @@ class TheLowPointsOfL1(Case):
         self.assertFalse(self.la.plist_path().exists())
 
 
+class APathTheProgramRefuses(Case):
+    """N4: the agent's program exits, running nothing, for a workspace path with `..` or `.` in it and for a `service.py` that is a link
+    or is not there. The app's way is then not taken, so the start-up file's way runs the service."""
+
+    def check_file_way(self, workspace):
+        self.make_app()
+        fake = FakeMac()
+        got = self.la.install(workspace, Path("/x/python3"), Path("/x/service.py"), self.logs, runner=fake, restart=True)
+        self.assertEqual({"ok": True}, got)
+        self.assertNotIn("register", fake.app_verbs())
+        self.assertEqual(str(self.la.plist_path()), fake.loaded)
+        self.assertEqual({"how": "file", "why": "failed"}, self.la.how(self.logs))
+
+    def test_a_path_with_dot_dot_uses_the_file(self):
+        (self.ws.parent / "other").mkdir()
+        self.check_file_way(Path(str(self.ws.parent / "other" / ".." / self.ws.name)))
+
+    def test_the_same_three_tests_as_the_program(self):
+        # pathlib drops a "." of its own, so this one is held on the text the agent's file would get, as the program reads it.
+        for refused in ("relative/ws", "/a/../ws", "/a/./ws", "/a/..", "/a/.", "/a/b\n/c"):
+            self.assertTrue(self.la.agent_refuses(refused), refused)
+        self.assertFalse(self.la.agent_refuses(str(self.ws)))
+
+    def test_a_linked_service_uses_the_file(self):
+        ws = Path(self._tmp.name) / "linked"
+        (ws / "System" / "remote").mkdir(parents=True)
+        os.symlink(str(self.ws / "System" / "remote" / "service.py"), str(ws / "System" / "remote" / "service.py"))
+        self.check_file_way(ws)
+
+    def test_no_service_uses_the_file(self):
+        ws = Path(self._tmp.name) / "bare"
+        (ws / "System").mkdir(parents=True)
+        self.check_file_way(ws)
+
+    def test_the_workspace_the_fixture_installs_still_takes_the_apps_way(self):
+        self.make_app()
+        fake = FakeMac()
+        self.assertEqual({"ok": True}, self.install(fake, restart=True))
+        self.assertEqual({"how": "app"}, self.la.how(self.logs))
+
+
 class TheAppRegisters(Case):
     def test_an_app_that_carries_the_agent_registers_it_and_no_file_is_written(self):
         self.make_app()

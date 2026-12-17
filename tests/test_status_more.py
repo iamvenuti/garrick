@@ -733,12 +733,12 @@ class TestSessions(StatusCase):
                       launch[rule:])                                    # an Ask open's assistant goes with it (#307)
         self.assertIn('if !agent.isEmpty {', launch[rule:launch.index("switch app {")])    # no desk: refused, never a bare cmux
         self.assertIn('(menuState?["data"] as? [String: Any])?["dk"] as? Int == 1', swift)       # the page's word for it
-        self.assertEqual(3, swift.count("openInCmux("))          # itself, launch()'s plain cmux, and a page from before 0.5
+        self.assertEqual(2, swift.count("openInCmux("))          # itself and launch()'s plain cmux (0.97.0: no page in the window asks)
         self.assertEqual(1, swift.count("withApplicationAt: cmux"))
         for route in ('launch(k, f, phrase: act["w"] ?? "")',                                 # Process the Inbox, menu and panel (#311)
-                      'self.launch(app, folder, phrase: item["phrase"] as? String ?? "", desk: item["dk"] != nil, agent: agent)',   # Ask
-                      'launch(app, folder, phrase: body["phrase"] as? String ?? "", desk: body["dk"] != nil)'):         # the page
+                      'self.launch(app, folder, phrase: item["phrase"] as? String ?? "", desk: item["dk"] != nil, agent: agent)'):   # Ask
             self.assertIn(route, swift)
+        self.assertNotIn('desk: body["dk"] != nil)', swift)          # 0.97.0 (P7b): no page in the window asks to open
         self.assertNotIn('launch(app, workspace.path, phrase: text)', swift)   # the fields find, and never open an assistant (#310)
         self.assertNotIn('["verb": "open", "zone"', swift)        # rows open by folder too, through the same rule
 
@@ -1883,22 +1883,18 @@ class TestParkLandsAtOnce(StatusCase):
         self.assertIn("if(w.q)window.GarrickRedo=w.q;", status.RELOAD_JS)
         self.assertIn("if(window.GarrickRedo)moved(window.GarrickRedo);", status.PARK_JS)
 
-    def test_the_hosts_hand_over_the_reply(self):
-        swift = app_source.read(Path(status.__file__).parent / "app")
-        act = swift[swift.index("	func act(_ request: [String: Any]) {"):swift.index("	func acted(")]
-        acted = swift[swift.index("	func acted("):swift.index("\n}\n", swift.index("	func acted("))]       # to the end of the bridge's file, where bandLine() ends it
-        self.assertIn("JSONSerialization.data(withJSONObject: [request, said])", acted)
-        self.assertIn("window.GarrickActed&&window.GarrickActed(a[0],a[1])", acted)
-        self.assertLess(act.index("self.acted(request, reply)"), act.index("self.freshen(force: true, kept:"))   # at once, then the rebuild
-        self.assertIn('if self.rebuilds(request) && reply["built"] == nil { self.freshen(force: true, kept: reply["outcome"] as? String == "saved") }', act)   # unless the reply built it (#344)
+    def test_the_page_takes_the_reply_after_its_rows(self):
+        # Since 0.97.0 (P7a, P7b) the app hosts no page and builds none, so only a browser's page runs PARK_JS: it is
+        # defined after the rows it moves. The app's own side is held by test_shell_native and test_app_live.
         page = self.page()
-        self.assertLess(page.index("window.ThreadRows="), page.index("window.GarrickActed="))   # PARK_JS after the rows it moves
+        self.assertLess(page.index("window.ThreadRows="), page.index("window.GarrickActed="))
 
-    def test_a_rebuild_asked_for_during_one_follows_it(self):
-        swift = app_source.read(Path(status.__file__).parent / "app")
-        self.assertIn("if force || modified(page) == nil || (!helper.running && age >= rebuildWithoutHelperAfter) { rebuild(queue: force, kept: kept) }", swift)
-        self.assertIn("guard !rebuilding else {\n\t\t\tif queue { againKept = again ? againKept && kept : kept }\n\t\t\tagain = again || queue\n\t\t\treturn\n\t\t}", swift)
-        self.assertIn("if self.again { self.again = false; self.rebuild(kept: self.againKept) }", swift)
+    def test_the_app_neither_hands_a_page_the_reply_nor_rebuilds(self):
+        app = Path(status.__file__).parent / "app"
+        swift = app_source.read(app)
+        self.assertNotIn("window.GarrickActed", (app / "AppBridge.swift").read_text(encoding="utf-8"))   # Explore keeps its own
+        self.assertNotIn("rebuild(queue:", swift)
+        self.assertNotIn("self.rebuild(kept:", swift)
 
 
 # RENAME_JS (#184), with PARK_JS before it and FIND_JS after, as the page
@@ -2841,7 +2837,7 @@ class TestSettingsFromTheMenu(unittest.TestCase):
 
     def test_the_click_is_never_lost(self):
         s = self.swift
-        show = s[s.index("@objc func showSettings("):s.index("// Left in the Dock for days")]
+        show = s[s.index("@objc func showSettings("):s.index("// Coming forward builds nothing")]
         self.assertLess(show.index("showWindow()"), show.index("openSettings(nil)"))           # the window first, as Open Garrick
         self.assertNotIn("pageLoaded", show)          # 0.96.0, P6e: Settings is the app's, so no page load is waited for
         menu = s[s.index("@objc func openSettings(_ sender: Any?)"):]

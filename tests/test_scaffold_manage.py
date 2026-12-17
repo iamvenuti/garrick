@@ -1408,3 +1408,74 @@ class TestThePageIsAskedFor(ManageCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestATemplateLeftUnfilled(Installed):
+    """M4 of 0.97.0's review: a template that still holds a placeholder after scaffold.py fills it (an edited template with a
+    mistyped name, or templates newer than the script) is refused when it happens: nothing is written, and the refusal names
+    the placeholder, in a code span, and the template it is in."""
+
+    BAD = "{" * 2 + "OWNERX" + "}" * 2
+
+    def spoil(self, kind):
+        note = next((self.root / "System" / "templates" / kind).glob("*.md"))
+        text = note.read_text(encoding="utf-8")
+        note.write_text(text.replace("status: active\n", "status: active\nowner: %s\n" % self.BAD, 1), encoding="utf-8")
+
+    def made(self):
+        return sorted(p.name for p in (self.root / "Zones" / "Work").iterdir())
+
+    def test_a_project_template_with_an_unknown_placeholder_is_refused_and_nothing_is_made(self):
+        self.spoil("project")
+        before = self.made()
+        for extra in ((), ("--check",)):
+            r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Alpha", *extra)
+            self.assertNotEqual(0, r.returncode, r.stdout)
+            said = r.stdout + r.stderr
+            self.assertIn("`%s`" % self.BAD, said)
+            self.assertIn("System/templates/project", said)
+            self.assertEqual(before, self.made())
+
+    def test_a_thread_template_with_an_unknown_placeholder_is_refused_and_nothing_is_made(self):
+        self.spoil("thread")
+        before = self.made()
+        r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Alpha", "--thread", "Pricing")
+        self.assertNotEqual(0, r.returncode, r.stdout)
+        self.assertIn("`%s`" % self.BAD, r.stdout + r.stderr)
+        self.assertEqual(before, self.made())                                  # not even the project
+        r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Beta")
+        self.assertEqual(0, r.returncode, r.stderr)
+        r = self.run_tool("scaffold.py", "thread", "--zone", "Work", "--project", "Beta", "--name", "Freight")
+        self.assertNotEqual(0, r.returncode, r.stdout)
+        self.assertIn("System/templates/thread", r.stdout + r.stderr)
+        self.assertFalse((self.root / "Zones" / "Work" / "Beta" / "Threads" / "Freight").exists())
+
+    def test_the_shipped_templates_still_make_a_project_and_a_thread(self):
+        r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Alpha", "--thread", "Pricing")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertTrue((self.root / "Zones" / "Work" / "Alpha" / "Threads" / "Pricing" / "Pricing.md").is_file())
+
+    def test_a_placeholder_quoted_in_a_code_span_in_a_template_is_no_refusal(self):
+        """Confirmation pass, fault 3: the refusal takes code spans out as check.py does, so a template that quotes a
+        placeholder in backticks still makes its project; one outside them is still refused."""
+        note = next((self.root / "System" / "templates" / "project").glob("*.md"))
+        note.write_text(note.read_text(encoding="utf-8") + "\nThe installer fills `%s`.\n\n```\n%s\n```\n" % (self.BAD, self.BAD),
+                        encoding="utf-8")
+        r = self.run_tool("scaffold.py", "project", "--zone", "Work", "--name", "Alpha")
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertTrue((self.root / "Zones" / "Work" / "Alpha" / "Alpha.md").is_file())
+
+    def test_the_code_span_rule_is_the_checks_own(self):
+        import importlib.util as iu
+        tools = REPO / "template" / "System" / "tools"
+        sys.path.insert(0, str(tools))
+        self.addCleanup(sys.path.remove, str(tools))
+        loaded = []
+        for name in ("check", "scaffold"):
+            spec = iu.spec_from_file_location("k1_code_re_" + name, str(tools / (name + ".py")))
+            mod = iu.module_from_spec(spec)
+            sys.modules[spec.name] = mod                   # its dataclasses look their module up by name
+            self.addCleanup(sys.modules.pop, spec.name, None)
+            spec.loader.exec_module(mod)
+            loaded.append((mod.CODE_RE.pattern, mod.CODE_RE.flags))
+        self.assertEqual(loaded[0], loaded[1])

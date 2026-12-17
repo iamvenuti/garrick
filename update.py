@@ -1855,11 +1855,19 @@ def kept_files(top):
     return out
 
 
+def kept_refreshable(root):
+    """Whether the update may refresh the kept copy: a Garrick, no link, not this Garrick, neither in the workspace nor
+    holding it. One it may not is said by the band's own step instead (L11)."""
+    kept = install.kept_release()
+    return install.is_garrick(kept) and not kept.is_symlink() and not same_place(kept, REPO) and not inside(kept, root) \
+        and not inside(root, kept)
+
+
 def kept_stale(root):
     """The kept copy (install.kept_release()), when it is a Garrick that is not this one and its parts differ
     from this Garrick's; None otherwise. A copy in the workspace, or one that holds it, is never touched."""
     kept = install.kept_release()
-    if not install.is_garrick(kept) or kept.is_symlink() or same_place(kept, REPO) or inside(kept, root) or inside(root, kept):
+    if not kept_refreshable(root):
         return None
     mine, theirs = set(kept_files(REPO)), set(kept_files(kept))
     if mine != theirs or any(read(kept / rel) != read(REPO / rel) for rel in mine):
@@ -1877,9 +1885,22 @@ def kept_aside(kept):
     return aside
 
 
+def older_asides(kept, keep):
+    """The copies an earlier refresh moved aside beside the kept copy, but `keep` (L4): a folder named as kept_aside names one
+    (the kept copy's name, then a commit, a release or a time, then perhaps a count), that is a Garrick and no link. Anything
+    else beside it is not Garrick's to remove."""
+    name = re.compile(r"^%s-(?:[0-9a-f]{4,40}|\d+(?:\.\d+)+|\d{8}-\d{6})(?:-\d+)?$" % re.escape(kept.name))
+    try:
+        found = sorted(kept.parent.iterdir())
+    except OSError:
+        return []
+    return [p for p in found if name.match(p.name) and not p.is_symlink() and p.is_dir() and install.is_garrick(p)
+            and not same_place(p, keep) and not same_place(p, REPO) and not inside(REPO, p)]
+
+
 def refresh_kept(kept):
-    """Move the kept copy aside, never deleting it, and put a copy of this Garrick in its place, so every path
-    that names it stays right. A copy that cannot be made puts the old one back."""
+    """Move the kept copy aside and put a copy of this Garrick in its place, so every path that names it stays right. A copy
+    that cannot be made puts the old one back. Only the copy just moved aside is kept: older ones an earlier refresh left go (L4)."""
     aside = kept_aside(kept)
     try:
         os.rename(str(kept), str(aside))
@@ -1891,7 +1912,19 @@ def refresh_kept(kept):
             raise
     except (OSError, subprocess.SubprocessError) as exc:
         return "The Garrick kept at %s was not refreshed: %s." % (kept, getattr(exc, "strerror", None) or exc)
-    return "The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)
+    gone, left = 0, []
+    for older in older_asides(kept, aside):
+        try:
+            shutil.rmtree(str(older))
+            gone += 1
+        except OSError:
+            left.append(str(older))
+    said = "The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)
+    if gone:
+        said += " %d older cop%s put aside by earlier updates %s removed." % (gone, "y" if gone == 1 else "ies", "was" if gone == 1 else "were")
+    if left:
+        said += " Could not remove %s." % ", ".join(left)
+    return said
 
 
 def band_step(root, first):
@@ -1899,8 +1932,8 @@ def band_step(root, first):
     marker records it, so the update says it only once."""
     try:
         said = install.band_on(REPO)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return "The Garrick band is not on: %s." % (getattr(exc, "strerror", None) or exc)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:      # a lone surrogate in a settings file (N3)
+        return "The Garrick band is not on: %s." % install.outside_failed(exc)
     if first and install.band_line_state()[0] == "on":
         said.append(marker_said(root, "band"))
     return " ".join(said) or "The Garrick band was already on."
@@ -1910,10 +1943,11 @@ def sidebar_step(root, first):
     """Turn the cmux sidebar on, or keep it on. Once it is on the first time, the marker records it."""
     try:
         said = install.sidebar_on(REPO)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return "The cmux sidebar is not on: %s." % (getattr(exc, "strerror", None) or exc)
-    if first and Path.home().joinpath(*install.SIDEBAR_LINK).is_symlink():
-        said.append(marker_said(root, "cmux-sidebar"))
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return "The cmux sidebar is not on: %s." % install.outside_failed(exc)
+    link = Path.home().joinpath(*install.SIDEBAR_LINK)
+    if first and link.is_symlink() and same_place(link, install.kept_release().joinpath(*install.SIDEBAR_IN_RELEASE)):
+        said.append(marker_said(root, "cmux-sidebar"))    # only Garrick's own link: one of the person's is theirs (L11)
     return " ".join(said) or "The cmux sidebar was already on."
 
 
@@ -1981,6 +2015,9 @@ def finder_steps(root, folder):
     if before == "-":
         return [("The Finder menu stays off, as you switched it off in System Settings. To turn it on, switch Garrick on under "
                  "Login Items & Extensions", None)]
+    if before == "+":                    # on already, as a 0.96.0 install leaves it, with no marker (L11): not said to come on
+        return [("The Finder menu is on and stays on with this rebuild. To turn it off, %s" % install.TURN_OFF["finder"],
+                 lambda: finder_said(root) if finder_election() == "+" else finder_kept())]
     return [("The Finder menu comes on with this rebuild, once, as every install now has it. To turn it off, %s"
              % install.TURN_OFF["finder"], lambda: finder_said(root))]
 
@@ -2024,7 +2061,7 @@ def outside_steps(root):
     stale = kept_stale(root) if band or side else None
     if stale:
         steps.append(("Refresh the Garrick kept at %s, which the band and the cmux sidebar run from: move it beside itself, "
-                      "never deleting it, and copy this Garrick in its place" % stale, lambda kept=stale: refresh_kept(kept)))
+                      "remove any older copy an earlier update put there, and copy this Garrick in its place" % stale, lambda kept=stale: refresh_kept(kept)))
     if band:
         state, why = install.band_line_state()
         first = "band" not in markers
@@ -2175,7 +2212,7 @@ def next_steps(root, p, done=None):
             continue
         if what == "the Garrick band" and install.part_markers(root) is not None and \
                 same_place(install.kept_release().joinpath(*install.BAND_IN_RELEASE), path) and install.claude_installed() and \
-                (install.part_markers(root) or {}).get("band", True):
+                (install.part_markers(root) or {}).get("band", True) and kept_refreshable(root):
             continue                     # the kept copy: outside_steps() replaces it from this Garrick
         again = band_refresh(path, root) if what == "the Garrick band" else None
         if again:
@@ -2197,7 +2234,23 @@ def next_steps(root, p, done=None):
                           "update copies %s from this Garrick over them. Your settings are not changed" % (
                               shown_folder, ", ".join(names), ", ".join(names)),
                           lambda folder=folder, shown_folder=shown_folder: refresh_hooks(root, folder, shown_folder)))
+    if page_choices_lost(p):
+        steps.append((PAGE_CHOICES[:-1], lambda: PAGE_CHOICES))
     return steps
+
+
+# Decision 3 of 0.97.0: the app no longer reads the old status page's own storage once. 0.96.0's app read those choices into its
+# own settings, so only a workspace older than 0.96.0 is told. 0.96.0's release commit is dated 16 December 2026.
+PAGE_CHOICES = ("Choices made in the old status page (theme, layout, the graph's zone, the way to open work, which apps are on) were "
+                "not carried over: set them again in Garrick.app.")
+PAGE_CHOICES_UNTIL = "2026-12-16"
+
+
+def page_choices_lost(p):
+    """Whether the workspace's stamp names a Garrick older than 0.96.0, by its date. A stamp with no date, or one that does not
+    read as a date, says nothing (fails closed: no line rather than a guess)."""
+    date = str((p.get("from") or {}).get("date") or "")
+    return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)) and date < PAGE_CHOICES_UNTIL
 
 
 # The commands `desk shutdown` ran before quitting cmux (the `before_quit` setting in

@@ -231,6 +231,39 @@ def fill(text, values):
     return text
 
 
+# What fill() leaves of a placeholder: the check's own pattern, spelled without the braces as ph() is.
+LEFT_RE = re.compile(re.escape("{" * 2) + r"[A-Z][A-Z0-9_]*" + re.escape("}" * 2))
+# A Markdown template may quote a placeholder as code: check.py's own code-span rule, the same pattern
+# (a test holds the two equal), is taken out first, as check_placeholders does.
+CODE_RE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+
+
+def refuse_unfilled(root, src, values):
+    """Refuse, before anything is written, when filling the template folder `src` with `values` would leave a
+    placeholder in a file's name or text (M4 of 0.97.0): a template edited with a name no script fills, or
+    templates newer than this script. The refusal names the placeholder, in a code span, and the template."""
+    if not src.is_dir():
+        return
+    for item in sorted(src.rglob("*")):
+        rel = item.relative_to(src)
+        if any(machine_made(part + "/") or machine_made(part) for part in rel.parts):
+            continue
+        found = LEFT_RE.findall(fill(rel.as_posix(), values))
+        if item.is_file() and not found:
+            try:
+                text = fill(item.read_text(encoding="utf-8"), values)
+                if item.suffix.lower() in (".md", ".markdown"):
+                    text = CODE_RE.sub("", text)
+                found = LEFT_RE.findall(text)
+            except (UnicodeDecodeError, OSError):
+                found = []
+        if found:
+            names = ", ".join("`%s`" % n for n in sorted(set(found)))
+            raise Refusal("The template `%s` would still hold %s once filled, so nothing was made. Correct the template, "
+                          "or update Garrick so that the script and its templates match."
+                          % (item.relative_to(root).as_posix(), names))
+
+
 def copy_filled(src, dst, values):
     """Copy a template folder, filling placeholders in file names and text."""
     dst.mkdir(parents=True)
@@ -410,9 +443,10 @@ def make_thread(root, project_dir, name, party, today, spoken=None, papers=False
     target = threads / name
     if target.exists():
         raise Refusal(f"{target.relative_to(root)} already exists.")
-    threads.mkdir(exist_ok=True)
     values = {"ZONE": project_dir.parent.name, "PROJECT": project_dir.name, "THREAD": name,
               "PARTY": party, "DATE": today}
+    refuse_unfilled(root, root / "System" / "templates" / "thread", values)
+    threads.mkdir(exist_ok=True)
     copy_filled(root / "System" / "templates" / "thread", target, values)
     note = target / f"{name}.md"
     if spoken and note.is_file():
@@ -604,6 +638,7 @@ def cmd_zone(root, args, today):
                       "A workspace installed by an older Garrick has none.")
     if not (root / "System" / "context.md").is_file():
         raise Refusal("System/context.md is missing, so the new zone could not be listed there.")
+    refuse_unfilled(root, template, {"ZONE": name})
     identity = zone_identity(root)
     zones.mkdir(exist_ok=True)
     try:
@@ -836,12 +871,15 @@ def cmd_project(root, args, today):
         raise Refusal(f"{target.relative_to(root)} already exists.")
     asked = say_how(name, "project", spoken) + (say_how(thread, "thread", thread_spoken) if thread else [])
     kind = "separate jobs" if heading else "one job"
+    values = {"ZONE": zone_dir.name, "PROJECT": name, "THREAD": thread, "PARTY": party, "DATE": today}
+    refuse_unfilled(root, root / "System" / "templates" / "project", values)
+    if thread:
+        refuse_unfilled(root, root / "System" / "templates" / "thread", values)
     if getattr(args, "check", False):
         first = f", and {thread} as its first thread" if thread else ""
         if thread and not heading:                  # as it has always said it
             return "\n".join([f"{name} will do as a project in {zone_dir.name}, and {thread} as its first thread."] + asked)
         return "\n".join([f"{name} will do as a project in {zone_dir.name}, as {kind}{first}."] + asked)
-    values = {"ZONE": zone_dir.name, "PROJECT": name, "THREAD": thread, "PARTY": party, "DATE": today}
     copy_filled(root / "System" / "templates" / "project", target, values)
     hub = target / f"{name}.md"
     if spoken and hub.is_file():

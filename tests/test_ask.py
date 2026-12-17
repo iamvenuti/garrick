@@ -1361,8 +1361,9 @@ class TestTheAppKeepsIt(unittest.TestCase):
     def test_launch_keeps_it_once_the_window_shows(self):
         launch = self.body("applicationDidFinishLaunching")
         self.assertLess(launch.index("showWindow()"), launch.index("askKeep()"))
-        self.assertLess(launch.index("freshen()"), launch.index("askKeep()"))
-        self.assertIn("asyncAfter", launch[launch.index("freshen()"):])
+        self.assertLess(launch.index("startLive()"), launch.index("askKeep()"))      # the helper starts first; no page to freshen (0.97.0)
+        self.assertNotIn("freshen()", launch)
+        self.assertIn("asyncAfter", launch[launch.index("startLive()"):])
         self.assertIn("askKeepEvery", launch)
 
     def test_keep_does_nothing_under_check(self):

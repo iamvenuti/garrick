@@ -7,7 +7,7 @@ the check's kept result. Ask, a session, a hook and remote access still ask, wit
 from a burst. Both mixes work: an app from before this release rebuilds after any reply that has no `built`, and a
 page_action.py from before it still asks, which a reply with `built` tells the new app to rely on.
 The cases that run the app itself are in tools/app_check.py ("a saved action builds at once", "an older action
-script still asks for the page").
+script still asks for the page"). Since 0.97.0 (P7a) the app builds no page at all: TheApp holds that it builds nothing after a reply.
 """
 
 from __future__ import annotations
@@ -75,18 +75,13 @@ class TheApp(unittest.TestCase):
     def act(self):
         return SWIFT[SWIFT.index("\tfunc act(_ request"):SWIFT.index("\tfunc acted(")]
 
-    def test_the_app_still_trusts_a_reply_that_says_it_built(self):
-        """An older page_action.py asks for the page and says so: the app does not build as well."""
-        self.assertIn('reply["built"] == nil', self.act())
-
-    def test_the_app_builds_at_once_with_the_kept_result_only_when_the_reply_says_saved(self):
-        self.assertIn('self.freshen(force: true, kept: reply["outcome"] as? String == "saved")', self.act())
-        rebuild = SWIFT[SWIFT.index("\tfunc rebuild(queue"):SWIFT.index("\t// status.py writes a temporary file")]
-        self.assertIn('(kept ? ["--reuse-check"] : [])', rebuild)
-        self.assertIn("rebuild(kept: self.againKept)", rebuild)
-
-    def test_the_build_queued_behind_a_running_one_keeps_the_result_only_if_every_request_did(self):
-        self.assertIn("againKept = again ? againKept && kept : kept", SWIFT)
+    def test_after_a_saved_action_the_app_builds_nothing(self):
+        """0.97.0 (P7a, decision 4): the app builds no page after a reply, saved or not, whatever the reply says of a build: the helper sees the
+        change on disk and sends the documents again. The page is still written by the nightly job and by hand."""
+        act = self.act()
+        for gone in ("freshen(", "rebuild(", '"--reuse-check"', "againKept"):
+            self.assertNotIn(gone, act, gone)
+            self.assertNotIn(gone, SWIFT.replace("func freshen(", "").replace("func rebuild(", ""), gone)
 
     def test_the_apps_request_is_still_the_page_route(self):
         self.assertIn('"--via", "page"]', self.act())          # writes do not move

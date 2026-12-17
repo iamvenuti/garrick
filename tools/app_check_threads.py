@@ -83,13 +83,11 @@ def _body_a_zone_heading_shows_the_icon_and_colour_set_in_settings(d, fx, base):
         look = d.ask("rowact", do="zonelook", zone="Work")
         assert look["colour"] == "Blue" and look["symbol"] == "briefcase", look                    # matched whatever the case; the icon as an SF Symbol
         assert d.ask("rowact", do="zonelook", zone="Birch").get("symbol") is None, "an unknown icon was kept"
-        # Settings › Look saved again: the page loads, with no new document, and the heading follows
+        # Settings › Look saved again: the next document, and the heading follows (until 0.97.0 a page that loaded again did it, P7e)
         path.write_text(json.dumps({"zones": {"Work": {"color": "green", "icon": "house"}}}), encoding="utf-8")
-        loads = d.loads()
-        d.js("location.reload();0")
-        d.wait(lambda: d.loads() > loads, 60, "the page to load again")
+        W.feed(d, units=units())
         d.wait(lambda: d.ask("rowact", do="zonelook", zone="Work").get("colour") == "Green", 10,
-               "the heading to follow the saved look when the page loaded (%s)" % d.ask("rowact", do="zonelook", zone="Work"))
+               "the heading to follow the saved look with the next document (%s)" % d.ask("rowact", do="zonelook", zone="Work"))
         assert d.ask("rowact", do="zonelook", zone="Work")["symbol"] == "house"
         tree = W.frames(d, present=["threads-zone-work", "threads-zone-icon-Work"])
         icon, head = tree["threads-zone-icon-Work"], tree["threads-zone-work"]
@@ -131,35 +129,18 @@ def one_job_project(d):
 
 
 def _body_a_one_job_projects_button_is_right_on_the_first_paint(d, fx, base):
-    """A row drawn before the page has answered has its layout from the helper's data (0.95.0, P2), so a project set to one job has its button on the
-    first paint, with no page to answer. When the page finishes loading, the app asks again for every shown project, and the answer is the same."""
+    """A row has its layout from the helper's data (0.95.0, P2), so a project set to one job has its button on the first paint, with no page to answer.
+    (Until 0.97.0 the app asked again when the page finished loading; there is no page now, P7b: the next tabs document asks again instead.)"""
     zone, project, offers = one_job_project(d)
     d.ask("rowact", do="offersreset", zone=zone, project=project)
-    page = d.js("window.GarrickManageRead=null;0")                                # the page, before it can answer
     d.ask("rowact", do="offersask", zone=zone, project=project)
     d.wait(lambda: d.ask("rowact", do="offersread", zone=zone, project=project)["held"], 10, "the row's first ask to be answered")
     assert d.ask("rowact", do="offersread", zone=zone, project=project)["value"] == offers, "the helper's data did not answer the row's first ask"
-    before = d.ask("rowact", do="offersread", zone=zone, project=project)["pageLoads"]
-    loads = d.loads()
-    d.js("location.reload();0")                                                   # the page loads again, and has its answer
-    d.wait(lambda: d.loads() > loads, 60, "the page to load again")
-    try:
-        d.wait(lambda: d.ask("rowact", do="offersread", zone=zone, project=project)["value"] == offers, 10, "the app to ask for the layout when the page loaded")
-    except AssertionError:
-        raise AssertionError("after the page loaded, the app still holds %s for %s/%s, not %s (page loads seen: %s)" % (
-            d.ask("rowact", do="offersread", zone=zone, project=project)["value"], zone, project, offers, d.ask("rowact", do="offersread", zone=zone, project=project)["pageLoads"]))
-    assert d.ask("rowact", do="offersread", zone=zone, project=project)["pageLoads"] > before
 
 
 def case_a_one_job_projects_button_is_right_on_the_first_paint(d, fx, base):
-    try:
-        W.ready(d)
-        _body_a_one_job_projects_button_is_right_on_the_first_paint(d, fx, base)
-    finally:
-        try:
-            d.js("location.reload();0")
-        except Exception:
-            pass
+    W.ready(d)
+    _body_a_one_job_projects_button_is_right_on_the_first_paint(d, fx, base)
 
 
 case_a_one_job_projects_button_is_right_on_the_first_paint.seed = "overview"

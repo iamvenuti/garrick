@@ -124,6 +124,32 @@ class Seeded(unittest.TestCase):
             self.assertIn(kind, kinds, "the fixture gives no %s row" % kind)
         self.assertEqual([], doc["left"])
 
+    def test_what_needs_attention_is_built_once_in_a_pass_for_waiting_and_tabs(self):
+        # L8 (0.97.0): one build pass builds `waiting` and `tabs`; the page's `attention` runs once for both, and again in the next pass.
+        calls = []
+        real = self.status.attention
+        def counted(*a, **k):
+            calls.append(1)
+            return real(*a, **k)
+        self.status.attention = counted
+        self.addCleanup(setattr, self.status, "attention", real)
+        self.builder.passes = 1
+        first = (self.builder.build("waiting"), self.builder.build("tabs"))
+        self.assertEqual(1, len(calls), "attention was built %d times in one pass" % len(calls))
+        self.builder.passes = 2
+        again = (self.builder.build("waiting"), self.builder.build("tabs"))
+        self.assertEqual(2, len(calls), "the next pass did not build it again")
+        self.assertEqual(first, again)
+
+    def test_outside_a_pass_what_needs_attention_is_built_at_each_call(self):
+        calls = []
+        real = self.status.attention
+        self.status.attention = lambda *a, **k: (calls.append(1), real(*a, **k))[1]
+        self.addCleanup(setattr, self.status, "attention", real)
+        self.builder.build("waiting")
+        self.builder.build("waiting")
+        self.assertEqual(2, len(calls))
+
     def test_each_button_carries_the_pages_own_request(self):
         doc = self.builder._waiting()
         inbox = [n for n in doc["all"] if n["kind"] == "inbox"]

@@ -12,15 +12,19 @@ or its extension election.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import os
 import plistlib
+import pwd
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from urllib.parse import quote
 
@@ -237,6 +241,22 @@ class TestLinkRules(unittest.TestCase):
         self.assertEqual("true", self.run_h("same", "abc", "abc"))
         self.assertEqual("false", self.run_h("same", "abc", "abd"))
         self.assertEqual("false", self.run_h("same", "", ""))
+
+# S2 (0.97.0): every make-app.sh build in this module shares one build cache, so the first build is a real compile
+# and the others copy its two binaries; every later step (Info.plist, token, signing, the Finder steps) runs each time.
+_CACHE_SAVED = None
+
+
+def setUpModule():
+    global _CACHE_SAVED
+    _CACHE_SAVED = os.environ.get("GARRICK_SWIFT_CACHE")
+    os.environ["GARRICK_SWIFT_CACHE"] = tempfile.mkdtemp(prefix="garrick-swift-cache-")
+
+
+def tearDownModule():
+    shutil.rmtree(os.environ.pop("GARRICK_SWIFT_CACHE"), ignore_errors=True)
+    if _CACHE_SAVED is not None:
+        os.environ["GARRICK_SWIFT_CACHE"] = _CACHE_SAVED
 
 
 def build_app(dest, home, extra_env=None, *flags):
@@ -526,6 +546,158 @@ class TestNoCompiler(unittest.TestCase):
         self.assertFalse(dest.exists())                       # nothing was built
 
 
+XCRUN_KEY = """#!/bin/sh
+case "$1" in
+  --find) exit 0 ;;
+  --show-sdk-path) echo "$FAKE_SDK" ;;
+  --show-sdk-version) echo "$FAKE_SDK_VERSION" ;;
+  --show-sdk-build-version) echo "$FAKE_SDK_BUILD" ;;
+  swiftc) [ "$2" = --version ] && echo "$FAKE_SWIFTC_VERSION" ;;
+esac
+"""
+
+
+@unittest.skipUnless(sys.platform == "darwin" and shutil.which("bash"), "make-app.sh is for macOS")
+class TestBuildCacheKey(unittest.TestCase):
+    """S2 (0.97.0): the build cache's key changes with every input that changes the binaries. A key that missed one
+    would hand back an old binary. A copy of the app's folder is changed, with a fake xcrun, so no case reads this
+    Mac's compiler or SDK, and the repository's files are never touched."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.app = self.tmp / "status" / "app"
+        shutil.copytree(APP, self.app)
+        (self.tmp / "status" / "status.py").write_text("")
+        stubs = self.tmp / "stubs"
+        stubs.mkdir()
+        (stubs / "xcrun").write_text(XCRUN_KEY)
+        (stubs / "xcrun").chmod(0o755)
+        (stubs / "sw_vers").write_text('#!/bin/sh\n[ "$1" = -buildVersion ] && echo "$FAKE_OS_BUILD"\n')
+        (stubs / "sw_vers").chmod(0o755)
+        ws = self.tmp / "ws"
+        (ws / "Zones").mkdir(parents=True)
+        (ws / "System").mkdir()
+        (ws / "System" / "rules.md").write_text("x")
+        self.env = {k: v for k, v in os.environ.items() if k not in ("SDKROOT", "GARRICK_SWIFT_OPT", "GARRICK_SWIFT_CACHE")}
+        self.env.update(HOME=str(self.tmp), PATH=str(stubs) + os.pathsep + os.environ["PATH"], GARRICK_WORKSPACE=str(ws),
+                        FAKE_SDK="/Library/Fake/SDKs/MacOSX26.5.sdk", FAKE_SWIFTC_VERSION="Apple Swift version 6.2 (swiftlang-6.2.0.1)",
+                        FAKE_SDK_VERSION="26.5", FAKE_SDK_BUILD="25F70", FAKE_OS_BUILD="27C5042")
+
+    def key(self, **env):
+        done = subprocess.run(["bash", str(self.app / "make-app.sh"), "--cache-key", "--dest", str(self.tmp / "out")],
+                              env=dict(self.env, **env), capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        key = done.stdout.strip()
+        self.assertRegex(key, r"^[0-9a-f]{64}$")
+        self.assertFalse((self.tmp / "out").exists())          # the key alone builds nothing
+        return key
+
+    def test_the_same_inputs_give_the_same_key(self):
+        self.assertEqual(self.key(), self.key())
+
+    def test_a_changed_source_file_changes_the_key(self):
+        before = self.key()
+        names = [n.strip() for n in (self.app / "sources.txt").read_text(encoding="utf-8").splitlines() if n.strip()]
+        for name in (names[-1], "Garrick.swift", "GarrickShared.swift", "GarrickFinder.swift"):
+            with self.subTest(name=name):
+                f = self.app / name
+                text = f.read_text(encoding="utf-8")
+                f.write_text(text + "\n// changed\n", encoding="utf-8")
+                self.assertNotEqual(before, self.key())
+                f.write_text(text, encoding="utf-8")
+                self.assertEqual(before, self.key())
+
+    def test_a_changed_flag_sdk_or_compiler_changes_the_key(self):
+        before = self.key()
+        self.assertNotEqual(before, self.key(GARRICK_SWIFT_OPT="-Onone"))
+        self.assertNotEqual(self.key(GARRICK_SWIFT_OPT="-Onone"), self.key(GARRICK_SWIFT_OPT="-Osize"))
+        self.assertNotEqual(before, self.key(FAKE_SWIFTC_VERSION="Apple Swift version 6.3 (swiftlang-6.3.0.1)"))
+        self.assertNotEqual(before, self.key(FAKE_SDK="/Library/Fake/SDKs/MacOSX27.2.sdk"))
+        self.assertNotEqual(before, self.key(SDKROOT="/Library/Fake/SDKs/MacOSX26.5.sdk"))
+
+    def test_an_sdk_behind_the_same_link_or_another_macos_changes_the_key(self):
+        # L4: the default SDK path is a link (MacOSX.sdk), which a tools update points elsewhere; and the host's
+        # macOS is in the binary. The SDK's version and build, and macOS's build, are in the key.
+        before = self.key()
+        self.assertNotEqual(before, self.key(FAKE_SDK_VERSION="27.3"))
+        self.assertNotEqual(before, self.key(FAKE_SDK_BUILD="26A101"))
+        self.assertNotEqual(before, self.key(FAKE_OS_BUILD="27D10"))
+
+    def test_a_change_to_the_script_or_the_list_changes_the_key(self):
+        before = self.key()
+        script = self.app / "make-app.sh"
+        script.write_text(script.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+        self.assertNotEqual(before, self.key())
+
+    def test_the_app_cases_pass_the_same_folder_only_when_asked(self):
+        sys.path.insert(0, str(REPO / "tools"))
+        self.addCleanup(sys.path.remove, str(REPO / "tools"))
+        spec = importlib.util.spec_from_file_location("app_check_cache_t", REPO / "tools" / "app_check.py")
+        app_check = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(app_check)
+        with unittest.mock.patch.dict(os.environ, {}, clear=False), contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop("GARRICK_SWIFT_CACHE", None)
+            self.assertEqual(0, app_check.main(["--list"]))
+            self.assertNotIn("GARRICK_SWIFT_CACHE", os.environ)              # off by default
+            self.assertEqual(0, app_check.main(["--swift-cache", str(self.tmp / "cache"), "--list"]))
+            self.assertEqual(str(self.tmp / "cache"), os.environ["GARRICK_SWIFT_CACHE"])
+
+    def check(self, *flags, **env):
+        done = subprocess.run(["bash", str(self.app / "make-app.sh"), "--cache-check", "--dest", str(self.tmp / "out"), *flags],
+                              env=dict(self.env, **env), capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertFalse((self.tmp / "out").exists())
+        return done.stdout.strip()
+
+    def test_only_a_scratch_build_or_a_home_of_its_own_takes_the_cache(self):
+        # L5: the script is shipped. A build into the account's own home that is not --scratch is a real install,
+        # and never takes a binary from a cache, whatever the environment holds.
+        cache = str(self.tmp / "cache")
+        own = pwd.getpwuid(os.getuid()).pw_dir
+        self.assertEqual("off", self.check())
+        self.assertEqual("use", self.check(GARRICK_SWIFT_CACHE=cache))                       # a home of its own
+        self.assertEqual("use", self.check("--scratch", GARRICK_SWIFT_CACHE=cache, HOME=own))
+        self.assertEqual("ignore", self.check(GARRICK_SWIFT_CACHE=cache, HOME=own))
+        self.assertEqual("ignore", self.check(GARRICK_SWIFT_CACHE=cache, HOME=own + "/"))
+
+    def test_no_install_or_update_sets_the_cache(self):
+        for name in ("install.py", "update.py"):
+            self.assertNotIn("GARRICK_SWIFT_CACHE", (REPO / name).read_text(encoding="utf-8"), name)
+
+
+@unittest.skipUnless(SWIFT, "needs macOS with the Swift compiler")
+class TestBuildCacheHit(unittest.TestCase):
+    """S2 (0.97.0): a build with the key in the cache copies the binaries and still does every later step: its own
+    token, its own Info.plist, a valid signature on the app and the extension."""
+
+    def test_a_hit_is_a_whole_app_with_a_token_of_its_own(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t).resolve()
+            cache = tmp / "cache"
+            first, _ = build_app(tmp / "one", tmp, {"GARRICK_SWIFT_CACHE": str(cache)}, "--scratch")
+            self.assertEqual(0, first.returncode, first.stderr)
+            if "because the newest one cannot build the app's SwiftUI parts" in first.stderr:
+                self.assertFalse(cache.exists())            # a fallback build is never stored (make-app.sh)
+                self.skipTest("this Mac's newest SDK cannot build SwiftUI (#759), so nothing is stored to hit")
+            stored = [p for p in cache.iterdir() if not p.name.startswith(".")]
+            self.assertEqual(1, len(stored))
+            self.assertEqual(["Garrick", "GarrickFinder"], sorted(p.name for p in stored[0].iterdir()))
+            (stored[0] / "marker").write_text("")
+            second, _ = build_app(tmp / "two", tmp, {"GARRICK_SWIFT_CACHE": str(cache)}, "--scratch")
+            self.assertEqual(0, second.returncode, second.stderr)
+            self.assertNotIn("from the build cache", first.stderr)
+            self.assertIn("make-app: the app's binaries are from the build cache %s" % stored[0], second.stderr)    # L5: a hit says so
+            self.assertEqual([stored[0]], [p for p in cache.iterdir() if not p.name.startswith(".")])
+            apps = [tmp / d / "Garrick.app" for d in ("one", "two")]
+            for app in apps:
+                ok = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True, text=True)
+                self.assertEqual(0, ok.returncode, ok.stderr)
+                self.assertTrue((app / "Contents" / "PlugIns" / "GarrickFinder.appex").is_dir())
+            tokens = [plist(a / "Contents" / "Info.plist")["GarrickLinkToken"] for a in apps]
+            self.assertNotEqual(tokens[0], tokens[1])
+
+
 class TestUpdateSaysWhatHappened(unittest.TestCase):
     def test_the_place_comes_from_stdout_and_a_notice_follows_as_a_sentence(self):
         sys.path.insert(0, str(REPO))
@@ -617,6 +789,56 @@ class TestHandlerSource(unittest.TestCase):
         shared = (APP / "GarrickShared.swift").read_text(encoding="utf-8")
         self.assertIn("diff |= x[i] ^ y[i]", shared)
         self.assertNotRegex(shared, r"token\s*==|==\s*token|given\s*==")
+
+
+
+class TestTheMainWindowHasNoPage(unittest.TestCase):
+    """0.97.0 (P7b): the main window holds no web view. Only Explore's and the Guide's own views (AppExplore.swift, AppGuide.swift) and the
+    drive's probes of them (AppDrive*.swift) name WKWebView; anywhere else a script is run only in an Explore view (`$0.web`, `view.web`)."""
+
+    OWN = re.compile(r"^(AppExplore|AppGuide|AppDrive[A-Za-z]*)\.swift$")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.names = [n for n in (APP / "sources.txt").read_text(encoding="utf-8").split() if n.endswith(".swift")]
+        cls.text = {n: (APP / n).read_text(encoding="utf-8") for n in cls.names if (APP / n).is_file()}
+
+    def test_the_page_files_are_gone_from_the_build_and_the_folder(self):
+        for name in ("AppPage.swift", "AppWebView.swift"):
+            self.assertNotIn(name, self.names)
+            self.assertFalse((APP / name).exists(), name)
+
+    def test_no_file_but_explore_the_guide_and_their_probes_names_a_web_view(self):
+        named = sorted(n for n, t in self.text.items() if "WKWebView" in t and not self.OWN.match(n))
+        self.assertEqual(named, [])
+
+    def test_a_script_runs_only_in_an_explore_view_outside_their_files(self):
+        bad = []
+        for n, t in self.text.items():
+            if self.OWN.match(n):
+                continue
+            for m in re.finditer(r"([\w$?.]*)\.evaluateJavaScript\(", t):
+                if m.group(1) not in ("$0.web", "view.web"):
+                    bad.append("%s: %s" % (n, m.group(0)))
+        self.assertEqual(bad, [])
+
+    def test_the_app_is_no_delegate_of_a_web_view_and_keeps_none(self):
+        app = self.text["StatusApp.swift"]
+        decl = app[app.index("final class StatusApp"):app.index("{", app.index("final class StatusApp"))]
+        for proto in ("WKNavigationDelegate", "WKUIDelegate", "WKScriptMessageHandler"):
+            self.assertNotIn(proto, decl)
+        self.assertNotRegex(app, r"\bvar web\b")
+        self.assertNotIn("userContentController", "".join(t for n, t in self.text.items() if not self.OWN.match(n)))
+
+    def test_the_view_menu_has_one_refresh_and_no_page_items(self):
+        menu = self.text["AppMainMenu.swift"]
+        self.assertIn('item("Refresh", #selector(refreshAll(_:)), "r")', menu)
+        for gone in ('"Open in Browser"', '"Reload"', '"Rebuild"', '"Actual Size"', '"Zoom In"', '"Zoom Out"'):
+            self.assertNotIn(gone, menu)
+
+    def test_the_window_keeps_its_least_width(self):
+        self.assertIn("let windowWidthLeast: CGFloat = 840", self.text["StatusApp.swift"])
+        self.assertIn("window.contentMinSize = NSSize(width: windowWidthLeast, height: 0)", self.text["StatusApp.swift"])
 
 
 if __name__ == "__main__":

@@ -37,29 +37,66 @@ def sha(data):
     return hashlib.sha256(data if isinstance(data, bytes) else data.encode("utf-8")).hexdigest()
 
 
+def case_env(base):
+    """The environment each test, and the install it starts from, runs in.
+
+    GARRICK_INSTALL_NO_PAGE: the status page is put in place, not built (#208).
+    GARRICK_CALLER_BUILDS_PAGE: scaffold.py starts no build of it in the
+    background, which would outlive the test and write into its folder (#243)."""
+    return dict(os.environ, HOME=str(base / "home"), GIT_CONFIG_GLOBAL=str(base / "gitconfig"),
+                GIT_CONFIG_NOSYSTEM="1", PYTHONDONTWRITEBYTECODE="1", GARRICK_INSTALL_NO_PAGE="1",
+                GARRICK_CALLER_BUILDS_PAGE="1")
+
+
+def install_example(base):
+    """A fresh install of the example workspace at base/ws, with a home and git's global config of its own."""
+    (base / "home").mkdir()
+    (base / "gitconfig").write_text("[user]\n\tname = Test Runner\n\temail = test@example.invalid\n"
+                                    "[commit]\n\tgpgsign = false\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n")
+    r = subprocess.run([sys.executable, str(INSTALL), "--config", str(EXAMPLE), "--target", str(base / "ws")],
+                       capture_output=True, text=True, env=case_env(base))
+    if r.returncode != 0:
+        raise RuntimeError("the shared install failed:\n" + r.stderr)
+
+
+# T1 (0.97.0): the example is installed once for the module, and each test gets a copy of it of its own, at the
+# same path, so that every absolute path the install wrote holds. A test that writes the master fails the module.
+sys.path.insert(0, str(REPO / "tests"))
+from shared_install import SharedInstall  # noqa: E402
+
+SHARED = SharedInstall(install_example)
+
+
+def setUpModule():
+    SHARED.make()
+
+
+def tearDownModule():
+    SHARED.close()
+
+
+class _Copy:
+    """What a test's self.tmp was: a folder by .name, removed by .cleanup()."""
+
+    def __init__(self, base):
+        self.name = str(base)
+
+    def cleanup(self):
+        SHARED.release()
+
+
 class Case(unittest.TestCase):
-    """A fresh install of the example workspace, made once per test."""
+    """A fresh install of the example workspace for each test: a copy of the module's one install."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        base = Path(self.tmp.name).resolve()
-        (base / "home").mkdir()
-        gitconfig = base / "gitconfig"
-        gitconfig.write_text("[user]\n\tname = Test Runner\n\temail = test@example.invalid\n"
-                             "[commit]\n\tgpgsign = false\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n")
-        # GARRICK_INSTALL_NO_PAGE: the status page is put in place, not built (#208).
-        # GARRICK_CALLER_BUILDS_PAGE: scaffold.py starts no build of it in the
-        # background, which would outlive the test and write into its folder (#243).
-        self.env = dict(os.environ, HOME=str(base / "home"), GIT_CONFIG_GLOBAL=str(gitconfig),
-                        GIT_CONFIG_NOSYSTEM="1", PYTHONDONTWRITEBYTECODE="1", GARRICK_INSTALL_NO_PAGE="1",
-                        GARRICK_CALLER_BUILDS_PAGE="1")
+        base = SHARED.copy()
+        self.tmp = _Copy(base)
+        self.env = case_env(base)
         self.patch = mock.patch.dict(os.environ, self.env)
         self.patch.start()
         self.base = base
         self.root = base / "ws"
-        r = subprocess.run([sys.executable, str(INSTALL), "--config", str(EXAMPLE), "--target", str(self.root)],
-                           capture_output=True, text=True, env=self.env)
-        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertTrue((self.root / STAMP).is_file())
 
     def tearDown(self):
         self.patch.stop()
@@ -1850,21 +1887,21 @@ class TestWhatExtrasNeedNext(ExtrasCase):
         listed = [n.strip() for n in (folder / "sources.txt").read_text().splitlines() if n.strip()]
         self.assertEqual(names, listed)
         self.assertEqual([], [n for n in listed if not (folder / n).is_file()])     # every file of the list is there
-        self.assertIn("System/status/app/AppPage.swift", result["done"]["add"])
+        self.assertIn("System/status/app/AppHead.swift", result["done"]["add"])
         self.assertIn("System/status/app/sources.txt", result["done"]["add"])
-        self.assertIn("// The page: its load, hold and generation", (folder / "AppPage.swift").read_text())
+        self.assertIn("// The head, drawn by the app", (folder / "AppHead.swift").read_text())
         self.assertEqual(1, make.call_count)                                         # and the app is built from them
         self.assertIn("Rebuilt Garrick.app: /Applications/Garrick.app.", result["then"])
 
     def test_the_app_is_not_rebuilt_from_some_of_the_files_its_list_names(self):
         self.older_app()
         self.built_app()
-        (self.root / "System/status/app/AppPage.swift").unlink()            # an update that stopped halfway
+        (self.root / "System/status/app/AppHead.swift").unlink()            # an update that stopped halfway
         with mock.patch.object(update, "on_mac", lambda: True), \
                 mock.patch.object(update, "make_app", return_value=(0, "/Applications/Garrick.app")) as make:
             result = self.apply()
         self.assertFalse(make.called)                                       # no build from some of the files
-        self.assertTrue(any("AppPage.swift is not in System/status/app" in w for w in result["then"]), result["then"])
+        self.assertTrue(any("AppHead.swift is not in System/status/app" in w for w in result["then"]), result["then"])
 
     def test_a_changed_entry_file_is_kept_beside_the_new_one_and_the_app_is_not_rebuilt(self):
         self.one_file_app()
@@ -1875,7 +1912,7 @@ class TestWhatExtrasNeedNext(ExtrasCase):
         self.assertFalse(make.called)
         self.assertEqual("// one file, and mine\n", (self.root / "System/status/app/Garrick.swift").read_text())
         self.assertTrue((self.root / "System/status/app/Garrick.swift.new").is_file())
-        self.assertTrue((self.root / "System/status/app/AppPage.swift").is_file())      # the files of its concerns are installed
+        self.assertTrue((self.root / "System/status/app/AppHead.swift").is_file())      # the files of its concerns are installed
         self.assertTrue(any("merge the .new files under System/status first" in w for w in result["then"]), result["then"])
 
     def test_a_rebuild_reports_only_the_notices_make_app_writes_for_the_user(self):

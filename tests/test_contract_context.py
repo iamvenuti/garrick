@@ -39,7 +39,11 @@ sys.path.insert(0, str(TOOLS))
 import view_context  # noqa: E402
 
 FROZEN = {
-    "context": ("api", "today", "readable", "scopes", "left"),
+    "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "kepthelp", "tidied", "overrides", "wallgo"),      # the card's lower part since 0.97.0 (P7c)
+    "kept": ("scope", "name", "rows"),
+    "kepthelp": ("text", "details"),                    # Kept by you's help text and Details line (0.97.0 design gate)
+    "row": ("where", "name", "text", "note", "button", "send"),
+    "tidied": ("text", "note", "button", "send"),
     "scope": ("scope", "name", "work", "questions"),
     "question": ("key", "gk", "kind", "scope", "tag", "private", "subject", "sentence", "why", "details", "details_label", "path", "wiki", "file",
                  "wallfile", "fh", "recommended", "answers", "field", "free"),
@@ -369,10 +373,22 @@ class TheReader(unittest.TestCase):
             self.assertIsNone(re.search(r"^\s*(?:import|from)\s+%s\b" % name, text, re.M), name)
             self.assertNotIn("spec_from_file_location", text)
 
+    def test_kept_help_of_a_wrong_shape_is_empty_and_the_document_stands(self):
+        # 0.97.0 design gate: Kept by you's help text is one record, checked exactly; a wrong one is empty, never the document refused
+        base = {"api": 1, "today": "2026-11-22", "readable": True, "scopes": [], "left": [], "lines": [], "kept": [], "tidied": [], "overrides": [], "wallgo": ""}
+        good = {"text": "You kept these once.", "details": "From the command line, python3 System/tools/check.py allow adds one."}
+        self.assertEqual(good, view_context.normalise(dict(base, kepthelp=good), "2026-11-22")["kepthelp"])
+        for bad in ({"text": "x"}, dict(good, extra=1), {"text": 1, "details": ""}, "words", None, []):
+            got = view_context.normalise(dict(base, kepthelp=bad), "2026-11-22")
+            self.assertTrue(got["readable"], bad)
+            self.assertEqual({"text": "", "details": ""}, got["kepthelp"], bad)
+        self.assertEqual({"text": "", "details": ""}, view_context.normalise(base, "2026-11-22")["kepthelp"])     # an older extra sends none
+
     def test_with_no_source_or_a_source_that_fails_the_queue_is_unreadable_not_empty(self):
         day = dt.date(2026, 11, 22)
         none = view_context.document("/w", day)
-        self.assertEqual({"api": 1, "today": "2026-11-22", "readable": False, "scopes": [], "left": list(view_context.LEFT)}, none)
+        self.assertEqual({"api": 1, "today": "2026-11-22", "readable": False, "scopes": [], "left": list(view_context.LEFT), "lines": [], "kept": [],
+                          "kepthelp": {"text": "", "details": ""}, "tidied": [], "overrides": [], "wallgo": ""}, none)
 
         def boom(root, today):
             raise OSError("no")

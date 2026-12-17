@@ -18,6 +18,15 @@
 # Garrick before 0.51.0 took, are dropped, so a rebuild with an app's old
 # flags stores the rest only (#318).
 #
+# GARRICK_SWIFT_CACHE, a folder, is for tests and the app cases only; nothing a
+# person runs sets it. When it is set, the two compiled binaries are kept there
+# under a key: a hash of every file sources.txt names, GarrickFinder.swift, this
+# script, the flags, the SDK (path, version and build), macOS's build and
+# `swiftc --version`. A build whose key is there
+# copies them instead of compiling, and says so; every later step runs as always.
+# Only a --scratch build, or one whose HOME is not the account's own, takes it.
+# --cache-key prints the key and stops; --cache-check prints off, use or ignore.
+#
 # The workspace, the python3 that runs this and the flags go into the app's
 # Info.plist, so run this again after moving the workspace or changing them.
 set -euo pipefail
@@ -27,12 +36,16 @@ STATUS="$(cd "$HERE/.." && pwd)/status.py"
 WS="${GARRICK_WORKSPACE:-$(cd "$HERE/../../.." && pwd)}"
 DEST="$HOME/Applications"
 SCRATCH=0
+CACHE_KEY_ONLY=0
+CACHE_CHECK_ONLY=0
 ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --workspace) WS="$2"; shift 2 ;;
     --dest) DEST="$2"; shift 2 ;;
     --scratch) SCRATCH=1; shift ;;
+    --cache-key) CACHE_KEY_ONLY=1; shift ;;
+    --cache-check) CACHE_CHECK_ONLY=1; shift ;;
     --) shift; ARGS=("$@"); break ;;
     *) echo "make-app: unknown option $1" >&2; exit 64 ;;
   esac
@@ -46,6 +59,55 @@ xcrun --find swiftc >/dev/null 2>&1 || { echo "make-app: no Swift compiler. Inst
 PY="$(command -v python3)"
 # GARRICK_SWIFT_OPT=-Onone builds faster, for a test; nothing else sets it.
 OPT=(${GARRICK_SWIFT_OPT:--O})
+# The compiled binaries depend on these inputs and nothing else: the sources, this script (the compile
+# lines), the flags, the SDK and the compiler. A key that missed one could hand back an old binary.
+cache_key() {
+  local tools
+  tools="arch $(uname -m)
+opt ${OPT[*]}
+sdkroot ${SDKROOT:-}
+sdk $(xcrun --show-sdk-path 2>&1 || true)
+sdk-version $(xcrun --show-sdk-version 2>&1 || true)
+sdk-build $(xcrun --show-sdk-build-version 2>&1 || true)
+macos $(sw_vers -buildVersion 2>&1 || true)
+swiftc $(xcrun swiftc --version 2>&1 || true)"
+  "$PY" -I - "$HERE" "$tools" <<'PY'
+import hashlib, os, sys
+here, tools = sys.argv[1], sys.argv[2]
+h = hashlib.sha256(b"garrick-swift-cache 1\n" + tools.encode() + b"\n")
+with open(os.path.join(here, "sources.txt"), encoding="utf-8") as f:
+    names = [n.strip() for n in f.read().splitlines() if n.strip()]
+for name in ["sources.txt", "make-app.sh", "GarrickFinder.swift", "GarrickShared.swift"] + names:
+    with open(os.path.join(here, name), "rb") as f:
+        data = f.read()
+    h.update(b"file %s %d\n" % (name.encode(), len(data)))
+    h.update(data)
+print(h.hexdigest())
+PY
+}
+CACHE=""
+if [ "$CACHE_KEY_ONLY" = 1 ]; then cache_key; exit 0; fi
+# The cache is for test builds only: a --scratch build, or one whose HOME is not the account's own (the tests and the
+# app cases each give the build a home of its own). A real install never takes a binary from it, whatever the
+# environment holds (L5).
+CACHE_USE=off
+if [ -n "${GARRICK_SWIFT_CACHE:-}" ]; then
+  CACHE_USE=use
+  if [ "$SCRATCH" = 0 ]; then
+    "$PY" -I - "$HOME" <<'PY' || CACHE_USE=ignore
+import os, pwd, sys
+own = pwd.getpwuid(os.getuid()).pw_dir
+sys.exit(1 if os.path.realpath(sys.argv[1]) == os.path.realpath(own) else 0)
+PY
+  fi
+fi
+if [ "$CACHE_CHECK_ONLY" = 1 ]; then echo "$CACHE_USE"; exit 0; fi
+if [ "$CACHE_USE" = ignore ]; then
+  echo "make-app: GARRICK_SWIFT_CACHE is for test builds; this build is an install, so it compiles the app." >&2
+elif [ "$CACHE_USE" = use ]; then
+  KEY="$(cache_key)" || { echo "make-app: the build cache's key could not be made." >&2; exit 1; }
+  CACHE="$GARRICK_SWIFT_CACHE/$KEY"
+fi
 # What a garrick:// link must carry to be answered: new with every build, in the
 # app's Info.plist and the Finder extension's.
 mkdir -p "$DEST"
@@ -94,7 +156,18 @@ while IFS= read -r NAMEF || [ -n "$NAMEF" ]; do
   fi
 done < "$HERE/sources.txt"
 compile_app() { xcrun swiftc "${OPT[@]}" -o "$BUNDLE/MacOS/Garrick" "${SOURCES[@]}" 2>"${1:-$WORK/app.log}"; }
-if ! compile_app; then
+# A hit in the build cache (tests only) takes both binaries, the app's and the extension's, from it. Only a
+# build whose first compile of each passed with the default SDK is stored, so a fallback is never kept.
+HIT=0
+STORE=0
+if [ -n "$CACHE" ] && [ -f "$CACHE/Garrick" ] && [ -f "$CACHE/GarrickFinder" ]; then
+  cp "$CACHE/Garrick" "$BUNDLE/MacOS/Garrick"
+  HIT=1
+  echo "make-app: the app's binaries are from the build cache $CACHE (GARRICK_SWIFT_CACHE)." >&2
+elif compile_app; then
+  [ -z "$CACHE" ] || STORE=1
+else
+  STORE=0
   # The newest SDK of the command line tools can lack the plugin that SwiftUI's macros (@State and the
   # like) need (#759). Only that error is met by trying the older SDKs in the same tools folder, newest
   # first; any other failure is the app's own, and stays one. A SDKROOT the user set is theirs: no fallback.
@@ -222,9 +295,26 @@ sign() {   # sign FILE IDENTIFIER [ENTITLEMENTS]
 # build leaves the app without the Finder menu: the app is still worth having.
 APPEX="$BUNDLE/PlugIns/GarrickFinder.appex"
 mkdir -p "$APPEX/Contents/MacOS"
-if xcrun swiftc "${OPT[@]}" -application-extension -parse-as-library -module-name GarrickFinder \
+compile_appex() {
+  xcrun swiftc "${OPT[@]}" -application-extension -parse-as-library -module-name GarrickFinder \
      -o "$APPEX/Contents/MacOS/GarrickFinder" "$HERE/GarrickFinder.swift" "$HERE/GarrickShared.swift" \
-     -Xlinker -e -Xlinker _NSExtensionMain 2>"$WORK/appex.log"; then
+     -Xlinker -e -Xlinker _NSExtensionMain 2>"$WORK/appex.log"
+}
+if [ "$HIT" = 1 ]; then
+  cp "$CACHE/GarrickFinder" "$APPEX/Contents/MacOS/GarrickFinder"
+  APPEX_BUILT=1
+elif compile_appex; then
+  APPEX_BUILT=1
+else
+  APPEX_BUILT=0
+fi
+# Both binaries are stored before either is signed, under a folder of the build's own moved into place whole.
+if [ "$STORE" = 1 ] && [ "$APPEX_BUILT" = 1 ] && [ ! -e "$CACHE" ]; then
+  if mkdir -p "$GARRICK_SWIFT_CACHE" 2>/dev/null && PART="$(mktemp -d "$GARRICK_SWIFT_CACHE/.part.XXXXXX" 2>/dev/null)"; then
+    cp "$BUNDLE/MacOS/Garrick" "$APPEX/Contents/MacOS/GarrickFinder" "$PART/" && mv "$PART" "$CACHE" 2>/dev/null || rm -rf "$PART"
+  fi
+fi
+if [ "$APPEX_BUILT" = 1 ]; then
   cp "$WORK/appex-Info.plist" "$APPEX/Contents/Info.plist"
   # The menu item carries Garrick's icon; a sandboxed extension reads only its own bundle, so it gets a copy.
   mkdir -p "$APPEX/Contents/Resources"

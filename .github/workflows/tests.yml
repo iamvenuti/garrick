@@ -4,8 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
-    # edited: the concept check reads the description, so editing it runs the check again.
-    types: [opened, synchronize, reopened, edited]
+    # Not "edited": an edit of a pull request's text runs the concept check alone, in
+    # concept.yml, and neither starts nor cancels a test run here (C1, 0.97.0).
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 
 permissions:
@@ -181,33 +182,22 @@ jobs:
         run: |
           "$GARRICK_REMOTE_RUNTIME" -m unittest discover -p "test_*.py"
 
-  concept:
-    # #654: a pull request that adds a concept to docs/concepts.md links the decision behind it.
-    # Pure Python, and it reads the description from the event, never from the shell.
-    name: Concept check
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - run: python3 tests/concept_gate.py
-
   tests:
     # The one result to wait for, and the one for branch protection to name: it fails if the
     # branch job or any shard did, and passes when one of them ran and the other was skipped.
+    # The concept check is not here: it is "Concept check", in concept.yml.
     name: Tests
-    needs: [plan, branch, test, concept, remote]
+    needs: [plan, branch, test, remote]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Everything that ran passed
         run: |
-          plan="${{ needs.plan.result }}"; branch="${{ needs.branch.result }}"; test="${{ needs.test.result }}"; concept="${{ needs.concept.result }}"
+          plan="${{ needs.plan.result }}"; branch="${{ needs.branch.result }}"; test="${{ needs.test.result }}"
           remote="${{ needs.remote.result }}"
-          echo "plan=$plan branch=$branch shards=$test concept=$concept remote=$remote"
+          echo "plan=$plan branch=$branch shards=$test remote=$remote"
           if [ "$plan" != success ]; then echo "The plan failed."; exit 1; fi
-          for r in "$branch" "$test" "$concept" "$remote"; do
+          for r in "$branch" "$test" "$remote"; do
             case "$r" in success|skipped) ;; *) echo "A job did not pass: $r."; exit 1 ;; esac
           done
           if [ "$branch" != success ] && [ "$test" != success ]; then echo "Nothing ran."; exit 1; fi

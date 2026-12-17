@@ -21,7 +21,20 @@ The document (every field name is stable)
 
     CONTEXT   {"api": 1, "today": "2026-11-22", "readable": true,
                "scopes": [SCOPE, ...],        # each place that holds a question, in the page's order
-               "left": ["context lines", ...]}   # what the page's Context card still draws beside the queue, by name
+               "left": [],                    # what the page's Context card still draws beside the queue, by name: nothing since 0.97.0
+               "lines": ["Context debt 12, under 40 · Last nurture Tue 15 Dec", ...],   # the card's own lines, plain (0.97.0, P7c)
+               "kept": [KEPT, ...],           # Kept by you, one place each
+               "kepthelp": {"text": "...", "details": "..."},   # Kept by you's help text and Details line; both "" with nothing kept
+               "tidied": [ROW, ...],          # Tidied for you, newest first
+               "overrides": ["2026-12-14T09:00:00", ...],   # when each wall override of the last 30 days fell: times only
+               "wallgo": "Zones/Work"}        # the place whose queue the overrides' line opens; "" for none
+
+    KEPT      {"scope": "Zones/Work" | "", "name": "Work" | "", "rows": [ROW, ...]}
+    ROW       {"where": "Work · Acme", "name": "One.md", "text": "...", "note": "...", "button": "Undo" | "Remove",
+               "send": {...}}                 # the request the row's button sends, as the page's did
+
+The lower part (`lines`, `kept`, `kepthelp`, `tidied`, `overrides`, `wallgo`) is carried by an unreadable document too: the card drew it whether or not the queue could be
+read. A document from an extra of before 0.97.0 has none of the four: each is then empty.
 
     SCOPE     {"scope": "Zones/Work", "name": "Work", "work": "work in the answers in Work" | "",
                "questions": [QUESTION, ...]}  # `work`: the request closing a queue that took answers sends, or "" where it sends none
@@ -63,11 +76,17 @@ from typing import Callable, Optional
 sys.dont_write_bytecode = True
 
 API = 1
-LEFT = ("context lines", "kept by you", "tidied for you")
+LEFT = ()          # 0.97.0, P7c: the context lines, Kept by you and Tidied for you are in the document (`lines`, `kept`, `tidied`)
+LOWER = ("lines", "kept", "kepthelp", "tidied", "overrides", "wallgo")
+KEPT_HELP_EMPTY = {"text": "", "details": ""}
 GATES = ("", "look", "seen")
 
 FIELDS = {
-    "context": ("api", "today", "readable", "scopes", "left"),
+    "context": ("api", "today", "readable", "scopes", "left", "lines", "kept", "kepthelp", "tidied", "overrides", "wallgo"),
+    "kept": ("scope", "name", "rows"),
+    "kepthelp": ("text", "details"),                      # Kept by you's help text and Details line, plain (the design gate of 0.97.0)
+    "row": ("where", "name", "text", "note", "button", "send"),
+    "tidied": ("text", "note", "button", "send"),          # a Tidied for you row: finding_queue.tidied_document's, with no place or name
     "scope": ("scope", "name", "work", "questions"),
     "question": ("key", "gk", "kind", "scope", "tag", "private", "subject", "sentence", "why", "details", "details_label", "path", "wiki", "file",
                  "wallfile", "fh", "recommended", "answers", "field", "free"),
@@ -79,7 +98,9 @@ FIELDS = {
 TEXT = {"scope": ("scope", "name", "work"),
         "question": ("key", "gk", "kind", "scope", "tag", "subject", "sentence", "why", "details", "details_label", "path", "wiki", "file", "wallfile",
                      "fh", "recommended"),
-        "answer": ("id", "label", "does", "action", "gate"), "fallback": ("id", "label", "does", "for"), "field": ("placeholder",), "free": ("prefix", "placeholder")}
+        "answer": ("id", "label", "does", "action", "gate"), "fallback": ("id", "label", "does", "for"), "field": ("placeholder",), "free": ("prefix", "placeholder"),
+        "kept": ("scope", "name"), "row": ("where", "name", "text", "note", "button"),
+        "tidied": ("text", "note", "button"), "kepthelp": ("text", "details")}
 
 
 class Unreadable(Exception):
@@ -143,24 +164,68 @@ def _scope(s) -> dict:
     return out
 
 
-def unreadable(today: str) -> dict:
-    """The document of a queue that cannot be read: `readable` false and no question."""
-    return {"api": API, "today": today, "readable": False, "scopes": [], "left": list(LEFT)}
+def _row(r) -> dict:
+    out = _only("row", r)
+    out["send"] = _send(out["send"])
+    return out
+
+
+def _tidied(r) -> dict:
+    out = _only("tidied", r)
+    out["send"] = _send(out["send"])
+    return out
+
+
+def _kept(k) -> dict:
+    out = _only("kept", k)
+    if not isinstance(out["rows"], list):
+        raise Unreadable("rows")
+    out["rows"] = [_row(r) for r in out["rows"]]
+    return out
+
+
+def _lower(body) -> dict:
+    """The card's lower part, checked: a part of the wrong shape is empty, never the whole document refused (the queue stands alone)."""
+    out = {"lines": [], "kept": [], "kepthelp": dict(KEPT_HELP_EMPTY), "tidied": [], "overrides": [], "wallgo": ""}
+    wallgo = body.get("wallgo") if isinstance(body, dict) else None
+    out["wallgo"] = wallgo if isinstance(wallgo, str) else ""
+    try:
+        out["kepthelp"] = _only("kepthelp", body.get("kepthelp") if isinstance(body, dict) else None)
+    except Unreadable:
+        out["kepthelp"] = dict(KEPT_HELP_EMPTY)         # a wrong shape is empty, and the document stands
+    for name, one in (("lines", str), ("kept", _kept), ("tidied", _tidied), ("overrides", str)):
+        value = body.get(name) if isinstance(body, dict) else None
+        try:
+            if isinstance(value, list):
+                out[name] = [one(v) if one is not str else v for v in value if one is not str or isinstance(v, str)]
+        except (Unreadable, TypeError, KeyError):
+            out[name] = []
+    return out
+
+
+def unreadable(today: str, lower: Optional[dict] = None) -> dict:
+    """The document of a queue that cannot be read: `readable` false and no question; the card's lower part where it was read."""
+    return dict({"api": API, "today": today, "readable": False, "scopes": [], "left": list(LEFT)}, **(lower or _lower(None)))
 
 
 def normalise(body, today: str) -> dict:
-    """The extra's document, checked and trimmed to the fields above; the unreadable document where it is not that shape."""
+    """The extra's document, checked and trimmed to the fields above; the unreadable document where it is not that shape. An extra of before 0.97.0
+    sends no lower part: it is empty."""
+    lower = _lower(body)
     try:
+        if isinstance(body, dict):
+            body = dict(body, **{k: body.get(k, "" if k == "wallgo" else dict(KEPT_HELP_EMPTY) if k == "kepthelp" else []) for k in LOWER})
         out = _only("context", body, flags=("readable",))
         if out["api"] != API or not isinstance(out["today"], str) or not isinstance(out["scopes"], list) or not isinstance(out["left"], list):
             raise Unreadable("context")
         if not out["readable"]:
-            return unreadable(today)
+            return unreadable(today, lower)
         out["scopes"] = [_scope(s) for s in out["scopes"]]
         out["left"] = [str(x) for x in out["left"]]
+        out.update(lower)
         return out
     except (Unreadable, TypeError, KeyError):
-        return unreadable(today)
+        return unreadable(today, lower)
 
 
 def document(root, today, source: Optional[Callable] = None) -> dict:

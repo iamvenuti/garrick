@@ -2807,19 +2807,20 @@ class TestTheAppAsksForATidyUpOnlyOnRefresh(unittest.TestCase):
     def source(self, name):
         return (Path(status.__file__).parent / "app" / name).read_text(encoding="utf-8")
 
-    def test_the_menu_item_and_the_pages_button_ask_and_no_other_caller_does(self):
-        self.assertIn("askedNext = true; freshen(force: true)", self.source("AppMainMenu.swift"))
-        self.assertIn('if body["asked"] as? Bool == true { askedNext = true }', self.source("AppBridge.swift"))
+    def test_the_menu_item_and_the_heads_refresh_ask_and_no_other_caller_does(self):
+        # 0.97.0 (P7a, decision 5): Refresh builds no page; it asks the helper for the duties with the tidy-ups (`asked`), and only these two ask
+        # (P7b: the page's own button went with the page)
+        self.assertIn("refresh(asked: true)", self.source("AppMainMenu.swift"))
+        self.assertNotIn('body["asked"]', self.source("AppBridge.swift"))
+        self.assertIn("app?.refresh(asked: true)", self.source("AppTodo.swift"))
         every = "".join(self.source(n) for n in sorted(os.listdir(str(Path(status.__file__).parent / "app"))) if n.endswith(".swift"))
-        self.assertIn("app?.askedNext = true; app?.freshen(force: true)", self.source("AppTodo.swift"))          # the app's own head has the same Refresh (0.91.0, N4)
-        self.assertEqual(3, every.count("askedNext = true"))
+        self.assertEqual(2, len(re.findall(r"refresh\(asked: (?!asked|Bool)", every)))
 
-    def test_the_flag_is_passed_to_a_build_that_runs_the_check_and_never_to_one_that_keeps_its_result(self):
-        page = self.source("AppPage.swift")
-        self.assertIn("let asked = askedNext && !kept", page)
-        self.assertIn('(kept ? ["--reuse-check"] : []) + (asked ? ["--asked"] : [])', page)
-        self.assertEqual(1, page.count('"--asked"'))
-
+    def test_the_tidy_ups_are_asked_of_the_helper_only_with_the_persons_refresh(self):
+        live = self.source("AppLive.swift")
+        self.assertIn('liveSend(["type": "duties", "run": run, "asked": tidy])', live)
+        self.assertIn('if tidy { run.append("tidy") }', live)
+        self.assertNotIn('"--asked"', "".join(self.source(n) for n in sorted(os.listdir(str(Path(status.__file__).parent / "app"))) if n.endswith(".swift")))
 
 for _case, _bases in ((TestTidyUpsAreNotAsked, (TestFindingVerb,)), (TestWhatATidyUpMayTouch, (TestFindingVerb, TestTidyUpsAreNotAsked)),
                       (TestTheTidyProcess, (TestFindingVerb, TestTidyUpsAreNotAsked)), (TestABoundedTidyUp, (TestEveryBoundedAnswer,))):

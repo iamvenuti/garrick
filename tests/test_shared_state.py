@@ -144,8 +144,8 @@ class ExploresOwnPage(StatusCase):
         self.assertIn("url.standardizedFileURL.path == explorePage.standardizedFileURL.path", swift)
         self.assertNotIn(".linkActivated ? .cancel : .allow", swift)
         shared = (REPO / "extras" / "status" / "app" / "AppShared.swift").read_text(encoding="utf-8")
-        self.assertIn('if surface == "page", let data = m["findData"]', shared)
-        self.assertIn('if surface == "page", let f = m["find"]', shared)
+        self.assertNotIn('m["findData"]', shared)          # 0.97.0 (P7b): no page in the window sends Find's data or a find
+        self.assertNotIn('let f = m["find"]', shared)
         self.assertIn("r.verb!=='session-url'", status.EXPLORE_JS)         # the one request the view's buttons send, and no other
 
     def test_the_view_gives_the_dock_icon_back_and_takes_a_held_page_when_the_preview_closes(self):

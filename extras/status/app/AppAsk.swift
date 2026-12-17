@@ -68,9 +68,7 @@ extension StatusApp {
 					self.acted(request, reply, toasting: false)
 				}
 			}
-			// page_action.py asked for the build itself when every reply says `built`; otherwise the app does.
-			let settled = !ran.isEmpty && ran.allSatisfy { ($0["reply"] as? [String: Any])?["built"] != nil }
-			if !settled && lines.count > lines.filter({ $0.hasPrefix("Opening ") }).count { self.freshen(force: true) }
+			// No build follows (0.97.0, P7a): the helper reads what the actions changed.
 			// A line of what was done that says what the sentence says, case and a final full stop
 			// aside, is not shown a second time under it (#283).
 			let same = { (s: String) -> String in

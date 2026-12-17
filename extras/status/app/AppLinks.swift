@@ -69,6 +69,19 @@ extension StatusApp {
 		return NSWorkspace.shared.open(file)
 	}
 
+	// A job's log, from its panel's Open log (#273), opens in the app this Mac
+	// uses for plain text, TextEdit failing that, not in Console, which .log
+	// goes to by default and which shows its own system log first. Only a .log
+	// in the jobs folder; any other file opens as before.
+	func openJobLog(_ url: URL) -> Bool {
+		guard url.isFileURL, url.pathExtension == "log",
+		      url.resolvingSymlinksInPath().deletingLastPathComponent().path == jobsDir.resolvingSymlinksInPath().path,
+		      let app = NSWorkspace.shared.urlForApplication(toOpen: UTType.plainText)
+		          ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") else { return false }
+		NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+		return true
+	}
+
 	// Every link the page follows, whichever way it arrives (#318): the page's own click handler
 	// over the bridge, decidePolicyFor or window.open. A job's log first, the one file outside the
 	// workspace the page links; then a file of the workspace, as openLink() opens it; then the

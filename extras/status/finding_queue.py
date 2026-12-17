@@ -58,7 +58,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 LATER_DAYS = 7
 KEEPABLE = ("note-long", "resume-long", "todo-long", "meeting-long", "other")      # the kinds with Leave it as it is (#535)
@@ -1478,16 +1478,19 @@ def spawn(cmd, **kw):
     return subprocess.Popen(cmd, **kw)
 
 
-def tidy_start(ws, items: List[dict]) -> bool:
+def tidy_start(ws, items: List[dict], present: Optional[bool] = None, page: bool = True) -> bool:
     """After a page build the user asked for: start the tidy-ups in a process of their own, so the build never waits for an
     assistant. Nothing starts with nobody present (tidy_present), with `tidy` on `ask`, or with nothing to do. True when one
-    started."""
+    started. `present` True is the `tidy` duty's own word that a person asked (tidy_asked): the run it starts carries the signal, and
+    with `page` False it builds no page after (the app's helper reads the files the tidy-up changed)."""
     try:
-        if not tidy_present() or not tidy_jobs(ws, items):
+        here = tidy_present() if present is None else bool(present) and not os.environ.get("GARRICK_HEADLESS") and not os.environ.get("GARRICK_BACKGROUND")
+        if not here or not tidy_jobs(ws, items):
             return False
         keep = [{k: it.get(k) for k in ("kind", "check", "path", "line", "message", "scope")} for it in items]
-        proc = spawn([sys.executable, "-B", str(Path(__file__).resolve()), "tidy", "--workspace", str(ws)], stdin=subprocess.PIPE,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        kw = {"env": dict(os.environ, **{TIDY_BUILD: "1"})} if present else {}
+        proc = spawn([sys.executable, "-B", str(Path(__file__).resolve()), "tidy", "--workspace", str(ws)] + ([] if page else ["--no-page"]),
+                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, **kw)
         proc.stdin.write(json.dumps(keep).encode("utf-8"))
         proc.stdin.close()
         return True
@@ -1495,11 +1498,33 @@ def tidy_start(ws, items: List[dict]) -> bool:
         return False
 
 
+def tidy_asked(ws, S, now: dt.datetime) -> bool:
+    """The `tidy` duty (duties.py, 0.97.0, decision 5): a person chose Refresh in the app, so somebody is present. The findings are read as
+    `status.build()` reads them for its Context card (`S` is the status module, loaded and never run; the check's kept result, never the check),
+    and the tidy-ups they allow start in a process of their own, which builds no page. Nothing starts in a headless job or a background
+    process. True when one started."""
+    if os.environ.get("GARRICK_HEADLESS") or os.environ.get("GARRICK_BACKGROUND"):
+        return False
+    ws = Path(ws)
+    today = now.date()
+    getattr(S, "_SAID", {}).clear()
+    getattr(S, "_NURTURE", {}).pop(ws, None)
+    C = S.check(ws, S.check_file(ws / "System" / "generated" / "status.html"), 1, now)
+    history, said = S.debt_history(ws, today)
+    items: List[dict] = []
+    S.finding_queues(ws, history, C, today, said, [], items)
+    return tidy_start(ws, items, present=True, page=False)
+
+
 def main(argv=None) -> int:
-    """`finding_queue.py tidy --workspace <folder>`, with the findings as a JSON list on stdin: what tidy_start runs."""
+    """`finding_queue.py tidy --workspace <folder> [--no-page]`, with the findings as a JSON list on stdin: what tidy_start runs. With
+    `--no-page` (the `tidy` duty's run) no page is built after a tidy-up."""
     args = list(sys.argv[1:] if argv is None else argv)
+    page = True
+    if len(args) == 4 and args[3] == "--no-page":
+        args, page = args[:3], False
     if len(args) != 3 or args[0] != "tidy" or args[1] != "--workspace":
-        print("usage: finding_queue.py tidy --workspace <folder>", file=sys.stderr)
+        print("usage: finding_queue.py tidy --workspace <folder> [--no-page]", file=sys.stderr)
         return 2
     ws = Path(args[2]).expanduser().resolve()
     try:
@@ -1513,7 +1538,7 @@ def main(argv=None) -> int:
         made = tidy_run(ws, [i for i in items if isinstance(i, dict)], token=token)
     finally:
         tidy_unlock(ws, token)
-    if made:
+    if made and page:
         tidy_rebuild(ws)
     return 0
 
@@ -1765,7 +1790,7 @@ def question_html(q: dict) -> str:
 # (`view_context.FIELDS`) and hands it to the Mac app's read helper; this module only builds it. Nothing here is a second reading of a
 # finding: a question's answers, their order, the recommended one and what each sends are the dicts' own.
 
-CONTEXT_LEFT = ("context lines", "kept by you", "tidied for you")      # what the page's Context card still draws beside the queue
+CONTEXT_LEFT = ()      # what the page's Context card still draws beside the queue: nothing since 0.97.0 (P7c), the document carries the rest
 
 
 PAGE_ONLY_VERBS = ("walls-look", "walls-allow")             # page_action.py's PAGE_ONLY, for the two a queue's answers send
@@ -1827,16 +1852,118 @@ def document(queues: Dict[str, List[dict]], names: Dict[str, str], places: Optio
         phrase = (places or {}).get(scope, "")
         scopes.append({"scope": scope, "name": names.get(scope, scope), "work": "work in the answers in %s" % phrase if phrase else "",
                        "questions": [question_document(q) for q in qs]})
-    return {"api": 1, "today": today, "readable": True, "scopes": scopes, "left": list(CONTEXT_LEFT)}
+    return dict({"api": 1, "today": today, "readable": True, "scopes": scopes, "left": list(CONTEXT_LEFT)}, **LOWER_EMPTY)
 
 
-def unreadable(today: str) -> dict:
+# The Context card's lower part (0.97.0, P7c): what the page drew under the queue, as data, so the app draws it with no page. Each is read from the
+# same functions the page's card is built from, in the same order; nothing is a second reading.
+LOWER_EMPTY = {"lines": [], "kept": [], "kepthelp": {"text": "", "details": ""}, "tidied": [], "overrides": [], "wallgo": ""}
+_BLOCK = re.compile(r'<(p|div)\b([^>]*)>(.*?)</\1>', re.S)
+
+
+def _plain(fragment: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", fragment)).split())
+
+
+def card_lines(fragment: str) -> List[str]:
+    """The card's own lines, as plain sentences, in the page's order, from the HTML its functions return (need_lines, debt_line, the check's
+    words): a place's line and the count over them are left out, since the app's queue draws each place itself, and a hidden line is no line."""
+    out = []
+    for m in _BLOCK.finditer(fragment):
+        attrs = m.group(2)
+        if re.search(r'class="[^"]*\b(need|nhead|nsum|dnew)\b', attrs) and "nonee" not in attrs or " hidden" in attrs:
+            continue
+        text = _plain(m.group(3))
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def kept_document(rows: list, keeps: list, title: Callable[[str], str], qp) -> List[dict]:
+    """Kept by you (#582, #535), as the page's kept_card groups it: one place each, with its rows; each row's words and the request its button sends
+    (Remove: `walls-unallow`; Undo: the `finding` answer `unkeep`). It never quotes what was kept, as the card never does."""
+    groups: Dict[str, list] = {}
+    for r in list(rows) + list(keeps):
+        groups.setdefault(qp.kept_place(r["path"]), []).append(r)
+    out = []
+    for place in sorted(groups, key=lambda sc: (sc == "", sc)):
+        items = []
+        for r in groups[place]:
+            where = qp.kept_where(r["path"])
+            if "kind" in r:
+                which = r.get("which") or ""
+                items.append({"where": where, "name": "", "text": r["sentence"], "note": "You left it as it is \u00b7 Garrick asks again if the page changes.",
+                              "button": "Undo", "send": {"verb": "finding", "kind": r["kind"], "path": r["path"], "answer": "unkeep" + ("-" + which if which else "")}})
+            else:
+                said, them = qp.KEPT_KIND.get(r["rule"], ("A finding you kept", "it"))
+                day = qp.kept_day(r["date"])
+                note = "%s \u00b7 you kept %s%s" % (said, them, " on " + day if day else "")
+                if qp.KEPT_STATE[r["state"]]:
+                    note += " \u00b7 " + qp.KEPT_STATE[r["state"]]
+                items.append({"where": where, "name": Path(r["path"]).name, "text": "", "note": note, "button": "Remove",
+                              "send": {"verb": "walls-unallow", "path": r["path"], "id": r["id"]}})
+        out.append({"scope": place, "name": title(place) if place else "", "rows": items})
+    return out
+
+
+def tidied_document(ws) -> List[dict]:
+    """Tidied for you (#763), as tidied_card lists it: each tidy-up that still stands, newest first, its plain line and the Undo request."""
+    if tidy_mode(ws) != "auto":
+        return []
+    rows = [r for r in tidy_read(ws)["done"] if r.get("kind") in TIDY_ANSWER and file_hash(ws, str(r.get("path"))) == r.get("after")]
+    return [{"text": tidy_sentence(r, ws), "note": "Garrick did this on its own. Undo puts the page back as it was.", "button": "Undo",
+             "send": {"verb": "finding", "kind": r["kind"], "path": r["path"], "answer": "undo-bounded", "commit": r.get("commit"), "repo": r.get("repo")}}
+            for r in reversed(rows)]
+
+
+def lower_document(ws, S, now: dt.datetime, C, history, said, queues, qdata, keeps, failed: bool) -> dict:
+    """The lower part of the Context card for the document: its lines, Kept by you, Tidied for you, and the wall overrides' times with the place
+    whose queue their line opens (the app says the ones it has not shown). Any part that fails is empty, never made up."""
+    out = {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v) for k, v in LOWER_EMPTY.items()}
+    try:
+        listed = bool(C) and not C.get("failed") and not C.get("pending")
+        found = " \u00b7 ".join(S.counted(n, w) for n, w in (((C or {}).get("errors", 0), "error"), ((C or {}).get("warnings", 0), "warning")) if n)
+        if C is None:
+            body = '<p class="muted">No <code>System/tools/check.py</code> in this workspace.</p>'
+        elif C.get("pending"):
+            body = '<p class="muted">No check result yet. A build by hand, on schedule or by the app runs the check and keeps it.</p>'
+        elif C.get("failed"):
+            body = '<div class="clean">The check did not run. Run <code>python3 System/tools/check.py</code> to see why.</div>'
+        else:
+            body = ""
+        age = S.kept_said(C, now)
+        aged = '<p class="hint ckept">%s; a build by hand or on schedule runs it again.</p>' % S.E(age) if age else ""
+        fragment = (S.need_lines(ws, history, said, queues, qdata, failed=failed, clean=listed and not found) + S.debt_line(history)
+                    + (aged if listed else aged + body))
+        out["lines"] = card_lines(fragment)
+    except Exception:
+        out["lines"] = []
+    try:
+        qp = S.questions_mod()
+        out["kept"] = kept_document(S.allowed_data(ws, S.Links(ws)), keeps, lambda sc: S.scope_title(sc, said), qp)
+        if out["kept"]:
+            out["kepthelp"] = qp.kept_help()          # the help text and Details line the page's card draws under Kept by you, from its own source
+    except Exception:
+        out["kept"], out["kepthelp"] = [], dict(LOWER_EMPTY["kepthelp"])
+    try:
+        out["tidied"] = tidied_document(ws)
+    except Exception:
+        out["tidied"] = []
+    try:
+        out["overrides"] = [str(t) for t in S.override_times(ws)]
+        out["wallgo"] = S.wall_place(queues) if out["overrides"] else ""      # the place whose queue the overrides' line opens, as the page's line did
+    except Exception:
+        out["overrides"], out["wallgo"] = [], ""
+    return out
+
+
+def unreadable(today: str, lower: Optional[dict] = None) -> dict:
     """The document of a queue that cannot be read: no scope and no question, and `readable` false, so that an app never takes "no
-    queue" for "nothing needs you"."""
-    return {"api": 1, "today": today, "readable": False, "scopes": [], "left": list(CONTEXT_LEFT)}
+    queue" for "nothing needs you". The card's lower part is still carried where it was read (P7c)."""
+    return dict({"api": 1, "today": today, "readable": False, "scopes": [], "left": list(CONTEXT_LEFT)}, **(lower or LOWER_EMPTY))
 
 
-def queues_of(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = None) -> Tuple[Optional[Dict[str, List[dict]]], Dict[str, str], Dict[str, str]]:
+def queues_of(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = None, lower: Optional[dict] = None) -> Tuple[Optional[Dict[str, List[dict]]], Dict[str, str], Dict[str, str]]:
     """The queue as `status.build()` draws it, from the same functions: (queues, names, places), or (None, {}, {}) where this page would
     have no queue. `S` is the status module. `C` is the check's result; "kept" reads the kept one (never runs the check, as the helper
     never does), and a build that has no kept result says none yet, as a build asked to reuse it does. `plans` is the helper's plans
@@ -1848,12 +1975,12 @@ def queues_of(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = None) -
     planner = S.queue_mod().Planner      # the module status.py builds the queue with: it loads its own copy of this file
     planner.kept = plans
     try:
-        return _queues_of(ws, S, now, C)
+        return _queues_of(ws, S, now, C, lower)
     finally:
         planner.kept = None
 
 
-def _queues_of(ws, S, now: dt.datetime, C):
+def _queues_of(ws, S, now: dt.datetime, C, lower: Optional[dict] = None):
     today = now.date()
     getattr(S, "_SAID", {}).clear()                 # what status.build() clears first: what nurture.py says and reads, it reads afresh
     getattr(S, "_NURTURE", {}).pop(ws, None)
@@ -1862,16 +1989,22 @@ def _queues_of(ws, S, now: dt.datetime, C):
         C = S.check(ws, S.check_file(ws / "System" / "generated" / "status.html"), 1, now)
     qdata = S.questions_data(ws, C, today, link)
     history, said_scope = S.debt_history(ws, today)
-    queues = S.finding_queues(ws, history, C, today, said_scope, [], [])
+    keeps: list = []
+    queues = S.finding_queues(ws, history, C, today, said_scope, keeps, [])
+    failed = queues is None
     asked = asked_questions(qdata, later_hidden(ws, today)) if qdata else {}
     places = {sc: S.work_place(sc, said_scope) for sc in ["Wikis/Knowledge"] + ["Zones/" + z for z in (qdata or {}).get("buckets", {})]} if qdata else {}
     if qdata:
         for sc, held in held_answers(ws, places, {sc: S.answered_in(qdata, sc) for sc in places}, later_hidden(ws, today)).items():
             asked.setdefault(sc, []).extend(held)
     if not history and not any(asked.values()):
+        if lower is not None:
+            lower.update(lower_document(ws, S, now, C, history, said_scope, queues, qdata, keeps, failed and queues is not None))
         return None, {}, {}              # no Nurture record and no question of a wiki: the page says nothing, as it would be guessing; so does the document
     if qdata and (queues is not None or any(asked.values())):
         queues = with_asked(queues if queues is not None else {}, asked)
+    if lower is not None:
+        lower.update(lower_document(ws, S, now, C, history, said_scope, queues, qdata, keeps, failed and queues is not None))
     if queues is None:
         return None, {}, {}
     return queues, {sc: S.scope_title(sc, said_scope) for sc in queues}, places
@@ -1879,10 +2012,11 @@ def _queues_of(ws, S, now: dt.datetime, C):
 
 def build_document(ws, S, now: dt.datetime, C="kept", plans: Optional[dict] = None) -> dict:
     """The queue's document for a workspace, as the read helper sends it. A queue this page could not build is `unreadable`, never empty."""
-    queues, names, places = queues_of(ws, S, now, C, plans)
+    lower: dict = {}
+    queues, names, places = queues_of(ws, S, now, C, plans, lower)
     if queues is None:
-        return unreadable(now.date().isoformat())
-    return document({sc: qs for sc, qs in queues.items() if qs}, names, places, now.date().isoformat())
+        return unreadable(now.date().isoformat(), lower or None)
+    return dict(document({sc: qs for sc, qs in queues.items() if qs}, names, places, now.date().isoformat()), **(lower or LOWER_EMPTY))
 
 
 def dialog(root: str, queues: Dict[str, List[dict]], names: Dict[str, str], today: str = "", places: Optional[Dict[str, str]] = None) -> str:

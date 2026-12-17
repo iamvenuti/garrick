@@ -1,0 +1,41 @@
+name: Concept
+
+# #654: a pull request that adds a concept to docs/concepts.md links the decision behind it,
+# and its description holds a "## Decisions" section. The check reads the description, so it
+# runs again when the description is edited.
+#
+# C1 (0.97.0): the check has a workflow of its own. tests.yml does not run on "edited", so an
+# edit of a pull request's text starts this check only: no test job starts, and none in progress
+# is cancelled. Branch protection must name "Concept check" for the check to block a merge.
+# A change of the base is an "edited" event too: the check fails on it until a push, or a close
+# and reopen, runs the tests against the new base.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# A newer edit or push to the same pull request supersedes a check still running.
+concurrency:
+  group: concept-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  concept:
+    # Pure Python, and it reads the description from the event, never from the shell.
+    name: Concept check
+    runs-on: ubuntu-latest
+    steps:
+      # M2: GitHub sends "edited" for a change of the base branch too. tests.yml does not run on "edited", so the Tests
+      # result of the old base would stay on the head. This check fails until the tests run against the new base.
+      - name: A change of base runs the tests again
+        if: github.event.action == 'edited' && github.event.changes.base
+        run: |
+          echo "::error::The base branch changed, so Tests still holds the result for the old base. Push a commit, or close and reopen the pull request, to run the tests against the new base."
+          exit 1
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: python3 tests/concept_gate.py

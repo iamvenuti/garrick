@@ -26,12 +26,10 @@ class TheAppsFixes(unittest.TestCase):
         self.assertNotIn("if !found", work)
         self.assertIn('if let s = v as? NSScrollView { s.setAccessibilityIdentifier("overview-scroll") }', work)
 
-    def test_settings_left_open_by_a_page_that_loads_again_or_a_helper_that_goes_is_reset(self):
-        self.assertIn("func settingsGone()", src("AppHead.swift"))
-        self.assertIn("if webView === web { nativeTodo?.settingsGone() }", src("AppPage.swift"))
-        disable = src("AppTodo.swift")
-        disable = disable[disable.index("func disable()"):]
-        self.assertIn("settingsOver = false", disable[:200])
+    def test_no_page_dialog_is_left_open_over_a_tab(self):
+        # 0.97.0 (P7b): Settings is the app's own window; there is no page dialog over a tab to reset
+        self.assertNotIn("func settingsGone()", src("AppHead.swift"))
+        self.assertNotIn("settingsOver", src("AppTodo.swift"))
 
     def test_built_ago_is_read_from_the_clock_and_moves_every_minute(self):
         self.assertIn("self.headModel.now = Date()", src("AppHead.swift"))
@@ -54,23 +52,12 @@ class TheAppsFixes(unittest.TestCase):
         reset = reset[:reset.index("\n\t}\n")]
         for key in ("overview.layout", "overview.imported", "overview.folded"):
             self.assertIn(key, reset)
-        self.assertIn('body["resetOverview"] as? Bool == true', src("AppBridge.swift"))
-        self.assertIn("postMessage({resetOverview:true})", STATUS)
+        self.assertIn("nativeWork.overview.reset()", src("AppSettings.swift"))          # 0.97.0: Reset view is the app's own button; no page sends it
 
-    def test_l2_a_space_joined_between_text_nodes_is_taken_out_before_punctuation_and_an_apostrophe_s_and_inside_brackets_and_quotes(self):
-        import json
-        import shutil
-        import subprocess
-        needs = src("AppNeeds.swift")
-        start = needs.index(".replace(/\\\\s+/g,' ')")
-        chain = needs[start:needs.index(".trim()}", start)].replace("\\\\", "\\")
-        if not shutil.which("node"):
-            self.skipTest("Node is not installed")
-        script = "const f=s=>s" + chain + ".trim();console.log(JSON.stringify(%s.map(f)))"
-        cases = ["Acme 's plan", "see ( the plan ) now", "he said “ yes ” , then", "Birch & Co ."]
-        out = subprocess.run(["node", "-e", script % json.dumps(cases)], capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, out.returncode, out.stderr)
-        self.assertEqual(["Acme's plan", "see (the plan) now", "he said “yes”, then", "Birch & Co."], json.loads(out.stdout))
+    def test_l2_no_card_is_read_from_a_page_any_more(self):
+        # 0.97.0 (P7b): the card's text was joined from the page's text nodes; the app now draws only the helper's rows (its words are
+        # joined by live.py's `said_text`, tested in test_live_waiting), so the page's reader is gone.
+        self.assertNotIn(".replace(/\\s+/g,' ')", src("AppNeeds.swift"))
 
     def test_the_docs_say_what_the_app_does_about_moving_hiding_and_resetting(self):
         self.assertIn("a card of the Overview cannot go to another tab", DOC)

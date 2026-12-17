@@ -36,7 +36,6 @@ extension StatusApp {
 			let text = command["text"] as? String ?? ""
 			switch command["do"] as? String ?? "" {
 			case "tab":
-				nativeTodo?.awaiting = ("status", Date().addingTimeInterval(3600))          // a later report of the page's own tab does not take the choice back
 				nativeTodo?.tabs.selected = "status"
 				nativeTodo?.reshow()
 			case "run":

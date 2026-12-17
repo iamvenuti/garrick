@@ -30,26 +30,115 @@ class TheTabRow(unittest.TestCase):
 
     def test_the_app_names_the_tabs_document_and_applies_it(self):
         live = read(APP / "AppLive.swift")
-        draws = re.search(r'"draws": \[([^\]]*)\]', live).group(1)
+        draws = re.search(r'let liveDraws = \[([^\]]*)\]', live).group(1)          # 0.97.0 (P7f): the list is named, and sent less its newer names to an older helper
         self.assertIn('"tabs"', draws)
-        self.assertIn('if name == "tabs", let doc = helper.docs["tabs"] { nativeTodo?.helperTabsDocument(doc); showMenu(composeMenu()) }', live)
-        self.assertIn('name != "tabs"', live)          # the row's document asks for no page build
+        self.assertIn('if name == "tabs", let doc = helper.docs["tabs"] {\n\t\t\tnativeTodo?.helperTabsDocument(doc); showMenu(composeMenu())', live)
+        self.assertNotIn("liveAskBuild", live)          # no document asks for a page build (0.97.0, P7a)
 
     def test_the_row_turns_on_from_the_helper_unless_a_page_said_nothing(self):
         todo = read(APP / "AppTodo.swift")
         guard = re.search(r"func maybeEnable\(\) \{\n(.*?)\n\t\}", todo, re.S).group(1)
-        self.assertIn("tabsHeard || (helperTabs && !pageSilent)", guard)
-        self.assertIn("!outbox", guard)
-        self.assertIn("outbox = helperOutbox || pageOutbox", todo)      # either one saying an outbox keeps the page's Todo tab
-        self.assertIn("me.pageSilent = true", todo)
+        self.assertIn("helperTabs", guard)                     # 0.97.0 (P7b): the helper alone says the row; no page is heard
+        self.assertNotIn("pageSilent", todo)
+        # M1 of the 0.97.0 review: the row stands on the `tabs` document alone; Todo, when it cannot be drawn, says why in its own pane
+        self.assertIn("guard !enabled, !forcedOff, helperTabs else { return }", guard)
+        self.assertNotIn("haveDocument", guard)
+        self.assertNotIn("outboxRead", guard)
+        self.assertIn('accessibilityIdentifier("todo-why")', todo)
+        self.assertIn("var todoReady: Bool { haveDocument && (!outbox || todo.outboxRead) }", todo)
 
-    def test_a_driven_app_starts_with_no_page_and_a_checked_one_still_refuses(self):
+    def test_a_todo_list_that_could_not_be_read_names_the_log(self):
+        # Fault 5 of the 0.97.0 confirmation pass: with `tabs` and no `todo` document, the pane said "not read yet" for good.
+        # Once the helper says it could not build the list, or ends without sending it, the pane says so and names the log.
+        todo = read(APP / "AppTodo.swift")
+        live = read(APP / "AppLive.swift")
+        why = re.search(r"func todoWhy\(\) \{\n(.*?)\n\t\}", todo, re.S).group(1)
+        self.assertIn('todoUnread ? "The Todo list could not be read. Show the log says why." : "The Todo list has not been read yet."', why)
+        self.assertIn("haveDocument = true\n\t\ttodoUnread = false", todo)          # a list that comes later is drawn
+        self.assertIn('message["code"] as? String == "build-failed", message["document"] as? String == "todo" { nativeTodo?.todoNotRead() }', live)
+        ended = live[live.index("\tfunc liveEnded("):live.index("\tfunc liveSchedule(")]
+        self.assertIn('if !helper.fresh.contains("todo") { nativeTodo?.todoNotRead() }', ended)
+        self.assertNotIn("sends the app back to the page", live)          # no page to go back to (0.97.0)
+
+    def test_a_driven_app_starts_with_no_page_and_a_plain_check_is_retired(self):
+        # 0.97.0 (decision 7): --check was the page's self-test; with no page it says it is retired and exits, and no window reads a page
         app = read(APP / "StatusApp.swift")
-        at = app.index("if checking {")
-        block = app[at:app.index("menuState = savedMenu()", at)]
-        self.assertLess(block.index("if driving {"), block.index("guard FileManager.default.fileExists(atPath: page.path)"))
-        self.assertIn("exit(1)", block)
+        at = app.index("if checking && !driving {")
+        block = app[at:app.index("\n\t\t}\n", at)]
+        self.assertIn("--check is retired", block)
+        self.assertIn("exit(2)", block)
+        self.assertNotIn("page.path", app)
 
+
+
+class NoPageCodeIsLeft(unittest.TestCase):
+    """L5 of the 0.97.0 review: code and words left from the page, which a later change could wire up again or which say what is no longer true."""
+
+    def test_the_dead_page_code_is_gone(self):
+        swift = "".join(read(f) for f in sorted(APP.glob("*.swift")))
+        for gone in ("func rebuilds(", "func importPage(", "static func from(page", 'case "importtext"', 'let page = generated.appendingPathComponent("status.html")',
+                     "This page's actions need", "the page's rows are used", "the page's rows are.", "gives the tab back to the page",
+                     "if this page reloads", "This page cannot make changes"):
+            self.assertNotIn(gone, swift)
+        live = read(REPO / "extras" / "status" / "live.py")
+        self.assertNotIn("the Todo tab stays the page's", live)
+        self.assertNotIn("whose Todo tab stays the page's", live)
+        self.assertNotIn("leaves an outbox machine's Todo to the page", live)
+
+    def test_kept_by_you_draws_its_help_text_and_details_line(self):
+        # The design gate of 0.97.0 (pair 2): the page drew a help text and a Details line under each Kept by you; the document carries them
+        lower = read(APP / "AppContextLower.swift")
+        self.assertIn('if let h = doc["kepthelp"] as? CtxJSON { out.keptHelp = ctxText(h, "text"); out.keptDetails = ctxText(h, "details") }', lower)
+        kept = lower[lower.index('DisclosureGroup(isExpanded: m.lowerOpenBinding("kept:" + k.scope))'):]
+        self.assertLess(kept.index("ContextKeptHelpView(m: m, l: l, scope: k.scope)"), kept.index('ContextLowerRowView(m: m, r: r, ident: "ctx-kept")'))
+        view = lower[lower.index("struct ContextKeptHelpView"):lower.index("struct ContextLowerRowView")]
+        self.assertIn('.accessibilityIdentifier("ctx-kept-help")', view)
+        self.assertIn('.accessibilityIdentifier("ctx-kept-details")', view)
+        self.assertEqual(2, view.count(".fixedSize(horizontal: false, vertical: true)"))     # both wrap at 840 and below
+
+    def test_kept_by_you_help_sets_the_answer_names_in_italics_as_the_page_did(self):
+        # Round 2 of the design gate: the page set the two answer names in italics; the document stays plain text, and the app marks them
+        lower = read(APP / "AppContextLower.swift")
+        panel = read(REPO / "extras" / "status" / "questions_panel.py")
+        kept_help = re.search(r"KEPT_HELP = \((.*?)\)\n", panel, re.S).group(1)
+        spans = re.findall(r"<i>(.*?)</i>", "".join(re.findall(r"'([^']*)'", kept_help)))
+        self.assertEqual(["The words are mine, keep them", "Leave it as it is"], spans)
+        self.assertIn("let ctxKeptHelpItalic = %s" % ("[" + ", ".join('"%s"' % x for x in spans) + "]"), lower)
+        fn = lower[lower.index("func ctxEmphasised("):lower.index("struct ContextKeptHelpView")]
+        self.assertIn("if let r = out.range(of: name) { out[r].inlinePresentationIntent = .emphasized }", fn)   # not found: left plain
+        self.assertIn("Text(ctxEmphasised(l.keptHelp)).font(.caption)", lower)
+        self.assertNotIn("Text(verbatim: l.keptHelp)", lower)
+
+    def test_the_context_tab_says_the_checks_count_as_the_cards_header_did(self):
+        # Round 2 of the design gate: the page's card header said "1 error"; the app says it from the `check` document the helper already sends
+        lower = read(APP / "AppContextLower.swift")
+        fn = lower[lower.index("func ctxCheckCount("):lower.index("// The overrides' line")]
+        self.assertIn('guard let result = (doc["kept"] as? [String: Any])?["result"] as? [String: Any] else { return "" }', fn)   # none kept: nothing said
+        self.assertIn('for (key, one) in [("errors", "error"), ("warnings", "warning")] {', fn)
+        self.assertIn("if let n = result[key] as? Int, n > 0", fn)
+        self.assertIn('parts.joined(separator: " \\u{00B7} ")', fn)                                     # status.py's `found`
+        live = read(APP / "AppLive.swift")
+        self.assertIn('m.checkCount = ctxCheckCount(doc); m.redraw()', live)
+        places = read(APP / "AppContext.swift")
+        places = places[places.index("struct ContextPlaces"):places.index("struct ContextSession")]
+        self.assertLess(places.index('accessibilityIdentifier("ctx-check-count")'), places.index("ContextLowerView(m: m)"))
+        status_py = read(REPO / "extras" / "status" / "status.py")
+        self.assertIn('found = " \u00b7 ".join(counted(n, w) for n, w in\n                       (((C or {}).get("errors", 0), "error"), ((C or {}).get("warnings", 0), "warning")) if n)', status_py)
+        self.assertIn('checks_card = card("checks", "Context", ', status_py)          # the count stood in the Context card's header
+
+    def test_kept_by_you_help_lines_up_left_at_every_width(self):
+        # Round 2 of the design gate: at 1280 the help text started 160 points right of its heading. Each text fills the width, from the left.
+        lower = read(APP / "AppContextLower.swift")
+        view = lower[lower.index("struct ContextKeptHelpView"):lower.index("struct ContextLowerRowView")]
+        self.assertEqual(3, view.count(".frame(maxWidth: .infinity, alignment: .leading)"))    # the help, the Details text, the Details line
+        self.assertEqual(2, view.count(".multilineTextAlignment(.leading)"))
+
+    def test_the_dialogs_say_where_their_data_comes_from(self):
+        # Gate finding 5 of the 0.97.0 gates: the comment named the page's GarrickManageRead and appScript, both gone
+        head = read(APP / "AppDialogs.swift").split("import AppKit", 1)[0]
+        self.assertNotIn("GarrickManageRead", head)
+        self.assertNotIn("appScript", head)
+        self.assertIn("comes from the read helper's documents (ManageData,", head)
 
 
 class AnOverviewRowToACard(unittest.TestCase):
@@ -57,7 +146,7 @@ class AnOverviewRowToACard(unittest.TestCase):
 
     def test_the_row_asks_the_app_first_and_status_scrolls_to_the_card(self):
         needs = read(APP / "AppNeeds.swift")
-        self.assertIn("href:e.tagName==='A'?(e.getAttribute('href')||''):''", needs)
+        self.assertNotIn("href:e.tagName==='A'", needs)          # 0.97.0 (P7b): the rows are the helper's, never read from a page
         self.assertIn('else if b.nav, b.href.hasPrefix("#"), card(String(b.href.dropFirst())) { return }', needs)
         work = read(APP / "AppWork.swift")
         self.assertIn('guard ["repos", "jobs"].contains(card), nativeStatus.enabled, nativeStatus.model.cards.contains(card)', work)
@@ -79,12 +168,22 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
     """P2: what the head, the menu's Context row and the six dialogs show comes from the helper; the theme, the graph's following and Reset view
     are the app's own; Ask's layout and the Context row open the app's own dialog and tab. No page is pressed for any of them."""
 
+    def test_the_head_says_updated_not_built(self):
+        # 0.97.0, the maintainer's call: the app builds nothing, so its head says when Garrick last read the workspace, "Updated 1 min ago"
+        head = read(APP / "AppHead.swift")
+        self.assertIn('Text("Updated \\(m.age)" + (m.old ? " \u00b7 may be old" : "")', head)
+        self.assertNotIn('"Built \\(', head)
+        self.assertIn('.accessibilityIdentifier("head-built")', head)          # the identifier the cases read stays
+        doc = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
+        self.assertIn("and *Updated* with how long ago Garrick last read the workspace", doc)
+        self.assertNotIn("*Built* says how long ago", doc)
+
     def test_the_theme_is_the_apps_own_setting(self):
         head = read(APP / "AppHead.swift")
         body = head[head.index("func chooseTheme("):]
         body = body[:body.index("\n\t}\n")]
         self.assertIn("defaults.set(t, forKey: kTheme)", body)
-        self.assertIn("if app?.web.url != nil", body)          # a page underneath is told only where one is loaded
+        self.assertNotIn("web", body)                           # 0.97.0 (P7b): no page to tell          # a page underneath is told only where one is loaded
 
     def test_the_graph_controls_press_no_page(self):
         settings = read(APP / "AppSettings.swift") + read(APP / "AppSettingsViews.swift")
@@ -98,10 +197,11 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         settings = read(APP / "AppSettings.swift")
         body = settings[settings.index("func resetView() {"):]
         body = body[:body.index("\n\t}\n")]
-        self.assertLess(body.index("overview.reset()"), body.index("overview.markImported()"))
+        # 0.97.0 (P7b, decision 3): no page's layout is read in, so there is none to mark read; Explore's own storage still goes
+        self.assertIn("overview.reset()", body)
+        self.assertNotIn("markImported", body)
         self.assertIn("resetStorageJS", body)
-        self.assertIn("k!=='garrick-status-theme'&&k!=='garrick-launchers'", settings)
-        self.assertIn('defaults.set("1", forKey: "overview.imported")', read(APP / "AppOverview.swift"))
+        self.assertIn("app.exploreViews", body)
 
     def test_reset_view_keeps_a_thought_and_its_undo(self):
         # N1 of the confirmation: the thought at the top of the Overview and the 60-second Undo live only in the page's storage; a reset
@@ -114,12 +214,11 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
 
     def test_the_graphs_following_is_read_from_the_page_once_and_told_to_it(self):
         # M4: as the theme, the page's own setting is read once while the app has none; the app's box then sets the page's.
+        # 0.97.0 (decision 3): the page's storage is never read, and there is no page to tell
         settings = read(APP / "AppSettings.swift")
-        self.assertIn("localStorage.getItem('garrick-graph-follow')", settings)
-        self.assertIn("if defaults.bool(forKey: kGraphFollowsRead) { return tellPageFollows(model.follows) }", settings)
-        self.assertIn("if follows != oldValue { nativeSettings.tellPageFollows(follows) }", settings)
-        sync = settings[settings.index("func syncPage() {"):]
-        self.assertIn("readPageFollows()", sync[:sync.index("\n\t}\n")])
+        self.assertNotIn("garrick-graph-follow", settings)
+        self.assertNotIn("tellPageFollows", settings)
+        self.assertNotIn("func syncPage()", settings)
 
     def test_asks_layout_and_the_context_row_reach_no_page_function(self):
         self.assertNotIn("GarrickLayout", read(APP / "AppAsk.swift"))
@@ -127,7 +226,8 @@ class TheHeadTheMenuAndTheDialogsWithNoPage(unittest.TestCase):
         inbox = read(APP / "AppInbox.swift")
         at = inbox.index("@objc func openQuestions(")
         body = inbox[at:inbox.index("\n\t}\n", at)]
-        self.assertLess(body.index('t.choose("questions")'), body.index("GarrickQuestions"))
+        self.assertIn('t.choose("questions")', body)
+        self.assertNotIn("GarrickQuestions", body)            # 0.97.0 (P7b): no page to fall back to
 
     def test_the_dialogs_ask_the_helpers_data_first(self):
         dialogs = read(APP / "AppDialogs.swift")
@@ -153,15 +253,25 @@ class WaitingOnYouNowFromTheHelper(unittest.TestCase):
 
     def test_the_app_names_and_applies_the_waiting_document(self):
         live = read(APP / "AppLive.swift")
-        self.assertRegex(live, r'"draws": \[[^\]]*"tabs", "waiting"')
+        self.assertRegex(live, r'let liveDraws = \[[^\]]*"tabs", "waiting"')
         self.assertIn('if name == "waiting", let doc = helper.docs["waiting"], let w = nativeTodo?.nativeWork { w.needs.document(doc); w.layout() }', live)
-        self.assertIn('name != "tabs" && name != "waiting"', live)          # a session that starts waiting builds no page
+        self.assertNotIn("liveAskBuild", live)          # a session that starts waiting builds no page: no document asks for one (0.97.0, P7a)
+
+    def test_a_new_zone_in_view_draws_the_rows_again_from_the_document_held(self):
+        # 0.97.0: the rows follow the zone in view (W7) when it changes, not when the next document comes; a case that set the zone after
+        # the document had come saw only the rows of every view.
+        shared = read(APP / "AppShared.swift")
+        place = shared[shared.index("func setPlace(_ zone: String, from surface: String) {"):]
+        place = place[:place.index("\n\t}\n")]
+        self.assertIn("if let needs = nativeTodo?.nativeWork.needs, needs.helper != nil { needs.compose(); needs.redraw() }", place)
+        self.assertNotIn("liveSend", place)                 # read only: nothing is asked of the helper
 
     def test_the_helpers_rows_go_through_the_app(self):
         needs = read(APP / "AppNeeds.swift")
         tap = needs[needs.index("func tap("):]
         tap = tap[:tap.index("\n\t}\n")]
-        self.assertLess(tap.index('b.id == "inbox"'), tap.index("press(b.id)"))
+        self.assertIn('b.id == "inbox"', tap)
+        self.assertNotIn("press(b.id)", tap)                     # 0.97.0 (P7b): no page's button is pressed
         self.assertIn('needs.inbox = { [weak app] in if let app { if let act = app.inbox()?.act { app.runInbox(act) } else { app.act(["verb": "inbox-run"]) } } }',
                       read(APP / "AppWork.swift"))
 
@@ -182,9 +292,9 @@ class ExploreFollowsTheHelper(unittest.TestCase):
 
     def test_the_app_names_the_explore_document_and_follows_it(self):
         live = read(APP / "AppLive.swift")
-        self.assertRegex(live, r'"draws": \[[^\]]*"waiting", "explore"\]')
+        self.assertRegex(live, r'let liveDraws = \[[^\]]*"waiting", "explore", "outbox"\]')
         self.assertIn('if name == "explore" { exploreFromHelper() }', live)
-        self.assertIn('name != "waiting" && name != "explore")', live)
+        self.assertNotIn("liveAskBuild", live)
         explore = read(APP / "AppExplore.swift")
         body = explore[explore.index("func exploreFromHelper()"):]
         body = body[:body.index("\n\t}\n")]
@@ -192,10 +302,11 @@ class ExploreFollowsTheHelper(unittest.TestCase):
             self.assertIn(line, body)
 
     def test_the_pages_load_refreshes_explore_only_with_no_helper_saying_it(self):
-        page = read(APP / "AppPage.swift")
-        self.assertIn("if !helper.explores { exploreView?.refresh(); exploreCard?.refresh() }", page)
-        self.assertNotIn("\t\texploreView?.refresh()          // Explore's page is built with this one", page)
-        self.assertIn("helper.explores = false", read(APP / "AppTodo.swift"))
+        # 0.97.0 (P7b): no page loads, so only the helper's explore document refreshes Explore
+        self.assertFalse((APP / "AppPage.swift").exists())
+        explore = read(APP / "AppExplore.swift")
+        body = explore[explore.index("func exploreFromHelper()"):]
+        self.assertIn("exploreView?.refresh()", body[:300])
 
 
 class TheGuideInAWindow(unittest.TestCase):
@@ -259,8 +370,7 @@ class TheCases(unittest.TestCase):
         import app_check_shell as cases
         self.assertTrue(getattr(cases.case_the_tab_row_turns_on_with_no_page, "no_page", False))
         src = read(REPO / "tools" / "app_check.py")
-        self.assertIn('use_fx.page.unlink()', src)
-        self.assertIn('page=not getattr(case, "no_page", False)', src)
+        self.assertIn('use_fx.page.unlink(missing_ok=True)', src)      # 0.97.0 (P7e): every case starts with no page
 
     def test_no_case_posts_a_pointer_or_a_key(self):
         src = read(REPO / "tools" / "app_check_shell.py")

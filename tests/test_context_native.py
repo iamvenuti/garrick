@@ -108,7 +108,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(27, len(cases.CASES))
+        self.assertEqual(25, len(cases.CASES))       # 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -122,7 +122,7 @@ class TestTheApp(unittest.TestCase):
         names = (APP / "sources.txt").read_text(encoding="utf-8").split()
         for n in ("AppContext.swift", "AppDriveContext.swift"):
             self.assertIn(n, names)
-        self.assertRegex(self.swift, r'"draws": \[[^\]]*"context"')
+        self.assertRegex(self.swift, r'let liveDraws = \[[^\]]*"context"')
         self.assertIn('if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }', self.swift)
 
     def test_a_request_leaves_through_the_one_owner_of_what_is_in_flight(self):
@@ -137,8 +137,8 @@ class TestTheApp(unittest.TestCase):
         self.assertIn('if a.gate == "seen" && seen[q.gk] == nil { visible = false }', self.context)
 
     def test_the_page_only_answers_are_the_users_own_press_and_the_page_is_told_the_app_draws(self):
-        self.assertIn('window.GarrickContext=true;', self.swift)
-        self.assertIn("window.GarrickContextNative&&GarrickContextNative(", self.context)
+        self.assertNotIn('window.GarrickContext=true;', self.swift)          # 0.97.0 (P7b): no page to tell
+        self.assertNotIn("GarrickContextNative(", self.context)
         # an unreadable document, or none, draws nothing: the page's queue stays
         self.assertIn("model.readable && (!model.scopes.isEmpty || model.current != nil)", self.context)
         self.assertIn("let has = todo.enabled && !forcedOff &&", self.context)
@@ -146,9 +146,9 @@ class TestTheApp(unittest.TestCase):
     def test_the_words_of_a_wall_are_held_in_memory_only(self):
         # The one thing the queue keeps is the closing request no assistant took ("work in the answers in <place>"), under one key of the app's own settings (0.93.0).
         kept = [l for l in self.context.splitlines() if "defaults.set" in l or "UserDefaults" in l or "defaults.removeObject" in l or "defaults.stringArray" in l]
-        self.assertEqual(2, len(kept), kept)
+        self.assertEqual(3, len(kept), kept)          # and since 0.97.0 (P7c) when the wall overrides' line was last seen: a time, no word of a wall
         for l in kept:
-            self.assertIn('kContextHeld + "." + liveScope', l)          # one key for each workspace, as every other value the app keeps
+            self.assertTrue('kContextHeld + "." + liveScope' in l or 'kContextOverSeen + "." + liveScope' in l, l)          # one key for each workspace
         rest = "\n".join(l for l in self.context.splitlines() if l not in kept)
         for forbidden in ("defaults.set", "UserDefaults", "write(to", "FileManager", "NSPasteboard"):
             self.assertNotIn(forbidden, rest, forbidden)

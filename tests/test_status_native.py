@@ -67,7 +67,7 @@ class TestTheCases(unittest.TestCase):
         self.assertEqual(16, len(self.cases.CASES))
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
         names = " ".join(n for n, _ in self.cases.CASES)
-        for word in ("failed job", "old check result", "Fix", "calls card", "page's own tab is hidden", "Show both", "Context tab"):
+        for word in ("failed job", "old check result", "Fix", "calls card", "from the document", "Show both", "Context tab"):      # 0.97.0: the page's own tab is gone
             self.assertIn(word, names)
 
     def test_each_drive_command_a_case_sends_is_answered_by_the_app(self):
@@ -108,9 +108,9 @@ class TestTheApp(unittest.TestCase):
 
     def test_the_helper_is_asked_for_the_status_document_and_the_app_draws_from_it(self):
         live = read(APP / "AppLive.swift")
-        self.assertRegex(live, r'"draws": \[[^\]]*"context", "settings", "status"')
+        self.assertRegex(live, r'let liveDraws = \[[^\]]*"context", "settings", "status"')
         self.assertIn("nativeStatus.document(doc)", live)
-        self.assertIn('name != "status"', live, "a Status document that changes never asks for a page build: its own ages would loop")
+        self.assertNotIn("liveAskBuild", live, "no document asks for a page build: the app builds none (0.97.0, P7a)")
 
     def test_run_now_and_fix_send_through_the_one_owner_of_what_is_in_flight(self):
         model = read(APP / "AppStatus.swift")
@@ -129,10 +129,8 @@ class TestTheApp(unittest.TestCase):
         model = read(APP / "AppStatus.swift")
         self.assertIn('doc["drift"] as? [StJSON]', model)
         self.assertIn('Button("Show both") { m.showBoth(reveal) }', model)
-        self.assertIn("self?.app?.revealBoth(row)", model, "the one owner of the Finder windows, which the page's own button reaches through the bridge")
+        self.assertIn("self?.app?.revealBoth(row)", model, "the one owner of the Finder windows")
         self.assertIn("if driving { return }", model, "a case opens no Finder window")
-        bridge = read(APP / "AppBridge.swift")
-        self.assertIn('body["reveal"] as? [String: Any] { return revealBoth(row) }', bridge)
 
     def test_a_request_the_owner_turns_away_leaves_the_button_pressable_and_the_working_line_is_the_pages(self):          # L5
         model = read(APP / "AppStatus.swift")
@@ -221,7 +219,7 @@ class TestTheApp(unittest.TestCase):
         self.assertIn("nativeStatus.gone()", todo)
         self.assertIn("nativeStatus.show(name)", todo)
         bridge = read(APP / "AppBridge.swift")
-        self.assertIn('nativeStatus.enabled ? "window.GarrickStatus=true;"', bridge)
+        self.assertNotIn("window.GarrickStatus=true;", bridge)            # 0.97.0 (P7b): no page to tell
         self.assertIn("nativeStatus.replied(request, said)", bridge)
 
 

@@ -113,13 +113,13 @@ class TheGraphCardIsExploresOwnView(unittest.TestCase):
         explore = self.source("AppExplore.swift")
         self.assertIn('saved["graph-place"] as? String != "window"', explore)
         self.assertIn("func syncGraphCard()", explore)
-        for caller in ("AppPage.swift", "AppHead.swift"):
+        for caller in ("AppExplore.swift", "AppLive.swift"):          # 0.97.0: the explore document and the settings document, no page load
             self.assertIn("syncGraphCard()", self.source(caller))
 
     def test_every_surface_that_tells_explore_something_tells_the_card_too(self):
         for name in ("AppBridge.swift", "AppShared.swift"):
             self.assertIn("exploreViews.forEach", self.source(name))
-        self.assertIn("exploreCard?.refresh()", self.source("AppPage.swift"))
+        self.assertIn("exploreCard?.refresh()", self.source("AppExplore.swift"))      # 0.97.0: the helper's explore document, no page load
 
     def test_the_card_has_its_grip_move_and_hide_like_every_card(self):
         overview = self.source("AppOverview.swift")

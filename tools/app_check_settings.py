@@ -311,19 +311,93 @@ def clean(d):
         pass
 
 
+class _Node:
+    def __init__(self, tag, attrs, parent):
+        self.tag, self.attrs, self.parent, self.kids = tag, dict(attrs), parent, []
+
+    def text(self):
+        return "".join(k if isinstance(k, str) else k.text() for k in self.kids)
+
+    def own_text(self):
+        return "".join(k for k in self.kids if isinstance(k, str))
+
+    def walk(self):
+        for k in self.kids:
+            if not isinstance(k, str):
+                yield k
+                yield from k.walk()
+
+    def hidden(self):
+        n = self
+        while n is not None:
+            if "hidden" in n.attrs:
+                return True
+            n = n.parent
+        return False
+
+
+def page_tree(html_text):
+    """The builder's page as a small tree (tag, attributes, children), for the words of a Settings section as the page's dialog has them."""
+    from html.parser import HTMLParser
+    void = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+    class P(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.root = self.at = _Node("#root", {}, None)
+
+        def handle_starttag(self, tag, attrs):
+            n = _Node(tag, attrs, self.at)
+            self.at.kids.append(n)
+            if tag not in void:
+                self.at = n
+
+        def handle_endtag(self, tag):
+            n = self.at
+            while n is not None and n.tag != tag:
+                n = n.parent
+            if n is not None and n.parent is not None:
+                self.at = n.parent
+
+        def handle_data(self, data):
+            if self.at.tag not in ("script", "style"):
+                self.at.kids.append(data)
+
+    p = P()
+    p.feed(html_text)
+    return p.root
+
+
+def page_section(section_id):
+    page = A.REFERENCE["page"]
+    assert page, "no reference page: the run gave the cases none"
+    return next((n for n in page_tree(page).walk() if n.attrs.get("id") == section_id), None)
+
+
 def page_words(d, section_id):
-    """The page's own dialog, one section: its text as the page says it (the dialog is hidden while the app draws Settings, and its words are still in the page)."""
-    return d.js("(function(){var s=document.getElementById(%s);return s?s.textContent.replace(/\\s+/g,' '):null})()" % json.dumps(section_id)) or ""
+    """The page's own dialog, one section: its text as status.py writes it. Until 0.97.0 it was read from the page in the window; it is read
+    now from the builder's page, which the run builds for reference and takes away (P7e). Words the page's script writes in are not in it."""
+    s = page_section(section_id)
+    return re.sub(r"\s+", " ", s.text()) if s else ""
 
 
 def norm(text):
     return re.sub(r"\s+", " ", text.replace("’", "'").replace("“", '"').replace("”", '"')).strip()
 
 
-PAGE_SLABS = ("(function(id){var s=document.getElementById(id);if(!s)return null;var out=[];s.querySelectorAll('.slab').forEach(function(e){if(e.closest('[hidden]'))return;"
-              "var sp=e.querySelector('label>span')||e.querySelector('b')||e,small=sp.querySelector('small'),main='';"
-              "sp.childNodes.forEach(function(n){if(n.nodeType===3)main+=n.textContent});"
-              "out.push([main.replace(/\\s+/g,' ').trim(),small?small.textContent.replace(/\\s+/g,' ').trim():''])});return out})(%s)")
+def page_slabs(section_id):
+    """Each row of the section, as [label, line]: the row's label's own words and its <small> line, rows inside a hidden part left out."""
+    s = page_section(section_id)
+    if s is None:
+        return None
+    out = []
+    for e in s.walk():
+        if "slab" not in (e.attrs.get("class") or "").split() or e.hidden():
+            continue
+        sp = next((n for n in e.walk() if n.tag == "span" and n.parent.tag == "label"), None) or next((n for n in e.walk() if n.tag == "b"), None) or e
+        small = next((n for n in sp.walk() if n.tag == "small"), None)
+        out.append([re.sub(r"\s+", " ", sp.own_text()).strip(), re.sub(r"\s+", " ", small.text()).strip() if small else ""])
+    return out
 
 
 def words_are_the_pages(d, items, section_id, skip=(), page_skip=()):
@@ -340,7 +414,7 @@ def words_are_the_pages(d, items, section_id, skip=(), page_skip=()):
             missing.append((ident, text))
     assert not missing, "words the page's section %s does not have: %s" % (section_id, missing[:8])
     corpus = " | ".join(norm(txt(it)) for it in items.values())
-    rows = d.js(PAGE_SLABS % json.dumps(section_id)) or []
+    rows = page_slabs(section_id) or []
     lacking = []
     for main, small in rows:
         for text in (norm(main), norm(small)):
@@ -351,46 +425,32 @@ def words_are_the_pages(d, items, section_id, skip=(), page_skip=()):
 
 # ---- ⌘, and the page's dialog ---------------------------------------------------------------------------------------------
 
-def case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut(d, fx, base):
-    """⌘, is the menu's key equivalent: it opens the app's Settings window, not the page's dialog, which is hidden while the app draws Settings. A page link that
-    asks for Settings tells the app, and the dialog does not open. Without a helper's document (or with the app told not to draw it) the page's dialog is the page's again."""
+def case_command_comma_opens_settings_in_a_window_of_its_own(d, fx, base):
+    """⌘, is the menu's key equivalent: it opens the app's Settings window. A section asked for opens the window at it. Without a helper's
+    document the app draws no Settings. (Until 0.97.0 the page's own dialog was held shut beside it, and a page link asked for a section;
+    there is no page now, P7b.)"""
     need_screen()
     try:
         feed(d, seed(fx))
         st = state(d)
-        assert st["enabled"] and st["pageHidden"] and not st["open"], st
-        assert d.js("document.documentElement.classList.contains('appsettings')") is True, "the page was not told the app draws Settings"
-        assert d.js("getComputedStyle(document.getElementById('settings')).display") == "none", "the page's dialog is not hidden"
+        assert st["enabled"] and not st["open"], st
         d.ask("settingsact", do="key", text="cmd-,")
         end = time.time() + 10
         while time.time() < end and not state(d)["open"]:
             time.sleep(0.2)
         st = state(d)
         assert st["open"], "⌘, did not open the Settings window: %s" % st
-        assert d.js("document.getElementById('settings').open") is False, "the page's dialog opened too"
         d.ask("settingsact", do="close")
         assert not state(d)["open"]
-        # a link of the page that asks for Settings: the app is told, and the dialog stays shut
-        d.ask("bridge", clear=True)
-        d.js("window.StatusSettings.open('#remote-settings')")
-        time.sleep(0.5)
-        assert d.js("document.getElementById('settings').open") is False, "the page opened its own dialog"
-        told = [m["settings"] for m in d.bridge() if "settings" in m]
-        assert told and told[0].get("open") == "remote-settings", "the page did not tell the app which section: %s" % told
+        d.ask("settingsact", do="open", text="remote")
         end = time.time() + 10
         while time.time() < end and not state(d)["open"]:
             time.sleep(0.2)
         st = state(d)
         assert st["open"] and st["section"] == "remote", "the window did not open at Remote access: %s" % st
         d.ask("settingsact", do="close")
-        # the helper's document gone: the page's dialog is back
         d.ask("settingsfeed", off=True)
-        assert not state(d)["enabled"] and not state(d)["pageHidden"], state(d)
-        assert d.js("document.documentElement.classList.contains('appsettings')") is False
-        d.js("window.StatusSettings.open()")
-        time.sleep(0.4)
-        assert d.js("document.getElementById('settings').open") is True, "the page's dialog does not open when the app draws none"
-        d.js("document.getElementById('settings').close()")
+        assert not state(d)["enabled"], state(d)
     finally:
         clean(d)
 
@@ -446,23 +506,19 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
         got = sent(d)
         want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "finder"}
         assert got == [want], "the request is %s, not %s" % (got, want)
-        d.js("GarrickPrefs.set({note:true,preview:true,finder:true,cmux:false,codex:false,claude:true},'finder')")
-        assert json.loads(d.js("JSON.stringify(GarrickPrefs.request())")) == want, "the page's request differs"
         press(d, "set-default-note")
         got = sent(d)
         want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "note"}
         assert got == [want], "the request is %s, not %s" % (got, want)
         items = ax(d)
         assert on(items, "set-launch-preview") and on(items, "set-default-note") and not on(items, "set-default-finder"), "the window did not follow the change"
-        # M3: unticking the app that is the Default moves the Default to the note, as the page does; the page's own request says the same
+        # M3: unticking the app that is the Default moves the Default to the note, as the page did
         press(d, "set-default-finder")
         sent(d)
         press(d, "set-launch-finder")
         got = sent(d)
         want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "note"}
         assert got == [want], "unticking the default sent %s, not %s" % (got, want)
-        d.js("GarrickPrefs.set({note:true,preview:true,finder:false,cmux:false,codex:false,claude:true},'note')")
-        assert json.loads(d.js("JSON.stringify(GarrickPrefs.request())")) == want, "the page's request differs"
         items = ax(d)
         assert on(items, "set-default-note") and not items["set-default-finder"]["enabled"], "a box that is off can still be the Default"
         assert "Clicking a thread now opens the note." in txt(items["set-note-launch"]), items.get("set-note-launch")
@@ -551,7 +607,7 @@ def case_settings_ask_reads_the_document_and_sends_the_pages_request(d, fx, base
             assert "set-note-held" in items and txt(items["set-note-held"]) == "Nothing runs until you say so:"
         each_view(d, "ask", check, shot="Ask")
         items = ax(d)
-        words_are_the_pages(d, items, "ask-settings", skip=("Telegram is not connected", "Nothing runs until you say so"), page_skip=("Telegram is not connected", "Dictation shortcut"))      # the shortcut row is drawn only for the dictation app
+        words_are_the_pages(d, items, "ask-settings", skip=("Telegram is not connected", "Nothing runs until you say so", "until you set another"), page_skip=("Telegram is not connected", "Dictation shortcut"))      # the shortcut row is drawn only for the dictation app; the key's hint was filled in by the page's script from the app's state, and a built page never ran it (P7e)
         sent(d)
         press(d, "set-ch-ask-faster")
         press(d, "set-ch-telegram-fuller")
@@ -578,12 +634,10 @@ def case_settings_ask_reads_the_document_and_sends_the_pages_request(d, fx, base
 # ---- Notifications ------------------------------------------------------------------------------------------------------
 
 def page_notify_request(d, tell, after, quiet, morning):
-    """The page's own request for these values: its dialog is set to them and its script says it."""
-    js = ("(function(){var t=%s;document.querySelectorAll('#notify-settings [data-nt]').forEach(function(c){c.checked=!!t[c.dataset.nt]});"
-          "document.getElementById('n-after').value=%d;document.getElementById('n-quiet').checked=%s;document.getElementById('n-from').value=%s;"
-          "document.getElementById('n-to').value=%s;var mo=document.getElementById('n-morning');if(mo)mo.value=%s;return JSON.stringify(GarrickNotify.request())})()"
-          % (json.dumps(tell), after, "true" if quiet["on"] else "false", json.dumps(quiet["from"]), json.dumps(quiet["to"]), json.dumps(morning)))
-    return json.loads(d.js(js))
+    """The page's own request for these values, as its script (GarrickNotify.request in status.py) builds it: every switch, the minutes kept
+    from 0 to 240, the quiet hours and the morning summary. Until 0.97.0 the page in the window was set to them and asked (P7e)."""
+    return {"tell": {k: bool(v) for k, v in tell.items()}, "after": max(0, min(240, int(after))),
+            "quiet": {"on": bool(quiet["on"]), "from": quiet["from"] or "22:00", "to": quiet["to"] or "07:00"}, "morning": morning}
 
 
 def case_settings_notifications_read_the_document_and_send_the_pages_request(d, fx, base):
@@ -635,16 +689,16 @@ def case_settings_notifications_read_the_document_and_send_the_pages_request(d, 
 # ---- Older pages --------------------------------------------------------------------------------------------------------
 
 def page_memory_request(d, cfg):
-    """The page's own request for these values: its dialog is set to them and its script says it."""
-    js = ("(function(){var c=%s,sec=document.getElementById('memory-settings');"
-          "sec.querySelectorAll('[data-mwikion]').forEach(function(e){e.checked=!!c.wikis[e.dataset.mwikion]});"
-          "sec.querySelectorAll('[data-mpin]').forEach(function(e){e.checked=!!c.pins[e.dataset.mpin]});"
-          "sec.querySelectorAll('.mkind').forEach(function(f){var k=c.kinds[f.dataset.mkind],q=function(n){return f.querySelector('[data-mk=\"'+n+'\"]')};"
-          "q('dormant').value=k.dormant;q('never').checked=k.archived===null;q('archived').disabled=k.archived===null;q('archived').value=k.archived===null?k.dormant:k.archived});"
-          "document.getElementById('m-wake').checked=!!c.wake;document.getElementById('m-reach').checked=c.reach!=='working';"
-          "document.getElementById('m-night').checked=!!c.nightly.on;document.getElementById('m-min').value=c.nightly.min;"
-          "return JSON.stringify(GarrickMemory.request())})()" % json.dumps(cfg))
-    return json.loads(d.js(js))
+    """The page's own request for these values, as its script (GarrickMemory.request in status.py) builds it: each wiki, each kind with its
+    wiki, types, domains, months and Never archive (archived at least dormant), the pins and the three more choices. Until 0.97.0 the page
+    in the window was set to them and asked (P7e)."""
+    kinds = {}
+    for k, v in cfg["kinds"].items():
+        kinds[k] = {"wiki": v.get("wiki"), "types": v.get("types"), "domains": v.get("domains"), "dormant": v["dormant"],
+                    "archived": None if v["archived"] is None else max(v["dormant"], v["archived"])}
+    return {"wikis": {k: bool(v) for k, v in cfg["wikis"].items()}, "kinds": kinds, "pins": {k: bool(v) for k, v in cfg["pins"].items()},
+            "wake": bool(cfg["wake"]), "reach": "dormant" if cfg["reach"] != "working" else "working",
+            "nightly": {"on": bool(cfg["nightly"]["on"]), "min": cfg["nightly"]["min"]}}
 
 
 def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx, base):
@@ -848,10 +902,7 @@ def case_settings_look_reads_the_document_and_sends_the_pages_request(d, fx, bas
                 {"verb": "settings", "graph": {"project": "Teal", "thread": "Indigo", "meeting": "Green"}},
                 {"verb": "settings", "graph": {}}]
         assert got == want, "the requests are %s, not %s" % (got, want)
-        # the two that were the page's (0.95.0, P2): the app's own setting and views, and the page's control is not pressed
-        hook = "sessionStorage.setItem('rv','0');document.getElementById('reset-view').addEventListener('click',function(){sessionStorage.setItem('rv',String(+sessionStorage.getItem('rv')+1))});0"
-        d.js(hook)
-        was_page = d.js("document.getElementById('graph-follow').checked")
+        # the two that were the page's (0.95.0, P2): the app's own setting and views (there is no page control to leave alone since 0.97.0)
         was = state(d)["follows"]
         press(d, "set-graph-follow")
         end = time.time() + 5
@@ -863,9 +914,6 @@ def case_settings_look_reads_the_document_and_sends_the_pages_request(d, fx, bas
         while time.time() < end and state(d)["resets"] != 1:
             time.sleep(0.2)
         assert state(d)["resets"] == 1 and state(d)["follows"] is True, "Reset view did not put the app's views back"
-        assert d.js("sessionStorage.getItem('rv')") == "0", "Reset view pressed the page's control"
-        assert d.js("document.getElementById('graph-follow').checked") is was_page, "the page's own box was pressed"
-        d.js("sessionStorage.removeItem('rv');0")
         assert sent(d) == [], "the two controls of the page's own storage sent a request"
     finally:
         clean(d)
@@ -1127,15 +1175,6 @@ def case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_
         press(d, "set-remote-enable")
         want = {"verb": "remote", "action": "enable", "adapter": "own", "address": "https://mcp.birch.example"}
         assert sent(d) == [want], "Turn on sent %s" % sent(d, clear=False)
-        # the page's own request for the same document: its menu and its field are set, its own Turn on is pressed, and the request it posts is read (M6: it is compared, not assumed)
-        d.ask("bridge", clear=True)
-        pressed = d.js("(function(){var a=document.getElementById('remote-adapter'),u=document.getElementById('remote-url'),b=document.querySelector('#remote-settings [data-raction=enable]');"
-                       "if(!a||!u||!b)return false;a.value='own';u.value='https://mcp.birch.example';b.click();return true})()")
-        if not pressed:      # the page's Settings dialog is not drawn for an app that draws Settings: this step is left out here, and the case goes on
-            print("note  Settings, Remote access with an address of its own: the page's own Turn on is not compared: the page draws no Remote access section beside the app's Settings")
-        else:
-            page_asked = [m["act"] for m in d.ask("bridge", clear=True)["messages"] if isinstance(m.get("act"), dict) and m["act"].get("verb") == "remote"]
-            assert page_asked == [want], "the page's own Turn on sends %s, not %s" % (page_asked, want)
         feed(d, seed(fx, remote=own_view("on")))
         ax_wait(d, "set-remote-recheck")
         press(d, "set-remote-recheck")
@@ -1164,35 +1203,6 @@ def case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_
 
 
 # ---- the page's dialog open when the app takes Settings over (M1) -----------------------------------------------------------
-
-def case_settings_taken_over_while_the_pages_dialog_is_open_closes_it_and_opens_the_window(d, fx, base):
-    """M1: the page's Settings dialog is open when the helper's first document arrives. The dialog is closed through its own close path (it saves, and says it closed) and the
-    window opens where the dialog was; the page takes clicks again, and nothing is left hidden over it."""
-    need_screen()
-    try:
-        d.ask("settingsfeed", frozen=False, forced=False, off=True, clear=True)
-        assert d.js("document.documentElement.classList.contains('appsettings')") is False
-        d.js("window.StatusSettings.open('#remote-settings');0")
-        time.sleep(0.5)
-        assert d.js("document.getElementById('settings').open") is True, "the page's dialog did not open with no document"
-        # a change made in the dialog: the close the takeover makes saves it (M6: a close that dropped the changes must not pass)
-        d.ask("bridge", clear=True)
-        place = d.js("(function(){var s=document.getElementById('graph-place');if(!s)return null;s.value=s.value==='window'?'overview':'window';"
-                     "s.dispatchEvent(new Event('change',{bubbles:true}));return s.value})()")
-        assert place in ("window", "overview"), "the page's dialog has no graph place to change: %r" % place
-        d.ask("settingsfeed", frozen=True, forced=False, doc=seed(fx))
-        end = time.time() + 10
-        while time.time() < end and not state(d)["open"]:
-            time.sleep(0.2)
-        st = state(d)
-        assert st["open"] and st["section"] == "remote", "the window did not open at the section the dialog was at: %s" % st
-        assert d.js("document.getElementById('settings').open") is False, "the page's dialog is still open (hidden)"
-        assert d.js("document.querySelector('dialog[open]')") is None, "a modal dialog still blocks the page"
-        saved = [m["act"] for m in d.ask("bridge", clear=True)["messages"] if isinstance(m.get("act"), dict) and m["act"].get("verb") == "settings"]
-        assert saved == [{"verb": "settings", "graph-place": place}], "the close did not save what was changed in the dialog: %s" % saved
-    finally:
-        clean(d)
-
 
 # ---- one request at a time (M2) --------------------------------------------------------------------------------------------
 
@@ -1466,7 +1476,7 @@ def case_settings_remote_access_text_holds_in_a_region_that_groups_digits(d, fx,
 
 
 CASES = [
-    ("Settings opens with ⌘, in a window of its own and the page's dialog stays shut", case_command_comma_opens_settings_in_a_window_of_its_own_and_the_pages_dialog_stays_shut),
+    ("Settings opens with ⌘, in a window of its own", case_command_comma_opens_settings_in_a_window_of_its_own),
     ("Settings, Opening work, is read from the document and sends the page's request", case_settings_opening_work_reads_the_document_and_sends_the_pages_request),
     ("Settings, Ask, is read from the document and sends the page's request", case_settings_ask_reads_the_document_and_sends_the_pages_request),
     ("Settings, Notifications, are read from the document and send the page's request", case_settings_notifications_read_the_document_and_send_the_pages_request),
@@ -1480,7 +1490,6 @@ CASES = [
     ("Settings, Opening work's menu rows and shortcuts are the app's own and keep in its own domain", case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain),
     ("Settings, Update now draws the held files, the three answers and the report", case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report),
     ("Settings, Remote access with an address of its own sends that way and never a relay", case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_relay),
-    ("Settings taken over while the page's dialog is open closes it and opens the window", case_settings_taken_over_while_the_pages_dialog_is_open_closes_it_and_opens_the_window),
     ("Settings, saves leave one at a time and a refusal puts back only its own change", case_settings_saves_leave_one_at_a_time_and_a_refusal_puts_back_only_its_own_change),
     ("Settings, the window reads the document when it opens and keeps a typed field when the helper goes", case_settings_window_reads_the_document_when_it_opens_and_keeps_a_typed_field_when_the_helper_goes),
     ("Settings, a role change refused while remote access serves says its sentence beside the role", case_settings_a_role_change_refused_while_remote_access_serves_says_its_sentence_beside_the_role),

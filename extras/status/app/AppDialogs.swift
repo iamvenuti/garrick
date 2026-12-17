@@ -4,9 +4,9 @@
 // ShownPlan, only a dialog that reached its plan makes one, and the one function that hands a request to the owner of what is in flight
 // (AppActions.swift) takes a ShownPlan. Closing the dialog, Escape and Cancel end it at any stage and send nothing.
 //
-// The data a dialog needs (each zone's projects and parties, a card's counts) comes from the page, which built it for its own dialogs
-// (window.GarrickManageRead, status.py's MANAGE_JS). The page says which dialogs the app draws with window.GarrickDialogs (appScript);
-// a page that is not told draws its own, and a click is answered once, never in both places.
+// The data a dialog needs (each zone's projects and parties, a card's counts) comes from the read helper's documents (ManageData,
+// AppManage.swift). With none read yet, a dialog says so and writes nothing (0.97.0, P7c). The app draws every dialog: the window holds
+// no page that could draw one too, so a click is answered once.
 // Part of Garrick.app: make-app.sh compiles every file named in sources.txt, with Garrick.swift as main.swift.
 
 import AppKit
@@ -533,8 +533,11 @@ final class DialogModel: ObservableObject, Identifiable {
 
 // MARK: the one place a dialog's request leaves
 
+let dialogNotReadYet = "Not read yet. Try again in a moment."      // a dialog with no helper data yet (P7c): nothing is drawn and nothing is written
+
 final class DialogCenter {
 	var asked: [String] = []          // --drive: the page's functions the helper's data answered (P2)
+	var notReadYet = 0                // --drive: a dialog or a question of one with no helper data, said and not drawn (P7c)
 	var current: DialogModel?
 	var sheet: NSWindow?
 	var sent: [WorkJSON] = []                     // what dialogs sent, for --drive
@@ -579,17 +582,19 @@ final class DialogCenter {
 	// Ask the page for what its own dialog would hold, and draw the dialog from it. Nothing is written; nothing is sent.
 	func open(_ kind: DialogKind, zone: String, project: String, thread: String, layout: String? = nil, then: ((DialogModel?) -> Void)? = nil) {
 		guard let app, !checking || driving, nativeDialogKinds.contains(kind) else { then?(nil); return }
-		// The helper's data where it has sent it (P2, AppManage.swift); the page's own only where it has not.
-		let fromHelper = ManageData.read(zone, project, thread)
-		if fromHelper != nil { asked.append("GarrickManageRead") }           // --drive: the helper's data answered, not the page
-		let js = "(function(a){return window.GarrickManageRead?window.GarrickManageRead(a[0],a[1],a[2]):''})(\(DialogCenter.json([zone, project, thread])))"
-		let source: (@escaping (Any?, Error?) -> Void) -> Void = { done in
-			if let fromHelper { done(fromHelper, nil) } else { app.web.evaluateJavaScript(js, completionHandler: done) }
+		// The helper's data (P2, AppManage.swift). With none yet, the dialog says so and writes nothing: no page is asked (0.97.0, P7c).
+		guard let fromHelper = ManageData.read(zone, project, thread) else {
+			notReadYet += 1
+			app.toast(dialogNotReadYet, alsoNotify: false)
+			then?(nil)
+			return
 		}
+		asked.append("GarrickManageRead")           // --drive: the helper's data answered
+		let source: (@escaping (Any?, Error?) -> Void) -> Void = { done in done(fromHelper, nil) }
 		source { [weak self] result, _ in
 			guard let self, let text = result as? String, let data = text.data(using: .utf8),
 			      let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], doc["acting"] as? Bool == true else {
-				app.toast("This page cannot make changes right now. Nothing was done.")
+				app.toast("Garrick cannot make changes right now. Nothing was done.")
 				then?(nil)
 				return
 			}
@@ -650,12 +655,11 @@ final class DialogCenter {
 		}
 	}
 
-	// A call into the page's own functions, which return text: answered from the helper's data where it has sent it (P2), else by the page.
+	// A call into the page's own functions, which return text: answered from the helper's data (P2); with none yet, an empty answer (P7c).
 	func ask(_ function: String, _ args: [Any], _ done: @escaping (String) -> Void) {
 		if let said = ManageData.answer(function, args) { asked.append(function); return done(said) }
-		guard let app else { return }
-		let js = "(function(a){var f=window.\(function);return f?f.apply(null,a):'[]'})(\(DialogCenter.json(args)))"
-		app.web.evaluateJavaScript(js) { result, _ in if let text = result as? String { done(text) } }
+		notReadYet += 1                                 // no helper data yet: nothing is asked of a page, and nothing is offered (P7c)
+		done(function == "GarrickManageRead" ? "" : "[]")
 	}
 
 	func present(_ model: DialogModel) {
@@ -903,7 +907,7 @@ extension StatusApp {
 		guard op == "dialog" else { return false }
 		let center = dialogCenter
 		func said(_ extra: [String: Any] = [:]) {
-			var out: [String: Any] = ["id": id, "ok": true, "open": center.current != nil, "shown": center.shown, "sent": center.sent.count, "asked": center.asked]
+			var out: [String: Any] = ["id": id, "ok": true, "open": center.current != nil, "shown": center.shown, "sent": center.sent.count, "asked": center.asked, "notReadYet": center.notReadYet]
 			if let m = center.current {
 				out["dup"] = m.dup
 				out["partyDup"] = m.partyDup

@@ -254,8 +254,9 @@ extension StatusApp {
 			if command["at"] as? String == "between" { liveKeepBetween = { driveKeepWait() } } else { liveKeepQueue.async { driveKeepWait() } }
 			driveSay(["id": id, "ok": true])
 		case "liverefresh":
-			// Refresh as a person asks it (A1): with no helper running, its start carries the tidy-ups. The answer says what the start left.
-			refresh(asked: true)
+			// Refresh as a person asks it, View › Refresh's own action (A1): with no helper running, its start carries the tidy-ups. The answer
+			// says what the start left.
+			refreshAll(nil)
 			driveSay(["id": id, "tidyNext": helper.tidyNext, "started": helper.started0, "running": helper.running])
 		case "livekill":
 			// The helper killed as a crash would: SIGKILL, no goodbye. The app must see its output close and start another.

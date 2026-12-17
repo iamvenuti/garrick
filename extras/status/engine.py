@@ -78,6 +78,7 @@ TURN_TIMEOUT = 240
 MOST_REQUEST = 4000
 NOT_STARTED = (126, 127)       # the exit codes of a command that was found but not runnable, or not found
 NOT_STARTED_SAY = "The background assistant could not be started, so this goes to a visible one."
+NO_LIBRARY_SAY = "The background assistant is not installed here (the jobs extra is missing), so this goes to a visible one."
 
 
 def agent_lib():
@@ -85,13 +86,19 @@ def agent_lib():
     src = HERE.parent / "jobs" / "agent.py"
     if not src.is_file():
         src = HERE.parent.parent / "extras" / "jobs" / "agent.py"
+    if not src.is_file():       # no jobs extra and no clone (#880): the caller says so in a sentence, nothing half-loaded is kept
+        raise FileNotFoundError("no assistant library: %s" % src)
     key = "garrick_engine_agent_%x" % abs(hash(str(src)))
     if key in sys.modules and Path(sys.modules[key].__file__).is_file():
         return sys.modules[key]
     spec = importlib.util.spec_from_file_location(key, str(src))
     mod = importlib.util.module_from_spec(spec)
     sys.modules[key] = mod
-    spec.loader.exec_module(mod)
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return mod
 
 
@@ -216,6 +223,11 @@ def run(ws: Path, channel: str, text: str, zone: str, exchange: Optional[dict] =
         return {"ok": False, "say": "This channel runs on Claude for now; the assistant chosen cannot be used for it.", "held": [],
                 "session": exchange.get("session"), "autonomy": level, "limited": now["limited"]}
     known = {e["id"] for e in hold.pending()}                  # what was waiting already is not this turn's
+    try:
+        agent_lib()
+    except FileNotFoundError:     # agent.py is not here (#880): as for a command that could not start, a sentence, never the error
+        return {"ok": False, "unavailable": True, "say": NO_LIBRARY_SAY, "held": [], "session": exchange.get("session"),
+                "tier": planned["tier"], "autonomy": level}
     cmd, env = build(ws, channel, zone, planned, level, exchange, folder_for(exchange["id"]), cap, commit, only)
     code, got = (runner or default_runner)(cmd, planned["tier"], folder_for(exchange["id"]), env)
     held = [e for e in hold.pending(channel=channel) if e.get("exchange") == exchange["id"] and e["id"] not in known]

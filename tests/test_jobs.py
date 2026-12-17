@@ -1611,7 +1611,7 @@ class NightlyTest(FakeAssistants):
         self.assertEqual("nurture --workspace %s --scope Zones/Work --digest" % self.ws.resolve(), lines[0])
         self.assertEqual("effort --workspace %s --record --also /old/ws --moved Zones/Work/A=Zones/Work/B"
                          % self.ws.resolve(), lines[1])
-        self.assertEqual("status --workspace %s" % self.ws.resolve(), lines[3])          # the duties, no page flags (0.98.0)
+        self.assertEqual("status --workspace %s --same-flags" % self.ws.resolve(), lines[3])  # the duties, with the kept --no-graph (M2)
         steps = self.steps()
         self.assertEqual(["my check found 2"], steps["nightly.local"]["tail"])
         self.assertEqual({0}, {s["exit"] for s in steps.values()})

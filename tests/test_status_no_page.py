@@ -4,7 +4,10 @@
 
 The Mac app draws every card from the read helper's documents (0.97.0), so the page `status.py` built is gone. Held here:
 
-    no page        a run of `status.py --workspace W` leaves no System/generated/status.html, no `.settle` file and no flags file
+    no page        a run of `status.py --workspace W` leaves no System/generated/status.html, no `.settle` file and no `.generation`
+    the flags      `--no-graph` and `--no-cmux` are kept in System/generated/status.flags.json, as a build without `--same-flags` kept
+                   them until 0.97.0; `--same-flags` (the nightly job, the tools) and explore.py with no flag (the app's write)
+                   read them there, so no later run brings the graph back; explore.py given the app's own flags keeps them too
     the entry      it runs the three duties (the check's kept result is written) and Explore's writer (explore.html is written), and
                    exits 0 with one line, so the installer, the nightly job and an update that run it still work
     the command    garrick_lib.status_command, unchanged, gives a command the entry runs: its flags (`--same-flags`, `--settle`)
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -32,7 +36,7 @@ import live_case as lc  # noqa: E402
 
 EXTRA = lc.REPO / "extras" / "status"
 TOOLS = lc.REPO / "template" / "System" / "tools"
-GONE = ("status.html", "status.html.settle", "status.flags.json")
+GONE = ("status.html", "status.html.settle", "status.html.generation")
 
 
 def code_of(path: Path) -> str:
@@ -91,6 +95,38 @@ class Entry(unittest.TestCase):
             self.run_it([sys.executable, "-B", str(self.ws / "System" / "status" / "status.py"), "--workspace", str(self.ws)] + flags)
             self.assert_no_page()
         self.assertFalse((self.gen / "explore.html").exists(), "--no-graph: Explore's page was written")
+
+
+    def status(self, *flags):
+        return self.run_it([sys.executable, "-B", str(self.ws / "System" / "status" / "status.py"), "--workspace", str(self.ws)]
+                           + list(flags))
+
+    def explore(self, *flags):
+        return self.run_it([sys.executable, "-B", str(self.ws / "System" / "status" / "explore.py"), "--workspace", str(self.ws)]
+                           + list(flags))
+
+    def stored(self):
+        return json.loads((self.gen / "status.flags.json").read_text(encoding="utf-8"))["args"]
+
+    def test_no_graph_by_hand_is_kept_and_no_later_run_draws_the_graph(self):
+        self.status("--no-graph")
+        self.assertEqual(["--no-graph"], self.stored())
+        page = self.gen / "explore.html"
+        self.explore()                                        # the app's write, with no flags of its own
+        self.assertFalse(page.exists(), "explore.py drew the graph a person turned off")
+        self.status("--same-flags")                           # the nightly job and the tools
+        self.assertFalse(page.exists(), "the nightly run drew the graph a person turned off")
+        self.assertEqual(["--no-graph"], self.stored())
+        self.status()                                         # a run by hand with no flag is a choice too: the graph again
+        self.assertEqual([], self.stored())
+        self.assertTrue(page.is_file())
+
+    def test_the_apps_own_flags_are_kept_for_the_runs_that_follow(self):
+        self.explore("--no-graph", "--no-cmux")              # an app built with make-app.sh -- --no-graph --no-cmux
+        self.assertFalse((self.gen / "explore.html").exists())
+        self.assertEqual(["--no-graph", "--no-cmux"], self.stored())
+        self.status("--same-flags")
+        self.assertFalse((self.gen / "explore.html").exists(), "the nightly run drew the graph the app was built without")
 
 
 class KeptNames(unittest.TestCase):

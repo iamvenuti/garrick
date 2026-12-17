@@ -531,6 +531,8 @@ TOUCH_MAP["tests/test_recall.py"] = TOUCH_MAP.get("tests/test_recall.py", []) + 
 # 0.98.0 (recall-0980, G2): the skills' lines on what a search returns are held by test_recall_results.
 for _key in ("template/System/skills/recall/SKILL.md", "template/System/skills/meetings/SKILL.md"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_recall_results"]
+# 0.98.0 (rests-0980): the cases of the confirmation's Low findings (A1 to A3), counted by test_app_check and test_app_snapshot.
+TOUCH_MAP["tools/app_check_rests.py"] = TOUCH_MAP.get("tools/app_check_rests.py", []) + ["test_app_check", "test_app_snapshot"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

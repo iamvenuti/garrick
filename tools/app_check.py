@@ -2893,6 +2893,9 @@ app_check_shell.attach(globals())
 import app_check_nopage                    # the cases of the window with no page (0.97.0, P7), in a file of their own
 
 app_check_nopage.attach(globals())
+import app_check_rests                     # the cases of 0.98.0's rests (A1 to A3), in a file of their own
+
+app_check_rests.attach(globals())
 
 
 if __name__ == "__main__":

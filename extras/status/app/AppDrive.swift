@@ -10,6 +10,10 @@ import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
+// The keep queue held, for the cases of a quit while a kept document waits (A3): it waits here until the case's app quits, or 30 seconds at most.
+let driveKeepHold = DispatchSemaphore(value: 0)
+func driveKeepWait() { _ = driveKeepHold.wait(timeout: .now() + 30) }
+
 extension StatusApp {
 	// Only with --drive, which does nothing in a build that is not a scratch build (see `driving`). One JSON command per
 	// line on stdin, one answer per line on stdout, starting "@drive ". The commands: `js` answers that the main window
@@ -18,6 +22,7 @@ extension StatusApp {
 	// window out of sight and bring it back; `size` sets the window's size and `drag` pulls its edge, held to its least width; `rows` says the menu's and the panel's rows as text; `act` hands a request to act() for real, as the page's button does; `live`, `livekill`, `livefeed`, `livewatch`, `livewake` and `liveopen` read and move the read helper's side (AppLive.swift).
 	func startDriving() {
 		NSApp.setActivationPolicy(.accessory)           // a window that stays, and no Dock icon
+		if CommandLine.arguments.contains("--keep-held") { liveKeepQueue.async { driveKeepWait() } }     // before the launch's first write (A3)
 		window.setFrame(NSRect(x: 60, y: 60, width: 1200, height: 800), display: true)
 		window.orderFrontRegardless()
 		var pending = Data()
@@ -180,6 +185,19 @@ extension StatusApp {
 			} else {
 				driveSay(["id": id, "items": found.map { $0.1 }])
 			}
+		case "chipopen":
+			// A todo chip's list opened as its click opens it (A2), for the chip of scope `scope` (a Your work row's id); "" closes every list. The
+			// list is a popover, a window of its own, so the case reads it and presses in it through the accessibility tree.
+			nativeTodo?.nativeWork.work.listOpen = command["scope"] as? String ?? ""
+			driveSay(["id": id, "ok": nativeTodo != nil])
+		case "popshot":
+			// A popover open over the window (a todo chip's list), drawn into a PNG at `path`, for the design gate's pair (A2). Reads only.
+			guard let path = command["path"] as? String,
+			      let w = NSApp.windows.first(where: { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }),
+			      let v = w.contentView?.superview ?? w.contentView,
+			      let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return driveSay(["id": id, "ok": false]) }
+			v.cacheDisplay(in: v.bounds, to: rep)
+			driveSay(["id": id, "ok": rep.representation(using: .png, properties: [:]).map { (try? $0.write(to: URL(fileURLWithPath: path))) != nil } ?? false])
 		case "windowshot":
 			// The window as `snapshot` draws it, with the graph card's web view drawn in its place (its own snapshot, asked of WebKit), for the case
 			// *the Overview is one surface* to keep a picture a person can look at. Scratch builds only, as every command here; nothing is shown or changed.
@@ -230,6 +248,16 @@ extension StatusApp {
 			// The hourly tick, now (M2): the duties, or a helper whose tries ran out started again.
 			liveHourly()
 			driveSay(["id": id, "ok": true])
+		case "livekeephold":
+			// The keep queue held (A3): `before` holds the next document's whole keep, `between` holds it after its file and before its digest.
+			// The case then quits, as a person may at that moment, and reads what the defaults and the files kept.
+			if command["at"] as? String == "between" { liveKeepBetween = { driveKeepWait() } } else { liveKeepQueue.async { driveKeepWait() } }
+			driveSay(["id": id, "ok": true])
+		case "liverefresh":
+			// Refresh as a person asks it, View › Refresh's own action (A1): with no helper running, its start carries the tidy-ups. The answer
+			// says what the start left.
+			refreshAll(nil)
+			driveSay(["id": id, "tidyNext": helper.tidyNext, "started": helper.started0, "running": helper.running])
 		case "livekill":
 			// The helper killed as a crash would: SIGKILL, no goodbye. The app must see its output close and start another.
 			if let pid = helper.process?.processIdentifier { kill(pid, SIGKILL) }

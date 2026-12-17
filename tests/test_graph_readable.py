@@ -17,8 +17,8 @@ import unittest
 sys.dont_write_bytecode = True
 
 from fixtures import write  # noqa: E402
-from test_status import StatusCase, graph_data, status  # noqa: E402
-from test_status_graph_flat import HARNESS  # noqa: E402
+from test_status import StatusCase, graph_data  # noqa: E402
+from test_status_graph_flat import HARNESS, explore_page as explore_scripts  # noqa: E402  (Explore's GRAPH_JS)
 
 def explore_page(case):
     """Explore's page for the case's workspace, as explore.py writes it since 0.98.0: the graph's data block is in it (fixc-0980,
@@ -88,6 +88,9 @@ class TestTheZonesGraph(StatusCase):
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class TestNamesAreReadableAt1400By900(StatusCase):
+    def page(self):
+        return explore_page(self)
+
     def crowded(self):
         work = self.root / "Zones" / "Work"
         for p in range(4):
@@ -100,7 +103,7 @@ class TestNamesAreReadableAt1400By900(StatusCase):
 
     def labels(self, data):
         script = """({gg, run}) => { run(400); const dots = gg.cam.dots(), labels = gg.cam.labels(); return {dots, labels}; }"""
-        done = subprocess.run(["node", "-e", HARNESS, json.dumps([status.GRAPH_JS, dict(data), {"script": script, "size": [1400, 900]}])],
+        done = subprocess.run(["node", "-e", HARNESS, json.dumps([explore_scripts.GRAPH_JS, dict(data), {"script": script, "size": [1400, 900]}])],
                               capture_output=True, text=True, timeout=300)
         self.assertEqual(0, done.returncode, done.stderr)
         return json.loads(done.stdout)
@@ -130,6 +133,9 @@ class TestNamesAreReadableAt1400By900(StatusCase):
 class TestHubJoinsAreNotFaint(StatusCase):
     """A hub join (ce) carries its number of pages as its third value; only a faint line (fe) is marked, with a value no weight takes."""
 
+    def page(self):
+        return explore_page(self)
+
     def test_a_meetings_hubs_view_keeps_its_link_count_and_draws_joins_at_the_normal_alpha(self):
         m = self.root / "Wikis" / "Meetings" / "wiki"
         for e in ("acme-corp", "birch-co"):
@@ -138,7 +144,7 @@ class TestHubJoinsAreNotFaint(StatusCase):
         data = graph_data(self.page())
         self.assertTrue(data["ce"], "the seed joins two entities")
         script = """({gg, els, run}) => { run(5); const s = els.gsum.textContent; return {sum: s, on: gg.cam.notes().map(n => n.i), hubs: gg.cam.notes().every(n => n.c)}; }"""
-        done = subprocess.run(["node", "-e", HARNESS, json.dumps([status.GRAPH_JS, dict(data), {"script": script, "size": [1400, 900], "store": {"garrick-graph-place": "Meetings", "garrick-graph-kinds-Meetings": json.dumps(["entity"])}}])],
+        done = subprocess.run(["node", "-e", HARNESS, json.dumps([explore_scripts.GRAPH_JS, dict(data), {"script": script, "size": [1400, 900], "store": {"garrick-graph-place": "Meetings", "garrick-graph-kinds-Meetings": json.dumps(["entity"])}}])],
                               capture_output=True, text=True, timeout=300)
         self.assertEqual(0, done.returncode, done.stderr)
         got = json.loads(done.stdout)
@@ -148,11 +154,11 @@ class TestHubJoinsAreNotFaint(StatusCase):
         expected = len([e for e in data["edges"] if both(e)]) + len([e for e in data["ce"] if both(e)])
         self.assertTrue(any(both(e) for e in data["ce"]), "the seed's join is on the graph")
         self.assertIn(", %d link" % expected, got["sum"])                    # the joins are counted: a faint mark would take them all out
-        self.assertIn("'f'", status.GRAPH_JS)
-        self.assertIn("e[2]==='f'?.2:", status.GRAPH_JS)
-        self.assertNotIn("e[2]?.2:", status.GRAPH_JS)
-        self.assertNotIn("if(e[2])return;", status.GRAPH_JS)
-        self.assertIn("return e[2]==='f'}).length", status.GRAPH_JS)
+        self.assertIn("'f'", explore_scripts.GRAPH_JS)
+        self.assertIn("e[2]==='f'?.2:", explore_scripts.GRAPH_JS)
+        self.assertNotIn("e[2]?.2:", explore_scripts.GRAPH_JS)
+        self.assertNotIn("if(e[2])return;", explore_scripts.GRAPH_JS)
+        self.assertIn("return e[2]==='f'}).length", explore_scripts.GRAPH_JS)
         for weight in (1, 2, 7):
             self.assertNotEqual("f", weight)
 

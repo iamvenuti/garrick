@@ -75,7 +75,8 @@ def case_the_app_runs_no_build_after_a_press_a_refresh_and_a_saved_action(d, fx,
     Fails on v0.96.0, whose Refresh and whose action replies build the page. The page is put in place before the start, as the stale-Explore
     case does: v0.96.0's driven app decides at launch whether it builds (`drivenNoPage`), so with no page then it builds nothing (gate finding 2)."""
     d.close()
-    fx.build_page()
+    fx.build_page()                    # the duties and Explore's page; no build writes a page since 0.98.0, so an old one is put there
+    fx.old_page()
     d = again(d, fx, "with-page")
     restore = lambda: None
     builds = None
@@ -171,7 +172,8 @@ def case_a_stale_explore_is_written_in_a_start_with_a_page(d, fx, base):
     project = next(p for p in sorted(zone.iterdir()) if p.is_dir() and (p / (p.name + ".md")).is_file())
     note = project / "Birch and Co yard notes.md"
     d.close()
-    fx.build_page()                    # the fixture has no page (P7e): this case puts one there, as a workspace whose builder still runs has
+    fx.build_page()                    # Explore's page as status.py writes it; no build writes a page since 0.98.0, so the case puts an old one there
+    fx.old_page()
     kept = explore.read_bytes()
     d = again(d, fx, "with-page")
     try:

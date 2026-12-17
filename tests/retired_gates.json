@@ -170,6 +170,16 @@
     "tests/test_outbox.py"
    ],
    "why": "The page's Todo tab on a solo machine. The Todo and outbox documents say the machine's role; the app draws what they hold."
+  },
+  {
+   "name": "tools/app_check_settings.py (the page's words: page_tree, page_section, page_words, page_slabs, words_are_the_pages, and the update report's words read from status.py)",
+   "by": "builder-0980",
+   "replacement": "window",
+   "held_by": [
+    "tools/settings_controls.py",
+    "tests/test_settings_controls.py"
+   ],
+   "why": "Eight Settings cases held the window's words to the same section of a reference page that status.py built, and one held the update report's words to the page's script. No build writes a page since 0.98.0, so the run had none and these cases could not start. Retired in the review's fix round (fixa-0980, M1); the cases keep every check of the window itself, and the report's words are held to the app's own AppSettingsViews.swift."
   }
  ],
  "methods": [

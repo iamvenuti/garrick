@@ -2099,8 +2099,9 @@ class TestWhatExtrasNeedNext(ExtrasCase):
         real_run, real_popen = subprocess.run, subprocess.Popen
 
         def seen(cmd):
-            if any(str(c).endswith("status.py") for c in (cmd if isinstance(cmd, (list, tuple)) else [cmd])):
-                ran.append(list(cmd))
+            argv = list(cmd) if isinstance(cmd, (list, tuple)) else [cmd]
+            if any(str(c).endswith("status.py") for c in argv[:2]):
+                ran.append(argv)                # a run of status.py; git or the check naming the file is not one
 
         def run(cmd, *a, **kw):
             seen(cmd)
@@ -2117,6 +2118,7 @@ class TestWhatExtrasNeedNext(ExtrasCase):
             result = update.apply(self.root, p)
         self.assertNotIn("Rebuild the status page", report)
         self.assertEqual([], [line for line in result["then"] if "status page" in line.lower()], result["then"])
+        self.maxDiff = None
         self.assertEqual([], ran)
         self.assertFalse((self.root / self.PAGE).exists())
         r = real_run([sys.executable, str(self.root / "System/status/status.py"), "--workspace", str(self.root)],
@@ -2137,6 +2139,7 @@ class TestWhatExtrasNeedNext(ExtrasCase):
         def prepare():
             self.install_extra("status")
             self.as_if_older("System/status/app/make-app.sh", "#!/bin/bash\n# older\n", "#!/bin/bash\n# older, and mine\n")
+            self.as_if_older("System/status/status.py", "# an older status page\n")
             self.built_app()
         report, result = self.no_page_after(prepare)
         self.assertIn("merge the .new files under System/status first, then rebuild it", report)

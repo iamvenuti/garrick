@@ -375,9 +375,10 @@ class TheTidyDuty(unittest.TestCase):
         import finding_queue as fq
         with mock.patch.object(fq, "tidy_present", return_value=True), mock.patch.object(fq, "tidy_lock", return_value="t"), \
                 mock.patch.object(fq, "tidy_unlock"), mock.patch.object(fq, "tidy_run", return_value=[{"made": 1}]), \
-                mock.patch.object(fq, "tidy_rebuild", side_effect=AssertionError("a page was built")), mock.patch("sys.stdin", mock.MagicMock(read=lambda *a: "[]")), \
+                mock.patch.object(fq, "spawn", side_effect=AssertionError("a build was started")), mock.patch("sys.stdin", mock.MagicMock(read=lambda *a: "[]")), \
                 mock.patch.object(fq.json, "load", return_value=[]):
             self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.ws), "--no-page"]))
+        self.assertFalse(hasattr(fq, "tidy_rebuild"))           # 0.98.0 (P7k): no tidy-up builds a page, with --no-page or without
 
 
 class TheHelperRunsThemWhenAsked(unittest.TestCase):

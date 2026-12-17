@@ -2403,7 +2403,8 @@ class TestTheTidyProcess(TestTidyUpsAreNotAsked):
         with mock.patch.object(sys, "stdin", __import__("io").StringIO(json.dumps([self.note]))), mock.patch.object(fq, "spawn") as spawn:
             self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.root)]))
         spawn.assert_not_called()
-        self.assertNotIn("status.py", Path(fq.__file__).read_text(encoding="utf-8").split("def main(", 1)[1])
+        body = Path(fq.__file__).read_text(encoding="utf-8").split("def main(", 1)[1].split('changes nothing."""', 1)[1].split("\ndef ", 1)[0].split("\nif __name__", 1)[0]
+        self.assertNotIn("status.py", body)          # the docstring names --no-page; the code after it runs no build
 
     def test_a_page_tidied_once_stays_out_of_the_queue_in_a_rebuild_nobody_asked_for(self):
         self.assertEqual(1, len(self.tidy(self.note)))

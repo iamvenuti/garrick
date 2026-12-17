@@ -142,5 +142,23 @@ class KeptNames(unittest.TestCase):
             self.assertNotIn(flag, code)
 
 
+class NoPageBuildWords(unittest.TestCase):
+    """L7 of the 0.98.0 review: the files a person opens to build the app, the status page's docs and the queue's own docstring
+    no longer describe a page build."""
+
+    GONE = {"extras/status/app/Garrick.swift": ("still writes status.html",),
+            "extras/status/app/make-app.sh": ("rebuilds the page with them",),
+            "docs/extras/status-page.md": ("on a page built with the graph", "The queue is built when the page is built",
+                                           "rebuilds the page, which then draws the chosen colours"),
+            "extras/status/finding_queue.py": ("status.py calls it first",)}
+
+    def test_no_file_says_a_page_is_built(self):
+        for rel, phrases in self.GONE.items():
+            text = " ".join((lc.REPO / rel).read_text(encoding="utf-8").split())
+            for phrase in phrases:
+                with self.subTest(rel, phrase=phrase):
+                    self.assertNotIn(phrase, text)
+
+
 if __name__ == "__main__":
     unittest.main()

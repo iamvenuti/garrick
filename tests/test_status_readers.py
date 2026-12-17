@@ -11,6 +11,10 @@ HTML back. Held here:
     never loaded     live.py, explore.py and make-app.sh's icon step name no `status.py` to load
     a broken page    with a `status.py` that cannot even be loaded, the helper still builds every document whole (the rows of Waiting on you
                      now among them) and Explore's writer still draws its page
+    kept facts       five rules v0.97.0 held in test_status_look against the page builder, held again against the reader that has
+                     each now (M3 of the 0.98.0 review): `commit_row` offers *Commit them* for one zone's repository only; `needs_you`
+                     keeps each zone's late actions that zone's own and puts what failed first and the warnings last; `job_title`;
+                     `step_reason`; the Guide shows a zone command only behind *Details*
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ import tempfile
 import time
 import unittest
 import datetime as dt
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -167,6 +172,90 @@ class TestWithABrokenPage(unittest.TestCase):
         explore = self.load("explore")
         drawn = explore.page(self.ws, now=NOW, launchers=())
         self.assertTrue(drawn and drawn.lstrip().lower().startswith("<!doctype html>"), (drawn or "")[:80])
+
+
+def beside(name: str):
+    """A module of the status extra, loaded on its own under a name of this test's."""
+    spec = importlib.util.spec_from_file_location("kept_facts_%s" % name, str(EXTRA / (name + ".py")))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+TODAY = dt.date(2026, 11, 9)
+
+
+def todo_row(text, when=None, late=False):
+    return {"text": text, "when": when, "late": late, "waiting": False, "alpha": text, "file": "Todo.md"}
+
+
+def zone(name, rows):
+    return {"zone": name, "groups": [("Inbox", rows)], "late": sum(1 for r in rows if r["late"]), "open": len(rows),
+            "undated": sum(1 for r in rows if r["when"] is None)}
+
+
+class KeptFacts(unittest.TestCase):
+    """The five facts that are not about the page, on the readers that hold them since 0.98.0 (status_rows.py, status_reads.py,
+    guide.py). Each assertion fails if its rule is broken."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = beside("status_rows")
+        cls.reads = beside("status_reads")
+        cls.guide = beside("guide")
+
+    def test_commit_row_is_for_one_zone_only(self):
+        rows, ws, now = self.rows, Path("/w"), dt.datetime(2026, 11, 14, 9, 0)
+        base = {"name": "Work", "folder": ws / "Zones" / "Work", "dirty": 1, "changes": [("a.md", ("unstaged",))],
+                "since": now - dt.timedelta(days=3)}
+        with mock.patch.object(rows, "bounded_ready", return_value=True):
+            buttons = rows.commit_row(ws, base, now)["buttons"]
+            self.assertEqual([("commit", "Commit them", "Work", ["Zones/Work/a.md"])],
+                             [(b["do"], b["label"], b["zone"], b["files"]) for b in buttons])
+            others = {"the workspace's": dict(base, name="Workspace", folder=ws),
+                      "the wikis'": dict(base, name="Wikis", folder=ws / "Wikis"),
+                      "one wiki's": dict(base, name="Meetings", folder=ws / "Wikis" / "Meetings"),
+                      "a conflicted file": dict(base, changes=[("a.md", ("conflicted",))]),
+                      "too many files": dict(base, changes=[("f%d.md" % i, ("unstaged",)) for i in range(rows.COMMIT_MOST + 1)],
+                                             dirty=rows.COMMIT_MOST + 1)}
+            for why, other in others.items():
+                with self.subTest(why):
+                    self.assertEqual({}, rows.commit_row(ws, other, now))
+        with mock.patch.object(rows, "bounded_ready", return_value=False):
+            self.assertEqual({}, rows.commit_row(ws, base, now), "Commit them with no bounded commit")
+
+    def test_each_zones_late_actions_stay_that_zones_own(self):
+        lists = [zone("Work", [todo_row("a", dt.date(2026, 11, 2), True)]),
+                 zone("Home", [todo_row("b", dt.date(2026, 11, 3), True), todo_row("c", dt.date(2026, 11, 4), True)])]
+        items = self.rows.needs_you([], lists, TODAY)
+        self.assertEqual([("Work", "1 late action"), ("Home", "2 late actions")], [(i["zone"], i["text"]) for i in items])
+        self.assertEqual(["Work", "Home"], [i["tz"] for i in items])
+
+    def test_what_failed_comes_before_late_actions_and_warnings_after(self):
+        attn = [("warning", "w", "#jobs"), ("critical", "c", "#checks")]
+        items = self.rows.needs_you(attn, [zone("Work", [todo_row("a", dt.date(2026, 11, 2), True)])], TODAY)
+        self.assertEqual(["c", "1 late action", "w"], [i["text"] for i in items])
+
+    def test_a_job_title_is_the_name_without_gr_and_hyphens(self):
+        self.assertEqual("Nightly", self.reads.job_title("gr-nightly", {}))
+        self.assertEqual("App update", self.reads.job_title("app-update", {}))
+        self.assertEqual("Updates", self.reads.job_title("app-update", {}, {"GARRICK_JOB_TITLE": "Updates"}))
+        self.assertEqual("Backup", self.reads.job_title("gr-backup", {"title": " Backup "}))
+
+    def test_a_failed_step_of_a_run_under_way_is_named(self):
+        self.assertEqual("Recall timed out", self.reads.step_reason([{"step": "recall", "exit": 124}]))
+        self.assertEqual("Effort failed", self.reads.step_reason([{"step": "effort", "exit": 1}, {"step": "recall", "exit": 124}]))
+        self.assertEqual("", self.reads.step_reason([{"step": "effort", "exit": 0}]))
+        self.assertEqual("", self.reads.step_reason(None))
+
+    def test_the_guide_shows_a_zone_command_only_behind_details(self):
+        text = "# Zones\n\nChange a flag:\n\n```\npython3 System/tools/scaffold.py zone --name Garden --walled\n```\n\nList them:\n\n```\nls Zones\n```\n"
+        html = self.guide.Renderer().render(text)
+        shown = re.sub(r"<details class=\"gd-cmd\">.*?</details>", "", html, flags=re.S)
+        self.assertNotIn("scaffold.py", shown)
+        self.assertIn('<details class="gd-cmd"><summary>Details</summary><pre><code>python3 System/tools/scaffold.py zone', html)
+        self.assertIn("<pre><code>ls Zones</code></pre>", shown)                      # any other block stays as it was
 
 
 if __name__ == "__main__":

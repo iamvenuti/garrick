@@ -327,5 +327,56 @@ class Found(unittest.TestCase):
         self.assertEqual(self.m.found(self.ws, self.home), {})
 
 
+class SetupOffer(unittest.TestCase):
+    """The setup skill offers the extras in the order to set them up, with the time and the cost, from the manifests."""
+
+    SKILL = REPO / "template" / "System" / "skills" / "setup" / "SKILL.md"
+
+    def test_the_skill_offers_the_extras_from_their_manifests(self):
+        text = self.SKILL.read_text(encoding="utf-8")
+        self.assertIn("## The extras offer", text, "the setup skill has no extras offer")
+        offer = text.split("## The extras offer", 1)[1].split("\n## ", 1)[0]
+        flat = " ".join(offer.split())
+        self.assertIn("python3 System/tools/extra_manifest.py list --workspace .", flat)
+        self.assertIn("System/garrick-docs/extras/every-extra.md", flat)
+        for said in ("requires.extras", "requires.tools", "time and cost", "never ask for its value"):
+            self.assertIn(said, flat)
+        self.assertIn("*The extras offer*", text.split("## The extras offer", 1)[0], "Set up Garrick never comes to the offer")
+
+    def test_the_list_is_in_setup_order_with_time_and_cost_and_runs_nothing(self):
+        tmp = Path(tempfile.mkdtemp(prefix="extra-offer-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        ws, home = tmp / "ws", tmp / "home"
+        (ws / "System" / "status").mkdir(parents=True)
+        shutil.copy(EXTRAS / "status" / "extra.json", ws / "System" / "status" / "extra.json")
+        (ws / "System" / "status" / "live.py").write_text("", encoding="utf-8")
+        kept = home / "Library" / "Application Support" / "Garrick" / "garrick" / "extras"
+        for name in SEVEN:
+            (kept / name).mkdir(parents=True)
+            shutil.copy(EXTRAS / name / "extra.json", kept / name / "extra.json")
+        fakebin = tmp / "bin"
+        fakebin.mkdir()
+        said = tmp / "launchctl-called"
+        (fakebin / "launchctl").write_text("#!/bin/sh\ntouch %s\n" % said, encoding="utf-8")
+        (fakebin / "launchctl").chmod(0o755)
+        import os
+        env = dict(os.environ, HOME=str(home), PATH="%s:/usr/bin:/bin" % fakebin)
+        env.pop("GARRICK_EXTRAS_NETWORK", None)
+        done = subprocess.run([sys.executable, str(LOADER), "list", "--workspace", str(ws)], env=env, capture_output=True, text=True,
+                              timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        rows = json.loads(done.stdout)
+        names = [r["name"] for r in rows]
+        self.assertEqual(sorted(names), sorted(SEVEN))
+        for r in rows:
+            for need in r["requires"]["extras"]:
+                self.assertLess(names.index(need), names.index(r["name"]))
+            self.assertTrue(r["setup_time"] and r["cost"] and r["title"] and r["page"])
+        by = {r["name"]: r for r in rows}
+        self.assertIs(by["status"]["installed"], True)
+        self.assertIs(by["remote"]["installed"], False)
+        self.assertFalse(said.exists(), "listing the extras asked launchctl")
+
+
 if __name__ == "__main__":
     unittest.main()

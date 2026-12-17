@@ -13,7 +13,8 @@ where it is kept, never its value. Where an extra already has a notice of what l
 never restates it.
 
     python3 extra_manifest.py check FILE...        what is wrong with each manifest, or ok; exit 1 when one is wrong
-    python3 extra_manifest.py list --workspace W   every extra the workspace can see and its state, as JSON, running no command
+    python3 extra_manifest.py list --workspace W   every extra the workspace can see, in the order to set them up, with its
+                                                   needs, time, cost and state, as JSON, running no command
 """
 
 import json
@@ -492,7 +493,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     seen = found(ws)
     for name in ordered({n: m for n, (_, m) in seen.items()}):
         path, m = seen[name]
-        out.append(dict(name=name, title=m["title"], **evaluate(m, path, cx), sends=sends(m)))
+        out.append(dict(name=name, title=m["title"], summary=m["summary"], page=m["page"], requires=m["requires"],
+                        setup_time=m["setup_time"], cost=m["cost"], secrets=m["secrets"], **evaluate(m, path, cx), sends=sends(m)))
     print(json.dumps(out, indent=1, ensure_ascii=False))
     return 0
 

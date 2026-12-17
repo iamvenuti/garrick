@@ -142,7 +142,7 @@ class Base(unittest.TestCase):
 
     def indexes(self):
         return sorted(p for p in self.root.rglob(".recall.sqlite*")
-                      if not p.name.endswith(("-journal", "-wal", "-shm")) and ".new-" not in p.name)
+                      if not p.name.endswith(("-journal", "-wal", "-shm", ".log")) and ".new-" not in p.name)
 
     def find(self, words, project=ACME, **kw):
         return recall.search(words, project=project, root=self.root, **kw)
@@ -1339,7 +1339,8 @@ class CheckTest(Base):
         (zone / ".gitignore").unlink()
         commit_all(zone)                                              # no ignore file: everything is staged
         found = self.recall_findings()
-        self.assertEqual({"Zones/Work/.sessions/260901 - s.md", "Zones/Work/.recall.sqlite"}, {f.path for f in found})
+        self.assertEqual({"Zones/Work/.sessions/260901 - s.md", "Zones/Work/.recall.sqlite", "Zones/Work/.recall.sqlite.log"},
+                         {f.path for f in found})                     # the search log (#868) too
         self.assertEqual({"error"}, {f.severity for f in found})
 
     def test_an_ignored_index_is_clean(self):

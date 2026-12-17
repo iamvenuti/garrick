@@ -49,6 +49,7 @@ python3 ../../../System/tools/recall.py search "invoice export retry"
 python3 ../../../System/tools/recall.py search "pricing" --after 2026-06-01 --limit 5
 python3 ../../../System/tools/recall.py search "retry flag" --sessions
 python3 ../../../System/tools/recall.py search "who said no to the retry" --raw
+python3 ../../../System/tools/recall.py search "retry flag" --pack 4000
 python3 ../../../System/tools/recall.py read "Meetings:Wikis/Meetings/wiki/sources/260310-kickoff.md"
 ```
 
@@ -74,6 +75,11 @@ python3 ../../../System/tools/recall.py read "Meetings:Wikis/Meetings/wiki/sourc
 - `--scope S` may name the session's own scope and no other (a session at the
   root may name any). There is no `--project`: the scope is never a folder you choose.
 - `stats` shows your scope's index and how many files it holds.
+- `--pack 4000` gives each hit the part of its note that answers, all of them
+  inside 4,000 characters: a thread note's *Resume here* block, a wiki page's
+  concise part (title, lead line, first section and `## Actions`), another
+  note's title and lead. Use it when the answer is likely in that part, so you
+  need no `read` after it. A unit that does not fit whole ends in `[...]`.
 - A word that is a party, a person or a heard alias in `System/names.md` or `System/context.md` is
   searched in every spelling, with and without spaces; a near misspelling of a
   word the notes have is found too.
@@ -94,10 +100,18 @@ never read as a wall.
 
 ## A result is a pointer
 
-Open the file before you state a fact from it. A snippet is the part of the
-text that matched, not the answer; the date shows how old it is. If two
-results disagree, say so and read both. If a page says it is superseded,
-read what superseded it.
+Open the file before you state a fact from it, unless `--pack` gave you the
+part that says it. A snippet is the part of the text that matched, not the
+answer; the date shows how old it is. If two results disagree, say so and
+read both.
+
+- **The newest date.** The header ends with `newest source: <date>`, the
+  newest date among the hits. When it is older than the question implies (the
+  user asks where things stand now and the newest source is weeks old), say
+  so in the answer: "the newest note on this is from 3 November".
+- **A correction.** A hit on a superseded page carries its `superseded:` line
+  (on the command line, under the path). Give the corrected value with the old
+  one, never the old one alone, and read what superseded it.
 
 ## The walls
 
@@ -122,5 +136,5 @@ well.
 - It does not search mail or connectors. Intake files them; Recall finds what
   was filed.
 - It does not summarise. It finds, and you read.
-- It does not write: the indexes and the `.sessions/` folders are not
-  committed and are not notes.
+- It does not write notes: the indexes, the search log beside each zone's
+  index and the `.sessions/` folders are not committed and are not notes.

@@ -263,13 +263,10 @@ class TestTheViewAndTheZoneRule(Panel):
 
 
 class TestThePage(Panel):
-    def page(self):
-        with mock.patch.object(status, "launch_agents", lambda: self.root / "LaunchAgents"):
-            return status.build(self.root, now=dt.datetime(2026, 11, 5, 9, 0), folder=self.jobs)
-
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_the_scripts_are_valid(self):
-        for name, code in (("context", status.CONTEXT_JS), ("allowed", qp.CX_JS), ("queue", fq.QUEUE_JS)):
+        # the shipped scripts that are left: status.py's CONTEXT_JS went with the page in 0.98.0 (P7j)
+        for name, code in (("allowed", qp.CX_JS), ("queue", fq.QUEUE_JS)):
             with tempfile.TemporaryDirectory() as t:
                 f = Path(t) / (name + ".js")
                 f.write_text(code, encoding="utf-8")

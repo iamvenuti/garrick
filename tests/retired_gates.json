@@ -2053,6 +2053,141 @@
    "methods": [
     "test_the_script_parses"
    ]
+  },
+  {
+   "module": "tests/test_usage_counts.py",
+   "by": "fixe-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "The page's script sent a card's id when a closed card was opened, and nothing else. That script went with the page; the app draws its cards itself and the counting it asks for is held by this module's TestCounting and TestWhatIsKept.",
+   "methods": [
+    "test_a_closed_card_that_is_opened_is_sent_by_its_id_and_nothing_else",
+    "test_nothing_is_sent_for_an_open_card_a_row_a_tool_button_or_a_name",
+    "test_nothing_is_sent_in_a_browser_or_with_the_box_clear"
+   ]
+  },
+  {
+   "module": "tests/test_release.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_settings.py"
+   ],
+   "why": "RELEASE_JS, the page's Check for updates panel: the held files' list, its three answers, and an update that waits for Update now. The script went with the page; the app's Settings › About draws the offer, held by the Settings app cases.",
+   "methods": [
+    "test_the_three_answers_are_offered_and_nothing_is_sent_until_one_is_chosen",
+    "test_the_list_is_drawn_by_path_and_repository",
+    "test_newer_posts_no_release_update",
+    "test_not_now_posts_nothing_and_the_next_check_offers_it_again",
+    "test_update_now_posts_release_update",
+    "test_the_source_has_no_automatic_update"
+   ]
+  },
+  {
+   "module": "tests/test_dialogs_native.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check.py"
+   ],
+   "why": "MANAGE_JS's side of the native dialogs: a card's button on the page asked the app for its dialog. No page draws cards now, so nothing asks; the app's own dialogs are held by the dialogs' app cases and this module's source tests.",
+   "methods": [
+    "test_a_page_told_the_app_draws_rename_asks_the_app_and_draws_nothing",
+    "test_a_page_told_nothing_draws_its_own_and_tells_the_app_nothing",
+    "test_the_app_reads_what_a_dialog_needs_back_from_the_page",
+    "test_a_card_that_is_not_there_has_no_data",
+    "test_move",
+    "test_delete",
+    "test_new_thread_here_and_from_the_head",
+    "test_new_project",
+    "test_layout_says_which_way",
+    "test_the_app_can_ask_the_pages_own_tests_for_a_name_close_to_one_there"
+   ]
+  },
+  {
+   "module": "tests/test_status_work.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_work.py",
+    "tests/test_app_actions.py"
+   ],
+   "why": "WORK_JS's work in flight on the page: a request held until its reply, its zone's buttons held, the record asked on load and a lost request given up. The app keeps work in flight itself (AppActions.swift) since 0.89.0, held by the work app cases.",
+   "methods": [
+    "test_a_slow_new_project_shows_it_is_working_until_its_reply_and_the_reply_fades",
+    "test_a_quick_reply_is_the_hosts_toast_as_before",
+    "test_a_refusal_after_a_long_wait_stays_too",
+    "test_a_quick_refusal_of_a_rename_stays_until_it_is_dismissed",
+    "test_the_zone_is_held_and_the_others_are_not",
+    "test_a_request_with_no_reply_is_given_up",
+    "test_a_request_done_already_is_asked_about_and_do_it_again_confirms_it",
+    "test_dismissing_the_question_sends_nothing",
+    "test_a_browser_gets_none_of_it",
+    "test_the_page_asks_on_load_and_a_click_carries_its_op",
+    "test_a_reload_with_nothing_remembered_finds_the_action_and_its_phase",
+    "test_it_asks_again_every_few_seconds_while_something_runs_and_never_otherwise",
+    "test_a_result_that_landed_while_the_page_was_away_shows_and_is_dismissable_once",
+    "test_a_saved_one_that_landed_while_away_is_the_only_one_that_reads_as_a_success",
+    "test_a_reply_that_is_ok_is_not_a_save_unless_its_outcome_says_so",
+    "test_a_join_reply_is_one_toast_and_nothing_is_saved",
+    "test_a_page_entry_the_record_does_not_know_drops_to_lost_after_a_minute",
+    "test_an_action_the_record_does_not_keep_is_left_to_the_old_last_resort",
+    "test_an_unreachable_record_is_said_once",
+    "test_each_load_asks_once_and_a_rebuild_is_a_load",
+    "test_a_host_that_does_not_say_it_reads_is_never_asked",
+    "test_a_reload_keeps_what_was_seen"
+   ]
+  },
+  {
+   "module": "tests/test_status_work.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check_todo.py"
+   ],
+   "why": "WORK_JS's queue of Todo ticks on the page: ticks sent once, batched while a commit runs, drawn ticked across a rebuild. The app's Todo pane ticks natively, held by the Todo app cases.",
+   "methods": [
+    "test_five_ticks_while_a_commit_runs_land_in_two_requests",
+    "test_a_batch_that_saved_is_one_small_notice_and_no_card",
+    "test_a_refused_batch_stays_names_its_lines_and_puts_their_boxes_back",
+    "test_ticks_that_were_sent_are_never_queued_and_sent_again",
+    "test_a_tick_sent_and_refused_may_be_sent_again_and_a_reopen_is_not_blocked",
+    "test_a_tick_sent_after_the_page_was_built_is_drawn_ticked_on_load",
+    "test_a_tick_saved_after_the_build_read_the_note_is_drawn_ticked_even_if_sent_before",
+    "test_a_page_built_after_the_save_is_drawn_as_it_has_it",
+    "test_a_reopened_line_is_drawn_open_on_an_older_page",
+    "test_an_entry_older_than_the_window_paints_nothing_and_so_does_a_page_with_no_build_time",
+    "test_a_second_click_before_it_went_sends_nothing",
+    "test_a_rebuild_draws_a_queued_tick_as_clicked",
+    "test_a_reload_finds_a_batch_in_the_record_with_its_lines",
+    "test_a_success_card_of_any_verb_fades_and_hovering_holds_it"
+   ]
+  },
+  {
+   "module": "tests/test_status_work.py",
+   "by": "fixe-0980",
+   "replacement": "test",
+   "held_by": [
+    "tests/test_failures_plain.py"
+   ],
+   "why": "GarrickFail as the page's script drew it: each failure's sentence first, the tool's text under Details, one button. The page went; the failure table and the app's own rows are held by test_failures_plain (TestTheList, TestAsk).",
+   "methods": [
+    "test_refused_says_the_check_refused_it_and_offers_to_show_why",
+    "test_a_crash_says_the_action_stopped_and_offers_to_try_again",
+    "test_an_unknown_end_says_so_and_offers_a_refresh",
+    "test_no_reply_at_all_says_the_page_did_not_hear_back",
+    "test_a_hand_off_that_did_not_open_says_claude_did_not_open",
+    "test_a_host_failure_with_no_outcome_is_not_saved_either",
+    "test_the_rules_sentence_for_a_wall_stands_alone",
+    "test_show_why_opens_details_try_again_sends_it_afresh_and_refresh_rebuilds",
+    "test_every_row_of_the_table_shows_its_sentence_and_its_button",
+    "test_a_failure_not_on_the_list_says_it_did_not_finish",
+    "test_a_reply_that_carries_its_row_is_read_by_its_code",
+    "test_a_details_block_holds_only_the_text_of_the_zone_the_page_shows",
+    "test_a_refused_save_never_shows_as_saved",
+    "test_a_reply_with_no_outcome_is_not_saved_until_the_record_says_so",
+    "test_a_rename_with_no_outcome_still_reaches_the_undo_wrapper_and_ends_on_the_record"
+   ]
   }
  ]
 }

@@ -10,8 +10,8 @@ Each line of the issue's *Acceptance* has its test:
 
 The report that reads the counts is tested in test_usage_report.py.
 
-Nothing here opens a real app: the page's script runs in Node against a stand-in for the bridge, and a request goes through
-page_action.perform() as the bridge sends it, with a jobs folder and a home of its own.
+Nothing here opens a real app: a request goes through page_action.perform() as the bridge sends it, with a jobs folder and a home of
+its own. The page's script that sent a card's id went with the page in 0.98.0 (P7j; tests/retired_gates.json).
 """
 
 from __future__ import annotations
@@ -20,13 +20,8 @@ import datetime as dt
 import importlib.util
 import json
 import os
-import re
-import shutil
-import subprocess
 import sys
 import tempfile
-import textwrap
-import time
 import unittest
 from pathlib import Path
 
@@ -34,7 +29,7 @@ sys.dont_write_bytecode = True
 
 from fixtures import build_workspace  # noqa: E402
 from test_page_action import pa  # noqa: E402
-from test_status import REPO, status  # noqa: E402
+from test_status import REPO  # noqa: E402
 
 TOOLS = REPO / "template" / "System" / "tools"
 sys.path.insert(0, str(TOOLS))
@@ -220,59 +215,6 @@ class TestOff(Case):
         self.assertFalse(counts.on({"usage-counts": False}))
         out, _, _ = pa.perform(self.root, {"verb": "settings", "usage-counts": "no"}, pa.ops_lib(self.root), via="page")
         self.assertFalse(out["ok"])
-
-
-NODE = shutil.which("node")
-HARNESS = textwrap.dedent(r"""
-    const vm = require("vm");
-    const [js, cases] = JSON.parse(process.argv[1]);
-    const out = [];
-    for (const c of cases) {
-      const posted = [];
-      let handler = null;
-      const cardOf = (id, open) => ({ id, open, tools: false });
-      const el = (card, inTools) => ({
-        closest(sel) {
-          if (sel === "details.card>summary") return { parentNode: card };
-          if (sel === ".tools") return inTools ? {} : null;
-          return null;
-        }
-      });
-      const doc = { getElementById: (id) => (id === "usage-on" && c.box !== null ? { checked: c.box, addEventListener() {} } : null),
-                    addEventListener: (k, f) => { if (k === "click") handler = f; } };
-      const win = c.host ? { webkit: { messageHandlers: { garrick: { postMessage: (m) => posted.push(m) } } } } : {};
-      vm.runInNewContext(js, { window: win, document: doc });
-      for (const click of c.clicks) handler({ target: el(cardOf(click.id, click.open), click.tools) });
-      out.push(posted);
-    }
-    console.log(JSON.stringify(out));
-""")
-
-
-@unittest.skipUnless(NODE, "node is needed to run the page's script")
-class TestThePageSendsOnlyACardId(unittest.TestCase):
-    """USAGE_JS, run against a stand-in for the page and for the app's bridge."""
-
-    def run_cases(self, cases):
-        js = status.USAGE_JS % json.dumps(list(view.CARDS))
-        done = subprocess.run([NODE, "-e", HARNESS, json.dumps([js, cases])], capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-    def test_a_closed_card_that_is_opened_is_sent_by_its_id_and_nothing_else(self):
-        got = self.run_cases([{"host": True, "box": True, "clicks": [{"id": "threads", "open": False}]}])
-        self.assertEqual([[{"act": {"verb": "count-card", "card": "threads"}}]], got)
-
-    def test_nothing_is_sent_for_an_open_card_a_row_a_tool_button_or_a_name(self):
-        clicks = [{"id": "threads", "open": True}, {"id": "row-work-acme-review-pricing", "open": False},
-                  {"id": "Acme Review", "open": False}, {"id": "checks", "open": False, "tools": True}]
-        self.assertEqual([[]], self.run_cases([{"host": True, "box": True, "clicks": clicks}]))
-
-    def test_nothing_is_sent_in_a_browser_or_with_the_box_clear(self):
-        click = [{"id": "threads", "open": False}]
-        got = self.run_cases([{"host": False, "box": True, "clicks": click}, {"host": True, "box": False, "clicks": click},
-                              {"host": True, "box": None, "clicks": click}])
-        self.assertEqual([[], [], []], got)
 
 
 if __name__ == "__main__":

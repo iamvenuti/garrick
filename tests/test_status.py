@@ -1312,7 +1312,6 @@ console.log(JSON.stringify(window.GarrickMemory.request()));
         return json.loads(out.stdout.strip().splitlines()[-1])
 
 
-
 class TestChecksSaysWhatNeedsYou(StatusCase):
     """#530, #541: the Checks card says which scopes need the user and for how long, with one word for the trend and the
     context debt in one line; there is no Findings view."""
@@ -1360,8 +1359,6 @@ class TestChecksSaysWhatNeedsYou(StatusCase):
             if t is not None:
                 out.append((today - dt.timedelta(days=len(totals) - 1 - i), {"total": t}))
         return out
-
-
 
 
 if __name__ == "__main__":

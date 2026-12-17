@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.97.0] - 2026-12-17
+
 ### Changed
 
 - The Mac app's main window has no web page in it any more: every tab, the head, the menus and the badges are drawn by the app from its reader, and the app never builds `status.html`; Explore and the Guide keep their own views, and the head says when it was *Updated*, not *Built*.

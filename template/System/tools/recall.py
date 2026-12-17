@@ -98,11 +98,13 @@ if str(HERE) not in sys.path:
 import fade  # noqa: E402
 from garrick_lib import (  # noqa: E402
     NOT_LIVE_DIR_RE,
+    RESUME_HEADING,
     SKIP_DIRS,
     UNZONED,
     may_flow,
     load_context,
     parse_frontmatter_text,
+    resume_lines,
     workspace_root,
     zone_of,
 )
@@ -154,7 +156,10 @@ class Result:
     "Knowledge") or "sessions". `date` is YYYY-MM-DD or "". `grade` is
     "working", "dormant" or "archived"; a dormant hit is "from older notes".
     `raw` is True for a raw record's chunk, "from the raw record" (#478), and
-    `owner` then names the page that cites it: the record is in the zone that page is in."""
+    `owner` then names the page that cites it: the record is in the zone that page is in.
+    `superseded` is the page's own `superseded:` line (a raw hit: its page's), so a
+    corrected value never arrives without it (#869). `text` is filled by `pack`: the
+    hit's *Resume here* block, a wiki page's concise part, or another note's lead."""
     id: str
     path: str
     title: str
@@ -165,6 +170,8 @@ class Result:
     grade: str = "working"
     raw: bool = False
     owner: str = ""
+    superseded: str = ""
+    text: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -1281,6 +1288,98 @@ def fuse(lists: List[Tuple[float, List[Hit]]], today: datetime.date) -> List[Tup
 
 
 # ---------------------------------------------------------------------------
+# What a result carries (#869)
+# ---------------------------------------------------------------------------
+
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December")
+NEWEST_SAID = "newest source: %s"
+CUT_SAID = "[...]"
+
+
+def superseded_line(root: Path, rel: str) -> str:
+    """The `superseded:` value of a page in the index, as `correct.py` or a person wrote it."""
+    text = read_text(root / rel)
+    if text is None:
+        return ""
+    value = parse_frontmatter_text(text).get("superseded")
+    return " ".join(str(value).split()) if value not in (None, "", False) else ""
+
+
+def said_date(value: str) -> str:
+    """3 November 2026, for a YYYY-MM-DD; the value as it is otherwise."""
+    try:
+        d = datetime.date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return value or ""
+    return "%d %s %d" % (d.day, MONTHS[d.month - 1], d.year)
+
+
+def newest(results: List[Result]) -> str:
+    """The newest date among the hits, YYYY-MM-DD, or "" when none has one."""
+    return max((r.date for r in results if fade.read_date(r.date)), default="")
+
+
+def _sections(body: str) -> List[Tuple[str, List[str]]]:
+    """The body as (heading, lines) by second-level heading; the first has heading "" (the title and lead)."""
+    out: List[Tuple[str, List[str]]] = [("", [])]
+    for line in body.strip("\n").splitlines():
+        if line.startswith("## "):
+            out.append((line[3:].strip(), [line]))
+        else:
+            out[-1][1].append(line)
+    return out
+
+
+def unit_of(rel: str, text: str) -> str:
+    """The part of a note that answers. A note with a *Resume here* block (a thread note, a hub
+    that is one piece of work): the block. A wiki page: its concise part, the title and lead, its
+    first section (`## Key points` on a concise page) and its `## Actions`. Any other note: its
+    title and lead."""
+    body = body_of(text)
+    parts = rel.split("/")
+    if parts[0] == "Zones":
+        block = resume_lines(body)
+        if block and any(l.strip() for l in block):
+            return "\n".join([RESUME_HEADING] + block).strip()
+    sections = _sections(body)
+    keep = [sections[0]]
+    if parts[0] == "Wikis":
+        keep += sections[1:2] + [s for s in sections[2:] if s[0].lower() == "actions"]
+    return "\n".join(l for _, lines in keep for l in lines).strip()
+
+
+def cut(unit: str, size: int) -> str:
+    """`unit` in at most `size` characters: whole, or cut at a space or a line and marked."""
+    if len(unit) <= size:
+        return unit
+    room = size - len(CUT_SAID) - 1
+    if room <= 0:
+        return ""
+    head = unit[:room]
+    stop = max(head.rfind(" "), head.rfind("\n"))
+    head = (head[:stop] if stop > room // 2 else head).rstrip()
+    return head + " " + CUT_SAID if head else ""
+
+
+def packed(root: Path, results: List[Result], chars: int) -> List[Result]:
+    """Each result with `text` set, the texts together inside `chars`. The room is shared out
+    evenly, and what a short unit leaves goes to the longer ones, so a long first hit does not
+    starve the rest; a unit that does not fit whole is cut and marked. A raw record's or a
+    session's hit carries its snippet: the part of it that matched."""
+    units = []
+    for r in results:
+        text = None if r.raw or r.source == "sessions" else read_text(root / r.path)
+        units.append(unit_of(r.path, text) if text is not None else r.snippet)
+    left, share = max(0, int(chars)), {}
+    order = sorted(range(len(units)), key=lambda i: (len(units[i]), i))
+    for k, i in enumerate(order):
+        share[i] = min(len(units[i]), left // (len(units) - k))
+        left -= share[i]
+    return [dataclasses.replace(r, text=cut(units[i], share[i])) for i, r in enumerate(results)]
+
+
+# ---------------------------------------------------------------------------
 # The search log (#868)
 # ---------------------------------------------------------------------------
 
@@ -1481,7 +1580,7 @@ def search(words: str, *, project: Optional[PathLike], after: Optional[str] = No
            zone: Optional[str] = None, wiki: Optional[str] = None, sessions: bool = False,
            limit: int = 10, root: Optional[PathLike] = None, archived: bool = False,
            scope: Optional[Union[Scope, str]] = None, raw: Optional[Union[str, bool]] = None,
-           log: bool = True) -> List[Result]:
+           log: bool = True, pack: int = 0) -> List[Result]:
     """Ranked hits for `words`, best first, at most `limit`.
 
     `project` is the folder of the project the session works in (absolute, or
@@ -1527,6 +1626,10 @@ def search(words: str, *, project: Optional[PathLike], after: Optional[str] = No
     with `archived=True`.
 
     `log=False` leaves the search out of the zone's search log (#868).
+
+    `pack=N` (#869) fills each result's `text` with the part of its note that
+    answers, best first, all of them inside N characters (`unit_of`). A hit on a
+    superseded page always carries its `superseded:` line, packed or not.
     """
     plain_words = query_words(words or "")
     if not plain_words or limit < 1:
@@ -1586,7 +1689,10 @@ def search(words: str, *, project: Optional[PathLike], after: Optional[str] = No
                               source=h.label if h.src != "session" else "sessions",
                               snippet=snippet(idx, terms, h.rowid), score=round(value, 6), grade=h.grade,
                               raw=h.kind == "chunk" and h.src == "raw",
-                              owner=h.owner if h.kind == "chunk" and h.src == "raw" else ""))
+                              owner=h.owner if h.kind == "chunk" and h.src == "raw" else "",
+                              superseded=superseded_line(base, h.owner or h.path) if h.superseded else ""))
+        if pack > 0:
+            out = packed(base, out, pack)
         if log:
             append_log(base, held, "search", " ".join(plain_words), [r.id for r in out])
         return out
@@ -1850,6 +1956,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     s.add_argument("--archived", action="store_true")
     s.add_argument("--raw", action="store_true", help="rank raw records' chunks beside the pages, not only when no page matches")
     s.add_argument("--limit", type=int, default=10)
+    s.add_argument("--pack", type=int, default=0, metavar="CHARS",
+                   help="each hit's Resume here block or a wiki page's concise part, all inside CHARS characters")
     s.add_argument("--json", action="store_true")
     r = sub.add_parser("read", help="the text of a search result, by its id")
     r.add_argument("id")
@@ -1928,20 +2036,28 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(problem, file=sys.stderr)
     hits = search(args.words, project=None, after=args.after, zone=args.zone, wiki=args.wiki,
                   sessions=args.sessions, limit=args.limit, root=root, archived=args.archived,
-                  scope=held, raw="always" if args.raw else None) if held is not None else []
+                  scope=held, raw="always" if args.raw else None, pack=max(0, args.pack)) if held is not None else []
     if args.json:
         print(json.dumps([dataclasses.asdict(h) for h in hits], indent=2))
         return 0
     older = [h for h in hits if h.grade != "working"]
-    print("%d result%s for %r%s" % (len(hits), "" if len(hits) == 1 else "s", args.words,
-                                    "; %d from older notes" % len(older) if older else ""))
+    latest = newest(hits)
+    print("%d result%s for %r%s%s" % (len(hits), "" if len(hits) == 1 else "s", args.words,
+                                      "; %d from older notes" % len(older) if older else "",
+                                      "; " + NEWEST_SAID % said_date(latest) if latest else ""))
     for n, h in enumerate(hits, 1):
         print("%d. %s  [%s%s%s]" % (n, h.title, h.source, ", " + h.date if h.date else "",
                                   ", " + RAW_SAID if h.raw else
                                   ", from older notes" if h.grade == "dormant" else
                                   ", archived" if h.grade == "archived" else ""))
         print("   " + h.path)
-        print("   " + h.snippet)
+        if h.superseded:
+            print("   superseded: " + h.superseded)
+        if args.pack:
+            if h.text:
+                print("\n".join("   " + l if l else "" for l in h.text.splitlines()))
+        else:
+            print("   " + h.snippet)
     return 0
 
 

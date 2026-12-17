@@ -114,9 +114,21 @@ class LogTest(Base):
         self.assertEqual([], list(self.root.glob(".recall*")))
         self.assertEqual({"Zones/Work/.recall.sqlite.log", "Zones/Personal/.recall.sqlite.log"},
                          {p.relative_to(self.root).as_posix() for p in self.root.rglob("*.log")})
-        # A root session that names a zone's scope writes that zone's log, beside its index, not System/.
+        # A root session that names a zone's scope writes no log: its words may come from any zone, so they
+        # never land in that zone's folder, nor in System/ (review L2).
         recall.search("numbat", project=None, root=self.root, scope="work")
+        recall.read(self.find("quokkaplan")[0].id, project=None, root=self.root, scope="work")
         self.assertEqual([], list((self.root / "System").glob(".recall*")))
+        self.assertNotIn("numbat", [r["q"] for r in self.log_rows()])
+        self.assertEqual(["search", "search"], [r["op"] for r in self.log_rows()])
+
+    def test_a_root_session_naming_a_zone_on_the_command_line_writes_no_log(self):
+        self.cli(self.root, "search", "numbat", "--scope", "work", env=self.at_root)
+        self.cli(self.root, "search", "numbat", env=dict(self.at_root, **{recall.SCOPE_ENV: "work"}))
+        self.assertEqual([], [p for p in self.root.rglob("*.log")])
+        # the zone's own session, on the command line, still counts its searches
+        self.cli(self.root / ACME, "search", "quokkaplan")
+        self.assertEqual(["quokkaplan"], [r["q"] for r in self.log_rows()])
 
     def test_a_log_left_in_system_is_removed_and_a_zones_log_is_kept(self):
         planted = write(self.root / "System" / (recall.INDEX_NAME + ".log"), '{"q": "quokkaplan"}\n')
@@ -152,6 +164,19 @@ class LogTest(Base):
         recall._IGNORE_SAID.clear()
         with mock.patch("sys.stderr"):
             self.assertTrue(self.find("quokkaplan"))
+        self.assertFalse((self.root / LOG).exists())
+
+    def test_an_ignore_line_for_the_index_alone_means_no_log(self):
+        """git ignores the index by another pattern than Garrick's block (review L1): the log asks for itself."""
+        zone = self.root / "Zones" / "Work"
+        shutil.rmtree(str(zone / ".git"), ignore_errors=True)
+        git_init(zone)
+        recall._IGNORED.clear()
+        recall._IGNORE_SAID.clear()
+        write(zone / ".gitignore", "*.sqlite\n.recall.sqlite-*\n.sessions/\n")
+        with mock.patch("sys.stderr"):
+            self.assertTrue(self.find("quokkaplan"))
+        self.assertTrue((zone / recall.INDEX_NAME).is_file())
         self.assertFalse((self.root / LOG).exists())
 
     def test_lines_older_than_ninety_days_go_when_the_next_is_appended(self):

@@ -422,11 +422,12 @@ class OnAWorkspace(QueueCase):
                     "line": "Wikis/Meetings/wiki/261013 - Other call.md: unfinished: no zone or parties; ask which"})
         return out
 
-    def both(self):
+    def document(self):
+        """The helper's document of the workspace, after its Nurture record and its kept check. Until 0.97.0 this was built beside the
+        page's own queue (`both`); with no page the document is held alone (fixc-0980, review M3)."""
         self.record(self.standing())
-        html = self.page()
         self.kept()
-        return self.view(html), fq.build_document(self.root, status, self.now)
+        return fq.build_document(self.root, status, self.now)
 
 
     def words_in(self, doc):
@@ -439,6 +440,22 @@ class OnAWorkspace(QueueCase):
                         found.append((q["kind"], name))
         return found
 
+
+    def test_an_unlisted_wall_carries_no_path_and_no_words(self):
+        doc = self.document()
+        wall = next(q for s in doc["scopes"] for q in s["questions"] if q["kind"] == "wall")
+        self.assertEqual(("", True, ""), (wall["path"], wall["private"], wall["recommended"]))
+        self.assertNotIn(seeds.REPEATED, json.dumps(doc))
+        self.assertEqual(["show-both", "take-out", "keep"], [a["id"] for a in wall["answers"]])
+        self.assertEqual(["", "look", "seen"], [a["gate"] for a in wall["answers"]])
+
+    def test_building_it_writes_nothing_and_runs_no_tidy_up(self):
+        import live_case
+        self.document()
+        before = live_case.listing(self.root)
+        for _ in range(2):
+            fq.build_document(self.root, status, self.now)
+        self.assertEqual(before, live_case.listing(self.root))
 
     def test_no_nurture_record_and_no_wiki_question_is_unreadable_not_empty(self):
         queues, _, _ = fq.queues_of(self.root, status, self.now)

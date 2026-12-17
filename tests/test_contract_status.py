@@ -165,6 +165,14 @@ class TestTheJobs(Seeded):
         return out
 
 
+
+    def test_a_job_running_now_and_a_failed_step_say_so(self):
+        """Restored on the document alone (fixc-0980, review M3): until 0.97.0 it was also read back from the page's jobs card."""
+        got = next(j for j in self.document()["jobs"]["yours"] + self.document()["jobs"]["garrick"] if j["name"] == "runner")
+        self.assertTrue(got["running"])
+        self.assertEqual("running now", got["say"])
+        self.assertIsNone(got["run"], "a job that is running has no Run now")
+
 class TestTheCalls(Seeded):
     def read(self, page):
         card = card_of(page, "calls")
@@ -189,6 +197,14 @@ class TestTheCalls(Seeded):
             self.assertNotEqual("0", r["failed"])
             self.assertNotEqual("0", r["calls"])
 
+
+
+    def test_a_job_with_no_cost_recorded_is_unknown_never_zero(self):
+        """Restored on the document alone (fixc-0980, review M3): until 0.97.0 its rows were also held equal to the page's card."""
+        write(self.jobs / "ledger.jsonl", json.dumps({"ts": NOW.timestamp() - 600, "job": "brief", "exit": 0}) + "\n")
+        got = self.document()["calls"]["rows"]
+        self.assertEqual(["brief"], [r["job"] for r in got])
+        self.assertEqual("unknown", got[0]["cost"])
 
 class TestTheCheck(Seeded):
     FINDING = {"check": "threads", "severity": "error", "path": "Zones/Work/Acme Review/Threads/Pricing/Pricing.md",

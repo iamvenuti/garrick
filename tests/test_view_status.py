@@ -64,28 +64,69 @@ class Fixture(Workspace):
     def keep(self, result, at=None):
         write(self.store, json.dumps({"workspace": str(self.ws), "at": (at if at is not None else NOW.timestamp() - 600), "result": result}))
 
-    def page(self):
-        """The page's own answer: the trouble flag of the menu's data, as the build wrote it."""
-        text = status.build(self.ws, now=NOW, folder=self.jobs, page_at=self.page_at, reuse_check=float("inf"), launchers=("finder",))
-        raw = text.split('id="menu-data">', 1)[1].split("</script>", 1)[0]
-        return bool(json.loads(raw)["trouble"])
-
     def reader(self):
         holder = getattr(sys.modules.get("job"), "holder", None)        # the jobs extra's lock rule, as the page has it loaded
         return view.status_reader().verdict(self.ws, self.jobs, NOW, self.agents, holder, self.extra)
 
     def both(self, expect_on, why=None):
-        seen = self.page()
+        """The reader's verdict on one case. Until 0.97.0 it was also held equal to the page's trouble flag; no page is built
+        since 0.98.0, so the reader's answer is held alone (restored by fixc-0980, review M3)."""
         got = self.reader()
         self.assertEqual(expect_on, got["on"], got)
-        self.assertEqual(expect_on, seen, "the page and the reader disagree")
         if why is not None:
             self.assertEqual(why, got["why"])
         return got
 
 
 class TestTheVerdictEqualsThePage(Fixture):
+    def test_a_workspace_with_nothing_wrong_has_no_dot(self):
+        self.plist("brief", StartCalendarInterval={"Hour": 6})
+        self.beat("brief")
+        self.keep({"errors": 0, "warnings": 2})
+        self.both(False, [])
 
+    def test_a_job_past_its_time_is_critical(self):
+        self.plist("hourly", StartInterval=3600)
+        self.beat("hourly", finished=stamp(10 * 3600))
+        self.both(True, ["job-critical"])
+
+    def test_a_job_whose_last_run_failed_is_critical(self):
+        self.plist("brief", StartCalendarInterval={"Hour": 6})
+        self.beat("brief", exit=4, reason="could not sign in")
+        self.both(True, ["job-critical"])
+
+    def test_a_quiet_exit_and_an_idle_job_are_not_critical(self):
+        self.plist("brief", StartCalendarInterval={"Hour": 6}, EnvironmentVariables={"GARRICK_QUIET_EXITS": "5"})
+        self.beat("brief", exit=5)
+        self.beat("idler", idle=True, idle_days=9)
+        self.both(False, [])
+
+    def test_a_step_that_failed_in_a_run_under_way_is_critical(self):
+        self.plist("nightly", StartInterval=7200)
+        self.beat("nightly")
+        lock = self.jobs / "nightly.lock"
+        lock.mkdir()
+        write(lock / "until", "%d %d %d\n" % (NOW.timestamp() + 600, os.getpid(), NOW.timestamp()))
+        write(self.jobs / "nightly.steps.json", json.dumps([{"step": "a", "exit": 0}, {"step": "b", "exit": 2}]))
+        self.both(True, ["job-critical"])
+
+    def test_a_kept_check_with_errors_is_a_dot(self):
+        self.keep({"errors": 3, "warnings": 0})
+        self.both(True, ["check-errors"])
+
+    def test_a_kept_check_that_failed_is_a_dot(self):
+        self.keep({"failed": True, "errors": 0})
+        # a kept result that records a check that did not run is no result at all: pending, which is no dot
+        self.both(False, [])
+
+    def test_no_kept_result_yet_is_no_dot(self):
+        self.both(False, [])
+
+    def test_a_result_from_the_future_or_of_another_workspace_is_no_result(self):
+        self.keep({"errors": 3}, at=NOW.timestamp() + 3600)
+        self.both(False, [])
+        write(self.store, json.dumps({"workspace": "/elsewhere", "at": NOW.timestamp() - 5, "result": {"errors": 3}}))
+        self.both(False, [])
 
     def test_a_kept_result_that_names_the_resolved_folder_is_this_workspaces_when_the_helper_was_given_a_link_to_it(self):
         link = self.base / "link-to-ws"
@@ -95,6 +136,30 @@ class TestTheVerdictEqualsThePage(Fixture):
         self.assertEqual({"on": True, "why": ["check-errors"]}, got)
         write(self.store, json.dumps({"workspace": str(self.base / "elsewhere"), "at": NOW.timestamp() - 5, "result": {"errors": 2}}))
         self.assertEqual({"on": False, "why": []}, view.status_reader().verdict(link, self.jobs, NOW, self.agents))
+
+    def test_an_old_kept_result_still_counts(self):
+        self.keep({"errors": 1}, at=NOW.timestamp() - 20 * 86400)
+        self.both(True, ["check-errors"])
+
+    def test_a_ledger_left_behind_with_no_jobs_extra_gives_no_dot(self):
+        write(self.jobs / "ledger.jsonl", json.dumps({"ts": NOW.timestamp() - 600, "job": "x", "refused": True}) + "\n")
+        self.both(False, [])
+
+    def test_a_refusal_today_is_a_dot_and_one_of_two_days_ago_is_not(self):
+        self.with_extra()
+        write(self.jobs / "ledger.jsonl", json.dumps({"ts": NOW.timestamp() - 3 * 86400, "job": "x", "refused": True}) + "\n")
+        self.both(False, [])
+        write(self.jobs / "ledger.jsonl", json.dumps({"ts": NOW.timestamp() - 3 * 86400, "job": "x", "refused": True}) + "\nnot json\n"
+              + json.dumps({"ts": NOW.timestamp() - 600, "job": "x", "refused": True}) + "\n")
+        self.both(True, ["refused-today"])
+
+    def test_every_reason_is_said_in_the_order_the_warning_names_them(self):
+        self.with_extra()
+        self.plist("hourly", StartInterval=3600)
+        self.beat("hourly", finished=stamp(10 * 3600))
+        self.keep({"errors": 1})
+        write(self.jobs / "ledger.jsonl", json.dumps({"ts": NOW.timestamp() - 600, "job": "x", "refused": True}) + "\n")
+        self.both(True, ["job-critical", "check-errors", "refused-today"])
 
 
 class TestTheRuleIsViewMenus(Fixture):

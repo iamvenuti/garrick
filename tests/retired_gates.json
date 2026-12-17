@@ -1,10 +1,12 @@
 {
- "about": "The page gates 0.98.0 retires (P7l) and the tests that went with the page's code (P7j), each with what replaces it or why nothing does. tests/test_retired_gates.py reads this file.",
+ "about": "The page gates 0.98.0 retires (P7l) and the tests that went with the page's code (P7j), each with what replaces it or why nothing does. A group marked `untested` is a fact that still ships with no repository test now. tests/test_retired_gates.py reads this file and fails on a removed test method that no group names.",
  "replacements": {
   "helper": "The read helper's documents against the last tag's: each document live.py sends, on 0.97.0's 24 seeds and the 70-piece seed, equals the last tag's, with intended differences named (the release's gate 3). In the repository each document's fields and facts are frozen by tests/test_contract_*.py.",
   "drive": "The app's --drive dumps against the last tag's app: tools/app_snapshot.py builds both apps and compares what each window shows (the release's gate 4), and the app cases in tools/app_check*.py hold the facts one by one.",
   "window": "tools/settings_controls.py: every control of the Settings window against the last tag's window, section by section.",
-  "none": "Nothing replaces it: what it held went with the page. The row says why."
+  "none": "Nothing replaces it: what it held went with the page. The row says why.",
+  "test": "A repository test holds the same fact without a page: `held_by` names it.",
+  "untested": "The fact still ships and no repository test holds it now: the row names it so that a test can come back. `held_by` may be empty."
  },
  "files": [
   {
@@ -184,37 +186,11 @@
  ],
  "methods": [
   {
-   "module": "tests/test_app_actions.py",
-   "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
-   "methods": [
-    "test_the_app_starts_with_status_pys_zone_verbs"
-   ]
-  },
-  {
    "module": "tests/test_ask.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It read the preview list status.py drew in the page's Settings (FLAGS, preview_section) for Ask. The list went with the page's dialog, so there is no list to keep Ask out of.",
    "methods": [
     "test_no_longer_listed_with_the_preview_features"
    ]
@@ -222,17 +198,9 @@
   {
    "module": "tests/test_ask_agent.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It read the preview list status.py drew in the page's Settings for the ask-agent flag. The list went with the page's dialog, so there is no list to keep the flag out of.",
    "methods": [
     "test_settings_no_longer_lists_the_flag"
    ]
@@ -242,15 +210,9 @@
    "by": "builder-0980",
    "replacement": "helper",
    "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
+    "tests/test_contract_settings.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "They read the channels part of the page's Settings HTML: what waits until it expires, the check that failed, the words for full. The settings document's channels field carries these now.",
    "methods": [
     "test_settings_and_the_docs_say_full_sends_without_asking_you_first",
     "test_the_page_lists_what_waits_until_it_expires",
@@ -270,7 +232,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each built the page and read the Context card's lines, queue and buttons from its HTML. The same lines and queue are the helper's context document.",
    "methods": [
     "test_a_failing_findings_read_beside_a_wiki_question_keeps_nurtures_lines",
     "test_a_failing_findings_read_still_shows_the_wikis_questions",
@@ -304,7 +266,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each held the context document's lower part (the lines, Kept by you, Tidied for you) equal to what the page's card drew. With no page that comparison has one side.",
    "methods": [
     "test_kept_by_you_is_the_cards_own_with_the_requests_its_buttons_send",
     "test_nothing_needs_you_is_said_as_the_card_says_it",
@@ -322,7 +284,7 @@
     "tools/app_compare.py",
     "tools/app_check.py"
    ],
-   "why": "Each removed method read the page's markup for something the app now draws itself; the app's --drive dump against the last tag's app holds it.",
+   "why": "Each read the page's own Context queue and first paint beside the app's queue: which side hides, which reads the wall requests. The page side is gone; the app draws the queue alone.",
    "methods": [
     "test_the_apps_queue_closes_the_pages_and_the_zone_menu_filters_nothing_while_it_is_hidden",
     "test_the_first_paint_hides_the_queues_lines_and_dialog_and_nothing_else",
@@ -343,13 +305,11 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each compared the context document with the page's queue on one case. The page side is gone; the module's other methods hold the document alone.",
    "methods": [
     "test_a_kept_plan_is_made_again_when_the_settings_or_the_day_change",
     "test_a_listed_walls_words_are_in_details_and_nowhere_else",
     "test_an_unchanged_long_note_is_not_planned_again",
-    "test_an_unlisted_wall_carries_no_path_and_no_words",
-    "test_building_it_writes_nothing_and_runs_no_tidy_up",
     "test_the_helper_builds_it_from_the_workspaces_readers",
     "test_the_helpers_document_is_the_pages_queue",
     "test_the_places_are_in_the_cards_order_not_the_findings"
@@ -368,7 +328,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each held the menu reader's data equal to the menu-data block of the built page, for every mix. No page holds a menu-data block now.",
    "methods": [
     "test_the_intake_row_is_the_pages_intake_row",
     "test_the_menu_is_the_pages_menu_data_for_every_mix",
@@ -378,17 +338,12 @@
   {
    "module": "tests/test_contract_settings.py",
    "by": "builder-0980",
-   "replacement": "helper",
+   "replacement": "window",
    "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
+    "tools/settings_controls.py",
+    "tests/test_settings_controls.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each held the settings document equal to the controls of the page's Settings dialog, section by section. The dialog is gone; the app's Settings window is compared with the last tag's window.",
    "methods": [
     "test_about",
     "test_ask",
@@ -417,11 +372,9 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read the page's Status tab back from its markup (jobs, calls, check, repositories, wikis) and held the status document equal to it. The tab went with the page.",
    "methods": [
     "test_a_job_not_run_yet_has_a_row_and_no_made_up_last_run",
-    "test_a_job_running_now_and_a_failed_step_say_so",
-    "test_a_job_with_no_cost_recorded_is_unknown_never_zero",
     "test_each_drifted_row_says_what_the_page_says_with_the_pages_show_both_request",
     "test_each_repository_is_read_back_as_the_page_draws_it",
     "test_each_wiki_is_read_back_as_the_page_draws_it",
@@ -447,7 +400,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each held the waiting document's rows, order and how long equal to the page's own card. The card went with the page.",
    "methods": [
     "test_each_row_is_the_pages_row",
     "test_how_long_is_the_pages_how_long",
@@ -467,7 +420,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each held the work document's rows, order, words and Todo chip equal to the page's Your work card. The card went with the page.",
    "methods": [
     "test_a_project_of_one_thread_is_one_row_and_a_project_with_threads_folds",
     "test_each_row_says_what_the_page_says",
@@ -482,17 +435,9 @@
   {
    "module": "tests/test_effort.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each read the Effort card and its switches in the built page, and the page's own copy of effort.py. The card went with the page and the app draws no Effort card.",
    "methods": [
     "test_a_parked_thread_keeps_its_figures_in_the_parked_fold",
     "test_off_unless_switched_on",
@@ -514,7 +459,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read an empty state, a count or a badge from the built page's cards. The same counts are fields of the helper's documents; the wording of an empty card is the app's.",
    "methods": [
     "test_a_card_with_no_thread_says_the_count_and_nothing_to_explain",
     "test_a_card_with_threads_keeps_the_legend",
@@ -531,17 +476,11 @@
   {
    "module": "tests/test_explore_writer.py",
    "by": "builder-0980",
-   "replacement": "helper",
+   "replacement": "test",
    "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
+    "tests/test_explore_writer.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "It held explore.py's page equal to the Explore page status.py built inside its own build. status.py builds no page now; the module's other methods hold explore.py's page.",
    "methods": [
     "test_the_writers_page_is_the_builds_own"
    ]
@@ -549,17 +488,13 @@
   {
    "module": "tests/test_failures_plain.py",
    "by": "builder-0980",
-   "replacement": "helper",
+   "replacement": "drive",
    "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
+    "tools/app_snapshot.py",
+    "tools/app_compare.py",
+    "tools/app_check.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read how the page's script drew a failure row (its sentence, its Details, its Try again). The app draws failure rows itself now.",
    "methods": [
     "test_a_failure_outside_the_table_has_its_sentence_and_its_action",
     "test_every_failing_outcome_has_a_row_and_the_page_script_names_its_table",
@@ -584,7 +519,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each built the page and read the Checks card's queue, counts and buttons from its HTML. The queue is the helper's context document, built by finding_queue.document().",
    "methods": [
     "test_a_fix_the_night_held_back_is_a_question_with_its_reason_and_real_answers",
     "test_a_kept_error_finding_is_listed_once_and_counted_once",
@@ -619,7 +554,7 @@
    "by": "builder-0980",
    "replacement": "none",
    "held_by": [],
-   "why": "Each removed method held how the page was built, published, held or rebuilt. No build writes a page, so there is nothing left to hold.",
+   "why": "Each held the page's first paint: its head script, the saved tab, the rules per tab in a headless shell. No page is painted now.",
    "methods": [
     "test_a_tab_switch_keeps_the_rules_in_step",
     "test_an_app_that_draws_your_work_hides_the_pages_card_from_the_first_paint",
@@ -632,39 +567,20 @@
   },
   {
    "module": "tests/test_graph_joins.py",
-   "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It held that the page's graph card and the Explore window read one graph-data block of one build. The page is gone; explore.py's page carries the only block, and the join cases above it are back on that page.",
    "methods": [
-    "test_a_mail_joins_as_a_meeting_does",
-    "test_a_source_in_knowledge_joins_what_it_cites_and_its_index_does_not",
-    "test_both_read_one_data_block_of_the_build",
-    "test_only_the_two_meetings_pairs_are_joined"
+    "test_both_read_one_data_block_of_the_build"
    ]
   },
   {
    "module": "tests/test_graph_parked.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each read the legend's Parked square and its kept choice in the page's graph card. The card went with the page; Explore's own page draws its legend.",
    "methods": [
     "test_next_action_late_stays_a_marker",
     "test_the_choice_is_kept_per_place",
@@ -674,94 +590,43 @@
   {
    "module": "tests/test_graph_place.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It read the graph-place row of the page's Settings HTML and the script that sent it. The row is the app's now.",
    "methods": [
     "test_settings_look_has_the_row_and_the_page_sends_it"
    ]
   },
   {
-   "module": "tests/test_graph_readable.py",
-   "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
-   "methods": [
-    "test_a_local_instruction_file_is_no_node",
-    "test_a_note_name_is_cut_to_about_forty_characters_and_whole_on_its_card",
-    "test_a_note_no_link_joins_has_one_faint_line_to_its_thread_else_its_project",
-    "test_an_unlinked_note_in_a_thread_goes_to_the_thread"
-   ]
-  },
-  {
    "module": "tests/test_inbox_run.py",
    "by": "builder-0980",
-   "replacement": "helper",
+   "replacement": "drive",
    "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
+    "tools/app_snapshot.py",
+    "tools/app_compare.py",
+    "tools/app_check.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "It held the app's and the page's fallback to the visible session together; the page's INBOX_JS half went with the page.",
    "methods": [
     "test_the_app_and_the_page_fall_back_to_the_visible_session_only_on_an_unavailable_reply"
    ]
   },
   {
    "module": "tests/test_layout.py",
-   "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It read the page's new-project dialog in status.py's source (One job or separate jobs?). The dialog went with the page; the two Your work cases beside it are back on view_work.document.",
    "methods": [
-    "test_the_dialogs_ask_one_question_of_a_new_project_and_none_of_a_new_thread",
-    "test_your_work_shows_both",
-    "test_your_work_shows_only_the_threads_after_an_outcome"
+    "test_the_dialogs_ask_one_question_of_a_new_project_and_none_of_a_new_thread"
    ]
   },
   {
    "module": "tests/test_layout_control.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each read the layout control the page drew (its chip, its join dialog, its buttons) in status.py's output. The control went with the page's cards.",
    "methods": [
     "test_a_left_file_gets_the_assistant_button_only_for_a_plain_name",
     "test_a_left_file_goes_to_the_assistant_as_a_request_never_to_a_move_of_its_own",
@@ -777,15 +642,9 @@
    "by": "builder-0980",
    "replacement": "helper",
    "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each held the helper's documents equal to the page's on one crash case (an empty workspace, no Todo.md, bad frontmatter). The page side is gone.",
    "methods": [
     "test_a_hub_with_malformed_frontmatter",
     "test_a_zone_with_no_todo_md",
@@ -808,7 +667,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each held the tabs document equal to the page's own tab row and its + dialog. The tab row went with the page.",
    "methods": [
     "test_a_machine_with_an_outbox_says_so",
     "test_the_dialogs_data_is_the_pages_own",
@@ -828,7 +687,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each held the waiting document's rows and each tab's badge equal to the page's own card. The card went with the page.",
    "methods": [
     "test_each_row_is_what_the_helper_read_back_from_the_pages_own_row",
     "test_each_tabs_badge_is_the_pages_own",
@@ -848,7 +707,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read the Needs you rows from the page's Waiting card HTML (buttons, Not now, escaping, zones). The rows are the waiting document's.",
    "methods": [
     "test_a_question_text_cannot_break_the_markup",
     "test_a_question_with_no_listed_answer_still_offers_not_now_and_the_link",
@@ -864,17 +723,12 @@
   {
    "module": "tests/test_new_session.py",
    "by": "builder-0980",
-   "replacement": "helper",
+   "replacement": "window",
    "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
+    "tools/settings_controls.py",
+    "tests/test_settings_controls.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read the new-session row the page's Settings drew for each app, from status.py. The Settings window draws the row now.",
    "methods": [
     "test_one_row_for_each_app",
     "test_settings_lists_one_row_for_each_app_chosen_and_greyed_like_the_others",
@@ -884,17 +738,9 @@
   {
    "module": "tests/test_operations.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each read the page's script (WORK_JS, ZONE_VERBS) for what every request carries. The page's script is gone; the app's requests go through act() and page_action.py.",
    "methods": [
     "test_the_op_every_sent_request_carries_is_declared_for_all_of_them",
     "test_the_page_script_zones_cover_them"
@@ -903,17 +749,9 @@
   {
    "module": "tests/test_outbox.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each read the outbox's rows, held question or role line from the built page. The outbox's own rules are held by the module's other methods; the page's part went with it.",
    "methods": [
     "test_a_held_request_is_a_question_with_two_answers_on_the_server_page",
     "test_a_row_ticked_on_a_roaming_machine_waits_for_the_server",
@@ -936,7 +774,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read the Overview's Your work rows from the built page: names, next actions, who a row waits on, chips. The rows are the work document's.",
    "methods": [
     "test_a_bare_name_head_goes_only_for_a_known_person_or_party",
     "test_a_next_action_that_starts_with_an_owner_shows_without_it",
@@ -970,7 +808,7 @@
    "by": "builder-0980",
    "replacement": "none",
    "held_by": [],
-   "why": "Each removed method held how the page was built, published, held or rebuilt. No build writes a page, so there is nothing left to hold.",
+   "why": "Each held the page's reload hold: one script that read what a reload would lose and told the app busy or idle. No page reloads now.",
    "methods": [
     "test_it_is_one_script_element_and_nothing_else_on_the_page_changes",
     "test_it_only_reads_and_only_tells_the_app_busy_or_idle",
@@ -984,7 +822,7 @@
    "by": "builder-0980",
    "replacement": "none",
    "held_by": [],
-   "why": "Each removed method held how the page was built, published, held or rebuilt. No build writes a page, so there is nothing left to hold.",
+   "why": "Each held how a built page was published: its generation, which of two writers won, the flags it stored. No build writes a page now.",
    "methods": [
     "test_a_build_that_lost_leaves_the_flags_of_the_page_that_won",
     "test_a_build_that_won_stores_its_flags",
@@ -1012,7 +850,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read the Context card's questions panel from the built page or its menu-data. The questions are the context document's.",
    "methods": [
     "test_it_brings_the_window_forward_on_the_panel_the_page_defines",
     "test_text_is_data_never_markup",
@@ -1024,17 +862,11 @@
   {
    "module": "tests/test_release.py",
    "by": "builder-0980",
-   "replacement": "helper",
+   "replacement": "test",
    "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
+    "tests/test_duties.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each held that a page build started the release question when it was due, and the page's release row. The release duty starts it now, and test_duties holds it.",
    "methods": [
     "test_a_workspace_without_release_py_starts_nothing",
     "test_asked_within_a_day_starts_nothing",
@@ -1052,7 +884,7 @@
     "tools/settings_controls.py",
     "tests/test_settings_controls.py"
    ],
-   "why": "Each removed method read the page's Settings dialog; the Settings window's controls are compared with the last tag's window.",
+   "why": "Each read the remote access section of the page's Settings HTML: its states, its pairing line, its failure row. The Settings window draws the section and is compared with the last tag's window.",
    "methods": [
     "test_a_connection_that_has_saved_nothing_says_so_in_one_sentence",
     "test_a_connection_that_only_reads_says_so_and_shows_its_own_notice_before_a_walled_zone",
@@ -1088,7 +920,7 @@
    "by": "builder-0980",
    "replacement": "none",
    "held_by": [],
-   "why": "Each removed method held how the page was built, published, held or rebuilt. No build writes a page, so there is nothing left to hold.",
+   "why": "It read the page's new-project dialog (None, New party, an optional first thread). The dialog went with the page; the app asks in its own sheet.",
    "methods": [
     "test_the_dialog_offers_none_and_new_party_and_its_first_thread_is_optional"
    ]
@@ -1101,7 +933,7 @@
     "tools/settings_controls.py",
     "tests/test_settings_controls.py"
    ],
-   "why": "Each removed method read the page's Settings dialog; the Settings window's controls are compared with the last tag's window.",
+   "why": "Each held the layout of the page's Settings dialog: its sections, anchors, buttons, links and help marks. The Settings window is compared with the last tag's window, control by control.",
    "methods": [
     "test_a_change_that_opens_a_dialog_is_a_button_in_every_section",
     "test_a_link_that_leaves_the_page_looks_like_a_link",
@@ -1147,7 +979,7 @@
     "tools/settings_controls.py",
     "tests/test_settings_controls.py"
    ],
-   "why": "Each removed method read the page's Settings dialog; the Settings window's controls are compared with the last tag's window.",
+   "why": "They held that the page hid its Settings dialog for an app that draws Settings, and told the app which section. No page has a dialog now.",
    "methods": [
     "test_a_page_that_asks_for_settings_tells_the_app_which_section",
     "test_the_dialog_is_hidden_for_an_app_that_draws_settings_and_only_then"
@@ -1161,7 +993,7 @@
     "tools/settings_controls.py",
     "tests/test_settings_controls.py"
    ],
-   "why": "Each removed method read the page's Settings dialog; the Settings window's controls are compared with the last tag's window.",
+   "why": "Each read a control of the page's Settings dialog from its HTML: modes, patterns, services, texts and their limits. The Settings window is compared with the last tag's window, control by control.",
    "methods": [
     "test_a_claude_only_registration_beside_an_empty_codex_folder_shows_the_mode_as_set",
     "test_a_laptop_copy_shows_one_line_in_place_of_the_controls",
@@ -1213,17 +1045,9 @@
   {
    "module": "tests/test_shared_state.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each read how the page shared its state with Explore and the app (its card, its header button, its flag). No page shares state now.",
    "methods": [
     "test_a_build_with_no_graph_makes_no_second_page",
     "test_the_header_button_opens_the_view_in_an_app_and_the_card_in_a_page",
@@ -1243,7 +1067,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each of these 251 built the page from a fictional workspace and read its cards, dialogs, graph block or script. The readers they went through still ship (status_reads.py, status_rows.py and the rest); their facts are held by the helper's documents against the last tag's, not one by one here.",
    "methods": [
     "test_a_band_from_an_older_commit_is_said_beside_the_version",
     "test_a_block_a_wrap_left_behind_says_it_is_out_of_date",
@@ -1507,7 +1331,7 @@
     "tools/app_compare.py",
     "tools/app_check.py"
    ],
-   "why": "Each removed method read the page's markup for something the app now draws itself; the app's --drive dump against the last tag's app holds it.",
+   "why": "Each read the look of the page's markup and CSS: badges, dots, pills, counts and their nouns, job rows. The app draws these itself, and its --drive dumps are compared with the last tag's app.",
    "methods": [
     "test_a_count_and_its_noun_agree_in_one_helper",
     "test_a_critical_badge_has_the_icon_and_the_words_in_its_label_and_title_only",
@@ -1615,7 +1439,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each of these 98 built the page and read its Todo tab, jobs, spend, graph colours, sessions or settle wait. The readers still ship; their facts are held by the helper's documents against the last tag's, not one by one here.",
    "methods": [
     "test_a_build_by_hand_or_on_schedule_runs_it_however_young",
     "test_a_build_started_again_that_finds_it_changed_again_writes_nothing",
@@ -1726,7 +1550,7 @@
     "tools/app_compare.py",
     "tools/app_check.py"
    ],
-   "why": "Each removed method read the page's markup for something the app now draws itself; the app's --drive dump against the last tag's app holds it.",
+   "why": "They held that the page hid its own Status tab for an app that draws it, and kept it for a browser. No page has a Status tab now.",
    "methods": [
     "test_the_page_hides_its_own_tab_for_an_app_that_draws_status_and_only_then",
     "test_the_page_still_draws_its_whole_tab_for_a_browser"
@@ -1735,17 +1559,9 @@
   {
    "module": "tests/test_status_work.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each read the page's running-action script (WORK_JS): its timings, its place after the dialogs, the zone verbs it holds. The app's AppActions.swift does this now.",
    "methods": [
     "test_an_unrecorded_reply_is_honoured_before_the_verbs_have_loaded",
     "test_every_button_that_commits_goes_through_it",
@@ -1757,17 +1573,13 @@
   {
    "module": "tests/test_threads_card.py",
    "by": "builder-0980",
-   "replacement": "helper",
+   "replacement": "drive",
    "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
+    "tools/app_snapshot.py",
+    "tools/app_compare.py",
+    "tools/app_check.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read the Threads card's CSS and markup in status.py (sizes, colours, rules). The app draws the card itself.",
    "methods": [
     "test_a_rule_above_every_zone_but_the_first_and_one_column",
     "test_a_zone_header_is_ink_at_weight_600_and_never_uppercase",
@@ -1797,7 +1609,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read a Todo row's name column from the built page or ran its script in a headless shell. The rows are the todo document's.",
    "methods": [
     "test_a_click_on_the_bold_name_opens_the_note_it_opened_before",
     "test_a_host_that_does_not_say_it_draws_the_tab_row_is_sent_nothing_about_tabs",
@@ -1831,7 +1643,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read the Todo tab of a solo or server page. The tab is the todo document's, with the outbox's held questions.",
    "methods": [
     "test_a_server_page_keeps_the_held_question",
     "test_a_solo_page_has_none_of_the_machine_states_in_its_todo_tab",
@@ -1844,7 +1656,7 @@
    "by": "builder-0980",
    "replacement": "none",
    "held_by": [],
-   "why": "Each removed method held how the page was built, published, held or rebuilt. No build writes a page, so there is nothing left to hold.",
+   "why": "Each held the update's page rebuild: built by the new status.py, skipped with a merge to make, flags stored. The update builds no page now.",
    "methods": [
     "test_an_update_that_changes_status_py_leaves_the_page_built_by_the_new_one",
     "test_no_page_rebuild_with_a_merge_to_make_or_no_page_to_replace",
@@ -1854,17 +1666,9 @@
   {
    "module": "tests/test_usage_counts.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each read which cards the built page drew to hold them to view.CARDS. No page draws cards now; the app counts its own.",
    "methods": [
     "test_a_thread_rows_card_data_is_never_a_card",
     "test_every_card_the_page_draws_is_one_that_may_be_counted",
@@ -1874,17 +1678,9 @@
   {
    "module": "tests/test_view_model.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each held that the page was drawn from one build of view.py and that status.py's old readers answered as the view does. Those readers left status.py with the page.",
    "methods": [
     "test_a_marker_that_names_another_zone_is_not_the_example",
     "test_a_page_is_drawn_from_one_build_of_the_view",
@@ -1904,17 +1700,9 @@
   {
    "module": "tests/test_view_rest.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each held that the page's build read the core's files as 0.81.0 did (the jobs card, the guide's notes). The page's own reads are gone with it.",
    "methods": [
     "test_a_complete_core_does_not_say_it",
     "test_a_new_page_over_tools_that_miss_the_reader_says_so",
@@ -1932,32 +1720,11 @@
   },
   {
    "module": "tests/test_view_status.py",
-   "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It held that the page kept one copy of the verdict rule. No page draws the rule now; the verdict cases themselves are back on view_status alone.",
    "methods": [
-    "test_a_job_past_its_time_is_critical",
-    "test_a_job_whose_last_run_failed_is_critical",
-    "test_a_kept_check_that_failed_is_a_dot",
-    "test_a_kept_check_with_errors_is_a_dot",
-    "test_a_ledger_left_behind_with_no_jobs_extra_gives_no_dot",
-    "test_a_quiet_exit_and_an_idle_job_are_not_critical",
-    "test_a_refusal_today_is_a_dot_and_one_of_two_days_ago_is_not",
-    "test_a_result_from_the_future_or_of_another_workspace_is_no_result",
-    "test_a_step_that_failed_in_a_run_under_way_is_critical",
-    "test_a_workspace_with_nothing_wrong_has_no_dot",
-    "test_an_old_kept_result_still_counts",
-    "test_every_reason_is_said_in_the_order_the_warning_names_them",
-    "test_no_kept_result_yet_is_no_dot",
     "test_the_page_has_one_copy_of_the_rule"
    ]
   },
@@ -1974,7 +1741,7 @@
     "tests/test_contract_settings.py",
     "tests/test_live.py"
    ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "why": "Each read the Waiting on you now card from the page's HTML: figures per zone, hidden rows, escaping. The rows are the waiting document's.",
    "methods": [
     "test_a_card_with_no_zone_in_view_counts_as_it_always_did",
     "test_a_machine_with_no_transcripts_has_no_rows",
@@ -1997,17 +1764,9 @@
   {
    "module": "tests/test_work_reader.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each loaded status.py to hold that its page built with no work reader, and that its threads() held no discovery. status.py has no threads() now.",
    "methods": [
     "test_the_status_page_builds_and_says_garrick_needs_updating",
     "test_the_status_pages_threads_holds_none_of_it"
@@ -2016,17 +1775,9 @@
   {
    "module": "tests/test_work_rows.py",
    "by": "builder-0980",
-   "replacement": "helper",
-   "held_by": [
-    "tests/test_contract_menu.py",
-    "tests/test_contract_work.py",
-    "tests/test_contract_status.py",
-    "tests/test_contract_context.py",
-    "tests/test_contract_waiting.py",
-    "tests/test_contract_settings.py",
-    "tests/test_live.py"
-   ],
-   "why": "Each removed method read a fact from the built page's HTML. The same fact is in a helper document, held against the last tag's document on the release's seeds and frozen in the repository by the contract tests.",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It read status.py's source for the one-job project row's button on the page. The row is the app's now.",
    "methods": [
     "test_a_one_job_project_row_on_the_page_has_the_button"
    ]
@@ -2034,7 +1785,6 @@
   {
    "module": "tests/test_settings_ui.py",
    "by": "builder-0980",
-   "fix_round": true,
    "replacement": "window",
    "held_by": [
     "tools/settings_controls.py",
@@ -2048,7 +1798,6 @@
   {
    "module": "tests/test_overview_surface.py",
    "by": "builder-0980",
-   "fix_round": true,
    "replacement": "drive",
    "held_by": [
     "tests/test_overview_native.py",
@@ -2062,7 +1811,6 @@
   {
    "module": "tests/test_docs.py",
    "by": "builder-0980",
-   "fix_round": true,
    "replacement": "helper",
    "held_by": [
     "tests/test_docs.py"
@@ -2075,7 +1823,6 @@
   {
    "module": "tests/test_notifications.py",
    "by": "builder-0980",
-   "fix_round": true,
    "replacement": "helper",
    "held_by": [
     "tests/test_notifications.py"
@@ -2088,7 +1835,6 @@
   {
    "module": "tests/test_notifications.py",
    "by": "builder-0980",
-   "fix_round": true,
    "replacement": "window",
    "held_by": [
     "tools/settings_controls.py",
@@ -2102,12 +1848,186 @@
   {
    "module": "tests/test_executor.py",
    "by": "builder-0980",
-   "fix_round": true,
    "replacement": "none",
    "held_by": [],
    "why": "It held a line of the page's script that left a click open while an ask reply was running. No page is built, so no page click is waiting to be closed.",
    "methods": [
     "test_the_page_does_not_close_a_click_with_the_ask_reply"
+   ]
+  },
+  {
+   "module": "tests/test_acceptance.py",
+   "by": "fixc-0980",
+   "replacement": "test",
+   "held_by": [
+    "tests/test_acceptance.py"
+   ],
+   "why": "It held that a demo build with no page rebuild failed the demo step. No build writes a page now: a demo build that leaves one fails it instead.",
+   "methods": [
+    "test_no_page_rebuild_after_the_demo_build_fails_the_demo_step_and_no_other"
+   ]
+  },
+  {
+   "module": "tests/test_demo.py",
+   "by": "fixc-0980",
+   "replacement": "test",
+   "held_by": [
+    "tests/acceptance/run.py",
+    "tests/test_acceptance.py"
+   ],
+   "why": "They read the demo's built page for its work and for no job of the machine that built it, and the README for the page. The acceptance run's demo step holds both on the helper's documents and the build's files.",
+   "methods": [
+    "test_page_shows_the_finished_demo",
+    "test_page_shows_no_job_of_the_machine_that_built_it",
+    "test_readme_names_the_page"
+   ]
+  },
+  {
+   "module": "tests/test_example.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It held that the home page was built with the worked example in it. The example's build writes no page now.",
+   "methods": [
+    "test_the_home_page_is_built_with_the_example_in_it"
+   ]
+  },
+  {
+   "module": "tests/test_executor.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each held how a saved action asked for one settled page build, once. No tool asks for a page build since 0.98.0 (P7j).",
+   "methods": [
+    "test_a_saved_action_asks_once_after_the_commit_and_says_so",
+    "test_a_burst_asks_the_same_settled_build_each_time_so_the_builder_makes_one_page",
+    "test_a_garrick_lib_that_cannot_say_how_asks_for_nothing",
+    "test_the_build_the_page_asks_for_is_not_asked_a_second_time_by_scaffold"
+   ]
+  },
+  {
+   "module": "tests/test_finding_queue.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It held that a tidy-up built the page again without asking for another build. No tidy-up builds a page now.",
+   "methods": [
+    "test_a_tidy_up_that_was_made_builds_the_page_again_without_asking_for_another"
+   ]
+  },
+  {
+   "module": "tests/test_scaffold_manage.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each held how scaffold.py and correct.py asked for a page build (settled, apart, with the stored flags). They ask for none now.",
+   "methods": [
+    "test_each_verb_that_changes_the_page_asks_for_one_settled_build",
+    "test_a_request_from_the_page_asks_for_nothing_since_the_app_builds_after_it",
+    "test_correct_builds_the_page_with_the_flags_the_last_build_stored",
+    "test_the_build_is_started_apart_and_not_waited_on"
+   ]
+  },
+  {
+   "module": "tests/test_settings_controls.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It held how the tool read a link drawn as a button in the page's Settings list. The tool reads no page list now.",
+   "methods": [
+    "test_the_page_list_reads_a_link_that_is_drawn_as_a_button"
+   ]
+  },
+  {
+   "module": "tests/test_update.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It held that the update rebuilt the page after the app, with the app's flags. The update builds no page now.",
+   "methods": [
+    "test_the_page_is_rebuilt_after_the_app_with_the_apps_flags"
+   ]
+  },
+  {
+   "module": "tests/test_page_build_at_once.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each held who asked for a page build and when (the app's saved action, a session, a refusal). No one asks for one now.",
+   "methods": [
+    "test_the_apps_own_saved_action_asks_for_no_page",
+    "test_every_other_caller_still_asks_with_the_ten_seconds",
+    "test_a_session_asks_for_the_settled_build",
+    "test_a_refusal_still_has_no_built_for_the_app_to_rebuild_on",
+    "test_after_a_saved_action_the_app_builds_nothing",
+    "test_the_apps_request_is_still_the_page_route"
+   ]
+  },
+  {
+   "module": "tests/test_page_gate_list.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "Each held the page gate list's own form: its fields, ids, probes and no path of this Mac. The list retired with the page gate.",
+   "methods": [
+    "test_the_list_is_one_document_with_rows",
+    "test_every_row_has_its_fields_and_nothing_empty_that_must_say_something",
+    "test_ids_are_unique",
+    "test_the_page_gates_ids_are_all_there",
+    "test_the_other_gates_of_the_chain_are_there",
+    "test_a_browser_only_row_says_why_and_what_replaces_it",
+    "test_a_row_that_is_not_browser_only_carries_no_browser_fields",
+    "test_a_probe_with_no_host_on_a_host_independent_fact_says_what_becomes_of_it",
+    "test_the_wall_questions_browser_row_is_one_of_them",
+    "test_every_test_the_list_names_exists",
+    "test_the_lookup_refuses_what_is_not_a_test",
+    "test_no_path_of_this_mac_is_in_the_list"
+   ]
+  },
+  {
+   "module": "tests/test_page_hold.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "They held that the page's hold, its words and its busy message were gone from the app. With no page there is no hold to miss.",
+   "methods": [
+    "test_the_hold_its_words_and_the_generation_check_are_gone",
+    "test_a_busy_message_has_no_receiver_in_the_app"
+   ]
+  },
+  {
+   "module": "tests/test_page_publication.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It held that the page's build generations only rose across threads. No build writes a page or a generation now.",
+   "methods": [
+    "test_generations_only_rise_across_threads"
+   ]
+  },
+  {
+   "module": "tests/test_status_look.py",
+   "by": "fixc-0980",
+   "replacement": "untested",
+   "held_by": [],
+   "why": "Five facts of readers that still ship, none a look: commit_row's zone-only offer, needs_you's order and zone, job_title, step_reason and the Guide's zone command behind Details. fixa-0980 brings a test back for each.",
+   "methods": [
+    "test_commit_row_is_for_one_zone_only",
+    "test_each_zones_late_actions_stay_that_zones_own",
+    "test_what_failed_comes_before_late_actions_and_warnings_after",
+    "test_a_job_title_is_the_name_without_gr_and_hyphens",
+    "test_a_failed_step_of_a_run_under_way_is_named",
+    "test_the_guide_shows_a_zone_command_only_behind_details"
+   ]
+  },
+  {
+   "module": "tests/test_status_look.py",
+   "by": "fixc-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It ran the page's memory script in node to hold when Review shows again. The script went with the page.",
+   "methods": [
+    "test_review_shows_again_when_the_edit_is_saved_or_undone"
    ]
   }
  ]

@@ -349,7 +349,7 @@ def policy_stamp(ctx: dict, scope: Scope) -> str:
 # ---------------------------------------------------------------------------
 
 _IGNORE_SAID: Set[str] = set()
-_IGNORED: Dict[str, bool] = {}     # per folder, for this run
+_IGNORED: Dict[str, bool] = {}     # per path, for this run
 
 
 def git_ignores(path: Path) -> bool:
@@ -375,14 +375,16 @@ def git_ignores(path: Path) -> bool:
 
 
 def safe_to_write(path: Path) -> bool:
-    """git_ignores(), and one line on stderr the first time it says no."""
-    key = str(path.parent)
+    """git_ignores() for this very path, and one line on stderr the first time a
+    folder says no. The answer is kept per path, not per folder: a .gitignore may
+    ignore the index by a pattern that leaves the log beside it out (review L1)."""
+    key = str(path)
     if key not in _IGNORED:
         _IGNORED[key] = git_ignores(path)
     if _IGNORED[key]:
         return True
-    if key not in _IGNORE_SAID:
-        _IGNORE_SAID.add(key)
+    if str(path.parent) not in _IGNORE_SAID:
+        _IGNORE_SAID.add(str(path.parent))
         print("recall: %s is not ignored by git, so nothing is written there; add the lines "
               "`.recall.sqlite*` and `.sessions/` to its .gitignore (check.py reports it)." % path.parent,
               file=sys.stderr)
@@ -1560,6 +1562,14 @@ def reach_of(root: Path) -> str:
         return "working"
 
 
+def own_log(base: Path, ctx: dict, project: Optional[PathLike]) -> bool:
+    """Whether a session opened in `project` keeps a search log. Only a zone's own
+    session does: a root session may hold words from any zone, so naming a zone's
+    scope never writes them into that zone's folder (review L2)."""
+    mine = scope_for_project(base, ctx, project)
+    return mine is not None and mine.kind == "zone"
+
+
 def resolve(base: Path, ctx: dict, project: Optional[PathLike], scope: Optional[Union[Scope, str]]) -> Optional[Scope]:
     """The one scope a call may use. A folder gives its zone's scope; a scope that is also asked for must be that one, unless the folder is
     the root's, which may take any scope it names."""
@@ -1693,7 +1703,7 @@ def search(words: str, *, project: Optional[PathLike], after: Optional[str] = No
                               superseded=superseded_line(base, h.owner or h.path) if h.superseded else ""))
         if pack > 0:
             out = packed(base, out, pack)
-        if log:
+        if log and own_log(base, ctx, project):
             append_log(base, held, "search", " ".join(plain_words), [r.id for r in out])
         return out
     finally:
@@ -1723,7 +1733,7 @@ def read(id: str, *, project: Optional[PathLike], root: Optional[PathLike] = Non
         label, _, path = id.partition(":")
         row = idx.con.execute("SELECT path FROM docs WHERE label = ? AND path = ? LIMIT 1", (label, path)).fetchone()
         text = read_text(base / row[0]) if row is not None else None
-        if log:
+        if log and own_log(base, ctx, project):
             append_log(base, held, "read", id, [id] if text is not None else [])
         return text
     finally:
@@ -2026,7 +2036,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(problem, file=sys.stderr)
         return 0
     if args.cmd == "read":
-        text = read(args.id, project=None, root=root, scope=held) if held is not None else None
+        text = read(args.id, project=cwd_project(root), root=root, scope=held) if held is not None else None
         if text is None:
             print("Not found in this scope: %s" % args.id, file=sys.stderr)
             return 1
@@ -2034,7 +2044,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     if held is None:
         print(problem, file=sys.stderr)
-    hits = search(args.words, project=None, after=args.after, zone=args.zone, wiki=args.wiki,
+    hits = search(args.words, project=cwd_project(root), after=args.after, zone=args.zone, wiki=args.wiki,
                   sessions=args.sessions, limit=args.limit, root=root, archived=args.archived,
                   scope=held, raw="always" if args.raw else None, pack=max(0, args.pack)) if held is not None else []
     if args.json:

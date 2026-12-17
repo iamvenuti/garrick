@@ -116,30 +116,48 @@ class DemoTest(unittest.TestCase):
         self.assertEqual((report["errors"], report["warnings"]), (0, 0), res.stdout)
         self.assertEqual(check(self.root, "--ear").stdout.strip(), "All clear.")
 
-    def test_page_shows_the_finished_demo(self):
-        """The page a build leaves is built after the replay (#209): the demo's live threads and
-        its actions are on it, with no manual rebuild."""
-        page = (self.root / "System" / "generated" / "status.html").read_text(encoding="utf-8")
+    def helper_docs(self, jobs):
+        """Every document the demo's own read helper (System/status/live.py) sends first, as the Garrick app gets them, with
+        `jobs` as the jobs folder the app names. The demo leaves no page to read (0.98.0, P7k)."""
+        sys.path.insert(0, str(REPO / "tests"))
+        try:
+            import live_case as lc
+        finally:
+            sys.path.remove(str(REPO / "tests"))
+        h = lc.Helper(self.root, self.base, jobs, argv=[sys.executable, "-B", str(self.root / "System" / "status" / "live.py")],
+                      GARRICK_LIVE_NOW=datetime.datetime.now().replace(microsecond=0).isoformat())
+        try:
+            return h.first_docs()
+        finally:
+            h.stop()
+
+    def test_the_helper_reads_the_finished_demo_and_no_page_is_left(self):
+        """The demo is read as the app reads it (#209, 0.98.0): its live threads and its actions are in the helper's documents,
+        with nothing run after the replay, and the build leaves no status page."""
+        self.assertFalse((self.root / "System" / "generated" / "status.html").exists())
+        docs = self.helper_docs(self.base / "no-jobs")
+        work = json.dumps(docs["work"]["body"], ensure_ascii=False)
         for name in ("Supplier Map", "Freight Terms", "Carrier Choice", "Launch Plan", "Kitchen", "Roof Repair"):
-            self.assertIn(name, page, name)
-        todo = (self.root / "Zones" / "Work" / "Todo.md").read_text(encoding="utf-8")
-        line = next(l for l in todo.splitlines() if l.startswith("- [ ]"))
+            self.assertIn(name, work, name)
+        todo = json.dumps(docs["todo"]["body"], ensure_ascii=False)
+        line = next(l for l in (self.root / "Zones" / "Work" / "Todo.md").read_text(encoding="utf-8").splitlines()
+                    if l.startswith("- [ ]"))
         text = re.sub(r"^- \[ \]\s*", "", line)
-        self.assertTrue(any(word in page for word in re.findall(r"[A-Za-z]{6,}", text)), line)
+        self.assertTrue(any(word in todo for word in re.findall(r"[A-Za-z]{6,}", text)), line)
 
-    def test_page_shows_no_job_of_the_machine_that_built_it(self):
-        page = (self.root / "System" / "generated" / "status.html").read_text(encoding="utf-8")
-        self.assertNotIn(HOST_JOB, page)
-        # The same page, built with that machine's jobs folder, does show the job: the test could fail.
-        out = self.base / "diagnostic.html"
-        res = run([sys.executable, self.root / "System" / "status" / "status.py", "--workspace", self.root, "--out", out],
-                  env=dict(ENV, GARRICK_JOBS_DIR=str(self.host), GARRICK_HOME=str(self.base)))
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn(HOST_JOB, out.read_text(encoding="utf-8"))
+    def test_the_build_keeps_nothing_of_the_machine_that_built_it(self):
+        """The build's own run of the status extra had an empty jobs folder: nothing it left in System/generated/ names the host's
+        job. The helper names it once the app gives it that machine's jobs folder, so the name is one a document would carry."""
+        for path in (self.root / "System" / "generated").rglob("*"):
+            if path.is_file():
+                self.assertNotIn(HOST_JOB, path.read_text(encoding="utf-8", errors="replace"), path)
+        self.assertNotIn(HOST_JOB, json.dumps(self.helper_docs(self.base / "no-jobs")["jobs"]["body"]))
+        self.assertIn(HOST_JOB, json.dumps(self.helper_docs(self.host)["jobs"]["body"]))
 
-    def test_readme_names_the_page(self):
+    def test_readme_says_no_page_is_built(self):
         readme = (REPO / "examples" / "demo" / "README.md").read_text(encoding="utf-8")
-        self.assertIn("System/generated/status.html", readme)
+        self.assertNotIn("status.html", readme)
+        self.assertIn("It builds no page", readme)
 
     def test_inbox_holds_one_transcript(self):
         inbox = self.root / "Wikis" / "Meetings" / "raw" / "inbox"

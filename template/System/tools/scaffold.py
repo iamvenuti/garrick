@@ -106,12 +106,9 @@ carries the source its kind needs, items are replaced by id and removed only
 by `drop`, and `{"read": true, ...}` writes nothing and answers with what the
 note holds. It never writes `Todo.md` and never commits: the wrap does those.
 
-Where the status page is installed, `zone`, `project`, `thread`, `rename`, a
-confirmed `delete`, `park`, `wake` and `undo` then start a build of it in the
-background, with `--settle 10`, so a run of them makes one page, and with
-`--same-flags`, so it keeps the flags the app or the plugin last built it
-with. Nothing that only reads or refuses asks for one, nor a request from
-the page, whose app builds it after the reply (GARRICK_CALLER_BUILDS_PAGE).
+Nothing here builds a page or starts one (0.98.0): the Garrick app reads the
+workspace through its read helper, so a project or thread made here shows
+after the app's next read, or at once with View › Refresh.
 
 On success prints what it did in lines that can be read aloud; on refusal, one
 line saying why, and exits 1. `checkpoint` prints JSON either way.
@@ -150,7 +147,6 @@ from garrick_lib import (  # noqa: E402
     ZONE_TEMPLATE,
     GitError,
     checkpoint_item_line,
-    detach,
     git,
     wall_hook_problem,
     hooks_path,
@@ -175,7 +171,6 @@ from garrick_lib import (  # noqa: E402
     spoken_clash,
     spoken_of,
     tag_list,
-    status_command,
     table_row,
     tag_for,
     live_files,
@@ -194,30 +189,6 @@ class Refusal(Exception):
 # and walls); operations.py keeps the same sentence for the status page, and
 # this is the one used where that module is not beside this script.
 WALL_SENTENCE = "A wall holds some material back from this project, so I have not used it. Nothing was written."
-
-
-# The verbs that change what the status page shows. After one, the page is
-# asked for a build in the background, which waits PAGE_SETTLE seconds for
-# another request first, so a run of commands makes one page (#243).
-PAGE_VERBS = ("zone", "project", "thread", "rename", "move", "delete", "park", "wake", "undo", "layout")
-PAGE_SETTLE = 10
-
-
-def ask_for_page(root, args):
-    """Start a build of the status page, and return without waiting on it, so
-    a thread a session made is on the Threads card in seconds instead of at
-    the next rebuild. Nothing for a verb that only reads (`--check`, a delete
-    not confirmed), nothing where the status extra is not installed, and
-    nothing under page_action.py, whose app builds the page after its reply."""
-    if args.command not in PAGE_VERBS or getattr(args, "check", False):
-        return
-    if args.command == "delete" and args.confirm is None:
-        return
-    if os.environ.get(CALLER_BUILDS_PAGE):
-        return
-    cmd = status_command(root, settle=PAGE_SETTLE)
-    if cmd:
-        detach(cmd)
 
 
 def ph(key):
@@ -2894,7 +2865,6 @@ def main(argv=None):
                "rename": cmd_rename, "move": cmd_move, "layout": cmd_layout, "delete": cmd_delete, "undo": cmd_undo, "park": cmd_park,
                "wake": cmd_park}[args.command]
         print(run(root, args, today))
-        ask_for_page(root, args)
     except Refusal as exc:
         print(plain_refusal(exc), file=sys.stderr)
         return 1

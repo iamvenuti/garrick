@@ -477,17 +477,16 @@ class RetiredWallModelsTest(unittest.TestCase):
         text = " ".join((REPO / "README.md").read_text(encoding="utf-8").split())
         self.assertIn("put each in its own walled zone", text)
 
-    def test_the_architecture_page_names_the_full_pages_tabs_as_the_page_builds_them(self):
+    def test_the_architecture_page_names_the_full_pages_tabs_as_the_app_draws_them(self):
+        """The tabs, in order, as the read helper's `tabs` document names them for the app (no page is built since 0.98.0)."""
         text = (REPO / "docs" / "architecture.md").read_text(encoding="utf-8")
         block = text.split("**the full page**", 1)[1].split("\n\n", 2)[1]
         named = re.findall(r"^- \*\*(\w+)\*\*", block, re.M)
         self.assertEqual(["Overview", "Todo", "Status", "Context", "Guide"], named)
-        built = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        panel = (REPO / "extras" / "status" / "questions_panel.py").read_text(encoding="utf-8")
-        for label, data_tab in (("Overview", "overview"), ("Status", "status"), ("Guide", "guide")):
-            self.assertIn('data-tab="%s">%s' % (data_tab, label), built, label)
-        self.assertIn('data-tab="questions">Context', panel)
-        self.assertIn('data-tab="todo">Todo', built)
+        live = (REPO / "extras" / "status" / "live.py").read_text(encoding="utf-8")
+        line = live[live.index('tabs = [{"t": "overview"'):]
+        line = line[:line.index("\n", line.index("\n") + 1)]
+        self.assertEqual(named, re.findall(r'"l": "(\w+)"', line))
 
 
 class WrapAsACommandTest(unittest.TestCase):

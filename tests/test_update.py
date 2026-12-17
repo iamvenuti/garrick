@@ -1995,29 +1995,72 @@ class TestWhatExtrasNeedNext(ExtrasCase):
             self.apply()
         self.assertFalse(make.called)
 
+    PAGE = "System/generated/status.html"
+
     def stale_page(self):
-        page = self.root / update.PAGE
+        page = self.root / self.PAGE
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text("<p>drawn by the older status.py</p>\n")
         return page
 
-
-    def test_the_page_is_rebuilt_after_the_app_with_the_apps_flags(self):
-        self.older_app()
+    def no_page_after(self, prepare):
+        """0.98.0 (P7k): an update whose status files changed, with what `prepare` set up, and a page an older build left. The
+        report and the steps after the files name no page and run no status.py; the page is gone; and the workspace's own
+        status.py then runs and writes none. Returns (the report, apply's result)."""
         self.stale_page()
-        self.built_app(args=("--no-graph", "--obsidian", "Acme Vault"))
+        prepare()
+        ran = []
+        real_run, real_popen = subprocess.run, subprocess.Popen
+
+        def seen(cmd):
+            if any(str(c).endswith("status.py") for c in (cmd if isinstance(cmd, (list, tuple)) else [cmd])):
+                ran.append(list(cmd))
+
+        def run(cmd, *a, **kw):
+            seen(cmd)
+            return real_run(cmd, *a, **kw)
+
+        def popen(cmd, *a, **kw):
+            seen(cmd)
+            return real_popen(cmd, *a, **kw)
         with mock.patch.object(update, "on_mac", lambda: True), \
                 mock.patch.object(update, "make_app", return_value=(0, "/Applications/Garrick.app")), \
-                mock.patch.object(update, "build_page", return_value=(0, str(self.root / update.PAGE))) as build:
+                mock.patch.object(subprocess, "run", run), mock.patch.object(subprocess, "Popen", popen):
             p = self.plan()
-            self.assertIn("Rebuild the status page, System/generated/status.html, with the flags Garrick.app was built "
-                          "with: --no-graph.", self.report_of(p))
+            report = self.report_of(p)
             result = update.apply(self.root, p)
-        build.assert_called_once_with([sys.executable, str(self.root / "System/status/status.py"), "--workspace",
-                                       str(self.root), "--no-graph"])
-        app = result["then"].index("Rebuilt Garrick.app: /Applications/Garrick.app.")
-        self.assertEqual(app + 1, result["then"].index("Rebuilt the status page: %s." % (self.root / update.PAGE)))
+        self.assertNotIn("Rebuild the status page", report)
+        self.assertEqual([], [line for line in result["then"] if "status page" in line.lower()], result["then"])
+        self.assertEqual([], ran)
+        self.assertFalse((self.root / self.PAGE).exists())
+        r = real_run([sys.executable, str(self.root / "System/status/status.py"), "--workspace", str(self.root)],
+                     capture_output=True, text=True, timeout=300)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertFalse((self.root / self.PAGE).exists())
+        return report, result
 
+    def test_an_update_rebuilds_the_app_and_builds_no_page(self):
+        def prepare():
+            self.older_app()
+            self.as_if_older("System/status/status.py", "# an older status page\n")
+            self.built_app(args=("--no-graph",))
+        _, result = self.no_page_after(prepare)
+        self.assertIn("Rebuilt Garrick.app: /Applications/Garrick.app.", result["then"])
+
+    def test_an_update_with_the_app_rebuild_left_for_later_builds_no_page(self):
+        def prepare():
+            self.install_extra("status")
+            self.as_if_older("System/status/app/make-app.sh", "#!/bin/bash\n# older\n", "#!/bin/bash\n# older, and mine\n")
+            self.built_app()
+        report, result = self.no_page_after(prepare)
+        self.assertIn("merge the .new files under System/status first, then rebuild it", report)
+        self.assertNotIn("Rebuilt Garrick.app: /Applications/Garrick.app.", result["then"])
+
+    def test_an_update_with_no_app_builds_no_page(self):
+        def prepare():
+            self.install_extra("status")
+            self.as_if_older("System/status/status.py", "# an older status page\n")
+        self.no_page_after(prepare)
 
     def test_the_obsidian_plugin_is_removed_where_it_is_as_garrick_wrote_it(self):
         """#508: the plugin is retired. A copy still as a released Garrick wrote it goes, with its entry in that
@@ -2778,8 +2821,8 @@ class TestCheckOnlyWhatWasWritten(ExtrasCase):
         self.install_extra("status")
         self.as_if_older("System/rules.md", "# older rules\n")
         self.as_if_older("System/status/status.py", "# an older status page\n")
-        (self.root / update.PAGE).parent.mkdir(parents=True, exist_ok=True)
-        (self.root / update.PAGE).write_text("<p>old</p>\n")
+        (self.root / "System/generated/status.html").parent.mkdir(parents=True, exist_ok=True)
+        (self.root / "System/generated/status.html").write_text("<p>old</p>\n")
         starts = []
         real = subprocess.run
 

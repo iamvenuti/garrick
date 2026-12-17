@@ -51,9 +51,7 @@ page in `System/status`, the scheduled jobs in `System/jobs`, and desk in
 `System/cmux` with its skill in `System/skills/desk`. Their files are sorted as
 the core's are, and the report names the extras it found. Once the files are
 written, the update does what an extra needs next, and the report says so
-first: it rebuilds Garrick.app with the flags it was built with, rebuilds the
-status page with the same flags when anything in `System/status` changed, so
-no page drawn by the replaced code stays up, removes the Obsidian plugin from
+first: it rebuilds Garrick.app with the flags it was built with, removes the Obsidian plugin from
 each vault where it is as Garrick wrote it (the Garrick App is the page's only
 host; a plugin with changes of yours stays, and the report names it), and
 points a `desk` command linked
@@ -1150,7 +1148,7 @@ def say_applied(p, result):
 
 
 APP_ID = "local.garrick.status"                 # make-app.sh's bundle identifier
-APP_SOURCES = ("System/status/app/", "System/status/status.py")     # the app's code, and the page that draws its icon
+APP_SOURCES = ("System/status/app/", "System/status/status.py", "System/status/mark.py")   # the app's code, and its icon's mark (0.98.0)
 PLUGIN = (".obsidian", "plugins", "garrick-status")
 PLUGIN_FILES = ("main.js", "manifest.json")    # what Garrick shipped in the plugin folder, as System/status/obsidian/ held them
 PLUGIN_SOURCE = "System/status/obsidian/"
@@ -1158,8 +1156,6 @@ PLUGIN_ID = "garrick-status"
 PLUGIN_KEPT = ("data.json",)                   # what Obsidian itself writes there, which goes with the plugin
 DESK = "System/cmux/desk.py"
 STATUS_FOLDER = "System/status/"
-STATUS_PY = "System/status/status.py"
-PAGE = "System/generated/status.html"
 
 
 def on_mac():
@@ -2140,7 +2136,7 @@ def app_sources_missing(root):
 
 def next_steps(root, p, done=None):
     """What the extras need once their files are written: rebuild the Mac
-    app, then the status page with the app's flags, refresh the Obsidian
+    app (no page is built: 0.98.0), refresh the Obsidian
     plugin in each vault, point the desk command at the workspace's copy,
     and say which extras run from a copy outside it.
     `done` is apply()'s record; without it, what the plan would write. Returns
@@ -2172,24 +2168,6 @@ def next_steps(root, p, done=None):
             steps.append(("Rebuild Garrick.app in %s, with the flags it was built with%s" % (
                 app.parent, ": " + " ".join(args) if args else " (none)"), lambda cmd=cmd: say_make_app(cmd)))
             steps += finder_steps(root, app.parent)
-
-    # The page a build left is the replaced code's, and the app shows it as
-    # current until it is old enough to rebuild, so it is built again here,
-    # once every file is in place, with the flags the app builds it with.
-    # Without an app it builds with the flags the last build stored, which may
-    # be the Obsidian plugin's: nobody chose flags here, so it stores none (#246).
-    if any(path.startswith(STATUS_FOLDER) for path in written) and (root / STATUS_PY).is_file() \
-            and (apps or (root / PAGE).is_file()):
-        if any(path.startswith(STATUS_FOLDER) for path in merged):
-            steps.append(("The status page: merge the .new files under System/status first, then rebuild it "
-                          "with python3 %s" % STATUS_PY, None))
-        else:
-            args = apps[0][1] if apps else ["--same-flags"]
-            cmd = [sys.executable or "python3", str(root / STATUS_PY), "--workspace", str(root)] + args
-            steps.append(("Rebuild the status page, %s, %s" % (
-                PAGE, "with the flags Garrick.app was built with" + (": " + " ".join(args) if args else " (none)")
-                if apps else "with the flags its last build used, as no Garrick.app is built for this workspace"),
-                lambda cmd=cmd: say_page(cmd)))
 
     # The Obsidian plugin is gone (#508): the Garrick App is the page's only host. A copy in a vault that is
     # still as a released Garrick wrote it is removed; one with changes stays, and the report names it.
@@ -2425,22 +2403,6 @@ def say_make_app(cmd):
     code, last = make_app(cmd)
     return "Rebuilt Garrick.app: %s." % last if code == 0 else "Garrick.app was not rebuilt: %s. Run %s by hand." % (
         last or "make-app.sh failed", " ".join(cmd[1:2]))
-
-
-def build_page(cmd):
-    """Run status.py; (exit code, the page it wrote, or why it did not)."""
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return 1, str(exc)
-    lines = (r.stdout if r.returncode == 0 else r.stderr + r.stdout).strip().splitlines()
-    return r.returncode, lines[-1] if lines else ""
-
-
-def say_page(cmd):
-    code, last = build_page(cmd)
-    return "Rebuilt the status page: %s." % last if code == 0 else "The status page was not rebuilt: %s. Run python3 %s by hand." % (
-        last or "status.py failed", cmd[1])
 
 
 def plugin_unchanged(copy, known):

@@ -1517,12 +1517,12 @@ def tidy_asked(ws, S, now: dt.datetime) -> bool:
 
 
 def main(argv=None) -> int:
-    """`finding_queue.py tidy --workspace <folder> [--no-page]`, with the findings as a JSON list on stdin: what tidy_start runs. With
-    `--no-page` (the `tidy` duty's run) no page is built after a tidy-up."""
+    """`finding_queue.py tidy --workspace <folder> [--no-page]`, with the findings as a JSON list on stdin: what tidy_start runs. No page
+    is built after a tidy-up (0.98.0): the app reads what was done. `--no-page`, which the `tidy` duty's run passes, is taken and
+    changes nothing."""
     args = list(sys.argv[1:] if argv is None else argv)
-    page = True
     if len(args) == 4 and args[3] == "--no-page":
-        args, page = args[:3], False
+        args = args[:3]
     if len(args) != 3 or args[0] != "tidy" or args[1] != "--workspace":
         print("usage: finding_queue.py tidy --workspace <folder> [--no-page]", file=sys.stderr)
         return 2
@@ -1535,26 +1535,10 @@ def main(argv=None) -> int:
     if not token:
         return 0
     try:
-        made = tidy_run(ws, [i for i in items if isinstance(i, dict)], token=token)
+        tidy_run(ws, [i for i in items if isinstance(i, dict)], token=token)
     finally:
         tidy_unlock(ws, token)
-    if made and page:
-        tidy_rebuild(ws)
     return 0
-
-
-def tidy_rebuild(ws) -> bool:
-    """After a tidy-up was made: build the page again, as a tool's rebuild does (`--same-flags --reuse-check`, so it is none that
-    asked for a tidy-up and starts none), so the card lists what was done with its Undo. True when it was started."""
-    builder = Path(__file__).resolve().with_name("status.py")
-    try:
-        if not builder.is_file():
-            return False
-        spawn([sys.executable, "-B", str(builder), "--workspace", str(ws), "--same-flags", "--reuse-check"], stdin=subprocess.DEVNULL,
-              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        return True
-    except OSError:
-        return False
 
 
 # ---- the wiki's own questions (#542) ------------------------------------------------------------------------------

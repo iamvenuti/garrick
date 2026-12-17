@@ -550,10 +550,9 @@ def git_env(when):
         "GIT_COMMITTER_NAME": OWNER, "GIT_COMMITTER_EMAIL": EMAIL,
         "GIT_AUTHOR_DATE": stamp(when), "GIT_COMMITTER_DATE": stamp(when),
         "PYTHONDONTWRITEBYTECODE": "1",
-        # scaffold.py would start a page build after each project and thread,
-        # which outlives this script and writes into the workspace it built (#243).
+        # scaffold.py then moves no assistant memory pointer when a thread is parked or woken (#664): it would be the host's.
         "GARRICK_CALLER_BUILDS_PAGE": "1",
-        # install.py would build the empty page; build() builds the finished one (see rebuild_page).
+        # install.py would run the status extra on the empty workspace; build() runs it on the finished one (see first_run).
         "GARRICK_INSTALL_NO_PAGE": "1",
         # A demo is no install of the parts outside the workspace: the kept copy, Claude Code's settings and cmux's
         # sidebar are never touched, whatever HOME says.
@@ -563,9 +562,9 @@ def git_env(when):
 
 
 def isolated_env(home):
-    """The environment of the page build: no job result, session or assistant
-    state of the machine it runs on, so a demo never shows the host's own
-    workspace. Everything the page reads from outside the workspace is `home`."""
+    """The environment of the status extra's run: no job result, session or
+    assistant state of the machine it runs on, so a demo never shows the host's
+    own workspace. Everything it reads from outside the workspace is `home`."""
     env = {k: v for k, v in os.environ.items()
            if not (k.startswith(("CMUX_", "CLAUDE", "GARRICK_")) or k in ("XDG_STATE_HOME", "XDG_CONFIG_HOME"))}
     env.update({
@@ -575,12 +574,12 @@ def isolated_env(home):
     return env
 
 
-def rebuild_page(root):
-    """Build the status page of the finished demo, in System/generated/, which git leaves out.
-    The installer built it empty, before the month was replayed (#209)."""
+def first_run(root):
+    """Run the status extra once on the finished demo: its duties (the check's kept result among them) and Explore's page, in
+    System/generated/, which git leaves out. No page is built (0.98.0): the Garrick app reads the workspace through its helper."""
     tool = root / "System" / "status" / "status.py"
     if not tool.is_file():
-        raise BuildError(f"{tool} is missing: the demo has no status page to build.")
+        raise BuildError(f"{tool} is missing: the demo has no status extra to run.")
     home = Path(tempfile.mkdtemp(prefix="garrick-demo-page-"))
     try:
         r = subprocess.run([sys.executable, str(tool), "--workspace", str(root)], cwd=str(root),
@@ -588,7 +587,7 @@ def rebuild_page(root):
     finally:
         shutil.rmtree(home, ignore_errors=True)
     if r.returncode != 0:
-        raise BuildError(f"building the status page failed: {(r.stderr or r.stdout).strip()}")
+        raise BuildError(f"the status extra's first run failed: {(r.stderr or r.stdout).strip()}")
 
 
 def run(args, cwd, when, what):
@@ -844,7 +843,7 @@ def build(target, today=None):
         dst = root / rel
         if not dst.is_file() or dst.read_bytes() != dated.read(rel):
             raise BuildError(f"{rel} did not end up as it is in content/; check the plan in build.py")
-    rebuild_page(root)
+    first_run(root)
     for repo in ("", "Wikis", "Zones/Work", "Zones/Birch", "Zones/Personal"):
         status = run(["git", "status", "--porcelain", "--untracked-files=all"], root / repo if repo else root,
                      installed, "git status")

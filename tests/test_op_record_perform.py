@@ -91,11 +91,10 @@ class Base(unittest.TestCase):
         os.environ["HOME"] = str(self.root / "home")
         self.ws = workspace(self.root)
         self.zone = self.ws / "Zones" / "Work"
-        self.saved = (pa.act, pa.ask_for_page)
-        pa.ask_for_page = lambda ws: False
+        self.saved = pa.act
 
     def tearDown(self):
-        pa.act, pa.ask_for_page = self.saved
+        pa.act = self.saved
         for k, v in self.env.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -213,7 +212,6 @@ CHILD = textwrap.dedent('''
     ops = load("o", sys.argv[1]); pa = load("p", sys.argv[2])
     from pathlib import Path
     ws, point, op = Path(sys.argv[3]), sys.argv[4], sys.argv[5]
-    pa.ask_for_page = lambda w: False
     def act(w, req, *a, **k):
         zone = w / "Zones" / "Work"
         if point == "before":

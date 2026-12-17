@@ -361,12 +361,12 @@ class AddedToAWorkspaceTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.root = Path(cls.tmp.name).resolve() / "garrick"
-        # The install builds the home page, which looks at what the Mac has: a
+        # The install runs the status extra, which looks at what the Mac has: a
         # HOME of its own, and no Claude Code to find, keep it off this one.
         home = Path(cls.tmp.name).resolve() / "home"
         home.mkdir()
         env = dict(ENV, HOME=str(home), GARRICK_CLAUDE=str(home / "no-claude"))
-        env.pop("GARRICK_INSTALL_NO_PAGE", None)                 # this one is a user's install, page and all
+        env.pop("GARRICK_INSTALL_NO_PAGE", None)                 # this one is a user's install, the status extra's first run and all
         cls.result = run([sys.executable, INSTALL, "--config", ACME, "--target", cls.root, "--example"], cwd=REPO,
                          env=env)
         if cls.result.returncode != 0:
@@ -402,14 +402,24 @@ class AddedToAWorkspaceTest(unittest.TestCase):
             "settings": (self.root / ".claude" / "settings.json").read_bytes(),
         }
 
-    def test_the_home_page_is_built_with_the_example_in_it(self):
-        """#208: the installer builds the page once, and again once the example is
-        in, so the first page a new user opens already shows it."""
-        page = (self.root / "System" / "generated" / "status.html").read_text(encoding="utf-8")
-        self.assertNotIn('class="simple"', page)                      # the Garrick App opens on the full page (#503)
-        self.assertIn('id="tab-overview">', page)
+    def test_the_app_reads_the_example_and_no_page_is_built(self):
+        """#208, 0.98.0 (P7k): the installer runs the status extra once, and again once the example is in, and builds no page; the
+        read helper the app starts shows the example's projects from the first minute."""
+        self.assertFalse((self.root / "System" / "generated" / "status.html").exists())
+        sys.path.insert(0, str(REPO / "tests"))
+        try:
+            import live_case as lc
+        finally:
+            sys.path.remove(str(REPO / "tests"))
+        home = Path(self.tmp.name).resolve() / "home"
+        h = lc.Helper(self.root, home, home / "jobs", argv=[sys.executable, "-B", str(self.root / "System" / "status" / "live.py")],
+                      GARRICK_LIVE_NOW=datetime.datetime.now().replace(microsecond=0).isoformat())
+        try:
+            work = json.dumps(h.first_docs()["work"]["body"], ensure_ascii=False)
+        finally:
+            h.stop()
         for project in WORK:
-            self.assertIn(project, page)
+            self.assertIn(project, work)
 
     def test_check_is_clean_beside_the_users_own_parties(self):
         res, report = check(self.root)

@@ -133,9 +133,9 @@ mode* in the `threads` skill describes.
      take, then leave it unless the user asks.
 6. **Offer the Mac app**, as the last question before you hand over, and
    only where `System/status/app/make-app.sh` is there, this is a Mac, and
-   `~/Applications/Garrick.app` is not there yet. The Garrick App is the
-   status page: the installer put it in `System/status/` and built it once,
-   and the app that shows it in a window of its own is built here, on a yes.
+   `~/Applications/Garrick.app` is not there yet. The installer put the
+   Garrick App's files in `System/status/` and ran its first check; the app
+   itself, a window of its own that reads the workspace, is built here, on a yes.
    Ask in one plain sentence: "Shall I make your Garrick home an app on this
    Mac, so it opens from the Dock like any other?" On a yes, say "Making the
    Garrick app now; it takes a minute", then run, from the workspace,

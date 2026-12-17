@@ -25,7 +25,7 @@ The script installs a fresh workspace from `config.json` with the real installer
 
 When the build finishes, `python3 System/tools/check.py` inside the workspace reports no problems.
 
-The build ends by building the status page of the finished workspace, `System/generated/status.html` in the target, which is the page the Garrick app opens on that folder. It shows the demo's live threads and actions and the waiting transcript and mails. It is built with an empty jobs folder and no assistant sessions, so nothing of the machine the demo was built on, no scheduled job and no open session, appears on it.
+The build ends by running the status extra once on the finished workspace, with an empty jobs folder and no assistant sessions, so its check's result and Explore's page hold nothing of the machine the demo was built on. It builds no page: the Garrick app, opened on the target, reads the demo's live threads and actions and the waiting transcript and mails from the files themselves.
 
 ### Its dates
 

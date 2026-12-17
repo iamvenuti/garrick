@@ -25,7 +25,7 @@ Below that is **the full page**, in tabs, fewer when a tab has nothing to show:
 - **Context**: one card of what needs you, a line for each zone or wiki that holds something. Each line opens a queue where the questions your wikis and Nurture raise are answered one at a time.
 - **Guide**: these pages, as the release the workspace runs shipped them, in `System/garrick-docs/`.
 
-The Garrick App is one HTML page, `System/generated/status.html`, built by `status.py` from the workspace's own files. It shows in **the Mac app**, *Garrick.app*, the one frontend. A workspace installed with this Garrick has it from the start: the installer puts the extra in `System/status/` and builds the page once, and "Set up Garrick" offers to build the Mac app. The code keeps its old name, `status.py` in `extras/status/`. See [The Garrick App](extras/status-page.md).
+The Garrick App is **the Mac app**, *Garrick.app*, the one frontend. It draws every tab itself from the workspace's own files, which its read helper, `extras/status/live.py`, reads; no page is built (0.98.0). A workspace installed with this Garrick has its files from the start: the installer puts the extra in `System/status/` and runs it once, and "Set up Garrick" offers to build the Mac app. The code keeps its old name, the status extra, in `extras/status/`. See [The Garrick App](extras/status-page.md).
 
 The layers below do not depend on it. Without the Garrick App, the same work is done by asking the assistant: "what's open", "park X", "process the inbox".
 

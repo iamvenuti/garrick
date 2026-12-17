@@ -134,8 +134,7 @@ class TestTheControlShowsThePlan(ControlCase):
         self.assertEqual([], recorded)                  # a look is not an action to keep a record of
         self.assertTrue(pa.only_looks(self.request(check=True)))
         self.assertFalse(pa.only_looks(self.request()))
-        self.assertFalse(pa.builds_page(self.request(check=True)))
-        self.assertTrue(pa.builds_page(self.request()))
+        self.assertFalse(hasattr(pa, "builds_page"))                # no reply asks for a page (0.98.0)
 
     def test_the_change_after_a_look_is_made(self):
         # The change that follows a look is made: the look left nothing behind that could stand in for it.

@@ -91,21 +91,20 @@ TOUCH_MAP = {
     "extras/status/dispatcher.py": ["test_telegram"],
     "extras/status/telegram_delivery.py": ["test_telegram"],
     "extras/fetch/telegram_receiver.py": ["test_telegram"],
-    "extras/status/status.py": ["test_status", "test_shared_state", "test_finding_queue", "test_context_card", "test_status_find", "test_status_finder",
+    "extras/status/status.py": ["test_status", "test_shared_state", "test_finding_queue", "test_context_card", "test_status_finder",
                                 "test_status_graph_flat", "test_status_graph_ignored",
-                                "test_status_more", "test_status_work", "test_waiting_card", "test_needs_you_rows", "test_threads_card",
-                                "test_overview_work", "test_settings_ui",
+                                "test_status_more", "test_status_work", "test_needs_you_rows", "test_settings_ui",
                                 "test_new_session", "test_view_model", "test_usage_counts"],
-    "template/System/tools/view.py": ["test_view_model", "test_status", "test_status_more", "test_status_work", "test_overview_work",
-                                      "test_todo_skips", "test_outbox", "test_context_card", "test_threads_card", "test_needs_you_rows",
+    "template/System/tools/view.py": ["test_view_model", "test_status", "test_status_more", "test_status_work",
+                                      "test_todo_skips", "test_outbox", "test_context_card", "test_needs_you_rows",
                                       "test_inbox_run", "test_knowledge_skill", "test_status_graph_ignored", "test_status_graph_flat"],
-    "template/System/tools/view_todo.py": ["test_view_model", "test_todo_skips", "test_status", "test_overview_work"],
+    "template/System/tools/view_todo.py": ["test_view_model", "test_todo_skips", "test_status"],
     "tests/old_status_reads_0770.py": ["test_view_model"],
     "template/System/tools/usage.py": ["test_usage_report"],
     "extras/status/usage_counts.py": ["test_usage_counts"],
     "extras/status/settings_guard.py": ["test_settings_ui", "test_settings_actions"],
     "extras/status/settings_help.py": ["test_settings_ui"],
-    "extras/status/agents_working.py": ["test_agents_working", "test_waiting_card"],
+    "extras/status/agents_working.py": ["test_agents_working"],
     "extras/status/app/": ["test_shared_state", "test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
     "tests/shard.py": ["test_shard"],
     "tests/acceptance/": ["test_acceptance"],
@@ -198,11 +197,8 @@ for _key in ("extras/status/app/make-app.sh", "tests/test_make_app_sdk.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_make_app_sdk"]
 TOUCH_MAP["update.py"] = TOUCH_MAP.get("update.py", []) + ["test_make_app_sdk"]
 # pending-0890 (P1): what is in flight is the app's; the page draws from its snapshot.
-for _key in ("extras/status/status.py", "extras/status/app/AppActions.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppDrive.swift",
-             "extras/status/app/AppWebView.swift", "tests/test_work_snapshot.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_work_snapshot"]
-for _key in ("extras/status/app/AppActions.swift", "tests/test_work_snapshot.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# test_work_snapshot ran the page's WORK_JS and retired with it (0.98.0, P7l; tests/retired_gates.json).
+TOUCH_MAP["extras/status/app/AppActions.swift"] = TOUCH_MAP.get("extras/status/app/AppActions.swift", []) + ["test_app_check"]
 for _key in ("extras/status/app/AppActions.swift", "tests/test_app_actions.py", "tests/app_actions_harness/Stub.swift", "tests/app_actions_harness/main.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions"]
 # gates-0880: the snapshot of the app's menu and panel, and the window's least width.
@@ -326,9 +322,9 @@ for _key, _mods in (("template/System/tools/view_jobs.py", ["test_view_rest", "t
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
 for _key in ("template/System/tools/view.py", "extras/status/status.py", "docs/architecture.md"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_rest"]
-TOUCH_MAP["extras/status/workspace_find.py"] = ["test_view_rest", "test_status", "test_status_find", "test_status_finder", "test_threads_card"]
+TOUCH_MAP["extras/status/workspace_find.py"] = ["test_view_rest", "test_status", "test_status_finder"]
 TOUCH_MAP["template/System/tools/view_app.py"] = ["test_view_rest", "test_view_model", "test_status", "test_status_more", "test_status_work",
-                                                 "test_overview_work", "test_context_card", "test_inbox_run", "test_finding_queue"]
+                                                 "test_context_card", "test_inbox_run", "test_finding_queue"]
 
 # core-0820 (#701): the remote caller and the durable record of a note, a reworded line and a retired one.
 for _key in ("extras/status/page_action.py", "template/System/tools/operations.py", "extras/status/outbox.py"):
@@ -445,10 +441,10 @@ for _key in ("template/System/tools/view_status.py", "template/System/tools/view
 TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_fake_cmux", "test_agents_working", "test_context_card", "test_contract_menu", "test_effort",
     "test_finding_queue", "test_needs_you_rows", "test_notifications",
-    "test_overview_work", "test_questions_panel", "test_release",
-    "test_shared_state", "test_status", "test_status_find", "test_status_graph_ignored",
-    "test_status_more", "test_status_work", "test_threads_card", "test_usage_counts",
-    "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
+    "test_questions_panel", "test_release",
+    "test_shared_state", "test_status", "test_status_graph_ignored",
+    "test_status_more", "test_status_work", "test_usage_counts",
+    "test_view_model", "test_view_rest", "test_work_reader", "test_your_work"]
 
 # settings-0930 (S4, #830): a role change refused while remote access is on or paused, as the reply the app's toast reads.
 for _key in ("extras/status/page_action.py", "extras/status/settings_remote.py", "tests/test_role_refusal.py"):

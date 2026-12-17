@@ -960,9 +960,10 @@ def clear_retired_state(root):
     return gone
 
 
-# The status page a build left, its `--settle` marker and the flags it was built with (0.98.0, P7j, decision 10). No build writes
-# a page any more: the app draws every card itself. An update takes the three out once, and says so in one line.
-RETIRED_PAGE = ("System/generated/status.html", "System/generated/status.html.settle", "System/generated/status.flags.json")
+# The status page a build left, its `--settle` marker, its build number and the flags it was built with (0.98.0, P7j, decision 10).
+# No build writes a page any more: the app draws every card itself. An update takes them out once, and says so in one line.
+RETIRED_PAGE = ("System/generated/status.html", "System/generated/status.html.settle", "System/generated/status.html.generation",
+                "System/generated/status.flags.json")
 
 
 def clear_retired_page(root):

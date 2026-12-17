@@ -508,13 +508,14 @@ class TestRetiredPage(Case):
     """No build writes the status page any more (0.98.0, P7j, decision 10): an update takes out the last page a build left, its
     `.settle` file and its flags file, once, and says so in one line. A second update says nothing."""
 
-    PAGE = ("System/generated/status.html", "System/generated/status.html.settle", "System/generated/status.flags.json")
+    PAGE = ("System/generated/status.html", "System/generated/status.html.settle", "System/generated/status.flags.json",
+            "System/generated/status.html.generation")
 
     def page(self):
         for rel in self.PAGE:
             path = self.root / rel
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("{}\n" if rel.endswith(".json") else "<!DOCTYPE html>\n")
+            path.write_text("{}\n" if rel.endswith(".json") else "3\n" if rel.endswith(".generation") else "<!DOCTYPE html>\n")
 
     def test_an_update_removes_the_old_page_once_and_says_so_in_one_line(self):
         self.page()

@@ -47,37 +47,6 @@ def queue_module():
     return mod
 
 
-class TestThePage(StatusCase):
-    def test_the_first_paint_hides_the_queues_lines_and_dialog_and_nothing_else(self):
-        html = self.page()
-        head = html[:html.index("<main>")]
-        self.assertIn("if(window.GarrickContext)document.documentElement.classList.add('appcontext')", head)
-        self.assertIn("html.appcontext #checks .nhead,html.appcontext #checks .need[data-scope],html.appcontext dialog#queue{display:none!important}", head)
-        rule = re.search(r"html\.appcontext[^{]*\{[^}]*\}", head).group(0)
-        for kept in ("#kept-by-you", "#cx", ".dnew", ".kept", "#tidied", ".nonee"):
-            self.assertNotIn(kept, rule, "the rule hides more of the Context card than the queue: %s" % kept)
-
-    def test_the_pages_own_queue_stays_in_the_page(self):
-        self.assertIn("window.GarrickContextNative=function(on){document.documentElement.classList.toggle('appcontext',!!on);", self.page())
-        for needle in ('data-qopen="Zones/Work"', 'id="queue"', 'data-fa='):
-            if needle not in self.page():
-                self.skipTest("the fixture has no queue to look at (%s)" % needle)
-
-    def test_the_wall_requests_are_read_only_by_the_app_while_it_draws_the_queue(self):
-        js = status.CONTEXT_JS
-        self.assertIn("document.documentElement.classList.contains('appcontext')&&q&&(q.verb==='walls-look'||q.verb==='walls-allow')", js)
-        self.assertIn("h.postMessage({context:{open:go}})", status.CHECKS_JS)
-
-    def test_the_apps_queue_closes_the_pages_and_the_zone_menu_filters_nothing_while_it_is_hidden(self):
-        # the page's queue, open when the app takes over, is closed and its place forgotten; a zone kept from before is not read while the menu is hidden
-        js = status.CONTEXT_JS
-        page = status.FIRST_PAINT_JS + js
-        self.assertIn("if(d&&d.open){try{d.close()}catch(e){}}try{sessionStorage.removeItem('garrick-queue')}catch(e){}", self.page())
-        self.assertIn("var z=sel&&!appq()?sel.value:'*';", js)
-        self.assertIn("GarrickContextNative(true)", js)
-        self.assertTrue(page)
-
-
 class TestTheCasesReadThePage(unittest.TestCase):
     def test_every_answer_the_page_draws_is_found_in_its_order(self):
         import app_check_context as cases

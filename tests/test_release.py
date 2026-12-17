@@ -138,8 +138,9 @@ class ReleaseCase(unittest.TestCase):
         return code, out.getvalue()
 
     def page(self):
+        """What the app shows of the release: no build draws a page since 0.98.0 (P7j), and the line is garrick_lib's."""
         with mock.patch.dict(os.environ, self.home()):
-            return status.build(self.root, now=dt.datetime.now(), folder=self.base / "jobs")
+            return self.lib.say_newer_release(self.root)
 
     def home(self):
         """An empty home: the settings that name a band are the test's own, never this machine's."""
@@ -160,8 +161,7 @@ class TestTheSetting(ReleaseCase):
         self.assertEqual((0, ""), self.run_release("latest", "--background"))
         self.assertEqual([], fake.requests)
         self.assertFalse((self.root / "System" / "generated" / "garrick-release.json").exists())
-        self.cache()                                   # an answer kept from before, with the notice switched off
-        self.assertNotRegex(self.page(), r"Garrick \d[\d.]* is out")
+        # an answer kept from before, with the notice switched off, was the page's to hide; the app reads notice_on (0.98.0, P7j)
 
     def test_only_true_switches_it_on(self):
         for value in ("yes", 1, "true", None):
@@ -225,9 +225,7 @@ class TestAsking(ReleaseCase):
         cache = self.read_cache()
         self.assertEqual("v0.15.2", cache["latest"])
         self.assertIn("offline", cache["failed"])
-        html = self.page()
-        self.assertNotRegex(html, r"Garrick \d[\d.]* is out")
-        self.assertIn('id="trouble-data">[]</script>', html)          # nothing to attend to: no red, no amber
+        self.assertNotRegex(self.page(), r"Garrick \d[\d.]* is out")
         self.run_release("latest", "--background")         # and not asked again the same day
         self.assertEqual(1, len(fake.requests))
 
@@ -243,12 +241,8 @@ class TestWhereItShows(ReleaseCase):
     def test_a_newer_release_shows_on_the_page_and_in_version(self):
         self.setting()
         self.cache("v0.16.0")
-        html = self.page()
         self.assertIn("Garrick 0.16.0 is out; this workspace runs 0.15.2. To update: "
-                      "python3 System/tools/release.py update", html)
-        self.assertIn('<a href="https://github.com/iamvenuti/garrick/releases/tag/v0.16.0" target="_blank" '
-                      'rel="noopener">', html)
-        self.assertRegex(html, r'id="trouble-data">\[\["warning","repos","Garrick 0\.16\.0 is out')     # shown on the Repositories card
+                      "python3 System/tools/release.py update", self.page())
         out = self.version()
         self.assertIn("Garrick 0.16.0 is out; this workspace runs 0.15.2.", out)
         self.assertIn("python3 System/tools/release.py update", out)
@@ -280,55 +274,6 @@ class TestWhereItShows(ReleaseCase):
             for word in ("urllib.request", "urlopen", "http.client", "socket"):
                 self.assertNotIn(word, text, tool)
         self.assertNotIn("is out", self.version())
-
-
-class TestThePageAsksInTheBackground(ReleaseCase):
-    def detach(self):
-        """Popen replaced for release.py alone, so git and the check still run."""
-        real, calls = subprocess.Popen, mock.Mock()
-
-        def popen(cmd, *args, **kw):
-            if any(str(c).endswith("release.py") for c in cmd):
-                return calls(cmd, *args, **kw)
-            return real(cmd, *args, **kw)
-        return mock.patch.object(status.subprocess, "Popen", popen), calls
-
-    def started(self):
-        patch, calls = self.detach()
-        with patch:
-            status.release_ask(self.root)
-        return calls
-
-    def test_off_starts_nothing(self):
-        self.assertFalse(self.started().called)
-
-    def test_on_and_due_starts_one_detached_question(self):
-        self.setting()
-        popen = self.started()
-        self.assertEqual(1, popen.call_count)
-        cmd, kw = popen.call_args[0][0], popen.call_args[1]
-        self.assertEqual([str(self.root / "System" / "tools" / "release.py"), "--root", str(self.root), "latest",
-                          "--background"], cmd[1:])
-        self.assertTrue(kw["start_new_session"])
-        self.assertEqual(subprocess.DEVNULL, kw["stdout"])
-
-    def test_asked_within_a_day_starts_nothing(self):
-        self.setting()
-        self.cache(asked=dt.datetime.now() - dt.timedelta(hours=2))
-        self.assertFalse(self.started().called)
-
-    def test_a_workspace_without_release_py_starts_nothing(self):
-        self.setting()
-        (self.root / "System" / "tools" / "release.py").unlink()
-        self.assertFalse(self.started().called)
-
-    def test_main_builds_then_asks(self):
-        self.setting()
-        patch, calls = self.detach()
-        with patch, mock.patch("sys.stdout", io.StringIO()), mock.patch.object(status, "launchers_installed", lambda: ()):
-            status.main(["--workspace", str(self.root), "--no-graph", "--no-obsidian"])
-        self.assertTrue((self.root / "System" / "generated" / "status.html").is_file())
-        self.assertEqual(1, calls.call_count)
 
 
 def archive(files, top="garrick-0.16.0", links=()):
@@ -684,8 +629,10 @@ class TestNoScheduledPathUpdates(unittest.TestCase):
             self.assertNotIn("release.py", text, plist.name)
 
     def test_the_page_build_asks_and_never_updates(self):
-        text = STATUS.read_text(encoding="utf-8")
-        body = text[text.index("def release_ask("):text.index("def frontmatter(")]
+        # the release duty asks (duties.py since 0.93.1; status.py's own copy went with the page, 0.98.0)
+        text = (REPO / "extras" / "status" / "duties.py").read_text(encoding="utf-8")
+        start = text.index("def release_check(")
+        body = text[start:text.index("\ndef ", start + 1)]
         self.assertIn('"latest", "--background"', body)
         self.assertNotIn("update", body.replace("updat", "", 0).split('"""', 2)[2])
 
@@ -945,19 +892,6 @@ class TestTheButtonsVerbs(ReleaseCase):
         for bad in ({"release-notice": "yes"}, {"release-notice-every": 3}, {"release-notice-every": True}):
             with self.assertRaises(self.pa.Refused):
                 self.pa.act(self.root, dict(bad, verb="settings"))
-
-    def test_the_section_shows_the_button_the_switch_and_the_cadence(self):
-        self.setting(**{"release-notice-every": 7})
-        with mock.patch.dict(os.environ, self.home()):
-            html = status.build(self.root, now=dt.datetime.now(), folder=self.base / "jobs")
-        start = html.index('id="about-settings"')
-        sec = html[start:html.index("</section>", start)]
-        self.assertIn('id="rel-check">Check for updates</button>', sec)
-        self.assertIn("<span>Check for updates</span>", sec)                     # #681: one name for the check
-        self.assertIn('<option value="7" selected>Weekly</option>', sec)
-        self.assertIn('id="rel-on" checked', sec)
-        self.assertIn("window.GarrickRelease", status.RELEASE_JS)
-        self.assertIn("q['release-notice']=rq.on;q['release-notice-every']=rq.every", html)
 
 
 if __name__ == "__main__":

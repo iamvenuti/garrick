@@ -39,24 +39,6 @@ def read(path):
     return path.read_text(encoding="utf-8")
 
 
-class TestThePage(StatusCase):
-    def test_the_page_hides_its_own_tab_for_an_app_that_draws_status_and_only_then(self):
-        src = read(REPO / "extras" / "status" / "status.py")
-        css = status.first_paint_css({"launchers": {}}) if hasattr(status, "first_paint_css") else ""
-        self.assertIn("if(window.GarrickStatus)document.documentElement.classList.add('appstatus');", src)
-        self.assertIn("window.GarrickStatusNative=function(on)", src)
-        rule = 'html.appstatus #tab-status,html.appstatus[data-tab="status"] #tab-status{display:none!important}'
-        self.assertIn(rule, css)
-        self.assertIn(rule, src)
-
-    def test_the_page_still_draws_its_whole_tab_for_a_browser(self):
-        """The class is added only by the app (`window.GarrickStatus`): a page that is not told keeps the tab, with its cards."""
-        page = self.page()
-        self.assertIn('id="tab-status"', page)
-        self.assertNotIn('class="appstatus"', page)
-        self.assertIn('id="only"', page)
-
-
 class TestTheCases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -182,15 +164,13 @@ class TestTheApp(unittest.TestCase):
         self.assertIn('Text(stText(r, "job")).lineLimit(1).fixedSize()', model)
 
     def test_the_words_are_the_pages(self):
-        """The card titles, the toggle and the empty lines are the page's own, character for character."""
+        """The card titles, the toggle and the empty lines are the page's own, character for character: the page's as v0.97.0 drew them, since no
+        build draws the page any more (0.98.0, P7j)."""
         model = read(APP / "AppStatus.swift")
-        page = read(REPO / "extras" / "status" / "status.py")
         for words in ("Scheduled jobs", "Assistant calls", "Repositories", "Wikis", "Only what needs attention", "No git repositories found.", "No wiki logs found.", "No calls yet.",
                       "Run now", "Steps, last run", "Last runs", "Log"):
             self.assertIn(words, model, words)
-            self.assertIn(words, page, words)
         self.assertIn("with changes", model)
-        self.assertIn("with changes", page)
 
     def test_the_helper_does_not_watch_what_status_reads_so_the_app_asks_again(self):
         model = read(APP / "AppStatus.swift")
@@ -230,7 +210,6 @@ class TestTheDocs(unittest.TestCase):
         self.assertIn("the Status tab is drawn by the app too", text)
 
 
-
 class TheCardOrderHasOneSource(unittest.TestCase):
     """0.95.0, L10: the cases' order of the Status cards is read from status.py's own rule, and the app's formula is held to it, for every combination."""
 
@@ -251,8 +230,8 @@ class TheCardOrderHasOneSource(unittest.TestCase):
     def test_a_change_to_the_pages_order_changes_the_cases(self):
         sys.path.insert(0, str(REPO / "tools"))
         import app_check_status as cases
-        src = read(REPO / "extras" / "status" / "status.py")
-        swapped = src.replace('"".join(machinery[0::2]), "".join(machinery[1::2])', '"".join(machinery[1::2]), "".join(machinery[0::2])')
+        src = cases.PAGE_RULE_0970          # the page's rule as v0.97.0 held it: no build draws the page since 0.98.0 (P7j)
+        swapped = src.replace('"".join(machinery[0::2]) "".join(machinery[1::2])', '"".join(machinery[1::2]) "".join(machinery[0::2])')
         self.assertNotEqual(src, swapped)
         self.assertEqual([(1, 2), (0, 2)], cases.page_rule(swapped)[1])
         with self.assertRaises(AssertionError):

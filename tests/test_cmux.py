@@ -529,9 +529,7 @@ class DeskVerbTest(CmuxCase):
         self.assertFalse(marker.exists())
 
     def test_the_three_lists_of_assistants_agree(self):
-        status = _load("garrick_status_for_agents", REPO / "extras" / "status" / "status.py")
-        self.assertEqual(cx.AGENTS, pa.DESK_AGENTS)
-        self.assertEqual(cx.AGENTS, tuple(k for k, _ in status.DESK_AGENTS))
+        self.assertEqual(cx.AGENTS, pa.DESK_AGENTS)          # the page's own list went with the page (0.98.0, P7j)
         self.assertEqual(set(cx.AGENTS), set(desk.AGENT_NAMES))
 
     def test_settings_saves_it_through_the_desk(self):

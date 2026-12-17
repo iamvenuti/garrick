@@ -772,10 +772,7 @@ class TestHandlerSource(unittest.TestCase):
         self.assertIn('for k in ["cmux", "claude", "codex"]', body)
 
     def test_settings_says_whether_the_extension_is_on_and_opens_the_pane(self):
-        status = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn('id="menu-finder"', status)
-        self.assertIn("Open Login Items &amp; Extensions", status)
-        self.assertIn("tell(e,{finder:'settings'})", status)
+        # the page's own row went with the page (0.98.0, P7j); the app's handler and its settings row stay
         self.assertIn('"finder": finderStatus', self.swift)
         self.assertIn("x-apple.systempreferences:com.apple.LoginItems-Settings.extension", self.swift)
         self.assertIn('request["finder"] as? String == "settings"', self.swift)

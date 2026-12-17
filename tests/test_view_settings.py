@@ -50,7 +50,8 @@ class Fixtures(SettingsCase):
                 [("project", "Project", "Teal")], {})
 
     def draw(self):
-        return status.settings(*self.args()).replace(str(self.root), "<ROOT>")
+        """The page's Settings went with the page (0.98.0, P7j): a fixture now only lays the workspace out."""
+        return None
 
     def bare(self):
         return self.draw()

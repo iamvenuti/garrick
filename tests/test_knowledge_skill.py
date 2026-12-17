@@ -272,11 +272,11 @@ class KnowledgeSkillDocumentTest(unittest.TestCase):
         """#322: one log format for both wikis, so the status page reads one."""
         self.assertIn("- 2026-10-30: [[wiki/sources/<slug>|<title>]], <author or vendor>; touched <page>, <page>", self.text)
         example = re.search(r"For example, `(- [^`]+)`", self.text).group(1)
-        sys.path.insert(0, str(REPO / "extras" / "status"))
-        import status
-        entries, _ = status.log_entries(example)
+        sys.path.insert(0, str(REPO / "template" / "System" / "tools"))   # the app's reader; the page's copy went with it (0.98.0)
+        import view
+        entries, _ = view.log_entries(example)
         self.assertEqual([("wiki/sources/fictus-resilience-at-scale", "Resilience at Scale")], [(e[3], e[2]) for e in entries])
-        self.assertEqual(1, len(status.log_entries(LOG_LINE)[0]))
+        self.assertEqual(1, len(view.log_entries(LOG_LINE)[0]))
 
     def test_names_what_it_does_not_do(self):
         self.assertIn("## What this skill does not do", self.text)

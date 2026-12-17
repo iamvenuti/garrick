@@ -766,18 +766,6 @@ class TestStarting(RunCase):
         guard = act[:act.index("let script =")]
         self.assertIn('request["verb"] as? String == "inbox-run" { inboxFallback = nil }', guard)
 
-    def test_the_app_and_the_page_fall_back_to_the_visible_session_only_on_an_unavailable_reply(self):
-        swift = app_source.read(STATUS / "app")
-        self.assertIn('act(["verb": "inbox-run"])', swift)
-        self.assertIn('if said["unavailable"] as? Bool == true { return openInbox(visible) }', swift)
-        # the menu, the panel and, since 0.95.0 (P3), the helper's inbox row of Waiting on you now; each sends inbox-run first, and nothing
-        # else opens the session first
-        self.assertEqual(3, swift.count("runInbox(act)"))
-        self.assertEqual(1, swift.count("self.openInbox(") + swift.count("openInbox(visible)") - 0)
-        js = status.INBOX_JS
-        self.assertIn("out.unavailable", js)
-        self.assertIn("button[data-request=\"process the inbox\"]", js)
-        self.assertIn("'intake-answer'", js)
 
     def test_the_run_keeps_off_the_nightly_job(self):
         jobs = (REPO / "extras" / "jobs")
@@ -796,26 +784,23 @@ class TestTheRow(unittest.TestCase):
                      "places": {"Work": {"filed": 7, "questions": 2, "needs": 0}}}, **more)
 
     def test_the_button_starts_the_run_in_the_app_and_keeps_the_visible_request_for_a_browser(self):
-        buttons, said = self.status.inbox_act(None, self.ws)          # the row's buttons are data since 0.98.0 (P7i); the page draws them
-        button = "".join(self.status.button_html(b) for b in buttons)
-        self.assertIn('data-act="{&quot;verb&quot;: &quot;inbox-run&quot;}"', button)
-        self.assertIn("act apponly", button)
-        self.assertIn('data-request="process the inbox"', button)
-        self.assertIn("webonly", button)
+        buttons, said = self.status.inbox_act(None, self.ws)          # the row's buttons, as data (0.98.0)
+        self.assertEqual({"verb": "inbox-run"}, buttons[0]["req"])
+        self.assertEqual("act apponly", buttons[0]["cls"])
+        self.assertEqual(("request", "process the inbox", "act webonly"), (buttons[1]["do"], buttons[1]["phrase"], buttons[1]["cls"]))
         self.assertEqual("", said)
 
     def test_the_result_is_one_sentence_a_failure_offers_the_visible_session_and_a_run_going_waits(self):
         button, said = self.status.inbox_act(self.state(), self.ws)
         self.assertEqual("Work: filed 7 · 2 questions", said)
         buttons, said = self.status.inbox_act(self.state(state="failed", say=ir.SAY_FAILED), self.ws)
-        button = "".join(self.status.button_html(b) for b in buttons)
+        button = json.dumps(buttons)
         self.assertEqual(ir.SAY_FAILED, said)
         self.assertIn("Process it with my assistant", button)
         for shown in (said, button):
             self.assertNotRegex(shown, r"exit|\b124\b|Traceback")
         buttons, said = self.status.inbox_act(self.state(state="running"), self.ws)
-        button = "".join(self.status.button_html(b) for b in buttons)
-        self.assertIn("disabled", button)
+        self.assertEqual(["disabled"], [b["do"] for b in buttons])
         self.assertEqual("Processing the inbox…", said)
 
     def test_the_row_shows_only_the_places_it_lists_w4(self):

@@ -207,7 +207,6 @@ def read_need(r: _El, kind: str, group: str, zone: str, zones) -> dict:
             "nz": zone if zone in zones else "", "parts": parts, "buttons": btns(r)}
 
 
-
 def page_card(html: str):
     """The page's card as the app reads it: (lead, [(group, text, zone, late, level, [labels], [(kind, text, [labels])])]) for the rows shown."""
     root = parse_html(html)
@@ -279,36 +278,6 @@ class Seeded(unittest.TestCase):
         self.assertTrue(any(t.startswith("The check found 1 error") for t in texts), texts)
         self.assertEqual(1, live.kept_result(self.reads, self.ws, NOW)["errors"])
 
-    def test_the_helpers_rows_are_the_pages_own_card(self):
-        doc = self.builder._waiting()
-        self.assertIn("all", doc)
-        lead, view, rows = page_card(self.page())
-        self.assertEqual(view, doc["view"])
-        page = [as_line(read_need(r, "", g, "", ())) for g, r in rows]
-        shown = [n for n in doc["all"] if not n["nz"] or n["nz"] == doc["view"]]
-        self.assertTrue(page, "the page's card has no row")
-        self.assertEqual(page, [as_line(n) for n in shown])
-        self.assertEqual(lead, doc["lead"])
-        kinds = {n["kind"] for n in doc["all"]}
-        for kind in ("job", "errors", "late", "followups", "question", "inbox"):
-            self.assertIn(kind, kinds, "the fixture gives no %s row" % kind)
-        self.assertEqual([], doc["left"])
-
-    def test_each_row_is_what_the_helper_read_back_from_the_pages_own_row(self):
-        # 0.98.0, P7i: the rows are sent as their data reads (status_rows.row_said). Each equals, whole (words, parts, buttons and each button's
-        # request), what v0.97.0's helper read back from the page's own need_row for the same row: the data path changes nothing the app gets.
-        st, ws, today = self.status, self.ws, NOW.date()
-        link, model = st.Links(ws), st.view_model(ws, today=today)
-        attn, detail, _, _ = self.builder.trouble(st, NOW, live.kept_result(st, ws, NOW), model, link)
-        lists = st.todo_lists(ws, link, today, model)
-        needs = st.needs_you(attn, lists, today, detail, True, st.followup_entries(ws, lists, link, today)) + st.question_needs(ws, today, model)
-        zones = tuple(st.threads(ws, model))
-        old = []
-        for n in needs:
-            r = next(e for e in parse_html(st.need_row(n)).walk() if "wneed" in e.cls())
-            old.append(read_need(r, n.get("kind", ""), "broken" if n.get("group") == "broken" else "todo", n.get("zone") or "", zones))
-        self.assertTrue(len(old) >= 6, old)
-        self.assertEqual(old, self.builder._waiting()["all"])
 
     def test_what_needs_attention_is_built_once_in_a_pass_for_waiting_and_tabs(self):
         # L8 (0.97.0): one build pass builds `waiting` and `tabs`; the page's `attention` runs once for both, and again in the next pass.
@@ -371,7 +340,6 @@ class Seeded(unittest.TestCase):
         self.assertTrue(doc["left"])
 
 
-
 def page_badges(html: str) -> dict:
     """Each tab's badge as the page's tabsTell says it to the app: the number shown, its words, critical or not; "" for none or a hidden one."""
     root = parse_html(html)
@@ -392,14 +360,6 @@ class Badges(Seeded):
     test_each_row_is_what_the_helper_read_back_from_the_pages_own_row = None
     test_a_failed_job_and_the_checks_errors_are_broken = test_a_page_code_the_helper_cannot_use_leaves_the_rows_to_the_page = None
 
-    def test_each_tabs_badge_is_the_pages_own(self):
-        doc = self.builder._tabs()
-        page = page_badges(self.page())
-        self.assertEqual([t["t"] for t in doc["tabs"]], list(page))
-        helper = {t["t"]: {k: t[k] for k in ("b", "w", "c")} for t in doc["tabs"]}
-        self.assertEqual(page, helper)
-        self.assertTrue(helper["status"]["b"] and helper["status"]["c"], helper)      # the failed job is critical, and counted on Status
-        self.assertTrue(helper["todo"]["b"], helper)                                    # Work's late actions
 
     def test_badges_the_helper_cannot_read_are_left_to_the_page(self):
         saved = self.reads.attention

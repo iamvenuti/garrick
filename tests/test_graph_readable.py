@@ -35,39 +35,6 @@ class TestTheZonesGraph(StatusCase):
         write(work / "Acme Review" / "Sources" / (LONG + ".md"), "---\ntitle: %s\n---\n# %s\n" % (LONG, LONG))
         return graph_data(self.page())
 
-    def test_a_local_instruction_file_is_no_node(self):
-        data = self.seed()
-        self.assertFalse([n for n in data["nodes"] if n["m"].endswith("AGENTS.local") or n["n"] in ("Local", "AGENTS.local")], [n["m"] for n in data["nodes"]])
-
-    def test_a_note_no_link_joins_has_one_faint_line_to_its_thread_else_its_project(self):
-        data = self.seed()
-        at = {n["m"]: i for i, n in enumerate(data["nodes"])}
-        loose, brief = at["Acme Review/Threads/Pricing/Loose note"], at["Acme Review/Sources/Brief"]
-        linked = at["Acme Review/Threads/Pricing/Linked note"]
-        hub, thread = at["Acme Review/Acme Review"], at["Acme Review/Threads/Pricing/Pricing"]
-        faint = {tuple(e) for e in data["fe"]}
-        self.assertNotIn(tuple(sorted((loose, thread))), faint, "Loose note is the target of a link: it has its own")
-        self.assertIn(tuple(sorted((brief, hub))), faint)                    # no thread: its project
-        self.assertEqual([], [e for e in faint if linked in e])             # a linked note has none
-        by_note = [e for e in faint if brief in e]
-        self.assertEqual(1, len(by_note))
-
-    def test_an_unlinked_note_in_a_thread_goes_to_the_thread(self):
-        work = self.root / "Zones" / "Work"
-        write(work / "Acme Review" / "Threads" / "Pricing" / "Alone.md", "# Alone\n")
-        data = graph_data(self.page())
-        at = {n["m"]: i for i, n in enumerate(data["nodes"])}
-        want = tuple(sorted((at["Acme Review/Threads/Pricing/Alone"], at["Acme Review/Threads/Pricing/Pricing"])))
-        self.assertIn(want, {tuple(e) for e in data["fe"]})
-
-    def test_a_note_name_is_cut_to_about_forty_characters_and_whole_on_its_card(self):
-        data = self.seed()
-        cut = [n for n in data["nodes"] if n.get("N") == LONG]
-        self.assertEqual(1, len(cut))
-        self.assertTrue(cut[0]["n"].endswith("…") and len(cut[0]["n"]) <= 41, cut[0]["n"])
-        project = [n for n in data["nodes"] if n["m"] == "Acme Review/Acme Review"][0]
-        self.assertNotIn("N", project)                                        # a project's and a thread's name stay whole
-
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class TestNamesAreReadableAt1400By900(StatusCase):

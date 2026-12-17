@@ -103,11 +103,6 @@ class TestCounting(Case):
         self.send("checks")
         self.assertEqual({"v": 1, "counts": {"checks": {TODAY: 1}, "threads": {TODAY: 2}}}, self.stored())
 
-    def test_every_card_the_page_draws_is_one_that_may_be_counted(self):
-        html = status.build(self.root, now=dt.datetime.now(), folder=self.jobs)
-        drawn = set(re.findall(r'<details class="card[^"]*" id="([^"]+)"', html))
-        self.assertTrue(drawn)
-        self.assertLessEqual(drawn, set(view.CARDS))
 
     def test_it_is_declared_page_only_and_commits_and_records_nothing(self):
         spec_ = operations.DECLARED["count-card"]
@@ -156,12 +151,6 @@ class TestWhatIsKept(Case):
         self.send("jobs")
         self.assertEqual({"v": 1, "counts": {"jobs": {TODAY: 1}}}, self.stored())
 
-    def test_a_thread_rows_card_data_is_never_a_card(self):
-        html = status.build(self.root, now=dt.datetime.now(), folder=self.jobs)
-        for name in ("Pricing", "Acme Review", "Market Sizing"):
-            self.assertNotIn(name, view.CARDS)
-        ids = re.search(r"IDS=(\[[^\]]*\])", html)
-        self.assertEqual(list(view.CARDS), json.loads(ids.group(1)))
 
     def test_a_file_that_is_not_what_the_writer_wrote_is_not_read_into_the_next(self):
         bad_files = [
@@ -231,15 +220,6 @@ class TestOff(Case):
         self.assertFalse(counts.on({"usage-counts": False}))
         out, _, _ = pa.perform(self.root, {"verb": "settings", "usage-counts": "no"}, pa.ops_lib(self.root), via="page")
         self.assertFalse(out["ok"])
-
-    def test_the_page_says_what_is_kept_and_sends_nothing_when_the_box_is_clear(self):
-        html = status.build(self.root, now=dt.datetime.now(), folder=self.jobs)
-        self.assertRegex(html, r'id="usage-on" checked')
-        self.off()
-        html = status.build(self.root, now=dt.datetime.now(), folder=self.jobs)
-        self.assertRegex(html, r'id="usage-on"(?! checked)')
-        # #681's text: what is kept, where, and that nothing is sent
-        self.assertIn("Counts which cards you open, on this computer only. No name or text is kept, and nothing is sent.", html)
 
 
 NODE = shutil.which("node")

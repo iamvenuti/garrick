@@ -230,15 +230,6 @@ class TestTheHarnessChoosesTheSession(AgentCase):
             self.flags(**flags)
             self.assertIsInstance(ask.session_for(self.root), ask.OnceSession, flags)
 
-    def test_settings_no_longer_lists_the_flag(self):
-        spec = importlib.util.spec_from_file_location("garrick_status_for_agent", scoped.REPO / "extras" / "status" / "status.py")
-        status = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(status)
-        self.assertNotIn("ask-agent", status.FLAGS)
-        self.flags(**{"ask-agent": False})
-        self.assertNotIn("ask-agent", status.preview_flags(self.root))
-        self.assertNotIn("Ask: one session", status.preview_section(status.preview_flags(self.root)))
-
 
 class TestAnswers(AgentCase):
     def test_a_claim_keeps_its_numbered_link_with_both_dates(self):

@@ -164,57 +164,6 @@ class TestTheJobs(Seeded):
                     "about_panel": htmllib.unescape(re.search(r'<div class="jpanel"[^>]*>(?:<p>(.*?)</p>)?', panel).group(1) or "")}
         return out
 
-    def test_every_row_the_page_draws_is_a_row_of_the_document_with_the_same_values(self):
-        self.keep({"errors": 0, "warnings": 0})
-        page = self.build()
-        want = self.rows(page)
-        doc = self.document()["jobs"]
-        got = {j["name"]: j for j in doc["garrick"] + doc["yours"]}
-        self.assertEqual(sorted(want), sorted(got))
-        self.assertGreaterEqual(len(want), 8)
-        for name, w in want.items():
-            j = got[name]
-            where = "job %s" % name
-            self.assertEqual(w["garrick"], j["garrick"], where)
-            self.assertEqual(w["ok"], j["ok"], where)
-            self.assertEqual(w["about"], j["about"], where)
-            self.assertEqual(w["schedule"], j["schedule"], where)
-            self.assertEqual(w["strip"], [(c["state"], c["tip"]) for c in j["strip"]], where)
-            self.assertEqual(w["took"], j["took"] if j["took"] is None else int(j["took"]), where)
-            self.assertEqual(w["last"], j["last"], where)
-            self.assertEqual(w["running"], j["running"], where)
-            self.assertEqual(w["tip"], j["tip"], where)
-            self.assertEqual(w["word"], j["word"], where)
-            self.assertEqual(w["cls"], status.PILLS[j["pill"]][0], where + ": the colour of the pill")          # L10: a failed job drawn as fine fails here
-            self.assertEqual(w["say"], j["say"], where)
-            self.assertEqual(w["run"], j["run"], where)
-            self.assertEqual(w["facts"], j["panel"]["facts"], where)
-            self.assertEqual(w["steps"], j["panel"]["steps"], where)
-            self.assertEqual(w["runs"] if w["runs"] != [["None in 14 days."]] else [], j["panel"]["runs"], where)
-            self.assertEqual(w["log"] if w["log"] != ["No log yet."] else [], j["panel"]["log"], where)
-
-    def test_the_figure_in_the_cards_heading_is_the_documents(self):
-        page = self.build()
-        meta = re.search(r'<span class="meta">(.*?)</span>', card_of(page, "jobs")).group(1)
-        doc = self.document()["jobs"]
-        words = " · ".join("%d %s" % (n, w) for n, w in ((doc["failed"], "failed"), (doc["late"], "late")) if n)
-        self.assertEqual(meta, words)
-        self.assertEqual((2, 1), (doc["failed"], doc["late"]))
-
-    def test_a_job_running_now_and_a_failed_step_say_so(self):
-        want = self.rows(self.build())["runner"]
-        got = next(j for j in self.document()["jobs"]["yours"] + self.document()["jobs"]["garrick"] if j["name"] == "runner")
-        self.assertTrue(want["running"] and got["running"])
-        self.assertEqual("running now", got["say"])
-        self.assertIsNone(got["run"], "a job that is running has no Run now")
-
-    def test_a_job_not_run_yet_has_a_row_and_no_made_up_last_run(self):
-        got = next(j for j in self.document()["jobs"]["yours"] + self.document()["jobs"]["garrick"] if j["name"] == "sleeper")
-        want = self.rows(self.build())["sleeper"]
-        self.assertEqual(("never", None, "none"), (got["last"], got["when"], got["state"]))
-        self.assertEqual(want["last"], got["last"])
-        self.assertEqual("Waiting", got["word"])
-
 
 class TestTheCalls(Seeded):
     def read(self, page):
@@ -231,18 +180,6 @@ class TestTheCalls(Seeded):
                 "title": text(re.search(r'<div class="ink2" style="[^"]*">(Cost per day.*?)</div>', card).group(1)) if "Cost per day" in card else None,
                 "empty": "No calls yet." in card, "heads": [text(h) for h in re.findall(r"<th[^>]*>(.*?)</th>", card)]}
 
-    def test_the_meters_the_chart_and_the_lines_are_the_pages(self):
-        want = self.read(self.build())
-        doc = self.document()["calls"]
-        self.assertEqual(want["meters"], [(m["label"], m["right"], m["kind"], m["pct"], m["tip"]) for m in doc["meters"]])
-        self.assertEqual(6, len(doc["meters"]), "the jobs' three meters and Ask's own three")
-        self.assertEqual(want["per_call"], doc["per_call"])
-        self.assertEqual(want["title"], doc["chart"]["title"])
-        self.assertTrue(doc["chart"]["enough"])
-        self.assertEqual(want["cols"], [(d["tip"], d["height"], d["label"]) for d in doc["chart"]["days"]])
-        self.assertEqual(want["ticks"], [d["tick"] for d in doc["chart"]["days"]])
-        self.assertEqual(want["rows"], [(r["ok"], r["job"], r["calls"], r["cost"], r["failed"]) for r in doc["rows"]])
-        self.assertEqual(["Job", "Calls", "Cost", "Failed"], want["heads"], "the page's own table has these four columns and no Refused tools, Turns or Capped")
 
     def test_a_zero_shows_as_a_dash_and_no_job_wraps_a_name(self):
         doc = self.document()["calls"]
@@ -251,29 +188,6 @@ class TestTheCalls(Seeded):
             self.assertNotIn("\n", r["job"])
             self.assertNotEqual("0", r["failed"])
             self.assertNotEqual("0", r["calls"])
-
-    def test_until_three_days_have_calls_the_chart_says_since_when(self):
-        self.ledger(many=False)
-        want = self.read(self.build())
-        doc = self.document()["calls"]
-        self.assertFalse(doc["chart"]["enough"])
-        self.assertEqual([], doc["chart"]["days"])
-        self.assertEqual(want["since"], doc["chart"]["since"])
-        self.assertEqual(want["rows"], [(r["ok"], r["job"], r["calls"], r["cost"], r["failed"]) for r in doc["rows"]])
-
-    def test_a_job_with_no_cost_recorded_is_unknown_never_zero(self):
-        write(self.jobs / "ledger.jsonl", json.dumps({"ts": NOW.timestamp() - 600, "job": "brief", "exit": 0}) + "\n")
-        want = self.read(self.build())
-        got = self.document()["calls"]["rows"]
-        self.assertEqual("unknown", got[0]["cost"])
-        self.assertEqual(want["rows"], [(r["ok"], r["job"], r["calls"], r["cost"], r["failed"]) for r in got])
-
-    def test_without_a_ledger_or_a_jobs_extra_there_is_no_card_and_no_made_up_one(self):
-        (self.jobs / "ledger.jsonl").unlink()
-        self.assertNotIn('id="calls"', self.build())
-        self.assertIsNone(self.document()["calls"])
-        self.ledger()
-        self.assertIsNone(self.document(agent=None)["calls"])
 
 
 class TestTheCheck(Seeded):
@@ -288,21 +202,6 @@ class TestTheCheck(Seeded):
         kept = re.search(r'<p class="hint ckept">(.*?)</p>', card)
         return meta, text(kept.group(1)) if kept else ""
 
-    def test_the_figure_the_age_and_the_words_are_the_pages(self):
-        for result, at in (({"errors": 2, "warnings": 1}, None), ({"errors": 0, "warnings": 0}, None), ({"errors": 1}, NOW.timestamp() - 20 * 86400),
-                           ({"failed": True}, None), (None, None)):
-            if result is None:
-                if self.store.exists():
-                    self.store.unlink()
-            else:
-                self.keep(result, at)
-            meta, kept = self.read(self.build())
-            doc = self.document()["check"]
-            where = "%s" % (result,)
-            self.assertEqual(meta, doc["meta"], where)
-            self.assertEqual(kept, doc["kept"], where)
-            if doc["state"] in ("pending", "failed"):
-                self.assertIn(text(doc["words"]), text(card_of(self.build(), "checks")), where)
 
     def test_the_card_carries_the_time_of_the_kept_result_so_a_later_run_is_told_from_an_earlier_one(self):
         """M1: the app clears "The check did not run" when the document's check is newer than the one the line was raised on."""
@@ -312,31 +211,6 @@ class TestTheCheck(Seeded):
         self.keep({"failed": True}, None)
         self.assertIsNone(self.document()["check"]["at"], "no kept result, no time")
 
-    def test_the_errors_the_page_explains_are_listed_with_the_same_words_and_the_same_fix_request(self):
-        self.keep({"errors": 2, "warnings": 0, "findings": [self.FINDING, self.FIXABLE, dict(self.FINDING, severity="warning"),
-                                                              {"check": "x", "severity": "error", "path": "Zones/Work/a.md", "message": "nothing the page explains"}]})
-        page = self.build()
-        with mock.patch.object(status, "nurture_fix", side_effect=lambda ws, f: "Move it under `## State of play`." if f["path"] == self.FIXABLE["path"] else None):
-            doc = self.document()["check"]
-            self.assertEqual(2, len(doc["findings"]), "only the errors the page explains, no warning and no unexplained finding")
-            for found in doc["findings"]:
-                f = next(x for x in (self.FINDING, self.FIXABLE) if x["path"] == found["path"])
-                said = status.explained(f)
-                zone = re.match(r"Zones/([^/]+)/(.+)$", f["path"])
-                fixed = status.nurture_fix(self.ws, f)
-                pop = status.check_pop({"zone": zone.group(1), "rel": zone.group(2), "checks": [dict(said, path=f["path"], finding=f, fixed_by=fixed)]}, "Pricing")
-                shown = text(re.search(r"<p><b>(.*?)</b> (.*?)</p><p class=\"cfix\">(.*?)</p>", pop).group(0))
-                what, fix = (text(x) for x in re.search(r"</b> (.*?)</p><p class=\"cfix\">(.*?)</p>", pop).groups())
-                self.assertEqual(what, found["what"])
-                self.assertEqual(fix, found["fix"])
-                button = re.search(r'data-act="([^"]*)"[^>]*>Fix</button>', pop)
-                if fixed:
-                    self.assertEqual(json.loads(htmllib.unescape(button.group(1))), found["request"])
-                    self.assertEqual({"verb": "fix", "zone": "Work", "file": zone.group(2)}, found["request"])
-                else:
-                    self.assertIsNone(button)
-                    self.assertIsNone(found["request"])
-        self.assertEqual([], self.document(explain=None)["check"]["findings"], "no explanation, no finding is made up")
 
     def test_a_workspace_without_check_py_has_no_check_card(self):
         (self.ws / "System" / "tools" / "check.py").unlink()
@@ -344,41 +218,11 @@ class TestTheCheck(Seeded):
 
 
 class TestTheRepositoriesAndTheWikis(Seeded):
-    def test_each_repository_is_read_back_as_the_page_draws_it(self):
-        page = self.build()
-        card = card_of(page, "repos")
-        tiles = {htmllib.unescape(name): (ok == "1", htmllib.unescape(tip), htmllib.unescape(said), htmllib.unescape(word), cls)
-                 for ok, tip, name, said, cls, word in re.findall(
-                     r'<div class="item" data-ok="(\d)" data-tip="([^"]*)"><div class="name">(.*?)<small>(.*?)</small></div><span class="st ([^"]*)"><svg.*?</svg>(.*?)</span></div>', card)}
-        changes = {}
-        for chunk in card.split('<details class="notes changes"><summary>')[1:]:
-            name = htmllib.unescape(chunk.split(":", 1)[0])
-            groups = [(htmllib.unescape(a), int(b), [htmllib.unescape(p) for p in re.findall(r"<li><code>(.*?)</code></li>", ul)],
-                       int(re.search(r"and (\d+) more", ul).group(1)) if "and " in ul and "more" in ul else 0)
-                      for a, b, ul in re.findall(r'<p class="hint">(.*?), (\d+)</p><ul class="paths">(.*?)</ul>', chunk)]
-            changes[name] = groups
-        doc = self.document()["repos"]
-        self.assertEqual(sorted(tiles), sorted(r["name"] for r in doc))
-        for r in doc:
-            self.assertEqual(tiles[r["name"]], (r["ok"], r["tip"], r["said"], r["word"], status.PILLS[r["pill"]][0]), r["name"])
-            self.assertEqual(changes.get(r["name"], []), [(g["label"], g["n"], g["paths"], g["more"]) for g in r["groups"]], r["name"])
-        work = next(r for r in doc if r["name"] == "Work")
-        self.assertTrue(work["dirty"] >= 2 and work["groups"], "the seeded repository has changes of two kinds")
 
     def test_a_repository_git_could_not_read_is_never_clean(self):
         model = {"repos": [{"name": "Work", "folder": "Zones/Work", "dirty": 0, "changes": [], "unread": True, "since": None, "last": None}]}
         rows = view.status_reader().repo_rows(model, NOW)
         self.assertEqual([("Work", False, "could not be read", "Look soon")], [(r["name"], r["ok"], r["said"], r["word"]) for r in rows])
-
-    def test_each_wiki_is_read_back_as_the_page_draws_it(self):
-        page = self.build()
-        card = card_of(page, "wikis")
-        want = {htmllib.unescape(name): text(newest) for name, newest in re.findall(
-            r'<div class="name"><a href="[^"]*">(.*?)</a><small style="white-space:normal">(.*?)</small></div>', card)}
-        doc = self.document()["wikis"]
-        self.assertEqual(want, {w["name"]: w["newest"] for w in doc})
-        self.assertEqual("18 Nov 2026 · Acme **kick-off**", want["Meetings"])
-        self.assertEqual("nothing logged yet", want["Knowledge"])
 
 
 class TestTheDriftedFiles(Seeded):
@@ -390,19 +234,6 @@ class TestTheDriftedFiles(Seeded):
              {"zone": "Work", "project": "Acme Review", "thread": "Pricing", "file": "Rates.csv", "state": "missing"},
              {"zone": "Work", "project": "Birch Entry", "file": "Old.docx", "state": "unread"})
 
-    def test_each_drifted_row_says_what_the_page_says_with_the_pages_show_both_request(self):
-        write(self.ws / "System" / "generated" / "drift.json", json.dumps({"files": list(self.FILES)}))
-        page = self.build()
-        notices = page[page.index('<div class="attn" id="notices">'):]
-        notices = notices[:notices.index("</details>")]
-        rows = re.findall(r'<a href="[^"]*" data-go="[^"]*">.*?<span>(.*?)</span></a>(?:<button[^>]*data-reveal="([^"]*)")?', notices)
-        page_rows = [{"text": htmllib.unescape(t), "reveal": json.loads(htmllib.unescape(r)) if r else None} for t, r in rows]
-        self.assertEqual(3, len(page_rows), notices)
-        doc = self.document(drifted=status.drifted(self.ws))
-        self.assertEqual(page_rows, doc["drift"])
-        self.assertEqual({"zone": "Work", "project": "Acme Review", "thread": "", "file": "261007 - Business case.xlsx"}, doc["drift"][0]["reveal"])
-        self.assertEqual([None, None], [r["reveal"] for r in doc["drift"][1:]], "only a file with both copies named offers Show both")
-        self.assertEqual(["release notice"], doc["left"])
 
     def test_without_drift_the_document_lists_none_and_a_reader_is_never_given_a_path(self):
         self.assertEqual([], self.document()["drift"])

@@ -184,14 +184,6 @@ class TestShadowJobs(Machine):
         self.assertEqual(self.old["launchd_jobs"](), status.launchd_jobs())
         self.assertIn("brief", status.launchd_jobs())
 
-    def test_the_rows_of_the_card_are_the_old_rows(self):
-        sched = self.old["launchd_jobs"](self.agents)
-        old = self.old["jobs"](self.jobs, NOW, sched)
-        new = status.jobs(self.jobs, NOW, sched)
-        self.assertEqual(old, new)
-        self.assertEqual({"brief", "flaky", "gr-nightly", "idler", "late-one", "runner", "cal", "sleeper", "weird"}, {j["name"] for j in new})
-        self.assertTrue(next(j for j in new if j["name"] == "runner")["running"])
-        self.assertNotIn("status", {j["name"] for j in new})            # the retired build is hidden once the nightly is there
 
     def test_a_renamed_job_keeps_its_runs(self):
         sched = self.old["launchd_jobs"](self.agents)
@@ -257,20 +249,6 @@ class TestShadowJobs(Machine):
 class TestNoWiderReads(Machine):
     """The core reads no file and lists no folder that the page's own readers did not: the same set, for the whole jobs card."""
 
-    def test_the_jobs_card_opens_and_lists_what_it_did(self):
-        self.rich()
-        old = old_reads(status, "JOBS")
-        status.launchd_jobs(self.agents)               # loads the core reader once, so its own file is not counted
-
-        def whole(ns):
-            sched = ns["launchd_jobs"](self.agents)
-            for j in ns["jobs"](self.jobs, NOW, sched):
-                ns["log_tail"](j["log"])
-        before, after = (reads(lambda: whole(old)), reads(lambda: whole(vars(status))))
-        before, after = ({r for r in x if r[1].startswith(str(self.base))} for x in (before, after))      # this Mac's own files are not the question
-        self.assertTrue(before)
-        self.assertEqual(before, after)
-        self.assertFalse({m for e, _, m in after if e == "open"} - {"r"})                     # nothing opened for writing
 
     def test_the_folders_come_from_the_arguments(self):
         self.rich()
@@ -415,11 +393,6 @@ class TestHalfUpdated(Machine):
         (root / "Zones" / "Work").mkdir(parents=True)
         return root
 
-    def test_a_new_page_over_tools_that_miss_the_reader_still_builds_and_says_so(self):
-        root = self._tools_without("view_jobs.py")
-        self.assertIsNone(status.view_model(root))
-        page = status.build(root, now=NOW, folder=self.jobs)
-        self.assertIn("Garrick needs updating", page)
 
     def test_a_new_page_over_a_view_that_has_no_jobs_reader_says_so(self):
         root = self._tools_without()
@@ -560,34 +533,6 @@ class TestShadowApp(Workspace):
         write(self.ws / "Zones" / "Work" / ".todo-followups.json", "[1]")
         self.assertEqual({}, self.both("followup_records", z))
 
-    def test_the_guide_tab_reads_the_release_notes_as_it_did(self):
-        self.assertEqual(self.old["guide_tab"](self.ws), status.guide_tab(self.ws))
-        (self.ws / "System" / "garrick-changelog.md").unlink()
-        self.assertEqual(self.old["guide_tab"](self.ws), status.guide_tab(self.ws))
-
-
-class TestNoWiderAppReads(Workspace):
-    def test_each_read_opens_the_file_it_did(self):
-        self.seed()
-        old = old_reads(status, "APP")
-        store = self.ws / "System" / "generated" / "status.check.json"
-        write(store, json.dumps({"workspace": str(self.ws), "at": NOW.timestamp() - 600, "result": {"errors": 1}}))
-        status.drifted(self.ws)                      # loads the core reader once, so its own file is not counted
-        z = {"file": str(self.ws / "Zones" / "Work" / "Todo.md")}
-
-        def whole(ns):
-            ns["drifted"](self.ws), ns["workspace_stamp"](self.ws), ns["inbox_state"](self.ws, NOW, self.jobs)
-            ns["kept_check"](store, self.ws, NOW), ns["forecast_items"](self.ws, NURTURE_DAY), ns["chase_days_of"](self.ws, "Work")
-            ns["followup_records"](z), ns["guide_tab"](self.ws)
-        whole(old), whole(vars(status))              # once unrecorded: what either loads and keeps is not the question
-        status._NURTURE.pop(self.ws, None)
-        before = reads(lambda: whole(old))
-        status._NURTURE.pop(self.ws, None)
-        after = reads(lambda: whole(vars(status)))
-        keep = lambda x: {r for r in x if r[1].startswith(str(self.ws)) or r[1].startswith(str(self.base))}          # noqa: E731
-        self.assertTrue(keep(before))
-        self.assertEqual(keep(before), keep(after))
-
 
 class TestTheAppReaders(Workspace):
     def test_every_reader_gives_its_empty_value_for_a_file_that_is_not_there(self):
@@ -647,11 +592,6 @@ class TestOperationsJournal(unittest.TestCase):
     """`operations.jsonl` is not the page's to read: it asks `page_action.py`'s `operations` verb, which answers from
     `operations.py`. So the view model does not list it as left."""
 
-    def test_the_page_never_reads_the_journal(self):
-        text = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        for word in ("operations.jsonl", "import operations", "operations.Journal", "operations.FILE", "operations.lock"):
-            self.assertNotIn(word, text, word)
-        self.assertIn("verb:'operations'", text)           # the page asks for it, over the bridge
 
     def test_the_view_model_does_not_list_it(self):
         self.assertNotIn("operations journal", view.LEFT)
@@ -667,11 +607,6 @@ class TestAppHalfUpdated(Workspace):
             self.assertIsNone(status.kept_check(self.ws / "x.json", self.ws, NOW))
             self.assertEqual({}, status.followup_records({"file": str(self.ws / "Zones" / "Work" / "Todo.md")}))
             self.assertEqual(7, status.chase_days_of(self.ws, "Work"))
-
-    def test_a_new_page_over_tools_that_miss_the_reader_says_so(self):
-        (self.ws / "System" / "tools" / "view_app.py").unlink()
-        self.assertIsNone(status.view_model(self.ws))
-        self.assertIn("Garrick needs updating", status.build(self.ws, now=NOW, folder=self.jobs))
 
 
 # ------------------------------------------------------------------------- the finder and the half-updated fallback
@@ -778,38 +713,6 @@ class TestFinderShips(unittest.TestCase):
         self.assertEqual("System/tools/view.py", update.VIEW_TOOL)
 
 
-class TestHalfUpdatedPage(Workspace):
-    """The page is new and System/tools is old: it says "Garrick needs updating" and does not crash, whichever file of the
-    core is missing, run as the installed page is run: its own process, from System/status."""
-
-    def page(self, *missing):
-        """The installed page, in its own process, over a core that lacks `missing` (a file of System/tools, or "System/tools")."""
-        for name in ("status", "tools"):
-            shutil.rmtree(self.ws / "System" / name, ignore_errors=True)
-        shutil.copytree(TOOLS, self.ws / "System" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copytree(EXTRA, self.ws / "System" / "status", ignore=shutil.ignore_patterns("__pycache__", "app", "tests"))
-        for name in missing:
-            if name == "System/tools":
-                shutil.rmtree(self.ws / "System" / "tools")
-            else:
-                (self.ws / "System" / "tools" / name).unlink()
-        out = self.base / "page.html"
-        r = subprocess.run([sys.executable, str(self.ws / "System" / "status" / "status.py"), "--workspace", str(self.ws), "--out", str(out),
-                            "--no-graph"], capture_output=True, text=True, timeout=300, env=dict(os.environ, HOME=str(self.home)))
-        self.assertEqual(0, r.returncode, r.stderr[-800:])
-        return out.read_text(encoding="utf-8")
-
-    def test_each_file_of_the_core_the_page_needs_counts_the_same(self):
-        for name in ("view_jobs.py", "view_app.py", "view.py", "work.py"):
-            self.assertIn("Garrick needs updating", self.page(name), name)
-
-    def test_no_core_at_all_counts_the_same(self):
-        self.assertIn("Garrick needs updating", self.page("System/tools"))
-
-    def test_a_complete_core_does_not_say_it(self):
-        self.assertNotIn("Garrick needs updating", self.page())
-
-
 class TestShadowFrontmatter(Workspace):
     """The one helper of the page that read a note itself, and that no code of the page calls any more (the frozen shadow tests
     borrow it): its read is the core's, the same answer."""
@@ -834,12 +737,6 @@ class TestShadowFrontmatter(Workspace):
         broken = mock.Mock()
         broken.parse_frontmatter.side_effect = ValueError("x")
         self.assertEqual({"title": "A"}, view.frontmatter(self.ws / "a.md", broken))
-
-    def test_the_page_has_no_note_reader_of_its_own_left(self):
-        text = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        body = text.split("def frontmatter(", 1)[1].split("\ndef ", 1)[0]
-        self.assertNotIn("read_text", body)
-        self.assertNotIn("def _value(", text)
 
 
 # ------------------------------------------------------------------------------- what the page still reads, at run time
@@ -912,11 +809,6 @@ class TestPageReadsNoWorkspaceNote(Workspace):
             _HOOKS.remove(hook)
         return found
 
-    def test_the_whole_page_reads_no_zone_wiki_or_note_for_itself(self):
-        self.seeded()
-        status._NURTURE.pop(self.ws, None)
-        found = self.violations(lambda: status.build(self.ws, now=NOW, folder=self.jobs, launchers=("cmux",), waiting_now=[]))
-        self.assertEqual({}, found)
 
     def test_the_hook_would_see_a_read_made_by_the_page_itself(self):
         """The scan is not blind: a read of a note made from a function of status.py is found."""

@@ -56,12 +56,15 @@ def need_screen():
 
 
 STATUS_PY = Path(__file__).resolve().parent.parent / "extras" / "status" / "status.py"
+# The page's rule as status.py last held it (v0.97.0), kept here since no build draws the page any more (0.98.0, P7j).
+PAGE_RULE_0970 = ('machinery = [c for c in (jobs_card, calls_card, None if on_context else checks_card, repos_card, wikis_card) if c]\n'
+                  '"".join(machinery[0::2]) "".join(machinery[1::2])')
 
 
 def page_rule(src=None):
     """The page's own order of the Status cards, read from status.py's source (0.95.0, L10): the cards in `machinery`, and the two slices its two
     columns take. One source: a change to the page's order changes the cases' order with it, and a rule this cannot read stops the case."""
-    src = src if src is not None else STATUS_PY.read_text(encoding="utf-8")
+    src = src if src is not None else PAGE_RULE_0970
     m = re.search(r"machinery = \[c for c in \(([^)]*)\) if c\]", src)
     cols = re.findall(r'"".join\(machinery\[(\d)::(\d)\]\)', src)
     if not m or not cols:

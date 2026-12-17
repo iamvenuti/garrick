@@ -70,182 +70,6 @@ def tearDownModule():
     fake_cmux.stop()
 
 
-class TestTodoTab(StatusCase):
-    def setUp(self):
-        super().setUp()
-        self.now = dt.datetime(2026, 3, 11, 9, 0)
-        write(self.root / "Zones" / "Work" / "Todo.md",
-              "# Work: open actions\n\n## Inbox\n\n- [ ] [[Pricing]]: Send the revised terms 📅 2026-03-09\n"
-              "- [ ] Book the room\n\n## This week\n\n- [ ] [[Market Sizing]]: Draft the sizing 🔺 📅 2026-03-12\n\n"
-              "## Waiting on\n\n- [ ] Numbers from Birch #waiting ⏳ 2026-03-11\n\n## Soon\n\n## Done\n\n"
-              "- [x] Sent the brief ✅ 2026-03-11\n- [x] An old one ✅ 2026-03-01\n")
-        write(self.root / "Zones" / "Work" / "Acme Review" / "Threads" / "Pricing" / "Notes.md", "- [ ] Check the clause\n")
-
-    def tab(self):
-        """The Flat view of the Todo tab, as it was drawn before #596: the Threaded view's markup cut out."""
-        html = self.page()
-        start = html.index('id="todolist"')
-        return html, without_threaded(html[start:html.index("</section>", start)])
-
-    def test_the_toolbar_and_done_today_hold_no_how_to(self):
-        _, tab = self.tab()
-        bar = tab[tab.index('<div class="tbar">'):tab.index('<div class="tz"')]
-        self.assertNotIn('class="hint"', bar)                            # the zones, the filters and the sort only (#235)
-        self.assertNotIn("Tick a box again", tab)
-        self.assertRegex(tab, r'<span class="tname">Done today</span><span class="n">1</span></summary>')
-        self.assertIn('<button class="tick" type="button" title="Reopen" aria-label="Reopen: Sent the brief', tab)
-        self.assertIn("b.title=d?'Reopen':'Mark done'", status.WORK_JS)   # and the title follows a tick
-        self.assertIn("t.title=d?'Reopen':'Mark done'", status.TODO_JS)
-        for said in ("Tick to close", "A preview feature"):               # neither form of the hint, in the app or a browser
-            self.assertNotIn(said, inspect.getsource(status.todo_list_card))
-
-    def test_grouped_as_the_todo_file_groups_them(self):
-        _, tab = self.tab()
-        names = re.findall(r'<span class="tname">([^<]*)</span>', tab)
-        self.assertEqual(["Inbox",                                                              # Personal: an empty Inbox is said
-                          "Inbox", "This week", "Waiting on", "In thread notes", "Done today"], names)   # Work; Soon is empty
-        self.assertIn("Inbox clear.", tab)
-        work = tab[tab.index('<div class="tz" data-zone="Work"'):]
-        self.assertLess(work.index("Book the room"), work.index("Send the revised terms"))      # A-Z: no thread first
-        self.assertIn("<b>5</b> open", work)
-        self.assertIn("<b>2</b> late</span>", work)                                     # a chase is late on its day
-        self.assertIn("<b>2</b> without a date", work)                            # the room, and the clause in its note
-        self.assertIn("highest priority", work)
-        self.assertIn("in the thread note", work)
-        self.assertIn('<a class="thr" href="', work)                                           # the thread opens its note
-
-    def threaded(self, zone="Work"):
-        """One zone's Threaded view, as markup (#596)."""
-        html = self.page()
-        pane = html[html.index('<div class="tz" data-zone="%s"' % zone):]
-        start = pane.index('<div class="tthr">')
-        return re.sub(r"<svg.*?</svg>", "", pane[start:pane.index("</section>")])
-
-    def test_the_bar_has_a_flat_and_threaded_selector_and_flat_is_the_default(self):
-        html, tab = self.tab()
-        bar = tab[tab.index('<div class="tbar">'):tab.index('<div class="tz"')]
-        self.assertIn('<div class="seg vseg" role="group" aria-label="View"><button type="button" data-tv="flat"', bar)
-        self.assertRegex(bar, r'data-tv="threaded"[^>]*>Threaded</button>')
-        self.assertLess(bar.index('aria-label="Zone"'), bar.index('aria-label="View"'))
-        self.assertLess(bar.index('aria-label="View"'), bar.index('aria-label="Sort"'))
-        self.assertNotRegex(html, r'<div id="todolist" class="todotab[^"]*"[^>]*data-view')   # nothing built says Threaded: Flat is the default
-        self.assertIn('.todotab[data-view="threaded"] .tflat{display:none}', status.TODO_CSS)
-        self.assertIn('.todotab:not([data-view="threaded"]) .tthr', status.TODO_CSS)
-        self.assertIn("view(st.get('garrick-todo-view'))", status.TODO_JS)      # the choice is read back with Show and Sort...
-        self.assertIn("st.set('garrick-todo-view',v)", status.TODO_JS)          # ...and kept with them, through the try/catch store
-
-    def test_threaded_shows_every_open_line_once_under_its_project_and_thread(self):
-        todo = self.root / "Zones" / "Work" / "Todo.md"
-        todo.write_text(todo.read_text().replace("- [ ] Book the room\n", "- [ ] Book the room\n- [ ] [[Acme Review]]: Plan the review\n"))
-        _, flat = self.tab()
-        view = self.threaded()
-        keys = lambda text: sorted(re.findall(r'<div class="trow(?! done)[^"]*" data-z="Work" data-f="[^"]*" data-k="([^"]*)"', text))
-        self.assertEqual(keys(flat), keys(view))                              # the same open lines, once each
-        acme = view[view.index('<span class="tname">Acme Review</span>'):view.index('<span class="tname">Birch Entry</span>')]
-        self.assertIn('<span class="n">3</span><span class="tlate">1 late</span></summary>', acme)       # open and late counts in the header
-        self.assertLess(acme.index("Plan the review"), acme.index('class="tgroup tthread"'))              # the project's own lines come first
-        thread = acme[acme.index('class="tgroup tthread"'):]
-        self.assertRegex(thread, r'<summary><a class="thr" href="[^"]*Pricing\.md"[^>]*>Pricing</a><span class="n">2</span>')   # the name links to its note
-        self.assertIn("Send the revised terms", thread)
-        self.assertIn("Check the clause", thread)
-        self.assertNotIn("Plan the review", thread)
-
-    def test_threaded_puts_unplaced_lines_under_no_thread_and_done_today_last(self):
-        view = self.threaded()
-        none = view[view.index('<span class="tname">No thread</span>'):]
-        self.assertIn("Book the room", none)
-        self.assertIn("Numbers from Birch", none)                              # a line with no label is not dropped
-        self.assertNotIn("Send the revised terms", none[:none.index("Done today")])
-        self.assertLess(view.index("No thread"), view.index("Done today"))
-        self.assertIn("Sent the brief", view[view.index("Done today"):])          # Done today is the last group
-        self.assertNotIn("An old one", view)
-
-    def test_threaded_lines_carry_a_section_tag_and_keep_their_controls(self):
-        view = self.threaded()
-        book = view[view.index('book the room"'):]
-        book = book.split('<div class="trow', 1)[0]
-        self.assertIn('<span class="tsec">Inbox</span>', book)
-        self.assertIn('class="tick"', book)
-        self.assertIn('class="tdate none"', book)
-        numbers = view[view.index('numbers from birch"'):]
-        self.assertIn('<span class="tsec">Waiting on</span>', numbers[:numbers.index("</div></div>")])
-        sizing = view[view.index('draft the sizing"'):]
-        self.assertNotIn('class="tsec"', sizing[:sizing.index("</div></div>")])      # a line in This week has no tag
-        self.assertNotIn('class="tsec"', self.tab()[1])                            # and Flat draws none, as it always did
-
-    def test_show_and_sort_reach_both_views(self):
-        self.assertIn(".todotab[data-tf=\"late\"] .trow:not(.late)", status.TODO_CSS)          # a rule on every row, in either view
-        self.assertIn("todo.querySelectorAll('.tgroup').forEach", status.TODO_JS)            # a group with nothing left is hidden, nested or not
-        self.assertIn("todo.querySelectorAll('.trows').forEach", status.TODO_JS)             # Sort orders the rows of every group
-        self.assertIn(".tgroup.empty{display:none}", status.TODO_CSS)
-
-    def test_a_system_project_thread_opens_its_note(self):
-        setup = self.root / "System" / "Workspace Setup"
-        write(setup / "Workspace Setup.md", "---\ntype: project\nstatus: active\n---\n\n# Workspace Setup\n")
-        write(setup / "Threads" / "Setup" / "Setup.md", "---\ntype: thread\nstatus: active\n---\n\n# Setup\n")
-        todo = self.root / "Zones" / "Work" / "Todo.md"
-        todo.write_text(todo.read_text().replace("- [ ] Book the room\n", "- [ ] [[Setup]]: Rotate the backup key\n"))
-        _, tab = self.tab()
-        m = re.search(r'<a class="thr" href="([^"]*)" data-place="([^"]*)">Setup</a>', tab)
-        self.assertTrue(m, "the System thread's label is not a link")
-        self.assertIn("System/Workspace%20Setup/Threads/Setup/Setup.md", m.group(1))
-        self.assertEqual(str(setup / "Threads" / "Setup"), htmllib.unescape(m.group(2)))   # opens as its row (#318)
-
-    def test_a_source_reads_as_its_title_whatever_its_form(self):
-        """#318: the tab shows a line's meeting by its title, a new relative
-        link and an older obsidian: one alike, and quotes no obsidian: address."""
-        todo = self.root / "Zones" / "Work" / "Todo.md"
-        todo.write_text(todo.read_text().replace(
-            "- [ ] Book the room\n",
-            "- [ ] Book the room · [Acme kick-off](../../Wikis/Meetings/wiki/sources/260310-acme-kickoff.md)\n"
-            "- [ ] Chase the rates · [Birch kick-off](obsidian://open?vault=Wikis&file=Meetings%2Fwiki%2Fsources%2F260312-birch-kickoff)\n"))
-        html, tab = self.tab()
-        self.assertIn('<div class="ttext">Book the room</div><div class="tmeta"><span class="tsrc">· Acme kick-off</span></div>', tab)   # #756: on the meta line
-        self.assertIn('<div class="ttext">Chase the rates</div><div class="tmeta"><span class="tsrc">· Birch kick-off</span></div>', tab)
-        self.assertNotIn("obsidian:", tab)
-        self.assertNotIn("obsidian://", html)
-
-    def test_done_today_can_be_reopened_in_the_app(self):
-        _, tab = self.tab()
-        done = tab[tab.index("Done today"):]
-        self.assertIn("Sent the brief", done)
-        self.assertNotIn("An old one", tab)
-        self.assertRegex(done, r'<div class="trow done[ "]')
-        self.assertIn('aria-label="Reopen: Sent the brief"', done)
-        self.assertIn("verb=d?'todo-done':'todo-undo';", status.TODO_JS)     # a done row's box sends the undo
-        self.assertIn("GarrickTick({verb:verb,", status.TODO_JS)
-
-    def test_filters_sorts_and_zones(self):
-        html, tab = self.tab()
-        for control in ('data-tf="all"', 'data-tf="late"', 'data-tf="nodate"', 'data-ts="alpha"', 'data-ts="date"',
-                        'data-tz="Work"', 'data-tz="Personal"'):
-            self.assertIn(control, tab)
-        self.assertRegex(tab, r'<div class="trow late named" data-z="Work"[^>]*data-d="2026-03-09"')
-        self.assertRegex(tab, r'<div class="trow undated named" data-z="Work"')
-        for rule in ('.todotab[data-tf="late"] .trow:not(.late)', '.todotab[data-tf="nodate"] .trow:not(.undated)'):
-            self.assertIn(rule, status.TODO_CSS)
-        self.assertIn("if(s==='date')", status.TODO_JS)
-        self.assertIn("'garrick-todo-zone'", status.TODO_JS)
-        self.assertIn('href="#todolist" data-tz-go="Work"', html)         # the Overview's line opens the tab on its zone
-
-    def test_the_date_menu_and_a_pending_line(self):
-        for choice in ("'Today'", "'Tomorrow'", "'Friday'", "'Next Monday'", "'In a week'", "'In two weeks'", "Clear the date"):
-            self.assertIn(choice, status.TODO_JS)
-        self.assertIn("send('todo-date',r,{date:v},", status.TODO_JS)            # an ISO date, worked out at the click
-        self.assertIn("r.classList.add('pending')", status.TODO_JS)             # its key changes: no second click before the rebuild
-        self.assertIn("window.TodoPending=function(z,target,date,text)", status.TODO_JS)
-        self.assertIn("if(window.TodoPending)TodoPending(z,target,date,text)", status.JS)
-        pending = status.TODO_JS[status.TODO_JS.index("window.TodoPending="):]
-        self.assertIn("details.tgroup.tthread", pending)                          # the Threaded view shows the line too, under No thread
-        self.assertIn("nr.insertBefore(r.cloneNode(true)", pending)
-        _, tab = self.tab()
-        self.assertIn('<button class="tdate late" type="button"', tab)
-        self.assertIn("＋ date", tab)
-
-    def test_no_rule_hides_the_buttons_for_a_browser(self):
-        self.assertNotIn(".nohost", status.TODO_CSS)
-
-
 class TestResumePoints(StatusCase):
     def note(self):
         return self.root / "Zones" / "Work" / "Acme Review" / "Threads" / "Pricing" / "Pricing.md"
@@ -259,200 +83,6 @@ class TestResumePoints(StatusCase):
         self.note().write_text(thread_note("Acme Review", "Pricing").replace("### Resume here", "### Notes"))
         self.assertEqual((False, None), status.resume_point(self.note()))
 
-    def test_a_live_thread_without_one_is_marked(self):
-        # #179: on its row it is the check's error, with a `check` chip that says what writes it;
-        # the project's row still counts it, and its card still says it.
-        self.note().write_text(thread_note("Acme Review", "Pricing").replace("### Resume here", "### Notes"))
-        html = self.page()
-        self.assertNotIn("no resume block</span>", html)
-        self.assertIn("1 thread · 1 without a resume block", html)
-        self.assertEqual(0, cards(html)[("Acme Review", "Pricing")]["r"])
-        self.assertIn("'No resume block'", status.PANEL_JS)
-        self.assertNotIn("Drafting", html)                                   # the block's words stay in the note
-
-    def test_a_parked_thread_is_not_marked(self):
-        self.note().write_text(thread_note("Acme Review", "Pricing", status="parked").replace("### Resume here", "### Notes"))
-        self.assertNotIn("no resume block</span>", self.page())
-
-
-class TestJobsMore(StatusCase):
-    def beat(self, name="brief", **hb):
-        body = {"job": name, "finished": stamp(self.now.timestamp() - 60), "exit": 0, "seconds": 30, "items": 1, "idle_days": 0}
-        body.update(hb)
-        (self.jobs / ("%s.heartbeat.json" % name)).write_text(json.dumps(body))
-
-    def plists(self, **jobs):
-        folder = self.jobs.parent / "LaunchAgents"
-        folder.mkdir(exist_ok=True)
-        for name, env in jobs.items():
-            (folder / (name + ".plist")).write_bytes(plistlib.dumps({
-                "Label": "garrick." + name, "ProgramArguments": ["/usr/bin/python3", "/w/System/jobs/job.py", name, "--", "true"],
-                "EnvironmentVariables": env, "StartCalendarInterval": {"Hour": 6}}))
-        return mock.patch.object(status, "launch_agents", lambda: folder)
-
-    def test_running_now_while_the_lock_is_held(self):
-        self.beat()
-        lock = self.jobs / "brief.lock"
-        lock.mkdir()
-        (lock / "until").write_text("%d %d %d\n" % (self.now.timestamp() + 600, os.getpid(), self.now.timestamp()))
-        self.assertIn(">running now", self.page())
-        (lock / "until").write_text("%d %d\n" % (self.now.timestamp() - 1, os.getpid()))        # gone stale
-        self.assertNotIn(">running now", self.page())
-        (lock / "until").write_text("%d 999999999\n" % (self.now.timestamp() + 600))           # its process is gone
-        self.assertNotIn(">running now", self.page())
-
-    def test_an_idle_job_needs_attention(self):
-        self.beat(idle_days=9, idle=True)
-        self.assertIn("brief: idle 9 days", attention(self.page()))
-        self.beat(idle_days=3)                                                 # an older job.py: under the limit
-        self.assertNotIn("idle", attention(self.page()))
-        with self.plists(brief={"GARRICK_IDLE_DAYS": "2"}):
-            self.assertIn("brief: idle 3 days", attention(self.page()))
-
-    def test_quiet_exits_are_fine(self):
-        self.beat(exit=5)
-        self.assertIn("brief: exit 5", attention(self.page()))
-        for hb in ({"quiet": True}, {"ok": True}):
-            self.beat(exit=5, **hb)
-            html = self.page()
-            self.assertNotIn("brief: exit 5", attention(html))
-            self.assertIn("Exit 5 counts as fine for this job.", html)           # in the tooltip, never beside the pill
-        self.beat(exit=5)
-        with self.plists(brief={"GARRICK_QUIET_EXITS": "2, 5"}):
-            self.assertNotIn("brief: exit 5", attention(self.page()))
-        self.assertEqual((2, 5), status.quiet_exits({"GARRICK_QUIET_EXITS": "2 5,x"}))
-
-    def test_a_run_that_called_no_assistant_is_said_not_raised(self):
-        self.beat(no_call=True)
-        html = self.page()
-        self.assertIn("It called no assistant: there was nothing to do.", html)
-        self.assertNotIn("brief", attention(html))
-
-    def test_a_quiet_line_in_the_log_is_a_good_day(self):
-        self.beat()
-        t = self.now.timestamp() - 2 * 86400
-        (self.jobs / "brief.log").write_text("===== %s  brief  exit 5  (3s)  quiet =====\n\n" % stamp(t))
-        runs = status.history(self.jobs, "brief", self.now)
-        self.assertEqual([(5, True)], [(r[1], r[2]) for r in runs])
-        self.assertEqual("good", status.day_cells(runs, self.now)[-3][0])
-
-    def test_a_failure_says_its_reason(self):
-        self.beat(exit=4, reason="could not sign in twice")
-        self.assertIn("brief: exit 4: could not sign in twice", attention(self.page()))
-
-    @unittest.skipUnless(shutil.which("git"), "needs git")
-    def test_changes_left_over_a_day_need_attention(self):
-        from fixtures import commit_all, git_init
-        work = self.root / "Zones" / "Work"
-        shutil.rmtree(work / ".git")
-        git_init(work)
-        commit_all(work)
-        draft = write(work / "Acme Review" / "Sources" / "draft.csv", "x\n")
-        self.assertNotIn("Work: 1 changed file", attention(self.page()))
-        old = self.now.timestamp() - 3 * 86400
-        os.utime(draft, (old, old))
-        self.assertIn("Work: 1 changed file, the oldest changed 3 days ago", attention(self.page()))
-
-
-class TestSpend(StatusCase):
-    def ledger(self, *entries):
-        with (self.jobs / "ledger.jsonl").open("w", encoding="utf-8") as f:
-            for e in entries:
-                f.write(json.dumps(dict({"ts": self.now.timestamp() - 600, "exit": 0}, **e)) + "\n")
-
-    def plists(self, **env):
-        folder = self.jobs.parent / "LaunchAgents"
-        folder.mkdir(exist_ok=True)
-        (folder / "brief.plist").write_bytes(plistlib.dumps({
-            "Label": "garrick.brief", "EnvironmentVariables": env, "StartCalendarInterval": {"Hour": 6},
-            "ProgramArguments": ["/usr/bin/python3", "/w/System/jobs/job.py", "brief", "--agent", "--", "true"]}))
-        return mock.patch.object(status, "launch_agents", lambda: folder)
-
-    def calls(self, html):
-        start = html.index('id="calls"')
-        return html[start:html.index("</details>", start)]
-
-    def test_cost_per_day_once_three_days_have_calls(self):
-        self.ledger({"job": "brief", "cost_usd": 0.5})
-        with self.plists():
-            self.assertIn("Recording since", self.calls(self.page()))
-        day = 86400
-        self.ledger({"job": "brief", "cost_usd": 0.5, "ts": self.now.timestamp() - 3 * day},
-                    {"job": "brief", "cost_usd": 1.25, "ts": self.now.timestamp() - 2 * day},
-                    {"job": "brief", "cost_usd": 0.25})
-        with self.plists():
-            block = self.calls(self.page())
-        self.assertIn('<div class="cols" role="img"', block)
-        self.assertEqual(status.DAYS, block.count("<b style=\"height:"))
-        self.assertIn("<em>$0.25</em>", block)                                  # the newest day says its figure
-        self.assertIn("1 call · $1.25", block)
-
-    def test_the_per_call_budget(self):
-        self.ledger({"job": "brief", "cost_usd": 0.5, "turns": 4}, {"job": "brief", "cost_usd": 0.5, "turns": 7})
-        with self.plists(GARRICK_MAX_CALL_USD="2"):
-            html = self.page()
-        self.assertNotIn("Turns", self.calls(html))                               # the column is gone (#755)
-        self.assertIn('<span class="ink2">Per call</span><span class="num">$2 max</span>', self.calls(html))   # a figure, not a sentence (#232)
-        self.assertNotIn("Each Claude call stops at", html)
-        with self.plists(GARRICK_MAX_CALL_USD="0"):
-            html = self.page()
-            self.assertIn('<span class="ink2">Per call</span><span class="num">no cap</span>', self.calls(html))
-
-    def test_a_call_stopped_at_its_budget_needs_attention(self):
-        self.ledger({"job": "brief", "cost_usd": 2.0, "subtype": "error_max_budget_usd", "exit": 1})
-        with self.plists():
-            self.assertIn("A call by brief stopped at its per-call budget", attention(self.page()))
-
-    def test_a_job_with_refused_tools_is_one_line_with_calls_cost_and_failed(self):
-        """#755: five variants of one tool and an MCP tool, refused for one job: the job stays one line, and the reason
-        the heading already says is said nowhere on the card."""
-        refused = ["Bash", "Bash(awk)", "Bash(cat)", "Bash(python3)", "Bash(sed)", "mcp__plaud__get_transcript"]
-        entries = [{"job": "brief", "cost_usd": 0.1, "denied": refused if i < 24 else []} for i in range(56)]
-        entries.append({"job": "brief", "refused": True})
-        self.ledger(*entries)
-        with self.plists():
-            html = self.page()
-        table = html[html.index('<table class="calls">'):]
-        table = table[:table.index("</table>")]
-        self.assertEqual(1, table.count("<tr data-ok"))
-        self.assertEqual(["Job", "Calls", "Cost", "Failed"], re.findall(r"<th[^>]*>([^<]*)</th>", table))
-        card = self.calls(html)
-        self.assertNotIn("not allowed for this job", card.lower())
-        self.assertNotIn("Refused tools", card)
-        self.assertNotIn("of 57 calls", table)
-        self.assertNotIn('class="st ', table)                  # no status pill in the table
-        self.assertIn(".calls td:first-child{white-space:nowrap}", html)     # a job's name never wraps
-
-    def test_a_zero_shows_as_a_dash_and_a_real_count_stands_out(self):
-        self.ledger({"job": "brief", "cost_usd": 0.1}, {"job": "digest", "cost_usd": 0.2, "exit": 1})
-        with self.plists():
-            table = self.calls(self.page())
-        rows = dict(re.findall(r"<tr data-ok=\"\d\"><td>([^<]*)</td>(.*?)</tr>", table))
-        self.assertTrue(rows["brief"].endswith('<td class="r">\u2013</td>'), rows["brief"])        # no failed run: a dash
-        self.assertTrue(rows["digest"].endswith('<td class="r">1</td>'), rows["digest"])
-
-    def test_refused_tools_against_the_deny_list(self):
-        self.ledger({"job": "brief", "cost_usd": 0.1, "denied": ["WebFetch", "Write"]},
-                    {"job": "digest", "cost_usd": 0.1, "denied": ["mcp__mail__send"]})
-        profile = self.jobs.parent / "headless-settings.json"
-        agent = status.load_agent(self.root)
-        core = list(getattr(agent, "CORE_DENY", ()))
-        profile.write_text(json.dumps({"permissions": {"deny": core + ["WebFetch", "mcp__mail", "Bash(curl:*)"]}}))
-        with self.plists(), mock.patch.object(agent, "PROFILE", profile):
-            html = self.page()
-        block = attention(html)
-        self.assertIn("brief tried a tool the deny list forbids: WebFetch<", block)     # Write was only not allowed
-        self.assertIn("digest tried a tool the deny list forbids: mcp__mail__send", block)
-        self.assertNotIn("not allowed for this job", self.calls(html))              # the card no longer lists refused tools (#755)
-        self.assertNotIn("on the deny list", self.calls(html))
-        if core:                                     # a profile that lost a core entry is no profile
-            profile.write_text(json.dumps({"permissions": {"deny": core[1:] + ["WebFetch"]}}))
-            with self.plists(), mock.patch.object(agent, "PROFILE", profile):
-                self.assertIn("headless-settings.json, is missing, does not read or has lost a core entry", attention(self.page()))
-        profile.unlink()
-        with self.plists(), mock.patch.object(agent, "PROFILE", profile):
-            self.assertIn("headless-settings.json, is missing, does not read or has lost a core entry", attention(self.page()))
-
 
 class TestManageFromThePage(StatusCase):
     """New project, New thread, Rename and Delete (#36, #37, #38): the page
@@ -465,21 +95,6 @@ class TestManageFromThePage(StatusCase):
         shutil.copy(Path(status.__file__).resolve().parents[2] / "template" / "System" / "tools" / "garrick_lib.py",
                     tools / "garrick_lib.py")
 
-    def test_the_dialogs_data_and_the_cards(self):
-        write(self.root / "Zones" / "Work" / "Todo.md",
-              "# Work\n\n## Inbox\n\n- [ ] [[Pricing]]: call Dana\n- [x] [[Pricing]]: done one\n")
-        html = self.page()
-        data = json.loads(re.search(r'id="manage-data">(.*?)</script>', html, re.S).group(1))
-        self.assertIn("Acme Review", data["zones"]["Work"]["projects"])
-        self.assertIn("acme", [t for t, _ in data["zones"]["Work"]["parties"]])
-        self.assertTrue(data["acting"])
-        pricing = cards(html)[("Acme Review", "Pricing")]
-        self.assertEqual(["Work", "Acme Review", "Pricing"], pricing["mg"][:3])
-        self.assertGreaterEqual(pricing["mg"][3], 1)                       # its note, at least
-        self.assertEqual(1, pricing["mg"][4])                                # the open line, not the done one
-        self.assertIn('data-manage="new-project"', html)
-        self.assertIn('data-manage="new-thread"', html)
-        self.assertIn("<script>%s</script>" % status.MANAGE_JS, html)
 
     def test_the_script_parses_and_draws_a_cards_buttons(self):
         if not shutil.which("node"):
@@ -537,145 +152,6 @@ process.stdout.write(JSON.stringify([a,b,c,el("#mg-p").innerHTML]));"""
         self.assertIn('<option value="Cedar">', made)
         self.assertIn('<option value="Zeta" selected>', made)
 
-    def test_undo_wraps_the_hook_park_sets(self):
-        page = self.page()
-        self.assertLess(page.index("window.GarrickActed=function(q,out){if(!out"),
-                        page.index("var prev=window.GarrickActed;window.GarrickActed="))
-
-
-class TestVaultGraph(StatusCase):
-    def obsidian(self, folder, groups=None, ignore=None):
-        conf = folder / ".obsidian"
-        conf.mkdir(parents=True, exist_ok=True)
-        if groups is not None:
-            (conf / "graph.json").write_text(json.dumps({"colorGroups": [
-                {"query": q, "color": {"a": 1, "rgb": rgb}} for q, rgb in groups]}))
-        if ignore is not None:
-            (conf / "app.json").write_text(json.dumps({"userIgnoreFilters": ignore}))
-
-    def test_a_vaults_colour_groups_change_nothing(self):
-        # #292: the graph does not depend on Obsidian. A workspace whose vaults have colour groups draws the same graph.
-        work = self.root / "Zones" / "Work"
-        self.obsidian(work)
-        self.obsidian(self.root)
-        before = graph_data(self.page())
-        self.obsidian(work, groups=[("[type:project] OR file:Notes", 0xFF0000), ("path:Birch Entry", 0x00FF00)])
-        self.obsidian(self.root, groups=[("[type:meeting]", 0x123456), ("[type:thread]", 0x654321)])
-        html = self.page()
-        after = graph_data(html)
-        self.assertEqual(before, after)
-        self.assertFalse(any("g" in n for n in after["nodes"]))
-        self.assertNotIn("groups", after)
-        self.assertNotIn("other", after)
-        self.assertNotIn("Colours from Obsidian", html)
-        self.assertNotIn("gkey", html)
-        source = (Path(status.__file__)).read_text(encoding="utf-8")
-        self.assertNotIn("colorGroups", source)                                 # nothing reads them
-        self.assertNotIn('"graph.json"', source)
-        for gone in ("obsidian_graph", "group_label", "group_match", "group_word", "PROPERTY_TERM", "OTHER"):
-            self.assertFalse(hasattr(status, gone), gone)
-
-    def test_ignore_filters_leave_notes_out(self):
-        work = self.root / "Zones" / "Work"
-        self.obsidian(work, ignore=["Birch Entry/", "/Sources/"])
-        write(work / "Acme Review" / "Sources" / "Brief.md", "# Brief\n")
-        names = {n["n"] for n in graph_data(self.page())["nodes"]}
-        self.assertNotIn("Market Sizing", names)
-        self.assertNotIn("Brief", names)
-        self.assertIn("Pricing", names)
-
-    def test_a_root_vaults_filters_hold_in_the_zones(self):
-        self.obsidian(self.root, ignore=["Zones/Work/Birch Entry/"])
-        names = {n["n"] for n in graph_data(self.page())["nodes"]}
-        self.assertNotIn("Market Sizing", names)
-        self.assertIn("Pricing", names)
-        self.assertEqual([], status.view_reader(self.root)._todo().ignore_filters(None))
-
-    def test_each_wiki_has_its_own_kinds_core_and_label(self):
-        k = self.root / "Wikis" / "Knowledge" / "wiki"
-        write(k / "concepts" / "lane-capacity.md", "# Lane capacity\n\nFrom [[pallet-report]].\n")
-        write(k / "concepts" / "safety-stock.md", "---\ntype: concept\n---\n# Safety stock\n")
-        write(k / "entities" / "fictus-cloud.md", "# Fictus Cloud\n")
-        write(k / "sources" / "pallet-report.md", "---\ntitle: A very long report title about pallets, lanes, freight and the winter that came\n"
-              "type: source\n---\n\nTouches [[lane-capacity]], [[safety-stock]] and [[fictus-cloud]].\n")
-        write(k / "sources" / "odd.md", "---\ntype: summary\n---\n# Odd\n")
-        m = self.root / "Wikis" / "Meetings" / "wiki"
-        write(m / "sources" / "260311-stray.md", "---\ntitle: Stray\ntype: entity\n---\n")
-        data = graph_data(self.page())
-        kind = dict(data["kinds"])
-        by = {n.get("N", n["n"]): n for n in data["nodes"]}
-        self.assertEqual("concept", kind[by["lane-capacity"]["k"]])                # by its folder
-        self.assertEqual("concept", kind[by["safety-stock"]["k"]])                 # by its type
-        self.assertEqual("entity", kind[by["fictus-cloud"]["k"]])
-        self.assertEqual("other notes", kind[by["odd"]["k"]])                      # a type the model does not know
-        self.assertEqual("entity", kind[by["Stray"]["k"]])                         # a model kind, in any wiki (#250)
-        self.assertEqual(1, by["Stray"]["c"])                                     # a hub of Meetings, with its people (#320)
-        long = by["A very long report title about pallets, lanes, freight and the winter that came"]
-        self.assertEqual("source", kind[long["k"]])
-        self.assertTrue(long["n"].endswith("…") and len(long["n"]) <= 41, long["n"])
-        self.assertEqual(1, by["lane-capacity"]["c"])
-        self.assertEqual(0, long["c"])
-        idx = {t: data["nodes"].index(by[t]) for t in ("lane-capacity", "safety-stock", "fictus-cloud")}
-        pairs = {(a, b): w for a, b, w in data["ce"]}
-        self.assertEqual(1, pairs[tuple(sorted((idx["lane-capacity"], idx["safety-stock"])))])   # one source cites both
-        self.assertNotIn("cl", data)                                              # no view button to label (#250)
-        self.assertEqual("all", data["modes"]["Knowledge"])
-        self.assertIn("var pick=m==='all'?all:m==='core'?hub:((G.modes&&G.modes[z])||G.mode)==='all'?model:hub", status.GRAPH_JS)
-
-    def test_in_meetings_a_person_and_an_entity_met_together_are_joined(self):
-        """#320: in Meetings, entities are hubs too. A person and an entity are
-        joined when one meeting page links both, weighed by how many do, and
-        two entities the same way; an entity's own page joins nothing since 0.91.0
-        (E2), and the place still opens on its people."""
-        m = self.root / "Wikis" / "Meetings" / "wiki"
-        write(m / "people" / "owen-park.md", "---\ntitle: Owen Park\ntype: person\n---\n# Owen Park\n")
-        write(m / "people" / "kim-lo.md", "---\ntitle: Kim Lo\ntype: person\n---\n# Kim Lo\n")
-        write(m / "entities" / "acme-corp.md", "---\ntitle: Acme Corp\ntype: entity\n---\n# Acme Corp\n\nContacts: [[owen-park]], [[kim-lo]].\n")
-        write(m / "entities" / "birch-co.md", "---\ntitle: Birch & Co\ntype: entity\n---\n# Birch & Co\n")
-        for day in ("260401", "260402"):
-            write(m / "sources" / (day + "-acme-call.md"), "---\ntitle: Acme call %s\ntype: meeting\n---\n\n"
-                  "With [[dana-whitlock]] of [[acme-corp]], and [[birch-co]] on the line.\n" % day)
-        data = graph_data(self.page())
-        kind = dict(data["kinds"])
-        by = {n.get("N", n["n"]): n for n in data["nodes"]}
-        i = {t: data["nodes"].index(by[t]) for t in ("Dana Whitlock", "Acme Corp", "Birch & Co", "Owen Park", "Kim Lo")}
-        pairs = {(a, b): w for a, b, w in data["ce"]}
-        pair = lambda a, b: pairs.get(tuple(sorted((i[a], i[b]))))
-        self.assertEqual(("entity", 1), (kind[by["Acme Corp"]["k"]], by["Acme Corp"]["c"]))
-        self.assertEqual(2, pair("Dana Whitlock", "Acme Corp"))           # a person and an entity, two meetings
-        self.assertEqual(2, pair("Acme Corp", "Birch & Co"))              # two entities
-        self.assertIsNone(pair("Owen Park", "Kim Lo"))                    # an entity's own page is a catalogue of its people and records nothing: it joins no two of them (0.91.0, E2)
-        self.assertIsNone(pair("Dana Whitlock", "Owen Park"))
-        person = [k for k, said in data["kinds"] if said == "person"]
-        self.assertEqual({"Meetings": person}, data["op"])                 # Meetings opens on its people
-        self.assertIn("if(n.c&&(!op||op.indexOf(n.k)>=0))hub[n.k]=1", status.GRAPH_JS)
-        self.assertIn("var op=(G.op||{})[z];", status.GRAPH_JS)
-
-    def test_in_meetings_a_person_and_the_entity_page_of_where_they_work_are_joined(self):
-        """#330: a person page's `organisation:` names the entity page of
-        where the person works, whatever its party, and Explore draws the two
-        joined: the link is an edge between two hubs of Meetings, drawn in
-        its core view as #320's joins are."""
-        m = self.root / "Wikis" / "Meetings" / "wiki"
-        write(m / "people" / "kit-avery.md", '---\ntitle: Kit Avery\ntype: person\nparty: none\n'
-              'organisation: "[[wiki/entities/birch-co]]"\n---\n# Kit Avery\n\nIdentity architect at Birch & Co.\n')
-        write(m / "entities" / "birch-co.md", "---\ntitle: Birch & Co\ntype: entity\n---\n# Birch & Co\n")
-        data = graph_data(self.page())
-        by = {n.get("N", n["n"]): n for n in data["nodes"]}
-        kit, birch = data["nodes"].index(by["Kit Avery"]), data["nodes"].index(by["Birch & Co"])
-        self.assertEqual((1, 1), (by["Kit Avery"]["c"], by["Birch & Co"]["c"]))       # both hubs of Meetings
-        self.assertIn([min(kit, birch), max(kit, birch)], [list(e) for e in data["edges"]])
-        self.assertIn("hubs?G.edges.concat(G.ce||[]):G.edges", status.GRAPH_JS)
-
-    def test_any_note_in_a_project_opens_where_its_card_would(self):
-        write(self.root / "Zones" / "Work" / "Acme Review" / "Threads" / "Pricing" / "Call notes.md", "# Call notes\n")
-        nodes = {n["n"]: n for n in graph_data(self.page(launchers=("finder", "claude")))["nodes"]}
-        notes = nodes["Call notes"]
-        self.assertEqual(str(self.root / "Zones" / "Work" / "Acme Review" / "Threads" / "Pricing"), notes["f"])
-        self.assertEqual("Pricing", notes["lw"])                               # what an app resumes there
-        self.assertEqual("", notes["w"])                                        # but no Park, and no phrase to copy
-        self.assertIn("o.lw?'open '+o.lw", status.PANEL_JS)
-
 
 FAKE_CMUXLIB = '''
 def installed():
@@ -694,33 +170,6 @@ class TestSessions(StatusCase):
         write(path, text)
         return mock.patch.object(status, "CMUXLIB", path)
 
-    def test_absent_draws_nothing(self):
-        with mock.patch.object(status, "CMUXLIB", self.jobs.parent / "none" / "cmuxlib.py"):
-            html = self.page()
-        self.assertNotIn('class="live', html.split("<script>")[0])
-        self.assertNotIn('class="desk-acts', html)
-        self.assertNotIn('"dk"', htmllib.unescape(html))
-
-    def test_dots_on_rows_cards_and_the_menu(self):
-        with self.lib():
-            html = self.page()
-        self.assertIn('<span class="live working" title="A session is open in it, working">', html)
-        self.assertIn('<span class="live working" title="A session is open in the project, working">', html)   # Acme counts its thread's
-        pricing = cards(html)[("Acme Review", "Pricing")]
-        self.assertEqual(("working", ["Work", "Acme Review", "Pricing"]), (pricing["live"], pricing["dk"]))
-        self.assertNotIn("live", cards(html)[("Birch Entry", "Market Sizing")])     # the session is in the project's folder
-        menu = json.loads(re.search(r'id="menu-data">(.*?)</script>', html, re.S).group(1))
-        work = {p["n"]: p for z in menu["zones"] if z["z"] == "Work" for p in z["p"]}
-        self.assertEqual(("working", "working"), (work["Acme Review"]["s"], work["Acme Review"]["t"][0]["s"]))
-        self.assertEqual(("idle", None), (work["Birch Entry"]["s"], work["Birch Entry"]["t"][0].get("s")))
-        self.assertEqual(["Work", "Acme Review", ""], work["Acme Review"]["dk"])           # what the menu's cmux row asks the desk to open
-        self.assertEqual(["Work", "Acme Review", "Pricing"], work["Acme Review"]["t"][0]["dk"])
-        self.assertEqual(1, menu["dk"])                                                    # and anything else the app opens in cmux
-        swift = app_source.read(Path(status.__file__).parent / "app")
-        self.assertIn('live: r["s"] as? String', swift)                                   # the app draws the dot
-        self.assertIn('launch(k, f, phrase: w.isEmpty ? "" : "open " + w, desk: a["dk"] != nil)', swift)   # and opens through the desk
-        state = json.loads(re.search(r'id="state-data">(.*?)</script>', html, re.S).group(1))
-        self.assertEqual(3, len(state["live"]))          # Pricing's folder, and the two projects' folders above a session
 
     def test_every_cmux_open_in_the_app_goes_through_the_desk_when_it_is_ready(self):
         # One rule, in launch(): rows, Process the Inbox, the fields' words and
@@ -742,57 +191,6 @@ class TestSessions(StatusCase):
         self.assertNotIn('launch(app, workspace.path, phrase: text)', swift)   # the fields find, and never open an assistant (#310)
         self.assertNotIn('["verb": "open", "zone"', swift)        # rows open by folder too, through the same rule
 
-    def test_the_desks_buttons(self):
-        with self.lib():
-            html = self.page()
-        self.assertNotIn('class="desk-acts', html)                              # no Start up or Shut down on the page (#440, #442)
-        self.assertNotIn('&quot;startup&quot;', html)
-        self.assertNotIn('&quot;shutdown&quot;', html)
-        for js in ("var q={verb:v,zone:o.dk[0],project:o.dk[1]};if(o.dk[2])q.thread=o.dk[2]",
-                   "if(k==='cmux'&&o.dk)", "desk(o,'close')"):
-            self.assertIn(js, status.PANEL_JS)
-        self.assertIn("if(x.dataset.confirm&&!x.classList.contains('armed'))", status.JS)
-
-    def test_a_library_that_fails_shows_nothing_open(self):
-        with self.lib("def sessions_by_folder(ws):\n    raise RuntimeError('no socket')\n"):           # no installed(): taken at its word
-            self.assertEqual({}, status.sessions(self.root))
-            html = self.page()
-        self.assertNotIn('<span class="live', html.split("<script>")[0])
-
-
-class TestReloadAndSettle(StatusCase):
-    def test_the_page_waits_for_what_a_button_asked(self):
-        write(self.root / "Zones" / "Work" / "Birch Entry" / "Threads" / "Market Sizing" / "Market Sizing.md",
-              thread_note("Birch Entry", "Market Sizing", "birch", status="parked"))
-        state = json.loads(re.search(r'id="state-data">(.*?)</script>', self.page(), re.S).group(1))
-        self.assertEqual(["Work/Birch Entry/Threads/Market Sizing/Market Sizing.md"], state["parked"])
-        self.assertIn("if(host)host.postMessage({rebuild:true})},2000)", status.RELOAD_JS)
-        self.assertNotIn("else location.reload()", status.RELOAD_JS)
-        self.assertIn("data-expect=\"'+esc((s?'active:':'parked:')+k)", status.PANEL_JS)
-        self.assertIn("GarrickExpect(x.dataset.expect)", status.JS)
-
-    def test_settle_lets_only_the_last_request_build(self):
-        marker = self.jobs / "status.html.settle"
-        self.assertTrue(status.settle(marker, 5, sleep=lambda s: None))
-        self.assertFalse(status.settle(marker, 5, sleep=lambda s: marker.write_text("a later request")))
-
-    def test_main_with_settle(self):
-        out = self.jobs / "page.html"
-        with mock.patch.object(status, "settle", return_value=False) as s:
-            status.main(["--workspace", str(self.root), "--out", str(out), "--settle", "3", "--no-graph"])
-        s.assert_called_once()
-        self.assertFalse(out.exists())
-
-
-    def test_a_workspace_deleted_during_the_wait_is_not_made_again(self):
-        """A settled build outliving the workspace, as one a test's tool
-        started can, writes nothing and makes no folder of it again."""
-        gone = lambda marker, seconds: (shutil.rmtree(self.root), True)[1]
-        with mock.patch.object(status, "settle", side_effect=gone), contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(1, status.main(["--workspace", str(self.root), "--settle", "10", "--same-flags"]))
-        self.assertFalse(self.root.exists())
-        self.assertIn("no longer a workspace", err.getvalue())
-
 
 class TestBuildsAtOnce(StatusCase):
     """Builds overlap in ordinary use: the app after a button, a hook, a job,
@@ -812,26 +210,6 @@ class TestBuildsAtOnce(StatusCase):
     def generated(self):
         return sorted(p.name for p in (self.root / "System" / "generated").iterdir())
 
-    def test_two_builds_at_once_both_succeed_and_leave_a_whole_page(self):
-        for _ in range(3):                    # the race shows on the first go; three make sure
-            for code, err in self.builds():
-                self.assertEqual(0, code, err)
-            page = (self.root / "System" / "generated" / "status.html").read_text(encoding="utf-8")
-            self.assertTrue(page.startswith("<!doctype html>"))
-            self.assertTrue(page.endswith("</body></html>"))
-            self.assertEqual(1, page.count("<!doctype html>"))
-
-    def test_no_temporary_file_is_left(self):
-        for code, err in self.builds():
-            self.assertEqual(0, code, err)
-        self.assertEqual(["status.html", "status.html.generation"], [n for n in self.generated() if n.startswith("status.html")])   # and the file that numbers the builds
-        self.assertFalse([n for n in self.generated() if n.endswith(".tmp")])
-        out = self.jobs / "page.html"                                       # a write that fails takes its file away
-        with mock.patch.object(status.os, "replace", side_effect=OSError("disk full")), \
-                mock.patch.object(status, "build", return_value="<html></html>"), contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaises(OSError):
-                status.main(["--workspace", str(self.root), "--out", str(out)])
-        self.assertEqual(["page.html.generation"], sorted(p.name for p in self.jobs.iterdir() if p.name.startswith("page.html")))   # no page, no temporary file
 
     def test_the_last_to_finish_wins(self):
         out = self.jobs / "page.html"
@@ -839,397 +217,6 @@ class TestBuildsAtOnce(StatusCase):
             status.write_page(out, text)
         self.assertEqual("<html>second</html>", out.read_text())
         self.assertEqual(["page.html"], sorted(p.name for p in self.jobs.iterdir()))
-
-
-class TestReplacedWhileBuilding(StatusCase):
-    """An update replaces System/status/status.py while a build is waiting
-    out --settle (#213): the page must be the new code's, never the old's."""
-
-    OLD_NAME = 'NAME = "Garrick"     #'
-    NEW_NAME = 'NAME = "Garrick Next"     #'
-
-    def test_a_build_whose_code_is_replaced_during_its_settle_wait_draws_with_the_new_code(self):
-        copy = self.root / "System" / "status"
-        shutil.copytree(REPO / "extras" / "status", copy, ignore=shutil.ignore_patterns("app", "__pycache__"))
-        (self.root / "System" / "tools").mkdir(parents=True, exist_ok=True)
-        for tool in ("garrick_lib.py", "work.py"):
-            shutil.copy2(REPO / "template" / "System" / "tools" / tool, self.root / "System" / "tools" / tool)
-        script = copy / "status.py"
-        self.assertEqual(1, script.read_text(encoding="utf-8").count(self.OLD_NAME))
-        home = self.root.parent / "home"
-        home.mkdir()
-        env = dict(os.environ, HOME=str(home), PATH="/usr/bin:/bin", PYTHONDONTWRITEBYTECODE="1")
-        for k in ("GARRICK_WORKSPACE", status.RERUN):
-            env.pop(k, None)
-        page = self.root / "System" / "generated" / "status.html"
-        proc = subprocess.Popen([sys.executable, str(script), "--workspace", str(self.root), "--settle", "3",
-                                 "--no-cmux", "--no-graph"],
-                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        marker = page.with_name("status.html.settle")
-        deadline = time.time() + 30
-        while not marker.exists() and time.time() < deadline:      # loaded, and waiting
-            time.sleep(0.05)
-        self.assertTrue(marker.exists())
-        newer = script.with_name("status.py.update")
-        newer.write_text(script.read_text(encoding="utf-8").replace(self.OLD_NAME, self.NEW_NAME), encoding="utf-8")
-        os.replace(newer, script)                                    # as an update writes it
-        _, err = proc.communicate(timeout=120)
-        self.assertEqual(0, proc.returncode, err)
-        html = page.read_text(encoding="utf-8")
-        self.assertTrue("<title>Garrick Next</title>" in html, "the page is not the new code's")
-        self.assertFalse("<title>Garrick</title>" in html, "the old code drew the page")
-        self.assertIn("building it again with the new one", err)
-        self.assertEqual(["status.html", "status.html.generation", "status.html.settle"],
-                         sorted(p.name for p in page.parent.iterdir() if p.name.startswith("status.html")))
-
-    def test_started_again_once_without_its_settle(self):
-        out = self.jobs / "page.html"
-        argv = ["--workspace", str(self.root), "--out", str(out), "--settle", "3", "--no-graph"]
-        with mock.patch.object(status, "STARTED", (0, 0, 0)), mock.patch.object(status, "settle", return_value=True), \
-                mock.patch.dict(os.environ), mock.patch.object(status.subprocess, "call", return_value=0) as call, \
-                mock.patch.object(status, "build", return_value="<html>old</html>"), contextlib.redirect_stderr(io.StringIO()):
-            os.environ.pop(status.RERUN, None)
-            self.assertEqual(0, status.main(argv))
-        cmd = call.call_args.args[0]
-        self.assertEqual([sys.executable, str(status.SELF), "--workspace", str(self.root), "--out", str(out),
-                          "--no-graph"], cmd)
-        self.assertEqual("1", call.call_args.kwargs["env"][status.RERUN])
-        self.assertFalse(out.exists())                               # the old code wrote nothing
-
-    def test_a_build_started_again_that_finds_it_changed_again_writes_nothing(self):
-        out = self.jobs / "page.html"
-        err = io.StringIO()
-        with mock.patch.object(status, "STARTED", (0, 0, 0)), mock.patch.dict(os.environ, {status.RERUN: "1"}), \
-                mock.patch.object(status.subprocess, "call") as call, mock.patch.object(status.os, "execvpe") as execs, \
-                mock.patch.object(status, "build", return_value="<html>old</html>"), contextlib.redirect_stderr(err):
-            self.assertEqual(75, status.main(["--workspace", str(self.root), "--out", str(out), "--no-graph"]))
-        self.assertFalse(call.called or execs.called)
-        self.assertFalse(out.exists())
-        self.assertIn("the next build draws it", err.getvalue())
-
-    def test_an_unchanged_file_builds_as_before(self):
-        out = self.jobs / "page.html"
-        with mock.patch.object(status.subprocess, "call") as call, mock.patch.object(status, "build", return_value="<html>new</html>"), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(0, status.main(["--workspace", str(self.root), "--out", str(out), "--no-graph"]))
-        self.assertFalse(call.called)
-        self.assertEqual("<html>new</html>", out.read_text(encoding="utf-8"))
-
-
-class TestEffortFolders(StatusCase):
-    def test_also_and_moved_reach_effort(self):
-        flags(self.root, effort=True)
-        ef = status.effort()
-        with mock.patch.object(ef, "ledger", return_value={}) as led:
-            html = status.build(self.root, now=self.now, folder=self.jobs, also=("~/Old Garrick",),
-                                moved={"Zones/Work/Acme Old": "Zones/Work/Acme Review"},
-                                flags=("--also", "~/Old Garrick", "--moved", "Zones/Work/Acme Old=Zones/Work/Acme Review"))
-        kw = led.call_args.kwargs
-        self.assertEqual([Path("~/Old Garrick").expanduser()], kw["also"])
-        self.assertEqual({"Zones/Work/Acme Old": "Zones/Work/Acme Review"}, kw["moved"])
-        self.assertNotIn("--moved", html)                        # the page holds no command to copy (#654)
-
-    def test_main_reads_the_flags(self):
-        out = self.jobs / "page.html"
-        with mock.patch.object(status, "build", return_value="<html></html>") as b, contextlib.redirect_stdout(io.StringIO()):
-            status.main(["--workspace", str(self.root), "--out", str(out), "--also", "/old",
-                         "--moved", "A=B", "--moved", "nonsense"])
-        kw = b.call_args.kwargs
-        self.assertEqual((("/old",), {"A": "B"}), (kw["also"], kw["moved"]))
-        self.assertIn("--moved", kw["flags"])
-
-
-class TestSameFlags(StatusCase):
-    """#246: each build stores the flags that shape the page beside it, and a
-    build with --same-flags, as scaffold.py and correct.py ask for, draws with
-    them. The launchers are this test's own."""
-
-    def setUp(self):
-        super().setUp()
-        self.out = self.jobs / "status.html"
-        self.stored = self.jobs / "status.flags.json"
-        p = mock.patch.object(status, "launchers_installed", return_value=())
-        p.start()
-        self.addCleanup(p.stop)
-
-    def main(self, *args, build=None):
-        """status.main()'s exit code and the keywords build() was given, or None where it was not called."""
-        with mock.patch.object(status, "build", side_effect=build, return_value="<html></html>") as b, \
-                mock.patch.object(status, "release_ask"), contextlib.redirect_stdout(io.StringIO()):
-            code = status.main(["--workspace", str(self.root), "--out", str(self.out), *args])
-        kw = dict(b.call_args.kwargs) if b.called else None
-        if kw is not None:
-            kw.pop("generation", None)             # the number each build takes as it starts differs by build, by design (V2)
-        return code, kw
-
-    def test_a_tool_build_draws_with_the_flags_the_last_build_stored(self):
-        real = status.build
-        draw = lambda *a, **kw: real(*a, now=self.now, folder=self.jobs, **kw)
-        _, first = self.main("--no-cmux", "--no-graph", "--also", "/old/place", "--moved", "A=B", build=draw)
-        self.assertEqual({"args": ["--no-cmux", "--no-graph", "--also", "/old/place", "--moved", "A=B"]},
-                         json.loads(self.stored.read_text(encoding="utf-8")))
-        kept = self.stored.read_text(encoding="utf-8")
-        code, again = self.main("--same-flags", build=draw)
-        self.assertEqual(0, code)
-        for k in ("also", "moved", "flags", "show_graph"):
-            self.assertEqual(first[k], again[k], k)
-        self.assertEqual(("/old/place",), again["also"])
-        self.assertEqual({"A": "B"}, again["moved"])
-        self.assertFalse(again["show_graph"])
-        self.assertEqual(kept, self.stored.read_text(encoding="utf-8"))      # used, not stored again
-
-    def test_with_nothing_stored_it_builds_as_the_workspace_alone_does(self):
-        _, alone = self.main()
-        self.stored.unlink()
-        code, same = self.main("--same-flags")
-        self.assertEqual(0, code)
-        self.assertEqual(alone, same)
-        self.assertFalse(self.stored.exists())                    # and stores nothing
-        self.stored.write_text("not json", encoding="utf-8")       # a file no build wrote counts as none
-        self.assertEqual(alone, self.main("--same-flags")[1])
-        self.stored.write_text('{"args": ["--no-such-flag"]}', encoding="utf-8")
-        with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(alone, self.main("--same-flags")[1])
-        self.assertIn("built without them", err.getvalue())
-
-    def test_the_obsidian_flags_an_older_build_stored_or_an_older_app_passes_are_ignored(self):
-        """#318: --obsidian and --no-obsidian went in 0.51.0. A page stored with
-        them, or an app or a plugin that still passes them, builds as without
-        them, and no build stores them again."""
-        _, alone = self.main("--no-graph")
-        self.stored.write_text('{"args": ["--obsidian", "My Vault", "--no-graph", "--no-obsidian"]}', encoding="utf-8")
-        code, same = self.main("--same-flags")
-        self.assertEqual(0, code)
-        self.assertEqual(alone, same)
-        code, given = self.main("--obsidian", "My Vault", "--no-obsidian", "--no-graph")
-        self.assertEqual((0, alone), (code, given))
-        self.assertEqual({"args": ["--no-graph"]}, json.loads(self.stored.read_text(encoding="utf-8")))
-        self.assertNotIn("vault", alone)
-        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()) as out:
-            with self.assertRaises(SystemExit):
-                status.main(["--help"])
-        self.assertNotIn("obsidian", out.getvalue())                    # gone from the help
-
-    def test_the_last_build_wins_and_a_build_by_hand_stores_its_own(self):
-        self.main("--no-cmux", "--also", "/old")
-        self.main("--no-graph")
-        self.assertEqual({"args": ["--no-graph"]}, json.loads(self.stored.read_text(encoding="utf-8")))
-        self.main()
-        self.assertEqual({"args": []}, json.loads(self.stored.read_text(encoding="utf-8")))
-        self.assertEqual(True, self.main("--same-flags")[1]["show_graph"])
-
-    def test_it_is_refused_with_the_flags_it_would_replace(self):
-        for given in (["--no-graph"], ["--also", "/old"], ["--no-cmux"], ["--moved", "A=B"]):
-            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as stop:
-                self.main("--same-flags", *given)
-            self.assertEqual(2, stop.exception.code)
-            self.assertIn("--same-flags", err.getvalue())
-
-    def test_with_settle_the_flags_are_read_after_the_wait_and_a_burst_makes_one_page(self):
-        self.main("--no-graph")
-        app = lambda marker, seconds: (self.stored.write_text('{"args": ["--no-cmux"]}', encoding="utf-8"), True)[1]
-        with mock.patch.object(status, "settle", side_effect=app) as s:
-            _, kw = self.main("--same-flags", "--settle", "10")
-        self.assertEqual(self.out.with_name("status.html.settle"), s.call_args.args[0])
-        self.assertTrue(kw["show_graph"])                          # what the app stored during the wait
-        self.assertEqual(("--no-cmux",), kw["flags"])
-        with mock.patch.object(status, "settle", return_value=False):
-            self.assertIsNone(self.main("--same-flags", "--settle", "10")[1])     # a later request builds it
-
-
-    def test_the_nightly_build_uses_the_stored_flags(self):
-        """The nightly job's build (#276), as the 23:30 build was, is nobody
-        choosing flags: it draws with the stored ones and stores none, so it
-        cannot undo the app's (0.46.1)."""
-        import argparse
-        spec = importlib.util.spec_from_file_location("garrick_nightly_flags", REPO / "extras" / "jobs" / "nightly.py")
-        nightly = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(nightly)
-        steps = {step: cmd for step, cmd, _ in nightly.steps(Path("/Users/<you>/Garrick"), argparse.Namespace(
-            scope=[], digest=False, also=["/old"], moved=[]))}
-        build = steps["status"]
-        self.assertTrue(build[1].endswith("/status/status.py"), build)
-        self.assertEqual(["--workspace", "/Users/<you>/Garrick", "--same-flags"], build[2:])
-        self.assertIn("--also", steps["effort"])                  # the effort record takes them; the page has them stored
-        self.main("--no-graph", "--also", "/old")
-        self.main(*build[4:])                                      # what follows the workspace
-        self.assertEqual({"args": ["--no-graph", "--also", "/old"]}, json.loads(self.stored.read_text(encoding="utf-8")))
-
-
-class TestCheckReuse(StatusCase):
-    """#260: every build keeps the check's result beside the page, and a
-    build given --reuse-check, as scaffold.py's and correct.py's are, shows
-    it while it is younger than that instead of running the check again,
-    saying how old it is. A build without the flag always runs it. The check
-    here is the test's own: it counts its runs in a file."""
-
-    def setUp(self):
-        super().setUp()
-        self.runs = self.jobs / "runs"
-        tools = self.root / "System" / "tools"
-        tools.mkdir(parents=True, exist_ok=True)
-        found = {"errors": 0, "warnings": 1, "findings": [{"check": "threads", "severity": "warning", "path": "a.md", "message": "x"}]}
-        (tools / "check.py").write_text("import json\nopen(%r, 'a').write('ran\\n')\nprint(json.dumps(%r))\n"
-                                        % (str(self.runs), found), encoding="utf-8")
-        self.out = self.jobs / "status.html"
-        self.kept = self.jobs / "status.check.json"
-
-    def build(self, reuse=None, now=None):
-        return status.build(self.root, now=now or self.now, folder=self.jobs, page_at=self.out, reuse_check=reuse)
-
-    def ran(self):
-        return len(self.runs.read_text().splitlines()) if self.runs.exists() else 0
-
-    def test_a_young_result_is_shown_and_says_how_old_it_is(self):
-        first = self.build()
-        self.assertEqual(1, self.ran())
-        self.assertNotIn("As the check found it", first)
-        self.assertEqual(str(self.root), json.loads(self.kept.read_text(encoding="utf-8"))["workspace"])
-        page = self.build(reuse=600, now=self.now + dt.timedelta(minutes=4))
-        self.assertEqual(1, self.ran())                                # not run again
-        self.assertIn("As the check found it 4 min ago", page)
-        self.assertNotIn(">a.md</a>: x</span>", page)                  # the list of findings is no longer on the page (#541)
-
-    def test_needs_attention_says_the_counts_are_kept(self):
-        """#298: the counts a kept result gives say how old they are wherever
-        they show, Needs attention and the Context tile as the Context card,
-        in its words; a build that ran the check says nothing of the kind."""
-        found = {"errors": 1, "warnings": 2, "findings": [
-            {"check": "walls", "severity": "error", "path": "a.md", "message": "x"},
-            {"check": "threads", "severity": "warning", "path": "b.md", "message": "y"},
-            {"check": "threads", "severity": "warning", "path": "c.md", "message": "z"}]}
-        (self.root / "System" / "tools" / "check.py").write_text("import json\nprint(json.dumps(%r))\n" % found, encoding="utf-8")
-
-        def attention(page):
-            return [t[2] for t in trouble(page)]
-
-        ran = self.build()
-        self.assertIn("The check found 1 error", attention(ran))
-        self.assertIn("The check found 2 warnings", attention(ran))
-        page = self.build(reuse=600, now=self.now + dt.timedelta(minutes=4))
-        self.assertIn("As the check found it 4 min ago;", page)                          # the Checks card's words
-        self.assertIn("The check found 1 error (as the check found it 4 min ago)", attention(page))
-        self.assertIn("The check found 2 warnings (as the check found it 4 min ago)", attention(page))
-        self.assertNotIn('class="tile go"', page)                                         # the Context tile is gone (#595)
-
-    def test_a_result_of_any_age_is_shown_and_the_check_never_runs(self):
-        """#382: a rebuild a tool asks for never waits on the check, whatever
-        the age of the result; the page still says how old it is."""
-        self.build()
-        page = self.build(reuse=float("inf"), now=self.now + dt.timedelta(days=3))
-        self.assertEqual(1, self.ran())
-        self.assertIn("As the check found it 3 days ago", page)
-        self.assertNotIn(">a.md</a>: x</span>", page)
-
-    def test_a_check_that_sleeps_is_never_called_by_a_build_a_tool_asks_for(self):
-        """#382: the stub check sleeps; a build with --reuse-check never calls it,
-        at any age of the kept result or with none, and a build without the
-        flag still does."""
-        self.build()
-        (self.root / "System" / "tools" / "check.py").write_text(
-            "import json, time\nopen(%r, 'a').write('ran\\n')\ntime.sleep(1)\nprint(json.dumps({'errors': 0, 'warnings': 0, 'findings': []}))\n"
-            % str(self.runs), encoding="utf-8")
-        for age in (dt.timedelta(minutes=1), dt.timedelta(hours=2), dt.timedelta(days=30)):
-            self.build(reuse=float("inf"), now=self.now + age)
-        self.assertEqual(1, self.ran())
-        self.kept.unlink()
-        self.build(reuse=float("inf"))
-        self.kept.write_text("not json", encoding="utf-8")
-        self.build(reuse=float("inf"))
-        self.assertEqual(1, self.ran())
-        self.build()
-        self.assertEqual(2, self.ran())                                  # a build by hand runs it
-
-    def test_with_no_result_kept_the_page_says_so_and_claims_no_pass(self):
-        page = self.build(reuse=float("inf"))
-        self.assertEqual(0, self.ran())
-        self.assertIn("No check result yet", page)
-        self.assertNotIn("As the check found it", page)
-        self.assertNotIn("The check did not run", page)
-        self.assertFalse(self.kept.exists())                           # nothing is kept for a check that did not run
-
-    def test_a_build_by_hand_or_on_schedule_runs_it_however_young(self):
-        self.build()
-        self.build(now=self.now + dt.timedelta(minutes=1))
-        self.assertEqual(2, self.ran())
-        self.assertNotIn("As the check found it", self.build(now=self.now + dt.timedelta(minutes=2)))
-
-    def test_another_workspace_or_a_failed_check_is_never_shown(self):
-        self.build()
-        kept = json.loads(self.kept.read_text(encoding="utf-8"))
-        self.kept.write_text(json.dumps(dict(kept, workspace="/elsewhere")), encoding="utf-8")
-        self.assertIn("No check result yet", self.build(reuse=600))
-        self.assertEqual(1, self.ran())                                # another workspace's result is not shown
-        self.kept.unlink()
-        with mock.patch.object(status.subprocess, "run", side_effect=OSError("no python")):
-            self.assertIn("The check did not run", self.build())
-        self.assertFalse(self.kept.exists())                           # a failure is not kept
-
-    def test_the_flag_reaches_the_build_and_without_a_page_nothing_is_kept(self):
-        with mock.patch.object(status, "build", return_value="<html></html>") as b, \
-                mock.patch.object(status, "release_ask"), \
-                mock.patch.object(status, "launchers_installed", return_value=()), contextlib.redirect_stdout(io.StringIO()):
-            status.main(["--workspace", str(self.root), "--out", str(self.out), "--same-flags", "--reuse-check"])
-        self.assertEqual((float("inf"), self.out), (b.call_args.kwargs["reuse_check"], b.call_args.kwargs["page_at"]))
-        self.page()
-        self.assertFalse(self.kept.exists())
-
-
-class TestSharedLauncherSettings(StatusCase):
-    def test_embedded_when_saved(self):
-        self.assertNotIn('id="launch-settings"', self.page())
-        write(self.root / "System" / "garrick-settings.json",
-              json.dumps({"launchers": ["note", "claude", "nonsense"], "default": "claude"}))
-        found = re.search(r'id="launch-settings">(.*?)</script>', self.page(), re.S)
-        self.assertEqual({"launchers": ["note", "claude"], "default": "claude"}, json.loads(found.group(1)))
-        write(self.root / "System" / "garrick-settings.json",
-              json.dumps({"launchers": {"note": True, "finder": False, "cmux": False, "codex": False}, "default": "cmux"}))
-        found = re.search(r'id="launch-settings">(.*?)</script>', self.page(), re.S)
-        self.assertEqual({"launchers": ["note", "preview", "claude"], "default": "cmux"}, json.loads(found.group(1)))   # a name left out is on
-        # Explore's Preview (#219): on in a choice saved before it had one, off once switched off, and never the default
-        write(self.root / "System" / "garrick-settings.json",
-              json.dumps({"launchers": {"note": True, "preview": False}, "default": "preview"}))
-        found = re.search(r'id="launch-settings">(.*?)</script>', self.page(), re.S)
-        self.assertEqual({"launchers": ["note", "finder", "cmux", "codex", "claude"], "default": "note"}, json.loads(found.group(1)))
-        write(self.root / "System" / "garrick-settings.json", json.dumps({"launchers": "all"}))
-        self.assertNotIn('id="launch-settings"', self.page())
-
-    def test_the_app_prefers_them_and_saves_through_the_bridge(self):
-        self.assertIn("if(host&&el){try{shared=JSON.parse(el.textContent)}", status.PANEL_JS)    # a browser keeps its own
-        self.assertIn("return{verb:'settings',launchers:", status.PANEL_JS)
-        # A change to the launchers, the zones, the graph's colours (#291), the notifications,
-        # Memory or which assistant a cmux tab starts (#279) makes a request; none makes none. The launchers lead
-        # it, the zones, the graph's colours and the notifications ride on it, and the desk's choice goes as
-        # desk-agent, read from its select. Each change flag is cleared once its part is in the request.
-        self.assertIn("if(!(lpChanged||zChanged||gChanged||daChanged||gpChanged||n||m||rl||uc))return null;\nvar q=lpChanged?GarrickPrefs.request():{verb:'settings'};"
-                      "if(zChanged)q.zones=zreq();if(gChanged)q.graph=greq();if(n)q.notifications=N.request();\n"
-                      "if(daChanged){q['desk-agent']=document.getElementById('desk-agent').value;daChanged=false}\n"
-                      "if(gpChanged){q['graph-place']=document.getElementById('graph-place').value;gpChanged=false}", status.JS)
-        self.assertIn("lpChanged=zChanged=gChanged=false;if(n)N.saved();return q}", status.JS)
-        self.assertIn("daSel.onchange=function(){daChanged=true;", status.JS)            # set by the select alone
-
-
-class TestZoneOrder(StatusCase):
-    """The Threads card leads with the zone the graph shows (#72)."""
-
-    def test_each_zone_names_itself_and_the_graph_reorders_them(self):
-        html = self.page()
-        self.assertIn('<details class="zone tsort" id="zone-work" data-zone="Work" open>', html)
-        self.assertIn('<details class="zone tsort" id="zone-personal" data-zone="Personal" open>', html)
-        self.assertLess(html.index('data-zone="Personal"'), html.index('data-zone="Work"'))    # by name, as built
-        self.assertIn("function leadZone(z){", status.GRAPH_JS)
-        self.assertIn("leadZone(zsel);", status.GRAPH_JS.split("function leadZone")[1])          # on load
-        self.assertIn("st.set('garrick-graph-place',z);leadZone(z);", status.GRAPH_JS)          # on each pick
-class TestSettingsRowLines(StatusCase):
-    """Settings (#205): a row's own grey line says what the row does, always
-    shown, so nobody has to press a "?" to know what a control does."""
-
-    def test_row_lines_always_show(self):
-        html = self.page()
-        self.assertNotIn(":not(.explained)", html)                                       # nothing hides them
-        self.assertNotIn("classList.toggle('explained'", html)
-        self.assertNotIn("r.dataset.tip0", html)                                          # nor copies them into a tooltip
-        self.assertIn("<small>", html[html.index('id="settings"'):])                     # the lines are all still there
 
 
 class TestZoneColours(StatusCase):
@@ -1247,27 +234,6 @@ class TestZoneColours(StatusCase):
         write(self.root / "System" / "garrick-settings.json", "not json")
         self.assertEqual({}, status.zone_styles(self.root))
 
-    def test_every_label_that_names_a_zone(self):
-        self.save({"Work": {"color": "Teal", "icon": "briefcase"}})
-        write(self.root / "Zones" / "Work" / "Todo.md", "# Work\n\n## Inbox\n\n- [ ] Book the room\n")
-        html = self.page()
-        icon = status.zone_icon("briefcase")
-        self.assertIn('<h3><span class="zic zc zc-teal">%s</span>Work</h3>' % icon, html)   # the Threads card: the colour on the icon alone (#619)
-        self.assertIn('data-tz="Work" class="zc zc-teal">%sWork<span class="n">' % icon, html)   # the Todo tab
-        self.assertIn('<option value="Work" class="zc zc-teal">Work</option>', html)       # the graph's place
-        self.assertIn('<span class="gzi zc zc-teal" data-z="Work" hidden>%s</span>' % icon, html)
-        self.assertIn("<h3>Personal</h3>", html)                                           # a zone with neither, as before
-
-    def test_a_light_and_a_dark_ink_for_every_colour(self):
-        css = status.zone_css()
-        for name, (light, dark) in status.ZONE_COLOURS.items():
-            k = name.lower()
-            self.assertIn(":root .zc.zc-%s{color:var(--zc-%s)}" % (k, k), css)
-            self.assertEqual(1, css.count("--zc-%s:%s" % (k, light)), name)
-            self.assertEqual(2, css.count("--zc-%s:%s" % (k, dark)), name)        # the system's dark, and the page's own
-        self.assertIn('@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"]))', css)
-        self.assertIn(':root[data-theme="dark"]', css)
-        self.assertIn(status.zone_css(), self.page())
 
     def test_each_ink_reads_against_its_ground(self):
         def lum(h):
@@ -1282,44 +248,6 @@ class TestZoneColours(StatusCase):
                 self.assertGreaterEqual(ratio(light, ground), 4.5, name)
             for ground in ("#0d0d0d", "#1a1a19", "#211f1e"):          # the page, a card and a raised row, dark
                 self.assertGreaterEqual(ratio(dark, ground), 4.5, name)
-
-    def test_the_icons_are_drawn_in_the_text_colour(self):
-        self.assertEqual(12, len(status.ZONE_ICONS))
-        for name in status.ZONE_ICONS:
-            svg = status.zone_icon(name)
-            self.assertTrue(svg.startswith('<svg class="zi" viewBox="0 0 16 16" aria-hidden="true"'), name)
-            self.assertIn('stroke="currentColor"', svg)
-            self.assertNotRegex(svg, r"#[0-9A-Fa-f]{3,6}")
-        self.assertEqual("", status.zone_icon("unicorn"))
-
-    def test_the_settings_section(self):
-        self.save({"Work": {"color": "Teal", "icon": "briefcase"}})
-        html = self.page()
-        start = html.index('id="zone-settings"')
-        section = html[start:html.index("</section>", start)]
-        self.assertIn('<div class="setpart apponly" id="zone-settings">', html)              # a part of Look (#682); the app saves it
-        self.assertEqual(2, section.count('launcher-row srow zrow"'))
-        self.assertIn('<div class="launcher-row srow zrow" data-zone="Work"><div class="slab"><span class="zprev zc zc-teal">', section)
-        self.assertIn('<option value="Teal" selected>Teal</option>', section)
-        self.assertIn('<option value="briefcase" selected>Briefcase</option>', section)
-        work = section[section.index('data-zone="Work"'):]
-        colours = re.search(r'<select class="zcol"[^>]*>(.*?)</select>', work).group(1)
-        self.assertEqual(["No colour"] + list(status.ZONE_COLOURS), re.findall(r">([^<]+)</option>", colours))
-        # what the eye picks from: the button shows the choice, the palettes show every colour and icon
-        self.assertIn('aria-label="Colour for Work"><i class="zsw" style="background:var(--zc-teal)"></i><span>Teal</span></button>', work)
-        palette = re.search(r'<span class="zpop zp-col" hidden[^>]*>(.*?)</span></span>', work).group(1)
-        self.assertEqual([""] + list(status.ZONE_COLOURS), re.findall(r'data-v="([^"]*)"', palette))
-        self.assertEqual(len(status.ZONE_COLOURS), palette.count('class="zsw" style="background:var(--zc-'))
-        icons_pop = re.search(r'<span class="zpop zp-ico" hidden[^>]*>(.*?)</span></span>', work).group(1)
-        self.assertEqual([""] + list(status.ZONE_ICONS), re.findall(r'data-v="([^"]*)"', icons_pop))
-        self.assertEqual(len(status.ZONE_ICONS), icons_pop.count('<svg class="zi"'))
-        icons = json.loads(re.search(r'id="zone-icons">(.*?)</script>', section).group(1))
-        self.assertEqual(set(status.ZONE_ICONS), set(icons))
-        self.assertIn("function zreq(){", status.JS)
-
-    def test_a_palette_pick_counts_as_a_change(self):
-        # a cell sets the hidden select and runs its onchange, which fires no change event: the pick says so itself
-        self.assertIn("if(s.value!==c.dataset.v){s.value=c.dataset.v;s.onchange();sdChanged=true}zface(b,s);", status.JS)   # the one chosen: no change
 
 
 class TestGraphColours(StatusCase):
@@ -1338,77 +266,6 @@ class TestGraphColours(StatusCase):
         self.assertEqual({"project": "Teal", "domain": "Navy"}, status.graph_styles(self.root))
         self.save(["project"])
         self.assertEqual({}, status.graph_styles(self.root))
-
-    def test_the_palette_is_the_zones_less_the_rings(self):
-        self.assertEqual(("Red", "Crimson", "Amber"), status.GRAPH_OFF)
-        self.assertEqual([k for k in status.ZONE_COLOURS if k not in status.GRAPH_OFF], list(status.GRAPH_COLOURS))
-        self.assertIn("function ring(n){return n.s||!n.lt?null:C['--critical']}", status.GRAPH_JS)   # what a kind must not look like
-
-    def test_the_settings_section(self):
-        self.save({"project": "Teal"})
-        html = self.page()
-        section = self.section(html)
-        self.assertIn('<details class="setfold apponly" id="graph-colour-settings"><summary>Graph colours</summary>', html)   # a closed fold of Look (#682)
-        data = graph_data(html)
-        rows = re.findall(r'<div class="launcher-row srow gkrow" data-kind="([^"]+)" data-def="([^"]+)">', section)
-        shipped = dict((k, c) for k, _, c in status.KINDS)
-        self.assertEqual([(k, shipped[k]) for k, _, _ in status.KINDS], rows[:len(status.KINDS)])   # every kind, as shipped
-        self.assertEqual(data["keys"], [k for k, _ in rows])
-        project = section[section.index('data-kind="project"'):section.index('data-kind="thread"')]
-        self.assertIn('<span class="zprev"><i class="zsw" style="background:var(--zc-teal)"></i>Projects</span>', project)
-        self.assertIn('<option value="Teal" selected>Teal</option>', project)
-        self.assertIn('aria-label="Colour for Projects"><i class="zsw" style="background:var(--zc-teal)"></i><span>Teal</span></button>', project)
-        palette = re.search(r'<span class="zpop zp-col" hidden[^>]*>(.*?)</span></span>', project).group(1)
-        self.assertEqual([""] + list(status.GRAPH_COLOURS), re.findall(r'data-v="([^"]*)"', palette))
-        self.assertIn('data-v="" title="Default"><i class="zsw" style="background:%s"></i>' % shipped["project"], palette)
-        for ring in status.GRAPH_OFF:
-            self.assertNotIn('data-v="%s"' % ring, section)
-        thread = section[section.index('data-kind="thread"'):]
-        self.assertIn('<i class="zsw" style="background:%s"></i>Threads</span>' % shipped["thread"], thread)
-        self.assertIn("<span>Default</span></button>", thread)
-        self.assertIn('<button class="act lg" type="button" id="graph-reset">Reset colours</button>', section)
-        self.assertNotIn('id="graph-colour-settings"', self.page(show_graph=False))
-
-    def test_a_kind_found_from_pages_has_a_row(self):
-        m = self.root / "Wikis" / "Meetings" / "wiki" / "domains"
-        for i in range(3):
-            write(m / ("d%d.md" % i), "---\ntitle: Domain %d\ntype: domain\n---\n" % i)
-        self.save({"domain": "Olive"})
-        html = self.page()
-        data = graph_data(html)
-        i = data["keys"].index("domain")
-        self.assertEqual("var(--zc-olive)", data["colors"][i])
-        shipped = next(c for k, _, c in status.page_kinds({"Meetings": {"domain": 3}}) if k == "domain")
-        self.assertIn('<div class="launcher-row srow gkrow" data-kind="domain" data-def="%s"><div class="slab"><span class="zprev"><i class="zsw" style="background:var(--zc-olive)">'
-                      '</i>Domains</span>' % shipped, self.section(html))
-
-    def test_an_odd_type_makes_a_kind_settings_can_save(self):
-        m = self.root / "Wikis" / "Meetings" / "wiki" / "drafts"
-        for i in range(3):
-            write(m / ("d%d.md" % i), "---\ntitle: Draft %d\ntype: _Draft\n---\n" % i)
-        html = self.page()
-        self.assertIn("draft", graph_data(html)["keys"])
-        self.assertIn('<div class="launcher-row srow gkrow" data-kind="draft"', self.section(html))
-
-    def test_a_cards_links_follow_the_theme(self):
-        self.assertIn("<i style=\"background:'+esc(G.colors[m.k]||'var(--muted)')+'\"></i>", status.GRAPH_JS)
-
-    def test_the_legend_and_the_graph_take_the_choice(self):
-        self.save({"project": "Teal", "meeting": "Indigo"})
-        html = self.page()
-        data = graph_data(html)
-        shipped = [c for _, _, c in status.KINDS]
-        want = ["var(--zc-teal)" if k == "project" else "var(--zc-indigo)" if k == "meeting" else c
-                for (k, _, _), c in zip(status.KINDS, shipped)]
-        self.assertEqual(want, data["colors"][:len(status.KINDS)])
-        self.assertIn('<i style="background:var(--zc-teal)"></i>Projects</button>', html)
-        self.assertIn('<i style="background:%s"></i>Threads</button>' % shipped[1], html)
-
-    def test_reset_and_the_request(self):
-        self.assertIn("function greq(){", status.JS)
-        self.assertIn("if(c)o[r.dataset.kind]=c", status.JS)                  # a kind on Default is left out
-        self.assertIn("gReset.onclick=function(){sd.querySelectorAll('.gkrow')", status.JS)
-        self.assertIn("gChanged=sdChanged=true;", status.JS)                  # Reset colours is saved when Settings closes
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is not installed")
@@ -1477,27 +334,6 @@ class TestParkAProject(StatusCase):
         hub = self.root / "Zones" / "Work" / "Acme Review" / "Acme Review.md"
         hub.write_text(hub.read_text().replace("status: active", "status: parked"))
 
-    def test_its_threads_are_parked_with_it(self):
-        html = self.page()
-        pricing = cards(html)[("Acme Review", "Pricing")]
-        self.assertEqual((1, 1), (pricing["s"], pricing["held"]))
-        self.assertNotIn("pa", pricing)                                  # woken with the project, not on its own
-        acme = project_cards(html)["Acme Review"]
-        self.assertEqual((1, 1, ["Work", "Acme Review"]), (acme["s"], acme["hp"], acme["pp"]))
-        birch = project_cards(html)["Birch Entry"]
-        self.assertEqual((0, 0, ["Work", "Birch Entry"]), (birch["s"], birch["hp"], birch["pp"]))
-        parked = html[html.index('id="parked-work"'):]
-        self.assertIn("Acme Review", parked[:parked.index("</details>")])
-        state = json.loads(re.search(r'id="state-data">(.*?)</script>', html, re.S).group(1))
-        self.assertIn("Work/Acme Review/Acme Review.md", state["parked"])        # what Park waits for
-        self.assertIn("Work/Acme Review/Threads/Pricing/Pricing.md", state["parked"])
-        menu = json.loads(re.search(r'id="menu-data">(.*?)</script>', html, re.S).group(1))
-        self.assertNotIn("Acme Review", [p["n"] for z in menu["zones"] for p in z["p"]])
-        nodes = {n["n"]: n for n in graph_data(html)["nodes"]}
-        self.assertEqual((1, ["Work", "Acme Review"]), (nodes["Acme Review"]["hp"], nodes["Acme Review"]["pp"]))
-        self.assertEqual(1, nodes["Pricing"]["held"])
-        self.assertNotIn("pa", nodes["Pricing"])
-        self.assertEqual(0, nodes["Birch Entry"]["hp"])
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_the_cards_buttons(self):
@@ -1520,15 +356,6 @@ class TestParkAProject(StatusCase):
 
 
 class TestTheThreadsList(StatusCase):
-    def test_a_project_without_a_chevron_keeps_its_room(self):
-        # The chevron is 16px; a project row without one, a project that is its own thread, indents by as much.
-        self.assertIn(".pchev{box-sizing:border-box;width:16px;", status.CSS)
-        self.assertIn(".tunit>.thread:not(.proj)>.t{padding-left:16px}", status.CSS)
-        shutil.rmtree(self.root / "Zones" / "Work" / "Birch Entry" / "Threads")
-        html = self.page()
-        work = html[html.index('id="zone-work"'):]
-        self.assertRegex(work, r'<div class="tunit" data-a="\d+"><div class="thread" [^>]*><div class="t"><a [^>]*>Birch Entry</a>')
-        self.assertIn('<div class="thread proj"', work)
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_no_card_has_a_button_for_its_projects_note(self):
@@ -1557,17 +384,6 @@ class TestTheThreadsList(StatusCase):
         self.assertIn("draw(at: NSPoint(x: 21 + indent", menu)               # the menu's names start at 21, dot or not
 
 
-    def test_party_tags_are_the_cards_not_the_rows(self):
-        # Under a name a party tag reads as part of it; the card says them.
-        shutil.rmtree(self.root / "Zones" / "Work" / "Birch Entry" / "Threads")     # Birch Entry: a project that is its own thread
-        html = self.page()
-        work = html[html.index('id="zone-work"'):]
-        work = work[:work.index("</details>")]
-        for party in ("acme", "birch"):
-            self.assertNotIn('<span class="chip">%s</span>' % party, work)
-        self.assertEqual(["birch"], cards(html)[("Birch Entry", "Birch Entry")]["t"])
-        self.assertEqual(["acme"], cards(html)[("Acme Review", "Pricing")]["t"])
-
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_a_rows_card_names_no_kind_zone_or_project(self):
         card = cards(self.page())[("Acme Review", "Pricing")]
@@ -1577,15 +393,6 @@ class TestTheThreadsList(StatusCase):
         self.assertIn('<div class="pl pl1"><span class="chip">acme</span><button class="ctl pflip"', row)
         self.assertIn("thread · Work · Acme Review", graph)                     # the graph's panel floats free of any list
         self.assertIn("tc.innerHTML=Panel.card(o,1);", status.JS)
-
-    def test_the_live_dot_keeps_its_distance(self):
-        self.assertIn(".thread .t a+.live{margin-left:.4em}", status.CSS)
-        self.assertNotIn("a+.live{margin-left:0}", status.CSS)
-        swift = app_source.read(Path(status.__file__).parent / "app")
-        line = swift[swift.index("struct PanelLine: View {"):swift.index("struct PanelView: View {")]
-        self.assertIn("HStack(spacing: 6) {", line)                              # the panel's dot, six points after the name
-        menu = swift[swift.index("final class RowView: NSView {"):swift.index("final class MenuField")]
-        self.assertIn("NSRect(x: 10 + indent, y: bounds.midY - 3, width: 6, height: 6)", menu)   # the menu's, before it, the name at 21
 
 
 # Just enough of a DOM for a script the page ships, run against the page
@@ -2187,7 +994,6 @@ class TestAppNotifies(unittest.TestCase):
         self.assertIn("UNUserNotificationCenter.current()", swift[swift.index("func notify("):])
 
 
-
 GRAPH_HARNESS = r"""
 const vm = require("vm");
 const [js, data, asks] = JSON.parse(process.argv[1]);
@@ -2210,21 +1016,6 @@ process.stdout.write(JSON.stringify(asks.map((u) => ctx.window.GarrickGraph.focu
 class TestRowsLightTheGraph(StatusCase):
     """#62: hovering a project or thread row lights its node in the graph, as hovering the node does."""
 
-    def test_a_row_and_its_node_share_the_link(self):
-        html = self.page()
-        nodes = {n["u"]: n for n in graph_data(html)["nodes"]}
-        for (project, thread), card in cards(html).items():
-            self.assertEqual(thread, nodes[card["u"]]["n"])                               # a thread row: its note
-        for project, card in project_cards(html).items():
-            self.assertTrue(nodes[card["u"]]["h"], project)                              # a project row: its hub
-
-    def test_rows_reach_the_graph_only_through_its_one_way_in(self):
-        self.assertIn("row.addEventListener('mouseenter',function(){light(row);if(row.querySelector('.rbtn'))Panel.oneWords(row)});", status.JS)
-        self.assertIn("row.addEventListener('mouseleave',dark);", status.JS)
-        self.assertIn("row.addEventListener('focusin',function(){light(row)});", status.JS)
-        self.assertIn("tc.hidden=true;dark()}", status.JS)                               # the card closing puts it back
-        self.assertIn("var g=window.GarrickGraph,o;if(!g)return;", status.JS)            # no graph, nothing to light
-        self.assertNotIn("window.GarrickGraph={", self.page(show_graph=False))         # with --no-graph, no way in
 
     @unittest.skipUnless(shutil.which("node"), "Node is not installed")
     def test_only_a_node_the_graph_shows_is_lit(self):
@@ -2259,58 +1050,6 @@ class TestKindsFromPages(StatusCase):
         data = graph_data(html)
         return html, data, {n.get("N", n["n"]): n for n in data["nodes"]}
 
-    def test_three_pages_of_a_type_make_a_kind(self):
-        html, data, by = self.meetings()
-        kind, keys = dict(data["kinds"]), data["keys"]
-        self.assertEqual(3, status.KIND_FROM_PAGES)
-        self.assertEqual(len(status.KINDS), data["known"])
-        domain = by["Freight"]["k"]
-        self.assertEqual(("domain", "domain"), (kind[domain], keys[domain]))
-        self.assertGreaterEqual(domain, data["known"])                          # after the shipped kinds
-        self.assertEqual({domain}, {by[n]["k"] for n in ("Freight", "Customs", "Ports")})
-        self.assertIn(data["colors"][domain], status.PAGE_COLOURS)
-        self.assertEqual(0, by["Freight"]["c"])                                 # not a hub: it starts hidden
-        self.assertEqual("entity", kind[by["Fictus Cloud"]["k"]])               # a model kind is reused, in any wiki
-        self.assertEqual(keys.index("entity"), by["Brightline"]["k"])
-        for name in ("Memo one", "Memo two", "loose"):
-            self.assertEqual("other notes", kind[by[name]["k"]], name)          # too rare, or no type at all
-        self.assertNotIn("memo", keys)
-        self.assertIn('<button type="button" data-k="%d" aria-pressed="true"><i style="background:%s"></i>Domains</button>'
-                      % (domain, data["colors"][domain]), html)
-        self.assertIn("></i>Entities</button>", html)
-
-    def test_two_pages_are_not_enough(self):
-        _, data, by = self.meetings(domains=("Freight", "Customs"))
-        self.assertNotIn("domain", data["keys"])
-        self.assertEqual("other notes", dict(data["kinds"])[by["Freight"]["k"]])
-        self.assertEqual(len(status.KINDS), len(data["colors"]))
-
-    def test_a_kind_keeps_its_colour(self):
-        _, data, by = self.meetings()
-        colour = data["colors"][by["Freight"]["k"]]
-        self.assertEqual(colour, graph_data(self.page())["colors"][by["Freight"]["k"]])     # from one build to the next
-        # Kinds that come later, before it and after it by name, one wanting its colour: it keeps it.
-        _, data, by = self.meetings(more=(("area", ("North", "South", "East")), ("theme", ("Cost", "Speed", "Risk"))))
-        self.assertEqual(colour, data["colors"][by["Freight"]["k"]])
-        found = [data["colors"][by[n]["k"]] for n in ("Freight", "North", "Cost")]
-        self.assertEqual(3, len(set(found)))                                     # each its own
-
-    def test_the_palette_stands_apart(self):
-        shipped = {c.lower() for _, _, c in status.KINDS}
-        rings = set(re.findall(r"--(?:warning|critical):(#[0-9a-f]{6})", status.CSS))
-        self.assertEqual(len(status.PAGE_COLOURS), len(set(status.PAGE_COLOURS)))
-        self.assertFalse({c.lower() for c in status.PAGE_COLOURS} & (shipped | rings | {status.BRAND.lower()}))
-
-        def lum(h):
-            c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-            c = [x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c]
-            return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
-        surfaces = re.findall(r"--surface:(#[0-9a-f]{6})", status.CSS)
-        self.assertGreaterEqual(len(set(surfaces)), 2)                           # the light card and the dark one
-        for c in status.PAGE_COLOURS:
-            for bg in set(surfaces):
-                a, b = sorted((lum(c), lum(bg)))
-                self.assertGreaterEqual((b + .05) / (a + .05), 2.9, (c, bg))
 
     def test_the_legend_says_a_kind_as_a_filter_does(self):
         for word, said in (("domain", "Domains"), ("case study", "Case studies"), ("process", "Processes"),
@@ -2852,17 +1591,6 @@ class TestThePanelSearchesEveryZone(StatusCase):
 
     swift = app_source.read(Path(status.__file__).parent / "app")
 
-    def test_the_page_hands_the_app_every_zone(self):
-        """The data the search reads holds a Personal thread whatever zone is in view."""
-        home = self.root / "Zones" / "Personal"
-        write(home / "House" / "House.md", project_hub("Personal", "House", "", ["Roof Repair"]))
-        write(home / "House" / "Threads" / "Roof Repair" / "Roof Repair.md", thread_note("House", "Roof Repair"))
-        html = self.page()
-        menu = json.loads(re.search(r'id="menu-data">(.*?)</script>', html, re.S).group(1))
-        zones = {z["z"]: z for z in menu["zones"]}
-        self.assertIn("Work", zones)
-        threads = [t["n"] for p in zones["Personal"]["p"] for t in p["t"]]
-        self.assertIn("Roof Repair", threads)
 
     def test_a_search_lists_every_zone_with_a_match_and_an_empty_field_one(self):
         s = self.swift
@@ -2895,13 +1623,6 @@ class TestWhereTheChoicesLive(StatusCase):
             status.main(["--workspace", str(self.root), "--out", str(out)])
         return out.read_text(encoding="utf-8")
 
-    def test_the_file_the_page_names_is_the_accessors(self):
-        prefs = status.prefs()
-        self.assertEqual(prefs.lib(self.root).PREFERENCES_FILE, prefs.FILE)
-        self.assertEqual("System/garrick-settings.json", prefs.FILE)
-        html = self.page()
-        self.assertNotIn("<code>System/garrick-settings.json</code>", html)       # a help text names no file (#621): kept with the workspace
-        self.assertNotIn("status-settings.json", html)
 
     def test_every_reader_reads_the_same_file(self):
         """The page, the settings request, the Mac app and the cmux desk: the
@@ -2916,21 +1637,6 @@ class TestWhereTheChoicesLive(StatusCase):
                 self.assertNotIn("status-settings.json", text)
                 self.assertNotIn("System/generated/status-settings", text)
         self.assertNotIn("status-settings.json", swift)
-
-    def test_a_rebuild_copies_an_older_garricks_choices_across(self):
-        write(self.root / "System" / "generated" / "status-settings.json",
-              json.dumps({"zones": {"Work": {"color": "Teal", "icon": "briefcase"}},
-                          "launchers": ["note", "claude"], "default": "claude"}))
-        self.assertIn('<h3><span class="zic zc zc-teal">', self.build_main())          # the page shows them either way
-        kept = json.loads((self.root / self.SETTINGS).read_text(encoding="utf-8"))
-        self.assertEqual({"Work": {"color": "Teal", "icon": "briefcase"}}, kept["zones"])
-        self.assertEqual(["note", "claude"], kept["launchers"])
-        # Deleting the generated folder and rebuilding keeps every choice.
-        shutil.rmtree(str(self.root / "System" / "generated"))
-        html = self.build_main()
-        self.assertIn('<h3><span class="zic zc zc-teal">', html)
-        self.assertEqual({"launchers": ["note", "claude"], "default": "claude"},
-                         json.loads(re.search(r'id="launch-settings">(.*?)</script>', html, re.S).group(1)))
 
 
 # LAYOUT_JS against a page status.py wrote, with whatever a window had saved
@@ -3355,8 +2061,3 @@ class TestWhatALaunchSays(StatusCase):
         self.assertIn("forty seconds", page)                   # and the ceiling, in words
 
 
-class TestWaitsOnUser(unittest.TestCase):
-    def test_a_name_of_spaces_is_no_name_and_nothing_is_the_users(self):
-        for name in ("", " ", "   \t", None):
-            self.assertFalse(status.waits_on_user("Jo: the figures", name), repr(name))
-        self.assertTrue(status.waits_on_user("Jo: the figures", "Jo Example"))

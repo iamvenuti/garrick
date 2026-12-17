@@ -373,15 +373,6 @@ class TestPageThreads(Case):
             status.threads(self.root)
         self.assertEqual(1, len(calls))
 
-    def test_a_page_is_drawn_from_one_build_of_the_view(self):
-        calls = []
-        real = view.build
-        with mock.patch.object(view, "build", lambda *a, **k: calls.append(a) or real(*a, **k)), \
-                mock.patch.object(status, "view_reader", lambda ws=None: view):
-            with tempfile.TemporaryDirectory() as jobs:
-                with mock.patch.dict(os.environ, {"GARRICK_JOBS_DIR": jobs}):
-                    status.build(self.root, now=dt.datetime(2026, 11, 22, 12), folder=Path(jobs))
-        self.assertEqual(1, len(calls))
 
     def test_a_workspace_with_no_view_module_yet_builds_a_page_that_says_so(self):
         with mock.patch.object(status, "view_reader", mock.Mock(side_effect=FileNotFoundError("System/tools/view.py"))):
@@ -390,25 +381,6 @@ class TestPageThreads(Case):
         for data in got.values():
             self.assertTrue(data["needs_update"])
             self.assertEqual([], data["rows"])
-
-    def test_a_view_module_from_before_the_parts_builds_a_page_that_says_so(self):
-        old = mock.Mock(spec=["build"])                  # 0.77.0's view.py: no PARTS, and build() takes no `only`
-        with mock.patch.object(status, "view_reader", mock.Mock(return_value=old)):
-            self.assertIsNone(status.view_model(self.root))
-            got = status.threads(self.root)
-            self.assertEqual([], status.todo_list(self.root, status.Links(self.root), TODAY))
-            self.assertEqual([], status.wikis(self.root))
-            self.assertEqual([], status.repos(self.root))
-            self.assertIsNone(status.example_zone(self.root))
-        self.assertTrue(all(data["needs_update"] for data in got.values()))
-        old.build.assert_not_called()
-
-    def test_the_resume_helpers_the_tests_and_the_page_still_call_give_the_view_models_answer(self):
-        note = self.root / "Zones" / "Home" / "Cedar" / "Threads" / "Fence" / "Fence.md"
-        self.assertEqual((True, dt.date(2026, 3, 1)), status.resume_point(note))
-        self.assertEqual(view.checkpoint_mark(note), status.checkpoint_mark(note, self.root))
-        for text in (None, "", "<next step>", " a real line ", "<a> and <b>"):
-            self.assertEqual(view.filled(text), status.filled(text))
 
 
 class TestShadowManageData(Case):
@@ -462,24 +434,6 @@ class TestShadowManageData(Case):
         self.assertEqual(["join"], work["Heading"]["layout"])
         self.assertEqual(["split"], work["Single"]["layout"])
         self.assertEqual(["split"], work["Mixed"]["layout"])
-
-    def test_the_page_card_data_is_unchanged(self):
-        """The row's and the project's `mg`, as the page builds them, against the old functions."""
-        T = status.threads(self.root)
-        for z, data in T.items():
-            for r in data["rows"] + data["parked"]:
-                if r["note"] == r["hub"]:
-                    continue
-                want = [r["zone"], r["project"], r["thread"], self.old["files_in"](r["note"].parent),
-                        self.old["open_naming"](r["note"].parents[3], {r["thread"]}), [],
-                        self.old["layout_offers"](r["note"].parent, bool(r.get("heading")), r["hub"] is not None)]
-                got = json.loads(status.thread_card(r, {(r["zone"], r["project"], r["thread"]): r["thread"]}, lambda p: "x", 1)).get("mg")
-                self.assertEqual(want, got, r["thread"])
-
-    def test_the_helpers_the_tests_still_call_on_the_page_answer_as_the_view_does(self):
-        folder = self.root / "Zones" / "Work" / "Mixed"
-        self.assertEqual(view.layout_offers(folder, False, True), status.layout_offers(folder, False, True))
-        self.assertEqual(view.mixed_papers(folder), status.mixed_papers(folder))
 
 
 # What status.py still reads from the folders for itself, by function, and why. Since 0.81.0 it is nothing: the check that a
@@ -701,38 +655,6 @@ class TestShadowWikis(Case):
         self.old_rows = self.old_w["wikis"](self.root)
         self.new_rows = status.wikis(self.root)
 
-    def test_the_rows_are_the_old_rows_except_a_log_that_is_a_link_out_of_its_wiki(self):
-        self.assertEqual([r for r in self.old_rows if r["name"] != "Leaky"], self.new_rows)
-        self.assertIn("Leaky", [r["name"] for r in self.old_rows])
-
-    def test_the_fixture_covers_what_the_card_reads(self):
-        by = {r["name"]: r for r in self.new_rows}
-        self.assertEqual(["Knowledge", "Meetings", "Odd"], sorted(by))
-        self.assertEqual(3, by["Meetings"]["count"])
-        self.assertEqual("A page that is not there", by["Meetings"]["title"])
-        self.assertIsNone(by["Meetings"]["page"])                       # the page is not there
-        self.assertEqual("Paper", by["Knowledge"]["title"])
-        self.assertTrue(by["Odd"]["unread"])
-        self.assertIsNone(by["Odd"]["when"])
-
-    def test_a_title_the_log_wrote_as_markdown_is_read_as_plain_words(self):
-        write(self.root / "Wikis" / "Knowledge" / "wiki" / "log.md", "- 2026-11-10: A **bold** line with `code`; and more\n")
-        row = next(r for r in status.wikis(self.root) if r["name"] == "Knowledge")
-        self.assertEqual("A bold line with code", row["title"])
-        self.assertEqual(next(r for r in self.old_w["wikis"](self.root) if r["name"] == "Knowledge"), row)
-
-    def test_the_entries_the_page_reads_are_the_old_ones(self):
-        text = (self.root / "Wikis" / "Knowledge" / "wiki" / "log.md").read_text(encoding="utf-8")
-        self.assertEqual(self.old_w["log_entries"](text), status.log_entries(text))
-
-    def test_a_scoped_build_holds_no_wiki(self):
-        self.assertEqual([], view.build(self.root, scope=["Home"], only=("wikis",))["wikis"])
-
-    def test_the_page_draws_the_rows_from_one_build_of_the_view(self):
-        model = view.build(self.root, only=("wikis",))
-        with mock.patch.object(status, "view_model", side_effect=AssertionError("built again")):
-            self.assertEqual(self.new_rows, status.wikis(self.root, model))
-
 
 class TestShadowRepos(Case):
     """The repositories (#650, 0.78.0): the view model asks git; the page draws what it says. Held to v0.77.0's own `repos`,
@@ -808,18 +730,6 @@ class TestShadowExample(Case):
     def mark(self, zone, says=None):
         write(self.root / "Zones" / zone / ".example.json", json.dumps({"zone": says or zone}))
 
-    def test_the_zone_is_the_one_the_old_read_names(self):
-        old = old_reads_0770(status, "EXAMPLE")["example_zone"]
-        self.assertIsNone(status.example_zone(self.root))
-        self.assertEqual(old(self.root), status.example_zone(self.root))
-        self.mark("Home")
-        self.assertEqual("Home", status.example_zone(self.root))
-        self.assertEqual(old(self.root), status.example_zone(self.root))
-
-    def test_a_marker_that_names_another_zone_is_not_the_example(self):
-        self.mark("Home", says="Work")
-        self.assertIsNone(status.example_zone(self.root))
-        self.assertIsNone(old_reads_0770(status, "EXAMPLE")["example_zone"](self.root))
 
     def test_a_zone_that_is_a_link_is_never_the_example(self):
         self.mark("Home")

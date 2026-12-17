@@ -154,6 +154,19 @@ class LogTest(Base):
             self.assertTrue(self.find("quokkaplan"))
         self.assertFalse((self.root / LOG).exists())
 
+    def test_an_ignore_line_for_the_index_alone_means_no_log(self):
+        """git ignores the index by another pattern than Garrick's block (review L1): the log asks for itself."""
+        zone = self.root / "Zones" / "Work"
+        shutil.rmtree(str(zone / ".git"), ignore_errors=True)
+        git_init(zone)
+        recall._IGNORED.clear()
+        recall._IGNORE_SAID.clear()
+        write(zone / ".gitignore", "*.sqlite\n.recall.sqlite-*\n.sessions/\n")
+        with mock.patch("sys.stderr"):
+            self.assertTrue(self.find("quokkaplan"))
+        self.assertTrue((zone / recall.INDEX_NAME).is_file())
+        self.assertFalse((self.root / LOG).exists())
+
     def test_lines_older_than_ninety_days_go_when_the_next_is_appended(self):
         old = {"at": at(100), "scope": "work", "op": "search", "q": "oldword", "ids": []}
         young = {"at": at(10), "scope": "work", "op": "search", "q": "youngword", "ids": []}

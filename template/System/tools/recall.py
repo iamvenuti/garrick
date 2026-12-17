@@ -349,7 +349,7 @@ def policy_stamp(ctx: dict, scope: Scope) -> str:
 # ---------------------------------------------------------------------------
 
 _IGNORE_SAID: Set[str] = set()
-_IGNORED: Dict[str, bool] = {}     # per folder, for this run
+_IGNORED: Dict[str, bool] = {}     # per path, for this run
 
 
 def git_ignores(path: Path) -> bool:
@@ -375,14 +375,16 @@ def git_ignores(path: Path) -> bool:
 
 
 def safe_to_write(path: Path) -> bool:
-    """git_ignores(), and one line on stderr the first time it says no."""
-    key = str(path.parent)
+    """git_ignores() for this very path, and one line on stderr the first time a
+    folder says no. The answer is kept per path, not per folder: a .gitignore may
+    ignore the index by a pattern that leaves the log beside it out (review L1)."""
+    key = str(path)
     if key not in _IGNORED:
         _IGNORED[key] = git_ignores(path)
     if _IGNORED[key]:
         return True
-    if key not in _IGNORE_SAID:
-        _IGNORE_SAID.add(key)
+    if str(path.parent) not in _IGNORE_SAID:
+        _IGNORE_SAID.add(str(path.parent))
         print("recall: %s is not ignored by git, so nothing is written there; add the lines "
               "`.recall.sqlite*` and `.sessions/` to its .gitignore (check.py reports it)." % path.parent,
               file=sys.stderr)

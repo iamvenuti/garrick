@@ -550,11 +550,22 @@ def sends_line(m: dict) -> str:
     return "Sends " + "; ".join(parts) + "." if parts else "Sends nothing off this Mac."
 
 
+def _asks_launchd(checks: List[dict]) -> bool:
+    return any(c.get("kind") == "launchd" or (c.get("kind") == "any" and _asks_launchd(c.get("of") or [])) for c in checks)
+
+
+def _plist_on(m: dict) -> bool:
+    """Whether the extra's `on` is answered by launchd, so with no command run by a plist in the agents folder."""
+    return bool(m.get("on")) and _asks_launchd(m["on"])
+
+
 def settings_rows(ws: Path, home: Optional[Path] = None) -> List[dict]:
     """One row per extra the workspace can see, in the order to set them up, for Settings: {name, title, installed, on, healthy,
     state, why, sends, page}. Runs no command and asks no launchd: whether a launchd job is installed or on is its plist in this
     Mac's launchd agents folder, and whether it is healthy comes only from the check's kept result. `state` is the words the row
-    shows: Not installed, Not seen, Off, Working, Not working, Not checked yet, Installed."""
+    shows: Not installed, Not seen, Off, Working, Scheduled, Not working, Not checked yet, Installed. An extra that is on because a
+    launchd plist is in that folder, and whose health no check of launchd answers, says Scheduled, never Working: a plist can be there
+    and not loaded (N2 of the 0.98.0 confirmation), and only launchctl, which this never runs, could say it is."""
     seen = found(ws, home)
     home = Path(home) if home is not None else Path(os.environ.get("HOME") or os.path.expanduser("~"))
     cx = Context(ws, home, run=False, network=False, agents=home / "Library" / "LaunchAgents")
@@ -579,6 +590,8 @@ def settings_rows(ws: Path, home: Optional[Path] = None) -> List[dict]:
             state = "Not working"
         elif r["on"] is False:
             state = "Off"
+        elif healthy and _plist_on(m) and not _asks_launchd(m["health_checks"]):
+            state, healthy = "Scheduled", None      # on rests on a plist alone: whether launchd has loaded it is not known here
         elif healthy:
             state = "Working"
         elif r["on"] and kept is None and (Path(ws) / "System" / "setup.md").is_file():

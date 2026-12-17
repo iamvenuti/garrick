@@ -18,10 +18,8 @@ A test here reads nothing of this Mac: the home, the jobs folder and the launch 
 """
 from __future__ import annotations
 
-import html as htmllib
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -47,22 +45,6 @@ def setUpModule():
 
 def tearDownModule():
     fake_cmux.stop()
-
-
-def text(markup: str) -> str:
-    """What a person reads of a piece of markup."""
-    return re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", "", markup))).strip()
-
-
-def card_of(page: str, card_id: str) -> str:
-    start = page.index('<details class="card" id="%s"' % card_id)
-    rest = page[start + 10:]
-    end = len(rest)
-    for stop in ('<details class="card" id="', "</section>"):
-        at = rest.find(stop)
-        if at != -1:
-            end = min(end, at)
-    return page[start:start + 10 + end]
 
 
 def git(folder, *args):
@@ -115,9 +97,6 @@ class Seeded(Workspace):
     def keep(self, result, at=None):
         write(self.store, json.dumps({"workspace": str(self.ws), "at": (at if at is not None else NOW.timestamp() - 600), "result": result}))
 
-    def build(self):
-        return status.build(self.ws, now=NOW, folder=self.jobs, page_at=self.page_at, reuse_check=float("inf"), launchers=("finder",))
-
     def explain(self, f):
         got = status.explained(f)
         if not got:
@@ -133,39 +112,6 @@ class Seeded(Workspace):
 
 
 class TestTheJobs(Seeded):
-    def rows(self, page):
-        """Each job row of the page's Scheduled jobs card, by name, read back from its markup."""
-        card = card_of(page, "jobs")
-        out = {}
-        for group in card.split('<div class="jgroup"')[1:]:
-            head = re.search(r"<h3>(.*?)</h3>", group).group(1)
-            for chunk in group.split('<div class="row" data-ok="')[1:]:
-                name = htmllib.unescape(re.search(r'class="jname"[^>]*>(.*?)</button>', chunk).group(1))
-                about = re.search(r'<small class="about"[^>]*>(.*?)</small>', chunk)
-                sched = re.search(r"<small>([^<]*)</small></div><div class=\"strip\">", chunk)
-                last = re.search(r'<div class="ink2 num"(?: data-tip="took (\d+)s")?>(.*?)</div>', chunk)
-                st = re.search(r'<span class="status( running)?"(?: data-tip="([^"]*)")?><span class="st ([^"]*)"><svg.*?</svg>(.*?)</span>(?:<span class="say">(.*?)</span>)?', chunk)
-                run = re.search(r'data-act="([^"]*)" data-say="Starting', chunk)
-                panel = chunk[chunk.index('<div class="jpanel"'):]
-                facts = re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", panel)
-                steps = re.search(r"<h4>Steps, last run</h4><ul>(.*?)</ul>", panel)
-                runs = re.search(r"<h4>Last runs</h4>(.*?)<h4>Log</h4>", panel, re.S)
-                log = re.search(r"<pre>(.*?)</pre>", panel, re.S)
-                out[name] = {
-                    "garrick": head == "Garrick's", "ok": chunk[0] == "1", "about": htmllib.unescape(about.group(1)) if about else "", "schedule": htmllib.unescape(sched.group(1)),
-                    "strip": [(a, htmllib.unescape(b)) for a, b in re.findall(r'<i class="(\w+)" tabindex="0" data-tip="([^"]*)"></i>', chunk)],
-                    "took": int(last.group(1)) if last.group(1) else None, "last": htmllib.unescape(last.group(2)),
-                    "running": bool(st.group(1)), "tip": htmllib.unescape(st.group(2) or ""), "cls": st.group(3), "word": htmllib.unescape(st.group(4)), "say": htmllib.unescape(st.group(5) or ""),
-                    "run": json.loads(htmllib.unescape(run.group(1))) if run else None,
-                    "facts": [[htmllib.unescape(a), htmllib.unescape(b)] for a, b in facts],
-                    "steps": [text(li).split(" · ", 1) for li in re.findall(r"<li>(.*?)</li>", steps.group(1))] if steps else [],
-                    "runs": [text(li).split(" · ", 1) for li in re.findall(r"<li>(.*?)</li>", runs.group(1))],
-                    "log": htmllib.unescape(log.group(1)).split("\n") if log else [],
-                    "about_panel": htmllib.unescape(re.search(r'<div class="jpanel"[^>]*>(?:<p>(.*?)</p>)?', panel).group(1) or "")}
-        return out
-
-
-
     def test_a_job_running_now_and_a_failed_step_say_so(self):
         """Restored on the document alone (fixc-0980, review M3): until 0.97.0 it was also read back from the page's jobs card."""
         got = next(j for j in self.document()["jobs"]["yours"] + self.document()["jobs"]["garrick"] if j["name"] == "runner")
@@ -174,21 +120,6 @@ class TestTheJobs(Seeded):
         self.assertIsNone(got["run"], "a job that is running has no Run now")
 
 class TestTheCalls(Seeded):
-    def read(self, page):
-        card = card_of(page, "calls")
-        meters = [(htmllib.unescape(a), htmllib.unescape(b), kind, float(pct), htmllib.unescape(tip or ""))
-                  for tip, a, b, kind, pct in re.findall(r'<div class="m"(?: data-tip="([^"]*)")?><span class="ink2">(.*?)</span><span class="num">(.*?)</span><div class="meter ([a-z]*)"><i style="width:([\d.]+)%"></i></div></div>', card)]
-        per_call = re.search(r'<span class="ink2">Per call</span><span class="num">(.*?)</span>', card).group(1)
-        cols = [(htmllib.unescape(tip), float(h), htmllib.unescape(em or "")) for tip, h, em in re.findall(r'<div data-tip="([^"]*)"><b style="height:([\d.]+)%"></b>(?:<em>(.*?)</em>)?</div>', card)]
-        ticks = re.findall(r"<span>(\d\d)</span>", card.split('<div class="ticks">')[1]) if '<div class="ticks">' in card else []
-        since = re.search(r"Recording (.*?)\. The cost per day", card)
-        rows = [(ok == "1", htmllib.unescape(job), a, b, c) for ok, job, a, b, c in re.findall(
-            r'<tr data-ok="(\d)"><td>(.*?)</td><td class="r">(.*?)</td><td class="r">(.*?)</td><td class="r">(.*?)</td></tr>', card)]
-        return {"meters": meters, "per_call": per_call, "cols": cols, "ticks": ticks, "since": since.group(1) if since else None, "rows": rows,
-                "title": text(re.search(r'<div class="ink2" style="[^"]*">(Cost per day.*?)</div>', card).group(1)) if "Cost per day" in card else None,
-                "empty": "No calls yet." in card, "heads": [text(h) for h in re.findall(r"<th[^>]*>(.*?)</th>", card)]}
-
-
     def test_a_zero_shows_as_a_dash_and_no_job_wraps_a_name(self):
         doc = self.document()["calls"]
         self.assertIn("–", [r["failed"] for r in doc["rows"]] + [r["calls"] for r in doc["rows"]])
@@ -211,13 +142,6 @@ class TestTheCheck(Seeded):
                "message": "status is done but there is no `### Outcome` block"}
     FIXABLE = {"check": "threads", "severity": "error", "path": "Zones/Work/Birch Entry/Threads/Market Sizing/Market Sizing.md",
                "message": "`### Resume here` sits outside `## State of play`"}
-
-    def read(self, page):
-        card = card_of(page, "checks")
-        meta = text(re.search(r'<span class="meta">(.*?)</span>', card).group(1))
-        kept = re.search(r'<p class="hint ckept">(.*?)</p>', card)
-        return meta, text(kept.group(1)) if kept else ""
-
 
     def test_the_card_carries_the_time_of_the_kept_result_so_a_later_run_is_told_from_an_earlier_one(self):
         """M1: the app clears "The check did not run" when the document's check is newer than the one the line was raised on."""

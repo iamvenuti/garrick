@@ -130,6 +130,17 @@ class LogTest(Base):
         self.cli(self.root / ACME, "search", "quokkaplan")
         self.assertEqual(["quokkaplan"], [r["q"] for r in self.log_rows()])
 
+    def test_a_root_session_whose_shell_stands_in_a_zones_project_writes_no_log(self):
+        # N4 (0.98.0 confirmation): the harness opened the session at the root (or in System/); its shell moved into a Work project
+        found = self.cli(self.root / ACME, "search", "numbat", env=self.at_root)
+        self.assertEqual(0, found[0], found)
+        self.cli(self.root / ACME, "read", self.find("quokkaplan", None)[0].id, env=self.at_root)
+        self.cli(self.root / ACME, "search", "numbat", env={"CLAUDE_PROJECT_DIR": str(self.root / "System")})
+        self.assertEqual([], [p for p in self.root.rglob("*.log")])
+        # a session opened in the project itself still counts its searches
+        self.cli(self.root / ACME, "search", "quokkaplan", env={"CLAUDE_PROJECT_DIR": str(self.root / ACME)})
+        self.assertEqual(["quokkaplan"], [r["q"] for r in self.log_rows()])
+
     def test_a_log_left_in_system_is_removed_and_a_zones_log_is_kept(self):
         planted = write(self.root / "System" / (recall.INDEX_NAME + ".log"), '{"q": "quokkaplan"}\n')
         self.find("quokkaplan")

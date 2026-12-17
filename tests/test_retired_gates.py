@@ -125,6 +125,26 @@ class TheTable(unittest.TestCase):
                 self.assertLessEqual(len(pattern.findall(now)), before - listed, "%s still defines %s" % (module, name))
 
 
+def release_after(tags: list, last: str = LAST_TAG):
+    """The release tag this table records: the first plain release tag (vX.Y.Z) after `last`, by version, or None while there is none
+    (N6 of the 0.98.0 confirmation). Then the removed methods are those `last` had and that tag lacks, so the table is frozen with the
+    release, and a later release that renames a test is never asked for a row here. With no such tag, the working tree is compared."""
+    def version(tag):
+        m = re.match(r"^v(\d+)\.(\d+)\.(\d+)$", tag)
+        return tuple(int(x) for x in m.groups()) if m else None
+    floor = version(last)
+    after = sorted((v, t) for t in tags for v in [version(t)] if v is not None and floor is not None and v > floor)
+    return after[0][1] if after else None
+
+
+def text_at(tag, module: str) -> str:
+    """A module's text at `tag`, or in the working tree when `tag` is None; "" for a module that is not there."""
+    if tag is None:
+        return (REPO / module).read_text(encoding="utf-8") if (REPO / module).is_file() else ""
+    shown = subprocess.run(["git", "-C", str(REPO), "show", "%s:%s" % (tag, module)], capture_output=True, text=True)
+    return shown.stdout if shown.returncode == 0 else ""
+
+
 def methods_of(text: str) -> Counter:
     return Counter(re.findall(r"^\s*def (test_\w+)\(", text, re.M))
 
@@ -136,6 +156,8 @@ class EveryRemovedMethodIsListed(unittest.TestCase):
         listed = subprocess.run(["git", "-C", str(REPO), "ls-tree", "--name-only", LAST_TAG, "tests/"], capture_output=True, text=True)
         if listed.returncode != 0:
             self.skipTest("%s is not in this clone" % LAST_TAG)
+        tags = subprocess.run(["git", "-C", str(REPO), "tag", "--list", "v*"], capture_output=True, text=True).stdout.split()
+        against = release_after(tags)
         named = {}
         for group in load()["methods"]:
             named.setdefault(group["module"], Counter()).update(group["methods"])
@@ -143,12 +165,30 @@ class EveryRemovedMethodIsListed(unittest.TestCase):
         for module in (p for p in listed.stdout.split() if re.match(r"^tests/test_\w+\.py$", p)):
             then = subprocess.run(["git", "-C", str(REPO), "show", "%s:%s" % (LAST_TAG, module)], capture_output=True, text=True)
             before = methods_of(then.stdout)
-            now = methods_of((REPO / module).read_text(encoding="utf-8")) if (REPO / module).is_file() else Counter()
+            now = methods_of(text_at(against, module))
             for name, count in before.items():
                 gone = count - now.get(name, 0)
                 if gone > named.get(module, Counter()).get(name, 0):
                     missing.append("%s %s" % (module, name))
         self.assertEqual([], missing, "%d removed test methods are in no row of %s" % (len(missing), TABLE.name))
+
+
+class TheComparisonIsFrozenWithTheRelease(unittest.TestCase):
+    """N6: the removed methods are counted against the release this table records once it is tagged, never against a later tree."""
+
+    def test_the_first_release_after_the_last_tag_is_chosen_and_the_working_tree_before_it(self):
+        self.assertIsNone(release_after(["v0.96.0", "v0.97.0"]))
+        self.assertIsNone(release_after(["v0.97.0", "v0.98.0-rc1", "release-0.98.0"]))
+        self.assertEqual("v0.98.0", release_after(["v0.97.0", "v0.98.0"]))
+        self.assertEqual("v0.98.0", release_after(["v0.99.0", "v0.98.0", "v0.97.0", "v0.100.0", "v0.9.0"]))
+        self.assertEqual("v0.97.1", release_after(["v0.98.0", "v0.97.1"]))
+
+    def test_a_module_is_read_at_the_tag_or_in_the_tree(self):
+        self.assertEqual((REPO / "tests" / "test_retired_gates.py").read_text(encoding="utf-8"), text_at(None, "tests/test_retired_gates.py"))
+        self.assertEqual("", text_at(None, "tests/no_such_module.py"))
+        if subprocess.run(["git", "-C", str(REPO), "rev-parse", "-q", "--verify", LAST_TAG], capture_output=True).returncode == 0:
+            self.assertIn("def ", text_at(LAST_TAG, "tests/test_docs.py"))
+            self.assertEqual("", text_at(LAST_TAG, "tests/no_such_module.py"))
 
 
 class EveryRetiredModuleHasARow(unittest.TestCase):

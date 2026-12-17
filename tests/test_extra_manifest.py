@@ -557,7 +557,7 @@ class SettingsRows(unittest.TestCase):
         kept.mkdir(parents=True)
         shutil.copy(EXTRAS / "fetch" / "extra.json", kept / "extra.json")
 
-    def test_scheduled_jobs_say_off_working_not_working_and_not_installed(self):
+    def test_scheduled_jobs_say_off_scheduled_not_working_and_not_installed(self):
         folder = self.agents()
         (folder / "garrick.status.plist.retired").write_text("<plist/>", encoding="utf-8")
         (folder / "garrick.mine.plist").write_text("<plist/>", encoding="utf-8")
@@ -565,8 +565,12 @@ class SettingsRows(unittest.TestCase):
         self.assertEqual((r["state"], r["on"]), ("Off", False))                # no plist of a job the manifest names
         self.agents("garrick.gr-nightly")
         r = self.rows()["jobs"]
-        self.assertEqual((r["state"], r["on"], r["healthy"]), ("Working", True, True))
+        # N2: the plist is there, which says nothing of whether launchd has loaded it (bootout leaves it): Scheduled, never Working
+        self.assertEqual((r["state"], r["on"], r["healthy"]), ("Scheduled", True, None))
         (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        self.keep([])
+        r = self.rows()["jobs"]
+        self.assertEqual((r["state"], r["healthy"]), ("Scheduled", None))        # a kept check with no failure does not ask launchd for the jobs
         self.keep([{"check": "extras", "severity": "warning", "path": "System/jobs/extra.json", "message": "x", "ear": "x",
                     "token": "jobs: the profile that denies every send, share and delete is in place"}])
         r = self.rows()["jobs"]
@@ -596,10 +600,15 @@ class SettingsRows(unittest.TestCase):
         self.assertEqual((r["state"], r["installed"]), ("Working", True))        # the receiver's plist alone says it is installed
 
     def test_a_plist_says_installed_or_on_but_never_healthy(self):
-        self.remote_on()
+        # N5: mail's one health check is the receiver's launchd label, so a plist that answered health would say Working here
+        self.fetch()
         (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
-        self.agents("garrick.remote")
-        self.assertEqual(self.rows()["remote"]["state"], "Not checked yet")      # loaded is the check's to say, never a file's
+        config = self.home / ".config" / "garrick"
+        config.mkdir(parents=True)
+        (config / "telegram.json").write_text("{}", encoding="utf-8")
+        self.agents("garrick.gr-telegram")
+        r = self.rows()["fetch"]
+        self.assertEqual((r["state"], r["installed"], r["healthy"]), ("Not checked yet", True, None))   # loaded is the check's to say, never a file's
 
     def test_what_only_the_check_asks_comes_from_its_kept_result(self):
         self.remote_on()

@@ -1920,6 +1920,23 @@ def cwd_project(root: Path) -> Optional[Path]:
     return NOWHERE
 
 
+def opened_outside_a_zone(root: Path) -> bool:
+    """Whether the harness's own record names a session opened at the workspace root or inside `System/` (`CLAUDE_PROJECT_DIR`).
+    Such a session may hold words from any zone, so it keeps no zone's search log even when its shell stands in a zone's project
+    (N4 of the 0.98.0 confirmation; L2 closed the same door for `--scope`). Fails closed: a marker that cannot be read says so too."""
+    marker = os.environ.get("CLAUDE_PROJECT_DIR")
+    if not marker:
+        return False
+    try:
+        home, root = Path(marker).resolve(), root.resolve()
+        if home == root:
+            return True
+        rel = home.relative_to(root).parts
+    except (OSError, ValueError):
+        return True
+    return not rel or rel[0] == "System"
+
+
 def cli_scope(root: Path, asked: Optional[str]) -> Tuple[Optional[Scope], Optional[str]]:
     """(scope, problem) for a command-line call. The scope is the one of the
     folder the session was opened in (cwd_project). A scope named with
@@ -2036,7 +2053,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(problem, file=sys.stderr)
         return 0
     if args.cmd == "read":
-        text = read(args.id, project=cwd_project(root), root=root, scope=held) if held is not None else None
+        text = read(args.id, project=cwd_project(root), root=root, scope=held,
+                    log=not opened_outside_a_zone(root)) if held is not None else None
         if text is None:
             print("Not found in this scope: %s" % args.id, file=sys.stderr)
             return 1
@@ -2046,7 +2064,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(problem, file=sys.stderr)
     hits = search(args.words, project=cwd_project(root), after=args.after, zone=args.zone, wiki=args.wiki,
                   sessions=args.sessions, limit=args.limit, root=root, archived=args.archived,
-                  scope=held, raw="always" if args.raw else None, pack=max(0, args.pack)) if held is not None else []
+                  scope=held, raw="always" if args.raw else None, pack=max(0, args.pack),
+                  log=not opened_outside_a_zone(root)) if held is not None else []
     if args.json:
         print(json.dumps([dataclasses.asdict(h) for h in hits], indent=2))
         return 0

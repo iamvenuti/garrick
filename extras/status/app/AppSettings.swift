@@ -767,7 +767,7 @@ struct ExtrasRows: View {
 		let rows = m.doc["extras"] as? [SetJSON] ?? []
 		if !rows.isEmpty {
 			VStack(alignment: .leading, spacing: 0) {
-				SubHead(title: "Extras", help: "What each extra needs, costs and sends is in the Guide, under Every extra. Working is what the last check found.")
+				SubHead(title: "Extras", help: "What each extra needs, costs and sends is in the Guide, under Every extra. Working is what the files on this Mac and the last check show.")
 				ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
 					let id = "extra-" + (r["name"] as? String ?? "")
 					let bad = r["healthy"] as? Bool == false

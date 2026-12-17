@@ -139,6 +139,12 @@ class TestTheApp(unittest.TestCase):
         self.assertNotIn("flying = nil", enqueue)
         self.assertRegex(model, r"model\.unstick\(\); if model\.busy")
 
+    def test_the_extras_help_says_where_working_comes_from_for_every_row(self):
+        # N3 (0.98.0 confirmation): the Mac app, cmux and a job's plist say Working from files on this Mac, with no check kept; the help said only the check
+        rows = self.read("AppSettings.swift").split("struct ExtrasRows", 1)[1].split("ForEach(", 1)[0]
+        self.assertIn("Working is what the files on this Mac and the last check show.", rows)
+        self.assertNotIn("Working is what the last check found", rows)
+
     def test_the_scratch_app_never_registers_a_login_item(self):
         prefs = self.read("AppPreferences.swift")
         self.assertIn('request["login"] as? Bool, driving', prefs)

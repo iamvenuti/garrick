@@ -2853,6 +2853,10 @@ def main(argv=None) -> int:
             except Cannot as e:              # one case that cannot run is no pass, and the next case still runs (0.97.0)
                 failed += 1
                 print("CANNOT  %s: %s" % (name, e))
+            except Exception:                # any other error fails this case only, with its traceback; the next case still runs (N1, 0.98.0)
+                failed += 1
+                print("FAIL  %s: an error, not a failed assertion:" % name)
+                traceback.print_exc(file=sys.stdout)
             finally:
                 if d:
                     d.close()

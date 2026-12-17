@@ -599,7 +599,7 @@ def settings_rows(ws: Path, home: Optional[Path] = None) -> List[dict]:
         else:
             state = "Installed"
         rows.append({"name": name, "title": m["title"], "installed": r["installed"], "on": r["on"], "healthy": healthy, "state": state,
-                     "why": ("Not so: %s." % "; ".join(failed)) if failed else "", "sends": sends_line(m), "page": m["page"]})
+                     "why": ("Garrick checks that %s, and found otherwise." % "; ".join(failed)) if failed else "", "sends": sends_line(m), "page": m["page"]})
     return rows
 
 def main(argv: Optional[List[str]] = None) -> int:

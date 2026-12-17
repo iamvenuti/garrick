@@ -1092,11 +1092,11 @@ final class NativeTodo {
 	// Whether the Todo list can be drawn: its document has come and, on a machine that keeps an outbox, the outbox was read with it.
 	var todoReady: Bool { haveDocument && (!outbox || todo.outboxRead) }
 
-	// The Overview's Todo lines are held back as this pane is (A2): on a machine that keeps an outbox not read with its document, they offer
-	// no tick, and say why. nil: they may be ticked.
+	// The Overview's Todo lines are held back as this pane is (A2): on a machine that keeps an outbox not read with its document, they are
+	// not shown, and the list says why. nil: they are shown and may be ticked.
 	var outboxHeld: String? {
 		guard outbox && !todo.outboxRead else { return nil }
-		return haveDocument ? "The outbox could not be read, so these lines cannot be ticked here. The Todo tab says why." : todo.why
+		return haveDocument ? "The outbox could not be read, so the lines are not shown here. The Todo tab says why." : todo.why
 	}
 
 	// What the Todo pane says when it cannot draw the list (M1). Once the helper has said it could not build the list, or has ended

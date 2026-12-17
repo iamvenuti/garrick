@@ -533,7 +533,7 @@ class SettingsRows(unittest.TestCase):
         rows = self.rows()
         self.assertEqual(list(rows), ["status", "jobs", "remote"])
         self.assertEqual(rows["status"]["state"], "Not working")             # no app in this home's Applications
-        self.assertEqual(rows["status"]["why"], "Not so: the app is built in ~/Applications.")
+        self.assertEqual(rows["status"]["why"], "Garrick checks that the app is built in ~/Applications, and found otherwise.")
         self.assertEqual(rows["remote"]["state"], "Off")
         self.assertEqual(rows["remote"]["sends"], "Sends to a connected assistant: what its notice says.")
         self.assertEqual(rows["jobs"]["state"], "Off")                         # no job's plist in this home's launchd agents folder
@@ -592,7 +592,7 @@ class SettingsRows(unittest.TestCase):
         self.keep([{"check": "extras", "severity": "warning", "path": "~/x", "message": "x", "ear": "x",
                     "token": "fetch: the Telegram receiver is loaded"}])
         r = self.rows()["fetch"]
-        self.assertEqual((r["state"], r["why"]), ("Not working", "Not so: the Telegram receiver is loaded."))
+        self.assertEqual((r["state"], r["why"]), ("Not working", "Garrick checks that the Telegram receiver is loaded, and found otherwise."))
         (config / "telegram.json").unlink()
         self.agents("garrick.gr-telegram")
         self.keep([])
@@ -620,7 +620,7 @@ class SettingsRows(unittest.TestCase):
         self.keep([{"check": "extras", "severity": "warning", "path": "System/remote/extra.json", "message": "x", "ear": "x",
                     "token": "remote: the service is loaded"}])
         r = self.rows()["remote"]
-        self.assertEqual((r["state"], r["healthy"], r["why"]), ("Not working", False, "Not so: the service is loaded."))
+        self.assertEqual((r["state"], r["healthy"], r["why"]), ("Not working", False, "Garrick checks that the service is loaded, and found otherwise."))
 
     def test_a_kept_result_of_another_workspace_says_nothing(self):
         self.remote_on()

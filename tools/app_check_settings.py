@@ -1585,7 +1585,7 @@ def extras_rows():
         return {"name": name, "title": m[name]["title"], "installed": installed, "on": on, "healthy": healthy, "state": state, "why": why,
                 "sends": extra_manifest.sends_line(m[name]), "page": m[name]["page"]}
     return [row("status", True, True, True, "Working"),
-            row("jobs", True, True, False, "Not working", "Not so: the profile that denies every send, share and delete is in place."),
+            row("jobs", True, True, False, "Not working", "Garrick checks that the profile that denies every send, share and delete is in place, and found otherwise."),
             row("cmux", False, False, None, "Not installed"),
             row("remote", True, False, None, "Off")]
 

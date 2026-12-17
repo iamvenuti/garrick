@@ -774,6 +774,7 @@ struct ExtrasRows: View {
 					SRow(id, r["title"] as? String ?? "", hint: r["sends"] as? String ?? "", tall: true) {
 						VStack(alignment: .leading, spacing: 2) {
 							Text(r["state"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(bad ? .red : .primary)
+								.frame(minHeight: PageMeasure.line, alignment: .leading)          // on the name's line: the name sits in a frame this high
 								.accessibilityIdentifier("set-" + id + "-state")
 							if let why = r["why"] as? String, !why.isEmpty {
 								Text(why).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)

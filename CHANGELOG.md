@@ -18,7 +18,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 - The first update to 0.98.0 removes the old `System/generated/status.html` and its `.settle` and `.generation` files once, and says so in one line. `--no-graph` and `--no-cmux` still work: the app passes them to Explore, and the update keeps the file that holds them.
 - The update removes an app source that Garrick no longer ships, such as `AppPage.swift` and `AppWebView.swift`, when it is unchanged from a release, and says so. A changed copy stays, marked as yours to keep or delete.
 - A search's header gives the newest date among its hits, and a hit on a corrected page carries its `superseded:` line (#869).
-- On a machine whose outbox could not be read, the Overview's Todo lines offer no tick and say why, as the Todo tab does.
+- On a machine whose outbox could not be read, the Overview's Todo list is held back as the Todo tab's is: it shows no lines to tick, only why.
 
 ### Fixed
 

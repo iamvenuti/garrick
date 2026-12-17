@@ -1,0 +1,194 @@
+{
+  "about": "The Recall test on the demo workspace (examples/demo/content), as written in September 2026. Invented names only. Each question names the scope to ask in and the notes that answer it; `recall.py eval` says at what rank the first came.",
+  "today": "2026-09-28",
+  "questions": [
+    {
+      "id": "q01",
+      "q": "What did Cobalt offer Acme on the freight renewal?",
+      "scope": "work",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260915-cobalt-renewal-for-acme.md",
+        "Zones/Work/Acme Review/Threads/Freight Terms/Freight Terms.md"
+      ]
+    },
+    {
+      "id": "q02",
+      "q": "How many pallets did Acme ship with Cobalt last year, and for how much?",
+      "scope": "work",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260910-acme-freight-spend-baseline.md",
+        "Zones/Work/Acme Review/Deliverables/260914 - Freight baseline.md",
+        "Zones/Work/Acme Review/Threads/Freight Terms/Freight Terms.md"
+      ]
+    },
+    {
+      "id": "q03",
+      "q": "Which parts can stop the pump line?",
+      "scope": "work",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260908-acme-pump-line-walk.md",
+        "Wikis/Meetings/wiki/sources/260924-acme-supplier-map-review.md",
+        "Zones/Work/Acme Review/Threads/Supplier Map/Single-source parts.md",
+        "Zones/Work/Acme Review/Threads/Supplier Map/Supplier Map.md",
+        "Zones/Work/Acme Review/Deliverables/260911 - Supplier map.md"
+      ]
+    },
+    {
+      "id": "q04",
+      "q": "Who is the only approved seal kit supplier?",
+      "scope": "work",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260921-acme-seal-kit-qualification.md",
+        "Zones/Work/Acme Review/Threads/Supplier Map/Single-source parts.md",
+        "Zones/Work/Acme Review/Deliverables/260911 - Supplier map.md"
+      ]
+    },
+    {
+      "id": "q05",
+      "q": "When is the freight options brief due to Dana?",
+      "scope": "work",
+      "answers": [
+        "Zones/Work/Acme Review/Threads/Freight Terms/Freight Terms.md",
+        "Wikis/Meetings/wiki/sources/260924-acme-supplier-map-review.md"
+      ]
+    },
+    {
+      "id": "q06",
+      "q": "What does Owen's ERP export cover?",
+      "scope": "work",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260903-acme-erp-export-call.md"
+      ]
+    },
+    {
+      "id": "q07",
+      "q": "Where are we on the Acme supplier map?",
+      "scope": "work",
+      "answers": [
+        "Zones/Work/Acme Review/Threads/Supplier Map/Supplier Map.md"
+      ]
+    },
+    {
+      "id": "q08",
+      "q": "What is a fuel index clause in a freight contract?",
+      "scope": "work",
+      "answers": [
+        "Wikis/Knowledge/wiki/concepts/freight-rate-indexation.md",
+        "Wikis/Meetings/wiki/sources/260915-cobalt-renewal-for-acme.md"
+      ]
+    },
+    {
+      "id": "q09",
+      "q": "How big is the Nordic market for mid-range pumps?",
+      "scope": "birch",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260916-birch-market-sizing-review.md",
+        "Zones/Birch/Birch Entry/Deliverables/260916 - Market sizing memo.md",
+        "Zones/Birch/Birch Entry/Threads/Market Sizing/Market Sizing.md"
+      ]
+    },
+    {
+      "id": "q10",
+      "q": "What distributor margin did the sizing assume?",
+      "scope": "birch",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260911-birch-sizing-assumptions.md",
+        "Zones/Birch/Birch Entry/Deliverables/260910 - Sizing assumptions.md",
+        "Zones/Birch/Birch Entry/Threads/Market Sizing/Sizing model.md"
+      ]
+    },
+    {
+      "id": "q11",
+      "q": "Which distributors are on Birch's shortlist?",
+      "scope": "birch",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260923-birch-distributor-shortlist.md",
+        "Zones/Birch/Birch Entry/Threads/Launch Plan/Launch Plan.md"
+      ]
+    },
+    {
+      "id": "q12",
+      "q": "What rate per pallet did Cobalt quote Birch for the northern lane?",
+      "scope": "birch",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260922-cobalt-northern-lane-for-birch.md",
+        "Zones/Birch/Birch Entry/Threads/Carrier Choice/Carrier Choice.md",
+        "Zones/Birch/Birch Entry/Deliverables/260923 - Carrier shortlist.md"
+      ]
+    },
+    {
+      "id": "q13",
+      "q": "What does Birch need from a carrier?",
+      "scope": "birch",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260918-birch-carrier-requirements.md",
+        "Zones/Birch/Birch Entry/Deliverables/260918 - Carrier requirements.md"
+      ]
+    },
+    {
+      "id": "q14",
+      "q": "When does the Birch board meet?",
+      "scope": "birch",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260904-birch-kick-off.md",
+        "Wikis/Meetings/wiki/sources/260925-birch-board-paper-review.md",
+        "Zones/Birch/Birch Entry/Birch Entry.md",
+        "Zones/Birch/Birch Entry/Deliverables/260925 - Board recommendation.md"
+      ]
+    },
+    {
+      "id": "q15",
+      "q": "What does the board paper ask the board to decide?",
+      "scope": "birch",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260925-birch-board-paper-review.md",
+        "Zones/Birch/Birch Entry/Deliverables/260925 - Board recommendation.md"
+      ]
+    },
+    {
+      "id": "q16",
+      "q": "How much was the Lark & Sons kitchen quote?",
+      "scope": "personal",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260910-kitchen-quote.md",
+        "Zones/Personal/House/Threads/Kitchen/Kitchen.md",
+        "Zones/Personal/House/Deliverables/260912 - Kitchen quotes.md"
+      ]
+    },
+    {
+      "id": "q17",
+      "q": "When does Ray start on the kitchen?",
+      "scope": "personal",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260921-kitchen-go-ahead.md",
+        "Zones/Personal/House/Threads/Kitchen/Kitchen.md"
+      ]
+    },
+    {
+      "id": "q18",
+      "q": "How much is the home insurance renewal?",
+      "scope": "personal",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260922-home-insurance-renewal.md"
+      ]
+    },
+    {
+      "id": "q19",
+      "q": "What did Pell Joinery quote for the kitchen?",
+      "scope": "personal",
+      "answers": [
+        "Wikis/Meetings/wiki/sources/260909-pell-kitchen-quote.md",
+        "Zones/Personal/House/Deliverables/260912 - Kitchen quotes.md"
+      ]
+    },
+    {
+      "id": "q20",
+      "q": "What do I need to ask Ray about the roof?",
+      "scope": "personal",
+      "answers": [
+        "Zones/Personal/House/Threads/Roof Repair/Questions for Ray.md",
+        "Zones/Personal/House/Threads/Roof Repair/Roof Repair.md"
+      ]
+    }
+  ]
+}

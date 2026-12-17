@@ -8,6 +8,8 @@ The wall stands at the store, not at the result (#341, #358, #398).
                                          [--limit N] [--json]
     python3 System/tools/recall.py read ID [--scope S]
     python3 System/tools/recall.py stats [--scope S]
+    python3 System/tools/recall.py eval FIXTURE.json [--json]
+    python3 System/tools/recall.py eval --log [--json]
     python3 System/tools/recall.py extract [--claude DIR] [--codex DIR]
     python3 System/tools/recall.py nightly
 
@@ -53,6 +55,17 @@ for one search. A wiki sets its own default in `Wikis/<Wiki>/schema.json`,
 `always` for a wiki whose raw records are the only copy of the text. The chunks
 are rows of the same scope index, so a search over them admits exactly what the
 page search admits, and read() reads them as it reads a page.
+
+Each `search` and `read` of a zone scope appends one line to the zone's
+search log, beside its index and named after it (`Zones/<Zone>/.recall.sqlite.log`),
+so the `.recall.sqlite*` line that keeps the index out of git keeps the log out
+too: the time, the scope, the words or the id, and the ids returned (#868). It
+holds query words, so it is written only where the index may be, never for the
+root scope (whose index is never on disk), and never into System/. A line older
+than LOG_DAYS goes when the next one is appended. `eval FIXTURE` runs a fixture of
+questions with the notes that answer them and reports at what rank each answer
+came; `eval --log` reports how often a search was followed by a read of one of
+its top results. `eval` writes nothing to the workspace: no index, no log.
 
 Other code (the Ask agent's `search` tool) calls `search()` and `read()`. The
 signature of `search()` and the fields of `Result` are stable.
@@ -118,6 +131,18 @@ SYNCED = ("CloudStorage", "Mobile Documents", "Dropbox", "OneDrive", "Google Dri
 FTS_MISSING_SAID = "FTS5 is not in this Python's SQLite; searching by plain text, which ranks less well."
 NEAR_DICE = 0.7                # how alike two spellings must be (shared trigrams) to count as one word
 NEAR_ROWS = 200
+LOG_SUFFIX = ".log"            # the search log is the index's name and this: `.recall.sqlite*` ignores both
+LOG_DAYS = 90                  # a log line older than this goes when the next is appended
+LOG_TOP = 5                    # a read of one of the first five ids returned is a read of a top result
+LOG_FOLLOW_SECONDS = 1800      # a read counts for the search before it only this long after it
+EVAL_TOP = (5, 10)
+
+# False while `eval` runs: no index file is made, replaced or removed and no log line is written,
+# so an evaluation leaves the workspace as it found it. An index on disk is read into memory.
+_WRITES = True
+# The day a search counts ages from: today, unless `eval` runs a fixture that names its own day,
+# so the same fixture on the same files gives the same numbers whenever it runs.
+_TODAY: Optional[datetime.date] = None
 
 
 
@@ -394,6 +419,8 @@ class Index:
         folder = self.path.parent
         if not folder.is_dir() or self.scope.kind == "root":
             return self._memory()       # the root scope holds every zone's rows: never a file on disk
+        if not _WRITES:
+            return self._copy()
         if synced(folder) or not safe_to_write(self.path):
             return self._memory()
         try:
@@ -413,6 +440,23 @@ class Index:
             return self._replace()
         except (sqlite3.Error, OSError):
             return self._memory()
+
+    def _copy(self) -> sqlite3.Connection:
+        """The index on disk read into memory, opened read-only, when it is ready; an
+        empty one in memory otherwise. Nothing is written beside the zone."""
+        try:
+            if self.path.is_file() and not synced(self.path.parent):
+                src = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+                try:
+                    if self._state(src) == "ready":
+                        mem = sqlite3.connect(":memory:")
+                        src.backup(mem)
+                        return mem
+                finally:
+                    src.close()
+        except (sqlite3.Error, OSError, ValueError):
+            pass
+        return self._memory()
 
     def _replace(self) -> sqlite3.Connection:
         """Make the index in a file of its own and move it into place in one
@@ -443,8 +487,8 @@ class Index:
         except sqlite3.Error:
             pass
         try:
-            self.con = self._replace() if self.path.parent.is_dir() and not synced(self.path.parent) \
-                and safe_to_write(self.path) else self._memory()
+            self.con = self._replace() if _WRITES and self.path.parent.is_dir() \
+                and not synced(self.path.parent) and safe_to_write(self.path) else self._memory()
         except (sqlite3.Error, OSError):
             self.con = self._memory()
         try:
@@ -1237,6 +1281,125 @@ def fuse(lists: List[Tuple[float, List[Hit]]], today: datetime.date) -> List[Tup
 
 
 # ---------------------------------------------------------------------------
+# The search log (#868)
+# ---------------------------------------------------------------------------
+
+def log_file(root: Path, scope: Scope) -> Optional[Path]:
+    """Where a scope's search log is: beside its index, named after it. None for the
+    root scope, whose index is never on disk: a log of every zone's words in System/
+    could be opened by any session."""
+    if scope.kind == "root":
+        return None
+    return scope.file(root).with_name(INDEX_NAME + LOG_SUFFIX)
+
+
+def _utc(now: Optional[datetime.datetime] = None) -> datetime.datetime:
+    return (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+
+
+def _when(line: str) -> Optional[datetime.datetime]:
+    try:
+        return datetime.datetime.strptime(json.loads(line)["at"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.timezone.utc)
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def append_log(root: Path, scope: Scope, op: str, asked: str, ids: List[str],
+               now: Optional[datetime.datetime] = None) -> None:
+    """One line for a search or a read. Written only where the index may be: the zone's
+    folder, not synced, and ignored by git. Lines older than LOG_DAYS go first. A log
+    that cannot be written is left alone: the search has its answer either way."""
+    path = log_file(root, scope)
+    if not _WRITES or path is None or not path.parent.is_dir() or synced(path.parent) or not safe_to_write(path):
+        return
+    at = _utc(now)
+    line = json.dumps({"at": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "scope": scope.key, "op": op,
+                       "q": asked, "ids": list(ids)}, ensure_ascii=False) + "\n"
+    try:
+        trim_log(path, at)
+        fd = os.open(str(path), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, line.encode("utf-8"))
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def trim_log(path: Path, now: datetime.datetime) -> None:
+    """Drop the lines older than LOG_DAYS. Lines are appended in time order, so the
+    first line says whether there is anything to drop, and most appends read no more."""
+    try:
+        with open(str(path), encoding="utf-8", errors="replace") as fh:
+            first = fh.readline()
+            if not first:
+                return
+            cutoff = now - datetime.timedelta(days=LOG_DAYS)
+            when = _when(first)
+            if when is not None and when >= cutoff:
+                return
+            keep = [l for l in [first] + fh.readlines() if (_when(l) or cutoff) > cutoff]
+    except OSError:
+        return
+    tmp = path.with_name("%s.new-%d" % (path.name, os.getpid()))
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, "".join(keep).encode("utf-8"))
+    finally:
+        os.close(fd)
+    os.replace(str(tmp), str(path))
+
+
+def read_log(path: Path) -> List[Tuple[datetime.datetime, dict]]:
+    out = []
+    try:
+        with open(str(path), encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                when = _when(line)
+                if when is None:
+                    continue
+                row = json.loads(line)
+                if isinstance(row, dict) and row.get("op") in ("search", "read"):
+                    out.append((when, row))
+    except OSError:
+        pass
+    return out
+
+
+def log_report(root: Path, held: Scope) -> List[dict]:
+    """For each zone whose log this scope may read (a zone scope: its own; the root:
+    every zone's), how many searches were followed by a read of one of their first
+    LOG_TOP ids, by a read of another id only, or by no read before the next search
+    or LOG_FOLLOW_SECONDS. Reads the logs alone: no index is opened."""
+    zones = [held.zone] if held.kind == "zone" else zone_names(root)
+    out = []
+    for zone in zones:
+        path = log_file(root, Scope("zone", zone))
+        rows = read_log(path) if path is not None else []
+        counts = {"zone": zone, "searches": 0, "read_top": 0, "read_other": 0, "no_read": 0, "reads": 0}
+        for n, (start, row) in enumerate(rows):
+            if row["op"] == "read":
+                counts["reads"] += 1
+                continue
+            counts["searches"] += 1
+            top = [str(i) for i in (row.get("ids") or [])][:LOG_TOP]
+            read: List[str] = []
+            for at, later in rows[n + 1:]:
+                if later["op"] == "search" or (at - start).total_seconds() > LOG_FOLLOW_SECONDS:
+                    break
+                read.append(str(later.get("q") or ""))
+            if any(r in top for r in read):
+                counts["read_top"] += 1
+            elif read:
+                counts["read_other"] += 1
+            else:
+                counts["no_read"] += 1
+        out.append(counts)
+    return out
+
+
+# ---------------------------------------------------------------------------
 # The interface
 # ---------------------------------------------------------------------------
 
@@ -1259,6 +1422,8 @@ def open_scope(root: Path, scope: Scope, ctx: dict, fts: bool, tri: bool) -> Opt
 def purge_orphans(root: Path, ctx: dict) -> None:
     """Remove every index file that is not a current scope's: the root's file of an older version, a side's file of the party walls. Such a
     file holds rows its scope would no longer admit."""
+    if not _WRITES:
+        return
     live = {str(sc.file(root)) for sc in scopes_of(root, ctx) if sc.kind != "root"}
     folders = [root / "System"] + [root / "Zones" / z for z in zone_names(root)]
     for folder in folders:
@@ -1269,7 +1434,7 @@ def purge_orphans(root: Path, ctx: dict) -> None:
         for name in names:
             if not name.startswith(INDEX_NAME) or ".new-" in name:
                 continue
-            base_name = re.sub(r"-(journal|wal|shm)$", "", name)
+            base_name = re.sub(r"(-(journal|wal|shm)|%s)$" % re.escape(LOG_SUFFIX), "", name)    # a live index keeps its log
             if str(folder / base_name) in live:
                 continue
             try:
@@ -1315,7 +1480,8 @@ def resolve(base: Path, ctx: dict, project: Optional[PathLike], scope: Optional[
 def search(words: str, *, project: Optional[PathLike], after: Optional[str] = None,
            zone: Optional[str] = None, wiki: Optional[str] = None, sessions: bool = False,
            limit: int = 10, root: Optional[PathLike] = None, archived: bool = False,
-           scope: Optional[Union[Scope, str]] = None, raw: Optional[Union[str, bool]] = None) -> List[Result]:
+           scope: Optional[Union[Scope, str]] = None, raw: Optional[Union[str, bool]] = None,
+           log: bool = True) -> List[Result]:
     """Ranked hits for `words`, best first, at most `limit`.
 
     `project` is the folder of the project the session works in (absolute, or
@@ -1359,6 +1525,8 @@ def search(words: str, *, project: Optional[PathLike], after: Optional[str] = No
     working ones return fewer than `limit` and the `reach` setting allows it;
     their `grade` is "dormant" ("from older notes"). Archived pages join only
     with `archived=True`.
+
+    `log=False` leaves the search out of the zone's search log (#868).
     """
     plain_words = query_words(words or "")
     if not plain_words or limit < 1:
@@ -1384,7 +1552,7 @@ def search(words: str, *, project: Optional[PathLike], after: Optional[str] = No
         return []
     try:
         terms = widen(idx, build_terms(plain_words, spelling_forms(ctx)))
-        today = datetime.date.today()
+        today = _TODAY or datetime.date.today()
         tiers = [["working"]]
         if reach_of(base) == "dormant":
             tiers.append(["dormant"])
@@ -1419,13 +1587,15 @@ def search(words: str, *, project: Optional[PathLike], after: Optional[str] = No
                               snippet=snippet(idx, terms, h.rowid), score=round(value, 6), grade=h.grade,
                               raw=h.kind == "chunk" and h.src == "raw",
                               owner=h.owner if h.kind == "chunk" and h.src == "raw" else ""))
+        if log:
+            append_log(base, held, "search", " ".join(plain_words), [r.id for r in out])
         return out
     finally:
         idx.close()
 
 
 def read(id: str, *, project: Optional[PathLike], root: Optional[PathLike] = None,
-         scope: Optional[Union[Scope, str]] = None) -> Optional[str]:
+         scope: Optional[Union[Scope, str]] = None, log: bool = True) -> Optional[str]:
     """The text of a file, by the `id` of a result, when the id is in the
     scope's index. An id that is not there, whether no such file exists or
     the scope may not read it, answers the same: None. The scope is chosen as
@@ -1446,9 +1616,10 @@ def read(id: str, *, project: Optional[PathLike], root: Optional[PathLike] = Non
     try:
         label, _, path = id.partition(":")
         row = idx.con.execute("SELECT path FROM docs WHERE label = ? AND path = ? LIMIT 1", (label, path)).fetchone()
-        if row is None:
-            return None
-        return read_text(base / row[0])
+        text = read_text(base / row[0]) if row is not None else None
+        if log:
+            append_log(base, held, "read", id, [id] if text is not None else [])
+        return text
     finally:
         idx.close()
 
@@ -1493,6 +1664,88 @@ def build(root: Optional[PathLike] = None, rebuild: bool = False) -> List[str]:
         finally:
             idx.close()
     return done
+
+
+# ---------------------------------------------------------------------------
+# The Recall test (#868)
+# ---------------------------------------------------------------------------
+
+def load_fixture(path: PathLike) -> dict:
+    """A fixture: `{"today": "YYYY-MM-DD", "questions": [{"id", "q", "scope", "answers": [path, ...]}]}`.
+    `answers` are the notes that answer the question, as paths from the workspace root; `today`
+    is optional and pins the day ages count from."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if isinstance(data, list):
+        data = {"questions": data}
+    if not isinstance(data, dict) or not isinstance(data.get("questions"), list):
+        raise ValueError("a fixture is a list of questions, or an object with a `questions` list")
+    return data
+
+
+def evaluate(fixture: dict, root: PathLike, held: Scope) -> dict:
+    """Run each question of `fixture` as a search in its scope and say at what rank the first
+    expected note came, and whether it is in the top 5 and the top 10. A question whose scope
+    `held` may not name (a zone session names its own only) is not run, so the test reads
+    nothing the session could not search. Writes nothing: no index file, no log line."""
+    global _WRITES, _TODAY
+    base = Path(root).resolve()
+    ctx = load_context(base)
+    try:
+        today = datetime.date.fromisoformat(str(fixture["today"])) if fixture.get("today") else None
+    except ValueError:
+        today = None
+    rows: List[dict] = []
+    was = (_WRITES, _TODAY)
+    _WRITES, _TODAY = False, today
+    try:
+        for n, q in enumerate(fixture.get("questions") or [], 1):
+            q = q if isinstance(q, dict) else {}
+            asked = str(q.get("scope") or "")
+            answers = [str(a) for a in (q.get("answers") or []) if str(a)]
+            row = {"id": str(q.get("id") or n), "q": str(q.get("q") or ""), "scope": asked, "answers": answers,
+                   "run": False, "rank": None, "top5": False, "top10": False, "why": ""}
+            scope = scope_named(base, ctx, asked)
+            if scope is None:
+                row["why"] = "no such scope"
+            elif held.kind != "root" and scope != held:
+                row["why"] = "not this session's scope"
+            elif not row["q"] or not answers:
+                row["why"] = "no question or no answer"
+            else:
+                hits = search(row["q"], project=None, root=base, scope=scope, limit=max(EVAL_TOP), log=False)
+                row["run"] = True
+                row["rank"] = next((i for i, h in enumerate(hits, 1) if h.path in answers or (h.owner and h.owner in answers)),
+                                   None)
+                row["top5"] = row["rank"] is not None and row["rank"] <= EVAL_TOP[0]
+                row["top10"] = row["rank"] is not None and row["rank"] <= EVAL_TOP[1]
+            rows.append(row)
+    finally:
+        _WRITES, _TODAY = was
+    ran = [r for r in rows if r["run"]]
+    total = {"questions": len(rows), "run": len(ran), "top5": sum(r["top5"] for r in ran),
+             "top10": sum(r["top10"] for r in ran), "missed": sum(not r["top10"] for r in ran),
+             "not_run": len(rows) - len(ran)}
+    return {"today": iso(today), "scope": held.key, "questions": rows, "total": total}
+
+
+def eval_said(report: dict) -> str:
+    lines = []
+    for r in report["questions"]:
+        where = ("rank %d" % r["rank"]) if r["rank"] else ("not run: " + r["why"]) if not r["run"] else "not in the top 10"
+        lines.append("%-4s %-20s [%s] %s" % (r["id"], where, r["scope"], r["q"]))
+    t = report["total"]
+    lines.append("%d question%s: %d in the top 5, %d in the top 10, %d missed%s." % (
+        t["questions"], "" if t["questions"] == 1 else "s", t["top5"], t["top10"], t["missed"],
+        "; %d not run" % t["not_run"] if t["not_run"] else ""))
+    return "\n".join(lines)
+
+
+def log_said(rows: List[dict]) -> str:
+    if not rows:
+        return "No search log in this scope."
+    return "\n".join("%s: %d search%s; %d followed by a read of a top-%d result, %d by a read of another, %d by no read."
+                     % (r["zone"], r["searches"], "" if r["searches"] == 1 else "es", r["read_top"], LOG_TOP,
+                        r["read_other"], r["no_read"]) for r in rows)
 
 
 # ---------------------------------------------------------------------------
@@ -1603,6 +1856,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     r.add_argument("--scope")
     t = sub.add_parser("stats", help="the scope's index, and how many files it holds")
     t.add_argument("--scope")
+    v = sub.add_parser("eval", help="the Recall test: a fixture's questions, or the search log (--log)")
+    v.add_argument("fixture", nargs="?", help="a JSON file of questions, each with its scope and the notes that answer it")
+    v.add_argument("--log", action="store_true", help="how often a search was followed by a read of a top result")
+    v.add_argument("--json", action="store_true")
     e = sub.add_parser("extract", help="write new sessions to .sessions/ folders")
     e.add_argument("--claude", help="Claude Code's projects folder")
     e.add_argument("--codex", help="Codex's sessions folder")
@@ -1633,7 +1890,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         said, code = recall_sessions.extract_run(root, args.claude, args.codex, args.limit)
         print(said)
         return code
-    held, problem = cli_scope(root, args.scope)
+    held, problem = cli_scope(root, getattr(args, "scope", None))
+    if args.cmd == "eval":
+        if held is None:
+            print(problem, file=sys.stderr)
+            return 1
+        if args.log == bool(args.fixture):
+            print("Give a fixture, or --log, not both.", file=sys.stderr)
+            return 2
+        if args.log:
+            rows = log_report(root, held)
+            print(json.dumps(rows, indent=2) if args.json else log_said(rows))
+            return 0
+        try:
+            report = evaluate(load_fixture(args.fixture), root, held)
+        except (OSError, ValueError) as why:
+            print("The fixture could not be read: %s" % why, file=sys.stderr)
+            return 2
+        print(json.dumps(report, indent=2) if args.json else eval_said(report))
+        return 0
     if args.cmd == "stats":
         if held is not None:
             for row in stats(None, root, scope=held):

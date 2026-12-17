@@ -1,0 +1,70 @@
+{
+ "schema": 1,
+ "name": "fetch",
+ "title": "Mail and Telegram",
+ "summary": "The IMAP script that saves mail into a zone's inbox, and the Telegram receiver: one private chat with your work threads.",
+ "page": "docs/extras/ways-in.md",
+ "requires": {
+  "extras": [
+   "status"
+  ],
+  "tools": [
+   {
+    "name": "python3",
+    "why": "runs the script and the receiver; the receiver runs with /usr/bin/python3, which trusts the macOS Keychain"
+   }
+  ]
+ },
+ "secrets": [
+  {
+   "name": "The IMAP password",
+   "kept": "the macOS Keychain, service garrick-imap, under your mail address"
+  },
+  {
+   "name": "The Telegram bot's token",
+   "kept": "the macOS Keychain, service garrick-telegram, account bot"
+  }
+ ],
+ "installed": [
+  {
+   "kind": "any",
+   "of": [
+    {
+     "kind": "file",
+     "path": "~/.config/garrick/telegram.json"
+    },
+    {
+     "kind": "launchd",
+     "label": "garrick.gr-telegram"
+    }
+   ]
+  }
+ ],
+ "health_checks": [
+  {
+   "kind": "launchd",
+   "label": "garrick.gr-telegram",
+   "what": "the Telegram receiver is loaded"
+  }
+ ],
+ "setup_time": "About fifteen minutes for mail, and ten for Telegram",
+ "cost": "Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan",
+ "leaves_machine": {
+  "routes": [
+   {
+    "to": "your mail server",
+    "what": "The sign-in that fetches your mail. Nothing is sent from the mailbox."
+   },
+   {
+    "to": "Telegram",
+    "notice": [
+     "extras/fetch/telegram_receiver.py#EXPOSURE"
+    ]
+   },
+   {
+    "to": "your assistant's provider",
+    "what": "A request from the chat, and what the assistant reads to answer it."
+   }
+  ]
+ }
+}

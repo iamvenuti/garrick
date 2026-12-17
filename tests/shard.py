@@ -307,6 +307,14 @@ for _key in ("template/System/tools/check.py", "template/System/tools/nurture.py
 for _key in ("extras/status/status.py", "extras/status/app/AppExplore.swift", "tests/test_explore_card.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_explore_card"]
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
+# extras-0980 (#872): one manifest per extra, its loader, the check's extras region, the generated page and Settings' extras rows.
+for _key in ("template/System/tools/extra_manifest.py", "tools/extras_page.py", "docs/extras/every-extra.md", "tests/test_extra_manifest.py",
+             "extras/status/live.py", "template/System/skills/setup/SKILL.md",
+             *("extras/%s/extra.json" % _n for _n in ("cmux", "fetch", "hooks", "jobs", "mods", "remote", "status"))):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_extra_manifest"]
+for _key in ("template/System/tools/check.py", "template/System/tools/extra_manifest.py", "tests/test_check_extras.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_check_extras"]
+
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
     "test_cleanroom_worktree", "test_demo", "test_example", "test_git_env", "test_install",

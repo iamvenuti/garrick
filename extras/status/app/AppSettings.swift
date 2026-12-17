@@ -755,3 +755,34 @@ let nativeSettings = NativeSettings()
 // The theme, the launchers, a thought not yet copied and the Undo of the last minute are kept: Reset view is about the view (N1).
 let resetStorageJS = "try{var ks=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k.indexOf('garrick-')===0&&k!=='garrick-status-theme'&&k!=='garrick-launchers'&&k!=='garrick-thought'&&k!=='garrick-undo')ks.push(k)}ks.forEach(function(k){localStorage.removeItem(k)})}catch(x){};"
 
+
+// MARK: Extras (G3, #872)
+
+// Settings › About's extras rows: one per extra the helper's `settings` document lists under `extras` (extra_manifest.settings_rows), in the
+// order to set them up. The name, and under it what the extra sends; on the right, whether it is installed and working, in the helper's
+// words, and under that what is not so. The words are the helper's; this view draws them and writes nothing. No rows, no heading.
+struct ExtrasRows: View {
+	@ObservedObject var m: SettingsModel
+	var body: some View {
+		let rows = m.doc["extras"] as? [SetJSON] ?? []
+		if !rows.isEmpty {
+			VStack(alignment: .leading, spacing: 0) {
+				SubHead(title: "Extras", help: "What each extra needs, costs and sends is in the Guide, under Every extra. Working is what the last check found.")
+				ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+					let id = "extra-" + (r["name"] as? String ?? "")
+					let bad = r["healthy"] as? Bool == false
+					SRow(id, r["title"] as? String ?? "", hint: r["sends"] as? String ?? "", tall: true) {
+						VStack(alignment: .leading, spacing: 2) {
+							Text(r["state"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(bad ? .red : .primary)
+								.accessibilityIdentifier("set-" + id + "-state")
+							if let why = r["why"] as? String, !why.isEmpty {
+								Text(why).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
+									.accessibilityIdentifier("set-" + id + "-why")
+							}
+						}
+					}
+				}
+			}.accessibilityElement(children: .contain).accessibilityIdentifier("set-extras")
+		}
+	}
+}

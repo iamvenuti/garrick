@@ -635,7 +635,18 @@ class Builder:
             jobs = self.sibling("garrick_live_status", here / "status.py").launchd_jobs()
         except Exception:
             jobs = {}
-        return self.readers.view.settings(self.ws, Path(__file__).resolve().parent, jobs)
+        doc = self.readers.view.settings(self.ws, Path(__file__).resolve().parent, jobs)
+        # G3 (#872), extras-0980's one hunk here: the extras rows of Settings › About, from extra_manifest.py beside the core reader.
+        # It reads files and the check's kept result; it runs no command. No reader, or one that trips: no rows, never a fault.
+        try:
+            spec = importlib.util.spec_from_file_location("garrick_extra_manifest_live",
+                                                          str(Path(self.readers.view.__file__).parent / "extra_manifest.py"))
+            manifests = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(manifests)
+            doc["extras"] = manifests.settings_rows(self.ws)
+        except Exception:
+            doc["extras"] = []
+        return doc
 
     def _status(self) -> dict:
         """What the Status tab shows (0.93.1, T1): the jobs, the assistant's calls, the check, the repositories and the wikis, as the core's `view_status.document` reads

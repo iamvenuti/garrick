@@ -1,0 +1,31 @@
+{
+ "schema": 1,
+ "name": "mods",
+ "title": "The Garrick band",
+ "summary": "A Claude Code mod: the current thread, its status and how full the context is, above the prompt, with buttons to wrap, clear and close.",
+ "page": "extras/mods/README.md",
+ "requires": {
+  "extras": [],
+  "tools": [
+   {
+    "name": "Claude Code",
+    "why": "the band is a Claude Code mod"
+   }
+  ]
+ },
+ "secrets": [],
+ "installed": [
+  {
+   "kind": "setting",
+   "file": "~/.claude/settings.json",
+   "key": "env.CLAUDE_CODE_PLUGIN_DIRS",
+   "contains": "garrick-band"
+  }
+ ],
+ "health_checks": [],
+ "setup_time": "None: the install and the update turn it on",
+ "cost": "Nothing",
+ "leaves_machine": {
+  "nothing": true
+ }
+}

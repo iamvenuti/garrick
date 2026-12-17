@@ -1,0 +1,71 @@
+{
+ "schema": 1,
+ "name": "remote",
+ "title": "Remote access (preview)",
+ "summary": "Garrick's own service that lets an assistant on a phone or another computer read your workspace and save a note or a Todo action, with a reach you set at the Mac.",
+ "page": "docs/extras/remote-access.md",
+ "requires": {
+  "extras": [
+   "status"
+  ],
+  "tools": [
+   {
+    "name": "An address",
+    "why": "a relay or a server of your own brings the assistant's calls to this Mac"
+   }
+  ]
+ },
+ "secrets": [
+  {
+   "name": "The grants of connected assistants",
+   "kept": "~/Library/Application Support/Garrick/remote/, which only you can read"
+  }
+ ],
+ "installed": [
+  {
+   "kind": "file",
+   "path": "System/remote/service.py"
+  }
+ ],
+ "on": [
+  {
+   "kind": "setting",
+   "file": "~/Library/Application Support/Garrick/remote/settings.json",
+   "key": "status",
+   "equals": "on"
+  }
+ ],
+ "health_checks": [
+  {
+   "kind": "command",
+   "argv": [
+    "{python}",
+    "{extra}/service.py",
+    "--workspace",
+    "{workspace}",
+    "--check"
+   ],
+   "expect": "ok",
+   "timeout": 10,
+   "what": "the service would start: this computer may serve and the address is set"
+  },
+  {
+   "kind": "launchd",
+   "label": "garrick.remote",
+   "what": "the service is loaded"
+  }
+ ],
+ "setup_time": "About twenty minutes, in Settings › Remote access",
+ "cost": "Nothing from Garrick. A relay or a server of your own may charge",
+ "leaves_machine": {
+  "routes": [
+   {
+    "to": "a connected assistant",
+    "notice": [
+     "extras/remote/notice.md",
+     "extras/remote/manifest.json"
+    ]
+   }
+  ]
+ }
+}

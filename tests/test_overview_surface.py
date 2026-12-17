@@ -80,6 +80,13 @@ class TheMeasuresAreHeldAndEachFaultIsNamed(unittest.TestCase):
     def test_a_window_that_is_one_surface_has_no_fault(self):
         self.assertEqual([], CHECK.one_surface_faults(measures()))
 
+    def test_a_window_with_no_page_has_no_tab_to_read(self):
+        m = measures()
+        del m["page"]["tab"]                 # 0.97.0 (P7e): overview_measures gives the page no tab, as there is no page
+        self.assertEqual([], CHECK.one_surface_faults(m))
+        m["page"]["tab"] = "todo"
+        self.assertTrue(any("not the Overview" in f for f in CHECK.one_surface_faults(m)))
+
     def test_a_second_scroll_area_is_a_fault(self):
         faults = CHECK.one_surface_faults(measures(tree(node("HostingScrollView", 36.0, 558.0, scroll=True))))
         self.assertTrue(any("scroll area" in f for f in faults), faults)

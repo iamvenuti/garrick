@@ -133,9 +133,20 @@ class NoReferencePage(unittest.TestCase):
         for path in sorted((ROOT / "tools").glob("app_check*.py")):
             code = path.read_text(encoding="utf-8")
             with self.subTest(path.name):
-                for gone in ("REFERENCE", "builder_data(", "page_menu_reference(", "words_are_the_pages(", "page.read_text(", "= fx.build_page()"):
+                for gone in ("REFERENCE", "builder_data(", "page_menu_reference(", "words_are_the_pages(", "page.read_text(", "= fx.build_page()",
+                             "page_tabs(", "manage-data"):
                     self.assertNotIn(gone, code)
                 self.assertNotIn('"status" / "status.py").read_text', code)
+
+    def test_an_error_in_one_case_fails_that_case_and_the_run_goes_on(self):
+        # N1 of the 0.98.0 confirmation: a ValueError in one case ended the whole run, and the cases after it never started
+        code = (ROOT / "tools" / "app_check.py").read_text(encoding="utf-8")
+        loop = code[code.index("case(d, use_fx, original)"):]
+        loop = loop[:loop.index("finally:")]
+        self.assertIn("except AssertionError as e:", loop)
+        self.assertIn("except Cannot as e:", loop)
+        self.assertRegex(loop, r"except Exception:[^\n]*\n\s+failed \+= 1\n")
+        self.assertIn("traceback.print_exc(", loop[loop.index("except Exception:"):])
 
     def test_the_no_build_reasons_name_where_the_build_was(self):
         # Gate finding 4 of the 0.97.0 gates: liveAskBuild() was only in AppLive.swift, and rebuild() in AppPage.swift, never AppActions.swift

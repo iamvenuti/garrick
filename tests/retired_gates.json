@@ -2020,6 +2020,47 @@
    "methods": [
     "test_a_one_job_project_row_on_the_page_has_the_button"
    ]
+  },
+  {
+   "module": "tests/test_settings_ui.py",
+   "by": "builder-0980",
+   "fix_round": true,
+   "replacement": "window",
+   "held_by": [
+    "tools/settings_controls.py",
+    "tests/test_settings_native.py"
+   ],
+   "why": "Its subject was the page's Settings HTML (status.settings), gone with the page. The app's Settings view of connected services has its own cases.",
+   "methods": [
+    "test_no_pattern_and_no_tool_name_shows_anywhere_in_the_dialog"
+   ]
+  },
+  {
+   "module": "tests/test_overview_surface.py",
+   "by": "builder-0980",
+   "fix_round": true,
+   "replacement": "drive",
+   "held_by": [
+    "tests/test_overview_native.py",
+    "tools/app_check.py"
+   ],
+   "why": "It read each Overview card's grip, move and hide in status.html, which no build writes. The app's cards and grips are held by test_overview_native and the app cases.",
+   "methods": [
+    "test_the_page_draws_each_overview_card_with_its_grip"
+   ]
+  },
+  {
+   "module": "tests/test_docs.py",
+   "by": "builder-0980",
+   "fix_round": true,
+   "replacement": "helper",
+   "held_by": [
+    "tests/test_docs.py"
+   ],
+   "why": "It held docs/architecture.md's list of the full page's tabs to the tabs status.py built, which builds no page. test_the_architecture_page_names_the_full_pages_tabs_as_the_app_draws_them holds the list to the read helper's tabs instead.",
+   "methods": [
+    "test_the_architecture_page_names_the_full_pages_tabs_as_the_page_builds_them"
+   ]
   }
  ]
 }

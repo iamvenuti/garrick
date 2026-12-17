@@ -149,7 +149,11 @@ class NoPageBuildWords(unittest.TestCase):
     GONE = {"extras/status/app/Garrick.swift": ("still writes status.html",),
             "extras/status/app/make-app.sh": ("rebuilds the page with them",),
             "docs/extras/status-page.md": ("on a page built with the graph", "The queue is built when the page is built",
-                                           "rebuilds the page, which then draws the chosen colours"),
+                                           "rebuilds the page, which then draws the chosen colours",
+                                           # L7's rest (0.98.0 confirmation)
+                                           "The page is built into", "run as the page is built", "A rebuilt page",
+                                           "when the page is built again", "which rebuilds the page"),
+            "docs/extras/scheduled-jobs.md": ("`System/status/status.py`, the status extra's duties", "records effort and rebuilds the page"),
             "extras/status/finding_queue.py": ("status.py calls it first",)}
 
     def test_no_file_says_a_page_is_built(self):

@@ -378,5 +378,59 @@ class SetupOffer(unittest.TestCase):
         self.assertFalse(said.exists(), "listing the extras asked launchctl")
 
 
+class Page(unittest.TestCase):
+    """docs/extras/every-extra.md is generated from the manifests by tools/extras_page.py, and fails here when it is out of date."""
+
+    PAGE = REPO / "docs" / "extras" / "every-extra.md"
+
+    def generator(self):
+        spec = importlib.util.spec_from_file_location("extras_page_under_test", REPO / "tools" / "extras_page.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_the_page_is_the_one_the_manifests_give(self):
+        self.assertTrue(self.PAGE.is_file(), "docs/extras/every-extra.md is not there: run python3 tools/extras_page.py --write")
+        self.assertEqual(self.PAGE.read_text(encoding="utf-8"), self.generator().render(),
+                         "docs/extras/every-extra.md is out of date: run python3 tools/extras_page.py --write")
+
+    def test_the_page_lists_every_extra_with_its_cost_and_what_it_sends_in_setup_order(self):
+        text = self.PAGE.read_text(encoding="utf-8")
+        table = [l for l in text.splitlines() if l.startswith("| [")]
+        self.assertEqual(len(table), len(SEVEN))
+        order = []
+        for line in table:
+            title = line[3:line.index("]")]
+            name = next(n for n in SEVEN if raw(n)["title"] == title)
+            order.append(name)
+            self.assertIn(raw(name)["cost"].replace("|", "\\|"), line)
+        for name in order:
+            for need in raw(name)["requires"]["extras"]:
+                self.assertLess(order.index(need), order.index(name))
+        self.assertIn("`extras/remote/notice.md` and `extras/remote/manifest.json`", text)
+        self.assertEqual(runs(text) & runs(loader().notice_text(REPO, "extras/remote/notice.md")), set())
+
+    def test_a_changed_manifest_changes_the_page(self):
+        gen = self.generator()
+        before = gen.render()
+        original = gen.loader
+
+        def changed():
+            em = original()
+            real = em.repo_manifests
+
+            def manifests(repo):
+                out = real(repo)
+                path, m, wrong = out["cmux"]
+                m = dict(m, cost="Twelve dollars a month")
+                out["cmux"] = (path, m, wrong)
+                return out
+            em.repo_manifests = manifests
+            return em
+        gen.loader = changed
+        self.assertNotEqual(gen.render(), before)
+        self.assertIn("Twelve dollars a month", gen.render())
+
+
 if __name__ == "__main__":
     unittest.main()

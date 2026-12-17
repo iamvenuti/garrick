@@ -2008,9 +2008,11 @@
   {
    "module": "tests/test_status_look.py",
    "by": "fixc-0980",
-   "replacement": "untested",
-   "held_by": [],
-   "why": "Five facts of readers that still ship, none a look: commit_row's zone-only offer, needs_you's order and zone, job_title, step_reason and the Guide's zone command behind Details. fixa-0980 brings a test back for each.",
+   "replacement": "test",
+   "held_by": [
+    "tests/test_status_readers.py"
+   ],
+   "why": "Five facts of readers that still ship, none a look: commit_row's zone-only offer, needs_you's order and zone, job_title, step_reason and the Guide's zone command behind Details. test_status_readers.KeptFacts holds each against status_rows.py, status_reads.py and guide.py.",
    "methods": [
     "test_commit_row_is_for_one_zone_only",
     "test_each_zones_late_actions_stay_that_zones_own",

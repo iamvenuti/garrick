@@ -144,10 +144,6 @@ def label_of(row: dict) -> str:
     return re.sub(r"^\d+", "", row["text"].strip())
 
 
-def page_questions(markup: str) -> list:
-    return [q for s in parse(markup) for q in s["questions"]]
-
-
 def one(q: dict) -> dict:
     out = parse('<section class="qscope" data-scope="x" data-name="x" hidden>%s</section>' % fq.question_html(q))
     return out[0]["questions"][0]

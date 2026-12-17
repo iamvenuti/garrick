@@ -2349,6 +2349,57 @@
     "test_the_result_a_person_moves_to_is_the_selection",
     "test_each_query_gives_the_results_and_the_words_the_pages_search_gives"
    ]
+  },
+  {
+   "module": "tests/test_failures_plain.py",
+   "by": "fixe-0980",
+   "replacement": "test",
+   "held_by": [
+    "tests/test_failures_plain.py"
+   ],
+   "why": "GarrickFail, the page's drawing of a failure row from WORK_JS, run in node for every panel's row. The function went with the page; the rows themselves are held by TestTheList and TestThePanels, and the app draws them.",
+   "methods": [
+    "test_each_new_row_draws_its_sentence_first_and_its_text_under_details_closed",
+    "test_show_why_opens_details_and_try_again_runs_the_panels_own_request_once",
+    "test_a_refusal_across_a_wall_says_the_rules_sentence_alone",
+    "test_no_button_where_it_could_not_do_what_it_says"
+   ]
+  },
+  {
+   "module": "tests/test_failures_plain.py",
+   "by": "fixe-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "The Context queue's Undo line drawn in node with the page's WORK_JS and QUEUE_JS. No page loads QUEUE_JS now; its text-only rule and the undo row's words stay in TestTheUndoLine.",
+   "methods": [
+    "test_a_refused_undo_says_one_sentence_and_keeps_the_replys_text_under_details_closed",
+    "test_no_reply_and_an_unknown_outcome_never_show_as_undone",
+    "test_an_unconfirmed_undo_says_we_cannot_tell",
+    "test_a_successful_undo_keeps_its_fixed_words_and_never_a_reply_that_is_not_one_of_them",
+    "test_the_failed_line_keeps_its_sentence_after_a_rebuild_and_an_old_stored_line_still_shows",
+    "test_a_forged_stored_line_draws_only_the_undo_rows_and_at_most_600_characters",
+    "test_a_stored_fail_that_is_not_an_object_with_a_code_does_not_break_the_line"
+   ]
+  },
+  {
+   "module": "tests/test_failures_plain.py",
+   "by": "fixe-0980",
+   "replacement": "drive",
+   "held_by": [
+    "tools/app_check.py"
+   ],
+   "why": "MANAGE_JS's layout dialog: lresult drawing each failed reply. The page's dialog is gone; the app's own layout dialog (AppDialogs.swift) is held by the dialogs' app cases, and TestThePanels holds that a refused layout offers no second try.",
+   "methods": [
+    "test_a_refused_change_says_nothing_was_moved_and_offers_show_why_only",
+    "test_a_refused_plan_says_it_could_not_show_and_tries_again_by_asking_again",
+    "test_a_change_the_record_cannot_settle_never_says_nothing_moved_and_offers_refresh",
+    "test_a_crash_and_a_silence_keep_their_sentences_and_never_offer_a_second_try",
+    "test_a_repeat_question_is_unknown_and_offers_refresh_not_a_second_send",
+    "test_a_wall_says_the_rules_sentence_alone",
+    "test_a_change_that_worked_keeps_its_line_and_its_undo",
+    "test_an_ok_reply_with_no_commit_is_not_a_change",
+    "test_the_dialog_asks_for_nothing_new_and_tries_again_only_by_looking"
+   ]
   }
  ]
 }

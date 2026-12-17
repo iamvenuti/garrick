@@ -8,13 +8,9 @@ FAILURES that is not in the list fails here, and so does a listed failure that n
 from __future__ import annotations
 
 import importlib.util
-import json
 import re
-import shutil
-import subprocess
 import sys
 import unittest
-from pathlib import Path
 
 sys.dont_write_bytecode = True
 
@@ -86,15 +82,11 @@ LIST = {
     "chase": ("Waiting on you now, Follow-ups: status.py FOLLOWUP_JS, page_action.py chase", "TestThePanels"),
     "undo": ("Undo of a bounded answer or of Leave it as it is, in the Context queue: finding_queue.py QUEUE_JS undone(), showLast()",
              "TestTheUndoLine"),
-    "layout-look": ("the layout dialog's first look failed: status.py MANAGE_JS lresult(), page_action.py layout look", "TestTheLayoutDialog"),
-    "layout": ("the layout change was refused: status.py MANAGE_JS lresult(), page_action.py layout", "TestTheLayoutDialog"),
+    "layout-look": ("the layout dialog's first look failed: status.py MANAGE_JS lresult(), page_action.py layout look", "TestThePanels"),
+    "layout": ("the layout change was refused: status.py MANAGE_JS lresult(), page_action.py layout", "TestThePanels"),
     "remote": ("Settings, Remote access: a failed remote reply, drawn by settings_remote.py (remote-0830)", "TestThePanels"),
     "other": ("a failed reply the table has no row for", "TestTheOutcomes"),
 }
-
-# The rows the panels draw with GarrickFail (#511's rest), each with the block of status.py that draws it.
-PANELS = ("release-check", "release-update", "count", "note-read", "note-open", "finding", "walls-look", "walls-allow", "commit-files",
-          "commit-undo", "chase", "undo", "layout-look", "layout", "remote")
 
 # A row whose producer arrives with another branch of the same release: {code: the function that raises it}. Until that
 # function is in page_action.py the row needs no producer; once it is (on the release merge), it needs one like any row.
@@ -318,190 +310,16 @@ class TestThePanels(unittest.TestCase):
 
 
     def test_a_row_that_writes_never_offers_a_second_try(self):
-        for code in ("release-update", "finding", "walls-allow", "commit-files", "commit-undo", "chase", "undo"):
+        for code in ("release-update", "finding", "walls-allow", "commit-files", "commit-undo", "chase", "undo", "layout"):
             self.assertNotEqual("retry", next(r for r in pa.FAILURES if r[0] == code)[3], code)
 
 
-# A small DOM, enough for GarrickFail: elements with children, text, attributes, click listeners and `open`.
-DOM = r"""
-function E(tag){this.tagName=tag.toUpperCase();this.children=[];this.attrs={};this.ls={};this.hidden=true;this.open=false;this.className='';this._t=''}
-Object.defineProperty(E.prototype,'textContent',{get:function(){return this._t+this.children.map(function(c){return c.textContent}).join('')},
-set:function(v){this._t=String(v);this.children=[]}});
-E.prototype.appendChild=function(c){this.children.push(c);return c};
-E.prototype.setAttribute=function(k,v){this.attrs[k]=String(v)};E.prototype.removeAttribute=function(k){delete this.attrs[k]};
-E.prototype.getAttribute=function(k){return k in this.attrs?this.attrs[k]:null};
-E.prototype.addEventListener=function(k,f){this.ls[k]=f};E.prototype.focus=function(){};
-E.prototype.click=function(){if(this.ls.click)this.ls.click({preventDefault:function(){},stopPropagation:function(){}})};
-E.prototype.querySelector=function(sel){var t=sel.toUpperCase();for(var i=0;i<this.children.length;i++){var c=this.children[i];
-if(c.tagName===t)return c;var d=c.querySelector?c.querySelector(sel):null;if(d)return d}return null};
-var window={},document={createElement:function(t){return new E(t)},createTextNode:function(t){var e=new E('#text');e._t=t;return e}};
-"""
-
-HARNESS = r"""
-const vm=require('vm');const [work,code,raw,withAgain]=JSON.parse(process.argv[1]);
-const c={};vm.createContext(c);vm.runInContext(DOM+work,c);
-vm.runInContext("var el=new E('p'),tried=0;window.GarrickFail(el,"+JSON.stringify(code)+","+JSON.stringify(raw)+","+(withAgain?"function(){tried++}":"null")+");",c);
-const out=vm.runInContext("(function(){var kids=el.children.filter(function(k){return k.tagName!=='#TEXT'});"
-+"var d=el.querySelector('details'),b=el.querySelector('button');var r={first:kids.length?kids[0].tagName:null,firstText:kids.length?kids[0].textContent:el.textContent,"
-+"failure:el.getAttribute('data-failure'),button:b?b.textContent:null,act:b?b.getAttribute('data-fail-next'):null,"
-+"details:d?d.children[1].textContent:null,openBefore:d?d.open:null};"
-+"if(b){b.click();r.openAfter=d?d.open:null;r.tried=tried;r.failureAfter=el.getAttribute('data-failure')}return JSON.stringify(r)})()",c);
-console.log(out);
-""".replace("DOM", json.dumps(DOM))
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestTheDrawingRuns(unittest.TestCase):
-    """GarrickFail run in Node against a small DOM: the sentence comes first, the tool's text sits under Details, closed, and
-    each button does what it says."""
-
-    def draw(self, code, raw, again):
-        from test_status import status       # noqa: E402  (the page, loaded as its tests load it)
-        work = status.WORK_JS
-        r = subprocess.run(["node", "-e", HARNESS, json.dumps([work, code, raw, again])], capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, r.returncode, r.stderr)
-        return json.loads(r.stdout)
-
-    def test_each_new_row_draws_its_sentence_first_and_its_text_under_details_closed(self):
-        raw = "Traceback (most recent call last): /Users/x/System/tools/release.py exit 1"
-        for code in PANELS:
-            with self.subTest(code=code):
-                row = pa.plain_failure(code)
-                got = self.draw(code, raw, True)
-                self.assertEqual("SPAN", got["first"])
-                self.assertEqual(row["say"], got["firstText"])
-                self.assertNotRegex(got["firstText"], RAW)
-                self.assertEqual(code, got["failure"])
-                self.assertEqual(raw, got["details"])
-                self.assertFalse(got["openBefore"])
-                self.assertEqual(row["next"], got["button"])
-
-    def test_show_why_opens_details_and_try_again_runs_the_panels_own_request_once(self):
-        for code in PANELS:
-            with self.subTest(code=code):
-                got = self.draw(code, "tool words", True)
-                if pa.FAILURES[pa.FAILURE_CODES.index(code)][3] == "why":
-                    self.assertTrue(got["openAfter"])
-                    self.assertEqual(0, got["tried"])
-                else:
-                    self.assertEqual(1, got["tried"])
-                    self.assertIsNone(got["failureAfter"])
-
-    def test_a_refusal_across_a_wall_says_the_rules_sentence_alone(self):
-        wall = "A wall holds some material back from this project, so I have not used it. Nothing was written."
-        got = self.draw("walls-allow", wall, True)
-        self.assertEqual("wall", got["failure"])
-        self.assertIsNone(got["button"])
-        self.assertIsNone(got["details"])
-        self.assertEqual(wall, got["firstText"])
-
-    def test_no_button_where_it_could_not_do_what_it_says(self):
-        for code in PANELS:
-            with self.subTest(code=code):
-                act = pa.FAILURES[pa.FAILURE_CODES.index(code)][3]
-                if act == "retry":
-                    self.assertIsNone(self.draw(code, "tool words", False)["button"])     # no way to try again: no Try again
-                else:
-                    self.assertIsNone(self.draw(code, "", True)["button"])                # nothing to show: no Show why
-
-
 QUEUE = (STATUS / "finding_queue.py").read_text(encoding="utf-8").split('QUEUE_JS = r"""', 1)[1].split('\n"""', 1)[0]
-UNDO_HARNESS = r"""
-const vm=require('vm');const [work,queue,res,stored]=JSON.parse(process.argv[1]);
-const c={};vm.createContext(c);vm.runInContext(DOM+work,c);
-const pick=function(a,b){return queue.slice(queue.indexOf(a),queue.indexOf(b))};
-vm.runInContext("var GarrickFail=window.GarrickFail;var store=null,cur={dataset:{scope:'s'},querySelector:function(){return box}},box=new E('div');"
-+"function all(){return[{querySelector:function(){return box}}]}function hand(){return store?JSON.parse(store):{items:{}}}function putHand(o){store=JSON.stringify(o)}"
-+pick("var UNDONE=","function clearLast(){")
-+pick("function showLast(){","function setLast(")
-+"function done(res){var o=hand();var u=undone(res);o.last.text=u.text;if(u.fail)o.last.fail=u.fail;else delete o.last.fail;o.last.undo=null;putHand(o);showLast()}",c);
-vm.runInContext("store="+JSON.stringify(JSON.stringify(stored))+";"+(res==="__stored__"?"showLast()":"done("+JSON.stringify(res)+")")+";",c);
-const out=vm.runInContext("(function(){var b=box.querySelector('button'),d=box.querySelector('details');"
-+"var r={text:box.textContent,failure:box.querySelector('span')&&box.children[0].getAttribute('data-failure'),button:b?b.textContent:null,"
-+"details:d?d.children[1].textContent:null,open:d?d.open:null,kept:store};"
-+"showLast();r.again=box.textContent;r.againDetails=box.querySelector('details')?box.querySelector('details').children[1].textContent:null;"
-+"return JSON.stringify(r)})()",c);
-console.log(out);
-""".replace("DOM", json.dumps(DOM))
 
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
 class TestTheUndoLine(unittest.TestCase):
-    """#511's last row: the Context queue's Undo line says one plain sentence and one next step; the reply's text is under Details,
-    closed, and the line keeps its sentence after the page is rebuilt."""
+    """#511's last row: the Context queue's Undo line says one plain sentence and one next step, and sets its text only as text.
+    Drawing it in node needed the page's WORK_JS (GarrickFail), which went with the page in 0.98.0 (P7j; tests/retired_gates.json)."""
 
-    STORED = {"items": {}, "last": {"scope": "s", "text": "Shortened.", "undo": {"verb": "finding"}, "t": 4102444800000}}
-
-    def run_undo(self, res, stored=None):
-        from test_status import status       # noqa: E402
-        r = subprocess.run(["node", "-e", UNDO_HARNESS, json.dumps([status.WORK_JS, QUEUE, res, stored or self.STORED])],
-                           capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, r.returncode, r.stderr)
-        return json.loads(r.stdout)
-
-    def test_a_refused_undo_says_one_sentence_and_keeps_the_replys_text_under_details_closed(self):
-        raw = "git revert failed in /Users/x/Zones/Acme: Traceback exit 1"
-        got = self.run_undo({"ok": False, "say": raw})
-        self.assertEqual("undo", got["failure"])
-        self.assertTrue(got["text"].startswith(pa.plain_failure("undo")["say"]))
-        self.assertEqual(raw, got["details"])
-        self.assertFalse(got["open"])
-        self.assertEqual("Show why", got["button"])
-        self.assertNotRegex(got["text"].replace(raw, ""), RAW)
-        self.assertNotIn("Undone", got["text"])
-
-    def test_no_reply_and_an_unknown_outcome_never_show_as_undone(self):
-        for res in (None, {}, {"ok": False}, {"ok": True, "plain": {"code": "unrecorded"}}, {"ok": False, "plain": {"code": "unknown"}},
-                    {"ok": False, "plain": {"code": "lost"}}):
-            with self.subTest(res=res):
-                got = self.run_undo(res)
-                self.assertRegex(got["text"], r"^(The change was not undone|We cannot tell whether this went through|This page did not hear back|Garrick could not confirm)")
-                self.assertNotRegex(got["text"], r"^Undone")
-
-    def test_an_unconfirmed_undo_says_we_cannot_tell(self):
-        got = self.run_undo({"ok": True, "say": "Undone: the page is as it was.", "plain": {"code": "unrecorded"}})
-        self.assertEqual("unrecorded", got["failure"])
-        self.assertTrue(got["text"].startswith(pa.plain_failure("unrecorded")["say"]))
-
-    def test_a_successful_undo_keeps_its_fixed_words_and_never_a_reply_that_is_not_one_of_them(self):
-        for say in ("Undone: the page is as it was.", "Undone. Garrick asks again when the page is built.", "It was not left as it is."):
-            got = self.run_undo({"ok": True, "say": say})
-            self.assertEqual(say, got["text"])
-            self.assertIsNone(got["failure"])
-        got = self.run_undo({"ok": True, "say": "Reverted a19f3c80 in /Users/x/Zones/Acme with git"})
-        self.assertEqual("Undone.", got["text"])
-        self.assertNotIn("/Users", got["kept"])
-
-    def test_the_failed_line_keeps_its_sentence_after_a_rebuild_and_an_old_stored_line_still_shows(self):
-        got = self.run_undo({"ok": False, "say": "the hook refused"})
-        self.assertEqual(got["text"], got["again"])
-        self.assertEqual("the hook refused", got["againDetails"])
-        old = {"items": {}, "last": {"scope": "s", "text": "Undone: the page is as it was.", "undo": None, "t": 4102444800000}}
-        self.assertEqual("Undone: the page is as it was.", self.run_undo({"ok": True, "say": "Undone: the page is as it was."}, old)["again"])
-
-    def test_a_forged_stored_line_draws_only_the_undo_rows_and_at_most_600_characters(self):
-        forged = {"items": {}, "last": {"scope": "s", "text": "x", "undo": None, "t": 4102444800000,
-                                        "fail": {"code": "commit-undo", "raw": "r" * 5000}}}
-        got = self.draw_stored(forged)
-        self.assertEqual("undo", got["failure"])
-        self.assertTrue(got["text"].startswith(pa.plain_failure("undo")["say"]))
-        self.assertEqual(600, len(got["details"]))
-
-    def test_a_stored_fail_that_is_not_an_object_with_a_code_does_not_break_the_line(self):
-        for fail in (["undo"], "undo", {"raw": "why"}, {"code": 5}, 7, {}):
-            with self.subTest(fail=fail):
-                line = {"items": {}, "last": {"scope": "s", "text": "kept", "undo": None, "t": 4102444800000, "fail": fail}}
-                got = self.draw_stored(line)
-                self.assertTrue(got["text"])
-                self.assertIn(got["failure"], (None, "undo"))
-
-    def draw_stored(self, stored):
-        """The line as showLast draws it from a stored line, with no new reply."""
-        from test_status import status       # noqa: E402
-        r = subprocess.run(["node", "-e", UNDO_HARNESS, json.dumps([status.WORK_JS, QUEUE, "__stored__", stored])],
-                           capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, r.returncode, r.stderr)
-        return json.loads(r.stdout)
 
     def test_the_script_sets_text_only_as_text(self):
         fn = QUEUE.split("function undone(res)", 1)[1].split("function clearLast", 1)[0]
@@ -512,123 +330,6 @@ class TestTheUndoLine(unittest.TestCase):
     def test_the_undo_row_offers_show_why_and_no_second_try(self):
         row = next(r for r in pa.FAILURES if r[0] == "undo")
         self.assertEqual(("The change was not undone.", "Show why", "why"), row[1:4])
-
-
-LAY_HARNESS = r"""
-const vm=require('vm');const [work,manage,out,again]=JSON.parse(process.argv[1]);
-const c={};vm.createContext(c);vm.runInContext(DOM+work,c);
-vm.runInContext("var GarrickFail=window.GarrickFail;"+manage+"; var sent=[],closed=0,store={},localStorage={setItem:function(k,v){store[k]=v}};var host={postMessage:function(m){sent.push(m)}};"
-+"function mk(){var e=new E('div');e.innerHTML='';e.onclick=null;return e}"
-+"var box=mk(),row=mk(),cancel=mk(),refresh=mk();var d={close:function(){closed++},querySelector:function(s){"
-+"return s==='#lay-plan'?box:s==='.mg-row'?row:s==='[data-cancel]'&&/data-cancel/.test(row.innerHTML)?cancel:s==='[data-refresh]'&&/data-refresh/.test(row.innerHTML)?refresh:null}};"
-+"row.querySelector=function(s){return d.querySelector(s)};var tried=0;lresult(d,{zone:'Work',project:'Acme'},"+JSON.stringify(out)+","+(again?"function(){tried++}":"null")+");",c);
-console.log(vm.runInContext("JSON.stringify({text:box.textContent,html:box.innerHTML,failure:box.children[0]&&box.children[0].getAttribute?box.children[0].getAttribute('data-failure'):null,"
-+"button:(box.querySelector('button')||{}).textContent||null,details:box.querySelector('details')?box.querySelector('details').children[1].textContent:null,"
-+"open:box.querySelector('details')?box.querySelector('details').open:null,foot:row.innerHTML,undo:store['garrick-undo']||null,"
-+"refreshed:(function(){if(!/data-refresh/.test(row.innerHTML))return null;refresh.onclick();return JSON.stringify({sent:sent,closed:closed})})()})",c));
-""".replace("DOM", json.dumps(DOM))
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is not installed")
-class TestTheLayoutDialog(unittest.TestCase):
-    """#511's layout dialog: each failed reply says the sentence of its row, with one next step and the tool's text under Details,
-    closed. Only a reply the record settled as refused says that nothing was moved."""
-
-    RAW = "scaffold.py layout failed in /Users/x/Zones/Acme: exit 2"
-
-    def lresult(self, out, again=False):
-        from test_status import status       # noqa: E402
-        manage = status.MANAGE_JS
-        fn = manage[manage.index("function lcode("):manage.index("function layout(o)")]
-        det = manage[manage.index("function details(t)"):].split("\n", 1)[0]
-        esc = manage[manage.index("function esc(s)"):].split("\n", 1)[0]
-        r = subprocess.run(["node", "-e", LAY_HARNESS, json.dumps([status.WORK_JS, esc + "\n" + det + "\n" + fn, out, again])],
-                           capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, r.returncode, r.stderr)
-        return json.loads(r.stdout)
-
-    def say(self, code):
-        return pa.plain_failure(code)["say"]
-
-    def test_a_refused_change_says_nothing_was_moved_and_offers_show_why_only(self):
-        got = self.lresult({"ok": False, "outcome": "refused", "say": self.RAW})
-        self.assertEqual("layout", got["failure"])
-        self.assertTrue(got["text"].startswith(self.say("layout")))
-        self.assertEqual("Show why", got["button"])
-        self.assertEqual(self.RAW, got["details"])
-        self.assertFalse(got["open"])
-        self.assertNotRegex(got["text"].replace(self.RAW, ""), RAW)
-        self.assertNotIn("data-refresh", got["foot"])
-
-    def test_a_refused_plan_says_it_could_not_show_and_tries_again_by_asking_again(self):
-        got = self.lresult({"ok": False, "say": self.RAW}, again=True)
-        self.assertEqual("layout-look", got["failure"])
-        self.assertTrue(got["text"].startswith(self.say("layout-look")))
-        self.assertEqual("Try again", got["button"])
-        self.assertEqual(self.RAW, got["details"])
-        self.assertFalse(got["open"])
-
-    def test_a_change_the_record_cannot_settle_never_says_nothing_moved_and_offers_refresh(self):
-        cases = (({"ok": False, "outcome": "unknown", "say": self.RAW}, "unknown"),
-                 ({"ok": False, "outcome": "lost", "say": self.RAW}, "lost"),
-                 ({"ok": False, "plain": {"code": "unknown"}, "say": self.RAW}, "unknown"),
-                 ({"ok": True, "plain": {"code": "unrecorded"}, "say": "Changed in commit abc1234."}, "unrecorded"),
-                 (None, "lost"))
-        for out, code in cases:
-            with self.subTest(out=out):
-                got = self.lresult(out)
-                self.assertEqual(code, got["failure"])
-                self.assertTrue(got["text"].startswith(self.say(code)))
-                self.assertNotIn("Nothing", got["text"].split(self.RAW)[0])
-                self.assertNotIn("moved", got["text"].split(self.RAW)[0])
-                self.assertIn("data-refresh", got["foot"])
-                self.assertIsNone(got["undo"])
-                self.assertEqual({"sent": [{"rebuild": True}], "closed": 1}, json.loads(got["refreshed"]))
-
-    def test_a_crash_and_a_silence_keep_their_sentences_and_never_offer_a_second_try(self):
-        for out, code in (({"ok": False, "outcome": "crashed", "say": self.RAW}, "crashed"), ({"ok": False, "say": self.RAW}, "noreply")):
-            with self.subTest(code=code):
-                got = self.lresult(out)
-                self.assertEqual(code, got["failure"])
-                self.assertTrue(got["text"].startswith(self.say(code)))
-                self.assertIsNone(got["button"])                 # no Try again: the move writes and commits
-                self.assertIn("data-refresh", got["foot"])
-                self.assertEqual(self.RAW, got["details"])
-
-    def test_a_repeat_question_is_unknown_and_offers_refresh_not_a_second_send(self):
-        for out in ({"ok": False, "state": "asked", "say": "The same request was done a minute ago. Do you want it done a second time?"},
-                    {"ok": False, "again": "abc123", "say": "The same request was done a minute ago."}):
-            with self.subTest(out=out):
-                got = self.lresult(out)
-                self.assertEqual("unknown", got["failure"])
-                self.assertTrue(got["text"].startswith(self.say("unknown")))
-                self.assertIn("data-refresh", got["foot"])
-                self.assertIsNone(got["button"])
-
-    def test_a_wall_says_the_rules_sentence_alone(self):
-        wall = "A wall holds some material back from this project, so I have not used it. Nothing was written."
-        got = self.lresult({"ok": False, "outcome": "refused", "say": wall})
-        self.assertEqual("wall", got["failure"])
-        self.assertEqual(wall, got["text"])
-        self.assertIsNone(got["details"])
-
-    def test_a_change_that_worked_keeps_its_line_and_its_undo(self):
-        got = self.lresult({"ok": True, "outcome": "saved", "say": "Moved 2 files. Changed in commit abc1234.\nThe rest."})
-        self.assertIn("Moved 2 files. Changed in commit abc1234. It was committed.", got["html"])
-        self.assertIsNone(got["failure"])
-        self.assertIn('"commit":"abc1234"', got["undo"])
-        self.assertIn("The rest.", got["details"] or got["html"])
-
-    def test_an_ok_reply_with_no_commit_is_not_a_change(self):
-        got = self.lresult({"ok": True, "outcome": "saved", "say": "Nothing to move."})
-        self.assertIn("Nothing moved. Nothing to move.", got["html"])
-        self.assertIsNone(got["undo"])
-
-    def test_the_dialog_asks_for_nothing_new_and_tries_again_only_by_looking(self):
-        src = (STATUS / "status.py").read_text(encoding="utf-8")
-        self.assertEqual(2, src.count("host.postMessage({act:Object.assign({},base"))
-        self.assertIn("lresult(d,o,out,again)", src)
-        self.assertIn("LAYW[op2]=function(out){lresult(d,o,out)}", src)      # the change gets no second try
 
 
 class TestSettingsRows(unittest.TestCase):

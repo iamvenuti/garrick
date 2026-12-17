@@ -4,6 +4,8 @@ Start with [one useful session](../first-session.md) in your app or terminal ass
 
 Everything on this page is optional. Core Garrick, the folder structure, `AGENTS.md`, `System/rules.md`, `System/context.md`, the installer, the scaffold and check scripts, the skills in `System/skills`, never depends on any of it. None of it is installed by `install.py` but the Garrick App in `extras/status/`, which a new workspace gets because a new workspace opens on that page. The code this repository ships for the other five stays out: the IMAP fetcher in `extras/fetch/`, the scheduled-job runner in `extras/jobs/`, the tab-per-thread skill for cmux in `extras/cmux/`, the Claude Code mod in `extras/mods/` and the zone guard in `extras/hooks/`. Each is a tool you can point at a Garrick workspace because the workspace is just files on disk, and none of them is required to get value from Garrick on day one. Once the Garrick App, the scheduled jobs or desk is in your workspace, [updating Garrick](../updating.md#extras) keeps them current with the rest.
 
+[Every extra](every-extra.md) lists them all, in the order to set them up, with what each needs, costs and sends.
+
 - [Obsidian](obsidian.md), for reading and browsing the workspace as a linked vault.
 - [cmux](cmux.md), for one terminal tab per thread: the `desk` skill opens a thread's tab, wraps and closes it, by voice or from the Garrick App. Its [sidebar](cmux.md#a-sidebar) lists each workspace's tabs by thread, with Garrick's mark.
 - [A meeting recorder](meeting-recorder.md), for feeding the Meetings wiki's inbox.

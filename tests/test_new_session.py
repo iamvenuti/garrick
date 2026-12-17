@@ -43,6 +43,7 @@ def load(name, path):
 
 pa = load("garrick_page_action_ns", STATUS / "page_action.py")
 status = load("garrick_status_ns", STATUS / "status.py")
+explore_page = load("garrick_explore_page_ns", STATUS / "explore_page.py")      # the launch panel's script, kept by Explore's page (0.98.0)
 
 
 def bundle(folder: Path, name: str, ident: str, schemes=None) -> Path:
@@ -98,31 +99,12 @@ class TestBuildCheck(unittest.TestCase):
     def test_not_installed_says_so(self):
         self.assertEqual(status.NOT_INSTALLED, status.launcher_state([self.apps])["claude"])
 
-    def test_one_row_for_each_app(self):
-        self.assertEqual("Claude", status.VERB["claude"])
-        self.assertEqual("Codex", status.VERB["codex"])
-        self.assertEqual(("finder", "cmux", "codex", "claude"), tuple(k for k, *_ in status.LAUNCHERS))
-        self.assertEqual({"claude", "codex"}, set(status.NEW_SESSION))
-
-    def test_settings_lists_one_row_for_each_app_chosen_and_greyed_like_the_others(self):
-        why = {"codex": status.NO_NEW_SESSION % "Codex", "finder": None, "cmux": None, "claude": None}
-        dialog = status.launcher_choices(("finder", "claude"), why=why)
-        self.assertIn('for="launch-claude"><i class="lico" aria-hidden="true" style="--ic:var(--icon-claude)"></i>'
-                      '<span>Claude<small>Opens a new session on the thread. You press Enter.</small></span>', dialog)
-        self.assertIn('data-launcher="codex" disabled', dialog)
-        self.assertIn("Codex<small>Installed, but this version cannot open a new session: update the Codex app</small>", dialog)
-        self.assertIn('name="garrick-default" value="claude"', dialog)
-        self.assertIn('name="garrick-default" value="codex" disabled', dialog)
-        self.assertEqual(1, dialog.count('data-launcher="claude"'))
-        self.assertEqual(1, dialog.count('data-launcher="codex"'))
-        for gone in ("claude-new", "codex-new", "Open in Claude", "Open in Codex", "New session in"):
-            self.assertNotIn(gone, dialog)
 
     def test_the_page_draws_and_remembers_one_key_for_each_app(self):
         self.assertNotIn("claude-new", status.LAUNCH_KEYS)
         self.assertNotIn("codex-new", status.LAUNCH_KEYS)
         self.assertEqual(status.LAUNCH_KEYS, pa.LAUNCHERS)
-        js = status.PANEL_JS
+        js = explore_page.PANEL_JS
         self.assertIn("verb:'session-url',key:k,folder:o.f", js)
         self.assertIn("var NS={claude:'Claude',codex:'Codex'};", js)
         self.assertNotIn("verb:'continue'", js)                            # the command-line route left the cards (#682)
@@ -134,14 +116,6 @@ class TestBuildCheck(unittest.TestCase):
 class TestTheIconRow(unittest.TestCase):
     """Seven app icons on a card (#652): one row inside 264px with 4px gaps; five or fewer keep today's 28px squares."""
 
-    def test_the_rule_shrinks_the_squares_only_from_the_sixth_icon(self):
-        css = status.CSS if hasattr(status, "CSS") else ""
-        css = css or "".join(v for v in vars(status).values() if isinstance(v, str) and ".gacts.popen" in v)
-        self.assertIn(".appicons .gacts.popen .act[data-k]{flex:none;width:28px;height:28px;min-height:0;background-size:20px}", css)
-        rule = ".appicons .gacts.popen:has(>.act[data-k]:nth-child(7)) .act[data-k]{width:24px;height:24px;background-size:18px}"
-        self.assertIn(rule, css)
-        self.assertGreater(css.index(rule), css.index(".appicons .gacts.popen .act[data-k]{flex:none;width:28px"))   # it wins by order
-        self.assertIn(".appicons .gacts.popen{flex-wrap:nowrap}", css)                  # one row, never wrapped
 
     def test_seven_icons_fit_where_five_did(self):
         # Measured by the page gate: seven 28px squares with 4px gaps end 26px past the card's right edge.
@@ -359,7 +333,7 @@ class TestAnOlderSettingsFile(unittest.TestCase):
         ask = load("garrick_ask_ns", STATUS / "ask.py")
         (root / "System" / "garrick-settings.json").write_text(json.dumps({"launchers": {"claude": False, "claude-new": True}}))
         self.assertTrue(ask.launcher_on(root, "claude"))
-        js = status.PANEL_JS
+        js = explore_page.PANEL_JS
         self.assertIn("var OLD={claude:'claude-new',codex:'codex-new'};", js)          # a window's own storage, as the file
         self.assertIn("return d==='claude-new'?'claude':d==='codex-new'?'codex':d", js)
         swift = app_source.read(APP)

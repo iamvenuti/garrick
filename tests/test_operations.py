@@ -119,14 +119,10 @@ class TestDeclared(unittest.TestCase):
             # a second note is a second note, so a retry of it is not safe: the record is what stops it
             self.assertEqual("unsafe" if verb == "note-add" else "safe", ops.DECLARED[verb].retry, verb)
 
-    def test_the_page_script_zones_cover_them(self):
-        # The three recorded since 0.82.0 (#701) are a session's or a remote assistant's: the page sends no button for them.
-        self.assertTrue(set(ops.OPS) - {"note-add", "todo-edit", "todo-retire"} <= set(status_py().ZONE_VERBS))
 
     def test_a_worker_and_a_reader_agree_on_the_words(self):
         self.assertEqual(("saved", "refused", "crashed", "unknown", "lost"), ops.OUTCOMES)
         self.assertEqual(("queued", "running", "completed", "failed"), ops.STATES)
-
 
 
 class TestCheckpointDeclared(unittest.TestCase):
@@ -360,7 +356,15 @@ PY_SHAPES = {'"run"': ("run",),
              # Needs you on the Overview: a question's answers and Not now (#503)
              '"answer"': ("answer",), '"later"': ("later",),
              # Process the Inbox in the background, and the answer to a question it asked (#634)
-             '"inbox-run"': ("inbox-run",), '"intake-answer"': ("intake-answer",)}
+             '"inbox-run"': ("inbox-run",), '"intake-answer"': ("intake-answer",),
+             # 0.98.0 (P7i): the rows of Waiting on you now are data, and a row's buttons carry their requests as dicts
+             # (status_rows.py): Commit them, and a follow-up's Tick it, Still waiting and Chase, which the page's scripts built
+             '"commit-files"': ("commit-files",),
+             'verb': {"todo-done": (), "todo-date": ("date",), "chase": ()}}
+# Where the page's code is, since 0.98.0 (P7i): status.py and the modules it runs in its own namespace.
+STATUS_FILES = ("status.py", "status_reads.py", "status_rows.py", "context_lines.py", "explore_page.py", "mark.py")
+# Where a request is assembled in the Python half: a json.dumps of a literal, or (0.98.0, P7i) a row's request as a dict.
+PY_REQUEST = re.compile(r'(?:json\.dumps\(|\breq\s*=\s*|\bact\(|"req":\s*)(?=\{\s*"verb"\s*:)')
 # Which script each shape is built in, so that a script gaining a shape, or
 # losing the one it had, is a failure rather than a quiet gap.
 SCRIPTS = {"MANAGE_JS": {"onclick: 'new-thread'", "onclick: 'new-project'", "onclick: 'new-project-party'", "onclick: 'rename'", "onclick: 'move'",
@@ -380,11 +384,19 @@ SCRIPTS = {"MANAGE_JS": {"onclick: 'new-thread'", "onclick: 'new-project'", "onc
            "USAGE_JS": {"(top level): 'count-card'"}}
 
 
+# 0.98.0 (P7j): no build writes the status page. The scripts left are Explore's own page's (explore_page.py), and the requests
+# assembled in Python are the rows of Waiting on you now, which the read helper sends (status_rows.py). The tables above are the page's
+# as it last was; these are what is left of them.
+SCRIPTS_NOW = {name: SCRIPTS[name] for name in ("PANEL_JS", "NOTE_JS")}
+SHAPES_NOW = {value: SHAPES[value] for values in SCRIPTS_NOW.values() for value in values}
+PY_SHAPES_NOW = {value: PY_SHAPES[value] for value in PY_SHAPES if value not in ('"run"', '"fix"')}
+
+
 class TestWhatThePageSends(unittest.TestCase):
     """The obligation that comes with refusing an unknown field."""
 
     def setUp(self):
-        self.text = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
+        self.text = "\n".join((REPO / "extras" / "status" / name).read_text(encoding="utf-8") for name in STATUS_FILES)
         self.scripts, self.python = scripts(self.text)
         self.found = {}                         # script name -> the shapes in it
         for name, (body, at) in self.scripts.items():
@@ -403,46 +415,37 @@ class TestWhatThePageSends(unittest.TestCase):
         seen = 0
         for name, found in self.found.items():
             for value, fields, line in found:
-                self.check(SHAPES[value], fields, "status.py:%d (%s)" % (line, name))
+                self.check(SHAPES_NOW[value], fields, "status.py:%d (%s)" % (line, name))
                 seen += 1
-        self.assertGreaterEqual(seen, len(SHAPES))
+        self.assertGreaterEqual(seen, len(SHAPES_NOW))
 
     def test_every_shape_assembled_in_python_is_declared_too(self):
         found = {}
-        for m in re.finditer(r"json\.dumps\(\{\s*\"verb\"\s*:", self.python):
-            pairs = dict(_pairs(_literal(self.python, m.start() + len("json.dumps("))))
+        for m in PY_REQUEST.finditer(self.python):
+            pairs = dict(_pairs(_literal(self.python, m.end())))
             found[pairs["verb"]] = set(pairs)
-        self.assertEqual(set(PY_SHAPES), set(found), 'a json.dumps({"verb"…}) shape this test does not name')
+        self.assertEqual(set(PY_SHAPES_NOW), set(found), 'a json.dumps({"verb"…}) shape this test does not name')
         for value, fields in found.items():
-            self.check(PY_SHAPES[value], fields, 'json.dumps({"verb": %s…})' % value)
+            self.check(PY_SHAPES_NOW[value], fields, 'json.dumps({"verb": %s…})' % value)
 
     def test_nothing_else_in_the_python_half_builds_a_request(self):
         """Source 2 is json.dumps and nothing else. A request assembled any
         other way in Python would not be walked above."""
         for line in self.python.splitlines():
             if '{"verb"' in line and not line.lstrip().startswith("#"):
-                self.assertIn("json.dumps({\"verb\"", line.replace(" ", "").replace('{"verb":', '{"verb"'), line)
+                self.assertTrue(PY_REQUEST.search(line), line)
 
     def test_a_shape_the_test_does_not_name_is_a_failure(self):
         found = {value for found in self.found.values() for value, _, _ in found}
-        self.assertEqual(set(SHAPES), found, "a `verb:` in a page script that SHAPES does not account for")
+        self.assertEqual(set(SHAPES_NOW), found, "a `verb:` in a page script that SHAPES does not account for")
 
     def test_each_script_holds_the_shapes_it_is_said_to(self):
         """Which is what fails when a scanner walks past a region: a shape
         that moved, or a script that gained one, shows up here."""
         for name, found in self.found.items():
-            self.assertEqual(SCRIPTS.get(name, set()), {value for value, _, _ in found}, name)
-        self.assertEqual(set(SCRIPTS), {n for n, f in self.found.items() if f})
+            self.assertEqual(SCRIPTS_NOW.get(name, set()), {value for value, _, _ in found}, name)
+        self.assertEqual(set(SCRIPTS_NOW), {n for n, f in self.found.items() if f})
 
-    def test_the_op_every_sent_request_carries_is_declared_for_all_of_them(self):
-        """WORK_JS's GarrickAct adds `op` to each request it sends, through
-        Object.assign, which no scanner of the literals sees."""
-        self.assertIn("op", ops.ALWAYS)
-        self.assertRegex(self.text, r"Object\.assign\(\{\},q,\{op:q\.op\|\|mint\(\)\}\)")
-        # `retry_of`, which a retry button would add (the design's §2), is not
-        # declared yet: whoever adds the button adds it to ALWAYS here first.
-        self.assertNotIn("retry_of", ops.ALWAYS)
-        self.assertNotIn("retry_of", self.text)
 
     def test_what_is_built_outside_status_py_is_declared(self):
         """The hosts and the ask box build their own, where no scan of

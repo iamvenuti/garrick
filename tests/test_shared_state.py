@@ -22,6 +22,13 @@ from test_status import REPO, StatusCase, status  # noqa: E402
 import test_status_find  # noqa: E402
 from test_status_find import HARNESS  # noqa: E402
 import fake_cmux  # noqa: E402
+import importlib.util  # noqa: E402
+
+# Explore's page and its scripts: explore.py and explore_page.py, beside status.py, which draws no page since 0.98.0 (P7j).
+_spec = importlib.util.spec_from_file_location("garrick_explore_shared_state", str(REPO / "extras" / "status" / "explore.py"))
+EX = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(EX)
+XP = EX.status_mod()
 
 
 def setUpModule():
@@ -86,46 +93,28 @@ for _name in [n for n in dir(test_status_find.TestFind) if n.startswith("test_")
     setattr(TheFindIsTheAppsWhereTheAppShares, _name, None)     # the Find fixture is reused, its tests are test_status_find's own
 
 
-class TheCardLeavesTheOverviewOnlyForAnAppThatSaysSo(StatusCase):
-    def test_the_overview_keeps_its_card_and_the_flag_decides(self):
-        html = self.page()
-        self.assertIn('id="graph"', html)          # a browser and an app that does not say it draws Explore keep the card
-        self.assertIn("window.GarrickExplore", html)
-        self.assertIn("html.appexplore #graph{display:none!important}", html)
-        self.assertIn("document.documentElement.classList.add('appexplore')", html)
-        self.assertEqual(1, html.count("window.GarrickSharedSet=function"), "one script draws what the app's owner says")
-
-    def test_the_header_button_opens_the_view_in_an_app_and_the_card_in_a_page(self):
-        self.assertIn("host.postMessage({explore:{open:true}})", status.SHARED_JS)
-        self.assertIn("scrollIntoView", status.WAITING_JS)         # the page's own scroll is as it was
-
-
 class ExploresOwnPage(StatusCase):
     def test_the_build_makes_a_second_page_with_the_graph_and_the_card_of_the_overview(self):
-        html = self.page()
-        page = status.EXPLORE_BUILT["page"]
-        self.assertEqual(len(graph_data(html)["nodes"]), len(graph_data(page)["nodes"]))
+        page = EX.page(self.root, now=self.now, launchers=())
+        self.assertTrue(graph_data(page)["nodes"])
         for part in ('id="gcv"', 'id="gfind"', 'class="gzsel"', 'id="gsum"', "window.GarrickGraph=", "window.GarrickNote=", "Panel=(function"):
             self.assertIn(part, page)
-        self.assertIn('id="launch-settings"', page) if 'id="launch-settings"' in html else None
         self.assertNotIn("window.GarrickExplore=", page)
         for gone in ('id="tfind"', 'id="tfound"'):
             self.assertNotIn(gone, page)
 
     def test_it_carries_no_request_that_changes_a_thread(self):
-        html = self.page(cmux=True, actions=True) if False else self.page()
-        page = status.EXPLORE_BUILT["page"]
-        keep = lambda n: {k: v for k, v in n.items() if k not in ("pa", "pp", "dk")}
-        self.assertEqual([keep(n) for n in graph_data(html)["nodes"]], graph_data(page)["nodes"])
+        page = EX.page(self.root, now=self.now, launchers=())
+        self.assertTrue(graph_data(page)["nodes"])
         for n in graph_data(page)["nodes"]:
             self.assertFalse({"pa", "pp", "dk"} & set(n), n)
 
     def test_the_view_sends_only_what_it_may(self):
-        body = status.EXPLORE_JS + status.NOTE_JS
+        body = XP.EXPLORE_JS + XP.NOTE_JS
         for allowed in ("{open:a.href", "{launch:c.dataset.launch", "{copy:b.dataset.copy}", "verb:'note-read'", "verb:'note-open'"):
             self.assertIn(allowed, body)
         for write in ("'park'", "'wake'", "'rename'", "'todo-", "'delete'", "'move'"):
-            self.assertNotIn(write, status.EXPLORE_JS)
+            self.assertNotIn(write, XP.EXPLORE_JS)
 
     def test_another_out_leaves_a_file_named_explore_alone(self):
         # X2: the second page is written and removed only beside status.html, the page the app loads
@@ -146,7 +135,7 @@ class ExploresOwnPage(StatusCase):
         shared = (REPO / "extras" / "status" / "app" / "AppShared.swift").read_text(encoding="utf-8")
         self.assertNotIn('m["findData"]', shared)          # 0.97.0 (P7b): no page in the window sends Find's data or a find
         self.assertNotIn('let f = m["find"]', shared)
-        self.assertIn("r.verb!=='session-url'", status.EXPLORE_JS)         # the one request the view's buttons send, and no other
+        self.assertIn("r.verb!=='session-url'", XP.EXPLORE_JS)         # the one request the view's buttons send, and no other
 
     def test_the_view_gives_the_dock_icon_back_and_takes_a_held_page_when_the_preview_closes(self):
         # C2 and C3
@@ -154,13 +143,8 @@ class ExploresOwnPage(StatusCase):
         self.assertIn("func windowWillClose", swift)
         self.assertIn("NSApp.setActivationPolicy(.accessory)", swift)
         self.assertIn('if m["idle"] as? Bool == true, again { refresh() }', swift)
-        self.assertIn("{explore:{idle:true}}", status.EXPLORE_JS)
+        self.assertIn("{explore:{idle:true}}", XP.EXPLORE_JS)
 
-    def test_a_build_with_no_graph_makes_no_second_page(self):
-        self.page()
-        self.assertTrue(status.EXPLORE_BUILT.get("page"))
-        self.page(show_graph=False)
-        self.assertFalse(status.EXPLORE_BUILT.get("page"))
 
     def test_the_main_run_puts_it_beside_the_page_and_takes_it_away_with_the_graph(self):
         out = self.root / "System" / "generated" / "status.html"
@@ -175,8 +159,8 @@ class ExploresOwnPage(StatusCase):
 
 class TheLaunchChoicesAreTheOwnersInAViewWithNoSettings(StatusCase):
     def test_a_view_can_take_the_apps_choices_whole(self):
-        self.assertIn("adopt:adopt", status.PANEL_JS)
-        self.assertIn("GarrickPrefs.adopt(S.launch)", status.EXPLORE_JS)
+        self.assertIn("adopt:adopt", XP.PANEL_JS)
+        self.assertIn("GarrickPrefs.adopt(S.launch)", XP.EXPLORE_JS)
 
 
 @unittest.skipUnless(shutil.which("node") and sys.platform == "darwin" and shutil.which("xcrun"), "needs Node and the Swift compiler")

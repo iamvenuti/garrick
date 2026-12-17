@@ -49,44 +49,6 @@ def tearDownModule():
     fake_cmux.stop()
 
 
-class ThePageScript(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.ws = build_workspace(Path(cls.tmp.name) / "ws")
-        cls.page = status.build(cls.ws, now=NOW, show_graph=False)
-        with mock.patch.object(status, "BUSY_JS", ""):
-            cls.bare = status.build(cls.ws, now=NOW, show_graph=False)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
-
-    def test_it_is_one_script_element_and_nothing_else_on_the_page_changes(self):
-        element = "<script>%s</script>" % status.BUSY_JS
-        self.assertEqual(1, self.page.count(element))
-        self.assertEqual(self.bare, self.page.replace(element, "", 1))
-
-    def test_it_only_reads_and_only_tells_the_app_busy_or_idle(self):
-        js = status.BUSY_JS
-        self.assertEqual(["{busy:b,typed:t}"], re.findall(r"postMessage\((\{[^}]*\})\)", js))
-        for forbidden in ("setItem", "removeItem", "act:", "rebuild", "location", "innerHTML", "GarrickAct", "GarrickTick("):
-            self.assertNotIn(forbidden, js)
-        self.assertIn("sessionStorage.getItem('garrick-work-ticks')", js)      # the queue is read where WORK_JS keeps it
-
-    def test_it_reads_the_four_things_a_reload_would_lose(self):
-        js = status.BUSY_JS
-        for word in ("TEXTAREA", "isContentEditable", "dialog[open]", "dragstart", "dragend", "garrick-work-ticks", "document.hasFocus()", "e.defaultValue"):
-            self.assertIn(word, js)
-
-    def test_it_stops_at_once_in_a_browser(self):
-        self.assertRegex(status.BUSY_JS, r"if\(!host\)return;")
-
-    def test_the_queue_it_reads_is_the_one_the_work_script_writes(self):
-        self.assertIn("KEY+'-ticks'", status.WORK_JS)
-        self.assertIn("KEY='garrick-work'", status.WORK_JS)
-
-
 class TheAppHoldsNoPage(unittest.TestCase):
     """0.97.0 (P7b): the window loads no page, so nothing is held, no subtitle says a newer page waits, and no generation is read."""
 

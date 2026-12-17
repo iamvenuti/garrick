@@ -58,127 +58,6 @@ def tearDownModule():
     fake_cmux.stop()
 
 
-class TestTheLeadCountsOneZone(unittest.TestCase):
-    """W7: the lead sentence counts the rows of the zone in view and the rows that belong to no zone, never two zones added."""
-
-    NEEDS = [need("Work", "2 late actions"), need("Work", "A question"), need("Personal", "1 late action"),
-             need("Personal", "Another"), need("Personal", "A third"), need("", "A job failed")]
-
-    def card(self, view, zones=("Work", "Personal"), needs=None):
-        return status.waiting_card([], NOW, self.NEEDS if needs is None else needs, view, zones)
-
-    def test_two_zones_are_never_one_figure(self):
-        work = self.card("Work")
-        self.assertIn("<h2>Three things need you.</h2>", work)                      # Work's two and the job, not six
-        personal = self.card("Personal")
-        self.assertIn("<h2>Four things need you.</h2>", personal)                   # Personal's three and the job
-        self.assertNotIn("Six things", work + personal)
-
-    def test_the_rows_of_the_other_zone_wait_hidden_and_name_their_zone(self):
-        html = self.card("Work")
-        rows = re.findall(r'<div class="wrow wneed"([^>]*)>', html)
-        self.assertEqual(["", "", 'data-nz="Personal" hidden', 'data-nz="Personal" hidden', 'data-nz="Personal" hidden', ""],
-                         [r.strip() for r in rows])                                  # the rows in view are built as they always were
-        self.assertIn('data-view="Work"', html)
-        self.assertIn('data-zones="[&quot;Work&quot;, &quot;Personal&quot;]"', html)
-        self.assertIn('data-n="3"', html)
-
-    def test_the_group_counts_are_of_the_zone_in_view(self):
-        html = self.card("Personal")
-        self.assertIn('To do <span class="wgn">4</span>', html)
-
-    def test_a_card_with_no_zone_in_view_counts_as_it_always_did(self):
-        html = status.waiting_card([], NOW, self.NEEDS)
-        self.assertIn("<h2>Six things need you.</h2>", html)
-        self.assertNotIn("data-nz", html)
-        self.assertNotRegex(html, r'wneed"[^>]*\bhidden\b')
-
-    def test_a_row_of_a_zone_the_picker_cannot_show_is_never_hidden(self):
-        html = self.card("Work", zones=("Work",))
-        self.assertIn("<h2>Six things need you.</h2>", html)                        # no zone in view to hide Personal's rows for: as today
-        self.assertNotRegex(html, r'wneed"[^>]*\bhidden\b')
-
-    def test_the_script_hides_and_counts_what_the_zone_in_view_shows(self):
-        js = status.WAITING_JS
-        for word in ("function zoneView(z)", "r.hidden=!!w&&zs.indexOf(w)>=0&&w!==z", ".wneed:not([hidden])", "window.GarrickWaitingZone=zoneView",
-                     "garrick-graph-place"):
-            self.assertIn(word, js)
-        self.assertIn("if(window.GarrickWaitingZone)GarrickWaitingZone(z)", status.GRAPH_JS)
-
-    def test_the_page_picks_the_zone_the_graph_opens_on(self):
-        src = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn('view_zone = ("Work" if "Work" in zones_here else zones_here[0]) if zones_here else None', src)
-
-
-class Card(unittest.TestCase):
-    def test_one_row_per_waiting_session_oldest_first(self):
-        html = status.waiting_card([row("b", "2026-11-10T09:50:00Z", thread="Birch Entry"),
-                                    row("a", "2026-11-10T09:00:00Z", waits="an approval for Bash")], NOW)
-        self.assertEqual(["a", "b"], re.findall(r'class="wrow" data-id="([^"]*)"', html))
-        self.assertIn("<h2>Two things need you.</h2>", html)                   # the heading is the lead sentence (#595)
-        self.assertIn("an approval for Bash", html)
-        self.assertIn("1 h", html)
-        self.assertIn("10 min", html)
-
-    def test_go_to_it_only_for_a_cmux_tab_and_the_others_name_the_app_and_the_folder(self):
-        html = status.waiting_card([row("c", "2026-11-10T09:00:00Z", where="cmux"),
-                                    row("d", "2026-11-10T09:01:00Z", where="desktop", folder="/work/Pricing"),
-                                    row("t", "2026-11-10T09:02:00Z", where="terminal", agent="codex", folder="/work/Freight")], NOW)
-        self.assertEqual(['data-wgo="c"'], re.findall(r'data-wgo="[^"]*"', html))
-        self.assertIn("Claude&#x27;s desktop app, in Pricing", html)
-        self.assertIn("Codex, in Freight", html)
-
-    def test_with_no_session_waiting_the_card_is_built_calm_and_says_so_in_its_heading(self):
-        html = status.waiting_card([], NOW)
-        self.assertIn('class="card calm" id="waiting-now"', html)
-        self.assertIn("<h2>Nothing needs you right now.</h2>", html)             # the heading says it; the body is folded away
-        self.assertNotIn("No session is waiting on you.", html)
-        self.assertIn('aria-live="polite"', html)                              # the region stays, so a new row is announced
-        self.assertNotIn("calm", status.waiting_card([row("a", "2026-11-10T09:00:00Z")], NOW))
-        self.assertIn("#waiting-now.calm>.body{display:none}", status.WAITING_CSS)
-
-    def test_a_name_from_a_transcript_cannot_break_the_markup(self):
-        html = status.waiting_card([row("a", "2026-11-10T09:00:00Z", thread='<img src=x onerror="1">')], NOW)
-        self.assertNotIn("<img", html)
-
-    def test_the_page_holds_the_card_and_its_script_and_hands_nothing_without_rows(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve() / "Workspace"
-            build_workspace(root)
-            jobs = Path(tmp) / "jobs"
-            jobs.mkdir()
-            with mock.patch.object(status, "launch_agents", lambda: Path(tmp) / "LA"), \
-                    mock.patch.dict(os.environ, {"HOME": str(Path(tmp) / "home")}):
-                bare = status.build(root, now=dt.datetime(2026, 11, 10, 10, 0), folder=jobs)
-                full = status.build(root, now=dt.datetime(2026, 11, 10, 10, 0), folder=jobs,
-                                    waiting_now=[row("a", "2026-11-10T09:00:00Z")])
-        self.assertIn('id="waiting-now"', bare)
-        self.assertNotIn("No session is waiting on you.", bare)
-        self.assertIn("window.GarrickWaiting=", bare)
-        self.assertIn('data-wgo="a"', full)
-        self.assertLess(full.index('id="waiting-now"'), full.index('id="threads"'))      # first on the Overview
-
-    def test_the_question_text_never_reaches_the_card_from_a_transcript(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            d = home / ".claude" / "projects" / "-x"
-            d.mkdir(parents=True)
-            rec = {"type": "assistant", "timestamp": "2026-11-10T09:00:00Z", "cwd": "/work/Pricing", "message": {"content": [
-                {"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": {"question": SECRET}}]}}
-            (d / "a.jsonl").write_text(json.dumps({"type": "user", "message": {"content": "go"}}) + "\n" + json.dumps(rec) + "\n")
-            with mock.patch.dict(os.environ, {"GARRICK_HOME": str(home)}):
-                rows = status.waiting_rows(Path(tmp) / "ws")
-        self.assertEqual(["a"], [r["id"] for r in rows])
-        html = status.waiting_card(rows, NOW)
-        self.assertNotIn("Birch", html)
-        self.assertNotIn("discount", html)
-        self.assertNotIn("discount", json.dumps(rows))
-
-    def test_a_machine_with_no_transcripts_has_no_rows(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GARRICK_HOME": tmp}):
-            self.assertEqual([], status.waiting_rows(Path(tmp)))
-
-
 HARNESS = r"""
 const vm = require("vm");
 const [js, data] = JSON.parse(process.argv[1]);
@@ -234,7 +113,6 @@ class CardScript(unittest.TestCase):
         self.assertEqual("One thing needs you.", one["lead"])
 
 
-
 class Live(HTMLParser):
     """Every aria-live element of a page, with the classes of the elements around it."""
 
@@ -267,27 +145,6 @@ class TheLiveRegion(unittest.TestCase):
         p.feed(html)
         return p.found
 
-    def test_no_live_region_sits_inside_the_body_the_calm_rule_hides(self):
-        for rows in ([], [row("a", "2026-11-10T09:00:00Z")]):
-            html = status.waiting_card(rows, NOW)
-            found = self.regions(html)
-            self.assertTrue(found)
-            for ident, chain in found:
-                for tag, a in chain:
-                    self.assertNotIn("body", (a.get("class") or "").split(), ident)
-                    self.assertIsNone(a.get("hidden"), ident)
-            self.assertIn("wlive", [i for i, _ in found])
-        self.assertIn("#waiting-now.calm>.body{display:none}", status.WAITING_CSS)
-        css = re.search(r"\.srsay\{[^}]*\}", status.WAITING_CSS).group(0)
-        self.assertNotIn("display:none", css)                                # visually hidden, not removed from the tree
-        self.assertIn("clip", css)
-
-    def test_the_region_says_the_lead_sentence_and_the_ids_stay(self):
-        html = status.waiting_card([], NOW)
-        self.assertRegex(html, r'<div class="srsay" id="wlive" role="status" aria-live="polite" aria-atomic="true">Nothing needs you right now\.</div>')
-        for kept in ('id="waiting-now"', 'id="wneeds"', 'id="wrows"', 'data-n="0"'):
-            self.assertIn(kept, html)
-        self.assertNotRegex(html, r'id="wrows"[^>]*aria-live')
 
     def test_the_script_writes_to_it_when_the_count_changes_and_not_when_it_does_not(self):
         harness = """

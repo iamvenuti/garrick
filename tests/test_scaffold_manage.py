@@ -935,8 +935,6 @@ class TestFromThePage(ManageCase):
         return ops.WALL_REFUSAL
 
 
-
-
     def test_a_manage_verb_refused_for_any_other_reason_still_says_why(self):
         hook = Path(self.git("rev-parse", "--git-path", "hooks/pre-commit").stdout.strip())
         hook = hook if hook.is_absolute() else self.work / hook
@@ -1089,14 +1087,6 @@ class TestNewProjectDialog(ManageCase):
         ask_src = (REPO / "extras" / "status" / "ask.py").read_text(encoding="utf-8")
         self.assertNotIn("new-project-party", ask_src)
         self.assertNotIn("new_party", ask_src)
-
-    def test_the_dialog_offers_none_and_new_party_and_its_first_thread_is_optional(self):
-        text = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn("[['','None']].concat(p,[[NEW,'New party…']])", text)
-        self.assertNotIn("Empty gives ", text)
-        self.assertIn("One job or separate jobs?", text)
-        self.assertIn("'new project '+q.name+(np?' for new party '+q.new_party", text)
-        self.assertNotIn("A project needs a name, its party and its first thread", text)
 
 
 class TestARenameFromThePageFinishes(ManageCase):

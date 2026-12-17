@@ -1649,15 +1649,6 @@ class TestFlag(unittest.TestCase):
         spec.loader.exec_module(status)
         return status
 
-    def test_no_longer_listed_with_the_preview_features(self):
-        status = self.status()
-        self.assertNotIn("ask", status.FLAGS)
-        with tempfile.TemporaryDirectory() as tmp:
-            write(Path(tmp) / "System" / "garrick-flags.json", json.dumps({"ask": True}))
-            self.assertNotIn("ask", status.preview_flags(Path(tmp)))
-            html = status.preview_section(status.preview_flags(Path(tmp)))
-            self.assertNotIn("Ask:", html)
-            self.assertIn("Not released yet. Ask your assistant to switch one on.", html)     # #682's one line
 
     def test_on_with_no_settings_and_with_nothing_that_reads(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1755,7 +1746,7 @@ class TestTheZoneSelector(unittest.TestCase):
     def test_the_zone_buttons_take_the_zones_colours_as_the_page_inks_them(self):
         import ast as _ast
         import re
-        src = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
+        src = (REPO / "extras" / "status" / "status_reads.py").read_text(encoding="utf-8")        # the page's readers, out of status.py (0.98.0, P7i)
         start = src.index("ZONE_COLOURS = {")
         page = _ast.literal_eval(src[start + len("ZONE_COLOURS = "):src.index("}", start) + 1])
         table = self.swift[self.swift.index("let askZoneInks"):]
@@ -1777,7 +1768,6 @@ class TestTheZoneSelector(unittest.TestCase):
         line = send[send.index('out["zone"]'):].split("\n")[0]
         self.assertIn("!zoneNew, self.askZone() == sentZone", line)
         self.assertIn("if startNew || zoneNew {", send)
-
 
 
 class TestInlineMarkdownInClaims(unittest.TestCase):

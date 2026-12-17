@@ -127,16 +127,5 @@ class TheGraphCardIsExploresOwnView(unittest.TestCase):
         self.assertIn("GraphHost(view: o.graphView)", overview)
 
 
-class ThePageOffersItInTheApp(unittest.TestCase):
-    def test_settings_look_has_the_row_and_the_page_sends_it(self):
-        html = status.graph_place_settings(Path(tempfile.mkdtemp()))
-        self.assertIn('id="graph-place"', html)
-        self.assertIn('<option value="overview" selected>On the Overview</option>', html)
-        self.assertIn('<option value="window">In its own window</option>', html)
-        self.assertIn("apponly", html)
-        src = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn("if(gpChanged){q['graph-place']=document.getElementById('graph-place').value;gpChanged=false}", src)
-
-
 if __name__ == "__main__":
     unittest.main()

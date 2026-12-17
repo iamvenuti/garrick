@@ -36,21 +36,6 @@ def tearDownModule():
     fake_cmux.stop()
 
 
-class TestThePage(StatusCase):
-    def test_the_dialog_is_hidden_for_an_app_that_draws_settings_and_only_then(self):
-        css = status.first_paint_css({"launchers": {}}) if hasattr(status, "first_paint_css") else ""
-        self.assertTrue(css)
-        src = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn("html.appsettings dialog#settings{display:none!important}", src)
-        self.assertIn("if(window.GarrickSettings)document.documentElement.classList.add('appsettings');", src)
-        self.assertIn("window.GarrickSettingsNative=function(on)", src)
-        self.assertIn("html.appsettings dialog#settings{display:none!important}", css)      # the rule is in the first paint, and acts only under the class
-
-    def test_a_page_that_asks_for_settings_tells_the_app_which_section(self):
-        src = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn("host.postMessage({settings:{open:f?f.s.id:''}})", src)
-
-
 class TestTheCases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

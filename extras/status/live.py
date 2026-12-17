@@ -16,8 +16,8 @@ state file and no log file. It never writes a file, except through the three dut
 
 ## What the helper never does
 
-It never runs `status.py`'s `main`, never opens a socket and never writes a file of its own. Three duties are the one
-exception (0.93.1): the outbox replay, the check's kept result and the release check, which a page build also does in passing.
+It never loads `status.py` (0.98.0: its readers are `status_reads.py`, `status_rows.py` and `context_lines.py`, beside it), never opens a socket and never writes a file of its own. Three duties are the one
+exception (0.93.1): the outbox replay, the check's kept result and the release check, which status.py's entry also runs (no page is built since 0.98.0).
 Each has an owner in `duties.py`, beside this file, that needs no page build, and the helper runs them only when the app sends
 `duties` (below), never on its own. One thing else it does start (0.92.0): the `context`
 document, built only while the app names it in `draws`, runs `System/tools/history.py dry-run` (read only, a plan, 15 s at most, 60 s for a
@@ -26,7 +26,7 @@ a note that did not change is not planned again. For the one rule of a lock it l
 does, where that extra is installed. It imports the core readers (`view.py`, `view_menu.py`,
 `view_todo.py`, `view_jobs.py`, `view_app.py`, and since 0.90.0 `view_work.py`, `view_sessions.py`, `view_launchers.py`,
 `view_inbox.py`, `view_waiting.py` and, since 0.92.0, `view_context.py`) from the workspace's `System/tools`, else from the folder beside the extra,
-else from the clone's template, as `status.py` finds them.
+else from the clone's template, as the status extra finds them.
 
 ## App to helper
 
@@ -35,7 +35,7 @@ Every message has a string `type`.
 1. `hello`, always first:
    `{"type":"hello","protocol":1,"workspace":"/abs/workspace","jobs":"/abs/jobs-folder"}`.
    `workspace` is the workspace's absolute path. `jobs` is optional: the jobs folder; without it the helper uses the
-   environment variable `GARRICK_JOBS_DIR`, else this Mac's default folder, as `status.py` does. A message of another type
+   environment variable `GARRICK_JOBS_DIR`, else this Mac's default folder, as the status extra does. A message of another type
    before `hello` gets the fatal error `no-hello`. A second `hello` gets the error `bad-hello` and is ignored.
 2. `inputs`: the facts only the app knows. Each is an argument to a reader; the helper never reads them from the Mac.
    `{"type":"inputs","sessions":{"/abs/folder":"idle"|"working"},"launchers":["finder","cmux"],"why":{"claude":"Not installed on this computer"},"waiting":[{...}],"drive":false,"warning":{"on":false,"why":[]}}`.
@@ -77,7 +77,7 @@ the helper.
    helper's own local time. `body` is the document.
 3. `duties` (0.93.1), the answer to a request: `{"type":"duties","ran":{"outbox":{...},"check":{...},"release":{...}}}`, what each
    duty returned (`duties.run`); `{"type":"duties","busy":true,"kept":true,"ran":{}}` when another request was running. A duty another runner
-   holds (the nightly job's page build, or a second app) answers `{"busy":true}` inside `ran`. On a disk that refuses file locks no
+   holds (the nightly job's run of status.py, or a second app) answers `{"busy":true}` inside `ran`. On a disk that refuses file locks no
    duty runs and each answers `{"no-lock":true}`; the helper also sends the error `no-lock`, once for each run.
 4. `error`: `{"type":"error","code":"...","message":"...","fatal":false}`, with other fields where a code says so. The
    message is a plain sentence: no path, no trace.
@@ -102,7 +102,7 @@ again at the next trigger.
 | `waiting` | The sessions that wait on the user, and the inbox's row (0.90.0): `api`, `rows`, `needs`, `left`, `lead`, `count` | `view_waiting.document(inputs.waiting, now, inbox)` |
 | `context` | The Context queue's questions (0.92.0): `api`, `today`, `readable`, `scopes`, `left`, and since 0.97.0 the card's lower part, `lines`, `kept`, `kepthelp`, `tidied`, `overrides`, `wallgo` (`left` is then empty); each record with the fields of `view_context.FIELDS`. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. `readable` false says the queue could not be read (no extra, a failed build), which is not an empty queue | `view_context.document(root, today, source)`, the source being `finding_queue.build_document` over the kept check result |
 | `settings` | What Settings shows (0.93.0), one document for all eight sections: `api`, `desk_agent`, `launchers`, `default`, `zones`, `graph`, `graph_place`, `flags`, `release`, `usage_counts`, `walls`, `notifications`, `channels`, `memory`, `machine`, `read_guard`, `remote`. Each is a field of `view_settings.read`; a part that cannot be read is left empty or `null`, as that module says, and never filled with a made-up value. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. A change under `System/` builds it again; this computer's role (`machine.json`, in the home folder), the assistants' hook settings and the remote service's state do not trigger a build, so the app sends `reread` for `settings` after one of its own saves | `view.settings(root, extras, jobs)`, the jobs being this Mac's launchd agents as the page reads them |
-| `tabs` | The window's tab row (0.95.0): `api`, `tabs` (each `{t, l}`: overview, todo where there is a list, status, questions where the Context tab has a place, guide), `add` (each zone's places for a new Todo line, as the page's + dialog offers them) `outbox` (this machine keeps an outbox: the app draws its Todo once the `todo` document says `outboxRead`), `role` (the head's words for this machine's role, "" for solo) and `questions` (the menu's Context counts, as the page gives them, or `null` with no Context tab). Built only when the app names it in `draws`. A note, a setting or the check's kept result builds it again | the page's own functions in `status.py` (`todo_lists`, `questions_data` over the kept check result, `add_projects`, `machine_role`), loaded and never run as a build |
+| `tabs` | The window's tab row (0.95.0): `api`, `tabs` (each `{t, l}`: overview, todo where there is a list, status, questions where the Context tab has a place, guide), `add` (each zone's places for a new Todo line, as the page's + dialog offers them) `outbox` (this machine keeps an outbox: the app draws its Todo once the `todo` document says `outboxRead`), `role` (the head's words for this machine's role, "" for solo) and `questions` (the menu's Context counts, as the page gives them, or `null` with no Context tab). Built only when the app names it in `draws`. A note, a setting or the check's kept result builds it again | the page's own functions, in `status_reads.py` since 0.98.0 (`todo_lists`, `questions_data` over the kept check result, `add_projects`, `machine_role`), loaded and never run as a build |
 | `outbox` | The zones' outbox folders (0.97.0): `api`, `requests` (each `[zone, file, size, mtime_ns]`, at most 500). Built only when the app names it in `draws`. The app asks for the outbox duty when it changes, since it builds no page that would run it | the folders `Zones/<Zone>/Inbox/.outbox/`, listed |
 | `explore` | Explore's own page (0.95.0, P5): `api`, `page` (whether `System/generated/explore.html` is there) and `modified` (its time, in nanoseconds, or `null`). The app's Explore window and graph card take a newer page when this changes, not when the status page loads |
 | `status` | What the Status tab shows (0.93.1): `api`, `readable`, `now`, `warning`, `jobs`, `calls`, `check`, `repos`, `wikis`, `left`; each part as `view_status.document` says. A part that cannot be read is empty or `null`, never made up; `readable` false says the document could not be built. Built only when the app names it in `draws`: an app that does not name it, or sends no `draws`, never gets it. The watch does not build it: the app sends `reread` for `status` when it shows the tab, when the jobs or the check change, and once a minute while the tab is shown, as it does for `settings` | `view_status.document(root, jobs, now, agents, holder, agent, model, explain, plain)`, the model being `view.build(only=("repos", "wikis"))` |
@@ -177,6 +177,7 @@ import collections
 import ctypes
 import ctypes.util
 import datetime as dt
+import hashlib
 import importlib.util
 import inspect
 import json
@@ -188,6 +189,7 @@ import sys
 import threading
 import time
 import traceback
+import types
 import unicodedata
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
@@ -207,7 +209,7 @@ DEBOUNCE = 0.05                     # a burst of events settles before the pass
 TICK = 1.0                          # the poll of the watched trees, and the probe of what exists
 CHECK_NAME = ("System", "generated", "status.check.json")
 INBOX_NAME = ("System", "generated", "status-inbox.json")       # the last background run of Process the Inbox: watched by name (0.90.0)
-EXPLORE_NAME = ("System", "generated", "explore.html")       # Explore's page, which a page build writes: watched by name (0.95.0, P5)
+EXPLORE_NAME = ("System", "generated", "explore.html")       # Explore's page, which explore.py writes: watched by name (0.95.0, P5)
 KEPT_NAMES = (CHECK_NAME, INBOX_NAME, EXPLORE_NAME)
 # What the Context queue is made of besides notes and the kept check (0.92.0, C1): the page's own files of what is put off, what the night
 # could not work in and what it tidied, and the Nurture records, a file a day. Watched by name, or by the folder, and read by `context` alone.
@@ -465,12 +467,11 @@ class Builder:
 
     def drive(self) -> bool:
         """Whether the desk can act here: what the app said, else the page's own rule (`DK`: the cmux extra is installed and finds
-        cmux, `status.desk_ready`), read beside this file and never run as a build (0.96.0, P6c). A fault is False: no desk control."""
+        cmux, `status_reads.desk_ready`), read beside this file (0.96.0, P6c). A fault is False: no desk control."""
         if self.inputs.drive is not None:
             return self.inputs.drive
         try:
-            here = Path(__file__).resolve().parent
-            return bool(self.sibling("garrick_live_status", here / "status.py").desk_ready())
+            return bool(self.reads().desk_ready())
         except Exception:
             return False
 
@@ -493,8 +494,7 @@ class Builder:
         `outbox.pending_marks`, `outbox.held_requests`): on a roaming machine each line's tick or untick still waiting for the server (`waits`),
         and on a roaming machine or the server the requests the server held, each with what was asked, the line as it was and the lines that
         read nearest to it now (`held`). `outboxRead` says they were read, so the app may draw such a machine's Todo. Read only."""
-        here = Path(__file__).resolve().parent
-        status = self.sibling("garrick_live_status", here / "status.py")
+        status = self.reads()
         role = status.machine_role(self.ws)
         if role in ("server", "roaming"):
             ob = status.outbox_mod()
@@ -551,13 +551,12 @@ class Builder:
         return doc
 
     def page_needs(self) -> Optional[dict]:
-        """*Waiting on you now* whole (0.96.0, P6a): what the page's card lists from its records, built by the page's own code (`status.attention`,
-        `needs_you`, `followup_entries`, `question_needs`, loaded beside this file and never run as a build) from what a build reads (the check's
-        kept result, never a run of the check), each row drawn by the page's `need_row` and read back as the app reads the page's card (`card_rows`),
-        so the two cannot differ. Each button carries the request the page's own button sends. None on any fault: the app then reads the page."""
-        here = Path(__file__).resolve().parent
+        """*Waiting on you now* whole (0.96.0, P6a): what the page's card listed from its records, built by `status_rows.py` (`attention`,
+        `needs_you`, `followup_entries`, `question_needs`, loaded beside this file) from the check's kept result, never a run of the check. Each
+        row is sent as its data reads (`status_rows.row_said`, 0.98.0, P7i), with the request each button sends; no HTML is drawn or read. None on
+        any fault: the app then keeps what it holds."""
         try:
-            status = self.sibling("garrick_live_status", here / "status.py")
+            status = self.reads()
             if not hasattr(status, "attention"):
                 return None
             ws, now = self.ws, self.clock.now()
@@ -571,7 +570,7 @@ class Builder:
                 + status.question_needs(ws, today, model)
             zones = tuple(status.threads(ws, model))
             view = ("Work" if "Work" in zones else zones[0]) if zones else None
-            return {"all": card_rows(status, needs, zones), "zones": list(zones), "view": view}
+            return {"all": [status.row_said(n, zones) for n in needs], "zones": list(zones), "view": view}
         except Exception:
             say("could not read the rows of Waiting on you now: %s" % traceback.format_exc())
             return None
@@ -617,7 +616,7 @@ class Builder:
 
     def _context(self) -> dict:
         """The Context queue's questions (0.92.0, C1). The core's reader names the document; the questions are the status extra's, built
-        from the page's own functions, so the extra and `status.py` load here and nowhere else. The kept check result is read, and the
+        from the page's own functions, so the extra and its readers (`status_reads.py`, 0.98.0) load here and nowhere else. The kept check result is read, and the
         check is never run. Any fault is the document that says the queue cannot be read, never an empty one."""
         reader = self.readers.context
         if reader is None:
@@ -631,8 +630,7 @@ class Builder:
         This Mac's launchd agents are read for the notice rows, as the page reads them, through the folder the helper's HOME names."""
         jobs = {}
         try:
-            here = Path(__file__).resolve().parent
-            jobs = self.sibling("garrick_live_status", here / "status.py").launchd_jobs()
+            jobs = self.reads().launchd_jobs()
         except Exception:
             jobs = {}
         doc = self.readers.view.settings(self.ws, Path(__file__).resolve().parent, jobs)
@@ -651,12 +649,11 @@ class Builder:
     def _status(self) -> dict:
         """What the Status tab shows (0.93.1, T1): the jobs, the assistant's calls, the check, the repositories and the wikis, as the core's `view_status.document` reads
         them. The jobs extra's agent module (the caps and the ledger's reader), the page's explanation of an error finding and its plain words for a title are
-        the page's own, loaded here and nowhere else; `status.py`'s `main` is never called. A fault is the document that says it cannot be read, never an empty one."""
+        the page's own (in `status_reads.py` since 0.98.0), loaded here and nowhere else. A fault is the document that says it cannot be read, never an empty one."""
         reader = self.readers.status
         if reader is None or not hasattr(reader, "document"):
             return {"api": 1, "readable": False, "left": ["jobs", "calls", "check", "repositories", "wikis"]}
-        here = Path(__file__).resolve().parent
-        status = self.sibling("garrick_live_status", here / "status.py")
+        status = self.reads()
         ws = self.ws
 
         def explain(finding):
@@ -685,8 +682,7 @@ class Builder:
         go in each zone, and whether this machine keeps an outbox (a roaming or server machine, whose Todo the app draws once the outbox is read). Each is
         decided by the page's own functions, loaded here and never run as a build, so the app needs no page to turn its tabs on. Each tab
         carries its badge (0.96.0, P6b: `badges`); a tab with no `b` key had its badge left to the page, because they could not be read."""
-        here = Path(__file__).resolve().parent
-        status = self.sibling("garrick_live_status", here / "status.py")
+        status = self.reads()
         ws, now = self.ws, self.clock.now()
         today = now.date()
         link = status.Links(ws)
@@ -741,7 +737,7 @@ class Builder:
                             cards.setdefault("%s\t%s\t%s" % (zone, project, r["thread"]),
                                              [zone, project, r["thread"], r["files"], r["open"], [], []])
         rank = {"live": 0, "parked": 1, "done": 2}
-        items = status.find_data(T, link, {}, False, today)["items"]
+        items = status.find_items(T, link, False, today)
         names = [{k: it[k] for k in ("n", "k", "p", "z", "s", "sp", "psp") if k in it} for it in items]
         names.sort(key=lambda h: (rank.get(h["s"], 3), find_fold(h["n"]), find_fold(h.get("p") or ""), find_fold(h["z"])))
         return {"zones": zones, "order": list(zones), "cards": cards, "names": names}
@@ -781,11 +777,22 @@ class Builder:
     def context_source(self, root, today):
         here = Path(__file__).resolve().parent
         fq = self.sibling("garrick_live_finding_queue", here / "finding_queue.py")
-        status = self.sibling("garrick_live_status", here / "status.py")
-        return fq.build_document(root, status, self.clock.now(), plans=self.plans)
+        return fq.build_document(root, self.reads(), self.clock.now(), plans=self.plans)
+
+    def reads(self):
+        """What the status extra reads, as one namespace (0.98.0, P7i): `status_reads.py`, the Context card's lines (`context_lines.py`,
+        which finding_queue.py reads back) and the rows of Waiting on you now (`status_rows.py`), each loaded beside this file once, by the
+        name their own loader gives them, so every reader shares one copy of what they keep. `status.py`, the page, is never loaded."""
+        got = getattr(self, "_reads", None)
+        if got is None:
+            got = types.SimpleNamespace()
+            for name in ("status_reads", "context_lines", "status_rows"):
+                got.__dict__.update({k: v for k, v in vars(beside(name)).items() if not k.startswith("__")})
+            self._reads = got
+        return got
 
     def sibling(self, key: str, path: Path):
-        """A module beside this file, loaded once and never run: `status.py`'s `main` is never called here."""
+        """A module beside this file, loaded once and never run."""
         mod = sys.modules.get(key)
         if mod is None:
             spec = importlib.util.spec_from_file_location(key, str(path))
@@ -799,40 +806,24 @@ class Builder:
         return mod
 
 
-# --------------------------------------------------------------------------- Waiting on you now, as the app reads the page's card (P6a)
+# --------------------------------------------------------------------------- the status extra's readers
 
-class _El:
-    __slots__ = ("tag", "attrs", "kids", "up")
-
-    def __init__(self, tag, attrs, up):
-        self.tag, self.attrs, self.kids, self.up = tag, dict(attrs), [], up
-
-    def cls(self) -> List[str]:
-        return (self.attrs.get("class") or "").split()
-
-    def walk(self):
-        for k in self.kids:
-            if isinstance(k, _El):
-                yield k
-                yield from k.walk()
-
-    def texts(self):
-        for k in self.kids:
-            if isinstance(k, _El):
-                yield from k.texts()
-            else:
-                yield k
-
-    def closest(self, test, stop=None):
-        e = self
-        while e is not None and e is not stop:
-            if test(e):
-                return e
-            e = e.up
-        return None
-
-
-VOID = {"br", "hr", "img", "input", "meta", "link", "wbr", "source", "area", "col", "embed", "param", "track", "base"}
+def beside(name: str):
+    """A module of the status extra beside this file (status_reads.py, status_rows.py, context_lines.py), loaded once for this folder under
+    the name the modules give each other (`_beside`), so the helper and the rows share one copy of each. Never run."""
+    here = Path(__file__).resolve().parent
+    key = "garrick_beside_%s_%s" % (name, hashlib.sha1(str(here).encode("utf-8")).hexdigest()[:12])
+    mod = sys.modules.get(key)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(key, str(here / (name + ".py")))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[key] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(key, None)
+            raise
+    return mod
 
 
 def kept_result(status, ws: Path, now) -> Optional[dict]:
@@ -849,142 +840,6 @@ def kept_result(status, ws: Path, now) -> Optional[dict]:
         except (OSError, ValueError, AttributeError):
             pass
     return C
-
-
-def parse_html(text: str) -> _El:
-    """A small tree of an HTML fragment the page drew: enough to read it as the app's script reads the page's card."""
-    from html.parser import HTMLParser
-    root = _El("root", {}, None)
-
-    class P(HTMLParser):
-        cur = root
-
-        def handle_starttag(self, tag, attrs):
-            e = _El(tag, [(k, v if v is not None else "") for k, v in attrs], self.cur)
-            self.cur.kids.append(e)
-            if tag not in VOID:
-                self.cur = e
-
-        def handle_startendtag(self, tag, attrs):
-            self.cur.kids.append(_El(tag, [(k, v if v is not None else "") for k, v in attrs], self.cur))
-
-        def handle_endtag(self, tag):
-            e = self.cur
-            while e is not None and e.tag != tag:
-                e = e.up
-            if e is not None and e.up is not None:
-                self.cur = e.up
-
-        def handle_data(self, data):
-            self.cur.kids.append(data)
-    p = P(convert_charrefs=True)
-    p.feed(text)
-    p.close()
-    return root
-
-
-def said_text(e: Optional[_El]) -> str:
-    """An element's words, as the app's reading of the page's card (`NeedsModel.extract`'s `t`) gives them."""
-    if e is None:
-        return ""
-    s = " ".join(u for u in e.texts() if u.strip())
-    s = re.sub(r"\s+", " ", s)
-    s = re.sub(r" ([,.;:!?)\u201d]|['\u2019]s\b)", r"\1", s)
-    s = re.sub(r"([(\u201c\u2018]) ", r"\1", s)
-    return s.strip()
-
-
-def _is_part(e: _El) -> bool:
-    c = e.cls()
-    return "wfu" in c or "wnote" in c or ("trow" in c and e.up is not None and e.up.closest(lambda x: "wlate" in x.cls()) is not None)
-
-
-def _request(e: _El, row_kind: str) -> dict:
-    """What a button of the card does, as the page's own script does it: a request for page_action.py, the app's Process the Inbox, a link,
-    or the update's Try again (which has no verb of its own: Settings' update section)."""
-    a = e.attrs
-    if e.tag == "a":
-        return dict({"nav": True, "href": a.get("href", "")}, **({"tz": a["data-tz-go"]} if a.get("data-tz-go") else {}))
-    if row_kind == "inbox":
-        return {"inbox": True}
-    if "data-act" in a:
-        try:
-            req = json.loads(a["data-act"])
-        except ValueError:
-            return {}
-        return {"req": req, "say": a.get("data-say", "")} if isinstance(req, dict) else {}
-    if "data-commit" in a:
-        try:
-            files = json.loads(a.get("data-files") or "[]")
-        except ValueError:
-            files = []
-        return {"req": {"verb": "commit-files", "zone": a["data-commit"], "files": files}, "say": "Committing\u2026"} if files else {}
-    if "data-fu" in a:
-        fu = e.closest(lambda x: "wfu" in x.cls())
-        if fu is None:
-            return {}
-        verb = a["data-fu"]
-        req = {"verb": verb, "zone": fu.attrs.get("data-z", ""), "file": fu.attrs.get("data-f", ""), "key": fu.attrs.get("data-k", "")}
-        if verb == "todo-date":
-            req["date"] = a.get("data-date", "")
-        return {"req": req, "say": "Preparing the follow-up\u2026" if verb == "chase" else "Ticking it\u2026" if verb == "todo-done" else "Moving the day on\u2026"}
-    if "data-try-update" in a:
-        return {"settings": "about"}
-    return {}
-
-
-def card_rows(status, needs: List[dict], zones: Tuple[str, ...]) -> List[dict]:
-    """Each thing that waits, drawn by the page's own `need_row` and read back as the app reads the page's card: its group, level, words, zone,
-    how late, its parts (late lines, follow-ups) and its buttons, each with what it does. `nz` is the zone whose view shows it ("" for every view)."""
-    out = []
-    for n in needs:
-        root = parse_html(status.need_row(n))
-        r = next((e for e in root.walk() if "wneed" in e.cls()), None)
-        if r is not None:
-            out.append(read_need(r, n.get("kind", ""), "broken" if n.get("group") == "broken" else "todo", n.get("zone") or "", zones))
-    return out
-
-
-def read_need(r: _El, kind: str, group: str, zone: str, zones) -> dict:
-    """One row of the card (a `.wneed`), as the app's reading of the page's card gives it (`NeedsModel.extract`), with what each button does."""
-    def first(c):
-        return next((e for e in r.walk() if c in e.cls()), None)
-
-    def btns(scope):
-        got = []
-        for e in scope.walk():
-            c = e.cls()
-            if not ("act" in c or "alt" in c):
-                continue
-            if e.closest(lambda x: "webonly" in x.cls(), r.up) or e.closest(lambda x: "hidden" in x.attrs, r):
-                continue
-            own = e.closest(_is_part, r.up)
-            if (scope is r and own is not None) or (scope is not r and own is not scope):
-                continue
-            got.append(dict({"label": said_text(e), "alt": "alt" in c}, **_request(e, kind)))
-        return got
-
-    def bare(p):
-        words = []
-
-        def keep(e):
-            for k in e.kids:
-                if isinstance(k, _El):
-                    if k.tag == "button" or "act" in k.cls() or "alt" in k.cls():
-                        continue
-                    keep(k)
-                elif k.strip():
-                    words.append(k)
-        keep(p)
-        holder = _El("x", {}, None)
-        holder.kids = words
-        return said_text(holder)
-    parts = [{"kind": "followup" if "wfu" in p.cls() else "note" if "wnote" in p.cls() else "line", "text": bare(p), "buttons": btns(p)}
-             for p in r.walk() if _is_part(p)]
-    ico = first("wico")
-    return {"kind": kind, "group": group, "level": " ".join(x for x in (ico.cls() if ico else []) if x != "wico"),
-            "text": said_text(first("wname")), "zone": said_text(first("wwhat")), "late": said_text(first("wfor")),
-            "nz": zone if zone in zones else "", "parts": parts, "buttons": btns(r)}
 
 
 def find_fold(s: str) -> str:

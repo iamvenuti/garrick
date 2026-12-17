@@ -845,6 +845,7 @@ def apply(root, p, only=None, today=None):
         gone, left = clear_retired_fonts(root)
         tidied += gone
         skipped += left
+    page_gone = clear_retired_page(root) if picked is None else []
     written = [path for kind in ("replace", "add", "restore") for path in done[kind]]
     problems = check_errors(root, written)
     stamped, unstamped = False, ""
@@ -857,7 +858,7 @@ def apply(root, p, only=None, today=None):
     for what, do in next_steps(root, p, done):
         then.append(do() if do else "To do: %s." % what)
     return {"done": done, "skipped": skipped, "commits": commits, "hooks": hooks,
-            "hooks_added": added, "tidied": tidied,
+            "hooks_added": added, "tidied": tidied, "page_gone": page_gone,
             "problems": problems, "stamped": stamped, "unstamped": unstamped, "then": then,
             "allowlist": allowed}
 
@@ -872,6 +873,26 @@ def clear_retired_state(root):
     removed. A file that is not a plain file, or a link, is left alone."""
     gone = []
     for rel in RETIRED_STATE:
+        path = root / rel
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            continue
+        gone.append(rel)
+    return gone
+
+
+# The status page a build left, its `--settle` marker and the flags it was built with (0.98.0, P7j, decision 10). No build writes
+# a page any more: the app draws every card itself. An update takes the three out once, and says so in one line.
+RETIRED_PAGE = ("System/generated/status.html", "System/generated/status.html.settle", "System/generated/status.flags.json")
+
+
+def clear_retired_page(root):
+    """The files of the retired status page an update removed. A link, or anything that is not a plain file, is left alone."""
+    gone = []
+    for rel in RETIRED_PAGE:
         path = root / rel
         if path.is_symlink() or not path.is_file():
             continue
@@ -1104,6 +1125,9 @@ def say_applied(p, result):
         lines.append("Removed %s: %s." % (rel, "the page now carries its font itself, and nothing reads that folder"
                                                 if rel.startswith(RETIRED_FONTS + "/") else
                                                 "Back now reads the thread notes, and nothing keeps that file"))
+    if result.get("page_gone"):
+        lines.append("Removed the status page (%s): no build writes it any more, and the Garrick app draws every card itself."
+                     % ", ".join(result["page_gone"]))
     for path, why in result["skipped"]:
         lines.append("Skipped %s: %s." % (path, why))
     if result.get("unstamped"):

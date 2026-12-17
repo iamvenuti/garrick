@@ -106,60 +106,6 @@ class TheLowerPartIsThePagesOwn(CardCase):
         with mock.patch.object(status, "allowed_data", lambda ws, link: list(ALLOWED)):
             return self.card(self.page())
 
-    def test_the_lines_are_the_cards_own(self):
-        self.record([{"kind": "judgment", "check": "resume", "path": THREAD, "line": RESUME}])
-        card = self.card_of_page()
-        with mock.patch.object(status, "allowed_data", lambda ws, link: list(ALLOWED)):
-            doc = self.doc()
-        self.assertTrue(doc["lines"], "the card draws lines and the document has none")
-        self.assertEqual(page_lines(card), doc["lines"])
-        self.assertTrue(any(l.startswith("Context debt") for l in doc["lines"]), doc["lines"])
-
-    def test_nothing_needs_you_is_said_as_the_card_says_it(self):
-        self.record()
-        card = self.card_of_page()
-        with mock.patch.object(status, "allowed_data", lambda ws, link: list(ALLOWED)):
-            doc = self.doc()
-        self.assertEqual(page_lines(card), doc["lines"])
-
-    def test_kept_by_you_is_the_cards_own_with_the_requests_its_buttons_send(self):
-        self.record()
-        card = self.card_of_page()
-        with mock.patch.object(status, "allowed_data", lambda ws, link: list(ALLOWED)):
-            doc = self.doc()
-        self.assertEqual(2, len(doc["kept"]))
-        self.assertEqual(page_kept(card), doc["kept"])
-        self.assertEqual({"verb": "walls-unallow", "path": "Zones/Work/Acme/Acme.md", "id": "a1"}, doc["kept"][1]["rows"][0]["send"])
-        # 0.97.0 design gate: the help text and the Details line the card draws under each place's Kept by you are the document's `kepthelp`
-        helps = re.findall(r'</summary><p class="hint">(.*?)</p><details class="kdet"><summary>Details</summary><p class="hint">(.*?)</p></details>', card, re.S)
-        self.assertEqual(len(doc["kept"]), len(helps))
-        for h, d in helps:
-            self.assertEqual({"text": text(h), "details": text(d)}, doc["kepthelp"])
-        self.assertIn("Editing the file ends it.", doc["kepthelp"]["text"])
-        self.assertIn("python3 System/tools/check.py allow", doc["kepthelp"]["details"])
-
-    def test_with_nothing_kept_the_help_is_empty_as_the_card_draws_none(self):
-        with mock.patch.object(status, "allowed_data", lambda ws, link: []):
-            card = self.card(self.page())
-            doc = self.doc()
-        self.assertEqual([], doc["kept"])
-        self.assertNotIn('class="kdet"', card)
-        self.assertEqual({"text": "", "details": ""}, doc["kepthelp"])
-
-    def test_tidied_for_you_is_the_cards_own_with_its_undo(self):
-        self.record()
-        note = self.root / "Zones" / "Work" / "Acme" / "Acme.md"
-        if not note.exists():
-            write(note, "# Acme\n")
-        rel = "Zones/Work/Acme/Acme.md"
-        fq.tidy_write(self.root, {"done": [{"kind": "note-long", "path": rel, "after": fq.file_hash(self.root, rel), "commit": "abc1234",
-                                            "repo": "Zones/Work"}], "tried": {}})
-        card = self.card_of_page()
-        with mock.patch.object(status, "allowed_data", lambda ws, link: list(ALLOWED)):
-            doc = self.doc()
-        self.assertEqual(1, len(doc["tidied"]))
-        self.assertEqual(norm(page_tidied(card)), norm(doc["tidied"]))
-        self.assertEqual("undo-bounded", doc["tidied"][0]["send"]["answer"])
 
     def test_the_reader_keeps_a_tidied_row(self):
         # 0.97.0 design gate: a Tidied for you row has no place and no name; the reader once checked it as a Kept by you row and dropped it.

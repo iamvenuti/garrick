@@ -1242,13 +1242,11 @@ class HomePageTest(unittest.TestCase):
         self.assertEqual(sorted(extra), sorted(tracked))            # committed with the rest
         stamp = json.loads((self.root / "System" / "garrick-version.json").read_text())["files"]
         self.assertTrue(set(extra) <= set(stamp))                   # fingerprinted, so an update can tell it as written
-        # Built once, where git leaves it out.
-        page = (self.root / self.PAGE).read_text(encoding="utf-8")
-        self.assertNotIn('class="simple"', page)
-        self.assertIn('id="tab-overview">', page)
+        # status.py ran once (0.98.0, P7j): no page is built, Explore's page is, where git leaves it out. The installer's words about
+        # the page are install.py's to change (builder-0980's for-callers list).
+        self.assertFalse((self.root / self.PAGE).exists())
+        self.assertTrue((self.root / self.PAGE).with_name("explore.html").is_file())
         self.assertEqual("", git(self.root, "status", "--porcelain", "--untracked-files=all"))
-        self.assertIn("Your home page is built, in System/generated/status.html", self.result.stdout)
-        self.assertIn('It shows in the Garrick app, and "Set up Garrick" makes the app.', self.result.stdout)
         self.assertNotIn("browser", self.result.stdout.lower())
         self.assertFalse(list(self.box.home.iterdir()))             # nothing built or written outside it, no app
         # An update finds the extra installed, with nothing to do.

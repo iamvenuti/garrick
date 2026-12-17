@@ -504,6 +504,47 @@ class TestRetiredState(Case):
         self.assertTrue(target.exists())
 
 
+class TestRetiredPage(Case):
+    """No build writes the status page any more (0.98.0, P7j, decision 10): an update takes out the last page a build left, its
+    `.settle` file and its flags file, once, and says so in one line. A second update says nothing."""
+
+    PAGE = ("System/generated/status.html", "System/generated/status.html.settle", "System/generated/status.flags.json")
+
+    def page(self):
+        for rel in self.PAGE:
+            path = self.root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}\n" if rel.endswith(".json") else "<!DOCTYPE html>\n")
+
+    def test_an_update_removes_the_old_page_once_and_says_so_in_one_line(self):
+        self.page()
+        result = self.apply()
+        for rel in self.PAGE:
+            self.assertFalse((self.root / rel).exists(), rel)
+        said = [line for line in update.say_applied(self.plan(), result).splitlines() if "status.html" in line]
+        self.assertEqual(1, len(said), said)
+        self.assertIn("Removed the status page", said[0])
+        again = self.apply()
+        self.assertNotIn("status page", update.say_applied(self.plan(), again))
+
+    def test_a_page_alone_is_removed_too_and_a_link_is_left(self):
+        (self.root / self.PAGE[0]).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / self.PAGE[0]).write_text("<!DOCTYPE html>\n")
+        target = self.base / "elsewhere.json"
+        target.write_text("{}")
+        (self.root / self.PAGE[2]).symlink_to(target)
+        result = self.apply()
+        self.assertFalse((self.root / self.PAGE[0]).exists())
+        self.assertTrue((self.root / self.PAGE[2]).is_symlink())
+        self.assertIn("Removed the status page", update.say_applied(self.plan(), result))
+
+    def test_a_partial_update_leaves_it_for_the_full_one(self):
+        self.page()
+        self.as_if_older("System/tools/scaffold.py", "# older\n")
+        self.apply(only=["System/tools/scaffold.py"])
+        self.assertTrue((self.root / self.PAGE[0]).exists())
+
+
 class TestRetiredFonts(Case):
     """The status page's old fonts folder (#fonts): taken out when it holds only files Garrick shipped, left, and said, when it holds
     anything else."""
@@ -1960,32 +2001,6 @@ class TestWhatExtrasNeedNext(ExtrasCase):
         page.write_text("<p>drawn by the older status.py</p>\n")
         return page
 
-    def test_an_update_that_changes_status_py_leaves_the_page_built_by_the_new_one(self):
-        self.install_extra("status")
-        page = self.stale_page()
-        self.as_if_older("System/status/status.py", "# an older status page\n")
-        p = self.plan()
-        self.assertIn("Rebuild the status page, System/generated/status.html, with the flags its last build used, as no "
-                      "Garrick.app is built for this workspace.", self.report_of(p))
-        self.assertEqual("<p>drawn by the older status.py</p>\n", page.read_text())     # the report changes nothing
-        result = update.apply(self.root, p)                 # nothing mocked: the workspace's own status.py builds it
-        html = page.read_text(encoding="utf-8")
-        self.assertTrue(html.startswith("<!doctype html>") and html.endswith("</html>"), html[:200])
-        self.assertIn('data-built="', html)
-        self.assertIn("Rebuilt the status page: %s." % page, result["then"])
-        self.assertEqual([], [p.name for p in page.parent.iterdir()
-                              if p.name.startswith("status.html.") and p.name != "status.html.generation"])   # no temporary file; the file that numbers the builds stays
-
-    def test_without_an_app_the_page_is_rebuilt_with_the_flags_stored_and_stores_none(self):
-        """An update chooses no flags, so it must not overwrite the ones the
-        Obsidian plugin stored with an empty list (#246)."""
-        self.install_extra("status")
-        self.stale_page()
-        self.as_if_older("System/status/status.py", "# an older status page\n")
-        with mock.patch.object(update, "build_page", return_value=(0, str(self.root / update.PAGE))) as build:
-            update.apply(self.root, self.plan())
-        build.assert_called_once_with([sys.executable, str(self.root / "System/status/status.py"), "--workspace",
-                                       str(self.root), "--same-flags"])
 
     def test_the_page_is_rebuilt_after_the_app_with_the_apps_flags(self):
         self.older_app()
@@ -2003,17 +2018,6 @@ class TestWhatExtrasNeedNext(ExtrasCase):
         app = result["then"].index("Rebuilt Garrick.app: /Applications/Garrick.app.")
         self.assertEqual(app + 1, result["then"].index("Rebuilt the status page: %s." % (self.root / update.PAGE)))
 
-    def test_no_page_rebuild_with_a_merge_to_make_or_no_page_to_replace(self):
-        self.install_extra("status")
-        self.as_if_older("System/status/effort.py", "# an older effort\n")
-        with mock.patch.object(update, "build_page") as build:
-            self.assertFalse([w for w, _ in update.next_steps(self.root, self.plan()) if "status page" in w])   # never built
-            self.stale_page()
-            self.as_if_older("System/status/status.py", "# an older status page\n", "# an older status page\n# mine\n")
-            result = self.apply()
-        self.assertFalse(build.called)
-        self.assertIn("To do: The status page: merge the .new files under System/status first, then rebuild it with "
-                      "python3 System/status/status.py.", result["then"])
 
     def test_the_obsidian_plugin_is_removed_where_it_is_as_garrick_wrote_it(self):
         """#508: the plugin is retired. A copy still as a released Garrick wrote it goes, with its entry in that

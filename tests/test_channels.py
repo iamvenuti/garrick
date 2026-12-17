@@ -217,17 +217,6 @@ class TestCapability(EngineCase):
         self.assertNotIn("Edit", cmd)
         self.assertFalse(any(a.startswith("Bash(") for a in cmd))
 
-    def test_the_page_names_the_check_that_failed(self):
-        status = importlib.util.spec_from_file_location("garrick_test_status_ch", str(STATUS / "status.py"))
-        mod = importlib.util.module_from_spec(status)
-        status.loader.exec_module(mod)
-        self.channels.capability(self.root, probe=lambda: HELP_OK.replace("--resume", ""), guard=True)
-        html = mod.channels_settings(self.root)
-        self.assertIn("Running at Read", html)
-        self.assertIn("resume", html)
-        self.assertNotIn('<option value="full" selected', html.split("Telegram", 1)[1])
-        self.assertEqual(1, html.count('value="full"'))     # Ask offers Full, Telegram never does
-
 
 class TestWhatTheSessionHas(EngineCase):
     def build(self, level="act", exchange=None):
@@ -1260,14 +1249,6 @@ class TestASendIsHeld(EngineCase):
         self.assertIn("more than a day", self.hold.run(hid, self.root, lambda w, r: (True, "x"), now=later))
         self.assertEqual("expired", self.hold.get(hid)["state"])
 
-    def test_the_page_lists_what_waits_until_it_expires(self):
-        self.engine.run(self.root, "ask", "forward it", "Work", {"id": "e1"}, self.runner(act=self.asking), self.cap_ok)
-        [row] = self.hold.listing()
-        self.assertEqual(("Forward the price sheet", "dana@example.com", 24), (row["what"], row["where"], row["hours_left"]))
-        status = importlib.util.spec_from_file_location("garrick_test_status_held", str(STATUS / "status.py"))
-        mod = importlib.util.module_from_spec(status)
-        status.loader.exec_module(mod)
-        self.assertIn("Forward the price sheet", mod.held_list())
 
     def test_the_telegram_yes_is_a_reply_to_the_message_that_asked(self):
         got = self.engine.run(self.root, "telegram", "forward it", "Work", {"id": "t1"}, self.runner(act=self.asking), self.cap_ok)
@@ -1388,11 +1369,6 @@ class TestASendIsHeld(EngineCase):
         self.assertEqual("held", self.hold.get(held["id"])["state"])
         self.assertEqual([held["id"]], [r["id"] for r in self.hold.pending()])
 
-    def test_settings_and_the_docs_say_full_sends_without_asking_you_first(self):
-        status = load("status")
-        self.assertIn("also sends what you asked for without asking you first", status.LEVEL_SAID["full"])     # the choice's own line (#681)
-        docs = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
-        self.assertIn("Full sends without asking you first", docs)
 
     def test_telegram_never_runs_at_full_even_if_it_is_asked_to(self):
         write(self.root / "System" / "garrick-settings.json", json.dumps({"channels": {"telegram": {"autonomy": "full"}}}))

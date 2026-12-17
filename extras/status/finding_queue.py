@@ -1173,8 +1173,8 @@ def tidy_present() -> bool:
 
 
 def tidy_build_signal(asked: bool, same_flags: bool = False, reuse_check=None, settle=None) -> bool:
-    """Set, or clear, the one signal that a build is one the user asked for, and say whether it is. status.py calls it first,
-    with what its command line said. The signal is cleared at once, so a value left in the environment by anything else never
+    """Set, or clear, the one signal that a build is one the user asked for, and say whether it is. A page build called it first,
+    with what its command line said, until 0.98.0; no entry calls it since no page is built. The signal is cleared at once, so a value left in the environment by anything else never
     counts; it is set only for a build that was asked for (`--asked`, which the app passes for its Refresh and nothing else)
     and that is none of: the nightly run or a tool's rebuild (`--same-flags`), a rebuild that keeps the check's last result
     (`--reuse-check`, the app's own rebuild after an action), a burst of requests (`--settle`), a headless job

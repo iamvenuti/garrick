@@ -7,13 +7,15 @@ build of the status page wrote it, so with no page built Explore kept the notes 
 - `status.py`'s entry (the installer, the nightly job and the tools run it) calls `write()`, which puts the page in place or, with
   `--no-graph`, takes it away. Since 0.98.0 no build of the status page draws anything else (P7j);
 - the app runs `explore.py --workspace WS` when the read helper says Explore's page is older than the notes it draws (`stale` in the helper's
-  `explore` document). The helper never writes it.
+  `explore` document), with the `--no-graph` and `--no-cmux` it was built with (make-app.sh's flags). The helper never writes it.
 
 Run on its own, `page()` draws the page from the same inputs a build reads, with Explore's own functions (`explore_page.graph_cards`,
 `explore_page.explore_page`; in `status.py` until 0.98.0), loaded beside this file: the notes and their links, each thread's late next action, the
-check's kept result (the check is never run here), the zones' colours, the launchers this Mac has. The flags the last build stored decide
-whether there is a graph at all (`--no-graph`) and whether cmux counts (`--no-cmux`); an update takes the stored flags away with the
-page (0.98.0), so with none stored there is a graph and cmux counts. Nothing in the workspace changes; only the page is written.
+check's kept result (the check is never run here), the zones' colours, the launchers this Mac has. The flags kept in
+System/generated/status.flags.json decide whether there is a graph at all (`--no-graph`) and whether cmux counts (`--no-cmux`). A run of
+`status.py` without `--same-flags` keeps the flags it was given there, as a page build did until 0.97.0, and so does a run of this file given
+either flag (the app's); a run given neither reads them and leaves them. An update keeps the file (0.98.0), so a choice outlives the page.
+Nothing else in the workspace changes; only the page and that file are written.
 Standard library only, Python 3.9 or later.
 """
 
@@ -122,6 +124,23 @@ def write(ws: Path, out: Optional[Path] = None, drawn=NOT_GIVEN, status=None, pu
     return out
 
 
+PAGE_FLAGS = ("--no-graph", "--no-cmux")
+
+
+def flags_path(ws: Path) -> Path:
+    """Where the page flags are kept: the name a build of the status page kept them under, beside Explore's page, never committed."""
+    return ws.joinpath(*GENERATED, "status.flags.json")
+
+
+def keep_flags(ws: Path, words) -> None:
+    """Keep exactly the page flags among `words` ({"args": [...]}, as a build did until 0.97.0), written whole."""
+    import json
+    st = status_mod()
+    path = flags_path(ws)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    st.write_page(path, json.dumps({"args": [w for w in PAGE_FLAGS if w in words]}, ensure_ascii=False) + "\n")
+
+
 def _stop(signum, frame):
     raise SystemExit(1)
 
@@ -131,11 +150,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     signal.signal(signal.SIGTERM, _stop)
     ap = argparse.ArgumentParser(description="Write Explore's own page, System/generated/explore.html.")
     ap.add_argument("--workspace", required=True, help="the workspace's root folder")
-    a = ap.parse_args(argv)
+    ap.add_argument("--no-graph", action="store_true", help="draw no graph: take the page away, and keep the choice")
+    ap.add_argument("--no-cmux", action="store_true", help="leave cmux out of the launchers, and keep the choice")
+    a, _ = ap.parse_known_args(argv)          # an app's other flags, such as an old --obsidian, are taken and change nothing
     ws = Path(os.path.realpath(os.path.expanduser(a.workspace)))
     if not (ws / "System").is_dir():
         print("explore: %s is not a workspace; nothing written." % ws, file=sys.stderr)
         return 1
+    if a.no_graph or a.no_cmux:
+        keep_flags(ws, [w for w, on in zip(PAGE_FLAGS, (a.no_graph, a.no_cmux)) if on])
     write(ws)
     return 0
 

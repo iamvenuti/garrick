@@ -28,9 +28,10 @@
    `System/jobs/nightly.local`, run in the workspace when the file exists
    and is executable. Garrick never ships or changes it. Without it the
    step is skipped, and that is no fault.
-7. **status**: `System/status/status.py`, the status extra's duties: the outbox, the check's kept result, so the app shows
-   the state after the fixes, and the release check; then Explore's page. It builds no page (0.98.0), and its one line in
-   the log says what ran. Skipped when the status extra is not there.
+7. **status**: `System/status/status.py --same-flags`, the status extra's duties: the outbox, the check's kept result, so
+   the app shows the state after the fixes, and the release check; then Explore's page, with the `--no-graph` and
+   `--no-cmux` a person chose. It builds no page (0.98.0), and its one line in the log says what ran. Skipped when the
+   status extra is not there.
 
 Each step runs whatever happened in the steps before it, in a process group
 of its own, with a time limit of its own: one that hangs is stopped with
@@ -127,7 +128,7 @@ def steps(ws: Path, args: argparse.Namespace) -> List[Tuple[str, Optional[List[s
            if (ws / "System" / "tools" / "recall.py").is_file() else ("recall", None, "no System/tools/recall.py"),
            ("nightly.local", [str(local)], "") if local.is_file() and os.access(str(local), os.X_OK)
            else ("nightly.local", None, NOT_EXECUTABLE % local if local.is_file() else "none"),
-           ("status", [sys.executable, str(STATUS / "status.py"), "--workspace", str(ws)], "")
+           ("status", [sys.executable, str(STATUS / "status.py"), "--workspace", str(ws), "--same-flags"], "")
            if (STATUS / "status.py").is_file() else ("status", None, "no System/status/status.py")]
     return out
 

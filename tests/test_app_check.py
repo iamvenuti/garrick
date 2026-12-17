@@ -104,8 +104,38 @@ class OnlyAScratchAppIsStarted(unittest.TestCase):
         fn = fn[:fn.index("\n\n\n")]
         self.assertLess(fn.index("d.close()"), fn.index("fx.build_page()"))
         self.assertLess(fn.index("fx.build_page()"), fn.index('d = again(d, fx, "with-page")'))
+        self.assertLess(fn.index("fx.build_page()"), fn.index("fx.old_page()"))           # no build writes a page since 0.98.0: the case puts one
+        self.assertLess(fn.index("fx.old_page()"), fn.index('d = again(d, fx, "with-page")'))
         self.assertLess(fn.index('d = again(d, fx, "with-page")'), fn.index("tabs_on(d)"))
         self.assertIn("fx.page.unlink(missing_ok=True)", fn[fn.index("finally:"):])
+
+
+class NoReferencePage(unittest.TestCase):
+    """M1 of the 0.98.0 review: the run read a page status.py no longer writes (`Fixture.build_page` returned status.html's text, and the
+    run's start called it for every run that was not seeds only), so no case that needs the app could start. Now the fixture runs status.py
+    for its duties and Explore's page and reads nothing back, and the cases read the helper's documents."""
+
+    def test_the_fixtures_run_of_status_py_reads_no_page(self):
+        A = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = A.Fixture(Path(tmp))
+            status = fx.ws / "System" / "status" / "status.py"
+            status.parent.mkdir(parents=True)
+            ran = Path(tmp) / "ran"
+            status.write_text("open(%r, 'w').write('ran')\n" % str(ran), encoding="utf-8")      # writes no page, as 0.98.0's does
+            fx.build_page()
+            self.assertTrue(ran.is_file())
+            self.assertFalse(fx.page.exists())
+            fx.old_page()
+            self.assertTrue(fx.page.read_text(encoding="utf-8").lower().startswith("<!doctype html>"))
+
+    def test_no_case_and_no_run_start_reads_a_reference_page(self):
+        for path in sorted((ROOT / "tools").glob("app_check*.py")):
+            code = path.read_text(encoding="utf-8")
+            with self.subTest(path.name):
+                for gone in ("REFERENCE", "builder_data(", "page_menu_reference(", "words_are_the_pages(", "page.read_text(", "= fx.build_page()"):
+                    self.assertNotIn(gone, code)
+                self.assertNotIn('"status" / "status.py").read_text', code)
 
     def test_the_no_build_reasons_name_where_the_build_was(self):
         # Gate finding 4 of the 0.97.0 gates: liveAskBuild() was only in AppLive.swift, and rebuild() in AppPage.swift, never AppActions.swift

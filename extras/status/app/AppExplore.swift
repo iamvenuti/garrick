@@ -248,7 +248,9 @@ extension StatusApp {
 		exploreWrites += 1
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
+		// The page flags it was built with (make-app.sh -- --no-graph), which explore.py keeps for the nightly run too (M2 of 0.98.0).
 		p.arguments = [builder.deletingLastPathComponent().appendingPathComponent("explore.py").path, "--workspace", workspace.path]
+			+ flags.filter { $0 == "--no-graph" || $0 == "--no-cmux" }
 		p.currentDirectoryURL = workspace
 		p.standardInput = FileHandle.nullDevice
 		p.standardOutput = FileHandle.nullDevice

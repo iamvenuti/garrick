@@ -506,21 +506,25 @@ class TestRetiredState(Case):
 
 class TestRetiredPage(Case):
     """No build writes the status page any more (0.98.0, P7j, decision 10): an update takes out the last page a build left, its
-    `.settle` file and its flags file, once, and says so in one line. A second update says nothing."""
+    `.settle` file and its `.generation` file, once, and says so in one line. A second update says nothing. The flags file stays:
+    `--no-graph` and `--no-cmux` are kept there, and Explore's writer still reads them (M2 of the 0.98.0 review)."""
 
-    PAGE = ("System/generated/status.html", "System/generated/status.html.settle", "System/generated/status.flags.json")
+    PAGE = ("System/generated/status.html", "System/generated/status.html.settle", "System/generated/status.html.generation")
+    FLAGS = "System/generated/status.flags.json"
 
     def page(self):
-        for rel in self.PAGE:
+        for rel in self.PAGE + (self.FLAGS,):
             path = self.root / rel
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("{}\n" if rel.endswith(".json") else "<!DOCTYPE html>\n")
+            path.write_text('{"args": ["--no-graph"]}\n' if rel.endswith(".json") else "3\n" if rel.endswith(".generation")
+                            else "<!DOCTYPE html>\n")
 
     def test_an_update_removes_the_old_page_once_and_says_so_in_one_line(self):
         self.page()
         result = self.apply()
         for rel in self.PAGE:
             self.assertFalse((self.root / rel).exists(), rel)
+        self.assertEqual('{"args": ["--no-graph"]}\n', (self.root / self.FLAGS).read_text(), "the flags a person chose were removed")
         said = [line for line in update.say_applied(self.plan(), result).splitlines() if "status.html" in line]
         self.assertEqual(1, len(said), said)
         self.assertIn("Removed the status page", said[0])

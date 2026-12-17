@@ -13,8 +13,9 @@
 #              No lsregister, no tccutil, no pluginkit; the app is never made
 #              known to macOS. Use it with a --dest of your own, never with the
 #              folder the app is installed in.
-# After --, flags for status.py, such as --no-graph or --no-cmux; the app
-# rebuilds the page with them. --obsidian VAULT and --no-obsidian, which
+# After --, --no-graph or --no-cmux: the app hands them to explore.py, which
+# keeps them for the nightly run, so Explore draws no graph or leaves cmux
+# out of its launchers. No page is built. --obsidian VAULT and --no-obsidian, which
 # Garrick before 0.51.0 took, are dropped, so a rebuild with an app's old
 # flags stores the rest only (#318).
 #

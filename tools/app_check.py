@@ -37,7 +37,6 @@ from queue import Empty, Queue
 ROOT = Path(__file__).resolve().parent.parent
 GENERATION_META = '<meta name="garrick-generation" content="%s">'
 GENERATION_RE = re.compile(r'<meta name="garrick-generation" content="(\d+)">')
-REFERENCE = {"page": ""}                  # the builder's page, as reference data (P7e): set by main, read by the Settings cases
 WIDTH_LEAST = 840                         # the least width of the window, in points: StatusApp.swift's windowWidthLeast
 HINT = "A newer page is waiting. Choose Reload to see it."      # the window's subtitle while a reload is held (Garrick.swift)
 SETTLE = 2.5                              # the app waits half a second before it loads a page it was told of
@@ -106,11 +105,18 @@ class Fixture:
 
     @property
     def page(self) -> Path:
+        """Where a page built before 0.98.0 lay. No build writes one now: a case asserts it is not there, or puts an old one there itself."""
         return self.ws / "System" / "generated" / "status.html"
 
-    def build_page(self) -> str:
+    def build_page(self) -> None:
+        """Run the fixture's status.py, as the installer and the nightly job do: the duties and Explore's page. It builds no page (0.98.0),
+        and nothing here reads one: the reference a case holds the app to is the helper's documents (`helper_docs`)."""
         run([sys.executable, str(self.ws / "System" / "status" / "status.py"), "--workspace", str(self.ws)], self.env)
-        return self.page.read_text(encoding="utf-8")
+
+    def old_page(self) -> None:
+        """A status.html as a build before 0.98.0 left it, for a case that shows the app never reads one."""
+        self.page.parent.mkdir(parents=True, exist_ok=True)
+        self.put("<!DOCTYPE html>\n<html><head><title>Garrick</title></head><body><p>A page an older build left.</p></body></html>\n")
 
     def build_app(self, dest: Path) -> Path:
         env = dict(self.env, GARRICK_SWIFT_OPT="-Onone")
@@ -278,9 +284,9 @@ def rows_text(d):
 
 def first_project(d, fx):
     """(zone, project, folder) of a row the menu lists: the first project of the first zone that has one, with the zone in view set to
-    it (the menu lists that zone) and the menu waited for until it does. The fixture's zones are read from the builder's own menu data
-    (page_menu_reference), and the zone is set as Explore sets it (the drive's `shellplace`): no page is read (0.97.0, P7e)."""
-    zones = [z for z in page_menu_reference(fx)["data"]["zones"] if z["p"]]
+    it (the menu lists that zone) and the menu waited for until it does. The fixture's zones are read from the helper's `menu` document,
+    built apart from the app (menu_reference), and the zone is set as Explore sets it (the drive's `shellplace`): no page is read (0.98.0)."""
+    zones = [z for z in menu_reference(fx) if z["p"]]
     assert zones, "no zone of the fixture has a live project"
     zone, row = zones[0]["z"], zones[0]["p"][0]
     was = d.ask("shellplace", zone=zone).get("was")
@@ -303,26 +309,32 @@ def mark_says_trouble(d):
     return "mark: Garrick: something on the status tab failed" in rows_text(d)
 
 
-def builder_data(fx, name) -> dict:
-    """The JSON a page built for the comparison only holds in its <script id="NAME">, the page taken away at once: the app never sees it
-    (0.97.0, P7e). status.py still writes the page for browsers, so its data is a reference the app's own reading can be held to."""
-    text = fx.build_page()
-    fx.page.unlink(missing_ok=True)
-    found = re.search(r'<script[^>]*id="%s"[^>]*>(.*?)</script>' % re.escape(name), text, re.S)
-    assert found, "the reference page has no %s" % name
-    return json.loads(found.group(1))
+# The read helper's documents for a workspace, built by that workspace's own live.py in a process of its own, at the clock of the run.
+HELPER_DOCS = ("import json, sys\nfrom pathlib import Path\nws = Path(sys.argv[1])\nsys.path.insert(0, str(ws / 'System' / 'status'))\n"
+               "import live\nb = live.Builder(ws, Path(sys.argv[2]), live.Readers(ws), live.Inputs(), live.Clock())\n"
+               "print(json.dumps({k: b.build(k) for k in sys.argv[3:]}, default=str))\n")
 
 
-def page_menu_reference(fx) -> dict:
-    """The menu message the page would send, read from a page built for the comparison only and taken away at once: the app never sees
-    it (0.97.0, P7e). The builder still writes the page in 0.97.0, so its menu data is the reference the helper's rows are held to."""
-    text = fx.build_page()
-    fx.page.unlink(missing_ok=True)
-    found = re.search(r'<script[^>]*id="menu-data"[^>]*>(.*?)</script>', text, re.S)
-    assert found, "the reference page has no menu data"
-    on = re.search(r'data-launchers="([^"]*)"', text)
-    return {"data": json.loads(found.group(1)), "place": "", "def": "note", "note": True,
-            "launchers": [k for k in (on.group(1) if on else "").split(",") if k]}
+def helper_docs(fx, *names) -> dict:
+    """{name: body}: the read helper's documents for the fixture, as the app gets them, built apart from the app (M1 of the 0.98.0 review).
+    No build writes a page since 0.98.0, so these are the reference the app's own reading is held to: the menu's zones and rows, the
+    threads, the inbox count. Until 0.98.0 the cases read the same facts from a page built for the comparison and taken away."""
+    jobs = fx.home / "jobs"
+    jobs.mkdir(parents=True, exist_ok=True)
+    return json.loads(run([sys.executable, "-B", "-c", HELPER_DOCS, str(fx.ws), str(jobs)] + list(names), fx.env, cwd=str(fx.ws)))
+
+
+def menu_reference(fx) -> list:
+    """The fixture's zones as the helper's `menu` document lists them: [{"z": zone, "p": [{"n": name, "f": folder}]}], each folder
+    absolute, a zone with no live project with an empty list."""
+    out = []
+    for z in helper_docs(fx, "menu")["menu"].get("zones") or []:
+        rows = []
+        for p in z.get("projects") or []:
+            folder = Path(str(p.get("folder") or ""))
+            rows.append({"n": p["name"], "f": str(folder if folder.is_absolute() else fx.ws / folder)})
+        out.append({"z": z["zone"], "p": rows})
+    return out
 
 
 def case_the_helper_starts_and_the_menu_reads_its_document(d, fx, base):
@@ -697,7 +709,10 @@ def case_a_search_in_the_apps_threads_list_finds_and_keeps_its_word(d, fx, base)
     d.wait(lambda: d.ask("worklist").get("threads"), 90, "the app to draw the Threads list")
     d.ask("todoact", do="tab", tab="overview")
     d.wait(lambda: d.ask("worklist")["search"]["ready"], 30, "Find to know what it looks through")
-    items = [i["n"] for i in builder_data(fx, "find-data")["items"]]
+    work = helper_docs(fx, "work")["work"]          # the threads by zone, as the helper sends them: the names Find looks through
+    units = [u for z in work.get("zones") or [] for u in (z.get("units") or []) + (z.get("parked") or []) if isinstance(u, dict)]
+    items = [t["thread"] for u in units for t in u.get("threads") or [] if t.get("thread")] + [u["project"] for u in units if u.get("project")]
+    assert items, "the helper's work document names no thread"
     word = next(w for n in items for w in re.findall(r"[A-Za-z]{4,}", n))[:4].lower()
     full = d.ask("worklist", rows=True)["rows"]
     rows_before = len(d.ask("worklist")["threadRows"])
@@ -1088,8 +1103,7 @@ def case_explore_keeps_its_zone_its_preview_its_open_action_and_its_count_in_its
     other_zone.parent.mkdir(parents=True, exist_ok=True)
     other_zone.write_text("---\ntype: project\nzone: Personal\nstatus: active\n---\n# Garden bench\n\nAn invented project.\n", encoding="utf-8")
     try:
-        fx.build_page()                      # Explore's page, with the new zone's note in it; the builder's status.html is taken away at once
-        fx.page.unlink(missing_ok=True)
+        fx.build_page()                      # Explore's page, with the new zone's note in it (status.py writes no status.html since 0.98.0)
         explore_ready(d)
         # its count: the figure under the graph is what the graph draws
         said = ejs(d, "document.getElementById('gsum').textContent")
@@ -1173,13 +1187,13 @@ def case_find_started_in_the_menu_or_the_panel_shows_in_both(d, fx, base):
 
 def case_the_counts_are_the_same_in_the_owner_the_menu_and_the_panel(d, fx, base):
     """S1: the inbox, the questions and the sessions that wait are counted once. With files waiting, the page's figure, the owner's, the menu's,
-    the panel's say the same, and the builder counts the same files. (Before 0.97.0 the figure was read from the page in the window; it is
-    read now from a page built for the comparison and taken away, P7e.)"""
+    the panel's say the same, and the helper's `menu` document, built apart from the app, counts the same files. (Before 0.97.0 the figure
+    was read from the page in the window, and until 0.98.0 from a page built for the comparison; no build writes one now.)"""
     inbox = fx.ws / "Zones" / "Example" / "Inbox"
     inbox.mkdir(exist_ok=True)
     for n in range(3):
         (inbox / ("invented-%d.md" % n)).write_text("# Invented %d\n" % n, encoding="utf-8")
-    assert (builder_data(fx, "menu-data").get("intake") or {}).get("c") == 3, "the builder does not count the three files"
+    assert (helper_docs(fx, "menu")["menu"].get("intake") or {}).get("count") == 3, "the helper does not count the three files"
     d.wait(lambda: shared(d)["counts"]["inbox"] == 3, 60, "the owner to count them")
     lines = d.ask("sharedlines")
     assert "3 waiting" in lines["menu"]["inbox"] and "3 waiting" in lines["panel"]["inbox"], lines
@@ -2768,11 +2782,8 @@ def main(argv=None) -> int:
             fx.install()
             app = fx.build_app(base / "app")
             refuse_unless_scratch(app)
-            # The builder's page, as reference data for the cases that compare with what status.py writes (the tab row's buttons, the
-            # menu's rows). It is taken away at once: no case runs with a page in place, and the app never reads one (P7e).
-            original = fx.build_page()
-            fx.page.unlink(missing_ok=True)
-            REFERENCE["page"] = original
+            # No reference page (0.98.0): status.py builds none. The cases that compare read the helper's documents (helper_docs).
+            original = ""
         if args.width_shots:
             d = Drive(app, fx, base / "app-width-shots.log")
             try:

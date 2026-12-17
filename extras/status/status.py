@@ -10,9 +10,10 @@ build did in passing is left, and this entry does it, for the installer, the nig
 - **The three duties** (duties.py): the outbox, the check's kept result (System/generated/status.check.json) and the release
   check, each under its own lock. Never the tidy-ups, which only a person's Refresh in the app starts.
 - **Explore's own page**, System/generated/explore.html, through explore.py's writer. `--no-graph` takes it away instead;
-  `--no-cmux` leaves cmux out of its launchers.
+  `--no-cmux` leaves cmux out of its launchers. A run without `--same-flags` keeps the two in System/generated/status.flags.json,
+  as a page build did until 0.97.0; `--same-flags` (the nightly job, the tools) reads them there, and so does the app's write.
 
-Every flag an older app, job or tool passes (`--same-flags`, `--reuse-check`, `--settle`, `--out`, `--asked`, ...) is taken
+Every other flag an older app, job or tool passes (`--reuse-check`, `--settle`, `--out`, `--asked`, ...) is taken
 and changes nothing, so `garrick_lib.status_command` keeps working as it is and makes the same command. It prints one line
 and exits 0.
 
@@ -106,6 +107,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     explore = "no Explore page"
     try:
         ex = _sibling("explore.py", "garrick_status_explore")
+        kept = ex.flags_path(ws)
+        if args.same_flags:                   # the nightly job and the tools: the flags a person chose, kept beside Explore's page
+            words = stored_words(kept) if kept.is_file() else []
+            args.no_graph, args.no_cmux = args.no_graph or "--no-graph" in words, args.no_cmux or "--no-cmux" in words
+        elif args.no_graph or args.no_cmux or kept.is_file():      # a run by hand: its flags are the choice now, as a build's were
+            ex.keep_flags(ws, [w for w, on in (("--no-graph", args.no_graph), ("--no-cmux", args.no_cmux)) if on])
         if args.no_graph:
             ex.write(ws, drawn=None)
         else:

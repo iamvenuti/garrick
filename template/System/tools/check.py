@@ -7421,6 +7421,59 @@ ALL_CHECKS = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# Extras health (#872). Each extra's manifest, extras/<name>/extra.json, says how
+# to tell that it works, so an extra needs no check code of its own. The
+# manifests are read through extra_manifest.py beside this file, which finds
+# them in two places only: the extra's own copy in the workspace and the Garrick
+# kept outside it. Only for a workspace the setup skill has set up on this Mac
+# (System/setup.md), as check_outside_parts reads the home folder. A command
+# check runs a script in the extra's own folder with this Python, no shell and a
+# time limit; a network check runs only when GARRICK_EXTRAS_NETWORK=1. One
+# warning for each health check that failed. This region adds the check to the
+# lists above, before the home setting, which stays last.
+# ---------------------------------------------------------------------------
+
+def _extras_runner(args: List[str], timeout: int) -> Optional[subprocess.CompletedProcess]:
+    """Run one program for a health check, with no shell, no input and its time limit. launchctl is the system's own in the
+    account's own home, never the first on PATH; in a test's home, the one on PATH, so a test's fake answers (as _outside_run)."""
+    if args and args[0] == "launchctl":
+        args = ["/bin/launchctl" if _outside_own_home() else (shutil.which("launchctl") or "/bin/launchctl")] + list(args[1:])
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def check_extras(ws: Workspace) -> List[Finding]:
+    """Warn for each health check an installed extra fails, as its manifest declares it."""
+    if not (ws.root / "System" / "setup.md").is_file():
+        return []
+    try:
+        import extra_manifest
+    except ImportError:
+        return []
+    home = Path.home()
+    cx = extra_manifest.Context(ws.root, home, run=True, runner=_extras_runner)
+    out: List[Finding] = []
+    for name, (path, m) in sorted(extra_manifest.found(ws.root, home).items()):
+        result = extra_manifest.evaluate(m, path, cx)
+        try:
+            shown = path.relative_to(ws.root).as_posix()
+        except ValueError:
+            shown = "~/" + path.relative_to(home).as_posix() if home in path.parents else str(path)
+        for what in result["failed"]:
+            out.append(Finding(WARNING, "extras", shown,
+                               "%s is installed, but this is not so: %s. Its page says how to set it up: %s" % (m["title"], what, m["page"]),
+                               "%s is not working" % m["title"], token="%s: %s" % (name, what)))
+    return out
+
+
+CHECKS.insert([c for c, _ in CHECKS].index("home"), ("extras", "Extras"))
+ALL_CHECKS.insert(ALL_CHECKS.index(check_home_setting), check_extras)
+EAR_GROUP["extras"] = "{n} extras are not working as their manifests say"
+
+
 def run_checks(root: Path, walls_only: bool = False, staged: Optional[Path] = None, quick: bool = False,
                use_ledger: bool = True) -> List[Finding]:
     """Every check, or with `walls_only` the walls check alone. With `staged`, a

@@ -1,5 +1,6 @@
 """Explore draws what the zone's history holds (#399): folders the zone's git
-ignores, and nested repositories, stay off the graph."""
+ignores, and nested repositories, stay off the graph. The graph is Explore's page (explore.py): no build writes the
+status page since 0.98.0 (P7j)."""
 from __future__ import annotations
 
 import contextlib
@@ -22,6 +23,13 @@ def git(folder, *args):
 
 
 import fake_cmux  # noqa: E402
+import importlib.util  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("garrick_explore_graph_ignored",
+                                               str(Path(__file__).resolve().parent.parent / "extras" / "status" / "explore.py"))
+EX = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(EX)
+XP = EX.status_mod()          # Explore's page and the readers it draws with, view.py among them
 
 
 def setUpModule():
@@ -37,6 +45,9 @@ class TestGraphIgnored(StatusCase):
         super().setUp()
         self.work = self.root / "Zones" / "Work"
         git(self.work, "init", "-q")
+
+    def page(self, **kw):
+        return EX.page(self.root, now=self.now, launchers=())
 
     def names(self):
         return [n["n"] for n in graph_data(self.page())["nodes"]]
@@ -108,7 +119,7 @@ class TestGraphIgnored(StatusCase):
                 best = min(best or 1e9, time.perf_counter() - start)
             return best
 
-        old = timed(mock.patch.object(status.view_reader(self.root), "git_ignored", return_value=set()))      # the walk as it was
+        old = timed(mock.patch.object(XP.view_reader(self.root), "git_ignored", return_value=set()))      # the walk as it was
         with mock.patch.object(status.subprocess, "run", counting):
             new = timed(contextlib.nullcontext())
         asked = [c for c in calls if "--ignored" in c]
@@ -122,13 +133,13 @@ class TestGraphIgnored(StatusCase):
         self.copy_in(project / "Repo" / "deep" / "er", "Deep Copy")
         (self.work / ".gitignore").write_text("Repo/\n")
         entered = []
-        real = status.view_reader(self.root).walked
+        real = XP.view_reader(self.root).walked
 
         def watching(root, folder, name, in_zone):
             entered.append(Path(folder).relative_to(root).as_posix())
             return real(root, folder, name, in_zone)
 
-        with mock.patch.object(status.view_reader(self.root), "walked", watching):
+        with mock.patch.object(XP.view_reader(self.root), "walked", watching):
             names = self.names()
         self.assertNotIn("Deep Copy", names)
         self.assertEqual([], [f for f in entered if f.startswith("Acme Review/Repo")])   # never listed, let alone entered
@@ -137,7 +148,7 @@ class TestGraphIgnored(StatusCase):
         raw = b"Acme Review/Bad\xff name/\0Acme Review/Repo/\0Acme Review/x.log\0"
         done = subprocess.CompletedProcess([], 0, stdout=raw, stderr=b"")
         with mock.patch.object(status.subprocess, "run", return_value=done):
-            got = status.view_reader(self.root).git_ignored(self.work)
+            got = XP.view_reader(self.root).git_ignored(self.work)
         self.assertEqual({"Acme Review/Bad\udcff name", "Acme Review/Repo"}, got)
         self.assertIn(os.fsdecode(b"Acme Review/Bad\xff name"), got)        # as os.walk names it
         try:

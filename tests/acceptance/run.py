@@ -15,7 +15,7 @@ The steps, in order. A step that needs what an earlier step made is skipped,
 and says so, when that one failed:
 
     install   install from the zip; the check is clean
-    demo      build the demo; it leaves no page, and the read helper's documents show the demo's work and no job of this machine
+    demo      build the demo; it leaves no page and no job of this machine, and the read helper's documents show the demo's work and the jobs folder's job
     file      file one conversation from its inbox
     brief     ask for a brief; the wall holds the other side back
     wrap      wrap a thread
@@ -109,6 +109,14 @@ def moved(value, shift):
 OLD_FACT, NEW_FACT = "twelve hundred pallets", "fourteen hundred pallets"
 NEXT_ACTION = "Send Ruth the distributor questions before her first call; Sam's."
 HOST_JOB = "zz-host-nightly"
+
+
+def host_job_shown(docs):
+    """The read helper's `jobs` document, read with the jobs folder the demo's build was given, must hold that folder's job
+    (review L3): a check that reads another folder cannot fail."""
+    beats = ((docs or {}).get("jobs") or {}).get("beats") or []
+    if not any(isinstance(b, dict) and b.get("name") == HOST_JOB for b in beats):
+        raise Fail("the read helper's jobs document does not show %s, the job in the jobs folder the build was given" % HOST_JOB)
 WALL_SAID = "A wall holds some material back from this project"
 CLAUDE_KEEP = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL")
 
@@ -358,17 +366,19 @@ class Run:
         for path in (self.demo / "System" / "generated").rglob("*"):
             if path.is_file() and HOST_JOB in path.read_text(encoding="utf-8", errors="replace"):
                 raise Fail("%s names a job of the machine the demo was built on" % path.relative_to(self.demo))
-        docs = self.docs(self.demo, jobs=self.tmp / "app-jobs")
+        # The helper reads the jobs folder the build was given, as the app on this machine would: it must show the job there,
+        # which the build's own files may not hold (above). A helper that reads another folder, or none, fails here.
+        docs = self.docs(self.demo, jobs=self.jobs)
         work = json.dumps(docs["work"], ensure_ascii=False)
         for name in ("Supplier Map", "Freight Terms", "Carrier Choice", "Launch Plan", "Kitchen", "Roof Repair"):
             if name not in work:
                 raise Fail("the read helper's work document does not show the demo's thread %s" % name)
-        if HOST_JOB in json.dumps(docs, ensure_ascii=False):
-            raise Fail("the read helper's documents show a job of the machine the demo was built on")
+        host_job_shown(docs)
         inbox = self.demo / "Wikis" / "Meetings" / "raw" / "inbox"
         if len([p for p in inbox.iterdir() if not p.name.startswith(".")]) != 1:
             raise Fail("the demo's Meetings inbox does not hold exactly one transcript")
-        s.note("demo built, check.py clean, no page; the read helper's documents show the live threads and no host job")
+        s.note("demo built, check.py clean, no page, no host job in its files; the read helper's documents show the live threads "
+               "and the jobs folder's own job")
 
     def step_file(self, s):
         root = self.demo

@@ -241,6 +241,24 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertNotIn('"Next action" not in self.page(root)', src)
 
 
+class HostJobTest(unittest.TestCase):
+    """0.98.0 review L3: the demo step reads the helper's documents with the jobs folder the build was given, and fails when
+    that folder's job is not in them. Until the fix it read another, empty folder and checked the job was absent."""
+
+    def test_the_demo_step_reads_the_builds_jobs_folder(self):
+        src = RUN.read_text(encoding="utf-8")
+        self.assertIn("docs = self.docs(self.demo, jobs=self.jobs)", src)
+        self.assertNotIn('"app-jobs"', src)
+        self.assertIn("host_job_shown(docs)", src)
+
+    def test_the_check_fails_when_the_job_is_missing(self):
+        for docs in ({}, {"jobs": None}, {"jobs": {"api": 1, "files": [], "beats": []}},
+                     {"jobs": {"beats": [{"name": "gr-nightly", "heartbeat": {}}]}}):
+            with self.assertRaises(acceptance.Fail, msg=docs):
+                acceptance.host_job_shown(docs)
+        acceptance.host_job_shown({"jobs": {"beats": [{"name": acceptance.HOST_JOB, "heartbeat": {"ok": False}}]}})
+
+
 class BrokenStepTest(unittest.TestCase):
     """Breaking one step on a branch makes the run fail at that step (#513, Done when)."""
 

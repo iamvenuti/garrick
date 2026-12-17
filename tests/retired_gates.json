@@ -2061,6 +2061,44 @@
    "methods": [
     "test_the_architecture_page_names_the_full_pages_tabs_as_the_page_builds_them"
    ]
+  },
+  {
+   "module": "tests/test_notifications.py",
+   "by": "builder-0980",
+   "fix_round": true,
+   "replacement": "helper",
+   "held_by": [
+    "tests/test_notifications.py"
+   ],
+   "why": "It read the page's Notifications section, built by status.py, for a job that overrides a notice. The settings document's own_way says which rows a job sends its own way; TestPageAndSettings now holds it there.",
+   "methods": [
+    "test_the_jobs_that_override_are_not_a_line_of_state"
+   ]
+  },
+  {
+   "module": "tests/test_notifications.py",
+   "by": "builder-0980",
+   "fix_round": true,
+   "replacement": "window",
+   "held_by": [
+    "tools/settings_controls.py",
+    "tests/test_settings_native.py"
+   ],
+   "why": "It held the page's NOTIFY_JS, the script that read the Notifications form into the request page_action.py takes. The page and its script are gone; the app's Settings window sends the request.",
+   "methods": [
+    "test_the_script_reads_the_form_into_what_clean_takes"
+   ]
+  },
+  {
+   "module": "tests/test_executor.py",
+   "by": "builder-0980",
+   "fix_round": true,
+   "replacement": "none",
+   "held_by": [],
+   "why": "It held a line of the page's script that left a click open while an ask reply was running. No page is built, so no page click is waiting to be closed.",
+   "methods": [
+    "test_the_page_does_not_close_a_click_with_the_ask_reply"
+   ]
   }
  ]
 }

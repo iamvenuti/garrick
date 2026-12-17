@@ -585,7 +585,8 @@ class TestThroughJobPy(unittest.TestCase):
 
 
 class TestPageAndSettings(Case):
-    """Settings › Notifications: what the page shows, and what page_action.py keeps."""
+    """Settings › Notifications: what the app's Settings reads (the helper's settings document, view_settings.py), and what
+    page_action.py keeps. The page's own section went with the page (0.98.0, P7j)."""
 
     def setUp(self):
         super().setUp()
@@ -596,11 +597,11 @@ class TestPageAndSettings(Case):
         p.start()
         self.addCleanup(p.stop)
 
-    def section(self):
-        with mock.patch.object(self.status, "launch_agents", lambda: self.base / "NoLaunchAgents"):      # never this Mac's
-            html = self.status.build(self.ws, folder=self.base / "jobs")
-        start = html.index('<section class="setsec apponly" id="notify-settings"')
-        return html[start:html.index("</section>", start)]
+    def document(self, agents=None):
+        """The settings document's `notifications`, as the helper sends it to the app's Settings; the jobs from `agents`, never this Mac's."""
+        view_settings = _load("garrick_view_settings_notify", TOOLS / "view_settings.py")
+        jobs = self.status.launchd_jobs(agents or self.base / "NoLaunchAgents")
+        return view_settings.notifications(self.ws, jobs)
 
     def page_request(self, **more):
         return dict({"tell": {"needs-you": True, "finished": False, "todo-summary": True, "context-summary": True,
@@ -613,11 +614,11 @@ class TestPageAndSettings(Case):
         data = json.loads((self.ws / "System" / "garrick-settings.json").read_text())
         self.assertEqual({"Work": {"color": "Teal"}}, data["zones"])
         self.assertEqual(self.page_request(), data["notifications"])
-        sec = self.section()
-        self.assertIn('<input type="checkbox" data-nt="needs-you" id="nt-needs-you" checked>', sec)
-        self.assertIn('<input type="checkbox" data-nt="finished" id="nt-finished" aria-label="a long task finishes">', sec)
-        self.assertIn('id="n-after" min="0" max="240" value="4"', sec)
-        self.assertIn('id="n-from" value="22:30"', sec)
+        cfg = self.document()["settings"]
+        self.assertTrue(cfg["tell"]["needs-you"])
+        self.assertFalse(cfg["tell"]["finished"])
+        self.assertEqual(4, cfg["after"])
+        self.assertEqual("22:30", cfg["quiet"]["from"])
 
     def test_a_refusal_keeps_what_was_saved(self):
         for bad in (self.page_request(after=999), dict(self.page_request(), channels={"telegram": True})):
@@ -634,34 +635,15 @@ class TestPageAndSettings(Case):
         self.assertEqual([], self.run_.calls)
 
     def test_six_choices_and_quiet_hours_and_nothing_else(self):
-        sec = self.section()
-        for words in ("What Garrick tells you about on this computer.", "Tell me when", "a session needs me", "a long task finishes",
-                      "the morning Todo summary is ready", "the morning Context summary is ready", "a nightly job fails or works again",
-                      "a newer Garrick is out", "Quiet hours", "Notifications wait until morning."):     # #681's words
-            self.assertIn(words, sec)
-        self.assertNotIn("a session is waiting on me", sec)                                    # one row for both events
-        self.assertIn('<span class="nsafter">after <input type="number" id="n-after"', sec)
-        self.assertIn("A session that needs you still gets through.", sec)                     # behind Quiet hours' "?"
-        self.assertNotIn("desk", sec.lower())                                                  # the cmux extra's own name for itself
-        self.assertIn("It never shows what a note or a meeting says.", sec)                        # behind the "?"
-        for gone in ("Telegram", "My phone", "More options", "data-nch", "n-chat", "A command of your own", "data-nzto",
-                     "Send to", "Send a test", "custom", "data-naway", "nover"):
-            self.assertNotIn(gone, sec)
-        self.assertEqual(6, sec.count('data-nt="'))
+        doc = self.document()
+        self.assertEqual(["needs-you", "finished", "todo-summary", "context-summary", "job-failed", "release"], [e for e, _ in doc["tell"]])
+        labels = " ".join(label for _, label in doc["tell"])
+        self.assertNotIn("a session is waiting on me", labels)                                 # one row for both events
+        self.assertNotIn("desk", labels.lower())                                               # the cmux extra's own name for itself
+        self.assertEqual({"after", "quiet", "tell"}, {"after", "quiet", "tell"} & set(doc["settings"]))       # quiet hours, and nothing for a phone
+        for gone in ("telegram", "channels", "command"):
+            self.assertNotIn(gone, doc["settings"])
 
-    def test_the_jobs_that_override_are_not_a_line_of_state(self):
-        agents = self.base / "LaunchAgents"
-        agents.mkdir()
-        import plistlib
-        (agents / "todo-sweep.plist").write_bytes(plistlib.dumps({
-            "Label": "garrick.todo-sweep", "ProgramArguments": ["/usr/bin/python3", "/w/System/jobs/job.py", "todo-sweep", "--", "true"],
-            "EnvironmentVariables": {"GARRICK_NOTIFY_CMD": "/bin/sh /opt/acme/notify.sh"}}))
-        with mock.patch.object(self.status, "launch_agents", lambda: agents):
-            html = self.status.build(self.ws, folder=self.base / "jobs")
-        start = html.index('<section class="setsec apponly" id="notify-settings"')
-        sec = html[start:html.index("</section>", start)]
-        self.assertNotIn("scheduled job sends", sec)
-        self.assertNotIn("GARRICK_NOTIFY", sec)                                                 # on the docs page, not in Settings (#681)
 
     def test_a_row_a_job_sends_its_own_way_says_so_and_its_box_is_not_in_use(self):
         agents = self.base / "LaunchAgents"
@@ -670,18 +652,11 @@ class TestPageAndSettings(Case):
         (agents / "gr-todo-sweep.plist").write_bytes(plistlib.dumps({
             "Label": "garrick.gr-todo-sweep", "ProgramArguments": ["/usr/bin/python3", "/w/System/jobs/job.py", "gr-todo-sweep", "--", "true"],
             "EnvironmentVariables": {"GARRICK_NOTIFY_CMD": "/bin/sh /opt/acme/notify.sh"}}))
-        with mock.patch.object(self.status, "launch_agents", lambda: agents):
-            html = self.status.build(self.ws, folder=self.base / "jobs")
-        sec = html[html.index('id="notify-settings"'):]
-        sec = sec[:sec.index("</section>")]
-        # a notice a job sends its own way has no switch (#673): one line under the list says what sends it, and what is saved is kept, out of sight
-        line = sec[sec.index('id="n-own"'):]
-        line = line[:line.index("</p>")]
-        self.assertIn("The morning summaries are set by your assistant. Ask it to change them.", line)     # #681
-        self.assertIn('data-nt="todo-summary" disabled hidden checked', sec)
-        self.assertNotIn('class="nsown nsitem"', sec)
-        self.assertEqual(1, line.count("morning summaries"))
-        self.assertNotIn("desk", re.sub(r"<[^>]+>", " ", sec).lower())                       # the card holds no word desk
+        # a notice a job sends its own way has no switch (#673): the document names the row, and what is saved is kept
+        doc = self.document(agents)
+        self.assertIn("todo-summary", doc["own_way"])
+        self.assertTrue(doc["settings"]["tell"]["todo-summary"])
+        self.assertNotIn("desk", " ".join(doc["own_way"].values()).lower())
 
     def test_switching_off_the_todo_row_stops_the_todo_digest_and_not_the_context_digest(self):
         self.pa.save_settings(self.ws, {"verb": "settings", "notifications": self.page_request(tell={
@@ -697,17 +672,6 @@ class TestPageAndSettings(Case):
         self.assertFalse(n.normal({"tell": {"todo-summary": False}})["tell"]["context-summary"])
         self.assertTrue(n.normal({"tell": {"todo-summary": True}})["tell"]["context-summary"])
         self.assertTrue(n.normal({"tell": {"todo-summary": False, "context-summary": True}})["tell"]["context-summary"])   # its own, once saved
-
-    def test_the_script_reads_the_form_into_what_clean_takes(self):
-        js = self.status.NOTIFY_JS
-        self.assertIn("var r={tell:t,after:", js)
-        self.assertIn("quiet:{on:!!(qt&&qt.checked),from:val('n-from')||'22:00',to:val('n-to')||'07:00'}};", js)
-        self.assertIn("if(mo)r.morning=mo.value;return r}", js)                              # the morning summary with every save (#686)
-        self.assertIn("if(n)q.notifications=N.request()", self.status.JS)                  # sent when Settings closes
-        if shutil.which("node"):
-            done = subprocess.run(["node", "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=js,
-                                  capture_output=True, text=True, timeout=30)
-            self.assertEqual(0, done.returncode, done.stderr)
 
 
 if __name__ == "__main__":

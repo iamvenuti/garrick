@@ -2031,6 +2031,28 @@
    "methods": [
     "test_review_shows_again_when_the_edit_is_saved_or_undone"
    ]
+  },
+  {
+   "module": "tests/test_status.py",
+   "by": "fixe-0980",
+   "replacement": "test",
+   "held_by": [
+    "tests/test_context_native.py"
+   ],
+   "why": "It ran the page's Checks script in node to show a new wall override once and remember the visit. That script went with the page; the app's Context card draws overrides, held by test_context_native.",
+   "methods": [
+    "test_a_new_override_shows_once_and_the_page_remembers_the_visit"
+   ]
+  },
+  {
+   "module": "tests/test_status.py",
+   "by": "fixe-0980",
+   "replacement": "none",
+   "held_by": [],
+   "why": "It only checked that the page's Settings › Memory script parsed in node. No page carries that script now; the app's Settings window is native Swift.",
+   "methods": [
+    "test_the_script_parses"
+   ]
   }
  ]
 }

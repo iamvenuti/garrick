@@ -50,6 +50,17 @@ def _load():
 status = _load()
 
 
+def _explore_scripts():
+    """Explore's page scripts (PANEL_JS, NOTE_JS, GRAPH_JS): explore_page.py, beside status.py, which holds no page script since 0.98.0 (P7j)."""
+    spec = importlib.util.spec_from_file_location("garrick_explore_page_for_status_tests", REPO / "extras" / "status" / "explore_page.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+EXPLORE = _explore_scripts()
+
+
 def stamp(t):
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
 
@@ -159,7 +170,7 @@ class TestGraph(StatusCase):
         """
 
         def button(hosted, flag, prefs=None):
-            done = subprocess.run(["node", "-e", harness, json.dumps([status.NOTE_JS, hosted, flag, prefs])],
+            done = subprocess.run(["node", "-e", harness, json.dumps([EXPLORE.NOTE_JS, hosted, flag, prefs])],
                                   capture_output=True, text=True, timeout=30)
             self.assertEqual(0, done.returncode, done.stderr)
             return json.loads(done.stdout)
@@ -178,7 +189,7 @@ class TestGraph(StatusCase):
         self.assertEqual(drawn, button(True, True, {"preview": True}))
         # Settings › Opening a thread switches it off: no icon, and nothing opens the preview
         self.assertEqual(["", "", False], button(True, True, {"preview": False}))
-        self.assertIn("if(!b||!able())return;", status.NOTE_JS)
+        self.assertIn("if(!b||!able())return;", EXPLORE.NOTE_JS)
 
 
 class TestAllowedByYou(StatusCase):
@@ -701,7 +712,7 @@ class TestWhatThisMachineHas(StatusCase):
         import subprocess
 
         def acts(hosted, launchers, card):
-            done = subprocess.run(["node", "-e", harness, json.dumps([status.PANEL_JS, hosted, launchers, card])],
+            done = subprocess.run(["node", "-e", harness, json.dumps([EXPLORE.PANEL_JS, hosted, launchers, card])],
                                   capture_output=True, text=True, timeout=30)
             self.assertEqual(0, done.returncode, done.stderr)
             return done.stdout
@@ -1301,12 +1312,6 @@ console.log(JSON.stringify(window.GarrickMemory.request()));
         return json.loads(out.stdout.strip().splitlines()[-1])
 
 
-    @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-    def test_the_script_parses(self):
-        done = subprocess.run(["node", "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=status.MEMORY_JS,
-                              capture_output=True, text=True, timeout=30)
-        self.assertEqual(0, done.returncode, done.stderr)
-
 
 class TestChecksSaysWhatNeedsYou(StatusCase):
     """#530, #541: the Checks card says which scopes need the user and for how long, with one word for the trend and the
@@ -1357,43 +1362,6 @@ class TestChecksSaysWhatNeedsYou(StatusCase):
         return out
 
 
-    def run_js(self, over, seen, works=True, go=""):
-        node = shutil.which("node")
-        if not node:
-            self.skipTest("node is not installed")
-        harness = r"""
-const [js, over, seen, works, go] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
-const store = {}; if (seen) store['garrick-checks-seen'] = seen;
-global.localStorage = {getItem: k => { if (!works) throw new Error('no'); return k in store ? store[k] : null },
-  setItem: (k, v) => { if (!works) throw new Error('no'); store[k] = v }, removeItem: k => { if (!works) throw new Error('no'); delete store[k] }};
-const note = {dataset: {over, go}, hidden: true, textContent: '', appendChild(a) { this.child = a }};
-const listeners = {};
-global.document = {getElementById: id => id === 'newover' ? note : null, createElement: () => ({attrs: {}, setAttribute(k, v) { this.attrs[k] = v }, set href(v) {}, textContent: ''}),
-  addEventListener: (n, f) => { listeners[n] = f }};
-new Function(js)();
-console.log(JSON.stringify({hidden: note.hidden, text: note.child ? note.child.textContent : note.textContent, link: note.child ? note.child.attrs : null, stored: store['garrick-checks-seen'] || null}));
-"""
-        done = subprocess.run([node, "-e", harness], input=json.dumps([status.CHECKS_JS, json.dumps(over), seen, works, go]),
-                              capture_output=True, text=True, timeout=30)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-
-    def test_a_new_override_shows_once_and_the_page_remembers_the_visit(self):
-        week = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=2))
-        later = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)).isoformat()
-        got = self.run_js([later], week.isoformat().replace("+00:00", "Z"))
-        self.assertFalse(got["hidden"])
-        self.assertRegex(got["text"], r"^1 wall override since \w+$")
-        self.assertEqual(week.isoformat().replace("+00:00", "Z"), got["stored"])      # looking at it does not clear it
-        got = self.run_js([], week.isoformat().replace("+00:00", "Z"))                # nothing new: nothing shown, the visit kept
-        self.assertTrue(got["hidden"])
-        self.assertNotEqual(week.isoformat().replace("+00:00", "Z"), got["stored"])
-        got = self.run_js([later], None)                                              # a first visit shows nothing and remembers it
-        self.assertTrue(got["hidden"])
-        self.assertIsNotNone(got["stored"])
-        got = self.run_js([later], week.isoformat(), works=False)                     # no browser storage: nothing shown
-        self.assertTrue(got["hidden"])
 
 
 if __name__ == "__main__":

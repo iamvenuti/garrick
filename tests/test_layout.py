@@ -1167,6 +1167,29 @@ class HubBesideThreads(unittest.TestCase):
         row = next(r for r in br.notes(self.work) if r["thread"] is None and r["project"] == "Acme Review")
         self.assertEqual("Threads", row["skip"])
 
+    def work_rows(self, today=dt.date(2026, 3, 2)):
+        """Your work's rows, as the work document gives them since 0.98.0 (`view_work.document`): status.py's works() went to that
+        reader with the page (fixc-0980 restores the two cases below on it, review M3)."""
+        import view_work
+        return view_work.document(self.root, today)["rows"]
+
+    def test_your_work_shows_both(self):
+        self.keep(HUB_BLOCK)
+        T = status.threads(self.root)
+        self.assertEqual(["Acme Review"], [h["project"] for h in T["Work"]["hubs"]])
+        self.assertNotIn("Acme Review", [r["thread"] for r in T["Work"]["rows"]])    # the Threads card is as it was
+        names = [w["name"] for w in self.work_rows() if w["project"] == "Acme Review"]
+        self.assertIn("Acme Review", names)
+        self.assertTrue([n for n in names if n.startswith("Acme Review, ")], names)
+
+    def test_your_work_shows_only_the_threads_after_an_outcome(self):
+        self.keep(OUTCOME)
+        T = status.threads(self.root)
+        self.assertEqual([], T["Work"]["hubs"])
+        names = [w["thread"] for w in self.work_rows() if w["project"] == "Acme Review"]
+        self.assertTrue(names)
+        self.assertNotIn("Acme Review", names)          # no row for the hub: the one thread's row is the work
+
 
     def test_one_thread_beside_a_hub_is_named_with_its_project(self):
         self.keep(HUB_BLOCK)

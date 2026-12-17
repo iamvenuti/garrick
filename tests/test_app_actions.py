@@ -42,6 +42,21 @@ class TheAppIsTheWayOutFromTheStart(unittest.TestCase):
         self.assertTrue(launch.split("\n", 4)[3].strip() == "workActions.app = self" or "\n\t\tworkActions.app = self\n" in launch[:600], launch[:600])
         self.assertLess(launch.index("workActions.app = self"), launch.index("window.contentView = native.content()"))
 
+    # status.py's ZONE_VERBS as v0.97.0 shipped it, the list the page's hello sent: the app keeps it since 0.97.0 (P7b), and the page with it
+    # is gone, so the list is held here as it was (fixc-0980, review M3).
+    PAGE_ZONE_VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "new-project", "new-project-party", "new-thread",
+                       "rename", "move", "layout", "delete", "undo", "answer", "later", "continue", "fix", "suggestion", "start", "stop-using",
+                       "bring-back", "files")
+
+    def test_the_app_starts_with_status_pys_zone_verbs(self):
+        src = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("var zoned: [String] = AppActions.zoneVerbs,", src)
+        listed = re.findall(r'"([^"]+)"', re.search(r"static let zoneVerbs = \[(.*?)\]", src, re.S).group(1))
+        self.assertEqual(list(self.PAGE_ZONE_VERBS), listed)
+        sys.path.insert(0, str(ROOT / "extras" / "status"))
+        import page_action
+        self.assertEqual([], [v for v in listed if v not in page_action.VERBS], "a zone verb page_action.py does not take")
+
 
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun"), "needs the Swift compiler")
 class TestAppActions(unittest.TestCase):

@@ -176,16 +176,6 @@
  ],
  "methods": [
   {
-   "module": "tests/test_app_actions.py",
-   "by": "builder-0980",
-   "replacement": "untested",
-   "held_by": [],
-   "why": "It held the app's zone verbs equal to status.py's ZONE_VERBS, which the page's hello sent. The list went with the page; AppActions.swift keeps its own copy, and no test compares it with the verbs page_action.py locks.",
-   "methods": [
-    "test_the_app_starts_with_status_pys_zone_verbs"
-   ]
-  },
-  {
    "module": "tests/test_ask.py",
    "by": "builder-0980",
    "replacement": "none",
@@ -316,17 +306,6 @@
    ]
   },
   {
-   "module": "tests/test_contract_context.py",
-   "by": "fixc-0980",
-   "replacement": "untested",
-   "held_by": [],
-   "why": "Besides the page, these held the context document alone: an unlisted wall carries no path and no words, and building it writes nothing. The rules ship; no test holds these two now.",
-   "methods": [
-    "test_an_unlisted_wall_carries_no_path_and_no_words",
-    "test_building_it_writes_nothing_and_runs_no_tidy_up"
-   ]
-  },
-  {
    "module": "tests/test_contract_menu.py",
    "by": "builder-0980",
    "replacement": "helper",
@@ -396,17 +375,6 @@
     "test_the_meters_the_chart_and_the_lines_are_the_pages",
     "test_until_three_days_have_calls_the_chart_says_since_when",
     "test_without_a_ledger_or_a_jobs_extra_there_is_no_card_and_no_made_up_one"
-   ]
-  },
-  {
-   "module": "tests/test_contract_status.py",
-   "by": "fixc-0980",
-   "replacement": "untested",
-   "held_by": [],
-   "why": "Besides the page, these held the status document alone: a running job says so and has no Run now, and a cost not recorded is unknown, never zero. The rules ship; no test holds these two now.",
-   "methods": [
-    "test_a_job_running_now_and_a_failed_step_say_so",
-    "test_a_job_with_no_cost_recorded_is_unknown_never_zero"
    ]
   },
   {
@@ -589,15 +557,12 @@
   },
   {
    "module": "tests/test_graph_joins.py",
-   "by": "builder-0980",
-   "replacement": "untested",
+   "by": "fixc-0980",
+   "replacement": "none",
    "held_by": [],
-   "why": "Each read the graph's data block from the built page to hold which pages join two hubs. The rule ships in explore.py's graph, and only status.RECORDS's table is still held here.",
+   "why": "It held that the page's graph card and the Explore window read one graph-data block of one build. The page is gone; explore.py's page carries the only block, and the join cases above it are back on that page.",
    "methods": [
-    "test_a_mail_joins_as_a_meeting_does",
-    "test_a_source_in_knowledge_joins_what_it_cites_and_its_index_does_not",
-    "test_both_read_one_data_block_of_the_build",
-    "test_only_the_two_meetings_pairs_are_joined"
+    "test_both_read_one_data_block_of_the_build"
    ]
   },
   {
@@ -623,19 +588,6 @@
    ]
   },
   {
-   "module": "tests/test_graph_readable.py",
-   "by": "builder-0980",
-   "replacement": "untested",
-   "held_by": [],
-   "why": "Each read the graph's data block from the built page: no node for a local instruction file, a faint line to the thread, names cut at forty characters. The rule ships in explore.py's graph and no test holds these cases now.",
-   "methods": [
-    "test_a_local_instruction_file_is_no_node",
-    "test_a_note_name_is_cut_to_about_forty_characters_and_whole_on_its_card",
-    "test_a_note_no_link_joins_has_one_faint_line_to_its_thread_else_its_project",
-    "test_an_unlinked_note_in_a_thread_goes_to_the_thread"
-   ]
-  },
-  {
    "module": "tests/test_inbox_run.py",
    "by": "builder-0980",
    "replacement": "drive",
@@ -651,14 +603,12 @@
   },
   {
    "module": "tests/test_layout.py",
-   "by": "builder-0980",
-   "replacement": "untested",
+   "by": "fixc-0980",
+   "replacement": "none",
    "held_by": [],
-   "why": "One read the page's new-project dialog in status.py's source; two held status.threads() and works() for a project of one job. The dialog went with the page; works() moved to view_work.py with no test of these two cases.",
+   "why": "It read the page's new-project dialog in status.py's source (One job or separate jobs?). The dialog went with the page; the two Your work cases beside it are back on view_work.document.",
    "methods": [
-    "test_the_dialogs_ask_one_question_of_a_new_project_and_none_of_a_new_thread",
-    "test_your_work_shows_both",
-    "test_your_work_shows_only_the_threads_after_an_outcome"
+    "test_the_dialogs_ask_one_question_of_a_new_project_and_none_of_a_new_thread"
    ]
   },
   {
@@ -1760,24 +1710,11 @@
   },
   {
    "module": "tests/test_view_status.py",
-   "by": "builder-0980",
-   "replacement": "untested",
+   "by": "fixc-0980",
+   "replacement": "none",
    "held_by": [],
-   "why": "Each held view_status's verdict equal to the page's trouble flag on one case: a late job, a failed run, a failed step, a kept check with errors. The rule ships; no test holds these cases one by one now.",
+   "why": "It held that the page kept one copy of the verdict rule. No page draws the rule now; the verdict cases themselves are back on view_status alone.",
    "methods": [
-    "test_a_job_past_its_time_is_critical",
-    "test_a_job_whose_last_run_failed_is_critical",
-    "test_a_kept_check_that_failed_is_a_dot",
-    "test_a_kept_check_with_errors_is_a_dot",
-    "test_a_ledger_left_behind_with_no_jobs_extra_gives_no_dot",
-    "test_a_quiet_exit_and_an_idle_job_are_not_critical",
-    "test_a_refusal_today_is_a_dot_and_one_of_two_days_ago_is_not",
-    "test_a_result_from_the_future_or_of_another_workspace_is_no_result",
-    "test_a_step_that_failed_in_a_run_under_way_is_critical",
-    "test_a_workspace_with_nothing_wrong_has_no_dot",
-    "test_an_old_kept_result_still_counts",
-    "test_every_reason_is_said_in_the_order_the_warning_names_them",
-    "test_no_kept_result_yet_is_no_dot",
     "test_the_page_has_one_copy_of_the_rule"
    ]
   },

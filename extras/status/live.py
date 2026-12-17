@@ -134,7 +134,7 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 | Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context`, `tabs`, and `settings` for a path under `System/` |
 | The queue's own files (0.92.0) | `System/generated/status-later.json`, `status-answers.json`, `status-tidy.json`, watched by name, and the Nurture records in `System/generated/nurture/`, watched as a folder | `context` |
 | The inbox run's kept state | `System/generated/status-inbox.json`, watched by that name | `inbox`, `waiting` |
-| The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context`, `tabs` |
+| The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context`, `tabs`, `waiting`, `settings` |
 | Explore's page | `System/generated/explore.html`, watched by that name | `explore` |
 | Jobs, their runs | The jobs folder, outside the workspace | `jobs`, `menu`, `inbox`, `waiting` |
 | Sessions, launchers, desk, warning | `inputs` from the app, which knows what is installed and what is open (0.90.0: no file event stands for them) | `menu`, and `work` and `sessions` for sessions and desk, `launchers` for launchers, `waiting` for the minute watch's rows |
@@ -885,7 +885,7 @@ class Classifier:
         if not rel or rel[0] not in WATCHED or ignored(rel):
             return set()
         if rel == CHECK_NAME:
-            return {"check", "menu", "context", "tabs", "waiting"}       # the check's errors are a row of Waiting on you now (0.96.0, P6a)
+            return {"check", "menu", "context", "tabs", "waiting", "settings"}   # the check's errors are a row of Waiting on you now (0.96.0, P6a); Settings' extras rows read it
         if rel == INBOX_NAME:
             return {"inbox", "waiting"}
         if rel == EXPLORE_NAME:

@@ -259,6 +259,73 @@ class Checks(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GARRICK_EXTRAS_NETWORK": "1"}):
             self.assertTrue(self.m.Context(self.ws, self.home, run=True).network)
 
+    def serve(self, answer):
+        """A server on this Mac's own address that answers each request with `answer(path)`: (status, headers). Its requests listed."""
+        import http.server
+        import threading
+        seen = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.path)
+                status, headers = answer(self.path)
+                self.send_response(status)
+                for k, v in headers.items():
+                    self.send_header(k, v)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1], seen
+
+    def test_a_loopback_check_follows_no_redirect(self):
+        port, seen = self.serve(lambda path: (302, {"Location": "/ok"}) if path == "/health" else (200, {}))
+        cx = self.m.Context(self.ws, self.home, run=True, network=True, runner=self.runner())
+        c = {"kind": "http", "url": "http://127.0.0.1:%d/health" % port, "what": "the service answers"}
+        from unittest import mock
+        import os
+        env = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "no_proxy", "all_proxy")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertFalse(self.m.check_result(c, self.extra, cx))
+        self.assertEqual(seen, ["/health"], "the redirect was followed")
+        self.assertTrue(self.m.check_result(dict(c, expect=302), self.extra, cx))
+
+    def test_a_loopback_check_takes_no_proxy_from_the_environment(self):
+        port, seen = self.serve(lambda path: (200, {}))
+        proxy, through = self.serve(lambda path: (200, {}))
+        cx = self.m.Context(self.ws, self.home, run=True, network=True, runner=self.runner())
+        c = {"kind": "http", "url": "http://127.0.0.1:%d/health" % port, "what": "the service answers"}
+        from unittest import mock
+        import os
+        env = {k: v for k, v in os.environ.items() if k.lower() not in ("no_proxy",)}
+        env.update(http_proxy="http://127.0.0.1:%d" % proxy, HTTP_PROXY="http://127.0.0.1:%d" % proxy)
+        import urllib.request
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(urllib.request, "_opener", None):   # no opener kept from before
+            self.assertTrue(self.m.check_result(c, self.extra, cx))
+        self.assertEqual(through, [], "the check went through the proxy the environment names")
+        self.assertEqual(seen, ["/health"])
+
+    def test_a_check_of_a_host_that_is_not_loopback_never_connects(self):
+        import socket
+        from unittest import mock
+        calls = []
+
+        def connect(address, *a, **k):
+            calls.append(address)
+            raise OSError("no network in a test")
+        cx = self.m.Context(self.ws, self.home, run=True, network=True, runner=self.runner())
+        with mock.patch.object(socket, "create_connection", connect), mock.patch.object(socket, "getaddrinfo",
+                                                                                      lambda *a, **k: calls.append(a) or []):
+            for url in ("http://192.0.2.1/health", "https://127.0.0.1/health", "http://localhost.example.com/health",
+                        "http://127.0.0.1@192.0.2.1/health"):
+                self.assertFalse(self.m.check_result({"kind": "http", "url": url, "what": "x"}, self.extra, cx), url)
+        self.assertEqual(calls, [], "a check that is not of this Mac's own address reached for the network")
+
     def test_no_shipped_manifest_asks_the_network(self):
         for name in SEVEN:
             self.assertNotIn('"http"', (EXTRAS / name / "extra.json").read_text(encoding="utf-8"), name)
@@ -469,7 +536,7 @@ class SettingsRows(unittest.TestCase):
         self.assertEqual(rows["status"]["why"], "Not so: the app is built in ~/Applications.")
         self.assertEqual(rows["remote"]["state"], "Off")
         self.assertEqual(rows["remote"]["sends"], "Sends to a connected assistant: what its notice says.")
-        self.assertEqual(rows["jobs"]["state"], "Installed")                   # whether a job is loaded is the check's to ask
+        self.assertEqual(rows["jobs"]["state"], "Off")                         # no job's plist in this home's launchd agents folder
         self.assertTrue(rows["jobs"]["sends"].startswith("Sends to your assistant's provider: an assistant job's prompt"))
         app = self.home / "Applications" / "Garrick.app" / "Contents"
         app.mkdir(parents=True)
@@ -477,6 +544,62 @@ class SettingsRows(unittest.TestCase):
         self.assertEqual((self.rows()["status"]["state"], self.rows()["status"]["healthy"]), ("Working", True))
         for r in rows.values():
             self.assertEqual(set(r), {"name", "title", "installed", "on", "healthy", "state", "why", "sends", "page"})
+
+    def agents(self, *labels):
+        folder = self.home / "Library" / "LaunchAgents"
+        folder.mkdir(parents=True, exist_ok=True)
+        for label in labels:
+            (folder / (label + ".plist")).write_text("<plist/>", encoding="utf-8")
+        return folder
+
+    def fetch(self):
+        kept = self.home.joinpath(*self.m.KEPT_RELEASE, "extras", "fetch")
+        kept.mkdir(parents=True)
+        shutil.copy(EXTRAS / "fetch" / "extra.json", kept / "extra.json")
+
+    def test_scheduled_jobs_say_off_working_not_working_and_not_installed(self):
+        folder = self.agents()
+        (folder / "garrick.status.plist.retired").write_text("<plist/>", encoding="utf-8")
+        (folder / "garrick.mine.plist").write_text("<plist/>", encoding="utf-8")
+        r = self.rows()["jobs"]
+        self.assertEqual((r["state"], r["on"]), ("Off", False))                # no plist of a job the manifest names
+        self.agents("garrick.gr-nightly")
+        r = self.rows()["jobs"]
+        self.assertEqual((r["state"], r["on"], r["healthy"]), ("Working", True, True))
+        (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        self.keep([{"check": "extras", "severity": "warning", "path": "System/jobs/extra.json", "message": "x", "ear": "x",
+                    "token": "jobs: the profile that denies every send, share and delete is in place"}])
+        r = self.rows()["jobs"]
+        self.assertEqual((r["state"], r["healthy"]), ("Not working", False))
+        (self.ws / "System" / "jobs" / "job.py").unlink()
+        self.assertEqual(self.rows()["jobs"]["state"], "Not installed")
+
+    def test_mail_and_telegram_say_not_installed_without_telegram_and_follow_the_check_with_it(self):
+        self.fetch()
+        r = self.rows()["fetch"]
+        self.assertEqual((r["state"], r["installed"]), ("Not installed", False))   # no Telegram config, no receiver's plist
+        (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        config = self.home / ".config" / "garrick"
+        config.mkdir(parents=True)
+        (config / "telegram.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(self.rows()["fetch"]["state"], "Not checked yet")       # whether the receiver is loaded is the check's to ask
+        self.keep([])
+        self.assertEqual((self.rows()["fetch"]["state"], self.rows()["fetch"]["healthy"]), ("Working", True))
+        self.keep([{"check": "extras", "severity": "warning", "path": "~/x", "message": "x", "ear": "x",
+                    "token": "fetch: the Telegram receiver is loaded"}])
+        r = self.rows()["fetch"]
+        self.assertEqual((r["state"], r["why"]), ("Not working", "Not so: the Telegram receiver is loaded."))
+        (config / "telegram.json").unlink()
+        self.agents("garrick.gr-telegram")
+        self.keep([])
+        r = self.rows()["fetch"]
+        self.assertEqual((r["state"], r["installed"]), ("Working", True))        # the receiver's plist alone says it is installed
+
+    def test_a_plist_says_installed_or_on_but_never_healthy(self):
+        self.remote_on()
+        (self.ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        self.agents("garrick.remote")
+        self.assertEqual(self.rows()["remote"]["state"], "Not checked yet")      # loaded is the check's to say, never a file's
 
     def test_what_only_the_check_asks_comes_from_its_kept_result(self):
         self.remote_on()
@@ -535,6 +658,34 @@ class HelperSendsTheRows(unittest.TestCase):
         self.assertIn("extras", body, "the settings document has no extras rows")
         self.assertEqual(body["extras"], json.loads(json.dumps(loader().settings_rows(ws, home))))
         self.assertIn("remote", [r["name"] for r in body["extras"]])
+
+
+    def test_a_new_kept_check_sends_the_rows_again(self):
+        sys.path.insert(0, str(HERE))
+        import live_case as lc
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ws, home, jobs = lc.workspace(Path(tmp.name))
+        (ws / "System" / "remote").mkdir(parents=True, exist_ok=True)
+        shutil.copy(EXTRAS / "remote" / "extra.json", ws / "System" / "remote" / "extra.json")
+        (ws / "System" / "remote" / "service.py").write_text("", encoding="utf-8")
+        (ws / "System" / "setup.md").write_text("", encoding="utf-8")
+        state = home / "Library" / "Application Support" / "Garrick" / "remote"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "settings.json").write_text(json.dumps({"status": "on"}), encoding="utf-8")
+        (ws / "System" / "generated").mkdir(parents=True, exist_ok=True)         # before the helper starts: only the kept result changes
+        h = lc.Helper(ws, home, jobs)
+        self.addCleanup(h.stop)
+        h.first_docs()
+        h.send({"type": "inputs", "draws": ["settings"]})
+        rows = {r["name"]: r for r in h.doc("settings")["body"]["extras"]}
+        self.assertEqual(rows["remote"]["state"], "Not checked yet")
+        (ws / "System" / "generated" / "status.check.json").write_text(json.dumps(
+            {"workspace": str(ws), "at": 1.0, "result": {"findings": [{"check": "extras", "token": "remote: the service is loaded"}]}}),
+            encoding="utf-8")
+        got = h.doc("settings", timeout=15.0, pred=lambda body: any(r.get("state") == "Not working" for r in body.get("extras", [])))
+        self.assertEqual({r["name"]: r["state"] for r in got["body"]["extras"]}["remote"], "Not working",
+                         "the check's kept result changed and Settings' rows did not follow")
 
 
 if __name__ == "__main__":

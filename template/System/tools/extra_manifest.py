@@ -363,12 +363,15 @@ def default_runner(args: List[str], timeout: int) -> Optional[subprocess.Complet
 
 class Context:
     """What evaluating needs: the workspace, the home folder, whether commands and launchd may be asked (`run`), whether the network
-    may be (`network`), and the runner, which a test replaces."""
+    may be (`network`), the runner, which a test replaces, and with `run` off the launchd agents folder whose plists say installed and on."""
 
     def __init__(self, ws: Path, home: Optional[Path] = None, run: bool = False, network: Optional[bool] = None,
                  runner: Callable[[List[str], int], Optional[subprocess.CompletedProcess]] = default_runner,
-                 python: Optional[str] = None):
+                 python: Optional[str] = None, agents: Optional[Path] = None):
         self.ws = Path(ws)
+        # With `run` off, the folder of this Mac's launchd agents (~/Library/LaunchAgents): a launchd check of whether an extra is
+        # installed or on is answered by the label's plist in it, the file launchd loads at login. Health is never answered by a file.
+        self.agents = Path(agents) if agents is not None else None
         self.home = Path(home) if home is not None else Path(os.environ.get("HOME") or os.path.expanduser("~"))
         self.run = run
         self.network = (os.environ.get(NETWORK_ENV) == "1") if network is None else network
@@ -382,8 +385,9 @@ class Context:
         return self._labels
 
 
-def check_result(c: dict, extra_dir: Path, cx: Context) -> Optional[bool]:
-    """True, False, or None when it was not asked: a command or launchd with `run` off, the network with `network` off."""
+def check_result(c: dict, extra_dir: Path, cx: Context, health: bool = False) -> Optional[bool]:
+    """True, False, or None when it was not asked: a command or launchd with `run` off, the network with `network` off. With `run` off
+    and an agents folder, a launchd check that is not a health check is answered by the label's plist there."""
     kind = c.get("kind")
     if kind == "file":
         p = _resolve(cx.ws, cx.home, c["path"])
@@ -402,7 +406,9 @@ def check_result(c: dict, extra_dir: Path, cx: Context) -> Optional[bool]:
         return c["contains"] in said
     if kind == "launchd":
         if not cx.run:
-            return None
+            if cx.agents is None or health:
+                return None
+            return (cx.agents / (c["label"] + ".plist")).is_file()
         labels = cx.labels()
         return None if labels is None else c["label"] in labels
     if kind == "command":
@@ -423,22 +429,49 @@ def check_result(c: dict, extra_dir: Path, cx: Context) -> Optional[bool]:
     if kind == "http":
         if not cx.network:
             return None
-        import urllib.request
-        import urllib.error
-        try:
-            with urllib.request.urlopen(c["url"], timeout=5) as r:       # loopback only, as the schema holds
-                status = r.status
-        except urllib.error.HTTPError as e:
-            status = e.code
-        except (OSError, ValueError):
-            return False
-        return status == c.get("expect", 200)
+        return _loopback_status(c["url"]) == c.get("expect", 200)
     if kind == "any":
-        results = [check_result(sub, extra_dir, cx) for sub in c["of"]]
+        results = [check_result(sub, extra_dir, cx, health) for sub in c["of"]]
         if any(r is True for r in results):
             return True
         return None if any(r is None for r in results) else False
     return False
+
+
+def _loopback_status(url: str) -> Optional[int]:
+    """The HTTP status this Mac's own address answers `url` with, or None. Held here, not only by the schema: a URL that is not
+    http://127.0.0.1 or http://localhost (resolving to loopback only) is never asked; no proxy from the environment is used, and a
+    redirect is never followed, so its own status is the answer."""
+    import ipaddress
+    import socket
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    if not isinstance(url, str) or not LOOPBACK_RE.match(url):
+        return None
+    try:
+        host = urllib.parse.urlsplit(url).hostname
+        if host == "localhost":
+            addrs = {a[4][0] for a in socket.getaddrinfo(host, None)}
+            if not addrs or not all(ipaddress.ip_address(a.split("%")[0]).is_loopback for a in addrs):
+                return None
+        elif host != "127.0.0.1":
+            return None
+    except (OSError, ValueError):
+        return None
+
+    class Refuse(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Refuse())
+    try:
+        with opener.open(url, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except (OSError, ValueError):
+        return None
 
 
 def _any(checks: List[dict], extra_dir: Path, cx: Context) -> Optional[bool]:
@@ -455,7 +488,7 @@ def evaluate(m: dict, path: Path, cx: Context) -> dict:
     failed, unasked = [], []
     if installed and on:
         for c in m["health_checks"]:
-            r = check_result(c, extra_dir, cx)
+            r = check_result(c, extra_dir, cx, health=True)
             if r is False:
                 failed.append(c["what"])
             elif r is None:
@@ -519,10 +552,12 @@ def sends_line(m: dict) -> str:
 
 def settings_rows(ws: Path, home: Optional[Path] = None) -> List[dict]:
     """One row per extra the workspace can see, in the order to set them up, for Settings: {name, title, installed, on, healthy,
-    state, why, sends, page}. Runs no command and asks no launchd: what only the check can ask comes from its kept result. `state` is
-    the words the row shows: Not installed, Not seen, Off, Working, Not working, Not checked yet, Installed."""
+    state, why, sends, page}. Runs no command and asks no launchd: whether a launchd job is installed or on is its plist in this
+    Mac's launchd agents folder, and whether it is healthy comes only from the check's kept result. `state` is the words the row
+    shows: Not installed, Not seen, Off, Working, Not working, Not checked yet, Installed."""
     seen = found(ws, home)
-    cx = Context(ws, home, run=False, network=False)
+    home = Path(home) if home is not None else Path(os.environ.get("HOME") or os.path.expanduser("~"))
+    cx = Context(ws, home, run=False, network=False, agents=home / "Library" / "LaunchAgents")
     kept = kept_failures(ws)
     rows = []
     for name in ordered({n: m for n, (_, m) in seen.items()}):

@@ -65,6 +65,7 @@ def demo_workspace(target: Path) -> Path:
     for top in ("Zones", "Wikis"):
         shutil.copytree(str(DEMO / "content" / top), str(target / top))
     write(target / "System" / "context.md", demo_context())
+    write(target / "System" / "rules.md", "# Rules\n")            # what marks a workspace's root
     return target.resolve()
 
 

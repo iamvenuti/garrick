@@ -7,12 +7,14 @@ names each one: a whole test module or tool, a gate script outside the repositor
 page's code (P7j), each with its replacement (the helper's documents against the last tag's, the app's `--drive` dumps against
 the last tag's app, or the Settings window against the last tag's window) or the reason nothing replaces it. Held here:
 
-    rows          every row names a replacement of a known kind, says why, and names only tests and tools that exist
+    rows          every row names a replacement of a kind the table defines, says why in words of its own (no two groups of
+                  methods share a reason), and names only tests and tools that exist; only `none` and `untested` may name none
     gone          a retired module or tool is not in the repository, and the shard map runs it nowhere
     named         a test module or tool that the last tag had and this tree has not has a row (read from the tag when the clone
                   has it, and from tests/shard-times.json, the modules CI last timed, whether or not it does)
-    methods       each removed method is named under its module, and the module no longer defines it (the three of builder-0980's
-                  fix round, marked `fix_round`, may still stand until that round is merged)
+    methods       each method a group names is gone from its module
+    listed        every test method the last tag had and this tree lacks, module by module, is named in a group (review M3: a
+                  row that is missing is found, not only a row that is wrong); read from the tag, so a clone with no tags skips it
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ import re
 import subprocess
 import sys
 import unittest
+from collections import Counter
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -28,7 +31,9 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 TABLE = HERE / "retired_gates.json"
-KINDS = ("helper", "drive", "window", "none")
+KINDS = ("helper", "drive", "window", "test", "none", "untested")     # the kinds the table must define; it may define no other
+EMPTY_KINDS = ("none", "untested")                                   # the only kinds whose rows may name no test or tool
+BY = ("builder-0980", "callers-0980", "fixa-0980", "fixb-0980", "fixc-0980")
 LAST_TAG = "v0.97.0"            # the release before the page retired
 # Kept on purpose: `--via page` names a right, not the web view (the plan's P7l).
 KEPT = ("tests/test_page_route.py",)
@@ -59,16 +64,26 @@ class TheTable(unittest.TestCase):
         self.table = load()
 
     def test_every_row_names_a_replacement_and_says_why(self):
-        self.assertEqual(set(KINDS), set(self.table["replacements"]))
+        kinds = self.table["replacements"]
+        self.assertEqual(set(KINDS), set(kinds))
+        for kind, said in kinds.items():
+            self.assertGreater(len(said), 40, kind)
         for row in self.table["files"] + self.table["methods"]:
             name = row.get("name") or row.get("module")
-            self.assertIn(row["replacement"], KINDS, name)
+            self.assertIn(row["replacement"], kinds, "%s names a kind the table does not define" % name)
             self.assertGreater(len(row["why"]), 40, name)
-            self.assertIn(row["by"], ("builder-0980", "callers-0980"), name)
-            if row["replacement"] != "none":
+            self.assertIn(row["by"], BY, name)
+            if row["replacement"] not in EMPTY_KINDS:
                 self.assertTrue(row["held_by"], "%s names no test or tool that holds its replacement" % name)
             for held in row["held_by"]:
+                self.assertRegex(held, r"^(tests|tools)/[\w./-]+$", "%s: %s is not a test or a tool" % (name, held))
                 self.assertTrue((REPO / held).is_file(), "%s names %s, which is not in the repository" % (name, held))
+
+    def test_each_group_of_methods_says_its_own_reason(self):
+        seen = {}
+        for group in self.table["methods"]:
+            self.assertNotIn(group["why"], seen, "%s shares its reason with %s" % (group["module"], seen.get(group["why"])))
+            seen[group["why"]] = group["module"]
 
     def test_a_retired_file_is_gone_and_runs_nowhere(self):
         mapped = mapped_modules()
@@ -103,16 +118,37 @@ class TheTable(unittest.TestCase):
             if then.returncode != 0:
                 continue                  # a clone with no tags (CI's shards): the counts cannot be read
             now = path.read_text(encoding="utf-8")
-            if group.get("fix_round"):
-                # builder-0980's fix round retires these; this branch may be read before that round is merged into it
-                for name in group["methods"]:
-                    self.assertLessEqual(len(re.findall(r"^\s*def %s\(" % re.escape(name), now, re.M)), 1, (module, name))
-                continue
             for name in set(group["methods"]):
                 pattern = re.compile(r"^\s*def %s\(" % re.escape(name), re.M)
                 listed = group["methods"].count(name)
                 before = max(len(pattern.findall(then.stdout)), listed)        # a method this release added and then removed counts too
                 self.assertLessEqual(len(pattern.findall(now)), before - listed, "%s still defines %s" % (module, name))
+
+
+def methods_of(text: str) -> Counter:
+    return Counter(re.findall(r"^\s*def (test_\w+)\(", text, re.M))
+
+
+class EveryRemovedMethodIsListed(unittest.TestCase):
+    """Review M3: the table must find a removed method it does not name, not only hold the ones it names."""
+
+    def test_every_method_the_last_tag_had_and_this_tree_lacks_is_named(self):
+        listed = subprocess.run(["git", "-C", str(REPO), "ls-tree", "--name-only", LAST_TAG, "tests/"], capture_output=True, text=True)
+        if listed.returncode != 0:
+            self.skipTest("%s is not in this clone" % LAST_TAG)
+        named = {}
+        for group in load()["methods"]:
+            named.setdefault(group["module"], Counter()).update(group["methods"])
+        missing = []
+        for module in (p for p in listed.stdout.split() if re.match(r"^tests/test_\w+\.py$", p)):
+            then = subprocess.run(["git", "-C", str(REPO), "show", "%s:%s" % (LAST_TAG, module)], capture_output=True, text=True)
+            before = methods_of(then.stdout)
+            now = methods_of((REPO / module).read_text(encoding="utf-8")) if (REPO / module).is_file() else Counter()
+            for name, count in before.items():
+                gone = count - now.get(name, 0)
+                if gone > named.get(module, Counter()).get(name, 0):
+                    missing.append("%s %s" % (module, name))
+        self.assertEqual([], missing, "%d removed test methods are in no row of %s" % (len(missing), TABLE.name))
 
 
 class EveryRetiredModuleHasARow(unittest.TestCase):

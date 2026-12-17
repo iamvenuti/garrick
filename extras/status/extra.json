@@ -1,0 +1,44 @@
+{
+ "schema": 1,
+ "name": "status",
+ "title": "The Garrick App",
+ "summary": "The Mac app over your zones, projects and threads: what is open, what waits on you and what the check found, with actions that commit through the same checks as the scripts.",
+ "page": "docs/extras/status-page.md",
+ "requires": {
+  "extras": [],
+  "tools": [
+   {
+    "name": "python3",
+    "why": "runs the helper the app reads and the actions it takes"
+   },
+   {
+    "name": "Apple's command line tools",
+    "why": "make-app.sh builds the app with Swift"
+   }
+  ]
+ },
+ "secrets": [],
+ "installed": [
+  {
+   "kind": "file",
+   "path": "System/status/live.py"
+  }
+ ],
+ "health_checks": [
+  {
+   "kind": "file",
+   "path": "~/Applications/Garrick.app/Contents/Info.plist",
+   "what": "the app is built in ~/Applications"
+  }
+ ],
+ "setup_time": "None: the installer puts it in place and builds the app, in about two minutes",
+ "cost": "Nothing. A question in the Ask box runs your assistant, which counts against its plan",
+ "leaves_machine": {
+  "routes": [
+   {
+    "to": "your assistant's provider",
+    "what": "A question asked in the Ask box, and what the assistant reads to answer it."
+   }
+  ]
+ }
+}

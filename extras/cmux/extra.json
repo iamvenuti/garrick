@@ -1,0 +1,44 @@
+{
+ "schema": 1,
+ "name": "cmux",
+ "title": "desk, for cmux",
+ "summary": "One cmux terminal tab per thread: open, wrap and close a thread's tab by voice or from the Garrick App, with a sidebar that lists the tabs by thread.",
+ "page": "docs/extras/cmux.md",
+ "requires": {
+  "extras": [],
+  "tools": [
+   {
+    "name": "cmux",
+    "why": "the terminal whose tabs desk opens and closes"
+   },
+   {
+    "name": "python3",
+    "why": "runs desk"
+   }
+  ]
+ },
+ "secrets": [
+  {
+   "name": "The cmux socket password, for the Garrick App's tab buttons",
+   "kept": "cmux's Settings, and a file only you can read: ~/Library/Logs/garrick-jobs/cmux-socket.password"
+  }
+ ],
+ "installed": [
+  {
+   "kind": "file",
+   "path": "System/cmux/desk.py"
+  }
+ ],
+ "health_checks": [
+  {
+   "kind": "file",
+   "path": "System/skills/desk/SKILL.md",
+   "what": "the desk skill is in place"
+  }
+ ],
+ "setup_time": "About ten minutes, with cmux installed",
+ "cost": "Nothing from Garrick; cmux is a separate app",
+ "leaves_machine": {
+  "nothing": true
+ }
+}

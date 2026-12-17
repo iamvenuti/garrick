@@ -1,0 +1,84 @@
+{
+ "schema": 1,
+ "name": "jobs",
+ "title": "Scheduled jobs",
+ "summary": "Runs the check, the backup and an assistant on a schedule through launchd, each with a log, a lock and a watchdog; an assistant job has a spend cap and no tool that sends.",
+ "page": "docs/extras/scheduled-jobs.md",
+ "requires": {
+  "extras": [],
+  "tools": [
+   {
+    "name": "python3",
+    "why": "runs every job"
+   },
+   {
+    "name": "Claude Code or Codex",
+    "why": "for a job that calls an assistant, and only for that"
+   }
+  ]
+ },
+ "secrets": [
+  {
+   "name": "The assistant's sign-in, on a Mac nobody logs in to",
+   "kept": "the file GARRICK_ENV_FILE names, outside the workspace; otherwise the assistant's own login keychain"
+  }
+ ],
+ "installed": [
+  {
+   "kind": "file",
+   "path": "System/jobs/job.py"
+  }
+ ],
+ "on": [
+  {
+   "kind": "any",
+   "of": [
+    {
+     "kind": "launchd",
+     "label": "garrick.gr-nightly"
+    },
+    {
+     "kind": "launchd",
+     "label": "garrick.gr-backup"
+    },
+    {
+     "kind": "launchd",
+     "label": "garrick.gr-notes"
+    },
+    {
+     "kind": "launchd",
+     "label": "garrick.gr-reading-sweep"
+    },
+    {
+     "kind": "launchd",
+     "label": "garrick.gr-todo-sweep"
+    },
+    {
+     "kind": "launchd",
+     "label": "garrick.gr-whats-open"
+    }
+   ]
+  }
+ ],
+ "health_checks": [
+  {
+   "kind": "file",
+   "path": "System/jobs/headless-settings.json",
+   "what": "the profile that denies every send, share and delete is in place"
+  }
+ ],
+ "setup_time": "About fifteen minutes a job: copy its plist, edit the paths, load it",
+ "cost": "Nothing for a script. An assistant job counts against your assistant's plan, capped at 20 dollars a day",
+ "leaves_machine": {
+  "routes": [
+   {
+    "to": "your assistant's provider",
+    "what": "An assistant job's prompt, and what the assistant reads in the workspace to do it."
+   },
+   {
+    "to": "each repository's own remote",
+    "what": "The backup job pushes every repository that has a remote, after the wall check."
+   }
+  ]
+ }
+}

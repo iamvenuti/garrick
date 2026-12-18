@@ -25,7 +25,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 - A wall finding that the quick check does not list is checked again before the Context queue asks about it. It leaves only when a whole check no longer finds it. If the check cannot settle it, the card says so and offers *Check again* and *Skip* (#900).
 - The choices in the Context queue are numbered 1, 2, 3 with no gaps, and the keys pick the number shown (#900).
 - The Ask window stays whole on its screen, clear of the Dock. It moves up first; if it is still too tall it is cut to fit and the exchange scrolls (#894).
-- *The graph follows the zone you read* works again: opening a zone on the Threads card moves Explore's graph to it (#895).
+- *The graph follows the zone you read* works again: opening a folded zone on the Threads card moves Explore's graph to it (#895).
 - Settings › Remote access shows the full address to give your assistant, with `/mcp`. You can select it or use *Copy* (#896).
 - An update now refreshes a Garrick band that was copied from `main` just after a release. Before, it took that copy for one you had changed and left it (#898).
 

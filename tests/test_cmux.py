@@ -1250,7 +1250,8 @@ if kind == "ok":
     print("PONG")
     sys.exit(0)
 words = {"closed": "ERROR: Access denied - only processes started inside cmux can connect", "wrong": "ERROR: Invalid password " + given,
-         "unset": "ERROR: Password mode is enabled but no socket password is configured in Settings.", "gone": "Socket not found"}
+         "unset": "ERROR: Password mode is enabled but no socket password is configured in Settings.", "gone": "Socket not found",
+         "named": "not_found: nothing is called " + sys.argv[-1]}
 sys.stderr.write("Error: " + words[kind] + "\\n")
 sys.exit(1)
 """
@@ -1270,9 +1271,9 @@ class CmuxRefusesTest(CmuxCase):
         more.start()
         self.addCleanup(more.stop)
 
-    def password(self, mode=0o600):
+    def password(self, mode=0o600, word=MARKER):
         f = self.tmp / "jobs" / "cmux-socket.password"
-        write(f, MARKER + "\n")
+        write(f, word + "\n")
         f.chmod(mode)
 
     def reply(self, kind):
@@ -1342,6 +1343,54 @@ class CmuxRefusesTest(CmuxCase):
             cx.cmux("workspace", "list")
         self.assertIn("[password]", str(e.exception))
         self.nowhere(e.exception)
+
+    def test_a_name_that_reads_like_a_refusal_is_none(self):
+        """The desk's sentence may quote a folder or a thread, and cmux may say back a name it was sent: neither is cmux refusing."""
+        for name in ("Wrong password emails", "Access denied page"):
+            note = self.pricing.parent / name / (name + ".md")
+            write(note, "---\nstatus: active\n---\n# %s\n" % name)
+            self.kind.write_text("ok")
+            with self.subTest(name=name), self.assertRaises(pa.Refused) as e:
+                pa.run_desk(self.ws, "open", "Zebra crossing")
+            self.assertIn(name, str(e.exception))
+            self.assertIsNone(getattr(e.exception, "reply", None), name)
+            self.kind.write_text("named")
+            for sent in (name, str(note.parent)):
+                with self.subTest(sent=sent), self.assertRaises(cx.CmuxError) as c:
+                    cx.cmux("rename-tab", "--title", sent)
+                self.assertEqual(("not_found", None), (c.exception.code, c.exception.refused))
+
+    def test_a_password_that_is_part_of_cmuxs_words_is_not_given_away(self):
+        """One letter, or a plain word of cmux's own: taking it out of the sentence would spell it, so the sentence leaves cmux's words out. The refusal is still known."""
+        for word in ("a", "cmux", "access", "Password"):
+            self.password(word=word)
+            for kind, code in (("closed", "cmux-closed"), ("wrong", "cmux-password"), ("gone", None)):
+                with self.subTest(word=word, kind=kind):
+                    self.kind.write_text(kind)
+                    with self.assertRaises(cx.CmuxError) as e:
+                        cx.cmux("workspace", "list")
+                    if word != "Password" or kind == "wrong":
+                        self.assertEqual("cmux workspace failed: its words are left out here", str(e.exception))
+                    self.assertNotIn("[password]", str(e.exception))
+                    out = self.reply(kind)
+                    self.assertEqual(code, out.get("failure"), out)
+                    self.assertNotIn("[password]", json.dumps(out))
+
+    def test_an_older_extra_or_an_older_page_action_falls_back_to_the_sentence(self):
+        self.kind.write_text("closed")
+        # an older page_action.py reads the last line only: it is the sentence, as it was
+        code, out, err = self.run_desk("open", str(self.pricing))
+        self.assertEqual(2, code)
+        self.assertEqual("desk-refusal: closed", err.strip().splitlines()[-2])
+        self.assertTrue(err.strip().splitlines()[-1].startswith("desk: cmux "), err)
+        # an older extra says no word, whatever its sentence holds
+        old = self.tmp / "older" / "cmux"
+        write(old / "cmuxlib.py", "def installed():\n    return True\n")
+        write(old / "desk.py", "import sys\nprint('desk: cmux workspace failed: Error: ERROR: Access denied', file=sys.stderr)\nsys.exit(2)\n")
+        with patch.object(pa, "CMUX_EXTRA", old), self.assertRaises(pa.Refused) as e:
+            pa.run_desk(self.ws, "open", "Pricing")
+        self.assertEqual("cmux workspace failed: Error: ERROR: Access denied", str(e.exception))
+        self.assertIsNone(getattr(e.exception, "reply", None))
 
     def test_the_app_says_the_same_sentences_and_opens_the_steps(self):
         app = REPO / "extras" / "status" / "app"

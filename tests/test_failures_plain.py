@@ -181,14 +181,14 @@ class TestTheList(unittest.TestCase):
 
 
 class TestCmuxRefuses(unittest.TestCase):
-    """The three rows of #901, from the words the desk prints; tests/test_cmux.py runs them through a stand-in cmux that refuses."""
+    """The three rows of #901, from the line the desk prints before its sentence; tests/test_cmux.py runs them through a stand-in cmux that refuses."""
 
     def test_the_desks_words_are_each_their_row(self):
-        for said, code in (("cmux workspace failed: Error: ERROR: Access denied - only processes started inside cmux can connect", "cmux-closed"),
-                           ("cmux workspace failed: Error: ERROR: Invalid password", "cmux-password"),
-                           ("/Users/robin/jobs/cmux-socket.password can be read by others; run chmod 600 on it", "cmux-password-file"),
-                           ("cmux workspace took longer than 30s", None)):
-            self.assertEqual(code, pa.cmux_refusal(said), said)
+        last = "desk: cmux workspace failed: Error: ERROR: Access denied"
+        for lines, code in ((["desk-refusal: closed", last], "cmux-closed"), (["desk-refusal: password", last], "cmux-password"),
+                            (["desk-refusal: password-file", last], "cmux-password-file"), (["desk: a notice", last], None),
+                            (["desk-refusal: something newer", last], None), ([last], None), ([], None)):
+            self.assertEqual(code, pa.cmux_refusal(lines), lines)
 
 
 class TestTheOutcomes(unittest.TestCase):

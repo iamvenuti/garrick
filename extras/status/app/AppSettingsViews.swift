@@ -1359,7 +1359,7 @@ struct RemoteSettingsView: View {
 					if let label = g["label"] as? String {       // an extra from before keeps no name: no field for one
 						HStack(spacing: 8) {
 							Text("Your name for it").font(PageMeasure.font(PageMeasure.meta))
-							EntryField(id: "remote-name-" + id, text: label, placeholder: "For example: " + client(g) + ", personal account", width: 260, label: "Your name for this connection",
+							EntryField(id: "remote-name-" + id, text: label, placeholder: "For example: personal account", width: 260, label: "Your name for this connection",
 							           typing: { m.typing = $0 }) { m.remote("rename", ["grant": id, "name": $0]) }
 						}
 					}
@@ -1397,9 +1397,9 @@ struct RemoteSettingsView: View {
 	// What Garrick knows and nothing more: a connection from before has no time, no place and no id here, so the line leaves them out.
 	func grantLine(_ g: SetJSON, _ classes: [String]) -> String {
 		let reader: Bool = (g["kind"] as? String) == "reader"
-		var what: String = "can read"
-		if reader { what = "reads in every zone you give it, and never writes" }
-		else if classes.contains("write") { what = "can read and write" }
+		var what: String = "Can read"
+		if reader { what = "Reads in every zone you give it, and never writes" }
+		else if classes.contains("write") { what = "Can read and write" }
 		func first(_ a: String, _ b: String) -> String { let v: String = g[a] as? String ?? ""; return v.isEmpty ? (g[b] as? String ?? "") : v }
 		let made: String = first("connected_at", "created")
 		let used: String = first("used_at", "last_used")

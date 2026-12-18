@@ -1698,12 +1698,12 @@ def case_settings_remote_access_names_each_connection_and_revoke_asks_by_name(d,
         def check(items):
             assert (val(items, "set-remote-name-shown-g1"), val(items, "set-remote-client-g1")) == ("Claude, personal account", "Claude")
             assert (val(items, "set-remote-name-shown-g2"), val(items, "set-remote-client-g2")) == ("Claude, Acme account", "Claude 2")
-            assert val(items, "set-remote-facts-g1") == ("can read and write. Connected 2026-12-01 09:12, last used 2026-12-09 18:40. Its sign-in returns to claude.ai. "
+            assert val(items, "set-remote-facts-g1") == ("Can read and write. Connected 2026-12-01 09:12, last used 2026-12-09 18:40. Its sign-in returns to claude.ai. "
                                                          "Connection 3f2a91c0."), val(items, "set-remote-facts-g1")
-            assert val(items, "set-remote-facts-g2") == ("can read and write. Connected 2026-12-08 14:03, not used yet. Its sign-in returns to this computer. "
+            assert val(items, "set-remote-facts-g2") == ("Can read and write. Connected 2026-12-08 14:03, not used yet. Its sign-in returns to this computer. "
                                                          "Connection b81c04de."), val(items, "set-remote-facts-g2")
             assert val(items, "set-remote-name-shown-g3") == "Birch tablet" and "set-remote-client-g3" not in items, "a connection from before has two names"
-            assert val(items, "set-remote-facts-g3") == "can read and write. Connected 2026-11-20, last used 2026-12-02. Connection 77d0e5aa.", val(items, "set-remote-facts-g3")
+            assert val(items, "set-remote-facts-g3") == "Can read and write. Connected 2026-11-20, last used 2026-12-02. Connection 77d0e5aa.", val(items, "set-remote-facts-g3")
             assert all(val(items, "set-remote-shared-g%d" % n) == shared for n in (1, 2, 3)), "a card does not say who shares the connection"
         for width in SIZES:
             for dark in (False, True):

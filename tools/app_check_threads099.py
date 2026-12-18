@@ -287,6 +287,13 @@ def case_the_ask_window_moves_up_to_stay_on_its_screen(d, fx, base):
         assert d.ask("askplace", frame=fine, visible=room)["placed"] == fine, "on %s a window that fits was moved" % name
         out = d.ask("askplace", frame=[x + w - 100, y + h - 100, 620, 600], visible=room)["placed"]
         assert out == [x + w - 620, y + h - 600, 620, 600], "on %s a window over the corner goes to %s" % (name, out)
+    # one screen under another: the window stays on the one it stands on, also when the frame it wants lies mostly on the one underneath
+    upper, lower = [[0, 0, 1440, 900], [0, 0, 1440, 875]], [[0, -900, 1440, 900], [0, -820, 1440, 795]]
+    for order in ([upper, lower], [lower, upper]):
+        got = d.ask("askfit", stands=[400, 20, 620, 132], size=[620, 600], screens=order)["placed"]
+        assert got == [400, 0, 620, 600], "low on the upper screen, the window grows to %s" % got
+        got = d.ask("askfit", stands=[400, -700, 620, 132], size=[620, 600], screens=order)["placed"]
+        assert got == [400, -820, 620, 600], "low on the screen underneath, the window grows to %s" % got
     got = d.ask("askwindow", height=420, turns=2, foot=10)
     assert not got["shown"], "the case showed the Ask window"
     assert got["frame"][3] >= 420, got

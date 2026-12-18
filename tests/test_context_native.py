@@ -78,7 +78,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(30, len(cases.CASES))       # C1, C2 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
+        self.assertEqual(31, len(cases.CASES))       # C1, C2, L9 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -202,6 +202,16 @@ class TestTheQueuesRules(unittest.TestCase):
         self.assertIn("handoffPhrase(prefix + w)", free)
         self.assertIn('finish(q, "handed")', free)
         self.assertNotIn('"done"', free)
+
+    def test_a_finding_that_stands_offers_the_places_hand_over_and_leaves_by_nothing_else(self):
+        """The whole check still finds it and the look cannot name it: only a reply that worked and holds its key says so, and the offer is the one that names no file."""
+        nothing = self.body("nothing")
+        self.assertIn('res?["ok"] as? Bool == true, (res?["standing"] as? [String] ?? []).contains(q.key)', nothing)
+        self.assertNotIn("gone.insert", nothing)
+        self.assertIn('stands.contains(q.gk) && cache[q.gk]?.unlisted == true && a.gate == "look" && a.action == "handoff" && a.send["req"] == nil', self.body("placeHandOver"))
+        self.assertNotIn("stands", self.body("clear"))
+        for name in ("forgetLook", "forgetUnanswered", "checkAgain", "nameIt"):
+            self.assertIn("stands", self.body(name), name)
 
     def test_skip_for_now_writes_nothing_and_is_counted_apart(self):
         skip = self.body("skipIt")

@@ -1066,7 +1066,8 @@ def case_a_wall_finding_leaves_the_queue_only_when_a_check_says_it_is_gone(d, fx
     words = [deck, two, "Sales deck", "Two.md", "Personal"]
     stays = [("failed", dict(ok=False, say="the wall check could not run on %s" % deck)), ("names nothing", dict(ok=True, findings=[], say="Nothing.")),
              ("the wrong shape", dict(ok=True, findings=[], gone={"key": a["key"]})), ("failed, with a list", dict(ok=False, gone=[a["key"], b["key"]])),
-             ("another's key", dict(ok=True, findings=[], gone=[fix["key"], "0" * 16]))]
+             ("another's key", dict(ok=True, findings=[], gone=[fix["key"], "0" * 16])),
+             ("another's stands", dict(ok=True, findings=[], gone=[], standing=[fix["key"]])), ("failed, with one that stands", dict(ok=False, standing=[a["key"], b["key"]]))]
     try:
         A.native_ready(d)
         for name, said in stays:
@@ -1113,6 +1114,46 @@ def case_a_wall_finding_leaves_the_queue_only_when_a_check_says_it_is_gone(d, fx
         d.ask("contextact", do="kept", text="one")
         d.ask("contextact", do="kept", text="two")
         assert {a["gk"], b["gk"]} <= set(state(d)["left"]) and not state(d)["tally"].get("cleared"), "a new check result did not bring the findings back to be checked"
+    finally:
+        clean(d)
+
+
+def case_a_wall_finding_the_check_still_finds_and_cannot_show_offers_the_places_hand_over(d, fx, base):
+    """The whole check still finds a finding that the look cannot name: the card says so, names no file, and hands the place's wall findings to the assistant when asked. It
+    stays until then, and a later reply that does not say it stands (an older helper's) takes the offer away."""
+    fq, seeds, vc = modules()
+    deck, two = seeds.DECK, "Zones/Work/Acme Review/Two.md"
+    a, b, fix = unlisted_walls(fq, seeds, deck, two)
+    by = {q["gk"]: q for q in (a, b)}
+    stands = dict(ok=True, findings=[], gone=[], standing=[a["key"], b["key"]])
+    try:
+        A.native_ready(d)
+        d.ask("contextact", do="reset")
+        feed(d, one_place_of(fq, vc, [a, b, fix]))
+        open_scope(d)
+        acts(d)
+        reply(d, PLACE_LOOK, **stands)
+        st = state(d)
+        first = st["question"]
+        assert {a["gk"], b["gk"]} <= set(st["left"]), "a finding that stands left the queue: %s" % st["left"]
+        assert visible_ids(st) == ["take-out", "check-again", "skip"], "offers %s" % visible_ids(st)
+        line = st["said"].get(first, "")
+        assert "still finds this one" in line and "could not check" not in line, "says %r" % line
+        shown = line + st["sentence"] + json.dumps([[r["label"], r["does"]] for r in st["rows"] if r["visible"]])
+        assert not [w for w in (deck, two, "Sales deck", "Two.md", "Personal") if w in shown], "the card names a file or a zone: %s" % shown
+        press(d, "check-again")
+        assert acts(d) == [PLACE_LOOK] and "take-out" not in visible_ids(state(d)), "the offer stands while the check runs again"
+        reply(d, PLACE_LOOK, ok=True, findings=[], gone=[])
+        st = state(d)
+        assert visible_ids(st) == ["check-again", "skip"] and "could not check" in st["said"][st["question"]], "a reply with no such list reads otherwise than before: %s" % visible_ids(st)
+        press(d, "check-again")
+        acts(d)
+        reply(d, PLACE_LOOK, **stands)
+        press(d, "take-out")
+        st = state(d)
+        want = [x["phrase"] for x in by[first]["answers"] if x["id"] == "take-out"][0]
+        assert st["handedOver"] == [want] and not acts(d), "Take it out handed over %s" % st["handedOver"]
+        assert first not in st["left"] and st["tally"]["handed"] == 1 and not st["tally"].get("cleared") and not st["tally"]["done"], "it is not counted as handed over: %s" % st["tally"]
     finally:
         clean(d)
 
@@ -1363,6 +1404,7 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("a helper that stops with words held says nothing was sent", case_a_helper_that_stops_with_words_held_says_nothing_was_sent),
          ("words held when the tab is left are kept through a quit and shown when the tab is opened again", case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again),
          ("C1: a wall finding leaves the queue only when a check says it is gone", case_a_wall_finding_leaves_the_queue_only_when_a_check_says_it_is_gone),
+         ("L9: a wall finding the check still finds and cannot show offers the place's hand-over", case_a_wall_finding_the_check_still_finds_and_cannot_show_offers_the_places_hand_over),
          ("C2: the numbers shown run from one and the key picks the answer with that number", case_the_numbers_shown_run_from_one_and_the_key_picks_the_answer_with_that_number),
          ("C3: many findings of one kind are one card after the walls and open one by one", case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_one),
          ("C3: a group's hand-over names files only and says how many it takes", case_a_groups_hand_over_names_files_only_and_says_how_many_it_takes),

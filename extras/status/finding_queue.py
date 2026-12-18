@@ -1104,32 +1104,40 @@ def wall_paths_read(tool, ws: Path, paths: List[str]) -> Dict[str, str]:
 
 
 def walls_gone(ws, place: str, tool, today: Optional[dt.date] = None) -> List[str]:
-    """The keys of the wall findings the last Nurture record holds for `place` that a whole check no longer finds (#900): the one evidence the app
-    takes a finding the quick check does not list out of the queue on. `tool` is the workspace's check.py. Read only.
+    """The keys of the findings a whole check no longer finds: `gone` of walls_again()."""
+    return walls_again(ws, place, tool, today)["gone"]
 
-    It fails closed: [] for anything short of a check that ran to its end. The check is Nurture's own, every check with the comparison of
+
+def walls_again(ws, place: str, tool, today: Optional[dt.date] = None) -> Dict[str, List[str]]:
+    """{"gone": [...], "standing": [...]}, from one whole check. `standing` holds the keys of the wall findings of the last Nurture record for `place` that the
+    check still finds, whether or not the walls check alone can name their file; it takes nothing out of the queue. `gone` holds the keys of those
+    it no longer finds (#900): the one evidence the app takes a finding the quick check does not list out of the queue on. `tool` is the workspace's check.py. Read only.
+
+    It fails closed: two empty lists for anything short of a check that ran to its end. The check is Nurture's own, every check with the comparison of
     wording, since Nurture's wall kind takes findings of more than one check; a check that stopped settles nothing. A file must be one that check
     reads, and be the same before and after it. A finding on the file, of the walls check or in the words of a wall, keeps its key."""
+    nothing: Dict[str, List[str]] = {"gone": [], "standing": []}
     try:
         ws = Path(str(ws)).resolve()
         S = _reads()
         getattr(S, "_NURTURE", {}).pop(ws, None)
         history, _ = S.debt_history(ws, today or dt.date.today())
         if not history:
-            return []
+            return nothing
         paths = sorted({str(i["path"]) for i in S.forecast_items(ws, history[-1][0]) if plain_kind(i) == "wall" and str(i["scope"]) == place and i["path"]})
+        if not paths:
+            return nothing
         before = wall_paths_read(tool, ws, paths)
-        if not before:
-            return []
         words = tuple(S.nurture_lib(ws)[0].WALL_WORDS)
         found = tool.run_checks(ws)
         if not words or any("the check stopped" in f.message for f in found):
-            return []
+            return nothing
         standing = {re.sub(r":\d+$", "", f.path) for f in found if f.check == "walls" or any(w in f.message for w in words)}
         after = wall_paths_read(tool, ws, sorted(before))
-        return [later_key("wall", p) for p in sorted(before) if p not in standing and after.get(p) == before[p]]
+        return {"gone": [later_key("wall", p) for p in sorted(before) if p not in standing and after.get(p) == before[p]],
+                "standing": [later_key("wall", p) for p in paths if p in standing]}
     except Exception:
-        return []
+        return nothing
 
 
 def wall_answers(scope: str) -> List[dict]:

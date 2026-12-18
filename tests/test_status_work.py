@@ -34,7 +34,9 @@ class TestWorkHosts(unittest.TestCase):
         swift = app_source.read(HERE / "app")
         self.assertNotIn("func rebuilds(", swift)
         self.assertNotIn("freshen(", swift)
-        self.assertIn("if toasting && !reading(request) {\n\t\t\tlet line = bandLine(said)", swift)
+        # 0.99.0 (C3): one of the many findings that one *Not now* put off says nothing of its own; every other reply toasts as before
+        self.assertIn("if toasting && !quiet && !reading(request) {\n\t\t\tlet line = bandLine(said)", swift)
+        self.assertIn("let quiet = nativeTodo?.context.model.quietly(request, said) ?? false ", swift)
 
     def test_the_app_hands_every_reply_to_the_page(self):
         swift = app_source.read(HERE / "app")

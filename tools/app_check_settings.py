@@ -437,6 +437,24 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
         want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "claude", "open-with": "note"}
         assert got == [want], "unticking cmux sent %s, not %s" % (got, want)
         assert "Resume now opens Claude." in txt(ax(d)["set-note-launch"]), "the section does not say Resume moved"
+        # the files of before 0.99.0 know one default and refuse a request that names *Open with*: it is never sent to them, by no change and not by the second one either
+        old = seed(fx, default="cmux")
+        del old["resume_in"], old["open_with"]
+        feed(d, old)
+        sent(d)
+        for ident in ("set-launch-finder", "set-launch-finder", "set-launch-cmux"):
+            press(d, ident)
+            got = sent(d)
+            assert len(got) == 1 and set(got[0]) == {"verb", "launchers", "default"}, "to older files %s sent %s" % (ident, got)
+        feed(d, old)
+        press(d, "set-launch-cmux")                  # off in the seed: ticked, so that Resume runs it
+        pick(d, "resume-in", "Claude")
+        got = sent(d)
+        assert set(got[-1]) == {"verb", "launchers", "default"} and got[-1]["default"] == "claude", "to older files Resume in sent %s" % got
+        pick(d, "open-with", "Finder")
+        assert sent(d) == [], "Open with sent a request older files cannot keep"
+        items = ax(d)
+        assert "Update Garrick, then choose again." in txt(items["set-note-launch"]) and val(items, "set-open-with") == "note", "the section does not say why Open with stays"
     finally:
         d.ask("launcherfolders", folders=None)
         clean(d)
@@ -1785,6 +1803,19 @@ def case_settings_remote_access_names_each_connection_and_revoke_asks_by_name(d,
         ax_wait(d, "set-remote-revoke-yes")
         press(d, "set-remote-revoke-yes")
         assert sent(d) == [{"verb": "remote", "action": "revoke", "grant": "g2"}], "the yes did not revoke the connection it names"
+        # a sign-in approved while a name is typed takes the first place in the list: the typed name stays with its own connection
+        feed(d, seed(fx, remote=named_view()))
+        sent(d)
+        assert d.ask("settingsact", do="set", control="remote-name-g2", value="Claude, the kitchen", stay=True).get("ok")
+        more = named_view()
+        more["grants"].insert(0, dict(more["grants"][1], id="g0", name="Claude 3", label="", short="00aa11bb"))
+        feed(d, seed(fx, remote=more))
+        ax_wait(d, "set-remote-name-g0")
+        d.ask("settingsact", do="leave")
+        time.sleep(0.3)
+        got = sent(d)
+        assert got in ([], [{"verb": "remote", "action": "rename", "grant": "g2", "name": "Claude, the kitchen"}]), "the name typed for one connection went to another: %s" % got
+        assert val(ax(d), "set-remote-name-g0") == "", "the typed name is in the new connection's field"
         tricky = "[Claude](https://birch.example) **x** <b>y</b>"
         odd = named_view()
         odd["grants"][0]["label"] = tricky

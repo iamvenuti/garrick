@@ -1339,8 +1339,9 @@ struct RemoteSettingsView: View {
 		if list.isEmpty {
 			Note(id: "remote-nogrants", text: "No assistant is connected yet.")
 		} else {
-			ForEach(Array(list.enumerated()), id: \.offset) { _, g in
-				let id = g["id"] as? String ?? ""
+			// A card is its connection's, never its place's: a name half typed stays with the connection it is for when the list changes.
+			ForEach(list.map { GrantCard(id: $0["id"] as? String ?? "", grant: $0) }) { card in
+				let g = card.grant, id = card.id
 				let classes = g["classes"] as? [String] ?? []
 				VStack(alignment: .leading, spacing: 4) {
 					// Every word here is the owner's, the client's or the store's: drawn as it is, never read as Markdown, so none can be a link (#897).
@@ -1372,6 +1373,8 @@ struct RemoteSettingsView: View {
 			}
 		}
 	}
+
+	struct GrantCard: Identifiable { let id: String; let grant: SetJSON }
 
 	static let shared = "A connection is one sign-in. Every device that uses this sign-in shares it."
 

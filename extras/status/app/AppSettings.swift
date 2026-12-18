@@ -218,15 +218,22 @@ final class SettingsModel: ObservableObject {
 	func opening() -> (resume: String?, open: String?) { openingWays(resumeIn: savedResume, openWith: savedOpen, offered: offered(launchMap)) }
 
 	// The request of every change here: the ways on the cards, the default an older Garrick and the menu bar read, and *Open with* beside it.
+	// A helper of before 0.99.0 has no `open_with` in its document and refuses a request that names one: it gets the one default, and the document keeps its shape.
+	var keepsBoth: Bool { doc["open_with"] != nil }
+
 	func launchRequest(_ on: [String: Bool], _ def: String, _ open: String) -> SetJSON {
-		["verb": "settings", "launchers": launchKeys.filter { on[$0] != false }, "default": def, "open-with": open]
+		var out: SetJSON = ["verb": "settings", "launchers": launchKeys.filter { on[$0] != false }, "default": def]
+		if keepsBoth { out["open-with"] = open }
+		return out
 	}
 
 	func saveLaunch(_ map: [String: Bool], resume: String?, open: String) {
 		// The one default: the app *Resume in* names; with none chosen it stays what shows the material, as it was before there were two choices.
 		let def = resume ?? open
 		save(launchRequest(map, def, open)) {
-			put(["launchers"], map); put(["default"], def); put(["open_with"], open); put(["resume_in"], resume ?? NSNull())
+			let both = keepsBoth
+			put(["launchers"], map); put(["default"], def)
+			if both { put(["open_with"], open); put(["resume_in"], resume ?? NSNull()) }
 		}
 	}
 
@@ -247,7 +254,16 @@ final class SettingsModel: ObservableObject {
 	}
 
 	func setResume(_ k: String) { said["launch"] = nil; saveLaunch(launchMap, resume: k, open: opening().open ?? "note") }
-	func setOpen(_ k: String) { said["launch"] = nil; saveLaunch(launchMap, resume: savedResume.flatMap { launchOn($0) ? $0 : nil }, open: k) }
+	func setOpen(_ k: String) {
+		let resume = savedResume.flatMap { launchOn($0) ? $0 : nil }
+		said["launch"] = nil
+		// The one default of an older helper already says where *Resume* goes: this choice has no place there, and saving it would change nothing.
+		if !keepsBoth && resume != nil {
+			if k != opening().open { said["launch"] = "Open with was not changed: your Garrick files are older than this app. Update Garrick, then choose again." }
+			return
+		}
+		saveLaunch(launchMap, resume: resume, open: k)
+	}
 
 	func launchName(_ k: String) -> String { ["claude": "Claude", "codex": "Codex"][k] ?? k }
 

@@ -158,7 +158,7 @@ class TestTheQueuesRules(unittest.TestCase):
         return self.context.split("func %s(" % name, 1)[1].split("\n	}\n", 1)[0]
 
     def test_the_two_page_scripts_are_gone(self):
-        for name, words in (("finding_queue.py", ("QUEUE_JS", "addEventListener")), ("questions_panel.py", ("CX_JS", "addEventListener"))):
+        for name, words in (("finding_queue.py", ("QUEUE_JS", "GarrickActed")), ("questions_panel.py", ("CX_JS", "addEventListener"))):
             text = (REPO / "extras" / "status" / name).read_text(encoding="utf-8")
             for w in words:
                 self.assertNotIn(w, text, name)

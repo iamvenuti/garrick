@@ -263,10 +263,16 @@ def still(d, ident):
 
 def drawn(d, what="the card to be on the screen"):
     """Wait until the open card is on the screen, as the app hears it from the popover itself: before that a press or a key is not the card's."""
+    last = {}
+
     def is_drawn():
         st = d.ask("worklist")
+        last.update(open=st["cardOpen"], drawn=st["cardDrawn"])
         return st["cardOpen"] is not None and st["cardDrawn"] is not None
-    d.wait(is_drawn, 10, what)
+    try:
+        d.wait(is_drawn, 10, what)
+    except AssertionError as e:      # which half is missing: no card is open, or the open one was never said to be on the screen
+        raise AssertionError("%s; the app says %s, its windows %s" % (e, last, d.ask("rowact", do="taps")["windows"]))
 
 
 def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):

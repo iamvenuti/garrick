@@ -1509,9 +1509,21 @@ struct AboutSettingsView: View {
 			SecHead(title: "About")
 			Text(number.isEmpty ? (rel["installed"] as? String ?? "Garrick, version unknown: this workspace has no record of the copy it was installed from.") : "Garrick \(number)")
 				.accessibilityIdentifier("set-version")
-			ForEach(rel["stale"] as? [String] ?? [], id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted) }
-			SRow("rel-check", "Look for a newer Garrick now", hint: m.said["release"] ?? "", bad: m.bad.contains("release")) {
-				Act(id: "rel-check", title: "Check for updates", disabled: m.asking) { m.checkRelease() }
+			// The band's warning in one line (#898); the path and the commits, as garrick_lib.stale_bands() says them, are under the "?".
+			let stale = rel["stale"] as? [String] ?? []
+			if !stale.isEmpty {
+				SRow("band", "The Garrick band is older than this Garrick", hint: "Ask your assistant to update the Garrick band.", help: stale.joined(separator: "\n")) { EmptyView() }
+			}
+			SRow("rel-on", "Check for updates", hint: m.said["release"] ?? rel["last"] as? String ?? "",
+			     help: "Garrick looks at its public release page. It sends nothing about your work, and it never updates without you.", bad: m.bad.contains("release")) {
+				VStack(alignment: .leading, spacing: 6) {
+					HStack(spacing: 8) {
+						Check(id: "rel-on", label: "Check for updates", on: m.bool(["release", "notice_on"])) { m.setRelease(on: $0) }
+						Menu1(id: "rel-every", label: "How often", value: m.int(["release", "notice_every"], 1) == 7 ? "7" : "1", options: [("1", "Daily"), ("7", "Weekly")],
+						      disabled: !m.bool(["release", "notice_on"])) { m.setRelease(every: Int($0) ?? 1) }
+					}
+					Act(id: "rel-check", title: "Check now", disabled: m.asking) { m.checkRelease() }
+				}
 			}
 			if let r = m.release, r["state"] as? String == "newer" {
 				HStack(spacing: 8) {
@@ -1521,13 +1533,6 @@ struct AboutSettingsView: View {
 					}
 					}
 					if let r = m.report { UpdateReport(m: m, r: r) }
-			SRow("rel-on", "Check for updates", help: "Garrick looks at its public release page. It sends nothing about your work, and it never updates without you.") {
-				HStack(spacing: 8) {
-					Check(id: "rel-on", label: "Check for updates", on: m.bool(["release", "notice_on"])) { m.setRelease(on: $0) }
-					Menu1(id: "rel-every", label: "How often", value: m.int(["release", "notice_every"], 1) == 7 ? "7" : "1", options: [("1", "Daily"), ("7", "Weekly")],
-					      disabled: !m.bool(["release", "notice_on"])) { m.setRelease(every: Int($0) ?? 1) }
-				}
-			}
 			SRow("usage-on", "Count which cards I open", help: "Counts which cards you open, on this computer only. No name or text is kept, and nothing is sent.") {
 				Check(id: "usage-on", label: "Count which cards I open", on: m.bool(["usage_counts"], true)) { m.setUsage($0) }
 			}
@@ -1600,7 +1605,7 @@ struct AboutLinks: View {
 	@State private var open = false
 	var body: some View {
 		VStack(alignment: .leading, spacing: 4) {
-			HStack(alignment: .top, spacing: PageMeasure.gap) {
+			ZStack(alignment: .topTrailing) {          // the lines run the section's width, as the group's above them do
 				VStack(alignment: .leading, spacing: 0) {
 					ForEach([("Report a bug", "/issues/new?template=bug.yml&garrick=" + number), ("Suggest a change", "/discussions/new?category=ideas"), ("Release notes", "/releases")], id: \.0) { l in
 						Divider()
@@ -1610,8 +1615,7 @@ struct AboutLinks: View {
 						}.buttonStyle(.plain).accessibilityLabel(l.0).accessibilityIdentifier("set-link-" + l.0).accessibilityAddTraits(.isButton)
 					}
 					Divider()
-				}.frame(maxWidth: PageMeasure.labelColumn, alignment: .leading)
-				Spacer(minLength: 0)
+				}
 				SetHelp(id: "links", open: $open).padding(.top, 8).frame(width: PageMeasure.helpColumn, alignment: .leading)
 			}
 			if open { Note(id: "links", text: "These links open GitHub in your browser. Use made-up names there, never the name of a real client.") }

@@ -150,10 +150,31 @@ def installed_line(root: Path) -> Optional[str]:
         return None
 
 
+def last_answer(root: Path, lib, number: str) -> str:
+    """What GitHub last answered about the newest release, with when, from the kept answer (System/generated/garrick-release.json);
+    "" where there is none, it is another repository's, or it does not read. Asks nobody."""
+    try:
+        kept = json.loads(Path(root).joinpath(*lib.RELEASE_CACHE).read_text(encoding="utf-8"))
+        if kept.get("repository") != lib.release_repository(root):
+            return ""
+        at = dt.datetime.fromisoformat(str(kept["asked"]))
+        when = "%d %s at %s" % (at.day, at.strftime("%B"), at.strftime("%H:%M"))
+        if kept.get("failed"):
+            return "GitHub did not answer on %s. Press Check now to ask again." % when
+        newest, mine = lib.release_key(kept.get("latest")), lib.release_key(number)
+        if not newest or not mine:
+            return ""
+        name = str(kept["latest"]).lstrip("v")
+        return ("Garrick %s is out" if mine < newest else "Garrick %s is the newest") % name + ", asked on %s." % when
+    except Exception:
+        return ""
+
+
 def release(root: Path) -> dict:
     """About Garrick: the release the workspace runs (`number`, "" where unknown), the line `check.py --version` gives
     (`installed`, None where unknown), whether the check for a newer Garrick is on and its cadence in days (off and daily
-    where it cannot be read), and a band kept outside the workspace from another commit (`stale`)."""
+    where it cannot be read), and a band kept outside the workspace from another commit (`stale`),
+    and what GitHub last answered (`last`)."""
     lib = own_lib(root)
     read = getattr(lib, "workspace_release", None)
     try:
@@ -170,7 +191,8 @@ def release(root: Path) -> dict:
         stale = [str(x) for x in (found(root) if callable(found) else [])]
     except Exception:
         stale = []
-    return {"number": number, "installed": installed_line(root), "notice_on": choice[0], "notice_every": choice[1], "stale": stale}
+    return {"number": number, "installed": installed_line(root), "notice_on": choice[0], "notice_every": choice[1], "stale": stale,
+            "last": last_answer(root, lib, number)}
 
 
 def usage_on(root: Path) -> bool:

@@ -132,7 +132,7 @@ class TestTheDocument(Fixtures):
         doc = self.doc()
         self.assertIsNone(doc["memory"])
         self.assertEqual({"flags": {}, "pending": False}, {"flags": doc["walls"]["flags"], "pending": doc["walls"]["pending"]})
-        self.assertEqual({"number": "", "installed": None, "notice_on": False, "notice_every": 1, "stale": []}, doc["release"])
+        self.assertEqual({"number": "", "installed": None, "notice_on": False, "notice_every": 1, "stale": [], "last": ""}, doc["release"])
         self.assertTrue(doc["usage_counts"])
 
     def test_the_view_hands_it_on_and_the_page_no_longer_lists_it_as_left(self):

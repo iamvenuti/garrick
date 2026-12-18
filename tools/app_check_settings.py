@@ -987,7 +987,7 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
         assert not ax(d)["set-rel-check"]["enabled"], "Check for updates is open while its answer is awaited"
         d.ask("reply", request={"verb": "release-check"}, said=NEWER)
         items = ax_wait(d, "set-rel-update")
-        assert "Asked at" in txt(items["set-hint-rel-check"]) and txt(items["set-hint-rel-check"]).startswith("Garrick 0.94.0 is out."), txt(items["set-hint-rel-check"])
+        assert "Asked at" in txt(items["set-hint-rel-on"]) and txt(items["set-hint-rel-on"]).startswith("Garrick 0.94.0 is out."), txt(items["set-hint-rel-on"])
         assert items["set-rel-check"]["enabled"]
         press(d, "set-rel-later")
         assert "set-rel-update" not in ax(d), "Not now left the offer"
@@ -1039,7 +1039,7 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
         d.ask("reply", request={"verb": "release-update", "held": "commit"}, said=held)
         ax_wait(d, "set-rel-cancel")
         press(d, "set-rel-cancel")
-        assert "set-rel-commit" not in ax(d) and txt(ax(d)["set-hint-rel-check"]) == "Nothing was changed."
+        assert "set-rel-commit" not in ax(d) and txt(ax(d)["set-hint-rel-on"]) == "Nothing was changed."
     finally:
         clean(d)
 
@@ -1591,7 +1591,7 @@ def extras_rows():
 
     def row(name, installed, on, healthy, state, why=""):
         return {"name": name, "title": m[name]["title"], "installed": installed, "on": on, "healthy": healthy, "state": state, "why": why,
-                "sends": extra_manifest.sends_line(m[name]), "page": m[name]["page"]}
+                "sends": extra_manifest.sends_line(m[name]), "short": extra_manifest.sends_short(m[name]), "page": m[name]["page"]}
     return [row("status", True, True, True, "Working"),
             row("jobs", True, True, False, "Not working", "Garrick checks that the profile that denies every send, share and delete is in place, and found otherwise."),
             row("cmux", False, False, None, "Not installed"),
@@ -1622,11 +1622,12 @@ def case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends(d, 
                 for r in rows:
                     rid = "extra-" + r["name"]
                     assert val(items, "set-%s-state" % rid) == r["state"], (rid, val(items, "set-%s-state" % rid))
-                    assert val(items, "set-hint-" + rid) == r["sends"], (rid, val(items, "set-hint-" + rid))
+                    assert val(items, "set-hint-" + rid) == r["short"] and len(r["short"]) <= 80, (rid, val(items, "set-hint-" + rid))
+                    assert (("set-help-" + rid) in items) == (r["short"] != r["sends"]), "the whole of what %s sends is not under its ?" % rid
                     assert (("set-%s-why" % rid) in items) == bool(r["why"]), rid
                     if r["why"]:
                         assert val(items, "set-%s-why" % rid) == r["why"]
-                own = [i for i in items if "extra-" in i and not re.match(r"^set-(label|hint)-extra-\w+$|^set-extra-\w+-(state|why)$", i)]
+                own = [i for i in items if "extra-" in i and not re.match(r"^set-(label|hint|help)-extra-\w+$|^set-extra-\w+-(state|why)$", i)]
                 assert own == [], "the extras rows hold a control: %s" % own
                 held_inside(items, width)
                 if EXTRAS_SHOTS:
@@ -1635,12 +1636,54 @@ def case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends(d, 
                     path = folder / ("Settings, Extras - %s - %d.png" % ("dark" if dark else "light", width))
                     got = d.ask("settingsshot", path=str(path))
                     assert got.get("ok"), "no picture of the extras rows: %s" % got
+        press(d, "set-help-extra-jobs")
+        assert val(ax_wait(d, "set-help-text-extra-jobs"), "set-help-text-extra-jobs") == rows[1]["sends"], "the ? of Scheduled jobs does not say what it sends"
+        press(d, "set-help-extra-jobs")
         assert sent(d) == [], "reading the extras rows sent a request"
     finally:
         clean(d)
 
 
+def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_for_updates(d, fx, base):
+    """#898: the band's warning is one line, with what to do under it and its path and commits under the "?"; a document with no stale band draws no such row.
+    *Check for updates* is one row: the schedule, *Check now*, and the last answer in small text, which the answer to a press replaces. Read from the tree; the one
+    request, the check itself, is recorded and answered by the case."""
+    need_screen()
+    stale = ("The Garrick band that your settings name (/Users/dana/garrick-release/extras/mods/garrick-band) is from 3b61b83 of 2026-10-01; the workspace runs "
+             "c16b738a of 2026-11-10. Run `python3 update.py` from the newer Garrick, or see Updating.")
+    last = "Garrick 0.93.0 is the newest, asked on 1 December at 12:33."
+    try:
+        feed(d, seed(fx))
+        view(d, "about")
+        assert "set-label-band" not in ax_wait(d, "set-rel-check"), "a band that is not older is warned about"
+        doc = seed(fx)
+        doc["release"].update(stale=[stale], last=last)
+        feed(d, doc)
+        sent(d)
+
+        def check(items):
+            assert val(items, "set-label-band") == "The Garrick band is older than this Garrick", val(items, "set-label-band")
+            assert val(items, "set-hint-band") == "Ask your assistant to update the Garrick band.", val(items, "set-hint-band")
+            said = " ".join(txt(i) for i in items.values())
+            assert "3b61b83" not in said and "garrick-release" not in said, "the path or a commit is in the section before the ? is pressed"
+            assert [i for i in items if i.startswith("set-label-rel-")] == ["set-label-rel-on"], "Check for updates has more than one row: %s" % [i for i in items if "rel-" in i]
+            assert val(items, "set-hint-rel-on") == last, val(items, "set-hint-rel-on")
+            assert "set-rel-check" in items and "set-rel-every" in items
+        ax_wait(d, "set-label-band")
+        each_view(d, "about", check, shot="About, an older band")
+        press(d, "set-help-band")
+        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == stale, "the ? does not hold the path and the commits"
+        press(d, "set-help-band")
+        press(d, "set-rel-check")
+        assert sent(d) == [{"verb": "release-check"}]
+        d.ask("reply", request={"verb": "release-check"}, said=NEWER)
+        assert txt(ax_wait(d, "set-rel-update")["set-hint-rel-on"]).startswith("Garrick 0.94.0 is out."), "the answer did not take the last one's place"
+    finally:
+        clean(d)
+
+
 CASES_EXTRAS_0980 = [
+    ("Settings, About says in one line that the band is older and has one row for updates", case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_for_updates),
     ("G3: Settings, About draws each extra installed, healthy and what it sends", case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends),
 ]
 CASES.extend(CASES_EXTRAS_0980)

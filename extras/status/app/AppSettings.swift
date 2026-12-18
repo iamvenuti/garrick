@@ -802,7 +802,9 @@ struct ExtrasRows: View {
 				ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
 					let id = "extra-" + (r["name"] as? String ?? "")
 					let bad = r["healthy"] as? Bool == false
-					SRow(id, r["title"] as? String ?? "", hint: r["sends"] as? String ?? "", tall: true) {
+					// One short line each; the whole of what it sends is under the "?" (#898), where it says more.
+					let sends = r["sends"] as? String ?? "", short = r["short"] as? String ?? sends
+					SRow(id, r["title"] as? String ?? "", hint: short, help: short == sends ? "" : sends, tall: true) {
 						VStack(alignment: .leading, spacing: 2) {
 							Text(r["state"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(bad ? .red : .primary)
 								.frame(minHeight: PageMeasure.line, alignment: .leading)          // on the name's line: the name sits in a frame this high

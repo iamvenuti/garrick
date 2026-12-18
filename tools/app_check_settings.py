@@ -104,13 +104,14 @@ def fixture_home(fx):
 
 def seed(fx, **over):
     """The helper's `settings` document for the fixture workspace, with every value changed from its default so that a control that shows the default shows a fault."""
+    import view_launchers
     import view_settings
     with fixture_home(fx):
         doc = view_settings.read(fx.ws, ROOT / "extras" / "status", {})
     doc = json.loads(json.dumps(doc))
     doc["launchers"] = {"note": True, "preview": False, "finder": True, "cmux": False, "codex": False, "claude": True}
     doc["default"] = "finder"
-    doc["resume_in"], doc["open_with"] = view_settings.launchers.carried("finder")          # the two choices the helper reads from that one (0.99.0)
+    doc["resume_in"], doc["open_with"] = view_launchers.carried("finder")          # the two choices the helper reads from that one (0.99.0)
     doc["desk_agent"] = "codex"
     doc["zones"] = {"Work": {"color": "Teal", "icon": "briefcase"}, "Personal": {"color": "Rose"}}
     doc["graph"] = {"project": "Teal", "thread": "Indigo"}

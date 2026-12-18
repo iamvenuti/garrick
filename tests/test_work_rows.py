@@ -81,7 +81,9 @@ class TheTodoChipIsAControl(unittest.TestCase):
         self.assertIn("TodoChip(m: m, n: row.chipN", WORK)
 
     def test_a_tick_goes_the_todo_tabs_way(self):
-        self.assertIn("app?.nativeTodo?.todo.tick(line(a))", WORK)
+        self.assertIn("todo.todo.said = \"\"; todo.todo.tick(line(a))", WORK)
+        # A2 (0.98.0): held back as the Todo pane is, on an outbox machine whose outbox was not read (the case: tools/app_check_rests.py)
+        self.assertIn("guard let todo = app?.nativeTodo, todo.outboxHeld == nil else { return }", WORK)
 
     def test_the_threads_rows_use_the_same_chip(self):
         self.assertIn("TodoChip(m: w, n: row.chipN", THREADS)
@@ -199,10 +201,6 @@ class OneButtonAndOneMenu(unittest.TestCase):
     def test_a_found_project_has_the_button_only_as_a_one_job_project_does(self):
         self.assertIn('main: h.kind == "p" && !m.showsButton(u) ? nil : { m.resume(u) }', THREADS)
 
-    def test_a_one_job_project_row_on_the_page_has_the_button(self):
-        page = (ROOT / "extras/status/status.py").read_text()
-        self.assertIn('one_job = bool(items[0]["hub"]) and any(x in kept_layout for x in ("split", "mend"))', page)
-        self.assertIn("function oneWord(){", page)
 
     def test_delete_stays_behind_its_own_dialog(self):
         self.assertRegex(DIALOGS, r'DialogItem\(id: "delete", label: "Delete\\u\{2026\}", dividerBefore: true\) \{ dialogCenter\.open\(\.delete')

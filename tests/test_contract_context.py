@@ -144,10 +144,6 @@ def label_of(row: dict) -> str:
     return re.sub(r"^\d+", "", row["text"].strip())
 
 
-def page_questions(markup: str) -> list:
-    return [q for s in parse(markup) for q in s["questions"]]
-
-
 def one(q: dict) -> dict:
     out = parse('<section class="qscope" data-scope="x" data-name="x" hidden>%s</section>' % fq.question_html(q))
     return out[0]["questions"][0]
@@ -422,27 +418,13 @@ class OnAWorkspace(QueueCase):
                     "line": "Wikis/Meetings/wiki/261013 - Other call.md: unfinished: no zone or parties; ask which"})
         return out
 
-    def both(self):
+    def document(self):
+        """The helper's document of the workspace, after its Nurture record and its kept check. Until 0.97.0 this was built beside the
+        page's own queue (`both`); with no page the document is held alone (fixc-0980, review M3)."""
         self.record(self.standing())
-        html = self.page()
         self.kept()
-        return self.view(html), fq.build_document(self.root, status, self.now)
+        return fq.build_document(self.root, status, self.now)
 
-    def test_the_helpers_document_is_the_pages_queue(self):
-        queue, doc = self.both()
-        page = parse(queue)
-        self.assertTrue(doc["readable"])
-        self.assertEqual(["Wikis/Meetings", "Zones/Work"], sorted(s["scope"] for s in page))
-        page = sorted(page, key=lambda s: fq.scope_order(s["scope"]))
-        self.assertEqual([s["scope"] for s in page], [s["scope"] for s in doc["scopes"]])
-        for p, d in zip(page, doc["scopes"]):
-            self.assertEqual((p["name"], p["work"]), (d["name"], d["work"]))
-            self.assertEqual([q["key"] for q in p["questions"]], [q["key"] for q in d["questions"]])
-            for pq, dq in zip(p["questions"], d["questions"]):
-                Agreement.same(self, pq, dq, dq["kind"])
-        kinds = {s["scope"]: [q["kind"] for q in s["questions"]] for s in doc["scopes"]}
-        self.assertEqual(["wall", "note-long", "resume-long", "todo-long", "other"], kinds["Zones/Work"])
-        self.assertEqual(["attribution", "meeting-long"], sorted(kinds["Wikis/Meetings"]))
 
     def words_in(self, doc):
         """Where the other zone's repeated words stand in a document: the names of the fields."""
@@ -454,25 +436,22 @@ class OnAWorkspace(QueueCase):
                         found.append((q["kind"], name))
         return found
 
+
     def test_an_unlisted_wall_carries_no_path_and_no_words(self):
-        _, doc = self.both()
+        doc = self.document()
         wall = next(q for s in doc["scopes"] for q in s["questions"] if q["kind"] == "wall")
         self.assertEqual(("", True, ""), (wall["path"], wall["private"], wall["recommended"]))
         self.assertNotIn(seeds.REPEATED, json.dumps(doc))
         self.assertEqual(["show-both", "take-out", "keep"], [a["id"] for a in wall["answers"]])
         self.assertEqual(["", "look", "seen"], [a["gate"] for a in wall["answers"]])
 
-    def test_a_listed_walls_words_are_in_details_and_nowhere_else(self):
-        """The page held the check's message, which quotes the words, under Details. The document holds them there and in no other field."""
-        self.quick({"check": "walls", "severity": "error", "path": seeds.DECK, "message": "repeats eight or more words from Personal: '%s'" % seeds.REPEATED})
-        self.record(self.standing())
-        self.page()
-        self.kept()
-        doc = fq.build_document(self.root, status, self.now)
-        self.assertEqual([("wall", "details")], self.words_in(doc))
-        wall = next(q for s in doc["scopes"] for q in s["questions"] if q["kind"] == "wall")
-        self.assertNotEqual("", wall["path"])
-        self.assertIn(seeds.REPEATED, wall["details"])
+    def test_building_it_writes_nothing_and_runs_no_tidy_up(self):
+        import live_case
+        self.document()
+        before = live_case.listing(self.root)
+        for _ in range(2):
+            fq.build_document(self.root, status, self.now)
+        self.assertEqual(before, live_case.listing(self.root))
 
     def test_no_nurture_record_and_no_wiki_question_is_unreadable_not_empty(self):
         queues, _, _ = fq.queues_of(self.root, status, self.now)
@@ -485,40 +464,6 @@ class OnAWorkspace(QueueCase):
         doc = fq.build_document(self.root, status, self.now)
         self.assertEqual((True, []), (doc["readable"], doc["scopes"]))
 
-    def test_the_places_are_in_the_cards_order_not_the_findings(self):
-        standing = [{"kind": "attribution", "check": "meetings", "path": "Wikis/Meetings/wiki/261013 - Other call.md",
-                     "line": "Wikis/Meetings/wiki/261013 - Other call.md: unfinished: no zone or parties; ask which"}] + super().standing()
-        self.record(standing)
-        self.page()
-        self.kept()
-        doc = fq.build_document(self.root, status, self.now)
-        self.assertEqual(["Zones/Work", "Wikis/Meetings"], [s["scope"] for s in doc["scopes"]])
-
-    def test_a_kept_plan_is_made_again_when_the_settings_or_the_day_change(self):
-        self.record(self.standing())
-        self.page()
-        self.kept()
-        runs = []
-        planner = status.queue_mod().Planner
-        real = planner.run
-        planner.run = lambda self_, rel: (runs.append(rel), real(self_, rel))[1]
-        self.addCleanup(setattr, planner, "run", real)
-        plans = {}
-        fq.build_document(self.root, status, self.now, plans=plans)
-        n = len(runs)
-        fq.build_document(self.root, status, self.now, plans=plans)
-        self.assertEqual(n, len(runs))
-        settings = self.root / "System" / "garrick-settings.json"
-        settings.write_text(settings.read_text(encoding="utf-8").rstrip()[:-1] + ', "note-max-words": 3000}', encoding="utf-8")
-        fq.build_document(self.root, status, self.now, plans=plans)
-        self.assertGreater(len(runs), n, "a changed settings file did not plan the note again")
-        k = len(runs)
-        from unittest import mock
-        tomorrow = dt.date.today() + dt.timedelta(days=1)
-        with mock.patch.object(fq.dt, "date", wraps=dt.date) as d:
-            d.today.return_value = tomorrow
-            fq.build_document(self.root, status, self.now, plans=plans)
-        self.assertGreater(len(runs), k, "a new day did not plan the note again")
 
     def test_the_page_queue_does_nothing_while_the_app_draws_it(self):
         js = fq.QUEUE_JS
@@ -527,50 +472,6 @@ class OnAWorkspace(QueueCase):
         self.assertTrue(restore.startswith("function restore(){if(%s){st.del(KEY);return}" % guard))
         reply = js[js.index("window.GarrickActed=function(q,res){"):]
         self.assertTrue(reply.startswith("window.GarrickActed=function(q,res){\nif(%s){if(prev)return prev(q,res);return}" % guard))
-
-    def test_an_unchanged_long_note_is_not_planned_again(self):
-        self.record(self.standing())
-        self.page()
-        self.kept()
-        runs = []
-        planner = status.queue_mod().Planner      # the copy the page's own functions build the queue with
-        real = planner.run
-        planner.run = lambda self_, rel: (runs.append(rel), real(self_, rel))[1]
-        self.addCleanup(setattr, planner, "run", real)
-        plans = {}
-        first = fq.build_document(self.root, status, self.now, plans=plans)
-        n = len(runs)
-        self.assertGreaterEqual(n, 1)
-        again = fq.build_document(self.root, status, self.now, plans=plans)
-        self.assertEqual(n, len(runs), "an unchanged note was planned again")
-        self.assertEqual(first, again)
-        note = self.root / seeds.HUB
-        note.write_text(note.read_text(encoding="utf-8") + "\nMore words.\n", encoding="utf-8")
-        fq.build_document(self.root, status, self.now, plans=plans)
-        self.assertGreater(len(runs), n, "a changed note was not planned again")
-        k = len(runs)
-        fq.build_document(self.root, status, self.now)           # with no plans kept, as a page build: every build plans
-        fq.build_document(self.root, status, self.now)
-        self.assertGreaterEqual(len(runs), k + 2)
-
-    def test_building_it_writes_nothing_and_runs_no_tidy_up(self):
-        import live_case
-        self.both()
-        before = live_case.listing(self.root)
-        for _ in range(2):
-            fq.build_document(self.root, status, self.now)
-        self.assertEqual(before, live_case.listing(self.root))
-
-    def test_the_helper_builds_it_from_the_workspaces_readers(self):
-        import live
-        self.both()
-        jobs = self.root.parent / "jobs"
-        b = live.Builder(self.root, jobs, live.Readers(self.root), live.Inputs(), live.Clock(self.now.isoformat()))
-        got = b.build("context")
-        want = fq.build_document(self.root, status, self.now)
-        self.assertTrue(got["readable"])
-        self.assertEqual([[q["key"] for q in s["questions"]] for s in want["scopes"]], [[q["key"] for q in s["questions"]] for s in got["scopes"]])
-        self.assertEqual(want["scopes"], got["scopes"])
 
 
 sys.path.insert(0, str(REPO / "extras" / "status"))

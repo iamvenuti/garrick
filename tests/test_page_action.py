@@ -1046,7 +1046,7 @@ class TestZoneSettings(ActionCase):
         spec.loader.exec_module(cx)
         self.assertEqual(tuple(status.ZONE_COLOURS), pa.ZONE_COLOURS)
         self.assertEqual(cx.COLOURS, pa.ZONE_COLOURS)
-        self.assertEqual(tuple(status.ZONE_ICONS), pa.ZONE_ICONS)
+        self.assertEqual(status.ZONE_ICON_NAMES, pa.ZONE_ICONS)              # the icons a zone may take (status_reads.py, 0.98.0)
 
 
 class TestGraphColourSettings(ActionCase):
@@ -2417,9 +2417,8 @@ class TestCommitFiles(ActionCase):
              "changes": [(f, {"untracked"}) for f in sorted(changed)]}
         with mock.patch.object(status, "bounded_ready", return_value=True):
             row = status.commit_row(self.root, r, dt.datetime.now())
-        m = re.search(r'data-files="([^"]*)"', row.get("act", ""))
-        self.assertTrue(m, row)
-        files = json.loads(htmllib.unescape(m.group(1)))
+        files = row["buttons"][0]["files"]                                                  # the row's button, as the helper sends it (0.98.0)
+        self.assertEqual("commit", row["buttons"][0]["do"])
         self.assertTrue(files and all(f.startswith("Zones/Work/") for f in files), files)
         out = self.commit(files)
         self.assertEqual([(self.root, "Work", files, "", "")], self.engine.calls)

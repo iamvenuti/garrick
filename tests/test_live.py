@@ -585,7 +585,7 @@ class TestWatchers(unittest.TestCase):
             self.assertEqual(notes, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
             self.assertEqual(notes, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
             self.assertEqual(notes | {"settings"}, c.kinds(str(ws / "System" / "garrick-checks.json")))      # 0.93.0: a path under System/ also builds Settings
-            self.assertEqual({"check", "menu", "context", "tabs", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))     # the check's errors are a row (P6a)
+            self.assertEqual({"check", "menu", "context", "tabs", "waiting", "settings"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))     # the check's errors are a row (P6a)
             for name in ("status-later.json", "status-answers.json", "status-tidy.json", "nurture/2026-11-22.json"):      # what the Context queue is made of (0.92.0)
                 self.assertEqual({"context"}, c.kinds(str(ws / "System" / "generated" / name)), name)
             self.assertEqual({"inbox", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status-inbox.json")))
@@ -632,7 +632,7 @@ class TestNever(unittest.TestCase):
     def test_it_needs_nothing_but_the_standard_library(self):
         allowed = {"__future__", "collections", "ctypes", "datetime", "importlib", "inspect", "json", "os", "queue", "re", "secrets", "sys", "threading", "time", "unicodedata",
                    "traceback", "pathlib", "typing",
-                   "html",     # html.parser, to read the rows the page's own need_row() draws (0.96.0, P6a)
+                   "hashlib", "types",      # the status extra's readers, loaded once by folder and handed on as one namespace (0.98.0, P7i)
                    "job"}      # the jobs extra's own lock rule (`job.holder`), loaded where the extra is installed, as the page loads it
         imported = set()
         for node in ast.walk(self.tree()):
@@ -641,6 +641,20 @@ class TestNever(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom):
                 imported.add((node.module or "").split(".")[0])
         self.assertEqual(set(), imported - allowed)
+
+    def test_it_reads_no_html_and_never_loads_the_page_builder(self):
+        # 0.98.0, P7i: the rows of Waiting on you now are data (status_rows.row_said); the helper parses no HTML and loads the readers, never status.py.
+        imported = set()
+        for node in ast.walk(self.tree()):
+            if isinstance(node, ast.Import):
+                imported |= {a.name for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported.add(node.module or "")
+        self.assertFalse({"html", "html.parser"} & imported, imported)
+        text = lc.LIVE.read_text(encoding="utf-8")
+        code = text.split('"""', 2)[2]
+        self.assertNotIn('"status.py"', code)
+        self.assertNotIn("need_row", code)
 
     def test_the_protocol_tells_the_app_to_start_it_without_the_test_variables(self):
         text = lc.LIVE.read_text(encoding="utf-8")

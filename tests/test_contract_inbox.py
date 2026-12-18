@@ -145,12 +145,13 @@ class TestAgreement(Case):
                         old_state = status.inbox_state(self.root, NOW, self.jobs)
                 full = [name for name, _, c in status.inboxes(self.root) if c]
                 if not (data and data.get("state") == "running"):
-                    button, said = status.inbox_act(old_state, self.root, full)
+                    buttons, said = status.inbox_act(old_state, self.root, full)        # the row's buttons, as data (0.98.0, P7i)
                     self.assertEqual(said, doc["said"], data)
-                    kind = "wait" if "disabled" in button else "start" if "data-act" in button else "visible"
+                    dos = [b["do"] for b in buttons]
+                    kind = "wait" if "disabled" in dos else "start" if "act" in dos else "visible"
                     self.assertEqual(kind, doc["act"], data)
                     self.assertEqual(old_state["state"] if old_state else None, (doc["run"] or {}).get("state"), data)
-                    self.assertIn({"start": "Process the Inbox", "wait": "Processing…", "visible": "Process it with my assistant"}[kind], button)
+                    self.assertIn({"start": "Process the Inbox", "wait": "Processing…", "visible": "Process it with my assistant"}[kind], [b["label"] for b in buttons])
                 n += 1
         self.assertEqual(len(RUNS) * 2, n)
 

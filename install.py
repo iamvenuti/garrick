@@ -7,8 +7,8 @@
     python3 install.py --allowlist ~/Garrick             allow Garrick's own commands there, and nothing else
 
 Python 3.9+, standard library only. Writes nothing outside the target folder.
-GARRICK_INSTALL_NO_PAGE=1 puts the status page in place
-without building it, for a test suite that installs many workspaces.
+GARRICK_INSTALL_NO_PAGE=1 puts the Garrick app's files in place without
+their first run, for a test suite that installs many workspaces.
 """
 
 import sys
@@ -150,11 +150,11 @@ EXTRAS = (
     # at the Mac, in Settings. Its own tests stay in the repository.
     ("remote", "remote access (preview)", (("extras/remote", "System/remote", ("tests",)),)),
 )
-# How long the first build of the status page may take before the installer
-# gives up on it and says how to build it by hand.
+# How long the status extra's first run may take before the installer gives
+# up on it and says how to run it by hand.
 PAGE_TIMEOUT = 300
-# Set to 1, the page is put in place but not built: a test suite installs
-# hundreds of workspaces and asserts the page in a few of them.
+# Set to 1, the status extra is put in place but not run: a test suite
+# installs hundreds of workspaces and needs the first run in a few of them.
 NO_PAGE = "GARRICK_INSTALL_NO_PAGE"
 
 
@@ -846,8 +846,9 @@ def install(cfg, target, force=False, quiet=False):
     w._inside(wikis / ".git" / "hooks" / "pre-commit")
     wiki_hook_warning = wiki_hook(root)
     hooks_path = pl.hooks_path(root)
-    # Built once, now everything is committed, so the page is there from the first
-    # minute; the Mac app is the setup skill's to offer.
+    # Run once, now everything is committed: the status extra's duties (the check's kept
+    # result among them) and Explore's page, so the app has them from its first minute.
+    # No page is built (0.98.0); the Mac app is the setup skill's to offer.
     build = page and os.environ.get(NO_PAGE) != "1"
     unbuilt = build_page(root) if build else ""
 
@@ -873,15 +874,11 @@ def install(cfg, target, force=False, quiet=False):
             say("  " + line)
     else:
         say("  No command is allowed in advance, so your assistant asks before each one.")
-    if page and not build:
-        say(f"  Your home page is in System/status. To build it: "
-            f"python3 System/status/status.py --workspace {shlex.quote(str(root))}")
-    elif page and not unbuilt:
-        say("  Your home page is built, in System/generated/status.html. It shows in the Garrick app, "
-            "and \"Set up Garrick\" makes the app.")
+    if page and not unbuilt:
+        say("  The Garrick app's files are in System/status, and \"Set up Garrick\" makes the app.")
     elif page:
-        say(f"  Your home page, in System/status, was not built: {unbuilt}")
-        say(f"  To build it: python3 System/status/status.py --workspace {shlex.quote(str(root))}")
+        say(f"  The Garrick app's files are in System/status, but their first run did not finish: {unbuilt}")
+        say(f"  To run it again: python3 System/status/status.py --workspace {shlex.quote(str(root))}")
     say("  More zones and parties can come later: ask your assistant.")
     if local_identity:
         say("  git had no name or email set, so commits here carry your name and the address garrick@localhost. "
@@ -1388,9 +1385,10 @@ def put_extra(w, root, name):
 
 
 def build_page(root):
-    """Build the status page once, as its page says to: status.py, in its own
-    process, into System/generated/, which git leaves out. "" when it was
-    built, or why not. A page that did not build leaves the workspace as it is."""
+    """Run the status extra once: status.py, in its own process. It runs the
+    duties and writes Explore's page into System/generated/, which git leaves
+    out, and builds no page (0.98.0). "" when it ran, or why not. A run that
+    failed leaves the workspace as it is. The name is kept for its callers."""
     tool = root / "System" / "status" / "status.py"
     try:
         r = subprocess.run([sys.executable, str(tool), "--workspace", str(root)], cwd=root,
@@ -1560,9 +1558,9 @@ def main(argv=None):
         if args.example:
             add_example(root)
             if (root / "System" / "status" / "status.py").is_file() and os.environ.get(NO_PAGE) != "1":
-                why = build_page(root)          # the page built at install had no example to show yet
+                why = build_page(root)          # Explore's page and the check's result at install had no example yet
                 if why:
-                    print(f"The home page was not rebuilt with the example: {why}", file=sys.stderr)
+                    print(f"The Garrick app's first run with the example did not finish: {why}", file=sys.stderr)
     except InstallError as exc:
         print(exc, file=sys.stderr)
         return 1

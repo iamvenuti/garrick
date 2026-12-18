@@ -499,145 +499,12 @@ class QueueCase(StatusCase):
 
 
 class TestQueueOnThePage(QueueCase):
-    def test_a_lines_number_and_its_queues_are_one_list(self):
-        self.record(self.standing())
-        html = self.page()
-        card, queue = self.card(html), self.view(html)
-        line = re.search(r'<span class="nsay"><b>Work</b>: (\d+) questions? · about \d+ minutes</span>', card)
-        self.assertIsNotNone(line, card)
-        said = int(line.group(1))
-        scope = queue[queue.index('data-scope="Zones/Work"'):]
-        scope = scope[:scope.index("</section>")]
-        self.assertEqual(said, scope.count("data-q "))                                       # the same number, from one list
-        self.assertIn('data-qopen="Zones/Work"', card)
-        self.assertIn(">Go through them</button>", card)
-        self.assertNotIn(">Nurture</button>", card)
 
-    def test_walls_come_first_and_every_kind_is_in_the_queue(self):
-        self.record(self.standing())
-        queue = self.view(self.page())
-        work = queue[queue.index('data-scope="Zones/Work"'):]
-        work = work[:work.index("</section>")]
-        kinds = re.findall(r'data-q data-key="[0-9a-f]{16}" data-kind="([^"]+)"', work)
-        self.assertEqual(["wall", "note-long", "resume-long", "todo-long"], kinds)           # missing hooks are installed, never asked
-        meetings = queue[queue.index('data-scope="Wikis/Meetings"'):]
-        self.assertIn('data-kind="meeting-long"', meetings)
-
-    def test_the_wall_finding_is_in_the_queue_with_the_check_text_only_in_details(self):
-        self.quick({"check": "walls", "severity": "error", "path": DECK, "message": "repeats eight or more words from Personal: '%s'" % REPEATED})
-        self.record(self.standing())
-        queue = self.view(self.page())
-        q = queue[queue.index("<div class=\"q\" data-q data-key=\"%s\"" % fq.later_key("wall", DECK)):]
-        q = q[:q.index("</details>")]
-        self.assertIn("“261027 - Sales deck” in Work points into private material from Personal.", q)
-        self.assertNotIn("Not now", q)
-        self.assertNotIn("Recommended.", re.sub(r"<small>.*?</small>", "", q))                 # nothing is recommended before the texts were shown
-        self.assertIn("The words are mine, keep them", q)                                    # in the markup, and hidden until the page showed both texts
-        self.assertRegex(q, r'data-id="keep"[^>]*data-needseen hidden')
-        outside = re.sub(r"<code>.*?</code>", "", q, flags=re.S)
-        self.assertNotIn(REPEATED, outside)
-        self.assertIn(REPEATED, htmllib.unescape(q))                                         # Details: the check's own text, as the list showed it
-
-    def test_the_queue_shows_no_more_than_the_page_showed_of_a_wall(self):
-        """The quick check does not list this wall, so the page showed only a count of it (#525): the queue says where it is
-        and nothing else."""
-        self.quick()
-        self.record([{"kind": "wall", "path": DECK, "line": WALL_LINE % {"p": DECK}}])
-        queue = self.view(self.page())
-        self.assertIn("A file in Work points into private material from another zone.", queue)
-        for hidden_name in ("Sales deck", "Personal", DECK):
-            self.assertNotIn(hidden_name, queue)
-        self.assertIn('"phrase": "nurture Work"', htmllib.unescape(queue))
-
-    def test_a_quick_check_text_enriches_the_questions_numbers(self):
-        self.quick({"check": "projects", "severity": "warning", "path": HUB, "message": NOTE_LINE.split(": ", 1)[1].replace("13731", "21000")})
-        self.record([{"kind": "judgment", "check": "projects", "path": HUB, "line": NOTE_LINE % {"p": HUB}}])
-        queue = self.view(self.page())
-        self.assertIn("is getting long: about 21,000 words.", queue)
-
-    def test_not_now_hides_it_drops_the_count_and_the_checks_are_unchanged(self):
-        standing = [{"kind": "judgment", "check": "projects", "path": HUB, "line": NOTE_LINE % {"p": HUB}},
-                    {"kind": "judgment", "check": "resume", "path": THREAD, "line": RESUME_LINE % {"p": THREAD}},
-                    {"kind": "judgment", "check": "todo", "path": TODO, "line": TODO_LINE % {"p": TODO}}]
-        self.record(standing)
-        before = self.page()
-        self.assertIn("<b>Work</b>: 3 questions · about 5 minutes", self.card(before))
-        self.assertEqual(3, self.view(before).count("data-q "))
-        record = (self.folder / ("%s.json" % self.now.date().isoformat())).read_bytes()
-        check_before = self.check_json()
-        self.list_record(standing)                                                             # check_json put the real check.py back
-        fq.later_put(self.root, fq.later_key("note-long", HUB), self.now.date())
-        after = self.page()
-        self.assertIn("<b>Work</b>: 2 questions · about 5 minutes", self.card(after))             # the count drops by one
-        self.assertEqual(2, self.view(after).count("data-q "))
-        self.assertNotIn('data-kind="note-long"', self.view(after))
-        self.assertEqual(check_before, self.check_json())                                     # check.py --json is the same
-        self.assertEqual(record, (self.folder / ("%s.json" % self.now.date().isoformat())).read_bytes())    # and so is Nurture's record
-        # a week on, it is back
-        later = self.now + dt.timedelta(days=7)
-        self.now = later
-        self.record(standing)
-        self.assertEqual(3, self.view(self.page()).count("data-q "))
-
-    def test_a_missing_hook_is_not_asked_and_a_hook_in_the_way_is_never_put_off(self):
-        it = KINDS["hooks-missing"]
-        (self.root / "Zones" / "Work" / ".git" / "hooks").mkdir(parents=True, exist_ok=True)
-        self.record([{"kind": "judgment", "check": "zones", "path": it["path"], "line": it["line"]}])
-        self.assertNotIn('data-kind="hooks', self.page())                       # nothing stands in the way: the night installs it
-        self.assertEqual({}, fq.forecast_questions([dict(it, scope="Zones/Work")], set(), self.root))
-        mine = self.root / "Zones" / "Work" / ".git" / "hooks" / "pre-commit"
-        mine.write_text("#!/bin/sh\necho mine\n")                                          # a hook of the user's own, which Garrick never replaces
-        key = fq.later_key("hooks-blocked", it["path"])
-        fq.later_put(self.root, key, self.now.date())
-        self.record([{"kind": "judgment", "check": "zones", "path": it["path"], "line": it["line"]}])
-        self.assertIn('data-kind="hooks-blocked"', self.view(self.page()))
-        out = fq.forecast_questions([dict(it, scope="Zones/Work")], {key}, self.root)
-        self.assertEqual(["hooks-blocked"], [q["id"] for q in out["Zones/Work"]])
-        q = out["Zones/Work"][0]
-        self.assertEqual(["Add the wall check to my hook"], [a["label"] for a in q["answers"]])
-        self.assertIn("a hook of yours is in the way", q["why"])
-        self.assertEqual("handoff", q["answers"][0]["action"])
 
     def test_merge_hooks_missing_is_the_same_automatic_kind(self):
         line = "Zones/Work: has the pre-commit wall check but not post-merge, so a merge brings changes in with no wall check; run `x`"
         self.assertEqual(fq.HOOKS, fq.plain_kind({"kind": "judgment", "check": "zones", "path": "Zones/Work", "line": line}))
 
-    def test_a_wall_the_quick_check_lists_has_a_line_when_no_record_item_covers_its_scope(self):
-        self.quick({"check": "walls", "severity": "error", "path": DECK, "message": "links [[Garden Notes]], a note of the Personal zone; "
-                    "that zone is walled and this file is in the Work zone"})
-        self.record([{"kind": "judgment", "check": "projects", "path": "Zones/Alder/Yard/Yard.md", "line": NOTE_LINE % {"p": "Zones/Alder/Yard/Yard.md"}}])
-        html = self.page()
-        card = self.card(html)
-        self.assertNotIn("Nothing needs you.", card)
-        self.assertRegex(card, r"<b>Work</b>: 1 question · about 5 minutes")
-        work = self.view(html)
-        work = work[work.index('data-scope="Zones/Work"'):]
-        self.assertIn('data-kind="wall"', work[:work.index("</section>")])
-        self.assertIn("points into private material from Personal.", work)
-
-    def test_nothing_needs_you_shows_only_when_nothing_in_the_quick_check_needs_it_either(self):
-        self.quick({"check": "walls", "severity": "error", "path": DECK, "message": "links [[Garden Notes]], a note of the Personal zone; "
-                    "that zone is walled and this file is in the Work zone"})
-        self.record([{"kind": "judgment", "check": "projects", "path": HUB, "line": NOTE_LINE % {"p": HUB}}])
-        fq.later_put(self.root, fq.later_key("note-long", HUB), self.now.date())
-        self.assertNotIn("Nothing needs you.", self.card(self.page()))          # the wall stays: Not now put off only the long note
-        self.quick({"check": "links", "severity": "error", "path": "Zones/Work/Acme Review/Notes.md", "message": "links a note that is not there"})
-        card = self.card(self.page())
-        self.assertNotIn("Nothing needs you.", card)
-        self.assertIn("<b>Work</b>: 1 question", card)
-        self.quick({"check": "links", "severity": "warning", "path": "Zones/Work/Acme Review/Notes.md", "message": "a warning only"})
-        self.assertIn("Nothing needs you.", self.card(self.page()))
-
-    def test_a_wall_weighted_zero_still_counts_on_the_card(self):
-        write(self.root / "System" / "garrick-settings.json", json.dumps({"nurture-weights": {"wall": 0}}))
-        self.quick({"check": "walls", "severity": "error", "path": DECK, "message": "links [[Garden Notes]], a note of the Personal zone; "
-                    "that zone is walled and this file is in the Work zone"})
-        self.record([{"kind": "wall", "path": DECK, "line": WALL_LINE % {"p": DECK}}])
-        card = self.card(self.page())
-        self.assertNotIn("Nothing needs you.", card)
-        self.assertIn("<b>Work</b>: 1 question", card)
-        self.quick()
-        self.assertIn("<b>Work</b>: 1 question", self.card(self.page()))           # and when the quick check lists nothing, the record's wall
 
     def test_two_questions_with_one_kind_and_path_keep_two_keys(self):
         a = dict(KINDS["wall"], scope="Zones/Work", message="%s: links [[A]], a note of the Personal zone; that zone is walled and this file is in the Work zone" % DECK)
@@ -656,30 +523,6 @@ class TestQueueOnThePage(QueueCase):
         self.assertIn("function workIn(later){var sent=taken;taken={};st.del(KEY);", js)                            # the close keeps nothing but the request
         self.assertIn("dlg.addEventListener('close',function(){workIn(false)});", js)
 
-    def test_no_browser_hint_or_class_is_left_in_the_queue(self):
-        # The Garrick App is the one frontend (#654): no hint for a browser, no rule for the nohost class.
-        self.assertNotIn("nohost", fq.QUEUE_CSS)
-        self.assertNotIn("qweb", fq.QUEUE_CSS)
-        self.record([{"kind": "judgment", "check": "projects", "path": HUB, "line": NOTE_LINE % {"p": HUB}}])
-        self.quick({"check": "projects", "severity": "warning", "path": HUB, "message": NOTE_LINE.split(": ", 1)[1]})
-        moves = {"moves": 3, "before": 6400, "after": 3900, "still_over": False, "case": "", "skipped": ""}
-        with mock.patch.object(status.queue_mod().Planner, "plan", return_value=moves):
-            queue = self.view(self.page())
-        self.assertNotIn("qweb", queue)
-        self.assertNotIn("need the Garrick app", queue)
-        for kind in ("resume-long", "wall", "note-long"):
-            self.assertNotIn("qweb", fq.question_html(fq.question(KINDS[kind], "Zones/Work")))
-
-    def test_an_applied_answer_is_gone_from_the_next_build_but_a_wall_never_is(self):
-        self.record([{"kind": "judgment", "check": "projects", "path": HUB, "line": NOTE_LINE % {"p": HUB}},
-                     {"kind": "wall", "path": DECK, "line": WALL_LINE % {"p": DECK}}])
-        self.quick({"check": "projects", "severity": "warning", "path": HUB, "message": NOTE_LINE.split(": ", 1)[1]})
-        self.assertIn('data-kind="note-long"', self.view(self.page()))                       # the quick check still lists it
-        self.quick()                                                                         # the answer was applied: it lists nothing
-        html = self.page()
-        self.assertNotIn('data-kind="note-long"', self.view(html))
-        self.assertIn('data-kind="wall"', self.view(html))                                   # a wall is not dropped by what the check no longer lists
-        self.assertIn("<b>Work</b>: 1 question", self.card(html))
 
     def check_json(self):
         """check.py --json of the fixture workspace, run for real."""
@@ -695,69 +538,6 @@ class TestQueueOnThePage(QueueCase):
         for path in (REPO / "template" / "System" / "tools").glob("*.py"):
             if path.name != "garrick_lib.py":
                 self.assertNotIn("status-later", path.read_text(encoding="utf-8"), path.name)
-
-    def test_nothing_needs_you_when_every_finding_is_put_off(self):
-        self.record([{"kind": "judgment", "check": "projects", "path": HUB, "line": NOTE_LINE % {"p": HUB}}])
-        fq.later_put(self.root, fq.later_key("note-long", HUB), self.now.date())
-        html = self.page()
-        self.assertIn("Nothing needs you.", self.card(html))
-        self.assertNotIn('id="queue"', html)
-
-    def test_the_card_names_no_path_project_or_finding_text(self):
-        self.quick({"check": "walls", "severity": "error", "path": DECK, "message": "repeats eight or more words from Personal: '%s'" % REPEATED})
-        self.record(self.standing())
-        card = self.card(self.page())
-        for leaked in (".md", "Acme Review", "Sales deck", "secret", "Pricing", "words, over"):
-            self.assertNotIn(leaked, card)
-
-    def test_the_dialog_is_outside_the_card_and_its_script_and_style_are_on_the_page(self):
-        self.record(self.standing())
-        html = self.page()
-        self.assertNotIn('id="queue"', self.card(html))
-        self.assertIn('<dialog id="queue" class="findings queue"', html)
-        self.assertIn(fq.QUEUE_CSS.strip()[:40], html)
-        self.assertIn("garrick-queue", html)
-        for colour in re.findall(r"(?<![&\w])#[0-9a-fA-F]{3,6}\b", fq.QUEUE_CSS):
-            self.assertEqual("#fff", colour)                                                    # the page's own white on its accent, as .act.primary has it
-
-    def test_no_queue_without_a_record_or_a_module(self):
-        self.assertNotIn('id="queue"', self.page())
-        self.record(self.standing())
-        with mock.patch.object(status, "queue_mod", side_effect=OSError("gone")):
-            html = self.page()
-        self.assertNotIn('id="queue"', html)
-        self.assertIn(">Nurture</button>", self.card(html))                                   # the card keeps its Nurture button
-
-    def test_a_mechanical_finding_shows_nothing_on_the_card_and_no_button_exists(self):
-        """#550: the nightly run makes these fixes; the card has no line and no Fix them for them."""
-        sized = "Zones/Work/Birch Entry/Threads/Market Sizing/Market Sizing.md"
-        self.quick({"check": "threads", "severity": "warning", "path": sized, "message": "`status` is 'ongoing', should be active, parked or done"})
-        self.record([{"kind": "mechanical", "check": "threads", "path": sized, "line": "x"}])
-        html = self.page()
-        card = self.card(html)
-        for gone in ("Garrick can fix", "Fix them", "data-fix", 'class="auto"'):
-            self.assertNotIn(gone, html, gone)
-        self.assertNotIn('id="queue"', html)
-        self.assertFalse(hasattr(fq, "fix_block"))
-        self.assertFalse(hasattr(status, "mechanical_fixes"))
-        self.assertIn("Nothing needs you.", card)
-
-    def test_a_fix_the_night_held_back_is_a_question_with_its_reason_and_real_answers(self):
-        sized = "Zones/Work/Birch Entry/Threads/Market Sizing/Market Sizing.md"
-        line = "%s: status ongoing becomes active (held: a session is mid-turn there)" % sized
-        self.quick({"check": "threads", "severity": "warning", "path": sized, "message": "`status` is 'ongoing', should be active, parked or done"})
-        self.record([{"kind": "mechanical", "check": "threads", "path": sized, "line": line}])
-        queue = self.view(self.page())
-        self.assertIn('data-kind="fix-failed"', queue)
-        q = fq.question({"kind": "mechanical", "check": "threads", "path": sized, "line": line, "scope": "Zones/Work"}, "Zones/Work")
-        self.assertEqual("fix-failed", q["id"])
-        self.assertIn("A session was working there", q["why"])
-        self.assertEqual(["Fix it with my assistant", "Not now"], [a["label"] for a in q["answers"]])
-        self.assertIn("mid-turn", q["details"])
-        shown = text_of(fq.question_html(q))
-        for word in (".md", "`", "python3", "held:"):
-            self.assertNotIn(word, shown)
-        self.assertEqual({}, fq.forecast_questions([{"kind": "mechanical", "check": "threads", "path": sized, "line": "x", "scope": "Zones/Work"}], set()))
 
 
 def wiki_q(wiki="Meetings", file="questions/261104 - Renewal owner.md", **more):
@@ -1926,8 +1706,6 @@ class TestRefusedAnswerOnTheQueue(unittest.TestCase):
         self.assertEqual(("move-older", "preview", "keep", "later", "unkeep", "split", "undo-bounded"), fq.VERB_ANSWERS["note-long"])
 
 
-
-
 # ---- Leave it as it is (#535) -----------------------------------------------------------------------------------------
 
 class TestLeaveItAsItIs(unittest.TestCase):
@@ -2087,40 +1865,6 @@ class TestKeepOnThePage(QueueCase):
         write(self.root / HUB, "# Acme Review\n\nA hub.\n")
         write(self.root / THREAD, "# Pricing\n\nA thread.\n")
 
-    def test_a_kept_finding_leaves_the_queue_and_the_count_and_comes_back_when_the_file_changes(self):
-        self.record(self.standing_note())
-        self.assertEqual(2, self.view(self.page()).count("data-q "))
-        fq.kept_put(self.root, fq.later_key("note-long", HUB), fq.file_hash(self.root, HUB))
-        self.list_record(self.standing_note())
-        page = self.page()
-        self.assertEqual(1, self.view(page).count("data-q "))
-        self.assertIn("<b>Work</b>: 1 question", self.card(page))
-        write(self.root / HUB, "# Acme Review\n\nA hub, edited.\n")
-        self.list_record(self.standing_note())
-        self.assertEqual(2, self.view(self.page()).count("data-q "))                       # the file changed: it is asked again
-
-    def test_kept_by_you_lists_it_with_a_plain_sentence_and_undo_and_counts_its_own_place(self):
-        self.record(self.standing_note())
-        fq.kept_put(self.root, fq.later_key("note-long", HUB), fq.file_hash(self.root, HUB))
-        self.list_record(self.standing_note())
-        card = self.card(self.page())
-        self.assertIn('id="kept-by-you"', card)
-        self.assertIn("Kept by you · 1", card)
-        self.assertIn('data-unkeep="1"', card)
-        row = card[card.index('data-keep="1"'):]
-        row = row[:row.index("</li>")]
-        self.assertIn("The Acme Review project page is getting long", row)
-        self.assertNotIn("note-max-words", row)                                              # no setting name, no command
-        self.assertNotIn("history.py", row)
-        self.assertIn('data-kind="note-long"', row)
-
-    def test_a_wall_finding_is_never_left_out_whatever_the_store_holds(self):
-        wall = KINDS["wall"]
-        self.record([{"kind": "wall", "path": wall["path"], "line": wall["line"]}])
-        self.quick({"check": "walls", "severity": "error", "path": wall["path"], "message": wall["message"]})
-        write(self.root / wall["path"], "A deck.\n")
-        fq.kept_put(self.root, fq.later_key("wall", wall["path"]), fq.file_hash(self.root, wall["path"]))
-        self.assertEqual(1, self.view(self.page()).count('data-kind="wall"'))
 
     def test_a_double_press_sends_one_request(self):
         """While an answer is out (pend holds the question's key) a second press of any answer of that question sends nothing."""
@@ -2134,18 +1878,6 @@ class TestKeepOnThePage(QueueCase):
             done = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=js, capture_output=True, text=True, timeout=30)
             self.assertEqual(0, done.returncode, done.stderr)
 
-    def test_a_kept_error_finding_is_listed_once_and_counted_once(self):
-        """Fix round C7: the forecast pass drops it, quick_needs must not add it back as an extra, and the second pass must not record it again."""
-        page_md = "Zones/Work/Orphan.md"
-        write(self.root / page_md, "# Orphan\n\nA page.\n")
-        finding = {"kind": "judgment", "check": "orphans", "path": page_md, "line": "%s: an orphan page" % page_md}
-        self.record([finding])
-        self.quick({"check": "orphans", "severity": "error", "path": page_md, "message": "an orphan page"})
-        key = fq.later_key("other", page_md, fq.which_other({"check": "orphans", "message": "an orphan page"}))
-        fq.kept_put(self.root, key, fq.file_hash(self.root, page_md))
-        card = self.card(self.page())
-        self.assertEqual(1, card.count('data-keep="1"'))
-        self.assertIn("Kept by you · 1", card)
 
     def test_the_script_undoes_a_keep_from_the_queue_and_from_the_card(self):
         self.assertIn("/^keep/.test(q.answer||'')", fq.QUEUE_JS)
@@ -2665,18 +2397,14 @@ class TestTheTidyProcess(TestTidyUpsAreNotAsked):
         import inspect
         self.assertEqual(["asked", "same_flags", "reuse_check", "settle"], list(inspect.signature(fq.tidy_build_signal).parameters))
 
-    def test_a_tidy_up_that_was_made_builds_the_page_again_without_asking_for_another(self):
-        with mock.patch.object(fq, "spawn") as spawn:
-            self.assertTrue(fq.tidy_rebuild(self.root))
-        cmd = spawn.call_args[0][0]
-        self.assertEqual(["--workspace", str(self.root), "--same-flags", "--reuse-check"], cmd[-4:])
-        self.assertTrue(cmd[-5].endswith("status.py"))
+    def test_a_tidy_up_that_was_made_starts_no_build(self):
+        """0.98.0 (P7k): no build writes a page, so a tidy-up starts none after it; the app reads what was done."""
+        self.assertFalse(hasattr(fq, "tidy_rebuild"))
         with mock.patch.object(sys, "stdin", __import__("io").StringIO(json.dumps([self.note]))), mock.patch.object(fq, "spawn") as spawn:
             self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.root)]))
-        self.assertEqual(1, spawn.call_count)                                           # one tidy-up, one rebuild
-        with mock.patch.object(sys, "stdin", __import__("io").StringIO(json.dumps([self.note]))), mock.patch.object(fq, "spawn") as spawn:
-            self.assertEqual(0, fq.main(["tidy", "--workspace", str(self.root)]))
-        spawn.assert_not_called()                                                      # nothing was tidied the second time
+        spawn.assert_not_called()
+        body = Path(fq.__file__).read_text(encoding="utf-8").split("def main(", 1)[1].split('changes nothing."""', 1)[1].split("\ndef ", 1)[0].split("\nif __name__", 1)[0]
+        self.assertNotIn("status.py", body)          # the docstring names --no-page; the code after it runs no build
 
     def test_a_page_tidied_once_stays_out_of_the_queue_in_a_rebuild_nobody_asked_for(self):
         self.assertEqual(1, len(self.tidy(self.note)))
@@ -2771,34 +2499,6 @@ class TestThePageStartsTheTidyUp(StatusCase):
             status.main(["--workspace", str(self.root), "--out", str(mine / "page.html"), *extra])
             after = os.environ.get(fq.TIDY_BUILD)
         return got[0], after
-
-    def test_only_the_refresh_the_user_asked_for_sets_the_signal(self):
-        self.assertEqual(("1", "1"), self.seen("--asked"))
-        self.assertEqual((None, None), self.seen())                                           # the app's launch rebuild, a build by hand
-        self.assertEqual((None, None), self.seen("--asked", "--same-flags"))                  # the nightly run
-        self.assertEqual((None, None), self.seen("--asked", "--reuse-check"))                 # the app's own rebuild after an action
-        self.assertEqual((None, None), self.seen("--asked", env={"GARRICK_HEADLESS": "1"}))    # a job
-        self.assertEqual((None, None), self.seen("--asked", env={"GARRICK_BACKGROUND": "1"}))  # a background process
-
-    def test_a_value_left_in_the_environment_never_counts(self):
-        self.assertEqual((None, None), self.seen(env={fq.TIDY_BUILD: "1"}))
-        self.assertEqual((None, None), self.seen("--same-flags", env={fq.TIDY_BUILD: "1"}))
-
-    def test_asked_is_never_one_of_the_flags_a_later_rebuild_builds_with(self):
-        self.seen("--asked")
-        flags = Path(self._tmp.name).resolve() / "page.html"
-        kept = json.loads(status.flags_file(flags).read_text(encoding="utf-8"))
-        self.assertNotIn("--asked", kept["args"])
-
-    def test_the_card_starts_the_tidy_up_only_through_the_signal(self):
-        items = [item("judgment", "projects", "Zones/Work/Acme Review/Acme Review.md", NOTE_LINE)]
-        with mock.patch.object(fq, "tidy_start", return_value=False) as start:
-            self.assertEqual("", status.tidied_for_you(self.root, fq, items))
-        start.assert_called_once_with(self.root, items)
-        with mock.patch.object(fq, "spawn") as spawn:
-            os.environ.pop(fq.TIDY_BUILD, None)
-            self.assertEqual("", status.tidied_for_you(self.root, fq, items))
-        spawn.assert_not_called()
 
 
 class TestTheAppAsksForATidyUpOnlyOnRefresh(unittest.TestCase):

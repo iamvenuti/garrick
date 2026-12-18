@@ -1242,13 +1242,14 @@ class HomePageTest(unittest.TestCase):
         self.assertEqual(sorted(extra), sorted(tracked))            # committed with the rest
         stamp = json.loads((self.root / "System" / "garrick-version.json").read_text())["files"]
         self.assertTrue(set(extra) <= set(stamp))                   # fingerprinted, so an update can tell it as written
-        # Built once, where git leaves it out.
-        page = (self.root / self.PAGE).read_text(encoding="utf-8")
-        self.assertNotIn('class="simple"', page)
-        self.assertIn('id="tab-overview">', page)
+        # status.py ran once (0.98.0, P7j, P7k): no page is built, Explore's page is, where git leaves it out, and the installer
+        # says nothing of a page.
+        self.assertFalse((self.root / self.PAGE).exists())
+        self.assertNotIn("status.html", self.result.stdout)
+        self.assertNotIn("home page", self.result.stdout.lower())
+        self.assertIn("The Garrick app's files are in System/status, and \"Set up Garrick\" makes the app.", self.result.stdout)
+        self.assertTrue((self.root / self.PAGE).with_name("explore.html").is_file())
         self.assertEqual("", git(self.root, "status", "--porcelain", "--untracked-files=all"))
-        self.assertIn("Your home page is built, in System/generated/status.html", self.result.stdout)
-        self.assertIn('It shows in the Garrick app, and "Set up Garrick" makes the app.', self.result.stdout)
         self.assertNotIn("browser", self.result.stdout.lower())
         self.assertFalse(list(self.box.home.iterdir()))             # nothing built or written outside it, no app
         # An update finds the extra installed, with nothing to do.
@@ -1263,8 +1264,8 @@ class HomePageTest(unittest.TestCase):
         self.assertEqual([root], asked)
         self.assertTrue((root / "System" / "status" / "status.py").is_file())
         self.assertFalse((root / self.PAGE).exists())
-        self.assertIn("Your home page, in System/status, was not built: status.py stopped: no luck", said)
-        self.assertIn("To build it: python3 System/status/status.py --workspace %s" % shlex.quote(str(root)), said)
+        self.assertIn("The Garrick app's files are in System/status, but their first run did not finish: status.py stopped: no luck", said)
+        self.assertIn("To run it again: python3 System/status/status.py --workspace %s" % shlex.quote(str(root)), said)
         self.assertEqual("", git(root, "status", "--porcelain"))
         self.assertTrue(said.strip().splitlines()[-1].startswith("Next: open "))
 
@@ -1275,7 +1276,8 @@ class HomePageTest(unittest.TestCase):
         self.assertEqual([], asked)
         self.assertTrue((root / "System" / "status" / "status.py").is_file())
         self.assertFalse((root / self.PAGE).exists())
-        self.assertIn("To build it: python3 System/status/status.py --workspace", said)
+        self.assertNotIn("status.html", said)
+        self.assertIn("The Garrick app's files are in System/status", said)
 
 
 class ZoneIdentityTest(unittest.TestCase):

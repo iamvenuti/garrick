@@ -166,17 +166,25 @@ class Wrapped(Made):
         names = {t["thread"] for t in rows["threads"]} | set(rows.get("quiet", []) and [])
         self.assertFalse([n for n in names if n and "history" in n])
 
+    # The read helper's documents, as the Garrick app gets them (no page is built since 0.98.0): built in a process of their own
+    # from the workspace's own live.py, at one clock.
+    DOCS = ("import json, sys\nfrom pathlib import Path\nws = Path(sys.argv[1])\nsys.path.insert(0, str(ws / 'System' / 'status'))\n"
+            "import live\nb = live.Builder(ws, Path(sys.argv[2]), live.Readers(ws), live.Inputs(), live.Clock())\n"
+            "print(json.dumps({k: b.build(k) for k in ('work', 'todo', 'menu', 'tabs')}, default=str))\n")
+
     def test_the_status_page_and_the_todo_list_see_threads_not_history_files(self):
         for zone in self.zones:
             self.assertEqual(0, self.history("apply", self.note(zone).relative_to(self.root).as_posix(), "--commit", "m").returncode)
-        out = self.root / "System" / "generated" / "history-test.html"
-        r = subprocess.run([sys.executable, str(self.root / "System" / "status" / "status.py"), "--workspace", str(self.root),
-                            "--out", str(out), "--no-graph", "--no-cmux"], capture_output=True, text=True, env=self.env, cwd=str(self.root))
+        with tempfile.TemporaryDirectory() as jobs:
+            r = subprocess.run([sys.executable, "-B", "-c", self.DOCS, str(self.root), jobs], capture_output=True, text=True,
+                               env=self.env, cwd=str(self.root), timeout=300)
         self.assertEqual(0, r.returncode, r.stderr[-400:])
-        page = out.read_text(encoding="utf-8")
+        docs = json.loads(r.stdout)
+        work = json.dumps(docs["work"], ensure_ascii=False)
         for zone, (project, thread, _) in self.zones.items():
-            self.assertIn(thread, page)
-        self.assertNotIn(" history 20", page)
+            self.assertIn('"%s"' % thread, work, zone)
+        for name, body in docs.items():
+            self.assertNotIn(" history 20", json.dumps(body, ensure_ascii=False), name)
         r = subprocess.run([sys.executable, str(self.root / "System" / "skills" / "todo" / "todo.py"), "list", "--zone", "Work"],
                            capture_output=True, text=True, env=self.env, cwd=str(self.root))
         self.assertNotIn(" history 20", r.stdout)

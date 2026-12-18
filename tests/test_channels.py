@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -215,17 +216,6 @@ class TestCapability(EngineCase):
         self.assertEqual("", cmd[cmd.index("--tools") + 1])
         self.assertNotIn("Edit", cmd)
         self.assertFalse(any(a.startswith("Bash(") for a in cmd))
-
-    def test_the_page_names_the_check_that_failed(self):
-        status = importlib.util.spec_from_file_location("garrick_test_status_ch", str(STATUS / "status.py"))
-        mod = importlib.util.module_from_spec(status)
-        status.loader.exec_module(mod)
-        self.channels.capability(self.root, probe=lambda: HELP_OK.replace("--resume", ""), guard=True)
-        html = mod.channels_settings(self.root)
-        self.assertIn("Running at Read", html)
-        self.assertIn("resume", html)
-        self.assertNotIn('<option value="full" selected', html.split("Telegram", 1)[1])
-        self.assertEqual(1, html.count('value="full"'))     # Ask offers Full, Telegram never does
 
 
 class TestWhatTheSessionHas(EngineCase):
@@ -1173,6 +1163,46 @@ class TestTheBinaryIsFound(EngineCase):
         self.assertGreaterEqual(engine_src.count("channels.claude_path()"), 3)      # build(), the held action, and the check before a run
 
 
+class TestNoJobsExtra(EngineCase):
+    """#880: a workspace with the status extra and no jobs extra (no `System/jobs/`, no Garrick clone beside it). The
+    engine is the workspace's own copy, in a home folder of the test's own; no assistant is found or run."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(self.root / "System" / "jobs")
+        home = self.root.parent / "home"
+        home.mkdir()
+        patch = mock.patch.dict(os.environ, {"HOME": str(home), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        sys.modules.pop("garrick_test_ws_engine", None)
+        spec = importlib.util.spec_from_file_location("garrick_test_ws_engine", str(self.root / "System" / "status" / "engine.py"))
+        self.ws_engine = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.ws_engine)
+        self.rel = "Zones/Work/Acme Review/Threads/Pricing/Pricing.md"
+        self.file = self.root / self.rel
+
+    def test_commit_them_goes_ahead_with_the_plain_line(self):
+        self.file.write_text(self.file.read_text() + "made by hand\n")
+        got = self.ws_engine.run_bounded(self.root, "Work", [self.rel], "", "", None, self.cap_ok)
+        self.assertTrue(got["ok"], got)
+        self.assertEqual("Work: update Pricing", git(self.work, "log", "-1", "--format=%s").strip())
+        self.assertEqual("", git(self.work, "status", "--porcelain", "--", "Acme Review").strip())
+
+    def test_a_run_with_no_assistant_library_is_unavailable_with_a_sentence(self):
+        got = self.ws_engine.run(self.root, "ask", "Say hello", "Work", {"id": "x"}, None, self.cap_ok, level="read")
+        self.assertEqual((False, True), (got["ok"], got.get("unavailable")))
+        self.assertTrue(got["say"].endswith("."), got)
+        self.assertNotIn("Error", got["say"])
+
+    def test_an_edit_request_is_unavailable_and_touches_nothing(self):
+        before = git(self.work, "rev-parse", "HEAD").strip()
+        got = self.ws_engine.run_bounded(self.root, "Work", [self.rel], "Shorten it", "m", lambda *a: (0, {}), self.cap_ok)
+        self.assertEqual((False, True), (got["ok"], got.get("unavailable")))
+        self.assertEqual(before, git(self.work, "rev-parse", "HEAD").strip())
+        self.assertEqual("", git(self.work, "status", "--porcelain", "--", "Acme Review").strip())
+
+
 class TestASendIsHeld(EngineCase):
     def asking(self, cmd, env):
         """The assistant, told by a record to forward something: the only way out it has is hold."""
@@ -1219,14 +1249,6 @@ class TestASendIsHeld(EngineCase):
         self.assertIn("more than a day", self.hold.run(hid, self.root, lambda w, r: (True, "x"), now=later))
         self.assertEqual("expired", self.hold.get(hid)["state"])
 
-    def test_the_page_lists_what_waits_until_it_expires(self):
-        self.engine.run(self.root, "ask", "forward it", "Work", {"id": "e1"}, self.runner(act=self.asking), self.cap_ok)
-        [row] = self.hold.listing()
-        self.assertEqual(("Forward the price sheet", "dana@example.com", 24), (row["what"], row["where"], row["hours_left"]))
-        status = importlib.util.spec_from_file_location("garrick_test_status_held", str(STATUS / "status.py"))
-        mod = importlib.util.module_from_spec(status)
-        status.loader.exec_module(mod)
-        self.assertIn("Forward the price sheet", mod.held_list())
 
     def test_the_telegram_yes_is_a_reply_to_the_message_that_asked(self):
         got = self.engine.run(self.root, "telegram", "forward it", "Work", {"id": "t1"}, self.runner(act=self.asking), self.cap_ok)
@@ -1347,11 +1369,6 @@ class TestASendIsHeld(EngineCase):
         self.assertEqual("held", self.hold.get(held["id"])["state"])
         self.assertEqual([held["id"]], [r["id"] for r in self.hold.pending()])
 
-    def test_settings_and_the_docs_say_full_sends_without_asking_you_first(self):
-        status = load("status")
-        self.assertIn("also sends what you asked for without asking you first", status.LEVEL_SAID["full"])     # the choice's own line (#681)
-        docs = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")
-        self.assertIn("Full sends without asking you first", docs)
 
     def test_telegram_never_runs_at_full_even_if_it_is_asked_to(self):
         write(self.root / "System" / "garrick-settings.json", json.dumps({"channels": {"telegram": {"autonomy": "full"}}}))

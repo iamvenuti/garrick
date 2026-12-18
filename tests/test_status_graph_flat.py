@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "extras" / "status"))
-import status  # noqa: E402
+import explore_page  # noqa: E402  (Explore's page scripts: the graph moved here with Explore in 0.98.0, P7j)
 
 HARNESS = r"""
 const vm = require("vm");
@@ -76,13 +76,13 @@ def sample(count, kinds=1):
 class TestFlatGraph(unittest.TestCase):
     def run_js(self, script, count=60, **opts):
         opts.update(script=script)
-        done = subprocess.run(["node", "-e", HARNESS, json.dumps([status.GRAPH_JS, sample(count), opts])],
+        done = subprocess.run(["node", "-e", HARNESS, json.dumps([explore_page.GRAPH_JS, sample(count), opts])],
                               capture_output=True, text=True, timeout=300)
         self.assertEqual(0, done.returncode, done.stderr)
         return json.loads(done.stdout)
 
     def test_the_bar_has_no_3d_button(self):
-        self.assertNotIn("g3d", status.GRAPH_JS)
+        self.assertNotIn("g3d", explore_page.GRAPH_JS)
 
     def test_a_page_left_in_3d_opens_flat_and_drops_the_value(self):
         got = self.run_js("""({gg, store, run}) => {

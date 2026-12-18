@@ -64,21 +64,15 @@ class Fixture(Workspace):
     def keep(self, result, at=None):
         write(self.store, json.dumps({"workspace": str(self.ws), "at": (at if at is not None else NOW.timestamp() - 600), "result": result}))
 
-    def page(self):
-        """The page's own answer: the trouble flag of the menu's data, as the build wrote it."""
-        text = status.build(self.ws, now=NOW, folder=self.jobs, page_at=self.page_at, reuse_check=float("inf"), launchers=("finder",))
-        raw = text.split('id="menu-data">', 1)[1].split("</script>", 1)[0]
-        return bool(json.loads(raw)["trouble"])
-
     def reader(self):
         holder = getattr(sys.modules.get("job"), "holder", None)        # the jobs extra's lock rule, as the page has it loaded
         return view.status_reader().verdict(self.ws, self.jobs, NOW, self.agents, holder, self.extra)
 
     def both(self, expect_on, why=None):
-        seen = self.page()
+        """The reader's verdict on one case. Until 0.97.0 it was also held equal to the page's trouble flag; no page is built
+        since 0.98.0, so the reader's answer is held alone (restored by fixc-0980, review M3)."""
         got = self.reader()
         self.assertEqual(expect_on, got["on"], got)
-        self.assertEqual(expect_on, seen, "the page and the reader disagree")
         if why is not None:
             self.assertEqual(why, got["why"])
         return got
@@ -209,11 +203,6 @@ class TestTheReaderIsHonest(Fixture):
         for word in ("import subprocess", "import socket", "import urllib", "os.system(", "Popen("):
             self.assertNotIn(word, text)
 
-    def test_the_page_has_one_copy_of_the_rule(self):
-        text = (EXTRA / "status.py").read_text(encoding="utf-8")
-        self.assertNotIn('any(j["state"] == "critical" for j in J)', text)
-        self.assertIn("rule.warning(J, C,", text)
-
 
 class TestTheHelperSendsIt(Fixture):
     """The helper's documents carry the verdict: the menu's `trouble` and the `warning` of the `jobs` document."""
@@ -221,6 +210,11 @@ class TestTheHelperSendsIt(Fixture):
     def builder(self, warning=None):
         sys.path.insert(0, str(EXTRA))
         import live
+        # view.py's siblings are loaded once per process, by key. A helper serves one workspace, but this process has run others:
+        # one whose folder is gone may have loaded view_menu first. Until 0.98.0 the page build loaded it from the clone first.
+        for key, mod in list(sys.modules.items()):
+            if key.startswith("garrick_view_") and not Path(getattr(mod, "__file__", "") or "/").is_file():
+                sys.modules.pop(key)
         readers = live.Readers(self.ws)
         inputs = live.Inputs()
         inputs.update({"warning": warning})
@@ -263,7 +257,7 @@ class TestTheHelperSendsIt(Fixture):
         import live
         c = live.Classifier(self.ws, self.jobs)
         self.assertEqual({"jobs", "menu", "inbox", "waiting"}, c.kinds(str(self.jobs / "x.heartbeat.json")))
-        self.assertEqual({"check", "menu", "context", "tabs", "waiting"}, c.kinds(str(self.store)))
+        self.assertEqual({"check", "menu", "context", "tabs", "waiting", "settings"}, c.kinds(str(self.store)))
 
 
 if __name__ == "__main__":

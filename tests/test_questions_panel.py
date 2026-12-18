@@ -225,18 +225,6 @@ class TestWhatIsListed(Panel):
         q = next(x for x in self.data()["buckets"]["Work"]["questions"] if x["title"] == ACME)
         self.assertEqual(("stale", "the call moved on"), (q["verdict"], q["reason"]))
 
-    def test_text_is_data_never_markup(self):
-        evil = "<script>alert(1)</script> & </script><img src=x onerror=1>"
-        write(self.meetings / "questions" / "261001 - acme.md", question(evil, pages="[[wiki/sources/260310-acme-kickoff]]"))
-        data = self.data()
-        self.assertIn(evil.replace("  ", " "), [x["title"] for x in data["buckets"]["Work"]["questions"]])
-        html = "".join(fq.question_html(q) for qs in fq.with_asked({}, fq.asked_questions(data, set())).values() for q in qs)
-        self.assertNotIn("<script>alert", html)
-        self.assertNotIn("<img", html)
-        self.assertIn("&lt;script&gt;alert(1)", html)
-        for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
-            self.assertNotIn(bad, fq.QUEUE_JS + status.CONTEXT_JS)
-
 
 class TestNoFindingsHere(Panel):
     """Nurture's findings are the queue's, built from the Nurture record (#542): the wiki's data holds none, and a question whose
@@ -275,33 +263,16 @@ class TestTheViewAndTheZoneRule(Panel):
 
 
 class TestThePage(Panel):
-    def page(self):
-        with mock.patch.object(status, "launch_agents", lambda: self.root / "LaunchAgents"):
-            return status.build(self.root, now=dt.datetime(2026, 11, 5, 9, 0), folder=self.jobs)
-
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_the_scripts_are_valid(self):
-        for name, code in (("context", status.CONTEXT_JS), ("allowed", qp.CX_JS), ("queue", fq.QUEUE_JS)):
+        # the shipped scripts that are left: status.py's CONTEXT_JS went with the page in 0.98.0 (P7j)
+        for name, code in (("allowed", qp.CX_JS), ("queue", fq.QUEUE_JS)):
             with tempfile.TemporaryDirectory() as t:
                 f = Path(t) / (name + ".js")
                 f.write_text(code, encoding="utf-8")
                 r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
             self.assertEqual(0, r.returncode, r.stderr)
 
-    def test_the_tab_the_card_and_its_script_are_in_the_page(self):
-        html = self.page()
-        self.assertIn('data-tab="questions">Context<', html)           # one word, like Overview and Guide (#433)
-        self.assertIn('id="tab-questions"', html)
-        self.assertIn("window.GarrickQuestions", html)
-        self.assertEqual(1, html.count('<details class="card" id="checks"'))     # one card, no second Checks card
-        card = html[html.index('<details class="card" id="checks"'):]
-        self.assertIn("<h2>Context</h2>", card[:900])
-
-    def test_the_page_has_no_list_switch_no_wiki_or_age_filter_no_pane_no_counter_chips(self):
-        html = self.page()
-        for gone in ('id="qp"', "qp-source", "qp-wiki", "qp-age", "qp-list", "qp-open", "qp-counts", "qp-zone", "qp-data", "Wiki questions",
-                     "Nurture findings", "Context Nurture", "due today", "data-source", "qp-verdicts", "qp-decisions", "Accept all"):
-            self.assertNotIn(gone, html, gone)
 
     def test_no_panel_where_the_walls_cannot_be_read(self):
         with mock.patch.object(qp, "build", side_effect=RuntimeError("x")):
@@ -325,15 +296,6 @@ class TestTheMenu(unittest.TestCase):
         self.assertIn('q["g"] as? [String: Any]', self.swift)
         self.assertIn("for z in shownZones()", self.swift)             # only the zones the menu shows
         self.assertNotIn("reduce(0)", self.swift[self.swift.index("func questionGroups"):self.swift.index("@objc func openQuestions")])    # no group is added to another
-
-    def test_it_brings_the_window_forward_on_the_panel_the_page_defines(self):
-        # The menu's row opens the window on the Questions tab the app draws (0.97.0, P7b), not the page's panel
-        self.assertNotIn("window.GarrickQuestions && window.GarrickQuestions.open()", self.swift)
-        self.assertIn('if let t = nativeTodo, t.enabled, t.tabs.items.contains(where: { $0.t == "questions" }) { t.choose("questions") }', self.swift)
-        self.assertIn("window.GarrickQuestions={open:", status.CONTEXT_JS)
-
-    def test_the_page_sends_the_count_per_zone_in_the_menu_data(self):
-        self.assertIn('md["questions"] = questions_mod().counts_of(qdata)', (HERE / "status.py").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

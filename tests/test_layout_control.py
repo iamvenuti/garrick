@@ -30,6 +30,7 @@ REPO = tl.REPO
 STATUS_SRC = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
 SWIFT_SRC = app_source.read(REPO / "extras" / "status" / "app")
 status, pa = tl.status, tl.pa
+view = tl.load("garrick_view_layout_control", REPO / "template" / "System" / "tools" / "view.py")   # the app's reader of the offers (0.98.0)
 
 
 class ControlCase(tl.LayoutCase):
@@ -133,8 +134,7 @@ class TestTheControlShowsThePlan(ControlCase):
         self.assertEqual([], recorded)                  # a look is not an action to keep a record of
         self.assertTrue(pa.only_looks(self.request(check=True)))
         self.assertFalse(pa.only_looks(self.request()))
-        self.assertFalse(pa.builds_page(self.request(check=True)))
-        self.assertTrue(pa.builds_page(self.request()))
+        self.assertFalse(hasattr(pa, "builds_page"))                # no reply asks for a page (0.98.0)
 
     def test_the_change_after_a_look_is_made(self):
         # The change that follows a look is made: the look left nothing behind that could stand in for it.
@@ -220,9 +220,9 @@ class TestTheControlIsOfferedWhereItApplies(ControlCase):
     def offers(self, project, thread=None):
         T = status.threads(self.root)["Work"]
         if thread is None:
-            return status.layout_offers(self.work / project, bool(T["projects"][project]["heading"]), True)
+            return view.layout_offers(self.work / project, bool(T["projects"][project]["heading"]), True)
         row = [r for r in T["rows"] if r["project"] == project and r["thread"] == thread][0]
-        return status.layout_offers(row["note"].parent, bool(row.get("heading")), row["hub"] is not None)
+        return view.layout_offers(row["note"].parent, bool(row.get("heading")), row["hub"] is not None)
 
     def test_a_project_that_is_one_job_offers_to_split_and_a_project_of_separate_jobs_offers_to_join(self):
         self.assertEqual(["split"], self.offers("Acme"))
@@ -244,11 +244,6 @@ class TestTheControlIsOfferedWhereItApplies(ControlCase):
         self.commit("the second thread's papers")
         self.assertEqual(["split"], self.offers("Acme"))                      # every thread holds papers: they look like separate jobs
 
-    def test_the_mixed_chip_opens_the_join(self):
-        text = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn("['mend','One job','Join ',' into one job…'", text)
-        self.assertIn("v==='layout-mend'", text)
-        self.assertIn("layout({zone:mg[0],project:mg[1],join:true})", text)
 
     def test_no_thread_offers_a_layout_whatever_its_papers_(self):
         self.assertEqual([], self.offers("Acme", "Pricing"))
@@ -257,59 +252,6 @@ class TestTheControlIsOfferedWhereItApplies(ControlCase):
         self.make("project", "--zone", "Work", "--name", "Cedar", "--separate", "--thread", "Harbour")
         self.assertEqual([], self.offers("Cedar", "Harbour"))
 
-    def test_a_projects_card_offers_exactly_one_layout_action_and_a_threads_none(self):
-        self.make("project", "--zone", "Work", "--name", "Cedar", "--separate", "--thread", "Harbour")
-        out = self.base / "status.html"
-        r = subprocess.run([sys.executable, str(REPO / "extras" / "status" / "status.py"), "--workspace", str(self.root),
-                            "--out", str(out), "--no-cmux"], capture_output=True, text=True, env=self.env)
-        self.assertEqual(0, r.returncode, r.stderr[-1500:])
-        cards = [json.loads(html_lib.unescape(m)) for m in re.findall(r'data-card="(\{[^"]*)"', out.read_text(encoding="utf-8"))]
-        offers = {(c["kl"], c["n"]): c["mg"][6] for c in cards if c.get("mg")}
-        self.assertEqual(["split"], offers[("project", "Acme")])
-        self.assertEqual(["join"], offers[("project", "Cedar")])
-        for (kind, name), offered in offers.items():
-            if kind == "thread":
-                self.assertEqual([], offered, name)
-
-    def test_the_cards_carry_it_and_the_page_builds_the_buttons(self):
-        out = self.base / "status.html"
-        r = subprocess.run([sys.executable, str(REPO / "extras" / "status" / "status.py"), "--workspace", str(self.root),
-                            "--out", str(out), "--no-cmux"], capture_output=True, text=True, env=self.env)
-        self.assertEqual(0, r.returncode, r.stderr[-1500:])
-        html = out.read_text(encoding="utf-8")
-        for word in ("layout-'+l[0]", "' into separate jobs…'", "' into one job…'", "'One job'", "'Separate jobs'", "window.GarrickLayout",
-                     "window.GarrickLayoutChip"):
-            self.assertIn(word, html)
-        for gone in ("layout-own", "layout-project", "layout-heading", "Own papers…", "Project’s papers…", "Make a heading…"):
-            self.assertNotIn(gone, html)
-        self.assertIn('["split"]', html.replace("&quot;", '"'))
-
-    def test_the_join_dialog_lists_the_next_actions_and_preselects_the_last_touched(self):
-        for word in ("p.opens_resume", 'name="lay-from"', "(n[0]===p.resume_from?' checked'", "no Next action written",
-                     "var from=d.querySelector('#lay-resume input:checked')", "more.resume_from=from.value"):
-            self.assertIn(word, STATUS_SRC)
-        self.assertEqual(2, STATUS_SRC.count("host.postMessage({act:Object.assign({},base"))     # the look, and Move them only
-
-    def test_the_dialog_checks_first_and_moves_only_on_the_owners_click(self):
-        self.assertIn("check:true,plan:true", STATUS_SRC)
-        self.assertIn("Move them", STATUS_SRC)
-        self.assertIn("Left for you to place. Nothing here puts them anywhere", STATUS_SRC)
-        # the move request is sent from the Move them button's click only
-        sends = [i for i in range(len(STATUS_SRC)) if STATUS_SRC.startswith("host.postMessage({act:Object.assign({},base", i)]
-        self.assertEqual(2, len(sends))
-        self.assertIn("d.querySelector('[data-go]').onclick=function(){if(busy(d,o.zone))return;", STATUS_SRC)
-        self.assertIn("lresult", STATUS_SRC)
-
-    def test_a_left_file_goes_to_the_assistant_as_a_request_never_to_a_move_of_its_own(self):
-        self.assertIn("Ask my assistant", STATUS_SRC)
-        self.assertIn("data-request=", STATUS_SRC)
-        self.assertIn("place the file \"'+lbase(f[0])+'\" in the papers of the '+s.value+' thread", STATUS_SRC)
-
-    def test_a_left_file_gets_the_assistant_button_only_for_a_plain_name(self):
-        # the name goes into the text handed to the assistant, so only letters, digits, spaces and ._-()&,' may
-        self.assertIn("function lsafe(name){return /^[\\p{L}\\p{N} ._\\-()&,']+$/u.test(name)}", STATUS_SRC)
-        self.assertIn("z.folder&&lsafe(lbase(f[0]))?' <button", STATUS_SRC)
-        self.assertNotIn("place '+f[0]+'", STATUS_SRC)
 
     def test_the_zones_folder_is_in_the_page_data_only_for_a_zone_with_an_offer_and_a_page_that_acts(self):
         one = {"hub": Path("/x/Acme/Acme.md"), "status": "active"}

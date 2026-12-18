@@ -2,8 +2,7 @@
 
     cd tests && python3 -m unittest test_explore_writer
 
-    same        the page explore.py draws on its own is the page a build of the status page draws for the same workspace and clock, byte for byte
-    one path    status.py's main() writes Explore's page through explore.py's write(), with the page its build drew; with no graph it takes it away
+    one path    status.py's entry writes Explore's page through explore.py's write(); with --no-graph it takes it away (no build draws a page, 0.98.0)
     on its own  `explore.py --workspace WS` writes System/generated/explore.html, and only that; a last build told --no-graph leaves none
     stale       the read helper's `explore` document says `stale` once a note changed after the page was written, and not before; it never writes
 """
@@ -69,22 +68,12 @@ class Writer(unittest.TestCase):
         else:
             os.environ["GARRICK_CMUX"] = self._env
 
-    def build(self) -> str:
-        self.status.build(self.ws, now=NOW, folder=self.jobs, page_at=self.gen / "status.html", reuse_check=1, launchers=())
-        return self.status.EXPLORE_BUILT.get("page")
-
-    def test_the_writers_page_is_the_builds_own(self):
-        built = self.build()
-        self.assertTrue(built)
-        mine = self.explore.page(self.ws, NOW, launchers=(), status=self.status)
-        self.assertEqual(built, mine)
 
     def test_main_writes_through_the_writer_and_takes_the_page_away_with_no_graph(self):
-        src = (HERE / "status.py").read_text(encoding="utf-8")
-        tail = src[src.index("    explore = out.with_name(\"explore.html\")"):]
-        tail = tail[:tail.index("    if not published:")]
-        self.assertIn("explore_mod().write(ws, explore, EXPLORE_BUILT.get(\"page\"), put=write_page)", tail)
-        self.assertNotIn("write_page(explore", tail)
+        src = (HERE / "status.py").read_text(encoding="utf-8")            # status.py's entry writes Explore's page through the writer alone (0.98.0)
+        self.assertIn('ex.write(ws, drawn=ex.page(ws, launchers=launchers))', src)
+        self.assertIn('ex.write(ws, drawn=None)', src)
+        self.assertNotIn("write_page(", src)
         out = self.gen / "explore.html"
         self.explore.write(self.ws, out, "<!DOCTYPE html><p>Explore</p>", status=self.status)
         self.assertEqual("<!DOCTYPE html><p>Explore</p>", out.read_text(encoding="utf-8"))

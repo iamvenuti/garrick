@@ -10,8 +10,8 @@ Each line of the issue's *Acceptance* has its test:
 
 The report that reads the counts is tested in test_usage_report.py.
 
-Nothing here opens a real app: the page's script runs in Node against a stand-in for the bridge, and a request goes through
-page_action.perform() as the bridge sends it, with a jobs folder and a home of its own.
+Nothing here opens a real app: a request goes through page_action.perform() as the bridge sends it, with a jobs folder and a home of
+its own. The page's script that sent a card's id went with the page in 0.98.0 (P7j; tests/retired_gates.json).
 """
 
 from __future__ import annotations
@@ -20,13 +20,8 @@ import datetime as dt
 import importlib.util
 import json
 import os
-import re
-import shutil
-import subprocess
 import sys
 import tempfile
-import textwrap
-import time
 import unittest
 from pathlib import Path
 
@@ -34,7 +29,7 @@ sys.dont_write_bytecode = True
 
 from fixtures import build_workspace  # noqa: E402
 from test_page_action import pa  # noqa: E402
-from test_status import REPO, status  # noqa: E402
+from test_status import REPO  # noqa: E402
 
 TOOLS = REPO / "template" / "System" / "tools"
 sys.path.insert(0, str(TOOLS))
@@ -103,11 +98,6 @@ class TestCounting(Case):
         self.send("checks")
         self.assertEqual({"v": 1, "counts": {"checks": {TODAY: 1}, "threads": {TODAY: 2}}}, self.stored())
 
-    def test_every_card_the_page_draws_is_one_that_may_be_counted(self):
-        html = status.build(self.root, now=dt.datetime.now(), folder=self.jobs)
-        drawn = set(re.findall(r'<details class="card[^"]*" id="([^"]+)"', html))
-        self.assertTrue(drawn)
-        self.assertLessEqual(drawn, set(view.CARDS))
 
     def test_it_is_declared_page_only_and_commits_and_records_nothing(self):
         spec_ = operations.DECLARED["count-card"]
@@ -156,12 +146,6 @@ class TestWhatIsKept(Case):
         self.send("jobs")
         self.assertEqual({"v": 1, "counts": {"jobs": {TODAY: 1}}}, self.stored())
 
-    def test_a_thread_rows_card_data_is_never_a_card(self):
-        html = status.build(self.root, now=dt.datetime.now(), folder=self.jobs)
-        for name in ("Pricing", "Acme Review", "Market Sizing"):
-            self.assertNotIn(name, view.CARDS)
-        ids = re.search(r"IDS=(\[[^\]]*\])", html)
-        self.assertEqual(list(view.CARDS), json.loads(ids.group(1)))
 
     def test_a_file_that_is_not_what_the_writer_wrote_is_not_read_into_the_next(self):
         bad_files = [
@@ -231,68 +215,6 @@ class TestOff(Case):
         self.assertFalse(counts.on({"usage-counts": False}))
         out, _, _ = pa.perform(self.root, {"verb": "settings", "usage-counts": "no"}, pa.ops_lib(self.root), via="page")
         self.assertFalse(out["ok"])
-
-    def test_the_page_says_what_is_kept_and_sends_nothing_when_the_box_is_clear(self):
-        html = status.build(self.root, now=dt.datetime.now(), folder=self.jobs)
-        self.assertRegex(html, r'id="usage-on" checked')
-        self.off()
-        html = status.build(self.root, now=dt.datetime.now(), folder=self.jobs)
-        self.assertRegex(html, r'id="usage-on"(?! checked)')
-        # #681's text: what is kept, where, and that nothing is sent
-        self.assertIn("Counts which cards you open, on this computer only. No name or text is kept, and nothing is sent.", html)
-
-
-NODE = shutil.which("node")
-HARNESS = textwrap.dedent(r"""
-    const vm = require("vm");
-    const [js, cases] = JSON.parse(process.argv[1]);
-    const out = [];
-    for (const c of cases) {
-      const posted = [];
-      let handler = null;
-      const cardOf = (id, open) => ({ id, open, tools: false });
-      const el = (card, inTools) => ({
-        closest(sel) {
-          if (sel === "details.card>summary") return { parentNode: card };
-          if (sel === ".tools") return inTools ? {} : null;
-          return null;
-        }
-      });
-      const doc = { getElementById: (id) => (id === "usage-on" && c.box !== null ? { checked: c.box, addEventListener() {} } : null),
-                    addEventListener: (k, f) => { if (k === "click") handler = f; } };
-      const win = c.host ? { webkit: { messageHandlers: { garrick: { postMessage: (m) => posted.push(m) } } } } : {};
-      vm.runInNewContext(js, { window: win, document: doc });
-      for (const click of c.clicks) handler({ target: el(cardOf(click.id, click.open), click.tools) });
-      out.push(posted);
-    }
-    console.log(JSON.stringify(out));
-""")
-
-
-@unittest.skipUnless(NODE, "node is needed to run the page's script")
-class TestThePageSendsOnlyACardId(unittest.TestCase):
-    """USAGE_JS, run against a stand-in for the page and for the app's bridge."""
-
-    def run_cases(self, cases):
-        js = status.USAGE_JS % json.dumps(list(view.CARDS))
-        done = subprocess.run([NODE, "-e", HARNESS, json.dumps([js, cases])], capture_output=True, text=True, timeout=60)
-        self.assertEqual(0, done.returncode, done.stderr)
-        return json.loads(done.stdout)
-
-    def test_a_closed_card_that_is_opened_is_sent_by_its_id_and_nothing_else(self):
-        got = self.run_cases([{"host": True, "box": True, "clicks": [{"id": "threads", "open": False}]}])
-        self.assertEqual([[{"act": {"verb": "count-card", "card": "threads"}}]], got)
-
-    def test_nothing_is_sent_for_an_open_card_a_row_a_tool_button_or_a_name(self):
-        clicks = [{"id": "threads", "open": True}, {"id": "row-work-acme-review-pricing", "open": False},
-                  {"id": "Acme Review", "open": False}, {"id": "checks", "open": False, "tools": True}]
-        self.assertEqual([[]], self.run_cases([{"host": True, "box": True, "clicks": clicks}]))
-
-    def test_nothing_is_sent_in_a_browser_or_with_the_box_clear(self):
-        click = [{"id": "threads", "open": False}]
-        got = self.run_cases([{"host": False, "box": True, "clicks": click}, {"host": True, "box": False, "clicks": click},
-                              {"host": True, "box": None, "clicks": click}])
-        self.assertEqual([[], [], []], got)
 
 
 if __name__ == "__main__":

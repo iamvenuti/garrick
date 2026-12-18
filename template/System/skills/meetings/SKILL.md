@@ -487,7 +487,10 @@ project behind it offers nothing.
 5. **Compose the briefing** from what passed: who they are (their person
    page), when you last met or wrote, what was decided, what is still open
    (the `Todo.md` lines), and any commitment worth quoting. Say only what
-   the surviving pages and lines support.
+   the surviving pages and lines support. Say the date of the newest page
+   used, and say it plainly when it is older than the question implies
+   ("the newest note is from 3 November"), so an old position never reads
+   as the current one.
 6. **If a wall held anything back, say so in the words the rule gives, and
    nothing more**: "A wall holds some material back from this project, so I
    have not used it. Nothing was written." No title, date, party, person,

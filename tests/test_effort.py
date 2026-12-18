@@ -270,17 +270,6 @@ class TestUnchangedNotReadAgain(EffortCase):
         self.reads()
         self.assertEqual([str(stays)], list(json.loads(self.kept.read_text(encoding="utf-8"))["transcripts"]))
 
-    def test_the_page_keeps_its_reading_beside_itself(self):
-        write(self.root / "System" / "garrick-flags.json", json.dumps({"effort": True}))
-        self.session(self.root / "Zones" / "Work" / "Cedar Notes")
-        page = self.store.parent / "status.html"
-        reader = status.effort()                                             # the page's own copy of effort.py
-        with mock.patch.object(reader, "_read", wraps=reader._read) as read:
-            status.build(self.root, folder=self.store.parent, page_at=page)
-            status.build(self.root, folder=self.store.parent, page_at=page)
-        self.assertEqual(1, read.call_count)
-        self.assertTrue((self.store.parent / "status.effort.json").is_file())
-
 
 class TestThreadsView(EffortCase):
     """Time and Cost on the Threads card: the last 30 days over the same rows."""
@@ -294,51 +283,6 @@ class TestThreadsView(EffortCase):
     def threads(self, html):
         start = html.index('id="threads"')
         return html[start:html.index('<details class="card"', start + 1)]
-
-    def test_off_unless_switched_on(self):
-        self.session(self.root / "Zones" / "Work" / "Cedar Notes")
-        html = self.page()
-        self.assertNotIn('class="tmodes"', html)
-        self.assertNotIn('data-s="', html)
-        self.assertNotIn('id="effort"', html)
-
-    def test_the_same_rows_with_figures(self):
-        self.on()
-        acme = self.root / "Zones" / "Work" / "Acme Review"
-        self.session(acme / "Threads" / "Pricing", minutes=(0, .5, 1))       # 1 minute, three messages
-        self.session(acme, minutes=(0, 4))                                   # 4 minutes in the project, in no thread
-        self.session(self.root / "Zones" / "Work" / "Cedar Notes")           # a project that is its own thread
-        self.session(self.root / "System")                                   # outside the zones
-        html = self.page()
-        card = self.threads(html)
-        self.assertNotIn('id="effort"', html)                                # no card of its own
-        self.assertIn('<button type="button" data-tm="cost">Cost</button>', card)
-        self.assertIn('class="tview" data-tm="updated"', card)
-        unit = re.search(r'<div class="tunit" data-a="\d+" data-s="(\d+)" data-c="([\d.]+)"><div class="thread proj"[^>]*data-card="([^"]*)"', card)
-        self.assertEqual(json.loads(htmllib.unescape(unit.group(3)))["n"], "Acme Review")
-        self.assertEqual(int(unit.group(1)), 5 * 60)                         # its thread and its own work
-        self.assertAlmostEqual(float(unit.group(2)), 5 * COST, places=3)
-        self.assertIn(">5 min<", card)
-        foot = re.search(r'<p class="hint me efoot" title="([^"]*)">(.*?)</p>', card)
-        self.assertRegex(foot.group(2), r"^<b>Last 30 days: 9 min active · \$[\d.]+ at list price · 4 sessions</b>$")   # one line (#228)
-        tip = htmllib.unescape(foot.group(1))
-        self.assertIn("Outside the zones 2 min", tip)                        # what no row took, said once, on hover
-        self.assertIn("Codex is not counted yet", tip)                       # and how it is counted
-        self.assertNotIn(SECRET.split()[1], html)
-
-    def test_a_parked_thread_keeps_its_figures_in_the_parked_fold(self):
-        self.on()
-        pricing = self.root / "Zones" / "Work" / "Acme Review" / "Threads" / "Pricing" / "Pricing.md"
-        pricing.write_text(pricing.read_text().replace("status: active", "status: parked"))
-        self.session(pricing.parent)
-        html = self.page()
-        parked = html[html.index('id="parked-work"'):]
-        parked = parked[:parked.index("</details>")]
-        self.assertIn('data-s="120"', parked)
-
-    def test_the_view_sorts_and_is_remembered(self):
-        self.assertIn("garrick-threads-view", status.TVIEW_JS)
-        self.assertIn("return a.dataset.a-b.dataset.a", status.TVIEW_JS)     # Updated puts them back by name
 
 
 if __name__ == "__main__":

@@ -36,21 +36,6 @@ def tearDownModule():
     fake_cmux.stop()
 
 
-class TestThePage(StatusCase):
-    def test_the_dialog_is_hidden_for_an_app_that_draws_settings_and_only_then(self):
-        css = status.first_paint_css({"launchers": {}}) if hasattr(status, "first_paint_css") else ""
-        self.assertTrue(css)
-        src = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn("html.appsettings dialog#settings{display:none!important}", src)
-        self.assertIn("if(window.GarrickSettings)document.documentElement.classList.add('appsettings');", src)
-        self.assertIn("window.GarrickSettingsNative=function(on)", src)
-        self.assertIn("html.appsettings dialog#settings{display:none!important}", css)      # the rule is in the first paint, and acts only under the class
-
-    def test_a_page_that_asks_for_settings_tells_the_app_which_section(self):
-        src = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn("host.postMessage({settings:{open:f?f.s.id:''}})", src)
-
-
 class TestTheCases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -58,7 +43,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(28, len(self.cases.CASES))                    # remote-0950 (R1, R5): four cases of its own block; 0.97.0 (P7e): less the page's dialog
+        self.assertEqual(29, len(self.cases.CASES))                    # remote-0950 (R1, R5): four cases of its own block; 0.97.0 (P7e): less the page's dialog; extras-0980 (G3): one
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
 
     def test_every_section_has_a_case(self):
@@ -153,6 +138,12 @@ class TestTheApp(unittest.TestCase):
         self.assertIn("unstick()", enqueue)
         self.assertNotIn("flying = nil", enqueue)
         self.assertRegex(model, r"model\.unstick\(\); if model\.busy")
+
+    def test_the_extras_help_says_where_working_comes_from_for_every_row(self):
+        # N3 (0.98.0 confirmation): the Mac app, cmux and a job's plist say Working from files on this Mac, with no check kept; the help said only the check
+        rows = self.read("AppSettings.swift").split("struct ExtrasRows", 1)[1].split("ForEach(", 1)[0]
+        self.assertIn("Working is what the files on this Mac and the last check show.", rows)
+        self.assertNotIn("Working is what the last check found", rows)
 
     def test_the_scratch_app_never_registers_a_login_item(self):
         prefs = self.read("AppPreferences.swift")

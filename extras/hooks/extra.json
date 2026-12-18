@@ -1,0 +1,52 @@
+{
+ "schema": 1,
+ "name": "hooks",
+ "title": "The zone guard and the other hooks",
+ "summary": "Hooks for Claude Code and Codex: the zone guard checks with you before an edit outside the session's project, the read guard reads results against the walls, and the waiting hook tells the app a session waits.",
+ "page": "extras/hooks/README.md",
+ "requires": {
+  "extras": [],
+  "tools": [
+   {
+    "name": "python3",
+    "why": "runs each hook"
+   },
+   {
+    "name": "Claude Code or Codex",
+    "why": "the assistant that calls the hooks"
+   }
+  ]
+ },
+ "secrets": [],
+ "installed": [
+  {
+   "kind": "any",
+   "of": [
+    {
+     "kind": "setting",
+     "file": "~/.claude/settings.json",
+     "key": "hooks",
+     "contains": "zone_guard.py"
+    },
+    {
+     "kind": "setting",
+     "file": "~/.claude/settings.json",
+     "key": "hooks",
+     "contains": "read_guard.py"
+    },
+    {
+     "kind": "setting",
+     "file": "~/.codex/hooks.json",
+     "key": "hooks",
+     "contains": "zone_guard.py"
+    }
+   ]
+  }
+ ],
+ "health_checks": [],
+ "setup_time": "About five minutes: add the hooks to your assistant's settings",
+ "cost": "Nothing",
+ "leaves_machine": {
+  "nothing": true
+ }
+}

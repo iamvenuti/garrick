@@ -88,6 +88,24 @@ func liveKeepWrite(_ name: String, _ body: [String: Any]?) {
 	}
 }
 
+// One document kept, on the keep queue (A3 of the 0.98.0 plan): its digest leaves the defaults, its file is written, then its digest goes back. A quit
+// at any moment leaves a digest that matches its file, or none: never the digest of a body whose file was not written yet.
+func liveKeepDigested(_ name: String, _ body: [String: Any], _ digest: String) {
+	liveDigestKept(name, nil)
+	liveKeepWrite(name, body)
+	liveKeepBetween?()
+	liveDigestKept(name, digest)
+}
+
+// One name's digest in the defaults, set or taken out; the others stay as they are. Only the keep queue calls it.
+func liveDigestKept(_ name: String, _ digest: String?) {
+	var all = defaults.dictionary(forKey: kLiveDigests) as? [String: String] ?? [:]
+	all[name] = digest
+	defaults.set(all, forKey: kLiveDigests)
+}
+
+var liveKeepBetween: (() -> Void)?        // --drive: run on the keep queue between a document's file and its digest, for the case of a quit there (A3)
+
 // What a launch reads: each document's file, whole or not at all.
 func liveKeptRead(_ name: String) -> [String: Any]? {
 	guard let data = try? Data(contentsOf: liveKeptFolder.appendingPathComponent(name + ".json")) else { return nil }
@@ -256,13 +274,13 @@ extension StatusApp {
 		signal(SIGPIPE, SIG_IGN)       // a helper that went away closes its pipe: a write is then an error to read, never a signal
 		// The documents kept from the last launch are drawn first, whatever the helper does next (P7d): the head says they may be old.
 		// A driven app (the cases) reads only the kept menu, as before, unless a case starts it with --kept: each case seeds what it reads.
-		// The first launch of this release reads once what the app's defaults held (0.97.0 before L4), writes each to its file, and deletes it.
+		// The first launch of this release reads once what the app's defaults held (0.97.0 before L4), writes each to its file, and deletes it
+		// only after the files are written, on the keep queue (A3): a quit before then leaves the value, and the next launch moves it again.
 		if let data = defaults.data(forKey: kLiveDocs) {
 			let old = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-			defaults.removeObject(forKey: kLiveDocs)
-			for name in liveKept {
-				let body = old[name] as? [String: Any]
-				liveKeepQueue.async { if liveKeptRead(name) == nil, let body { liveKeepWrite(name, body) } }
+			liveKeepQueue.async {
+				for name in liveKept { if liveKeptRead(name) == nil, let body = old[name] as? [String: Any] { liveKeepWrite(name, body) } }
+				defaults.removeObject(forKey: kLiveDocs)
 			}
 			for name in liveKept where !driving || name == "menu" || CommandLine.arguments.contains("--kept") {
 				if let body = old[name] as? [String: Any] { helper.docs[name] = body }
@@ -442,7 +460,10 @@ extension StatusApp {
 				defaults.removeObject(forKey: kLiveDocs)
 				defaults.removeObject(forKey: kLiveDigests)
 				helper.keptDigests = [:]
-				liveKeepQueue.async { for name in liveKept { liveKeepWrite(name, nil) } }          // nothing kept of a helper refused for good
+				liveKeepQueue.async {                       // nothing kept of a helper refused for good, nor a digest a write still queued put back (A3)
+					for name in liveKept { liveKeepWrite(name, nil) }
+					defaults.removeObject(forKey: kLiveDigests)
+				}
 				showMenu(composeMenu())
 				liveShowState()
 			}
@@ -524,13 +545,12 @@ extension StatusApp {
 	}
 
 	// The documents the app keeps: the last ones applied, every one (P7d), each in its own file (L4), written off the main queue. The digests and
-	// the time stay in the app's defaults: they are small.
+	// the time stay in the app's defaults: they are small. Each digest goes there after its file is written, on the same queue (A3).
 	func liveKeep(_ name: String, _ body: [String: Any], _ digest: String) {
 		guard liveKept.contains(name) else { return }
 		helper.keptDigests[name] = digest
 		helper.keptWrites += 1
-		liveKeepQueue.async { liveKeepWrite(name, body) }
-		defaults.set(helper.digests, forKey: kLiveDigests)
+		liveKeepQueue.async { liveKeepDigested(name, body, digest) }
 		if let at = helper.built { defaults.set(at.timeIntervalSince1970 * 1000, forKey: kLiveBuilt) }
 	}
 

@@ -33,7 +33,7 @@ case "$1 $2" in "sessions list") echo '{"sessions":[]}';; *) echo '{}';; esac
 """
 
 # Quick cases that build the page, or hand a prompt to a tab, each of which asked cmux before this change.
-PAGE_AND_DESK = ("test_page_hold", "test_your_work", "test_threads_card", "test_waiting_card", "test_agents_working", "test_status_find",
+PAGE_AND_DESK = ("test_your_work", "test_agents_working",
                  "test_status_graph_ignored", "test_cmux.HandOverTest.test_a_multiline_prompt_with_unicode_and_a_backslash_n_is_one_paste_and_one_submit",
                  "test_cmux.HandOverTest.test_a_byte_that_is_not_utf8_is_refused_on_every_path_that_takes_a_prompt")
 

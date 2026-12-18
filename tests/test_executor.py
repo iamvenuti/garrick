@@ -35,8 +35,6 @@ class ExecutorCase(base.ManageCase):
         self.builder = self.root / "System" / "status" / "status.py"
         self.assertTrue(self.builder.is_file(), "the installer puts the status page in place")
         self.lib = pa.prefs().lib(self.root)
-        self.build = [sys.executable, str(self.builder), "--workspace", str(self.root), "--same-flags",
-                      "--reuse-check", "inf", "--settle", "10"]
 
     def session(self, *args, via=None):
         """page_action.py's main(), as a session runs it: the exit code, what it
@@ -65,7 +63,7 @@ class TestTheCommandLine(ExecutorCase):
         self.assertIn("status: parked", self.freight.read_text(encoding="utf-8"))
         self.assertEqual("Acme, Freight: parked", self.head())                 # committed, through the wall check
         self.assertEqual("", self.git("status", "--porcelain").stdout)
-        self.assertEqual([self.build], spawned)                                # and the page asked for, once
+        self.assertEqual([], spawned)                                # and no page asked for (0.98.0)
         self.assertEqual(0, self.session("wake", "--zone", "Work", "--project", "Acme", "--thread", "Freight")[0])
         self.assertIn("status: active", self.freight.read_text(encoding="utf-8"))
 
@@ -74,13 +72,13 @@ class TestTheCommandLine(ExecutorCase):
         self.assertEqual((0, ""), (code, err))
         self.assertTrue((self.work / "Acme" / "Threads" / "Renewal" / "Renewal.md").is_file())
         self.assertEqual("Acme: new thread Renewal", self.head())
-        self.assertEqual([self.build], spawned)
+        self.assertEqual([], spawned)
         code, out, err, spawned = self.session("new-project", "--zone", "Work", "--name", "Birch", "--party", "birch",
                                                "--thread", "Launch Plan")
         self.assertEqual((0, ""), (code, err))
         self.assertTrue((self.work / "Birch" / "Threads" / "Launch Plan" / "Launch Plan.md").is_file())
         self.assertEqual("New project Birch (birch), first thread Launch Plan", self.head())
-        self.assertEqual([self.build], spawned)
+        self.assertEqual([], spawned)
 
     def test_a_rename_a_delete_and_the_undo_it_offers(self):
         self.assertEqual(0, self.session("rename", "--zone", "Work", "--project", "Acme", "--thread", "Freight",
@@ -91,12 +89,12 @@ class TestTheCommandLine(ExecutorCase):
         self.assertTrue((self.work / "Acme" / "Threads" / "Lanes").is_dir())
         code, out, err, spawned = self.session("delete", "--zone", "Work", "--project", "Acme", "--thread", "Lanes",
                                                "--confirm", "Lanes")
-        self.assertEqual((0, [self.build]), (code, spawned))
+        self.assertEqual((0, []), (code, spawned))
         self.assertFalse((self.work / "Acme" / "Threads" / "Lanes").exists())
         commit = out.split("--commit ")[1].split()[0]
         self.assertIn("To undo: python3 System/status/page_action.py undo --zone Work", out)
         code, out, err, spawned = self.session("undo", "--zone", "Work", "--commit", commit)
-        self.assertEqual((0, [self.build]), (code, spawned), err)
+        self.assertEqual((0, []), (code, spawned), err)
         self.assertTrue((self.work / "Acme" / "Threads" / "Lanes" / "Lanes.md").is_file())
 
     def test_a_move_is_the_same_action_as_the_button(self):
@@ -107,12 +105,12 @@ class TestTheCommandLine(ExecutorCase):
         code, out, err, spawned = self.session("move", "--zone", "Work", "--project", "Acme", "--thread", "Freight",
                                                "--to", "Apex")
         self.assertEqual((0, ""), (code, err), out)
-        self.assertEqual([self.build], spawned)                                # the page asked for, once
+        self.assertEqual([], spawned)                                # no page asked for (0.98.0)
         self.assertEqual("Freight: moved to Apex", self.head())
         self.assertIn("To undo: python3 System/status/page_action.py undo --zone Work", out)
         commit = out.split("--commit ")[1].split()[0]
         code, out, err, spawned = self.session("undo", "--zone", "Work", "--commit", commit)
-        self.assertEqual((0, [self.build]), (code, spawned), err)
+        self.assertEqual((0, []), (code, spawned), err)
         self.assertTrue(self.freight.is_file())
         # parties are an index, not a wall: a move to a project of another party in the same zone goes
         code, out, err, spawned = self.session("move", "--zone", "Work", "--project", "Acme", "--thread", "Freight",
@@ -122,12 +120,12 @@ class TestTheCommandLine(ExecutorCase):
 
     def test_a_todo_line_is_ticked_by_its_words(self):
         code, out, err, spawned = self.session("todo-done", "--zone", "Work", "--line", "send the lanes")
-        self.assertEqual((0, "Done: send the lanes", [self.build]), (code, out.strip(), spawned), err)
+        self.assertEqual((0, "Done: send the lanes", []), (code, out.strip(), spawned), err)
         self.assertRegex((self.work / "Todo.md").read_text(encoding="utf-8"),
                          r"- \[x\] \[\[Freight\]\]: send the lanes ✅ \d{4}-\d\d-\d\d")
         self.assertEqual("", self.git("status", "--porcelain").stdout)
         code, out, err, spawned = self.session("todo-undo", "--zone", "Work", "--line", "send the lanes")
-        self.assertEqual((0, "Reopened: send the lanes", [self.build]), (code, out.strip(), spawned), err)
+        self.assertEqual((0, "Reopened: send the lanes", []), (code, out.strip(), spawned), err)
         self.assertEqual(0, self.session("todo-add", "--zone", "Work", "--text", "Book the room",
                                          "--target", "Acme/Freight")[0])
         self.assertEqual(0, self.session("todo-date", "--zone", "Work", "--line", "Book the room", "--date", "2026-12-01")[0])
@@ -221,13 +219,9 @@ class TestWhatTheExecutorRefuses(ExecutorCase):
                                    pa.ops_lib(self.root), via="page")
         self.assertEqual((False, False, 0), (out["ok"], "built" in out, spawn.call_count))
 
-    def test_the_page_does_not_close_a_click_with_the_ask_reply(self):
-        text = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn("||(/^ask-/.test(q.op||'')?null:running(q.zone)));", text)
 
-
-class TestOnePageRequest(ExecutorCase):
-    """The callers that still ask for the page. The app's own saved actions do not (test_page_build_at_once)."""
+class TestNoPageRequest(ExecutorCase):
+    """0.98.0 (P7k): no caller asks for a page. A saved action starts no build and its reply has no `built`, whoever sent it."""
 
     def perform(self, req, via="session"):
         with mock.patch.object(self.lib, "detach", return_value=True) as spawn:
@@ -237,21 +231,16 @@ class TestOnePageRequest(ExecutorCase):
     def park(self, thread="Freight"):
         return {"verb": "park", "zone": "Work", "project": "Acme", "thread": thread}
 
-    def test_a_saved_action_asks_once_after_the_commit_and_says_so(self):
-        seen = []
-        real = pa.ask_for_page
-
-        def asks(ws):
-            seen.append((self.head(), self.git("status", "--porcelain").stdout))     # what the build would read
-            return real(ws)
-        with mock.patch.object(pa, "ask_for_page", asks):
-            out, spawned = self.perform(self.park())
-        self.assertEqual([("Acme, Freight: parked", "")], seen)                # after the commit, nothing left over
-        self.assertEqual([self.build], spawned)
-        self.assertTrue(out["ok"] and out["built"] is True)
+    def test_a_saved_action_asks_for_no_page_from_any_caller(self):
+        self.assertFalse(hasattr(pa, "ask_for_page"))
+        for via, thread in (("session", "Freight"), ("ask", "Pricing")):
+            out, spawned = self.perform(self.park(thread), via=via)
+            self.assertTrue(out["ok"], out)
+            self.assertEqual(([], False), (spawned, "built" in out), via)
+        self.assertEqual("", self.git("status", "--porcelain").stdout)
 
     def test_a_refusal_a_repeat_and_a_read_ask_for_nothing(self):
-        self.assertEqual(1, len(self.perform(self.park())[1]))
+        self.assertEqual(0, len(self.perform(self.park())[1]))
         wake = {"verb": "wake", "zone": "Work", "project": "Acme", "thread": "Pricing"}
         out, spawned = self.perform(wake)                                      # active already
         self.assertEqual((False, False, []), (out["ok"], "built" in out, spawned))     # the host rebuilds, as the refusal says
@@ -262,14 +251,6 @@ class TestOnePageRequest(ExecutorCase):
         out, spawned = self.perform({"verb": "park", "zone": "Work", "project": "Acme", "thread": "Freight",
                                      "op": "a19f3c80"})
         self.assertEqual((False, []), ("built" in out, spawned))
-
-    def test_a_burst_asks_the_same_settled_build_each_time_so_the_builder_makes_one_page(self):
-        for thread in ("Pricing", "Freight"):
-            out, spawned = self.perform(self.park(thread))
-            self.assertEqual([self.build], spawned)
-        for flag in ("--settle", "--same-flags"):
-            self.assertIn(flag, self.build)
-        self.assertEqual("10", self.build[self.build.index("--settle") + 1])
 
     def test_a_verb_the_page_does_not_build_for_says_nothing_of_it(self):
         out, spawned = self.perform({"verb": "settings", "launchers": ["note"], "default": "note"})
@@ -285,14 +266,8 @@ class TestOnePageRequest(ExecutorCase):
         self.assertTrue(reply["ok"])
         self.assertNotIn("built", reply)                                        # nothing was asked, so the app rebuilds as before
 
-    def test_a_garrick_lib_that_cannot_say_how_asks_for_nothing(self):
-        with mock.patch.object(self.lib, "status_command", None):
-            out, spawned = self.perform(self.park())
-        self.assertTrue(out["ok"])
-        self.assertEqual(([], False), (spawned, "built" in out))
-
-    def test_the_build_the_page_asks_for_is_not_asked_a_second_time_by_scaffold(self):
-        """scaffold.py is told the caller builds the page: one request, made in one place."""
+    def test_scaffold_is_told_it_runs_under_the_executor(self):
+        """scaffold.py is told its caller is the executor (GARRICK_CALLER_BUILDS_PAGE), which moves the memory pointer after its commit."""
         seen = []
         real = pa.subprocess.run
 

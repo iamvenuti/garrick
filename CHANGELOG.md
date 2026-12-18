@@ -4,6 +4,27 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Added
+
+- `recall.py eval <fixture>` runs a set of questions against the index and reports, per question and in total, the rank of the first expected note and whether it is in the top 5 and the top 10. It writes nothing, and two runs give the same numbers (#868).
+- A zone session's searches and reads leave one line each in a log beside the zone's index, ignored by git like the index and trimmed to 90 days; `recall.py eval --log` says how often a search was followed by a read of a top result. A session opened at the workspace root writes no log (#868).
+- `recall.py search --pack <chars>` returns, for each hit, the part of its note that answers it: a thread's *Resume here* block, or the short part of a wiki page. All of them fit within the limit (#869).
+- Each extra has a manifest, `extras/<name>/extra.json`: what it needs, which secrets it uses and where they are kept, its health checks, its setup time and cost, and what leaves the Mac (#872).
+- The setup skill offers the extras in the order they depend on each other, with time and cost. `check.py` runs each installed extra's health checks. Settings › About shows each extra as installed, working or not, and what it sends. `docs/extras/every-extra.md` lists them all.
+
+### Changed
+
+- No command builds `status.html` any more. Install, update, the nightly job, `scaffold.py` and `correct.py` run the background duties and Explore's page instead, and finish sooner.
+- The first update to 0.98.0 removes the old `System/generated/status.html` and its `.settle` and `.generation` files once, and says so in one line. `--no-graph` and `--no-cmux` still work: the app passes them to Explore, and the update keeps the file that holds them.
+- The update removes an app source that Garrick no longer ships, such as `AppPage.swift` and `AppWebView.swift`, when it is unchanged from a release, and says so. A changed copy stays, marked as yours to keep or delete.
+- A search's header gives the newest date among its hits, and a hit on a corrected page carries its `superseded:` line (#869).
+- On a machine whose outbox could not be read, the Overview's Todo list is held back as the Todo tab's is: it shows no lines to tick, only why.
+
+### Fixed
+
+- *Commit them* works when the jobs extra is not installed (#880).
+- A quit while the app keeps a document no longer leaves a digest that does not match its file.
+
 ## [0.97.0] - 2026-12-17
 
 ### Changed

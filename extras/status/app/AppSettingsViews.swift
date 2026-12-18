@@ -1530,6 +1530,7 @@ struct AboutSettingsView: View {
 				Check(id: "usage-on", label: "Count which cards I open", on: m.bool(["usage_counts"], true)) { m.setUsage($0) }
 			}
 			machine
+			ExtrasRows(m: m)                     // G3 (#872): AppSettings.swift
 			// The three links as the page lists them: a line above each and one under the last, the name in the link's own ink, in the label column; the "?" at the far right
 			// of the row opens the line that says where they go.
 			AboutLinks(m: m, number: number)

@@ -163,22 +163,6 @@ class Seeded(SettingsCase):
 class TestEachSectionIsInTheDocument(Seeded):
     """The values the dialog shows, section by section, are the document's."""
 
-    def test_the_dialog_has_the_eight_sections(self):
-        self.seed()
-        self.assertEqual(list(SECTIONS), [s for s in re.findall(r'<section class="setsec[^"]*" id="([^"]+)"', self.dialog().markup)])
-
-    def test_opening_work(self):
-        self.seed()
-        d, doc = self.dialog(), self.doc()
-        self.assertEqual("codex", doc["desk_agent"])
-        self.assertEqual(doc["desk_agent"], d.chosen("desk-agent"))
-        shared = status.shared_launchers(self.root)                    # what the page carries for the cards and the click
-        launchers = doc["launchers"]
-        on = [k for k in status.LAUNCH_KEYS if launchers.get(k, True) is True]
-        self.assertEqual(shared["launchers"], on)
-        self.assertEqual(shared["default"], doc["default"])
-        self.assertIn("claude", on)
-        self.assertNotIn("cmux", on)                                    # a choice that is off stays off in the document
 
     def test_a_saved_list_of_launchers_and_the_old_two_row_form_read_as_the_page_reads_them(self):
         self.seed()
@@ -188,134 +172,6 @@ class TestEachSectionIsInTheDocument(Seeded):
         self.assertEqual(shared["default"], doc["default"])
         self.assertEqual("claude", doc["default"])
 
-    def test_ask(self):
-        self.seed()
-        d, doc = self.dialog(), self.doc()
-        for channel in ("ask", "telegram"):
-            cfg = doc["channels"]["settings"][channel]
-            self.assertEqual(channels.answers_of(cfg["tier"], cfg["effort"]), d.radio("ch-%s-answers" % channel), channel)
-            self.assertEqual(cfg["autonomy"], d.chosen("ch-%s-autonomy" % channel), channel)
-        self.assertEqual(("balanced", "full"), (d.radio("ch-ask-answers"), d.chosen("ch-ask-autonomy")))
-        self.assertEqual(("faster", "read"), (d.radio("ch-telegram-answers"), d.chosen("ch-telegram-autonomy")))
-        self.assertEqual(["ask", "telegram"], doc["channels"]["names"])
-
-    def test_notifications(self):
-        self.seed()
-        d, doc = self.dialog(), self.doc()
-        cfg = doc["notifications"]["settings"]
-        for event, label in doc["notifications"]["tell"]:
-            if event in cfg["tell"] and event != "todo-summary":                  # that row is sent past the switch, so its box is not in use
-                self.assertEqual(cfg["tell"][event], d.on(**{"data-nt": event}), event)
-        self.assertEqual((False, False), (cfg["tell"]["finished"], cfg["tell"]["release"]))
-        self.assertEqual(str(cfg["after"]), d.value(id="n-after"))
-        self.assertEqual(cfg["quiet"]["on"], d.on(id="n-quiet"))
-        self.assertEqual((cfg["quiet"]["from"], cfg["quiet"]["to"]), (d.value(id="n-from"), d.value(id="n-to")))
-        self.assertEqual(cfg["morning"], d.value(id="n-morning"))
-        self.assertEqual((7, False, "21:30", "06:45", "all"), (cfg["after"], cfg["quiet"]["on"], cfg["quiet"]["from"], cfg["quiet"]["to"], cfg["morning"]))
-        self.assertIn("todo-summary", doc["notifications"]["own_way"])               # a job sends that notice its own way: the page says so
-        self.assertIn(status.NT_MORNING_LINE, d.text("notify-settings"))
-
-    def test_notifications_say_whether_they_are_set_up(self):
-        """The window's "Not set up yet" hint reads `notify_set_up`: the page's own answer for the workspace, before and after the hooks are installed."""
-        self.seed()
-        import notifications
-        home = self.base / "notify-home"
-        (home / ".claude").mkdir(parents=True)
-        with mock.patch.object(Path, "home", return_value=home):
-            before = self.doc()["notifications"]["notify_set_up"]
-            self.assertIs(False, before)
-            self.assertIs(before, status.notify_set_up(self.root))
-            notifications.hooks(self.root, install=True)
-            after = self.doc()["notifications"]["notify_set_up"]
-            self.assertIs(True, after)
-            self.assertIs(after, status.notify_set_up(self.root))
-
-    def test_older_pages(self):
-        self.seed()
-        d, doc = self.dialog(), self.doc()
-        mem = doc["memory"]
-        for wiki, on in mem["settings"]["wikis"].items():
-            self.assertEqual(on, d.on(**{"data-mwikion": wiki}), wiki)
-        self.assertEqual({"Meetings": True, "Knowledge": False}, mem["settings"]["wikis"])
-        meetings = mem["settings"]["kinds"]["meetings"]
-        self.assertEqual((9, 30), (meetings["dormant"], meetings["archived"]))
-        self.assertIn('value="9"', d.section("memory-settings"))
-        self.assertIn('value="30"', d.section("memory-settings"))
-        for pin, on in mem["settings"]["pins"].items():
-            self.assertEqual(on, d.on(**{"data-mpin": pin}), pin)
-        self.assertFalse(mem["settings"]["pins"]["todo"])
-        self.assertEqual(mem["settings"]["wake"], d.on(id="m-wake"))
-        self.assertEqual(mem["settings"]["reach"] != "working", d.on(id="m-reach"))
-        self.assertEqual(mem["settings"]["nightly"]["on"], d.on(id="m-night"))
-        self.assertEqual(str(mem["settings"]["nightly"]["min"]), d.value(id="m-min"))
-        self.assertEqual({"Meetings", "Knowledge"}, set(mem["counts"]))
-
-    def test_walls(self):
-        self.seed()
-        d, doc = self.dialog(), self.doc()
-        for zone, walled in doc["walls"]["flags"].items():
-            row = re.search(r'<li[^>]*data-zone="%s".*?</li>' % zone, d.markup, re.S).group(0)
-            self.assertEqual("Walled" if walled else "Open", re.search(r'<span class="st[^"]*">([^<]+)<', row).group(1), zone)
-        self.assertEqual({"Work": True, "Personal": False}, doc["walls"]["flags"])
-        guard = doc["read_guard"]["state"]
-        self.assertEqual(("enforce", "deny"), (guard["mode"], guard["cross"]))
-        self.assertEqual(guard["mode"], {"warn": "warn", "enforce": "enforce"}.get(d.radio("rg-mode")) or d.radio("rg-mode"))
-        self.assertEqual(["mcp__*Mail*"], guard["tools"])
-        self.assertEqual(["mcp__weather__*"], guard["skip"])
-        self.assertTrue(guard["registered"])
-        self.assertEqual(["check", "leave"], [s["choice"] for s in guard["services"]])
-        self.assertEqual(guard["services"][0]["choice"], d.radio("rg-svc-0"))
-        self.assertEqual(guard["services"][1]["choice"], d.radio("rg-svc-1"))
-
-    def test_remote_access(self):
-        self.seed()
-        d, doc = self.dialog(), self.doc()
-        remote = doc["remote"]
-        self.assertTrue(remote["installed"])
-        self.assertEqual("on", remote["status"])
-        self.assertEqual(remote["status"], d.attr("remote-settings", "data-state"))
-        self.assertIn("https://home.example.test", d.text("remote-settings"))
-        self.assertEqual("https://home.example.test", remote["address"]["url"])
-
-    def test_remote_access_not_installed_says_so(self):
-        d, doc = self.dialog(), self.doc()
-        self.assertEqual(False, doc["remote"]["installed"])
-        self.assertEqual("missing", d.attr("remote-settings", "data-state"))
-
-    def test_look(self):
-        self.seed()
-        d, doc = self.dialog(), self.doc()
-        styles = status.zone_styles(self.root)
-        for zone, style in doc["zones"].items():
-            self.assertEqual(styles[zone], style, zone)
-            row = re.search(r'<div class="[^"]*zrow[^"]*"[^>]*data-zone="%s".*?</div></div>' % zone, d.markup, re.S).group(0)
-            if style.get("color"):
-                self.assertIn("zc-%s" % style["color"].lower(), row, zone)
-        self.assertEqual({"Work": {"color": "Teal", "icon": "briefcase"}, "Personal": {"color": "Rose"}}, doc["zones"])
-        self.assertEqual(doc["graph_place"], d.chosen("graph-place"))
-        self.assertEqual("window", doc["graph_place"])
-        self.assertEqual(status.graph_styles(self.root), doc["graph"])
-        self.assertEqual({"project": "Indigo"}, doc["graph"])
-
-    def test_about(self):
-        self.seed("roaming")
-        d, doc = self.dialog(), self.doc()
-        rel = doc["release"]
-        self.assertEqual(rel["notice_on"], d.on(id="rel-on"))
-        self.assertEqual(str(rel["notice_every"]), d.chosen("rel-every"))
-        self.assertEqual((True, 7), (rel["notice_on"], rel["notice_every"]))
-        self.assertEqual(doc["usage_counts"], d.on(id="usage-on"))
-        self.assertFalse(doc["usage_counts"])
-        machine = doc["machine"]
-        self.assertEqual(machine["role"], d.radio("role-pick"))
-        self.assertEqual((machine["role"], machine["name"], machine["server"]),
-                         tuple(d.attr("machine-role", "data-" + k) for k in ("role", "name", "server")))
-        self.assertEqual(("roaming", "laptop", "mini"), (machine["role"], machine["name"], machine["server"]))
-        self.assertIn(rel["installed"], d.text("about-settings"))
-        for flag, on in doc["flags"].items():
-            row = re.search(r'<div class="flagrow"[^>]*><b>%s</b><span class="chip( on)?">' % re.escape(status.FLAGS[flag][0]), d.markup)
-            self.assertEqual(on, bool(row.group(1)), flag)
-        self.assertEqual({"effort": True}, doc["flags"])
 
     def test_each_part_is_asked_for_by_name_and_only_that_part_is_read(self):
         self.seed()
@@ -324,12 +180,6 @@ class TestEachSectionIsInTheDocument(Seeded):
         self.assertEqual(set(view_settings.PARTS), {"desk", "flags", "release", "usage", "walls", "notifications", "channels", "memory", "guard",
                                                     "machine", "remote", "choices"})
 
-    def test_nothing_saved_is_the_defaults_and_not_a_made_up_choice(self):
-        doc = self.doc()
-        self.assertEqual((None, None, {}, {}, "overview"), (doc["launchers"], doc["default"], doc["zones"], doc["graph"], doc["graph_place"]))
-        d = self.dialog()
-        self.assertEqual("overview", d.chosen("graph-place"))
-        self.assertIsNone(status.shared_launchers(self.root))             # the page keeps nothing either, and its own script chooses
 
     def test_a_choice_of_a_wrong_shape_is_dropped_and_the_rest_stays(self):
         self.settings_file(zones={"Work": "Teal", "Personal": {"color": 3, "icon": "star"}}, graph={"project": 4, "thread": "Navy"},
@@ -398,7 +248,7 @@ class TestTheHelperSendsIt(unittest.TestCase):
         got = h.doc("settings")
         self.assertEqual((1, 1), (got["generation"], got["body"]["api"]))
         self.assertEqual({"api", "desk_agent", "launchers", "default", "zones", "graph", "graph_place", "flags", "release", "usage_counts",
-                          "walls", "notifications", "channels", "memory", "machine", "read_guard", "remote"}, set(got["body"]))
+                          "walls", "notifications", "channels", "memory", "machine", "read_guard", "remote", "extras"}, set(got["body"]))      # G3: the extras rows
         h.send({"type": "inputs", "draws": ["menu", "todo", "settings"]})
         self.assertEqual([], self.docs_in(h), "the same list again built a document")
         h.send({"type": "reread", "documents": ["settings"]})
@@ -436,7 +286,7 @@ class TestTheHelperSendsIt(unittest.TestCase):
             self.assertIn("settings", c.kinds(str(ws / "System" / "desk.json")))
             self.assertNotIn("settings", c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
             self.assertNotIn("settings", c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
-            self.assertEqual({"check", "menu", "context", "tabs", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
+            self.assertEqual({"check", "menu", "context", "tabs", "waiting", "settings"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))
             self.assertEqual(set(), c.kinds(str(ws / "System" / "generated" / "status.html")))
             self.assertIn("settings", live.NAMED_ONLY)
             self.assertIn("settings", live.ALL)

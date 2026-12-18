@@ -1,6 +1,7 @@
-"""The control list of the Settings window against the page's dialog (0.93.1, T4, #842): what the comparison counts as a difference.
+"""The control list of the Settings window against the last release's window (0.93.1, T4, #842; the reference was the page's dialog until
+0.98.0, P7l): what the comparison counts as a difference.
 
-The list itself is read from a scratch app and a headless shell (`python3 tools/settings_controls.py`), which these tests do not start.
+The lists themselves are read from two scratch apps (`python3 tools/settings_controls.py`), which these tests do not start.
 
     cd tests && python3 -m unittest test_settings_controls
 """
@@ -43,9 +44,22 @@ class TheComparison(unittest.TestCase):
         self.assertEqual(1, len(missing["memory"]))
         self.assertIn("help", missing["memory"][0])
 
-    def test_the_page_list_reads_a_link_that_is_drawn_as_a_button(self):
-        self.assertIn("a.act", C.PAGE_LIST)
-        self.assertIn("details", C.PAGE_LIST)
+    def test_the_reference_is_a_window_list_with_its_help_buttons_counted_apart(self):
+        rows = [{"cls": "press", "role": "AXButton", "name": "Full list", "ident": "set-full-list"},
+                {"cls": "press", "role": "AXButton", "name": "?", "ident": "set-help-memory"}]
+        ref = C.as_reference(rows)
+        self.assertEqual({"controls": [{"cls": "press", "name": "Full list"}], "help": 1}, ref)
+        missing, _ = C.compare({"memory": ref}, window(("press", "Full list")))
+        self.assertEqual(1, len(missing["memory"]))
+        self.assertIn("help", missing["memory"][0])
+
+    def test_no_page_is_read(self):
+        """0.98.0 (P7l): no build writes a page, so the tool reads two windows and no page's list."""
+        source = (ROOT / "tools" / "settings_controls.py").read_text(encoding="utf-8")
+        for gone in ("settings_pairs", "PAGE_LIST", "page_list(", "--page"):
+            self.assertNotIn(gone, source)
+        self.assertIn("last_tag()", source)
+        self.assertEqual(8, len(C.SECTIONS))
 
 
 if __name__ == "__main__":

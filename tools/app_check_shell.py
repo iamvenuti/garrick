@@ -7,7 +7,6 @@ so what it shows can only come from the helper. Each case reads what the app say
 the accessibility tree (the drive's `axtree`, the app reading its own tree through the AX API). No pointer and no key is posted: a case that would need one
 is not here.
 """
-import html
 import os
 import re
 import time
@@ -49,12 +48,16 @@ def no_page(case):
     return checked
 
 
-def page_tabs(page: str):
-    """The page's own tab row, as (id, words) in its order: what the app's row must show with no page."""
-    row = page[page.index('<div class="tabs" role="tablist">'):]
-    row = row[:row.index("</div>")]
-    return [(m.group(1), re.sub(r"<[^>]+>.*?</[^>]+>|<[^>]+>", "", m.group(2)).strip())
-            for m in re.finditer(r'data-tab="([a-z]+)">(.*?)</button>', row)]
+def helper_tabs(fx):
+    """The helper's own tab row for the fixture, as (id, words) in its order: what the app's row must show with no page. Read from the helper's
+    `tabs` document, built apart from the app (N1 of the 0.98.0 confirmation: until then it was read from a page, which no build writes now)."""
+    return [(t["t"], t["l"]) for t in helper_manage(fx, "tabs")]
+
+
+def helper_manage(fx, part="manage"):
+    """A part of the helper's `tabs` document for the fixture: `manage` (each zone's projects, headings and parties, what the page's
+    manage data held until 0.98.0) or `tabs` (the row)."""
+    return A.helper_docs(fx, "tabs")["tabs"][part]
 
 
 def ax_labels(d):
@@ -66,7 +69,7 @@ def ax_labels(d):
 def case_the_tab_row_turns_on_with_no_page(d, fx, base):
     """P1: on a workspace whose page was taken away after the build, the app draws every tab the page's row has, in its order and with its words, from
     the helper's `tabs` document, and chooses a tab with no page to answer. Fails on v0.94.0, whose row waits for the page's message."""
-    want = page_tabs(base)
+    want = helper_tabs(fx)
     assert [t for t, _ in want][:2] == ["overview", "todo"], want
     assert not fx.page.exists(), "the case needs a workspace with no page"
     d.wait(lambda: d.ask("todo").get("enabled"), 90, "the app to draw its tab row with no page")
@@ -183,7 +186,7 @@ def case_the_dialogs_read_the_helpers_data_with_no_page(d, fx, base):
     zone in view fails on c1042bd1, where it is always the first zone."""
     import json
     tabs_on(d)
-    page_data = json.loads(html.unescape(re.search(r'<script type="application/json" id="manage-data">(.*?)</script>', base, re.S).group(1)))
+    page_data = helper_manage(fx)
     zones = list(page_data["zones"])
     zone = next(z for z in zones if page_data["zones"][z]["projects"])
     project = page_data["zones"][zone]["projects"][0]
@@ -239,7 +242,7 @@ def case_asks_layout_and_the_graph_controls_need_no_page(d, fx, base):
     import subprocess
     import app_check_settings as S
     tabs_on(d)
-    page_data = json.loads(html.unescape(re.search(r'<script type="application/json" id="manage-data">(.*?)</script>', base, re.S).group(1)))
+    page_data = helper_manage(fx)
     zone = next(z for z in page_data["zones"] if page_data["zones"][z]["projects"])
     project = page_data["zones"][zone]["projects"][0]
     d.ask("shellask", change={"zone": zone, "project": project, "join": True})

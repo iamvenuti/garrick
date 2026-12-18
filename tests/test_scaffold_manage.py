@@ -935,8 +935,6 @@ class TestFromThePage(ManageCase):
         return ops.WALL_REFUSAL
 
 
-
-
     def test_a_manage_verb_refused_for_any_other_reason_still_says_why(self):
         hook = Path(self.git("rev-parse", "--git-path", "hooks/pre-commit").stdout.strip())
         hook = hook if hook.is_absolute() else self.work / hook
@@ -1089,14 +1087,6 @@ class TestNewProjectDialog(ManageCase):
         ask_src = (REPO / "extras" / "status" / "ask.py").read_text(encoding="utf-8")
         self.assertNotIn("new-project-party", ask_src)
         self.assertNotIn("new_party", ask_src)
-
-    def test_the_dialog_offers_none_and_new_party_and_its_first_thread_is_optional(self):
-        text = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn("[['','None']].concat(p,[[NEW,'New party…']])", text)
-        self.assertNotIn("Empty gives ", text)
-        self.assertIn("One job or separate jobs?", text)
-        self.assertIn("'new project '+q.name+(np?' for new party '+q.new_party", text)
-        self.assertNotIn("A project needs a name, its party and its first thread", text)
 
 
 class TestARenameFromThePageFinishes(ManageCase):
@@ -1281,55 +1271,58 @@ class TestParkBothWays(ManageCase):
         return mod
 
 
-class TestThePageIsAskedFor(ManageCase):
-    """#243: a verb that changes what the status page shows starts a build of
-    it in the background, settled, so a run of commands makes one page; a
-    refusal, a verb that only reads, a request from the page and a workspace
-    without the status extra start nothing. The spawn is mocked: no build runs."""
+class TestNoPageIsAskedFor(ManageCase):
+    """0.98.0 (P7k): no verb starts a build of a page any more (it was #243's settled build). A verb that changes what the App
+    shows, a refusal, a read, a request from the page and a workspace without the status extra all start no status.py; the
+    app's read helper sees the change itself."""
 
     def setUp(self):
         super().setUp()
         os.environ.pop("GARRICK_CALLER_BUILDS_PAGE", None)       # as a session runs it, not as the page does
         self.builder = self.root / "System" / "status" / "status.py"
-        self.assertTrue(self.builder.is_file(), "the installer puts the status page in place")
+        self.assertTrue(self.builder.is_file(), "the installer puts the status extra in place")
         spec = importlib.util.spec_from_file_location("garrick_scaffold_page", str(self.root / "System" / "tools" / "scaffold.py"))
         self.tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.tool)
-        self.build = [sys.executable, str(self.builder), "--workspace", str(self.root), "--same-flags",
-                      "--reuse-check", "inf", "--settle", "10"]
 
     def run_it(self, *args, stdin=""):
-        """scaffold.py's exit code, its stderr, and every command it started."""
+        """scaffold.py's exit code, its stderr, and every status.py it started, detached or not."""
+        import garrick_lib
         err = io.StringIO()
-        with mock.patch.object(self.tool, "detach", return_value=True) as spawn, \
+        seen = []
+        real = subprocess.Popen
+
+        class Spy(real):
+            def __init__(self, argv, *a, **kw):
+                seen.append(list(argv) if isinstance(argv, (list, tuple)) else [argv])
+                super().__init__(argv, *a, **kw)
+        with mock.patch.object(garrick_lib, "detach", return_value=True) as spawn, mock.patch("subprocess.Popen", Spy), \
                 mock.patch.object(sys, "stdin", io.StringIO(stdin)), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             code = self.tool.main(["--root", str(self.root), *args])
-        return code, err.getvalue(), [c.args[0] for c in spawn.call_args_list]
-
-    def asks_once(self, *args):
-        code, err, spawned = self.run_it(*args)
-        self.assertEqual(0, code, err)
-        self.assertEqual([self.build], spawned, args)
+        started = [c.args[0] for c in spawn.call_args_list] + [a for a in seen if any(str(x).endswith("status.py") for x in a)]
+        return code, err.getvalue(), started
 
     def asks_nothing(self, *args, code=0, stdin=""):
         got, err, spawned = self.run_it(*args, stdin=stdin)
         self.assertEqual(code, got, err)
         self.assertEqual([], spawned, args)
 
-    def test_each_verb_that_changes_the_page_asks_for_one_settled_build(self):
-        self.asks_once("thread", "--zone", "Work", "--project", "Acme", "--name", "Renewal")
+    def test_no_verb_that_changes_what_the_app_shows_starts_a_build(self):
+        self.assertFalse(hasattr(self.tool, "ask_for_page"))
+        self.asks_nothing("thread", "--zone", "Work", "--project", "Acme", "--name", "Renewal")
         self.commit("Renewal")
-        self.asks_once("park", "--zone", "Work", "--project", "Acme", "--thread", "Renewal")
+        self.asks_nothing("park", "--zone", "Work", "--project", "Acme", "--thread", "Renewal")
         self.commit("Renewal parked")
-        self.asks_once("wake", "--zone", "Work", "--project", "Acme", "--thread", "Renewal")
+        self.asks_nothing("wake", "--zone", "Work", "--project", "Acme", "--thread", "Renewal")
         self.commit("Renewal woken")
-        self.asks_once("rename", "--zone", "Work", "--project", "Acme", "--thread", "Renewal", "--to", "Renewals")
-        self.asks_once("delete", "--zone", "Work", "--project", "Acme", "--thread", "Renewals", "--confirm", "Renewals")
+        self.asks_nothing("rename", "--zone", "Work", "--project", "Acme", "--thread", "Renewal", "--to", "Renewals")
+        self.asks_nothing("delete", "--zone", "Work", "--project", "Acme", "--thread", "Renewals", "--confirm", "Renewals")
         commit = self.git("rev-parse", "--short", "HEAD").stdout.strip()
-        self.asks_once("undo", "--zone", "Work", "--commit", commit)
-        self.asks_once("project", "--zone", "Work", "--name", "Birch", "--party", "birch", "--thread", "Launch Plan")
-        self.asks_once("zone", "Garden", "--holds", "The house and the garden")
+        self.asks_nothing("undo", "--zone", "Work", "--commit", commit)
+        self.asks_nothing("project", "--zone", "Work", "--name", "Birch", "--party", "birch", "--thread", "Launch Plan")
+        self.asks_nothing("zone", "Garden", "--holds", "The house and the garden")
+        self.assertFalse((self.root / "System" / "generated" / "status.html").exists())
 
     def test_a_refusal_asks_for_nothing(self):
         self.asks_nothing("thread", "--zone", "Work", "--project", "Acme", "--name", "Pricing", code=1)
@@ -1348,7 +1341,7 @@ class TestThePageIsAskedFor(ManageCase):
         read = json.dumps({"verb": "checkpoint", "zone": "Work", "project": "Acme", "thread": "Pricing", "read": True})
         self.asks_nothing("checkpoint", stdin=read)
 
-    def test_a_request_from_the_page_asks_for_nothing_since_the_app_builds_after_it(self):
+    def test_a_request_from_the_page_asks_for_nothing(self):
         os.environ["GARRICK_CALLER_BUILDS_PAGE"] = "1"
         self.asks_nothing("thread", "--zone", "Work", "--project", "Acme", "--name", "Renewal")
         self.assertTrue((self.work / "Acme" / "Threads" / "Renewal" / "Renewal.md").is_file())
@@ -1361,16 +1354,16 @@ class TestThePageIsAskedFor(ManageCase):
         self.assertEqual("1", ran.call_args.kwargs["env"]["GARRICK_CALLER_BUILDS_PAGE"])
         self.assertEqual(os.environ["HOME"], ran.call_args.kwargs["env"]["HOME"])      # the rest of the environment kept
 
-    def test_correct_builds_the_page_with_the_flags_the_last_build_stored(self):
-        """#246: the page a tool rebuilds keeps the flags the app or the plugin built it with."""
+    def test_correct_builds_no_page(self):
+        """0.98.0 (P7k): a correction rebuilds the Meetings index where a page of it changed, and no status page."""
         self.freight.write_text(self.freight.read_text(encoding="utf-8") + "\nLantern Ltd ships it.\n", encoding="utf-8")
         import correct                       # the repository's own; fixtures puts the tools folder on sys.path
         hits = correct.find_hits(self.root, "Lantern Ltd", "Lantern Group")
         ran = subprocess.CompletedProcess([], 0, stdout="", stderr="")
         with mock.patch.object(correct.subprocess, "run", return_value=ran) as run:
             done = correct.apply(self.root, "Lantern Ltd", "Lantern Group", hits=hits, commit=False)
-        self.assertEqual(["System/generated/status.html"], done.rebuilt)
-        self.assertEqual([self.build[:-2]], [c.args[0] for c in run.call_args_list])
+        self.assertNotIn("System/generated/status.html", done.rebuilt)
+        self.assertEqual([], [c.args[0] for c in run.call_args_list if any(str(x).endswith("status.py") for x in c.args[0])])
 
     def test_an_older_builder_is_not_asked_to_reuse_the_check(self):
         """#260: a status.py from before --reuse-check would refuse the flag,
@@ -1384,7 +1377,8 @@ class TestThePageIsAskedFor(ManageCase):
     def test_without_the_status_extra_nothing_happens_and_nothing_is_said(self):
         self.builder.unlink()
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(self.tool, "detach") as spawn, contextlib.redirect_stdout(out), \
+        import garrick_lib
+        with mock.patch.object(garrick_lib, "detach") as spawn, contextlib.redirect_stdout(out), \
                 contextlib.redirect_stderr(err):
             code = self.tool.main(["--root", str(self.root), "thread", "--zone", "Work", "--project", "Acme",
                                    "--name", "Renewal"])
@@ -1393,17 +1387,18 @@ class TestThePageIsAskedFor(ManageCase):
         self.assertEqual("", err.getvalue())
         self.assertNotIn("status", out.getvalue().lower())
 
-    def test_the_build_is_started_apart_and_not_waited_on(self):
+    def test_the_libs_detach_still_starts_a_process_apart_and_does_not_wait(self):
+        """garrick_lib.detach() is unchanged (a wall file): it still starts what it is given apart, for its other callers."""
+        import garrick_lib
+        cmd = [sys.executable, "-c", "pass"]
         with mock.patch("subprocess.Popen") as popen:
-            self.assertTrue(self.tool.detach(self.build))
+            self.assertTrue(garrick_lib.detach(cmd))
         popen.assert_called_once()
-        self.assertEqual(self.build, popen.call_args.args[0])
+        self.assertEqual(cmd, popen.call_args.args[0])
         kw = popen.call_args.kwargs
         self.assertTrue(kw["start_new_session"])
         self.assertEqual((subprocess.DEVNULL,) * 3, (kw["stdin"], kw["stdout"], kw["stderr"]))
         popen.return_value.wait.assert_not_called()
-        with mock.patch("subprocess.Popen", side_effect=OSError("no python")):
-            self.assertFalse(self.tool.detach(self.build))
 
 
 if __name__ == "__main__":

@@ -133,9 +133,9 @@ mode* in the `threads` skill describes.
      take, then leave it unless the user asks.
 6. **Offer the Mac app**, as the last question before you hand over, and
    only where `System/status/app/make-app.sh` is there, this is a Mac, and
-   `~/Applications/Garrick.app` is not there yet. The Garrick App is the
-   status page: the installer put it in `System/status/` and built it once,
-   and the app that shows it in a window of its own is built here, on a yes.
+   `~/Applications/Garrick.app` is not there yet. The installer put the
+   Garrick App's files in `System/status/` and ran its first check; the app
+   itself, a window of its own that reads the workspace, is built here, on a yes.
    Ask in one plain sentence: "Shall I make your Garrick home an app on this
    Mac, so it opens from the Dock like any other?" On a yes, say "Making the
    Garrick app now; it takes a minute", then run, from the workspace,
@@ -167,6 +167,8 @@ mode* in the `threads` skill describes.
    "Turn it on again" sets the key to `true`, and the next update puts it
    back.
 
+   **Then the extras**, as *The extras offer* below says.
+
 7. **Hand over.** Read `System/context.md` and list the projects:
    - No parties and no projects yet: offer the short way first, and the
      interview as the fuller one. "Tell me one thing you need to prepare,
@@ -179,6 +181,35 @@ mode* in the `threads` skill describes.
      section. "Three of your threads have no real resume point yet. Shall we
      fill them in? It takes a minute each."
    - Otherwise: "You're set up. Say 'what's open' to see your work."
+
+## The extras offer
+
+At the end of "Set up Garrick", once, and on "what extras are there", "add
+an extra" or "set up <an extra>". Each extra says in its own manifest what
+it needs, how long it takes, what it costs and what it sends.
+
+1. **Read them.** Run `python3 System/tools/extra_manifest.py list
+   --workspace .`: every extra this workspace can see, already in the order
+   to set them up, each after the extras it requires, with whether it is
+   installed. Reads only; runs nothing. An extra it does not list is
+   described in `System/garrick-docs/extras/every-extra.md`, in the same
+   order.
+2. **Offer one at a time**, in that order, and only an extra that is not
+   installed, whose `requires.extras` are installed, and whose
+   `requires.tools` the probe found. Leave out remote access unless the
+   user names it: it is a preview, turned on in Settings at the Mac.
+3. **Say it in two sentences:** what it does, then its time and cost and
+   what it sends. Spoken: "Scheduled jobs run the check and an assistant
+   while you sleep. About fifteen minutes a job; nothing for a script, and
+   an assistant job counts against your plan. Want it?" Where a route
+   points at a notice, say that the notice comes first, never its words.
+4. **On a yes**, follow the extra's `page`, found under
+   `System/garrick-docs/` for a page under `docs/`, else in the Garrick
+   download. Say how; never change a setting outside the workspace for
+   them. A secret is named with where it is kept, and the user types it at
+   the prompt the page gives: never ask for its value in the chat.
+5. **On a no**, go on to the next, and do not offer it again in this
+   session.
 
 ## "Set up notifications"
 

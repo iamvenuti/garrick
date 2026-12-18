@@ -78,10 +78,7 @@ class TheAppDrawsTheWholeOverview(unittest.TestCase):
         self.assertNotIn("setItem('garrick-thought'", WORK)
 
     def test_every_card_the_page_places_on_the_overview_is_drawn(self):
-        status = (ROOT / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        i = status.index('overview = section("overview"')
-        block = status[i:i + 700]
-        self.assertIn("THOUGHT_LEFT", block)                       # the thought, drawn as ThoughtLeftView
+        # the page's own Overview went with the page (0.98.0, P7j); the cards v0.97.0's page placed there are drawn by the app
         for card in ("waiting-now", "your-work", "threads", "start", "graph"):
             self.assertIn('"%s"' % card, OVERVIEW)
 

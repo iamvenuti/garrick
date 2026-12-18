@@ -241,16 +241,37 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertNotIn('"Next action" not in self.page(root)', src)
 
 
+class HostJobTest(unittest.TestCase):
+    """0.98.0 review L3: the demo step reads the helper's documents with the jobs folder the build was given, and fails when
+    that folder's job is not in them. Until the fix it read another, empty folder and checked the job was absent."""
+
+    def test_the_demo_step_reads_the_builds_jobs_folder(self):
+        src = RUN.read_text(encoding="utf-8")
+        self.assertIn("docs = self.docs(self.demo, jobs=self.jobs)", src)
+        self.assertNotIn('"app-jobs"', src)
+        self.assertIn("host_job_shown(docs)", src)
+
+    def test_the_check_fails_when_the_job_is_missing(self):
+        for docs in ({}, {"jobs": None}, {"jobs": {"api": 1, "files": [], "beats": []}},
+                     {"jobs": {"beats": [{"name": "gr-nightly", "heartbeat": {}}]}}):
+            with self.assertRaises(acceptance.Fail, msg=docs):
+                acceptance.host_job_shown(docs)
+        acceptance.host_job_shown({"jobs": {"beats": [{"name": acceptance.HOST_JOB, "heartbeat": {"ok": False}}]}})
+
+
 class BrokenStepTest(unittest.TestCase):
     """Breaking one step on a branch makes the run fail at that step (#513, Done when)."""
 
-    def test_no_page_rebuild_after_the_demo_build_fails_the_demo_step_and_no_other(self):
+    def test_a_demo_build_that_leaves_a_page_fails_the_demo_step_and_no_other(self):
+        """0.98.0 (P7k): no build writes a page. A demo build that leaves one, in place of its first run of the status extra,
+        fails the demo step; until 0.97.0 the step failed when the build left out its page rebuild."""
         seen = []
 
         def edit(name, data):
             if name == "examples/demo/build.py":
                 text = data.decode("utf-8")
-                broken = re.sub(r"(?m)^    rebuild_page\(root\)$", "    pass", text)
+                broken = re.sub(r"(?m)^    first_run\(root\)$", '    (root / "System" / "generated").mkdir(parents=True, exist_ok=True); '
+                                '(root / "System" / "generated" / "status.html").write_text("<html></html>")', text)
                 seen.append(broken != text)
                 return broken.encode("utf-8")
             return data
@@ -258,7 +279,7 @@ class BrokenStepTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             zpath = Path(tmp) / "candidate.zip"
             candidate_zip(zpath, edit)
-            self.assertEqual(seen, [True], "the demo builder has no rebuild_page(root) call to remove")
+            self.assertEqual(seen, [True], "the demo builder has no first_run(root) call to replace")
             report = Path(tmp) / "report.md"
             # The steps after the demo need it, and are skipped when it fails; the others are not selected.
             r = run_acceptance("--candidate", str(zpath), "--steps", "demo,file,brief,wrap,resume,ask", "--report", str(report),
@@ -271,7 +292,7 @@ class BrokenStepTest(unittest.TestCase):
                     rows[cells[0]] = cells[1:]
             failed = [name for name, (result, _) in rows.items() if result == "FAIL"]
             self.assertEqual(failed, ["Build the demo"], rows)
-            self.assertIn("after the replay", rows["Build the demo"][1])
+            self.assertIn("status.html", rows["Build the demo"][1])
             for name in ("File one conversation", "Ask for a brief", "Wrap a thread", "Resume the thread", "The fixed Ask set"):
                 self.assertEqual(rows[name][0], "skipped", name)
                 self.assertIn("needs the", rows[name][1])

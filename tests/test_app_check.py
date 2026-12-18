@@ -104,8 +104,49 @@ class OnlyAScratchAppIsStarted(unittest.TestCase):
         fn = fn[:fn.index("\n\n\n")]
         self.assertLess(fn.index("d.close()"), fn.index("fx.build_page()"))
         self.assertLess(fn.index("fx.build_page()"), fn.index('d = again(d, fx, "with-page")'))
+        self.assertLess(fn.index("fx.build_page()"), fn.index("fx.old_page()"))           # no build writes a page since 0.98.0: the case puts one
+        self.assertLess(fn.index("fx.old_page()"), fn.index('d = again(d, fx, "with-page")'))
         self.assertLess(fn.index('d = again(d, fx, "with-page")'), fn.index("tabs_on(d)"))
         self.assertIn("fx.page.unlink(missing_ok=True)", fn[fn.index("finally:"):])
+
+
+class NoReferencePage(unittest.TestCase):
+    """M1 of the 0.98.0 review: the run read a page status.py no longer writes (`Fixture.build_page` returned status.html's text, and the
+    run's start called it for every run that was not seeds only), so no case that needs the app could start. Now the fixture runs status.py
+    for its duties and Explore's page and reads nothing back, and the cases read the helper's documents."""
+
+    def test_the_fixtures_run_of_status_py_reads_no_page(self):
+        A = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = A.Fixture(Path(tmp))
+            status = fx.ws / "System" / "status" / "status.py"
+            status.parent.mkdir(parents=True)
+            ran = Path(tmp) / "ran"
+            status.write_text("open(%r, 'w').write('ran')\n" % str(ran), encoding="utf-8")      # writes no page, as 0.98.0's does
+            fx.build_page()
+            self.assertTrue(ran.is_file())
+            self.assertFalse(fx.page.exists())
+            fx.old_page()
+            self.assertTrue(fx.page.read_text(encoding="utf-8").lower().startswith("<!doctype html>"))
+
+    def test_no_case_and_no_run_start_reads_a_reference_page(self):
+        for path in sorted((ROOT / "tools").glob("app_check*.py")):
+            code = path.read_text(encoding="utf-8")
+            with self.subTest(path.name):
+                for gone in ("REFERENCE", "builder_data(", "page_menu_reference(", "words_are_the_pages(", "page.read_text(", "= fx.build_page()",
+                             "page_tabs(", "manage-data"):
+                    self.assertNotIn(gone, code)
+                self.assertNotIn('"status" / "status.py").read_text', code)
+
+    def test_an_error_in_one_case_fails_that_case_and_the_run_goes_on(self):
+        # N1 of the 0.98.0 confirmation: a ValueError in one case ended the whole run, and the cases after it never started
+        code = (ROOT / "tools" / "app_check.py").read_text(encoding="utf-8")
+        loop = code[code.index("case(d, use_fx, original)"):]
+        loop = loop[:loop.index("finally:")]
+        self.assertIn("except AssertionError as e:", loop)
+        self.assertIn("except Cannot as e:", loop)
+        self.assertRegex(loop, r"except Exception:[^\n]*\n\s+failed \+= 1\n")
+        self.assertIn("traceback.print_exc(", loop[loop.index("except Exception:"):])
 
     def test_the_no_build_reasons_name_where_the_build_was(self):
         # Gate finding 4 of the 0.97.0 gates: liveAskBuild() was only in AppLive.swift, and rebuild() in AppPage.swift, never AppActions.swift
@@ -329,7 +370,7 @@ class TheMixedVersionsRunThroughAppFrom(unittest.TestCase):
         updated = cases["P7f: an update from the last release with the app rebuild left for later"]
         old_helper = cases["P7f: this app with the last release's helper draws without the new parts"]
         self.assertEqual(("overview", True), (old_app.seed, old_app.app_from))
-        self.assertEqual(("updated-v0.96.0", True), (updated.seed, updated.app_from))
+        self.assertEqual(("updated-v0.97.0", True), (updated.seed, updated.app_from))
         self.assertFalse(getattr(old_helper, "app_from", False))
         self.assertIsNone(getattr(old_helper, "seed", None))
 
@@ -342,7 +383,8 @@ class TheMixedVersionsRunThroughAppFrom(unittest.TestCase):
 
     def test_the_old_helper_is_the_last_releases_files_and_they_are_put_back(self):
         src = (ROOT / "tools" / "app_check_nopage.py").read_text(encoding="utf-8")
-        self.assertIn('LAST_TAG = "v0.96.0"', src)
+        self.assertIn('LAST_TAG = "v0.97.0"', src)
+        self.assertIn('"System/status/status.py"', src[src.index("HELPER_FILES = "):].split("\n")[0])      # the last release's helper loads its status.py
         fn = src[src.index("def case_this_app_with_the_last_releases_helper_draws_without_the_new_parts"):]
         fn = fn[:fn.index("\n\n\n")]
         self.assertIn("for rel, text in kept.items():", fn[fn.index("finally:"):])

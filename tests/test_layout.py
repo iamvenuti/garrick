@@ -955,13 +955,6 @@ class TestThePage(LayoutCase):
         self.act(verb="undo", zone="Work", commit=head)
         self.assertFalse((self.work / "Acme").exists())
 
-    def test_the_dialogs_ask_one_question_of_a_new_project_and_none_of_a_new_thread(self):
-        text = (REPO / "extras" / "status" / "status.py").read_text(encoding="utf-8")
-        self.assertIn("One job or separate jobs?", text)
-        self.assertIn("if(hd)o.heading=true", text)
-        for gone in ("Does this thread keep its own papers", "q.papers='own'", "mg-papers", "A heading over separate pieces"):
-            self.assertNotIn(gone, text)
-        self.assertNotIn("Empty gives", text)
 
     def test_the_page_knows_which_projects_are_separate_jobs(self):
         import json
@@ -1174,13 +1167,18 @@ class HubBesideThreads(unittest.TestCase):
         row = next(r for r in br.notes(self.work) if r["thread"] is None and r["project"] == "Acme Review")
         self.assertEqual("Threads", row["skip"])
 
+    def work_rows(self, today=dt.date(2026, 3, 2)):
+        """Your work's rows, as the work document gives them since 0.98.0 (`view_work.document`): status.py's works() went to that
+        reader with the page (fixc-0980 restores the two cases below on it, review M3)."""
+        import view_work
+        return view_work.document(self.root, today)["rows"]
+
     def test_your_work_shows_both(self):
         self.keep(HUB_BLOCK)
         T = status.threads(self.root)
         self.assertEqual(["Acme Review"], [h["project"] for h in T["Work"]["hubs"]])
         self.assertNotIn("Acme Review", [r["thread"] for r in T["Work"]["rows"]])    # the Threads card is as it was
-        status.thread_actions(T, [], None, self.root)
-        names = [w["name"] for w in status.works(self.root, T, dt.date(2026, 3, 2)) if w["project"] == "Acme Review"]
+        names = [w["name"] for w in self.work_rows() if w["project"] == "Acme Review"]
         self.assertIn("Acme Review", names)
         self.assertTrue([n for n in names if n.startswith("Acme Review, ")], names)
 
@@ -1188,9 +1186,10 @@ class HubBesideThreads(unittest.TestCase):
         self.keep(OUTCOME)
         T = status.threads(self.root)
         self.assertEqual([], T["Work"]["hubs"])
-        status.thread_actions(T, [], None, self.root)
-        names = [w["thread"] for w in status.works(self.root, T, dt.date(2026, 3, 2)) if w["project"] == "Acme Review"]
+        names = [w["thread"] for w in self.work_rows() if w["project"] == "Acme Review"]
+        self.assertTrue(names)
         self.assertNotIn("Acme Review", names)          # no row for the hub: the one thread's row is the work
+
 
     def test_one_thread_beside_a_hub_is_named_with_its_project(self):
         self.keep(HUB_BLOCK)
@@ -1215,7 +1214,6 @@ class HubBesideThreads(unittest.TestCase):
         self.hub.parent.parent.joinpath("Cedar", "Cedar.md").write_text(
             "---\ntitle: Cedar\ntype: project\nzone: Work\nstatus: active\ncreated: 2026-03-01\nupdated: 2026-03-01\n---\n\n# Cedar\n")
         self.assertEqual(1, len([r for r in nu.threads(self.root) if r["project"] == "Cedar"]))       # one piece of work still is
-
 
 
 class TestTheDocsSayOneJob(unittest.TestCase):

@@ -311,116 +311,9 @@ def clean(d):
         pass
 
 
-class _Node:
-    def __init__(self, tag, attrs, parent):
-        self.tag, self.attrs, self.parent, self.kids = tag, dict(attrs), parent, []
-
-    def text(self):
-        return "".join(k if isinstance(k, str) else k.text() for k in self.kids)
-
-    def own_text(self):
-        return "".join(k for k in self.kids if isinstance(k, str))
-
-    def walk(self):
-        for k in self.kids:
-            if not isinstance(k, str):
-                yield k
-                yield from k.walk()
-
-    def hidden(self):
-        n = self
-        while n is not None:
-            if "hidden" in n.attrs:
-                return True
-            n = n.parent
-        return False
-
-
-def page_tree(html_text):
-    """The builder's page as a small tree (tag, attributes, children), for the words of a Settings section as the page's dialog has them."""
-    from html.parser import HTMLParser
-    void = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
-
-    class P(HTMLParser):
-        def __init__(self):
-            super().__init__(convert_charrefs=True)
-            self.root = self.at = _Node("#root", {}, None)
-
-        def handle_starttag(self, tag, attrs):
-            n = _Node(tag, attrs, self.at)
-            self.at.kids.append(n)
-            if tag not in void:
-                self.at = n
-
-        def handle_endtag(self, tag):
-            n = self.at
-            while n is not None and n.tag != tag:
-                n = n.parent
-            if n is not None and n.parent is not None:
-                self.at = n.parent
-
-        def handle_data(self, data):
-            if self.at.tag not in ("script", "style"):
-                self.at.kids.append(data)
-
-    p = P()
-    p.feed(html_text)
-    return p.root
-
-
-def page_section(section_id):
-    page = A.REFERENCE["page"]
-    assert page, "no reference page: the run gave the cases none"
-    return next((n for n in page_tree(page).walk() if n.attrs.get("id") == section_id), None)
-
-
-def page_words(d, section_id):
-    """The page's own dialog, one section: its text as status.py writes it. Until 0.97.0 it was read from the page in the window; it is read
-    now from the builder's page, which the run builds for reference and takes away (P7e). Words the page's script writes in are not in it."""
-    s = page_section(section_id)
-    return re.sub(r"\s+", " ", s.text()) if s else ""
-
-
-def norm(text):
-    return re.sub(r"\s+", " ", text.replace("’", "'").replace("“", '"').replace("”", '"')).strip()
-
-
-def page_slabs(section_id):
-    """Each row of the section, as [label, line]: the row's label's own words and its <small> line, rows inside a hidden part left out."""
-    s = page_section(section_id)
-    if s is None:
-        return None
-    out = []
-    for e in s.walk():
-        if "slab" not in (e.attrs.get("class") or "").split() or e.hidden():
-            continue
-        sp = next((n for n in e.walk() if n.tag == "span" and n.parent.tag == "label"), None) or next((n for n in e.walk() if n.tag == "b"), None) or e
-        small = next((n for n in sp.walk() if n.tag == "small"), None)
-        out.append([re.sub(r"\s+", " ", sp.own_text()).strip(), re.sub(r"\s+", " ", small.text()).strip() if small else ""])
-    return out
-
-
-def words_are_the_pages(d, items, section_id, skip=(), page_skip=()):
-    """The words, both ways. Every name and line the window draws is in the page's section, word for word (`skip` names the few the window says in its own way);
-    and every row label and its line that the page's section has is in the window (`page_skip` names the few the page has that the window has no use for)."""
-    page = norm(page_words(d, section_id))
-    assert page, "the page has no section %s" % section_id
-    missing = []
-    for ident, it in items.items():
-        if not (ident.startswith("set-label-") or ident.startswith("set-hint-") or ident.startswith("set-lede") or ident.startswith("set-note-") or ident == "set-heading"):
-            continue
-        text = norm(txt(it))
-        if text and text not in page and not any(s in text for s in skip):
-            missing.append((ident, text))
-    assert not missing, "words the page's section %s does not have: %s" % (section_id, missing[:8])
-    corpus = " | ".join(norm(txt(it)) for it in items.values())
-    rows = page_slabs(section_id) or []
-    lacking = []
-    for main, small in rows:
-        for text in (norm(main), norm(small)):
-            if text and text not in corpus and not any(k in text for k in page_skip):
-                lacking.append(text)
-    assert not lacking, "words the page's section %s has and the window does not: %s" % (section_id, lacking[:10])
+# The page's words (page_tree, page_section, page_words, page_slabs, words_are_the_pages) retired in 0.98.0's fix round (M1 of its review):
+# each case held the window's words to the same section of a page built for the comparison, and no build writes one now. The window's
+# words are held against the last tag's window by tools/settings_controls.py, as tests/retired_gates.json says.
 
 
 # ---- ⌘, and the page's dialog ---------------------------------------------------------------------------------------------
@@ -498,9 +391,6 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
             assert "set-menu-hotkey" in items and "set-menu-login" in items
         each_view(d, "launchers", check, shot="Opening work")
         items = ax(d)
-        words_are_the_pages(d, items, "launcher-settings", skip=("Opens the menu from any app", "Not installed on this computer", "Off. Switch on Garrick"),
-                            page_skip=("Not installed", "Assistant in a new cmux tab", "A tab that is open keeps its own",
-                                       "Opens a new session on the thread. You press Enter."))     # the window says why an app is not here, in that line's place
         sent(d)
         press(d, "set-launch-preview")
         got = sent(d)
@@ -607,7 +497,6 @@ def case_settings_ask_reads_the_document_and_sends_the_pages_request(d, fx, base
             assert "set-note-held" in items and txt(items["set-note-held"]) == "Nothing runs until you say so:"
         each_view(d, "ask", check, shot="Ask")
         items = ax(d)
-        words_are_the_pages(d, items, "ask-settings", skip=("Telegram is not connected", "Nothing runs until you say so", "until you set another"), page_skip=("Telegram is not connected", "Dictation shortcut"))      # the shortcut row is drawn only for the dictation app; the key's hint was filled in by the page's script from the app's state, and a built page never ran it (P7e)
         sent(d)
         press(d, "set-ch-ask-faster")
         press(d, "set-ch-telegram-fuller")
@@ -656,7 +545,6 @@ def case_settings_notifications_read_the_document_and_send_the_pages_request(d, 
             assert on(items, "set-n-quiet") and val(items, "set-n-morning") == "each"
         each_view(d, "notify", check, shot="Notifications")
         items = ax(d)
-        words_are_the_pages(d, items, "notify-settings", page_skip=("Turn on Check for updates, in About.",))      # the page's own fixture has the update notice off
         # the hint "Not set up yet" is the document's own answer: shown while notifications are not set up for an assistant here, gone when they are
         assert doc["notifications"]["notify_set_up"] is False
         assert txt(items["set-hint-nt-finished"]) == "Not set up yet. Ask your assistant to set up notifications." == txt(items["set-hint-nt-needs-you"])
@@ -720,8 +608,6 @@ def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx
         # the closed fold is opened for the pins, as a person opens it
         fold(d, "memory-more", "set-mem-pin-todo")
         items = ax(d)
-        words_are_the_pages(d, items, "memory-settings", skip=("pages would move",),
-                            page_skip=("Tell me in the morning summary when or more pages are due",))      # the page's sentence runs around its number field; the window says it in two parts
         assert items["set-mem-reports-archived"]["enabled"] is False, "Archived after takes a number while Never archive is ticked"
         assert items["set-mem-meetings-archived"]["enabled"] is True
         sent(d)
@@ -766,7 +652,6 @@ def case_settings_walls_reads_the_document_and_sends_the_pages_request(d, fx, ba
             assert "set-rg-seen" in items and "it would have stopped 2 reads in Work sessions." in txt(items["set-rg-seen"]), items.get("set-rg-seen")
         each_view(d, "walls", check, shot="Walls")
         items = ax(d)
-        words_are_the_pages(d, items, "walls-settings", skip=("Nothing runs",), page_skip=("Not decided",))
         # Show: the list behind it, a time, the tool and the decision, for each zone
         assert not any(i.startswith("set-rg-seen") and "mcp__Mail__search" in txt(items[i]) for i in items)
         press(d, "set-rg-show")
@@ -814,7 +699,6 @@ def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_reque
         view(d, "remote")
         items = ax_wait(d, "set-remote-add")
         assert val(items, "set-remote-state") == "Not installed"
-        words_are_the_pages(d, items, "remote-settings", page_skip=("Not installed",))
         press(d, "set-remote-add")
         assert state(d)["handed"][-1].startswith("copy the folder extras/remote of my Garrick download"), state(d)["handed"]
         feed(d, seed(fx, remote=remote_view("on")))
@@ -887,7 +771,6 @@ def case_settings_look_reads_the_document_and_sends_the_pages_request(d, fx, bas
             assert val(items, "set-graph-place") == "window"
         each_view(d, "look", check, shot="Look")
         items = ax(d)
-        words_are_the_pages(d, items, "look-settings")
         sent(d)
         pick(d, "zone-color-Example", "Blue")
         pick(d, "zone-icon-Work", "Rocket")
@@ -933,7 +816,6 @@ def case_settings_about_reads_the_document_and_sends_the_pages_request(d, fx, ba
             assert val(items, "set-machine-role-said") == "One computer"
         each_view(d, "about", check, shot="About")
         items = ax(d)
-        words_are_the_pages(d, items, "about-settings", skip=("Garrick 0.93.0",))
         sent(d)
         pick(d, "rel-every", "Daily")
         press(d, "set-rel-on")
@@ -1084,9 +966,9 @@ NEWER = {"ok": True, "release": {"state": "newer", "line": "Garrick 0.94.0 is ou
 def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report(d, fx, base):
     """H2: Update now meets Garrick files with changes not committed. The window lists them by repository and offers the page's three answers; each answer sends the page's
     request (`held`), and the report of an update that finished (files replaced and added, the .new files, what is left, what the check found) and of one that waits
-    (the wall step's text) is drawn in the page's words. Not now takes the offer away, and a press on Check for updates is not open while an answer is awaited."""
+    (the wall step's text) is drawn in the page's words. Not now takes the offer away, and a press on Check for updates is not open while an answer is awaited.
+    (Until 0.98.0 the words were also held to be in status.py's page script; no page is built now, so the window's own words are held, M1 of the review.)"""
     need_screen()
-    page_js = (ROOT / "extras" / "status" / "status.py").read_text(encoding="utf-8")
     try:
         feed(d, seed(fx))
         view(d, "about")
@@ -1120,7 +1002,7 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
         each_view(d, "about", check, shot="About, update held")
         corpus = " ".join(txt(i) for i in ax(d).values())
         for phrase in ("These files, by repository:", "Commit these and update", "Update the rest"):
-            assert phrase in page_js and phrase in corpus, "the page's words %r are not both in the page and in the window" % phrase
+            assert phrase in corpus, "the words %r are not in the window" % phrase
         press(d, "set-rel-rest")
         assert sent(d) == [{"verb": "release-update", "held": "rest"}], "Update the rest sent %s" % sent(d, clear=False)
         done = {"ok": True, "release": {"state": "updated", "line": "Garrick 0.94.0 is installed.", "url": "https://github.com/iamvenuti/garrick/releases/tag/v0.94.0",
@@ -1133,9 +1015,10 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
         for phrase in ("System/rules.md.new", "AGENTS.md", "System/old.md: not a Garrick file", "Say \u201cmerge the update\u201d to your assistant.", "Left for you:", "The check found:",
                        "one check warned"):
             assert phrase in corpus, "%r is not in the report: %s" % (phrase, corpus[-500:])
+        own = (ROOT / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")      # the report's words are the app's own now
         for phrase in ("Written as .new beside the file you changed. Merge each, then remove the .new.", "Instruction files you changed, left as they are (Split):", "Skipped:",
-                       "Left for you:", "The check found:", "\\u201cmerge the update\\u201d to your assistant."):
-            assert phrase in page_js, "the page does not say %r" % phrase
+                       "Left for you:", "The check found:", "merge the update"):
+            assert phrase in own, "the app's Settings do not say %r" % phrase
         # an update that waits shows the text of the wall step; Commit these and update sends the other answer
         d.ask("reply", request={"verb": "release-update"}, said={"ok": True, "release": {"state": "waits", "line": "A step waits for your yes.", "text": "The wall step: nothing installed."}})
         items = ax_wait(d, "set-rep-text")
@@ -1682,3 +1565,74 @@ CASES_REMOTE_0950 = [
     ("Settings, the Ask box's Escape is pressed and kept in the app's own domain", case_settings_the_ask_boxs_escape_is_pressed_and_kept_in_the_apps_own_domain),
 ]
 CASES.extend(CASES_REMOTE_0950)
+
+
+# ---- Settings › About's extras rows (extras-0980: G3, #872) -----------------------------------------------------------------
+# This block is extras-0980's. One case: the rows the helper's `settings` document lists under `extras`, drawn in About, read from the
+# tree at the least width and at 1280, light and dark; no control among them, and no request sent. An accessibility read only: no
+# pointer and no key. With APP_CHECK_EXTRAS_SHOTS set, a picture of the window at each width and theme: "Settings, Extras - <theme> - <width>.png".
+
+EXTRAS_SHOTS = os.environ.get("APP_CHECK_EXTRAS_SHOTS")
+EXTRAS_HEIGHT = 1100      # tall enough that About's extras rows are in the picture, under the role and above the links
+
+
+def extras_rows():
+    """Four rows in the four kinds of state, in the words extra_manifest.py gives them, from the manifests this tree ships."""
+    import extra_manifest
+    m = {n: json.loads((ROOT / "extras" / n / "extra.json").read_text(encoding="utf-8")) for n in ("status", "jobs", "cmux", "remote")}
+
+    def row(name, installed, on, healthy, state, why=""):
+        return {"name": name, "title": m[name]["title"], "installed": installed, "on": on, "healthy": healthy, "state": state, "why": why,
+                "sends": extra_manifest.sends_line(m[name]), "page": m[name]["page"]}
+    return [row("status", True, True, True, "Working"),
+            row("jobs", True, True, False, "Not working", "Garrick checks that the profile that denies every send, share and delete is in place, and found otherwise."),
+            row("cmux", False, False, None, "Not installed"),
+            row("remote", True, False, None, "Off")]
+
+
+def case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends(d, fx, base):
+    """G3: About draws one row per extra of the document, in its order: the name, what it sends under it, and on the right its state in the
+    helper's words, with what is not so in red. The rows hold no control and send nothing; a document with no `extras` draws no heading."""
+    need_screen()
+    try:
+        feed(d, seed(fx))
+        view(d, "about")
+        assert "set-extras" not in ax_wait(d, "set-heading"), "a document with no extras rows drew the extras"
+        rows = extras_rows()
+        doc = seed(fx)
+        doc["extras"] = rows
+        feed(d, doc)
+        sent(d)
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "about", width, EXTRAS_HEIGHT, dark)
+                items = ax_wait(d, "set-extras")
+                labels = ["set-label-extra-" + r["name"] for r in rows]
+                assert [val(items, i) for i in labels] == [r["title"] for r in rows], [val(items, i) for i in labels]
+                ys = [items[i]["y"] for i in labels]
+                assert ys == sorted(ys), "the rows are not in the document's order: %s" % ys
+                for r in rows:
+                    rid = "extra-" + r["name"]
+                    assert val(items, "set-%s-state" % rid) == r["state"], (rid, val(items, "set-%s-state" % rid))
+                    assert val(items, "set-hint-" + rid) == r["sends"], (rid, val(items, "set-hint-" + rid))
+                    assert (("set-%s-why" % rid) in items) == bool(r["why"]), rid
+                    if r["why"]:
+                        assert val(items, "set-%s-why" % rid) == r["why"]
+                own = [i for i in items if "extra-" in i and not re.match(r"^set-(label|hint)-extra-\w+$|^set-extra-\w+-(state|why)$", i)]
+                assert own == [], "the extras rows hold a control: %s" % own
+                held_inside(items, width)
+                if EXTRAS_SHOTS:
+                    folder = Path(EXTRAS_SHOTS)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    path = folder / ("Settings, Extras - %s - %d.png" % ("dark" if dark else "light", width))
+                    got = d.ask("settingsshot", path=str(path))
+                    assert got.get("ok"), "no picture of the extras rows: %s" % got
+        assert sent(d) == [], "reading the extras rows sent a request"
+    finally:
+        clean(d)
+
+
+CASES_EXTRAS_0980 = [
+    ("G3: Settings, About draws each extra installed, healthy and what it sends", case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends),
+]
+CASES.extend(CASES_EXTRAS_0980)

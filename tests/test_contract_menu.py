@@ -168,17 +168,6 @@ class TestAgreement(Case):
                                               "Zones/Work/Harbour": "working"}),
                 cf.sessions_for(self.root, **{"Zones/Work/Cedar/Threads/Fence": "idle", "Zones/Work/Cedar/Threads/Pricing": "working"})]
 
-    def test_the_menu_is_the_pages_menu_data_for_every_mix(self):
-        n = 0
-        for launchers in LAUNCH_MIXES:
-            for drive in (False, True):
-                for trouble in (False, True):
-                    for sessions in self.sessions():
-                        old = self.old(launchers, drive, trouble, sessions)
-                        doc = self.new(launchers, drive, trouble, sessions)
-                        self.assertEqual(dumps(old), dumps(view_menu.to_menu_data(doc, self.link())), (launchers, drive, trouble, sessions))
-                        n += 1
-        self.assertEqual(len(LAUNCH_MIXES) * 2 * 2 * 5, n)
 
     def test_a_session_below_a_project_shows_on_the_project_and_on_its_thread(self):
         doc = self.new(("finder",), False, False, cf.sessions_for(self.root, **{"Zones/Work/Cedar/Threads/Fence": "working"}))
@@ -188,36 +177,6 @@ class TestAgreement(Case):
         self.assertEqual({"Fence": "working", "Pricing": None}, {t["name"]: t["session"] for t in cedar["threads"]})
         home = next(z for z in doc["zones"] if z["zone"] == "Home")
         self.assertTrue(all(p["session"] is None for p in home["projects"]))      # the same names in another zone: no session
-
-    def test_the_whole_page_carries_the_same_menu_data(self):
-        # A whole build, with the desk and cmux given, and one session open; the page's own script is what the host reads.
-        folder = Path(self._tmp.name) / "jobs"
-        folder.mkdir()
-        open_ = cf.sessions_for(self.root, **{"Zones/Work/Cedar/Threads/Fence": "working"})
-        launchers = ("finder", "cmux")
-        with mock.patch.object(status, "launch_agents", lambda: Path(self._tmp.name) / "LaunchAgents"), \
-                mock.patch.object(status, "sessions", lambda ws, lib=None: open_), \
-                mock.patch.object(status, "desk_ready", lambda lib=None: True):
-            html = status.build(self.root, folder=folder, now=cf.CLOCK, launchers=launchers)
-        page = json.loads(re.search(r'<script type="application/json" id="menu-data">(.*?)</script>', html, re.S).group(1)
-                          .replace("\\u003c", "<").replace("\\u003e", ">").replace("\\u0026", "&"))
-        warning = {"on": page["trouble"], "why": ["job-critical"] if page["trouble"] else []}
-        doc = view_menu.menu(self.root, sessions=open_, launchers=launchers, drive=True, warning=warning)
-        mapped = view_menu.to_menu_data(doc, self.link())
-        for extra in ("questions", "intake"):          # the page adds these after menu_data(): the counts of Context, the intake row
-            page.pop(extra, None)
-        self.assertEqual(dumps(page), dumps(mapped))
-
-    def test_the_intake_row_is_the_pages_intake_row(self):
-        folder = Path(self._tmp.name) / "jobs"
-        folder.mkdir()
-        with mock.patch.object(status, "launch_agents", lambda: Path(self._tmp.name) / "LaunchAgents"):
-            html = status.build(self.root, folder=folder, now=cf.CLOCK, launchers=("finder", "cmux"))
-        page = json.loads(re.search(r'<script type="application/json" id="menu-data">(.*?)</script>', html, re.S).group(1)
-                          .replace("\\u003c", "<").replace("\\u003e", ">").replace("\\u0026", "&"))
-        doc = view_menu.menu(self.root, launchers=("finder", "cmux"))
-        self.assertEqual(page["intake"]["c"], doc["intake"]["count"])
-        self.assertEqual(page["intake"]["b"], doc["intake"]["by"])
 
 
 class TestWarning(unittest.TestCase):

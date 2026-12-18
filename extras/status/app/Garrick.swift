@@ -1,7 +1,7 @@
 // Garrick.app: the Garrick App in a window of its own, for the Dock and the app launcher. Since 0.97.0 (P7b) the window holds no web
 // page: the read helper (live.py) reads the workspace, and the app draws every tab, the head, the menu and the panel from what it sends,
 // and keeps what it applied, so a launch opens on the last state. Built by make-app.sh, which writes the workspace, the Python to run
-// and status.py's flags into Info.plist. status.py still writes status.html for a browser and the plugin; the app never reads it.
+// and status.py's flags into Info.plist. No build writes a page since 0.98.0; of the flags, --no-graph and --no-cmux go to explore.py.
 //
 // What it does:
 //   - it builds no page (0.97.0, P7a): Refresh (⌘R, and the head's button) asks the helper to read again and runs the duties;

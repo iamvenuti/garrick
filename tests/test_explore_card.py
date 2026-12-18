@@ -15,6 +15,13 @@ sys.dont_write_bytecode = True
 
 from test_status import StatusCase, status  # noqa: E402
 import fake_cmux  # noqa: E402
+import importlib.util  # noqa: E402
+
+# Explore's page and its rules: explore.py and explore_page.py; status.py draws no page since 0.98.0 (P7j).
+_spec = importlib.util.spec_from_file_location("garrick_explore_card", str(Path(__file__).resolve().parent.parent / "extras" / "status" / "explore.py"))
+EX = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(EX)
+XP = EX.status_mod()
 
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 
@@ -34,18 +41,17 @@ return JSON.stringify({titles:t,pad:x.paddingTop,wrap:w.height,view:window.inner
 
 class ExploreCardMode(StatusCase):
     def page(self, **kw):
-        super().page(**kw)
-        return status.EXPLORE_BUILT["page"]
+        return EX.page(self.root, now=self.now, launchers=())
 
     def test_the_rules_for_the_card_hide_the_title_the_frame_and_the_margin(self):
-        css = status.EXPLORE_CSS
+        css = XP.EXPLORE_CSS
         for rule in ("html.excard .exview{padding:0", "html.excard .exview>details.card>summary{display:none}", "border:0", ".gwrap{flex:1 1 0"):
             self.assertIn(rule, css)
 
     def test_the_details_panel_in_the_card_sits_at_the_right_and_never_covers_more_than_half(self):
         # #806: the card's panel is its own rule, at the right, 264 points or half the graph's width, as high as the graph less its margins; the narrow-page
         # sheet (`.gpop` at 820 points) no longer decides it, and a graph under about 520 points wide gets a bottom sheet of 45% at most.
-        css = status.EXPLORE_CSS
+        css = XP.EXPLORE_CSS
         self.assertIn("html.excard .exview .gpop{left:auto;right:10px;top:10px;bottom:auto;width:min(264px,50%);max-height:calc(100% - 20px)}", css)
         self.assertIn("@media (max-width:520px){html.excard .exview .gpop{left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:45%}}", css)
         self.assertNotIn("calc(100vh - 140px)", css)                 # the height that lifted the narrow rule's cap
@@ -58,7 +64,7 @@ class ExploreCardMode(StatusCase):
         self.assertIn(".exview>details.card>summary{pointer-events:none", page)
 
     def test_the_page_tells_the_app_when_the_pointer_is_over_a_part_that_scrolls(self):
-        js = status.EXPLORE_JS
+        js = XP.EXPLORE_JS
         self.assertIn("window.GarrickExploreCard", js)
         for part in ("explore:{scroll:s}", "scrollHeight>e.clientHeight", "'mousemove'", "top:p.scrollTop<=0"):
             self.assertIn(part, js)
@@ -70,14 +76,13 @@ class ExploreCardMode(StatusCase):
             render.find_browser()
         except render.NoBrowser:
             self.skipTest("no headless shell")
-        import first_paint
         page = Path(self._tmp.name) / "explore.html"
         page.write_text(self.page(), encoding="utf-8")
-        with first_paint.Browser() as b:
+        with render.Browser() as b:
             b.before("document.documentElement.classList.add('excard');window.GarrickExploreCard=true")
             b.load(page.as_uri(), 900, 640)
             card = json.loads(b.eval(PROBE))
-        with first_paint.Browser() as b:
+        with render.Browser() as b:
             b.load(page.as_uri(), 900, 640)
             window = json.loads(b.eval(PROBE))
         self.assertEqual(0, card["titles"], card)

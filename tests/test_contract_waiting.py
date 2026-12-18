@@ -108,33 +108,7 @@ class TestBadInput(unittest.TestCase):
 
 
 class TestAgreement(unittest.TestCase):
-    def test_each_row_is_the_pages_row(self):
-        doc = view_waiting.document(sessions(), NOW, None)
-        waiting = [r for r in sessions() if r["state"] == "waiting"]
-        self.assertEqual(sorted(r["id"] for r in waiting), sorted(r["id"] for r in doc["rows"]))
-        by = {r["id"]: r for r in doc["rows"]}
-        for raw in waiting:
-            html = status.waiting_row(raw, NOW)
-            text = htmllib.unescape(re.sub(r"<[^>]+>", "\u0001", html))
-            r = by[raw["id"]]
-            self.assertIn('data-id="%s"' % raw["id"], html)
-            self.assertEqual(r["name"], re.search(r'class="wname">([^<]*)<', htmllib.unescape(html)).group(1))
-            self.assertEqual(r["what"], re.search(r'class="wwhat">([^<]*)<', htmllib.unescape(html)).group(1))
-            self.assertEqual(r["waited"], re.search(r'class="wfor"[^>]*>([^<]*)<', htmllib.unescape(html)).group(1))
-            self.assertEqual("data-wgo=" in html, r["go"], raw["id"])
-            if not r["go"]:
-                self.assertEqual(r["place"], re.search(r'class="wwhere">([^<]*)<', htmllib.unescape(html)).group(1))
-            self.assertTrue(text)
 
-    def test_the_order_is_oldest_first_and_the_lead_is_the_pages_sentence(self):
-        doc = view_waiting.document(sessions(), NOW, None)
-        self.assertEqual(["s6", "s3", "s2", "s1", "s4"], [r["id"] for r in doc["rows"]])      # a start that does not read sorts as the page sorts it
-        for n in range(0, 14):
-            self.assertEqual(status.lead_said(n), view_waiting.lead_said(n), n)
-
-    def test_how_long_is_the_pages_how_long(self):
-        for since in ("2026-11-22T08:59:30Z", "2026-11-22T08:30:00Z", "2026-11-22T07:00:00Z", "2026-11-20T09:00:00Z", "2026-11-01T08:00:00Z", "no", None):
-            self.assertEqual(status.waited(since, NOW), view_waiting.waited(since, NOW), since)
 
     def test_a_row_never_carries_the_questions_text(self):
         raw = dict(sessions()[0], question="Delete everything?")

@@ -43,8 +43,8 @@ into use as though nothing happened. A page another page replaces is marked
 `superseded:` by hand.
 
 Then it rebuilds what is built from those files: the Meetings wiki's index,
-where a page of it changed, committed with the pages, and the status page,
-where the status extra is installed, which is never committed.
+where a page of it changed, committed with the pages. No status page is built
+(0.98.0): the Garrick app reads the corrected files itself.
 
 OLD is matched as written, case and all, and never inside a longer word:
 `acme` is not found in `acmecorp`. Where NEW contains OLD (`Acme` to `Acme
@@ -99,7 +99,6 @@ from garrick_lib import (  # noqa: E402
     memory_folders,
     parse_frontmatter_text,
     staged_walls_refusal,
-    status_command,
     workspace_root,
 )
 
@@ -514,11 +513,6 @@ def apply(root, old: str, new: str, hits: Optional[List[Hit]] = None, why: str =
                             done.changed = [c for c in done.changed if c != rel_f]
                             done.corrected = [c for c in done.corrected if c != rel_f]
                             done.superseded = [c for c in done.superseded if c != rel_f]
-    status = status_command(root) if rebuild else None
-    if status:
-        r = subprocess.run(status, capture_output=True, text=True, timeout=300)
-        if r.returncode == 0:
-            done.rebuilt.append("System/generated/status.html")
     return done
 
 

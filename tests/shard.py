@@ -91,21 +91,20 @@ TOUCH_MAP = {
     "extras/status/dispatcher.py": ["test_telegram"],
     "extras/status/telegram_delivery.py": ["test_telegram"],
     "extras/fetch/telegram_receiver.py": ["test_telegram"],
-    "extras/status/status.py": ["test_status", "test_shared_state", "test_finding_queue", "test_context_card", "test_status_find", "test_status_finder",
+    "extras/status/status.py": ["test_status", "test_shared_state", "test_finding_queue", "test_context_card", "test_status_finder",
                                 "test_status_graph_flat", "test_status_graph_ignored",
-                                "test_status_more", "test_status_work", "test_waiting_card", "test_needs_you_rows", "test_threads_card", "test_todo_solo",
-                                "test_overview_work", "test_status_look", "test_settings_ui",
+                                "test_status_more", "test_status_work", "test_needs_you_rows", "test_settings_ui",
                                 "test_new_session", "test_view_model", "test_usage_counts"],
-    "template/System/tools/view.py": ["test_view_model", "test_status", "test_status_more", "test_status_work", "test_overview_work",
-                                      "test_todo_solo", "test_todo_skips", "test_outbox", "test_context_card", "test_threads_card", "test_needs_you_rows",
-                                      "test_inbox_run", "test_knowledge_skill", "test_status_graph_ignored", "test_status_graph_flat", "test_status_look"],
-    "template/System/tools/view_todo.py": ["test_view_model", "test_todo_skips", "test_status", "test_overview_work"],
+    "template/System/tools/view.py": ["test_view_model", "test_status", "test_status_more", "test_status_work",
+                                      "test_todo_skips", "test_outbox", "test_context_card", "test_needs_you_rows",
+                                      "test_inbox_run", "test_knowledge_skill", "test_status_graph_ignored", "test_status_graph_flat"],
+    "template/System/tools/view_todo.py": ["test_view_model", "test_todo_skips", "test_status"],
     "tests/old_status_reads_0770.py": ["test_view_model"],
     "template/System/tools/usage.py": ["test_usage_report"],
     "extras/status/usage_counts.py": ["test_usage_counts"],
     "extras/status/settings_guard.py": ["test_settings_ui", "test_settings_actions"],
     "extras/status/settings_help.py": ["test_settings_ui"],
-    "extras/status/agents_working.py": ["test_agents_working", "test_waiting_card"],
+    "extras/status/agents_working.py": ["test_agents_working"],
     "extras/status/app/": ["test_shared_state", "test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
     "tests/shard.py": ["test_shard"],
     "tests/acceptance/": ["test_acceptance"],
@@ -155,17 +154,16 @@ for _key in ("docs/", "docs/using-the-app.md", "extras/status/guide.py", "instal
 for _key, _mods in (("template/System/tools/view_settings.py", ["test_view_settings", "test_view_model", "test_status", "test_settings_ui"]),
                     ("tests/test_view_settings.py", ["test_view_settings"])):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
-TOUCH_MAP["extras/status/app/AppWork.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_first_paint"]
-TOUCH_MAP["extras/status/app/AppNeeds.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_first_paint"]
+TOUCH_MAP["extras/status/app/AppWork.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check"]
+TOUCH_MAP["extras/status/app/AppNeeds.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check"]
 TOUCH_MAP["extras/status/app/AppScan.swift"] = ["test_app_snapshot", "test_app_live", "test_app_check", "test_live"]
 for _key in ("template/System/tools/view.py", "extras/status/status.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_settings"]
 # settings-0790 (#673, #674, #675): Settings as one grid, the read guard's list, plain words.
 for _key in ("extras/status/status.py", "extras/status/settings_help.py", "extras/status/settings_guard.py", "extras/status/settings_readguard.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_layout", "test_read_guard_list"]
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_list"]
 for _key in ("extras/hooks/read_guard.py", "tests/read_guard_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_read_guard_list"]
-TOUCH_MAP["tests/test_settings_layout.py"] = ["test_settings_layout"]
 TOUCH_MAP["tests/test_read_guard_list.py"] = ["test_read_guard_list"]
 # fixes-0800 (#685): the guard hooks check, and its fourth copy of the hook path reader.
 for _key in ("template/System/tools/check.py", "extras/status/settings_guard.py", "extras/hooks/zone_guard.py",
@@ -199,11 +197,8 @@ for _key in ("extras/status/app/make-app.sh", "tests/test_make_app_sdk.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_make_app_sdk"]
 TOUCH_MAP["update.py"] = TOUCH_MAP.get("update.py", []) + ["test_make_app_sdk"]
 # pending-0890 (P1): what is in flight is the app's; the page draws from its snapshot.
-for _key in ("extras/status/status.py", "extras/status/app/AppActions.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppDrive.swift",
-             "extras/status/app/AppWebView.swift", "tests/test_work_snapshot.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_work_snapshot"]
-for _key in ("extras/status/app/AppActions.swift", "tests/test_work_snapshot.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# test_work_snapshot ran the page's WORK_JS and retired with it (0.98.0, P7l; tests/retired_gates.json).
+TOUCH_MAP["extras/status/app/AppActions.swift"] = TOUCH_MAP.get("extras/status/app/AppActions.swift", []) + ["test_app_check"]
 for _key in ("extras/status/app/AppActions.swift", "tests/test_app_actions.py", "tests/app_actions_harness/Stub.swift", "tests/app_actions_harness/main.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions"]
 # gates-0880: the snapshot of the app's menu and panel, and the window's least width.
@@ -243,24 +238,9 @@ for _key in ("extras/status/status.py", "tests/test_graph_joins.py"):
 # overview-0910 (E4): a zone's graph is readable.
 for _key in ("extras/status/status.py", "template/System/tools/view.py", "tests/test_graph_readable.py", "tests/test_status_graph_flat.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_readable"]
-# overview-0910 (E3): the legend's Parked square.
-for _key in ("extras/status/status.py", "tests/test_graph_parked.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_graph_parked"]
-# reload-0860 (V2): the page is published in order.
-for _key in ("extras/status/status.py", "tests/test_page_publication.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_publication"]
-# reload-0860 (V1): the hold, read from the page's script and the app's source.
-for _key in ("extras/status/status.py", "extras/status/app/Garrick.swift", "tests/test_page_hold.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_hold"]
-# reload-0860 (V3): the app's own saved actions build at once.
-for _key in ("extras/status/page_action.py", "extras/status/app/Garrick.swift", "tests/test_page_build_at_once.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_page_build_at_once"]
-# todo-0890 (T3): the first paint of a reload shows the saved tab.
-for _key in ("extras/status/status.py", "tools/first_paint.py", "tools/render.py", "tests/test_first_paint.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_first_paint"]
-# todo-0890 (T2): each Todo line names its work as Your work does.
-for _key in ("extras/status/status.py", "tools/first_paint.py", "tests/test_todo_names.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_todo_names"]
+# todo-0890 (T3): Explore's card is probed in a headless shell, render.Browser (first_paint.py retired in 0.98.0, P7l).
+for _key in ("tools/render.py",):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_explore_card"]
 # todo-0890 (T1): the app's own Todo tab and tab row, and the production-identity hold.
 for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppDrive.swift", "extras/status/app/AppBridge.swift", "extras/status/status.py",
              "extras/status/page_action.py", "tests/test_todo_identity.py"):
@@ -273,8 +253,11 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppActions.sw
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_actions", "test_app_check", "test_app_snapshot"]
 # look-0940 (T1, #851): the Todo cases are counted by the two pins of the case list.
 TOUCH_MAP["tools/app_check_todo.py"] = TOUCH_MAP.get("tools/app_check_todo.py", []) + ["test_app_check", "test_app_snapshot"]
-# status-0931 (T4, #842): the control list of the Settings window against the page's dialog.
-for _key in ("tools/settings_controls.py", "tools/settings_pairs.py", "tools/tab_pairs.py", "tests/test_settings_controls.py"):
+# callers-0980 (P7l): the page gates that retired, each named with its replacement.
+for _key in ("tests/retired_gates.json", "tests/test_retired_gates.py", "tests/shard.py", "tests/shard-times.json", "tools/settings_controls.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_retired_gates"]
+# status-0931 (T4, #842): the control list of the Settings window; against the last tag's window since 0.98.0 (P7l).
+for _key in ("tools/settings_controls.py", "tests/test_settings_controls.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_controls"]
 # dialogs-0900 (D1): the dialogs the app draws, and the production-identity hold for their requests.
 for _key in ("extras/status/app/AppDialogs.swift", "extras/status/app/AppBridge.swift", "extras/status/app/AppDrive.swift", "extras/status/status.py",
@@ -307,6 +290,14 @@ for _key in ("template/System/tools/check.py", "template/System/tools/nurture.py
 for _key in ("extras/status/status.py", "extras/status/app/AppExplore.swift", "tests/test_explore_card.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_explore_card"]
 # Modules no mapped path reaches: they check the whole repository, so only the full suite runs them.
+# extras-0980 (#872): one manifest per extra, its loader, the check's extras region, the generated page and Settings' extras rows.
+for _key in ("template/System/tools/extra_manifest.py", "tools/extras_page.py", "docs/extras/every-extra.md", "tests/test_extra_manifest.py",
+             "extras/status/live.py", "template/System/skills/setup/SKILL.md",
+             *("extras/%s/extra.json" % _n for _n in ("cmux", "fetch", "hooks", "jobs", "mods", "remote", "status"))):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_extra_manifest"]
+for _key in ("template/System/tools/check.py", "template/System/tools/extra_manifest.py", "tests/test_check_extras.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_check_extras"]
+
 FULL_ONLY = {
     "test_autonomy", "test_check_conventions", "test_check_rules", "test_cleanroom",
     "test_cleanroom_worktree", "test_demo", "test_example", "test_git_env", "test_install",
@@ -331,9 +322,9 @@ for _key, _mods in (("template/System/tools/view_jobs.py", ["test_view_rest", "t
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + _mods
 for _key in ("template/System/tools/view.py", "extras/status/status.py", "docs/architecture.md"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_view_rest"]
-TOUCH_MAP["extras/status/workspace_find.py"] = ["test_view_rest", "test_status", "test_status_find", "test_status_finder", "test_threads_card"]
+TOUCH_MAP["extras/status/workspace_find.py"] = ["test_view_rest", "test_status", "test_status_finder"]
 TOUCH_MAP["template/System/tools/view_app.py"] = ["test_view_rest", "test_view_model", "test_status", "test_status_more", "test_status_work",
-                                                 "test_overview_work", "test_context_card", "test_inbox_run", "test_finding_queue"]
+                                                 "test_context_card", "test_inbox_run", "test_finding_queue"]
 
 # core-0820 (#701): the remote caller and the durable record of a note, a reworded line and a retired one.
 for _key in ("extras/status/page_action.py", "template/System/tools/operations.py", "extras/status/outbox.py"):
@@ -366,9 +357,6 @@ for _key in ("extras/status/app/AppRemoteAgent.swift", "extras/status/app/source
 # remote-0950 (R1, R5): the four cases of its own block in the Settings cases, counted by the two pins of the case list.
 for _key in ("tests/test_remote_checkpoint_shape.py", "tests/test_remote_logs.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + [_key.rsplit("/", 1)[1][:-3]]
-# app-0830 (#711): empty states and counts, on the built page.
-for _key in ("extras/status/status.py", "tests/test_empty_states.py"):
-    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_empty_states"]
 # life-0850 (#724): what a rename or a move would write, asked of the function the change writes with.
 for _key in ("template/System/tools/scaffold.py", "tests/test_scaffold_plan.py", "tests/test_scaffold_manage.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_scaffold_plan"]
@@ -420,7 +408,6 @@ for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettin
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_settings_native"]
 for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppDriveSettings.swift", "tools/app_check_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
-TOUCH_MAP["tests/page_gate_list.json"] = ["test_page_gate_list"]
 # status-0931 (T1): the Status document held to the page's own Status tab.
 for _key in ("template/System/tools/view_status.py", "template/System/tools/view.py", "extras/status/status.py", "extras/status/live.py", "tests/test_contract_status.py",
              "tests/test_view_status.py", "tests/test_view_rest.py", "tests/fake_cmux.py"):
@@ -453,11 +440,11 @@ for _key in ("template/System/tools/view_status.py", "template/System/tools/view
 # core-0880 (B3): the tests that build the page get a fake cmux, so none reaches an installed one.
 TOUCH_MAP["tests/fake_cmux.py"] = [
     "test_fake_cmux", "test_agents_working", "test_context_card", "test_contract_menu", "test_effort",
-    "test_empty_states", "test_finding_queue", "test_needs_you_rows", "test_notifications",
-    "test_overview_work", "test_page_hold", "test_page_publication", "test_questions_panel", "test_release",
-    "test_settings_layout", "test_shared_state", "test_status", "test_status_find", "test_status_graph_ignored", "test_status_look",
-    "test_status_more", "test_status_work", "test_threads_card", "test_todo_solo", "test_usage_counts",
-    "test_view_model", "test_view_rest", "test_waiting_card", "test_work_reader", "test_your_work"]
+    "test_finding_queue", "test_needs_you_rows", "test_notifications",
+    "test_questions_panel", "test_release",
+    "test_shared_state", "test_status", "test_status_graph_ignored",
+    "test_status_more", "test_status_work", "test_usage_counts",
+    "test_view_model", "test_view_rest", "test_work_reader", "test_your_work"]
 
 # settings-0930 (S4, #830): a role change refused while remote access is on or paused, as the reply the app's toast reads.
 for _key in ("extras/status/page_action.py", "extras/status/settings_remote.py", "tests/test_role_refusal.py"):
@@ -525,6 +512,27 @@ for _key in ("extras/status/finding_queue.py", "extras/status/status.py", "extra
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_lower"]
 # 0.97.0 (shell-0970, P7e): the table of the cases taken out with the page, which the pins in test_app_check and test_app_snapshot read.
 TOUCH_MAP["tools/app_check_retired.py"] = TOUCH_MAP.get("tools/app_check_retired.py", []) + ["test_app_check", "test_app_snapshot"]
+# 0.98.0 (recall-0980, G1): the Recall test's fixture and baseline, and the Base its module borrows.
+TOUCH_MAP["tests/recall_eval/"] = TOUCH_MAP.get("tests/recall_eval/", []) + ["test_recall_eval"]
+TOUCH_MAP["tests/test_recall.py"] = TOUCH_MAP.get("tests/test_recall.py", []) + ["test_recall_eval", "test_recall_walls", "test_recall_results"]
+# 0.98.0 (recall-0980, G2): the skills' lines on what a search returns are held by test_recall_results.
+for _key in ("template/System/skills/recall/SKILL.md", "template/System/skills/meetings/SKILL.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_recall_results"]
+# 0.98.0 (rests-0980): the cases of the confirmation's Low findings (A1 to A3), counted by test_app_check and test_app_snapshot.
+TOUCH_MAP["tools/app_check_rests.py"] = TOUCH_MAP.get("tools/app_check_rests.py", []) + ["test_app_check", "test_app_snapshot"]
+# 0.98.0 (builder-0980, P7i): the readers out of the page builder. status.py runs each of them in its own namespace, and live.py and
+# explore.py load them: a change to one runs what a change to any of the three runs, and the readers' own test.
+for _key in ("extras/status/status.py", "extras/status/live.py", "extras/status/explore.py", "extras/status/app/make-app.sh", "tests/live_case.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status_readers"]
+for _key in ("extras/status/status_reads.py", "extras/status/status_rows.py", "extras/status/context_lines.py", "extras/status/explore_page.py",
+             "extras/status/mark.py"):
+    TOUCH_MAP[_key] = sorted(set(TOUCH_MAP.get(_key, [])) | set(TOUCH_MAP["extras/status/status.py"]) | set(TOUCH_MAP["extras/status/live.py"])
+                             | set(TOUCH_MAP["extras/status/explore.py"]))
+
+# 0.98.0 (builder-0980, P7j): no build writes status.html; status.py is the entry that runs the duties and Explore's writer.
+for _key in ("extras/status/status.py", "extras/status/duties.py", "extras/status/explore.py", "extras/status/status_reads.py",
+             "template/System/tools/garrick_lib.py", "tests/live_case.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status_no_page"]
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

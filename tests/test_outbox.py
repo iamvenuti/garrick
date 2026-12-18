@@ -386,21 +386,6 @@ class Replay(OutboxCase):
     def drop(self, rid, via="page"):
         return pa.perform(self.root, {"verb": "outbox-drop", "zone": "Work", "id": rid}, self.ops, via)[0]
 
-    def test_drop_it_works_on_a_roaming_machine_and_the_page_shows_it_gone(self):
-        rid = self.hold()
-        self.role("roaming", name="laptop", server="mini")
-        self.assertEqual(1, len(outbox.held_requests(self.root, "Work")))
-        before, commits = self.todo(), self.commits(self.work)
-        out = self.drop(rid)
-        self.assertTrue(out["ok"], out)
-        self.assertEqual("Dropped. Nothing was changed in Work.", out["say"])
-        self.assertEqual([], outbox.held_requests(self.root, "Work"))
-        self.assertEqual([], self.outbox())
-        self.assertEqual((before, commits), (self.todo(), self.commits(self.work)))      # no line, no commit
-        link = status.Links(self.root)
-        lists = status.todo_list(self.root, link, dt.date(2026, 10, 5))
-        self.assertNotIn("held", [z for z in lists if z["zone"] == "Work"][0])
-        self.assertNotIn('data-outbox="drop"', status.todo_list_card(lists, dt.date(2026, 10, 5), True, {}, link, {}))
 
     def test_on_a_roaming_machine_it_removes_only_a_held_file_and_only_for_the_page(self):
         rid = self.hold()
@@ -677,68 +662,6 @@ class Page(OutboxCase):
         lists = status.todo_list(self.root, link, dt.date(2026, 10, 5))
         return lists, status.todo_list_card(lists, dt.date(2026, 10, 5), True, {}, link, {})
 
-    def test_the_header_says_the_role_only_when_it_is_not_solo(self):
-        solo = status.bar("<svg/>", "Garrick", "now", "<tabs/>", "<c/>")
-        self.assertEqual(solo, status.bar("<svg/>", "Garrick", "now", "<tabs/>", "<c/>", status.machine_said(self.root)))
-        self.assertNotIn("role", solo)
-        self.role("roaming", name="laptop")
-        self.assertEqual("Roaming · laptop", status.machine_said(self.root))
-        self.assertIn("Roaming · laptop", status.bar("<svg/>", "Garrick", "now", "<tabs/>", "<c/>", status.machine_said(self.root)))
-        self.role("server", name="mini")
-        self.assertEqual("Server · mini", status.machine_said(self.root))
-        self.role("solo")
-        self.assertEqual("", status.machine_said(self.root))
-
-    def test_a_row_ticked_on_a_roaming_machine_waits_for_the_server(self):
-        self.role("roaming", name="laptop")
-        self.tick()
-        lists, card = self.build()
-        work = [z for z in lists if z["zone"] == "Work"][0]
-        row = [r for _, rows in work["groups"] for r in rows if r["key"] == self.key(LINE_A)][0]
-        self.assertEqual("todo-done", row["waits"])
-        self.assertIn("ticked, waits for the server", card)
-        self.assertEqual(0, card.count("waits for the server") % 2)               # the flat view and the threaded view draw it
-        html = status.todo_row(row, dt.date(2026, 10, 5), True)
-        self.assertIn('class="trow done', html)
-
-    def test_a_solo_page_has_no_waiting_row_and_no_question(self):
-        _, card = self.build()
-        self.assertNotIn("waits for the server", card)
-        self.assertNotIn("tqi", card.replace(".tqi", ""))
-
-    def test_a_held_request_is_a_question_with_two_answers_on_the_server_page(self):
-        self.role("roaming", name="laptop")
-        self.tick()
-        self.role("server", name="mini")
-        pa.perform(self.root, {"verb": "todo-edit", "zone": "Work", "file": "Todo.md", "key": self.key(LINE_A), "text": "New words"}, self.ops, "page")
-        outbox.replay(self.root)
-        lists, card = self.build()
-        self.assertEqual(1, len([z for z in lists if z["zone"] == "Work"][0]["held"]))
-        self.assertIn("Show me the line", card)
-        self.assertIn("Drop it", card)
-        self.assertNotIn("anyway", card.lower())
-        self.assertIn('data-outbox="drop"', card)
-        self.assertIn("laptop", card)
-        self.role("roaming", name="laptop")                                     # the laptop's page asks too (#621): the held file syncs back
-        card = self.build()[1]
-        self.assertIn('data-outbox="drop"', card)
-        self.assertIn("was not changed on the server", card)
-        self.assertNotIn("was not changed here", card)
-        self.role("solo")
-        self.assertNotIn('data-outbox="drop"', self.build()[1])
-
-    def test_a_server_build_applies_the_outbox_and_a_roaming_build_queues_a_hand_tick(self):
-        self.role("roaming", name="laptop")
-        self.tick()
-        self.role("server", name="mini")
-        status.settle_outbox(self.root)
-        self.assertIn("✅", self.todo())
-        self.assertEqual([], self.outbox())
-        self.role("roaming", name="laptop")
-        status.settle_outbox(self.root)
-        (self.work / "Todo.md").write_text(self.todo().replace(LINE_B, LINE_B.replace("- [ ]", "- [x]")))
-        status.settle_outbox(self.root)
-        self.assertEqual(1, len(self.outbox()))
 
     def test_intake_and_the_checks_leave_the_outbox_alone(self):
         self.role("roaming", name="laptop")

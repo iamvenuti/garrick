@@ -13,8 +13,9 @@
 #              No lsregister, no tccutil, no pluginkit; the app is never made
 #              known to macOS. Use it with a --dest of your own, never with the
 #              folder the app is installed in.
-# After --, flags for status.py, such as --no-graph or --no-cmux; the app
-# rebuilds the page with them. --obsidian VAULT and --no-obsidian, which
+# After --, --no-graph or --no-cmux: the app hands them to explore.py, which
+# keeps them for the nightly run, so Explore draws no graph or leaves cmux
+# out of its launchers. No page is built. --obsidian VAULT and --no-obsidian, which
 # Garrick before 0.51.0 took, are dropped, so a rebuild with an app's old
 # flags stores the rest only (#318).
 #
@@ -220,8 +221,9 @@ PY
   fi
 fi
 
-# The icon is Garrick's mark from status.py, the one the page carries, on a
-# navy tile on the macOS icon grid; the app draws the menu bar's icon itself.
+# The icon is Garrick's mark from mark.py, beside status.py (0.98.0: the page
+# builder is not loaded for it), on a navy tile on the macOS icon grid; the app
+# draws the menu bar's icon itself.
 # The bundle identifier is the one the app had as Garrick's Status, so its
 # settings carry over. The plist is written by plistlib, so no path or flag
 # can break it.
@@ -236,7 +238,8 @@ while i < len(given):                  # the flags gone in 0.51.0 (#318), and --
     if given[i] != "--no-obsidian" and not given[i].startswith("--obsidian="):
         args.append(given[i])
     i += 1
-spec = importlib.util.spec_from_file_location("status", status)
+import os
+spec = importlib.util.spec_from_file_location("garrick_mark", os.path.join(os.path.dirname(status), "mark.py"))
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 open(work + "/icon.svg", "w").write(mod.app_icon())

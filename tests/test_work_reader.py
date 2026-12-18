@@ -259,17 +259,6 @@ class NoReader(unittest.TestCase):
             raise FileNotFoundError("System/tools/work.py")
         return unittest.mock.patch.object(module, "work_reader", raises)
 
-    def test_the_status_page_builds_and_says_garrick_needs_updating(self):
-        st = load("garrick_status_noreader", REPO / "extras" / "status" / "status.py")
-        with self.gone(st):
-            t = st.threads(self.root)
-            self.assertEqual(t["Work"]["rows"], [])
-            self.assertTrue(t["Work"]["needs_update"])
-            out = self.tmp / "page.html"
-            work_fixture.put(self.root / "System" / "rules.md", "# Rules\n")
-            with unittest.mock.patch.dict(os.environ, {"GARRICK_JOBS_DIR": str(self.tmp / "jobs")}):
-                st.main(["--workspace", str(self.root), "--out", str(out)])
-        self.assertIn("Garrick needs updating before it can list your work.", out.read_text(encoding="utf-8"))
 
     def test_the_sweep_skips_the_reading_with_one_line(self):
         ts = load("garrick_todo_sweep_noreader", REPO / "extras" / "jobs" / "todo_sweep.py")
@@ -320,16 +309,6 @@ class NoOtherReader(unittest.TestCase):
             text = (REPO / rel).read_text(encoding="utf-8")
             for pattern in self.DISCOVERY:
                 self.assertIsNone(re.search(pattern, text, re.I), "%s still holds %s" % (rel, pattern))
-
-    def test_the_status_pages_threads_holds_none_of_it(self):
-        import inspect
-        import re
-        status = load("garrick_status_noother", REPO / "extras" / "status" / "status.py")
-        for fn in (status.threads, status.work_name_for):
-            source = inspect.getsource(fn)
-            for pattern in self.DISCOVERY:
-                self.assertIsNone(re.search(pattern, source, re.I), "%s holds %s" % (fn.__name__, pattern))
-        self.assertFalse(hasattr(status, "hub_keeps_resume"))
 
 
 # The frozen table: what the reader says of the fixture, kept when the old readers it was compared with are gone.

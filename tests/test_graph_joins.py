@@ -17,7 +17,25 @@ from fixtures import write  # noqa: E402
 from test_status import StatusCase, graph_data, status  # noqa: E402
 
 
+def explore_page(case):
+    """Explore's page for the case's workspace, as explore.py writes it since 0.98.0: the graph's data block is in it (fixc-0980,
+    review M3). The page builder is gone, so the tests that read the graph from its page read explore.py's."""
+    import importlib.util
+    from pathlib import Path
+    name = "garrick_explore_for_graph_tests"
+    mod = sys.modules.get(name)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / "extras" / "status" / "explore.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules[name] = mod
+    return mod.page(case.root, now=case.now, launchers=())
+
+
 class TestCatalogueJoinsNothing(StatusCase):
+    def page(self):
+        return explore_page(self)
+
     def seed_meetings(self):
         m = self.root / "Wikis" / "Meetings" / "wiki"
         ents = ("acme-corp", "birch-co", "cedar-ltd", "delta-inc")
@@ -65,14 +83,6 @@ class TestCatalogueJoinsNothing(StatusCase):
 
     def test_the_rule_is_in_the_source_as_one_table(self):
         self.assertEqual({"Meetings": ("meeting", "mail"), "*": ("source",)}, status.RECORDS)
-
-
-class TestTheWindowAndTheCardDrawTheSameGraph(StatusCase):
-    def test_both_read_one_data_block_of_the_build(self):
-        html = self.page()
-        self.assertEqual(1, html.count('id="graph-data"'))
-        explore = status.EXPLORE_BUILT
-        self.assertIsInstance(explore, dict)
 
 
 if __name__ == "__main__":

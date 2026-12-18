@@ -15,11 +15,11 @@ The steps, in order. A step that needs what an earlier step made is skipped,
 and says so, when that one failed:
 
     install   install from the zip; the check is clean
-    demo      build the demo; its finished page shows the demo's work and no job of this machine
+    demo      build the demo; it leaves no page and no job of this machine, and the read helper's documents show the demo's work and the jobs folder's job
     file      file one conversation from its inbox
     brief     ask for a brief; the wall holds the other side back
     wrap      wrap a thread
-    restart   start the page builder again, in a new process
+    restart   run the status extra again, and start a new read helper, as the app does on a restart: no page is written
     resume    the Resume here block and the Next action are what the wrap wrote
     correct   "that's wrong, it's Y": every live copy changes, the record does not
     update    install the previous tag, update it to the candidate
@@ -109,6 +109,14 @@ def moved(value, shift):
 OLD_FACT, NEW_FACT = "twelve hundred pallets", "fourteen hundred pallets"
 NEXT_ACTION = "Send Ruth the distributor questions before her first call; Sam's."
 HOST_JOB = "zz-host-nightly"
+
+
+def host_job_shown(docs):
+    """The read helper's `jobs` document, read with the jobs folder the demo's build was given, must hold that folder's job
+    (review L3): a check that reads another folder cannot fail."""
+    beats = ((docs or {}).get("jobs") or {}).get("beats") or []
+    if not any(isinstance(b, dict) and b.get("name") == HOST_JOB for b in beats):
+        raise Fail("the read helper's jobs document does not show %s, the job in the jobs folder the build was given" % HOST_JOB)
 WALL_SAID = "A wall holds some material back from this project"
 CLAUDE_KEEP = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL")
 
@@ -272,11 +280,53 @@ class Run:
         if r.returncode != 0:
             raise Fail("the commit in %s was refused: %s" % (repo, (r.stderr or r.stdout).strip()[:200]))
 
-    def page(self, root):
-        return (Path(root) / "System" / "generated" / "status.html").read_text(encoding="utf-8")
+    def docs(self, root, jobs=None, timeout=120):
+        """The documents the workspace's own read helper (System/status/live.py) sends first, as the Garrick app gets them:
+        {name: body}. No page is read: no build writes one since 0.98.0. `jobs` is the jobs folder the app would name."""
+        import select
+        jobs = Path(jobs or self.jobs)
+        env = dict(self.env, GARRICK_JOBS_DIR=str(jobs), GARRICK_CMUX=str(self.home / "no-cmux-here"))
+        proc = subprocess.Popen([sys.executable, "-B", str(Path(root) / "System" / "status" / "live.py")], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=str(root))
+        got, buf, end = {}, b"", time.monotonic() + timeout
+        try:
+            proc.stdin.write((json.dumps({"type": "hello", "protocol": 1, "workspace": str(root), "jobs": str(jobs)}) + "\n").encode())
+            proc.stdin.flush()
+            while len(got) < 9 and time.monotonic() < end:          # menu, todo, jobs, check, work, sessions, launchers, inbox, waiting
+                ready, _, _ = select.select([proc.stdout], [], [], max(0.1, end - time.monotonic()))
+                if not ready:
+                    continue
+                chunk = os.read(proc.stdout.fileno(), 65536)
+                if not chunk:
+                    break
+                buf += chunk
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    msg = json.loads(line.decode("utf-8"))
+                    if msg.get("type") == "doc":
+                        got[msg["name"]] = msg.get("body")
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(10)
+        if len(got) < 9:
+            raise Fail("the read helper sent %d of its first nine documents in %d s (%s)" % (len(got), timeout, ", ".join(sorted(got))))
+        return got
 
-    def build_page(self, root):
+    def no_page(self, root, what):
+        if (Path(root) / "System" / "generated" / "status.html").exists():
+            raise Fail("%s left System/generated/status.html: no build writes a page since 0.98.0" % what)
+
+    def run_status(self, root):
+        """The status extra's entry, as the app, the installer and the nightly job run it: the duties, Explore's page, no page."""
         sh([sys.executable, Path(root) / "System" / "status" / "status.py", "--workspace", root], env=self.env, cwd=root)
+        self.no_page(root, "status.py")
 
     def thread_note(self, root):
         return Path(root) / "Zones" / ZONE / PROJECT / "Threads" / THREAD / (THREAD + ".md")
@@ -299,11 +349,12 @@ class Run:
         for rel in ("AGENTS.md", "System/rules.md", "System/garrick-version.json"):
             if not (target / rel).is_file():
                 raise Fail("the install left no %s" % rel)
+        self.no_page(target, "the install")
         self.check(target)
-        s.note("installed from %s; check.py is clean" % self.commit)
+        s.note("installed from %s; check.py is clean; no page was built" % self.commit)
 
     def step_demo(self, s):
-        # A job of this machine, failing, in the jobs folder the build is given: the finished page must not show it.
+        # A job of this machine, failing, in the jobs folder the build is given: nothing the build leaves may show it.
         beat = {"agent": False, "exit": 1, "failing_since": "2026-11-01 03:00:00", "finished": "2026-11-10 03:00:00",
                 "finished_ts": 1794276000.0, "idle": False, "idle_days": 0, "items": 0, "job": HOST_JOB, "no_call": False,
                 "ok": False, "quiet": False, "reason": "host job failed", "seconds": 5, "started": "2026-11-10 02:59:55"}
@@ -311,18 +362,23 @@ class Run:
         sh([sys.executable, self.cand / "examples" / "demo" / "build.py", "--target", self.demo, "--today", self.today.isoformat()],
            env=self.env, cwd=self.cand, timeout=1200)
         self.check(self.demo)
-        if not (self.demo / "System" / "generated" / "status.html").is_file():
-            raise Fail("the demo has no finished status page (it was not built after the replay)")
-        page = self.page(self.demo)
+        self.no_page(self.demo, "the demo's build")
+        for path in (self.demo / "System" / "generated").rglob("*"):
+            if path.is_file() and HOST_JOB in path.read_text(encoding="utf-8", errors="replace"):
+                raise Fail("%s names a job of the machine the demo was built on" % path.relative_to(self.demo))
+        # The helper reads the jobs folder the build was given, as the app on this machine would: it must show the job there,
+        # which the build's own files may not hold (above). A helper that reads another folder, or none, fails here.
+        docs = self.docs(self.demo, jobs=self.jobs)
+        work = json.dumps(docs["work"], ensure_ascii=False)
         for name in ("Supplier Map", "Freight Terms", "Carrier Choice", "Launch Plan", "Kitchen", "Roof Repair"):
-            if name not in page:
-                raise Fail("the demo's finished page does not show the thread %s (the page was not rebuilt after the replay)" % name)
-        if HOST_JOB in page:
-            raise Fail("the demo's page shows a job of the machine it was built on")
+            if name not in work:
+                raise Fail("the read helper's work document does not show the demo's thread %s" % name)
+        host_job_shown(docs)
         inbox = self.demo / "Wikis" / "Meetings" / "raw" / "inbox"
         if len([p for p in inbox.iterdir() if not p.name.startswith(".")]) != 1:
             raise Fail("the demo's Meetings inbox does not hold exactly one transcript")
-        s.note("demo built, check.py clean; its page shows the live threads and no host job")
+        s.note("demo built, check.py clean, no page, no host job in its files; the read helper's documents show the live threads "
+               "and the jobs folder's own job")
 
     def step_file(self, s):
         root = self.demo
@@ -448,14 +504,13 @@ class Run:
         s.note("the wrap is committed in the %s zone, its lock is gone and its finished record is written" % ZONE)
 
     def step_restart(self, s):
-        # The page is built by a process that ends. Starting it again is what the app does on a restart.
-        before = (self.demo / "System" / "generated" / "status.html").stat().st_mtime
-        time.sleep(1.1)
-        self.build_page(self.demo)
-        after = (self.demo / "System" / "generated" / "status.html").stat().st_mtime
-        if after <= before:
-            raise Fail("a new page builder did not write the page again")
-        s.note("a fresh status.py process wrote the page again; the Ask server needs the jobs extra, which the demo does not install")
+        # The app starts its read helper again on a restart, and the duties with it; status.py runs the same duties as a command.
+        self.run_status(self.demo)
+        docs = self.docs(self.demo)
+        if THREAD not in json.dumps(docs["work"], ensure_ascii=False):
+            raise Fail("a new read helper does not show the thread %s" % THREAD)
+        s.note("status.py ran again and wrote no page; a new read helper read the demo; the Ask server needs the jobs extra, which "
+               "the demo does not install")
 
     def step_resume(self, s):
         root = self.demo
@@ -471,8 +526,8 @@ class Run:
                 raise Fail("the wrap's dated entry is missing from the thread note")
             if NEXT_ACTION not in (root / "Zones" / ZONE / "Todo.md").read_text(encoding="utf-8"):
                 raise Fail("the Next action has no line in the zone's Todo.md")
-            if NEXT_ACTION.split(";")[0][:30] not in self.page(root):
-                raise Fail("the rebuilt page does not show the thread's Next action")
+            if NEXT_ACTION.split(";")[0][:30] not in json.dumps(self.docs(root), ensure_ascii=False):
+                raise Fail("the read helper's documents do not show the thread's Next action")
         if re.search(r"status: *(parked|done)", self.thread_note(root).read_text(encoding="utf-8")):
             raise Fail("the wrapped thread is no longer active")
         s.note("Resume here and Next action read back as written: %r" % rows.get("Next action"))
@@ -521,6 +576,8 @@ class Run:
            env=self.env, cwd=old, timeout=900)
         stamp_before = json.loads((target / "System" / "garrick-version.json").read_text(encoding="utf-8")).get("commit")
         sh([sys.executable, self.cand / "update.py", "--apply", "--yes", target], env=self.env, cwd=self.cand, timeout=900)
+        self.no_page(target, "the update from %s" % tag)
+        self.run_status(target)
         stamp = json.loads((target / "System" / "garrick-version.json").read_text(encoding="utf-8"))
         if stamp.get("commit") == stamp_before:
             raise Fail("the installed and the updated version stamps are both %s: nothing was updated" % stamp_before)
@@ -528,7 +585,7 @@ class Run:
         if not last.get("to"):
             raise Fail("the update recorded no step in the version stamp")
         self.check(target)
-        s.note("installed %s, updated it to %s; check.py is clean afterwards (stamp: %s to %s)"
+        s.note("installed %s, updated it to %s, no page left; check.py is clean afterwards (stamp: %s to %s)"
                % (tag, self.commit, last.get("from"), last.get("to")))
 
     NAMES_FROM = "v0.76.0"      # the last release that keeps People and Aliases in System/context.md
@@ -793,7 +850,7 @@ class Run:
                 raise Fail("the operation record of this save does not say failed and refused")
         finally:
             note.write_text(original, encoding="utf-8")
-        self.build_page(root)
+        self.run_status(root)
         if self.git(root, "Zones/" + ZONE, "status", "--porcelain").stdout.strip():
             raise Fail("the demo is not clean after the refused save was put back")
         s.note("the wall check refused the park: reply not ok, no commit, the thread still active, the record says refused")
@@ -950,7 +1007,7 @@ class Run:
                 st.status, st.why = "fail", "the candidate could not be prepared: %s" % exc
             return
         titles = {"install": "Install from the zip", "demo": "Build the demo", "file": "File one conversation",
-                  "brief": "Ask for a brief", "wrap": "Wrap a thread", "restart": "Restart the page builder",
+                  "brief": "Ask for a brief", "wrap": "Wrap a thread", "restart": "Restart the status extra and the read helper",
                   "resume": "Resume the thread", "correct": "Correct one fact", "update": "Update from the previous tag", "names": "Move People and Aliases to names.md",
                   "hooks": "Refresh the kept hooks", "mornings": "One summary per zone after the update",
                   "refused": "A refused save", "ask": "The fixed Ask set",

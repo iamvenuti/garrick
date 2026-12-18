@@ -125,7 +125,7 @@ def socket_env() -> Dict[str, str]:
     except OSError:
         return env
     if mode & 0o077:
-        raise CmuxError("%s can be read by others; run chmod 600 on it" % f)
+        raise CmuxError("%s can be read by others; run chmod 600 on it" % f, code="password-file")
     try:
         env["CMUX_SOCKET_PASSWORD"] = f.read_text(encoding="utf-8").strip()
     except OSError as e:
@@ -156,11 +156,44 @@ def cmux(*args, parse: bool = False, check: bool = True, timeout: float = 30, pa
     except subprocess.TimeoutExpired:
         raise CmuxError("cmux %s took longer than %ss" % (args[0], timeout))
     if check and p.returncode != 0:
-        msg = (p.stderr or p.stdout).strip().splitlines()
+        msg = without_password(p.stderr or p.stdout, env).strip().splitlines()
         last = msg[-1] if msg else ""
         codes = [m.group(1) for m in (re.match(r"^Error:\s*([a-z][a-z0-9_]*):\s", l.strip()) for l in msg) if m]
         raise CmuxError("cmux %s failed: %s" % (args[0], last or "no output"), code=codes[0] if codes else None)
-    return json_tail(p.stdout) if parse else p.stdout
+    return json_tail(without_password(p.stdout, env)) if parse else p.stdout
+
+
+def without_password(text: str, env: Dict[str, str]) -> str:
+    """cmux's words with the password taken out, should it ever print it: they go into messages and records."""
+    secret = env.get("CMUX_SOCKET_PASSWORD") or ""
+    return text.replace(secret, "[password]") if secret else text
+
+
+# cmux's own refusals, by what there is to do about them. The first is its default, processes it started itself; a password it was not given, or has
+# not been set, is the same setup left to do. The second is a password it was given and did not take.
+CLOSED = re.compile(r"(?i)access denied|only processes started inside cmux|\bauth_(?:required|unconfigured)\b|authentication required|no socket password is configured")
+WRONG_PASSWORD = re.compile(r"(?i)\bauth_failed\b|\b(?:invalid|incorrect|wrong) password\b|authentication failed")
+
+
+def refusal(text: str, code: Optional[str] = None) -> Optional[str]:
+    """Why cmux did not let this process in: "closed", "password" (a wrong one) or "password-file" (others can read it, so it was not used);
+    None for any other failure."""
+    text = str(text or "")
+    if code == "password-file" or "can be read by others; run chmod 600" in text:
+        return "password-file"
+    if WRONG_PASSWORD.search(text):
+        return "password"
+    return "closed" if CLOSED.search(text) else None
+
+
+def reach(timeout: float = 5) -> str:
+    """Whether cmux lets this process in: "ok", refusal()'s word, or "unknown" for anything else (not installed, not running, no answer). One
+    ping, which changes nothing in cmux; the password, where there is one, goes as it does with every call, and no word of the answer is kept."""
+    try:
+        cmux("ping", timeout=timeout)
+        return "ok"
+    except CmuxError as e:
+        return refusal(str(e), e.code) or "unknown"
 
 
 def json_tail(text: str):

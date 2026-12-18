@@ -4,8 +4,11 @@ wrench (T1), a refusal of cmux (T7) and the Ask window that stays on the screen 
 tools/app_check.py attaches them: `attach(names)` hands this file its helpers and adds the cases to CASES. Each reads what the app says it holds (the drive's
 answers) and its accessibility tree. No case here posts a pointer or a key.
 """
-import json
+import os
+import shutil
+import sys
 import time
+from pathlib import Path
 
 import app_check_settings as S
 import app_check_work as W
@@ -111,8 +114,8 @@ case_the_threads_card_goes_in_by_one_step_for_each_level.seed = "overview"
 
 def case_the_find_fields_cross_and_escape_empty_it(d, fx, base):
     """The find field has a cross only while it holds text; the cross and Escape in the field each empty it, and the zones come back."""
-    def holds(text):
-        d.wait(lambda: A.shared(d)["find"]["q"] == text, 10, "the find field to hold %r" % text)
+    def holds(text, why=""):
+        d.wait(lambda: A.shared(d)["find"]["q"] == text, 10, "the find field to hold %r%s" % (text, why))
     try:
         W.ready(d)
         W.clean_folds(d)
@@ -123,8 +126,9 @@ def case_the_find_fields_cross_and_escape_empty_it(d, fx, base):
             d.ask("rowact", do="find", text="birch")
             holds("birch")
             W.frames(d, present=["threads-find-clear"], absent=["threads-zone-work"], what="the cross, and the results in the zones' place")
-            d.ask("rowact", do=how)
-            holds("")
+            said = d.ask("rowact", do=how)
+            assert said.get("ok"), "%s: %s" % (how, said)
+            holds("", " after %s (%s)" % (how, said))
             W.frames(d, present=["threads-zone-work"], absent=["threads-find-clear"], what="the zones to come back after " + how)
     finally:
         d.ask("rowact", do="findclear")
@@ -134,6 +138,133 @@ def case_the_find_fields_cross_and_escape_empty_it(d, fx, base):
 case_the_find_fields_cross_and_escape_empty_it.seed = "overview"
 
 
+# ---- T7: cmux does not let the app in ----------------------------------------------------------------------------------------------
+
+REPO = Path(__file__).resolve().parent.parent
+MARKER = "marker-7Qz-app-case"
+STANDIN = """#!%s
+import os, sys
+if sys.argv[1:3] == ["sessions", "list"]:
+    print('{"sessions": []}')
+    sys.exit(0)
+kind = open(%r).read().strip()
+given = os.environ.get("CMUX_SOCKET_PASSWORD", "")
+if kind == "ok":
+    print("{}")
+    sys.exit(0)
+sys.stderr.write("Error: ERROR: " + {"closed": "Access denied - only processes started inside cmux can connect", "wrong": "Invalid password " + given}[kind] + "\\n")
+sys.exit(1)
+"""
+
+
+def case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays(d, fx, base):
+    """Resume in a cmux that lets in only what it started: the sentence of #901 stands under the head with *Show me how*, through another reply, until it is closed;
+    *Show me how* opens the Guide at the socket password's steps; a wrong password and a file others can read have their own sentences; Settings says it beside cmux, and
+    stops once cmux answers. The cmux is a stand-in script, and the password it is given is in no message, log or record. Fails on v0.98.0: "This did not finish."."""
+    S.need_screen()
+    base7 = fx.base / "refusing-cmux"
+    shutil.rmtree(base7, ignore_errors=True)
+    base7.mkdir()
+    kind, secret, exe = base7 / "kind", base7 / "password", base7 / "cmux"
+    kind.write_text("closed")
+    exe.write_text(STANDIN % (sys.executable, str(kind)))
+    exe.chmod(0o755)
+    S.fake_apps(base7 / "apps", "cmux")
+    extra, docs = fx.ws / "System" / "cmux", fx.ws / "System" / "garrick-docs"
+    had_extra, had_docs = extra.exists(), docs.exists()
+    if not had_extra:
+        extra.mkdir()
+        for f in (REPO / "extras" / "cmux").glob("*.py"):
+            shutil.copy(f, extra / f.name)
+    if not had_docs:
+        (docs / "extras").mkdir(parents=True)
+        shutil.copy(REPO / "docs" / "extras" / "cmux.md", docs / "extras" / "cmux.md")
+    env = dict(fx.env)
+    d.close()
+    fx.env.update(GARRICK_CMUX=str(exe), GARRICK_CMUX_PASSWORD_FILE=str(secret))
+    log = fx.base / "app-refusing.log"
+    d2 = None
+    folder = next(p.parent for p in sorted((fx.ws / "Zones").glob("*/*/Threads/*/*.md")) if p.stem == p.parent.name)
+
+    def resume():
+        since = time.time()
+        d2.ask("act", request={"verb": "open", "folder": str(folder), "prompt": "open it"})
+        got = d2.event(lambda m: m.get("acted") == "open", 60, after=since)
+        assert got, "no reply to Resume"
+        return got
+
+    def line():
+        n = d2.ask("notice")
+        said = d2.ask("sharedlines")["menu"]
+        assert "error" not in n, "the app has no message that stays; its line says %s" % said
+        return n
+    try:
+        d2 = A.Drive(d.app, fx, log)
+        A.native_ready(d2)
+        assert resume()["ok"] is False
+        n = line()
+        assert n["sentence"] == "cmux does not let Garrick open tabs yet." and n["shown"] and n["height"] > 20, n
+        # another message does not take it away: only its cross does, or a tab that opens
+        d2.ask("reply", request={"verb": "park"}, said={"ok": True, "say": "Parked."})
+        assert line()["sentence"] == "cmux does not let Garrick open tabs yet.", line()
+        d2.ask("noticeact", do="how")
+        d2.wait(lambda: d2.ask("guide").get("at") == "guide-extras-cmux--the-socket-password", 60, "the Guide to open at the steps (%s)" % d2.ask("guide"))
+        assert line()["shown"], "Show me how closed the message"
+        d2.ask("noticeact", do="close")
+        assert not line()["shown"] and line()["height"] < 1, line()
+        # a wrong password, and a file others can read
+        secret.write_text(MARKER + "\n")
+        for how, mode, want in (("wrong", 0o600, "cmux did not accept the password Garrick has for it."),
+                                ("wrong", 0o644, "Other people on this Mac can read the file with cmux's password, so Garrick did not use it.")):
+            kind.write_text(how)
+            secret.chmod(mode)
+            resume()
+            assert line()["sentence"] == want, line()
+        # Settings says it beside cmux
+        secret.chmod(0o600)
+        kind.write_text("closed")
+        d2.ask("launcherfolders", folders=[str(base7 / "apps")])
+        doc = S.seed(fx)
+        doc["launchers"] = dict(doc["launchers"], cmux=True)
+        S.feed(d2, doc)
+        S.view(d2, "launchers")
+        d2.wait(lambda: d2.ask("notice")["reach"] == "cmux-closed", 30, "Settings to hear that cmux refuses (%s)" % d2.ask("notice"))
+        items = S.ax_wait(d2, "set-label-cmux-reach")
+        assert S.txt(items["set-label-cmux-reach"]) == "cmux does not let Garrick open tabs yet.", items["set-label-cmux-reach"]
+        assert "set-cmux-how" in items, sorted(k for k in items if "cmux" in k)
+        kind.write_text("ok")
+        d2.ask("settingsact", do="close")
+        S.view(d2, "launchers")
+        d2.wait(lambda: d2.ask("notice")["reach"] == "ok", 30, "Settings to hear that cmux answers")
+        assert "set-label-cmux-reach" not in S.ax(d2), "the warning stands with cmux open to the app"
+        # the password is nowhere but in its own file
+        told = repr(d2.events) + repr(d2.ask("notice")) + repr(d2.ask("sharedlines"))
+        assert MARKER not in told, "the password is in what the app said"
+        for root in (fx.ws, fx.home, fx.base / "app-refusing.log"):
+            for p in ([root] if root.is_file() else root.rglob("*")):
+                if p.is_file() and not p.is_symlink() and p.stat().st_size < 4_000_000:
+                    assert MARKER.encode() not in p.read_bytes(), "the password is in %s" % p
+    finally:
+        try:
+            if d2 is not None:
+                d2.ask("launcherfolders", folders=None)
+                d2.ask("settingsact", do="close")
+        finally:
+            if d2 is not None:
+                d2.close()
+            fx.env.clear()
+            fx.env.update(env)
+            shutil.rmtree(base7, ignore_errors=True)
+            if not had_extra:
+                shutil.rmtree(extra, ignore_errors=True)
+            if not had_docs:
+                shutil.rmtree(docs, ignore_errors=True)
+
+
+case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays.seed = "overview"
+
+
 CASES = [("the graph follows the zone opened on the Threads card while the setting is on", case_the_graph_follows_the_zone_opened_on_the_threads_card_while_the_setting_is_on),
          ("the Threads card goes in by one step for each level", case_the_threads_card_goes_in_by_one_step_for_each_level),
-         ("the find field's cross and Escape empty it", case_the_find_fields_cross_and_escape_empty_it)]
+         ("the find field's cross and Escape empty it", case_the_find_fields_cross_and_escape_empty_it),
+         ("a cmux that refuses says what to do and the message stays", case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays)]

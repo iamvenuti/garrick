@@ -28,6 +28,7 @@ final class SettingsModel: ObservableObject {
 	@Published var doc: SetJSON = [:]
 	@Published var readable = false
 	@Published var section = "launchers"
+	@Published var reach: String?                     // whether cmux lets the app in (AppNotice.swift): "ok", a row of cmuxSays, or nil where nobody can tell
 	@Published var appv: SetJSON = [:]               // what the app keeps for itself (StatusApp.appState())
 	@Published var said: [String: String] = [:]      // the last line a reply left for a part: "role", "guard", "remote", "release", "ask"
 	@Published var bad: Set<String> = []             // the parts whose line is a refusal
@@ -569,6 +570,7 @@ final class SettingsModel: ObservableObject {
 final class NativeSettings: NSObject, NSWindowDelegate {
 	let model = SettingsModel()
 	var window: NSWindow?
+	var reachAsked = 0                   // --drive: how often cmux was asked whether it lets the app in
 	var forcedOff = false                // the drive's switch: an app that does not draw Settings, as a test has it
 	var frozen = false                   // the drive's switch: a document of the helper's is passed over, so a case's own stays
 	var app: StatusApp? { NSApp.delegate as? StatusApp }
@@ -664,6 +666,14 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		let found = scanLaunchers(folders: app.launcherFolders)
 		model.installed = found.installed
 		model.why = found.why
+		askReach()
+	}
+
+	// Opening work says beside cmux when the app cannot get in: asked when the window opens and when it comes forward again, as after the setup steps.
+	func askReach() {
+		guard let app, model.unavailable("cmux") == nil else { model.reach = nil; return }
+		reachAsked += 1
+		app.cmuxReach { [weak self] in self?.model.reach = $0 }
 	}
 
 	// The window, made once and kept.
@@ -715,6 +725,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 
 	// The window is the key window again and a shortcut field still has the keyboard: it records again, and the app's hot keys stay off while it does (N3).
 	func windowDidBecomeKey(_ notification: Notification) {
+		if model.reach != nil, model.reach != "ok" { askReach() }
 		if let w = window, w.firstResponder is RecorderField, app?.recording != true { appSet(["recording": true]) }
 	}
 

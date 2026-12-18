@@ -2496,8 +2496,22 @@ def run_desk(ws: Path, *args, timeout: int = 60) -> str:
         raise Refused("cmux did not answer in time")
     out = (done.stdout if done.returncode == 0 else done.stderr or done.stdout).strip().splitlines()
     if done.returncode:
-        raise Refused(out[-1].replace("desk: ", "", 1) if out else "desk failed")
+        said = out[-1].replace("desk: ", "", 1) if out else "desk failed"
+        code = cmux_refusal(said)
+        raise fails(code, said) if code else Refused(said)
     return "\n".join(out)
+
+
+def cmux_refusal(said: str):
+    """The row of FAILURES a desk's failure is when cmux did not let it in (#901), as the extra's own library reads it, or None."""
+    try:
+        spec = importlib.util.spec_from_file_location("garrick_cmuxlib", str(CMUX_EXTRA / "cmuxlib.py"))
+        cx = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cx)
+        word = cx.refusal(said)
+    except Exception:           # an older extra has no such reading: the fallback row, as before
+        return None
+    return {"closed": "cmux-closed", "password": "cmux-password", "password-file": "cmux-password-file"}.get(word)
 
 
 def cmux_folder(ws: Path, req: dict) -> tuple:
@@ -6922,6 +6936,10 @@ FAILURES = (
     ("layout-look", "Garrick could not show what would move.", "Try again", "retry", "Open the dialog and choose Try again."),
     ("layout", "Nothing was moved.", "Show why", "why", "Open the dialog and choose Show why."),
     ("lock", LOCK_REFUSAL, "Try again", "retry", "Open the page and choose Try again."),
+    # cmux did not let Garrick in (#901). The app keeps the sentence until it is closed, and its button opens the setup steps in the Guide.
+    ("cmux-closed", "cmux does not let Garrick open tabs yet.", "Show me how", "setup", ""),
+    ("cmux-password", "cmux did not accept the password Garrick has for it.", "Show me how", "setup", ""),
+    ("cmux-password-file", "Other people on this Mac can read the file with cmux's password, so Garrick did not use it.", "Show me how", "setup", ""),
     ("remote", "Remote access was not changed.", "Show why", "why", "Open Settings and choose Show why."),
     ("other", "This did not finish.", "Try again", "retry", "Open the page for the details."),
 )

@@ -40,6 +40,9 @@ LIST = {
     "lock": ("a git lock that outlasted the short wait: page_action.py git(), committing()", "TestTheOutcomes"),
     "crashed": ("the record's `crashed` outcome: page_action.py perform()", "TestTheOutcomes"),
     "unknown": ("the record's `unknown` outcome: operations.py, a worker that died", "TestTheOutcomes"),
+    "cmux-closed": ("cmux accepts only processes it started: page_action.py run_desk(), cmux_refusal()", "TestCmuxRefuses"),
+    "cmux-password": ("cmux did not take the password: page_action.py run_desk(), cmux_refusal()", "TestCmuxRefuses"),
+    "cmux-password-file": ("others can read the password file: extras/cmux/cmuxlib.py socket_env(), page_action.py cmux_refusal()", "TestCmuxRefuses"),
     "lost": ("the record's `lost` outcome: status.py's page script, no reply in time", "TestTheOutcomes"),
     "unrecorded": ("a reply that says it worked with no outcome: page_action.py with_plain()", "TestTheOutcomes"),
     "noreply": ("a failed reply with no outcome: status.py's page script", "TestTheOutcomes"),
@@ -168,13 +171,24 @@ class TestTheList(unittest.TestCase):
             if code == "wall":
                 continue
             self.assertTrue(say.endswith("."), code)
-            self.assertIn(act, ("why", "retry", "refresh"), code)
+            self.assertIn(act, ("why", "retry", "refresh", "setup"), code)
             self.assertTrue(button, code)
             self.assertNotRegex(say + " " + hint, RAW, code)
 
     def test_a_request_that_may_have_been_acted_on_is_never_sent_again_by_a_button(self):
         for code in ("handoff-late", "ask-silent", "ask-stopped", "unknown", "lost", "unrecorded"):
             self.assertNotEqual("retry", next(r for r in pa.FAILURES if r[0] == code)[3], code)
+
+
+class TestCmuxRefuses(unittest.TestCase):
+    """The three rows of #901, from the words the desk prints; tests/test_cmux.py runs them through a stand-in cmux that refuses."""
+
+    def test_the_desks_words_are_each_their_row(self):
+        for said, code in (("cmux workspace failed: Error: ERROR: Access denied - only processes started inside cmux can connect", "cmux-closed"),
+                           ("cmux workspace failed: Error: ERROR: Invalid password", "cmux-password"),
+                           ("/Users/robin/jobs/cmux-socket.password can be read by others; run chmod 600 on it", "cmux-password-file"),
+                           ("cmux workspace took longer than 30s", None)):
+            self.assertEqual(code, pa.cmux_refusal(said), said)
 
 
 class TestTheOutcomes(unittest.TestCase):

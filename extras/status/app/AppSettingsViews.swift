@@ -642,6 +642,9 @@ struct LaunchersSettingsView: View {
 					Check(id: "launch-" + k, label: "Show \(row.1) on the cards", on: m.launchOn(k), disabled: off != nil) { m.setLaunch(k, $0) }
 						.frame(width: PageMeasure.swatchBox, alignment: .leading)
 				}
+				if k == "cmux", off == nil, let says = m.reach.flatMap({ cmuxSays[$0] }) {
+					SRow("cmux-reach", says) { Act(id: "cmux-how", title: "Show me how") { noticeModel.how() } }
+				}
 				if k == "cmux" && off == nil && m.launchOn("cmux") {
 					SRow("desk-agent", "Assistant in a new cmux tab", hint: "A tab that is open keeps its own.") {
 						Menu1(id: "desk-agent", label: "Assistant in a new cmux tab", value: m.str(["desk_agent"], "claude"),

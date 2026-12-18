@@ -195,6 +195,14 @@ class TestTheQueuesRules(unittest.TestCase):
         self.assertIn("!isHanded($0)", self.body("pending"))
         self.assertNotIn("handed", self.body("close"))
 
+    def test_the_users_own_words_leave_as_a_hand_over_and_never_as_solved(self):
+        """One of the ways a wall finding leaves the queue (#900): it needs words, they go to the assistant, and it is counted as handed."""
+        free = self.body("answerFree")
+        self.assertIn("guard let prefix = q.freePrefix, !w.isEmpty else { return }", free)
+        self.assertIn("handoffPhrase(prefix + w)", free)
+        self.assertIn('finish(q, "handed")', free)
+        self.assertNotIn('"done"', free)
+
     def test_skip_for_now_writes_nothing_and_is_counted_apart(self):
         skip = self.body("skipIt")
         self.assertNotIn("send(", skip)

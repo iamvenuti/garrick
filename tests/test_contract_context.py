@@ -413,6 +413,7 @@ class Groups(unittest.TestCase):
 
     def groups(self, by):
         doc = self.doc(by)
+        self.assertTrue(all("groups" in s for s in doc["scopes"]), "the document names no groups")
         self.assertEqual(doc, view_context.normalise(doc, "2026-11-22"))           # the reader drops none of what the builder makes
         return {s["scope"]: s["groups"] for s in doc["scopes"]}
 
@@ -454,6 +455,7 @@ class Groups(unittest.TestCase):
     def test_the_reader_drops_a_group_that_breaks_the_rules_and_keeps_the_questions(self):
         by = seeds.group_queue(fq)
         good = fq.document(by, {}, {}, "2026-11-22")
+        self.assertIn("groups", good["scopes"][0], "the document names no groups")
         wall = next(q["gk"] for q in good["scopes"][0]["questions"] if q["kind"] == "wall")
 
         def broken(change):

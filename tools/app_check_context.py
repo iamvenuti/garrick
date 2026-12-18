@@ -9,6 +9,7 @@ sent at v0.91.2 and not to the document it was fed.
 import html
 import importlib.util
 import json
+import os
 import re
 import sys
 import time
@@ -1162,6 +1163,20 @@ def group_doc(fq, seeds, vc, n, wall_too=False):
     return by["Zones/Work"], vc.normalise(fq.document(by, {"Zones/Work": "Work"}, {"Zones/Work": "Work"}, TODAY), TODAY)
 
 
+def shots(d, name):
+    """With GARRICK_CONTEXT_SHOTS naming a folder, what the window shows at its least width and at 1280, light and dark: the design gate's pictures."""
+    out = os.environ.get("GARRICK_CONTEXT_SHOTS")
+    if not out:
+        return
+    Path(out).mkdir(parents=True, exist_ok=True)
+    d.ask("todoact", do="tab", tab="questions")
+    for width in (A.WIDTH_LEAST, 1280):
+        for dark in (False, True):
+            d.ask("size", width=width, height=800, dark=dark)
+            time.sleep(1)
+            assert d.ask("snapshot", path=str(Path(out) / ("%s-%d-%s.png" % (name, width, "dark" if dark else "light")))).get("ok"), "no snapshot of the window"
+
+
 def case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_one(d, fx, base):
     """#900. Twelve findings of one kind are one card with the count, after both findings about a wall; its list opens each as its own question with a way back; one
     answered there leaves the count; under five they are asked one by one."""
@@ -1174,15 +1189,16 @@ def case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_
         feed(d, doc)
         place = state(d)["scopes"][0]
         assert (place["n"], place["cards"]) == (10, 5), place
+        shots(d, "places")
         st = open_scope(d)
         assert st["question"] in walls and st["kind"] == "wall", "a wall finding is not first: %s" % st["kind"]
-        press(d, "skip") if "skip" in visible_ids(st) else None
         for _ in range(2):           # past the walls: a look that failed leaves Skip
             st = state(d)
             if st["kind"] != "wall":
                 break
             for look in acts(d):
                 reply(d, look, ok=False, say="no")
+            shots(d, "wall-not-checked")
             press(d, "skip")
         st = state(d)
         while st["kind"] not in ("group", None):      # the long note comes before the checks
@@ -1196,6 +1212,7 @@ def case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_
         assert st["progress"] == [4, 5], st["progress"]
         press(d, "group-list")
         assert state(d)["group"]["open"] and not acts(d), "opening the list sent something"
+        shots(d, "group")
         third = st["group"]["members"][2]
         d.ask("contextact", do="pick", text=third)
         st = state(d)

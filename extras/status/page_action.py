@@ -618,7 +618,7 @@ def audit(req, ok: bool, say: str, via: str = "page") -> None:
     req = req if isinstance(req, dict) else {}
     parts = [str(req.get("verb", "?"))[:20]]
     for k in LOGGED:
-        if k in req:
+        if k in req and not (k == "name" and req.get("verb") == "remote"):     # the owner's name for a connection is never logged (#897)
             parts.append("%s=%s" % (k, json.dumps(req[k], ensure_ascii=False)[:120]))
     for k in ("text", "prompt"):
         text = req.get(k)
@@ -2062,7 +2062,7 @@ def machine_lib(ws: Path):
     return box._machine(ws) if box is not None else None
 
 
-REMOTE_ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke")
+REMOTE_ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename")
 REMOTE_READS = ("waiting",)       # asks for the panel as it is now, and changes nothing: opening Settings › Remote access reads the waiting sign-ins again (#827)
 REMOTE_NOT_INSTALLED = "Remote access is not installed."
 
@@ -2097,7 +2097,7 @@ def remote_view(ws: Path, mod=None):
 
 
 def remote_access(ws: Path, req: dict) -> dict:
-    """Settings › Remote access: one of enable, pause, resume, off, pair, zone, revoke, done by the extra's own
+    """Settings › Remote access: one of enable, pause, resume, off, pair, zone, revoke, rename, done by the extra's own
     settings_actions.run(ws, req) -> dict. Only the app's bridge sends it (PAGE_ONLY), so no remote caller, session or
     ask box turns remote access on, widens a grant's reach or reads a pairing code. Without the extra it refuses.
     The reply carries `remote_view`, the panel read again after the action, a refusal's too."""

@@ -139,13 +139,15 @@ ADDED = ["P7b: the lists open work as Settings says, and Find has its names",
          "A1: the hourly start holds four starts an hour, then waits for the next",
          "A1: a start that throws drops the tidy-ups a Refresh asked",
          "G3: Settings, About draws each extra installed, healthy and what it sends",      # extras-0980 (0.98.0)
-         # app-0990 (0.99.0): tools/app_check_threads099.py
+         "Settings, Remote access shows the address with /mcp and Copy copies exactly it",      # remote-0990 (0.99.0)
+         "Settings, Remote access names each connection and Revoke asks by name",
+         # app-0990 (0.99.0): tools/app_check_threads099.py, and the last in app_check_settings.py
          "the graph follows the zone opened on the Threads card while the setting is on",
-    "the Threads card goes in by one step for each level",
-    "the find field's cross and Escape empty it",
-    "a cmux that refuses says what to do and the message stays",
-    "the Ask window moves up to stay on its screen",
-    "an Ask window too tall for its screen is cut and the exchange scrolls",
+         "the Threads card goes in by one step for each level",
+         "the find field's cross and Escape empty it",
+         "a cmux that refuses says what to do and the message stays",
+         "the Ask window moves up to stay on its screen",
+         "an Ask window too tall for its screen is cut and the exchange scrolls",
          "Settings, About says in one line that the band is older and has one row for updates"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name

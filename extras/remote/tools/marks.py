@@ -12,9 +12,9 @@ A write that a connection makes from a walled zone into an open one, or that rea
 and names the connection. A change that has no words of the connection's own (a tick, a new date, park, wake, a rename, a move, a new
 project or thread, undo) has nothing to mark: the zone's own history record names its caller as remote.
 
-The name is the one the owner sees in Settings, cleaned: letters, digits and a few marks, at most thirty characters. A name that holds the
-name of a zone, a party or a path is replaced by "An assistant", because a client chooses its own name and a mark must never carry the name
-of a place behind a wall. Standard library only.
+The name is the client's own, as Settings shows it, and never the name the owner gave the connection (#897). It is cleaned: letters, digits
+and a few marks, at most thirty characters. A name that holds the name of a zone, a party or a path is replaced by "An assistant", because
+a client chooses its own name and a mark must never carry the name of a place behind a wall. Standard library only.
 """
 
 from __future__ import annotations

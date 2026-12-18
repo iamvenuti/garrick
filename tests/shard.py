@@ -343,6 +343,10 @@ TOUCH_MAP["extras/remote/"] = ["test_remote_state", "test_remote_runtime", "test
                                "test_remote_settings", "test_remote_notice", "test_remote_launchagent", "test_remote_refresh", "test_remote_logs", "test_remote_checkpoint_shape"]
 for _key in ("extras/status/settings_remote.py", "template/System/tools/view_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_settings", "test_remote_imports", "test_remote_refresh"]
+# remote-0990 (R1, R2, #896, #897): the address with /mcp and the owner's name for a connection, in the extra and in the window's own words.
+TOUCH_MAP["extras/remote/"] = TOUCH_MAP["extras/remote/"] + ["test_remote_names", "test_remote_verb"]
+TOUCH_MAP["tests/test_remote_names.py"] = TOUCH_MAP.get("tests/test_remote_names.py", []) + ["test_remote_names", "test_remote_verb"]
+TOUCH_MAP["extras/status/app/AppSettingsViews.swift"] = TOUCH_MAP.get("extras/status/app/AppSettingsViews.swift", []) + ["test_remote_names", "test_remote_address"]
 # remote-0931 (R4, #839): the docs give the operator command, and a test pins it.
 TOUCH_MAP["docs/extras/remote-access.md"] = TOUCH_MAP.get("docs/extras/remote-access.md", []) + ["test_remote_address", "test_remote_logs"]
 TOUCH_MAP["extras/status/page_action.py"] = TOUCH_MAP.get("extras/status/page_action.py", []) + ["test_remote_refresh"]

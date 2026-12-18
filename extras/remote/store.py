@@ -24,6 +24,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True
 
@@ -282,7 +283,63 @@ def today(now: Optional[float] = None) -> str:
 READER = "reader"        # a connection that reads in every zone the owner gives it, and has no write tool (#735)
 
 
-def create_grant(client_id: str, name: str, classes: List[str], now: Optional[float] = None, kind: str = "") -> str:
+# What Settings shows so that the owner can tell two connections apart (#897). Each of these four fields is optional: a connection from before has
+# none, an older Garrick passes over them and keeps them, and `name`, `created` and `last_used` stay as it reads them.
+#   label       the owner's name for the connection: the owner's text, shown in Settings and the sign-in page only. No mark, log line or note has it.
+#   host        where the sign-in returns to, from the client's redirect address
+#   created_at  when it was made, and
+#   used_at     when it was last used, in seconds
+LABEL_MOST = 60
+USED_EVERY = 60                          # a use is written at most once a minute: the file is not rewritten for every call
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
+
+
+def clean_label(text: Any) -> str:
+    """The owner's name for a connection, as one line of printable text; "" for what is no text. It is not cut here."""
+    if not isinstance(text, str):
+        return ""
+    return " ".join("".join(ch for ch in " ".join(text.split()) if ch.isprintable()).split())
+
+
+def _host(text: Any) -> str:
+    """A host name as it may be shown: a plain name with a dot, or this computer's own; "" for anything else. It comes from the client."""
+    if not isinstance(text, str) or len(text) > 100:
+        return ""
+    if text in LOOPBACK_HOSTS:
+        return text
+    parts = text.split(".")
+    plain = set("abcdefghijklmnopqrstuvwxyz0123456789-")
+    return text if len(parts) > 1 and all(p and set(p) <= plain and p[0] != "-" != p[-1] for p in parts) else ""
+
+
+def return_host(redirect: Any) -> str:
+    """The host of the address a sign-in returns to, or "" where it has none that may be shown."""
+    if not isinstance(redirect, str) or any(ch.isspace() for ch in redirect):
+        return ""
+    try:
+        return _host(urlsplit(redirect).hostname)
+    except ValueError:
+        return ""
+
+
+def short_id(gid: str) -> str:
+    """The short id of a connection: eight characters of a hash of its id, so no part of the id, of a token or of a code. A mark of a connection
+    with no usable name ends in the first four (tools/marks.py)."""
+    return sha(gid)[:8]
+
+
+def _clock_words(at: Any, day: Any = None) -> str:
+    """A kept moment as its day and time; "" for what is no moment, and for one that is not on `day`, which an older Garrick wrote later."""
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        return ""
+    try:
+        when = dt.datetime.fromtimestamp(at)
+    except (OverflowError, OSError, ValueError):
+        return ""
+    return when.strftime("%Y-%m-%d %H:%M") if day is None or when.date().isoformat() == day else ""
+
+
+def create_grant(client_id: str, name: str, classes: List[str], now: Optional[float] = None, kind: str = "", label: str = "", host: str = "") -> str:
     now = time.time() if now is None else now
     chosen = sorted({c for c in classes if c in CLASSES})
     if kind == READER:
@@ -291,7 +348,8 @@ def create_grant(client_id: str, name: str, classes: List[str], now: Optional[fl
     with txn(now) as db:
         db["grants"][gid] = {"client_id": client_id, "name": str(name or "An assistant")[:80], "classes": chosen,
                              "created": today(now), "last_used": "", "revoked": False, "zones": {}, "walled_zone": "",
-                             "kind": READER if kind == READER else ""}
+                             "kind": READER if kind == READER else "", "label": clean_label(label)[:LABEL_MOST].strip(), "host": _host(host),
+                             "created_at": now}
         if client_id in db["clients"]:
             db["clients"][client_id]["done"] = True
     return gid
@@ -318,10 +376,14 @@ def pin_zone(gid: str, zone: str = "") -> None:
 
 
 def listing() -> List[Dict[str, Any]]:
-    """The grants as Settings lists them: id, client name, classes, the day it connected, the day it was last used."""
+    """The grants as Settings lists them: id, client name, classes, the day it connected, the day it was last used. And what tells two apart (#897):
+    the owner's name, the short id, where the sign-in returns to, and the two times, each "" where it is not known."""
     db = peek()
     return sorted(({"id": gid, "name": g["name"], "classes": list(g["classes"]), "created": g["created"],
-                    "last_used": g.get("last_used", ""), "kind": g.get("kind") or ""}
+                    "last_used": g.get("last_used", ""), "kind": g.get("kind") or "",
+                    "label": clean_label(g.get("label"))[:LABEL_MOST].strip(), "short": short_id(gid),
+                    "returns": "this computer" if _host(g.get("host")) in LOOPBACK_HOSTS else _host(g.get("host")),
+                    "connected_at": _clock_words(g.get("created_at"), g["created"]), "used_at": _clock_words(g.get("used_at"), g.get("last_used", ""))}
                    for gid, g in db["grants"].items() if not g.get("revoked")), key=lambda r: (r["created"], r["id"]))
 
 
@@ -329,8 +391,22 @@ def touch(gid: str, now: Optional[float] = None) -> None:
     now = time.time() if now is None else now
     with txn(now) as db:
         g = db["grants"].get(gid)
-        if g and g.get("last_used") != today(now):
-            g["last_used"] = today(now)
+        if not g:
+            return
+        at = g.get("used_at")
+        if g.get("last_used") != today(now) or isinstance(at, bool) or not isinstance(at, (int, float)) or not 0 <= now - at < USED_EVERY:
+            g["last_used"], g["used_at"] = today(now), now
+
+
+def rename(gid: str, label: str, now: Optional[float] = None) -> bool:
+    """Give a connection the owner's name, or take it away with an empty one. The client's own name stays. Only this field changes, under the lock,
+    so a last use written at the same moment stays too. False when there is no such live grant."""
+    with txn(now) as db:
+        g = db["grants"].get(gid)
+        if not g or g.get("revoked"):
+            return False
+        g["label"] = clean_label(label)[:LABEL_MOST].strip()
+        return True
 
 
 def revoke(gid: str, now: Optional[float] = None) -> bool:

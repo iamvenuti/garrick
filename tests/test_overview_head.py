@@ -37,8 +37,11 @@ class TheHeadIsTheAppsAndTheOnlyOne(unittest.TestCase):
 
     def test_the_head_sits_between_the_tab_row_and_every_tab(self):
         self.assertIn("head.topAnchor.constraint(equalTo: bar.bottomAnchor)", TODO)
-        self.assertIn("pane.topAnchor.constraint(equalTo: head.bottomAnchor)", TODO)
-        self.assertIn("list.topAnchor.constraint(equalTo: head.bottomAnchor)", TODO)
+        # a message that stays (0.99.0, #901) sits right under the head, with no height while there is none, and every tab under it
+        self.assertIn("notice.topAnchor.constraint(equalTo: head.bottomAnchor)", TODO)
+        self.assertIn("notice.heightAnchor.constraint(equalToConstant: noticeModel.code.isEmpty ? 0 : noticeHeight)", TODO)
+        for tab in ("pane", "list", "ctx", "status"):
+            self.assertIn("%s.topAnchor.constraint(equalTo: notice.bottomAnchor)" % tab, TODO)
         self.assertIn('setAccessibilityIdentifier("app-head")', TODO)
 
     def test_the_buttons_do_what_the_pages_did(self):

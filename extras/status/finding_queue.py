@@ -1090,14 +1090,14 @@ def _reads():
 def wall_paths_read(tool, ws: Path, paths: List[str]) -> Dict[str, str]:
     """{path: the hash of the file} for each of `paths` the whole check reads: a text file of a project (the walk check_walls makes, less what it
     leaves out), or a page of a wiki. A file that is gone, is a link, cannot be read or is left out of the check has no entry: a check that does
-    not read a file says nothing about it."""
+    not read a file says nothing about it. A path spelled another way than the check spells it ("./", "//") has none either: the check's answer could not be matched to it."""
     view = tool.discover(ws)
     skip = tool.unchecked(view)
     covered = {str(p) for project, _ in view.projects for p in tool.walk_files(project, skip)} | {str(p) for p in tool.form_candidates(view)}
     out = {}
     for rel in paths:
         full = ws / rel
-        if (str(full) in covered and full.is_file() and not full.is_symlink() and full.suffix.lower() in tool.TEXT_SUFFIXES
+        if (str(full) == "%s/%s" % (ws, rel) and str(full) in covered and full.is_file() and not full.is_symlink() and full.suffix.lower() in tool.TEXT_SUFFIXES
                 and tool.read_text(full) is not None and file_hash(ws, rel)):
             out[rel] = file_hash(ws, rel)
     return out

@@ -297,6 +297,16 @@ class TestGone(WallsPageCase):
         self.record(loose)
         self.assertEqual([], self.gone())
 
+    def test_a_path_the_record_spells_another_way_stays(self):
+        """The check names a file one way. A record that names it another way is never matched to the check's answer, so nothing is settled, mended or not."""
+        others = [COPY.replace("Zones/Work/", "Zones/Work/" + odd, 1) for odd in ("./", "/", "../Work/")]
+        self.record(*others)
+        self.assertEqual([], self.gone(), "a finding that stands is called gone")
+        self.mend()
+        self.assertEqual([], self.gone())
+        self.record(COPY, *others)
+        self.assertEqual([self.key()], self.gone())
+
     def test_a_file_that_changed_while_the_check_ran_stays(self):
         self.mend()
         tool = pa.walls_tool(self.root)

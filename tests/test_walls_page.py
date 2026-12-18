@@ -8,6 +8,7 @@ about, reads the words both files share into its reply, and, only from the app's
 
 from __future__ import annotations
 
+import datetime as dt
 import io
 import json
 import os
@@ -210,6 +211,128 @@ class TestLook(WallsPageCase):
             got = self.send({"verb": "walls-look", "place": "Zones/Work", "path": COPY, "id": f["id"], **extra})
             self.assertFalse(got["ok"], extra)
             self.assertNotIn("harvest", json.dumps(got))
+
+
+class TestGone(WallsPageCase):
+    """#900: a wall finding of the last Nurture run leaves the queue only on a whole check that ran to its end over its own file and no longer finds it."""
+
+    def setUp(self):
+        super().setUp()
+        self.fq = pa.finding_queue()
+        self.today = dt.date(2026, 12, 18)
+        self.record(COPY)
+
+    def record(self, *paths, kind="wall"):
+        standing = [dict({"kind": kind, "path": p, "line": "%s: points into the Personal zone, a walled zone." % p}) for p in paths]
+        write(self.root / "System" / "generated" / "nurture" / ("%s.json" % self.today.isoformat()), json.dumps({
+            "date": self.today.isoformat(), "standing": standing, "debt": {"total": len(standing), "kinds": {}, "scopes": {}, "whole": True, "threshold": 40}}))
+
+    def gone(self, place="Zones/Work", tool=None):
+        self.assertTrue(callable(getattr(self.fq, "walls_gone", None)), "nothing says which wall findings a whole check no longer finds")
+        return self.fq.walls_gone(self.root, place, tool or pa.walls_tool(self.root), self.today)
+
+    def key(self, path=COPY):
+        return self.fq.later_key("wall", path)
+
+    def mend(self):
+        write(self.root / COPY, "# Copy\n\nOur own words.\n")
+
+    def test_a_finding_that_still_stands_is_not_gone(self):
+        self.assertEqual([], self.gone())
+
+    def test_a_finding_the_whole_check_no_longer_finds_is_gone_for_its_own_place_alone(self):
+        self.mend()
+        self.assertEqual([self.key()], self.gone())
+        self.assertEqual([], self.gone("Zones/Personal"))
+
+    def test_one_the_user_kept_is_gone(self):
+        f = self.wording()
+        texts = self.look()
+        self.assertTrue(self.send({"verb": "walls-allow", "path": COPY, "id": f["id"], "blob": texts["blob"]})["ok"])
+        self.assertEqual([self.key()], self.gone())
+
+    def test_only_what_the_last_record_holds_is_named(self):
+        self.mend()
+        self.record()
+        self.assertEqual([], self.gone())
+        self.record(COPY, kind="judgment")
+        self.assertEqual([], self.gone())
+
+    def test_a_check_that_stopped_or_raised_settles_nothing(self):
+        self.mend()
+        tool = pa.walls_tool(self.root)
+        self.assertEqual([self.key()], self.gone(tool=tool))
+
+        def stop(ws):
+            raise ValueError("no")
+        stop.__name__ = "check_walls"
+        with mock.patch.object(tool, "ALL_CHECKS", [stop if c is tool.check_walls else c for c in tool.ALL_CHECKS]):
+            self.assertEqual([], self.gone(tool=tool))
+        with mock.patch.object(tool, "run_checks", side_effect=TimeoutError("slow")):
+            self.assertEqual([], self.gone(tool=tool))
+
+    def test_a_file_the_check_cannot_read_stays(self):
+        self.mend()
+        tool = pa.walls_tool(self.root)
+        read = tool.read_text
+        with mock.patch.object(tool, "read_text", side_effect=lambda p: None if str(p).endswith("Copy.md") else read(p)):
+            self.assertEqual([], self.gone(tool=tool))
+        (self.root / COPY).write_bytes(b"\x00\x01" * 400)
+        self.assertEqual([], self.gone())
+        (self.root / COPY).unlink()
+        self.assertEqual([], self.gone(), "a file that is not there was not checked")
+        (self.root / COPY).symlink_to(self.root / SOURCE)
+        self.assertEqual([], self.gone())
+
+    def test_a_file_the_check_leaves_out_stays(self):
+        """The words are still in a file git ignores: the whole check no longer reads it, which is a smaller scope and no answer."""
+        write(self.root / "Zones" / "Work" / ".gitignore", "Copy.md\n")
+        tool = pa.walls_tool(self.root)
+        self.assertFalse([f for f in tool.run_checks(self.root) if f.path == COPY and f.check == "walls"], "the seed is still read by the check")
+        self.assertEqual([], self.gone())
+
+    def test_a_file_outside_every_project_stays(self):
+        loose = "Zones/Work/Loose.md"
+        write(self.root / loose, "Our own words.\n")
+        self.record(loose)
+        self.assertEqual([], self.gone())
+
+    def test_a_file_that_changed_while_the_check_ran_stays(self):
+        self.mend()
+        tool = pa.walls_tool(self.root)
+        run = tool.run_checks
+
+        def edited(*a, **k):
+            got = run(*a, **k)
+            write(self.root / COPY, "# Copy\n\nFrom the club: %s.\n" % SENTENCE)
+            return got
+        with mock.patch.object(tool, "run_checks", side_effect=edited):
+            self.assertEqual([], self.gone(tool=tool))
+
+    def test_the_words_of_a_wall_in_another_check_keep_the_finding(self):
+        self.mend()
+        tool = pa.walls_tool(self.root)
+        run = tool.run_checks
+        other = tool.Finding("warning", "people", COPY, "repeats eight or more words from zone Personal;", "x")
+        with mock.patch.object(tool, "run_checks", side_effect=lambda *a, **k: run(*a, **k) + [other]):
+            self.assertEqual([], self.gone(tool=tool))
+
+    def test_the_look_at_a_place_says_which_are_gone_and_the_look_at_a_file_does_not(self):
+        self.today = dt.date.today()
+        self.record(COPY)
+        self.assertEqual([], self.send({"verb": "walls-look", "place": "Zones/Work"})["gone"])
+        self.assertNotIn("gone", self.findings())
+        self.mend()
+        got = self.send({"verb": "walls-look", "place": "Zones/Work"})
+        self.assertEqual(([], [self.key()]), (got["findings"], got["gone"]))
+        self.assertNotIn("Copy", json.dumps(got))
+
+    def test_it_writes_nothing(self):
+        self.mend()
+        files = lambda: {str(p): (p.stat().st_mtime_ns, p.stat().st_size) for p in self.root.rglob("*") if p.is_file() and "/.git/" not in str(p) and "__pycache__" not in str(p)}
+        before = files()
+        self.gone()
+        self.assertEqual(before, files())
 
 
 class TestAllow(WallsPageCase):

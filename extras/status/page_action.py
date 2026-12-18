@@ -3149,7 +3149,8 @@ def walls_look(ws: Path, req: dict) -> dict:
                 found.append({"path": f.path, "id": tool.finding_id(f), "rule": tool.finding_rule(f), "key": fq.later_key("wall", f.path),
                               "sentence": sentence, "why": why, "details": f.message})
         return {"say": "The wall check found %d in this place." % len(found) if found else "The wall check finds nothing to take out here now.",
-                "findings": found, "logged": "looked for wall findings in a place"}
+                # #900: the findings of the last Nurture run that a whole check no longer finds, the only ones the app lets leave the queue unasked
+                "findings": found, "gone": fq.walls_gone(ws, place, tool), "logged": "looked for wall findings in a place"}
     rel = walls_file(ws, req, place)
     found, blob = walls_findings(tool, ws, rel)
     if not req.get("id"):

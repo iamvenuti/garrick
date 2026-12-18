@@ -66,7 +66,8 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_minutes_the_app_says_are_the_pages(self):
         swift = (APP / "AppContext.swift").read_text(encoding="utf-8")
-        self.assertIn("let raw = walls * 2 + (questions.count - walls)", swift)
+        self.assertIn("let raw = walls * 2 + (cards - walls)", swift)          # a group is one card (0.99.0); with none, cards is the count of questions
+        self.assertIn("var cards: Int { questions.count - groups.reduce(0) { $0 + $1.members.count - 1 } }", swift)
         self.assertIn("return max(5, ((raw + 4) / 5) * 5)", swift)
         self.assertEqual((2, 1, 5), (status.MINUTES_WALL, status.MINUTES_CALL, status.MINUTES_STEP))
         for walls in range(0, 7):
@@ -77,7 +78,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(25, len(cases.CASES))       # 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
+        self.assertEqual(30, len(cases.CASES))       # C1, C2 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -89,7 +90,7 @@ class TestTheApp(unittest.TestCase):
 
     def test_the_files_are_in_the_build_and_the_queue_is_named_in_what_the_app_draws(self):
         names = (APP / "sources.txt").read_text(encoding="utf-8").split()
-        for n in ("AppContext.swift", "AppDriveContext.swift"):
+        for n in ("AppContext.swift", "AppContextGroups.swift", "AppDriveContext.swift"):
             self.assertIn(n, names)
         self.assertRegex(self.swift, r'let liveDraws = \[[^\]]*"context"')
         self.assertIn('if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }', self.swift)
@@ -145,6 +146,120 @@ class TestTheApp(unittest.TestCase):
     def test_a_close_is_worked_out_before_the_pane_is_drawn(self):
         body = self.context.split("func refresh() {", 1)[1].split("func show(", 1)[0]
         self.assertLess(body.index("model.close()"), body.index("let has ="), "the pane is decided before the queue is closed, so the words it holds do not count")
+
+
+class TestTheQueuesRules(unittest.TestCase):
+    """What the page's own queue script held until 0.99.0 (C4) and the app still does, read in the app's source. The cases of tools/app_check_context.py run the same rules."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.context = (APP / "AppContext.swift").read_text(encoding="utf-8")
+
+    def body(self, name):
+        return self.context.split("func %s(" % name, 1)[1].split("\n	}\n", 1)[0]
+
+    def test_the_two_page_scripts_are_gone(self):
+        for name, words in (("finding_queue.py", ("QUEUE_JS", "garrick-queue-handed")), ("questions_panel.py", ("CX_JS", "addEventListener"))):
+            text = (REPO / "extras" / "status" / name).read_text(encoding="utf-8")
+            for w in words:
+                self.assertNotIn(w, text, name)
+
+    def test_the_keys_pick_by_number_return_takes_the_recommended_and_escape_closes(self):
+        key = self.body("key")
+        self.assertIn("guard current != nil, !typing() else { return false }", key)
+        self.assertIn('if k == "escape" { close(); return true }', key)
+        self.assertIn('if k == "return" { row = list.first { $0.recommended } }', key)
+        self.assertIn("(1...9).contains(n) { row = list.first { $0.n == n } }", key)
+        self.assertIn('send["a"] as? String != "day"', key)
+
+    def test_a_second_press_while_an_answer_is_out_sends_nothing(self):
+        press = self.body("press")
+        guard = 'if let p = pend, p.key == q.gk, act != "reveal", !(act == "handoff" && !(req != nil && boundedOK())) { return }'
+        self.assertIn(guard, press)
+        self.assertLess(press.index(guard), press.index("switch act {"))
+
+    def test_a_bounded_answer_runs_one_at_a_time_and_goes_to_the_assistant_when_it_cannot(self):
+        self.assertIn("if let req, boundedOK() {", self.body("press"))
+        self.assertIn("guard var c = chain[scope], c.on == nil, !c.list.isEmpty else { return }", self.body("pump"))
+        replied = self.body("replied")
+        self.assertIn('res["unavailable"] as? Bool == true {\n					handoffPhrase(job.phrase)\n					finish(je, "handed")', replied)
+        self.assertIn('setLast(res["say"] as? String ?? "", undo: res["undo"] as? CtxJSON, show: q["path"] as? String)', replied)
+        self.assertLess(replied.index("refusalShown(je)"), replied.index("pump(jobScope)"))
+        self.assertIn("working in the background", self.body("summary"))
+
+    def test_a_handed_question_is_remembered_by_its_files_hash_for_a_day(self):
+        self.assertIn('if !q.fh.isEmpty { handed[q.gk + "|" + q.fh] = Date() }', self.body("finish"))
+        self.assertIn('guard !q.fh.isEmpty, let t = handed[q.gk + "|" + q.fh] else { return false }', self.context)
+        self.assertIn("timeIntervalSince(t) < ctxHanded", self.body("isHanded"))
+        self.assertIn("let ctxHanded = 86400.0", self.context)
+        self.assertIn("!isHanded($0)", self.body("pending"))
+        self.assertNotIn("handed", self.body("close"))
+
+    def test_the_users_own_words_leave_as_a_hand_over_and_never_as_solved(self):
+        """One of the ways a wall finding leaves the queue (#900): it needs words, they go to the assistant, and it is counted as handed."""
+        free = self.body("answerFree")
+        self.assertIn("guard let prefix = q.freePrefix, !w.isEmpty else { return }", free)
+        self.assertIn("handoffPhrase(prefix + w)", free)
+        self.assertIn('finish(q, "handed")', free)
+        self.assertNotIn('"done"', free)
+
+    def test_skip_for_now_writes_nothing_and_is_counted_apart(self):
+        skip = self.body("skipIt")
+        self.assertNotIn("send(", skip)
+        self.assertNotIn('"later"', skip)
+        self.assertIn('tally["skipped", default: 0] += 1', skip)
+        for pair in ('("later", "put off to next week")', '("kept", "left as it is")', '("skipped", "skipped")'):
+            self.assertIn(pair, self.context)
+
+    def test_a_refusal_disables_the_answer_offers_skip_and_the_one_that_stands_in(self):
+        self.assertIn("skipShown.insert(q.gk)", self.body("refusalShown"))
+        self.assertIn("enabled: !refusedThis", self.body("rows"))
+        self.assertIn("visible: cant, enabled: true, recommended: cant", self.body("rows"))
+        self.assertIn('"^nothing (can move|is old enough)"', self.body("replied"))
+
+    def test_the_answers_taken_are_worked_in_at_the_close_once(self):
+        self.assertIn('verb == "question-answer" || verb == "question-decide"', self.body("replied"))
+        work = self.body("workIn")
+        self.assertLess(work.index("taken = [:]"), work.index("(handoffWork ?? handoffPhrase)(t.work)"))
+        self.assertIn("where t.n > 0 && !t.work.isEmpty", work)
+
+    def test_the_users_words_and_day_go_with_the_request(self):
+        press = self.body("press")
+        for line in ('r["words"] = w', 'r["until"] = v', '"Pick a day after today."', 'r["blob"] = sn.blob', "guard let sn = seen[q.gk], !sn.blob.isEmpty else { return }"):
+            self.assertIn(line, press)
+        self.assertIn("clearTexts()", self.body("close"))
+
+    def test_a_failed_look_allowance_and_undo_each_have_their_own_sentence(self):
+        self.assertIn('"That could not be shown."', self.body("looked"))
+        self.assertIn('"That did not work."', self.body("allowed"))
+        self.assertIn('"The change was not undone."', self.body("replied"))
+        self.assertIn('answer == "undo-bounded" || answer.hasPrefix("unkeep")', self.body("replied"))
+
+
+class TestTheGroups(unittest.TestCase):
+    """#900: what a group's three choices may do, read in the source; the cases run them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.groups = (APP / "AppContextGroups.swift").read_text(encoding="utf-8")
+
+    def test_a_group_sends_nothing_itself_but_each_members_own_not_now(self):
+        for forbidden in ("send(", "Process()", "FileManager", "UserDefaults", "defaults.", "NSPasteboard", "boundedOK", '"verb":', "page_action"):
+            self.assertNotIn(forbidden, self.groups, forbidden)
+        self.assertEqual(1, self.groups.count("handoffPhrase("))
+        self.assertIn('q.answers.first(where: { $0.action == "later" })?.send["req"]', self.groups)
+
+    def test_a_wall_is_never_in_a_group_and_comes_first(self):
+        self.assertIn('let rest = left.filter { $0.kind != "wall" }', self.groups)
+        self.assertIn("var out: [CtxCard] = walls.map { .one($0) }", self.groups)
+
+    def test_the_hand_over_fits_the_desks_prompt_and_the_least_is_the_contracts(self):
+        import re
+        import view_context
+        most = int(re.search(r"let ctxAskMost = (\d+)", self.groups).group(1))
+        prompt = int(re.search(r"^PROMPT_MAX = (\d+)", (REPO / "extras" / "status" / "page_action.py").read_text(encoding="utf-8"), re.M).group(1))
+        self.assertLess(most, prompt)
+        self.assertEqual(view_context.GROUP_MIN, int(re.search(r"let ctxGroupMin = (\d+)", self.groups).group(1)))
 
 
 class TestTheDocs(unittest.TestCase):

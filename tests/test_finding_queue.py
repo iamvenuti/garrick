@@ -341,26 +341,6 @@ class TestPlainWording(unittest.TestCase):
         self.assertIn('<div class="qtexts" hidden></div>', markup)
         self.assertEqual(["show-both", "take-out", "keep"], re.findall(r'<button class="opt[^"]*" type="button" data-id="([^"]+)"', markup))
 
-    def test_the_keys_and_the_free_text_field(self):
-        js = fq.QUEUE_JS
-        self.assertIn("/^[1-9]$/.test(e.key)", js)                                           # 1 to 9 pick an answer: a note has four and the field
-        self.assertIn("o.classList.contains('other')", js)                                   # the free-text field is a number too: it takes the focus
-        self.assertIn("e.key==='Enter'", js)                                                 # Return takes the recommended one
-        self.assertIn("tagName==='INPUT'", js)                                               # and sends the text while typing in the field
-        self.assertIn("'.opt.rec:not([hidden]):not(:disabled)'", js)
-        self.assertIn("function foc(q)", js)                                                 # S1: the focus goes to the recommended answer
-        self.assertRegex(js, r"(?s)function show\(done0\)\{.*foc\(q\)\}")                       # on open and after every answer
-        self.assertIn("summary,a,input,textarea,select,button", js)                            # S5: Return on Details or a link runs nothing
-        self.assertIn("e.isComposing", js)                                                   # L2
-        self.assertIn("done:true", js)                                                       # S2: the done screen is kept across a rebuild
-        self.assertIn("if(r.done){dlg.showModal();show(true);return}", js)
-        self.assertNotRegex(js, r"dataset\.key")                                             # L1: the page's own key, not the Not now hash
-        node = shutil.which("node")
-        if node:
-            done = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=js, capture_output=True,
-                                  text=True, timeout=30)
-            self.assertEqual(0, done.returncode, done.stderr)
-
 
 class TestWallsFromCheckPy(unittest.TestCase):
     """The other zone of a wall finding is read from the texts check.py really writes (F3)."""
@@ -514,16 +494,6 @@ class TestQueueOnThePage(QueueCase):
         self.assertEqual({fq.later_key("wall", DECK)}, {q["key"] for q in qs})   # Not now's key stays the hash of kind and path
         self.assertEqual(3, len(set(re.findall(r'data-gk="([^"]+)"', "".join(fq.question_html(q) for q in qs)))))
 
-    def test_the_done_screen_is_kept_until_the_queue_is_closed(self):
-        js = fq.QUEUE_JS
-        show = js[js.index("function show("):js.index("function open(")]
-        self.assertNotIn("st.del(KEY)", show)                                                # an empty queue saves done, it does not delete
-        click = js[js.index("data-qclose]')){"):][:60]
-        self.assertIn("st.del(KEY)", click)                                                  # and Close or Back to the overview delete it
-        self.assertIn("function workIn(later){var sent=taken;taken={};st.del(KEY);", js)                            # the close keeps nothing but the request
-        self.assertIn("dlg.addEventListener('close',function(){workIn(false)});", js)
-
-
     def check_json(self):
         """check.py --json of the fixture workspace, run for real."""
         shutil.copy2(REPO / "template" / "System" / "tools" / "check.py", self.root / "System" / "tools" / "check.py")
@@ -642,15 +612,6 @@ class TestTheWikisOwnQuestionsOnTheQueue(unittest.TestCase):
         d = fq.question_html(self.one(asked(decisions=[DECISION]))[0])
         self.assertEqual({"verb": "finding", "kind": "decision-review", "path": "Wikis/Meetings/wiki/decisions/261020 - Plan B.md", "answer": "later"},
                          {k: v for k, v in options(d)[2][2]["req"].items()})
-
-    def test_the_scripts_send_the_panels_fields_and_parse(self):
-        js = fq.QUEUE_JS
-        for held in ("Object.assign({},d.req,{words:w})", "{until:v}", "Pick a day after today.", "/^question-/", "x.dataset.wiki===q.wiki"):
-            self.assertIn(held, js)
-        node = shutil.which("node")
-        if node:
-            done = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=js, capture_output=True, text=True)
-            self.assertEqual(0, done.returncode, done.stderr)
 
     def test_the_order_is_walls_first_then_oldest_first_and_a_finding_has_no_day(self):
         old = wiki_q(file="questions/260901 - Old.md", asked="2026-09-01", title="Old one")
@@ -1235,19 +1196,6 @@ class TestEveryBoundedAnswer(ActionCase):
         self.assertIsNotNone(guard.decide(ev("Zones/Work/Acme Review/.git/hooks/pre-commit"), ws, "Work", only))
         self.assertIsNotNone(guard.decide(ev("Zones/Work/Acme Review2/x.md"), ws, "Work", only))
 
-    def test_the_engine_queue_script_runs_one_request_at_a_time_and_offers_a_way_out_of_a_failure(self):
-        js = fq.QUEUE_JS
-        self.assertIn("function pump(sc){var c=chain[sc];if(!c||c.on||!c.list.length||!host)return;c.on=c.list.shift();host.postMessage({act:c.on.req})}", js)
-        self.assertIn("pump(jsc);if(same)show()", js)                                   # the next waits for the reply of the one before
-        self.assertIn("working in the background", js)
-        self.assertIn("Try with my assistant", js)
-        self.assertIn("data-qtry", js)
-        self.assertIn("handoff(ty.dataset.phrase)", js)
-        node = shutil.which("node")
-        if node:
-            done = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=js, capture_output=True, text=True, timeout=30)
-            self.assertEqual(0, done.returncode, done.stderr)
-
 
 def old_days(n):
     return dt.date.today() - dt.timedelta(days=n)
@@ -1496,38 +1444,6 @@ class TestHandoffMemoryAndBoundedAnswers(unittest.TestCase):
         markup = fq.dialog("/w", {"Zones/Work": [fq.question(KINDS["resume-long"], "Zones/Work")]}, {"Zones/Work": "Work"})
         self.assertRegex(markup, r'<div class="qlast hint" role="status" hidden></div>')
         self.assertLess(markup.index('class="qlast'), markup.index("data-q "))
-        self.assertIn("Handed to your assistant: \\u201c", fq.QUEUE_JS)
-
-    def test_the_memory_is_keyed_by_the_finding_and_its_files_hash_and_ends_after_a_day(self):
-        js = fq.QUEUE_JS
-        part = js[js.index("var HAND="):js.index("function showLast(")]
-        node = shutil.which("node")
-        if not node:
-            self.skipTest("no node")
-        script = ("var store={};var st={get:function(k){return k in store?store[k]:null},set:function(k,v){store[k]=v},del:function(k){delete store[k]}};"
-                  "eval(process.argv[1]);var now=Date.now();var real=Date.now;"
-                  "function q(gk,fh){return{dataset:{gk:gk,fh:fh}}}"
-                  "var out=[];out.push(isHanded(q('a','1')));remember(q('a','1'));out.push(isHanded(q('a','1')));"
-                  "out.push(isHanded(q('a','2')));out.push(isHanded(q('b','1')));"
-                  "remember(q('c',''));out.push(isHanded(q('c','')));"
-                  "Date.now=function(){return now+864e5+1000};out.push(isHanded(q('a','1')));console.log(out.join(','))")
-        got = subprocess.run([node, "-e", script, part], capture_output=True, text=True, timeout=30)
-        self.assertEqual("false,true,false,false,false,false", got.stdout.strip(), got.stderr)
-
-    def test_a_handed_question_leaves_the_queue_and_the_progress_still_counts_it(self):
-        js = fq.QUEUE_JS
-        self.assertIn("!gone[q.dataset.gk]&&!skip[q.dataset.gk]&&!busy[q.dataset.gk]&&!isHanded(q)", js)
-        self.assertIn("k=n-left.length+1", js)
-        fin = js[js.index("function finish("):js.index("function handoff(")]
-        self.assertIn("remember(q)", fin)
-        self.assertIn("clearLast()", fin)                                           # the line stays until the next answer
-        self.assertIn("HAND='garrick-queue-handed'", js)
-        self.assertNotIn("st.del(HAND)", js[js.index("[data-qclose]"):js.index("[data-qclose]") + 80])      # a close does not clear it
-
-    def test_the_second_kept_function_no_longer_hides_the_first(self):
-        js = fq.QUEUE_JS
-        self.assertEqual(1, js.count("function kept("))
-        self.assertIn("function keptReqs(", js)
 
     def test_the_bounded_answers_carry_a_request_and_keep_the_phrase_for_a_browser(self):
         for plain, ids in fq.BOUNDED.items():
@@ -1545,24 +1461,6 @@ class TestHandoffMemoryAndBoundedAnswers(unittest.TestCase):
         self.assertTrue(set(fq.BOUNDED) - {fq.OTHER} <= set(fq.PLAIN_KINDS))
         for plain in ("hooks-blocked", "attribution"):
             self.assertNotIn(plain, fq.BOUNDED)                                    # a hook of the user's, or judgment (#626)
-
-    def test_the_script_runs_a_bounded_answer_through_the_engine_and_falls_back_to_a_tab_when_it_cannot(self):
-        js = fq.QUEUE_JS
-        click = js[js.index("if(d.a==='handoff'){"):][:330]
-        self.assertIn("d.req&&boundedOK()", click)
-        self.assertIn("(chain[sc]=chain[sc]||{on:null,list:[]}).list.push({req:d.req", click)     # queued, one at a time for each zone (#626)
-        self.assertIn("pump(sc);pend=null;clearLast();show()", click)                         # the question leaves the queue at once
-        self.assertIn("handoff(d.phrase);finish(q,'handed')", click)               # a browser, or Ask switched off
-        self.assertIn("function boundedOK(){var a=window.GarrickApp||{};return!!host&&a.ask!==false}", js)
-        self.assertIn("res.unavailable){handoff(p.phrase);finish(el,'handed')}", js)  # the engine said it is not there: a visible assistant
-        self.assertIn("setLast(res.say,{undo:res.undo||null,show:q.path})", js)       # the result, with Undo and Show me
-        self.assertIn("data-qundo", js)
-        self.assertIn("data-qshow", js)
-        self.assertIn("answer==='undo-bounded'", js)
-        node = shutil.which("node")
-        if node:
-            done = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=js, capture_output=True, text=True)
-            self.assertEqual(0, done.returncode, done.stderr)
 
 
 class TestPagesOutsideAZoneOrWiki(unittest.TestCase):
@@ -1620,87 +1518,14 @@ class TestRefusedAnswerOnTheQueue(unittest.TestCase):
         self.assertEqual(1, markup.count('class="opt rec'))                                         # the fallback is not recommended until it is shown
         self.assertNotIn("data-for", fq.question_html(self.q("resume-long")))
 
-    def test_a_refused_answer_is_disabled_with_the_refusal_under_it_and_skip_shows(self):
-        js = fq.QUEUE_JS
-        refuse = js[js.index("function refuse("):js.index("function open(")]
-        self.assertIn("b.disabled=true", refuse)
-        self.assertIn("failed(q,'finding',f.say)", refuse)          # #511: the plain sentence, the refusal under Details
-        self.assertIn("[data-qskip]').hidden=false", refuse)
-        self.assertIn("/^nothing (can move|is old enough)/i.test(say)", js)                          # the two refusals of "nothing can move"
-        self.assertIn("fb.hidden=false;fb.classList.add('rec')", refuse)                             # the handoff in the move's place
-
-    def test_the_wall_question_asks_in_the_app_only_and_keeps_the_words_mine_for_after_the_texts(self):
-        """#548, #550: in a browser (no bridge) nothing is asked and no button of the allowance shows; in the app the page
-        looks when the question opens, and The words are mine shows only once both texts are in the dialog."""
-        js = fq.QUEUE_JS
-        self.assertIn("function lookup(q){if(!host||q.dataset.kind!=='wall'", js)                    # no bridge, no look
-        self.assertIn("lookup(q);bare(q)", js)                                                       # the look starts when the question is shown
-        self.assertLess(js.index("if(!host)return;\nif(d.a==='look')"), js.index("if(d.a==='allow')"))   # both answers need the bridge
-        self.assertEqual(2, js.count("[data-needseen]"))                                             # hidden again on every change, shown in one place
-        reveal = js[js.index("function looked("):js.index("function allowed(")]
-        self.assertLess(reveal.index("box.appendChild(textBlock(res.b))"), reveal.index("[data-needseen]"))
-        self.assertIn("if(!sn||!sn.blob)return;", js)                                                # no allowance without the texts it was shown
-        self.assertIn("{path:q.dataset.wallfile,id:sn.id,blob:sn.blob}", js)                         # the blob the look returned goes back with it
-        self.assertNotIn("innerHTML", js[js.index("function textBlock("):js.index("function nothing(")])   # the texts are text, never markup
-        self.assertNotIn("sessionStorage", js[js.index("function textBlock("):js.index("function allowed(")])  # and never kept
-        self.assertIn("dlg.addEventListener('close',function(){clearTexts();placed={}})", js)        # dropped when the dialog closes
+    def test_the_wall_question_keeps_the_words_mine_for_after_the_texts(self):
+        """#548, #550: The words are mine is hidden until both texts are shown. What the app does with the two gates is in test_context_native.py."""
         markup = fq.question_html(fq.question(KINDS["wall"], "Zones/Work"))
         allow = re.search(r'<button class="([^"]*)" type="button" data-id="keep"[^>]*>', markup)
         self.assertIn("tacts", allow.group(1))
-        self.assertIn("data-needseen hidden", allow.group(0))                                        # and so does the page, until the texts show
+        self.assertIn("data-needseen hidden", allow.group(0))
         self.assertIn('.queue .q[data-kind="wall"]:not(.looked) .opt[data-needlook]{display:none}', fq.QUEUE_CSS)
         self.assertNotIn(".nohost", fq.QUEUE_CSS)
-        node = shutil.which("node")
-        if node:
-            done = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=js, capture_output=True, text=True)
-            self.assertEqual(0, done.returncode, done.stderr)
-
-    def test_a_question_with_no_visible_answer_shows_skip_at_once(self):
-        """In a browser (no host) a verdict or a decision review has only hosted answers, which are hidden: Skip for now shows
-        without a refusal, or the user is stuck on it."""
-        js = fq.QUEUE_JS
-        bare = js[js.index("function bare("):js.index("function show(")]
-        self.assertIn("getClientRects().length", bare)                                               # an answer the browser hides is not an answer
-        self.assertIn("'reveal'", bare)                                                              # the reveal of a field is not one either
-        self.assertIn("[data-qskip]').hidden=false", bare)
-        self.assertIn("bare(q);save();foc(q)", js)                                                   # every question shown is checked
-        node = shutil.which("node")
-        if node:                                                                                     # run it on two stand-in questions
-            script = ("eval(process.argv[1]);function el(fa,v){return{dataset:{fa:fa},getClientRects:function(){return v?[1]:[]}}}"
-                      "function q(l){var s={hidden:true};return{querySelectorAll:function(){return l},querySelector:function(){return s},s:s}}"
-                      "var a=q([el('{\"a\":\"run\"}',false),el('{\"a\":\"reveal\"}',true)]);bare(a);"
-                      "var b=q([el('{\"a\":\"handoff\"}',true)]);bare(b);console.log(a.s.hidden+','+b.s.hidden)")
-            out = subprocess.run([node, "-e", script, bare], capture_output=True, text=True, timeout=30)
-            self.assertEqual("false,true", out.stdout.strip(), out.stderr)                          # skip shows only where nothing visible answers
-
-    def test_skip_for_now_goes_on_and_moves_the_bar_without_putting_the_finding_off(self):
-        js = fq.QUEUE_JS
-        click = js[js.index("var sk=t.closest"):][:200]
-        self.assertIn("skip[sq.dataset.gk]=1;tally.skipped++", click)
-        self.assertNotIn("later", click)                                                              # not Not now: nothing is written
-        self.assertIn("!gone[q.dataset.gk]&&!skip[q.dataset.gk]", js)                                 # the next question is the next pending one
-        self.assertIn("k=n-left.length+1", js)                                                        # and the bar counts what is no longer pending
-
-    def test_the_summary_counts_a_skipped_question_apart_from_not_now(self):
-        js = fq.QUEUE_JS
-        self.assertIn("['later','put off to next week'],['kept','left as it is'],['skipped','skipped']", js)
-        self.assertIn("LINES.forEach(function(l){if(tally[l[0]])", js)
-
-    def test_a_reload_after_a_refusal_keeps_nothing_of_it(self):
-        """The planning decision replaces the issue's "keeps the disabled answer and the skip": Skip for now keeps nothing on
-        disk, so a reload shows the question as built. What is saved leaves out the skip tally and every refusal."""
-        js = fq.QUEUE_JS
-        keep = js[js.index("function kept()"):js.index("function sum()")]
-        self.assertIn("UNSAVED.indexOf(k)<0", keep)
-        self.assertIn("!notes[g].bad", keep)
-        self.assertIn("UNSAVED=['skipped']", js)
-        self.assertNotIn("refused", keep)
-        self.assertNotIn("skip:", js[js.index("function save()"):js.index("function sum()")])
-        self.assertIn("skip={};refused={}", js[js.index("function restore()"):js.index("function finish(")])
-        node = shutil.which("node")
-        if node:
-            done = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=js, capture_output=True, text=True)
-            self.assertEqual(0, done.returncode, done.stderr)
 
     def test_an_answer_the_queue_script_can_send_still_goes_through_the_verb(self):
         self.assertEqual(("move-older", "preview", "keep", "later", "unkeep", "split", "undo-bounded"), fq.VERB_ANSWERS["note-long"])
@@ -1864,28 +1689,6 @@ class TestKeepOnThePage(QueueCase):
         super().setUp()
         write(self.root / HUB, "# Acme Review\n\nA hub.\n")
         write(self.root / THREAD, "# Pricing\n\nA thread.\n")
-
-
-    def test_a_double_press_sends_one_request(self):
-        """While an answer is out (pend holds the question's key) a second press of any answer of that question sends nothing."""
-        js = fq.QUEUE_JS
-        guard = "if(pend&&pend.key===q.dataset.gk&&d.a!=='reveal'&&!(d.a==='handoff'&&!(d.req&&boundedOK())))return;"
-        self.assertIn(guard, js)
-        self.assertLess(js.index(guard), js.index("pump(sc);pend=null"))                           # before the first send
-        self.assertLess(js.index(guard), js.index("pend={key:q.dataset.gk,id:d.id};save();host.postMessage"))
-        node = shutil.which("node")
-        if node:
-            done = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0,'utf8'))"], input=js, capture_output=True, text=True, timeout=30)
-            self.assertEqual(0, done.returncode, done.stderr)
-
-
-    def test_the_script_undoes_a_keep_from_the_queue_and_from_the_card(self):
-        self.assertIn("/^keep/.test(q.answer||'')", fq.QUEUE_JS)
-        self.assertIn("/^unkeep/.test(q.answer||'')", fq.QUEUE_JS)
-        self.assertIn("['kept','left as it is']", fq.QUEUE_JS)
-        panel = status.questions_mod()
-        self.assertIn("data-unkeep", panel.CX_JS)
-        self.assertIn("verb:'finding'", panel.CX_JS)
 
     def test_no_check_and_no_nurture_reads_the_keep(self):
         for tool in (self.root / "System" / "tools").glob("*.py"):

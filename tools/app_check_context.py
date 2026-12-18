@@ -9,6 +9,7 @@ sent at v0.91.2 and not to the document it was fed.
 import html
 import importlib.util
 import json
+import os
 import re
 import sys
 import time
@@ -152,14 +153,18 @@ def case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_documen
         assert got == want, "the places are not the document's, in its order: %s, not %s" % (got, want)
         for s, doc_s in zip(st["scopes"], sorted(doc["scopes"], key=lambda s: ({"Zones": 0, "Wikis": 1}.get(s["scope"].split("/")[0], 2), s["scope"].lower()))):
             walls = sum(1 for q in doc_s["questions"] if q["kind"] == "wall")
-            raw = walls * 2 + (len(doc_s["questions"]) - walls)
+            cards = len(doc_s["questions"]) - sum(len(g["members"]) - 1 for g in doc_s["groups"])          # a group is one card (0.99.0)
+            assert s["cards"] == cards, "%s has %s cards, not %s" % (s["name"], s["cards"], cards)
+            raw = walls * 2 + (cards - walls)
             assert s["minutes"] == max(5, -(-raw // 5) * 5), "%s says about %s minutes" % (s["name"], s["minutes"])
         d.ask("todoact", do="tab", tab="questions")
         d.wait(lambda: state(d)["paneShown"] and d.ask("todo")["selected"] == "questions", 15, "the queue on the Context tab")
         st = open_scope(d)
         first = [s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"][0]
         assert st["current"] == "Zones/Work" and st["question"] == first["gk"], "the first question is %r, not the document's %r" % (st["question"], first["gk"])
-        assert st["sentence"] == first["sentence"], "the sentence is %r" % st["sentence"]
+        # a wall finding the quick check does not list is first said to be checked again (#900); any other says the document's sentence
+        loose = first["kind"] == "wall" and not first["wallfile"]
+        assert (st["sentence"] == first["sentence"]) is not loose and ("checking" in st["sentence"]) is loose, "the sentence is %r" % st["sentence"]
         assert st["total"] == len([s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"]), "the place has %s questions to the app, %s in the document" % (st["total"], len([s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"]))
         d.ask("todoact", do="tab", tab="overview")
         d.wait(lambda: not state(d)["paneShown"], 15, "the queue to leave the other tabs")
@@ -181,6 +186,8 @@ def case_every_question_lists_its_answers_in_the_pages_order_with_the_recommende
             st = open_scope(d)
             sends, order, gated, page = markup_of(fq, q)
             drawn = [r["id"] for r in st["rows"] if r["visible"] and r["kind"] == "answer"]
+            if q["id"] == "wall" and not q.get("wallfile"):
+                order = ["skip"]          # #900: checked again before anything is asked of it
             if drawn != order:
                 faults.append("%s: draws %s, the page %s" % (name, drawn, order))
             rec = [r["id"] for r in st["rows"] if r["recommended"]]
@@ -270,7 +277,8 @@ def case_the_walls_page_only_answers_wait_for_the_pages_gates_and_are_refused_wi
             d.ask("contextact", do="reset")
             feed(d, one_place(fq, vc, q))
             st = open_scope(d)
-            assert visible_ids(st) == ["show-both"], "before the file is named, %s are drawn, not Show me both texts alone" % visible_ids(st)
+            first = ["show-both"] if q.get("wallfile") else ["skip"]          # #900: no file is named, so Show me both texts would be sure to fail
+            assert visible_ids(st) == first, "before the file is named, %s are drawn, not %s" % (visible_ids(st), first)
             got = acts(d)
             assert got == [first_look], "the question asks %s, the page asks %s" % (got, [first_look])
             for blocked in ("take-out", "keep"):
@@ -317,6 +325,7 @@ def case_the_walls_page_only_answers_wait_for_the_pages_gates_and_are_refused_wi
         st = state(d)
         assert "take-out" not in visible_ids(st) and "show-both" not in visible_ids(st), "an answer is drawn for a file with nothing in it: %s" % visible_ids(st)
         assert "nothing to take out" in " ".join(st["said"].values()), st["said"]
+        assert visible_ids(st) == ["check-again", "skip"], "a wall question with nothing to act on offers %s" % visible_ids(st)
     finally:
         clean(d)
 
@@ -556,7 +565,7 @@ def case_what_a_look_taught_is_forgotten_when_the_question_leaves_the_document(d
 
 
 def case_the_numbers_of_the_answers_are_the_pages_and_the_keys_pick_by_them(d, fx, base):
-    """The answer that stands in for another has that answer's number; the visible answers are numbered without a gap. 1 to 9 press the visible answer with that
+    """The visible rows are numbered 1, 2, 3 without a gap and a hidden one has no number; the answer that stands in for a refused one takes its number. 1 to 9 press the visible answer with that
     number, Return the recommended one, Escape closes the queue; a number never presses the answer that needs a day."""
     fq, seeds, vc = modules()
     q = fq.question(seeds.plain_item("note-long"), "Zones/Work", seeds.PLAN_MOVES)
@@ -570,8 +579,7 @@ def case_the_numbers_of_the_answers_are_the_pages_and_the_keys_pick_by_them(d, f
         st = open_scope(d)
         shown = [r for r in st["rows"] if r["visible"] and r["kind"] == "answer"]
         assert [r["n"] for r in shown] == list(range(1, len(shown) + 1)), "the numbers skip: %s" % [(r["id"], r["n"]) for r in st["rows"]]
-        stand = {r["id"]: r for r in st["rows"]}
-        assert stand["split"]["n"] == stand["move-older"]["n"], "the stand-in has its own number: %s" % [(r["id"], r["n"]) for r in st["rows"]]
+        assert not [r["id"] for r in st["rows"] if not r["visible"] and r["n"]], "a hidden answer has a number: %s" % [(r["id"], r["n"]) for r in st["rows"]]
         d.ask("bridge", clear=True)
         second = shown[1]["id"]
         if sends[second]["a"] != "day":
@@ -1037,6 +1045,298 @@ def case_a_helper_that_stops_with_words_held_says_nothing_was_sent(d, fx, base):
         clean(d)
 
 
+def unlisted_walls(fq, seeds, *paths):
+    """Wall findings of the last Nurture run that the quick check does not list, and a small fix after them."""
+    qs = [fq.question(seeds.item("wall", "", p, "%(p)s: points into the Personal zone, a walled zone."), "Zones/Work") for p in paths]
+    qs.append(fq.question(seeds.plain_item("fix-failed", "Zones/Work/Acme Review/One.md"), "Zones/Work"))
+    fq.settle({"Zones/Work": qs})
+    return qs
+
+
+PLACE_LOOK = {"verb": "walls-look", "place": "Zones/Work"}
+
+
+def case_a_wall_finding_leaves_the_queue_only_when_a_check_says_it_is_gone(d, fx, base):
+    """#900. A wall finding the quick check does not list is checked again before anything is asked of it. It leaves only on a reply that worked and names its key as
+    gone. A reply that failed, one that names nothing, one of the wrong shape and one that still finds it each leave it up, with one line, Check again and Skip."""
+    fq, seeds, vc = modules()
+    deck, two = seeds.DECK, "Zones/Work/Acme Review/Two.md"
+    a, b, fix = unlisted_walls(fq, seeds, deck, two)
+    doc = one_place_of(fq, vc, [a, b, fix])
+    words = [deck, two, "Sales deck", "Two.md", "Personal"]
+    stays = [("failed", dict(ok=False, say="the wall check could not run on %s" % deck)), ("names nothing", dict(ok=True, findings=[], say="Nothing.")),
+             ("the wrong shape", dict(ok=True, findings=[], gone={"key": a["key"]})), ("failed, with a list", dict(ok=False, gone=[a["key"], b["key"]])),
+             ("another's key", dict(ok=True, findings=[], gone=[fix["key"], "0" * 16]))]
+    try:
+        A.native_ready(d)
+        for name, said in stays:
+            d.ask("contextact", do="reset")
+            feed(d, doc)
+            d.ask("bridge", clear=True)
+            st = open_scope(d)
+            sent = acts(d)
+            assert sent == [PLACE_LOOK], "%s: the finding is not checked again once when it comes up: %s" % (name, sent)
+            assert visible_ids(st) == ["skip"] and "checking" in st["sentence"], "asked before the check answered: %s, %r" % (visible_ids(st), st["sentence"])
+            reply(d, PLACE_LOOK, **said)
+            st = state(d)
+            first = st["question"]
+            assert first in (a["gk"], b["gk"]) and {a["gk"], b["gk"]} <= set(st["left"]), "%s: a wall finding left the queue: %s" % (name, st["left"])
+            assert visible_ids(st) == ["check-again", "skip"], "%s: offers %s" % (name, visible_ids(st))
+            line = st["said"].get(first, "")
+            assert "could not check" in line, "%s: says %r" % (name, line)
+            shown = line + st["sentence"] + json.dumps([[r["label"], r["does"]] for r in st["rows"] if r["visible"]])
+            assert not [w for w in words if w in shown], "%s: the card names a file or a zone: %s" % (name, shown)
+            press(d, "check-again")
+            assert acts(d) == [PLACE_LOOK], "%s: Check again did not check" % name
+            press(d, "skip")
+            st = state(d)
+            assert st["tally"]["skipped"] == 1 and not st["tally"]["done"] and not st["tally"].get("cleared"), "%s: Skip marked it as solved: %s" % (name, st["tally"])
+            d.ask("contextact", do="close")
+            assert {a["gk"], b["gk"]} <= set(open_scope(d)["left"]), "%s: a skipped wall finding is not asked the next time" % name
+        # one is gone, one is found: the first leaves with a line that says so, the second is named
+        d.ask("contextact", do="reset")
+        feed(d, doc)
+        open_scope(d)
+        acts(d)
+        reply(d, PLACE_LOOK, ok=True, gone=[a["key"], b["key"]], findings=[{"key": b["key"], "path": two, "id": "f1", "rule": "wording", "sentence": "Two points into Personal."}])
+        st = state(d)
+        assert a["gk"] not in st["left"] and st["question"] == b["gk"], "the gone finding stays, or the found one left: %s" % st["left"]
+        assert st["tally"].get("cleared") == 1 and "no longer finds one finding" in st["last"]["text"], "nothing says it left: %s" % st["last"]
+        assert visible_ids(st) == ["show-both", "take-out"] and st["sentence"] == "Two points into Personal.", visible_ids(st)
+        # the next opening checks again: what one check said is not kept
+        d.ask("contextact", do="close")
+        acts(d)
+        assert a["gk"] in open_scope(d)["left"] and acts(d) == [PLACE_LOOK], "a finding that left is not checked the next time"
+        # a new kept check result asks again in the open queue, too
+        reply(d, PLACE_LOOK, ok=True, findings=[], gone=[a["key"], b["key"]])
+        assert state(d)["left"] == [fix["gk"]], state(d)["left"]
+        d.ask("contextact", do="kept", text="one")
+        d.ask("contextact", do="kept", text="two")
+        assert {a["gk"], b["gk"]} <= set(state(d)["left"]) and not state(d)["tally"].get("cleared"), "a new check result did not bring the findings back to be checked"
+    finally:
+        clean(d)
+
+
+def numbers_shown(st):
+    return [r["n"] for r in st["rows"] if r["visible"]]
+
+
+def case_the_numbers_shown_run_from_one_and_the_key_picks_the_answer_with_that_number(d, fx, base):
+    """#900. With choices hidden, the numbers on screen run 1, 2, 3 all the same, and each number's key presses the answer that shows it: a wall finding before its
+    look, after it and with both texts read, and a question whose own field is hidden until it is asked for, then shown."""
+    fq, seeds, vc = modules()
+    wall = fq.question(seeds.wall(), "Zones/Work")
+    fq.settle({"Zones/Work": [wall]})
+    verdict = [q for qs in seeds.queues(fq).values() for q in qs if q.get("field") and q["field"]["hidden"]][0]
+    runs = lambda st: numbers_shown(st) == list(range(1, len(numbers_shown(st)) + 1))
+    try:
+        A.native_ready(d)
+        feed(d, one_place(fq, vc, wall))
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+        st = open_scope(d)
+        look = [a for a in acts(d) if a.get("verb") == "walls-look"][0]
+        assert [r["id"] for r in st["rows"] if not r["visible"]], "the seed hides no choice"
+        assert runs(st), "with choices hidden the numbers are %s" % numbers_shown(st)
+        reply(d, look, ok=True, findings=[{"key": wall["key"], "path": seeds.DECK, "id": "f1", "rule": "wording"}])
+        st = state(d)
+        assert runs(st), "after the look the numbers are %s" % numbers_shown(st)
+        first = [r for r in st["rows"] if r["n"] == 1][0]
+        assert first["id"] == "show-both", first
+        d.ask("contextact", do="key", text="1")
+        sent = acts(d)
+        assert [a.get("id") for a in sent] == ["f1"], "1 did not press the choice that shows 1: %s" % sent
+        # a field hidden until it is asked for: the free line after it does not skip a number, and the field takes one when it is shown
+        d.ask("contextact", do="reset")
+        feed(d, one_place(fq, vc, verdict))
+        st = open_scope(d)
+        assert [r for r in st["rows"] if r["kind"] == "field" and not r["visible"]], "the seed's field is not hidden"
+        assert runs(st), "with the field hidden the numbers are %s" % numbers_shown(st)
+        press(d, "answer-myself")
+        st = state(d)
+        assert [r for r in st["rows"] if r["kind"] == "field" and r["visible"]] and runs(st), "with the field shown the numbers are %s" % numbers_shown(st)
+        # every number, pressed by its key, does what the choice that shows it does
+        plain = fq.question(seeds.plain_item("note-long"), "Zones/Work", seeds.PLAN_MOVES)
+        fq.settle({"Zones/Work": [plain]})
+        sends = markup_of(fq, plain)[0]
+        for at in range(1, 10):
+            d.ask("contextact", do="reset")
+            feed(d, one_place(fq, vc, plain))
+            st = open_scope(d)
+            assert runs(st), numbers_shown(st)
+            acts(d)
+            row = [r for r in st["rows"] if r["n"] == at and r["kind"] == "answer"]
+            got = d.ask("contextact", do="key", text=str(at))
+            if not row:
+                assert got.get("error") and not acts(d), "%d pressed a choice that shows another number" % at
+            elif sends[row[0]["id"]].get("req"):
+                assert acts(d) == [sends[row[0]["id"]]["req"]], "%d did not press %s" % (at, row[0]["id"])
+    finally:
+        clean(d)
+
+
+def group_doc(fq, seeds, vc, n, wall_too=False):
+    by = seeds.group_queue(fq, n, wall_too)
+    return by["Zones/Work"], vc.normalise(fq.document(by, {"Zones/Work": "Work"}, {"Zones/Work": "Work"}, TODAY), TODAY)
+
+
+def shots(d, name):
+    """With GARRICK_CONTEXT_SHOTS naming a folder, what the window shows at its least width and at 1280, light and dark: the design gate's pictures."""
+    out = os.environ.get("GARRICK_CONTEXT_SHOTS")
+    if not out:
+        return
+    Path(out).mkdir(parents=True, exist_ok=True)
+    d.ask("todoact", do="tab", tab="questions")
+    for width in (A.WIDTH_LEAST, 1280):
+        for dark in (False, True):
+            d.ask("size", width=width, height=800, dark=dark)
+            time.sleep(1)
+            assert d.ask("snapshot", path=str(Path(out) / ("%s-%d-%s.png" % (name, width, "dark" if dark else "light")))).get("ok"), "no snapshot of the window"
+
+
+def case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_one(d, fx, base):
+    """#900. Twelve findings of one kind are one card with the count, after both findings about a wall; its list opens each as its own question with a way back; one
+    answered there leaves the count; under five they are asked one by one."""
+    fq, seeds, vc = modules()
+    qs, doc = group_doc(fq, seeds, vc, 6, wall_too=True)
+    walls = [q["gk"] for q in qs if q["id"] == "wall"]
+    many = [q["gk"] for q in qs if q.get("check") == "links"]
+    try:
+        A.native_ready(d)
+        feed(d, doc)
+        place = state(d)["scopes"][0]
+        assert (place["n"], place.get("cards")) == (10, 5), place
+        shots(d, "places")
+        st = open_scope(d)
+        assert st["question"] in walls and st["kind"] == "wall", "a wall finding is not first: %s" % st["kind"]
+        for _ in range(2):           # past the walls: a look that failed leaves Skip
+            st = state(d)
+            if st["kind"] != "wall":
+                break
+            for look in acts(d):
+                reply(d, look, ok=False, say="no")
+            shots(d, "wall-not-checked-" + ("listed" if [q for q in qs if q["gk"] == st["question"]][0].get("wallfile") else "unlisted"))
+            press(d, "skip")
+        st = state(d)
+        while st["kind"] not in ("group", None):      # the long note comes before the checks
+            assert st["kind"] == "note-long", st["kind"]
+            press(d, "later")
+            reply(d, acts(d)[-1], ok=True, say="Put off.")
+            st = state(d)
+        assert st["kind"] == "group" and st["sentence"].startswith("6 notes in Work do not say"), st["sentence"]
+        assert sorted(st["group"]["members"]) == sorted(many), "the group holds others: %s" % st["group"]
+        assert visible_ids(st) == ["group-ask", "group-list", "group-later"] and [r["n"] for r in st["rows"]] == [1, 2, 3], st["rows"]
+        assert st["progress"] == [4, 5], st["progress"]
+        press(d, "group-list")
+        assert state(d)["group"]["open"] and not acts(d), "opening the list sent something"
+        shots(d, "group")
+        third = st["group"]["members"][2]
+        d.ask("contextact", do="pick", text=third)
+        st = state(d)
+        assert st["question"] == third and "fix-now" in visible_ids(st), "a row does not open its own question: %s" % st["question"]
+        d.ask("contextact", do="unpick")
+        assert state(d)["kind"] == "group", "no way back to the list"
+        d.ask("contextact", do="pick", text=third)
+        acts(d)
+        press(d, "later")
+        sent = acts(d)
+        assert len(sent) == 1 and sent[0]["verb"] == "finding" and sent[0]["answer"].startswith("later-"), sent
+        reply(d, sent[0], ok=True, say="Put off.")
+        st = state(d)
+        assert st["kind"] == "group" and st["sentence"].startswith("5 notes") and third not in st["group"]["members"], st["sentence"]
+        d.ask("contextact", do="pick", text=st["group"]["members"][0])
+        press(d, "later")
+        reply(d, acts(d)[-1], ok=True, say="Put off.")
+        st = state(d)
+        assert st["kind"] == "other" and len([g for g in st["left"] if g in many]) == 4, "four left are still a group: %s" % st["kind"]
+        # a wall found while a group is up comes before it
+        d.ask("contextact", do="reset")
+        feed(d, group_doc(fq, seeds, vc, 6)[1])
+        d.ask("contextact", do="open", scope="Zones/Work")
+        feed(d, doc)
+        assert state(d)["kind"] == "wall", "a wall found later waits behind the rest"
+    finally:
+        clean(d)
+
+
+def to_the_group(d):
+    """The queue open at its group: the long note before it skipped by its own Not now."""
+    open_scope(d)
+    while state(d)["kind"] == "note-long":
+        press(d, "later")
+        reply(d, acts(d)[-1], ok=True, say="Put off.")
+    assert state(d)["kind"] == "group", state(d)["kind"]
+    d.ask("bridge", clear=True)
+    return state(d)
+
+
+def case_a_groups_hand_over_names_files_only_and_says_how_many_it_takes(d, fx, base):
+    """#900. The group goes to one session as one request with the file names, through the way one finding goes; nothing is sent to the action script. When not all
+    fit, the choice says how many go, only those leave, and the rest stay as a group."""
+    fq, seeds, vc = modules()
+    qs, doc = group_doc(fq, seeds, vc, 7)
+    try:
+        A.native_ready(d)
+        feed(d, doc)
+        st = to_the_group(d)
+        press(d, "group-ask")
+        st = state(d)
+        assert not acts(d), "the hand-over changed a file itself"
+        assert len(st["handedOver"]) == 1, "not one session: %s" % st["handedOver"]
+        phrase = st["handedOver"][0]
+        assert phrase.count("\u201c") == 7 and "Note 007.md" in phrase and "before anything is committed" in phrase, phrase
+        assert "no `parent:`" not in phrase, "the check's own text is in the request"
+        assert st["tally"]["handed"] == 7 and st["kind"] != "group", st["tally"]
+        d.ask("contextact", do="reset")
+        feed(d, group_doc(fq, seeds, vc, 187)[1])
+        st = to_the_group(d)
+        assert st["sentence"].startswith("187 "), st["sentence"]
+        ask = [r for r in st["rows"] if r["id"] == "group-ask"][0]
+        first = int(re.search(r"the first (\d+)", ask["label"]).group(1))
+        assert 5 < first < 187 and "first %d of 187" % first in ask["does"] and "other %d stay" % (187 - first) in ask["does"], ask
+        press(d, "group-ask")
+        st = state(d)
+        phrase = st["handedOver"][0]
+        assert phrase.count("\u201c") == first and len(phrase) < 2000, "%d names in %d characters" % (phrase.count("\u201c"), len(phrase))
+        assert st["kind"] == "group" and st["sentence"].startswith("%d " % (187 - first)), "the rest did not stay: %s" % st["sentence"]
+        assert "%d of 187 handed" % first in st["last"]["text"], st["last"]
+    finally:
+        clean(d)
+
+
+def case_not_now_on_a_group_puts_off_the_findings_that_are_there_and_no_later_one(d, fx, base):
+    """#900. One press sends each finding's own Not now, one after the other, and only those. One that was not put off comes back; one found meanwhile is asked."""
+    fq, seeds, vc = modules()
+    qs, doc = group_doc(fq, seeds, vc, 6)
+    want = [[a["req"] for a in q["answers"] if a["action"] == "later"][0] for q in qs if q.get("check") == "links"]
+    try:
+        A.native_ready(d)
+        feed(d, doc)
+        st = to_the_group(d)
+        members = st["group"]["members"]
+        put = st["tally"]["later"]
+        press(d, "group-later")
+        assert state(d)["kind"] != "group", "the card waits for the replies"
+        sent = []
+        for n in range(6):
+            got = acts(d)
+            assert len(got) == 1, "not one at a time: %s" % got
+            sent += got
+            if n == 2:
+                feed(d, group_doc(fq, seeds, vc, 7)[1])           # a seventh is found while the six are put off
+            reply(d, got[0], ok=n != 4, say="Put off." if n != 4 else "That did not work.")
+        assert not acts(d), "more was sent than was there"
+        assert sorted(json.dumps(r, sort_keys=True) for r in sent) == sorted(json.dumps(r, sort_keys=True) for r in want), "another finding was put off: %s" % sent
+        assert all(re.fullmatch(r"later-[0-9a-f]{6}", r["answer"]) for r in sent), sent
+        st = state(d)
+        left = [g for g in st["left"] if g in members]
+        assert len(left) == 1, "the one that was not put off did not come back: %s" % st["left"]
+        assert len([g for g in st["left"] if g not in members]) >= 1 and st["tally"]["later"] == put + 5, st["tally"]
+        assert left[0] in st["refused"], "nothing says why it came back"
+    finally:
+        clean(d)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -1061,4 +1361,9 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("a queue that gives way on the wait with no assistant shows the held words", case_a_queue_that_gives_way_on_the_wait_with_no_assistant_shows_the_held_words),
          ("a queue that gives way when the helper stops with no assistant shows the held words", case_a_queue_that_gives_way_when_the_helper_stops_with_no_assistant_shows_the_held_words),
          ("a helper that stops with words held says nothing was sent", case_a_helper_that_stops_with_words_held_says_nothing_was_sent),
-         ("words held when the tab is left are kept through a quit and shown when the tab is opened again", case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again)]
+         ("words held when the tab is left are kept through a quit and shown when the tab is opened again", case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again),
+         ("C1: a wall finding leaves the queue only when a check says it is gone", case_a_wall_finding_leaves_the_queue_only_when_a_check_says_it_is_gone),
+         ("C2: the numbers shown run from one and the key picks the answer with that number", case_the_numbers_shown_run_from_one_and_the_key_picks_the_answer_with_that_number),
+         ("C3: many findings of one kind are one card after the walls and open one by one", case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_one),
+         ("C3: a group's hand-over names files only and says how many it takes", case_a_groups_hand_over_names_files_only_and_says_how_many_it_takes),
+         ("C3: Not now on a group puts off the findings that are there and no later one", case_not_now_on_a_group_puts_off_the_findings_that_are_there_and_no_later_one)]

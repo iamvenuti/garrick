@@ -100,6 +100,8 @@ extension StatusApp {
 				m.skipIt(q)
 			case "try": if let q = m.currentQuestion { m.tryAgain(q) }
 			case "undo": m.undo()
+			case "pick": m.pick(text)                       // a row of a group's list (AppContextGroups.swift)
+			case "unpick": m.unpick()
 			case "show": m.showLast()
 			default: driveSay(["id": id, "error": "unknown action"]); return true
 			}

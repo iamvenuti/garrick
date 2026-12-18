@@ -18,7 +18,7 @@ Find the row in *Your work* and press *Resume*. *Open*, beside it, shows its fol
 
 Anything that needs you shows in *Waiting on you now*. A row names the thing and gives one button. The Status tab is for the machinery behind the work, such as scheduled jobs and the state of each folder. It carries a number only when something needs attention.
 
-The Context tab is for questions your notes raise. Each place that holds a question has one line with a count and a rough time, such as "6 questions, about 10 minutes". Press *Go through them* and answer one at a time. Each question has buttons, and nothing is changed until you press one. When there is nothing to answer, the card says so.
+The Context tab is for questions your notes raise. Each place that holds a question has one line with a count and a rough time, such as "6 questions, about 10 minutes". Press *Go through them* and answer one at a time. Each question has buttons, and nothing is changed until you press one. Five or more findings of one kind in one zone are one card: hand them to your assistant together, open them one by one, or put them off. When there is nothing to answer, the card says so.
 
 ## Todo
 

@@ -162,7 +162,9 @@ def case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_documen
         st = open_scope(d)
         first = [s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"][0]
         assert st["current"] == "Zones/Work" and st["question"] == first["gk"], "the first question is %r, not the document's %r" % (st["question"], first["gk"])
-        assert st["sentence"] == first["sentence"], "the sentence is %r" % st["sentence"]
+        # a wall finding the quick check does not list is first said to be checked again (#900); any other says the document's sentence
+        loose = first["kind"] == "wall" and not first["wallfile"]
+        assert (st["sentence"] == first["sentence"]) is not loose and ("checking" in st["sentence"]) is loose, "the sentence is %r" % st["sentence"]
         assert st["total"] == len([s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"]), "the place has %s questions to the app, %s in the document" % (st["total"], len([s for s in doc["scopes"] if s["scope"] == "Zones/Work"][0]["questions"]))
         d.ask("todoact", do="tab", tab="overview")
         d.wait(lambda: not state(d)["paneShown"], 15, "the queue to leave the other tabs")

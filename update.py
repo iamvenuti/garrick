@@ -1915,12 +1915,17 @@ def band_behind(there):
     """Whether the Garrick the band at `there` came in names an older commit than this Garrick, as garrick_lib.stale_bands() reads
     the two: what Settings and the check warn about once this update is in, whatever the band's own files hold (#898)."""
     lib = install.lib()
-    fields = {}
-    for line in (read_text(Path(there).parent.parent.parent / "VERSION") or "").splitlines():
-        key, sep, value = line.partition(":")
-        if sep and not line.startswith("#"):
-            fields[key.strip()] = value.strip()
-    own, mine = lib._commit_date(fields), lib._commit_date(install.source_version())
+
+    def named(top):
+        fields = {}
+        for line in (read_text(Path(top) / "VERSION") or "").splitlines():
+            key, sep, value = line.partition(":")
+            if sep and not line.startswith("#"):
+                fields[key.strip()] = value.strip()
+        return lib._commit_date(fields)
+
+    own = named(Path(there).parent.parent.parent)
+    mine = named(REPO) or lib._commit_date(install.source_version())         # a clone's VERSION names none: git is asked
     if own is None or mine is None or own[0].startswith(mine[0]) or mine[0].startswith(own[0]):
         return False
     return not (own[1] and mine[1] and own[1] > mine[1])

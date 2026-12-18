@@ -85,7 +85,7 @@ RETIRED += [
     ("Commit them keeps the page's Undo while a page is loaded", "P7c: Commit them draws its note and Undo with no page",
      PAGE_ONLY + ": Commit them is the app's own button with its own note and Undo (P7c, AppNeeds.swift)."),
     ("on the page a click opens a row's card and resting the pointer opens none", "a click opens a row's card and hover only lights it", PAGE_ONLY + "."),
-    ("on the page a one-job project's row has the button", "a one-job project has the button and a separate-jobs project has none", PAGE_ONLY + "."),
+    ("on the page a one-job project's row has the button", "every project has Resume and Open, one job or separate jobs", PAGE_ONLY + "."),
     ("the app's rename plan says what the page's dialog says and an app without it gets the page's dialog", "the app's rename shows its plan before it writes and cancel writes nothing",
      PAGE_ONLY + ": the page's dialog (GarrickManage in status.py) is not loaded, and AppDialogs.swift's dialogs read the helper's document (AppManage.swift), not the page."),
     ("one click sends one request", "a native tick is one request and a refused one puts the box back",
@@ -140,7 +140,9 @@ ADDED = ["P7b: the lists open work as Settings says, and Find has its names",
          "A1: a start that throws drops the tidy-ups a Refresh asked",
          "G3: Settings, About draws each extra installed, healthy and what it sends",      # extras-0980 (0.98.0)
          # app-0990 (0.99.0): tools/app_check_threads099.py
-         "the graph follows the zone opened on the Threads card while the setting is on"]
+         "the graph follows the zone opened on the Threads card while the setting is on",
+    "the Threads card goes in by one step for each level",
+    "the find field's cross and Escape empty it"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

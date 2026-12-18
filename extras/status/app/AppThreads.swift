@@ -104,8 +104,8 @@ struct ThreadCardInfo {
 	var ways: [OpenWay] = []
 	var items: [DialogItem] = []
 
-	// The one list of entries (0.91.2): the ways to open it, the default marked, then what can be done to it, Delete set apart at the end. The details card
-	// and the row's chevron menu both draw this list and nothing else, so they cannot differ.
+	// The one list of entries (0.91.2): the ways to resume it, the ways to open it, each kind's default marked, then what can be done to it, Delete set apart at the
+	// end. The details card and the row's wrench both draw this list and nothing else, so they cannot differ.
 	var entries: [ThreadEntry] {
 		var out: [ThreadEntry] = ways.map { .way($0) }
 		var afterWays = !ways.isEmpty
@@ -117,10 +117,12 @@ struct ThreadCardInfo {
 		return out
 	}
 
-	// The row's button: named after the default way, which the same list marks.
-	var defaultWay: OpenWay? { ways.first(where: { $0.isDefault }) }
-	var buttonLabel: String { threadButtonLabel(defaultWay) }
-	var buttonHelp: String { threadButtonHelp(defaultWay) }
+	// The row's two buttons (0.99.0): *Resume* starts or joins a session, *Open* shows the material, each in the way Settings picked, which the same list marks.
+	var resumeWay: OpenWay? { ways.first(where: { $0.isDefault && $0.resumes }) }
+	var openWay: OpenWay? { ways.first(where: { $0.isDefault && !$0.resumes }) }
+	var opens: Bool { !ways.isEmpty }
+	var resumeHelp: String { resumeWay?.label ?? "No app to resume in is on. Choose one in Settings \u{203A} Opening work" }
+	var openHelp: String { threadOpenHelp(openWay) }
 
 	// The card as text, one line each, for the cases.
 	func lines() -> [String] {
@@ -168,28 +170,11 @@ enum ThreadEntry: Identifiable {
 	}
 }
 
-// The row's button is named after the default way to open it (Settings): Reveal for Finder, Resume for a session (cmux, Claude, Codex), Open for any other way.
-// With no way at all it keeps the word it always had.
-func threadButtonLabel(_ w: OpenWay?) -> String {
-	switch w?.k {
-	case "finder": return "Reveal"
-	case "cmux", "claude", "codex", nil: return "Resume"
-	default: return "Open"
-	}
-}
-
-// The tooltip names the app: "Reveal in Finder", "Resume in cmux", "Open the note in TextEdit".
-func threadButtonHelp(_ w: OpenWay?) -> String {
-	guard let w else { return "Resume" }
-	switch w.k {
-	case "finder": return "Reveal in Finder"
-	case "cmux": return "Resume in cmux"
-	case "claude": return "Resume in Claude"
-	case "codex": return "Resume in Codex"
-	default:
-		if let app = w.app { return w.k == "note" ? "Open the note in " + wayAppName(app) : "Open in " + wayAppName(app) }
-		return w.label
-	}
+// *Open*'s tooltip says what it shows: "Reveal in Finder", "Open the note in TextEdit". (*Resume*'s is its way's own words: "Resume in cmux".)
+func threadOpenHelp(_ w: OpenWay?) -> String {
+	guard let w else { return "No way to open is on. Choose one in Settings \u{203A} Opening work" }
+	if w.k == "note", let app = w.app { return "Open the note in " + wayAppName(app) }
+	return w.label
 }
 
 func wayAppName(_ path: String) -> String { URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent }
@@ -205,7 +190,6 @@ final class ThreadsModel: ObservableObject {
 	var ops: [String: String] = [:]                       // the same keys: the operation id the request went out with
 	var opened: [[String: String]] = []
 	var sent: [WorkJSON] = []                             // what Park and Wake sent, for --drive
-	var open: (([String: Any]) -> Void)?
 	var ways: (([String: Any]) -> [OpenWay])?
 	weak var work: WorkModel?                              // Your work's rows hold each piece's open lines, which a row's `todo N` chip lists
 
@@ -278,6 +262,8 @@ final class ThreadsModel: ObservableObject {
 	@Published var query = sharedState.query
 	let findMax = 60                                      // the page's FIND_MAX: results drawn at once
 	func search(_ text: String) { if text != query { closeCard() }; sharedState.setQuery(text, from: "threads") }
+	// The field's ✕ and Escape in it (0.99.0): the text goes, and the zones come back.
+	func clearFind() { search("") }
 	func readFind() { if query != sharedState.query { closeCard(); query = sharedState.query } }          // a new query takes the rows, and with them the card
 	var finding: Bool { !sharedWords(sharedState.query).isEmpty }
 	var findReady: Bool { sharedState.items != nil }
@@ -535,9 +521,6 @@ final class ThreadsModel: ObservableObject {
 		return found.first(where: { $0.key == id }).map { card(hit: $0) }
 	}
 
-	// A project's own row has the button when it is one job with threads of its own (0.91.2, T3); a project set to separate jobs has none.
-	func showsButton(_ u: ThreadUnit) -> Bool { !u.own && u.hub != nil && dialogLayoutChip(offered(u.zone, u.project)) == "One job" }
-
 	// MARK: acting
 
 	func verb(for unit: ThreadUnit) -> String? { unit.hub == nil ? nil : unit.verbs.first(where: { $0 == "park" || $0 == "wake" }) }
@@ -569,17 +552,13 @@ final class ThreadsModel: ObservableObject {
 		if workActions.entries.count > before, let op = workActions.entries.last?["op"] as? String { ops[k] = op }
 	}
 
-	func resume(_ unit: ThreadUnit) {
-		let note = workspace.appendingPathComponent(unit.note).path
-		let request = ["folder": unit.folder, "name": unit.project, "note": note]
-		opened.append(request)
-		if !driving { open?(request) }
-	}
-
-	func resume(_ r: ThreadRow) {
-		let request = ["folder": r.folder, "name": r.thread, "note": workspace.appendingPathComponent(r.note).path]
-		opened.append(request)
-		if !driving { open?(request) }
+	// *Resume* or *Open* on a row: the way its button has (RowOpenButton). --drive records it and opens nothing.
+	func press(_ unit: ThreadUnit, _ way: OpenWay?) { press(request(unit), way) }
+	func press(_ r: ThreadRow, _ way: OpenWay?) { press(request(r), way) }
+	func press(_ request: [String: Any], _ way: OpenWay?) {
+		guard let way else { return }
+		opened.append(request.compactMapValues { $0 as? String }.merging(["with": way.k]) { $1 })
+		if !driving { way.run() }
 	}
 
 	// The list as text, for the snapshot, in the order the page draws it: a zone, its projects with their threads, its parked fold.
@@ -782,20 +761,24 @@ struct ThreadEntryLabel: View {
 	}
 }
 
-// The end of a row (0.91.2): the button named after the default way to open it, and one chevron menu with every entry the row's card lists. A row with no
-// button (a project set to separate jobs) has the chevron alone.
+// The end of a row (0.99.0): *Resume* and *Open*, the same two words on every row, each tooltip saying where, and a wrench with every entry the row's card lists.
+// A kind with no way switched on has its button greyed, and the tooltip says where to choose one. A row with no way at all (a project with no hub) has the wrench alone.
+let wrenchSymbol = zoneSymbols["wrench"]!.first { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil } ?? "wrench"
+
 struct RowOpenButton: View {
 	var info: ThreadCardInfo
 	var name: String
 	var ident: String
-	var main: (() -> Void)?
+	var press: (OpenWay?) -> Void
 	var appeared: () -> Void = {}
 	var closeCard: () -> Void = {}          // an entry chosen here closes the row's open card first, as an entry in the card does
 	var body: some View {
-		HStack(spacing: 0) {
-			if let main {
-				Button(info.buttonLabel, action: { closeCard(); main() }).help(info.buttonHelp)
-					.accessibilityLabel(info.buttonLabel + " " + name).accessibilityIdentifier("threads-resume-" + ident).reportFrame("threads-resume-" + ident)
+		HStack(spacing: 4) {
+			if info.opens {
+				Button("Resume", action: { closeCard(); press(info.resumeWay) }).disabled(info.resumeWay == nil).help(info.resumeHelp)
+					.accessibilityLabel("Resume " + name).accessibilityIdentifier("threads-resume-" + ident).reportFrame("threads-resume-" + ident)
+				Button("Open", action: { closeCard(); press(info.openWay) }).disabled(info.openWay == nil).help(info.openHelp)
+					.accessibilityLabel("Open " + name).accessibilityIdentifier("threads-open-" + ident).reportFrame("threads-open-" + ident)
 			}
 			let entries = info.entries
 			if !entries.isEmpty {
@@ -803,20 +786,23 @@ struct RowOpenButton: View {
 					ForEach(entries) { e in
 						if case .divider = e { Divider() } else { Button(role: e.isDelete ? .destructive : nil, action: { closeCard(); e.run() }) { ThreadEntryLabel(entry: e) } }
 					}
-				} label: { Image(systemName: "chevron.down") }
+				} label: { Image(systemName: wrenchSymbol) }
 				.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-				.help("Ways to open " + name + " and what can be done to it").accessibilityLabel("Menu of " + name)
+				.help("Other ways to resume and open " + name + ", and what can be done to it").accessibilityLabel("Menu of " + name)
 				.accessibilityIdentifier("threads-menu-" + ident).reportFrame("threads-menu-" + ident)
 			}
-		}.controlSize(.small).onAppear(perform: appeared)
+		}.controlSize(.small).fixedSize().onAppear(perform: appeared)
 	}
 }
+
+// The tree's one step (0.99.0): a zone's heading at 0, a project's row one step in, a thread's row two. Each starts with a slot as wide as the fold's arrow.
+let threadsStep: CGFloat = 22
 
 struct ThreadLineView: View {
 	@ObservedObject var m: ThreadsModel
 	var row: ThreadRow
 	var under: String
-	var indent = false
+	var level = 0                                         // how many steps in: 0 among Find's results, 1 a project of one thread, 2 a thread
 	var project = false                                   // a project that is its own one thread, drawn among the projects
 	var body: some View {
 		let info = m.card(row)
@@ -826,6 +812,8 @@ struct ThreadLineView: View {
 				Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary.opacity(0.35)).frame(width: 16, height: 18)
 					.help("No threads to show: the project is its one thread").accessibilityHidden(true)
 					.reportFrame("threads-lone-chevron-" + row.thread)
+			} else if level > 0 {
+				Color.clear.frame(width: 16, height: 18).accessibilityHidden(true).reportFrame("threads-slot-" + row.thread)
 			}
 			HStack(spacing: project ? 6 : 8) {
 				Circle().fill(row.session == "working" ? Color.blue : row.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
@@ -839,9 +827,9 @@ struct ThreadLineView: View {
 				TodoChip(m: w, n: row.chipN, late: row.chipLate, tip: row.chipTip, actions: m.actions(for: row), scope: "thread-" + row.id.replacingOccurrences(of: "\u{1}", with: "/"))
 			}
 			Text(m.daysSaid(row.days)).font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing)
-			RowOpenButton(info: info, name: row.thread, ident: row.thread, main: { m.resume(row) }, appeared: { if row.own { m.loadOffers(row.zone, row.project) } }, closeCard: { m.closeCard() })
+			RowOpenButton(info: info, name: row.thread, ident: row.thread, press: { m.press(row, $0) }, appeared: { if row.own { m.loadOffers(row.zone, row.project) } }, closeCard: { m.closeCard() })
 		}
-		.padding(.vertical, 3).padding(.top, project ? 1 : 0).padding(.leading, indent ? 22 : 0)
+		.padding(.vertical, 3).padding(.top, project ? 1 : 0).padding(.leading, CGFloat(level) * threadsStep)
 		.threadCard(m, id: row.id, prepare: { if row.own { m.loadOffers(row.zone, row.project) } }) { m.card(row) }
 	}
 }
@@ -852,7 +840,7 @@ struct ThreadUnitView: View {
 	var held: Bool
 	var body: some View {
 		if unit.own, let r = unit.rows.first {
-			ThreadLineView(m: m, row: r, under: "", project: true)
+			ThreadLineView(m: m, row: r, under: "", level: 1, project: true)
 		} else {
 			let open = m.isOpen(unit, held: held)
 			let info = m.card(unit, held: held)
@@ -872,14 +860,12 @@ struct ThreadUnitView: View {
 					Text(m.threadsSaid(unit, held: held)).font(.caption).foregroundColor(.secondary)
 				}.reportFrame("threads-name-" + unit.project)
 				Spacer()
-				// A project set to one job keeps its resume point in the hub: it has the button and the days since its newest change, and the button opens the hub.
-				// A project set to separate jobs has no resume point of its own, so it has the menu alone.
-				let button = m.showsButton(unit)
-				if button { Text(m.daysSaid(unit.newest)).font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing) }
-				RowOpenButton(info: info, name: unit.project, ident: unit.project, main: button ? { m.resume(unit) } : nil, appeared: { m.loadOffers(unit.zone, unit.project) }, closeCard: { m.closeCard() })
-			}.padding(.top, 4)
+				// Every project's row has the days since its newest change and both buttons, one job or separate jobs (0.99.0): they act on the project's own folder and hub.
+				Text(m.daysSaid(unit.newest)).font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing)
+				RowOpenButton(info: info, name: unit.project, ident: unit.project, press: { m.press(unit, $0) }, appeared: { m.loadOffers(unit.zone, unit.project) }, closeCard: { m.closeCard() })
+			}.padding(.top, 4).padding(.leading, threadsStep)
 			.threadCard(m, id: m.cardId(unit, held: held), prepare: { m.loadOffers(unit.zone, unit.project) }) { m.card(unit, held: held) }
-			if open { ForEach(unit.rows) { r in ThreadLineView(m: m, row: r, under: unit.project, indent: true) } }
+			if open { ForEach(unit.rows) { r in ThreadLineView(m: m, row: r, under: unit.project, level: 2) } }
 		}
 	}
 }
@@ -890,7 +876,16 @@ struct ThreadsSectionView: View {
 		VStack(alignment: .leading, spacing: 6) {
 			HStack(alignment: .firstTextBaseline, spacing: 10) {
 				TextField("Find a project or thread", text: Binding(get: { m.query }, set: { m.search($0) }))
-					.textFieldStyle(.roundedBorder).frame(maxWidth: 420)
+					.textFieldStyle(.roundedBorder)
+					.onExitCommand { m.clearFind() }          // Escape in the field: the same as its ✕
+					.overlay(alignment: .trailing) {
+						if !m.query.isEmpty {
+							Button(action: { m.clearFind() }) { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary).contentShape(Rectangle()) }
+								.buttonStyle(.plain).padding(.trailing, 6).help("Clear").accessibilityLabel("Clear the search")
+								.accessibilityIdentifier("overview-find-clear").reportFrame("threads-find-clear")
+						}
+					}
+					.frame(maxWidth: 420)
 					.accessibilityLabel("Find a project or thread by name, in every zone, live, parked or finished")
 					.accessibilityIdentifier("overview-find").reportFrame("threads-find")
 				Spacer()
@@ -908,7 +903,7 @@ struct ThreadsSectionView: View {
 								Text(m.findWhere(h) + (h.state == "live" ? "" : " \u{00B7} " + h.state)).font(.caption).foregroundColor(.secondary)
 							}
 							Spacer()
-							if let u = m.unit(for: h) { RowOpenButton(info: m.card(hit: h), name: h.name, ident: h.name, main: h.kind == "p" && !m.showsButton(u) ? nil : { m.resume(u) },
+							if let u = m.unit(for: h) { RowOpenButton(info: m.card(hit: h), name: h.name, ident: h.name, press: { m.press(u, $0) },
 																		appeared: { if h.kind == "p" { m.loadOffers(h.zone, h.name) } }, closeCard: { m.closeCard() }) }
 						}.padding(.vertical, 3)
 						.threadCard(m, id: h.key, prepare: { if h.kind == "p" { m.loadOffers(h.zone, h.name) } }) { m.card(hit: h) }
@@ -939,13 +934,13 @@ struct ThreadsSectionView: View {
 				.accessibilityIdentifier("threads-" + m.zoneId(z.name)).reportFrame("threads-" + m.zoneId(z.name))
 				if !folded {
 					let units = m.units(z, parked: false)
-					if units.isEmpty { Text("No live threads.").font(.caption).foregroundColor(.secondary) }
+					if units.isEmpty { Text("No live threads.").font(.caption).foregroundColor(.secondary).padding(.leading, threadsStep) }
 					ForEach(units) { u in ThreadUnitView(m: m, unit: u, held: false); Divider() }
 					let held = m.units(z, parked: true)
 					if !held.isEmpty {
 						DisclosureGroup("Parked (\(held.reduce(0) { $0 + $1.rows.count }))") {
 							ForEach(held) { u in ThreadUnitView(m: m, unit: u, held: true); Divider() }
-						}
+						}.padding(.leading, threadsStep)
 					}
 				}
 			}

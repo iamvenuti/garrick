@@ -2230,13 +2230,17 @@ case_the_overview_is_one_surface.seed = "overview"
 
 
 # N1 and N2 (0.91.0): the app draws the whole Overview, and keeps where each card is.
-def set_launch(d, way=None, on=None):
+def set_launch(d, way=None, on=None, opens=None):
     """The default way and the launchers that are on, as Settings holds them: the helper's `settings` document with them changed, fed and held
     (the lists read Settings' word since 0.97.0; a case set them in the page's storage before, P7e). `put_back_launch` undoes it."""
     d.wait(lambda: isinstance(d.ask("todo", docname="settings").get("doc"), dict), 60, "the helper's settings document")
     doc = dict(d.ask("todo", docname="settings")["doc"])
-    if way is not None:
+    if way is not None:          # as view_launchers.carried reads it: an assistant's app is *Resume in*, Finder or the note is *Open with* (0.99.0)
         doc["default"] = way
+        doc["resume_in"] = way if way in ("cmux", "claude", "codex") else None
+        doc["open_with"] = way if way in ("finder", "note") else None
+    if opens is not None:
+        doc["open_with"] = opens
     if on is not None:
         doc["launchers"] = on
     d.ask("settingsfeed", frozen=True, doc=doc)

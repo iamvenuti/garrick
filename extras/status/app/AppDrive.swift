@@ -348,7 +348,7 @@ extension StatusApp {
 			// What a person does in the list: Resume a row (`row` is its id), or Show all / Show fewer.
 			guard let n = nativeTodo?.nativeWork else { return driveSay(["id": id, "error": "no list"]) }
 			switch command["do"] as? String ?? "" {
-			case "resume": if let r = n.work.rows.first(where: { $0.id == (command["row"] as? String ?? "") }) { n.work.resume(r) }
+			case "resume": if let r = n.work.rows.first(where: { $0.id == (command["row"] as? String ?? "") }) { n.work.press(r, n.threads.card(work: r).resumeWay) }
 			case "all": n.work.set(all: command["on"] as? Bool ?? true); n.layout()
 			case "park", "wake":
 				// A click on Park or Wake: `row` is a thread's id, or `project` (with `zone`) a project and every thread under it.

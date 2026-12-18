@@ -87,6 +87,10 @@ class TestOpeningWork(Destination):
         self.assertFalse(saved["launchers"]["codex"])                                    # every known way is written, on or off
         self.assertEqual(set(pa.LAUNCHERS), set(saved["launchers"]))
 
+    def test_resume_in_and_open_with(self):
+        self.ok({"verb": "settings", "launchers": ["note", "finder", "cmux"], "default": "cmux", "open-with": "finder"})
+        self.assertEqual(("cmux", "finder"), (self.keep("default"), self.keep("open-with")))
+
     def test_the_assistant_in_a_new_cmux_tab_is_written_by_the_desk_into_desk_json(self):
         desk = REPO / "extras" / "cmux" / "desk.py"
         with mock.patch.object(pa, "cmux_desk", return_value=desk):

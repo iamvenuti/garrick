@@ -379,7 +379,8 @@ def choices(root: Path, extras: Optional[Path] = None) -> dict:
     """The choices Opening work and Look keep in System/garrick-settings.json, as saved and with nothing checked against a list of
     apps, colours or icons (those lists are the drawer's): `launchers` (the apps on each card: a dict of name to on or off, or a list
     of the names on, or None when nothing is saved; the 0.79.0 two-row form read as one row), `default` (what a click on a thread
-    does, or None), `zones` (a zone's colour and icon, strings only), `graph` (a kind's colour, strings only) and `graph_place`
+    does, or None), `resume_in` and `open_with` (Settings' two choices, from `default` and the `open-with` key by
+    view_launchers.carried; None where nothing is chosen), `zones` (a zone's colour and icon, strings only), `graph` (a kind's colour, strings only) and `graph_place`
     ("overview", or "window"). The page drew these from the same file, in its own script and not from this document (#650)."""
     lib = prefs_lib(root)
     try:
@@ -394,6 +395,8 @@ def choices(root: Path, extras: Optional[Path] = None) -> dict:
             on, default = merged(on, default)
         except Exception:
             pass
+    launchers = _load(HERE / "view_launchers.py", "garrick_settings_launchers", ("carried",))
+    resume_in, open_with = launchers.carried(default, saved.get("open-with")) if launchers is not None else (None, None)
     zones = {}
     for zone, given in (saved.get("zones") if isinstance(saved.get("zones"), dict) else {}).items():
         if isinstance(given, dict):
@@ -404,6 +407,7 @@ def choices(root: Path, extras: Optional[Path] = None) -> dict:
     graph = {str(k): v for k, v in graph.items() if isinstance(v, str) and v} if isinstance(graph, dict) else {}
     place = raw.get("graph-place")
     return {"launchers": on if isinstance(on, (dict, list)) else None, "default": default if isinstance(default, str) else None,
+            "resume_in": resume_in, "open_with": open_with,
             "zones": zones, "graph": graph, "graph_place": place if place in ("overview", "window") else "overview"}
 
 

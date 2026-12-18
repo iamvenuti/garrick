@@ -72,7 +72,8 @@ zone's repository, as the skills would:
     settings    which ways to open a thread the page offers, and which one
                 clicking a thread's name runs: {"launchers": ["note", "cmux"],
                 "default": "cmux"}, with "preview" for whether Explore's cards
-                offer Preview, which is never the default; each zone's colour
+                offer Preview, which is never the default, and "open-with",
+                "note" or "finder", for what *Open* shows; each zone's colour
                 and icon: {"zones": {"Work": {"color": "Teal", "icon":
                 "briefcase"}}}; or both. Settings › Graph colours: {"graph":
                 {"project": "Teal"}}, a colour for each kind of note Explore
@@ -396,7 +397,7 @@ GRAPH_FOUND = re.compile(r"[^\W_][\w -]{0,59}")
 RELEASE_CADENCES = (1, 7)
 ZONE_ICONS = ("briefcase", "house", "flask", "rocket", "book", "globe", "heart", "star", "leaf", "wrench", "chart", "shield")
 # What the audit log may name of a request, and how much of a new line's text.
-LOGGED = ("zone", "file", "project", "thread", "folder", "key", "keys", "date", "target", "job", "launchers", "default", "zones", "graph",
+LOGGED = ("zone", "file", "project", "thread", "folder", "key", "keys", "date", "target", "job", "launchers", "default", "open-with", "zones", "graph",
           "name", "party", "new_party", "kind", "to", "confirm", "commit", "test", "find-chat", "home", "label", "until",
           "do", "id", "answer", "suggested", "path", "version", "agent", "wiki", "role", "server", "mode", "cross")       # never "token"
 LOGGED_TEXT = 60
@@ -1907,6 +1908,7 @@ def save_settings(ws: Path, req: dict) -> str:
     """Settings, kept in one file so every viewer of the page agrees, and the
     cmux desk with them: {"launchers": {"note": true, "cmux": false, …},
     "default": "note", "zones": {"Work": {"color": "Teal", "icon": "briefcase"}}}.
+    "open-with", "note" or "finder", goes beside the launchers: Settings' *Open with* (0.99.0), where "default" is *Resume in*.
     They go in the workspace's own settings file, through garrick_lib's
     accessor (prefs.py), so they are committed with the workspace and nothing
     here knows where the file is. A request carries the launchers, the zones
@@ -1931,6 +1933,8 @@ def save_settings(ws: Path, req: dict) -> str:
         raise Refused("the graph is on the Overview (overview) or in its own window (window), not %r" % (req["graph-place"],))
     if "desk-agent" in req and req["desk-agent"] not in DESK_AGENTS:
         raise Refused("a cmux tab starts %s, not %r" % (" or ".join(DESK_AGENTS), req["desk-agent"]))
+    if "open-with" in req and "launchers" not in req:
+        raise Refused("Open with is saved with the list of ways to open a thread")
     new = {}
     if "ask" in req:
         if not isinstance(req["ask"], bool):
@@ -1972,6 +1976,13 @@ def save_settings(ws: Path, req: dict) -> str:
         if default != "note" and default not in on:
             raise Refused("the default must be one of the ways switched on")
         new.update({"launchers": {k: k in on for k in LAUNCHERS}, "default": default})     # beside what the request carries too (#838)
+        if "open-with" in req:
+            shows = req["open-with"]
+            if shows not in ("note", "finder"):
+                raise Refused("Open shows the note or the folder in Finder, not %r" % (shows,))
+            if shows != "note" and shows not in on:
+                raise Refused("Open with must be one of the ways switched on")
+            new["open-with"] = shows
     if "zones" in req:
         new["zones"] = zone_styles(ws, req["zones"])
     if "graph" in req:

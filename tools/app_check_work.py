@@ -341,7 +341,7 @@ def case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
 case_a_click_opens_a_rows_card_and_hover_only_lights_it.seed = "overview"
 
 
-# ---- T2: one button named after the default way, and one menu ---------------------------------------------------------
+# ---- T2: one button named after the default way, and one menu; from 0.99.0 two buttons and a wrench ---------------------------------------------------------
 
 def one_job_units():
     """A one-job project with two threads, a separate-jobs project with two, and a project that is its own one thread."""
@@ -356,22 +356,28 @@ def set_offers(d):
     d.ask("rowact", do="offers", zone="Work", project="Solo Job", value=["split"])
 
 
-def set_default(d, way):
-    A.set_launch(d, way=way, on={"note": True, "finder": True, "cmux": True, "claude": True, "codex": True})
+ALL_ON = {"note": True, "finder": True, "cmux": True, "claude": True, "codex": True}
+
+
+def set_default(d, way, opens=None):
+    A.set_launch(d, way=way, on=ALL_ON, opens=opens)
     d.wait(lambda: d.ask("worklist")["default"] == way, 10, "the default way to be " + way)
 
 
-def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d, fx, base):
-    """Finder as the default: every row's button says Reveal; cmux: Resume; the note: Open; the tooltip names the app. The chevron opens one menu that lists the
-    ways and then what the card lists, in the same order, for a thread, a one-job project and a separate-jobs project; Delete is last and set apart. No row has
-    More and the card has no Checks button."""
+def _body_case_each_row_has_resume_and_open_and_one_wrench(d, fx, base):
+    """Every row has *Resume* and *Open*, whatever is chosen: each saved default of before 0.99.0 lands in its own half, and the other half takes its default; the
+    tooltips say where. The wrench opens one menu that lists the ways and then what the card lists, in the same order, for a thread, a one-job project and a
+    separate-jobs project; Delete is last and set apart. No row has More and the card has no Checks button."""
     d.wait(lambda: d.ask("worklist").get("enabled"), 90, "the app to draw its lists")
-    A.set_launch(d, on={"note": True, "finder": True, "cmux": True, "claude": True, "codex": True})      # Settings' launchers (the page's storage until 0.97.0)
+    A.set_launch(d, on=ALL_ON)      # Settings' launchers (the page's storage until 0.97.0)
     apps = Path(tempfile.mkdtemp(prefix="garrick-apps-"))
     try:
         d.ask("launcherfolders", folders=[str(apps)])
         d.wait(lambda: d.ask("worklist")["launchers"] == ["finder"], 15, "only Finder with no app installed (now %s)" % d.ask("worklist")["launchers"])
-        for name, bundle, scheme in (("cmux", "com.cmuxterm.app", None), ("Claude", "com.anthropic.claudefordesktop", "claude")):
+        feed(d, units=one_job_units())
+        alone = d.ask("rowact", do="menu", zone="Work", project="Acme Rollout", thread="Plan")
+        assert alone.get("resume", "") is None and "Settings" in alone["resumeHelp"], "with no assistant's app Resume says %s" % alone
+        for name, bundle, scheme in (("cmux", "com.cmuxterm.app", None), ("Claude", "com.anthropic.claudefordesktop", "claude"), ("Codex", "com.openai.codex", "codex")):
             info = apps / (name + ".app") / "Contents"
             info.mkdir(parents=True)
             plist = {"CFBundleIdentifier": bundle}
@@ -380,38 +386,44 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
             with (info / "Info.plist").open("wb") as f:
                 plistlib.dump(plist, f)
         d.ask("launcherfolders", folders=[str(apps)])
-        d.wait(lambda: d.ask("worklist")["launchers"] == ["finder", "cmux", "claude"], 15, "the installed apps to reach the list (now %s)" % d.ask("worklist")["launchers"])
-        feed(d, units=one_job_units())
+        d.wait(lambda: d.ask("worklist")["launchers"] == ["finder", "cmux", "codex", "claude"], 15, "the installed apps to reach the list (now %s)" % d.ask("worklist")["launchers"])
         set_offers(d)
         d.ask("rowact", do="fold", zone="Work", project="Acme Rollout")
         d.ask("rowact", do="fold", zone="Work", project="Birch Fence")
-        frames(d, present=["threads-resume-Plan", "threads-resume-Survey", "threads-resume-Solo Job"])
-        # the button's word follows the default way, on every row
-        for way, word, tip in (("finder", "Reveal", "Reveal in Finder"), ("cmux", "Resume", "Resume in cmux"), ("note", "Open", None)):
-            set_default(d, way)
-            labels = d.ask("rowact", do="buttons", zone="Work")["buttons"]
-            rows = {k: v for k, v in labels.items() if "/" in k}
-            assert rows and set(rows.values()) == {word}, "with %s as the default the buttons say %s" % (way, rows)
-            frames(d, present=["threads-resume-" + name for name in ("Plan", "Survey", "Solo Job")])          # the button is drawn on those rows
+        names = ("Plan", "Survey", "Solo Job", "Acme Rollout", "Birch Fence")
+        frames(d, present=["threads-resume-" + n for n in names] + ["threads-open-" + n for n in names])
+        # the five choices of before, and a file with both: where each lands, on every row
+        for way, opens, resumes_in, opens_with in (("cmux", None, "cmux", "note"), ("claude", None, "claude", "note"), ("codex", None, "codex", "note"),
+                                                   ("finder", None, "claude", "finder"), ("note", None, "claude", "note"), ("cmux", "finder", "cmux", "finder")):
+            set_default(d, way, opens)
+            rows = d.ask("rowact", do="buttons", zone="Work")["buttons"]
+            assert len(rows) == 7 and set(rows.values()) == {"%s,%s" % (resumes_in, opens_with)}, "with %s and %s saved the rows run %s" % (way, opens, rows)
             menu = d.ask("rowact", do="menu", zone="Work", project="Acme Rollout", thread="Plan")
-            assert menu["button"] == word, menu
-            if tip:
-                assert menu["help"] == tip, menu["help"]
-            else:
-                assert menu["help"].startswith("Open the note"), menu["help"]
-        # one menu: the ways, the default marked, then what the card lists; Delete last behind a divider
-        set_default(d, "finder")
+            assert menu["resumeHelp"] == {"cmux": "Resume in cmux", "claude": "Resume in Claude", "codex": "Resume in Codex"}[resumes_in], menu
+            assert menu["openHelp"] == "Reveal in Finder" if opens_with == "finder" else menu["openHelp"].startswith("Open the note"), menu
+            # a press runs that way, and names it
+            for which, want in (("resume", resumes_in), ("open", opens_with)):
+                sent = d.ask("worklist")["threadsOpened"]
+                d.ask("rowact", do="press", which=which, zone="Work", project="Acme Rollout", thread="Plan")
+                last = d.ask("worklist")["threadsOpenedLast"]
+                assert d.ask("worklist")["threadsOpened"] == sent + 1 and last["with"] == want and last["name"] == "Plan", "%s ran %s, not %s" % (which, last, want)
+        # one menu: the ways to resume, the ways to open, each kind's default marked, then what the card lists; Delete last behind a divider
+        set_default(d, "cmux", "finder")
         for kind, args in (("a thread", dict(project="Acme Rollout", thread="Plan")), ("a one-job project", dict(project="Acme Rollout")),
                            ("a separate-jobs project", dict(project="Birch Fence"))):
             menu = d.ask("rowact", do="menu", zone="Work", **args)
             entries = menu["entries"]
-            assert entries[-1] == "Delete\u2026" and entries[-2] == "-", "Delete is not set apart at the end of the menu of %s: %s" % (kind, entries)
-            assert any(e.endswith(" (default)") for e in entries[:3]), "no way is marked default in the menu of %s: %s" % (kind, entries)
-            assert "Reveal in Finder (default)" in entries, entries
-            assert entries.index("Park") > entries.index("Reveal in Finder (default)"), entries
+            assert entries[:6] == ["Resume in cmux (default)", "Resume in Codex", "Resume in Claude", "Open the note", "Reveal in Finder (default)", "-"], "the wrench of %s leads with %s" % (kind, entries)
+            # every item the one menu of before had is still here, in its order
+            items = [e for e in entries[6:] if e != "-"]
+            before = {"a thread": ["Park", "Rename\u2026", "Move\u2026", "Delete\u2026"],
+                      "a one-job project": ["Park", "New thread here", "Rename\u2026", "Split into separate jobs\u2026", "Delete\u2026"],
+                      "a separate-jobs project": ["Park", "New thread here", "Rename\u2026", "Join into one job\u2026", "Delete\u2026"]}[kind]
+            assert items == before, "the wrench of %s holds %s, the menu of before %s" % (kind, items, before)
+            assert entries[-2:] == ["-", "Delete\u2026"], "Delete is not set apart at the end of the menu of %s: %s" % (kind, entries)
             d.ask("rowact", do="tap", zone="Work", **args)
             d.wait(lambda: d.ask("worklist")["cardOpen"] is not None, 5, "the card of " + kind)
-            assert d.ask("worklist")["cardEntries"] == entries, "the card of %s lists %s, the menu %s" % (kind, d.ask("worklist")["cardEntries"], entries)
+            assert d.ask("worklist")["cardEntries"] == entries, "the card of %s lists %s, the wrench %s" % (kind, d.ask("worklist")["cardEntries"], entries)
             d.ask("rowact", do="tap", zone="Work", **args)
             d.wait(lambda: d.ask("worklist")["cardOpen"] is None, 5, "the card of %s to close" % kind)
         # no More on any row, no Checks in the card, a menu on every row
@@ -426,11 +438,11 @@ def _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d
             shutil.rmtree(apps, ignore_errors=True)
 
 
-def case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d, fx, base):
+def case_each_row_has_resume_and_open_and_one_wrench(d, fx, base):
     try:
         ready(d)
         clean_folds(d)
-        _body_case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d, fx, base)
+        _body_case_each_row_has_resume_and_open_and_one_wrench(d, fx, base)
     finally:
         try:
             clean_folds(d)
@@ -438,7 +450,7 @@ def case_the_rows_button_is_named_after_the_default_way_and_has_one_menu(d, fx, 
             pass
 
 
-case_the_rows_button_is_named_after_the_default_way_and_has_one_menu.seed = "overview"
+case_each_row_has_resume_and_open_and_one_wrench.seed = "overview"
 
 
 def _body_case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons(d, fx, base):
@@ -451,11 +463,14 @@ def _body_case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons(d, f
     d.ask("rowact", do="offers", zone="Work", project="Acme Rollout", value=[])
     project = d.ask("rowact", do="menu", zone="Work", project="Acme Rollout")["entries"]
     thread = d.ask("rowact", do="menu", zone="Work", project="Acme Rollout", thread="Plan")["entries"]
-    assert [e for e in project if e not in ("-",) and not e.endswith(")") and "Open" not in e and "Reveal" not in e][0] == "Park", project
+    assert [e for e in project if e not in ("-",) and not e.endswith(")") and "Open" not in e and "Reveal" not in e and "Resume" not in e][0] == "Park", project
     assert thread[thread.index("Park") + 1:thread.index("Park") + 3] == ["-", "Rename\u2026"], thread
     ways = d.ask("rowact", do="ways", zone="Work", project="Acme Rollout", thread="Plan")["ways"]
     assert ways, "the menu has no way: the fixture has no launcher on"
-    assert sum(1 for w in ways if w["default"]) == 1 and all(w["title"].endswith(" (default)") == w["default"] for w in ways), ways
+    kinds = [w["k"] in ("cmux", "claude", "codex") for w in ways]
+    assert kinds == sorted(kinds, reverse=True), "a way to open comes before a way to resume: %s" % ways
+    assert all(sum(1 for w, r in zip(ways, kinds) if w["default"] and r is kind) == (1 if kind in kinds else 0) for kind in (True, False)), ways       # one default of each kind
+    assert all(w["title"].endswith(" (default)") == w["default"] for w in ways), ways
     for w in ways:
         if w["k"] == "finder":
             assert w["app"] and w["app"].endswith("Finder.app"), "Reveal in Finder has no Finder icon: %s" % w
@@ -531,43 +546,37 @@ def case_the_graph_cards_details_panel_leaves_at_least_half_the_graph_visible(d,
             A.set_graph_place(d, fx, None)
 
 
-# ---- T3: a project set to one job has the button ----------------------------------------------------------------------------
+# ---- T3: every project has the buttons (a project set to one job alone, until 0.99.0) ----------------------------------------------------------------------------
 
-def _body_case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d, fx, base):
-    """A project set to one job, with threads, has the button and its day count on its row, and a press opens the hub's resume point; a project set to
-    separate jobs has the chevron menu and no button."""
+def _body_case_every_project_has_resume_and_open(d, fx, base):
+    """Every project's row has *Resume*, *Open* and its day count, set to one job or to separate jobs (a separate-jobs project had the menu alone until 0.99.0), and a
+    press names the project's own hub and folder, never a thread's."""
     d.ask("back")
     feed(d, units=one_job_units())
     d.ask("focus")
     set_offers(d)
-    frames(d, present=["threads-menu-Birch Fence", "threads-resume-Acme Rollout", "threads-resume-Solo Job"], what="the one-job project's button")
-    tree = ax(d)
-    assert "threads-resume-Birch Fence" not in tree, "a project set to separate jobs has a button: %s" % sorted(k for k in tree if "Birch" in k)
-    assert "threads-menu-Birch Fence" in tree, "a project set to separate jobs has no menu"
-    labels = d.ask("rowact", do="buttons", zone="Work")["buttons"]
-    assert labels["Acme Rollout"] and labels["Acme Rollout"] == labels["Acme Rollout/Plan"], labels
-    assert labels["Birch Fence"] == "", labels
-    # the days since its newest change stand on the one-job row, as on a thread's
+    names = ("Acme Rollout", "Birch Fence", "Solo Job")
+    frames(d, present=["threads-%s-%s" % (w, n) for w in ("resume", "open", "menu") for n in names], what="the buttons of every project")
     said = d.ask("rowact", do="buttons", zone="Work")["days"]
-    assert said.get("Acme Rollout") == "7d" and "Birch Fence" not in said, "the day count of the one-job project's row (its newest change is 7 days; a separate-jobs project has none): %s" % said
-    # a press opens the hub, not a thread's note
-    sent = d.ask("worklist")["threadsOpened"]
-    click(d, "threads-resume-Acme Rollout")
-    d.wait(lambda: d.ask("worklist")["threadsOpened"] == sent + 1, 5, "the button to take the click")
-    opened = d.ask("worklist")["threadsOpenedLast"]
-    assert opened["note"].endswith("/Zones/Work/Acme Rollout/Acme Rollout.md") and opened["name"] == "Acme Rollout", opened
-    # the page's switch decides: with the project changed to separate jobs the button goes, and back
+    assert said.get("Acme Rollout") == "7d" and said.get("Birch Fence") == "3d", "the day counts of the projects' rows: %s" % said
+    for name in ("Acme Rollout", "Birch Fence"):
+        sent = d.ask("worklist")["threadsOpened"]
+        click(d, "threads-open-" + name)
+        d.wait(lambda: d.ask("worklist")["threadsOpened"] == sent + 1, 5, "Open on %s to take the click" % name)
+        opened = d.ask("worklist")["threadsOpenedLast"]
+        assert opened["note"].endswith("/Zones/Work/%s/%s.md" % (name, name)) and opened["name"] == name, opened
+        assert opened["with"] in ("note", "finder"), "Open ran %s" % opened
+    # the layout changed: both buttons stay
     d.ask("rowact", do="offers", zone="Work", project="Acme Rollout", value=["join"])
-    frames(d, absent=["threads-resume-Acme Rollout"], what="the button to go when the project is separate jobs")
-    d.ask("rowact", do="offers", zone="Work", project="Acme Rollout", value=["split"])
-    frames(d, present=["threads-resume-Acme Rollout"], what="the button to come back")
+    d.wait(lambda: d.ask("rowact", do="menu", zone="Work", project="Acme Rollout")["entries"][-3].startswith("Join"), 5, "the row to hear of the change")
+    assert "threads-resume-Acme Rollout" in ax(d) and "threads-open-Acme Rollout" in ax(d), "a project changed to separate jobs lost a button"
 
 
-def case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d, fx, base):
+def case_every_project_has_resume_and_open(d, fx, base):
     try:
         ready(d)
         clean_folds(d)
-        _body_case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d, fx, base)
+        _body_case_every_project_has_resume_and_open(d, fx, base)
     finally:
         try:
             clean_folds(d)
@@ -575,7 +584,7 @@ def case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(d
             pass
 
 
-case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none.seed = "overview"
+case_every_project_has_resume_and_open.seed = "overview"
 
 
 # ---- T4: a zone folds from its heading --------------------------------------------------------------------------------------
@@ -695,7 +704,7 @@ CASES = [("a project's threads fold under its row and the fold is kept", case_a_
          ("a click opens a row's card and hover only lights it", case_a_click_opens_a_rows_card_and_hover_only_lights_it),
          ("one click on a row's chip acts while its card is open", case_one_click_on_a_rows_chip_acts_while_its_card_is_open),
          ("the graph card's details panel leaves at least half the graph visible", case_the_graph_cards_details_panel_leaves_at_least_half_the_graph_visible),
-         ("a one-job project has the button and a separate-jobs project has none", case_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none),
+         ("every project has Resume and Open, one job or separate jobs", case_every_project_has_resume_and_open),
          ("a zone folds from its heading and the fold is kept", case_a_zone_folds_from_its_heading_and_the_fold_is_kept),
-         ("the row's button is named after the default way and has one menu", case_the_rows_button_is_named_after_the_default_way_and_has_one_menu),
+         ("each row has Resume and Open, in the ways Settings picked, and one wrench", case_each_row_has_resume_and_open_and_one_wrench),
          ("the menu leads with the ways and Resume shows the apps' icons", case_the_menu_leads_with_the_ways_and_resume_shows_the_apps_icons)]

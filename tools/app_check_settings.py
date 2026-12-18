@@ -365,9 +365,9 @@ def fake_apps(folder, *which):
 
 
 def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d, fx, base):
-    """Opening work: the apps on each card, the default, the assistant in a new cmux tab, and the menu's rows, as the document and the app say them; an app that is not
-    here says why on its row; a press on a box or a Default sends the request the page sends (`GarrickPrefs.request()` says it, set to the same values). Unticking the app
-    that is the Default moves the Default to the note, as the page does, and a box that is off cannot be the Default."""
+    """Opening work: the apps on each card, *Resume in* and *Open with*, the assistant in a new cmux tab, and the menu's rows, as the document and the app say them; an app that is not
+    here says why on its row; a press on a box or a choice in a menu sends one request with both halves. The one default of before 0.99.0 is shown in its own half. Unticking the way
+    *Resume* or *Open* runs moves it to the next one that is on, and the section says so."""
     need_screen()
     empty = fx.base / "no-apps"
     empty.mkdir(exist_ok=True)
@@ -380,12 +380,12 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
             assert val(items, "set-heading") == "Opening work", val(items, "set-heading")
             for k, want in (("note", True), ("preview", False), ("finder", True), ("cmux", False), ("codex", False), ("claude", True)):
                 assert on(items, "set-launch-" + k) == want, "the box of %s says %s, the document says %s" % (k, on(items, "set-launch-" + k), want)
-            for k in ("note", "finder", "cmux", "codex", "claude"):
-                assert on(items, "set-default-" + k) == (k == "finder"), "the Default of %s" % k
+            assert val(items, "set-open-with") == "finder", "Open with says %s" % val(items, "set-open-with")       # the one default of before 0.99.0, in its own half
+            assert val(items, "set-resume-in") == "" and "set-hint-resume-in" in items, "Resume in, with no app here, says %s" % val(items, "set-resume-in")
+            assert not [k for k in items if k.startswith("set-default-")], "a Default is still drawn"
             for k in ("cmux", "codex", "claude"):
                 assert "set-hint-launch-" + k in items and txt(items["set-hint-launch-" + k]) == "Not installed on this computer", "no reason on %s: %s" % (k, items.get("set-hint-launch-" + k))
                 assert not items["set-launch-" + k]["enabled"], "the box of %s is not greyed out" % k
-            assert not items["set-default-cmux"]["enabled"] and not items["set-default-codex"]["enabled"]
             assert "set-desk-agent" not in items, "the assistant of a new cmux tab is drawn while cmux is off"
             assert val(items, "set-menu-show") in ("0", "1")
             assert "set-menu-hotkey" in items and "set-menu-login" in items
@@ -394,24 +394,24 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
         sent(d)
         press(d, "set-launch-preview")
         got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "finder"}
+        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "finder", "open-with": "finder"}
         assert got == [want], "the request is %s, not %s" % (got, want)
-        press(d, "set-default-note")
+        pick(d, "open-with", "The note")
         got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "note"}
+        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "note", "open-with": "note"}
         assert got == [want], "the request is %s, not %s" % (got, want)
         items = ax(d)
-        assert on(items, "set-launch-preview") and on(items, "set-default-note") and not on(items, "set-default-finder"), "the window did not follow the change"
-        # M3: unticking the app that is the Default moves the Default to the note, as the page did
-        press(d, "set-default-finder")
+        assert on(items, "set-launch-preview") and val(items, "set-open-with") == "note", "the window did not follow the change"
+        # M3: unticking the way Open runs moves Open to the other one, and the section says so
+        pick(d, "open-with", "Finder")
         sent(d)
         press(d, "set-launch-finder")
         got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "note"}
+        want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "note", "open-with": "note"}
         assert got == [want], "unticking the default sent %s, not %s" % (got, want)
         items = ax(d)
-        assert on(items, "set-default-note") and not items["set-default-finder"]["enabled"], "a box that is off can still be the Default"
-        assert "Clicking a thread now opens the note." in txt(items["set-note-launch"]), items.get("set-note-launch")
+        assert val(items, "set-open-with") == "note", "a way that is off is still what Open runs"
+        assert "Open now opens the note." in txt(items["set-note-launch"]), items.get("set-note-launch")
         # the assistant of a new cmux tab shows only while cmux is installed and ticked, and is chosen through its menu
         apps = fx.base / "some-apps"
         apps.mkdir(exist_ok=True)
@@ -425,8 +425,16 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
         items = ax_wait(d, "set-desk-agent")
         pick(d, "desk-agent", "Claude Code")
         assert sent(d) == [{"verb": "settings", "desk-agent": "claude"}]
-        press(d, "set-default-cmux")
-        assert sent(d)[-1]["default"] == "cmux"
+        pick(d, "resume-in", "cmux")
+        got = sent(d)
+        want = {"verb": "settings", "launchers": ["note", "preview", "cmux", "claude"], "default": "cmux", "open-with": "note"}
+        assert got == [want], "Resume in sent %s, not %s" % (got, want)
+        # unticking the app Resume runs moves it to the next one that is on, and Open keeps its own
+        press(d, "set-launch-cmux")
+        got = sent(d)
+        want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "claude", "open-with": "note"}
+        assert got == [want], "unticking cmux sent %s, not %s" % (got, want)
+        assert "Resume now opens Claude." in txt(ax(d)["set-note-launch"]), "the section does not say Resume moved"
     finally:
         d.ask("launcherfolders", folders=None)
         clean(d)

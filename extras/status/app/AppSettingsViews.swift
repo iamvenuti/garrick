@@ -616,32 +616,31 @@ struct LaunchersSettingsView: View {
 		("claude", "Claude", "Opens a new session on the thread. You press Enter.")]
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			SecHead(title: "Opening work", lede: "Where a project or thread opens when you click it.",
-			        help: "Tick the apps you want on each card. Default is the app that opens when you click a name.")
-			// The page's heads over the two columns of the control cell: "On cards" over the boxes, "Default" over the radios.
+			SecHead(title: "Opening work", lede: "What the Resume and Open buttons of a project or thread do.",
+			        help: "Resume starts or joins a session in the app you choose. Open shows the folder in Finder, or the note. The other ways you tick are under the wrench of each row.")
+			let picked = m.opening(), on = m.offered(m.launchMap)
+			SRow("resume-in", "Resume in", hint: picked.resume == nil ? "Tick cmux, Codex or Claude below first." : "",
+			     help: "Once you choose one, a click on a name in the menu bar opens there too, and so does Process the Inbox.") {
+				Menu1(id: "resume-in", label: "Resume in", value: picked.resume ?? "",
+				      options: picked.resume == nil ? [("", "No app is ticked")] : [("cmux", "cmux"), ("codex", "Codex"), ("claude", "Claude")].filter { on.contains($0.0) }) { if !$0.isEmpty { m.setResume($0) } }
+			}
+			SRow("open-with", "Open with", hint: picked.open == nil ? "Tick Open the note or Reveal in Finder below first." : "") {
+				Menu1(id: "open-with", label: "Open with", value: picked.open ?? "",
+				      options: picked.open == nil ? [("", "Nothing is ticked")] : [("finder", "Finder"), ("note", "The note")].filter { on.contains($0.0) }) { if !$0.isEmpty { m.setOpen($0) } }
+			}
+			// The head over the boxes of the ways below.
 			HStack(spacing: PageMeasure.gap) {
 				Spacer(minLength: 0)
 				HStack(spacing: 0) {
-					Text("On cards").frame(width: PageMeasure.swatchBox, alignment: .leading)
-					Text("Default").frame(maxWidth: .infinity, alignment: .leading)
+					Text("On cards").frame(maxWidth: .infinity, alignment: .leading)
 				}.font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(PageMeasure.muted).frame(width: PageMeasure.control, alignment: .leading)
 				Color.clear.frame(width: PageMeasure.helpColumn, height: 1)
 			}
 			ForEach(LaunchersSettingsView.rows, id: \.0) { row in
 				let k = row.0, off = m.unavailable(k)
 				SRow("launch-" + k, row.1, hint: off ?? row.2) {
-					HStack(spacing: 0) {
-						Check(id: "launch-" + k, label: "Show \(row.1) on the cards", on: m.launchOn(k), disabled: off != nil) { m.setLaunch(k, $0) }
-							.frame(width: PageMeasure.swatchBox, alignment: .leading)
-						if k == "preview" {
-							Color.clear.frame(width: 1, height: 1)
-						} else {
-							HStack(spacing: 8) {
-								Radio(id: "default-" + k, title: "Default", bare: true, on: m.launchDefault() == k, disabled: off != nil || !m.launchOn(k)) { m.setDefault(k) }.frame(width: PageMeasure.box + 8)
-								Text("Default").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(off != nil || !m.launchOn(k) ? PageMeasure.muted : .primary)
-							}
-						}
-					}
+					Check(id: "launch-" + k, label: "Show \(row.1) on the cards", on: m.launchOn(k), disabled: off != nil) { m.setLaunch(k, $0) }
+						.frame(width: PageMeasure.swatchBox, alignment: .leading)
 				}
 				if k == "cmux" && off == nil && m.launchOn("cmux") {
 					SRow("desk-agent", "Assistant in a new cmux tab", hint: "A tab that is open keeps its own.") {

@@ -85,27 +85,49 @@ extension StatusApp {
 			}
 			guard let info else { driveSay(["id": id, "error": "no such row"]); return true }
 			if command["do"] as? String == "menu" {
-				driveSay(["id": id, "entries": info.entryWords(), "button": info.buttonLabel, "help": info.buttonHelp, "card": info.lines()])
+				driveSay(["id": id, "entries": info.entryWords(), "resume": info.resumeWay?.k ?? NSNull(), "open": info.openWay?.k ?? NSNull(), "resumeHelp": info.resumeHelp, "openHelp": info.openHelp, "card": info.lines()])
 			} else {
 				driveSay(["id": id, "ways": info.ways.map { ["label": $0.label, "title": $0.title, "default": $0.isDefault, "k": $0.k, "app": $0.app ?? NSNull()] as [String: Any] }])
 			}
 			return true
 		case "buttons":
-			// The word on each row's button, by row (`Project/Thread`, or `Project` for a project's own row; none for a project with no button), as the rows are drawn now.
+			// What *Resume* and *Open* run on each row, by row (`Project/Thread`, or `Project` for a project's own row), as "claude,note"; and each project's days.
 			var out: [String: String] = [:], days: [String: String] = [:]
+			func pair(_ c: ThreadCardInfo) -> String { (c.resumeWay?.k ?? "") + "," + (c.openWay?.k ?? "") }
 			for z in threads.zones where z.name == zone {
 				for held in [false, true] {
 					for u in threads.units(z, parked: held) {
-						if u.own, let r = u.rows.first { out[u.project + "/" + r.thread] = threads.card(r).buttonLabel; continue }
+						if u.own, let r = u.rows.first { out[u.project + "/" + r.thread] = pair(threads.card(r)); continue }
 						threads.loadOffers(zone, u.project)
-						out[u.project] = threads.showsButton(u) ? threads.card(u, held: held).buttonLabel : ""
-						if threads.showsButton(u) { days[u.project] = threads.daysSaid(u.newest) }
-						for r in u.rows { out[u.project + "/" + r.thread] = threads.card(r).buttonLabel }
+						out[u.project] = pair(threads.card(u, held: held))
+						days[u.project] = threads.daysSaid(u.newest)
+						for r in u.rows { out[u.project + "/" + r.thread] = pair(threads.card(r)) }
 					}
 				}
 			}
 			driveSay(["id": id, "buttons": out, "days": days])
 			return true
+		case "press":
+			// *Resume* or *Open* (`which`) pressed on a row, named as `menu` names one: the press its button makes. The press is recorded; nothing opens.
+			let thread = command["thread"] as? String ?? "", open = command["which"] as? String == "open"
+			guard let z = threads.zones.first(where: { $0.name == zone }) else { driveSay(["id": id, "error": "no such zone"]); return true }
+			if thread.isEmpty, let u = threads.units(z, parked: false).first(where: { $0.project == project && !$0.own }) {
+				let c = threads.card(u, held: false); threads.press(u, open ? c.openWay : c.resumeWay)
+			} else if let r = z.rows.first(where: { $0.project == project && ($0.thread == thread || (thread.isEmpty && $0.own)) }) {
+				let c = threads.card(r); threads.press(r, open ? c.openWay : c.resumeWay)
+			} else { driveSay(["id": id, "error": "no such row"]); return true }
+		case "findescape":
+			// Escape in the find field as its editor has it: the field's editor is sent cancelOperation:, the command the key is bound to. No key event is posted.
+			func field(_ v: NSView) -> NSTextField? {
+				if let t = v as? NSTextField, t.isEditable, t.placeholderString == "Find a project or thread" { return t }
+				return v.subviews.lazy.compactMap(field).first
+			}
+			guard let pane = n.pane, let t = field(pane), window.makeFirstResponder(t), let editor = t.currentEditor() else { driveSay(["id": id, "error": "no find field"]); return true }
+			editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+		case "find":
+			threads.search(command["text"] as? String ?? "")
+		case "findclear":
+			threads.clearFind()
 		case "offers":
 			// What the page's card offers a project, as the app's card reads it (a case without that project on the page sets it).
 			threads.pinned.insert(zone + "\u{1}" + project)

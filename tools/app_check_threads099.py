@@ -75,4 +75,65 @@ def case_the_graph_follows_the_zone_opened_on_the_threads_card_while_the_setting
 
 case_the_graph_follows_the_zone_opened_on_the_threads_card_while_the_setting_is_on.seed = "overview"
 
-CASES = [("the graph follows the zone opened on the Threads card while the setting is on", case_the_graph_follows_the_zone_opened_on_the_threads_card_while_the_setting_is_on)]
+# ---- T1: three levels, and the find field's cross --------------------------------------------------------------------------------
+
+def case_the_threads_card_goes_in_by_one_step_for_each_level(d, fx, base):
+    """A zone, its projects and their threads start one step apart, the same step each time; a project of one thread lines up with the other projects. Every row of a
+    project or a thread has its two buttons and its wrench inside the card."""
+    try:
+        W.ready(d)
+        W.clean_folds(d)
+        W.feed(d, units=W.one_job_units(), parked=[W.unit("Old Barn", [W.trow("Roof", "Old Barn", state="parked")])])
+        W.frames(d, present=["threads-name-Birch Fence"])
+        W.set_offers(d)
+        d.ask("rowact", do="fold", zone="Work", project="Acme Rollout")
+        at = W.frames(d, present=["threads-zone-work", "threads-name-Plan", "threads-name-Launch", "threads-resume-Plan", "threads-open-Plan", "threads-menu-Plan"])
+        project, thread = at["threads-fold-sub-work-acme-rollout"]["left"], at["threads-slot-Plan"]["left"]
+        step = thread - project
+        zone = project - step
+        assert 18 <= step <= 28, "a thread starts %.1f points in from its project" % step
+        assert abs(at["threads-zone-work"]["left"] - zone) <= 1.5, "the zone starts at %.1f, one step out of its projects is %.1f" % (at["threads-zone-work"]["left"], zone)
+        assert abs(at["threads-lone-chevron-Solo Job"]["left"] - project) <= 1, "a project of one thread does not line up with the others"
+        names = {n: at["threads-name-" + n]["left"] for n in ("Acme Rollout", "Birch Fence", "Solo Job", "Plan", "Launch")}
+        assert max(names[n] for n in ("Acme Rollout", "Birch Fence", "Solo Job")) - min(names[n] for n in ("Acme Rollout", "Birch Fence", "Solo Job")) <= 1, names
+        assert abs(names["Plan"] - names["Launch"]) <= 1 and abs(names["Plan"] - names["Acme Rollout"] - step) <= 1.5, names
+        edge = max(f["left"] + f["width"] for k, f in at.items() if k.startswith("threads-menu-"))
+        for n in names:
+            ends = [at["threads-%s-%s" % (w, n)] for w in ("resume", "open", "menu")]
+            assert ends[0]["left"] + ends[0]["width"] <= ends[1]["left"] + 0.5 and ends[1]["left"] + ends[1]["width"] <= ends[2]["left"] + 0.5, "the buttons of %s overlap: %s" % (n, ends)
+            assert abs(ends[2]["left"] + ends[2]["width"] - edge) <= 1, "the wrench of %s is not in the others' column" % n
+    finally:
+        W.clean_folds(d)
+
+
+case_the_threads_card_goes_in_by_one_step_for_each_level.seed = "overview"
+
+
+def case_the_find_fields_cross_and_escape_empty_it(d, fx, base):
+    """The find field has a cross only while it holds text; the cross and Escape in the field each empty it, and the zones come back."""
+    def holds(text):
+        d.wait(lambda: A.shared(d)["find"]["q"] == text, 10, "the find field to hold %r" % text)
+    try:
+        W.ready(d)
+        W.clean_folds(d)
+        W.feed(d, units=W.one_job_units())
+        at = W.frames(d, present=["threads-name-Acme Rollout"])
+        assert "threads-find-clear" not in at, "an empty field has a cross"
+        for how in ("findclear", "findescape"):
+            d.ask("rowact", do="find", text="birch")
+            holds("birch")
+            W.frames(d, present=["threads-find-clear"], absent=["threads-zone-work"], what="the cross, and the results in the zones' place")
+            d.ask("rowact", do=how)
+            holds("")
+            W.frames(d, present=["threads-zone-work"], absent=["threads-find-clear"], what="the zones to come back after " + how)
+    finally:
+        d.ask("rowact", do="findclear")
+        W.clean_folds(d)
+
+
+case_the_find_fields_cross_and_escape_empty_it.seed = "overview"
+
+
+CASES = [("the graph follows the zone opened on the Threads card while the setting is on", case_the_graph_follows_the_zone_opened_on_the_threads_card_while_the_setting_is_on),
+         ("the Threads card goes in by one step for each level", case_the_threads_card_goes_in_by_one_step_for_each_level),
+         ("the find field's cross and Escape empty it", case_the_find_fields_cross_and_escape_empty_it)]

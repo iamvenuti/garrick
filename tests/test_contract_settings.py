@@ -175,11 +175,26 @@ class TestEachSectionIsInTheDocument(Seeded):
 
     def test_each_part_is_asked_for_by_name_and_only_that_part_is_read(self):
         self.seed()
-        self.assertEqual({"api", "launchers", "default", "zones", "graph", "graph_place"}, set(self.doc(only=("choices",))))
+        self.assertEqual({"api", "launchers", "default", "resume_in", "open_with", "zones", "graph", "graph_place"}, set(self.doc(only=("choices",))))
         self.assertEqual({"api", "desk_agent"}, set(self.doc(only=("desk",))))
         self.assertEqual(set(view_settings.PARTS), {"desk", "flags", "release", "usage", "walls", "notifications", "channels", "memory", "guard",
                                                     "machine", "remote", "choices"})
 
+
+    def test_one_saved_default_of_before_reads_as_resume_in_or_open_with_and_nothing_is_written(self):
+        # 0.99.0 (#899): the five choices one key could hold, the two 0.79.0 names of an app's second row, and a file with both keys
+        self.seed()
+        for saved, want in (({"default": "cmux"}, ("cmux", None)), ({"default": "claude"}, ("claude", None)), ({"default": "codex"}, ("codex", None)),
+                            ({"default": "finder"}, (None, "finder")), ({"default": "note"}, (None, "note")), ({}, (None, None)),
+                            ({"default": "claude-new"}, ("claude", None)),
+                            ({"default": "cmux", "open-with": "finder"}, ("cmux", "finder")), ({"default": "finder", "open-with": "note"}, (None, "note")),
+                            ({"default": "claude", "open-with": "sideways"}, ("claude", None)), ({"default": 7, "open-with": ["note"]}, (None, None))):
+            with self.subTest(saved):
+                self.settings_file(launchers={"note": True, "finder": True, "cmux": True, "codex": True, "claude": True}, **saved)
+                before = snapshot(self.root)
+                doc = self.doc(only=("choices",))
+                self.assertEqual(want, (doc["resume_in"], doc["open_with"]))
+                self.assertEqual(before, snapshot(self.root))
 
     def test_a_choice_of_a_wrong_shape_is_dropped_and_the_rest_stays(self):
         self.settings_file(zones={"Work": "Teal", "Personal": {"color": 3, "icon": "star"}}, graph={"project": 4, "thread": "Navy"},
@@ -247,7 +262,7 @@ class TestTheHelperSendsIt(unittest.TestCase):
         h.send({"type": "inputs", "draws": ["menu", "todo", "settings"]})
         got = h.doc("settings")
         self.assertEqual((1, 1), (got["generation"], got["body"]["api"]))
-        self.assertEqual({"api", "desk_agent", "launchers", "default", "zones", "graph", "graph_place", "flags", "release", "usage_counts",
+        self.assertEqual({"api", "desk_agent", "launchers", "default", "resume_in", "open_with", "zones", "graph", "graph_place", "flags", "release", "usage_counts",
                           "walls", "notifications", "channels", "memory", "machine", "read_guard", "remote", "extras"}, set(got["body"]))      # G3: the extras rows
         h.send({"type": "inputs", "draws": ["menu", "todo", "settings"]})
         self.assertEqual([], self.docs_in(h), "the same list again built a document")

@@ -36,6 +36,8 @@ struct SharedLaunch: Equatable {
 	var launchers: [String] = []   // the launchers switched on and installed here, in the order a card offers them
 	var def = "note"               // what clicking a thread opens: "note" or one of the launchers
 	var note = true                // whether the note itself is offered
+	var resume: String?            // Settings' *Resume in* (0.99.0): "claude", "codex" or "cmux", where one is on and installed
+	var open: String?              // Settings' *Open with*: "note" or "finder", where one is on
 	var on: [String: Bool] = [:]   // every choice Settings keeps, the note and the preview included, where the app has them
 }
 
@@ -193,6 +195,22 @@ final class SharedState {
 
 let sharedState = SharedState()
 
+// Settings' two choices (0.99.0): what *Resume* and *Open* run, from what is saved and the ways offered here. A choice that is not offered, or none, takes the
+// first that is: Claude, Codex, cmux, the order *Process the Inbox* asks them in; then the note, Finder. Nil where nothing of its kind is offered.
+let resumeKeys = ["claude", "codex", "cmux"], openKeys = ["note", "finder"]
+func openingWays(resumeIn: String?, openWith: String?, offered: [String]) -> (resume: String?, open: String?) {
+	func pick(_ chosen: String?, _ keys: [String]) -> String? {
+		let on = keys.filter(offered.contains)
+		return chosen.flatMap { on.contains($0) ? $0 : nil } ?? on.first
+	}
+	return (pick(resumeIn, resumeKeys), pick(openWith, openKeys))
+}
+
+// What one saved default says of the two, where nothing else does (the helper's document of before 0.99.0): as view_launchers.carried.
+func carriedWays(_ def: String?) -> (resumeIn: String?, openWith: String?) {
+	(def.flatMap { resumeKeys.contains($0) ? $0 : nil }, def.flatMap { openKeys.contains($0) ? $0 : nil })
+}
+
 extension StatusApp {
 	// The launch choices the page said, as the app keeps them (menuState): which launchers a card offers, the default and the note.
 	func readLaunch() -> SharedLaunch {
@@ -200,6 +218,8 @@ extension StatusApp {
 		l.launchers = menuState?["launchers"] as? [String] ?? []
 		l.def = menuState?["def"] as? String ?? "note"
 		l.note = menuState?["note"] as? Bool != false
+		(l.resume, l.open) = openingWays(resumeIn: menuState?["resumeIn"] as? String, openWith: menuState?["openWith"] as? String,
+		                                 offered: l.launchers + (l.note ? ["note"] : []))
 		let kept = defaults.data(forKey: kWays).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
 		if let on = settingsLaunch().on ?? kept {          // Settings' word first (0.97.0, P7b)
 			for (k, v) in on { if let b = v as? Bool { l.on[k] = b } }
@@ -291,6 +311,7 @@ extension StatusApp {
 		out.append("  find: \(s.query.isEmpty ? "(none)" : s.query) | \(s.hits.count) results | selection \(s.selection.map { $0.replacingOccurrences(of: "\n", with: " / ") } ?? "none")")
 		for h in s.hits { out.append("    hit: \(h.kind) \(h.state) \(h.zone) / \(h.project) / \(h.name)") }
 		out.append("  launch: \(l.launchers.joined(separator: ", ")) | default \(l.def) | note \(l.note ? "on" : "off")")
+		out.append("  opening: resume in \(l.resume ?? "none") | open with \(l.open ?? "none")")
 		out.append("  counts: inbox \(c.inbox), waiting \(c.waiting), context \(c.context.map { "\($0.head) \($0.n)" }.joined(separator: " · ")), knowledge \(c.knowledge), trouble \(c.trouble ? "yes" : "no")")
 		out.append("  place: \(s.place)")
 		out.append("  feedback: \(f.seq) | \(f.ok.map { $0 ? "ok" : "failed" } ?? "message") | \(f.sentence)")

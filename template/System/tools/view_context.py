@@ -78,6 +78,7 @@ The places are in the card's order (zones first, by name, then the wikis), not t
 """
 from __future__ import annotations
 
+import hashlib
 import sys
 from typing import Callable, Optional
 
@@ -172,7 +173,10 @@ def _groups(scope: str, value, questions: list) -> list:
     parts = scope.split("/")
     if not isinstance(value, list) or len(parts) != 2 or parts[0] != "Zones" or not parts[1]:
         return []
-    free = {q["gk"] for q in questions if q["kind"] not in ("wall", "wall-template") and not q["private"] and q["path"].startswith(scope + "/")}
+    # A file that also has a finding about a wall is in no group: by its path, or by the key made of it where the finding names no file.
+    walled = {q["path"] for q in questions if q["kind"] in ("wall", "wall-template")} | {q["key"] for q in questions if q["kind"] == "wall"}
+    free = {q["gk"] for q in questions if q["kind"] not in ("wall", "wall-template") and not q["private"] and q["path"].startswith(scope + "/")
+            and q["path"] not in walled and hashlib.sha1(("wall\0%s" % q["path"]).encode("utf-8", "surrogatepass")).hexdigest()[:16] not in walled}
     out = []
     for g in value:
         try:

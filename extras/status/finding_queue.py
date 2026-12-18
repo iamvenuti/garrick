@@ -1930,12 +1930,13 @@ def groups_of(scope: str, qs: List[dict]) -> List[dict]:
         return []
     zone = m.group(1)
     walled = {q["path"] for q in qs if q["id"] in ("wall", "wall-template")}
+    unlisted = {q["key"] for q in qs if q["id"] == "wall"}       # one the quick check does not list has no path here, and its key is made of it
     kinds: Dict[str, List[dict]] = {}
     words: Dict[str, str] = {}
     for q in qs:
         path = str(q["path"])
         kind = group_kind(q)
-        if (kind is None or path in walled or not path.startswith(scope + "/") or ".." in path.split("/")
+        if (kind is None or path in walled or later_key("wall", path) in unlisted or not path.startswith(scope + "/") or ".." in path.split("/")
                 or not any(a["action"] == "later" and a.get("req") for a in q["answers"])):
             continue
         kinds.setdefault(kind[0], []).append(q)

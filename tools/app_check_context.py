@@ -270,7 +270,8 @@ def case_the_walls_page_only_answers_wait_for_the_pages_gates_and_are_refused_wi
             d.ask("contextact", do="reset")
             feed(d, one_place(fq, vc, q))
             st = open_scope(d)
-            assert visible_ids(st) == ["show-both"], "before the file is named, %s are drawn, not Show me both texts alone" % visible_ids(st)
+            first = ["show-both"] if q.get("wallfile") else ["skip"]          # #900: no file is named, so Show me both texts would be sure to fail
+            assert visible_ids(st) == first, "before the file is named, %s are drawn, not %s" % (visible_ids(st), first)
             got = acts(d)
             assert got == [first_look], "the question asks %s, the page asks %s" % (got, [first_look])
             for blocked in ("take-out", "keep"):
@@ -317,6 +318,7 @@ def case_the_walls_page_only_answers_wait_for_the_pages_gates_and_are_refused_wi
         st = state(d)
         assert "take-out" not in visible_ids(st) and "show-both" not in visible_ids(st), "an answer is drawn for a file with nothing in it: %s" % visible_ids(st)
         assert "nothing to take out" in " ".join(st["said"].values()), st["said"]
+        assert visible_ids(st) == ["check-again", "skip"], "a wall question with nothing to act on offers %s" % visible_ids(st)
     finally:
         clean(d)
 
@@ -1026,6 +1028,76 @@ def case_a_helper_that_stops_with_words_held_says_nothing_was_sent(d, fx, base):
         clean(d)
 
 
+def unlisted_walls(fq, seeds, *paths):
+    """Wall findings of the last Nurture run that the quick check does not list, and a small fix after them."""
+    qs = [fq.question(seeds.item("wall", "", p, "%(p)s: points into the Personal zone, a walled zone."), "Zones/Work") for p in paths]
+    qs.append(fq.question(seeds.plain_item("fix-failed", "Zones/Work/Acme Review/One.md"), "Zones/Work"))
+    fq.settle({"Zones/Work": qs})
+    return qs
+
+
+PLACE_LOOK = {"verb": "walls-look", "place": "Zones/Work"}
+
+
+def case_a_wall_finding_leaves_the_queue_only_when_a_check_says_it_is_gone(d, fx, base):
+    """#900. A wall finding the quick check does not list is checked again before anything is asked of it. It leaves only on a reply that worked and names its key as
+    gone. A reply that failed, one that names nothing, one of the wrong shape and one that still finds it each leave it up, with one line, Check again and Skip."""
+    fq, seeds, vc = modules()
+    deck, two = seeds.DECK, "Zones/Work/Acme Review/Two.md"
+    a, b, fix = unlisted_walls(fq, seeds, deck, two)
+    doc = one_place_of(fq, vc, [a, b, fix])
+    words = [deck, two, "Sales deck", "Two.md", "Personal"]
+    stays = [("failed", dict(ok=False, say="the wall check could not run on %s" % deck)), ("names nothing", dict(ok=True, findings=[], say="Nothing.")),
+             ("the wrong shape", dict(ok=True, findings=[], gone={"key": a["key"]})), ("failed, with a list", dict(ok=False, gone=[a["key"], b["key"]])),
+             ("another's key", dict(ok=True, findings=[], gone=[fix["key"], "0" * 16]))]
+    try:
+        A.native_ready(d)
+        for name, said in stays:
+            d.ask("contextact", do="reset")
+            feed(d, doc)
+            st = open_scope(d)
+            assert acts(d) == [PLACE_LOOK], "the finding is not checked again when it comes up"
+            assert visible_ids(st) == ["skip"] and "checking" in st["sentence"], "asked before the check answered: %s, %r" % (visible_ids(st), st["sentence"])
+            reply(d, PLACE_LOOK, **said)
+            st = state(d)
+            first = st["question"]
+            assert first in (a["gk"], b["gk"]) and {a["gk"], b["gk"]} <= set(st["left"]), "%s: a wall finding left the queue: %s" % (name, st["left"])
+            assert visible_ids(st) == ["check-again", "skip"], "%s: offers %s" % (name, visible_ids(st))
+            line = st["said"].get(first, "")
+            assert "could not check" in line, "%s: says %r" % (name, line)
+            shown = line + st["sentence"] + json.dumps([[r["label"], r["does"]] for r in st["rows"] if r["visible"]])
+            assert not [w for w in words if w in shown], "%s: the card names a file or a zone: %s" % (name, shown)
+            press(d, "check-again")
+            assert acts(d) == [PLACE_LOOK], "%s: Check again did not check" % name
+            press(d, "skip")
+            st = state(d)
+            assert st["tally"]["skipped"] == 1 and not st["tally"]["done"] and not st["tally"].get("cleared"), "%s: Skip marked it as solved: %s" % (name, st["tally"])
+            d.ask("contextact", do="close")
+            assert {a["gk"], b["gk"]} <= set(open_scope(d)["left"]), "%s: a skipped wall finding is not asked the next time" % name
+        # one is gone, one is found: the first leaves with a line that says so, the second is named
+        d.ask("contextact", do="reset")
+        feed(d, doc)
+        open_scope(d)
+        acts(d)
+        reply(d, PLACE_LOOK, ok=True, gone=[a["key"], b["key"]], findings=[{"key": b["key"], "path": two, "id": "f1", "rule": "wording", "sentence": "Two points into Personal."}])
+        st = state(d)
+        assert a["gk"] not in st["left"] and st["question"] == b["gk"], "the gone finding stays, or the found one left: %s" % st["left"]
+        assert st["tally"].get("cleared") == 1 and "no longer finds one finding" in st["last"]["text"], "nothing says it left: %s" % st["last"]
+        assert visible_ids(st) == ["show-both", "take-out"] and st["sentence"] == "Two points into Personal.", visible_ids(st)
+        # the next opening checks again: what one check said is not kept
+        d.ask("contextact", do="close")
+        acts(d)
+        assert a["gk"] in open_scope(d)["left"] and acts(d) == [PLACE_LOOK], "a finding that left is not checked the next time"
+        # a new kept check result asks again in the open queue, too
+        reply(d, PLACE_LOOK, ok=True, findings=[], gone=[a["key"], b["key"]])
+        assert state(d)["left"] == [fix["gk"]], state(d)["left"]
+        d.ask("contextact", do="kept", text="one")
+        d.ask("contextact", do="kept", text="two")
+        assert {a["gk"], b["gk"]} <= set(state(d)["left"]) and not state(d)["tally"].get("cleared"), "a new check result did not bring the findings back to be checked"
+    finally:
+        clean(d)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -1050,4 +1122,5 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("a queue that gives way on the wait with no assistant shows the held words", case_a_queue_that_gives_way_on_the_wait_with_no_assistant_shows_the_held_words),
          ("a queue that gives way when the helper stops with no assistant shows the held words", case_a_queue_that_gives_way_when_the_helper_stops_with_no_assistant_shows_the_held_words),
          ("a helper that stops with words held says nothing was sent", case_a_helper_that_stops_with_words_held_says_nothing_was_sent),
-         ("words held when the tab is left are kept through a quit and shown when the tab is opened again", case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again)]
+         ("words held when the tab is left are kept through a quit and shown when the tab is opened again", case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again),
+         ("C1: a wall finding leaves the queue only when a check says it is gone", case_a_wall_finding_leaves_the_queue_only_when_a_check_says_it_is_gone)]

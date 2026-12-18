@@ -38,6 +38,8 @@ struct CtxQuestion: Identifiable {
 	var field: CtxField?
 	var freePrefix: String?, freePlaceholder = ""
 	var id: String { gk }
+	// A wall finding of the last Nurture run that the quick check does not list: the document names no file, and the finding is checked again before it is asked (#900).
+	var unlisted: Bool { kind == "wall" && wallfile.isEmpty }
 }
 
 struct CtxScope: Identifiable {
@@ -98,7 +100,7 @@ struct CtxText { var where_ = "", before = "", run = "", after = "" }
 
 // The tally's lines, in the order the summary says them.
 let ctxLines: [(String, String)] = [("done", "done"), ("handed", "handed to your assistant"), ("opened", "opened"), ("later", "put off to next week"),
-                                   ("kept", "left as it is"), ("skipped", "skipped")]
+                                   ("kept", "left as it is"), ("cleared", "no longer found by the wall check"), ("skipped", "skipped")]
 let ctxHanded = 86400.0
 
 enum CtxRowKind { case field, answer, fallback, free }
@@ -133,7 +135,6 @@ final class ContextModel: ObservableObject {
 	var handed: [String: Date] = [:]
 	var chain: [String: CtxChain] = [:]
 	var field: [String: String] = [:], free: [String: String] = [:], day: [String: Date] = [:]
-	var hiddenIds: [String: Set<String>] = [:]
 	// A wall question: the file the page's look named, the words of both files while they are shown, and what the user must have seen.
 	var looked: Set<String> = [], checked: Set<String> = []
 	var lookId: [String: String] = [:], wallFile: [String: String] = [:]
@@ -143,6 +144,8 @@ final class ContextModel: ObservableObject {
 	var placed: [String: CtxJSON] = [:]
 	var checking: Set<String> = []
 	var textsFor: String?
+	// A wall finding the look could not settle: it stays, with Check again and Skip. And the ones a whole check no longer finds, which left the queue (#900).
+	var cant: Set<String> = [], cleared: Set<String> = []
 	var today = ""
 
 	// What the app gives this model.
@@ -185,8 +188,8 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		current = nil; order = []; cache = [:]
 		gone = []; skip = []; busy = []; skipShown = []; revealed = []
 		refused = [:]; said = [:]; taken = [:]; pend = nil; last = nil; handed = [:]; chain = [:]
-		field = [:]; free = [:]; day = [:]; hiddenIds = [:]
-		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil
+		field = [:]; free = [:]; day = [:]
+		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil; cant = []; cleared = []
 		sent = []; handedOver = []; held = []; heldChanged?([]); unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
 		lowerSent = []
 		resetTally()
@@ -223,7 +226,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		// What a look at a wall file taught is that question's as it stood: a question that left the document, or came back changed, looks again.
 		var now: [String: CtxQuestion] = [:]
 		for s in scopes { for q in s.questions { now[q.gk] = q } }
-		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(Set(hiddenIds.keys)) {
+		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(cant) {
 			if let q = now[gk], let old = cache[gk], old.details == q.details, old.fh == q.fh { continue }
 			forgetLook(gk)
 		}
@@ -253,7 +256,10 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	// A wall question's look, forgotten: the next time it is up, it looks again.
 	func forgetLook(_ gk: String) {
 		looked.remove(gk); checked.remove(gk); lookId[gk] = nil; wallFile[gk] = nil; named[gk] = nil
-		texts[gk] = nil; seen[gk] = nil; hiddenIds[gk] = nil
+		texts[gk] = nil; seen[gk] = nil
+		cant.remove(gk)
+		// A finding that left because a check no longer found it is asked again, and checked again, once that check is an old one.
+		if cleared.remove(gk) != nil { gone.remove(gk); tally["cleared"] = max(0, (tally["cleared"] ?? 0) - 1) }
 		if textsFor == gk { textsFor = nil }
 	}
 
@@ -262,7 +268,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		let before = keptStamp
 		keptStamp = stamp
 		guard let before, before != stamp else { return }
-		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(Set(hiddenIds.keys)) { forgetLook(gk) }
+		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(cant) { forgetLook(gk) }
 		placed = [:]; checking = []                     // the old result's reply to a look is no answer to the next one
 		redraw()
 		advance()
@@ -271,6 +277,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	// A look that has not been answered when the queue closes, the helper stops or another place opens is never answered to a question that is up: it is asked again.
 	func forgetUnanswered() {
 		for gk in checked where lookId[gk] == nil { checked.remove(gk) }
+		cant = []; cleared = []
 		checking = []
 		placed = [:]
 	}
@@ -314,6 +321,21 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			if !n.details.isEmpty { out.details = n.details }
 		}
 		if let f = wallFile[q.gk] { out.wallfile = f }
+		// Until the check has answered, nothing is asked of a finding that may be gone.
+		if q.unlisted && !looked.contains(q.gk) && !cant.contains(q.gk) {
+			out.sentence = "Garrick is checking a finding of the last Nurture run again."
+			out.why = ""
+		}
+		return out
+	}
+
+	// The two choices of a wall finding the check could not settle. Neither says the finding is solved: Check again looks once more, Skip leaves it for the next time.
+	func ownAnswers(_ q: CtxQuestion) -> [CtxAnswer] {
+		guard q.kind == "wall", !looked.contains(q.gk) else { return [] }
+		let unsettled = cant.contains(q.gk), unlisted = cache[q.gk]?.unlisted ?? q.unlisted
+		var out: [CtxAnswer] = []
+		if unsettled { out.append(CtxAnswer(id: "check-again", label: "Check again", does: "Runs the wall check on this place once more. Nothing changes.", action: "recheck", send: ["a": "recheck"])) }
+		if unsettled || unlisted { out.append(CtxAnswer(id: "skip", label: "Skip", does: "Goes on. Garrick asks again the next time you open this place.", action: "skip", send: ["a": "skip"])) }
 		return out
 	}
 
@@ -334,7 +356,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			var visible = true
 			if a.gate == "look" && q.kind == "wall" && !looked.contains(q.gk) { visible = false }
 			if a.gate == "seen" && seen[q.gk] == nil { visible = false }
-			if hiddenIds[q.gk]?.contains(a.id) == true { visible = false }
+			if q.kind == "wall" && !looked.contains(q.gk) && (cache[q.gk]?.unlisted == true || cant.contains(q.gk)) { visible = false }      // sure to fail: no file is named
 			let cant = refusal?.cant == true && a.fallback != nil
 			if cant { visible = false }
 			let refusedThis = refusal?.id == a.id
@@ -343,6 +365,10 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			if let fb = a.fallback {
 				out.append(CtxRow(id: fb.id, n: n, kind: .fallback, fallback: fb, visible: cant, enabled: true, recommended: cant))
 			}
+		}
+		for a in ownAnswers(q) {
+			n += 1
+			out.append(CtxRow(id: a.id, n: n, kind: .answer, answer: a))
 		}
 		if let f = q.field, !f.first { field() }
 		if q.freePrefix != nil {
@@ -488,6 +514,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		var d: CtxJSON = [:]
 		var gate = ""
 		if let a = q.answers.first(where: { $0.id == id }) { d = a.send; gate = a.gate }
+		else if let a = ownAnswers(q).first(where: { $0.id == id }) { d = a.send }
 		else if let f = q.answers.compactMap({ $0.fallback }).first(where: { $0.id == id }) { d = f.send }
 		else { return }
 		let act = d["a"] as? String ?? ""
@@ -515,6 +542,8 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		case "reveal":
 			revealed.insert(q.gk)
 			redraw()
+		case "recheck": checkAgain(q0)
+		case "skip": skipIt(q0)
 		case "look":
 			guard let lid = lookId[q.gk] else { out(q, "Garrick has not found the file yet.", bad: true); return }
 			out(q, "Reading both files…")
@@ -621,7 +650,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		let q = effective(q0)
 		guard q.kind == "wall", !checked.contains(q.gk), let scope = current else { return }
 		checked.insert(q.gk)
-		out(q, "Checking the file…")
+		out(q, q.unlisted ? "Checking…" : "Checking the file…")
 		var req: CtxJSON = ["verb": "walls-look", "place": scope]
 		if !q.wallfile.isEmpty { req["path"] = q.wallfile }
 		else {
@@ -637,14 +666,31 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		return everyQuestion().map { effective($0) }.first { $0.kind == "wall" && $0.wallfile == path }
 	}
 
+	// The look named no file for this question. That alone never takes a wall finding out of the queue: only `gone` in the reply does (clear()).
 	func nothing(_ q: CtxQuestion, _ res: CtxJSON?) {
-		hiddenIds[q.gk, default: []].insert("show-both")
+		cant.insert(q.gk)
+		if cache[q.gk]?.unlisted == true { out(q, "Garrick could not check this finding again, so it stays here."); return }
 		if res?["ok"] as? Bool == true { out(q, res?["say"] as? String ?? "The check finds nothing to take out in this file now."); return }
-		failed(q, res?["say"] as? String ?? "The check could not run, so nothing can be taken out from here.") { [weak self] in
-			self?.checked.remove(q.gk)
-			if let s = self?.current { self?.placed[s] = nil }
-			self?.lookup(q)
-		}
+		failed(q, res?["say"] as? String ?? "The check could not run, so nothing can be taken out from here.")
+	}
+
+	func checkAgain(_ q: CtxQuestion) {
+		guard let scope = current else { return }
+		cant.remove(q.gk)
+		checked.remove(q.gk)
+		placed[scope] = nil
+		lookup(q)
+		redraw()
+	}
+
+	// The one way a check takes a wall finding out of the queue (#900): the reply names its key in `gone`, which page_action.py fills only from a whole check that ran
+	// to its end over the finding's own file and no longer finds it. A reply with no such list, a failed one, or one that still finds the key clears nothing.
+	func clear(_ res: CtxJSON, found: Set<String>) {
+		guard res["ok"] as? Bool == true, let keys = res["gone"] as? [String] else { return }
+		let out = everyQuestion().filter { $0.unlisted && !$0.key.isEmpty && keys.contains($0.key) && !found.contains($0.key) && lookId[$0.gk] == nil && !gone.contains($0.gk) && !skip.contains($0.gk) && !busy.contains($0.gk) }
+		guard !out.isEmpty else { return }
+		for q in out { gone.insert(q.gk); cleared.insert(q.gk); checked.insert(q.gk); cant.remove(q.gk); said[q.gk] = nil; tally["cleared", default: 0] += 1 }
+		setLast(out.count == 1 ? "Checked again: the wall check no longer finds one finding, so it left the queue." : "Checked again: the wall check no longer finds \(out.count) findings, so they left the queue.")
 	}
 
 	func nameIt(_ q: CtxQuestion, _ f: CtxJSON) {
@@ -652,7 +698,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		lookId[q.gk] = f["id"] as? String ?? ""
 		named[q.gk] = (f["sentence"] as? String ?? "", f["why"] as? String ?? "", f["details"] as? String ?? "")
 		looked.insert(q.gk)
-		hiddenIds[q.gk]?.remove("show-both")             // a second look that names a finding shows both texts again
+		cant.remove(q.gk)                                // a second look that names a finding shows both texts again
 		out(q, "")
 	}
 
@@ -671,14 +717,16 @@ var earlier: Set<String> = []            // the held words read back at a start:
 				let k = f["key"] as? String ?? ""
 				if by[k] == nil || (f["rule"] as? String == "wording" && by[k]?["rule"] as? String != "wording") { by[k] = f }
 			}
-			for q0 in everyQuestion() where q0.kind == "wall" && checked.contains(q0.gk) && effective(q0).wallfile.isEmpty && lookId[q0.gk] == nil {
+			clear(res ?? [:], found: Set(by.keys))
+			for q0 in everyQuestion() where q0.kind == "wall" && !cleared.contains(q0.gk) && checked.contains(q0.gk) && effective(q0).wallfile.isEmpty && lookId[q0.gk] == nil {
 				if let f = by[q0.key] { nameIt(q0, f) } else { nothing(q0, res) }
 			}
-			redraw()
+			advance()
 			return
 		}
 		guard let q = wallQuestion(req["path"] as? String ?? "") else { return }
 		if res == nil || res?["ok"] as? Bool != true {
+			if req["id"] == nil { nothing(q, res ?? ["say": "That could not be shown."]); redraw(); return }
 			failed(q, res?["say"] as? String ?? "That could not be shown.") { [weak self] in
 				self?.out(q, "Checking the file\u{2026}")
 				self?.send(req)

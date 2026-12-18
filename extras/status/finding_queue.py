@@ -1054,8 +1054,8 @@ def question(item: dict, scope: str, plan: Optional[dict] = None, ws=None) -> di
 def unlisted_wall(item: dict, scope: str) -> dict:
     """A wall finding that the last Nurture run holds and this page's quick check does not list. The page build runs no check,
     so the question says where the finding is, and the page's own look (`walls-look`, in the app) names the file when the
-    question opens. The file is not in the page's markup: the page showed only a count of these (#525). Until then the one answer hands Nurture's request for that scope
-    to the assistant."""
+    question opens. The file is not in the page's markup: the page showed only a count of these (#525). The app asks nothing of it until that look has answered (#900):
+    it is named, or it left (`walls_gone`), or it stays with Check again and Skip."""
     place_ = place(str(item["path"]))
     ask = str(item.get("ask") or "nurture the context")
     answers = wall_answers(scope)
@@ -1068,6 +1068,67 @@ def unlisted_wall(item: dict, scope: str) -> dict:
             "why": "Another zone stays out of %s. The last Nurture run found it; this page's quick check does not list it." % place_,
             "details": "From the last Nurture run. The app checks the file when this question opens.",
             "answers": answers, "free": "About a private-material finding in %s: " % place_, "recommended": ""}
+
+
+_READS = None
+
+
+def _reads():
+    """status_reads.py, loaded from beside this file: the one reader of the Nurture record the queue is built from."""
+    global _READS
+    if _READS is None:
+        here = Path(__file__).resolve().parent
+        sys.path.insert(0, str(here))
+        spec = importlib.util.spec_from_file_location("garrick_queue_status_reads", str(here / "status_reads.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _READS = mod
+    return _READS
+
+
+def wall_paths_read(tool, ws: Path, paths: List[str]) -> Dict[str, str]:
+    """{path: the hash of the file} for each of `paths` the whole check reads: a text file of a project (the walk check_walls makes, less what it
+    leaves out), or a page of a wiki. A file that is gone, is a link, cannot be read or is left out of the check has no entry: a check that does
+    not read a file says nothing about it."""
+    view = tool.discover(ws)
+    skip = tool.unchecked(view)
+    covered = {str(p) for project, _ in view.projects for p in tool.walk_files(project, skip)} | {str(p) for p in tool.form_candidates(view)}
+    out = {}
+    for rel in paths:
+        full = ws / rel
+        if (str(full) in covered and full.is_file() and not full.is_symlink() and full.suffix.lower() in tool.TEXT_SUFFIXES
+                and tool.read_text(full) is not None and file_hash(ws, rel)):
+            out[rel] = file_hash(ws, rel)
+    return out
+
+
+def walls_gone(ws, place: str, tool, today: Optional[dt.date] = None) -> List[str]:
+    """The keys of the wall findings the last Nurture record holds for `place` that a whole check no longer finds (#900): the one evidence the app
+    takes a finding the quick check does not list out of the queue on. `tool` is the workspace's check.py. Read only.
+
+    It fails closed: [] for anything short of a check that ran to its end. The check is Nurture's own, every check with the comparison of
+    wording, since Nurture's wall kind takes findings of more than one check; a check that stopped settles nothing. A file must be one that check
+    reads, and be the same before and after it. A finding on the file, of the walls check or in the words of a wall, keeps its key."""
+    try:
+        ws = Path(str(ws)).resolve()
+        S = _reads()
+        getattr(S, "_NURTURE", {}).pop(ws, None)
+        history, _ = S.debt_history(ws, today or dt.date.today())
+        if not history:
+            return []
+        paths = sorted({str(i["path"]) for i in S.forecast_items(ws, history[-1][0]) if plain_kind(i) == "wall" and str(i["scope"]) == place and i["path"]})
+        before = wall_paths_read(tool, ws, paths)
+        if not before:
+            return []
+        words = tuple(S.nurture_lib(ws)[0].WALL_WORDS)
+        found = tool.run_checks(ws)
+        if not words or any("the check stopped" in f.message for f in found):
+            return []
+        standing = {re.sub(r":\d+$", "", f.path) for f in found if f.check == "walls" or any(w in f.message for w in words)}
+        after = wall_paths_read(tool, ws, sorted(before))
+        return [later_key("wall", p) for p in sorted(before) if p not in standing and after.get(p) == before[p]]
+    except Exception:
+        return []
 
 
 def wall_answers(scope: str) -> List[dict]:

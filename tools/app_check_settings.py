@@ -1810,11 +1810,11 @@ def case_settings_remote_access_names_each_connection_and_revoke_asks_by_name(d,
         more = named_view()
         more["grants"].insert(0, dict(more["grants"][1], id="g0", name="Claude 3", label="", short="00aa11bb"))
         feed(d, seed(fx, remote=more))
-        ax_wait(d, "set-remote-name-g0")
+        ax_wait(d, "set-remote-name-shown-g0")
         d.ask("settingsact", do="leave")
         time.sleep(0.3)
         got = sent(d)
-        assert got in ([], [{"verb": "remote", "action": "rename", "grant": "g2", "name": "Claude, the kitchen"}]), "the name typed for one connection went to another: %s" % got
+        assert got == [{"verb": "remote", "action": "rename", "grant": "g2", "name": "Claude, the kitchen"}], "the name typed for g2 was sent as %s" % got
         assert val(ax(d), "set-remote-name-g0") == "", "the typed name is in the new connection's field"
         tricky = "[Claude](https://birch.example) **x** <b>y</b>"
         odd = named_view()

@@ -192,7 +192,8 @@ class OneButtonAndOneMenu(unittest.TestCase):
         self.assertNotRegex(THREADS, r"\.padding\(\.leading, (22|24|44)\)")
 
     def test_the_find_fields_cross_and_escape_empty_it(self):
-        self.assertIn(".onExitCommand { m.clearFind() }", THREADS)
+        self.assertIn("escape: { m.clearFind() })", THREADS)
+        self.assertIn("guard sel == #selector(NSResponder.cancelOperation(_:)) else { return false }", THREADS)
         self.assertIn('.accessibilityIdentifier("overview-find-clear")', THREADS)
         self.assertIn('func clearFind() { search("") }', THREADS)
 

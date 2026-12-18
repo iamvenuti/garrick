@@ -815,7 +815,7 @@ struct ThreadLineView: View {
 			} else if level > 0 {
 				Color.clear.frame(width: 16, height: 18).accessibilityHidden(true).reportFrame("threads-slot-" + row.thread)
 			}
-			HStack(spacing: project ? 6 : 8) {
+			HStack(spacing: 6) {
 				Circle().fill(row.session == "working" ? Color.blue : row.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
 				VStack(alignment: .leading, spacing: 1) {
 					Text(row.thread).fontWeight(project ? .semibold : .medium)
@@ -856,9 +856,9 @@ struct ThreadUnitView: View {
 				.reportFrame("threads-fold-" + m.foldId(unit, held: held))
 				HStack(spacing: 6) {
 					Circle().fill(unit.session == "working" ? Color.blue : unit.session == nil ? Color.clear : Color.green).frame(width: 7, height: 7)
-					Text(unit.project).fontWeight(.semibold)
+					Text(unit.project).fontWeight(.semibold).reportFrame("threads-name-" + unit.project)
 					Text(m.threadsSaid(unit, held: held)).font(.caption).foregroundColor(.secondary)
-				}.reportFrame("threads-name-" + unit.project)
+				}
 				Spacer()
 				// Every project's row has the days since its newest change and both buttons, one job or separate jobs (0.99.0): they act on the project's own folder and hub.
 				Text(m.daysSaid(unit.newest)).font(.caption).foregroundColor(.secondary).frame(width: 42, alignment: .trailing)
@@ -870,14 +870,49 @@ struct ThreadUnitView: View {
 	}
 }
 
+// The find field: a plain AppKit field, so that Escape in it reaches the app as the field's own command (a SwiftUI field kept it to itself). Escape is
+// the same as the ✕ beside it, and in an empty field it does nothing.
+struct FindField: NSViewRepresentable {
+	var text: String
+	var typed: (String) -> Void
+	var escape: () -> Void
+	func makeCoordinator() -> Coordinator { Coordinator(self) }
+	func makeNSView(context: Context) -> NSTextField {
+		let f = NSTextField(string: text)
+		f.bezelStyle = .roundedBezel
+		f.placeholderString = "Find a project or thread"
+		f.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+		f.lineBreakMode = .byTruncatingTail
+		f.cell?.isScrollable = true
+		f.delegate = context.coordinator
+		f.setAccessibilityLabel("Find a project or thread by name, in every zone, live, parked or finished")
+		f.setAccessibilityIdentifier("overview-find")
+		f.setContentHuggingPriority(.defaultLow, for: .horizontal)
+		f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+		return f
+	}
+	func updateNSView(_ f: NSTextField, context: Context) {
+		context.coordinator.parent = self
+		if f.stringValue != text { f.stringValue = text }
+	}
+	final class Coordinator: NSObject, NSTextFieldDelegate {
+		var parent: FindField
+		init(_ p: FindField) { parent = p }
+		func controlTextDidChange(_ n: Notification) { if let f = n.object as? NSTextField { parent.typed(f.stringValue) } }
+		func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+			guard sel == #selector(NSResponder.cancelOperation(_:)) else { return false }
+			if !parent.text.isEmpty { parent.escape() }
+			return true
+		}
+	}
+}
+
 struct ThreadsSectionView: View {
 	@ObservedObject var m: ThreadsModel
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
 			HStack(alignment: .firstTextBaseline, spacing: 10) {
-				TextField("Find a project or thread", text: Binding(get: { m.query }, set: { m.search($0) }))
-					.textFieldStyle(.roundedBorder)
-					.onExitCommand { m.clearFind() }          // Escape in the field: the same as its ✕
+				FindField(text: m.query, typed: { m.search($0) }, escape: { m.clearFind() })
 					.overlay(alignment: .trailing) {
 						if !m.query.isEmpty {
 							Button(action: { m.clearFind() }) { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary).contentShape(Rectangle()) }
@@ -886,8 +921,7 @@ struct ThreadsSectionView: View {
 						}
 					}
 					.frame(maxWidth: 420)
-					.accessibilityLabel("Find a project or thread by name, in every zone, live, parked or finished")
-					.accessibilityIdentifier("overview-find").reportFrame("threads-find")
+					.reportFrame("threads-find")
 				Spacer()
 			}
 			if !m.said.isEmpty { Text(m.said).font(.caption).foregroundColor(.red) }

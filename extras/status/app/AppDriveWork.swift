@@ -119,11 +119,12 @@ extension StatusApp {
 		case "findescape":
 			// Escape in the find field as its editor has it: the field's editor is sent cancelOperation:, the command the key is bound to. No key event is posted.
 			func field(_ v: NSView) -> NSTextField? {
-				if let t = v as? NSTextField, t.isEditable, t.placeholderString == "Find a project or thread" { return t }
+				if let t = v as? NSTextField, t.isEditable, t.accessibilityIdentifier() == "overview-find" { return t }
 				return v.subviews.lazy.compactMap(field).first
 			}
 			guard let pane = n.pane, let t = field(pane), window.makeFirstResponder(t), let editor = t.currentEditor() else { driveSay(["id": id, "error": "no find field"]); return true }
 			editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+			driveSay(["id": id, "ok": true, "editor": "\(type(of: editor))", "query": threads.query]); return true
 		case "find":
 			threads.search(command["text"] as? String ?? "")
 		case "findclear":

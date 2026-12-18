@@ -45,12 +45,12 @@ def settings_path(fx):
 # ---- T1 (#812): a lone project lines up with the others, with a greyed chevron; a zone heading has its icon and colour ----
 
 def _body_a_project_that_is_its_own_thread_lines_up_with_the_other_projects(d, fx, base):
-    """The name of a project that is its own one thread starts where the name of a project with threads starts (the frame of the latter holds the dot before it), and it has a chevron in the fold's place."""
+    """The name of a project that is its own one thread starts where the name of a project with threads starts, and it has a chevron in the fold's place."""
     W.feed(d, units=units())
     tree = W.frames(d, present=["threads-name-Acme Rollout", "threads-name-Solo Job"])
     other, lone = tree["threads-name-Acme Rollout"], tree["threads-name-Solo Job"]
-    # Both rows draw the dot and its gap (13 points) before the name; the project's frame holds them, the lone project's frame is the name alone.
-    assert abs(other["left"] + 13 - lone["left"]) < 1.5, "the lone project's name starts at x=%.1f, the other project's at x=%.1f" % (lone["left"], other["left"] + 13)
+    # Both rows draw the dot and its gap before the name, and each frame is the name alone (0.99.0).
+    assert abs(other["left"] - lone["left"]) < 1.5, "the lone project's name starts at x=%.1f, the other project's at x=%.1f" % (lone["left"], other["left"])
     assert "threads-lone-chevron-Solo Job" in tree, "the lone project has no chevron (frames: %s)" % sorted(k for k in tree if k.startswith("threads-"))
     fold = tree["threads-fold-sub-work-acme-rollout"]
     chevron = tree["threads-lone-chevron-Solo Job"]

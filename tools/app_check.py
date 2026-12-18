@@ -1669,14 +1669,14 @@ case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only
 
 
 def case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog(d, fx, base):
-    """A plan that writes has no default key but Delete's, which is Cancel (as the page focuses Cancel); Review is the form's default; and a `dialog` message from the
+    """A plan that writes has no default key but Delete's, which is Cancel (as the page focuses Cancel); Next is the form's default; and a `dialog` message from the
     page while a dialog is open changes nothing: the dialog on show stays, at its stage."""
     restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Done.", "commit": COMMIT})
     try:
         native_ready(d)
         zone, project, thread = dialog_target(d, True)[:3]
         st = dialog(d, "open", kind="rename", zone=zone, project=project, thread=thread)
-        assert st["default"] == "Review", st
+        assert st["default"] == "Next", st
         dialog(d, "set", field="name", value=thread + " Two")
         st = dialog(d, "review")
         assert st["stage"] == "plan" and st["default"] == "", st            # Return confirms nothing on a rename plan
@@ -2230,13 +2230,17 @@ case_the_overview_is_one_surface.seed = "overview"
 
 
 # N1 and N2 (0.91.0): the app draws the whole Overview, and keeps where each card is.
-def set_launch(d, way=None, on=None):
+def set_launch(d, way=None, on=None, opens=None):
     """The default way and the launchers that are on, as Settings holds them: the helper's `settings` document with them changed, fed and held
     (the lists read Settings' word since 0.97.0; a case set them in the page's storage before, P7e). `put_back_launch` undoes it."""
     d.wait(lambda: isinstance(d.ask("todo", docname="settings").get("doc"), dict), 60, "the helper's settings document")
     doc = dict(d.ask("todo", docname="settings")["doc"])
-    if way is not None:
+    if way is not None:          # as view_launchers.carried reads it: an assistant's app is *Resume in*, Finder or the note is *Open with* (0.99.0)
         doc["default"] = way
+        doc["resume_in"] = way if way in ("cmux", "claude", "codex") else None
+        doc["open_with"] = way if way in ("finder", "note") else None
+    if opens is not None:
+        doc["open_with"] = opens
     if on is not None:
         doc["launchers"] = on
     d.ask("settingsfeed", frozen=True, doc=doc)
@@ -2504,7 +2508,22 @@ def case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_o
         d.ask("size", width=1200, height=700, dark=False)
         d.wait(lambda: d.ask("cardjs", code="document.readyState").get("result") == "complete", 30, "the card's page")
         time.sleep(SETTLE + 1)
+        # The card moved and the window changed size, so its page is laid out again: the points the pointer goes to are read once the page has the card's size and
+        # nothing in it moves between two reads, and no load of it is under way (0.99.0, T6). A point read sooner is over another part by the time of the scroll.
+        reads = []
+
+        def page_still():
+            o = d.ask("overview")
+            reads.append((o["graphLoads"], card_js(d, "(function(){var r=document.getElementById('gcv').getBoundingClientRect();return JSON.stringify([document.readyState,innerWidth,innerHeight,r.left,r.top,r.width,r.height])})()"),
+                          [f for f in o.get("frames") or [] if f["ident"].endswith("graph")]))
+            return len(reads) > 1 and reads[-1] == reads[-2] and '"complete"' in reads[-1][1]
+        d.wait(page_still, 20, "the card's page to be laid out and still (last %s)" % reads[-2:])
         panel = json.loads(card_js(d, SCROLL_PANEL))
+        PANEL_BOX = "(function(){var r=document.getElementById('gpop').getBoundingClientRect();return JSON.stringify([r.left,r.top,r.width,r.height])})()"
+        boxes = []
+        d.wait(lambda: boxes.append(card_js(d, PANEL_BOX)) or (len(boxes) > 1 and boxes[-1] == boxes[-2]), 10, "the panel to be laid out")
+        box = json.loads(boxes[-1])
+        panel = dict(panel, x=box[0] + box[2] / 2, y=box[1] + min(box[3], 200) / 2)          # the middle SCROLL_PANEL names, where the panel came to rest
         assert panel["h"], "the panel the case fills does not scroll (%s)" % card_js(d, "(function(){var p=document.getElementById('gpop'),c=getComputedStyle(p);return JSON.stringify([p.hidden,c.display,c.overflowY,c.maxHeight,p.scrollHeight,p.clientHeight,p.getBoundingClientRect().height,p.children.length])})()")
         gbox = json.loads(card_js(d, "(function(){var r=document.getElementById('gcv').getBoundingClientRect();return JSON.stringify({x:r.left+60,y:r.top+r.height/2})})()"))
         # over the graph: the Overview moves, the panel does not
@@ -2911,6 +2930,9 @@ app_check_nopage.attach(globals())
 import app_check_rests                     # the cases of 0.98.0's rests (A1 to A3), in a file of their own
 
 app_check_rests.attach(globals())
+import app_check_threads099                # the cases of 0.99.0's app branch (T1 to T3, T7), in a file of their own
+
+app_check_threads099.attach(globals())
 
 
 if __name__ == "__main__":

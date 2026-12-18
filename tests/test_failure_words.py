@@ -43,7 +43,7 @@ class TestTheTable(unittest.TestCase):
                 self.assertEqual(("", "", "", ""), (say, button, act, hint))      # the rules' sentence stands alone
                 continue
             self.assertTrue(say.endswith("."), code)
-            self.assertIn(act, ("why", "retry", "refresh"), code)                # buttons the page already has
+            self.assertIn(act, ("why", "retry", "refresh", "setup"), code)       # buttons the app has; setup opens the cmux steps (#901)
             self.assertTrue(button, code)
             self.assertNotRegex(say + " " + hint, RAW, code)                      # no command, path or trace
 

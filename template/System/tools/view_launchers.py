@@ -10,6 +10,7 @@ installed and able) is given as an argument; `state()` reads folders of apps it 
     installed(state)                           -> (key, ...)              the keys that will work, in the order the page offers them
     document(installed, why=None, left_out=()) -> LAUNCHERS
     ways(installed, on, default, folder=True, host=True) -> WAYS         what a row offers and which one runs on a click
+    carried(default, open_with)                -> (resume_in, open_with)  the two choices of Settings › Opening work, from what is saved (0.99.0)
 
 What the caller gives, because only the App knows it:
 
@@ -137,6 +138,20 @@ def document(installed_keys: Iterable[str], why: Optional[Dict[str, Optional[str
         reason = None if ok else (LEFT_OUT if key in have else (why.get(key) or NOT_INSTALLED))
         rows.append({"key": key, "label": label, "verb": VERB[key], "ok": ok, "why": reason, "new_session": key in NEW_SESSION})
     return {"api": API, "installed": [k for k, _, _, _ in LAUNCHERS if k in have and k not in left], "launchers": rows}
+
+
+RESUME_KEYS = ("claude", "codex", "cmux")       # the apps that start or join a session: what *Resume in* chooses among (0.99.0, #899)
+OPEN_KEYS = ("note", "finder")                  # the ways that show the material: what *Open with* chooses among
+
+
+def carried(default: object = None, open_with: object = None) -> Tuple[Optional[str], Optional[str]]:
+    """(*Resume in*, *Open with*) as saved, each None where nothing is chosen and its own default holds. Until 0.99.0 one key, `default`, held
+    what a click did: an assistant's app there is *Resume in*, and Finder or the note is *Open with*. `open-with`, the new key, wins for *Open
+    with* where a file has both. Reads two values and writes nothing: the file stays as it is until a person changes a choice."""
+    resume = default if isinstance(default, str) and default in RESUME_KEYS else None
+    if isinstance(open_with, str) and open_with in OPEN_KEYS:
+        return resume, open_with
+    return resume, default if isinstance(default, str) and default in OPEN_KEYS else None
 
 
 def ways(installed_keys: Iterable[str], on: Optional[Dict[str, bool]] = None, default: str = "note", folder: bool = True,

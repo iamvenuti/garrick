@@ -77,6 +77,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var askTurns: [AskTurn] = []      // the exchange: only New conversation and quit clear it
 	var askLayouts: [[String: Any]] = []    // --drive: the changes of layout Ask's box offered and a person chose (P2)
 	var askRunning: AskRequest?       // the request on its way, which Stop interrupts
+	var askCutTo: CGFloat?            // the height a small screen cut the window to: never kept as the height a person chose (#894)
 	var askExpanded = false           // grown for an answer, a question back or a wall reset; compact again on New conversation
 	var askPreparing = false          // the session starting when the window opened: a request sent now waits for it once
 	var askNewAfterStop = false       // Stop and start new: the new conversation starts once the request has stopped

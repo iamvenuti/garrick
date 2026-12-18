@@ -478,7 +478,7 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppLive.swift
              "extras/status/app/AppManage.swift", "extras/status/app/AppDialogs.swift", "extras/status/app/AppHead.swift",
              "extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppAsk.swift",
              "extras/status/app/AppInbox.swift", "extras/status/app/AppExplore.swift", "extras/status/app/AppPage.swift",
-             "extras/status/app/AppGuide.swift", "extras/status/app/AppMainMenu.swift", "extras/status/app/sources.txt",
+             "extras/status/app/AppGuide.swift", "extras/status/app/AppNotice.swift", "extras/status/app/AppMainMenu.swift", "extras/status/app/sources.txt",
              "tools/app_check_shell.py", "tests/test_shell_native.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_shell_native"]
 TOUCH_MAP["tools/app_check_shell.py"] = TOUCH_MAP.get("tools/app_check_shell.py", []) + ["test_app_check", "test_app_snapshot"]
@@ -540,6 +540,11 @@ for _key in ("extras/status/status_reads.py", "extras/status/status_rows.py", "e
 for _key in ("extras/status/status.py", "extras/status/duties.py", "extras/status/explore.py", "extras/status/status_reads.py",
              "template/System/tools/garrick_lib.py", "tests/live_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status_no_page"]
+
+# 0.99.0 (app-0990): the cases of the app branch, counted by test_app_check and test_app_snapshot.
+TOUCH_MAP["tools/app_check_threads099.py"] = TOUCH_MAP.get("tools/app_check_threads099.py", []) + ["test_app_check", "test_app_snapshot"]
+TOUCH_MAP["extras/status/app/AppNotice.swift"] = TOUCH_MAP.get("extras/status/app/AppNotice.swift", []) + ["test_cmux", "test_failures_plain", "test_failure_words"]      # the message that stays says page_action's rows
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

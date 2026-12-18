@@ -130,6 +130,7 @@ extension StatusApp {
 	// `sounds`: the app's test for names close to each other, for each pair, held against the page's in a case with a page.
 	func driveShell(_ op: String, _ command: [String: Any], _ id: Any) -> Bool {
 		if driveGuide(op, command, id) { return true }       // AppGuide.swift: P4's
+		if driveNotice(op, command, id) { return true }      // AppNotice.swift: the message that stays (#901)
 		switch op {
 		case "shellask":
 			askLayout(command["change"] as? [String: Any] ?? [:])

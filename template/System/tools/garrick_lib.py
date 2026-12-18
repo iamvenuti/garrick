@@ -3960,7 +3960,7 @@ def release_repository(root: PathLike) -> str:
 # {"ask": {...}, "telegram": {...}}, read by extras/status/channels.py, which holds the choices and their defaults.
 # "usage-counts" is Settings › About Garrick's switch for the count of which cards are opened (#651): on unless it is false.
 PREFERENCES = ("zones", "launchers", "default", "notifications", "home", "memory", "catch-up", "graph",
-               "release-notice", "release-notice-every", "ask", "channels", "usage-counts")
+               "release-notice", "release-notice-every", "ask", "channels", "usage-counts", "open-with")
 PREFERENCES_FILE = "/".join(SETTINGS)
 SHARED_SETTINGS_WAS = ("System", "generated", "status-settings.json")
 # The read guard's four settings (#613, #614) are kept by Settings › Walls (#621) as well as by hand.

@@ -9,13 +9,14 @@ import SwiftUI
 
 // MARK: the ways a row opens
 
-// A way to open a row, as the menu's own row offers it: its label, whether Settings made it the default, and what it does.
+// A way to open a row, as the menu's own row offers it: its label, whether Settings made it what *Resume* or *Open* runs, and what it does.
 struct OpenWay: Identifiable {
 	var label: String, isDefault: Bool, k: String
 	var app: String?                    // the app it opens in, where the launcher knows one: its icon is drawn beside the way; none, no icon
 	var run: () -> Void
 	var id: String { k }
 	var title: String { label + (isDefault ? " (default)" : "") }
+	var resumes: Bool { resumeKeys.contains(k) }          // it starts or joins a session; any other way shows the material
 }
 
 // The icon of the app a way opens in, at the size a menu item draws.
@@ -38,8 +39,8 @@ struct WayLabel: View {
 }
 
 extension StatusApp {
-	// The ways a row opens in: the menu's own actions for that folder (acts), from the launchers that are on and installed. The default is
-	// what a plain click does. A change in what is installed or switched on reaches the menu, so it reaches here the next time the list is drawn.
+	// The ways a row opens in: the menu's own actions for that folder (acts), from the launchers that are on and installed, the ones that resume first, then
+	// the ones that show the material. One of each kind is the default: what *Resume* runs and what *Open* runs (Settings › Opening work). A change in what is installed or switched on reaches the menu, so it reaches here the next time the list is drawn.
 	func openWays(_ item: [String: Any]) -> [OpenWay] {
 		guard let folder = item["folder"] as? String else { return [] }
 		var place = menuRow(folder) ?? [:]
@@ -48,8 +49,21 @@ extension StatusApp {
 			place = ["n": name, "w": name, "f": folder]
 		}
 		if place["u"] == nil, let note = item["note"] as? String { place["u"] = URL(fileURLWithPath: note).absoluteString }
-		return acts(place).map { a in
-			OpenWay(label: label(a), isDefault: a["d"] as? Bool == true, k: a["k"] as? String ?? "", app: wayApp(a)) { [weak self] in _ = self?.run(a) }
+		let choice = sharedState.launch
+		let all = acts(place).map { a -> OpenWay in
+			let k = a["k"] as? String ?? ""
+			return OpenWay(label: rowLabel(a), isDefault: k == choice.resume || k == choice.open, k: k, app: wayApp(a)) { [weak self] in _ = self?.run(a) }
+		}
+		return all.filter { $0.resumes } + all.filter { !$0.resumes }
+	}
+
+	// A way's words on a row: an app that takes the session up is *Resume in* it, as the button and its tooltip say; the others read as the menu bar's do.
+	func rowLabel(_ a: [String: Any]) -> String {
+		switch a["k"] as? String ?? "" {
+		case "cmux": return "Resume in cmux"
+		case "claude": return "Resume in Claude"
+		case "codex": return "Resume in Codex"
+		default: return label(a)
 		}
 	}
 
@@ -129,8 +143,7 @@ final class WorkModel: ObservableObject {
 	@Published var all = defaults.string(forKey: "work.all") == "1"
 	var chipTaps = 0                                    // how often a chip's button took a click (--drive)
 	@Published var listOpen: String?                    // --drive: the scope of the chip whose list a case opened, "" for none (A2)
-	var opened: [[String: String]] = []                 // what a Resume asked to open (--drive records, and opens nothing)
-	var open: (([String: Any]) -> Void)?
+	var opened: [[String: String]] = []                 // what a Resume or an Open asked to open, and the way it took (--drive records, and opens nothing)
 	var ways: (([String: Any]) -> [OpenWay])?
 	weak var threads: ThreadsModel?                     // the hover card of a row is the Threads card's (AppThreads.swift)
 
@@ -163,13 +176,13 @@ final class WorkModel: ObservableObject {
 
 	var shown: [WorkRow] { all ? rows : Array(rows.prefix(workShown)) }
 
-	// Resume: the row opens as every row does, through the way Settings picks.
+	// Resume and Open: the row's button, through the way Settings picks for it (`with`).
 	func request(_ r: WorkRow) -> [String: Any] { ["folder": r.folder, "name": r.name, "note": workspace.appendingPathComponent(r.note).path] }
 
-	func resume(_ r: WorkRow) {
-		let request = ["folder": r.folder, "name": r.name, "note": workspace.appendingPathComponent(r.note).path]
-		opened.append(request)
-		if !driving { open?(request) }
+	func press(_ r: WorkRow, _ way: OpenWay?) {
+		guard let way else { return }
+		opened.append(["folder": r.folder, "name": r.name, "note": workspace.appendingPathComponent(r.note).path, "with": way.k])
+		if !driving { way.run() }
 	}
 
 	// The list as text, for the snapshot: one line a row, what the page's row says in the same order.
@@ -188,24 +201,6 @@ final class WorkModel: ObservableObject {
 }
 
 // MARK: the view
-
-// A button that does the default, with the other ways to open in a menu beside it.
-struct WaysButton: View {
-	var title: String
-	var ways: [OpenWay]
-	var main: () -> Void
-	var body: some View {
-		HStack(spacing: 0) {
-			Button(title, action: main)
-			if ways.count > 1 {
-				Menu {
-					ForEach(ways) { w in Button(action: w.run) { WayLabel(way: w) } }
-				} label: { Image(systemName: "chevron.down") }
-				.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-			}
-		}
-	}
-}
 
 // The `todo N` chip as the page draws it (status.py todo_chip): a button, red when a line is late, with the page's tooltip; a click lists the piece's open
 // lines with their boxes (todo_pop). A chip with no lines to list (the document has none for its row) is a label that says its tooltip.
@@ -310,10 +305,7 @@ struct WorkRowView: View {
 				if !row.why.isEmpty { Text(row.why).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail) }
 			}.frame(width: 190, alignment: .leading)
 			if let t = m.threads {
-				RowOpenButton(info: t.card(work: row), name: p.name, ident: "work-" + row.id, main: { m.resume(row) }, closeCard: { t.closeCard() })
-			} else {
-				let ways = m.ways?(m.request(row)) ?? []
-				WaysButton(title: threadButtonLabel(ways.first(where: { $0.isDefault })), ways: ways, main: { m.resume(row) })
+				RowOpenButton(info: t.card(work: row), name: p.name, ident: "work-" + row.id, press: { m.press(row, $0) }, closeCard: { t.closeCard() })
 			}
 		}
 		.padding(.vertical, 8)
@@ -367,10 +359,6 @@ final class NativeWork {
 		shared = OverviewShared(app: app)
 		pane = NSHostingView(rootView: OverviewView(o: overview, work: work, threads: threads, needs: needs))
 		pane.isHidden = true
-		work.open = { [weak app] request in _ = app?.openAsRow(request) }
-		work.ways = { [weak app] request in app?.openWays(request) ?? [] }
-		threads.ways = work.ways
-		threads.open = work.open
 		threads.say = { [weak self] text in self?.shared.say(text) }
 		shared.watch { [weak self] in
 			self?.work.objectWillChange.send()
@@ -380,6 +368,7 @@ final class NativeWork {
 		work.ways = { [weak self, weak app] request in (self?.shared.launchers.isEmpty == true && self?.shared.noteOffered == false) ? [] : app?.openWays(request) ?? [] }
 		threads.ways = work.ways
 		threads.work = work
+		threads.zoneOpened = { [weak app] zone in app?.graphFollows(zone) }
 		work.threads = threads
 		// A tick in a chip's list is the Todo tab's own: its model, its verb, its box as clicked.
 		func line(_ a: WorkAction) -> TodoRow { TodoRow(zone: a.zone, file: a.file, key: a.key, text: a.text) }
@@ -518,7 +507,7 @@ final class NativeWork {
 	}
 
 	func state() -> [String: Any] {
-		["enabled": enabled, "held": work.held?() ?? NSNull(), "listsOn": listsOn, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "zoneFolds": threads.zonesFolded.sorted(), "zoneSaid": Dictionary(uniqueKeysWithValues: threads.zones.map { ($0.name, threads.zoneSaid($0)) }), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "threadsOpened": threads.opened.count, "threadsOpenedLast": threads.opened.last ?? [:], "lit": threads.lit ?? NSNull(), "overCard": threads.overCard, "card": threads.openInfo()?.lines() ?? [], "cardEntries": threads.openInfo()?.entryWords() ?? [],
+		["enabled": enabled, "held": work.held?() ?? NSNull(), "cardDrawn": threads.cardDrawn ?? NSNull(), "listsOn": listsOn, "onOverview": onOverview, "shown": !pane.isHidden, "rows": work.rows.count, "ids": work.shown.map { $0.id }, "opened": work.opened, "all": work.all, "launchers": shared.launchers, "default": shared.defaultWay, "inbox": shared.inboxCount, "waiting": shared.waitingCount, "threads": !threads.zones.isEmpty, "marks": threads.marks(), "threadRows": Dictionary(uniqueKeysWithValues: threads.zones.flatMap { $0.rows }.map { ($0.id, threads.parked($0)) }), "threadsOnPage": threads.onPage, "folds": threads.unfolded.sorted(), "zoneFolds": threads.zonesFolded.sorted(), "zoneSaid": Dictionary(uniqueKeysWithValues: threads.zones.map { ($0.name, threads.zoneSaid($0)) }), "cardOpen": threads.cardOpen ?? NSNull(), "cardOpened": threads.cardOpened, "threadsOpened": threads.opened.count, "threadsOpenedLast": threads.opened.last ?? [:], "lit": threads.lit ?? NSNull(), "overCard": threads.overCard, "card": threads.openInfo()?.lines() ?? [], "cardEntries": threads.openInfo()?.entryWords() ?? [],
 		 "needs": needs.loaded, "needsDrawn": needsDrawn, "needsSent": needs.sent, "needsWhole": needs.whole, "needsActed": needs.acted, "needsFirst": needs.groups.flatMap { $0.rows }.map { [$0.text, $0.buttons.first.map { $0.nav ? "link" : "button" } ?? ""] }, "sent": threads.sent, "overrides": threads.overrides.mapValues { $0 as Any }, "said": threads.said, "threadOpened": threads.opened,
 		 "search": ["q": threads.query, "finding": threads.finding, "ready": threads.findReady, "said": threads.findSaid(), "names": threads.found.prefix(threads.findMax).map { $0.name }, "keys": threads.found.prefix(threads.findMax).map { $0.key }, "shownRows": threads.found.prefix(threads.findMax).filter { threads.row(for: $0) != nil }.count] as [String: Any]]
 	}

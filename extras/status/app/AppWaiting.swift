@@ -67,7 +67,10 @@ extension StatusApp {
 		p.standardOutput = FileHandle.nullDevice
 		p.standardError = FileHandle.nullDevice
 		p.terminationHandler = { [weak self] proc in
-			if proc.terminationStatus != 0 { DispatchQueue.main.async { self?.toast("cmux did not bring that session forward.") } }
+			if proc.terminationStatus != 0 { DispatchQueue.main.async {
+				self?.toast("cmux did not bring that session forward.")
+				self?.cmuxReach { if let code = $0 { noticeModel.show(code) } }          // refused at the door: the line that stays says what to do (#901)
+			} }
 		}
 		do { try p.run() } catch { toast("cmux did not bring that session forward.") }
 	}

@@ -80,7 +80,7 @@ A tab at the workspace root goes to the *System* workspace (the `neutral` settin
 
 ## The socket password
 
-cmux's control socket accepts only processes cmux itself started. Inside a cmux tab, desk needs nothing more. From the Mac app, or anything else outside cmux, cmux refuses with *Access denied - only processes started inside cmux can connect*.
+cmux's control socket accepts only processes cmux itself started. Inside a cmux tab, desk needs nothing more. From the Mac app, or anything else outside cmux, cmux refuses with *Access denied - only processes started inside cmux can connect*. The app then says *cmux does not let Garrick open tabs yet.*, and its *Show me how* opens this page here.
 
 To let them in, switch cmux to password mode:
 
@@ -93,7 +93,7 @@ To let them in, switch cmux to password mode:
    ```
 
    desk refuses the file if anyone else can read it.
-3. Check: `desk status`, from a terminal outside cmux, lists your tabs.
+3. Check: `desk reach`, from a terminal outside cmux, says *cmux answers.* It asks cmux once and changes nothing. In the app, the line beside cmux in Settings › *Opening work* is gone.
 
 desk passes the password to cmux in its environment, as cmux's own `CMUX_SOCKET_PASSWORD`, never on a command line, where other processes could read it. If `CMUX_SOCKET_PASSWORD` is already set, desk uses that instead of the file; `GARRICK_CMUX_PASSWORD_FILE` or `socket_password_file` names another file.
 

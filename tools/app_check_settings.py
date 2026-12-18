@@ -104,12 +104,14 @@ def fixture_home(fx):
 
 def seed(fx, **over):
     """The helper's `settings` document for the fixture workspace, with every value changed from its default so that a control that shows the default shows a fault."""
+    import view_launchers
     import view_settings
     with fixture_home(fx):
         doc = view_settings.read(fx.ws, ROOT / "extras" / "status", {})
     doc = json.loads(json.dumps(doc))
     doc["launchers"] = {"note": True, "preview": False, "finder": True, "cmux": False, "codex": False, "claude": True}
     doc["default"] = "finder"
+    doc["resume_in"], doc["open_with"] = view_launchers.carried("finder")          # the two choices the helper reads from that one (0.99.0)
     doc["desk_agent"] = "codex"
     doc["zones"] = {"Work": {"color": "Teal", "icon": "briefcase"}, "Personal": {"color": "Rose"}}
     doc["graph"] = {"project": "Teal", "thread": "Indigo"}
@@ -365,9 +367,9 @@ def fake_apps(folder, *which):
 
 
 def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d, fx, base):
-    """Opening work: the apps on each card, the default, the assistant in a new cmux tab, and the menu's rows, as the document and the app say them; an app that is not
-    here says why on its row; a press on a box or a Default sends the request the page sends (`GarrickPrefs.request()` says it, set to the same values). Unticking the app
-    that is the Default moves the Default to the note, as the page does, and a box that is off cannot be the Default."""
+    """Opening work: the apps on each card, *Resume in* and *Open with*, the assistant in a new cmux tab, and the menu's rows, as the document and the app say them; an app that is not
+    here says why on its row; a press on a box or a choice in a menu sends one request with both halves. The one default of before 0.99.0 is shown in its own half. Unticking the way
+    *Resume* or *Open* runs moves it to the next one that is on, and the section says so."""
     need_screen()
     empty = fx.base / "no-apps"
     empty.mkdir(exist_ok=True)
@@ -380,12 +382,12 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
             assert val(items, "set-heading") == "Opening work", val(items, "set-heading")
             for k, want in (("note", True), ("preview", False), ("finder", True), ("cmux", False), ("codex", False), ("claude", True)):
                 assert on(items, "set-launch-" + k) == want, "the box of %s says %s, the document says %s" % (k, on(items, "set-launch-" + k), want)
-            for k in ("note", "finder", "cmux", "codex", "claude"):
-                assert on(items, "set-default-" + k) == (k == "finder"), "the Default of %s" % k
+            assert val(items, "set-open-with") == "finder", "Open with says %s" % val(items, "set-open-with")       # the one default of before 0.99.0, in its own half
+            assert val(items, "set-resume-in") == "" and "set-hint-resume-in" in items, "Resume in, with no app here, says %s" % val(items, "set-resume-in")
+            assert not [k for k in items if k.startswith("set-default-")], "a Default is still drawn"
             for k in ("cmux", "codex", "claude"):
                 assert "set-hint-launch-" + k in items and txt(items["set-hint-launch-" + k]) == "Not installed on this computer", "no reason on %s: %s" % (k, items.get("set-hint-launch-" + k))
                 assert not items["set-launch-" + k]["enabled"], "the box of %s is not greyed out" % k
-            assert not items["set-default-cmux"]["enabled"] and not items["set-default-codex"]["enabled"]
             assert "set-desk-agent" not in items, "the assistant of a new cmux tab is drawn while cmux is off"
             assert val(items, "set-menu-show") in ("0", "1")
             assert "set-menu-hotkey" in items and "set-menu-login" in items
@@ -394,24 +396,24 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
         sent(d)
         press(d, "set-launch-preview")
         got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "finder"}
+        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "finder", "open-with": "finder"}
         assert got == [want], "the request is %s, not %s" % (got, want)
-        press(d, "set-default-note")
+        pick(d, "open-with", "The note")
         got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "note"}
+        want = {"verb": "settings", "launchers": ["note", "preview", "finder", "claude"], "default": "note", "open-with": "note"}
         assert got == [want], "the request is %s, not %s" % (got, want)
         items = ax(d)
-        assert on(items, "set-launch-preview") and on(items, "set-default-note") and not on(items, "set-default-finder"), "the window did not follow the change"
-        # M3: unticking the app that is the Default moves the Default to the note, as the page did
-        press(d, "set-default-finder")
+        assert on(items, "set-launch-preview") and val(items, "set-open-with") == "note", "the window did not follow the change"
+        # M3: unticking the way Open runs moves Open to the other one, and the section says so
+        pick(d, "open-with", "Finder")
         sent(d)
         press(d, "set-launch-finder")
         got = sent(d)
-        want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "note"}
+        want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "note", "open-with": "note"}
         assert got == [want], "unticking the default sent %s, not %s" % (got, want)
         items = ax(d)
-        assert on(items, "set-default-note") and not items["set-default-finder"]["enabled"], "a box that is off can still be the Default"
-        assert "Clicking a thread now opens the note." in txt(items["set-note-launch"]), items.get("set-note-launch")
+        assert val(items, "set-open-with") == "note", "a way that is off is still what Open runs"
+        assert "Open now opens the note." in txt(items["set-note-launch"]), items.get("set-note-launch")
         # the assistant of a new cmux tab shows only while cmux is installed and ticked, and is chosen through its menu
         apps = fx.base / "some-apps"
         apps.mkdir(exist_ok=True)
@@ -425,8 +427,16 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
         items = ax_wait(d, "set-desk-agent")
         pick(d, "desk-agent", "Claude Code")
         assert sent(d) == [{"verb": "settings", "desk-agent": "claude"}]
-        press(d, "set-default-cmux")
-        assert sent(d)[-1]["default"] == "cmux"
+        pick(d, "resume-in", "cmux")
+        got = sent(d)
+        want = {"verb": "settings", "launchers": ["note", "preview", "cmux", "claude"], "default": "cmux", "open-with": "note"}
+        assert got == [want], "Resume in sent %s, not %s" % (got, want)
+        # unticking the app Resume runs moves it to the next one that is on, and Open keeps its own
+        press(d, "set-launch-cmux")
+        got = sent(d)
+        want = {"verb": "settings", "launchers": ["note", "preview", "claude"], "default": "claude", "open-with": "note"}
+        assert got == [want], "unticking cmux sent %s, not %s" % (got, want)
+        assert "Resume now opens Claude." in txt(ax(d)["set-note-launch"]), "the section does not say Resume moved"
     finally:
         d.ask("launcherfolders", folders=None)
         clean(d)
@@ -981,7 +991,7 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
         assert not ax(d)["set-rel-check"]["enabled"], "Check for updates is open while its answer is awaited"
         d.ask("reply", request={"verb": "release-check"}, said=NEWER)
         items = ax_wait(d, "set-rel-update")
-        assert "Asked at" in txt(items["set-hint-rel-check"]) and txt(items["set-hint-rel-check"]).startswith("Garrick 0.94.0 is out."), txt(items["set-hint-rel-check"])
+        assert "Asked at" in txt(items["set-hint-rel-on"]) and txt(items["set-hint-rel-on"]).startswith("Garrick 0.94.0 is out."), txt(items["set-hint-rel-on"])
         assert items["set-rel-check"]["enabled"]
         press(d, "set-rel-later")
         assert "set-rel-update" not in ax(d), "Not now left the offer"
@@ -1033,7 +1043,7 @@ def case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_
         d.ask("reply", request={"verb": "release-update", "held": "commit"}, said=held)
         ax_wait(d, "set-rel-cancel")
         press(d, "set-rel-cancel")
-        assert "set-rel-commit" not in ax(d) and txt(ax(d)["set-hint-rel-check"]) == "Nothing was changed."
+        assert "set-rel-commit" not in ax(d) and txt(ax(d)["set-hint-rel-on"]) == "Nothing was changed."
     finally:
         clean(d)
 
@@ -1585,7 +1595,7 @@ def extras_rows():
 
     def row(name, installed, on, healthy, state, why=""):
         return {"name": name, "title": m[name]["title"], "installed": installed, "on": on, "healthy": healthy, "state": state, "why": why,
-                "sends": extra_manifest.sends_line(m[name]), "page": m[name]["page"]}
+                "sends": extra_manifest.sends_line(m[name]), "short": extra_manifest.sends_short(m[name]), "page": m[name]["page"]}
     return [row("status", True, True, True, "Working"),
             row("jobs", True, True, False, "Not working", "Garrick checks that the profile that denies every send, share and delete is in place, and found otherwise."),
             row("cmux", False, False, None, "Not installed"),
@@ -1616,11 +1626,12 @@ def case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends(d, 
                 for r in rows:
                     rid = "extra-" + r["name"]
                     assert val(items, "set-%s-state" % rid) == r["state"], (rid, val(items, "set-%s-state" % rid))
-                    assert val(items, "set-hint-" + rid) == r["sends"], (rid, val(items, "set-hint-" + rid))
+                    assert val(items, "set-hint-" + rid) == r["short"] and len(r["short"]) <= 80, (rid, val(items, "set-hint-" + rid))
+                    assert (("set-help-" + rid) in items) == (r["short"] != r["sends"]), "the whole of what %s sends is not under its ?" % rid
                     assert (("set-%s-why" % rid) in items) == bool(r["why"]), rid
                     if r["why"]:
                         assert val(items, "set-%s-why" % rid) == r["why"]
-                own = [i for i in items if "extra-" in i and not re.match(r"^set-(label|hint)-extra-\w+$|^set-extra-\w+-(state|why)$", i)]
+                own = [i for i in items if "extra-" in i and not re.match(r"^set-(label|hint|help)-extra-\w+$|^set-extra-\w+-(state|why)$", i)]
                 assert own == [], "the extras rows hold a control: %s" % own
                 held_inside(items, width)
                 if EXTRAS_SHOTS:
@@ -1629,12 +1640,54 @@ def case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends(d, 
                     path = folder / ("Settings, Extras - %s - %d.png" % ("dark" if dark else "light", width))
                     got = d.ask("settingsshot", path=str(path))
                     assert got.get("ok"), "no picture of the extras rows: %s" % got
+        press(d, "set-help-extra-jobs")
+        assert val(ax_wait(d, "set-help-text-extra-jobs"), "set-help-text-extra-jobs") == rows[1]["sends"], "the ? of Scheduled jobs does not say what it sends"
+        press(d, "set-help-extra-jobs")
         assert sent(d) == [], "reading the extras rows sent a request"
     finally:
         clean(d)
 
 
+def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_for_updates(d, fx, base):
+    """#898: the band's warning is one line, with what to do under it and its path and commits under the "?"; a document with no stale band draws no such row.
+    *Check for updates* is one row: the schedule, *Check now*, and the last answer in small text, which the answer to a press replaces. Read from the tree; the one
+    request, the check itself, is recorded and answered by the case."""
+    need_screen()
+    stale = ("The Garrick band that your settings name (/Users/dana/garrick-release/extras/mods/garrick-band) is from 3b61b83 of 2026-10-01; the workspace runs "
+             "c16b738a of 2026-11-10. Run `python3 update.py` from the newer Garrick, or see Updating.")
+    last = "Garrick 0.93.0 is the newest, asked on 1 December at 12:33."
+    try:
+        feed(d, seed(fx))
+        view(d, "about")
+        assert "set-label-band" not in ax_wait(d, "set-rel-check"), "a band that is not older is warned about"
+        doc = seed(fx)
+        doc["release"].update(stale=[stale], last=last)
+        feed(d, doc)
+        sent(d)
+
+        def check(items):
+            assert val(items, "set-label-band") == "The Garrick band is older than this Garrick", val(items, "set-label-band")
+            assert val(items, "set-hint-band") == "Ask your assistant to update the Garrick band.", val(items, "set-hint-band")
+            said = " ".join(txt(i) for i in items.values())
+            assert "3b61b83" not in said and "garrick-release" not in said, "the path or a commit is in the section before the ? is pressed"
+            assert [i for i in items if i.startswith("set-label-rel-")] == ["set-label-rel-on"], "Check for updates has more than one row: %s" % [i for i in items if "rel-" in i]
+            assert val(items, "set-hint-rel-on") == last, val(items, "set-hint-rel-on")
+            assert "set-rel-check" in items and "set-rel-every" in items
+        ax_wait(d, "set-label-band")
+        each_view(d, "about", check, shot="About, an older band")
+        press(d, "set-help-band")
+        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == stale, "the ? does not hold the path and the commits"
+        press(d, "set-help-band")
+        press(d, "set-rel-check")
+        assert sent(d) == [{"verb": "release-check"}]
+        d.ask("reply", request={"verb": "release-check"}, said=NEWER)
+        assert txt(ax_wait(d, "set-rel-update")["set-hint-rel-on"]).startswith("Garrick 0.94.0 is out."), "the answer did not take the last one's place"
+    finally:
+        clean(d)
+
+
 CASES_EXTRAS_0980 = [
+    ("Settings, About says in one line that the band is older and has one row for updates", case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_for_updates),
     ("G3: Settings, About draws each extra installed, healthy and what it sends", case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends),
 ]
 CASES.extend(CASES_EXTRAS_0980)

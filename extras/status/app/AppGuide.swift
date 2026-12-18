@@ -22,6 +22,8 @@ final class GuideWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
 	unowned let app: StatusApp
 	var loads = 0
 	var ready = false                      // the page has loaded
+	var place = ""                         // the heading to open at, by its name in the Guide; "" for where the Guide was
+	var at = ""                            // --drive: the heading the last load went to
 	var opened: [String] = []              // --drive: the links handed to the app's open, recorded where a case must open nothing
 
 	init(app: StatusApp) {
@@ -66,13 +68,22 @@ final class GuideWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
 		if !checking { app.follow(url) }
 	}
 
-	func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) { ready = true }
+	func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
+		guard !place.isEmpty, let name = try? String(data: JSONSerialization.data(withJSONObject: [place]), encoding: .utf8) else { ready = true; return }
+		place = ""
+		web.evaluateJavaScript("(function(a){var el=window.GarrickGuide&&GarrickGuide.reveal(a[0]);if(el)el.scrollIntoView({block:'start'});return el?a[0]:''})(\(name))") { [weak self] said, _ in
+			self?.at = said as? String ?? ""
+			self?.ready = true
+		}
+	}
 }
 
 extension StatusApp {
 	// The Guide tab and View › Guide: guide.py writes the page again (the docs may have changed with an update), then the window shows it.
 	// Writing it is a build of a generated page, as the status page's is; nothing in the workspace changes.
-	@objc func openGuide(_ sender: Any?) {
+	@objc func openGuide(_ sender: Any?) { openGuide(at: "") }
+
+	func openGuide(at place: String) {
 		guideWrites += 1
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: python)
@@ -88,6 +99,7 @@ extension StatusApp {
 				}
 				if proc.terminationStatus != 0 { self.guideFailed += 1 }      // an older page is still the Guide: it is shown
 				if self.guideView == nil { self.guideView = GuideWindow(app: self) }
+				self.guideView?.place = place
 				self.guideView?.load()
 				self.guideView?.show()
 			}
@@ -101,7 +113,7 @@ extension StatusApp {
 		switch op {
 		case "guide":
 			let g = guideView
-			driveSay(["id": id, "writes": guideWrites, "failed": guideFailed, "loads": g?.loads ?? 0, "ready": g?.ready ?? false,
+			driveSay(["id": id, "writes": guideWrites, "failed": guideFailed, "loads": g?.loads ?? 0, "at": g?.at ?? "", "ready": g?.ready ?? false,
 			          "url": g?.web.url?.lastPathComponent ?? NSNull(), "opened": g?.opened ?? [], "visible": g?.window.isVisible ?? false])
 		case "guideact":
 			switch command["do"] as? String ?? "" {

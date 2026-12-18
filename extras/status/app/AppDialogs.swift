@@ -141,7 +141,7 @@ final class DialogModel: ObservableObject, Identifiable {
 
 	func trimmed(_ key: String) -> String { (f[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
-	// The form's Review: what was typed is checked as the page's dialog checked it, and a good form becomes a plan. Nothing is sent.
+	// The form's Next: what was typed is checked as the page's dialog checked it, and a good form becomes a plan. Nothing is sent.
 	func review() {
 		guard case .form = stage else { return }
 		message = ""
@@ -262,10 +262,10 @@ final class DialogModel: ObservableObject, Identifiable {
 	var parking = false
 
 	// The button the Return key presses. A plan that writes is never confirmed by a held Return: the delete plan makes Cancel the default, as the
-	// page focuses Cancel there, and the others have none. The form's Review, and Close once it is done, are safe.
+	// page focuses Cancel there, and the others have none. The form's Next, and Close once it is done, are safe.
 	var defaultButton: String {
 		switch stage {
-		case .form: return "Review"
+		case .form: return "Next"
 		case .plan: return kind == .delete && !parking ? "Cancel" : ""
 		case .done: return "Close"
 		default: return ""
@@ -808,7 +808,7 @@ struct DialogView: View {
 		switch m.stage {
 		case .form:
 			Button("Cancel") { m.cancel() }.keyboardShortcut(.cancelAction)
-			Button("Review") { m.review() }.keyboardShortcut(.defaultAction)
+			Button("Next") { m.review() }.keyboardShortcut(.defaultAction)
 		case .plan(let p):
 			if m.kind == .delete && !m.parking {
 				Button("Finish instead") { m.finishInstead() }

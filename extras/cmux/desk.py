@@ -760,6 +760,14 @@ def cmd_status(desk: Desk, a) -> None:
         print("  ! " + f)
 
 
+def cmd_reach(desk: Desk, a) -> None:
+    """Whether cmux lets desk in from where this runs, in one word. The Garrick App asks it for Settings, from outside cmux."""
+    word = cx.reach()
+    print(json.dumps({"reach": word}) if a.json else
+          {"ok": "cmux answers.", "closed": "cmux accepts only processes it started itself.", "password": "cmux did not accept the password.",
+           "password-file": "The password file can be read by others, so it was not used."}.get(word, "cmux did not answer."))
+
+
 def cmd_open(desk: Desk, a) -> None:
     query = " ".join(a.name)
     place = desk.resolve(query)
@@ -1158,6 +1166,10 @@ def parser() -> argparse.ArgumentParser:
     ag = sub.add_parser("agent", help="which assistant a new tab starts, or set it")
     ag.add_argument("agent", nargs="?", choices=cx.AGENTS)
     ag.set_defaults(fn=cmd_agent)
+
+    re_ = sub.add_parser("reach", help="whether cmux lets desk in from here; asks once and changes nothing")
+    re_.add_argument("--json", action="store_true")
+    re_.set_defaults(fn=cmd_reach)
 
     co = sub.add_parser("colour", help="each zone's workspace in its colour from Settings › Zones")
     co.add_argument("zones", nargs="*", metavar="ZONE", help="only these; one with no colour is cleared")

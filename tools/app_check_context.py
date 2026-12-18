@@ -736,8 +736,19 @@ def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
         feed(d, one_place(fq, vc, wiki))
         open_scope(d)
         d.ask("contextact", do="field", text="Greta Hale")         # the words are in: the answer numbered 1 is on offer, so a key that reached it would press it
+        # The queue opened again asks for the keyboard once SwiftUI has drawn it (0.98.0), which would take it from the picker: the picker is pressed after that,
+        # when it is drawn and the words have put the answer on offer, as a person sees all three before pressing.
+        d.ask("contextact", do="focus", text="pane")
+        d.wait(lambda: state(d).get("paneFocus"), 10, "the queue opened again to have taken the keyboard")
+        d.wait(lambda: [r for r in state(d)["rows"] if r["visible"] and r["enabled"] and r["kind"] == "answer" and r["id"] != "later"], 10, "the words to put an answer on offer")
         d.ask("bridge", clear=True)
-        got = d.ask("contextact", do="focus", text="picker")
+        tries = []
+        d.wait(lambda: tries.append(d.ask("contextact", do="focus", text="picker")) or "error" not in tries[-1], 10, "the day picker to be drawn")
+        got = tries[-1]
+        # Two reads in a row: the queue's own asking, which comes a turn of the app's loop after it is drawn, is over and has not taken the keyboard back.
+        # (`paneFocus` is SwiftUI's word, and stays true when AppKit gives the keyboard to the picker.)
+        held = []
+        d.wait(lambda: held.append(d.ask("rowact", do="taps")["picker"]) or held[-2:] == [True, True], 10, "the keyboard to stay the picker's")
         assert got.get("picker"), "the day picker did not take the keyboard: %s" % got
         on_offer = [r for r in state(d)["rows"] if r["visible"] and r["enabled"] and r["kind"] == "answer" and r["id"] != "later"]
         assert on_offer, "no answer is on offer to a number: %s" % [(r["id"], r["kind"], r["n"], r["enabled"]) for r in state(d)["rows"]]

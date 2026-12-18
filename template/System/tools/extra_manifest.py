@@ -506,6 +506,7 @@ def sends(m: dict) -> List[dict]:
 
 # --------------------------------------------------------------------------- Settings' rows
 
+PUT_RIGHT = "Ask your assistant to put it right; Every extra, in the Guide, says where to look."
 CHECK_KEPT = ("System", "generated", "status.check.json")
 
 
@@ -550,6 +551,14 @@ def sends_line(m: dict) -> str:
     return "Sends " + "; ".join(parts) + "." if parts else "Sends nothing off this Mac."
 
 
+def sends_short(m: dict) -> str:
+    """The same in one short line, for a list read at a glance (#898): where it sends, without what. sends_line() has the rest."""
+    to = list(dict.fromkeys(r["to"] for r in sends(m)))
+    if not to:
+        return "Sends nothing off this Mac."
+    return "Sends to %s." % (to[0] if len(to) == 1 else ", ".join(to[:-1]) + " and " + to[-1])
+
+
 def _asks_launchd(checks: List[dict]) -> bool:
     return any(c.get("kind") == "launchd" or (c.get("kind") == "any" and _asks_launchd(c.get("of") or [])) for c in checks)
 
@@ -561,7 +570,7 @@ def _plist_on(m: dict) -> bool:
 
 def settings_rows(ws: Path, home: Optional[Path] = None) -> List[dict]:
     """One row per extra the workspace can see, in the order to set them up, for Settings: {name, title, installed, on, healthy,
-    state, why, sends, page}. Runs no command and asks no launchd: whether a launchd job is installed or on is its plist in this
+    state, why, sends, short, page}. Runs no command and asks no launchd: whether a launchd job is installed or on is its plist in this
     Mac's launchd agents folder, and whether it is healthy comes only from the check's kept result. `state` is the words the row
     shows: Not installed, Not seen, Off, Working, Scheduled, Not working, Not checked yet, Installed. An extra that is on because a
     launchd plist is in that folder, and whose health no check of launchd answers, says Scheduled, never Working: a plist can be there
@@ -599,7 +608,8 @@ def settings_rows(ws: Path, home: Optional[Path] = None) -> List[dict]:
         else:
             state = "Installed"
         rows.append({"name": name, "title": m["title"], "installed": r["installed"], "on": r["on"], "healthy": healthy, "state": state,
-                     "why": ("Garrick checks that %s, and found otherwise." % "; ".join(failed)) if failed else "", "sends": sends_line(m), "page": m["page"]})
+                     "why": ("Garrick checks that %s, and found otherwise. %s" % ("; ".join(failed), PUT_RIGHT)) if failed else "",
+                     "sends": sends_line(m), "short": sends_short(m), "page": m["page"]})
     return rows
 
 def main(argv: Optional[List[str]] = None) -> int:

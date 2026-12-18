@@ -1462,7 +1462,7 @@ class TestTheAskWindow(unittest.TestCase):
         self.assertIn("let askTextDefault: CGFloat = 15", self.swift)
         resized = self.body("askResized")
         self.assertIn("defaults.set(Double(size.width), forKey: kAskWidth)", resized)
-        self.assertIn("if askExpanded { defaults.set(Double(size.height), forKey: kAskHeight) }", resized)
+        self.assertIn("if askExpanded && askCutTo != size.height { defaults.set(Double(size.height), forKey: kAskHeight) }", resized)        # never a cut height (#894)
         step = self.body("askTextStep")
         self.assertIn("defaults.set(Double(next), forKey: kAskTextSize)", step)
         for font in ("askField.font", "askReply.font", "askSaid.font"):
@@ -1475,6 +1475,8 @@ class TestTheAskWindow(unittest.TestCase):
         fit = self.body("askFit")
         self.assertIn("p.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: fit.height)", fit)   # compact keeps its height
         self.assertIn("forKey: kAskHeight", fit)
+        self.assertIn("askRoom(at).map { askPlaced(at, in: $0) }", fit)       # the whole window on its screen (#894)
+        self.assertNotIn("defaults.set", fit)                                  # a cut is never kept
         self.assertNotIn("workspace", self.body("askResized") + step)       # never written to the workspace
 
     def test_return_sends_and_shift_return_breaks_the_line(self):

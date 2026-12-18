@@ -704,7 +704,12 @@ extension StatusApp {
 		// The default way and the launchers that are on: what Settings holds (the helper's `settings` document) since 0.97.0, when the page,
 		// which said them in its menu message, went (P7b); what an older page left in the app's defaults only where Settings has no word.
 		let chosen = settingsLaunch()
-		if let way = chosen.def ?? defaults.string(forKey: kWay) { out["def"] = way }
+		let way = chosen.def ?? defaults.string(forKey: kWay)
+		if let way { out["def"] = way }
+		// *Resume in* and *Open with* (0.99.0): the document's own two, else what the one default says of them.
+		let settings = nativeSettings.model.readable ? nativeSettings.model.doc : [:], carried = carriedWays(way)
+		out["resumeIn"] = (settings["resume_in"] as? String) ?? carried.resumeIn
+		out["openWith"] = (settings["open_with"] as? String) ?? carried.openWith
 		let kept = defaults.data(forKey: kWays).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
 		// Nothing saved anywhere (a new workspace, with no page to have said it): every app installed is on, as Settings draws it (P7b).
 		let on = chosen.on ?? kept ?? [:]

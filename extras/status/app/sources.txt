@@ -38,6 +38,7 @@ StatusApp.swift
 AppDialogs.swift
 AppManage.swift
 AppGuide.swift
+AppNotice.swift
 AppDriveWork.swift
 AppDriveTodo.swift
 AppContext.swift

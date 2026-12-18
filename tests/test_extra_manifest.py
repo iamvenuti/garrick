@@ -533,17 +533,26 @@ class SettingsRows(unittest.TestCase):
         rows = self.rows()
         self.assertEqual(list(rows), ["status", "jobs", "remote"])
         self.assertEqual(rows["status"]["state"], "Not working")             # no app in this home's Applications
-        self.assertEqual(rows["status"]["why"], "Garrick checks that the app is built in ~/Applications, and found otherwise.")
+        self.assertEqual(rows["status"]["why"], "Garrick checks that the app is built in ~/Applications, and found otherwise. "
+                         "Ask your assistant to put it right; Every extra, in the Guide, says where to look.")
         self.assertEqual(rows["remote"]["state"], "Off")
         self.assertEqual(rows["remote"]["sends"], "Sends to a connected assistant: what its notice says.")
         self.assertEqual(rows["jobs"]["state"], "Off")                         # no job's plist in this home's launchd agents folder
         self.assertTrue(rows["jobs"]["sends"].startswith("Sends to your assistant's provider: an assistant job's prompt"))
+        self.assertEqual({n: r["short"] for n, r in rows.items()}, {"status": "Sends to your assistant's provider.", "remote": "Sends to a connected assistant.",
+                                                                    "jobs": "Sends to your assistant's provider and each repository's own remote."})
+        for name in self.m.KNOWN:                                               # one line each, and it names every place the whole one does
+            m = raw(name)
+            short = self.m.sends_short(m)
+            self.assertLessEqual(len(short), 80, name)
+            self.assertTrue(all(r["to"] in short for r in self.m.sends(m)), short)
+            self.assertEqual(short == "Sends nothing off this Mac.", not self.m.sends(m))
         app = self.home / "Applications" / "Garrick.app" / "Contents"
         app.mkdir(parents=True)
         (app / "Info.plist").write_text("", encoding="utf-8")
         self.assertEqual((self.rows()["status"]["state"], self.rows()["status"]["healthy"]), ("Working", True))
         for r in rows.values():
-            self.assertEqual(set(r), {"name", "title", "installed", "on", "healthy", "state", "why", "sends", "page"})
+            self.assertEqual(set(r), {"name", "title", "installed", "on", "healthy", "state", "why", "sends", "short", "page"})
 
     def agents(self, *labels):
         folder = self.home / "Library" / "LaunchAgents"
@@ -592,7 +601,7 @@ class SettingsRows(unittest.TestCase):
         self.keep([{"check": "extras", "severity": "warning", "path": "~/x", "message": "x", "ear": "x",
                     "token": "fetch: the Telegram receiver is loaded"}])
         r = self.rows()["fetch"]
-        self.assertEqual((r["state"], r["why"]), ("Not working", "Garrick checks that the Telegram receiver is loaded, and found otherwise."))
+        self.assertEqual((r["state"], r["why"]), ("Not working", "Garrick checks that the Telegram receiver is loaded, and found otherwise." + " " + self.m.PUT_RIGHT))
         (config / "telegram.json").unlink()
         self.agents("garrick.gr-telegram")
         self.keep([])
@@ -620,7 +629,7 @@ class SettingsRows(unittest.TestCase):
         self.keep([{"check": "extras", "severity": "warning", "path": "System/remote/extra.json", "message": "x", "ear": "x",
                     "token": "remote: the service is loaded"}])
         r = self.rows()["remote"]
-        self.assertEqual((r["state"], r["healthy"], r["why"]), ("Not working", False, "Garrick checks that the service is loaded, and found otherwise."))
+        self.assertEqual((r["state"], r["healthy"], r["why"]), ("Not working", False, "Garrick checks that the service is loaded, and found otherwise." + " " + self.m.PUT_RIGHT))
 
     def test_a_kept_result_of_another_workspace_says_nothing(self):
         self.remote_on()

@@ -143,7 +143,9 @@ ADDED = ["P7b: the lists open work as Settings says, and Find has its names",
          "the graph follows the zone opened on the Threads card while the setting is on",
     "the Threads card goes in by one step for each level",
     "the find field's cross and Escape empty it",
-    "a cmux that refuses says what to do and the message stays"]
+    "a cmux that refuses says what to do and the message stays",
+    "the Ask window moves up to stay on its screen",
+    "an Ask window too tall for its screen is cut and the exchange scrolls"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

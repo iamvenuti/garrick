@@ -264,7 +264,52 @@ def case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays(d, fx, base):
 case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays.seed = "overview"
 
 
+# ---- T3: the Ask window stays on its screen ----------------------------------------------------------------------------------------
+
+def inside(r, room):
+    return r[0] >= room[0] - 0.5 and r[1] >= room[1] - 0.5 and r[0] + r[2] <= room[0] + room[2] + 0.5 and r[1] + r[3] <= room[1] + room[3] + 0.5
+
+
+def case_the_ask_window_moves_up_to_stay_on_its_screen(d, fx, base):
+    """#894: grown for an answer near the foot of the screen, the Ask window moves up, at the same height, until the whole of it is in the room over the Dock. The
+    geometry is tried on a screen with a Dock, a small one and second screens with negative origins; then the real window is made, not shown, and fitted."""
+    for name, room in (("a screen with a Dock", [0, 80, 1440, 795]), ("a small one", [0, 0, 1024, 700]), ("one to the left", [-1920, -120, 1920, 1055]), ("one underneath", [0, -900, 1440, 875])):
+        x, y, w, h = room
+        low = d.ask("askplace", frame=[x + 100, y - 300, 620, 600], visible=room)["placed"]
+        assert low == [x + 100, y, 620, 600], "on %s a window under the foot goes to %s" % (name, low)
+        fine = [x + 100, y + 40, 620, 600]
+        assert d.ask("askplace", frame=fine, visible=room)["placed"] == fine, "on %s a window that fits was moved" % name
+        out = d.ask("askplace", frame=[x + w - 100, y + h - 100, 620, 600], visible=room)["placed"]
+        assert out == [x + w - 620, y + h - 600, 620, 600], "on %s a window over the corner goes to %s" % (name, out)
+    got = d.ask("askwindow", height=420, turns=2, foot=10)
+    assert not got["shown"], "the case showed the Ask window"
+    assert got["frame"][3] >= 420, got
+    assert inside(got["frame"], got["room"]) and inside(got["field"], got["room"]), "the window is at %s in a room of %s, its field at %s" % (got["frame"], got["room"], got["field"])
+
+
+case_the_ask_window_moves_up_to_stay_on_its_screen.seed = "overview"
+
+
+def case_an_ask_window_too_tall_for_its_screen_is_cut_and_the_exchange_scrolls(d, fx, base):
+    """#894: a kept height taller than the screen is cut to the room there is: the field stays in view, the exchange scrolls in what is left, and the height a person
+    dragged to is still the kept one, after the fit and after a drag that ends at the cut height."""
+    for name, room in (("a small screen", [0, 60, 1024, 600]), ("a small second one", [-1024, -768, 1024, 740])):
+        cut = d.ask("askplace", frame=[room[0] + 50, room[1] - 500, 620, 1200], visible=room)["placed"]
+        assert cut == [room[0] + 50, room[1], 620, room[3]], "on %s a window of 1200 goes to %s" % (name, cut)
+    for ended in (False, True):
+        got = d.ask("askwindow", height=6000, turns=30, foot=200, ended=ended)
+        assert inside(got["frame"], got["room"]) and inside(got["field"], got["room"]), "the window is at %s in a room of %s, its field at %s" % (got["frame"], got["room"], got["field"])
+        assert abs(got["frame"][3] - got["room"][3]) <= 1, "cut to %s of %s" % (got["frame"][3], got["room"][3])
+        assert got["log"] < got["text"], "the exchange (%s) does not scroll in %s" % (got["text"], got["log"])
+        assert got["saved"] == 6000, "the kept height became %s%s" % (got["saved"], " after a drag" if ended else "")
+
+
+case_an_ask_window_too_tall_for_its_screen_is_cut_and_the_exchange_scrolls.seed = "overview"
+
+
 CASES = [("the graph follows the zone opened on the Threads card while the setting is on", case_the_graph_follows_the_zone_opened_on_the_threads_card_while_the_setting_is_on),
          ("the Threads card goes in by one step for each level", case_the_threads_card_goes_in_by_one_step_for_each_level),
          ("the find field's cross and Escape empty it", case_the_find_fields_cross_and_escape_empty_it),
-         ("a cmux that refuses says what to do and the message stays", case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays)]
+         ("a cmux that refuses says what to do and the message stays", case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays),
+         ("the Ask window moves up to stay on its screen", case_the_ask_window_moves_up_to_stay_on_its_screen),
+         ("an Ask window too tall for its screen is cut and the exchange scrolls", case_an_ask_window_too_tall_for_its_screen_is_cut_and_the_exchange_scrolls)]

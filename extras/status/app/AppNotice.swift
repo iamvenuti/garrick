@@ -72,6 +72,33 @@ extension StatusApp {
 		case "noticeact":
 			if command["do"] as? String == "how" { noticeModel.how() } else { noticeModel.close() }
 			driveSay(["id": id, "ok": true])
+		case "askplace":
+			// askPlaced on rectangles the case names ([x, y, width, height]), so every screen can be tried on any Mac (#894).
+			func rect(_ k: String) -> NSRect { let v = (command[k] as? [NSNumber] ?? []).map { $0.doubleValue }; return v.count == 4 ? NSRect(x: v[0], y: v[1], width: v[2], height: v[3]) : .zero }
+			let r = askPlaced(rect("frame"), in: rect("visible"))
+			driveSay(["id": id, "placed": [r.minX, r.minY, r.width, r.height].map { Double($0) }])
+		case "askwindow":
+			// The Ask window made, as the first press of its key makes it, and not shown: grown over an exchange of `turns` long answers, its foot `foot` points
+			// over its screen's. `height` is the height kept from a drag; `ended`, a drag that ends as the window stands. What the fit did is read back.
+			let had = defaults.object(forKey: kAskHeight), turns = askTurns, grown = askExpanded
+			defer { if let had { defaults.set(had, forKey: kAskHeight) } else { defaults.removeObject(forKey: kAskHeight) }; askTurns = turns; askExpanded = grown; askRender() }
+			showAsk()
+			guard let p = askPanel, let room = askRoom(p.frame) else { driveSay(["id": id, "error": "no Ask window"]); return true }
+			if let h = command["height"] as? NSNumber { defaults.set(h.doubleValue, forKey: kAskHeight) } else { defaults.removeObject(forKey: kAskHeight) }
+			askTurns = (0..<(command["turns"] as? Int ?? 1)).map { i in
+				var t = AskTurn(request: "Question \(i)"); t.reply = String(repeating: "A line of the answer.\n", count: 12); t.running = false; return t
+			}
+			askExpanded = false
+			askRender()
+			p.setFrameOrigin(NSPoint(x: room.midX - p.frame.width / 2, y: room.minY + CGFloat((command["foot"] as? NSNumber)?.doubleValue ?? 100)))
+			askExpanded = true
+			askRender()
+			p.contentView?.layoutSubtreeIfNeeded()
+			if command["ended"] as? Bool == true { askResized() }
+			let f = p.frame, field = askField.enclosingScrollView.map { p.convertToScreen($0.convert($0.bounds, to: nil)) } ?? .zero
+			func said(_ r: NSRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map { Double($0) } }
+			driveSay(["id": id, "frame": said(f), "room": said(room), "field": said(field), "saved": defaults.double(forKey: kAskHeight), "shown": p.isVisible,
+			          "log": Double(askLogBox.frame.height), "text": Double(askLog.frame.height)])
 		default: return false
 		}
 		return true

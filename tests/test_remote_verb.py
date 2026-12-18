@@ -132,6 +132,18 @@ class TestDispatch(RemoteVerbCase):
             kept = [p for base in (self.root, Path(tmp)) for p in base.rglob("*") if p.is_file() and b"ZEBRANAME" in p.read_bytes()]
             self.assertEqual(["auth.json"], [p.name for p in kept])
 
+    def test_the_action_log_names_a_rename_and_never_the_typed_name(self):
+        """#897: the owner's name for a connection stays in the store. Done, refused or crashed, the log line leaves it out; another verb's name stays."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GARRICK_JOBS_DIR": tmp}):
+            for ok, via in ((True, "page"), (False, "remote")):
+                pa.audit({"verb": "remote", "action": "rename", "grant": "g1", "name": "ZEBRANAME"}, ok, "The name is saved.", via=via)
+            pa.audit({"verb": "new-project", "zone": "Work", "name": "Acme Review"}, True, "Made.")
+            log = (Path(tmp) / "page-actions.log").read_text(encoding="utf-8")
+        self.assertEqual(3, len(log.splitlines()))
+        self.assertNotIn("ZEBRANAME", log)
+        self.assertIn('name="Acme Review"', log)
+
     def test_an_undeclared_field_is_refused_by_name(self):
         self.install()
         out = self.go({"action": "enable", "path": "/etc"})

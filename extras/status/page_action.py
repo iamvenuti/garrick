@@ -617,7 +617,7 @@ def audit(req, ok: bool, say: str, via: str = "page") -> None:
     req = req if isinstance(req, dict) else {}
     parts = [str(req.get("verb", "?"))[:20]]
     for k in LOGGED:
-        if k in req:
+        if k in req and not (k == "name" and req.get("verb") == "remote"):     # the owner's name for a connection is never logged (#897)
             parts.append("%s=%s" % (k, json.dumps(req[k], ensure_ascii=False)[:120]))
     for k in ("text", "prompt"):
         text = req.get(k)

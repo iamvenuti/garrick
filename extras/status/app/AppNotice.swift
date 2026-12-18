@@ -80,13 +80,13 @@ extension StatusApp {
 		case "askwindow":
 			// The Ask window made, as the first press of its key makes it, and not shown: grown over an exchange of `turns` long answers, its foot `foot` points
 			// over its screen's. `height` is the height kept from a drag; `ended`, a drag that ends as the window stands. What the fit did is read back.
-			let had = defaults.object(forKey: kAskHeight), turns = askTurns, grown = askExpanded
-			defer { if let had { defaults.set(had, forKey: kAskHeight) } else { defaults.removeObject(forKey: kAskHeight) }; askTurns = turns; askExpanded = grown; askRender() }
+			let had = defaults.object(forKey: kAskHeight), grown = askExpanded
+			defer { if let had { defaults.set(had, forKey: kAskHeight) } else { defaults.removeObject(forKey: kAskHeight) }; askExpanded = grown; askRender() }
 			showAsk()
 			guard let p = askPanel, let room = askRoom(p.frame) else { driveSay(["id": id, "error": "no Ask window"]); return true }
 			if let h = command["height"] as? NSNumber { defaults.set(h.doubleValue, forKey: kAskHeight) } else { defaults.removeObject(forKey: kAskHeight) }
-			askTurns = (0..<(command["turns"] as? Int ?? 1)).map { i in
-				var t = AskTurn(request: "Question \(i)"); t.reply = String(repeating: "A line of the answer.\n", count: 12); t.running = false; return t
+			for i in 0..<(command["turns"] as? Int ?? 1) {          // added to the exchange, as an answer is: nothing but New conversation takes it away
+				var t = AskTurn(request: "Question \(i)"); t.reply = String(repeating: "A line of the answer.\n", count: 12); t.running = false; askTurns.append(t)
 			}
 			askExpanded = false
 			askRender()

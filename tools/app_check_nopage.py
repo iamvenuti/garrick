@@ -763,9 +763,8 @@ case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later.live = 
 
 
 def case_this_app_with_the_last_releases_helper_draws_without_the_new_parts(d, fx, base):
-    """P7f, state 2: this app with the last release's helper (live.py and the modules it loads). The documents lack what this release added (the
-    names' places for Find, the kept and tidied queue data): each tab is drawn without them, the helper is not given up, and no error is
-    said. The window still holds no page."""
+    """P7f, state 2: this app with the last release's helper (live.py and the modules it loads). The documents lack what this release added:
+    each tab is drawn without it, the helper is not given up, and no error is said. The window still holds no page."""
     kept = {rel: (fx.ws / rel).read_text(encoding="utf-8") for rel in HELPER_FILES if (fx.ws / rel).exists()}
     old = {rel: last_release_file(rel) for rel in HELPER_FILES}
     for rel, text in old.items():

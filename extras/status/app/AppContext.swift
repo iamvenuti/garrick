@@ -149,7 +149,8 @@ final class ContextModel: ObservableObject {
 	var checking: Set<String> = []
 	var textsFor: String?
 	// A wall finding the look could not settle: it stays, with Check again and Skip. And the ones a whole check no longer finds, which left the queue (#900).
-	var cant: Set<String> = [], cleared: Set<String> = []
+	// `stands`: of those that stay, the ones the whole check still finds though the look cannot name their file. The place's hand-over is offered for them.
+	var cant: Set<String> = [], cleared: Set<String> = [], stands: Set<String> = []
 	var today = ""
 	// Groups (AppContextGroups.swift): the ones whose list is open, the question opened from a list, what one press settled together, and the replies that say nothing.
 	var listOpen: Set<String> = [], picked: String?, batch: [String: Int] = [:], batches = 0, quiet = 0, quietKeys: [String: Int] = [:]
@@ -195,7 +196,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		gone = []; skip = []; busy = []; skipShown = []; revealed = []
 		refused = [:]; said = [:]; taken = [:]; pend = nil; last = nil; handed = [:]; chain = [:]
 		field = [:]; free = [:]; day = [:]
-		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil; cant = []; cleared = []
+		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil; cant = []; cleared = []; stands = []
 		listOpen = []; picked = nil; batch = [:]; batches = 0; quiet = 0; quietKeys = [:]
 		sent = []; handedOver = []; held = []; heldChanged?([]); unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
 		lowerSent = []
@@ -264,7 +265,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	func forgetLook(_ gk: String) {
 		looked.remove(gk); checked.remove(gk); lookId[gk] = nil; wallFile[gk] = nil; named[gk] = nil
 		texts[gk] = nil; seen[gk] = nil
-		cant.remove(gk)
+		cant.remove(gk); stands.remove(gk)
 		// A finding that left because a check no longer found it is asked again, and checked again, once that check is an old one.
 		if cleared.remove(gk) != nil { gone.remove(gk); tally["cleared"] = max(0, (tally["cleared"] ?? 0) - 1) }
 		if textsFor == gk { textsFor = nil }
@@ -284,7 +285,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	// A look that has not been answered when the queue closes, the helper stops or another place opens is never answered to a question that is up: it is asked again.
 	func forgetUnanswered() {
 		for gk in checked where lookId[gk] == nil { checked.remove(gk) }
-		cant = []; cleared = []
+		cant = []; cleared = []; stands = []
 		checking = []
 		placed = [:]
 	}
@@ -345,6 +346,11 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		return out
 	}
 
+	// A finding the check still finds and the look cannot name: Take it out hands the place's wall findings to the assistant, in words that name no file.
+	func placeHandOver(_ q: CtxQuestion, _ a: CtxAnswer) -> Bool {
+		stands.contains(q.gk) && cache[q.gk]?.unlisted == true && a.gate == "look" && a.action == "handoff" && a.send["req"] == nil
+	}
+
 	// Every row of a question in its order: its own field first or last, each answer (and the answer that stands in for it), and the line that tells Garrick
 	// something else. The rows on screen count 1, 2, 3 and a hidden row has no number (0), so the number drawn and the number key() looks for are one list (#900).
 	func rows(_ q: CtxQuestion) -> [CtxRow] {
@@ -359,7 +365,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			var visible = true
 			if a.gate == "look" && q.kind == "wall" && !looked.contains(q.gk) { visible = false }
 			if a.gate == "seen" && seen[q.gk] == nil { visible = false }
-			if q.kind == "wall" && !looked.contains(q.gk) && (cache[q.gk]?.unlisted == true || cant.contains(q.gk)) { visible = false }      // sure to fail: no file is named
+			if q.kind == "wall" && !looked.contains(q.gk) && (cache[q.gk]?.unlisted == true || cant.contains(q.gk)) { visible = placeHandOver(q, a) }      // any other is sure to fail: no file is named
 			let cant = refusal?.cant == true && a.fallback != nil
 			if cant { visible = false }
 			let refusedThis = refusal?.id == a.id
@@ -517,7 +523,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		let q = effective(q0)
 		var d: CtxJSON = [:]
 		var gate = ""
-		if let a = q.answers.first(where: { $0.id == id }) { d = a.send; gate = a.gate }
+		if let a = q.answers.first(where: { $0.id == id }) { d = a.send; gate = placeHandOver(q, a) ? "" : a.gate }
 		else if let a = ownAnswers(q).first(where: { $0.id == id }) { d = a.send }
 		else if let f = q.answers.compactMap({ $0.fallback }).first(where: { $0.id == id }) { d = f.send }
 		else { return }
@@ -674,6 +680,11 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	// The look named no file for this question. That alone never takes a wall finding out of the queue: only `gone` in the reply does (clear()).
 	func nothing(_ q: CtxQuestion, _ res: CtxJSON?) {
 		cant.insert(q.gk)
+		if cache[q.gk]?.unlisted == true, res?["ok"] as? Bool == true, (res?["standing"] as? [String] ?? []).contains(q.key) {
+			stands.insert(q.gk)
+			out(q, "The check still finds this one, but Garrick cannot show its file here. Your assistant can go through it with you.")
+			return
+		}
 		if cache[q.gk]?.unlisted == true { out(q, "Garrick could not check this finding again, so it stays here."); return }
 		if res?["ok"] as? Bool == true { out(q, res?["say"] as? String ?? "The check finds nothing to take out in this file now."); return }
 		failed(q, res?["say"] as? String ?? "The check could not run, so nothing can be taken out from here.")
@@ -681,7 +692,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 
 	func checkAgain(_ q: CtxQuestion) {
 		guard let scope = current else { return }
-		cant.remove(q.gk)
+		cant.remove(q.gk); stands.remove(q.gk)
 		checked.remove(q.gk)
 		placed[scope] = nil
 		lookup(q)
@@ -703,7 +714,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		lookId[q.gk] = f["id"] as? String ?? ""
 		named[q.gk] = (f["sentence"] as? String ?? "", f["why"] as? String ?? "", f["details"] as? String ?? "")
 		looked.insert(q.gk)
-		cant.remove(q.gk)                                // a second look that names a finding shows both texts again
+		cant.remove(q.gk); stands.remove(q.gk)           // a second look that names a finding shows both texts again
 		out(q, "")
 	}
 

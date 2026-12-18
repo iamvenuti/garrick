@@ -1090,46 +1090,54 @@ def _reads():
 def wall_paths_read(tool, ws: Path, paths: List[str]) -> Dict[str, str]:
     """{path: the hash of the file} for each of `paths` the whole check reads: a text file of a project (the walk check_walls makes, less what it
     leaves out), or a page of a wiki. A file that is gone, is a link, cannot be read or is left out of the check has no entry: a check that does
-    not read a file says nothing about it."""
+    not read a file says nothing about it. A path spelled another way than the check spells it ("./", "//") has none either: the check's answer could not be matched to it."""
     view = tool.discover(ws)
     skip = tool.unchecked(view)
     covered = {str(p) for project, _ in view.projects for p in tool.walk_files(project, skip)} | {str(p) for p in tool.form_candidates(view)}
     out = {}
     for rel in paths:
         full = ws / rel
-        if (str(full) in covered and full.is_file() and not full.is_symlink() and full.suffix.lower() in tool.TEXT_SUFFIXES
+        if (str(full) == "%s/%s" % (ws, rel) and str(full) in covered and full.is_file() and not full.is_symlink() and full.suffix.lower() in tool.TEXT_SUFFIXES
                 and tool.read_text(full) is not None and file_hash(ws, rel)):
             out[rel] = file_hash(ws, rel)
     return out
 
 
 def walls_gone(ws, place: str, tool, today: Optional[dt.date] = None) -> List[str]:
-    """The keys of the wall findings the last Nurture record holds for `place` that a whole check no longer finds (#900): the one evidence the app
-    takes a finding the quick check does not list out of the queue on. `tool` is the workspace's check.py. Read only.
+    """The keys of the findings a whole check no longer finds: `gone` of walls_again()."""
+    return walls_again(ws, place, tool, today)["gone"]
 
-    It fails closed: [] for anything short of a check that ran to its end. The check is Nurture's own, every check with the comparison of
+
+def walls_again(ws, place: str, tool, today: Optional[dt.date] = None) -> Dict[str, List[str]]:
+    """{"gone": [...], "standing": [...]}, from one whole check. `standing` holds the keys of the wall findings of the last Nurture record for `place` that the
+    check still finds, whether or not the walls check alone can name their file; it takes nothing out of the queue. `gone` holds the keys of those
+    it no longer finds (#900): the one evidence the app takes a finding the quick check does not list out of the queue on. `tool` is the workspace's check.py. Read only.
+
+    It fails closed: two empty lists for anything short of a check that ran to its end. The check is Nurture's own, every check with the comparison of
     wording, since Nurture's wall kind takes findings of more than one check; a check that stopped settles nothing. A file must be one that check
     reads, and be the same before and after it. A finding on the file, of the walls check or in the words of a wall, keeps its key."""
+    nothing: Dict[str, List[str]] = {"gone": [], "standing": []}
     try:
         ws = Path(str(ws)).resolve()
         S = _reads()
         getattr(S, "_NURTURE", {}).pop(ws, None)
         history, _ = S.debt_history(ws, today or dt.date.today())
         if not history:
-            return []
+            return nothing
         paths = sorted({str(i["path"]) for i in S.forecast_items(ws, history[-1][0]) if plain_kind(i) == "wall" and str(i["scope"]) == place and i["path"]})
+        if not paths:
+            return nothing
         before = wall_paths_read(tool, ws, paths)
-        if not before:
-            return []
         words = tuple(S.nurture_lib(ws)[0].WALL_WORDS)
         found = tool.run_checks(ws)
         if not words or any("the check stopped" in f.message for f in found):
-            return []
+            return nothing
         standing = {re.sub(r":\d+$", "", f.path) for f in found if f.check == "walls" or any(w in f.message for w in words)}
         after = wall_paths_read(tool, ws, sorted(before))
-        return [later_key("wall", p) for p in sorted(before) if p not in standing and after.get(p) == before[p]]
+        return {"gone": [later_key("wall", p) for p in sorted(before) if p not in standing and after.get(p) == before[p]],
+                "standing": [later_key("wall", p) for p in paths if p in standing]}
     except Exception:
-        return []
+        return nothing
 
 
 def wall_answers(scope: str) -> List[dict]:
@@ -1903,7 +1911,8 @@ GROUP_WORDS = {
 GROUP_SHAPES = ((("links", re.compile(r"^(?:\S.*?: )?no `parent:`")), "no-parent", "notes in %s do not say which thread or project they belong to."),
                 (("links", re.compile(r"^(?:\S.*?: )?names `[^`]+` as code; write it as a wikilink")), "as-code", "notes in %s name another note as code, not as a link."))
 GROUP_WHY = "They are all of one kind, so they can be handled together. A finding about a wall is never among them."
-GROUP_SAFE = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\u200b-\u200f\u201c\u201d\"`<>]{1,300}\Z")
+# What a name quoted in the hand-over may not hold: a control or invisible character, a line break, a change of reading direction, and what is or looks like a closing quote.
+GROUP_SAFE = re.compile(r"[^\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\u201c-\u201f\u2033\u301d-\u301f\uff02\"`<>]{1,300}\Z")
 
 
 def group_kind(q: dict) -> Optional[Tuple[str, str]]:
@@ -1930,12 +1939,13 @@ def groups_of(scope: str, qs: List[dict]) -> List[dict]:
         return []
     zone = m.group(1)
     walled = {q["path"] for q in qs if q["id"] in ("wall", "wall-template")}
+    unlisted = {q["key"] for q in qs if q["id"] == "wall"}       # one the quick check does not list has no path here, and its key is made of it
     kinds: Dict[str, List[dict]] = {}
     words: Dict[str, str] = {}
     for q in qs:
         path = str(q["path"])
         kind = group_kind(q)
-        if (kind is None or path in walled or not path.startswith(scope + "/") or ".." in path.split("/")
+        if (kind is None or path in walled or later_key("wall", path) in unlisted or not path.startswith(scope + "/") or ".." in path.split("/")
                 or not any(a["action"] == "later" and a.get("req") for a in q["answers"])):
             continue
         kinds.setdefault(kind[0], []).append(q)

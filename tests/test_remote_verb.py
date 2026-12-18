@@ -114,8 +114,9 @@ class TestDispatch(RemoteVerbCase):
             with self.subTest(req=req):
                 self.assertTrue(self.go(req)["ok"], req)
 
-    def test_a_rename_from_the_window_reaches_the_store_and_its_name_is_kept_nowhere_else(self):
-        """#897: through the real verb and the real extra: the name is in auth.json, and in no answer, record or file beside it."""
+    def test_a_rename_from_the_window_reaches_the_store_and_its_name_is_in_no_other_file_the_verb_writes(self):
+        """#897: through the real verb and the real extra: the name is in auth.json, and in no sentence of an answer, no record and no file beside it.
+        The app is not run here: it keeps Settings' last document, the name with it, in its own folder (`kept/<scope>/settings.json`, the owner's alone)."""
         import tempfile
         from test_remote_names import EXTRA, mod
         (self.root / "System").mkdir(exist_ok=True)
@@ -131,6 +132,15 @@ class TestDispatch(RemoteVerbCase):
             self.assertNotIn("ZEBRANAME", out["say"])
             kept = [p for base in (self.root, Path(tmp)) for p in base.rglob("*") if p.is_file() and b"ZEBRANAME" in p.read_bytes()]
             self.assertEqual(["auth.json"], [p.name for p in kept])
+
+    def test_the_docs_say_both_files_that_keep_the_name(self):
+        """The store, and the app's kept copy of the Settings document, which carries each connection's name."""
+        repo = Path(__file__).resolve().parent.parent
+        app = (repo / "extras" / "status" / "app" / "AppLive.swift").read_text(encoding="utf-8")
+        self.assertIn('"settings"', app.split("let liveKept = ", 1)[1].split("\n", 1)[0], "the app no longer keeps Settings' document: the docs' sentence is old")
+        line = next(x for x in (repo / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8").splitlines() if x.startswith("Your name for a connection is shown"))
+        self.assertIn("kept in two files on this Mac", line)
+        self.assertIn("the Mac app's copy of what Settings last showed", line)
 
     def test_the_action_log_names_a_rename_and_never_the_typed_name(self):
         """#897: the owner's name for a connection stays in the store. Done, refused or crashed, the log line leaves it out; another verb's name stays."""

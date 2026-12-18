@@ -141,6 +141,7 @@ ADDED = ["P7b: the lists open work as Settings says, and Find has its names",
          "G3: Settings, About draws each extra installed, healthy and what it sends",      # extras-0980 (0.98.0)
          # context-0990 (0.99.0, #900): the Context queue (tools/app_check_context.py)
          "C1: a wall finding leaves the queue only when a check says it is gone",
+         "L9: a wall finding the check still finds and cannot show offers the place's hand-over",
          "C2: the numbers shown run from one and the key picks the answer with that number",
          "C3: many findings of one kind are one card after the walls and open one by one",
          "C3: a group's hand-over names files only and says how many it takes",

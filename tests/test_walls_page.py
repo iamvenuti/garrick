@@ -297,6 +297,16 @@ class TestGone(WallsPageCase):
         self.record(loose)
         self.assertEqual([], self.gone())
 
+    def test_a_path_the_record_spells_another_way_stays(self):
+        """The check names a file one way. A record that names it another way is never matched to the check's answer, so nothing is settled, mended or not."""
+        others = [COPY.replace("Zones/Work/", "Zones/Work/" + odd, 1) for odd in ("./", "/", "../Work/")]
+        self.record(*others)
+        self.assertEqual([], self.gone(), "a finding that stands is called gone")
+        self.mend()
+        self.assertEqual([], self.gone())
+        self.record(COPY, *others)
+        self.assertEqual([self.key()], self.gone())
+
     def test_a_file_that_changed_while_the_check_ran_stays(self):
         self.mend()
         tool = pa.walls_tool(self.root)
@@ -326,6 +336,26 @@ class TestGone(WallsPageCase):
         got = self.send({"verb": "walls-look", "place": "Zones/Work"})
         self.assertEqual(([], [self.key()]), (got["findings"], got["gone"]))
         self.assertNotIn("Copy", json.dumps(got))
+
+    def test_the_look_at_a_place_says_which_the_whole_check_still_finds(self):
+        """One the walls check alone cannot name stands all the same, so the card does not say that it could not be checked."""
+        self.today = dt.date.today()
+        self.record(COPY)
+        look = lambda: self.send({"verb": "walls-look", "place": "Zones/Work"})
+        self.assertEqual([self.key()], look().get("standing"), "nothing says which findings still stand")
+        self.assertNotIn("standing", self.findings())
+        self.mend()
+        self.assertEqual(([], [self.key()]), (look()["standing"], look()["gone"]))
+        tool = pa.walls_tool(self.root)
+        run = tool.run_checks
+        other = tool.Finding("warning", "people", COPY, "repeats eight or more words from zone Personal;", "x")
+        with mock.patch.object(pa, "walls_tool", return_value=tool), mock.patch.object(tool, "run_checks", side_effect=lambda ws, **k: run(ws, **k) + ([] if k.get("walls_only") else [other])):
+            got = look()
+        self.assertEqual(([], [self.key()], []), (got["findings"], got["standing"], got["gone"]))
+        self.assertNotIn("Copy", json.dumps(got))
+        with mock.patch.object(pa, "walls_tool", return_value=tool), mock.patch.object(tool, "run_checks", side_effect=lambda ws, **k: run(ws, **k) if k.get("walls_only") else 1 / 0):
+            got = look()
+        self.assertEqual(([], []), (got["standing"], got["gone"]), "a check that stopped says one stands")
 
     def test_it_writes_nothing(self):
         self.mend()

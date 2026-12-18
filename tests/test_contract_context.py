@@ -443,6 +443,20 @@ class Groups(unittest.TestCase):
         self.assertEqual(5, len(got["members"]))
         self.assertNotIn(qs[0]["gk"], [m["gk"] for m in got["members"]])
 
+    def test_a_note_whose_wall_finding_the_quick_check_does_not_list_is_in_no_group(self):
+        """The queue holds no path for such a finding: the note is known by the finding's key, in the builder and in the reader."""
+        qs = self.many(6)
+        wall = fq.question(seeds.item("wall", "", qs[0]["path"], seeds.WALL_LINE), "Zones/Work")
+        self.assertEqual("", wall["path"], "the seed's wall finding is listed")
+        got = self.groups({"Zones/Work": qs + [wall]})["Zones/Work"][0]
+        self.assertEqual([q["gk"] for q in qs[1:]], [m["gk"] for m in got["members"]])
+        self.assertEqual([], self.groups({"Zones/Work": qs[:5] + [wall]})["Zones/Work"])
+        for found in (wall, fq.question(seeds.wall(qs[0]["path"]), "Zones/Work")):
+            without, full = self.doc({"Zones/Work": qs}), self.doc({"Zones/Work": qs + [found]})
+            full["scopes"][0]["groups"] = without["scopes"][0]["groups"]               # what a builder that missed it would send
+            self.assertEqual(6, len(full["scopes"][0]["groups"][0]["members"]))
+            self.assertEqual([], view_context.normalise(full, "2026-11-22")["scopes"][0]["groups"])
+
     def test_a_group_never_spans_two_zones_and_only_a_zone_has_one(self):
         got = self.groups({"Zones/Work": self.many(3), "Zones/Personal": self.many(3, zone="Personal", scope="Zones/Personal")})
         self.assertEqual({"Zones/Work": [], "Zones/Personal": []}, got)
@@ -489,6 +503,12 @@ class Groups(unittest.TestCase):
         group = self.groups({"Zones/Work": qs})["Zones/Work"][0]
         self.assertEqual(11, len(group["members"]))
         self.assertEqual(6, len([m for m in group["members"] if not m["name"]]))
+
+    def test_a_character_that_looks_like_a_closing_quote_or_is_not_seen_is_in_no_name(self):
+        for code in [0x61c, 0xfeff, 0x201c, 0x201d, 0x201e, 0x201f, 0x2033, 0x301d, 0x301e, 0x301f, 0xff02] + list(range(0x2060, 0x2065)) + list(range(0x2066, 0x206a)):
+            self.assertEqual("", fq.group_name("Pricing%s notes.md" % chr(code)), "U+%04X is quoted in a hand-over" % code)
+        for name in ("Pricing \u2019til May \u2013 caf\u00e9.md", "\u6599\u91d1 2026.md", "Q3 (draft) & notes.md"):
+            self.assertEqual(name, fq.group_name(name))
 
     def test_every_member_has_its_own_not_now(self):
         by = {"Zones/Work": self.many(6)}

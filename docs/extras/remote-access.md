@@ -236,7 +236,7 @@ Each card also shows what Garrick knows:
 
 A connection made before this release has only the client's name, the days and the short id. Its time of last use shows from the next use on.
 
-Your name for a connection is shown in Settings only. It is in no mark on a saved note, no log line and no note: those carry the client's own name or the connection's id, as [What a remote write carries](#what-a-remote-write-carries) says.
+Your name for a connection is shown in Settings, and in the field on the sign-in page while you type it. It is kept in two files on this Mac that only your account can read: the remote access extra's own store, and the Mac app's copy of what Settings last showed, in `~/Library/Application Support`. It is in no mark on a saved note, no log line and no note: those carry the client's own name or the connection's id, as [What a remote write carries](#what-a-remote-write-carries) says.
 
 ## Pause, revoke and turn off
 

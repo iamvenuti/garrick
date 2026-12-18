@@ -243,8 +243,30 @@ def opens(d):
 
 
 def click(d, ident):
-    """A real click, through the window's event queue, on the view the Overview reports under `ident`."""
+    """A real click, through the window's event queue, on the view the Overview reports under `ident`. It waits until the view is where the app says it is:
+    the click goes to a point, so a row that still moves (a document just fed, a fold just opened) would take it at another place (0.99.0, T6)."""
+    still(d, ident)
     d.ask("rowact", do="click", ident=ident)
+
+
+def still(d, ident):
+    """Wait until the view under `ident` is drawn and two reads in a row have it, and the whole list's height, at the same place."""
+    last = []
+
+    def same():
+        t = ax(d)
+        now = (t.get(ident), max((e["top"] + e["height"] for e in t.values()), default=0))
+        last.append(now)
+        return now[0] is not None and len(last) > 1 and last[-2] == now
+    d.wait(same, 10, "%s to be drawn and still (last %s)" % (ident, last[-1:]))
+
+
+def drawn(d, what="the card to be on the screen"):
+    """Wait until the open card is on the screen, as the app hears it from the popover itself: before that a press or a key is not the card's."""
+    def is_drawn():
+        st = d.ask("worklist")
+        return st["cardOpen"] is not None and st["cardDrawn"] is not None
+    d.wait(is_drawn, 10, what)
 
 
 def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
@@ -276,6 +298,7 @@ def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
     assert card[3] == "Touched yesterday" and card[4] == "Session open in cmux, working", card
     assert card[-1] == "menu: Park | New thread here | Rename\u2026 | Split into separate jobs\u2026 | Delete\u2026", card
     assert card[-2].startswith("ways: "), card
+    drawn(d, "the project's card to be on the screen before the second click")
     click(d, "threads-name-Acme Rollout")
     d.wait(lambda: opens(d) is None, 5, "the card to close on a second click")
     # a thread row, then another row: the card moves
@@ -285,10 +308,12 @@ def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
     assert card[0] == "Plan" and card[1] == "thread \u00b7 Work \u00b7 Acme Rollout", card
     assert "Touched 3 days ago \u00b7 Resume point dated 4 days ago" in card, card
     assert "Session open in cmux, idle" in card and card[-1] == "menu: Park | Rename\u2026 | Move\u2026 | Delete\u2026", card
+    drawn(d, "the thread's card to be on the screen before the click on another row")
     click(d, "threads-name-Birch Fence")
     d.wait(lambda: "Birch Fence" in (opens(d) or "") and "Plan" not in (opens(d) or ""), 5, "the card to move to the other row")
     assert d.ask("worklist")["card"][0] == "Birch Fence" and "Separate jobs" in d.ask("worklist")["card"][2], d.ask("worklist")["card"]
     # Escape, as a key press through the window, closes the card the click opened
+    drawn(d, "the card that moved to be on the screen before the key")
     d.ask("rowact", do="escapekey")
     d.wait(lambda: opens(d) is None, 5, "a real Escape key to close the card")
     # a click on a row's button acts and opens no card; the chevron folds and opens none
@@ -303,6 +328,7 @@ def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
     # a click outside the card and its row closes a card a real click opened
     click(d, "threads-name-Birch Fence")
     d.wait(lambda: opens(d) is not None, 5, "a real click to open a card before the click outside")
+    drawn(d, "the card to be on the screen before the click outside")
     click(d, "threads-find")
     d.wait(lambda: opens(d) is None, 5, "the card to close on a real click outside")
     # the keyboard opens it, Escape closes it
@@ -311,6 +337,7 @@ def _body_case_a_click_opens_a_rows_card_and_hover_only_lights_it(d, fx, base):
     d.ask("rowact", do="focus", zone="Work", project="Acme Rollout", thread="Plan")
     d.wait(lambda: opens(d) is not None and "Plan" in opens(d), 5, "the card to open on the focused row (open: %s)" % opens(d))
     d.wait(lambda: "_NSPopoverWindow" in d.ask("rowact", do="taps")["windows"], 5, "the card to be drawn before the key")
+    drawn(d, "the card to be on the screen before the key")
     d.ask("rowact", do="escapekey")
     d.wait(lambda: opens(d) is None, 5, "a real Escape key to close the card the keyboard opened")
     # a row of Your work (new in 0.91.1) opens the same card
@@ -678,7 +705,9 @@ def _body_case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base)
         d.wait(lambda: d.ask("rowact", do="taps")["windows"], 5, "the card to be drawn on the screen")
     except AssertionError:
         raise AssertionError("no card on the screen: %s" % d.ask("rowact", do="taps")["all"])
+    drawn(d, "the card to be on the screen before the click on the chip")
     assert d.ask("state")["key"] == key, "the card took the key window from the window it opened over"
+    still(d, "todo-chip-pw-plan")
     before = d.ask("rowact", do="taps")["taps"]
     d.ask("rowact", do="click", ident="todo-chip-pw-plan")
     try:

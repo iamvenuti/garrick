@@ -2508,7 +2508,22 @@ def case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_o
         d.ask("size", width=1200, height=700, dark=False)
         d.wait(lambda: d.ask("cardjs", code="document.readyState").get("result") == "complete", 30, "the card's page")
         time.sleep(SETTLE + 1)
+        # The card moved and the window changed size, so its page is laid out again: the points the pointer goes to are read once the page has the card's size and
+        # nothing in it moves between two reads, and no load of it is under way (0.99.0, T6). A point read sooner is over another part by the time of the scroll.
+        reads = []
+
+        def page_still():
+            o = d.ask("overview")
+            reads.append((o["graphLoads"], card_js(d, "(function(){var r=document.getElementById('gcv').getBoundingClientRect();return JSON.stringify([document.readyState,innerWidth,innerHeight,r.left,r.top,r.width,r.height])})()"),
+                          [f for f in o.get("frames") or [] if f["ident"].endswith("graph")]))
+            return len(reads) > 1 and reads[-1] == reads[-2] and '"complete"' in reads[-1][1]
+        d.wait(page_still, 20, "the card's page to be laid out and still (last %s)" % reads[-2:])
         panel = json.loads(card_js(d, SCROLL_PANEL))
+        PANEL_BOX = "(function(){var r=document.getElementById('gpop').getBoundingClientRect();return JSON.stringify([r.left,r.top,r.width,r.height])})()"
+        boxes = []
+        d.wait(lambda: boxes.append(card_js(d, PANEL_BOX)) or (len(boxes) > 1 and boxes[-1] == boxes[-2]), 10, "the panel to be laid out")
+        box = json.loads(boxes[-1])
+        panel = dict(panel, x=box[0] + box[2] / 2, y=box[1] + min(box[3], 200) / 2)          # the middle SCROLL_PANEL names, where the panel came to rest
         assert panel["h"], "the panel the case fills does not scroll (%s)" % card_js(d, "(function(){var p=document.getElementById('gpop'),c=getComputedStyle(p);return JSON.stringify([p.hidden,c.display,c.overflowY,c.maxHeight,p.scrollHeight,p.clientHeight,p.getBoundingClientRect().height,p.children.length])})()")
         gbox = json.loads(card_js(d, "(function(){var r=document.getElementById('gcv').getBoundingClientRect();return JSON.stringify({x:r.left+60,y:r.top+r.height/2})})()"))
         # over the graph: the Overview moves, the panel does not

@@ -391,7 +391,8 @@ final class ThreadsModel: ObservableObject {
 	// A row opens its card only when asked (#803): a click on the row (never on its button, chevron or todo chip) or Space or Return from the keyboard. A second
 	// click on the same row, Escape, or a click outside the card and its row closes it; a click on another row moves the card there. Hovering only lights the row:
 	// there is no timer. The card stays while the pointer is on it, as any window does.
-	@Published var cardOpen: String?                      // the id of the row whose card is open
+	@Published var cardOpen: String? { didSet { if cardOpen != cardDrawn { cardDrawn = nil } } }      // the id of the row whose card is open
+	var cardDrawn: String?                                // the same, once the card is on the screen (--drive): until then a press or a key is not the card's
 	@Published var offers: [String: [String]] = [:]       // each project's layout switch, as the page's card holds it, read when a row is first drawn
 	var pinned: Set<String> = []                           // --drive: a project whose switch a case set, which the page's card does not overwrite
 	var lit: String?                                      // the row the pointer is on, for --drive: it lights, and nothing opens
@@ -656,7 +657,7 @@ struct ThreadCardOpens: ViewModifier {
 			.buttonStyle(.plain)
 			.onHover { on in hover = on; m.rowHover(id, on) }
 			.background(RoundedRectangle(cornerRadius: 5).fill(hover || m.cardOpen == id ? Color.secondary.opacity(0.10) : Color.clear))
-			.background(ThreadCardAnchor(open: m.cardOpen == id, close: { m.closed(id) }, card: { ThreadCardView(m: m, info: info()) }))
+			.background(ThreadCardAnchor(open: m.cardOpen == id, drawn: { m.cardDrawn = id }, close: { m.closed(id) }, card: { ThreadCardView(m: m, info: info()) }))
 		if #available(macOS 14, *) {
 			base.focusable(interactions: .activate)
 				.onKeyPress(keys: [.space, .return]) { _ in prepare(); m.focused(id); return .handled }
@@ -671,6 +672,7 @@ struct ThreadCardOpens: ViewModifier {
 // a press outside the card and its row closes it, and so does Escape.
 struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 	var open: Bool
+	var drawn: () -> Void = {}           // the card is on the screen, its opening over, and its watch for a press outside is on (--drive reads it)
 	var close: () -> Void
 	var card: () -> Card
 
@@ -683,7 +685,9 @@ struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 
 	final class Coordinator: NSObject, NSPopoverDelegate {
 		var close: () -> Void = {}
+		var drawn: () -> Void = {}
 		var monitor: Any?
+		func popoverDidShow(_ notification: Notification) { drawn() }
 		weak var anchor: Anchor?
 		func popoverDidClose(_ notification: Notification) { unwatch(); close() }
 		func watch() {
@@ -713,6 +717,7 @@ struct ThreadCardAnchor<Card: View>: NSViewRepresentable {
 
 	func updateNSView(_ view: Anchor, context: Context) {
 		context.coordinator.close = close
+		context.coordinator.drawn = drawn
 		context.coordinator.anchor = view
 		if open {
 			if let host = view.host { host.rootView = card() }

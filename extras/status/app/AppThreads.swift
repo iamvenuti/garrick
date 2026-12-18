@@ -232,6 +232,7 @@ final class ThreadsModel: ObservableObject {
 	// A zone's fold (0.91.2): `garrick-fold-zone-<zone>` is "0" while the zone is folded; a zone with no key is open, as a first launch has it.
 	@Published var zonesFolded: Set<String> = Set(defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("garrick-fold-zone-") && "\($0.value)" == "0" }
 		.map { String($0.key.dropFirst("garrick-fold-".count)) })
+	var zoneOpened: ((String) -> Void)?                    // a folded zone was opened: the graph follows it while the setting is on (AppExplore.swift)
 	func zoneId(_ zone: String) -> String { threadsZoneId(zone) }
 	// The days a row says since its note moved: "3d", or a dash where it has no date.
 	func daysSaid(_ days: Int?) -> String { days.map { "\($0)d" } ?? "\u{2014}" }
@@ -240,6 +241,7 @@ final class ThreadsModel: ObservableObject {
 	// A zone folded or opened; opening takes its key away, so a launch again starts open. For --drive and for the heading.
 	func setZone(_ zone: String, folded: Bool) {
 		let id = zoneId(zone)
+		if !folded && zonesFolded.contains(id) { zoneOpened?(zone) }
 		if folded { zonesFolded.insert(id); defaults.set("0", forKey: "garrick-fold-" + id) } else { zonesFolded.remove(id); defaults.removeObject(forKey: "garrick-fold-" + id) }
 	}
 	func foldId(_ u: ThreadUnit, held: Bool) -> String { threadsFoldId(zone: u.zone, project: u.project, held: held) }

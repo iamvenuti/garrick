@@ -2911,6 +2911,9 @@ app_check_nopage.attach(globals())
 import app_check_rests                     # the cases of 0.98.0's rests (A1 to A3), in a file of their own
 
 app_check_rests.attach(globals())
+import app_check_threads099                # the cases of 0.99.0's app branch (T1 to T3, T7), in a file of their own
+
+app_check_threads099.attach(globals())
 
 
 if __name__ == "__main__":

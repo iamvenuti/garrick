@@ -225,6 +225,13 @@ extension StatusApp {
 		n.nativeWork.layout()
 	}
 
+	// The zone a person opened on the Threads card (0.99.0, T2): every Explore view, the Overview's card and the window, shows it while Settings' *The graph
+	// follows the zone you read* is on. Off, the graph stays where it is.
+	func graphFollows(_ zone: String) {
+		guard nativeSettings.model.follows else { return }
+		exploreViews.forEach { $0.follow(zone) }
+	}
+
 	// The helper's `explore` document (0.95.0, P5): Explore's page was written again. The window and the graph card take a newer page
 	// (each waits while a note is open in its preview), and the graph card is made or taken away as the page and the setting say, with no
 	// status page loading first.

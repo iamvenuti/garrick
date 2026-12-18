@@ -380,6 +380,7 @@ final class NativeWork {
 		work.ways = { [weak self, weak app] request in (self?.shared.launchers.isEmpty == true && self?.shared.noteOffered == false) ? [] : app?.openWays(request) ?? [] }
 		threads.ways = work.ways
 		threads.work = work
+		threads.zoneOpened = { [weak app] zone in app?.graphFollows(zone) }
 		work.threads = threads
 		// A tick in a chip's list is the Todo tab's own: its model, its verb, its box as clicked.
 		func line(_ a: WorkAction) -> TodoRow { TodoRow(zone: a.zone, file: a.file, key: a.key, text: a.text) }

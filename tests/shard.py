@@ -534,6 +534,9 @@ for _key in ("extras/status/status.py", "extras/status/duties.py", "extras/statu
              "template/System/tools/garrick_lib.py", "tests/live_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status_no_page"]
 
+# 0.99.0 (app-0990): the cases of the app branch, counted by test_app_check and test_app_snapshot.
+TOUCH_MAP["tools/app_check_threads099.py"] = TOUCH_MAP.get("tools/app_check_threads099.py", []) + ["test_app_check", "test_app_snapshot"]
+
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""
     names = modules() if names is None else list(names)

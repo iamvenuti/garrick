@@ -407,6 +407,12 @@ def _body_case_each_row_has_resume_and_open_and_one_wrench(d, fx, base):
                 d.ask("rowact", do="press", which=which, zone="Work", project="Acme Rollout", thread="Plan")
                 last = d.ask("worklist")["threadsOpenedLast"]
                 assert d.ask("worklist")["threadsOpened"] == sent + 1 and last["with"] == want and last["name"] == "Plan", "%s ran %s, not %s" % (which, last, want)
+        # a project's own row, one job or separate jobs, acts on the project's folder and hub
+        for project in ("Acme Rollout", "Birch Fence"):
+            for which, want in (("resume", "cmux"), ("open", "finder")):
+                d.ask("rowact", do="press", which=which, zone="Work", project=project)
+                last = d.ask("worklist")["threadsOpenedLast"]
+                assert (last["with"], last["name"]) == (want, project) and last["note"].endswith("/Zones/Work/%s/%s.md" % (project, project)), "%s on %s ran %s" % (which, project, last)
         # one menu: the ways to resume, the ways to open, each kind's default marked, then what the card lists; Delete last behind a divider
         set_default(d, "cmux", "finder")
         for kind, args in (("a thread", dict(project="Acme Rollout", thread="Plan")), ("a one-job project", dict(project="Acme Rollout")),

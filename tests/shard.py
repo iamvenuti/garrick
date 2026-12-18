@@ -404,6 +404,9 @@ for _key in ("extras/status/app/AppContext.swift", "extras/status/app/AppDriveCo
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_native"]
 for _key in ("extras/status/app/AppContext.swift", "extras/status/app/AppDriveContext.swift", "tools/app_check_context.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# context-0990 (C1, C3, #900): the groups the queue draws, and a wall finding checked again.
+TOUCH_MAP["extras/status/app/AppContextGroups.swift"] = TOUCH_MAP.get("extras/status/app/AppContextGroups.swift", []) + ["test_context_native", "test_app_check"]
+TOUCH_MAP["extras/status/finding_queue.py"] = TOUCH_MAP.get("extras/status/finding_queue.py", []) + ["test_walls_page"]
 # settings-native-0930 (S3, S4): Settings drawn by the app, held to the page's own markup and the app's source.
 for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppDriveSettings.swift", "extras/status/app/AppLive.swift",
              "extras/status/app/AppBridge.swift", "extras/status/app/AppPreferences.swift", "extras/status/app/AppHead.swift", "extras/status/app/AppMainMenu.swift",

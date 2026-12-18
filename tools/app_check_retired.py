@@ -138,9 +138,16 @@ ADDED = ["P7b: the lists open work as Settings says, and Find has its names",
          "A2: on an unread outbox the Overview's Todo lines offer no tick and say why",
          "A1: the hourly start holds four starts an hour, then waits for the next",
          "A1: a start that throws drops the tidy-ups a Refresh asked",
-         "G3: Settings, About draws each extra installed, healthy and what it sends",
+         "G3: Settings, About draws each extra installed, healthy and what it sends",      # extras-0980 (0.98.0)
+         # context-0990 (0.99.0, #900): the Context queue (tools/app_check_context.py)
+         "C1: a wall finding leaves the queue only when a check says it is gone",
+         "C2: the numbers shown run from one and the key picks the answer with that number",
+         "C3: many findings of one kind are one card after the walls and open one by one",
+         "C3: a group's hand-over names files only and says how many it takes",
+         "C3: Not now on a group puts off the findings that are there and no later one",
+         # remote-0990 (0.99.0)
          "Settings, Remote access shows the address with /mcp and Copy copies exactly it",
-         "Settings, Remote access names each connection and Revoke asks by name"]      # extras-0980 (0.98.0)
+         "Settings, Remote access names each connection and Revoke asks by name"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

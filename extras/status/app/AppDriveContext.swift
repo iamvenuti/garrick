@@ -42,7 +42,9 @@ extension StatusApp {
 				func fields(_ v: NSView) -> [NSTextField] { (v as? NSTextField).map { [$0] } ?? [] + v.subviews.flatMap { fields($0) } }
 				let all = fields(n.pane)
 				let want = text == "free" ? "ctx-free" : "ctx-field"
-				if text == "pane" { window.makeFirstResponder(n.pane) }
+				// The pane's hosting view alone takes the keyboard from a field, but leaves SwiftUI's focus where the last render put it, or nowhere: a click
+				// on the queue focuses it too. So the queue asks for the keyboard again after it, as userBack() does, in that order.
+				if text == "pane" { window.makeFirstResponder(n.pane); m.focusTick += 1; m.redraw() }
 				else if text == "picker" {
 					func pickers(_ v: NSView) -> [NSDatePicker] { (v as? NSDatePicker).map { [$0] } ?? [] + v.subviews.flatMap { pickers($0) } }
 					guard let p = pickers(n.pane).first else { driveSay(["id": id, "error": "no day picker"]); return true }

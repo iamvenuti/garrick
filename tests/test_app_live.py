@@ -234,7 +234,11 @@ class TheListsOpenWorkAsSettingsSays(unittest.TestCase):
     def test_the_menu_and_the_lists_read_settings(self):
         compose = LIVE_SWIFT[LIVE_SWIFT.index("func composeMenu()"):LIVE_SWIFT.index("func settingsLaunch()")]
         self.assertIn("let chosen = settingsLaunch()", compose)
-        self.assertIn('if let way = chosen.def ?? defaults.string(forKey: kWay) { out["def"] = way }', compose)
+        self.assertIn('let way = chosen.def ?? defaults.string(forKey: kWay)\n\t\tif let way { out["def"] = way }', compose)
+        # Settings' two choices (0.99.0): the document's own, else what the one default says of them
+        self.assertIn('carried = carriedWays(way)', compose)
+        self.assertIn('out["resumeIn"] = (settings["resume_in"] as? String) ?? carried.resumeIn', compose)
+        self.assertIn('out["openWith"] = (settings["open_with"] as? String) ?? carried.openWith', compose)
         self.assertIn("let on = chosen.on ?? kept ?? [:]", compose)          # nothing saved: every app installed is on
         self.assertIn('out["launchers"] = installed.filter { on[$0] as? Bool != false }', compose)
         self.assertNotIn("if let on = chosen.on ?? kept {", compose)

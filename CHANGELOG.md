@@ -4,6 +4,31 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Added
+
+- Every project and thread row on the Threads card and in Your work has two buttons. *Resume* starts or joins a session in the app you chose; *Open* shows the folder in Finder or the note. Each tooltip names its app (#899).
+- Settings › Opening work has two choices, *Resume in* and *Open with*, in place of one default. The choice you had is read in the right one of the two, and nothing is written until you change it (#899).
+- The Context queue puts five or more findings of one kind in one zone on one card, with the count, a list to open them one by one, and one choice that hands them all to an assistant session. *Not now* puts off the findings that are there, not later ones. A finding about a wall is never grouped and comes first (#900).
+- You can name a remote connection, on the sign-in page or later in Settings. Its card shows the assistant's own name, where the sign-in returns to, when it connected and was last used, and a short id. Your name for it appears in no saved note and no log (#897).
+
+### Changed
+
+- The Threads card shows three levels, each one step further in. Everything but *Resume* and *Open* is under a wrench, with *Delete* last and apart, and the details card lists the same items in the same order (#899).
+- The find field on the Threads card has an ✕ while it holds text. The ✕ and Escape both empty it (#899).
+- *Revoke* asks first, with the connection's name, and says that every device using that sign-in stops (#897).
+- Settings › About is shorter: one line for each extra with the full text under "?", one *Check for updates* row with its schedule, *Check now* and the last answer, and one line when the Garrick band is older than this Garrick. A failed check says what to do next (#898).
+- The first button of the New thread, New project, Rename and Move dialogs says *Next*, not *Review* (#893).
+
+### Fixed
+
+- When cmux refuses *Resume*, the app says why and offers *Show me how*, which opens the setup steps. A wrong password and a password file that others can read each have their own message, and Settings › Opening work says when cmux does not let Garrick in (#901).
+- A wall finding that the quick check does not list is checked again before the Context queue asks about it. It leaves only when a whole check no longer finds it. If the check cannot settle it, the card says so and offers *Check again* and *Skip* (#900).
+- The choices in the Context queue are numbered 1, 2, 3 with no gaps, and the keys pick the number shown (#900).
+- The Ask window stays whole on its screen, clear of the Dock. It moves up first; if it is still too tall it is cut to fit and the exchange scrolls (#894).
+- *The graph follows the zone you read* works again: opening a zone on the Threads card moves Explore's graph to it (#895).
+- Settings › Remote access shows the full address to give your assistant, with `/mcp`. You can select it or use *Copy* (#896).
+- An update now refreshes a Garrick band that was copied from `main` just after a release. Before, it took that copy for one you had changed and left it (#898).
+
 ## [0.98.0] - 2026-12-18
 
 ### Added

@@ -13,6 +13,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -108,9 +109,28 @@ class TestDispatch(RemoteVerbCase):
         for req in ({"action": "enable", "adapter": "own", "address": "https://mcp.acme.example"},
                     {"action": "zone", "grant": "g1", "zone": "Work", "read": True, "write": False, "acknowledged": True},
                     {"action": "pair", "request": "ab12cd34"},
+                    {"action": "rename", "grant": "g1", "name": "Claude, personal account"},
                     {"action": "revoke", "grant": "g1"}):
             with self.subTest(req=req):
                 self.assertTrue(self.go(req)["ok"], req)
+
+    def test_a_rename_from_the_window_reaches_the_store_and_its_name_is_kept_nowhere_else(self):
+        """#897: through the real verb and the real extra: the name is in auth.json, and in no answer, record or file beside it."""
+        import tempfile
+        from test_remote_names import EXTRA, mod
+        (self.root / "System").mkdir(exist_ok=True)
+        (self.root / "System" / "remote").symlink_to(EXTRA)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GARRICK_REMOTE_HOME": tmp, "GARRICK_REMOTE_LAUNCHCTL": tmp + "/none"}):
+            gid = mod("store").create_grant("client-one", "Claude", ["read"])
+            for via in ("remote", "session", "ask", "outbox"):
+                self.assertFalse(self.go({"action": "rename", "grant": gid, "name": "ZEBRANAME"}, via=via)["ok"], via)
+            self.assertEqual("", mod("store").listing()[0]["label"])
+            out = self.go({"action": "rename", "grant": gid, "name": "ZEBRANAME"})
+            self.assertTrue(out["ok"], out)
+            self.assertEqual("ZEBRANAME", out["remote_view"]["grants"][0]["label"])            # the window's own panel, drawn and not kept
+            self.assertNotIn("ZEBRANAME", out["say"])
+            kept = [p for base in (self.root, Path(tmp)) for p in base.rglob("*") if p.is_file() and b"ZEBRANAME" in p.read_bytes()]
+            self.assertEqual(["auth.json"], [p.name for p in kept])
 
     def test_an_undeclared_field_is_refused_by_name(self):
         self.install()

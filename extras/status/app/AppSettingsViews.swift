@@ -1155,6 +1155,8 @@ struct RemoteSettingsView: View {
 	@ObservedObject var m: SettingsModel
 	static let states = ["off": "Off", "on": "On", "paused": "Paused"]
 	static let groupGap: CGFloat = PageMeasure.groupGap     // between the section's groups: the gap above a sub-heading in the other sections (#856)
+	@State private var copied = ""                           // the address the last Copy put on the clipboard
+	@State private var revoking = ""                         // the id of the connection whose Revoke waits for its yes
 	var body: some View {
 		let v = m.dict("remote")
 		VStack(alignment: .leading, spacing: 0) {
@@ -1212,7 +1214,7 @@ struct RemoteSettingsView: View {
 		// The address with its sign-ins, the buttons with the code, the steps and the connections are four groups, each a group's gap from the next,
 		// as the other sections set a group apart (#856).
 		VStack(alignment: .leading, spacing: 4) {
-			if let url = addr["url"] as? String, !url.isEmpty { Text("Your address: \(url)").bold().accessibilityIdentifier("set-remote-address") }
+			address(addr)
 			if state == "on" { requests(v) }
 		}.padding(.top, RemoteSettingsView.groupGap)
 		VStack(alignment: .leading, spacing: 4) {
@@ -1243,6 +1245,30 @@ struct RemoteSettingsView: View {
 				}
 			}.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 		}
+	}
+
+	// The address to give the assistant, whole and alone in its element, so that a selection or Copy holds nothing else (#896). The extra makes it
+	// (address.py); an extra from before gives none, and then the plain address is shown with no Copy, because it is not the one to enter.
+	@ViewBuilder func address(_ addr: SetJSON) -> some View {
+		if let whole = addr["connector"] as? String, !whole.isEmpty {
+			Text("Give your assistant this address:").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-remote-address-label")
+			HStack(alignment: .firstTextBaseline, spacing: 8) {
+				Text(verbatim: whole).bold().textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-address")
+				Act(id: "remote-copy", title: copied == whole ? "Copied" : "Copy", small: true, whole: true) { copyAddress(whole) }
+			}
+		} else if let url = addr["url"] as? String, !url.isEmpty {
+			Text(verbatim: "Your address: " + url).bold().accessibilityIdentifier("set-remote-address")
+		}
+	}
+
+	// Exactly the string given goes on the clipboard. Under --drive it goes on a pasteboard of the scratch app's own, never the person's, and
+	// what that one then holds is what a case reads.
+	func copyAddress(_ text: String) {
+		let board = driving ? NSPasteboard(name: NSPasteboard.Name("local.garrick.status.scratch.copy")) : NSPasteboard.general
+		board.clearContents()
+		guard board.setString(text, forType: .string) else { return }
+		copied = text
+		if driving { m.handed.append("copy:" + (board.string(forType: .string) ?? "")) }
 	}
 
 	// What the request carries is what the menu shows: the choice the person made, else the one saved. An address left as it was is the saved one.
@@ -1315,11 +1341,27 @@ struct RemoteSettingsView: View {
 				let id = g["id"] as? String ?? ""
 				let classes = g["classes"] as? [String] ?? []
 				VStack(alignment: .leading, spacing: 4) {
-					HStack(spacing: 8) {
-						Text(g["name"] as? String ?? "").bold()
-						Text(grantLine(g, classes)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+					// Every word here is the owner's, the client's or the store's: drawn as it is, never read as Markdown, so none can be a link (#897).
+					HStack(alignment: .firstTextBaseline, spacing: 8) {
+						Text(verbatim: title(g)).bold().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-name-shown-" + id)
+						if title(g) != client(g) {
+							Text(verbatim: client(g)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+								.accessibilityIdentifier("set-remote-client-" + id)
+						}
 						Spacer()
-						Act(id: "remote-revoke-" + id, title: "Revoke") { m.remote("revoke", ["grant": id]) }
+						Act(id: "remote-revoke-" + id, title: "Revoke") { revoking = id }
+					}
+					if revoking == id { revokeAsk(g, id) }
+					Text(verbatim: grantLine(g, classes)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+						.accessibilityIdentifier("set-remote-facts-" + id)
+					Text(verbatim: RemoteSettingsView.shared).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+						.accessibilityIdentifier("set-remote-shared-" + id)
+					if let label = g["label"] as? String {       // an extra from before keeps no name: no field for one
+						HStack(spacing: 8) {
+							Text("Your name for it").font(PageMeasure.font(PageMeasure.meta))
+							EntryField(id: "remote-name-" + id, text: label, placeholder: "For example: personal account", width: 260, label: "Your name for this connection",
+							           typing: { m.typing = $0 }) { m.remote("rename", ["grant": id, "name": $0]) }
+						}
 					}
 					writes(g)
 					Fold(m, "reach-" + id, "What it may reach") { reach(g, classes) }
@@ -1329,15 +1371,42 @@ struct RemoteSettingsView: View {
 		}
 	}
 
+	static let shared = "A connection is one sign-in. Every device that uses this sign-in shares it."
+
+	// The client's own name, and the name a card is read by: the owner's where there is one.
+	func client(_ g: SetJSON) -> String { g["name"] as? String ?? "" }
+	func title(_ g: SetJSON) -> String {
+		let label: String = g["label"] as? String ?? ""
+		return label.isEmpty ? client(g) : label
+	}
+
+	// Revoke asks first, with the name and the short id, because two connections may carry one name. The yes sends the id of the card it stands in.
+	@ViewBuilder func revokeAsk(_ g: SetJSON, _ id: String) -> some View {
+		let short: String = g["short"] as? String ?? ""
+		let which: String = title(g) + (title(g) == client(g) ? "" : " (" + client(g) + ")") + (short.isEmpty ? "" : ", connection " + short)
+		VStack(alignment: .leading, spacing: 4) {
+			Text(verbatim: "Revoke " + which + "? " + RemoteSettingsView.shared + " None of them can use it after this.").font(PageMeasure.font(PageMeasure.meta))
+				.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-revoke-ask")
+			HStack(spacing: 8) {
+				Act(id: "remote-revoke-yes", title: "Revoke this connection") { revoking = ""; m.remote("revoke", ["grant": id]) }
+				Act(id: "remote-revoke-no", title: "Cancel") { revoking = "" }
+			}
+		}.padding(.vertical, 4)
+	}
+
+	// What Garrick knows and nothing more: a connection from before has no time, no place and no id here, so the line leaves them out.
 	func grantLine(_ g: SetJSON, _ classes: [String]) -> String {
 		let reader: Bool = (g["kind"] as? String) == "reader"
-		var what: String = "can read"
-		if reader { what = "reads in every zone you give it, and never writes" }
-		else if classes.contains("write") { what = "can read and write" }
-		let made: String = g["created"] as? String ?? ""
-		let used: String = g["last_used"] as? String ?? ""
+		var what: String = "Can read"
+		if reader { what = "Reads in every zone you give it, and never writes" }
+		else if classes.contains("write") { what = "Can read and write" }
+		func first(_ a: String, _ b: String) -> String { let v: String = g[a] as? String ?? ""; return v.isEmpty ? (g[b] as? String ?? "") : v }
+		let made: String = first("connected_at", "created")
+		let used: String = first("used_at", "last_used")
 		let tail: String = used.isEmpty ? ", not used yet" : ", last used " + used
-		return what + ". Connected " + made + tail + "."
+		let place: String = g["returns"] as? String ?? ""
+		let short: String = g["short"] as? String ?? ""
+		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " Its sign-in returns to " + place + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
 	}
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {

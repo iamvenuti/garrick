@@ -144,7 +144,10 @@ ADDED = ["P7b: the lists open work as Settings says, and Find has its names",
          "C2: the numbers shown run from one and the key picks the answer with that number",
          "C3: many findings of one kind are one card after the walls and open one by one",
          "C3: a group's hand-over names files only and says how many it takes",
-         "C3: Not now on a group puts off the findings that are there and no later one"]
+         "C3: Not now on a group puts off the findings that are there and no later one",
+         # remote-0990 (0.99.0)
+         "Settings, Remote access shows the address with /mcp and Copy copies exactly it",
+         "Settings, Remote access names each connection and Revoke asks by name"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

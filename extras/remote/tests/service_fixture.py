@@ -172,7 +172,7 @@ class Raw:
              "resource": resource or self.served.mcp_url}
         return self.http.get("/authorize", params=q)
 
-    def consent(self, authorize_response, code=None, read=True, write=False, reader=False):
+    def consent(self, authorize_response, code=None, read=True, write=False, reader=False, label=None):
         page = authorize_response.headers["location"]
         pid = parse_qs(urlsplit(page).query)["p"][0]
         if code is None:
@@ -184,6 +184,8 @@ class Raw:
             data["write"] = "1"
         if reader:
             data["reader"] = "1"
+        if label is not None:
+            data["label"] = label
         return self.http.post("/consent", data=data)
 
     def token(self, code=None, **over):
@@ -197,11 +199,11 @@ class Raw:
         data.update(over)
         return self.http.post("/token", data=data)
 
-    def sign_in(self, write=False, scope="read write", reader=False):
+    def sign_in(self, write=False, scope="read write", reader=False, label=None):
         """The whole thing; returns the token response's JSON."""
         self.register()
         a = self.authorize(scope=scope)
-        c = self.consent(a, write=write, reader=reader)
+        c = self.consent(a, write=write, reader=reader, label=label)
         code = parse_qs(urlsplit(c.headers["location"]).query)["code"][0]
         r = self.token(code)
         assert r.status_code == 200, r.text

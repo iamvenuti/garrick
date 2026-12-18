@@ -43,7 +43,7 @@ class TestTheCases(unittest.TestCase):
         cls.cases = cases
 
     def test_the_cases_are_registered(self):
-        self.assertEqual(29, len(self.cases.CASES))                    # remote-0950 (R1, R5): four cases of its own block; 0.97.0 (P7e): less the page's dialog; extras-0980 (G3): one
+        self.assertEqual(31, len(self.cases.CASES))                    # remote-0950 (R1, R5): four cases of its own block; 0.97.0 (P7e): less the page's dialog; extras-0980 (G3): one; remote-0990 (R1, R2): two
         self.assertEqual(len({n for n, _ in self.cases.CASES}), len(self.cases.CASES))
 
     def test_every_section_has_a_case(self):
@@ -72,7 +72,7 @@ class TestTheCases(unittest.TestCase):
         for call, name in re.findall(r'\b(pick|typed)\(d, "([a-z0-9-]+)"', src):
             ident = name
             drawn = ('id: "%s"' % ident) in views or ('id: "ch-\\(c)-%s"' % ident.split("-")[-1]) in views or any(
-                ('id: "%s' % pre) in views for pre in ("mem-\\(kind)-", "zone-color-", "zone-icon-", "graph-color-", "ch-\\(c)-", "mem-wiki-", "mem-pin-")
+                ('id: "%s' % pre) in views for pre in ("mem-\\(kind)-", "zone-color-", "zone-icon-", "graph-color-", "ch-\\(c)-", "mem-wiki-", "mem-pin-", "remote-name-")
                 if ident.startswith(pre.split("\\")[0]))
             self.assertTrue(drawn, "%s(%s)" % (call, ident))
 

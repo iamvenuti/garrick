@@ -1669,14 +1669,14 @@ case_the_apps_layout_dialog_asks_for_its_plan_first_and_changes_the_project_only
 
 
 def case_a_held_return_confirms_nothing_and_a_page_message_does_not_replace_a_dialog(d, fx, base):
-    """A plan that writes has no default key but Delete's, which is Cancel (as the page focuses Cancel); Review is the form's default; and a `dialog` message from the
+    """A plan that writes has no default key but Delete's, which is Cancel (as the page focuses Cancel); Next is the form's default; and a `dialog` message from the
     page while a dialog is open changes nothing: the dialog on show stays, at its stage."""
     restore, log = recording_stand_in(fx, {"ok": True, "outcome": "saved", "say": "Done.", "commit": COMMIT})
     try:
         native_ready(d)
         zone, project, thread = dialog_target(d, True)[:3]
         st = dialog(d, "open", kind="rename", zone=zone, project=project, thread=thread)
-        assert st["default"] == "Review", st
+        assert st["default"] == "Next", st
         dialog(d, "set", field="name", value=thread + " Two")
         st = dialog(d, "review")
         assert st["stage"] == "plan" and st["default"] == "", st            # Return confirms nothing on a rename plan

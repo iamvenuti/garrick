@@ -170,6 +170,9 @@ def case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays(d, fx, base):
     exe.write_text(STANDIN % (sys.executable, str(kind)))
     exe.chmod(0o755)
     S.fake_apps(base7 / "apps", "cmux")
+    (base7 / "bin").mkdir()                              # the desk asks for an assistant before it asks cmux: one that does nothing, and is never started
+    (base7 / "bin" / "claude").write_text("#!/bin/sh\nexit 0\n")
+    (base7 / "bin" / "claude").chmod(0o755)
     extra, docs = fx.ws / "System" / "cmux", fx.ws / "System" / "garrick-docs"
     had_extra, had_docs = extra.exists(), docs.exists()
     extra.mkdir(exist_ok=True)
@@ -182,7 +185,7 @@ def case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays(d, fx, base):
         shutil.copy(REPO / "docs" / "extras" / "cmux.md", docs / "extras" / "cmux.md")
     env = dict(fx.env)
     d.close()
-    fx.env.update(GARRICK_CMUX=str(exe), GARRICK_CMUX_PASSWORD_FILE=str(secret))
+    fx.env.update(GARRICK_CMUX=str(exe), GARRICK_CMUX_PASSWORD_FILE=str(secret), PATH=str(base7 / "bin") + os.pathsep + fx.env["PATH"])
     log = fx.base / "app-refusing.log"
     d2 = None
     folder = next(p.parent for p in sorted((fx.ws / "Zones").glob("*/*/Threads/*/*.md")) if p.stem == p.parent.name)

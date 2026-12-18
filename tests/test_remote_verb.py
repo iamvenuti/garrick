@@ -53,8 +53,22 @@ class TestDeclared(RemoteVerbCase):
         self.assertIn("remote", pa.VERBS)
         self.assertNotIn("remote", pa.ops_lib(self.root).RECORDED)
 
-    def test_the_actions_are_the_seven(self):
-        self.assertEqual(("enable", "pause", "resume", "off", "pair", "zone", "revoke"), pa.REMOTE_ACTIONS)
+    def test_the_actions_are_the_eight_and_the_extras_own(self):
+        self.assertEqual(("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename"), pa.REMOTE_ACTIONS)
+        from test_remote_names import mod
+        self.assertEqual(pa.REMOTE_ACTIONS, mod("settings_actions").ACTIONS)
+
+    def test_a_rename_from_a_remote_caller_a_session_the_ask_box_or_the_outbox_is_refused_as_the_pages_own(self):
+        """#897: the owner's name for a connection is changed in the window only, and the extra is never reached."""
+        self.install()
+        for via in ("remote", "session", "ask", "outbox"):
+            with self.subTest(via=via):
+                out = self.go({"action": "rename", "grant": "g1"}, via=via)
+                self.assertFalse(out["ok"], out)
+                said = {"outbox": "the outbox carries only"}.get(via)
+                self.assertTrue(said in out["say"] if said else out["say"] in (pa.PAGE_REFUSED, pa.REMOTE_REFUSED), out["say"])
+        self.assertFalse((self.root / "System" / "remote" / "seen.json").exists())
+        self.assertTrue(self.go({"action": "rename", "grant": "g1"})["ok"])                # the page's own request reaches it
 
     def test_every_caller_but_the_page_is_refused(self):
         self.install()
@@ -80,7 +94,7 @@ class TestDispatch(RemoteVerbCase):
                 seen = json.loads((self.root / "System" / "remote" / "seen.json").read_text(encoding="utf-8"))
                 self.assertEqual((action, "Work"), (seen["action"], seen["zone"]))
 
-    def test_an_action_outside_the_seven_never_reaches_it(self):
+    def test_an_action_outside_the_eight_never_reaches_it(self):
         self.install()
         for action in ("delete", "", None, 3, ["enable"], "ENABLE"):
             with self.subTest(action=action):

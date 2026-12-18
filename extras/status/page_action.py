@@ -2497,21 +2497,16 @@ def run_desk(ws: Path, *args, timeout: int = 60) -> str:
     out = (done.stdout if done.returncode == 0 else done.stderr or done.stdout).strip().splitlines()
     if done.returncode:
         said = out[-1].replace("desk: ", "", 1) if out else "desk failed"
-        code = cmux_refusal(said)
+        code = cmux_refusal(out)
         raise fails(code, said) if code else Refused(said)
     return "\n".join(out)
 
 
-def cmux_refusal(said: str):
-    """The row of FAILURES a desk's failure is when cmux did not let it in (#901), as the extra's own library reads it, or None."""
-    try:
-        spec = importlib.util.spec_from_file_location("garrick_cmuxlib", str(CMUX_EXTRA / "cmuxlib.py"))
-        cx = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cx)
-        word = cx.refusal(said)
-    except Exception:           # an older extra has no such reading: the fallback row, as before
-        return None
-    return {"closed": "cmux-closed", "password": "cmux-password", "password-file": "cmux-password-file"}.get(word)
+def cmux_refusal(lines):
+    """The row of FAILURES a desk's failure is when cmux did not let it in (#901), or None. The desk says so on a line of its own, before its sentence
+    (extras/cmux/desk.py, main). The sentence is never read for it, since it may quote a name. An older extra says no such line: the fallback row, as before."""
+    said = re.fullmatch(r"desk-refusal: (closed|password|password-file)", lines[-2]) if len(lines) > 1 else None
+    return "cmux-" + said.group(1) if said else None
 
 
 def cmux_folder(ws: Path, req: dict) -> tuple:

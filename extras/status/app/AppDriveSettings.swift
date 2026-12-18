@@ -108,8 +108,9 @@ extension StatusApp {
 			editor.selectAll(nil)
 			let typed: String = (command["value"] as? String) ?? (command["value"] as? NSNumber)?.stringValue ?? ""
 			editor.insertText(typed, replacementRange: editor.selectedRange())
-			w.makeFirstResponder(nil)
+			if command["stay"] as? Bool != true { w.makeFirstResponder(nil) }          // `stay`: the field keeps the keyboard, as while a person types
 			}
+			case "leave": n.window?.makeFirstResponder(nil)                              // what Return or a click elsewhere does to a field: its editing ends
 			default: driveSay(["id": id, "error": "unknown action"]); return true
 			}
 			driveSay(["id": id, "ok": true])

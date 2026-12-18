@@ -77,13 +77,20 @@ extension StatusApp {
 			func rect(_ k: String) -> NSRect { let v = (command[k] as? [NSNumber] ?? []).map { $0.doubleValue }; return v.count == 4 ? NSRect(x: v[0], y: v[1], width: v[2], height: v[3]) : .zero }
 			let r = askPlaced(rect("frame"), in: rect("visible"))
 			driveSay(["id": id, "placed": [r.minX, r.minY, r.width, r.height].map { Double($0) }])
+		case "askfit":
+			// askFitted, as the window's own fit calls it, on screens the case names (each [its frame, its room]): from where the window stands to the size it takes.
+			func rect(_ a: Any?) -> NSRect { let v = (a as? [NSNumber] ?? []).map { $0.doubleValue }; return v.count == 4 ? NSRect(x: v[0], y: v[1], width: v[2], height: v[3]) : .zero }
+			let screens = (command["screens"] as? [[Any]] ?? []).map { (frame: rect($0.first), visible: rect($0.last)) }
+			let size = (command["size"] as? [NSNumber] ?? []).map { $0.doubleValue }
+			let r = askFitted(rect(command["stands"]), to: NSSize(width: size.first ?? 0, height: size.last ?? 0), on: screens, main: screens.first?.visible).placed
+			driveSay(["id": id, "placed": [r.minX, r.minY, r.width, r.height].map { Double($0) }])
 		case "askwindow":
 			// The Ask window made, as the first press of its key makes it, and not shown: grown over an exchange of `turns` long answers, its foot `foot` points
 			// over its screen's. `height` is the height kept from a drag; `ended`, a drag that ends as the window stands. What the fit did is read back.
 			let had = defaults.object(forKey: kAskHeight), grown = askExpanded
 			defer { if let had { defaults.set(had, forKey: kAskHeight) } else { defaults.removeObject(forKey: kAskHeight) }; askExpanded = grown; askRender() }
 			showAsk()
-			guard let p = askPanel, let room = askRoom(p.frame) else { driveSay(["id": id, "error": "no Ask window"]); return true }
+			guard let p = askPanel, let room = askRoom(p.frame, on: askScreens) ?? NSScreen.main?.visibleFrame else { driveSay(["id": id, "error": "no Ask window"]); return true }
 			if let h = command["height"] as? NSNumber { defaults.set(h.doubleValue, forKey: kAskHeight) } else { defaults.removeObject(forKey: kAskHeight) }
 			for i in 0..<(command["turns"] as? Int ?? 1) {          // added to the exchange, as an answer is: nothing but New conversation takes it away
 				var t = AskTurn(request: "Question \(i)"); t.reply = String(repeating: "A line of the answer.\n", count: 12); t.running = false; askTurns.append(t)

@@ -20,13 +20,21 @@ func askPlaced(_ frame: NSRect, in visible: NSRect) -> NSRect {
 	              width: size.width, height: size.height)
 }
 
+// The room of the screen that holds the most of `frame`; nil where none holds any of it.
+func askRoom(_ frame: NSRect, on screens: [(frame: NSRect, visible: NSRect)]) -> NSRect? {
+	func shared(_ s: NSRect) -> CGFloat { let i = s.intersection(frame); return i.isNull ? 0 : i.width * i.height }
+	return screens.max { shared($0.frame) < shared($1.frame) }.flatMap { shared($0.frame) > 0 ? $0.visible : nil }
+}
+
+// Where the window at `stands` goes when it takes `size`: its top edge stays, then it comes into the room of the screen it stands on (askPlaced). That screen is
+// chosen before it grows: grown, it may lie mostly over a screen underneath, and it would jump there. `wanted` is the frame before it was brought in.
+func askFitted(_ stands: NSRect, to size: NSSize, on screens: [(frame: NSRect, visible: NSRect)], main: NSRect?) -> (wanted: NSRect, placed: NSRect) {
+	let wanted = NSRect(x: stands.minX, y: stands.maxY - size.height, width: size.width, height: size.height)
+	return (wanted, (askRoom(stands, on: screens) ?? main).map { askPlaced(wanted, in: $0) } ?? wanted)
+}
+
 extension StatusApp {
-	// The room of the screen that holds the most of `frame`: the first one's where none holds any of it.
-	func askRoom(_ frame: NSRect) -> NSRect? {
-		func shared(_ s: NSScreen) -> CGFloat { let i = s.frame.intersection(frame); return i.isNull ? 0 : i.width * i.height }
-		let best = NSScreen.screens.max { shared($0) < shared($1) }
-		return (best.map { shared($0) > 0 } == true ? best : NSScreen.main)?.visibleFrame
-	}
+	var askScreens: [(frame: NSRect, visible: NSRect)] { NSScreen.screens.map { ($0.frame, $0.visibleFrame) } }
 
 	// One window, made once and kept: the hotkey brings this one forward, with the cursor in its
 	// field, and never makes a second. Compact, it is the field and the last reply; it grows for
@@ -274,11 +282,10 @@ extension StatusApp {
 		} else {
 			p.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: fit.height)
 		}
-		// The window keeps its top edge, then comes into the room its screen has (askPlaced). A cut takes from the exchange, which scrolls, and is not kept: the
+		// The window keeps its top edge, then comes into the room its screen has (askFitted). A cut takes from the exchange, which scrolls, and is not kept: the
 		// next fit starts from the height a person dragged to.
 		let wanted = p.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size
-		let at = NSRect(x: p.frame.minX, y: p.frame.maxY - wanted.height, width: wanted.width, height: wanted.height)
-		let placed = askRoom(at).map { askPlaced(at, in: $0) } ?? at
+		let (at, placed) = askFitted(p.frame, to: wanted, on: askScreens, main: NSScreen.main?.visibleFrame)
 		askCutTo = placed.height < at.height ? p.contentRect(forFrameRect: placed).height : nil
 		p.contentMinSize = NSSize(width: askWidthLeast, height: min(fit.height, askCutTo ?? fit.height))
 		guard placed != p.frame else { return }

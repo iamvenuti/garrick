@@ -1475,7 +1475,7 @@ class TestTheAskWindow(unittest.TestCase):
         fit = self.body("askFit")
         self.assertIn("p.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: fit.height)", fit)   # compact keeps its height
         self.assertIn("forKey: kAskHeight", fit)
-        self.assertIn("askRoom(at).map { askPlaced(at, in: $0) }", fit)       # the whole window on its screen (#894)
+        self.assertIn("askFitted(p.frame, to: wanted, on: askScreens", fit)       # the whole window on its screen (#894)
         self.assertNotIn("defaults.set", fit)                                  # a cut is never kept
         self.assertNotIn("workspace", self.body("askResized") + step)       # never written to the workspace
 

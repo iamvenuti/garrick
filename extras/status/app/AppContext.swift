@@ -1278,7 +1278,6 @@ final class NativeContext {
 		s["enabled"] = enabled
 		s["paneShown"] = !pane.isHidden
 		s["paneFocus"] = model.paneFocus
-		s["pickerFocus"] = app?.window?.firstResponder is NSDatePicker
 		s["height"] = Int(content)
 		return s
 	}

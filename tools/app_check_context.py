@@ -740,7 +740,7 @@ def case_a_hidden_queue_and_the_days_picker_take_no_keys(d, fx, base):
         # Two reads in a row: the queue's own asking, which comes a turn of the app's loop after it is drawn, is over and has not taken the keyboard back.
         # (`paneFocus` is SwiftUI's word, and stays true when AppKit gives the keyboard to the picker.)
         held = []
-        d.wait(lambda: held.append(state(d)["pickerFocus"]) or held[-2:] == [True, True], 10, "the keyboard to stay the picker's")
+        d.wait(lambda: held.append(d.ask("rowact", do="taps")["picker"]) or held[-2:] == [True, True], 10, "the keyboard to stay the picker's")
         assert got.get("picker"), "the day picker did not take the keyboard: %s" % got
         on_offer = [r for r in state(d)["rows"] if r["visible"] and r["enabled"] and r["kind"] == "answer" and r["id"] != "later"]
         assert on_offer, "no answer is on offer to a number: %s" % [(r["id"], r["kind"], r["n"], r["enabled"]) for r in state(d)["rows"]]

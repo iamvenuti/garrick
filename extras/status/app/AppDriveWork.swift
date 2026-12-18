@@ -68,8 +68,9 @@ extension StatusApp {
 			}
 			driveSay(["id": id, "ok": true]); return true
 		case "taps":
-			// How often a chip's button took a click, and what windows the app has besides its own (a card or a list that is drawn as a window of its own).
-			driveSay(["id": id, "taps": n.work.chipTaps, "windows": NSApp.windows.filter { $0.isVisible && $0 !== window }.map { "\(type(of: $0))" },
+			// How often a chip's button took a click, what windows the app has besides its own (a card or a list that is drawn as a window of its own), and whether a
+			// day picker has the keyboard.
+			driveSay(["id": id, "taps": n.work.chipTaps, "picker": window.firstResponder is NSDatePicker, "windows": NSApp.windows.filter { $0.isVisible && $0 !== window }.map { "\(type(of: $0))" },
 			          "all": NSApp.windows.map { "\(type(of: $0)) visible=\($0.isVisible) \($0.frame)" }]); return true
 		case "menu", "ways":
 			// What a row's chevron menu holds (`menu`): the entries the row's card lists, in one list, with the button's word and tooltip; or its ways to open

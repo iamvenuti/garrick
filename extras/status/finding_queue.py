@@ -1903,7 +1903,8 @@ GROUP_WORDS = {
 GROUP_SHAPES = ((("links", re.compile(r"^(?:\S.*?: )?no `parent:`")), "no-parent", "notes in %s do not say which thread or project they belong to."),
                 (("links", re.compile(r"^(?:\S.*?: )?names `[^`]+` as code; write it as a wikilink")), "as-code", "notes in %s name another note as code, not as a link."))
 GROUP_WHY = "They are all of one kind, so they can be handled together. A finding about a wall is never among them."
-GROUP_SAFE = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\u200b-\u200f\u201c\u201d\"`<>]{1,300}\Z")
+# What a name quoted in the hand-over may not hold: a control or invisible character, a line break, a change of reading direction, and what is or looks like a closing quote.
+GROUP_SAFE = re.compile(r"[^\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\u201c-\u201f\u2033\u301d-\u301f\uff02\"`<>]{1,300}\Z")
 
 
 def group_kind(q: dict) -> Optional[Tuple[str, str]]:

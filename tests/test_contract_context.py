@@ -504,6 +504,12 @@ class Groups(unittest.TestCase):
         self.assertEqual(11, len(group["members"]))
         self.assertEqual(6, len([m for m in group["members"] if not m["name"]]))
 
+    def test_a_character_that_looks_like_a_closing_quote_or_is_not_seen_is_in_no_name(self):
+        for code in [0x61c, 0xfeff, 0x201c, 0x201d, 0x201e, 0x201f, 0x2033, 0x301d, 0x301e, 0x301f, 0xff02] + list(range(0x2060, 0x2065)) + list(range(0x2066, 0x206a)):
+            self.assertEqual("", fq.group_name("Pricing%s notes.md" % chr(code)), "U+%04X is quoted in a hand-over" % code)
+        for name in ("Pricing \u2019til May \u2013 caf\u00e9.md", "\u6599\u91d1 2026.md", "Q3 (draft) & notes.md"):
+            self.assertEqual(name, fq.group_name(name))
+
     def test_every_member_has_its_own_not_now(self):
         by = {"Zones/Work": self.many(6)}
         group = self.groups(by)["Zones/Work"][0]

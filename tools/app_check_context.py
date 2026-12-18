@@ -153,7 +153,9 @@ def case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_documen
         assert got == want, "the places are not the document's, in its order: %s, not %s" % (got, want)
         for s, doc_s in zip(st["scopes"], sorted(doc["scopes"], key=lambda s: ({"Zones": 0, "Wikis": 1}.get(s["scope"].split("/")[0], 2), s["scope"].lower()))):
             walls = sum(1 for q in doc_s["questions"] if q["kind"] == "wall")
-            raw = walls * 2 + (len(doc_s["questions"]) - walls)
+            cards = len(doc_s["questions"]) - sum(len(g["members"]) - 1 for g in doc_s["groups"])          # a group is one card (0.99.0)
+            assert s["cards"] == cards, "%s has %s cards, not %s" % (s["name"], s["cards"], cards)
+            raw = walls * 2 + (cards - walls)
             assert s["minutes"] == max(5, -(-raw // 5) * 5), "%s says about %s minutes" % (s["name"], s["minutes"])
         d.ask("todoact", do="tab", tab="questions")
         d.wait(lambda: state(d)["paneShown"] and d.ask("todo")["selected"] == "questions", 15, "the queue on the Context tab")
@@ -182,6 +184,8 @@ def case_every_question_lists_its_answers_in_the_pages_order_with_the_recommende
             st = open_scope(d)
             sends, order, gated, page = markup_of(fq, q)
             drawn = [r["id"] for r in st["rows"] if r["visible"] and r["kind"] == "answer"]
+            if q["id"] == "wall" and not q.get("wallfile"):
+                order = ["skip"]          # #900: checked again before anything is asked of it
             if drawn != order:
                 faults.append("%s: draws %s, the page %s" % (name, drawn, order))
             rec = [r["id"] for r in st["rows"] if r["recommended"]]
@@ -1198,7 +1202,7 @@ def case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_
                 break
             for look in acts(d):
                 reply(d, look, ok=False, say="no")
-            shots(d, "wall-not-checked")
+            shots(d, "wall-not-checked-" + ("listed" if [q for q in qs if q["gk"] == st["question"]][0].get("wallfile") else "unlisted"))
             press(d, "skip")
         st = state(d)
         while st["kind"] not in ("group", None):      # the long note comes before the checks

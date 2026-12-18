@@ -692,9 +692,9 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	// to its end over the finding's own file and no longer finds it. A reply with no such list, a failed one, or one that still finds the key clears nothing.
 	func clear(_ res: CtxJSON, found: Set<String>) {
 		guard res["ok"] as? Bool == true, let keys = res["gone"] as? [String] else { return }
-		let out = everyQuestion().filter { $0.unlisted && !$0.key.isEmpty && keys.contains($0.key) && !found.contains($0.key) && lookId[$0.gk] == nil && !gone.contains($0.gk) && !skip.contains($0.gk) && !busy.contains($0.gk) }
+		let out = everyQuestion().filter { $0.unlisted && !$0.key.isEmpty && keys.contains($0.key) && !found.contains($0.key) && !gone.contains($0.gk) && !skip.contains($0.gk) && !busy.contains($0.gk) }
 		guard !out.isEmpty else { return }
-		for q in out { gone.insert(q.gk); cleared.insert(q.gk); checked.insert(q.gk); cant.remove(q.gk); said[q.gk] = nil; tally["cleared", default: 0] += 1 }
+		for q in out { forgetLook(q.gk); gone.insert(q.gk); cleared.insert(q.gk); checked.insert(q.gk); cant.remove(q.gk); said[q.gk] = nil; tally["cleared", default: 0] += 1 }
 		setLast(out.count == 1 ? "Checked again: the wall check no longer finds one finding, so it left the queue." : "Checked again: the wall check no longer finds \(out.count) findings, so they left the queue.")
 	}
 

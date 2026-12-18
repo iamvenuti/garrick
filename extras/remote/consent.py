@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """consent.py: the page where the owner lets an assistant in, with the code the Mac shows (preview).
 
-The page sits on the service's own address. It shows the name the assistant gave itself, two choices (read, write) and one box for
-the six-digit pairing code that Settings shows at the Mac. A code works once and lives five minutes. Each sign-in request has its own five
+The page sits on the service's own address. It shows the name the assistant gave itself, two choices (read, write), a box for a name
+of the owner's own (#897) and one for the six-digit pairing code that Settings shows at the Mac. A code works once and lives five minutes. Each sign-in request has its own five
 tries: the fifth wrong code closes that request, and the others stay open. A flood across many requests reaches a shared ceiling, and a
 request that no code was made for then takes no code for fifteen minutes. A request with a code is outside the ceiling.
 
@@ -31,7 +31,7 @@ CSP = ("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-an
 LOOK = ("body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}"
         "@media(prefers-color-scheme:dark){body{color:#eee;background:#161616}input,button{color:#eee;background:#222;border-color:#666}}"
         "h1{font-size:1.3rem}label{display:block;margin:.5rem 0}input[type=text]{font-size:1.4rem;letter-spacing:.3em;width:8em;"
-        "padding:.3rem;border:1px solid #888;border-radius:6px}button{font-size:1rem;padding:.5rem 1.2rem;border-radius:6px;"
+        "padding:.3rem;border:1px solid #888;border-radius:6px}input.name[type=text]{font-size:1rem;letter-spacing:normal;width:100%;box-sizing:border-box}button{font-size:1rem;padding:.5rem 1.2rem;border-radius:6px;"
         "border:1px solid #888;cursor:pointer}.say{border-left:4px solid #b00;padding-left:.7rem}.muted{color:#777}")
 
 
@@ -46,7 +46,7 @@ def minutes(seconds: int) -> str:
     return "%d minute%s" % (n, "" if n == 1 else "s")
 
 
-def form(pid: str, name: str, say: str = "", ago: int = 0, rid: str = "") -> str:
+def form(pid: str, name: str, say: str = "", ago: int = 0, rid: str = "", label: str = "") -> str:
     note = '<p class="say">%s</p>' % html.escape(say) if say else ""
     return ('<h1>Connect an assistant</h1>%s<p>%s asks to connect to your Garrick workspace on this Mac.</p>'
             '<p>This sign-in was started %s. Go on only if you started it yourself a moment ago. If you did not, close this page.</p>'
@@ -56,12 +56,15 @@ def form(pid: str, name: str, say: str = "", ago: int = 0, rid: str = "") -> str
             '<label><input type="checkbox" name="read" value="1" checked> Read what your open zones hold</label>'
             '<label><input type="checkbox" name="write" value="1"> Save notes and actions in them</label>'
             '<label><input type="checkbox" name="reader" value="1"> Instead, only read, in every zone I give it, and never save anything</label>'
+            '<p><label for="label">A name for this connection, if you want one, so that you know it in Settings later</label>'
+            '<input type="text" class="name" id="label" name="label" maxlength="60" autocomplete="off" placeholder="For example: Claude, personal account" value="%s"></p>'
+            '<p class="muted">A connection is one sign-in. Every device that uses this sign-in shares it.</p>'
             '<p>Type the six-digit code that Settings shows on your Mac.</p>'
             '<p><input type="text" name="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" '
             'aria-label="Code from your Mac" required autofocus></p>'
             '<p><button type="submit">Connect</button></p></form>'
             '<p class="muted">Zones that are walled stay out of reach unless you turn them on in Settings.</p>'
-            % (note, html.escape(name), ago_words(ago), ID % html.escape(rid) if rid else "", html.escape(pid, quote=True)))
+            % (note, html.escape(name), ago_words(ago), ID % html.escape(rid) if rid else "", html.escape(pid, quote=True), html.escape(label, quote=True)))
 
 
 ID = '<p>This is sign-in <b>%s</b>. Settings must show the same sign-in when you make the code.</p>'
@@ -139,20 +142,21 @@ def routes(provider, store, clock: Callable[[], float], origin: str, log: Callab
             return SHUT                                  # the request is closed: the page says so, not that a later try would work
         classes = [c for c in ("read", "write") if data.get(c)]
         reader = bool(data.get("reader"))
+        label = store.clean_label(data.get("label"))[:store.LABEL_MOST].strip()          # the owner's own text: cleaned and cut here, escaped in form()
         if reader and "write" in classes:
-            return page(form(pid, row["name"], "Choose one: saving notes, or only reading in every zone. Not both.", age(row, clock()), str(row.get("rid") or "")), 400)
+            return page(form(pid, row["name"], "Choose one: saving notes, or only reading in every zone. Not both.", age(row, clock()), str(row.get("rid") or ""), label), 400)
         if reader and "read" not in classes:
             classes = ["read"]                                 # reading in every zone is reading: the box for it needs no second tick
         if "read" not in classes:
-            return page(form(pid, row["name"], "It needs to be allowed to read. Tick that box to connect.", age(row, clock()), str(row.get("rid") or "")), 400)
+            return page(form(pid, row["name"], "It needs to be allowed to read. Tick that box to connect.", age(row, clock()), str(row.get("rid") or ""), label), 400)
         if not store.check_pairing_code(code, clock(), str(row.get("rid") or "")):
             wait = store.consent_locked(clock(), str(row.get("rid") or ""))
             if store.get_pending(pid, clock()) is None:
                 said("closed")
                 return CLOSED                            # the fifth wrong code closed this request
             said("locked" if wait else "wrong-code")
-            return locked(wait) if wait else page(form(pid, row["name"], "That code is not right, or it has run out.", age(row, clock()), str(row.get("rid") or "")), 400)
-        target = provider.finish(pid, classes, "reader" if reader else "")
+            return locked(wait) if wait else page(form(pid, row["name"], "That code is not right, or it has run out.", age(row, clock()), str(row.get("rid") or ""), label), 400)
+        target = provider.finish(pid, classes, "reader" if reader else "", label)
         if target is None:
             return GONE
         return RedirectResponse(target, status_code=302, headers=HEADERS)

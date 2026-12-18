@@ -1156,6 +1156,7 @@ struct RemoteSettingsView: View {
 	static let states = ["off": "Off", "on": "On", "paused": "Paused"]
 	static let groupGap: CGFloat = PageMeasure.groupGap     // between the section's groups: the gap above a sub-heading in the other sections (#856)
 	@State private var copied = ""                           // the address the last Copy put on the clipboard
+	@State private var revoking = ""                         // the id of the connection whose Revoke waits for its yes
 	var body: some View {
 		let v = m.dict("remote")
 		VStack(alignment: .leading, spacing: 0) {
@@ -1340,11 +1341,27 @@ struct RemoteSettingsView: View {
 				let id = g["id"] as? String ?? ""
 				let classes = g["classes"] as? [String] ?? []
 				VStack(alignment: .leading, spacing: 4) {
-					HStack(spacing: 8) {
-						Text(g["name"] as? String ?? "").bold()
-						Text(grantLine(g, classes)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+					// Every word here is the owner's, the client's or the store's: drawn as it is, never read as Markdown, so none can be a link (#897).
+					HStack(alignment: .firstTextBaseline, spacing: 8) {
+						Text(verbatim: title(g)).bold().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-name-shown-" + id)
+						if title(g) != client(g) {
+							Text(verbatim: client(g)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+								.accessibilityIdentifier("set-remote-client-" + id)
+						}
 						Spacer()
-						Act(id: "remote-revoke-" + id, title: "Revoke") { m.remote("revoke", ["grant": id]) }
+						Act(id: "remote-revoke-" + id, title: "Revoke") { revoking = id }
+					}
+					if revoking == id { revokeAsk(g, id) }
+					Text(verbatim: grantLine(g, classes)).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+						.accessibilityIdentifier("set-remote-facts-" + id)
+					Text(verbatim: RemoteSettingsView.shared).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+						.accessibilityIdentifier("set-remote-shared-" + id)
+					if let label = g["label"] as? String {       // an extra from before keeps no name: no field for one
+						HStack(spacing: 8) {
+							Text("Your name for it").font(PageMeasure.font(PageMeasure.meta))
+							EntryField(id: "remote-name-" + id, text: label, placeholder: "For example: " + client(g) + ", personal account", width: 260, label: "Your name for this connection",
+							           typing: { m.typing = $0 }) { m.remote("rename", ["grant": id, "name": $0]) }
+						}
 					}
 					writes(g)
 					Fold(m, "reach-" + id, "What it may reach") { reach(g, classes) }
@@ -1354,15 +1371,42 @@ struct RemoteSettingsView: View {
 		}
 	}
 
+	static let shared = "A connection is one sign-in. Every device that uses this sign-in shares it."
+
+	// The client's own name, and the name a card is read by: the owner's where there is one.
+	func client(_ g: SetJSON) -> String { g["name"] as? String ?? "" }
+	func title(_ g: SetJSON) -> String {
+		let label: String = g["label"] as? String ?? ""
+		return label.isEmpty ? client(g) : label
+	}
+
+	// Revoke asks first, with the name and the short id, because two connections may carry one name. The yes sends the id of the card it stands in.
+	@ViewBuilder func revokeAsk(_ g: SetJSON, _ id: String) -> some View {
+		let short: String = g["short"] as? String ?? ""
+		let which: String = title(g) + (title(g) == client(g) ? "" : " (" + client(g) + ")") + (short.isEmpty ? "" : ", connection " + short)
+		VStack(alignment: .leading, spacing: 4) {
+			Text(verbatim: "Revoke " + which + "? " + RemoteSettingsView.shared + " None of them can use it after this.").font(PageMeasure.font(PageMeasure.meta))
+				.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-revoke-ask")
+			HStack(spacing: 8) {
+				Act(id: "remote-revoke-yes", title: "Revoke this connection") { revoking = ""; m.remote("revoke", ["grant": id]) }
+				Act(id: "remote-revoke-no", title: "Cancel") { revoking = "" }
+			}
+		}.padding(.vertical, 4)
+	}
+
+	// What Garrick knows and nothing more: a connection from before has no time, no place and no id here, so the line leaves them out.
 	func grantLine(_ g: SetJSON, _ classes: [String]) -> String {
 		let reader: Bool = (g["kind"] as? String) == "reader"
 		var what: String = "can read"
 		if reader { what = "reads in every zone you give it, and never writes" }
 		else if classes.contains("write") { what = "can read and write" }
-		let made: String = g["created"] as? String ?? ""
-		let used: String = g["last_used"] as? String ?? ""
+		func first(_ a: String, _ b: String) -> String { let v: String = g[a] as? String ?? ""; return v.isEmpty ? (g[b] as? String ?? "") : v }
+		let made: String = first("connected_at", "created")
+		let used: String = first("used_at", "last_used")
 		let tail: String = used.isEmpty ? ", not used yet" : ", last used " + used
-		return what + ". Connected " + made + tail + "."
+		let place: String = g["returns"] as? String ?? ""
+		let short: String = g["short"] as? String ?? ""
+		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " Its sign-in returns to " + place + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
 	}
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {

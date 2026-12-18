@@ -139,7 +139,8 @@ ADDED = ["P7b: the lists open work as Settings says, and Find has its names",
          "A1: the hourly start holds four starts an hour, then waits for the next",
          "A1: a start that throws drops the tidy-ups a Refresh asked",
          "G3: Settings, About draws each extra installed, healthy and what it sends",
-         "Settings, Remote access shows the address with /mcp and Copy copies exactly it"]      # extras-0980 (0.98.0)
+         "Settings, Remote access shows the address with /mcp and Copy copies exactly it",
+         "Settings, Remote access names each connection and Revoke asks by name"]      # extras-0980 (0.98.0)
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

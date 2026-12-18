@@ -116,7 +116,7 @@ class Leaves(RemoteCase):
 
     def test_a_post_that_passes_every_check_still_finishes(self):
         class Provider:
-            def finish(self, pid, classes, kind):
+            def finish(self, pid, classes, kind, label):
                 return "https://assistant.example.test/callback"
         show, answer = mod("consent").routes(Provider(), self.store, time.time, ISSUER, self.logged.append)
         pid = self.start()

@@ -713,6 +713,8 @@ def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_reque
         press(d, "set-remote-pause")
         press(d, "set-remote-off")
         press(d, "set-remote-revoke-g1")
+        ax_wait(d, "set-remote-revoke-yes")                     # Revoke asks first (#897)
+        press(d, "set-remote-revoke-yes")
         press(d, "set-remote-request-r2")
         press(d, "set-remote-pair")
         got = sent(d)
@@ -1638,7 +1640,7 @@ CASES_EXTRAS_0980 = [
 CASES.extend(CASES_EXTRAS_0980)
 
 
-# ---- remote-0990: the address to give the assistant (R1, #896) ------------------------------------------------------------
+# ---- remote-0990: the address (R1, #896) and the names (R2, #897) ------------------------------------------------------------
 # This block is remote-0990's. Accessibility reads and presses on the scratch app only: no pointer and no key. The person's clipboard is never read or
 # written: under --drive, Copy writes a pasteboard of the scratch app's own, and what that one then holds comes back in `handed`.
 
@@ -1672,7 +1674,77 @@ def case_settings_remote_access_shows_the_address_with_mcp_and_copy_copies_exact
         clean(d)
 
 
+def named_view(**over):
+    """Remote access on, with two connections of one client that the owner named and one from before this release: also the design gate's seed."""
+    base = remote_view("on", requests=[], pairing={"waiting": False, "locked": False, "request": ""})["grants"][0]
+    grants = [dict(base, id="g1", name="Claude", label="Claude, personal account", short="3f2a91c0", returns="claude.ai", created="2026-12-01", last_used="2026-12-09",
+                   connected_at="2026-12-01 09:12", used_at="2026-12-09 18:40"),
+              dict(base, id="g2", name="Claude 2", label="Claude, Acme account", short="b81c04de", returns="this computer", created="2026-12-08", last_used="",
+                   connected_at="2026-12-08 14:03", used_at=""),
+              dict(base, id="g3", name="Birch tablet", label="", short="77d0e5aa", returns="", created="2026-11-20", last_used="2026-12-02", connected_at="", used_at="")]
+    return remote_view("on", **dict({"requests": [], "pairing": {"waiting": False, "locked": False, "request": ""}, "grants": grants}, **over))
+
+
+def case_settings_remote_access_names_each_connection_and_revoke_asks_by_name(d, fx, base):
+    """R2 (#897): two connections of one client show the owner's names with the client's own beside them, where the sign-in returns to, the times and the short id; one from
+    before shows the client's name and the days only. Each card says that every device using the sign-in shares it. A name typed in sends `rename` with the card's id. Revoke
+    asks first, with the name and the short id: Cancel sends nothing, the yes sends that card's id. A name that is Markdown or markup is drawn as it was typed."""
+    need_screen()
+    shared = "A connection is one sign-in. Every device that uses this sign-in shares it."
+    try:
+        shut_folds(d)
+        feed(d, seed(fx, remote=named_view()))
+
+        def check(items):
+            assert (val(items, "set-remote-name-shown-g1"), val(items, "set-remote-client-g1")) == ("Claude, personal account", "Claude")
+            assert (val(items, "set-remote-name-shown-g2"), val(items, "set-remote-client-g2")) == ("Claude, Acme account", "Claude 2")
+            assert val(items, "set-remote-facts-g1") == ("can read and write. Connected 2026-12-01 09:12, last used 2026-12-09 18:40. Its sign-in returns to claude.ai. "
+                                                         "Connection 3f2a91c0."), val(items, "set-remote-facts-g1")
+            assert val(items, "set-remote-facts-g2") == ("can read and write. Connected 2026-12-08 14:03, not used yet. Its sign-in returns to this computer. "
+                                                         "Connection b81c04de."), val(items, "set-remote-facts-g2")
+            assert val(items, "set-remote-name-shown-g3") == "Birch tablet" and "set-remote-client-g3" not in items, "a connection from before has two names"
+            assert val(items, "set-remote-facts-g3") == "can read and write. Connected 2026-11-20, last used 2026-12-02. Connection 77d0e5aa.", val(items, "set-remote-facts-g3")
+            assert all(val(items, "set-remote-shared-g%d" % n) == shared for n in (1, 2, 3)), "a card does not say who shares the connection"
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "remote", width, 1100, dark)
+                items = ax_wait(d, "set-remote-name-shown-g1")
+                check(items)
+                held_inside(items, width)
+                if R1_SHOTS:
+                    folder = Path(R1_SHOTS)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    d.ask("settingsshot", path=str(folder / ("Remote access, named - %s - %d.png" % ("dark" if dark else "light", width))))
+        view(d, "remote", 1280, 1100, False)
+        items = ax_wait(d, "set-remote-name-g1")
+        assert val(items, "set-remote-name-g1") == "Claude, personal account" and val(items, "set-remote-name-g3") == "", "a field does not show the saved name"
+        sent(d)
+        typed(d, "remote-name-g2", "Claude, the tablet")
+        assert sent(d) == [{"verb": "remote", "action": "rename", "grant": "g2", "name": "Claude, the tablet"}]
+        press(d, "set-remote-revoke-g2")
+        items = ax_wait(d, "set-remote-revoke-ask")
+        assert val(items, "set-remote-revoke-ask") == "Revoke Claude, Acme account (Claude 2), connection b81c04de? %s None of them can use it after this." % shared, \
+            val(items, "set-remote-revoke-ask")
+        assert sent(d) == [], "Revoke did not ask first"
+        press(d, "set-remote-revoke-no")
+        assert sent(d) == [] and "set-remote-revoke-ask" not in ax(d), "Cancel sent a request or left the question"
+        press(d, "set-remote-revoke-g2")
+        ax_wait(d, "set-remote-revoke-yes")
+        press(d, "set-remote-revoke-yes")
+        assert sent(d) == [{"verb": "remote", "action": "revoke", "grant": "g2"}], "the yes did not revoke the connection it names"
+        tricky = "[Claude](https://birch.example) **x** <b>y</b>"
+        odd = named_view()
+        odd["grants"][0]["label"] = tricky
+        feed(d, seed(fx, remote=odd))
+        view(d, "remote", 1280, 1100, False)
+        assert val(ax_wait(d, "set-remote-name-shown-g1"), "set-remote-name-shown-g1") == tricky, "a typed name is read as markup"
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
 CASES_REMOTE_0990 = [
+    ("Settings, Remote access names each connection and Revoke asks by name", case_settings_remote_access_names_each_connection_and_revoke_asks_by_name),
     ("Settings, Remote access shows the address with /mcp and Copy copies exactly it", case_settings_remote_access_shows_the_address_with_mcp_and_copy_copies_exactly_it),
 ]
 CASES.extend(CASES_REMOTE_0990)

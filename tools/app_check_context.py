@@ -693,6 +693,8 @@ def case_real_keys_reach_the_queue_only_when_no_field_has_the_keyboard(d, fx, ba
         first = [r["id"] for r in st["rows"] if r["visible"] and r["kind"] == "answer" and r["n"] == 1][0]
         d.ask("bridge", clear=True)
         d.ask("contextact", do="focus", text="pane")
+        # The queue has the keyboard once SwiftUI has put its focus there, as a person sees before pressing: a key posted sooner is lost.
+        d.wait(lambda: state(d).get("paneFocus"), 10, "the queue to take the keyboard")
         d.ask("contextact", do="keys", text="1")
         d.wait(lambda: acts(d, clear=False), 10, "a real 1 to press the first answer")
         want = [sends[first]["req"]] if sends[first].get("req") else []

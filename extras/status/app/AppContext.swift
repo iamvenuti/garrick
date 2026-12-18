@@ -152,6 +152,7 @@ final class ContextModel: ObservableObject {
 	var typing: () -> Bool = { false }        // the keyboard is in a text field of the window, or the pane is not shown: the queue takes no key then
 	var shown: () -> Bool = { true }          // the pane is on the screen: a change of question asks for the keyboard only then
 	var focusTick = 0                        // the pane is shown again: the view asks for the keyboard once more
+	var paneFocus = false                    // the queue itself has the keyboard (SwiftUI's focus), so 1 to 9, Return and Escape reach it (--drive reads it)
 	var band: ([String: Any]) -> String = { _ in "" }         // the sentence a refusal is told in; the reply's own words go under Details
 	var onChange: (() -> Void)?
 	var closed: (() -> Void)?                // the queue was closed: the app looks again at whether it draws one
@@ -877,7 +878,11 @@ struct ContextPaneView: View {
 				.onKeyPress(.escape) { m.key("escape") ? .handled : .ignored }
 				.onKeyPress(.return) { m.key("return") ? .handled : .ignored }
 				.onKeyPress(characters: .decimalDigits, phases: .down) { p in m.key(p.characters) ? .handled : .ignored }
-				.onAppear { if m.shown() { onPane = true } }
+				// A queue opened again may find the focus still set from before: SwiftUI clears it a moment after it appears, so the keyboard is asked
+				// for again on the next turn, or no number reaches the queue until a click.
+				.onAppear { if m.shown() { onPane = true; DispatchQueue.main.async { if m.shown() && m.current != nil { onPane = true } } } }
+				.onChange(of: onPane) { _, on in m.paneFocus = on }
+				.onDisappear { m.paneFocus = false }
 				.onChange(of: m.currentQuestion?.gk) { _, _ in if m.shown() { onPane = true } }
 				.onChange(of: m.focusTick) { _, _ in if m.shown() { onPane = true } }
 		}
@@ -1272,6 +1277,7 @@ final class NativeContext {
 		s["lower"] = model.lowerState()
 		s["enabled"] = enabled
 		s["paneShown"] = !pane.isHidden
+		s["paneFocus"] = model.paneFocus
 		s["height"] = Int(content)
 		return s
 	}

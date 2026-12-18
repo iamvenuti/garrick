@@ -421,7 +421,6 @@ class TestWhatThePanelLists(DecisionCase):
         qs = fq.asked_questions(d, set())["Zones/Work"]
         rev = [q for q in qs if q["id"] == "decision-review"]
         self.assertEqual(["Open the decision", "It still holds", "Not now"], [a["label"] for a in rev[0]["answers"]])
-        self.assertNotIn("not built yet", fq.QUEUE_JS)
         self.assertEqual("Decision to review", rev[0]["tag"])
 
 

@@ -1054,8 +1054,10 @@ def case_a_wall_finding_leaves_the_queue_only_when_a_check_says_it_is_gone(d, fx
         for name, said in stays:
             d.ask("contextact", do="reset")
             feed(d, doc)
+            d.ask("bridge", clear=True)
             st = open_scope(d)
-            assert acts(d) == [PLACE_LOOK], "the finding is not checked again when it comes up"
+            sent = acts(d)
+            assert sent == [PLACE_LOOK], "%s: the finding is not checked again once when it comes up: %s" % (name, sent)
             assert visible_ids(st) == ["skip"] and "checking" in st["sentence"], "asked before the check answered: %s, %r" % (visible_ids(st), st["sentence"])
             reply(d, PLACE_LOOK, **said)
             st = state(d)

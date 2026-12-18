@@ -465,15 +465,6 @@ class OnAWorkspace(QueueCase):
         self.assertEqual((True, []), (doc["readable"], doc["scopes"]))
 
 
-    def test_the_page_queue_does_nothing_while_the_app_draws_it(self):
-        js = fq.QUEUE_JS
-        guard = "(document.documentElement&&document.documentElement.classList.contains('appcontext'))"
-        restore = js[js.index("function restore(){"):]
-        self.assertTrue(restore.startswith("function restore(){if(%s){st.del(KEY);return}" % guard))
-        reply = js[js.index("window.GarrickActed=function(q,res){"):]
-        self.assertTrue(reply.startswith("window.GarrickActed=function(q,res){\nif(%s){if(prev)return prev(q,res);return}" % guard))
-
-
 sys.path.insert(0, str(REPO / "extras" / "status"))
 
 if __name__ == "__main__":

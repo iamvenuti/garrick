@@ -453,22 +453,3 @@ CX_CSS = r"""
 .cxa-row .muted{grid-column:1}.cxa-row .act{grid-column:2;grid-row:1/3;align-self:center}.cxa-where{display:block;color:var(--muted);font-size:13px}
 #kept-by-you .kdet summary{font-size:13px;color:var(--muted)}#kept-by-you .hint{margin:6px 0 0}
 """
-
-CX_JS = r"""
-(function(){var cx=document.getElementById('kept-by-you');if(!cx)return;
-var host=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.garrick;
-function say(s){if(window.GarrickSay)GarrickSay(s)}
-/* Kept by you: Remove puts the refusal back, through the page's walls-unallow */
-cx.addEventListener('click',function(e){var k=e.target.closest&&e.target.closest('[data-unkeep]');if(k){var kr=k.closest('.cxa-row');if(!kr)return;
-var w=kr.getAttribute('data-which'),kq={verb:'finding',kind:kr.getAttribute('data-kind'),path:kr.getAttribute('data-path'),answer:'unkeep'+(w?'-'+w:'')};
-if(!(window.GarrickAct&&GarrickAct(kq,'Undoing\u2026')))host.postMessage({act:kq});say('Undoing\u2026');return}
-var b=e.target.closest&&e.target.closest('[data-unallow]');if(!b)return;var r=b.closest('.cxa-row');if(!r)return;
-var q={verb:'walls-unallow',path:r.getAttribute('data-path'),id:r.getAttribute('data-id')};
-if(!(window.GarrickAct&&GarrickAct(q,'Removing…')))host.postMessage({act:q});say('Removing…')});
-var prev=window.GarrickActed;window.GarrickActed=function(q,res){
-if(q&&q.verb==='finding'&&/^unkeep/.test(q.answer||'')&&res&&res.ok){[].forEach.call(cx.querySelectorAll('.cxa-row[data-keep]'),function(r){if(r.getAttribute('data-path')===q.path&&r.getAttribute('data-kind')===q.kind&&(q.answer==='unkeep'||q.answer==='unkeep-'+r.getAttribute('data-which'))){var d=r.closest('.kept');r.remove();
-if(d){var n=d.querySelectorAll('.cxa-row').length;d.dataset.n=n;var kn=d.querySelector('.kn');if(kn)kn.textContent='Kept by you \u00b7 '+n;if(!n)d.remove()}}})}
-if(q&&q.verb==='walls-unallow'&&res&&res.ok){[].forEach.call(cx.querySelectorAll('.cxa-row'),function(r){if(r.getAttribute('data-path')===q.path&&r.getAttribute('data-id')===q.id){var d=r.closest('.kept');r.remove();
-if(d){var n=d.querySelectorAll('.cxa-row').length;d.dataset.n=n;var k=d.querySelector('.kn');if(k)k.textContent='Kept by you \u00b7 '+n;if(!n)d.remove()}}})}
-if(prev)return prev(q,res)}})();
-"""

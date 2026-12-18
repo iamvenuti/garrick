@@ -147,6 +147,86 @@ class TestTheApp(unittest.TestCase):
         self.assertLess(body.index("model.close()"), body.index("let has ="), "the pane is decided before the queue is closed, so the words it holds do not count")
 
 
+class TestTheQueuesRules(unittest.TestCase):
+    """What the page's own queue script held until 0.99.0 (C4) and the app still does, read in the app's source. The cases of tools/app_check_context.py run the same rules."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.context = (APP / "AppContext.swift").read_text(encoding="utf-8")
+
+    def body(self, name):
+        return self.context.split("func %s(" % name, 1)[1].split("\n	}\n", 1)[0]
+
+    def test_the_two_page_scripts_are_gone(self):
+        for name, words in (("finding_queue.py", ("QUEUE_JS", "addEventListener")), ("questions_panel.py", ("CX_JS", "addEventListener"))):
+            text = (REPO / "extras" / "status" / name).read_text(encoding="utf-8")
+            for w in words:
+                self.assertNotIn(w, text, name)
+
+    def test_the_keys_pick_by_number_return_takes_the_recommended_and_escape_closes(self):
+        key = self.body("key")
+        self.assertIn("guard current != nil, !typing() else { return false }", key)
+        self.assertIn('if k == "escape" { close(); return true }', key)
+        self.assertIn('if k == "return" { row = list.first { $0.recommended } }', key)
+        self.assertIn("(1...9).contains(n) { row = list.first { $0.n == n } }", key)
+        self.assertIn('send["a"] as? String != "day"', key)
+
+    def test_a_second_press_while_an_answer_is_out_sends_nothing(self):
+        press = self.body("press")
+        guard = 'if let p = pend, p.key == q.gk, act != "reveal", !(act == "handoff" && !(req != nil && boundedOK())) { return }'
+        self.assertIn(guard, press)
+        self.assertLess(press.index(guard), press.index("switch act {"))
+
+    def test_a_bounded_answer_runs_one_at_a_time_and_goes_to_the_assistant_when_it_cannot(self):
+        self.assertIn("if let req, boundedOK() {", self.body("press"))
+        self.assertIn("guard var c = chain[scope], c.on == nil, !c.list.isEmpty else { return }", self.body("pump"))
+        replied = self.body("replied")
+        self.assertIn('res["unavailable"] as? Bool == true {\n					handoffPhrase(job.phrase)\n					finish(je, "handed")', replied)
+        self.assertIn('setLast(res["say"] as? String ?? "", undo: res["undo"] as? CtxJSON, show: q["path"] as? String)', replied)
+        self.assertLess(replied.index("refusalShown(je)"), replied.index("pump(jobScope)"))
+        self.assertIn("working in the background", self.body("summary"))
+
+    def test_a_handed_question_is_remembered_by_its_files_hash_for_a_day(self):
+        self.assertIn('if !q.fh.isEmpty { handed[q.gk + "|" + q.fh] = Date() }', self.body("finish"))
+        self.assertIn('guard !q.fh.isEmpty, let t = handed[q.gk + "|" + q.fh] else { return false }', self.context)
+        self.assertIn("timeIntervalSince(t) < ctxHanded", self.body("isHanded"))
+        self.assertIn("let ctxHanded = 86400.0", self.context)
+        self.assertIn("!isHanded($0)", self.body("pending"))
+        self.assertNotIn("handed", self.body("close"))
+
+    def test_skip_for_now_writes_nothing_and_is_counted_apart(self):
+        skip = self.body("skipIt")
+        self.assertNotIn("send(", skip)
+        self.assertNotIn('"later"', skip)
+        self.assertIn('tally["skipped", default: 0] += 1', skip)
+        for pair in ('("later", "put off to next week")', '("kept", "left as it is")', '("skipped", "skipped")'):
+            self.assertIn(pair, self.context)
+
+    def test_a_refusal_disables_the_answer_offers_skip_and_the_one_that_stands_in(self):
+        self.assertIn("skipShown.insert(q.gk)", self.body("refusalShown"))
+        self.assertIn("enabled: !refusedThis", self.body("rows"))
+        self.assertIn("visible: cant, enabled: true, recommended: cant", self.body("rows"))
+        self.assertIn('"^nothing (can move|is old enough)"', self.body("replied"))
+
+    def test_the_answers_taken_are_worked_in_at_the_close_once(self):
+        self.assertIn('verb == "question-answer" || verb == "question-decide"', self.body("replied"))
+        work = self.body("workIn")
+        self.assertLess(work.index("taken = [:]"), work.index("(handoffWork ?? handoffPhrase)(t.work)"))
+        self.assertIn("where t.n > 0 && !t.work.isEmpty", work)
+
+    def test_the_users_words_and_day_go_with_the_request(self):
+        press = self.body("press")
+        for line in ('r["words"] = w', 'r["until"] = v', '"Pick a day after today."', 'r["blob"] = sn.blob', "guard let sn = seen[q.gk], !sn.blob.isEmpty else { return }"):
+            self.assertIn(line, press)
+        self.assertIn("clearTexts()", self.body("close"))
+
+    def test_a_failed_look_allowance_and_undo_each_have_their_own_sentence(self):
+        self.assertIn('"That could not be shown."', self.body("looked"))
+        self.assertIn('"That did not work."', self.body("allowed"))
+        self.assertIn('"The change was not undone."', self.body("replied"))
+        self.assertIn('answer == "undo-bounded" || answer.hasPrefix("unkeep")', self.body("replied"))
+
+
 class TestTheDocs(unittest.TestCase):
     def test_the_status_page_says_what_the_app_draws_of_the_queue(self):
         text = (REPO / "docs" / "extras" / "status-page.md").read_text(encoding="utf-8")

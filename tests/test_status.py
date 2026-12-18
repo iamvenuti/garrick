@@ -226,38 +226,6 @@ class TestAllowedByYou(StatusCase):
         return html[start:html.index("</div>", html.index("</ul></details>", start)) + 6]
 
 
-    @unittest.skipUnless(shutil.which("node"), "Node is not installed")
-    def test_remove_sends_walls_unallow_and_a_yes_takes_the_row_away(self):
-        harness = r"""
-        const vm = require("vm");
-        const js = process.argv[1];
-        const attrs = { "data-path": "Zones/Work/Acme Review/Memo.md", "data-id": "3f9a1c2b7d" };
-        const group = { dataset: {}, querySelectorAll: s => [], querySelector: s => null, remove() {} };
-        const row = { getAttribute: a => attrs[a], removed: false, remove() { this.removed = true; }, closest: s => s === ".kept" ? group : null };
-        const button = { closest: s => s === ".cxa-row" ? row : null };
-        const handlers = [];
-        const cx = { querySelectorAll: s => s === ".cxa-row" ? [row] : [], addEventListener: (t, f) => handlers.push(f) };
-        const sent = [], said = [];
-        const window = { webkit: { messageHandlers: { garrick: { postMessage: m => sent.push(m) } } }, GarrickSay: s => said.push(s) };
-        const ctx = { JSON, Object, window, GarrickSay: window.GarrickSay, document: { getElementById: id => id === "kept-by-you" ? cx : null } };
-        vm.createContext(ctx);
-        vm.runInContext(js, ctx);
-        handlers.forEach(h => h({ target: { closest: s => s === "[data-unallow]" ? button : null } }));
-        const refused = row.removed;
-        window.GarrickActed({ verb: "walls-unallow", path: attrs["data-path"], id: attrs["data-id"] }, { ok: false, say: "No." });
-        const afterRefusal = row.removed;
-        window.GarrickActed({ verb: "walls-unallow", path: attrs["data-path"], id: attrs["data-id"] }, { ok: true });
-        process.stdout.write(JSON.stringify({ sent, refused, afterRefusal, removed: row.removed }));
-        """
-        done = subprocess.run(["node", "-e", harness, status.questions_mod().CX_JS], capture_output=True, text=True, timeout=30)
-        self.assertEqual(0, done.returncode, done.stderr)
-        got = json.loads(done.stdout)
-        self.assertEqual([{"act": {"verb": "walls-unallow", "path": "Zones/Work/Acme Review/Memo.md", "id": "3f9a1c2b7d"}}], got["sent"])
-        self.assertFalse(got["refused"])                                               # nothing leaves the page before the answer
-        self.assertFalse(got["afterRefusal"])                                          # a refusal keeps the row
-        self.assertTrue(got["removed"])
-
-
 class TestGuide(StatusCase):
     """#133: the Guide tab shows the docs the workspace was installed with,
     and every link on it stays on the page or opens on GitHub."""

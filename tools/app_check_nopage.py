@@ -692,7 +692,7 @@ def case_the_lists_open_work_as_settings_says_and_find_has_its_names(d, fx, base
 # rebuilt by hand. This app with the last release's helper: a workspace not yet updated under a newer app. An update from that release
 # whose app rebuild is left for later: the last release's app on a workspace this tree's update.py brought up, with its builder still run.
 
-LAST_TAG = "v0.97.0"        # the last release; 0.98.0 moved its readers out of status.py, so the last release's helper needs its status.py too
+LAST_TAG = "v0.98.0"        # the last release, the one this tree updates from: each release moves it on, or the mixed cases say nothing about the update people get
 HELPER_FILES = ("System/status/live.py", "System/status/status.py", "System/status/duties.py", "System/status/finding_queue.py", "System/tools/view_context.py")
 
 
@@ -763,7 +763,7 @@ case_an_update_from_the_last_release_with_the_app_rebuild_left_for_later.live = 
 
 
 def case_this_app_with_the_last_releases_helper_draws_without_the_new_parts(d, fx, base):
-    """P7f, state 2: this app with the last release's helper (live.py and the modules it loads). The documents lack what 0.97.0 added (the
+    """P7f, state 2: this app with the last release's helper (live.py and the modules it loads). The documents lack what this release added (the
     names' places for Find, the kept and tidied queue data): each tab is drawn without them, the helper is not given up, and no error is
     said. The window still holds no page."""
     kept = {rel: (fx.ws / rel).read_text(encoding="utf-8") for rel in HELPER_FILES if (fx.ws / rel).exists()}

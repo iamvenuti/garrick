@@ -339,20 +339,17 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		return out
 	}
 
-	// Every row of a question in the order the page numbered them: its own field first or last, each answer (and the answer that stands in for it),
-	// and the line that tells Garrick something else. A hidden row keeps its number, as the page's markup did.
+	// Every row of a question in its order: its own field first or last, each answer (and the answer that stands in for it), and the line that tells Garrick
+	// something else. The rows on screen count 1, 2, 3 and a hidden row has no number (0), so the number drawn and the number key() looks for are one list (#900).
 	func rows(_ q: CtxQuestion) -> [CtxRow] {
 		var out: [CtxRow] = []
-		var n = 0
 		func field() {
 			guard let f = q.field else { return }
-			n += 1
-			out.append(CtxRow(id: "field", n: n, kind: .field, visible: !f.hidden || revealed.contains(q.gk)))
+			out.append(CtxRow(id: "field", n: 0, kind: .field, visible: !f.hidden || revealed.contains(q.gk)))
 		}
 		if let f = q.field, f.first { field() }
 		let refusal = refused[q.gk]
 		for a in q.answers {
-			n += 1
 			var visible = true
 			if a.gate == "look" && q.kind == "wall" && !looked.contains(q.gk) { visible = false }
 			if a.gate == "seen" && seen[q.gk] == nil { visible = false }
@@ -360,21 +357,19 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			let cant = refusal?.cant == true && a.fallback != nil
 			if cant { visible = false }
 			let refusedThis = refusal?.id == a.id
-			out.append(CtxRow(id: a.id, n: n, kind: .answer, answer: a, visible: visible, enabled: !refusedThis,
+			out.append(CtxRow(id: a.id, n: 0, kind: .answer, answer: a, visible: visible, enabled: !refusedThis,
 			                  recommended: !q.recommended.isEmpty && a.id == q.recommended && !refusedThis && !cant))
 			if let fb = a.fallback {
-				out.append(CtxRow(id: fb.id, n: n, kind: .fallback, fallback: fb, visible: cant, enabled: true, recommended: cant))
+				out.append(CtxRow(id: fb.id, n: 0, kind: .fallback, fallback: fb, visible: cant, enabled: true, recommended: cant))
 			}
 		}
-		for a in ownAnswers(q) {
-			n += 1
-			out.append(CtxRow(id: a.id, n: n, kind: .answer, answer: a))
-		}
+		for a in ownAnswers(q) { out.append(CtxRow(id: a.id, n: 0, kind: .answer, answer: a)) }
 		if let f = q.field, !f.first { field() }
 		if q.freePrefix != nil {
-			n += 1
-			out.append(CtxRow(id: "free", n: n, kind: .free))
+			out.append(CtxRow(id: "free", n: 0, kind: .free))
 		}
+		var n = 0
+		for i in out.indices where out[i].visible { n += 1; out[i].n = n }
 		return out
 	}
 
@@ -683,7 +678,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		redraw()
 	}
 
-	// The one way a check takes a wall finding out of the queue (#900): the reply names its key in `gone`, which page_action.py fills only from a whole check that ran
+	// The one way a check takes a wall finding out of the queue (#900): the reply names its key in `gone`, which the action script fills only from a whole check that ran
 	// to its end over the finding's own file and no longer finds it. A reply with no such list, a failed one, or one that still finds the key clears nothing.
 	func clear(_ res: CtxJSON, found: Set<String>) {
 		guard res["ok"] as? Bool == true, let keys = res["gone"] as? [String] else { return }

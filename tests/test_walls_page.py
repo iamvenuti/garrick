@@ -317,6 +317,16 @@ class TestGone(WallsPageCase):
         with mock.patch.object(tool, "run_checks", side_effect=lambda *a, **k: run(*a, **k) + [other]):
             self.assertEqual([], self.gone(tool=tool))
 
+    def test_the_look_at_a_place_says_which_are_gone_and_the_look_at_a_file_does_not(self):
+        self.today = dt.date.today()
+        self.record(COPY)
+        self.assertEqual([], self.send({"verb": "walls-look", "place": "Zones/Work"})["gone"])
+        self.assertNotIn("gone", self.findings())
+        self.mend()
+        got = self.send({"verb": "walls-look", "place": "Zones/Work"})
+        self.assertEqual(([], [self.key()]), (got["findings"], got["gone"]))
+        self.assertNotIn("Copy", json.dumps(got))
+
     def test_it_writes_nothing(self):
         self.mend()
         files = lambda: {str(p): (p.stat().st_mtime_ns, p.stat().st_size) for p in self.root.rglob("*") if p.is_file() and "/.git/" not in str(p) and "__pycache__" not in str(p)}

@@ -172,10 +172,11 @@ def case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays(d, fx, base):
     S.fake_apps(base7 / "apps", "cmux")
     extra, docs = fx.ws / "System" / "cmux", fx.ws / "System" / "garrick-docs"
     had_extra, had_docs = extra.exists(), docs.exists()
-    if not had_extra:
-        extra.mkdir()
-        for f in (REPO / "extras" / "cmux").glob("*.py"):
-            shutil.copy(f, extra / f.name)
+    extra.mkdir(exist_ok=True)
+    # Each file that is not there: another case leaves the folder with the library alone, and Resume needs the desk too.
+    lent = [extra / f.name for f in (REPO / "extras" / "cmux").glob("*.py") if not (extra / f.name).exists()]
+    for f in lent:
+        shutil.copy(REPO / "extras" / "cmux" / f.name, f)
     if not had_docs:
         (docs / "extras").mkdir(parents=True)
         shutil.copy(REPO / "docs" / "extras" / "cmux.md", docs / "extras" / "cmux.md")
@@ -257,6 +258,8 @@ def case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays(d, fx, base):
             shutil.rmtree(base7, ignore_errors=True)
             if not had_extra:
                 shutil.rmtree(extra, ignore_errors=True)
+            for f in lent:
+                f.unlink(missing_ok=True)
             if not had_docs:
                 shutil.rmtree(docs, ignore_errors=True)
 

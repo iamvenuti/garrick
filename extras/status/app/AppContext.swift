@@ -45,11 +45,14 @@ struct CtxQuestion: Identifiable {
 struct CtxScope: Identifiable {
 	var scope = "", name = "", work = ""
 	var questions: [CtxQuestion] = []
+	var groups: [CtxGroup] = []
 	var id: String { scope }
+	// How many cards the questions make: a group is one (AppContextGroups.swift).
+	var cards: Int { questions.count - groups.reduce(0) { $0 + $1.members.count - 1 } }
 	// About how long a place takes: two minutes a wall finding and one a judgment call, rounded up to a multiple of five, at least five (status.py's minutes_for).
 	var minutes: Int {
 		let walls = questions.filter { $0.kind == "wall" }.count
-		let raw = walls * 2 + (questions.count - walls)
+		let raw = walls * 2 + (cards - walls)
 		return max(5, ((raw + 4) / 5) * 5)
 	}
 }
@@ -83,6 +86,7 @@ func ctxParse(_ doc: CtxJSON) -> (readable: Bool, scopes: [CtxScope]) {
 			if let f = q["free"] as? CtxJSON { question.freePrefix = ctxText(f, "prefix"); question.freePlaceholder = ctxText(f, "placeholder") }
 			scope.questions.append(question)
 		}
+		scope.groups = ctxGroups(s)
 		out.append(scope)
 	}
 	return (true, out)
@@ -93,7 +97,7 @@ func ctxParse(_ doc: CtxJSON) -> (readable: Bool, scopes: [CtxScope]) {
 struct CtxSaid { var text = "", bad = false, detail = "", again: (() -> Void)? }
 struct CtxRefusal { var say = "", id = "", cant = false, phrase = "", band = "" }
 struct CtxPend { var key = "", id = "", bounded = false, phrase = "" }
-struct CtxJob { var req: CtxJSON, key: String, id: String, phrase: String }
+struct CtxJob { var req: CtxJSON, key: String, id: String, phrase: String, together = false }
 struct CtxChain { var on: CtxJob?, list: [CtxJob] = [] }
 struct CtxLast { var scope = "", text = "", at = Date(); var undo: CtxJSON?; var show: String?; var fail = false }
 struct CtxText { var where_ = "", before = "", run = "", after = "" }
@@ -147,6 +151,8 @@ final class ContextModel: ObservableObject {
 	// A wall finding the look could not settle: it stays, with Check again and Skip. And the ones a whole check no longer finds, which left the queue (#900).
 	var cant: Set<String> = [], cleared: Set<String> = []
 	var today = ""
+	// Groups (AppContextGroups.swift): the ones whose list is open, the question opened from a list, what one press settled together, and the replies that say nothing.
+	var listOpen: Set<String> = [], picked: String?, batch: [String: Int] = [:], batches = 0, quiet = 0, quietKeys: [String: Int] = [:]
 
 	// What the app gives this model.
 	var send: (CtxJSON) -> Void = { _ in }
@@ -190,6 +196,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		refused = [:]; said = [:]; taken = [:]; pend = nil; last = nil; handed = [:]; chain = [:]
 		field = [:]; free = [:]; day = [:]
 		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil; cant = []; cleared = []
+		listOpen = []; picked = nil; batch = [:]; batches = 0; quiet = 0; quietKeys = [:]
 		sent = []; handedOver = []; held = []; heldChanged?([]); unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
 		lowerSent = []
 		resetTally()
@@ -300,7 +307,6 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		return list.filter { !gone.contains($0.gk) && !skip.contains($0.gk) && !busy.contains($0.gk) && !isHanded($0) && inDocument($0.gk) }
 	}
 
-	var currentQuestion: CtxQuestion? { pending(current).first }
 	var running: Int { busy.count }
 
 	func summary() -> String {
@@ -380,6 +386,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		current = scope
 		resetTally()
 		gone = []; skip = []; skipShown = []; refused = [:]; said = [:]; pend = nil
+		listOpen = []; picked = nil; batch = batch.filter { busy.contains($0.key) }
 		order = s.questions.map { $0.gk }
 		for q in s.questions { cache[q.gk] = q }
 		clearTexts()
@@ -430,6 +437,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		current = scope
 		resetTally()
 		gone = []; skip = []; skipShown = []; refused = [:]; said = [:]; pend = nil
+		listOpen = []; picked = nil; batch = batch.filter { busy.contains($0.key) }
 		order = scopes.first { $0.scope == scope }?.questions.map { $0.gk } ?? []
 		clearTexts()
 		forgetUnanswered()
@@ -505,6 +513,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 
 	// A press on an answer (or on the answer that stands in for one). `words` and `until` are what the question's own field and its day hold.
 	func press(_ q0: CtxQuestion, answer id: String) {
+		if q0.kind == "group" { pressGroup(q0.gk, id); return }
 		let q = effective(q0)
 		var d: CtxJSON = [:]
 		var gate = ""
@@ -636,6 +645,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		let job = c.list.removeFirst()
 		c.on = job
 		chain[scope] = c
+		if job.together, let key = ctxRequestKey(job.req) { quiet += 1; quietKeys[key, default: 0] += 1 }
 		send(job.req)
 	}
 
@@ -789,7 +799,8 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			chain[jobScope]?.on = nil
 			busy.remove(job.key)
 			let same = current == jobScope
-			if same, let je = cache[job.key] {
+			if job.together { togetherReplied(job, res, same: same) }
+			else if same, let je = cache[job.key] {
 				if res["ok"] as? Bool == true {
 					gone.insert(job.key)
 					tally["done", default: 0] += 1
@@ -854,9 +865,11 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			["id": r.id, "n": r.n, "kind": "\(r.kind)", "visible": r.visible, "enabled": r.enabled, "recommended": r.recommended,
 			 "label": r.answer?.label ?? r.fallback?.label ?? "", "does": r.answer?.does ?? r.fallback?.does ?? ""]
 		} } ?? []
-		return ["readable": readable, "scopes": scopes.map { ["scope": $0.scope, "name": $0.name, "n": $0.questions.count, "minutes": $0.minutes] as CtxJSON },
+		return ["readable": readable, "scopes": scopes.map { ["scope": $0.scope, "name": $0.name, "n": $0.questions.count, "cards": $0.cards, "minutes": $0.minutes] as CtxJSON },
 		        "current": current ?? NSNull(), "question": q?.gk ?? NSNull(), "kind": q?.kind ?? NSNull(), "sentence": q?.sentence ?? NSNull(), "rows": list,
 		        "tally": tally, "summary": summary(), "busy": busy.sorted(), "refused": refused.mapValues { $0.say }, "said": said.mapValues { $0.text },
+		        "progress": [progress().at, progress().of], "picked": picked ?? "", "why": q?.why ?? "",
+		        "group": q.flatMap { x in x.kind == "group" ? group(x.gk).map { ["kind": $0.0.kind, "members": $0.1.map { $0.gk }, "open": listOpen.contains(x.gk)] as CtxJSON } : nil } ?? NSNull(),
 		        "left": pending(current).map { $0.gk }, "total": order.count, "taken": taken.mapValues { $0.n },
 		        "skipShown": skipShown.sorted(), "last": last.map { ["text": $0.text, "undo": $0.undo != nil, "show": $0.show ?? "", "fail": $0.fail] as CtxJSON } ?? NSNull(),
 		        "texts": q.flatMap { texts[$0.gk] }?.map { ["where": $0.where_, "before": $0.before, "run": $0.run, "after": $0.after] } ?? [],
@@ -968,7 +981,7 @@ struct ContextPlaces: View {
 			HStack(spacing: 12) {
 				HStack(spacing: 0) {
 					Text(verbatim: s.name).fontWeight(.semibold)
-					Text(verbatim: ": \(s.questions.count) question\(s.questions.count == 1 ? "" : "s") \u{00B7} about \(s.minutes) minute\(s.minutes == 1 ? "" : "s")")
+					Text(verbatim: ": \(s.questions.count) question\(s.questions.count == 1 ? "" : "s")\(s.groups.isEmpty ? "" : " on \(s.cards) card\(s.cards == 1 ? "" : "s")") \u{00B7} about \(s.minutes) minute\(s.minutes == 1 ? "" : "s")")
 				}
 				.font(.callout)
 				Spacer()
@@ -990,7 +1003,7 @@ struct ContextSession: View {
 		HStack {
 			Text(verbatim: name).font(.caption).foregroundColor(.secondary)
 			if let q {
-				let total = max(m.order.count, 1), left = m.pending(m.current).count, k = total - left + 1
+				let (k, total) = m.progress()
 				ProgressView(value: Double(k), total: Double(total)).frame(maxWidth: .infinity)
 				Text(verbatim: "\(k) of \(total)").font(.caption).foregroundColor(.secondary).accessibilityIdentifier("ctx-progress")
 				Color.clear.frame(width: 0, height: 0).id(q.gk)
@@ -1040,6 +1053,8 @@ struct ContextQuestionView: View {
 					if r.visible || r.kind == .free { ContextRowView(m: m, q: q, r: r) }
 				}
 			}
+			if q.kind == "group" { ContextGroupList(m: m, gk: q.gk) }
+			else if m.picked == q.gk { Button("Back to the list") { m.unpick() }.controlSize(.small).accessibilityIdentifier("ctx-back-to-list") }
 			if let texts = m.texts[q.gk], !texts.isEmpty {
 				VStack(alignment: .leading, spacing: 8) {
 					ForEach(Array(texts.enumerated()), id: \.offset) { _, t in
@@ -1068,10 +1083,12 @@ struct ContextQuestionView: View {
 			if m.skipShown.contains(q.gk) {
 				Button("Skip for now") { m.skipIt(q) }.controlSize(.small).accessibilityIdentifier("ctx-skip")
 			}
-			DisclosureGroup(q.detailsLabel) {
-				Text(verbatim: q.details).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+			if !q.details.isEmpty || q.kind != "group" {
+				DisclosureGroup(q.detailsLabel) {
+					Text(verbatim: q.details).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+				}
+				.font(.caption).foregroundColor(.secondary)
 			}
-			.font(.caption).foregroundColor(.secondary)
 		}
 		.id(q.gk)
 	}

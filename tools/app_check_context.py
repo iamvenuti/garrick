@@ -1157,6 +1157,152 @@ def case_the_numbers_shown_run_from_one_and_the_key_picks_the_answer_with_that_n
         clean(d)
 
 
+def group_doc(fq, seeds, vc, n, wall_too=False):
+    by = seeds.group_queue(fq, n, wall_too)
+    return by["Zones/Work"], vc.normalise(fq.document(by, {"Zones/Work": "Work"}, {"Zones/Work": "Work"}, TODAY), TODAY)
+
+
+def case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_one(d, fx, base):
+    """#900. Twelve findings of one kind are one card with the count, after both findings about a wall; its list opens each as its own question with a way back; one
+    answered there leaves the count; under five they are asked one by one."""
+    fq, seeds, vc = modules()
+    qs, doc = group_doc(fq, seeds, vc, 6, wall_too=True)
+    walls = [q["gk"] for q in qs if q["id"] == "wall"]
+    many = [q["gk"] for q in qs if q.get("check") == "links"]
+    try:
+        A.native_ready(d)
+        feed(d, doc)
+        place = state(d)["scopes"][0]
+        assert (place["n"], place["cards"]) == (10, 5), place
+        st = open_scope(d)
+        assert st["question"] in walls and st["kind"] == "wall", "a wall finding is not first: %s" % st["kind"]
+        press(d, "skip") if "skip" in visible_ids(st) else None
+        for _ in range(2):           # past the walls: a look that failed leaves Skip
+            st = state(d)
+            if st["kind"] != "wall":
+                break
+            for look in acts(d):
+                reply(d, look, ok=False, say="no")
+            press(d, "skip")
+        st = state(d)
+        while st["kind"] not in ("group", None):      # the long note comes before the checks
+            assert st["kind"] == "note-long", st["kind"]
+            press(d, "later")
+            reply(d, acts(d)[-1], ok=True, say="Put off.")
+            st = state(d)
+        assert st["kind"] == "group" and st["sentence"].startswith("6 notes in Work do not say"), st["sentence"]
+        assert sorted(st["group"]["members"]) == sorted(many), "the group holds others: %s" % st["group"]
+        assert visible_ids(st) == ["group-ask", "group-list", "group-later"] and [r["n"] for r in st["rows"]] == [1, 2, 3], st["rows"]
+        assert st["progress"] == [4, 5], st["progress"]
+        press(d, "group-list")
+        assert state(d)["group"]["open"] and not acts(d), "opening the list sent something"
+        third = st["group"]["members"][2]
+        d.ask("contextact", do="pick", text=third)
+        st = state(d)
+        assert st["question"] == third and "fix-now" in visible_ids(st), "a row does not open its own question: %s" % st["question"]
+        d.ask("contextact", do="unpick")
+        assert state(d)["kind"] == "group", "no way back to the list"
+        d.ask("contextact", do="pick", text=third)
+        acts(d)
+        press(d, "later")
+        sent = acts(d)
+        assert len(sent) == 1 and sent[0]["verb"] == "finding" and sent[0]["answer"].startswith("later-"), sent
+        reply(d, sent[0], ok=True, say="Put off.")
+        st = state(d)
+        assert st["kind"] == "group" and st["sentence"].startswith("5 notes") and third not in st["group"]["members"], st["sentence"]
+        d.ask("contextact", do="pick", text=st["group"]["members"][0])
+        press(d, "later")
+        reply(d, acts(d)[-1], ok=True, say="Put off.")
+        st = state(d)
+        assert st["kind"] == "other" and len([g for g in st["left"] if g in many]) == 4, "four left are still a group: %s" % st["kind"]
+        # a wall found while a group is up comes before it
+        d.ask("contextact", do="reset")
+        feed(d, group_doc(fq, seeds, vc, 6)[1])
+        d.ask("contextact", do="open", scope="Zones/Work")
+        feed(d, doc)
+        assert state(d)["kind"] == "wall", "a wall found later waits behind the rest"
+    finally:
+        clean(d)
+
+
+def to_the_group(d):
+    """The queue open at its group: the long note before it skipped by its own Not now."""
+    open_scope(d)
+    while state(d)["kind"] == "note-long":
+        press(d, "later")
+        reply(d, acts(d)[-1], ok=True, say="Put off.")
+    assert state(d)["kind"] == "group", state(d)["kind"]
+    d.ask("bridge", clear=True)
+    return state(d)
+
+
+def case_a_groups_hand_over_names_files_only_and_says_how_many_it_takes(d, fx, base):
+    """#900. The group goes to one session as one request with the file names, through the way one finding goes; nothing is sent to the action script. When not all
+    fit, the choice says how many go, only those leave, and the rest stay as a group."""
+    fq, seeds, vc = modules()
+    qs, doc = group_doc(fq, seeds, vc, 7)
+    try:
+        A.native_ready(d)
+        feed(d, doc)
+        st = to_the_group(d)
+        press(d, "group-ask")
+        st = state(d)
+        assert not acts(d), "the hand-over changed a file itself"
+        assert len(st["handedOver"]) == 1, "not one session: %s" % st["handedOver"]
+        phrase = st["handedOver"][0]
+        assert phrase.count("\u201c") == 7 and "Note 007.md" in phrase and "before anything is committed" in phrase, phrase
+        assert "no `parent:`" not in phrase, "the check's own text is in the request"
+        assert st["tally"]["handed"] == 7 and st["kind"] != "group", st["tally"]
+        d.ask("contextact", do="reset")
+        feed(d, group_doc(fq, seeds, vc, 187)[1])
+        st = to_the_group(d)
+        assert st["sentence"].startswith("187 "), st["sentence"]
+        ask = [r for r in st["rows"] if r["id"] == "group-ask"][0]
+        first = int(re.search(r"the first (\d+)", ask["label"]).group(1))
+        assert 5 < first < 187 and "first %d of 187" % first in ask["does"] and "other %d stay" % (187 - first) in ask["does"], ask
+        press(d, "group-ask")
+        st = state(d)
+        phrase = st["handedOver"][0]
+        assert phrase.count("\u201c") == first and len(phrase) < 2000, "%d names in %d characters" % (phrase.count("\u201c"), len(phrase))
+        assert st["kind"] == "group" and st["sentence"].startswith("%d " % (187 - first)), "the rest did not stay: %s" % st["sentence"]
+        assert "%d of 187 handed" % first in st["last"]["text"], st["last"]
+    finally:
+        clean(d)
+
+
+def case_not_now_on_a_group_puts_off_the_findings_that_are_there_and_no_later_one(d, fx, base):
+    """#900. One press sends each finding's own Not now, one after the other, and only those. One that was not put off comes back; one found meanwhile is asked."""
+    fq, seeds, vc = modules()
+    qs, doc = group_doc(fq, seeds, vc, 6)
+    want = [[a["req"] for a in q["answers"] if a["action"] == "later"][0] for q in qs if q.get("check") == "links"]
+    try:
+        A.native_ready(d)
+        feed(d, doc)
+        st = to_the_group(d)
+        members = st["group"]["members"]
+        put = st["tally"]["later"]
+        press(d, "group-later")
+        assert state(d)["kind"] != "group", "the card waits for the replies"
+        sent = []
+        for n in range(6):
+            got = acts(d)
+            assert len(got) == 1, "not one at a time: %s" % got
+            sent += got
+            if n == 2:
+                feed(d, group_doc(fq, seeds, vc, 7)[1])           # a seventh is found while the six are put off
+            reply(d, got[0], ok=n != 4, say="Put off." if n != 4 else "That did not work.")
+        assert not acts(d), "more was sent than was there"
+        assert sorted(json.dumps(r, sort_keys=True) for r in sent) == sorted(json.dumps(r, sort_keys=True) for r in want), "another finding was put off: %s" % sent
+        assert all(re.fullmatch(r"later-[0-9a-f]{6}", r["answer"]) for r in sent), sent
+        st = state(d)
+        left = [g for g in st["left"] if g in members]
+        assert len(left) == 1, "the one that was not put off did not come back: %s" % st["left"]
+        assert len([g for g in st["left"] if g not in members]) >= 1 and st["tally"]["later"] == put + 5, st["tally"]
+        assert left[0] in st["refused"], "nothing says why it came back"
+    finally:
+        clean(d)
+
+
 CASES = [("the app draws the context queue place by place from the helper's document", case_the_app_draws_the_context_queue_place_by_place_from_the_helpers_document),
          ("every question lists its answers in the page's order with the recommended one", case_every_question_lists_its_answers_in_the_pages_order_with_the_recommended_one),
          ("each answer of each kind sends the request the page's button sends", case_each_answer_of_each_kind_sends_the_request_the_pages_button_sends),
@@ -1183,4 +1329,7 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("a helper that stops with words held says nothing was sent", case_a_helper_that_stops_with_words_held_says_nothing_was_sent),
          ("words held when the tab is left are kept through a quit and shown when the tab is opened again", case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again),
          ("C1: a wall finding leaves the queue only when a check says it is gone", case_a_wall_finding_leaves_the_queue_only_when_a_check_says_it_is_gone),
-         ("C2: the numbers shown run from one and the key picks the answer with that number", case_the_numbers_shown_run_from_one_and_the_key_picks_the_answer_with_that_number)]
+         ("C2: the numbers shown run from one and the key picks the answer with that number", case_the_numbers_shown_run_from_one_and_the_key_picks_the_answer_with_that_number),
+         ("C3: many findings of one kind are one card after the walls and open one by one", case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_one),
+         ("C3: a group's hand-over names files only and says how many it takes", case_a_groups_hand_over_names_files_only_and_says_how_many_it_takes),
+         ("C3: Not now on a group puts off the findings that are there and no later one", case_not_now_on_a_group_puts_off_the_findings_that_are_there_and_no_later_one)]

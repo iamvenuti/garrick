@@ -66,7 +66,8 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_minutes_the_app_says_are_the_pages(self):
         swift = (APP / "AppContext.swift").read_text(encoding="utf-8")
-        self.assertIn("let raw = walls * 2 + (questions.count - walls)", swift)
+        self.assertIn("let raw = walls * 2 + (cards - walls)", swift)          # a group is one card (0.99.0); with none, cards is the count of questions
+        self.assertIn("var cards: Int { questions.count - groups.reduce(0) { $0 + $1.members.count - 1 } }", swift)
         self.assertIn("return max(5, ((raw + 4) / 5) * 5)", swift)
         self.assertEqual((2, 1, 5), (status.MINUTES_WALL, status.MINUTES_CALL, status.MINUTES_STEP))
         for walls in range(0, 7):
@@ -77,7 +78,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(27, len(cases.CASES))       # C1 and C2 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
+        self.assertEqual(30, len(cases.CASES))       # C1, C2 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -89,7 +90,7 @@ class TestTheApp(unittest.TestCase):
 
     def test_the_files_are_in_the_build_and_the_queue_is_named_in_what_the_app_draws(self):
         names = (APP / "sources.txt").read_text(encoding="utf-8").split()
-        for n in ("AppContext.swift", "AppDriveContext.swift"):
+        for n in ("AppContext.swift", "AppContextGroups.swift", "AppDriveContext.swift"):
             self.assertIn(n, names)
         self.assertRegex(self.swift, r'let liveDraws = \[[^\]]*"context"')
         self.assertIn('if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }', self.swift)
@@ -158,7 +159,7 @@ class TestTheQueuesRules(unittest.TestCase):
         return self.context.split("func %s(" % name, 1)[1].split("\n	}\n", 1)[0]
 
     def test_the_two_page_scripts_are_gone(self):
-        for name, words in (("finding_queue.py", ("QUEUE_JS", "GarrickActed")), ("questions_panel.py", ("CX_JS", "addEventListener"))):
+        for name, words in (("finding_queue.py", ("QUEUE_JS", "garrick-queue-handed")), ("questions_panel.py", ("CX_JS", "addEventListener"))):
             text = (REPO / "extras" / "status" / name).read_text(encoding="utf-8")
             for w in words:
                 self.assertNotIn(w, text, name)
@@ -225,6 +226,32 @@ class TestTheQueuesRules(unittest.TestCase):
         self.assertIn('"That did not work."', self.body("allowed"))
         self.assertIn('"The change was not undone."', self.body("replied"))
         self.assertIn('answer == "undo-bounded" || answer.hasPrefix("unkeep")', self.body("replied"))
+
+
+class TestTheGroups(unittest.TestCase):
+    """#900: what a group's three choices may do, read in the source; the cases run them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.groups = (APP / "AppContextGroups.swift").read_text(encoding="utf-8")
+
+    def test_a_group_sends_nothing_itself_but_each_members_own_not_now(self):
+        for forbidden in ("send(", "Process()", "FileManager", "UserDefaults", "defaults.", "NSPasteboard", "boundedOK", '"verb":', "page_action"):
+            self.assertNotIn(forbidden, self.groups, forbidden)
+        self.assertEqual(1, self.groups.count("handoffPhrase("))
+        self.assertIn('q.answers.first(where: { $0.action == "later" })?.send["req"]', self.groups)
+
+    def test_a_wall_is_never_in_a_group_and_comes_first(self):
+        self.assertIn('let rest = left.filter { $0.kind != "wall" }', self.groups)
+        self.assertIn("var out: [CtxCard] = walls.map { .one($0) }", self.groups)
+
+    def test_the_hand_over_fits_the_desks_prompt_and_the_least_is_the_contracts(self):
+        import re
+        import view_context
+        most = int(re.search(r"let ctxAskMost = (\d+)", self.groups).group(1))
+        prompt = int(re.search(r"^PROMPT_MAX = (\d+)", (REPO / "extras" / "status" / "page_action.py").read_text(encoding="utf-8"), re.M).group(1))
+        self.assertLess(most, prompt)
+        self.assertEqual(view_context.GROUP_MIN, int(re.search(r"let ctxGroupMin = (\d+)", self.groups).group(1)))
 
 
 class TestTheDocs(unittest.TestCase):

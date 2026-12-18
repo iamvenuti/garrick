@@ -139,6 +139,23 @@ def seeds(fq) -> list:
     return out
 
 
+def group_item(n: int, check="links", line="%(p)s: no `parent:`, a link to its thread note or hub", zone="Work", **more) -> dict:
+    """One of many findings of one kind in one zone (#900): a note of Acme Review, numbered."""
+    return item("judgment", check, "Zones/%s/Acme Review/Threads/Pricing/Note %03d.md" % (zone, n), line, scope="Zones/" + zone, **more)
+
+
+def group_queue(fq, n: int = 12, wall_too: bool = True) -> dict:
+    """The design gate's seed for 0.99.0: one zone with a group of `n` notes that name no thread, a finding about a wall that comes first (listed by the
+    quick check), one wall finding it does not list, and two findings of kinds with fewer than five."""
+    qs = [fq.question(group_item(i), "Zones/Work") for i in range(1, n + 1)]
+    qs += [fq.question(plain_item("note-long"), "Zones/Work", PLAN_MOVES), fq.question(group_item(900, check="orphans", line="%(p)s: an orphan page"), "Zones/Work")]
+    if wall_too:
+        qs += [fq.question(wall(), "Zones/Work"), fq.question(item("wall", "", "Zones/Work/Acme Review/Two.md", WALL_LINE), "Zones/Work")]
+    by = {"Zones/Work": qs}
+    fq.settle(by)
+    return by
+
+
 def queues(fq) -> dict:
     """Every seed in the queue of its scope, in the order `settle()` gives (the page's own), with the keys it gives each."""
     by = {}

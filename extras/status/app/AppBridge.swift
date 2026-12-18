@@ -154,7 +154,8 @@ extension StatusApp {
 		nativeSettings.replied(request, said)   // Settings, drawn by the app, hears the reply to a request it sent (AppSettings.swift)
 		nativeStatus.replied(request, said)     // Status, drawn by the app, hears the reply to Run now and Fix (AppStatus.swift)
 		nativeTodo?.nativeWork.needs.replied(request, said)      // a row's Commit them, or its Undo, sent with no page: the row's note (P7c)
-		if toasting && !reading(request) {
+		let quiet = nativeTodo?.context.model.quietly(request, said) ?? false     // one of many that one Not now put off (AppContextGroups.swift): no toast each
+		if toasting && !quiet && !reading(request) {
 			let line = bandLine(said)
 			toast(line.sentence, detail: line.detail, ok: said["ok"] as? Bool, verb: request["verb"] as? String ?? "")
 		}

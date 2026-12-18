@@ -1188,7 +1188,7 @@ def case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_
         A.native_ready(d)
         feed(d, doc)
         place = state(d)["scopes"][0]
-        assert (place["n"], place["cards"]) == (10, 5), place
+        assert (place["n"], place.get("cards")) == (10, 5), place
         shots(d, "places")
         st = open_scope(d)
         assert st["question"] in walls and st["kind"] == "wall", "a wall finding is not first: %s" % st["kind"]

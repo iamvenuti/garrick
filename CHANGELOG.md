@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.98.0] - 2026-12-18
+
 ### Added
 
 - `recall.py eval <fixture>` runs a set of questions against the index and reports, per question and in total, the rank of the first expected note and whether it is in the top 5 and the top 10. It writes nothing, and two runs give the same numbers (#868).

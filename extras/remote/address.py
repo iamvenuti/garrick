@@ -52,6 +52,15 @@ LOST = "The relay no longer publishes this Mac. Open the relay's app, then choos
 CHANGED = "The address changed. Add the connector in your assistant again, because the old one points at the old address."
 
 
+MCP_PATH = "/mcp"                             # where the service answers an assistant, under the address
+
+
+def connector(url: str) -> str:
+    """The address to give an assistant: the kept one with the service's path. Made here only: the service serves it, and Settings shows and
+    copies it (#896). "" where there is no address."""
+    return url + MCP_PATH if url else ""
+
+
 def find_cli(env: Optional[Dict[str, str]] = None, app: str = APP_CLI, which: Callable = shutil.which,
              places: Any = SYSTEM_CLIS) -> Optional[str]:
     """The relay's command line: the one named for a test, else the one inside the app, else one on the PATH, else one where the

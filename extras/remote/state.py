@@ -464,7 +464,7 @@ def view(ws: Path) -> Dict[str, Any]:
             row["notice"] = reader_notice()
         rows.append(row)
     return {"installed": True, "name": NAME, "label": PREVIEW, "status": cfg["status"], "port": cfg["port"],
-            "address": cfg["address"], "role": role(ws), "refusal": refusal, "can_enable": not refusal,
+            "address": dict(cfg["address"], connector=sibling("address").connector(cfg["address"]["url"])), "role": role(ws), "refusal": refusal, "can_enable": not refusal,
             "steps": steps(ws, cfg, refusal), "grants": rows, "notice": notice,
             "pairing": pairing_state(), "requests": waiting_requests(), "limits": cfg["limits"]}
 

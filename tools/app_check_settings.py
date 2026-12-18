@@ -147,7 +147,7 @@ def seed(fx, **over):
 def remote_view(status="on", **over):
     """What `view_settings.remote()` says of the extra, for a connection with one walled zone and one open one; invented names."""
     v = {"installed": True, "name": "Remote access", "label": "Preview", "status": status, "port": 8123, "notice": "Turning on {zone} lets this assistant read what it holds.",
-         "address": {"adapter": "relay", "url": "https://relay.acme.example/a1"}, "pairing": {"waiting": True, "locked": False, "request": ""},
+         "address": {"adapter": "relay", "url": "https://relay.acme.example", "connector": "https://relay.acme.example/mcp"}, "pairing": {"waiting": True, "locked": False, "request": ""},
          "requests": [{"id": "r1", "name": "Acme phone", "started": "10:02"}, {"id": "r2", "name": "Birch tablet", "started": "10:07"}],
          "steps": [{"key": "pick", "done": True, "text": "Choose how your assistant reaches this Mac", "note": ""}, {"key": "code", "done": False, "text": "Show a code", "note": "Once, for five minutes"}],
          "grants": [{"id": "g1", "name": "Acme phone", "classes": ["read", "write"], "kind": "", "created": "2026-12-01", "last_used": "2026-12-09", "writes": [],
@@ -705,7 +705,7 @@ def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_reque
 
         def check(items):
             assert val(items, "set-heading") == "Remote access" and val(items, "set-remote-state").lower() == "on"
-            assert "Your address: https://relay.acme.example/a1" == val(items, "set-remote-address")
+            assert "https://relay.acme.example/mcp" == val(items, "set-remote-address")
             assert "set-remote-pair" in items and "set-remote-pause" in items and "set-remote-off" in items and "set-remote-enable" not in items
             assert "set-remote-revoke-g1" in items and "set-remote-request-r1" in items
         each_view(d, "remote", check, shot="Remote access")
@@ -1636,3 +1636,43 @@ CASES_EXTRAS_0980 = [
     ("G3: Settings, About draws each extra installed, healthy and what it sends", case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends),
 ]
 CASES.extend(CASES_EXTRAS_0980)
+
+
+# ---- remote-0990: the address to give the assistant (R1, #896) ------------------------------------------------------------
+# This block is remote-0990's. Accessibility reads and presses on the scratch app only: no pointer and no key. The person's clipboard is never read or
+# written: under --drive, Copy writes a pasteboard of the scratch app's own, and what that one then holds comes back in `handed`.
+
+def case_settings_remote_access_shows_the_address_with_mcp_and_copy_copies_exactly_it(d, fx, base):
+    """R1 (#896): on and paused, the address with /mcp stands alone in its element, inside the window at the least width and at 1280, and Copy puts exactly that
+    string on the pasteboard: no label, no space, no new line. Nothing is sent to page_action.py. An extra that gives no such address shows the plain one and no Copy."""
+    need_screen()
+    whole = "https://a-rather-long-name-for-a-relay.birch-and-co.example/mcp"
+    given = {"adapter": "relay", "url": whole[:-4], "connector": whole}
+    try:
+        shut_folds(d)
+        for status in ("on", "paused"):
+            feed(d, seed(fx, remote=remote_view(status, address=given)))
+
+            def check(items):
+                assert val(items, "set-remote-address") == whole, "%s: the address reads %r" % (status, val(items, "set-remote-address"))
+                assert val(items, "set-remote-address-label") == "Give your assistant this address:"
+            each_view(d, "remote", check)
+            ax_wait(d, "set-remote-copy")
+            sent(d)
+            press(d, "set-remote-copy")
+            got = state(d)["handed"]
+            assert got == ["copy:" + whole], "%s: Copy left %r on the pasteboard" % (status, got)
+            assert sent(d) == [], "%s: Copy sent a request" % status
+        feed(d, seed(fx, remote=remote_view("on", address={"adapter": "relay", "url": "https://relay.acme.example"})))
+        view(d, "remote")
+        items = ax_wait(d, "set-remote-address")
+        assert val(items, "set-remote-address") == "Your address: https://relay.acme.example" and "set-remote-copy" not in items, "an address that is not the one to enter has a Copy"
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+CASES_REMOTE_0990 = [
+    ("Settings, Remote access shows the address with /mcp and Copy copies exactly it", case_settings_remote_access_shows_the_address_with_mcp_and_copy_copies_exactly_it),
+]
+CASES.extend(CASES_REMOTE_0990)

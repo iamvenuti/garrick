@@ -58,7 +58,7 @@ def said_once() -> None:
 
 
 HOST = "127.0.0.1"                       # the only address this service listens on
-MCP_PATH = "/mcp"
+MCP_PATH = _sib("address").MCP_PATH
 MAX_BODY = 64 * 1024                     # a sign-in request is small
 SIGN_IN_PATHS = ("/register", "/token", "/consent", "/authorize", "/revoke")
 
@@ -238,8 +238,9 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     if why:
         raise RuntimeError(why)
     cfg = st.settings()
+    address = _sib("address")
     issuer = cfg["address"]["url"]
-    resource = issuer + MCP_PATH
+    resource = address.connector(issuer)
     seen_role = {"at": 0.0, "ok": True}
 
     def active() -> bool:

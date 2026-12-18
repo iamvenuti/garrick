@@ -1155,6 +1155,7 @@ struct RemoteSettingsView: View {
 	@ObservedObject var m: SettingsModel
 	static let states = ["off": "Off", "on": "On", "paused": "Paused"]
 	static let groupGap: CGFloat = PageMeasure.groupGap     // between the section's groups: the gap above a sub-heading in the other sections (#856)
+	@State private var copied = ""                           // the address the last Copy put on the clipboard
 	var body: some View {
 		let v = m.dict("remote")
 		VStack(alignment: .leading, spacing: 0) {
@@ -1212,7 +1213,7 @@ struct RemoteSettingsView: View {
 		// The address with its sign-ins, the buttons with the code, the steps and the connections are four groups, each a group's gap from the next,
 		// as the other sections set a group apart (#856).
 		VStack(alignment: .leading, spacing: 4) {
-			if let url = addr["url"] as? String, !url.isEmpty { Text("Your address: \(url)").bold().accessibilityIdentifier("set-remote-address") }
+			address(addr)
 			if state == "on" { requests(v) }
 		}.padding(.top, RemoteSettingsView.groupGap)
 		VStack(alignment: .leading, spacing: 4) {
@@ -1243,6 +1244,30 @@ struct RemoteSettingsView: View {
 				}
 			}.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 		}
+	}
+
+	// The address to give the assistant, whole and alone in its element, so that a selection or Copy holds nothing else (#896). The extra makes it
+	// (address.py); an extra from before gives none, and then the plain address is shown with no Copy, because it is not the one to enter.
+	@ViewBuilder func address(_ addr: SetJSON) -> some View {
+		if let whole = addr["connector"] as? String, !whole.isEmpty {
+			Text("Give your assistant this address:").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-remote-address-label")
+			HStack(alignment: .firstTextBaseline, spacing: 8) {
+				Text(verbatim: whole).bold().textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-address")
+				Act(id: "remote-copy", title: copied == whole ? "Copied" : "Copy", small: true, whole: true) { copyAddress(whole) }
+			}
+		} else if let url = addr["url"] as? String, !url.isEmpty {
+			Text(verbatim: "Your address: " + url).bold().accessibilityIdentifier("set-remote-address")
+		}
+	}
+
+	// Exactly the string given goes on the clipboard. Under --drive it goes on a pasteboard of the scratch app's own, never the person's, and
+	// what that one then holds is what a case reads.
+	func copyAddress(_ text: String) {
+		let board = driving ? NSPasteboard(name: NSPasteboard.Name("local.garrick.status.scratch.copy")) : NSPasteboard.general
+		board.clearContents()
+		guard board.setString(text, forType: .string) else { return }
+		copied = text
+		if driving { m.handed.append("copy:" + (board.string(forType: .string) ?? "")) }
 	}
 
 	// What the request carries is what the menu shows: the choice the person made, else the one saved. An address left as it was is the saved one.

@@ -1139,6 +1139,7 @@ def case_a_wall_finding_the_check_still_finds_and_cannot_show_offers_the_places_
         assert visible_ids(st) == ["take-out", "check-again", "skip"], "offers %s" % visible_ids(st)
         line = st["said"].get(first, "")
         assert "still finds this one" in line and "could not check" not in line, "says %r" % line
+        shots(d, "wall-still-found")
         shown = line + st["sentence"] + json.dumps([[r["label"], r["does"]] for r in st["rows"] if r["visible"]])
         assert not [w for w in (deck, two, "Sales deck", "Two.md", "Personal") if w in shown], "the card names a file or a zone: %s" % shown
         press(d, "check-again")
@@ -1415,6 +1416,12 @@ def case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_
         reply(d, acts(d)[-1], ok=True, say="Put off.")
         st = state(d)
         assert st["kind"] == "other" and len([g for g in st["left"] if g in many]) == 4, "four left are still a group: %s" % st["kind"]
+        for n in (12, 20) if os.environ.get("GARRICK_CONTEXT_SHOTS") else ():           # a list that just fits, and one that goes on
+            d.ask("contextact", do="reset")
+            feed(d, group_doc(fq, seeds, vc, n)[1])
+            to_the_group(d)
+            press(d, "group-list")
+            shots(d, "group-list-%d" % n)
         # a wall found while a group is up comes before it
         d.ask("contextact", do="reset")
         feed(d, group_doc(fq, seeds, vc, 6)[1])

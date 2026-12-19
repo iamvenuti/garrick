@@ -358,6 +358,9 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		return out
 	}
 
+	// What a check said of a wall finding it could not settle is the reason for the choices under it, so it is read before them, as the card's own text.
+	func saidFirst(_ q: CtxQuestion) -> Bool { q.kind == "wall" && cant.contains(q.gk) }
+
 	// The two choices of a wall finding the check could not settle. Neither says the finding is solved: Check again looks once more, Skip leaves it for the next time.
 	func ownAnswers(_ q: CtxQuestion) -> [CtxAnswer] {
 		guard q.kind == "wall", !looked.contains(q.gk) else { return [] }
@@ -1108,11 +1111,24 @@ struct ContextDone: View {
 struct ContextQuestionView: View {
 	@ObservedObject var m: ContextModel
 	var q: CtxQuestion
+	// What the last look or request said of this question.
+	@ViewBuilder private var said: some View {
+		if let s = m.said[q.gk] {
+			HStack(spacing: 8) {
+				Text(verbatim: s.text).font(.callout).foregroundColor(s.bad ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
+				if let again = s.again { Button("Try again") { again() }.controlSize(.small) }
+			}
+			.accessibilityIdentifier("ctx-said")
+			if !s.detail.isEmpty { Text(verbatim: s.detail).font(.caption.monospaced()).textSelection(.enabled) }
+		}
+	}
+
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
 			Text(verbatim: q.tag.uppercased()).font(.caption.weight(.semibold)).foregroundColor(q.isPrivate ? .red : .secondary).accessibilityIdentifier("ctx-tag")
 			Text(verbatim: q.sentence).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-sentence")
 			if !q.why.isEmpty { Text(verbatim: q.why).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+			if m.saidFirst(q) { said }
 			if m.holdBack {
 				HStack(spacing: 8) {
 					Text("This question came up while you were typing, so the number keys and Return wait.").font(.callout).foregroundColor(.secondary)
@@ -1142,14 +1158,7 @@ struct ContextQuestionView: View {
 				}
 				.accessibilityIdentifier("ctx-texts")
 			}
-			if let s = m.said[q.gk] {
-				HStack(spacing: 8) {
-					Text(verbatim: s.text).font(.callout).foregroundColor(s.bad ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
-					if let again = s.again { Button("Try again") { again() }.controlSize(.small) }
-				}
-				.accessibilityIdentifier("ctx-said")
-				if !s.detail.isEmpty { Text(verbatim: s.detail).font(.caption.monospaced()).textSelection(.enabled) }
-			}
+			if !m.saidFirst(q) { said }
 			if let f = m.refused[q.gk], !f.phrase.isEmpty {
 				Button("Try with my assistant") { m.tryAgain(q) }.controlSize(.small).accessibilityIdentifier("ctx-try")
 			}

@@ -178,6 +178,13 @@ extension ContextModel {
 	}
 }
 
+// The list's rows are all of one height. Up to twelve are shown whole; of a longer list the thirteenth is cut in half, so it is seen to go on.
+let ctxListRow: CGFloat = 24, ctxListGap: CGFloat = 2, ctxListEdge: CGFloat = 4, ctxListWhole = 12
+func ctxListHeight(_ n: Int) -> CGFloat {
+	let step = ctxListRow + ctxListGap
+	return n <= ctxListWhole ? CGFloat(n) * step - ctxListGap + 2 * ctxListEdge : ctxListEdge + CGFloat(ctxListWhole) * step + ctxListRow / 2
+}
+
 // The group's files, each a button to its own question. The list keeps to its own height and scrolls, so the choices stay in view.
 struct ContextGroupList: View {
 	@ObservedObject var m: ContextModel
@@ -185,8 +192,9 @@ struct ContextGroupList: View {
 	var body: some View {
 		if m.listOpen.contains(gk), let (g, left) = m.group(gk) {
 			let name = Dictionary(g.members.map { ($0.gk, $0.name) }, uniquingKeysWith: { a, _ in a })
+			Text(verbatim: left.count == 1 ? "1 finding" : "\(left.count) findings").font(.caption).foregroundColor(.secondary).accessibilityIdentifier("ctx-group-count")
 			ScrollView {
-				LazyVStack(alignment: .leading, spacing: 2) {
+				LazyVStack(alignment: .leading, spacing: ctxListGap) {
 					ForEach(left) { q in
 						Button(action: { m.pick(q.gk) }) {
 							HStack(spacing: 8) {
@@ -194,14 +202,14 @@ struct ContextGroupList: View {
 								Spacer(minLength: 8)
 								Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
 							}
-							.padding(.horizontal, 10).padding(.vertical, 5).contentShape(Rectangle())
+							.padding(.horizontal, 10).frame(height: ctxListRow).contentShape(Rectangle())
 						}
 						.buttonStyle(.plain).accessibilityIdentifier("ctx-member-" + q.gk)
 					}
 				}
-				.padding(.vertical, 4)
+				.padding(.vertical, ctxListEdge)
 			}
-			.frame(height: min(CGFloat(left.count) * 28 + 8, 240))
+			.frame(height: ctxListHeight(left.count))
 			.background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
 			.overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
 			.accessibilityIdentifier("ctx-group-list")

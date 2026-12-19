@@ -1260,7 +1260,17 @@ def case_the_queue_has_the_keyboard_on_each_question_and_words_being_typed_keep_
                 faults.append("with the keyboard on the queue, %s answered a question that came back" % k)
         if not state(d).get("heldBack"):
             faults.append("nothing says that the keys wait")
-        # a click on the queue, and the window coming back to nothing focused, give the keys back
+        # the window left and come back to is no choice of the question: the keys still wait
+        d.ask("contextact", do="nokeyboard")
+        d.ask("contextact", do="windowkey")
+        settled(d)
+        for k in ("1", "2", "return"):
+            got = d.ask("contextact", do="key", text=k)
+            if not got.get("error") or acts(d) or state(d)["handedOver"] or state(d)["question"] != was:
+                faults.append("after the window came back, %s answered a question that came back while words were typed" % k)
+        if not state(d).get("heldBack"):
+            faults.append("the window coming back ends the wait of the keys")
+        # a click on the queue gives the keys back
         d.ask("contextact", do="chosen")
         want("the queue clicked after a question came back", True)
         assert not state(d).get("heldBack"), "the keys still wait after a click"

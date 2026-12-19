@@ -221,7 +221,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		asked = 0
 	}
 
-	// The person chose the queue: a click on it, an answer pressed, the window or the tab come back to. Its keys work again.
+	// The person chose the queue: a click on it, *Use the keys*, an answer pressed. Its keys work again. Coming back to the window or the tab is no choice (userBack()).
 	func chosen() {
 		let held = holdBack
 		holdBack = false; asked = 0
@@ -1415,9 +1415,10 @@ final class NativeContext {
 	}
 
 	// The user's own return to the pane (Settings closed, the tab chosen): the queue takes the keyboard back. A page that loads again under Settings is no return.
+	// It is no choice of the question either: keys that wait for one (holdBack) still wait, though Escape closes the queue again.
 	func userBack() {
 		guard !pane.isHidden, model.current != nil else { return }
-		model.holdBack = false; model.asked = 0
+		model.asked = 0
 		model.focusTick += 1
 		model.redraw()
 	}

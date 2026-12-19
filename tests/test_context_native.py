@@ -224,6 +224,9 @@ class TestTheQueuesRules(unittest.TestCase):
             if "onPane = true" in line and "focusTick" not in line and "mayAsk()" not in line:
                 self.assertIn("!m.holdBack", line)
         self.assertIn("guard current != nil, !holdBack, asked < 3, nowhere() else { return false }", self.body("mayAsk"))
+        back = self.context.split("func userBack() {", 1)[1].split("\n\t}", 1)[0]                        # coming back to the window is no choice of the question
+        self.assertIn("focusTick += 1", back)
+        self.assertNotIn("holdBack", back)
         words = self.body("midWords")
         self.assertIn("pending(current).contains(where: { $0.gk == gk })", words)
         self.assertIn('!(free[gk] ?? "").isEmpty || !(field[gk] ?? "").isEmpty || day[gk] != nil', words)

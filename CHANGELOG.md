@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.99.0] - 2026-12-19
+
 ### Added
 
 - Every project and thread row on the Threads card and in Your work has two buttons. *Resume* starts or joins a session in the app you chose; *Open* shows the folder in Finder or the note. Each tooltip names its app (#899).

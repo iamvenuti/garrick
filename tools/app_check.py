@@ -2498,6 +2498,15 @@ def hover_card(d, x, y, selector=None):
     card_js(d, "(function(){var e=document.elementFromPoint(%s,%s);e.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:%s,clientY:%s}));return 0})()" % (x, y, x, y))
 
 
+def page_seen(d):
+    """The card's page is on the screen. Under other windows macOS counts it as hidden and its scroll events come late, so the window is brought to the front first:
+    nobody scrolls a page they cannot see. The window takes no keys by it."""
+    if card_js(d, "document.visibilityState") == "visible":
+        return True
+    d.ask("back")
+    return False
+
+
 def case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_overview(d, fx, base):
     """#797: over a part of the card's page that scrolls, the wheel moves that part; over the graph it moves the Overview; at the part's end it goes on to the Overview."""
     set_graph_place(d, fx, "on")
@@ -2518,6 +2527,7 @@ def case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_o
                           [f for f in o.get("frames") or [] if f["ident"].endswith("graph")]))
             return len(reads) > 1 and reads[-1] == reads[-2] and '"complete"' in reads[-1][1]
         d.wait(page_still, 20, "the card's page to be laid out and still (last %s)" % reads[-2:])
+        d.wait(lambda: page_seen(d), 20, "the card's page to be on the screen")
         panel = json.loads(card_js(d, SCROLL_PANEL))
         PANEL_BOX = "(function(){var r=document.getElementById('gpop').getBoundingClientRect();return JSON.stringify([r.left,r.top,r.width,r.height])})()"
         boxes = []
@@ -2547,9 +2557,10 @@ def case_a_scroll_over_the_details_panel_moves_it_and_over_the_graph_moves_the_o
         r = d.ask("cardwheel", dy=240, x=panel["x"], y=panel["y"])              # up, at the panel's top: nothing left to scroll there
         assert r["sent"][-1] is False, "a scroll up at the panel's top did not go on to the Overview: %s" % r
         # the panel moves under the page's own scroll (what a wheel does to it), and the page tells the app it is at its end
+        d.wait(lambda: page_seen(d), 20, "the card's page to be on the screen still")
         card_js(d, "(function(){var p=document.getElementById('gpop');p.scrollTop=p.scrollHeight;return 0})()")
         try:
-            d.wait(lambda: d.ask("cardwheel", dy=0)["atBottom"] is True, 10, "the app to hear that the panel is at its end")
+            d.wait(lambda: page_seen(d) and d.ask("cardwheel", dy=0)["atBottom"] is True, 10, "the app to hear that the panel is at its end")
         except AssertionError as e:      # say which side failed: the page's own reading of the panel, and what the app last heard
             raise AssertionError("%s; the page reads %s; the app heard %s" % (e, card_js(d, "(function(){var p=document.getElementById('gpop');return JSON.stringify({top:p.scrollTop,client:p.clientHeight,height:p.scrollHeight,visible:document.visibilityState})})()"),
                                                                               {k: v for k, v in d.ask("cardwheel", dy=0).items() if k in ("over", "atTop", "atBottom")}))

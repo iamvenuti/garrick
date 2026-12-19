@@ -78,7 +78,7 @@ class TestTheCasesReadThePage(unittest.TestCase):
 
     def test_the_cases_are_registered(self):
         import app_check_context as cases
-        self.assertEqual(31, len(cases.CASES))       # C1, C2, L9 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
+        self.assertEqual(32, len(cases.CASES))       # C1, C2, L9, K1 and three of C3 (0.99.0); 25 before them: 27, less the two of the page's own queue that went with the page (0.97.0, P7e)
         self.assertEqual(len({n for n, _ in cases.CASES}), len(cases.CASES))
 
 
@@ -212,6 +212,15 @@ class TestTheQueuesRules(unittest.TestCase):
         self.assertNotIn("stands", self.body("clear"))
         for name in ("forgetLook", "forgetUnanswered", "checkAgain", "nameIt"):
             self.assertIn("stands", self.body(name), name)
+
+    def test_words_for_a_question_still_to_be_answered_keep_the_queue_from_the_keyboard(self):
+        """K1: else the next digit typed would pick an answer of the question that came up. The window becoming key takes the keyboard only from nowhere."""
+        self.assertIn("m.holdBack = m.midWords(old)\n					if m.shown() && !m.holdBack { onPane = true }", self.context)
+        self.assertIn("guard current != nil, !holdBack, asked < 3, nowhere() else { return false }", self.body("mayAsk"))
+        words = self.body("midWords")
+        self.assertIn("pending(current).contains(where: { $0.gk == gk })", words)
+        self.assertIn('!(free[gk] ?? "").isEmpty || !(field[gk] ?? "").isEmpty || day[gk] != nil', words)
+        self.assertIn("note.object as? NSWindow === w, w.firstResponder === w else { return }", self.context)
 
     def test_skip_for_now_writes_nothing_and_is_counted_apart(self):
         skip = self.body("skipIt")

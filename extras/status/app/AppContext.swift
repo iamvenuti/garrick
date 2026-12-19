@@ -162,6 +162,8 @@ final class ContextModel: ObservableObject {
 	var typing: () -> Bool = { false }        // the keyboard is in a text field of the window, or the pane is not shown: the queue takes no key then
 	var shown: () -> Bool = { true }          // the pane is on the screen: a change of question asks for the keyboard only then
 	var focusTick = 0                        // the pane is shown again: the view asks for the keyboard once more
+	var nowhere: () -> Bool = { false }      // the pane is shown and nothing in its window has the keyboard
+	var holdBack = false, asked = 0          // words were being typed when another question came up; how often the keyboard was asked for again for this question
 	var paneFocus = false                    // the queue itself has the keyboard (SwiftUI's focus), so 1 to 9, Return and Escape reach it (--drive reads it)
 	var band: ([String: Any]) -> String = { _ in "" }         // the sentence a refusal is told in; the reply's own words go under Details
 	var onChange: (() -> Void)?
@@ -390,6 +392,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	func open(_ scope: String) {
 		guard let s = scopes.first(where: { $0.scope == scope }) else { return }
 		current = scope
+		holdBack = false; asked = 0
 		resetTally()
 		gone = []; skip = []; skipShown = []; refused = [:]; said = [:]; pend = nil
 		listOpen = []; picked = nil; batch = batch.filter { busy.contains($0.key) }
@@ -606,6 +609,20 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		guard let prefix = q.freePrefix, !w.isEmpty else { return }
 		handoffPhrase(prefix + w)
 		finish(q, "handed")
+	}
+
+	// The queue lost the keyboard: whether it asks for it again. At most three times for one question, so a window that gives it to nobody is not asked for ever.
+	func mayAsk() -> Bool {
+		guard current != nil, !holdBack, asked < 3, nowhere() else { return false }
+		asked += 1
+		return true
+	}
+
+	// Words or a day are in for a question that is still to be answered, and another one comes up: the queue does not take the keyboard then, or the next digit typed
+	// would pick an answer of the other question.
+	func midWords(_ gk: String?) -> Bool {
+		guard let gk, pending(current).contains(where: { $0.gk == gk }) else { return false }
+		return !(free[gk] ?? "").isEmpty || !(field[gk] ?? "").isEmpty || day[gk] != nil
 	}
 
 	// The keys of the queue, as the page had them: 1 to 9 pick the visible answer that carries that number, Return the recommended one, Escape closes the queue.
@@ -948,9 +965,18 @@ struct ContextPaneView: View {
 				// A queue opened again may find the focus still set from before: SwiftUI clears it a moment after it appears, so the keyboard is asked
 				// for again on the next turn, or no number reaches the queue until a click.
 				.onAppear { if m.shown() { onPane = true; DispatchQueue.main.async { if m.shown() && m.current != nil { onPane = true } } } }
-				.onChange(of: onPane) { _, on in m.paneFocus = on }
+				// The field, or the view that had the keyboard, goes with its question, a moment after the next one is up, and then nothing has it (K1). The queue asks again when it
+				// loses the keyboard to nothing: not when a field, the day picker or another control took it.
+				.onChange(of: onPane) { _, on in
+					m.paneFocus = on
+					if !on { DispatchQueue.main.async { if m.mayAsk() { onPane = true } } }
+				}
 				.onDisappear { m.paneFocus = false }
-				.onChange(of: m.currentQuestion?.gk) { _, _ in if m.shown() { onPane = true } }
+				.onChange(of: m.currentQuestion?.gk) { old, _ in
+					m.asked = 0
+					m.holdBack = m.midWords(old)
+					if m.shown() && !m.holdBack { onPane = true }
+				}
 				.onChange(of: m.focusTick) { _, _ in if m.shown() { onPane = true } }
 		}
 	}
@@ -1202,6 +1228,7 @@ final class NativeContext {
 	var driveNoAssistant = false    // the drive's switch: an app with no assistant switched on, as a case has it
 	var frozen = false              // the drive's switch: a document of the helper's is passed over, so a case's own document stays
 	var onTab = false
+	var keyWatch: NSObjectProtocol?
 	var content: CGFloat = 0
 
 	init(app: StatusApp) {
@@ -1220,6 +1247,15 @@ final class NativeContext {
 			guard let self, !self.pane.isHidden else { return true }
 			let r = self.pane.window?.firstResponder
 			return r is NSTextView || r is NSDatePicker
+		}
+		// The window becomes the key window and nothing in it has the keyboard: the open queue takes it. A field, the day picker or a control that has it keeps it.
+		keyWatch = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
+			guard let self, let w = self.pane.window, note.object as? NSWindow === w, w.firstResponder === w else { return }
+			self.userBack()
+		}
+		model.nowhere = { [weak self] in
+			guard let self, !self.pane.isHidden, let w = self.pane.window else { return false }
+			return w.firstResponder === w || w.firstResponder === self.pane
 		}
 		model.shown = { [weak self] in !(self?.pane.isHidden ?? true) }
 		model.closed = { [weak self] in self?.refresh() }
@@ -1332,6 +1368,7 @@ final class NativeContext {
 	// The user's own return to the pane (Settings closed, the tab chosen): the queue takes the keyboard back. A page that loads again under Settings is no return.
 	func userBack() {
 		guard !pane.isHidden, model.current != nil else { return }
+		model.holdBack = false; model.asked = 0
 		model.focusTick += 1
 		model.redraw()
 	}
@@ -1349,6 +1386,7 @@ final class NativeContext {
 		s["enabled"] = enabled
 		s["paneShown"] = !pane.isHidden
 		s["paneFocus"] = model.paneFocus
+		s["typing"] = pane.window?.firstResponder is NSTextView
 		s["height"] = Int(content)
 		return s
 	}

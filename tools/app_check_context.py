@@ -1158,6 +1158,109 @@ def case_a_wall_finding_the_check_still_finds_and_cannot_show_offers_the_places_
         clean(d)
 
 
+def has_keyboard(d):
+    """The queue has the keyboard and no field does, as a person has it before pressing a number: SwiftUI hands it over a few turns of the app's loop after the queue is drawn,
+    and a queue closed and opened again faster than that may pass it through the free line first (K1)."""
+    d.wait(lambda: [1 for s in [state(d)] if s["paneFocus"] and not s["typing"]], 10, "the queue to have the keyboard")
+
+
+def keyboard_in(d, where):
+    tries = []
+    d.wait(lambda: tries.append(d.ask("contextact", do="focus", text=where)) or tries[-1].get("picker" if where == "picker" else "typing"), 10, "the keyboard to be in %s" % where)
+
+
+def settled(d):
+    """The keyboard's place once it has been the same for a third of a second: (the queue has it, a field has it)."""
+    seen = []
+    for _ in range(40):
+        s = state(d)
+        seen.append((bool(s["paneFocus"]), bool(s["typing"])))
+        if len(seen) > 6 and len(set(seen[-7:])) == 1:
+            break
+        time.sleep(0.05)
+    return seen[-1]
+
+
+def case_the_queue_has_the_keyboard_on_each_question_and_words_being_typed_keep_it(d, fx, base):
+    """K1. A queue that opens, opens again, goes on to the next question or whose window becomes the key window has the keyboard. Words being typed for a question that is
+    still up, and the day picker, keep it. No key is posted and the window is not brought to the front."""
+    fq, seeds, vc = modules()
+    qs = [fq.question(seeds.plain_item("fix-failed", "Zones/Work/Acme Review/P%d.md" % i), "Zones/Work") for i in range(4)]
+    wiki = fq.wiki_question(seeds.wiki_q())
+    fq.settle({"Zones/Work": qs})
+    fq.settle({"Zones/Work": [wiki]})
+    def later(d):
+        press(d, "later")
+        reply(d, acts(d)[-1], ok=True, say="Put off.")
+    faults = []
+    def want(what, queue):
+        got = settled(d)
+        if got != ((True, False) if queue else (got[0], True)):
+            faults.append("%s: the queue has it %s, a field has it %s" % (what, got[0], got[1]))
+    try:
+        A.native_ready(d)
+        feed(d, one_place_of(fq, vc, qs))
+        d.ask("todoact", do="tab", tab="questions")
+        d.wait(lambda: state(d)["paneShown"], 15, "the queue on the Context tab")
+        first = open_scope(d)["question"]
+        want("opened", True)
+        keyboard_in(d, "free")
+        d.ask("contextact", do="close")
+        open_scope(d)
+        want("closed with the keyboard in the free line, and opened again", True)
+        acts(d)
+        later(d)
+        want("the next question, with the keyboard on the queue", True)
+        later(d)
+        want("the question after that", True)
+        assert state(d)["question"] not in (None, first), "the queue did not go on"
+        d.ask("contextact", do="reset")
+        feed(d, one_place_of(fq, vc, qs))
+        open_scope(d)
+        acts(d)
+        keyboard_in(d, "free")
+        later(d)
+        want("the next question, with the keyboard in the free line of the one answered", True)
+        d.ask("contextact", do="nokeyboard")
+        d.ask("contextact", do="windowkey")
+        want("the window became key with the keyboard nowhere", True)
+        keyboard_in(d, "free")
+        d.ask("contextact", do="free", text="Greta")
+        d.ask("contextact", do="windowkey")
+        want("the window became key while words are typed", False)
+        feed(d, one_place_of(fq, vc, qs))
+        want("a document came while words are typed", False)
+        # a question that runs in the background comes back refused while words are typed for the next one: no digit typed then may pick an answer
+        d.ask("contextact", do="reset")
+        feed(d, one_place_of(fq, vc, qs))
+        was = open_scope(d)["question"]
+        acts(d)
+        press(d, "fix-now")
+        sent = acts(d)
+        assert sent and state(d)["question"] != was, "the seed's question does not run in the background"
+        keyboard_in(d, "free")
+        d.ask("contextact", do="free", text="Greta 1")
+        reply(d, sent[-1], ok=False, say="It did not run.")
+        assert state(d)["question"] == was, "the refused question did not come back first"
+        if settled(d)[0]:
+            faults.append("a question that came back took the keyboard from words being typed")
+        d.ask("contextact", do="windowkey")
+        want("the window became key with the keyboard nowhere, after a question came back", True)
+        d.ask("contextact", do="reset")
+        feed(d, one_place(fq, vc, wiki))
+        open_scope(d)
+        d.ask("contextact", do="field", text="Greta Hale")
+        has_keyboard(d)
+        keyboard_in(d, "picker")
+        d.ask("contextact", do="windowkey")
+        time.sleep(0.4)
+        if not d.ask("rowact", do="taps")["picker"]:
+            faults.append("the window became key: the day picker lost the keyboard")
+        assert not faults, "; ".join(faults)
+    finally:
+        clean(d)
+
+
 def numbers_shown(st):
     return [r["n"] for r in st["rows"] if r["visible"]]
 
@@ -1184,6 +1287,7 @@ def case_the_numbers_shown_run_from_one_and_the_key_picks_the_answer_with_that_n
         assert runs(st), "after the look the numbers are %s" % numbers_shown(st)
         first = [r for r in st["rows"] if r["n"] == 1][0]
         assert first["id"] == "show-both", first
+        has_keyboard(d)
         d.ask("contextact", do="key", text="1")
         sent = acts(d)
         assert [a.get("id") for a in sent] == ["f1"], "1 did not press the choice that shows 1: %s" % sent
@@ -1207,6 +1311,7 @@ def case_the_numbers_shown_run_from_one_and_the_key_picks_the_answer_with_that_n
             assert runs(st), numbers_shown(st)
             acts(d)
             row = [r for r in st["rows"] if r["n"] == at and r["kind"] == "answer"]
+            has_keyboard(d)
             got = d.ask("contextact", do="key", text=str(at))
             if not row:
                 assert got.get("error") and not acts(d), "%d pressed a choice that shows another number" % at
@@ -1405,6 +1510,7 @@ CASES = [("the app draws the context queue place by place from the helper's docu
          ("words held when the tab is left are kept through a quit and shown when the tab is opened again", case_words_held_when_the_tab_is_left_are_kept_through_a_quit_and_shown_when_the_tab_is_opened_again),
          ("C1: a wall finding leaves the queue only when a check says it is gone", case_a_wall_finding_leaves_the_queue_only_when_a_check_says_it_is_gone),
          ("L9: a wall finding the check still finds and cannot show offers the place's hand-over", case_a_wall_finding_the_check_still_finds_and_cannot_show_offers_the_places_hand_over),
+         ("K1: the queue has the keyboard on each question and words being typed keep it", case_the_queue_has_the_keyboard_on_each_question_and_words_being_typed_keep_it),
          ("C2: the numbers shown run from one and the key picks the answer with that number", case_the_numbers_shown_run_from_one_and_the_key_picks_the_answer_with_that_number),
          ("C3: many findings of one kind are one card after the walls and open one by one", case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_one),
          ("C3: a group's hand-over names files only and says how many it takes", case_a_groups_hand_over_names_files_only_and_says_how_many_it_takes),

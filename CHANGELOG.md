@@ -24,6 +24,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 - When cmux refuses *Resume*, the app says why and offers *Show me how*, which opens the setup steps. A wrong password and a password file that others can read each have their own message, and Settings › Opening work says when cmux does not let Garrick in (#901).
 - A wall finding that the quick check does not list is checked again before the Context queue asks about it. It leaves only when a whole check no longer finds it. If the check cannot settle it, the card says so and offers *Check again* and *Skip* (#900).
 - The choices in the Context queue are numbered 1, 2, 3 with no gaps, and the keys pick the number shown (#900).
+- The Context queue has the keyboard when the next question comes up, so a number picks an answer and does not land in the text field. Words you are typing are never taken for an answer (#900).
 - The Ask window stays whole on its screen, clear of the Dock. It moves up first; if it is still too tall it is cut to fit and the exchange scrolls (#894).
 - *The graph follows the zone you read* works again: opening a folded zone on the Threads card moves Explore's graph to it (#895).
 - Settings › Remote access shows the full address to give your assistant, with `/mcp`. You can select it or use *Copy* (#896).

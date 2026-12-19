@@ -215,7 +215,14 @@ class TestTheQueuesRules(unittest.TestCase):
 
     def test_words_for_a_question_still_to_be_answered_keep_the_queue_from_the_keyboard(self):
         """K1: else the next digit typed would pick an answer of the question that came up. The window becoming key takes the keyboard only from nowhere."""
-        self.assertIn("m.holdBack = m.midWords(old)\n					if m.shown() && !m.holdBack { onPane = true }", self.context)
+        self.assertIn("func redraw() { noteUp(); tick += 1; onChange?() }", self.context)                # before it is drawn, so before any focus moves
+        self.assertIn("else if midWords(up) { holdBack = true }", self.body("noteUp"))
+        key = self.body("key")
+        self.assertLess(key.index('if k == "escape" { close(); return true }'), key.index("if holdBack { return false }"))
+        self.assertLess(key.index("if holdBack { return false }"), key.index("press(q0"))
+        for line in self.context.splitlines():                      # nothing asks for the keyboard while the keys wait
+            if "onPane = true" in line and "focusTick" not in line and "mayAsk()" not in line:
+                self.assertIn("!m.holdBack", line)
         self.assertIn("guard current != nil, !holdBack, asked < 3, nowhere() else { return false }", self.body("mayAsk"))
         words = self.body("midWords")
         self.assertIn("pending(current).contains(where: { $0.gk == gk })", words)

@@ -1242,10 +1242,30 @@ def case_the_queue_has_the_keyboard_on_each_question_and_words_being_typed_keep_
         d.ask("contextact", do="free", text="Greta 1")
         reply(d, sent[-1], ok=False, say="It did not run.")
         assert state(d)["question"] == was, "the refused question did not come back first"
-        if settled(d)[0]:
-            faults.append("a question that came back took the keyboard from words being typed")
-        d.ask("contextact", do="windowkey")
-        want("the window became key with the keyboard nowhere, after a question came back", True)
+        # at once, and once all has settled: the queue does not act on a number or Return, and then does not have the keyboard either
+        for when in ("at once", "a moment later"):
+            for k in ("1", "2", "return"):
+                got = d.ask("contextact", do="key", text=k)
+                if not got.get("error") or acts(d) or state(d)["question"] != was:
+                    faults.append("%s, %s answered a question that came back while words were typed" % (when, k))
+            if when == "at once" and settled(d)[0]:
+                faults.append("a question that came back took the keyboard from words being typed")
+        # with the keyboard put on the queue all the same, by whatever way: the lock is the queue's own, not the focus
+        assert state(d).get("heldBack") is not False, "the queue does not hold back when a question comes back"
+        for k in ("1", "2", "return"):
+            d.ask("contextact", do="focus", text="pane")
+            got = d.ask("contextact", do="key", text=k)
+            if not got.get("error") or acts(d) or state(d)["handedOver"] or state(d)["question"] != was:
+                faults.append("with the keyboard on the queue, %s answered a question that came back" % k)
+        if not state(d).get("heldBack"):
+            faults.append("nothing says that the keys wait")
+        # a click on the queue, and the window coming back to nothing focused, give the keys back
+        d.ask("contextact", do="chosen")
+        want("the queue clicked after a question came back", True)
+        assert not state(d).get("heldBack"), "the keys still wait after a click"
+        got = d.ask("contextact", do="key", text="2")
+        if got.get("error"):
+            faults.append("2 does nothing after a click on the queue: %s" % got)
         d.ask("contextact", do="reset")
         feed(d, one_place(fq, vc, wiki))
         open_scope(d)

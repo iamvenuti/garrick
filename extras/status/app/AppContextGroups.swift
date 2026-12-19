@@ -165,8 +165,8 @@ extension ContextModel {
 		for q in qs { batch[q.gk] = batches }
 	}
 
-	func pick(_ gk: String) { picked = gk; redraw(); advance() }
-	func unpick() { picked = nil; redraw(); advance() }
+	func pick(_ gk: String) { picked = gk; redraw(); holdBack = false; advance() }             // the person's own choice of a question
+	func unpick() { picked = nil; redraw(); holdBack = false; advance() }
 
 	// Which card this is and how many there are. What one press settled together counts as one.
 	func progress() -> (at: Int, of: Int) {

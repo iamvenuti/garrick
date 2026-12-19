@@ -343,6 +343,10 @@ TOUCH_MAP["extras/remote/"] = ["test_remote_state", "test_remote_runtime", "test
                                "test_remote_settings", "test_remote_notice", "test_remote_launchagent", "test_remote_refresh", "test_remote_logs", "test_remote_checkpoint_shape"]
 for _key in ("extras/status/settings_remote.py", "template/System/tools/view_settings.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_settings", "test_remote_imports", "test_remote_refresh"]
+# remote-0990 (R1, R2, #896, #897): the address with /mcp and the owner's name for a connection, in the extra and in the window's own words.
+TOUCH_MAP["extras/remote/"] = TOUCH_MAP["extras/remote/"] + ["test_remote_names", "test_remote_verb"]
+TOUCH_MAP["tests/test_remote_names.py"] = TOUCH_MAP.get("tests/test_remote_names.py", []) + ["test_remote_names", "test_remote_verb"]
+TOUCH_MAP["extras/status/app/AppSettingsViews.swift"] = TOUCH_MAP.get("extras/status/app/AppSettingsViews.swift", []) + ["test_remote_names", "test_remote_address"]
 # remote-0931 (R4, #839): the docs give the operator command, and a test pins it.
 TOUCH_MAP["docs/extras/remote-access.md"] = TOUCH_MAP.get("docs/extras/remote-access.md", []) + ["test_remote_address", "test_remote_logs"]
 TOUCH_MAP["extras/status/page_action.py"] = TOUCH_MAP.get("extras/status/page_action.py", []) + ["test_remote_refresh"]
@@ -400,6 +404,9 @@ for _key in ("extras/status/app/AppContext.swift", "extras/status/app/AppDriveCo
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_context_native"]
 for _key in ("extras/status/app/AppContext.swift", "extras/status/app/AppDriveContext.swift", "tools/app_check_context.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
+# context-0990 (C1, C3, #900): the groups the queue draws, and a wall finding checked again.
+TOUCH_MAP["extras/status/app/AppContextGroups.swift"] = TOUCH_MAP.get("extras/status/app/AppContextGroups.swift", []) + ["test_context_native", "test_app_check"]
+TOUCH_MAP["extras/status/finding_queue.py"] = TOUCH_MAP.get("extras/status/finding_queue.py", []) + ["test_walls_page"]
 # settings-native-0930 (S3, S4): Settings drawn by the app, held to the page's own markup and the app's source.
 for _key in ("extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppDriveSettings.swift", "extras/status/app/AppLive.swift",
              "extras/status/app/AppBridge.swift", "extras/status/app/AppPreferences.swift", "extras/status/app/AppHead.swift", "extras/status/app/AppMainMenu.swift",
@@ -471,7 +478,7 @@ for _key in ("extras/status/app/AppTodo.swift", "extras/status/app/AppLive.swift
              "extras/status/app/AppManage.swift", "extras/status/app/AppDialogs.swift", "extras/status/app/AppHead.swift",
              "extras/status/app/AppSettings.swift", "extras/status/app/AppSettingsViews.swift", "extras/status/app/AppAsk.swift",
              "extras/status/app/AppInbox.swift", "extras/status/app/AppExplore.swift", "extras/status/app/AppPage.swift",
-             "extras/status/app/AppGuide.swift", "extras/status/app/AppMainMenu.swift", "extras/status/app/sources.txt",
+             "extras/status/app/AppGuide.swift", "extras/status/app/AppNotice.swift", "extras/status/app/AppMainMenu.swift", "extras/status/app/sources.txt",
              "tools/app_check_shell.py", "tests/test_shell_native.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_shell_native"]
 TOUCH_MAP["tools/app_check_shell.py"] = TOUCH_MAP.get("tools/app_check_shell.py", []) + ["test_app_check", "test_app_snapshot"]
@@ -533,6 +540,11 @@ for _key in ("extras/status/status_reads.py", "extras/status/status_rows.py", "e
 for _key in ("extras/status/status.py", "extras/status/duties.py", "extras/status/explore.py", "extras/status/status_reads.py",
              "template/System/tools/garrick_lib.py", "tests/live_case.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_status_no_page"]
+
+# 0.99.0 (app-0990): the cases of the app branch, counted by test_app_check and test_app_snapshot.
+TOUCH_MAP["tools/app_check_threads099.py"] = TOUCH_MAP.get("tools/app_check_threads099.py", []) + ["test_app_check", "test_app_snapshot"]
+TOUCH_MAP["extras/status/app/AppNotice.swift"] = TOUCH_MAP.get("extras/status/app/AppNotice.swift", []) + ["test_cmux", "test_failures_plain", "test_failure_words"]      # the message that stays says page_action's rows
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""

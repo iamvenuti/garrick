@@ -28,6 +28,7 @@ final class SettingsModel: ObservableObject {
 	@Published var doc: SetJSON = [:]
 	@Published var readable = false
 	@Published var section = "launchers"
+	@Published var reach: String?                     // whether cmux lets the app in (AppNotice.swift): "ok", a row of cmuxSays, or nil where nobody can tell
 	@Published var appv: SetJSON = [:]               // what the app keeps for itself (StatusApp.appState())
 	@Published var said: [String: String] = [:]      // the last line a reply left for a part: "role", "guard", "remote", "release", "ask"
 	@Published var bad: Set<String> = []             // the parts whose line is a refusal
@@ -144,7 +145,7 @@ final class SettingsModel: ObservableObject {
 		switch r["verb"] as? String ?? "" {
 		case "settings":
 			let keys = Set(r.keys)
-			if !keys.isDisjoint(with: ["launchers", "default", "desk-agent"]) { return "launchers" }
+			if !keys.isDisjoint(with: ["launchers", "default", "open-with", "desk-agent"]) { return "launchers" }
 			if !keys.isDisjoint(with: ["ask", "channels"]) { return "ask" }
 			if keys.contains("notifications") { return "notify" }
 			if keys.contains("memory") { return "memory" }
@@ -208,27 +209,63 @@ final class SettingsModel: ObservableObject {
 		return d == "claude-new" ? "claude" : d == "codex-new" ? "codex" : d
 	}
 
-	func launchRequest(_ on: [String: Bool], _ def: String) -> SetJSON {
-		["verb": "settings", "launchers": launchKeys.filter { on[$0] != false }, "default": def]
+	// *Resume in* and *Open with* (0.99.0). `resume_in` and `open_with` are the document's, read from the file by view_launchers.carried; a helper of before
+	// 0.99.0 sends neither, and the one saved default says them. What is shown is what the rows run: a choice that cannot run here gives way (openingWays).
+	var savedResume: String? { (doc["resume_in"] as? String) ?? (doc["resume_in"] == nil ? carriedWays(launchDefault()).resumeIn : nil) }
+	var savedOpen: String? { (doc["open_with"] as? String) ?? (doc["open_with"] == nil ? carriedWays(launchDefault()).openWith : nil) }
+	func offered(_ map: [String: Bool]) -> [String] { launchKeys.filter { $0 != "preview" && map[$0] != false && unavailable($0) == nil } }
+	var launchMap: [String: Bool] { Dictionary(uniqueKeysWithValues: launchKeys.map { ($0, launchOn($0)) }) }
+	func opening() -> (resume: String?, open: String?) { openingWays(resumeIn: savedResume, openWith: savedOpen, offered: offered(launchMap)) }
+
+	// The request of every change here: the ways on the cards, the default an older Garrick and the menu bar read, and *Open with* beside it.
+	// A helper of before 0.99.0 has no `open_with` in its document and refuses a request that names one: it gets the one default, and the document keeps its shape.
+	var keepsBoth: Bool { doc["open_with"] != nil }
+
+	func launchRequest(_ on: [String: Bool], _ def: String, _ open: String) -> SetJSON {
+		var out: SetJSON = ["verb": "settings", "launchers": launchKeys.filter { on[$0] != false }, "default": def]
+		if keepsBoth { out["open-with"] = open }
+		return out
 	}
 
+	func saveLaunch(_ map: [String: Bool], resume: String?, open: String) {
+		// The one default: the app *Resume in* names; with none chosen it stays what shows the material, as it was before there were two choices.
+		let def = resume ?? open
+		save(launchRequest(map, def, open)) {
+			let both = keepsBoth
+			put(["launchers"], map); put(["default"], def)
+			if both { put(["open_with"], open); put(["resume_in"], resume ?? NSNull()) }
+		}
+	}
+
+	// A way ticked or unticked. One that is what *Resume* or *Open* runs gives its place to the next one that is on, and the section says so.
 	func setLaunch(_ k: String, _ on: Bool) {
-		var map: [String: Bool] = [:]
-		for key in launchKeys { map[key] = launchOn(key) }
+		var map = launchMap
+		let was = opening()
 		map[k] = on
-		let moved = !on && launchDefault() == k
-		let def = moved ? "note" : launchDefault()
-		said["launch"] = moved ? "Clicking a thread now opens the note." : nil
-		save(launchRequest(map, def)) { put(["launchers"], map); if moved { put(["default"], def) } }
+		let now = openingWays(resumeIn: savedResume, openWith: savedOpen, offered: offered(map))
+		var line: String?
+		if !on && was.resume == k { line = now.resume.map { "Resume now opens \(launchName($0))." } ?? "Resume has no app to open in now." }
+		if !on && was.open == k { line = now.open.map { $0 == "finder" ? "Open now shows the folder in Finder." : "Open now opens the note." } ?? "Open has nothing to show now." }
+		said["launch"] = line
+		// A saved app that is off cannot stay the default (the request would be refused): the one that took its place is saved, or none.
+		let resume = savedResume.flatMap { map[$0] != false ? $0 : now.resume }
+		let open = savedOpen.flatMap { $0 == "note" || map[$0] != false ? $0 : nil } ?? now.open ?? "note"
+		saveLaunch(map, resume: resume, open: open)
 	}
 
-	func setDefault(_ k: String) {
-		guard launchOn(k) else { return }
+	func setResume(_ k: String) { said["launch"] = nil; saveLaunch(launchMap, resume: k, open: opening().open ?? "note") }
+	func setOpen(_ k: String) {
+		let resume = savedResume.flatMap { launchOn($0) ? $0 : nil }
 		said["launch"] = nil
-		var map: [String: Bool] = [:]
-		for key in launchKeys { map[key] = launchOn(key) }
-		save(launchRequest(map, k)) { put(["default"], k) }
+		// The one default of an older helper already says where *Resume* goes: this choice has no place there, and saving it would change nothing.
+		if !keepsBoth && resume != nil {
+			if k != opening().open { said["launch"] = "Open with was not changed: your Garrick files are older than this app. Update Garrick, then choose again." }
+			return
+		}
+		saveLaunch(launchMap, resume: resume, open: k)
 	}
+
+	func launchName(_ k: String) -> String { ["claude": "Claude", "codex": "Codex"][k] ?? k }
 
 	func setDesk(_ agent: String) { save(["verb": "settings", "desk-agent": agent]) { put(["desk_agent"], agent) } }
 
@@ -549,6 +586,7 @@ final class SettingsModel: ObservableObject {
 final class NativeSettings: NSObject, NSWindowDelegate {
 	let model = SettingsModel()
 	var window: NSWindow?
+	var reachAsked = 0                   // --drive: how often cmux was asked whether it lets the app in
 	var forcedOff = false                // the drive's switch: an app that does not draw Settings, as a test has it
 	var frozen = false                   // the drive's switch: a document of the helper's is passed over, so a case's own stays
 	var app: StatusApp? { NSApp.delegate as? StatusApp }
@@ -644,6 +682,14 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		let found = scanLaunchers(folders: app.launcherFolders)
 		model.installed = found.installed
 		model.why = found.why
+		askReach()
+	}
+
+	// Opening work says beside cmux when the app cannot get in: asked when the window opens and when it comes forward again, as after the setup steps.
+	func askReach() {
+		guard let app, model.unavailable("cmux") == nil else { model.reach = nil; return }
+		reachAsked += 1
+		app.cmuxReach { [weak self] in self?.model.reach = $0 }
 	}
 
 	// The window, made once and kept.
@@ -695,6 +741,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 
 	// The window is the key window again and a shortcut field still has the keyboard: it records again, and the app's hot keys stay off while it does (N3).
 	func windowDidBecomeKey(_ notification: Notification) {
+		if model.reach != nil, model.reach != "ok" { askReach() }
 		if let w = window, w.firstResponder is RecorderField, app?.recording != true { appSet(["recording": true]) }
 	}
 
@@ -771,7 +818,9 @@ struct ExtrasRows: View {
 				ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
 					let id = "extra-" + (r["name"] as? String ?? "")
 					let bad = r["healthy"] as? Bool == false
-					SRow(id, r["title"] as? String ?? "", hint: r["sends"] as? String ?? "", tall: true) {
+					// One short line each; the whole of what it sends is under the "?" (#898), where it says more.
+					let sends = r["sends"] as? String ?? "", short = r["short"] as? String ?? sends
+					SRow(id, r["title"] as? String ?? "", hint: short, help: short == sends ? "" : sends, tall: true) {
 						VStack(alignment: .leading, spacing: 2) {
 							Text(r["state"] as? String ?? "").font(PageMeasure.font(PageMeasure.meta, .semibold)).foregroundColor(bad ? .red : .primary)
 								.frame(minHeight: PageMeasure.line, alignment: .leading)          // on the name's line: the name sits in a frame this high

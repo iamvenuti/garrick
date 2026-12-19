@@ -72,7 +72,8 @@ zone's repository, as the skills would:
     settings    which ways to open a thread the page offers, and which one
                 clicking a thread's name runs: {"launchers": ["note", "cmux"],
                 "default": "cmux"}, with "preview" for whether Explore's cards
-                offer Preview, which is never the default; each zone's colour
+                offer Preview, which is never the default, and "open-with",
+                "note" or "finder", for what *Open* shows; each zone's colour
                 and icon: {"zones": {"Work": {"color": "Teal", "icon":
                 "briefcase"}}}; or both. Settings › Graph colours: {"graph":
                 {"project": "Teal"}}, a colour for each kind of note Explore
@@ -396,7 +397,7 @@ GRAPH_FOUND = re.compile(r"[^\W_][\w -]{0,59}")
 RELEASE_CADENCES = (1, 7)
 ZONE_ICONS = ("briefcase", "house", "flask", "rocket", "book", "globe", "heart", "star", "leaf", "wrench", "chart", "shield")
 # What the audit log may name of a request, and how much of a new line's text.
-LOGGED = ("zone", "file", "project", "thread", "folder", "key", "keys", "date", "target", "job", "launchers", "default", "zones", "graph",
+LOGGED = ("zone", "file", "project", "thread", "folder", "key", "keys", "date", "target", "job", "launchers", "default", "open-with", "zones", "graph",
           "name", "party", "new_party", "kind", "to", "confirm", "commit", "test", "find-chat", "home", "label", "until",
           "do", "id", "answer", "suggested", "path", "version", "agent", "wiki", "role", "server", "mode", "cross")       # never "token"
 LOGGED_TEXT = 60
@@ -617,7 +618,7 @@ def audit(req, ok: bool, say: str, via: str = "page") -> None:
     req = req if isinstance(req, dict) else {}
     parts = [str(req.get("verb", "?"))[:20]]
     for k in LOGGED:
-        if k in req:
+        if k in req and not (k == "name" and req.get("verb") == "remote"):     # the owner's name for a connection is never logged (#897)
             parts.append("%s=%s" % (k, json.dumps(req[k], ensure_ascii=False)[:120]))
     for k in ("text", "prompt"):
         text = req.get(k)
@@ -1907,6 +1908,7 @@ def save_settings(ws: Path, req: dict) -> str:
     """Settings, kept in one file so every viewer of the page agrees, and the
     cmux desk with them: {"launchers": {"note": true, "cmux": false, …},
     "default": "note", "zones": {"Work": {"color": "Teal", "icon": "briefcase"}}}.
+    "open-with", "note" or "finder", goes beside the launchers: Settings' *Open with* (0.99.0), where "default" is *Resume in*.
     They go in the workspace's own settings file, through garrick_lib's
     accessor (prefs.py), so they are committed with the workspace and nothing
     here knows where the file is. A request carries the launchers, the zones
@@ -1931,6 +1933,8 @@ def save_settings(ws: Path, req: dict) -> str:
         raise Refused("the graph is on the Overview (overview) or in its own window (window), not %r" % (req["graph-place"],))
     if "desk-agent" in req and req["desk-agent"] not in DESK_AGENTS:
         raise Refused("a cmux tab starts %s, not %r" % (" or ".join(DESK_AGENTS), req["desk-agent"]))
+    if "open-with" in req and "launchers" not in req:
+        raise Refused("Open with is saved with the list of ways to open a thread")
     new = {}
     if "ask" in req:
         if not isinstance(req["ask"], bool):
@@ -1972,6 +1976,13 @@ def save_settings(ws: Path, req: dict) -> str:
         if default != "note" and default not in on:
             raise Refused("the default must be one of the ways switched on")
         new.update({"launchers": {k: k in on for k in LAUNCHERS}, "default": default})     # beside what the request carries too (#838)
+        if "open-with" in req:
+            shows = req["open-with"]
+            if shows not in ("note", "finder"):
+                raise Refused("Open shows the note or the folder in Finder, not %r" % (shows,))
+            if shows != "note" and shows not in on:
+                raise Refused("Open with must be one of the ways switched on")
+            new["open-with"] = shows
     if "zones" in req:
         new["zones"] = zone_styles(ws, req["zones"])
     if "graph" in req:
@@ -2051,7 +2062,7 @@ def machine_lib(ws: Path):
     return box._machine(ws) if box is not None else None
 
 
-REMOTE_ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke")
+REMOTE_ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename")
 REMOTE_READS = ("waiting",)       # asks for the panel as it is now, and changes nothing: opening Settings › Remote access reads the waiting sign-ins again (#827)
 REMOTE_NOT_INSTALLED = "Remote access is not installed."
 
@@ -2086,7 +2097,7 @@ def remote_view(ws: Path, mod=None):
 
 
 def remote_access(ws: Path, req: dict) -> dict:
-    """Settings › Remote access: one of enable, pause, resume, off, pair, zone, revoke, done by the extra's own
+    """Settings › Remote access: one of enable, pause, resume, off, pair, zone, revoke, rename, done by the extra's own
     settings_actions.run(ws, req) -> dict. Only the app's bridge sends it (PAGE_ONLY), so no remote caller, session or
     ask box turns remote access on, widens a grant's reach or reads a pairing code. Without the extra it refuses.
     The reply carries `remote_view`, the panel read again after the action, a refusal's too."""
@@ -2485,8 +2496,17 @@ def run_desk(ws: Path, *args, timeout: int = 60) -> str:
         raise Refused("cmux did not answer in time")
     out = (done.stdout if done.returncode == 0 else done.stderr or done.stdout).strip().splitlines()
     if done.returncode:
-        raise Refused(out[-1].replace("desk: ", "", 1) if out else "desk failed")
+        said = out[-1].replace("desk: ", "", 1) if out else "desk failed"
+        code = cmux_refusal(out)
+        raise fails(code, said) if code else Refused(said)
     return "\n".join(out)
+
+
+def cmux_refusal(lines):
+    """The row of FAILURES a desk's failure is when cmux did not let it in (#901), or None. The desk says so on a line of its own, before its sentence
+    (extras/cmux/desk.py, main). The sentence is never read for it, since it may quote a name. An older extra says no such line: the fallback row, as before."""
+    said = re.fullmatch(r"desk-refusal: (closed|password|password-file)", lines[-2]) if len(lines) > 1 else None
+    return "cmux-" + said.group(1) if said else None
 
 
 def cmux_folder(ws: Path, req: dict) -> tuple:
@@ -3123,8 +3143,11 @@ def walls_look(ws: Path, req: dict) -> dict:
                 sentence, why = fq.said("wall", {"path": f.path, "message": f.message})
                 found.append({"path": f.path, "id": tool.finding_id(f), "rule": tool.finding_rule(f), "key": fq.later_key("wall", f.path),
                               "sentence": sentence, "why": why, "details": f.message})
+        again = fq.walls_again(ws, place, tool)
         return {"say": "The wall check found %d in this place." % len(found) if found else "The wall check finds nothing to take out here now.",
-                "findings": found, "logged": "looked for wall findings in a place"}
+                # #900: the findings of the last Nurture run that a whole check no longer finds, the only ones the app lets leave the queue unasked,
+                # and the ones it still finds, so that one this look cannot name is said to stand and not to be unchecked
+                "findings": found, "gone": again["gone"], "standing": again["standing"], "logged": "looked for wall findings in a place"}
     rel = walls_file(ws, req, place)
     found, blob = walls_findings(tool, ws, rel)
     if not req.get("id"):
@@ -6911,6 +6934,10 @@ FAILURES = (
     ("layout-look", "Garrick could not show what would move.", "Try again", "retry", "Open the dialog and choose Try again."),
     ("layout", "Nothing was moved.", "Show why", "why", "Open the dialog and choose Show why."),
     ("lock", LOCK_REFUSAL, "Try again", "retry", "Open the page and choose Try again."),
+    # cmux did not let Garrick in (#901). The app keeps the sentence until it is closed, and its button opens the setup steps in the Guide.
+    ("cmux-closed", "cmux does not let Garrick open tabs yet.", "Show me how", "setup", ""),
+    ("cmux-password", "cmux did not accept the password Garrick has for it.", "Show me how", "setup", ""),
+    ("cmux-password-file", "Other people on this Mac can read the file with cmux's password, so Garrick did not use it.", "Show me how", "setup", ""),
     ("remote", "Remote access was not changed.", "Show why", "why", "Open Settings and choose Show why."),
     ("other", "This did not finish.", "Try again", "retry", "Open the page for the details."),
 )

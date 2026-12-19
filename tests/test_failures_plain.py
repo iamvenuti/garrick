@@ -40,6 +40,9 @@ LIST = {
     "lock": ("a git lock that outlasted the short wait: page_action.py git(), committing()", "TestTheOutcomes"),
     "crashed": ("the record's `crashed` outcome: page_action.py perform()", "TestTheOutcomes"),
     "unknown": ("the record's `unknown` outcome: operations.py, a worker that died", "TestTheOutcomes"),
+    "cmux-closed": ("cmux accepts only processes it started: page_action.py run_desk(), cmux_refusal()", "TestCmuxRefuses"),
+    "cmux-password": ("cmux did not take the password: page_action.py run_desk(), cmux_refusal()", "TestCmuxRefuses"),
+    "cmux-password-file": ("others can read the password file: extras/cmux/cmuxlib.py socket_env(), page_action.py cmux_refusal()", "TestCmuxRefuses"),
     "lost": ("the record's `lost` outcome: status.py's page script, no reply in time", "TestTheOutcomes"),
     "unrecorded": ("a reply that says it worked with no outcome: page_action.py with_plain()", "TestTheOutcomes"),
     "noreply": ("a failed reply with no outcome: status.py's page script", "TestTheOutcomes"),
@@ -72,15 +75,15 @@ LIST = {
     "count": ("Settings, Memory: what the changes would do, status.py MEMORY_JS, page_action.py memory-preview", "TestThePanels"),
     "note-read": ("Explore's Preview could not read the note: status.py NOTE_JS, page_action.py note-read", "TestThePanels"),
     "note-open": ("Open in default app did not open the note: status.py NOTE_JS, page_action.py note-open", "TestThePanels"),
-    "finding": ("an answer in the Context queue was refused: finding_queue.py QUEUE_JS refuse(), page_action.py finding",
+    "finding": ("an answer in the Context queue was refused: AppContext.swift refusalShown(), page_action.py finding",
                 "TestThePanels"),
-    "walls-look": ("the wall question could not look at its file: finding_queue.py QUEUE_JS looked(), nothing()", "TestThePanels"),
-    "walls-allow": ("The words are mine was refused: finding_queue.py QUEUE_JS allowed(), page_action.py walls-allow",
+    "walls-look": ("the wall question could not look at its file: AppContext.swift looked(), nothing()", "TestThePanels"),
+    "walls-allow": ("The words are mine was refused: AppContext.swift allowed(), page_action.py walls-allow",
                     "TestThePanels"),
     "commit-files": ("Waiting on you now, Commit these: status.py COMMIT_JS, page_action.py commit-files", "TestThePanels"),
     "commit-undo": ("Waiting on you now, Undo after a commit: status.py COMMIT_JS, page_action.py commit-files", "TestThePanels"),
     "chase": ("Waiting on you now, Follow-ups: status.py FOLLOWUP_JS, page_action.py chase", "TestThePanels"),
-    "undo": ("Undo of a bounded answer or of Leave it as it is, in the Context queue: finding_queue.py QUEUE_JS undone(), showLast()",
+    "undo": ("Undo of a bounded answer or of Leave it as it is, in the Context queue: AppContext.swift replied()",
              "TestTheUndoLine"),
     "layout-look": ("the layout dialog's first look failed: status.py MANAGE_JS lresult(), page_action.py layout look", "TestThePanels"),
     "layout": ("the layout change was refused: status.py MANAGE_JS lresult(), page_action.py layout", "TestThePanels"),
@@ -168,13 +171,24 @@ class TestTheList(unittest.TestCase):
             if code == "wall":
                 continue
             self.assertTrue(say.endswith("."), code)
-            self.assertIn(act, ("why", "retry", "refresh"), code)
+            self.assertIn(act, ("why", "retry", "refresh", "setup"), code)
             self.assertTrue(button, code)
             self.assertNotRegex(say + " " + hint, RAW, code)
 
     def test_a_request_that_may_have_been_acted_on_is_never_sent_again_by_a_button(self):
         for code in ("handoff-late", "ask-silent", "ask-stopped", "unknown", "lost", "unrecorded"):
             self.assertNotEqual("retry", next(r for r in pa.FAILURES if r[0] == code)[3], code)
+
+
+class TestCmuxRefuses(unittest.TestCase):
+    """The three rows of #901, from the line the desk prints before its sentence; tests/test_cmux.py runs them through a stand-in cmux that refuses."""
+
+    def test_the_desks_words_are_each_their_row(self):
+        last = "desk: cmux workspace failed: Error: ERROR: Access denied"
+        for lines, code in ((["desk-refusal: closed", last], "cmux-closed"), (["desk-refusal: password", last], "cmux-password"),
+                            (["desk-refusal: password-file", last], "cmux-password-file"), (["desk: a notice", last], None),
+                            (["desk-refusal: something newer", last], None), ([last], None), ([], None)):
+            self.assertEqual(code, pa.cmux_refusal(lines), lines)
 
 
 class TestTheOutcomes(unittest.TestCase):
@@ -298,34 +312,14 @@ class TestThePanels(unittest.TestCase):
         self.assertIn("GarrickFailClear(p)", js)
         self.assertNotIn("said((out&&out.say)||'That did not open.',true);return}", js)
 
-    def test_the_context_queue_draws_its_rows(self):
-        js = (STATUS / "finding_queue.py").read_text(encoding="utf-8").split('QUEUE_JS = r"""', 1)[1].split('\n"""', 1)[0]
-        self.assertIn("function refuse(q,f){failed(q,'finding',f.say);", js)
-        self.assertIn("failed(el,'walls-look',(res&&res.say)||'That could not be shown.',function(){out(el,'Checking the file", js)
-        self.assertIn("failed(el,'walls-allow',(res&&res.say)||'That did not work.')}", js)
-        self.assertIn("GarrickFail(s,code,raw,again)", js)
-        self.assertIn("GarrickFailClear(s)", js)
-        self.assertNotIn("out(el,(res&&res.say)||'That could not be shown.',true)", js)
-        self.assertNotIn("function refuse(q,f){out(q,f.say,true)", js)
-
-
     def test_a_row_that_writes_never_offers_a_second_try(self):
         for code in ("release-update", "finding", "walls-allow", "commit-files", "commit-undo", "chase", "undo", "layout"):
             self.assertNotEqual("retry", next(r for r in pa.FAILURES if r[0] == code)[3], code)
 
 
-QUEUE = (STATUS / "finding_queue.py").read_text(encoding="utf-8").split('QUEUE_JS = r"""', 1)[1].split('\n"""', 1)[0]
-
 class TestTheUndoLine(unittest.TestCase):
-    """#511's last row: the Context queue's Undo line says one plain sentence and one next step, and sets its text only as text.
+    """#511's last row: the Context queue's Undo line says one plain sentence and one next step.
     Drawing it in node needed the page's WORK_JS (GarrickFail), which went with the page in 0.98.0 (P7j; tests/retired_gates.json)."""
-
-
-    def test_the_script_sets_text_only_as_text(self):
-        fn = QUEUE.split("function undone(res)", 1)[1].split("function clearLast", 1)[0]
-        self.assertNotIn("innerHTML", fn)
-        self.assertNotIn("o.last.text=(res&&res.say)", QUEUE)
-        self.assertNotIn("innerHTML", QUEUE.split("function showLast()", 1)[1].split("function setLast", 1)[0])
 
     def test_the_undo_row_offers_show_why_and_no_second_try(self):
         row = next(r for r in pa.FAILURES if r[0] == "undo")

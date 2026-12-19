@@ -248,14 +248,15 @@ class Provider:
             raise AuthorizeError("temporarily_unavailable", "Too many sign-ins are waiting. Try again later.")
         return "%s/consent?p=%s" % (self.issuer, pid)
 
-    def finish(self, pending_id: str, classes: List[str], kind: str = "") -> Optional[str]:
-        """The owner said yes on the consent page: make the grant and the code, and give the address to send the browser to."""
+    def finish(self, pending_id: str, classes: List[str], kind: str = "", label: str = "") -> Optional[str]:
+        """The owner said yes on the consent page: make the grant and the code, and give the address to send the browser to. `label` is the
+        owner's own name for the connection (#897): it is kept beside the client's name and is in no mark."""
         row = self.store.pop_pending(pending_id, self.clock())
         classes = [c for c in classes if c in SCOPES]
         if not row or not classes:
             return None
         name = free_name(row["name"], [g["name"] for g in self.store.listing()])
-        gid = self.store.create_grant(row["client"], name, classes, self.clock(), kind)
+        gid = self.store.create_grant(row["client"], name, classes, self.clock(), kind, label, self.store.return_host(row["redirect"]))
         code = self.store.put_authcode({"grant": gid, "client": row["client"], "scopes": classes, "challenge": row["challenge"],
                                         "redirect": row["redirect"], "explicit": row["explicit"], "resource": self.resource},
                                        self.clock())

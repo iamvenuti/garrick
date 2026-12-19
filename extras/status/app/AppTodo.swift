@@ -942,6 +942,8 @@ final class NativeTodo {
 	var head: NSHostingView<HeadView>!       // the head under the tab row (AppHead.swift), shown with the row
 	var headConstraint: NSLayoutConstraint!
 	var headTimer: Timer?
+	var notice: NSHostingView<NoticeView>!   // a message that stays, under the head (AppNotice.swift)
+	var noticeConstraint: NSLayoutConstraint!
 	var enabled = false             // the app draws the tab row and the head: once the helper's `tabs` document has come (M1)
 	var haveDocument = false
 	var todoUnread = false          // the helper said it could not build the `todo` document, or ended without sending it this launch
@@ -963,6 +965,13 @@ final class NativeTodo {
 		head = NSHostingView(rootView: HeadView(m: headModel))
 		head.isHidden = true
 		head.setAccessibilityIdentifier("app-head")
+		notice = NSHostingView(rootView: NoticeView(m: noticeModel))
+		notice.isHidden = true
+		noticeModel.how = { [weak app] in app?.showCmuxSteps() }
+		noticeModel.changed = { [weak self] in
+			self?.notice.isHidden = noticeModel.code.isEmpty
+			self?.noticeConstraint?.constant = noticeModel.code.isEmpty ? 0 : noticeHeight
+		}
 		cannot = NSHostingView(rootView: CannotReadView(m: cannotModel))
 		cannot.isHidden = true
 		cannotModel.tryAgain = { [weak app] in app?.liveTryAgain() }
@@ -985,32 +994,35 @@ final class NativeTodo {
 		let list = nativeWork.pane!
 		let ctx = context.pane!
 		let status = nativeStatus.pane!
-		for v in [bar!, head!, list, ctx, pane!, status, cannot!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+		for v in [bar!, head!, notice!, list, ctx, pane!, status, cannot!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
 		barHeight = bar.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint = ctx.heightAnchor.constraint(equalToConstant: 0)
 		context.heightConstraint.priority = .defaultHigh
 		context.heightConstraint.isActive = true
 		headConstraint = head.heightAnchor.constraint(equalToConstant: 0)
+		noticeConstraint = notice.heightAnchor.constraint(equalToConstant: noticeModel.code.isEmpty ? 0 : noticeHeight)
 		NSLayoutConstraint.activate([
 			bar.topAnchor.constraint(equalTo: root.topAnchor), bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			bar.trailingAnchor.constraint(equalTo: root.trailingAnchor), barHeight,
 			head.topAnchor.constraint(equalTo: bar.bottomAnchor), head.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			head.trailingAnchor.constraint(equalTo: root.trailingAnchor), headConstraint,
-			list.topAnchor.constraint(equalTo: head.bottomAnchor), list.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			notice.topAnchor.constraint(equalTo: head.bottomAnchor), notice.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			notice.trailingAnchor.constraint(equalTo: root.trailingAnchor), noticeConstraint,
+			list.topAnchor.constraint(equalTo: notice.bottomAnchor), list.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			list.trailingAnchor.constraint(equalTo: root.trailingAnchor), list.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 			// The Context tab takes the whole room under the head: the queue, and the card's lower part under it (P7c).
-			ctx.topAnchor.constraint(equalTo: head.bottomAnchor), ctx.leadingAnchor.constraint(equalTo: root.leadingAnchor), ctx.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+			ctx.topAnchor.constraint(equalTo: notice.bottomAnchor), ctx.leadingAnchor.constraint(equalTo: root.leadingAnchor), ctx.trailingAnchor.constraint(equalTo: root.trailingAnchor),
 			ctx.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor),
-			pane.topAnchor.constraint(equalTo: head.bottomAnchor), pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			pane.topAnchor.constraint(equalTo: notice.bottomAnchor), pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			pane.trailingAnchor.constraint(equalTo: root.trailingAnchor), pane.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 			// The Status tab the app draws (AppStatus.swift), under the head, as the Todo tab is.
-			status.topAnchor.constraint(equalTo: head.bottomAnchor), status.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+			status.topAnchor.constraint(equalTo: notice.bottomAnchor), status.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			status.trailingAnchor.constraint(equalTo: root.trailingAnchor), status.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 			// The pane of a window with no document covers the whole window (P7d).
 			cannot.topAnchor.constraint(equalTo: root.topAnchor), cannot.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			cannot.trailingAnchor.constraint(equalTo: root.trailingAnchor), cannot.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
 		// The window's least width is the one StatusApp.swift sets, held on the app's own rows: the hosting views ask for none of their own.
-		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = []; ctx.sizingOptions = []; status.sizingOptions = []; cannot.sizingOptions = [] }
+		if #available(macOS 13.0, *) { bar.sizingOptions = []; pane.sizingOptions = []; list.sizingOptions = []; head.sizingOptions = []; notice.sizingOptions = []; ctx.sizingOptions = []; status.sizingOptions = []; cannot.sizingOptions = [] }
 		bar.isHidden = true
 		return root
 	}

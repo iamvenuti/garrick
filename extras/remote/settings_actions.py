@@ -2,7 +2,7 @@
 """settings_actions.py: the changes Settings makes to remote access, at the Mac (preview).
 
 `run(ws, req)` is the one door. The page-only verb `remote` sends its `action` here: `enable`, `pause`, `resume`, `off`, `pair`,
-`zone` and `revoke`. Nothing else changes a switch, a grant or a reach: no tool of the service calls this module, and the verb is
+`zone`, `revoke` and `rename`. Nothing else changes a switch, a grant or a reach: no tool of the service calls this module, and the verb is
 page-only, so a request that came from a chat or a remote client never reaches it.
 
 Each answer is a dict: {"ok": bool, "say": one plain sentence, ...}. `pair` also returns `code` and `seconds`: the code is shown once
@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, Optional
 
 sys.dont_write_bytecode = True
 
-ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke")
+ACTIONS = ("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename")
 
 
 def _sib(name: str):
@@ -258,8 +258,22 @@ def _revoke(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "say": "That connection is revoked. Its next call is refused."}
 
 
+def _rename(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
+    """The owner's name for a connection (#897). No answer repeats it: an answer may be shown or kept where the name does not belong."""
+    store = _sib("store")
+    if not isinstance(req.get("name"), str):
+        return _no("Type a name for the connection.")
+    label = store.clean_label(req["name"])
+    if len(label) > store.LABEL_MOST:
+        return _no("A name is at most %d characters. Nothing was changed." % store.LABEL_MOST)
+    if not store.rename(str(req.get("grant") or ""), label):
+        return _no("That connection is not active.")
+    return {"ok": True, "say": "The name is saved." if label else "The name is removed. The assistant's own name shows."}
+
+
 _DO: Dict[str, Callable[[Path, Dict[str, Any]], Dict[str, Any]]] = {
-    "enable": _enable, "pause": _pause, "resume": _resume, "off": _off, "pair": _pair, "zone": _zone, "revoke": _revoke}
+    "enable": _enable, "pause": _pause, "resume": _resume, "off": _off, "pair": _pair, "zone": _zone, "revoke": _revoke,
+    "rename": _rename}
 
 
 def view(ws) -> Dict[str, Any]:

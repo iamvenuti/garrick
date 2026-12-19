@@ -770,6 +770,19 @@ class TestSettings(ActionCase):
                 self.act(verb="settings", **req)
         self.assertFalse(self.path().exists())
 
+    def test_open_with_is_saved_beside_resume_in(self):
+        # 0.99.0 (#899): `default` is *Resume in* (an older Garrick reads it as it did), `open-with` what *Open* shows
+        self.act(verb="settings", **{"launchers": ["note", "finder", "cmux"], "default": "cmux", "open-with": "finder"})
+        saved = json.loads(self.path().read_text())
+        self.assertEqual(("cmux", "finder"), (saved["default"], saved["open-with"]))
+        self.act(verb="settings", launchers=["note", "finder", "cmux"], default="cmux")        # a request of before 0.99.0 leaves it
+        self.assertEqual("finder", json.loads(self.path().read_text())["open-with"])
+        for req in ({"launchers": ["note", "finder"], "open-with": "cmux"}, {"launchers": ["note", "finder"], "open-with": "sideways"},
+                    {"launchers": ["note"], "open-with": "finder"}, {"launchers": ["note"], "open-with": ["note"]}, {"open-with": "note"}):
+            with self.assertRaises(pa.Refused, msg=req):
+                self.act(verb="settings", **req)
+        self.assertEqual("finder", json.loads(self.path().read_text())["open-with"])
+
     def test_the_launchers_are_the_pages(self):
         spec = importlib.util.spec_from_file_location("garrick_status_for_settings", REPO / "extras" / "status" / "status.py")
         status = importlib.util.module_from_spec(spec)

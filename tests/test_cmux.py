@@ -1237,6 +1237,173 @@ class PageVerbTest(CmuxCase):
         self.assertEqual(json.loads(done.stdout), {"ok": False, "say": "no open tab in Zones/Work/Acme Review"})
 
 
+REFUSING = """#!%s
+import os, sys
+kind = open(os.environ["FAKE_CMUX_REFUSAL"]).read().strip()
+with open(os.environ["FAKE_CMUX_LOG"], "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+given = os.environ.get("CMUX_SOCKET_PASSWORD", "")
+if sys.argv[1:3] == ["sessions", "list"]:          # cmux's records, read from disk: no socket, so no refusal
+    print('{"sessions": []}')
+    sys.exit(0)
+if kind == "ok":
+    print("PONG")
+    sys.exit(0)
+words = {"closed": "ERROR: Access denied - only processes started inside cmux can connect", "wrong": "ERROR: Invalid password " + given,
+         "unset": "ERROR: Password mode is enabled but no socket password is configured in Settings.", "gone": "Socket not found",
+         "named": "not_found: nothing is called " + sys.argv[-1]}
+sys.stderr.write("Error: " + words[kind] + "\\n")
+sys.exit(1)
+"""
+MARKER = "marker-7Qz-fixture"          # the stand-in's password: it may be in no reply, no message and no record
+
+
+class CmuxRefusesTest(CmuxCase):
+    """#901: cmux lets in only processes it started itself, until it is given a password. A stand-in refuses, in cmux's own words; never an installed cmux."""
+
+    def setUp(self):
+        super().setUp()
+        fake = self.tmp / "refusing" / "cmux"
+        write(fake, REFUSING % sys.executable)
+        fake.chmod(0o755)
+        self.kind = self.tmp / "refusal"
+        # Apple's Python keeps its compiled files under the home folder, which is here: not the desk's, so the stand-in writes none
+        more = patch.dict(os.environ, {"GARRICK_CMUX": str(fake), "FAKE_CMUX_REFUSAL": str(self.kind), "PYTHONDONTWRITEBYTECODE": "1"})
+        more.start()
+        self.addCleanup(more.stop)
+
+    def password(self, mode=0o600, word=MARKER):
+        f = self.tmp / "jobs" / "cmux-socket.password"
+        write(f, word + "\n")
+        f.chmod(mode)
+
+    def reply(self, kind):
+        """What the app hears to its Resume: the request performed and given its plain words, as page_action.py's main does, and the line it logs."""
+        self.kind.write_text(kind)
+        req = {"verb": "open", "folder": str(self.pricing), "prompt": "open Pricing"}
+        ops = pa.ops_lib(self.ws)
+        try:
+            out, logged, _ = pa.perform(self.ws, req, ops, via="cli")
+        except pa.Refused as e:
+            out, logged = dict({"ok": False, "say": str(e)}, **(getattr(e, "reply", None) or {})), None
+        out = pa.with_plain(out, req, ops)
+        pa.audit(req, out["ok"], logged or out["say"], via="cli")
+        return out
+
+    def nowhere(self, *texts):
+        """The marker is in none of `texts`, and in no file the request left but the password's own."""
+        for t in texts:
+            self.assertNotIn(MARKER, str(t))
+        for p in self.tmp.rglob("*"):
+            if p.is_file() and p.name != "cmux-socket.password":
+                self.assertNotIn(MARKER.encode(), p.read_bytes(), p)
+
+    def test_each_refusal_has_its_own_sentence_and_shows_how(self):
+        for kind, mode, code, sentence in (
+                ("closed", None, "cmux-closed", "cmux does not let Garrick open tabs yet."),
+                ("closed", 0o600, "cmux-closed", "cmux does not let Garrick open tabs yet."),
+                ("unset", 0o600, "cmux-closed", "cmux does not let Garrick open tabs yet."),
+                ("wrong", 0o600, "cmux-password", "cmux did not accept the password Garrick has for it."),
+                ("wrong", 0o644, "cmux-password-file", "Other people on this Mac can read the file with cmux's password, so Garrick did not use it.")):
+            with self.subTest(kind=kind, mode=mode):
+                if mode:
+                    self.password(mode)
+                out = self.reply(kind)
+                self.assertFalse(out["ok"])
+                self.assertEqual(sentence, (out.get("plain") or {}).get("say", "This did not finish."))
+                self.assertEqual((code, "Show me how", sentence), tuple(out["plain"][k] for k in ("code", "next", "band")))
+                self.nowhere(json.dumps(out))
+
+    def test_another_failure_keeps_the_fallback(self):
+        out = self.reply("gone")
+        self.assertFalse(out["ok"])
+        self.assertNotIn("cmux-", json.dumps(out.get("plain") or {}))
+
+    def test_reach_says_one_word_sends_one_ping_and_writes_nothing(self):
+        for kind, mode, want in (("closed", None, "closed"), ("ok", None, "ok"), ("gone", None, "unknown"), ("wrong", 0o600, "password"), ("wrong", 0o640, "password-file")):
+            with self.subTest(kind=kind, mode=mode):
+                if mode:
+                    self.password(mode)
+                self.kind.write_text(kind)
+                self.log.unlink(missing_ok=True)
+                before = sorted(str(p) for p in self.tmp.rglob("*"))
+                code, out, err = self.run_desk("reach", "--json")
+                self.assertEqual((0, {"reach": want}, ""), (code, json.loads(out), err))
+                made = [p for p in sorted(str(p) for p in self.tmp.rglob("*")) if p not in before]
+                self.assertEqual([] if want == "password-file" else [str(self.log)], made)
+                if want != "password-file":                       # a file others can read is not used, so cmux is not asked at all
+                    self.assertEqual("ping\n", self.log.read_text())
+                self.nowhere(out, err)
+        with patch.dict(os.environ, {"GARRICK_CMUX": str(self.tmp / "no-cmux")}):
+            self.assertEqual({"reach": "unknown"}, json.loads(self.run_desk("reach", "--json")[1]))
+
+    def test_the_password_is_taken_out_of_whatever_cmux_prints(self):
+        self.password()
+        self.kind.write_text("wrong")
+        with self.assertRaises(cx.CmuxError) as e:
+            cx.cmux("workspace", "list")
+        self.assertIn("[password]", str(e.exception))
+        self.nowhere(e.exception)
+
+    def test_a_name_that_reads_like_a_refusal_is_none(self):
+        """The desk's sentence may quote a folder or a thread, and cmux may say back a name it was sent: neither is cmux refusing."""
+        for name in ("Wrong password emails", "Access denied page"):
+            note = self.pricing.parent / name / (name + ".md")
+            write(note, "---\nstatus: active\n---\n# %s\n" % name)
+            self.kind.write_text("ok")
+            with self.subTest(name=name), self.assertRaises(pa.Refused) as e:
+                pa.run_desk(self.ws, "open", "Zebra crossing")
+            self.assertIn(name, str(e.exception))
+            self.assertIsNone(getattr(e.exception, "reply", None), name)
+            self.kind.write_text("named")
+            for sent in (name, str(note.parent)):
+                with self.subTest(sent=sent), self.assertRaises(cx.CmuxError) as c:
+                    cx.cmux("rename-tab", "--title", sent)
+                self.assertEqual(("not_found", None), (c.exception.code, c.exception.refused))
+
+    def test_a_password_that_is_part_of_cmuxs_words_is_not_given_away(self):
+        """One letter, or a plain word of cmux's own: taking it out of the sentence would spell it, so the sentence leaves cmux's words out. The refusal is still known."""
+        for word in ("a", "cmux", "access", "Password"):
+            self.password(word=word)
+            for kind, code in (("closed", "cmux-closed"), ("wrong", "cmux-password"), ("gone", None)):
+                with self.subTest(word=word, kind=kind):
+                    self.kind.write_text(kind)
+                    with self.assertRaises(cx.CmuxError) as e:
+                        cx.cmux("workspace", "list")
+                    if word != "Password" or kind == "wrong":
+                        self.assertEqual("cmux workspace failed: its words are left out here", str(e.exception))
+                    self.assertNotIn("[password]", str(e.exception))
+                    out = self.reply(kind)
+                    self.assertEqual(code, out.get("failure"), out)
+                    self.assertNotIn("[password]", json.dumps(out))
+
+    def test_an_older_extra_or_an_older_page_action_falls_back_to_the_sentence(self):
+        self.kind.write_text("closed")
+        # an older page_action.py reads the last line only: it is the sentence, as it was
+        code, out, err = self.run_desk("open", str(self.pricing))
+        self.assertEqual(2, code)
+        self.assertEqual("desk-refusal: closed", err.strip().splitlines()[-2])
+        self.assertTrue(err.strip().splitlines()[-1].startswith("desk: cmux "), err)
+        # an older extra says no word, whatever its sentence holds
+        old = self.tmp / "older" / "cmux"
+        write(old / "cmuxlib.py", "def installed():\n    return True\n")
+        write(old / "desk.py", "import sys\nprint('desk: cmux workspace failed: Error: ERROR: Access denied', file=sys.stderr)\nsys.exit(2)\n")
+        with patch.object(pa, "CMUX_EXTRA", old), self.assertRaises(pa.Refused) as e:
+            pa.run_desk(self.ws, "open", "Pricing")
+        self.assertEqual("cmux workspace failed: Error: ERROR: Access denied", str(e.exception))
+        self.assertIsNone(getattr(e.exception, "reply", None))
+
+    def test_the_app_says_the_same_sentences_and_opens_the_steps(self):
+        app = REPO / "extras" / "status" / "app"
+        notice = (app / "AppNotice.swift").read_text(encoding="utf-8")
+        rows = {r[0]: r for r in pa.FAILURES if r[0].startswith("cmux-")}
+        self.assertEqual({"cmux-closed", "cmux-password", "cmux-password-file"}, set(rows))
+        for code, row in rows.items():
+            self.assertIn('"%s": "%s"' % (code, row[1]), notice)
+        self.assertIn('let cmuxSteps = "guide-extras-cmux--the-socket-password"', notice)
+        self.assertIn("\n## The socket password\n", (REPO / "docs" / "extras" / "cmux.md").read_text(encoding="utf-8"))
+
+
 class HandOverTest(CmuxCase):
     """#740: a prompt for an idle tab is one paste and one submit key, into a fake cmux that records what it got."""
 

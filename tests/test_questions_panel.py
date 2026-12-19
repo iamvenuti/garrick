@@ -12,10 +12,7 @@ import datetime as dt
 import importlib.util
 import json
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -263,16 +260,6 @@ class TestTheViewAndTheZoneRule(Panel):
 
 
 class TestThePage(Panel):
-    @unittest.skipUnless(shutil.which("node"), "node is not installed")
-    def test_the_scripts_are_valid(self):
-        # the shipped scripts that are left: status.py's CONTEXT_JS went with the page in 0.98.0 (P7j)
-        for name, code in (("allowed", qp.CX_JS), ("queue", fq.QUEUE_JS)):
-            with tempfile.TemporaryDirectory() as t:
-                f = Path(t) / (name + ".js")
-                f.write_text(code, encoding="utf-8")
-                r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
-            self.assertEqual(0, r.returncode, r.stderr)
-
 
     def test_no_panel_where_the_walls_cannot_be_read(self):
         with mock.patch.object(qp, "build", side_effect=RuntimeError("x")):

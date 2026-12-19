@@ -42,7 +42,7 @@ class AProjectsThreadsFold(unittest.TestCase):
 class AZoneAndALoneProjectLookTheirPart(unittest.TestCase):
     def test_a_project_that_is_its_own_thread_lines_up_with_the_projects(self):
         body = THREADS[THREADS.index("struct ThreadUnitView"):]
-        self.assertIn('ThreadLineView(m: m, row: r, under: "", project: true)', body)
+        self.assertIn('ThreadLineView(m: m, row: r, under: "", level: 1, project: true)', body)
         line = THREADS[THREADS.index("struct ThreadLineView"):THREADS.index("struct ThreadUnitView")]
         self.assertIn(".foregroundColor(.secondary.opacity(0.35)).frame(width: 16, height: 18)", line)   # the fold's chevron, greyed, in the fold's width
 
@@ -159,13 +159,20 @@ class OneButtonAndOneMenu(unittest.TestCase):
         self.assertRegex(THREADS, r"var entries: \[ThreadEntry\] \{\s*var out: \[ThreadEntry\] = ways\.map \{ \.way\(\$0\) \}")
         self.assertIn("(i.dividerBefore || afterWays)", THREADS)
 
-    def test_the_button_is_named_from_the_default_way(self):
-        self.assertIn("var buttonLabel: String { threadButtonLabel(defaultWay) }", THREADS)
-        body = THREADS[THREADS.index("func threadButtonLabel"):THREADS.index("// The tooltip names the app")]
-        self.assertIn('case "finder": return "Reveal"', body)
-        self.assertIn('case "cmux", "claude", "codex", nil: return "Resume"', body)
-        self.assertIn('default: return "Open"', body)
-        self.assertIn('case "finder": return "Reveal in Finder"', THREADS)
+    def test_every_row_has_resume_and_open_and_each_runs_its_own_default(self):
+        self.assertIn("var resumeWay: OpenWay? { ways.first(where: { $0.isDefault && $0.resumes }) }", THREADS)
+        self.assertIn("var openWay: OpenWay? { ways.first(where: { $0.isDefault && !$0.resumes }) }", THREADS)
+        row = THREADS[THREADS.index("struct RowOpenButton"):THREADS.index("struct ThreadLineView")]
+        self.assertIn('Button("Resume", action: { closeCard(); press(info.resumeWay) })', row)
+        self.assertIn('Button("Open", action: { closeCard(); press(info.openWay) })', row)
+        self.assertIn(".help(info.resumeHelp)", row)
+        self.assertIn(".help(info.openHelp)", row)
+        self.assertIn('.accessibilityLabel("Resume " + name)', row)               # a name a person can say, and one per row
+        self.assertIn('.accessibilityLabel("Open " + name)', row)
+        self.assertIn("Image(systemName: wrenchSymbol)", row)
+        self.assertNotIn("chevron", row)
+        self.assertIn("k == choice.resume || k == choice.open", WORK)
+        self.assertIn("return all.filter { $0.resumes } + all.filter { !$0.resumes }", WORK)
 
     def test_no_row_has_more_and_the_card_has_no_checks_button(self):
         for name, text in (("threads", THREADS), ("work", WORK), ("dialogs", DIALOGS)):
@@ -174,10 +181,21 @@ class OneButtonAndOneMenu(unittest.TestCase):
             self.assertNotIn('Button("Checks")', text, name)
         self.assertNotIn("threads-more-", THREADS)
 
-    def test_a_one_job_project_has_the_button_and_a_separate_jobs_project_has_none(self):
-        self.assertIn('func showsButton(_ u: ThreadUnit) -> Bool { !u.own && u.hub != nil && dialogLayoutChip(offered(u.zone, u.project)) == "One job" }', THREADS)
-        self.assertIn("main: button ? { m.resume(unit) } : nil", THREADS)          # the hub's resume point
-        self.assertIn("let button = m.showsButton(unit)", THREADS)
+    def test_every_projects_row_has_the_buttons_and_they_act_on_the_project(self):
+        self.assertIn("RowOpenButton(info: info, name: unit.project, ident: unit.project, press: { m.press(unit, $0) }", THREADS)
+        self.assertNotIn("showsButton", THREADS)
+
+    def test_the_tree_goes_in_by_one_step(self):
+        self.assertIn("let threadsStep: CGFloat = 22", THREADS)
+        self.assertIn(".padding(.leading, CGFloat(level) * threadsStep)", THREADS)
+        self.assertIn("under: unit.project, level: 2)", THREADS)
+        self.assertNotRegex(THREADS, r"\.padding\(\.leading, (22|24|44)\)")
+
+    def test_the_find_fields_cross_and_escape_empty_it(self):
+        self.assertIn("escape: { m.clearFind() })", THREADS)
+        self.assertIn("guard sel == #selector(NSResponder.cancelOperation(_:)) else { return false }", THREADS)
+        self.assertIn('.accessibilityIdentifier("overview-find-clear")', THREADS)
+        self.assertIn('func clearFind() { search("") }', THREADS)
 
     def test_a_zone_folds_from_its_heading_and_the_fold_is_kept_and_reset(self):
         self.assertIn('"garrick-fold-" + id', THREADS)
@@ -198,9 +216,8 @@ class OneButtonAndOneMenu(unittest.TestCase):
         self.assertIn("if pane.isHidden { threads.closeCard() }", work)
         self.assertIn("threads.refreshOffers()", work)                                  # a split or a join the page made reaches the row's button
 
-    def test_a_found_project_has_the_button_only_as_a_one_job_project_does(self):
-        self.assertIn('main: h.kind == "p" && !m.showsButton(u) ? nil : { m.resume(u) }', THREADS)
-
+    def test_a_found_project_has_the_same_buttons(self):
+        self.assertIn("press: { m.press(u, $0) },", THREADS)
 
     def test_delete_stays_behind_its_own_dialog(self):
         self.assertRegex(DIALOGS, r'DialogItem\(id: "delete", label: "Delete\\u\{2026\}", dividerBefore: true\) \{ dialogCenter\.open\(\.delete')

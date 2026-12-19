@@ -10,7 +10,32 @@ import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
 
+// Where a window that wants `frame` goes on a screen that shows `visible` (#894): moved up until its foot is on it, then, where it is still too tall, cut to the
+// room there is. The field is at the foot, so the foot is the edge that always stays in view. Its sides are brought in the same way. Screens to the left of or
+// under the first one have negative origins: nothing here takes 0 for an edge.
+func askPlaced(_ frame: NSRect, in visible: NSRect) -> NSRect {
+	guard visible.width > 0, visible.height > 0 else { return frame }
+	let size = NSSize(width: min(frame.width, visible.width), height: min(frame.height, visible.height))
+	return NSRect(x: max(visible.minX, min(frame.minX, visible.maxX - size.width)), y: max(visible.minY, min(frame.maxY - size.height, visible.maxY - size.height)),
+	              width: size.width, height: size.height)
+}
+
+// The room of the screen that holds the most of `frame`; nil where none holds any of it.
+func askRoom(_ frame: NSRect, on screens: [(frame: NSRect, visible: NSRect)]) -> NSRect? {
+	func shared(_ s: NSRect) -> CGFloat { let i = s.intersection(frame); return i.isNull ? 0 : i.width * i.height }
+	return screens.max { shared($0.frame) < shared($1.frame) }.flatMap { shared($0.frame) > 0 ? $0.visible : nil }
+}
+
+// Where the window at `stands` goes when it takes `size`: its top edge stays, then it comes into the room of the screen it stands on (askPlaced). That screen is
+// chosen before it grows: grown, it may lie mostly over a screen underneath, and it would jump there. `wanted` is the frame before it was brought in.
+func askFitted(_ stands: NSRect, to size: NSSize, on screens: [(frame: NSRect, visible: NSRect)], main: NSRect?) -> (wanted: NSRect, placed: NSRect) {
+	let wanted = NSRect(x: stands.minX, y: stands.maxY - size.height, width: size.width, height: size.height)
+	return (wanted, (askRoom(stands, on: screens) ?? main).map { askPlaced(wanted, in: $0) } ?? wanted)
+}
+
 extension StatusApp {
+	var askScreens: [(frame: NSRect, visible: NSRect)] { NSScreen.screens.map { ($0.frame, $0.visibleFrame) } }
+
 	// One window, made once and kept: the hotkey brings this one forward, with the cursor in its
 	// field, and never makes a second. Compact, it is the field and the last reply; it grows for
 	// an answer, a question back or a wall reset, and shows the whole exchange (#261).
@@ -150,7 +175,9 @@ extension StatusApp {
 		let opening = !(p.isVisible && p.isKeyWindow)   // pressed again on an open box, it starts nothing a second time
 		if !p.isVisible, let screen = NSScreen.main?.visibleFrame {
 			p.setFrameOrigin(NSPoint(x: screen.midX - p.frame.width / 2, y: screen.maxY - screen.height / 4 - p.frame.height))
+			askFit()                    // a tall saved height, or a smaller screen than last time: the whole window is on it (#894)
 		}
+		if driving { return }           // --drive: the window is made and placed, never shown, and no session is started
 		p.makeKeyAndOrderFront(nil)
 		p.makeFirstResponder(askField)
 		if opening { askOpenedAt = Date() }
@@ -255,11 +282,14 @@ extension StatusApp {
 		} else {
 			p.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: fit.height)
 		}
-		p.contentMinSize = NSSize(width: askWidthLeast, height: fit.height)
-		guard size != content.frame.size else { return }
-		let top = p.frame.maxY
-		p.setContentSize(size)
-		p.setFrameTopLeftPoint(NSPoint(x: p.frame.minX, y: top))
+		// The window keeps its top edge, then comes into the room its screen has (askFitted). A cut takes from the exchange, which scrolls, and is not kept: the
+		// next fit starts from the height a person dragged to.
+		let wanted = p.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size
+		let (at, placed) = askFitted(p.frame, to: wanted, on: askScreens, main: NSScreen.main?.visibleFrame)
+		askCutTo = placed.height < at.height ? p.contentRect(forFrameRect: placed).height : nil
+		p.contentMinSize = NSSize(width: askWidthLeast, height: min(fit.height, askCutTo ?? fit.height))
+		guard placed != p.frame else { return }
+		p.setFrame(placed, display: true)
 	}
 
 	// A drag that ended (#309): its width is kept for every later fit, and, grown for an answer, its
@@ -269,7 +299,7 @@ extension StatusApp {
 		let size = content.frame.size
 		askWidthHeld.constant = size.width
 		defaults.set(Double(size.width), forKey: kAskWidth)
-		if askExpanded { defaults.set(Double(size.height), forKey: kAskHeight) }
+		if askExpanded && askCutTo != size.height { defaults.set(Double(size.height), forKey: kAskHeight) }          // a cut height is the screen's, not the person's
 		askFit()                          // compact, its height follows the new width
 	}
 

@@ -38,16 +38,21 @@ struct CtxQuestion: Identifiable {
 	var field: CtxField?
 	var freePrefix: String?, freePlaceholder = ""
 	var id: String { gk }
+	// A wall finding of the last Nurture run that the quick check does not list: the document names no file, and the finding is checked again before it is asked (#900).
+	var unlisted: Bool { kind == "wall" && wallfile.isEmpty }
 }
 
 struct CtxScope: Identifiable {
 	var scope = "", name = "", work = ""
 	var questions: [CtxQuestion] = []
+	var groups: [CtxGroup] = []
 	var id: String { scope }
+	// How many cards the questions make: a group is one (AppContextGroups.swift).
+	var cards: Int { questions.count - groups.reduce(0) { $0 + $1.members.count - 1 } }
 	// About how long a place takes: two minutes a wall finding and one a judgment call, rounded up to a multiple of five, at least five (status.py's minutes_for).
 	var minutes: Int {
 		let walls = questions.filter { $0.kind == "wall" }.count
-		let raw = walls * 2 + (questions.count - walls)
+		let raw = walls * 2 + (cards - walls)
 		return max(5, ((raw + 4) / 5) * 5)
 	}
 }
@@ -81,6 +86,7 @@ func ctxParse(_ doc: CtxJSON) -> (readable: Bool, scopes: [CtxScope]) {
 			if let f = q["free"] as? CtxJSON { question.freePrefix = ctxText(f, "prefix"); question.freePlaceholder = ctxText(f, "placeholder") }
 			scope.questions.append(question)
 		}
+		scope.groups = ctxGroups(s)
 		out.append(scope)
 	}
 	return (true, out)
@@ -91,14 +97,14 @@ func ctxParse(_ doc: CtxJSON) -> (readable: Bool, scopes: [CtxScope]) {
 struct CtxSaid { var text = "", bad = false, detail = "", again: (() -> Void)? }
 struct CtxRefusal { var say = "", id = "", cant = false, phrase = "", band = "" }
 struct CtxPend { var key = "", id = "", bounded = false, phrase = "" }
-struct CtxJob { var req: CtxJSON, key: String, id: String, phrase: String }
+struct CtxJob { var req: CtxJSON, key: String, id: String, phrase: String, together = false }
 struct CtxChain { var on: CtxJob?, list: [CtxJob] = [] }
 struct CtxLast { var scope = "", text = "", at = Date(); var undo: CtxJSON?; var show: String?; var fail = false }
 struct CtxText { var where_ = "", before = "", run = "", after = "" }
 
 // The tally's lines, in the order the summary says them.
 let ctxLines: [(String, String)] = [("done", "done"), ("handed", "handed to your assistant"), ("opened", "opened"), ("later", "put off to next week"),
-                                   ("kept", "left as it is"), ("skipped", "skipped")]
+                                   ("kept", "left as it is"), ("cleared", "no longer found by the wall check"), ("skipped", "skipped")]
 let ctxHanded = 86400.0
 
 enum CtxRowKind { case field, answer, fallback, free }
@@ -133,7 +139,6 @@ final class ContextModel: ObservableObject {
 	var handed: [String: Date] = [:]
 	var chain: [String: CtxChain] = [:]
 	var field: [String: String] = [:], free: [String: String] = [:], day: [String: Date] = [:]
-	var hiddenIds: [String: Set<String>] = [:]
 	// A wall question: the file the page's look named, the words of both files while they are shown, and what the user must have seen.
 	var looked: Set<String> = [], checked: Set<String> = []
 	var lookId: [String: String] = [:], wallFile: [String: String] = [:]
@@ -143,7 +148,12 @@ final class ContextModel: ObservableObject {
 	var placed: [String: CtxJSON] = [:]
 	var checking: Set<String> = []
 	var textsFor: String?
+	// A wall finding the look could not settle: it stays, with Check again and Skip. And the ones a whole check no longer finds, which left the queue (#900).
+	// `stands`: of those that stay, the ones the whole check still finds though the look cannot name their file. The place's hand-over is offered for them.
+	var cant: Set<String> = [], cleared: Set<String> = [], stands: Set<String> = []
 	var today = ""
+	// Groups (AppContextGroups.swift): the ones whose list is open, the question opened from a list, what one press settled together, and the replies that say nothing.
+	var listOpen: Set<String> = [], picked: String?, batch: [String: Int] = [:], batches = 0, quiet = 0, quietKeys: [String: Int] = [:]
 
 	// What the app gives this model.
 	var send: (CtxJSON) -> Void = { _ in }
@@ -152,6 +162,11 @@ final class ContextModel: ObservableObject {
 	var typing: () -> Bool = { false }        // the keyboard is in a text field of the window, or the pane is not shown: the queue takes no key then
 	var shown: () -> Bool = { true }          // the pane is on the screen: a change of question asks for the keyboard only then
 	var focusTick = 0                        // the pane is shown again: the view asks for the keyboard once more
+	var letGo: () -> Void = {}               // the queue has the keyboard, and gives it to nothing: a field, the day picker or another control keeps it
+	var nowhere: () -> Bool = { false }      // the pane is shown and nothing in its window has the keyboard
+	// Words were being typed for a question when another one came up: the queue takes no number and no Return, and does not ask for the keyboard, until the person chooses it
+	// (chosen()). `up` is the question that is up; `asked` is how often the keyboard was asked for again for it.
+	var holdBack = false, up: String?, asked = 0
 	var paneFocus = false                    // the queue itself has the keyboard (SwiftUI's focus), so 1 to 9, Return and Escape reach it (--drive reads it)
 	var band: ([String: Any]) -> String = { _ in "" }         // the sentence a refusal is told in; the reply's own words go under Details
 	var onChange: (() -> Void)?
@@ -185,8 +200,9 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		current = nil; order = []; cache = [:]
 		gone = []; skip = []; busy = []; skipShown = []; revealed = []
 		refused = [:]; said = [:]; taken = [:]; pend = nil; last = nil; handed = [:]; chain = [:]
-		field = [:]; free = [:]; day = [:]; hiddenIds = [:]
-		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil
+		field = [:]; free = [:]; day = [:]
+		looked = []; checked = []; lookId = [:]; wallFile = [:]; named = [:]; texts = [:]; seen = [:]; placed = [:]; checking = []; textsFor = nil; cant = []; cleared = []; stands = []
+		listOpen = []; picked = nil; batch = [:]; batches = 0; quiet = 0; quietKeys = [:]
 		sent = []; handedOver = []; held = []; heldChanged?([]); unreadable = 0; keptStamp = nil; copied = []; passTimer?.cancel(); passTimer = nil
 		lowerSent = []
 		resetTally()
@@ -194,7 +210,24 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	}
 
 	func resetTally() { tally = [:]; for l in ctxLines { tally[l.0] = 0 } }
-	func redraw() { tick += 1; onChange?() }
+	func redraw() { noteUp(); tick += 1; onChange?() }
+
+	// Every change of the queue comes through here before it is drawn, so the queue holds back before any focus moves.
+	func noteUp() {
+		let now = currentQuestion?.gk
+		if now == up { return }
+		if now == nil { holdBack = false } else if midWords(up) { holdBack = true }
+		up = now
+		asked = 0
+	}
+
+	// The person chose the queue: a click on it, *Use the keys*, an answer pressed. Its keys work again. Coming back to the window or the tab is no choice (userBack()).
+	func chosen() {
+		let held = holdBack
+		holdBack = false; asked = 0
+		if held { redraw() }
+		if nowhere() { focusTick += 1; redraw() }
+	}
 
 	// MARK: the document
 
@@ -223,7 +256,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		// What a look at a wall file taught is that question's as it stood: a question that left the document, or came back changed, looks again.
 		var now: [String: CtxQuestion] = [:]
 		for s in scopes { for q in s.questions { now[q.gk] = q } }
-		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(Set(hiddenIds.keys)) {
+		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(cant) {
 			if let q = now[gk], let old = cache[gk], old.details == q.details, old.fh == q.fh { continue }
 			forgetLook(gk)
 		}
@@ -253,7 +286,10 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	// A wall question's look, forgotten: the next time it is up, it looks again.
 	func forgetLook(_ gk: String) {
 		looked.remove(gk); checked.remove(gk); lookId[gk] = nil; wallFile[gk] = nil; named[gk] = nil
-		texts[gk] = nil; seen[gk] = nil; hiddenIds[gk] = nil
+		texts[gk] = nil; seen[gk] = nil
+		cant.remove(gk); stands.remove(gk)
+		// A finding that left because a check no longer found it is asked again, and checked again, once that check is an old one.
+		if cleared.remove(gk) != nil { gone.remove(gk); tally["cleared"] = max(0, (tally["cleared"] ?? 0) - 1) }
 		if textsFor == gk { textsFor = nil }
 	}
 
@@ -262,7 +298,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		let before = keptStamp
 		keptStamp = stamp
 		guard let before, before != stamp else { return }
-		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(Set(hiddenIds.keys)) { forgetLook(gk) }
+		for gk in looked.union(checked).union(Set(lookId.keys)).union(Set(texts.keys)).union(cant) { forgetLook(gk) }
 		placed = [:]; checking = []                     // the old result's reply to a look is no answer to the next one
 		redraw()
 		advance()
@@ -271,6 +307,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	// A look that has not been answered when the queue closes, the helper stops or another place opens is never answered to a question that is up: it is asked again.
 	func forgetUnanswered() {
 		for gk in checked where lookId[gk] == nil { checked.remove(gk) }
+		cant = []; cleared = []; stands = []
 		checking = []
 		placed = [:]
 	}
@@ -293,7 +330,6 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		return list.filter { !gone.contains($0.gk) && !skip.contains($0.gk) && !busy.contains($0.gk) && !isHanded($0) && inDocument($0.gk) }
 	}
 
-	var currentQuestion: CtxQuestion? { pending(current).first }
 	var running: Int { busy.count }
 
 	func summary() -> String {
@@ -314,41 +350,63 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			if !n.details.isEmpty { out.details = n.details }
 		}
 		if let f = wallFile[q.gk] { out.wallfile = f }
+		// Until the check has answered, nothing is asked of a finding that may be gone.
+		if q.unlisted && !looked.contains(q.gk) && !cant.contains(q.gk) {
+			out.sentence = "Garrick is checking a finding of the last Nurture run again."
+			out.why = ""
+		}
 		return out
 	}
 
-	// Every row of a question in the order the page numbered them: its own field first or last, each answer (and the answer that stands in for it),
-	// and the line that tells Garrick something else. A hidden row keeps its number, as the page's markup did.
+	// What a check said of a wall finding it could not settle is the reason for the choices under it, so it is read before them, as the card's own text.
+	func saidFirst(_ q: CtxQuestion) -> Bool { q.kind == "wall" && cant.contains(q.gk) }
+
+	// The two choices of a wall finding the check could not settle. Neither says the finding is solved: Check again looks once more, Skip leaves it for the next time.
+	func ownAnswers(_ q: CtxQuestion) -> [CtxAnswer] {
+		guard q.kind == "wall", !looked.contains(q.gk) else { return [] }
+		let unsettled = cant.contains(q.gk), unlisted = cache[q.gk]?.unlisted ?? q.unlisted
+		var out: [CtxAnswer] = []
+		if unsettled { out.append(CtxAnswer(id: "check-again", label: "Check again", does: "Runs the wall check on this place once more. Nothing changes.", action: "recheck", send: ["a": "recheck"])) }
+		if unsettled || unlisted { out.append(CtxAnswer(id: "skip", label: "Skip", does: "Goes on. Garrick asks again the next time you open this place.", action: "skip", send: ["a": "skip"])) }
+		return out
+	}
+
+	// A finding the check still finds and the look cannot name: Take it out hands the place's wall findings to the assistant, in words that name no file.
+	func placeHandOver(_ q: CtxQuestion, _ a: CtxAnswer) -> Bool {
+		stands.contains(q.gk) && cache[q.gk]?.unlisted == true && a.gate == "look" && a.action == "handoff" && a.send["req"] == nil
+	}
+
+	// Every row of a question in its order: its own field first or last, each answer (and the answer that stands in for it), and the line that tells Garrick
+	// something else. The rows on screen count 1, 2, 3 and a hidden row has no number (0), so the number drawn and the number key() looks for are one list (#900).
 	func rows(_ q: CtxQuestion) -> [CtxRow] {
 		var out: [CtxRow] = []
-		var n = 0
 		func field() {
 			guard let f = q.field else { return }
-			n += 1
-			out.append(CtxRow(id: "field", n: n, kind: .field, visible: !f.hidden || revealed.contains(q.gk)))
+			out.append(CtxRow(id: "field", n: 0, kind: .field, visible: !f.hidden || revealed.contains(q.gk)))
 		}
 		if let f = q.field, f.first { field() }
 		let refusal = refused[q.gk]
 		for a in q.answers {
-			n += 1
 			var visible = true
 			if a.gate == "look" && q.kind == "wall" && !looked.contains(q.gk) { visible = false }
 			if a.gate == "seen" && seen[q.gk] == nil { visible = false }
-			if hiddenIds[q.gk]?.contains(a.id) == true { visible = false }
+			if q.kind == "wall" && !looked.contains(q.gk) && (cache[q.gk]?.unlisted == true || cant.contains(q.gk)) { visible = placeHandOver(q, a) }      // any other is sure to fail: no file is named
 			let cant = refusal?.cant == true && a.fallback != nil
 			if cant { visible = false }
 			let refusedThis = refusal?.id == a.id
-			out.append(CtxRow(id: a.id, n: n, kind: .answer, answer: a, visible: visible, enabled: !refusedThis,
+			out.append(CtxRow(id: a.id, n: 0, kind: .answer, answer: a, visible: visible, enabled: !refusedThis,
 			                  recommended: !q.recommended.isEmpty && a.id == q.recommended && !refusedThis && !cant))
 			if let fb = a.fallback {
-				out.append(CtxRow(id: fb.id, n: n, kind: .fallback, fallback: fb, visible: cant, enabled: true, recommended: cant))
+				out.append(CtxRow(id: fb.id, n: 0, kind: .fallback, fallback: fb, visible: cant, enabled: true, recommended: cant))
 			}
 		}
+		for a in ownAnswers(q) { out.append(CtxRow(id: a.id, n: 0, kind: .answer, answer: a)) }
 		if let f = q.field, !f.first { field() }
 		if q.freePrefix != nil {
-			n += 1
-			out.append(CtxRow(id: "free", n: n, kind: .free))
+			out.append(CtxRow(id: "free", n: 0, kind: .free))
 		}
+		var n = 0
+		for i in out.indices where out[i].visible { n += 1; out[i].n = n }
 		return out
 	}
 
@@ -357,8 +415,10 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	func open(_ scope: String) {
 		guard let s = scopes.first(where: { $0.scope == scope }) else { return }
 		current = scope
+		holdBack = false; asked = 0; up = nil
 		resetTally()
 		gone = []; skip = []; skipShown = []; refused = [:]; said = [:]; pend = nil
+		listOpen = []; picked = nil; batch = batch.filter { busy.contains($0.key) }
 		order = s.questions.map { $0.gk }
 		for q in s.questions { cache[q.gk] = q }
 		clearTexts()
@@ -409,6 +469,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		current = scope
 		resetTally()
 		gone = []; skip = []; skipShown = []; refused = [:]; said = [:]; pend = nil
+		listOpen = []; picked = nil; batch = batch.filter { busy.contains($0.key) }
 		order = scopes.first { $0.scope == scope }?.questions.map { $0.gk } ?? []
 		clearTexts()
 		forgetUnanswered()
@@ -484,10 +545,13 @@ var earlier: Set<String> = []            // the held words read back at a start:
 
 	// A press on an answer (or on the answer that stands in for one). `words` and `until` are what the question's own field and its day hold.
 	func press(_ q0: CtxQuestion, answer id: String) {
+		holdBack = false
+		if q0.kind == "group" { pressGroup(q0.gk, id); return }
 		let q = effective(q0)
 		var d: CtxJSON = [:]
 		var gate = ""
-		if let a = q.answers.first(where: { $0.id == id }) { d = a.send; gate = a.gate }
+		if let a = q.answers.first(where: { $0.id == id }) { d = a.send; gate = placeHandOver(q, a) ? "" : a.gate }
+		else if let a = ownAnswers(q).first(where: { $0.id == id }) { d = a.send }
 		else if let f = q.answers.compactMap({ $0.fallback }).first(where: { $0.id == id }) { d = f.send }
 		else { return }
 		let act = d["a"] as? String ?? ""
@@ -515,6 +579,8 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		case "reveal":
 			revealed.insert(q.gk)
 			redraw()
+		case "recheck": checkAgain(q0)
+		case "skip": skipIt(q0)
 		case "look":
 			guard let lid = lookId[q.gk] else { out(q, "Garrick has not found the file yet.", bad: true); return }
 			out(q, "Reading both files…")
@@ -556,6 +622,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		let w = String((field[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
 		if w.isEmpty { return }
 		pend = CtxPend(key: q.gk, id: "answer")
+		holdBack = false
 		var r = f.req
 		r["words"] = w
 		send(r)
@@ -565,8 +632,23 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	func answerFree(_ q: CtxQuestion) {
 		let w = String((free[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
 		guard let prefix = q.freePrefix, !w.isEmpty else { return }
+		holdBack = false
 		handoffPhrase(prefix + w)
 		finish(q, "handed")
+	}
+
+	// The queue lost the keyboard: whether it asks for it again. At most three times for one question, so a window that gives it to nobody is not asked for ever.
+	func mayAsk() -> Bool {
+		guard current != nil, !holdBack, asked < 3, nowhere() else { return false }
+		asked += 1
+		return true
+	}
+
+	// Words or a day are in for a question that is still to be answered, and another one comes up: the queue does not take the keyboard then, or the next digit typed
+	// would pick an answer of the other question.
+	func midWords(_ gk: String?) -> Bool {
+		guard let gk, pending(current).contains(where: { $0.gk == gk }) else { return false }
+		return !(free[gk] ?? "").isEmpty || !(field[gk] ?? "").isEmpty || day[gk] != nil
 	}
 
 	// The keys of the queue, as the page had them: 1 to 9 pick the visible answer that carries that number, Return the recommended one, Escape closes the queue.
@@ -574,6 +656,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	@discardableResult func key(_ k: String) -> Bool {
 		guard current != nil, !typing() else { return false }       // a key typed in a field is the field's own
 		if k == "escape" { close(); return true }
+		if holdBack { return false }                                // what is typed now was meant for the words of the question before
 		guard let q0 = currentQuestion else { return false }
 		let q = effective(q0)
 		let list = rows(q).filter { $0.visible && $0.enabled && ($0.kind == .answer || $0.kind == .fallback) }
@@ -612,6 +695,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		let job = c.list.removeFirst()
 		c.on = job
 		chain[scope] = c
+		if job.together, let key = ctxRequestKey(job.req) { quiet += 1; quietKeys[key, default: 0] += 1 }
 		send(job.req)
 	}
 
@@ -621,7 +705,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		let q = effective(q0)
 		guard q.kind == "wall", !checked.contains(q.gk), let scope = current else { return }
 		checked.insert(q.gk)
-		out(q, "Checking the file…")
+		out(q, q.unlisted ? "Checking…" : "Checking the file…")
 		var req: CtxJSON = ["verb": "walls-look", "place": scope]
 		if !q.wallfile.isEmpty { req["path"] = q.wallfile }
 		else {
@@ -637,14 +721,36 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		return everyQuestion().map { effective($0) }.first { $0.kind == "wall" && $0.wallfile == path }
 	}
 
+	// The look named no file for this question. That alone never takes a wall finding out of the queue: only `gone` in the reply does (clear()).
 	func nothing(_ q: CtxQuestion, _ res: CtxJSON?) {
-		hiddenIds[q.gk, default: []].insert("show-both")
-		if res?["ok"] as? Bool == true { out(q, res?["say"] as? String ?? "The check finds nothing to take out in this file now."); return }
-		failed(q, res?["say"] as? String ?? "The check could not run, so nothing can be taken out from here.") { [weak self] in
-			self?.checked.remove(q.gk)
-			if let s = self?.current { self?.placed[s] = nil }
-			self?.lookup(q)
+		cant.insert(q.gk)
+		if cache[q.gk]?.unlisted == true, res?["ok"] as? Bool == true, (res?["standing"] as? [String] ?? []).contains(q.key) {
+			stands.insert(q.gk)
+			out(q, "The check still finds this one, but Garrick cannot show its file here. Your assistant can go through it with you.")
+			return
 		}
+		if cache[q.gk]?.unlisted == true { out(q, "Garrick could not check this finding again, so it stays here."); return }
+		if res?["ok"] as? Bool == true { out(q, res?["say"] as? String ?? "The check finds nothing to take out in this file now."); return }
+		failed(q, res?["say"] as? String ?? "The check could not run, so nothing can be taken out from here.")
+	}
+
+	func checkAgain(_ q: CtxQuestion) {
+		guard let scope = current else { return }
+		cant.remove(q.gk); stands.remove(q.gk)
+		checked.remove(q.gk)
+		placed[scope] = nil
+		lookup(q)
+		redraw()
+	}
+
+	// The one way a check takes a wall finding out of the queue (#900): the reply names its key in `gone`, which the action script fills only from a whole check that ran
+	// to its end over the finding's own file and no longer finds it. A reply with no such list, a failed one, or one that still finds the key clears nothing.
+	func clear(_ res: CtxJSON, found: Set<String>) {
+		guard res["ok"] as? Bool == true, let keys = res["gone"] as? [String] else { return }
+		let out = everyQuestion().filter { $0.unlisted && !$0.key.isEmpty && keys.contains($0.key) && !found.contains($0.key) && !gone.contains($0.gk) && !skip.contains($0.gk) && !busy.contains($0.gk) }
+		guard !out.isEmpty else { return }
+		for q in out { forgetLook(q.gk); gone.insert(q.gk); cleared.insert(q.gk); checked.insert(q.gk); cant.remove(q.gk); said[q.gk] = nil; tally["cleared", default: 0] += 1 }
+		setLast(out.count == 1 ? "Checked again: the wall check no longer finds one finding, so it left the queue." : "Checked again: the wall check no longer finds \(out.count) findings, so they left the queue.")
 	}
 
 	func nameIt(_ q: CtxQuestion, _ f: CtxJSON) {
@@ -652,7 +758,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		lookId[q.gk] = f["id"] as? String ?? ""
 		named[q.gk] = (f["sentence"] as? String ?? "", f["why"] as? String ?? "", f["details"] as? String ?? "")
 		looked.insert(q.gk)
-		hiddenIds[q.gk]?.remove("show-both")             // a second look that names a finding shows both texts again
+		cant.remove(q.gk); stands.remove(q.gk)           // a second look that names a finding shows both texts again
 		out(q, "")
 	}
 
@@ -671,14 +777,16 @@ var earlier: Set<String> = []            // the held words read back at a start:
 				let k = f["key"] as? String ?? ""
 				if by[k] == nil || (f["rule"] as? String == "wording" && by[k]?["rule"] as? String != "wording") { by[k] = f }
 			}
-			for q0 in everyQuestion() where q0.kind == "wall" && checked.contains(q0.gk) && effective(q0).wallfile.isEmpty && lookId[q0.gk] == nil {
+			clear(res ?? [:], found: Set(by.keys))
+			for q0 in everyQuestion() where q0.kind == "wall" && !cleared.contains(q0.gk) && checked.contains(q0.gk) && effective(q0).wallfile.isEmpty && lookId[q0.gk] == nil {
 				if let f = by[q0.key] { nameIt(q0, f) } else { nothing(q0, res) }
 			}
-			redraw()
+			advance()
 			return
 		}
 		guard let q = wallQuestion(req["path"] as? String ?? "") else { return }
 		if res == nil || res?["ok"] as? Bool != true {
+			if req["id"] == nil { nothing(q, res ?? ["say": "That could not be shown."]); redraw(); return }
 			failed(q, res?["say"] as? String ?? "That could not be shown.") { [weak self] in
 				self?.out(q, "Checking the file\u{2026}")
 				self?.send(req)
@@ -746,7 +854,8 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			chain[jobScope]?.on = nil
 			busy.remove(job.key)
 			let same = current == jobScope
-			if same, let je = cache[job.key] {
+			if job.together { togetherReplied(job, res, same: same) }
+			else if same, let je = cache[job.key] {
 				if res["ok"] as? Bool == true {
 					gone.insert(job.key)
 					tally["done", default: 0] += 1
@@ -811,9 +920,11 @@ var earlier: Set<String> = []            // the held words read back at a start:
 			["id": r.id, "n": r.n, "kind": "\(r.kind)", "visible": r.visible, "enabled": r.enabled, "recommended": r.recommended,
 			 "label": r.answer?.label ?? r.fallback?.label ?? "", "does": r.answer?.does ?? r.fallback?.does ?? ""]
 		} } ?? []
-		return ["readable": readable, "scopes": scopes.map { ["scope": $0.scope, "name": $0.name, "n": $0.questions.count, "minutes": $0.minutes] as CtxJSON },
+		return ["readable": readable, "scopes": scopes.map { ["scope": $0.scope, "name": $0.name, "n": $0.questions.count, "cards": $0.cards, "minutes": $0.minutes] as CtxJSON },
 		        "current": current ?? NSNull(), "question": q?.gk ?? NSNull(), "kind": q?.kind ?? NSNull(), "sentence": q?.sentence ?? NSNull(), "rows": list,
 		        "tally": tally, "summary": summary(), "busy": busy.sorted(), "refused": refused.mapValues { $0.say }, "said": said.mapValues { $0.text },
+		        "progress": [progress().at, progress().of], "picked": picked ?? "", "why": q?.why ?? "",
+		        "group": q.flatMap { x in x.kind == "group" ? group(x.gk).map { ["kind": $0.0.kind, "members": $0.1.map { $0.gk }, "open": listOpen.contains(x.gk)] as CtxJSON } : nil } ?? NSNull(),
 		        "left": pending(current).map { $0.gk }, "total": order.count, "taken": taken.mapValues { $0.n },
 		        "skipShown": skipShown.sorted(), "last": last.map { ["text": $0.text, "undo": $0.undo != nil, "show": $0.show ?? "", "fail": $0.fail] as CtxJSON } ?? NSNull(),
 		        "texts": q.flatMap { texts[$0.gk] }?.map { ["where": $0.where_, "before": $0.before, "run": $0.run, "after": $0.after] } ?? [],
@@ -873,17 +984,30 @@ struct ContextPaneView: View {
 			ContextPlaces(m: m)
 		} else {
 			// Keys, as the page's queue had them: the focus starts on the queue, so 1 to 9, Return and Escape reach it; a field that has the focus keeps its own keys.
-			ContextSession(m: m)
+			// One view, in a stack of its own: what follows is for the queue as a whole. On a bare ContextSession each of its lines had a focus and an onAppear of its own, so the
+			// keyboard went with a line that left, and a line that came asked for it (K1).
+			VStack(alignment: .leading, spacing: 10) { ContextSession(m: m) }
+				.contentShape(Rectangle())
 				.focusable().focusEffectDisabled().focused($onPane)
 				.onKeyPress(.escape) { m.key("escape") ? .handled : .ignored }
 				.onKeyPress(.return) { m.key("return") ? .handled : .ignored }
 				.onKeyPress(characters: .decimalDigits, phases: .down) { p in m.key(p.characters) ? .handled : .ignored }
 				// A queue opened again may find the focus still set from before: SwiftUI clears it a moment after it appears, so the keyboard is asked
 				// for again on the next turn, or no number reaches the queue until a click.
-				.onAppear { if m.shown() { onPane = true; DispatchQueue.main.async { if m.shown() && m.current != nil { onPane = true } } } }
-				.onChange(of: onPane) { _, on in m.paneFocus = on }
+				.onAppear { if m.shown() && !m.holdBack { onPane = true; DispatchQueue.main.async { if m.shown() && m.current != nil && !m.holdBack { onPane = true } } } }
+				.simultaneousGesture(TapGesture().onEnded { m.chosen() })
+				// The field, or the view that had the keyboard, goes with its question, a moment after the next one is up, and then nothing has it (K1). The queue asks again when it
+				// loses the keyboard to nothing: not when a field, the day picker or another control took it.
+				.onChange(of: onPane) { _, on in
+					m.paneFocus = on
+					if !on { DispatchQueue.main.async { if m.mayAsk() { onPane = true } } }
+				}
 				.onDisappear { m.paneFocus = false }
-				.onChange(of: m.currentQuestion?.gk) { _, _ in if m.shown() { onPane = true } }
+				.onChange(of: m.currentQuestion?.gk) { _, _ in
+					if m.shown() && !m.holdBack { onPane = true }
+					// The field goes with its question, and SwiftUI may move its focus to the queue around it, unasked: while the keys wait, the queue lets it go.
+					if m.holdBack { DispatchQueue.main.async { if m.holdBack { m.letGo() } } }
+				}
 				.onChange(of: m.focusTick) { _, _ in if m.shown() { onPane = true } }
 		}
 	}
@@ -925,7 +1049,7 @@ struct ContextPlaces: View {
 			HStack(spacing: 12) {
 				HStack(spacing: 0) {
 					Text(verbatim: s.name).fontWeight(.semibold)
-					Text(verbatim: ": \(s.questions.count) question\(s.questions.count == 1 ? "" : "s") \u{00B7} about \(s.minutes) minute\(s.minutes == 1 ? "" : "s")")
+					Text(verbatim: ": \(s.questions.count) question\(s.questions.count == 1 ? "" : "s")\(s.groups.isEmpty ? "" : " on \(s.cards) card\(s.cards == 1 ? "" : "s")") \u{00B7} about \(s.minutes) minute\(s.minutes == 1 ? "" : "s")")
 				}
 				.font(.callout)
 				Spacer()
@@ -947,7 +1071,7 @@ struct ContextSession: View {
 		HStack {
 			Text(verbatim: name).font(.caption).foregroundColor(.secondary)
 			if let q {
-				let total = max(m.order.count, 1), left = m.pending(m.current).count, k = total - left + 1
+				let (k, total) = m.progress()
 				ProgressView(value: Double(k), total: Double(total)).frame(maxWidth: .infinity)
 				Text(verbatim: "\(k) of \(total)").font(.caption).foregroundColor(.secondary).accessibilityIdentifier("ctx-progress")
 				Color.clear.frame(width: 0, height: 0).id(q.gk)
@@ -987,16 +1111,39 @@ struct ContextDone: View {
 struct ContextQuestionView: View {
 	@ObservedObject var m: ContextModel
 	var q: CtxQuestion
+	// What the last look or request said of this question.
+	@ViewBuilder private var said: some View {
+		if let s = m.said[q.gk] {
+			HStack(spacing: 8) {
+				Text(verbatim: s.text).font(.callout).foregroundColor(s.bad ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
+				if let again = s.again { Button("Try again") { again() }.controlSize(.small) }
+			}
+			.accessibilityIdentifier("ctx-said")
+			if !s.detail.isEmpty { Text(verbatim: s.detail).font(.caption.monospaced()).textSelection(.enabled) }
+		}
+	}
+
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
 			Text(verbatim: q.tag.uppercased()).font(.caption.weight(.semibold)).foregroundColor(q.isPrivate ? .red : .secondary).accessibilityIdentifier("ctx-tag")
 			Text(verbatim: q.sentence).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-sentence")
 			if !q.why.isEmpty { Text(verbatim: q.why).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+			if m.saidFirst(q) { said }
+			if m.holdBack {
+				HStack(spacing: 8) {
+					Text("This question came up while you were typing, so the number keys and Return wait.").font(.callout).foregroundColor(.secondary)
+						.fixedSize(horizontal: false, vertical: true)
+					Button("Use the keys") { m.chosen() }.controlSize(.small)          // a click anywhere on the question does the same
+				}
+				.accessibilityIdentifier("ctx-heldback")
+			}
 			VStack(spacing: 7) {
 				ForEach(m.rows(q)) { r in
 					if r.visible || r.kind == .free { ContextRowView(m: m, q: q, r: r) }
 				}
 			}
+			if q.kind == "group" { ContextGroupList(m: m, gk: q.gk) }
+			else if m.picked == q.gk { Button("Back to the list") { m.unpick() }.controlSize(.small).accessibilityIdentifier("ctx-back-to-list") }
 			if let texts = m.texts[q.gk], !texts.isEmpty {
 				VStack(alignment: .leading, spacing: 8) {
 					ForEach(Array(texts.enumerated()), id: \.offset) { _, t in
@@ -1011,24 +1158,19 @@ struct ContextQuestionView: View {
 				}
 				.accessibilityIdentifier("ctx-texts")
 			}
-			if let s = m.said[q.gk] {
-				HStack(spacing: 8) {
-					Text(verbatim: s.text).font(.callout).foregroundColor(s.bad ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
-					if let again = s.again { Button("Try again") { again() }.controlSize(.small) }
-				}
-				.accessibilityIdentifier("ctx-said")
-				if !s.detail.isEmpty { Text(verbatim: s.detail).font(.caption.monospaced()).textSelection(.enabled) }
-			}
+			if !m.saidFirst(q) { said }
 			if let f = m.refused[q.gk], !f.phrase.isEmpty {
 				Button("Try with my assistant") { m.tryAgain(q) }.controlSize(.small).accessibilityIdentifier("ctx-try")
 			}
 			if m.skipShown.contains(q.gk) {
 				Button("Skip for now") { m.skipIt(q) }.controlSize(.small).accessibilityIdentifier("ctx-skip")
 			}
-			DisclosureGroup(q.detailsLabel) {
-				Text(verbatim: q.details).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+			if !q.details.isEmpty || q.kind != "group" {
+				DisclosureGroup(q.detailsLabel) {
+					Text(verbatim: q.details).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+				}
+				.font(.caption).foregroundColor(.secondary)
 			}
-			.font(.caption).foregroundColor(.secondary)
 		}
 		.id(q.gk)
 	}
@@ -1131,6 +1273,7 @@ final class NativeContext {
 	var driveNoAssistant = false    // the drive's switch: an app with no assistant switched on, as a case has it
 	var frozen = false              // the drive's switch: a document of the helper's is passed over, so a case's own document stays
 	var onTab = false
+	var keyWatch: NSObjectProtocol?
 	var content: CGFloat = 0
 
 	init(app: StatusApp) {
@@ -1149,6 +1292,19 @@ final class NativeContext {
 			guard let self, !self.pane.isHidden else { return true }
 			let r = self.pane.window?.firstResponder
 			return r is NSTextView || r is NSDatePicker
+		}
+		// The window becomes the key window and nothing in it has the keyboard: the open queue takes it. A field, the day picker or a control that has it keeps it.
+		keyWatch = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
+			guard let self, let w = self.pane.window, note.object as? NSWindow === w, w.firstResponder === w else { return }
+			self.userBack()
+		}
+		model.letGo = { [weak self] in
+			guard let self, let w = self.pane.window, let v = w.firstResponder as? NSView, v.isDescendant(of: self.pane), !(v is NSTextView), !(v is NSDatePicker) else { return }
+			w.makeFirstResponder(nil)
+		}
+		model.nowhere = { [weak self] in
+			guard let self, !self.pane.isHidden, let w = self.pane.window else { return false }
+			return w.firstResponder === w || w.firstResponder === self.pane
 		}
 		model.shown = { [weak self] in !(self?.pane.isHidden ?? true) }
 		model.closed = { [weak self] in self?.refresh() }
@@ -1259,8 +1415,10 @@ final class NativeContext {
 	}
 
 	// The user's own return to the pane (Settings closed, the tab chosen): the queue takes the keyboard back. A page that loads again under Settings is no return.
+	// It is no choice of the question either: keys that wait for one (holdBack) still wait, though Escape closes the queue again.
 	func userBack() {
 		guard !pane.isHidden, model.current != nil else { return }
+		model.asked = 0
 		model.focusTick += 1
 		model.redraw()
 	}
@@ -1278,6 +1436,8 @@ final class NativeContext {
 		s["enabled"] = enabled
 		s["paneShown"] = !pane.isHidden
 		s["paneFocus"] = model.paneFocus
+		s["heldBack"] = model.holdBack
+		s["typing"] = pane.window?.firstResponder is NSTextView
 		s["height"] = Int(content)
 		return s
 	}

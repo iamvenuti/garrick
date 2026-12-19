@@ -13,6 +13,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -53,8 +54,22 @@ class TestDeclared(RemoteVerbCase):
         self.assertIn("remote", pa.VERBS)
         self.assertNotIn("remote", pa.ops_lib(self.root).RECORDED)
 
-    def test_the_actions_are_the_seven(self):
-        self.assertEqual(("enable", "pause", "resume", "off", "pair", "zone", "revoke"), pa.REMOTE_ACTIONS)
+    def test_the_actions_are_the_eight_and_the_extras_own(self):
+        self.assertEqual(("enable", "pause", "resume", "off", "pair", "zone", "revoke", "rename"), pa.REMOTE_ACTIONS)
+        from test_remote_names import mod
+        self.assertEqual(pa.REMOTE_ACTIONS, mod("settings_actions").ACTIONS)
+
+    def test_a_rename_from_a_remote_caller_a_session_the_ask_box_or_the_outbox_is_refused_as_the_pages_own(self):
+        """#897: the owner's name for a connection is changed in the window only, and the extra is never reached."""
+        self.install()
+        for via in ("remote", "session", "ask", "outbox"):
+            with self.subTest(via=via):
+                out = self.go({"action": "rename", "grant": "g1"}, via=via)
+                self.assertFalse(out["ok"], out)
+                said = {"outbox": "the outbox carries only"}.get(via)
+                self.assertTrue(said in out["say"] if said else out["say"] in (pa.PAGE_REFUSED, pa.REMOTE_REFUSED), out["say"])
+        self.assertFalse((self.root / "System" / "remote" / "seen.json").exists())
+        self.assertTrue(self.go({"action": "rename", "grant": "g1"})["ok"])                # the page's own request reaches it
 
     def test_every_caller_but_the_page_is_refused(self):
         self.install()
@@ -80,7 +95,7 @@ class TestDispatch(RemoteVerbCase):
                 seen = json.loads((self.root / "System" / "remote" / "seen.json").read_text(encoding="utf-8"))
                 self.assertEqual((action, "Work"), (seen["action"], seen["zone"]))
 
-    def test_an_action_outside_the_seven_never_reaches_it(self):
+    def test_an_action_outside_the_eight_never_reaches_it(self):
         self.install()
         for action in ("delete", "", None, 3, ["enable"], "ENABLE"):
             with self.subTest(action=action):
@@ -94,9 +109,50 @@ class TestDispatch(RemoteVerbCase):
         for req in ({"action": "enable", "adapter": "own", "address": "https://mcp.acme.example"},
                     {"action": "zone", "grant": "g1", "zone": "Work", "read": True, "write": False, "acknowledged": True},
                     {"action": "pair", "request": "ab12cd34"},
+                    {"action": "rename", "grant": "g1", "name": "Claude, personal account"},
                     {"action": "revoke", "grant": "g1"}):
             with self.subTest(req=req):
                 self.assertTrue(self.go(req)["ok"], req)
+
+    def test_a_rename_from_the_window_reaches_the_store_and_its_name_is_in_no_other_file_the_verb_writes(self):
+        """#897: through the real verb and the real extra: the name is in auth.json, and in no sentence of an answer, no record and no file beside it.
+        The app is not run here: it keeps Settings' last document, the name with it, in its own folder (`kept/<scope>/settings.json`, the owner's alone)."""
+        import tempfile
+        from test_remote_names import EXTRA, mod
+        (self.root / "System").mkdir(exist_ok=True)
+        (self.root / "System" / "remote").symlink_to(EXTRA)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GARRICK_REMOTE_HOME": tmp, "GARRICK_REMOTE_LAUNCHCTL": tmp + "/none"}):
+            gid = mod("store").create_grant("client-one", "Claude", ["read"])
+            for via in ("remote", "session", "ask", "outbox"):
+                self.assertFalse(self.go({"action": "rename", "grant": gid, "name": "ZEBRANAME"}, via=via)["ok"], via)
+            self.assertEqual("", mod("store").listing()[0]["label"])
+            out = self.go({"action": "rename", "grant": gid, "name": "ZEBRANAME"})
+            self.assertTrue(out["ok"], out)
+            self.assertEqual("ZEBRANAME", out["remote_view"]["grants"][0]["label"])            # the window's own panel, drawn and not kept
+            self.assertNotIn("ZEBRANAME", out["say"])
+            kept = [p for base in (self.root, Path(tmp)) for p in base.rglob("*") if p.is_file() and b"ZEBRANAME" in p.read_bytes()]
+            self.assertEqual(["auth.json"], [p.name for p in kept])
+
+    def test_the_docs_say_both_files_that_keep_the_name(self):
+        """The store, and the app's kept copy of the Settings document, which carries each connection's name."""
+        repo = Path(__file__).resolve().parent.parent
+        app = (repo / "extras" / "status" / "app" / "AppLive.swift").read_text(encoding="utf-8")
+        self.assertIn('"settings"', app.split("let liveKept = ", 1)[1].split("\n", 1)[0], "the app no longer keeps Settings' document: the docs' sentence is old")
+        line = next(x for x in (repo / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8").splitlines() if x.startswith("Your name for a connection is shown"))
+        self.assertIn("kept in two files on this Mac", line)
+        self.assertIn("the Mac app's copy of what Settings last showed", line)
+
+    def test_the_action_log_names_a_rename_and_never_the_typed_name(self):
+        """#897: the owner's name for a connection stays in the store. Done, refused or crashed, the log line leaves it out; another verb's name stays."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"GARRICK_JOBS_DIR": tmp}):
+            for ok, via in ((True, "page"), (False, "remote")):
+                pa.audit({"verb": "remote", "action": "rename", "grant": "g1", "name": "ZEBRANAME"}, ok, "The name is saved.", via=via)
+            pa.audit({"verb": "new-project", "zone": "Work", "name": "Acme Review"}, True, "Made.")
+            log = (Path(tmp) / "page-actions.log").read_text(encoding="utf-8")
+        self.assertEqual(3, len(log.splitlines()))
+        self.assertNotIn("ZEBRANAME", log)
+        self.assertIn('name="Acme Review"', log)
 
     def test_an_undeclared_field_is_refused_by_name(self):
         self.install()

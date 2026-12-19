@@ -38,10 +38,12 @@ StatusApp.swift
 AppDialogs.swift
 AppManage.swift
 AppGuide.swift
+AppNotice.swift
 AppDriveWork.swift
 AppDriveTodo.swift
 AppContext.swift
 AppContextLower.swift
+AppContextGroups.swift
 AppDriveContext.swift
 AppSettings.swift
 AppSettingsViews.swift

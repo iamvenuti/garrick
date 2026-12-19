@@ -37,7 +37,15 @@ The lower part (`lines`, `kept`, `kepthelp`, `tidied`, `overrides`, `wallgo`) is
 read. A document from an extra of before 0.97.0 has none of the four: each is then empty.
 
     SCOPE     {"scope": "Zones/Work", "name": "Work", "work": "work in the answers in Work" | "",
-               "questions": [QUESTION, ...]}  # `work`: the request closing a queue that took answers sends, or "" where it sends none
+               "questions": [QUESTION, ...],  # `work`: the request closing a queue that took answers sends, or "" where it sends none
+               "groups": [GROUP, ...]}        # questions of one kind the app may offer as one card (0.99.0); [] from an older extra
+
+    GROUP     {"gk": "group-...", "kind": "other:links", "tag": "Links", "words": "findings of the Links check in Work.", "why": "...",
+               "ask": "...",                  # the request to the assistant, which the file names follow
+               "members": [{"gk": "...", "name": "Acme/One.md" | ""}, ...]}   # five or more, each a question of this place; `name` "" is never handed over
+
+A group is a second way to answer questions that are all in `questions` too. One that is not of one zone, holds a finding about a wall, names a
+question the place does not hold, shares one with another group or has fewer than five is left out, and its questions are asked one by one.
 
     QUESTION  {"key": "...", "gk": "...", "kind": "wall", "scope": "Zones/Work", "tag": "Private material", "private": true,
                "subject": "261027 - Sales deck", "sentence": "...", "why": "...", "details": "...", "details_label": "Details",
@@ -70,6 +78,7 @@ The places are in the card's order (zones first, by name, then the wikis), not t
 """
 from __future__ import annotations
 
+import hashlib
 import sys
 from typing import Callable, Optional
 
@@ -87,7 +96,9 @@ FIELDS = {
     "kepthelp": ("text", "details"),                      # Kept by you's help text and Details line, plain (the design gate of 0.97.0)
     "row": ("where", "name", "text", "note", "button", "send"),
     "tidied": ("text", "note", "button", "send"),          # a Tidied for you row: finding_queue.tidied_document's, with no place or name
-    "scope": ("scope", "name", "work", "questions"),
+    "scope": ("scope", "name", "work", "questions", "groups"),
+    "group": ("gk", "kind", "tag", "words", "why", "ask", "members"),
+    "member": ("gk", "name"),
     "question": ("key", "gk", "kind", "scope", "tag", "private", "subject", "sentence", "why", "details", "details_label", "path", "wiki", "file",
                  "wallfile", "fh", "recommended", "answers", "field", "free"),
     "answer": ("id", "label", "does", "action", "recommended", "send", "gate", "page_only", "fallback"),
@@ -95,7 +106,8 @@ FIELDS = {
     "field": ("send", "placeholder", "first", "hidden"),
     "free": ("prefix", "placeholder"),
 }
-TEXT = {"scope": ("scope", "name", "work"),
+GROUP_MIN = 5
+TEXT = {"scope": ("scope", "name", "work"), "group": ("gk", "kind", "tag", "words", "why", "ask"), "member": ("gk", "name"),
         "question": ("key", "gk", "kind", "scope", "tag", "subject", "sentence", "why", "details", "details_label", "path", "wiki", "file", "wallfile",
                      "fh", "recommended"),
         "answer": ("id", "label", "does", "action", "gate"), "fallback": ("id", "label", "does", "for"), "field": ("placeholder",), "free": ("prefix", "placeholder"),
@@ -156,11 +168,38 @@ def _question(q) -> dict:
     return out
 
 
+def _groups(scope: str, value, questions: list) -> list:
+    """The groups that keep the contract; any other is left out, so its questions are asked one by one."""
+    parts = scope.split("/")
+    if not isinstance(value, list) or len(parts) != 2 or parts[0] != "Zones" or not parts[1]:
+        return []
+    # A file that also has a finding about a wall is in no group: by its path, or by the key made of it where the finding names no file.
+    walled = {q["path"] for q in questions if q["kind"] in ("wall", "wall-template")} | {q["key"] for q in questions if q["kind"] == "wall"}
+    free = {q["gk"] for q in questions if q["kind"] not in ("wall", "wall-template") and not q["private"] and q["path"].startswith(scope + "/")
+            and q["path"] not in walled and hashlib.sha1(("wall\0%s" % q["path"]).encode("utf-8", "surrogatepass")).hexdigest()[:16] not in walled}
+    out = []
+    for g in value:
+        try:
+            one = _only("group", g)
+            if not isinstance(one["members"], list):
+                raise Unreadable("members")
+            one["members"] = [_only("member", m) for m in one["members"]]
+        except (Unreadable, TypeError, KeyError):
+            continue
+        gks = {m["gk"] for m in one["members"]}
+        if len(one["members"]) < GROUP_MIN or len(gks) != len(one["members"]) or not gks <= free:
+            continue
+        free -= gks
+        out.append(one)
+    return out
+
+
 def _scope(s) -> dict:
-    out = _only("scope", s)
+    out = _only("scope", dict(s, groups=s.get("groups", [])) if isinstance(s, dict) else s)
     if not isinstance(out["questions"], list):
         raise Unreadable("questions")
     out["questions"] = [_question(q) for q in out["questions"]]
+    out["groups"] = _groups(out["scope"], out["groups"], out["questions"])
     return out
 
 

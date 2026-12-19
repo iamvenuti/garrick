@@ -52,11 +52,17 @@ PASSWORD_FILE: Optional[Path] = None  # set from desk's config; the environment 
 
 class CmuxError(Exception):
     """A cmux call failed, with a readable message. `code` is the error code
-    cmux printed (`Error: <code>: ...`), or None when it printed none."""
+    cmux printed (`Error: <code>: ...`), or None when it printed none.
+    `refused` is why cmux did not let this process in: "closed", "password"
+    (a wrong one) or "password-file" (others can read it, so it was not used);
+    None for any other failure. `last_surface`: cmux said the surface is the
+    last one. Both are read from cmux's raw words, which the message may leave out."""
 
-    def __init__(self, message, code=None):
+    def __init__(self, message, code=None, refused=None, last_surface=False):
         super().__init__(message)
         self.code = code
+        self.refused = refused
+        self.last_surface = last_surface
 
 
 # --------------------------------------------------------------------------- where things are
@@ -125,7 +131,7 @@ def socket_env() -> Dict[str, str]:
     except OSError:
         return env
     if mode & 0o077:
-        raise CmuxError("%s can be read by others; run chmod 600 on it" % f)
+        raise CmuxError("%s can be read by others; run chmod 600 on it" % f, refused="password-file")
     try:
         env["CMUX_SOCKET_PASSWORD"] = f.read_text(encoding="utf-8").strip()
     except OSError as e:
@@ -156,11 +162,62 @@ def cmux(*args, parse: bool = False, check: bool = True, timeout: float = 30, pa
     except subprocess.TimeoutExpired:
         raise CmuxError("cmux %s took longer than %ss" % (args[0], timeout))
     if check and p.returncode != 0:
-        msg = (p.stderr or p.stdout).strip().splitlines()
-        last = msg[-1] if msg else ""
-        codes = [m.group(1) for m in (re.match(r"^Error:\s*([a-z][a-z0-9_]*):\s", l.strip()) for l in msg) if m]
-        raise CmuxError("cmux %s failed: %s" % (args[0], last or "no output"), code=codes[0] if codes else None)
-    return json_tail(p.stdout) if parse else p.stdout
+        raw = p.stderr or p.stdout                    # read first, and the password taken out after: a short one is part of these words
+        codes = [m.group(1) for m in (re.match(r"^Error:\s*([a-z][a-z0-9_]*):\s", l.strip()) for l in raw.strip().splitlines()) if m]
+        said = shown(raw, env)
+        why = "its words are left out here" if said is None else (said.strip().splitlines() or ["no output"])[-1]
+        raise CmuxError("cmux %s failed: %s" % (args[0], why), code=codes[0] if codes else None, refused=refusal(raw, args),
+                        last_surface="last surface" in raw.lower())
+    if not parse:
+        return p.stdout
+    said = shown(p.stdout, env)
+    if said is not None:
+        return json_tail(said)
+    try:
+        return json_tail(p.stdout)
+    except CmuxError:
+        raise CmuxError("could not read what cmux sent")
+
+
+def shown(text: str, env: Dict[str, str]) -> Optional[str]:
+    """cmux's words as a message may carry them, or None when they must be left out. The password is taken out of them, should cmux ever print it. A
+    short one, or a plain word, is also part of cmux's own words, and the gaps would spell it: then none of them is said."""
+    secret = env.get("CMUX_SOCKET_PASSWORD") or ""
+    if not secret:
+        return text
+    if len(secret) < 8:
+        return None
+    if secret not in text:
+        return text
+    return text.replace(secret, "[password]") if any(c.isdigit() for c in secret) else None
+
+
+# cmux's own refusals, by what there is to do about them. The first is its default, processes it started itself; a password it was not given, or has
+# not been set, is the same setup left to do. The second is a password it was given and did not take.
+CLOSED = re.compile(r"(?i)access denied|only processes started inside cmux|\bauth_(?:required|unconfigured)\b|authentication required|no socket password is configured")
+WRONG_PASSWORD = re.compile(r"(?i)\bauth_failed\b|\b(?:invalid|incorrect|wrong) password\b|authentication failed")
+
+
+def refusal(raw: str, args=()) -> Optional[str]:
+    """Why cmux did not let this process in, read from its own raw words where the call is made: "closed" or "password" (a wrong one); None for any
+    other failure. `args` is what the call sent: cmux may say a folder's or a tab's name back, and a name is never a refusal."""
+    def word(text):
+        return "password" if WRONG_PASSWORD.search(text) else "closed" if CLOSED.search(text) else None
+    for a in args:
+        for name in [str(a)] + str(a).split("/"):
+            if word(name):
+                raw = raw.replace(name, " ")
+    return word(raw)
+
+
+def reach(timeout: float = 5) -> str:
+    """Whether cmux lets this process in: "ok", CmuxError.refused's word, or "unknown" for anything else (not installed, not running, no answer). One
+    ping, which changes nothing in cmux; the password, where there is one, goes as it does with every call, and no word of the answer is kept."""
+    try:
+        cmux("ping", timeout=timeout)
+        return "ok"
+    except CmuxError as e:
+        return e.refused or "unknown"
 
 
 def json_tail(text: str):

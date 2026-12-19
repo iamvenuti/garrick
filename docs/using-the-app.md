@@ -10,7 +10,7 @@ Below it are two cards. *Waiting on you now* lists what needs you, worst first, 
 
 ## Resume a piece of work
 
-Find the row in *Your work* and press *Resume*. The arrow beside it lists other ways to open the same work, each with the icon of its app. The *todo* chip on a row opens that piece's open actions, so you can tick them there. On the *Threads* card, a project's threads fold under its name, and resting the pointer on a row opens a card with its details and what you can do to it, *Park* included. You choose the usual one in Settings, under *Opening work*.
+Find the row in *Your work* and press *Resume*. *Open*, beside it, shows its folder or its note. The wrench lists the other ways, each with the icon of its app. The *todo* chip on a row opens that piece's open actions, so you can tick them there. On the *Threads* card, a project's threads fold under its name, and a click on a row opens a card with its details and what you can do to it, *Park* included. You choose what *Resume* and *Open* use in Settings, under *Opening work*.
 
 *Claude* and *Codex* each open a new session in their own app, in the folder of that work, with a short request typed in. The request is not sent. Read it, then press Enter. Your assistant reads the work's resume point and tells you where you left off.
 
@@ -18,7 +18,7 @@ Find the row in *Your work* and press *Resume*. The arrow beside it lists other 
 
 Anything that needs you shows in *Waiting on you now*. A row names the thing and gives one button. The Status tab is for the machinery behind the work, such as scheduled jobs and the state of each folder. It carries a number only when something needs attention.
 
-The Context tab is for questions your notes raise. Each place that holds a question has one line with a count and a rough time, such as "6 questions, about 10 minutes". Press *Go through them* and answer one at a time. Each question has buttons, and nothing is changed until you press one. When there is nothing to answer, the card says so.
+The Context tab is for questions your notes raise. Each place that holds a question has one line with a count and a rough time, such as "6 questions, about 10 minutes". Press *Go through them* and answer one at a time. Each question has buttons, and nothing is changed until you press one. Five or more findings of one kind in one zone are one card: hand them to your assistant together, open them one by one, or put them off. When there is nothing to answer, the card says so.
 
 ## Todo
 
@@ -30,7 +30,7 @@ Ticks, dates and new actions work in the Mac app, which is the one place the pag
 
 The cog beside the page's name opens Settings. A list of its sections stays on the left. These are the ones you will use first.
 
-- *Opening work* chooses which app a piece of work opens in, and which one is the usual choice.
+- *Opening work* chooses the app *Resume* opens, what *Open* shows, and which other ways the wrench lists.
 - *Ask* sets how far the Ask box and a Telegram chat may go.
 - *Notifications* chooses which things reach you, and when to stay quiet.
 - *Walls* shows each zone and whether it is walled. What is in a walled zone stays in that zone.

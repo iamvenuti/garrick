@@ -81,7 +81,11 @@ AGENT_DIRS = ("~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/loca
 
 
 class DeskError(Exception):
-    pass
+    """What went wrong, in words. `refused` is CmuxError's, when the cause is that cmux did not let desk in."""
+
+    def __init__(self, message, refused=None):
+        super().__init__(message)
+        self.refused = refused
 
 
 # ------------------------------------------------------------------ the workspace and its settings
@@ -379,7 +383,7 @@ def cmux(*args, **kw):
     try:
         return cx.cmux(*args, **kw)
     except cx.CmuxError as e:
-        raise DeskError(str(e))
+        raise DeskError(str(e), e.refused)
 
 
 def close_surface(s: dict) -> None:
@@ -403,11 +407,11 @@ def close_surface(s: dict) -> None:
         cx.cmux(*args)
         return
     except cx.CmuxError as e:
-        if e.code == "invalid_state" and "last surface" in str(e).lower() and s.get("workspace") and only_surface(s):
+        if e.code == "invalid_state" and e.last_surface and s.get("workspace") and only_surface(s):
             close_workspace(s)
             return
         if e.code != "confirmation_required":
-            raise DeskError(str(e))
+            raise DeskError(str(e), e.refused)
     require_own_foreground(s)
     cmux(*args, "--force")
 
@@ -460,7 +464,7 @@ def close_workspace(s: dict) -> None:
         return
     except cx.CmuxError as e:
         if e.code != "confirmation_required":
-            raise DeskError(str(e))
+            raise DeskError(str(e), e.refused)
     cmux(*args, "--force")
 
 
@@ -468,7 +472,7 @@ def live_sessions(titles: Optional[dict] = None) -> List[dict]:
     try:
         return [s for s in cx.roster(running_only=True, titles=titles) if s["alive"]]
     except cx.CmuxError as e:
-        raise DeskError(str(e))
+        raise DeskError(str(e), e.refused)
 
 
 # A tab whose last turn has ended, and one that has had no turn yet.
@@ -686,13 +690,13 @@ def hand_over(s: dict, text: str) -> str:
     try:
         cx.socket_env()
     except cx.CmuxError as e:
-        raise DeskError("%s; nothing was sent" % e)
+        raise DeskError("%s; nothing was sent" % e, e.refused)
     path, offset = s.get("transcript"), cx.transcript_size(s.get("transcript"))
     try:
         answer = cx.paste(s, text)
     except cx.CmuxError as e:
         if cx.not_done(e):
-            raise DeskError("%s; nothing was sent" % e)
+            raise DeskError("%s; nothing was sent" % e, e.refused)
         raise DeskError("cmux did not confirm the prompt for %s: it may or may not have arrived. Desk did not send it again; "
                         "look at the tab" % name)
     if answer.get("submitted") is not True:
@@ -758,6 +762,14 @@ def cmd_status(desk: Desk, a) -> None:
     print_table(rows, ["workspace", "tab", "agent", "state", "folder"])
     for f in flags(desk, sessions):
         print("  ! " + f)
+
+
+def cmd_reach(desk: Desk, a) -> None:
+    """Whether cmux lets desk in from where this runs, in one word. The Garrick App asks it for Settings, from outside cmux."""
+    word = cx.reach()
+    print(json.dumps({"reach": word}) if a.json else
+          {"ok": "cmux answers.", "closed": "cmux accepts only processes it started itself.", "password": "cmux did not accept the password.",
+           "password-file": "The password file can be read by others, so it was not used."}.get(word, "cmux did not answer."))
 
 
 def cmd_open(desk: Desk, a) -> None:
@@ -1159,6 +1171,10 @@ def parser() -> argparse.ArgumentParser:
     ag.add_argument("agent", nargs="?", choices=cx.AGENTS)
     ag.set_defaults(fn=cmd_agent)
 
+    re_ = sub.add_parser("reach", help="whether cmux lets desk in from here; asks once and changes nothing")
+    re_.add_argument("--json", action="store_true")
+    re_.set_defaults(fn=cmd_reach)
+
     co = sub.add_parser("colour", help="each zone's workspace in its colour from Settings › Zones")
     co.add_argument("zones", nargs="*", metavar="ZONE", help="only these; one with no colour is cleared")
     co.set_defaults(fn=cmd_colour)
@@ -1176,6 +1192,8 @@ def main(argv=None) -> int:
                   "or move them there by hand.", file=sys.stderr)
         return a.fn(desk, a) or 0
     except (DeskError, cx.CmuxError) as e:
+        if e.refused:          # a line of its own, for page_action.py: the sentence after it may quote a name, so it is never read for this
+            print("desk-refusal: " + e.refused, file=sys.stderr)
         print("desk: %s" % e, file=sys.stderr)
         return 2
 

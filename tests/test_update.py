@@ -2504,6 +2504,50 @@ class TestBandKeptOutside(ExtrasCase):
             self.assertIsNone(update.band_refresh(str(inner / "extras/mods/garrick-band"), self.root))
             self.assertIsNotNone(update.band_refresh(str(self.kept / "extras/mods/garrick-band"), self.root))
 
+    HASHES = {"releases": ["v0.59.0", "v0.60.0"], "paths": {"System/rules.md": ["h1", "h2"]}, "zone": {"Todo.md": ["# Todo"]}}
+
+    def main_after_the_tag(self, **changed):
+        """The copy as main was just after its tag (#898): the same files, but release-hashes.json, which that commit rewrites."""
+        def tree(top, *of):
+            made = type(self).release_tree(self, top, *of)
+            then = {"releases": ["v0.59.0"], "paths": {"System/rules.md": ["h1"]}, "zone": {"Todo.md": ["# Todo"]}} if of == self.OLD else \
+                dict(self.HASHES, releases=self.HASHES["releases"] + ["v0.63.0"], paths={"System/rules.md": ["h1", "h2", "h3"], "new.md": ["h4"]})
+            (made / "release-hashes.json").write_text(json.dumps(then))
+            return made
+        self.release_tree = tree
+        (self.kept / "release-hashes.json").write_text(json.dumps(dict(self.HASHES, **changed)))
+
+    def test_a_copy_of_main_from_just_after_its_tag_is_refreshed(self):
+        """#898: the commit after each tag rewrites release-hashes.json and nothing else, so a copy of main taken there was held for one the person had
+        changed, and the band's warning stayed after every update."""
+        self.main_after_the_tag()
+        ((what, fn),) = self.band_steps()
+        self.assertIn("is now Garrick 0.63.1", fn())
+        self.assertTrue(self.kept.with_name("garrick-release-aaaa111").is_dir())
+
+    def test_a_release_hashes_file_garrick_did_not_write_is_a_change(self):
+        for changed in ({"releases": ["v0.59.0"]}, {"releases": ["v0.1.0-mine", "v0.60.0"]}, {"paths": {"System/rules.md": ["mine"]}}, {"mine": 1}):
+            with self.subTest(changed=changed):
+                self.main_after_the_tag(**changed)
+                ((what, fn),) = self.band_steps()
+                self.assertIn("was left as it is: its files differ from Garrick 0.60.0", fn())
+                self.assertEqual([self.kept.name], [p.name for p in self.kept.parent.iterdir()])
+                del self.release_tree
+
+    def test_an_older_copy_with_the_same_band_files_is_named_when_this_garrick_is_a_clone(self):
+        """#898: the warning goes by the commit. A clone offers no download, and with the band's files the same the report said nothing while the warning stayed."""
+        self.same_band_releases()
+        (self.kept / "VERSION").write_text("commit: aaaa111\ndate: 2026-10-01\n")
+        (self.ours / "VERSION").write_text("commit: $Format:%h$\n")
+        for mine, named in (({"commit": "bbbb222", "date": "2026-11-01"}, True), ({"commit": "aaaa1112", "date": "2026-10-01"}, False),
+                            ({"commit": "bbbb222", "date": "2026-09-01"}, False), ({"commit": "unknown", "date": ""}, False)):
+            with self.subTest(mine=mine), mock.patch.object(update.install, "source_version", return_value=mine):
+                steps = self.band_steps()
+                self.assertEqual(named, len(steps) == 1, steps)
+                if named:
+                    self.assertIsNone(steps[0][1])
+                    self.assertIn("runs from %s" % (self.kept / "extras/mods/garrick-band"), steps[0][0])
+
     def test_a_version_file_with_a_longer_commit_is_not_a_change(self):
         (self.kept / "VERSION").write_text("commit: aaaa1112\ndate: 2026-11-01\n")
         ((what, fn),) = self.band_steps()

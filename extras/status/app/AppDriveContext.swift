@@ -71,6 +71,9 @@ extension StatusApp {
 				driveSay(["id": id, "ok": true, "after": at]); return true
 			case "key": if !m.key(text) { driveSay(["id": id, "error": "no key"]); return true }
 			case "reset": m.reset()
+			case "chosen": m.chosen()                       // what a click on the queue does
+			case "nokeyboard": window.makeFirstResponder(nil)                // nothing in the window has the keyboard
+			case "windowkey": NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)      // as when it becomes the key window; it is not brought to the front
 			case "loweropen": m.lowerOpen.insert(text); m.redraw()      // a list of the lower part opened, as a click on its line (P7c): `text` is "kept:<scope>" or "tidied"
 			case "kept": m.keptCheck(text)                  // the kept check result's stamp, as the `check` document says it
 			case "copyheld": m.copyHeldPhrase(text)         // the button on the held words
@@ -100,6 +103,8 @@ extension StatusApp {
 				m.skipIt(q)
 			case "try": if let q = m.currentQuestion { m.tryAgain(q) }
 			case "undo": m.undo()
+			case "pick": m.pick(text)                       // a row of a group's list (AppContextGroups.swift)
+			case "unpick": m.unpick()
 			case "show": m.showLast()
 			default: driveSay(["id": id, "error": "unknown action"]); return true
 			}

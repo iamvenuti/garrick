@@ -290,7 +290,7 @@ DECLARED: Dict[str, Op] = {
     "undo": _op(("zone", "commit"), ("commit",), "zone", True),
     # The settings file is in the workspace's own repository, committed with it.
     # desk-agent is the cmux extra's own setting, which its desk writes in System/desk.json.
-    "settings": _op(("launchers", "default", "zones", "graph", "notifications", "memory",
+    "settings": _op(("launchers", "default", "open-with", "zones", "graph", "notifications", "memory",
                      "desk-agent", "release-notice", "release-notice-every", "ask", "channels", "usage-counts", "graph-place"), (), "workspace"),
     # Settings › About Garrick (#410): Check for updates asks GitHub now and writes only the kept answer; the update
     # that follows a newer release runs release.py's own, which commits in each repository it changes.
@@ -422,7 +422,7 @@ DECLARED: Dict[str, Op] = {
     # Remote access (preview): Settings' own switch, pairing code, reach and revoke, which change only at the Mac. The page
     # sends it and nothing else does (page_action.py's PAGE_ONLY); the handler is the extra's own System/remote/
     # settings_actions.py, and without the extra the verb is refused in a sentence. `action` is one of page_action.REMOTE_ACTIONS.
-    "remote": _op(("action", "grant", "zone", "read", "write", "address", "adapter", "acknowledged", "request"), (), "machine", retry="safe"),
+    "remote": _op(("action", "grant", "zone", "read", "write", "address", "adapter", "acknowledged", "request", "name"), (), "machine", retry="safe"),
 }
 # The verbs that keep a durable record: what the page sends under the zone
 # lock and commits a note. `OPS` is the name page_action.py has used since

@@ -197,6 +197,8 @@ def case_on_an_unread_outbox_the_overviews_todo_lines_offer_no_tick_and_say_why(
         d1.ask("chipopen", scope="pw-plan")
         d1.wait(lambda: "Mark done: Send the plan" in _list_items(d1)[0], 10, "the chip's list with its boxes, the outbox read")
         d1.ask("chipopen", scope="")             # closed; a list still closing is drawn again by the next rows, which the case feeds
+        # Gone from the screen, not only told to close: SwiftUI drops an opening that comes while the list before it still closes (0.99.0, T6).
+        d1.wait(lambda: not any(_list_items(d1)) and not [w for w in d1.ask("rowact", do="taps")["windows"] if "Popover" in w], 10, "the chip's list to have closed")
         # The outbox can no longer be listed, and the Todo list changes: the helper's next list says it did not read the outbox. Its tab row
         # (which reads the outbox too) is not built again, so the one the app drew stays, as on a machine whose sync locked the folder for a time.
         os.chmod(box, 0)
@@ -209,6 +211,7 @@ def case_on_an_unread_outbox_the_overviews_todo_lines_offer_no_tick_and_say_why(
         W.feed(d1, rows=W.chip_rows())          # again: the helper's own work document may have come since
         d1.wait(lambda: d1.ask("worklist").get("rows") == 2, 10, "the fed rows of Your work")
         d1.ask("bridge", clear=True)
+        W.still(d1, "todo-chip-pw-plan")         # the chip the list hangs on is drawn, with the rows just fed
         d1.ask("chipopen", scope="pw-plan")
         d1.wait(lambda: any(_list_items(d1)), 10, "the chip's list, with its boxes or with why")
         boxes, why = _list_items(d1)

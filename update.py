@@ -1680,7 +1680,7 @@ def outside_found(root):
         # The band says it is stale from the commit in its download's VERSION, so a download of an older
         # release is refreshed even when every band file matches (#515): the update and the band decide alike.
         if any(read(there / f.relative_to(band)) != read(f) for f in band.rglob("*") if f.is_file()) \
-                or band_refresh(there, root) is not None:
+                or band_refresh(there, root) is not None or band_behind(there):
             found.append(("the Garrick band", str(there), str(there)))
     return found
 
@@ -1898,6 +1898,39 @@ def band_refresh(there, root):
     return top, old, new
 
 
+def hashes_after(mine, newer, old):
+    """Whether `mine`, a copy's release-hashes.json, is the one Garrick commits just after the tag of release `old`: it ends
+    with that release, and everything it records is in `newer`, the newer release's own. That commit is the only difference
+    between the tag and the main a person may have downloaded, and it is no change of theirs (#898). Anything else is False."""
+    try:
+        a, b = json.loads(mine), json.loads(newer)
+        if set(a) != {"releases", "paths", "zone"} or a["releases"][-1:] != ["v" + old] or not set(a["releases"]) <= set(b["releases"]):
+            return False
+        return all(set(have) <= set(b[kind].get(path, ())) for kind in ("paths", "zone") for path, have in a[kind].items())
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return False
+
+
+def band_behind(there):
+    """Whether the Garrick the band at `there` came in names an older commit than this Garrick, as garrick_lib.stale_bands() reads
+    the two: what Settings and the check warn about once this update is in, whatever the band's own files hold (#898)."""
+    lib = install.lib()
+
+    def named(top):
+        fields = {}
+        for line in (read_text(Path(top) / "VERSION") or "").splitlines():
+            key, sep, value = line.partition(":")
+            if sep and not line.startswith("#"):
+                fields[key.strip()] = value.strip()
+        return lib._commit_date(fields)
+
+    own = named(Path(there).parent.parent.parent)
+    mine = named(REPO) or lib._commit_date(install.source_version())         # a clone's VERSION names none: git is asked
+    if own is None or mine is None or own[0].startswith(mine[0]) or mine[0].startswith(own[0]):
+        return False
+    return not (own[1] and mine[1] and own[1] > mine[1])
+
+
 def refresh_band(root, top, old, new):
     """Replace the Garrick download at `top` with release `new`: download the release `old` the copy says it
     is and check the copy against it, so a copy with changes of its own is left; download `new`; move the
@@ -1921,6 +1954,9 @@ def refresh_band(root, top, old, new):
             for f in sorted(x for x in got["v" + old].rglob("*") if x.is_file()):
                 if f.name == "VERSION" and f.parent == got["v" + old]:
                     continue             # git's abbreviation of the commit is as long as its repository needs
+                if f.name == RELEASE_HASHES.name and f.parent == got["v" + old] and \
+                        hashes_after(read(top / f.name), read(got["v" + new] / f.name), old):
+                    continue             # a copy of main from just after the tag: Garrick's own record, rewritten once the tag is there
                 if read(top / f.relative_to(got["v" + old])) != f.read_bytes():
                     return ("The Garrick band at %s was left as it is: its files differ from Garrick %s, which it says it is. %s"
                             % (top, old, BAND_BY_HAND % top))

@@ -223,6 +223,47 @@ class OwnAddress(RemoteCase):
         self.assertEqual(self.state.set_address("https://b.example.test", "own"), {"changed": False, "previous": "https://b.example.test"})
 
 
+REPO = Path(__file__).resolve().parent.parent
+
+
+class ConnectorAddress(RemoteCase):
+    """#896: the address to give the assistant, with /mcp, is made in one place, and Settings, Copy, the docs and the service share it."""
+
+    def test_settings_is_given_the_whole_address_while_on_and_while_paused(self):
+        self.turn_on("https://home.example.test")
+        for status in ("on", "paused"):
+            self.state.set_status(status)
+            got = self.state.view(self.ws)["address"]
+            self.assertEqual("https://home.example.test/mcp", got.get("connector"), status)        # no label, no space, no newline
+            self.assertEqual("https://home.example.test", got["url"])                              # the saved address is as it was
+
+    def test_no_address_gives_no_connector_address(self):
+        self.assertEqual("", self.state.view(self.ws)["address"].get("connector"))
+        self.assertEqual("", mod("address").connector(""))
+
+    def test_it_is_the_address_the_service_serves(self):
+        ad, svc = mod("address"), mod("service")
+        self.assertEqual("/mcp", ad.MCP_PATH)
+        self.assertEqual(ad.MCP_PATH, svc.MCP_PATH)
+        self.assertEqual("https://home.example.test:8443/mcp", ad.connector("https://home.example.test:8443"))
+        self.assertIn("resource = address.connector(issuer)", (REPO / "extras" / "remote" / "service.py").read_text())
+
+    def test_the_path_is_written_in_one_place_of_the_code(self):
+        files = list((REPO / "extras" / "remote").glob("*.py")) + list((REPO / "extras" / "status" / "app").glob("*.swift"))
+        self.assertEqual(["address.py"], sorted(p.name for p in files if '"/mcp"' in p.read_text(encoding="utf-8")))
+
+    def test_the_window_shows_and_copies_the_documents_own_string(self):
+        src = (REPO / "extras" / "status" / "app" / "AppSettingsViews.swift").read_text(encoding="utf-8")
+        self.assertIn('let whole = addr["connector"] as? String, !whole.isEmpty', src)
+        self.assertIn('Text(verbatim: whole).bold().textSelection(.enabled)', src)
+        self.assertIn('copyAddress(whole)', src)
+
+    def test_the_docs_name_copy_and_the_path(self):
+        text = (REPO / "docs" / "extras" / "remote-access.md").read_text(encoding="utf-8")
+        self.assertIn("ends in `%s`" % mod("address").MCP_PATH, text)
+        self.assertIn("*Copy*", text)
+
+
 class NothingBeyondLoopback(unittest.TestCase):
     def test_the_service_names_no_address_but_loopback(self):
         src = (Path(__file__).resolve().parent.parent / "extras" / "remote" / "service.py").read_text()

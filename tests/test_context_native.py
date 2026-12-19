@@ -215,7 +215,14 @@ class TestTheQueuesRules(unittest.TestCase):
 
     def test_words_for_a_question_still_to_be_answered_keep_the_queue_from_the_keyboard(self):
         """K1: else the next digit typed would pick an answer of the question that came up. The window becoming key takes the keyboard only from nowhere."""
-        self.assertIn("m.holdBack = m.midWords(old)\n					if m.shown() && !m.holdBack { onPane = true }", self.context)
+        self.assertIn("func redraw() { noteUp(); tick += 1; onChange?() }", self.context)                # before it is drawn, so before any focus moves
+        self.assertIn("else if midWords(up) { holdBack = true }", self.body("noteUp"))
+        key = self.body("key")
+        self.assertLess(key.index('if k == "escape" { close(); return true }'), key.index("if holdBack { return false }"))
+        self.assertLess(key.index("if holdBack { return false }"), key.index("press(q0"))
+        for line in self.context.splitlines():                      # nothing asks for the keyboard while the keys wait
+            if "onPane = true" in line and "focusTick" not in line and "mayAsk()" not in line:
+                self.assertIn("!m.holdBack", line)
         self.assertIn("guard current != nil, !holdBack, asked < 3, nowhere() else { return false }", self.body("mayAsk"))
         words = self.body("midWords")
         self.assertIn("pending(current).contains(where: { $0.gk == gk })", words)
@@ -253,6 +260,30 @@ class TestTheQueuesRules(unittest.TestCase):
         self.assertIn('"That did not work."', self.body("allowed"))
         self.assertIn('"The change was not undone."', self.body("replied"))
         self.assertIn('answer == "undo-bounded" || answer.hasPrefix("unkeep")', self.body("replied"))
+
+
+class TestTheCardsWords(unittest.TestCase):
+    """The design round of 0.99.0: what a person reads before the choices, and a list that is seen to go on."""
+
+    def test_why_a_wall_finding_stays_is_said_above_its_choices(self):
+        text = (APP / "AppContext.swift").read_text(encoding="utf-8")
+        view = text.split("struct ContextQuestionView: View {", 1)[1].split("var body: some View {", 1)[1]
+        rows = view.index("ForEach(m.rows(q))")
+        self.assertLess(view.index("if m.saidFirst(q) { said }"), rows)
+        self.assertGreater(view.index("if !m.saidFirst(q) { said }"), rows)
+        self.assertIn('{ q.kind == "wall" && cant.contains(q.gk) }', text)                 # could not check, and still finds it: both are in `cant`
+
+    def test_a_list_that_goes_on_is_cut_through_a_row_and_one_that_fits_is_whole(self):
+        import re
+        text = (APP / "AppContextGroups.swift").read_text(encoding="utf-8")
+        row, gap, edge, whole = (int(re.search(r"%s(?:: CGFloat)? = (\d+)" % n, text).group(1)) for n in ("ctxListRow", "ctxListGap", "ctxListEdge", "ctxListWhole"))
+        self.assertIn("n <= ctxListWhole ? CGFloat(n) * step - ctxListGap + 2 * ctxListEdge : ctxListEdge + CGFloat(ctxListWhole) * step + ctxListRow / 2", text)
+        self.assertIn(".frame(height: ctxListRow)", text)
+        self.assertIn(".frame(height: ctxListHeight(left.count))", text)
+        self.assertGreaterEqual(whole, 12)
+        into = (edge + whole * (row + gap) + row // 2 - edge) % (row + gap)         # where the edge falls in the row it cuts
+        self.assertTrue(row * 0.3 <= into <= row * 0.7, into)
+        self.assertIn('"1 finding" : "\\(left.count) findings"', text)
 
 
 class TestTheGroups(unittest.TestCase):

@@ -162,8 +162,11 @@ final class ContextModel: ObservableObject {
 	var typing: () -> Bool = { false }        // the keyboard is in a text field of the window, or the pane is not shown: the queue takes no key then
 	var shown: () -> Bool = { true }          // the pane is on the screen: a change of question asks for the keyboard only then
 	var focusTick = 0                        // the pane is shown again: the view asks for the keyboard once more
+	var letGo: () -> Void = {}               // the queue has the keyboard, and gives it to nothing: a field, the day picker or another control keeps it
 	var nowhere: () -> Bool = { false }      // the pane is shown and nothing in its window has the keyboard
-	var holdBack = false, asked = 0          // words were being typed when another question came up; how often the keyboard was asked for again for this question
+	// Words were being typed for a question when another one came up: the queue takes no number and no Return, and does not ask for the keyboard, until the person chooses it
+	// (chosen()). `up` is the question that is up; `asked` is how often the keyboard was asked for again for it.
+	var holdBack = false, up: String?, asked = 0
 	var paneFocus = false                    // the queue itself has the keyboard (SwiftUI's focus), so 1 to 9, Return and Escape reach it (--drive reads it)
 	var band: ([String: Any]) -> String = { _ in "" }         // the sentence a refusal is told in; the reply's own words go under Details
 	var onChange: (() -> Void)?
@@ -207,7 +210,24 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	}
 
 	func resetTally() { tally = [:]; for l in ctxLines { tally[l.0] = 0 } }
-	func redraw() { tick += 1; onChange?() }
+	func redraw() { noteUp(); tick += 1; onChange?() }
+
+	// Every change of the queue comes through here before it is drawn, so the queue holds back before any focus moves.
+	func noteUp() {
+		let now = currentQuestion?.gk
+		if now == up { return }
+		if now == nil { holdBack = false } else if midWords(up) { holdBack = true }
+		up = now
+		asked = 0
+	}
+
+	// The person chose the queue: a click on it, an answer pressed, the window or the tab come back to. Its keys work again.
+	func chosen() {
+		let held = holdBack
+		holdBack = false; asked = 0
+		if held { redraw() }
+		if nowhere() { focusTick += 1; redraw() }
+	}
 
 	// MARK: the document
 
@@ -338,6 +358,9 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		return out
 	}
 
+	// What a check said of a wall finding it could not settle is the reason for the choices under it, so it is read before them, as the card's own text.
+	func saidFirst(_ q: CtxQuestion) -> Bool { q.kind == "wall" && cant.contains(q.gk) }
+
 	// The two choices of a wall finding the check could not settle. Neither says the finding is solved: Check again looks once more, Skip leaves it for the next time.
 	func ownAnswers(_ q: CtxQuestion) -> [CtxAnswer] {
 		guard q.kind == "wall", !looked.contains(q.gk) else { return [] }
@@ -392,7 +415,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	func open(_ scope: String) {
 		guard let s = scopes.first(where: { $0.scope == scope }) else { return }
 		current = scope
-		holdBack = false; asked = 0
+		holdBack = false; asked = 0; up = nil
 		resetTally()
 		gone = []; skip = []; skipShown = []; refused = [:]; said = [:]; pend = nil
 		listOpen = []; picked = nil; batch = batch.filter { busy.contains($0.key) }
@@ -522,6 +545,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 
 	// A press on an answer (or on the answer that stands in for one). `words` and `until` are what the question's own field and its day hold.
 	func press(_ q0: CtxQuestion, answer id: String) {
+		holdBack = false
 		if q0.kind == "group" { pressGroup(q0.gk, id); return }
 		let q = effective(q0)
 		var d: CtxJSON = [:]
@@ -598,6 +622,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 		let w = String((field[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
 		if w.isEmpty { return }
 		pend = CtxPend(key: q.gk, id: "answer")
+		holdBack = false
 		var r = f.req
 		r["words"] = w
 		send(r)
@@ -607,6 +632,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	func answerFree(_ q: CtxQuestion) {
 		let w = String((free[q.gk] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
 		guard let prefix = q.freePrefix, !w.isEmpty else { return }
+		holdBack = false
 		handoffPhrase(prefix + w)
 		finish(q, "handed")
 	}
@@ -630,6 +656,7 @@ var earlier: Set<String> = []            // the held words read back at a start:
 	@discardableResult func key(_ k: String) -> Bool {
 		guard current != nil, !typing() else { return false }       // a key typed in a field is the field's own
 		if k == "escape" { close(); return true }
+		if holdBack { return false }                                // what is typed now was meant for the words of the question before
 		guard let q0 = currentQuestion else { return false }
 		let q = effective(q0)
 		let list = rows(q).filter { $0.visible && $0.enabled && ($0.kind == .answer || $0.kind == .fallback) }
@@ -957,14 +984,18 @@ struct ContextPaneView: View {
 			ContextPlaces(m: m)
 		} else {
 			// Keys, as the page's queue had them: the focus starts on the queue, so 1 to 9, Return and Escape reach it; a field that has the focus keeps its own keys.
-			ContextSession(m: m)
+			// One view, in a stack of its own: what follows is for the queue as a whole. On a bare ContextSession each of its lines had a focus and an onAppear of its own, so the
+			// keyboard went with a line that left, and a line that came asked for it (K1).
+			VStack(alignment: .leading, spacing: 10) { ContextSession(m: m) }
+				.contentShape(Rectangle())
 				.focusable().focusEffectDisabled().focused($onPane)
 				.onKeyPress(.escape) { m.key("escape") ? .handled : .ignored }
 				.onKeyPress(.return) { m.key("return") ? .handled : .ignored }
 				.onKeyPress(characters: .decimalDigits, phases: .down) { p in m.key(p.characters) ? .handled : .ignored }
 				// A queue opened again may find the focus still set from before: SwiftUI clears it a moment after it appears, so the keyboard is asked
 				// for again on the next turn, or no number reaches the queue until a click.
-				.onAppear { if m.shown() { onPane = true; DispatchQueue.main.async { if m.shown() && m.current != nil { onPane = true } } } }
+				.onAppear { if m.shown() && !m.holdBack { onPane = true; DispatchQueue.main.async { if m.shown() && m.current != nil && !m.holdBack { onPane = true } } } }
+				.simultaneousGesture(TapGesture().onEnded { m.chosen() })
 				// The field, or the view that had the keyboard, goes with its question, a moment after the next one is up, and then nothing has it (K1). The queue asks again when it
 				// loses the keyboard to nothing: not when a field, the day picker or another control took it.
 				.onChange(of: onPane) { _, on in
@@ -972,10 +1003,10 @@ struct ContextPaneView: View {
 					if !on { DispatchQueue.main.async { if m.mayAsk() { onPane = true } } }
 				}
 				.onDisappear { m.paneFocus = false }
-				.onChange(of: m.currentQuestion?.gk) { old, _ in
-					m.asked = 0
-					m.holdBack = m.midWords(old)
+				.onChange(of: m.currentQuestion?.gk) { _, _ in
 					if m.shown() && !m.holdBack { onPane = true }
+					// The field goes with its question, and SwiftUI may move its focus to the queue around it, unasked: while the keys wait, the queue lets it go.
+					if m.holdBack { DispatchQueue.main.async { if m.holdBack { m.letGo() } } }
 				}
 				.onChange(of: m.focusTick) { _, _ in if m.shown() { onPane = true } }
 		}
@@ -1080,11 +1111,32 @@ struct ContextDone: View {
 struct ContextQuestionView: View {
 	@ObservedObject var m: ContextModel
 	var q: CtxQuestion
+	// What the last look or request said of this question.
+	@ViewBuilder private var said: some View {
+		if let s = m.said[q.gk] {
+			HStack(spacing: 8) {
+				Text(verbatim: s.text).font(.callout).foregroundColor(s.bad ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
+				if let again = s.again { Button("Try again") { again() }.controlSize(.small) }
+			}
+			.accessibilityIdentifier("ctx-said")
+			if !s.detail.isEmpty { Text(verbatim: s.detail).font(.caption.monospaced()).textSelection(.enabled) }
+		}
+	}
+
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
 			Text(verbatim: q.tag.uppercased()).font(.caption.weight(.semibold)).foregroundColor(q.isPrivate ? .red : .secondary).accessibilityIdentifier("ctx-tag")
 			Text(verbatim: q.sentence).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ctx-sentence")
 			if !q.why.isEmpty { Text(verbatim: q.why).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+			if m.saidFirst(q) { said }
+			if m.holdBack {
+				HStack(spacing: 8) {
+					Text("This question came up while you were typing, so the number keys and Return wait.").font(.callout).foregroundColor(.secondary)
+						.fixedSize(horizontal: false, vertical: true)
+					Button("Use the keys") { m.chosen() }.controlSize(.small)          // a click anywhere on the question does the same
+				}
+				.accessibilityIdentifier("ctx-heldback")
+			}
 			VStack(spacing: 7) {
 				ForEach(m.rows(q)) { r in
 					if r.visible || r.kind == .free { ContextRowView(m: m, q: q, r: r) }
@@ -1106,14 +1158,7 @@ struct ContextQuestionView: View {
 				}
 				.accessibilityIdentifier("ctx-texts")
 			}
-			if let s = m.said[q.gk] {
-				HStack(spacing: 8) {
-					Text(verbatim: s.text).font(.callout).foregroundColor(s.bad ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
-					if let again = s.again { Button("Try again") { again() }.controlSize(.small) }
-				}
-				.accessibilityIdentifier("ctx-said")
-				if !s.detail.isEmpty { Text(verbatim: s.detail).font(.caption.monospaced()).textSelection(.enabled) }
-			}
+			if !m.saidFirst(q) { said }
 			if let f = m.refused[q.gk], !f.phrase.isEmpty {
 				Button("Try with my assistant") { m.tryAgain(q) }.controlSize(.small).accessibilityIdentifier("ctx-try")
 			}
@@ -1253,6 +1298,10 @@ final class NativeContext {
 			guard let self, let w = self.pane.window, note.object as? NSWindow === w, w.firstResponder === w else { return }
 			self.userBack()
 		}
+		model.letGo = { [weak self] in
+			guard let self, let w = self.pane.window, let v = w.firstResponder as? NSView, v.isDescendant(of: self.pane), !(v is NSTextView), !(v is NSDatePicker) else { return }
+			w.makeFirstResponder(nil)
+		}
 		model.nowhere = { [weak self] in
 			guard let self, !self.pane.isHidden, let w = self.pane.window else { return false }
 			return w.firstResponder === w || w.firstResponder === self.pane
@@ -1386,6 +1435,7 @@ final class NativeContext {
 		s["enabled"] = enabled
 		s["paneShown"] = !pane.isHidden
 		s["paneFocus"] = model.paneFocus
+		s["heldBack"] = model.holdBack
 		s["typing"] = pane.window?.firstResponder is NSTextView
 		s["height"] = Int(content)
 		return s

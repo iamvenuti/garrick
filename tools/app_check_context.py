@@ -1139,6 +1139,7 @@ def case_a_wall_finding_the_check_still_finds_and_cannot_show_offers_the_places_
         assert visible_ids(st) == ["take-out", "check-again", "skip"], "offers %s" % visible_ids(st)
         line = st["said"].get(first, "")
         assert "still finds this one" in line and "could not check" not in line, "says %r" % line
+        shots(d, "wall-still-found")
         shown = line + st["sentence"] + json.dumps([[r["label"], r["does"]] for r in st["rows"] if r["visible"]])
         assert not [w for w in (deck, two, "Sales deck", "Two.md", "Personal") if w in shown], "the card names a file or a zone: %s" % shown
         press(d, "check-again")
@@ -1242,10 +1243,30 @@ def case_the_queue_has_the_keyboard_on_each_question_and_words_being_typed_keep_
         d.ask("contextact", do="free", text="Greta 1")
         reply(d, sent[-1], ok=False, say="It did not run.")
         assert state(d)["question"] == was, "the refused question did not come back first"
-        if settled(d)[0]:
-            faults.append("a question that came back took the keyboard from words being typed")
-        d.ask("contextact", do="windowkey")
-        want("the window became key with the keyboard nowhere, after a question came back", True)
+        # at once, and once all has settled: the queue does not act on a number or Return, and then does not have the keyboard either
+        for when in ("at once", "a moment later"):
+            for k in ("1", "2", "return"):
+                got = d.ask("contextact", do="key", text=k)
+                if not got.get("error") or acts(d) or state(d)["question"] != was:
+                    faults.append("%s, %s answered a question that came back while words were typed" % (when, k))
+            if when == "at once" and settled(d)[0]:
+                faults.append("a question that came back took the keyboard from words being typed")
+        # with the keyboard put on the queue all the same, by whatever way: the lock is the queue's own, not the focus
+        assert state(d).get("heldBack") is not False, "the queue does not hold back when a question comes back"
+        for k in ("1", "2", "return"):
+            d.ask("contextact", do="focus", text="pane")
+            got = d.ask("contextact", do="key", text=k)
+            if not got.get("error") or acts(d) or state(d)["handedOver"] or state(d)["question"] != was:
+                faults.append("with the keyboard on the queue, %s answered a question that came back" % k)
+        if not state(d).get("heldBack"):
+            faults.append("nothing says that the keys wait")
+        # a click on the queue, and the window coming back to nothing focused, give the keys back
+        d.ask("contextact", do="chosen")
+        want("the queue clicked after a question came back", True)
+        assert not state(d).get("heldBack"), "the keys still wait after a click"
+        got = d.ask("contextact", do="key", text="2")
+        if got.get("error"):
+            faults.append("2 does nothing after a click on the queue: %s" % got)
         d.ask("contextact", do="reset")
         feed(d, one_place(fq, vc, wiki))
         open_scope(d)
@@ -1395,6 +1416,12 @@ def case_many_findings_of_one_kind_are_one_card_after_the_walls_and_open_one_by_
         reply(d, acts(d)[-1], ok=True, say="Put off.")
         st = state(d)
         assert st["kind"] == "other" and len([g for g in st["left"] if g in many]) == 4, "four left are still a group: %s" % st["kind"]
+        for n in (12, 20) if os.environ.get("GARRICK_CONTEXT_SHOTS") else ():           # a list that just fits, and one that goes on
+            d.ask("contextact", do="reset")
+            feed(d, group_doc(fq, seeds, vc, n)[1])
+            to_the_group(d)
+            press(d, "group-list")
+            shots(d, "group-list-%d" % n)
         # a wall found while a group is up comes before it
         d.ask("contextact", do="reset")
         feed(d, group_doc(fq, seeds, vc, 6)[1])

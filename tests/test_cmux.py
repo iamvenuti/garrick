@@ -1267,7 +1267,8 @@ class CmuxRefusesTest(CmuxCase):
         write(fake, REFUSING % sys.executable)
         fake.chmod(0o755)
         self.kind = self.tmp / "refusal"
-        more = patch.dict(os.environ, {"GARRICK_CMUX": str(fake), "FAKE_CMUX_REFUSAL": str(self.kind)})
+        # Apple's Python keeps its compiled files under the home folder, which is here: not the desk's, so the stand-in writes none
+        more = patch.dict(os.environ, {"GARRICK_CMUX": str(fake), "FAKE_CMUX_REFUSAL": str(self.kind), "PYTHONDONTWRITEBYTECODE": "1"})
         more.start()
         self.addCleanup(more.stop)
 

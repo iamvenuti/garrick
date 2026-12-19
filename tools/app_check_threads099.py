@@ -202,12 +202,17 @@ def case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays(d, fx, base):
         said = d2.ask("sharedlines")["menu"]
         assert "error" not in n, "the app has no message that stays; its line says %s" % said
         return n
+
+    def laid(tall):
+        # The line's height is set with it and holds from the window's next layout, a moment later: it is waited for.
+        d2.wait(lambda: (line()["height"] > 20) == tall and (tall or line()["height"] < 1), 10, "the line to be laid out, %s (%s)" % ("shown" if tall else "gone", line()))
+        return line()
     try:
         d2 = A.Drive(d.app, fx, log)
         A.native_ready(d2)
         assert resume()["ok"] is False
-        n = line()
-        assert n["sentence"] == "cmux does not let Garrick open tabs yet." and n["shown"] and n["height"] > 20, n
+        n = laid(True)
+        assert n["sentence"] == "cmux does not let Garrick open tabs yet." and n["shown"], n
         # another message does not take it away: only its cross does, or a tab that opens
         d2.ask("reply", request={"verb": "park"}, said={"ok": True, "say": "Parked."})
         assert line()["sentence"] == "cmux does not let Garrick open tabs yet.", line()
@@ -215,7 +220,7 @@ def case_a_cmux_that_refuses_says_what_to_do_and_the_message_stays(d, fx, base):
         d2.wait(lambda: d2.ask("guide").get("at") == "guide-extras-cmux--the-socket-password", 60, "the Guide to open at the steps (%s)" % d2.ask("guide"))
         assert line()["shown"], "Show me how closed the message"
         d2.ask("noticeact", do="close")
-        assert not line()["shown"] and line()["height"] < 1, line()
+        assert not laid(False)["shown"], line()
         # a wrong password, and a file others can read
         secret.write_text(MARKER + "\n")
         for how, mode, want in (("wrong", 0o600, "cmux did not accept the password Garrick has for it."),

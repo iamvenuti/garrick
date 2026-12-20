@@ -2671,7 +2671,9 @@ def remote_restart(root):
     if got["state"] != "failed":
         return ("Remote access: the service was not restarted, because it stopped or was paused during the update. Settings › Remote access "
                 "shows where it stands.")
-    return "Remote access: the service did not restart. %s%s." % (got["say"].strip() + " " if got["say"].strip() else "", REMOTE_BY_HAND)
+    # launchagent.py's own sentence ends with another way to start it: the report gives one instruction, the one the docs name
+    say = got["say"].replace("Turn remote access off and on again.", "").strip()
+    return "Remote access: the service did not restart. %s%s." % (say + " " if say else "", REMOTE_BY_HAND)
 
 
 def next_steps(root, p, done=None):

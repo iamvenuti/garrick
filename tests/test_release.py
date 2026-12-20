@@ -639,7 +639,12 @@ class TestNoScheduledPathUpdates(unittest.TestCase):
     def test_only_the_buttons_verb_runs_release_py_update(self):
         text = PAGE_ACTION.read_text(encoding="utf-8")
         users = [m.start() for m in re.finditer(r'release_run\(ws, "update"', text)]
-        self.assertEqual(2, len(users))                                     # the plan and the apply, both here
+        self.assertEqual(3, len(users))                                     # the plan and the apply, and Update the band (#898), all here
+        band = text[text.index("def band_update("):text.index("def release_update(")]
+        self.assertEqual(1, band.count('release_run(ws, "update"'))         # the band's own run: only ever with --band, and from one caller
+        self.assertIn('"--tag", "v" + running, "--band", "--apply"', band)
+        self.assertEqual(1, len(re.findall(r"return band_update\(ws\)", text)))
+        self.assertIn("band-update", load("garrick_page_action_for_release_source", PAGE_ACTION).PAGE_ONLY)
         start, end = text.index("def plan_of("), text.index("def save_settings(")      # the plan's own helper, then release_update
         self.assertTrue(all(start < at < end for at in users))
         self.assertEqual(1, len(re.findall(r"release_update\(ws, req\.get\(\"held\"\)\)", text[:start] + text[end:])))   # one caller: act()

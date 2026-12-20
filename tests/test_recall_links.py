@@ -233,13 +233,13 @@ class WhatAChangeDoes(Links):
         linker = recall.Linker(self.root)
         real = linker.land
 
-        def land(how, name):
+        def land(how, name, *rows):
             if name == "B":
                 con = sqlite3.connect(str(self.root / INDEX))
                 con.execute("DELETE FROM docs WHERE path = ?", (B,))
                 con.commit()
                 con.close()
-            return real(how, name)
+            return real(how, name, *rows)
         with mock.patch.object(linker, "land", land):
             recall.refresh_edges(idx, linker)
         self.assertEqual([], [e for e in idx.con.execute("SELECT src, dst FROM edges") if B in e])

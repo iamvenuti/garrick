@@ -16,7 +16,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fixtures import write  # noqa: E402
+from fixtures import meeting_page, write  # noqa: E402
 from test_recall import ACME, BIRCH, Base  # noqa: E402
 import zone_fixture  # noqa: E402
 
@@ -77,13 +77,19 @@ class LinkCases(unittest.TestCase):
         finally:
             con.close()
 
-    # each: (where the note is, its text, what it names, steps taken after a first build, steps taken before it)
+    # each: `note` where the note is, its `text`, `dst` the note it names, steps taken `before` a first build and `after` it,
+    # and `outside` the file that the scope may not read (a dropped row: `dst`, unless it says another; None: there is none)
     def rows(self):
         garden, harbour = "Zones/Home/Garden/Threads/Beds/", "Zones/Work/Harbour/Threads/Sizing/"
         orchard, src = "Zones/Ventures/Orchard/Threads/Drafts/", "Wikis/Meetings/wiki/sources/"
         to = lambda target: "# N\n\nSee [[%s]].\n" % target
         own = lambda rel, text: (lambda root: write(root / rel, text))
         zone_key = lambda zone: "---\ntitle: Odd\nzone: %s\n---\n\n# Odd\n" % zone
+
+        twins = lambda *folders: (lambda root: [write(root / (d + "Twin.md"), "# T\n") for d in folders])
+        dormant = "Wikis/Meetings/dormant/wiki/sources/260310-work-call.md"
+        second = "Wikis/Meetings/wiki/entities/acme-second.md"
+        entity = "---\ntitle: Acme again\ntype: entity\nzone: Home\nparty: acme\n---\n\n# Acme again\n"
 
         def rezone(root):
             page = root / (src + "260310-work-call.md")
@@ -98,7 +104,7 @@ class LinkCases(unittest.TestCase):
             "r04": dict(text=to(orchard + "Notes"), dst=orchard + "Notes.md"),
             "r05": dict(note=orchard + "CaseNote.md", text=to("Zones/Work/Northwind/Threads/Pricing/Notes"),
                         dst="Zones/Work/Northwind/Threads/Pricing/Notes.md"),
-            "r06": dict(text=to(garden + "Notes"), dst=garden + "Notes.md"),
+            "r06": dict(text=to(garden + "Notes"), dst=garden + "Notes.md", outside=NOTE),
             "r07": dict(text=to(garden + "Notes"), dst=garden + "Notes.md"),
             "r08": dict(text=to(orchard + "Notes"), dst=orchard + "Notes.md", after=lambda r: self.flag(r, "Ventures", True)),
             "r09": dict(text=to(garden + "Notes"), dst=garden + "Notes.md", after=lambda r: self.flag(r, "Home", False)),
@@ -112,17 +118,37 @@ class LinkCases(unittest.TestCase):
             "r17": dict(text=to("260314-two-zones-call"), dst=src + "260314-two-zones-call.md"),
             "r18": dict(text=to("wiki/concepts/resilience"), dst="Wikis/Knowledge/wiki/concepts/resilience.md"),
             "r19": dict(text=to("raw/260311-home-call"), dst="Wikis/Meetings/raw/260311-home-call.txt"),
-            "r20": dict(text=to("Twin"), dst=harbour + "Twin.md",
-                        before=lambda r: [write(r / (d + "Twin.md"), "# T\n") for d in (harbour, garden)]),
-            "r21": dict(text=to("Twin"), dst=harbour + "Twin.md",
-                        before=lambda r: [write(r / (d + "Twin.md"), "# T\n")
-                                          for d in (harbour, "Zones/Work/Northwind/Threads/Pricing/")]),
+            "r20": dict(text=to("Twin"), dst=harbour + "Twin.md", outside=garden + "Twin.md", before=twins(harbour, garden)),
+            "r21": dict(text=to("Twin"), dst=harbour + "Twin.md", outside=None,
+                        before=twins(harbour, "Zones/Work/Northwind/Threads/Pricing/")),
             "r22": dict(text='---\nproject: "[[Garden]]"\n---\n\n# N\n', dst="Zones/Home/Garden/Garden.md"),
             "r23": dict(text="---\nparty: acme\n---\n\n# N\n", dst="Wikis/Meetings/wiki/entities/acme-corp.md"),
             "r24": dict(text="---\nparty: jo\n---\n\n# N\n", dst="Wikis/Meetings/wiki/entities/own-affairs.md",
                         before=lambda r: [(r / "Wikis/Meetings/wiki/entities/party-only.md").unlink(),
                                           write(r / "Wikis/Meetings/wiki/entities/own-affairs.md",
                                                 "---\ntitle: Own affairs\ntype: entity\nzone: Home\nparty: jo\n---\n\n# Own affairs\n")]),
+            "r25": dict(text=to("Harbour/Threads/Sizing/Twin"), dst=harbour + "Twin.md",
+                        outside="Zones/Home/Harbour/Threads/Sizing/Twin.md", before=twins(harbour, "Zones/Home/Harbour/Threads/Sizing/")),
+            "r26": dict(text=to("Meetings/wiki/sources/260310-work-call"), dst=src + "260310-work-call.md",
+                        outside="Zones/Home/Garden/" + src[6:] + "260310-work-call.md",
+                        before=own("Zones/Home/Garden/" + src[6:] + "260310-work-call.md", "# T\n")),
+            "r27": dict(text=to("wiki/sources/260310-work-call"), dst=src + "260310-work-call.md",
+                        outside=dormant, before=own(dormant, meeting_page("Home", "[jo]", "T"))),
+            "r28": dict(text=to("Twin"), dst=harbour + "Twin.md", outside=src + "Twin.md",
+                        before=lambda r: (twins(harbour)(r), write(r / (src + "Twin.md"), meeting_page(None, "[jo]", "T")))),
+            "r29": dict(text=to("raw/260310-work-call"), dst="Wikis/Meetings/raw/260310-work-call.txt",
+                        outside="Zones/Home/Garden/raw/260310-work-call.md", before=own("Zones/Home/Garden/raw/260310-work-call.md", "# T\n")),
+            "r30": dict(text='---\nproject: "[[Harbour]]"\n---\n\n# N\n', dst="Zones/Work/Harbour/Harbour.md",
+                        outside="Zones/Home/Harbour/Harbour.md", before=own("Zones/Home/Harbour/Harbour.md", "# T\n")),
+            "r31": dict(text='---\nproject: "[[Sizing]]"\n---\n\n# N\n', dst=harbour + "Sizing.md",
+                        outside="Zones/Home/Sizing/Sizing.md", before=own("Zones/Home/Sizing/Sizing.md", "# T\n")),
+            "r32": dict(text="---\nparty: acme\n---\n\n# N\n", dst="Wikis/Meetings/wiki/entities/acme-corp.md",
+                        outside=second, before=own(second, entity)),
+            "r33": dict(text="---\nparties: [acme]\n---\n\n# N\n", dst="Wikis/Meetings/wiki/entities/acme-corp.md",
+                        outside=second, before=own(second, entity)),
+            "r34": dict(note=orchard + "CaseNote.md", text=to("Twin"), dst=orchard + "Twin.md", outside=garden + "Twin.md",
+                        before=twins(orchard, garden)),
+            "r35": dict(text=to("Twin"), dst=harbour + "Twin.md", outside=None, before=twins(harbour, orchard)),
         }
 
     def run_case(self, scope, case, text=None):
@@ -141,6 +167,37 @@ class LinkCases(unittest.TestCase):
         sc = recall.ROOT if scope == "root" else recall.Scope("zone", scope)
         return recall.related(note, project=None, root=root, scope=sc), recall.stats(None, root, scope=sc)
 
+    def whole(self, root, note, scope, rebuild=False):
+        """Everything a scope can tell of its links: the edges table as it is on disk, `related` and `stats`."""
+        recall.build(root, rebuild=rebuild)
+        con = sqlite3.connect(str(root / "Zones" / scope / recall.INDEX_NAME))
+        try:
+            edges = sorted(con.execute("SELECT src, dst, how FROM edges"))
+        finally:
+            con.close()
+        return (edges,) + self.said(root, note, scope)
+
+    def there_or_not(self, root, note, scope, outside):
+        """A file the scope may not read changes nothing, whether it is there, goes, was never there or appears."""
+        if outside is None:
+            return
+        path = root / outside
+        held = path.read_bytes()
+        there = self.whole(root, note, scope)
+        path.unlink()
+        for when, rebuild in (("goes", False), ("was never there", True)):
+            self.assertEqual(there, self.whole(root, note, scope, rebuild), "the scope tells that the file %s" % when)
+        path.write_bytes(held)
+        self.assertEqual(there, self.whole(root, note, scope), "the scope tells that the file appears")
+
+    def test_every_row_with_a_note_behind_a_wall_is_read_without_it_too(self):
+        table = garrick_lib.wall_cases(CASES.read_text(encoding="utf-8")).get("Recall links", [])
+        rows = self.rows()
+        none = {r[0] for r in table if r[3] == "dropped" and rows[r[0]].get("outside", "") is None}
+        self.assertEqual({"r21", "r35"}, none)                # the two whose notes are all in the scope
+        self.assertEqual({"r01", "r04", "r07", "r09", "r11", "r14", "r18", "r23"},
+                         {r[0] for r in table if r[3] == "stored" and "outside" not in rows[r[0]]})
+
     def test_every_row_of_the_recall_table(self):
         table = garrick_lib.wall_cases(CASES.read_text(encoding="utf-8")).get("Recall links", [])
         rows = self.rows()
@@ -150,6 +207,7 @@ class LinkCases(unittest.TestCase):
                 case = rows[ident]
                 root, note, found = self.run_case(scope, case)
                 self.assertTrue((root / case["dst"]).is_file(), "the case names a note that is there")
+                self.there_or_not(root, note, scope, case.get("outside", case["dst"] if expect == "dropped" else None))
                 if expect == "stored":
                     self.assertIn((note, case["dst"]), found, source)
                     continue

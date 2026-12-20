@@ -58,11 +58,12 @@ are rows of the same scope index, so a search over them admits exactly what the
 page search admits, and read() reads them as it reads a page.
 
 The links between notes are kept beside the rows (#870): a wikilink, and the frontmatter
-keys `project:`, `party:` and `parties:`, make an edge when the link leads to one
-note and both notes are rows of the scope index. Any other link is dropped before
+keys `project:`, `party:` and `parties:`, make an edge when the note that
+links is a row of the scope index and the link leads to one row of it. Any other link is dropped before
 it reaches the disk, whatever the reason: no name, no hash of one, no line about it.
-`stats` counts the dropped links, only those written in rows the scope holds. A name that fits
-two notes is dropped, in or out of the scope. `related` lists a note's edges, both ways. An
+`stats` counts the dropped links, only those written in rows the scope holds. A name is
+resolved among the rows of the scope alone: one that fits two of them is dropped, and a note the
+scope may not read changes nothing, whether it is there or not. `related` lists a note's edges, both ways. An
 edge goes with either of its rows; `build`, `related` and `stats` work the edges out again, so a
 note that appears, moves or goes changes them with no edit of the note that links it.
 A search neither reads nor ranks by them.
@@ -1020,10 +1021,10 @@ class Refresher:
 # ---------------------------------------------------------------------------
 
 class Linker:
-    """What the notes of a workspace link, and the one file each link leads to. The names are
-    resolved by `fade.Links`, against every note there is, walled ones included, so nothing it
-    says may leave `refresh_edges`, which keeps an edge only between two rows of the index. It is
-    held in memory for one run, and one `build` shares it between the scopes."""
+    """What the notes of a workspace link, and the one row of a scope each link leads to. `fade.Links` knows
+    every file, so `land` takes the scope's rows and reads no other name: a note the scope may not read
+    changes no answer, whether it is there or not. Held in memory for one run; one `build` shares it
+    between the scopes."""
 
     def __init__(self, root: Path):
         self.root = root
@@ -1051,15 +1052,17 @@ class Linker:
             held = self.read[rel] = (state, links_written(text))
         return held[1]
 
-    def land(self, how: str, name: str) -> str:
-        """The one file a link leads to, from the workspace's folder, or "" when it fits none or more than one."""
+    def land(self, how: str, name: str, rows: Set[str]) -> str:
+        """The one of `rows` a link leads to, or "" when it fits none of them or more than one. What is not a row is
+        left out before anything is chosen or counted."""
         if how in ("party", "parties"):
-            hits = ["/".join(MEETINGS_ENTITIES) + "/%s.md" % rel for rel in self.parties.get(name, [])]
+            found = ["/".join(MEETINGS_ENTITIES) + "/%s.md" % rel for rel in self.parties.get(name, [])]
         else:
-            hits = self.links.resolve(name)
-            if how == "project":
-                hubs = [h for h in hits if is_hub(h)]       # the key names a project: its hub, not a thread of the same name
-                hits = hubs or hits
+            found = self.links.resolve(name)
+        hits = [h for h in found if h in rows]
+        if how == "project":
+            hubs = [h for h in hits if is_hub(h)]           # the key names a project: its hub, not a thread of the same name
+            hits = hubs or hits
         return hits[0] if len(hits) == 1 else ""
 
 
@@ -1093,7 +1096,7 @@ def links_written(text: str) -> List[Tuple[str, str]]:
 
 def refresh_edges(idx: Index, linker: Linker) -> int:
     """Make the index's edges what its rows link now, and return how many links were dropped: those written in
-    a row of this index that lead to no one row of it, or to more than one note, with nothing said of which.
+    a row of this index that lead to no row of it, or to more than one, with nothing said of which.
     An edge is kept only when both its ends are rows, which the zone rule admitted. Only a note is read for links:
     a raw record and a past session are the record of what was said."""
     con = idx.con
@@ -1106,8 +1109,8 @@ def refresh_edges(idx: Index, linker: Linker) -> int:
             continue                    # another process is at work on this index
         mtime, size, attrs = files[src]
         for how, name in linker.written(src, (mtime, size, json.loads(attrs)[-1])) or ():
-            dst = linker.land(how, name)
-            if dst not in rows:
+            dst = linker.land(how, name, rows)
+            if not dst:
                 dropped += 1
             elif dst != src:
                 if want.get((src, dst), "link") == "link":       # a key says more than a link to the same note

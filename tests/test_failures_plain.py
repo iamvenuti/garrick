@@ -72,6 +72,8 @@ LIST = {
     "release-check": ("Settings, Check for updates: status.py RELEASE_JS, page_action.py release-check", "TestThePanels"),
     "release-update": ("Settings, the update Check for updates starts: status.py RELEASE_JS, page_action.py release-update",
                        "TestThePanels"),
+    "band-update": ("Settings, About, Update the band: AppSettings.swift updateBand(), page_action.py band-update", "TestThePanels"),
+    "band-download": ("Settings, About, Update the band, with no release to be had: page_action.py band_update()", "TestThePanels"),
     "count": ("Settings, Memory: what the changes would do, status.py MEMORY_JS, page_action.py memory-preview", "TestThePanels"),
     "note-read": ("Explore's Preview could not read the note: status.py NOTE_JS, page_action.py note-read", "TestThePanels"),
     "note-open": ("Open in default app did not open the note: status.py NOTE_JS, page_action.py note-open", "TestThePanels"),
@@ -159,8 +161,8 @@ class TestTheList(unittest.TestCase):
         recall = (REPO / "template" / "System" / "tools" / "recall.py").read_text(encoding="utf-8")
         body = recall.split("def open_scope(", 1)[1].split("\ndef ", 1)[0]
         self.assertIn("Refresher(idx).run()\n    except sqlite3.Error:\n        idx.close()\n        return None", body)
-        self.assertEqual(3, recall.count("idx = open_scope("))
-        self.assertEqual(3, recall.count("if idx is None:\n        return"))
+        self.assertEqual(4, recall.count("idx = open_scope("))
+        self.assertEqual(4, recall.count("if idx is None:\n        return"))
         # the one other Index(...) is the index command, which refreshes and closes, and returns no rows
         others = [part for part in recall.split("Index(base, ")[1:]]
         self.assertEqual(1, len(others))

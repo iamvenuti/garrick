@@ -95,13 +95,18 @@ def unknown(today=None) -> dict:
     return {"name": FALLBACK, "walled": False, "outside": False, "day": today or dt.date.today().isoformat()}
 
 
+def walled_held(session) -> set:
+    """The walled zones a connection holds, in lower case: every one, whichever this chat works in."""
+    return {str(h[0]).casefold() for h in session.held} | {str(m[0]).casefold() for m in session.marks}
+
+
 def origin(session, zone, ws, today=None) -> dict:
     """What a record keeps of who is writing: the name, whether the connection reaches a walled zone and writes outside it, and the
-    day. `zone` is the zone written. A connection reaches a walled zone when its Session holds the marker of one; the write is in
-    that zone when the zone is the one marked, and in an open zone otherwise."""
-    marked = {str(m[0]).casefold() for m in (getattr(session, "marks", ()) or ())}
-    walled = bool(marked)
-    outside = walled and str(zone).casefold() not in marked
+    day. `zone` is the zone written. What counts is what the connection holds, not the zone this chat works in (#908): a chat with no zone
+    chosen says it too, and so does a write into one walled zone by a connection that holds another."""
+    held = walled_held(session)
+    walled = bool(held)
+    outside = bool(held - {str(zone).casefold()})
     day = today or dt.date.today().isoformat()
     name = clean_name(getattr(session, "name", ""), ws)
     if name == FALLBACK:                              # names that fall back must not read alike: the short form of the id the receipts use (N3)

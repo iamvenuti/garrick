@@ -26,6 +26,7 @@ import json
 import os
 import plistlib
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -223,6 +224,14 @@ def dumps(app: Path, ws: Path, base: Path, label: str) -> str:
         d.close()
 
 
+def stopped_ends_cleanly() -> None:
+    """A stop (SIGTERM, or a closed terminal) ends the run through its `finally`, so the test build of Garrick.app goes with the temporary folder
+    (macOS lists every build it finds as an app). A hang-up that the caller ignores, as nohup does, stays ignored."""
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(s) == signal.SIG_DFL:
+            signal.signal(s, lambda num, frame: sys.exit(128 + num))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Compare two builds of Garrick.app by their --drive dumps (rows, axtree, statusax, settingsax).")
     ap.add_argument("workspaces", nargs="*", help="a workspace")
@@ -238,6 +247,7 @@ def main(argv=None) -> int:
     if sys.platform != "darwin":
         print("app_compare: the app runs on a Mac; nothing run here.", file=sys.stderr)
         return 2
+    stopped_ends_cleanly()
     base = Path(tempfile.mkdtemp(prefix="garrick-app-compare-"))
     differ = 0
     try:

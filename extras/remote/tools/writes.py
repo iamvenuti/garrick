@@ -185,9 +185,10 @@ class Writes:
         return "write" in self.session.classes and bool(self.session.zone_allowed(zone, True)) and not self.knowledge_from_behind_a_wall(zone)
 
     def knowledge_from_behind_a_wall(self, zone):
-        """A connection that reaches a walled zone never writes to Knowledge, or to Garrick's docs: what it writes there every other
-        connection reads (#734). The refusal is the one of any zone outside the reach, and names nothing of the walled zone."""
-        return bool(getattr(self.session, "marks", ())) and common.clean_zone_name(zone).casefold() in ("knowledge", "docs")
+        """A connection that holds a walled zone never writes to Knowledge, or to Garrick's docs, whichever zone this chat works in and when it
+        works in none: what it writes there every other connection reads (#734, #908). The refusal is the one of any zone outside the reach, and
+        names nothing of the walled zone."""
+        return bool(marks.walled_held(self.session)) and common.clean_zone_name(zone).casefold() in ("knowledge", "docs")
 
     def clean(self, verb, given):
         """The fields of a request, checked: (fields, "") or (None, the words of the refusal). A field the verb does
@@ -299,6 +300,8 @@ class Writes:
             return common.write_reach_refusal()
         if canonical is None:
             return common.said(common.NO_ZONE)
+        if common.elsewhere(self.session, canonical):
+            return common.change_zone_refusal()
         if not self.may_write(canonical):
             return common.write_reach_refusal()
         fields, why = self.clean(verb, given)
@@ -323,6 +326,8 @@ class Writes:
                 rec = self.store.read(operation_id)
                 if rec is None or rec.get("grant") != self.grant:
                     return say("not_found", NOT_FOUND)
+                if self.of_another_zone(rec):
+                    return say(common.OTHER_ZONE, common.OTHER_ZONE_SAY)
                 if rec.get("hash") != digest:
                     return say("changed", "That operation id belongs to a different request. Prepare a new one.")
                 if rec.get("state") == "prepared" and self.reach_changed(rec):
@@ -336,7 +341,7 @@ class Writes:
         rec = {"id": op, "grant": self.grant, "workspace": str(self.ws), "verb": verb, "zone": canonical, "fields": fields,
                "hash": digest, "state": "prepared", "created": time.time(),
                "would": (extra or {}).get("would") or self.would(verb, canonical, fields),
-               "receipt": None, "finished": None, "reach": self.reach_now(),
+               "receipt": None, "finished": None, "reach": self.reach_now(), "at": self.session.zone.casefold(),
                "origin": marks.origin(self.session, canonical, self.ws)}
         rec["fields"] = dict(fields, **{k: v for k, v in (extra or {}).items() if k.startswith("_")})   # a preview lives with the fields
         with self.store.locked(op):
@@ -354,6 +359,17 @@ class Writes:
         """Whether a record was prepared under another reach than the Session's now. A Session with no reach id never differs."""
         now = self.reach_now()
         return bool(now) and rec.get("reach") != now
+
+    def of_another_zone(self, rec) -> bool:
+        """Whether a record is of a chat in another walled zone than this one, or in none (#908). Such a record is neither run, settled nor shown here: its
+        words may hold what that chat read. A record from before this was kept says no zone: it is this chat's when nothing changed
+        since, when it is for the zone the chat works in, or when the connection holds no walled zone and reaches the record's."""
+        at, here, zone = rec.get("at"), self.session.zone.casefold(), str(rec.get("zone") or "")
+        if at is not None:
+            return at != here
+        if rec.get("reach") == self.reach_now() or (here and zone.casefold() == here):
+            return False
+        return bool(marks.walled_held(self.session)) or not (self.session.zone_allowed(zone) or self.session.zone_allowed(zone, True))
 
     def refusal_before(self, rec):
         """Why an operation may not run now, or "". The reach as it is now, then the desk: a wrap that is running, and
@@ -442,6 +458,8 @@ class Writes:
             rec = self.store.read(op)
             if rec is None or rec.get("grant") != self.grant:
                 return say("not_found", NOT_FOUND)
+            if self.of_another_zone(rec):
+                return say(common.OTHER_ZONE, common.OTHER_ZONE_SAY)
             if rec["state"] != "prepared":
                 return self.view(self.settle(rec))        # the same id returns the first result: running, saved, refused
             if rec["verb"] in lifecycle.CONFIRMED:
@@ -525,6 +543,8 @@ class Writes:
             rec = self.store.read(op)
             if rec is None or rec.get("grant") != self.grant:
                 return say("not_found", NOT_FOUND)
+            if self.of_another_zone(rec):
+                return say(common.OTHER_ZONE, common.OTHER_ZONE_SAY)
             return self.view(self.settle(rec))
 
     def view(self, rec):

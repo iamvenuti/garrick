@@ -128,6 +128,7 @@ def main(argv=None) -> int:
     if sys.platform != "darwin":
         print("app_snapshot: the app runs on a Mac; nothing run here.", file=sys.stderr)
         return 2
+    app_compare.stopped_ends_cleanly()
     base = Path(tempfile.mkdtemp(prefix="garrick-app-snapshot-"))
     differ = 0
     try:

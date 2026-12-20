@@ -101,7 +101,7 @@ class LeavesTheMachine(unittest.TestCase):
 
     def test_no_manifest_repeats_a_notice(self):
         m = loader()
-        notices = {"extras/remote/notice.md", "extras/remote/notice-reader.md", "extras/fetch/telegram_receiver.py#EXPOSURE"}
+        notices = {"extras/remote/notice.md", "extras/remote/notice-second.md", "extras/remote/notice-reader.md", "extras/fetch/telegram_receiver.py#EXPOSURE"}
         for name in SEVEN:
             for r in raw(name).get("leaves_machine", {}).get("routes", []):
                 notices |= set(r.get("notice", []))
@@ -534,13 +534,13 @@ class SettingsRows(unittest.TestCase):
         self.assertEqual(list(rows), ["status", "jobs", "remote"])
         self.assertEqual(rows["status"]["state"], "Not working")             # no app in this home's Applications
         self.assertEqual(rows["status"]["why"], "Garrick checks that the app is built in ~/Applications, and found otherwise. "
-                         "Ask your assistant to put it right; Every extra, in the Guide, says where to look.")
+                         "Ask your assistant to put it right. The page \u201cEvery extra\u201d in the Guide says where to look.")
         self.assertEqual(rows["remote"]["state"], "Off")
         self.assertEqual(rows["remote"]["sends"], "Sends to a connected assistant: what its notice says.")
         self.assertEqual(rows["jobs"]["state"], "Off")                         # no job's plist in this home's launchd agents folder
-        self.assertTrue(rows["jobs"]["sends"].startswith("Sends to your assistant's provider: an assistant job's prompt"))
-        self.assertEqual({n: r["short"] for n, r in rows.items()}, {"status": "Sends to your assistant's provider.", "remote": "Sends to a connected assistant.",
-                                                                    "jobs": "Sends to your assistant's provider and each repository's own remote."})
+        self.assertTrue(rows["jobs"]["sends"].startswith("Sends to the company behind your assistant: an assistant job's prompt"))
+        self.assertEqual({n: r["short"] for n, r in rows.items()}, {"status": "Sends to the company behind your assistant.", "remote": "Sends to a connected assistant.",
+                                                                    "jobs": "Sends to the company behind your assistant and your online backups."})
         for name in self.m.KNOWN:                                               # one line each, and it names every place the whole one does
             m = raw(name)
             short = self.m.sends_short(m)
@@ -581,7 +581,7 @@ class SettingsRows(unittest.TestCase):
         r = self.rows()["jobs"]
         self.assertEqual((r["state"], r["healthy"]), ("Scheduled", None))        # a kept check with no failure does not ask launchd for the jobs
         self.keep([{"check": "extras", "severity": "warning", "path": "System/jobs/extra.json", "message": "x", "ear": "x",
-                    "token": "jobs: the profile that denies every send, share and delete is in place"}])
+                    "token": "jobs: the settings that stop a scheduled job from sending, sharing or deleting anything are in place"}])
         r = self.rows()["jobs"]
         self.assertEqual((r["state"], r["healthy"]), ("Not working", False))
         (self.ws / "System" / "jobs" / "job.py").unlink()

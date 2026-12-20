@@ -6,7 +6,8 @@ grant's reach as the scope. It is a child, not an import, because ask.py loads p
 and the service never holds that module (the writes run as processes of their own, too):
 
 * A reach of several zones is asked one zone at a time and the answers are joined. One scope is never widened, and
-  one conversation never holds two walled zones, which is the rule Ask keeps.
+  one conversation never holds two walled zones, which is the rule Ask keeps. The Session of a writing connection that holds
+  several walled zones reaches the one its chat works in, so no answer here joins two of them (#908).
 * A zone, project, thread or record id in a request is checked against the Session first, and the check fails
   closed. A walled zone named outright outside the reach gets `new_context_required`. A project, thread or id
   outside the reach gets the words Ask uses for a place that is not there, and nothing about it changes any count.
@@ -41,6 +42,10 @@ _LOCKS_GUARD = threading.Lock()
 STOPPED = "This conversation has been stopped. Do not answer. Reply with the single word: stopped."
 NO_PROJECTS = "No projects."
 INDEX_DOWN = "The search index was not available, so this is a plain keyword find."
+WRITE_ONLY = "This connection may write in %s but not read it, so nothing in it is listed."
+IN_ZONE = ("This chat works in %s. Other walled zones it may change to, one at a time, only when the owner asks: %s. "
+           "To change, call places with the zone's name.")
+IN_NONE = "This chat works in no walled zone. It may work in one at a time, when the owner asks: %s. To choose one, call places with its name."
 LIMIT = 10
 CALL_TIMEOUT = 120
 ENV_KEPT = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "USER", "GARRICK_JOBS_DIR")
@@ -90,7 +95,11 @@ class Reads:
         return zones
 
     def reach_name(self) -> str:
-        """A name that changes when the grant's reach does: the classes and the two zone sets."""
+        """A name that changes when the owner changes the grant's reach, and is the same in every chat of the connection, whichever walled zone the
+        chat works in (#908): a call of one chat must never clear the ids of another."""
+        whole = self.session.ids_id()
+        if whole:
+            return whole
         body = [sorted(self.session.classes), sorted(z.casefold() for z in self.session.readable),
                 sorted(z.casefold() for z in self.session.writable)]
         return common.short(json.dumps(body))
@@ -99,7 +108,8 @@ class Reads:
         return common.private_dir(common.private_dir(self.state / "reads") / common.short(self.session.grant_id))
 
     def clear_old_reaches(self) -> None:
-        """The ids Ask handed out under an earlier reach go with it: only the folder of the present reach is kept."""
+        """The ids Ask handed out under an earlier reach go with it: only the folder of the present reach is kept, with a folder in it for each
+        zone. A chat reads only the folders of the zones it reaches."""
         here = self.reach_name()
         for child in self.grant_folder().iterdir():
             if child.name != here:
@@ -148,7 +158,7 @@ class Reads:
                         got = msg
                 result = got.get("result") or {}
                 text = str((result.get("content") or [{}])[0].get("text") or "")
-                text = common.NOT_GIVEN if text == common.ASK_NOT_GIVEN else text         # all chats of one connection share its ids
+                text = common.NOT_GIVEN if text == common.ASK_NOT_GIVEN else text         # the chats of one connection in one zone share its ids
                 bad = bool(result.get("isError")) or "error" in got
             except (OSError, subprocess.SubprocessError, ValueError, IndexError, AttributeError):
                 return "That did not work.", True
@@ -189,6 +199,8 @@ class Reads:
             return None, None, common.said(common.NOT_THERE)
         low = lambda t: " ".join(str(t).split()).casefold()
         first = self.zone_named(bits[0])
+        if first is not None and common.elsewhere(self.session, first):
+            return None, None, common.change_zone_refusal()
         if first is not None and not self.session.zone_allowed(first, False):
             return None, None, common.reach_refusal()
         found = set()
@@ -224,6 +236,8 @@ class Reads:
             z = self.zone_named(zone)
             if z is None:
                 return common.said(common.NO_ZONE)
+            if z not in NOT_ZONES and z == self.session.zone and self.session.zone_allowed(z, True) and not self.session.zone_allowed(z, False):
+                return {"text": (WRITE_ONLY % z) + self.zone_note()}
             if z in NOT_ZONES or not self.session.zone_allowed(z, False):
                 return common.reach_refusal()
             zones = [z]
@@ -234,7 +248,17 @@ class Reads:
             text, _ = self.conv_call(z, "places", {"zone": z})
             if text and text != NO_PROJECTS:
                 parts.append(text)
-        return {"text": "\n".join(parts) or NO_PROJECTS}
+        return {"text": ("\n".join(parts) or NO_PROJECTS) + self.zone_note()}
+
+    def zone_note(self) -> str:
+        """Which walled zone this chat works in and which others it may change to, for a connection that holds several (#908). It names zones the
+        connection holds and says nothing of what is in them."""
+        others = ", ".join(sorted(h[0] for h in self.session.held if h[0] != self.session.zone))
+        if len(self.session.held) < 2:
+            return ""
+        if self.session.zone:
+            return "\n\n" + IN_ZONE % (self.session.zone, others)
+        return "\n\n" + IN_NONE % others
 
     def thread_state(self, place, offset=None):
         zone, full, why = self.find_place(place)

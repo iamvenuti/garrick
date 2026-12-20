@@ -858,8 +858,10 @@ class TestApp(unittest.TestCase):
         # macOS opens it at login; opened from the Finder, the Dock or
         # Spotlight it shows the window, so one launch is always seen.
         swift = app_source.read(self.APP)
-        self.assertIn("let outOfSight = startHidden && launchedAtLogin()", swift)
-        self.assertIn("if !outOfSight { showWindow() }", swift)
+        # An update that opened the app again (#906) brings it back as a login does; only --after-update says so.
+        self.assertIn("let outOfSight = startHidden && (launchedAtLogin() || afterUpdate)", swift)
+        self.assertIn("if !outOfSight { if afterUpdate { window.orderFront(nil) } else { showWindow() } }", swift)
+        self.assertRegex(swift, r'let afterUpdate = .*"--after-update"')
         self.assertIn("event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)", swift)
         self.assertIn("if !hasVisibleWindows { showWindow() }", swift)          # and a second one, while it runs
         self.assertNotIn('print("saved menu: "', swift)                           # --check is retired with the page (0.97.0, decision 7)
@@ -1078,6 +1080,7 @@ class TestLinksOpenAsChosen(StatusCase):
     OBSIDIAN_READERS = {
         "template/System/tools/check.py": "reads links: the wall check, and the warning about a live note",
         "template/System/tools/fade.py": "reads links, and points them at a page that faded",
+        "template/System/tools/recall.py": "takes the address out of a note before it reads the note's links",
         "template/System/tools/nurture.py": "reads the links check.py warns about, and writes each as a link to its file, on a yes",
         "update.py": "resolves a link when it sorts a finding, and rewrites the old ones once",
         "docs/enforced.md": "frozen: what the wall check reads",

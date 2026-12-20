@@ -107,7 +107,7 @@ TOUCH_MAP = {
     "extras/status/agents_working.py": ["test_agents_working"],
     "extras/status/app/": ["test_shared_state", "test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
     "tests/shard.py": ["test_shard"],
-    "tests/acceptance/": ["test_acceptance"],
+    "tests/acceptance/": ["test_acceptance", "test_app_check"],
     "tests/shard-times.json": ["test_shard"],
     "docs/": ["test_docs", "test_docs_limits"],
     "template/System/skills/": ["test_skills", "test_docs"],
@@ -190,7 +190,8 @@ TOUCH_MAP["template/System/tools/scaffold.py"] = TOUCH_MAP.get("template/System/
 for _key in ("extras/status/page_action.py", "template/System/tools/operations.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_git_lock"]
 # reload-0860: the app cases, and the switch the app takes for them.
-for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tests/test_app_check.py"):
+for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tools/app_snapshot.py",
+             "tests/test_app_check.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 # pending-0890 (#759): make-app.sh's fallback SDK, and the update's words for a failed rebuild.
 for _key in ("extras/status/app/make-app.sh", "tests/test_make_app_sdk.py"):
@@ -347,6 +348,9 @@ for _key in ("extras/status/settings_remote.py", "template/System/tools/view_set
 TOUCH_MAP["extras/remote/"] = TOUCH_MAP["extras/remote/"] + ["test_remote_names", "test_remote_verb"]
 TOUCH_MAP["tests/test_remote_names.py"] = TOUCH_MAP.get("tests/test_remote_names.py", []) + ["test_remote_names", "test_remote_verb"]
 TOUCH_MAP["extras/status/app/AppSettingsViews.swift"] = TOUCH_MAP.get("extras/status/app/AppSettingsViews.swift", []) + ["test_remote_names", "test_remote_address"]
+# remote-01000 (Z1, Z2, #908): the words for several walled zones, in the docs and in the window.
+for _key in ("docs/extras/remote-access.md", "extras/status/app/AppSettingsViews.swift", "extras/status/settings_remote.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_notice"]
 # remote-0931 (R4, #839): the docs give the operator command, and a test pins it.
 TOUCH_MAP["docs/extras/remote-access.md"] = TOUCH_MAP.get("docs/extras/remote-access.md", []) + ["test_remote_address", "test_remote_logs"]
 TOUCH_MAP["extras/status/page_action.py"] = TOUCH_MAP.get("extras/status/page_action.py", []) + ["test_remote_refresh"]
@@ -504,6 +508,12 @@ for _key in ("extras/status/explore.py", "extras/status/status.py", "extras/stat
 for _key in ("install.py", "update.py", "examples/demo/build.py", "examples/example-work/build.py", "tests/test_outside_parts.py",
              "tests/test_outside_home.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_outside_home"]
+# 0.100.0 (update-01000, U2): a running remote access service after an update.
+for _key in ("update.py", "extras/remote/settings_actions.py", "extras/remote/launchagent.py", "extras/remote/state.py", "tests/test_update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_remote"]
+for _key in ("update.py", "extras/status/app/make-app.sh", "extras/status/app/AppRestart.swift", "tests/test_update.py"):      # 0.100.0 U1: the app that runs
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_app"]
+TOUCH_MAP["tools/app_check_update.py"] = TOUCH_MAP.get("tools/app_check_update.py", []) + ["test_app_check", "test_app_snapshot"]
 # 0.97.0 (T1): one install per module, copied for each test.
 TOUCH_MAP["tests/shared_install.py"] = TOUCH_MAP.get("tests/shared_install.py", []) + ["test_update", "test_shared_install", "test_split",
                                                                                     "test_names", "test_guard_update"]
@@ -525,6 +535,10 @@ TOUCH_MAP["tests/test_recall.py"] = TOUCH_MAP.get("tests/test_recall.py", []) + 
 # 0.98.0 (recall-0980, G2): the skills' lines on what a search returns are held by test_recall_results.
 for _key in ("template/System/skills/recall/SKILL.md", "template/System/skills/meetings/SKILL.md"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_recall_results"]
+# 0.100.0 (recall-01000, L1): the wall cases' last table is run by test_recall_walls.
+for _key in ("tests/walls/cases.md", "template/System/tools/walls-cases.md"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_recall_walls"]
+TOUCH_MAP["tests/test_recall.py"] += ["test_recall_links"]
 # 0.98.0 (rests-0980): the cases of the confirmation's Low findings (A1 to A3), counted by test_app_check and test_app_snapshot.
 TOUCH_MAP["tools/app_check_rests.py"] = TOUCH_MAP.get("tools/app_check_rests.py", []) + ["test_app_check", "test_app_snapshot"]
 # 0.98.0 (builder-0980, P7i): the readers out of the page builder. status.py runs each of them in its own namespace, and live.py and

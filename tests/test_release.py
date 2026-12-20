@@ -639,7 +639,12 @@ class TestNoScheduledPathUpdates(unittest.TestCase):
     def test_only_the_buttons_verb_runs_release_py_update(self):
         text = PAGE_ACTION.read_text(encoding="utf-8")
         users = [m.start() for m in re.finditer(r'release_run\(ws, "update"', text)]
-        self.assertEqual(2, len(users))                                     # the plan and the apply, both here
+        self.assertEqual(3, len(users))                                     # the plan and the apply, and Update the band (#898), all here
+        band = text[text.index("def band_update("):text.index("def release_update(")]
+        self.assertEqual(1, band.count('release_run(ws, "update"'))         # the band's own run: only ever with --band, and from one caller
+        self.assertIn('"--tag", "v" + running, "--band", "--apply"', band)
+        self.assertEqual(1, len(re.findall(r"return band_update\(ws\)", text)))
+        self.assertIn("band-update", load("garrick_page_action_for_release_source", PAGE_ACTION).PAGE_ONLY)
         start, end = text.index("def plan_of("), text.index("def save_settings(")      # the plan's own helper, then release_update
         self.assertTrue(all(start < at < end for at in users))
         self.assertEqual(1, len(re.findall(r"release_update\(ws, req\.get\(\"held\"\)\)", text[:start] + text[end:])))   # one caller: act()
@@ -780,6 +785,91 @@ class TestTheButtonsVerbs(ReleaseCase):
             reply = self.pa.act(self.root, {"verb": "release-update"})
         self.assertEqual("failed", reply["release"]["state"])
         self.assertFalse(any("--apply" in c for c in self.calls))
+
+    def test_update_the_band_runs_the_bands_steps_of_the_running_release_and_gives_their_answer(self):
+        """#898: the request carries nothing, so no path and no release; the reply is one plain sentence, and the step's own words beside it."""
+        said = ["The kept Garrick was refreshed.", "To do: The Garrick band runs from a clone."]
+        with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (0, json.dumps({"applied": True, "then": said}), "")}), \
+                mock.patch.object(self.pa, "band_state", lambda ws: "current"):
+            reply = self.pa.act(self.root, {"verb": "band-update"})
+            self.assertEqual(" ".join(said), reply["detail"])
+            self.assertEqual("The Garrick band is up to date. New Claude Code sessions show it.", reply["say"])
+            self.assertEqual(("update", "--tag", "v0.15.2", "--band", "--apply", "--json"), self.calls[-1])
+            for more in ({"path": "/tmp/x"}, {"tag": "v0.16.0"}, {"held": "rest"}):
+                del self.calls[:]
+                with self.subTest(more), self.assertRaises(self.pa.Refused):
+                    self.pa.act(self.root, dict(more, verb="band-update"))
+                self.assertEqual([], self.calls)
+
+    def band_home(self, *bands, version="commit: 1234abcd\ndate: 2026-12-19\n"):
+        """A home whose assistant settings name `bands`, each in a Garrick folder; version None leaves the folders out, as when one is gone."""
+        home = Path(tempfile.mkdtemp(dir=self.root.parent))
+        self.addCleanup(shutil.rmtree, home, True)
+        dirs = [home / b / "extras" / "mods" / "garrick-band" for b in bands]
+        for d in dirs if version is not None else ():
+            d.mkdir(parents=True)
+            (d.parent.parent.parent / "VERSION").write_text(version, encoding="utf-8")
+        (home / ".claude").mkdir()
+        (home / ".claude" / "settings.json").write_text(json.dumps({"env": {"CLAUDE_CODE_PLUGIN_DIRS": ":".join(map(str, dirs))}}), encoding="utf-8")
+        return mock.patch.object(self.pa.Path, "home", lambda: home)
+
+    def band_answer(self, stale, home, run):
+        lib = mock.Mock(stale_bands=lambda ws: stale)
+        with home, mock.patch.object(self.pa, "prefs", lambda: mock.Mock(lib=lambda ws: lib)), \
+                self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): run}):
+            return self.pa.perform(self.root, {"verb": "band-update"}, via="page")[0]
+
+    def test_update_the_band_says_up_to_date_only_when_the_band_itself_shows_it(self):
+        """The steps end well too when they left a copy alone, or moved it and could not put it back: the band decides, not their words."""
+        words = "The Garrick band was not refreshed, and its old copy could not be put back: it is now at /Users/dana/g-1, not at /Users/dana/g."
+        run = (0, json.dumps({"then": [words]}), "")
+        for name, stale, home, want in (("current", [], self.band_home("g"), "up to date. New"), ("older", ["older"], self.band_home("g"), "left the band as it is"),
+                                        ("gone", [], self.band_home("g", version=None), "could not tell"),
+                                        ("names no commit", [], self.band_home("g", version="commit: $Format:%h$\n"), "could not tell"),
+                                        ("none is named", [], self.band_home(), "could not tell")):
+            with self.subTest(name):
+                reply = self.band_answer(stale, home, run)
+                self.assertTrue(reply["ok"], reply)
+                self.assertIn(want, reply["say"])
+                self.assertNotIn("/Users", reply["say"])
+                self.assertEqual(words, reply["detail"])
+
+    def test_a_run_that_stopped_after_the_band_was_updated_says_it_is_up_to_date(self):
+        stopped = (1, "", "The settings could not be written.\n")
+        self.assertIn("up to date. New", self.band_answer([], self.band_home("g"), stopped)["say"])
+        for stale, home in ((["older"], self.band_home("g")), ([], self.band_home("g", version=None))):
+            self.assertEqual("band-update", self.band_answer(stale, home, stopped)["failure"])
+
+    def test_a_band_that_was_not_updated_gets_its_plain_row(self):
+        """The line gives a reason a person can act on, and the tool's own words stay in `say`, for the "?"."""
+        for err, code, words in (("The download failed: offline.\n", "band-download", "could not download"), ("Traceback\nKeyError: 'x'\n", "band-update", "Press ?")):
+            with self.subTest(code), mock.patch.object(self.pa, "band_state", lambda ws: "older"), \
+                    self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", err)}):
+                out = self.pa.perform(self.root, {"verb": "band-update"}, via="page")[0]
+                out = self.pa.with_plain(out, {"verb": "band-update"}, None)
+                self.assertFalse(out["ok"])
+                self.assertEqual(code, out["plain"]["code"])
+                self.assertIn(words, out["plain"]["band"])
+                self.assertNotIn("KeyError", out["plain"]["band"])
+                self.assertIn(err.strip().splitlines()[-1].rstrip("."), out["say"])
+
+    def test_update_the_band_says_why_it_did_not(self):
+        with mock.patch.object(self.pa, "band_state", lambda ws: "older"), \
+                self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", "The download failed: offline.\n")}):
+            with self.assertRaisesRegex(self.pa.Refused, "the band was not updated: The download failed: offline"):
+                self.pa.act(self.root, {"verb": "band-update"})
+        with self.runner({("latest", "--json"): (0, self.state(running=""), "")}):
+            with self.assertRaisesRegex(self.pa.Refused, "does not record which Garrick it runs"):
+                self.pa.act(self.root, {"verb": "band-update"})
+
+    def test_update_the_band_is_the_apps_own_button(self):
+        """Ask, a session and a remote assistant are refused, and nothing is started."""
+        with self.runner({}):
+            for via in ("ask", "session", "remote", "outbox"):
+                with self.subTest(via):
+                    out = self.pa.perform(self.root, {"verb": "band-update"}, via=via)[0]
+                    self.assertFalse(out["ok"], out)
+        self.assertEqual([], self.calls)
 
     def test_settings_keep_the_switch_and_the_cadence(self):
         self.assertEqual("Settings saved", self.pa.act(self.root, {"verb": "settings", "release-notice": True, "release-notice-every": 7}))

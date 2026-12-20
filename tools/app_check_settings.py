@@ -153,8 +153,7 @@ def remote_view(status="on", **over):
          "requests": [{"id": "r1", "name": "Acme phone", "started": "10:02"}, {"id": "r2", "name": "Birch tablet", "started": "10:07"}],
          "steps": [{"key": "pick", "done": True, "text": "Choose how your assistant reaches this Mac", "note": ""}, {"key": "code", "done": False, "text": "Show a code", "note": "Once, for five minutes"}],
          "grants": [{"id": "g1", "name": "Acme phone", "classes": ["read", "write"], "kind": "", "created": "2026-12-01", "last_used": "2026-12-09", "writes": [],
-                     "reach": [{"zone": "Work", "walled": True, "read": False, "write": False, "since": ""}, {"zone": "Example", "walled": False, "read": True, "write": True, "since": ""}],
-                     "reach_note": ""}],
+                     "reach": [{"zone": "Work", "walled": True, "read": False, "write": False, "since": ""}, {"zone": "Example", "walled": False, "read": True, "write": True, "since": ""}]}],
          "limits": {"calls_per_minute": 60, "records_per_day": 5000, "body_kb": 256}}
     v.update(over)
     return v
@@ -989,6 +988,8 @@ def case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed(d, fx, 
 
 # ---- the update's answers (H2) -------------------------------------------------------------------------------------------
 
+BAND_DOWNLOAD = ("The Garrick band was not updated: Garrick could not download the release. "
+                 "Check the internet connection, then press Update the band again.")
 NEWER = {"ok": True, "release": {"state": "newer", "line": "Garrick 0.94.0 is out. You have 0.93.0.", "url": "https://github.com/iamvenuti/garrick/releases/tag/v0.94.0",
                                  "asked": "2026-12-12T09:41:00"}}
 
@@ -1615,7 +1616,7 @@ def extras_rows():
         return {"name": name, "title": m[name]["title"], "installed": installed, "on": on, "healthy": healthy, "state": state, "why": why,
                 "sends": extra_manifest.sends_line(m[name]), "short": extra_manifest.sends_short(m[name]), "page": m[name]["page"]}
     return [row("status", True, True, True, "Working"),
-            row("jobs", True, True, False, "Not working", "Garrick checks that the profile that denies every send, share and delete is in place, and found otherwise."),
+            row("jobs", True, True, False, "Not working", "Garrick checks that the settings that stop a scheduled job from sending, sharing or deleting anything are in place, and found otherwise."),
             row("cmux", False, False, None, "Not installed"),
             row("remote", True, False, None, "Off")]
 
@@ -1685,7 +1686,8 @@ def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_
 
         def check(items):
             assert val(items, "set-label-band") == "The Garrick band is older than this Garrick", val(items, "set-label-band")
-            assert val(items, "set-hint-band") == "Ask your assistant to update the Garrick band.", val(items, "set-hint-band")
+            assert val(items, "set-hint-band") == "The band is the line about your work in Claude Code.", val(items, "set-hint-band")
+            assert "set-band-update" in items, "the line has no Update the band"
             said = " ".join(txt(i) for i in items.values())
             assert "3b61b83" not in said and "garrick-release" not in said, "the path or a commit is in the section before the ? is pressed"
             assert [i for i in items if i.startswith("set-label-rel-")] == ["set-label-rel-on"], "Check for updates has more than one row: %s" % [i for i in items if "rel-" in i]
@@ -1696,6 +1698,28 @@ def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_
         press(d, "set-help-band")
         assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == stale, "the ? does not hold the path and the commits"
         press(d, "set-help-band")
+        # Update the band (0.100.0, U4): one request with nothing in it, one plain sentence under the line, and the tool's own words only under the "?".
+        press(d, "set-band-update")
+        assert sent(d) == [{"verb": "band-update"}], "Update the band sent %s" % sent(d, clear=False)
+        assert not ax(d)["set-band-update"]["enabled"], "Update the band is open while its answer is awaited"
+        d.ask("reply", request={"verb": "band-update"}, said={"ok": False, "say": "the band was not updated: offline", "plain": {"band": BAND_DOWNLOAD}})
+        assert val(ax_wait(d, "set-band-update"), "set-hint-band") == BAND_DOWNLOAD
+        press(d, "set-help-band")
+        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == "the band was not updated: offline\n" + stale, "the ? does not hold the reason"
+        press(d, "set-help-band")
+        sent(d)
+        press(d, "set-band-update")
+        said, steps = "The Garrick band is up to date. New Claude Code sessions show it.", "The Garrick kept at /Users/dana/kept is now from this Garrick."
+        d.ask("reply", request={"verb": "band-update"}, said={"ok": True, "say": said, "detail": steps})
+        doc["release"].pop("stale")
+        feed(d, doc)
+        items = ax_wait(d, "set-hint-band")
+        assert (val(items, "set-label-band"), val(items, "set-hint-band")) == ("The Garrick band", said), "the step's answer went with the warning"
+        assert "set-band-update" not in items and "/Users/dana" not in " ".join(txt(i) for i in items.values()), "a folder is in the row"
+        press(d, "set-help-band")
+        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == steps, "the ? does not hold the step's own answer"
+        press(d, "set-help-band")
+        sent(d)
         press(d, "set-rel-check")
         assert sent(d) == [{"verb": "release-check"}]
         d.ask("reply", request={"verb": "release-check"}, said=NEWER)
@@ -1769,9 +1793,9 @@ def case_settings_remote_access_names_each_connection_and_revoke_asks_by_name(d,
         def check(items):
             assert (val(items, "set-remote-name-shown-g1"), val(items, "set-remote-client-g1")) == ("Claude, personal account", "Claude")
             assert (val(items, "set-remote-name-shown-g2"), val(items, "set-remote-client-g2")) == ("Claude, Acme account", "Claude 2")
-            assert val(items, "set-remote-facts-g1") == ("Can read and write. Connected 2026-12-01 09:12, last used 2026-12-09 18:40. Its sign-in returns to claude.ai. "
+            assert val(items, "set-remote-facts-g1") == ("Can read and write. Connected 2026-12-01 09:12, last used 2026-12-09 18:40. You signed in for claude.ai. "
                                                          "Connection 3f2a91c0."), val(items, "set-remote-facts-g1")
-            assert val(items, "set-remote-facts-g2") == ("Can read and write. Connected 2026-12-08 14:03, not used yet. Its sign-in returns to this computer. "
+            assert val(items, "set-remote-facts-g2") == ("Can read and write. Connected 2026-12-08 14:03, not used yet. You signed in for an app on a computer. "
                                                          "Connection b81c04de."), val(items, "set-remote-facts-g2")
             assert val(items, "set-remote-name-shown-g3") == "Birch tablet" and "set-remote-client-g3" not in items, "a connection from before has two names"
             assert val(items, "set-remote-facts-g3") == "Can read and write. Connected 2026-11-20, last used 2026-12-02. Connection 77d0e5aa.", val(items, "set-remote-facts-g3")
@@ -1827,8 +1851,61 @@ def case_settings_remote_access_names_each_connection_and_revoke_asks_by_name(d,
         clean(d)
 
 
+def several_view():
+    """Remote access on, with one connection that holds three walled zones and has a fourth one off: also the design gate's seed for #908. The words are the extra's own."""
+    here = Path(__file__).resolve().parent.parent / "extras" / "remote"
+    first, second = [(here / n).read_text(encoding="utf-8").strip() for n in ("notice.md", "notice-second.md")]
+    v = named_view(notice=first)
+    zone = lambda name, read, write, since: {"zone": name, "walled": True, "read": read, "write": write, "since": since, "notice": second}
+    v["grants"] = [dict(v["grants"][0], reach=[zone("Work", True, True, "2026-12-08"), zone("Acme", True, False, "2026-12-09"), zone("Birch", True, True, "2026-12-09"),
+                                               zone("Personal", False, False, ""), {"zone": "Example", "walled": False, "read": True, "write": True, "since": ""}]),
+                   dict(v["grants"][1], reach=[{"zone": "Work", "walled": True, "read": False, "write": False, "since": ""}])]
+    return v
+
+
+def case_settings_remote_access_gives_one_connection_several_walled_zones(d, fx, base):
+    """#908: one connection shows three walled zones on and a fourth off. Turning the fourth on shows the notice of a second walled zone, which says what a chat remembers and
+    advises a new chat for each zone, and sends nothing until the yes. Another connection's first walled zone shows the first notice."""
+    need_screen()
+    try:
+        shut_folds(d)
+        feed(d, seed(fx, remote=several_view()))
+        view(d, "remote", 1280, 1400, False)
+        fold(d, "reach-g1", "set-remote-g1-Personal-read")
+        items = ax(d)
+        got = {z: (on(items, "set-remote-g1-%s-read" % z), on(items, "set-remote-g1-%s-write" % z)) for z in ("Work", "Acme", "Birch", "Personal")}
+        assert got == {"Work": (True, True), "Acme": (True, False), "Birch": (True, True), "Personal": (False, False)}, got
+        sent(d)
+        press(d, "set-remote-g1-Personal-read")
+        items = ax_wait(d, "set-remote-notice")
+        text = val(items, "set-remote-notice")
+        assert text.startswith("Turning on Personal gives this connection one more walled zone."), text
+        assert "A chat remembers what it read before a change of zone, so start a new chat for each zone." in text and "{zone}" not in text, text
+        assert sent(d) == [], "a walled zone was turned on without its notice"
+        for width in SIZES:
+            for dark in (False, True):
+                d.ask("settingsact", do="size", width=width, height=1400, dark=dark)
+                time.sleep(0.5)
+                items = ax_wait(d, "set-remote-notice")
+                held_inside(items, width)
+                if SHOTS["dir"]:
+                    shoot(d, "Remote access, a fourth walled zone at %d" % width, dark)
+        press(d, "set-remote-confirm")
+        assert sent(d) == [{"verb": "remote", "action": "zone", "grant": "g1", "zone": "Personal", "read": True, "write": False, "acknowledged": True}]
+        fold(d, "reach-g2", "set-remote-g2-Work-read")
+        press(d, "set-remote-g2-Work-read")
+        items = ax_wait(d, "set-remote-notice")
+        assert val(items, "set-remote-notice").startswith("Turning on Work lets a connected assistant see"), "a first walled zone shows %r" % val(items, "set-remote-notice")
+        press(d, "set-remote-cancel")
+        assert sent(d) == [], "Cancel sent a request"
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
 CASES_REMOTE_0990 = [
     ("Settings, Remote access names each connection and Revoke asks by name", case_settings_remote_access_names_each_connection_and_revoke_asks_by_name),
     ("Settings, Remote access shows the address with /mcp and Copy copies exactly it", case_settings_remote_access_shows_the_address_with_mcp_and_copy_copies_exactly_it),
 ]
 CASES.extend(CASES_REMOTE_0990)
+CASES.append(("Settings, Remote access gives one connection several walled zones, each after its notice", case_settings_remote_access_gives_one_connection_several_walled_zones))

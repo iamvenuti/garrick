@@ -32,6 +32,7 @@ final class SettingsModel: ObservableObject {
 	@Published var appv: SetJSON = [:]               // what the app keeps for itself (StatusApp.appState())
 	@Published var said: [String: String] = [:]      // the last line a reply left for a part: "role", "guard", "remote", "release", "ask"
 	@Published var bad: Set<String> = []             // the parts whose line is a refusal
+	@Published var detail: [String: String] = [:]    // the tool's own words behind a part's line, with folders and commits: for its "?", never the line
 	@Published var rolePanel = false
 	@Published var pick = "solo"
 	@Published var pickName = ""
@@ -532,6 +533,12 @@ final class SettingsModel: ObservableObject {
 		send(out)
 	}
 
+	func updateBand() {
+		asking = true
+		said["band"] = "Updating the band\u{2026} This downloads Garrick again and takes a minute."; bad.remove("band"); detail["band"] = nil
+		send(["verb": "band-update"])
+	}
+
 	// MARK: replies
 
 	// A reply to a request a control sent. A refusal puts the document back and says the one sentence that is the line a person sees.
@@ -540,10 +547,13 @@ final class SettingsModel: ObservableObject {
 		let ok = reply["ok"] as? Bool == true
 		let plain = (reply["plain"] as? SetJSON)?["band"] as? String
 		let line = ok ? (reply["say"] as? String ?? "") : (plain ?? reply["say"] as? String ?? "That did not work.")
-		if verb == "release-check" || verb == "release-update" { asking = false }
+		if verb == "release-check" || verb == "release-update" || verb == "band-update" { asking = false }
 		func tellPart(_ part: String) { said[part] = line; if ok { bad.remove(part) } else { bad.insert(part) } }
 		switch verb {
 		case "machine-role": tellPart("role")
+		case "band-update":
+			tellPart("band")
+			detail["band"] = reply[ok ? "detail" : "say"] as? String
 		case "read-guard", "connected-service": tellPart("guard")
 		case "release-check":
 			if ok, let r = reply["release"] as? SetJSON {
@@ -658,6 +668,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	}
 
 	func feed(_ doc: SetJSON) {
+		restartModel.look()
 		model.readable = doc["api"] as? Int == 1
 		if model.readable { model.unstick(); if model.busy { model.late = doc } else { model.doc = doc } }
 		model.appv = app?.appState() ?? model.appv
@@ -697,6 +708,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		guard enabled else { return }
 		if let section, settingsSections.contains(where: { $0.id == section }) { model.section = section }
 		scan()
+		restartModel.look()
 		model.appv = app?.appState() ?? model.appv
 		reread()
 		if window == nil {
@@ -741,6 +753,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 
 	// The window is the key window again and a shortcut field still has the keyboard: it records again, and the app's hot keys stay off while it does (N3).
 	func windowDidBecomeKey(_ notification: Notification) {
+		restartModel.look()
 		if model.reach != nil, model.reach != "ok" { askReach() }
 		if let w = window, w.firstResponder is RecorderField, app?.recording != true { appSet(["recording": true]) }
 	}
@@ -767,8 +780,9 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	// What a reply means for the window: the document is read again where the file the verb saved is outside the workspace.
 	func replied(_ request: SetJSON, _ reply: SetJSON) {
 		model.replied(request, reply)
+		if request["verb"] as? String == "release-update" { restartModel.look() }
 		let verb = request["verb"] as? String ?? ""
-		if reply["ok"] as? Bool == true, ["machine-role", "read-guard", "remote"].contains(verb), request["action"] as? String != "waiting" {
+		if reply["ok"] as? Bool == true, ["machine-role", "read-guard", "remote", "band-update"].contains(verb), request["action"] as? String != "waiting" {
 			reread()
 		}
 		if reply["ok"] as? Bool == true, ["settings", "channel-answers", "connected-service"].contains(verb) { model.appv = app?.appState() ?? model.appv }

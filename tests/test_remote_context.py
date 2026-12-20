@@ -112,15 +112,13 @@ class Walled(Case):
         self.assertFalse(out["ok"])
         self.assertFalse(self.session(reader).zone_allowed("Work"))             # nothing was half done
 
-    def test_turning_a_zone_off_takes_it_out_and_the_connection_keeps_the_one_it_was_given(self):
-        """Before #735 turning the first zone off let another in. A writing connection's walled zone is set once now."""
+    def test_turning_a_zone_off_takes_it_out_and_leaves_the_others(self):
         gid = self.grant()
-        self.zone(gid, "Work", read=True)
-        self.assertFalse(self.zone(gid, "Vault", read=True)["ok"])
+        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
+        self.assertTrue(self.zone(gid, "Vault", read=True)["ok"])
         self.assertTrue(self.zone(gid, "Work", read=False, write=False, ack=False)["ok"])        # turning off needs no notice
         self.assertFalse(self.session(gid).zone_allowed("Work"))
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
-        self.assertFalse(self.session(gid).zone_allowed("Vault"))
+        self.assertTrue(self.session(gid).zone_allowed("Vault"))                                  # the only one held now, so a chat with no zone named is in it
         self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
 
     def test_the_action_takes_only_walled_zones_known_to_the_workspace(self):
@@ -155,25 +153,42 @@ class Walled(Case):
             self.assertIn(must, text)
 
 
-class OneWalledZone(Case):
-    """W1: one connection reaches one walled zone, for reads or for writes, so one answer never holds two."""
+class SeveralWalledZones(Case):
+    """#908: a writing connection may hold several walled zones, and one chat reaches one of them at a time, so one answer never holds two."""
 
-    SAY = "One connection reaches one walled zone. Use another connection for the second zone."
-
-    def test_a_second_walled_zone_is_refused_with_one_plain_sentence(self):
-        """The connection's walled zone is fixed (#735), so the sentence for a second zone is the one that says to sign in again."""
-        gid = self.grant()
-        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
-        for kw in ({"read": True}, {"write": True}, {"read": True, "write": True}):
-            out = self.zone(gid, "Vault", **kw)
-            self.assertEqual(out, {"ok": False, "say": self.ctx.ZONE_FIXED})
-        self.assertEqual(self.store.get_grant(gid)["zones"].keys(), {"Work"})
-
-    def test_a_connection_that_holds_two_by_hand_is_not_given_a_third_reach(self):
-        gid = self.grant()
+    def stored(self, gid, zones, **more):
         with self.store.txn() as db:
-            db["grants"][gid]["zones"] = {z: {"read": "2026-11-26", "write": "", "marker": self.ctx.zone_marker(self.ws, z)} for z in ("Work", "Vault")}
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Work", read=True, write=True))        # nothing to pin: it fails closed
+            db["grants"][gid]["zones"] = {z: dict({"read": "2026-11-26", "write": "", "marker": self.ctx.zone_marker(self.ws, z)}, **more) for z in zones}
+
+    def test_each_is_turned_on_by_name_after_the_notice(self):
+        gid = self.grant()
+        for zone in ("Work", "Vault"):
+            self.assertEqual({"ok": False, "say": "Read the notice first. Nothing was changed."}, self.zone(gid, zone, read=True, ack=False))
+            self.assertTrue(self.zone(gid, zone, read=True)["ok"], zone)
+        self.assertEqual(self.store.get_grant(gid)["zones"].keys(), {"Work", "Vault"})
+
+    def test_a_chat_reaches_the_one_it_names_and_none_when_it_names_none(self):
+        gid = self.grant()
+        self.zone(gid, "Work", read=True, write=True)
+        self.zone(gid, "Vault", read=True)
+        s = self.session(gid)
+        self.assertEqual({"Home", "Garden", "Knowledge", "docs"}, set(s.readable))
+        self.assertEqual({"Home", "Garden"}, set(s.writable))
+        work, vault = s.within("Work"), s.within("Vault")
+        self.assertTrue(work.zone_allowed("Work", write=True) and not work.zone_allowed("Vault"))
+        self.assertTrue(vault.zone_allowed("Vault") and not vault.zone_allowed("Vault", write=True) and not vault.zone_allowed("Work"))
+        self.assertEqual(vault, work.within("Vault"))                                             # from one to the other, never both
+        for name in ("Home", "Nowhere", "work", "Work/..", "Knowledge"):
+            with self.assertRaises(ValueError):
+                s.within(name)
+
+    def test_each_chat_goes_back_to_its_own_zone_by_its_handle(self):
+        gid = self.grant()
+        self.zone(gid, "Work", read=True)
+        self.zone(gid, "Vault", read=True)
+        s = self.session(gid)
+        for zone in ("Work", "Vault", ""):
+            self.assertEqual(zone, self.session(gid).at(s.within(zone).new_handle()).zone)
 
     def test_one_walled_zone_may_have_its_reads_and_its_writes(self):
         gid = self.grant()
@@ -181,21 +196,22 @@ class OneWalledZone(Case):
         self.assertTrue(self.zone(gid, "Work", read=True, write=True)["ok"])
         self.assertTrue(self.session(gid).zone_allowed("Work", write=True))
 
-    def test_two_stored_by_hand_reach_none_and_settings_says_why(self):
+    def test_two_stored_by_hand_under_an_older_garrick_reach_none_and_settings_shows_them_off(self):
         gid = self.grant()
-        with self.store.txn() as db:                         # the case the reviewer ran: a file edited by hand
-            db["grants"][gid]["zones"] = {z: {"read": "2026-11-26", "write": "", "marker": self.ctx.zone_marker(self.ws, z)} for z in ("Work", "Vault")}
+        self.stored(gid, ("Work", "Vault"))                 # the case the reviewer of 0.83.0 ran: a file edited by hand
         s = self.session(gid)
-        self.assertFalse(s.zone_allowed("Work") or s.zone_allowed("Vault"))
+        self.assertEqual((), s.held)
         self.assertEqual(set(s.readable), {"Home", "Garden", "Knowledge", "docs"})
         row = self.state.view(self.ws)["grants"][0]
-        self.assertIn("more than one walled zone", row["reach_note"])
+        self.assertEqual([], [z["zone"] for z in row["reach"] if z["walled"] and z["read"]])
+        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])                                  # the owner turns one on: that one only
+        self.assertEqual(["Work"], self.ctx.live_zones(self.ws, self.store.get_grant(gid)))
 
-    def test_an_open_zone_does_not_count_and_one_stored_still_reaches(self):
+    def test_an_entry_that_says_several_in_another_form_counts_as_an_old_one(self):
         gid = self.grant()
-        self.zone(gid, "Work", read=True)
-        self.assertEqual(self.state.view(self.ws)["grants"][0]["reach_note"], "")
-        self.assertTrue(self.session(gid).zone_allowed("Work"))
+        for odd in ("true", 1, None, [True]):
+            self.stored(gid, ("Work", "Vault"), several=odd)
+            self.assertEqual((), self.session(gid).held, odd)
 
 
 class OnlyWalledNow(Case):
@@ -205,16 +221,14 @@ class OnlyWalledNow(Case):
         path = self.ws / "System" / "context.md"
         path.write_text(path.read_text().replace("| Work | Things of work | yes |", "| Work | Things of work | no |"))
 
-    def test_a_zone_that_is_open_now_does_not_count_as_the_walled_zone_but_the_connection_keeps_the_one_it_was_given(self):
-        """The walled zone of a writing connection is set once (#735), so a second one stays refused even after the first opened. The
-        owner revokes the connection and signs in again to use another."""
+    def test_a_zone_that_is_open_now_is_not_among_the_walled_ones_it_holds(self):
         gid = self.grant()
         self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
         self.open_work()
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
+        self.assertTrue(self.zone(gid, "Vault", read=True)["ok"])
         s = self.session(gid)
-        self.assertTrue(s.zone_allowed("Work") and not s.zone_allowed("Vault"))    # Work is open for everyone now
-        self.assertEqual(self.state.view(self.ws)["grants"][0]["reach_note"], "")
+        self.assertEqual(["Vault"], [h[0] for h in s.held])
+        self.assertTrue(s.zone_allowed("Work") and s.zone_allowed("Vault"))                       # Work is open for everyone now
 
     def test_the_owner_can_clear_an_entry_for_a_zone_that_is_open_now(self):
         gid = self.grant()
@@ -230,7 +244,6 @@ class OnlyWalledNow(Case):
             db["grants"][gid]["zones"] = {z: {"read": "2026-11-26", "write": "", "marker": self.ctx.zone_marker(self.ws, z)} for z in ("Work", "Vault")}
         self.open_work()
         self.assertTrue(self.session(gid).zone_allowed("Vault"))
-        self.assertEqual(self.state.view(self.ws)["grants"][0]["reach_note"], "")
 
 
 class ReadingDropsAbsentZones(Case):
@@ -451,133 +464,68 @@ class NoToolChangesTheReach(unittest.TestCase):
         self.assertNotIn(".tool(", text)
 
 
-class TheWalledZoneIsSetOnce(Case):
-    """#735: a writing connection's walled zone is set once at the Mac, and cannot be changed while the connection lives."""
+class AConnectionFromBefore(Case):
+    """#908: the one zone for life of 0.87.0 to 0.99.0 is gone. An older connection keeps the zone it has and gains nothing until the owner turns one on."""
 
-    def test_another_walled_zone_is_refused_with_a_sentence_that_says_to_revoke_and_sign_in_again(self):
+    def legacy(self, zones=("Work",), dead=(), pinned=None):
         gid = self.grant()
-        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
-        out = self.zone(gid, "Vault", read=True, write=True)
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, out)
-        for words in ("revoke", "sign in again"):
-            self.assertIn(words, out["say"])
-        for name in ("Work", "Vault"):
-            self.assertNotIn(name, out["say"])
-
-    def test_turning_the_first_zone_off_does_not_free_the_connection_to_take_another(self):
-        gid = self.grant()
-        self.zone(gid, "Work", read=True)
-        self.assertTrue(self.zone(gid, "Work", read=False, ack=False)["ok"])
-        self.assertEqual(self.store.get_grant(gid)["zones"], {})
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
-        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])                   # its own zone may be turned on again
-
-    def test_the_store_refuses_it_too_and_changes_nothing(self):
-        gid = self.grant()
-        self.zone(gid, "Work", read=True)
-        self.assertFalse(self.store.set_zone(gid, "Vault", True, False, marker=self.ctx.zone_marker(self.ws, "Vault")))
-        self.assertEqual(set(self.store.get_grant(gid)["zones"]), {"Work"})
-
-    def test_a_connection_made_before_it_was_kept_is_held_to_the_zone_it_has(self):
-        gid = self.grant()
-        with self.store.txn() as db:                          # a grant as 0.86.0 kept it: one zone, no record that it was fixed
-            db["grants"][gid]["zones"] = {"Work": {"read": "2026-11-26", "write": "", "marker": self.ctx.zone_marker(self.ws, "Work")}}
-            db["grants"][gid].pop("walled_zone", None)
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
-
-    def pinned(self, gid):
-        return self.store.peek()["grants"][gid].get("walled_zone")
-
-    def test_the_new_grant_sequence_pins_the_zone_in_the_key_and_refuses_another_after_it_is_off(self):      # L2
-        gid = self.grant()
-        self.assertEqual("", self.pinned(gid))
-        self.zone(gid, "Work", read=True)
-        self.assertEqual("Work", self.pinned(gid))
-        self.assertTrue(self.zone(gid, "Work", read=False, ack=False)["ok"])
-        self.assertEqual("Work", self.pinned(gid))
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
-
-    def legacy(self):
-        gid = self.grant()
-        self.zone(gid, "Work", read=True)
-        with self.store.txn() as db:                          # a grant as 0.86.0 kept it: one entry, no key
-            db["grants"][gid].pop("walled_zone", None)
-        self.assertNotIn("walled_zone", self.store.peek()["grants"][gid])
+        with self.store.txn() as db:
+            g = db["grants"][gid]
+            g["zones"] = {z: {"read": "2026-11-26", "write": "", "marker": self.ctx.zone_marker(self.ws, z)} for z in zones}
+            g["zones"].update({z: {"read": "2026-01-01", "write": "", "marker": ""} for z in dead})
+            g.pop("walled_zone", None)
+            if pinned is not None:
+                g["walled_zone"] = pinned
         return gid
 
-    def test_the_legacy_sequence_pins_the_zone_on_the_first_look_so_turning_it_off_does_not_free_it(self):  # L1, L2
-        gid = self.legacy()
-        self.assertEqual("Work", self.store.get_grant(gid)["walled_zone"])
-        self.assertEqual("Work", self.pinned(gid))
+    def held(self, gid):
+        return [h[0] for h in self.session(gid).held]
+
+    def test_it_keeps_its_zone_and_a_look_at_it_writes_nothing(self):
+        for pinned in (None, "", "Work"):
+            gid = self.legacy(pinned=pinned)
+            before = self.store.peek()["grants"][gid]
+            self.assertEqual(["Work"], self.held(gid))
+            self.assertTrue(self.session(gid).zone_allowed("Work"))
+            self.state.view(self.ws)
+            self.assertEqual(before, self.store.peek()["grants"][gid])
+
+    def test_the_owner_may_turn_on_a_second_one_and_it_keeps_the_first(self):
+        for pinned in (None, "Work"):
+            gid = self.legacy(pinned=pinned)
+            self.assertFalse(self.zone(gid, "Vault", read=True, ack=False)["ok"])
+            self.assertTrue(self.zone(gid, "Vault", read=True)["ok"])
+            self.assertEqual(["Vault", "Work"], self.held(gid))
+
+    def test_one_whose_zone_is_off_holds_nothing_and_may_be_given_any(self):
+        gid = self.legacy(zones=(), pinned="Work")
+        self.assertEqual([], self.held(gid))
+        self.assertTrue(self.zone(gid, "Vault", read=True)["ok"])
+        self.assertEqual(["Vault"], self.held(gid))
+
+    def test_an_entry_with_no_marker_beside_a_live_one_counts_for_nothing_and_never_comes_back(self):          # N1
+        gid = self.legacy(dead=("Vault",))
+        self.assertEqual(["Work"], self.held(gid))
         self.assertTrue(self.zone(gid, "Work", read=False, ack=False)["ok"])
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
+        self.assertEqual([], self.held(gid))
+        self.assertEqual({}, self.store.get_grant(gid)["zones"])
 
-    def test_the_legacy_zone_is_pinned_when_set_zone_turns_it_off_with_no_look_before(self):               # L1
-        gid = self.legacy()
-        self.assertTrue(self.store.set_zone(gid, "Work", False, False))
-        self.assertEqual("Work", self.pinned(gid))
-        self.assertFalse(self.store.set_zone(gid, "Vault", True, False, marker=self.ctx.zone_marker(self.ws, "Vault")))
+    def test_a_sole_entry_with_no_marker_may_be_turned_on_again_as_the_docs_say(self):                        # N1
+        gid = self.legacy(zones=(), dead=("Work",))
+        self.assertEqual([], self.held(gid))
+        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
+        self.assertEqual(["Work"], self.held(gid))
 
-    def test_the_legacy_zone_is_pinned_when_the_zone_leaves_the_workspace(self):                           # L1
+    def test_a_zone_that_leaves_the_workspace_takes_its_entry_with_it(self):                                  # L1
         gid = self.legacy()
         self.store.prune_zones(gid, ["Vault", "Home", "Garden"])
         self.assertEqual({}, self.store.peek()["grants"][gid]["zones"])
-        self.assertEqual("Work", self.pinned(gid))
 
-    def two_entries(self, dead="Vault", live="Work"):
-        gid = self.grant()
-        with self.store.txn() as db:                          # a grant as 0.82.0 left it: an entry with no marker beside a live one
-            db["grants"][gid]["zones"] = {dead: {"read": "2026-01-01", "write": "", "marker": ""},
-                                          live: {"read": "2026-11-26", "write": "", "marker": self.ctx.zone_marker(self.ws, live)}}
-            db["grants"][gid].pop("walled_zone", None)
-        return gid
-
-    def test_two_entries_one_dead_pins_the_live_one_on_the_way_every_call_goes_through(self):                 # N1
-        gid = self.two_entries()
-        self.session(gid)
-        self.assertEqual("Work", self.pinned(gid))
-        self.assertTrue(self.zone(gid, "Work", read=False, ack=False)["ok"])
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
-
-    def test_two_entries_one_dead_pins_the_live_one_when_the_owner_turns_it_off_first(self):                  # N1
-        gid = self.two_entries()
-        self.assertTrue(self.zone(gid, "Work", read=False, ack=False)["ok"])
-        self.assertEqual("Work", self.pinned(gid))
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
-        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
-
-    def test_two_entries_none_live_are_not_given_a_new_zone(self):                                           # N1
-        gid = self.two_entries(dead="Vault", live="Work")
-        with self.store.txn() as db:
-            db["grants"][gid]["zones"]["Work"]["marker"] = "an old folder"
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Work", read=True))
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
-        self.assertFalse(self.pinned(gid))
-
-    def test_a_sole_entry_with_no_marker_may_be_turned_on_again_as_the_docs_say(self):                        # N1
-        gid = self.grant()
-        with self.store.txn() as db:
-            db["grants"][gid]["zones"] = {"Work": {"read": "2026-01-01", "write": "", "marker": ""}}
-            db["grants"][gid].pop("walled_zone", None)
-        self.assertEqual({"ok": False, "say": self.ctx.ZONE_FIXED}, self.zone(gid, "Vault", read=True))
-        self.assertTrue(self.zone(gid, "Work", read=True)["ok"])
-
-    def test_a_new_sign_in_may_take_another_zone(self):
+    def test_a_new_sign_in_starts_with_no_zone(self):
         first = self.grant()
         self.zone(first, "Work", read=True)
         self.assertTrue(self.store.revoke(first))
-        again = self.grant()
-        self.assertTrue(self.zone(again, "Vault", read=True)["ok"])
-        self.assertTrue(self.session(again).zone_allowed("Vault"))
-        self.assertFalse(self.session(again).zone_allowed("Work"))
-
-    def test_a_writing_connection_never_reaches_a_second_walled_zone(self):
-        gid = self.grant()
-        self.zone(gid, "Work", read=True, write=True)
-        for zone in ("Vault", "vault"):
-            self.assertFalse(self.zone(gid, zone, read=True, write=True)["ok"])
-        s = self.session(gid)
-        self.assertFalse(s.zone_allowed("Vault") or s.zone_allowed("Vault", write=True))
+        self.assertEqual([], self.held(self.grant()))
 
 
 class TheReaderKind(Case):
@@ -600,7 +548,6 @@ class TheReaderKind(Case):
         self.assertTrue(self.zone(gid, "Vault", read=True)["ok"])
         s = self.session(gid)
         self.assertEqual(set(s.readable), {"Home", "Garden", "Work", "Vault", "Knowledge", "docs"})
-        self.assertEqual(self.state.view(self.ws)["grants"][0]["reach_note"], "")
 
     def test_it_never_writes_anywhere(self):
         gid = self.reader()
@@ -646,6 +593,29 @@ class TheReaderKind(Case):
         self.assertEqual(text, rows["Reader"]["notice"])
         for must in ("more than one walled zone", "never writes", "Two connectors switched on in one chat", "Garrick cannot see it"):
             self.assertIn(must, text)
+
+
+class TheSecondNotice(Case):
+    """#908: Settings shows a writing connection's first walled zone the first notice, and every further one the second."""
+
+    def test_each_row_carries_the_notice_it_would_show(self):
+        second = (EXTRA / "notice-second.md").read_text(encoding="utf-8").strip()
+        gid = self.grant()
+        rows = lambda: {z["zone"]: z.get("notice", "") for z in self.state.view(self.ws)["grants"][0]["reach"]}
+        self.assertEqual({"Work": "", "Vault": "", "Home": "", "Garden": ""}, rows())
+        self.zone(gid, "Work", read=True)
+        self.assertEqual({"Work": "", "Vault": second, "Home": "", "Garden": ""}, rows())         # Write in the zone it holds alone is no second zone
+        self.zone(gid, "Vault", write=True)
+        self.assertEqual({"Work": second, "Vault": second, "Home": "", "Garden": ""}, rows())
+        self.zone(gid, "Work")
+        self.assertEqual({"Work": second, "Vault": "", "Home": "", "Garden": ""}, rows())
+
+    def test_a_connection_that_only_reads_keeps_its_own_notice_for_every_zone(self):
+        gid = self.grant(("read",), "Reader", "reader")
+        self.zone(gid, "Work", read=True)
+        row = self.state.view(self.ws)["grants"][0]
+        self.assertEqual((EXTRA / "notice-reader.md").read_text().strip(), row["notice"])
+        self.assertFalse([z for z in row["reach"] if "notice" in z])
 
 
 if __name__ == "__main__":

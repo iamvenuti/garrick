@@ -304,7 +304,8 @@ class Cases(unittest.TestCase):
         self.assertEqual(CASES.read_text(encoding="utf-8"), shipped.read_text(encoding="utf-8"))
 
     def test_ids_are_unique(self):
-        ids = [r[0] for name in ("decide()", "Enforcement points", "Meetings", "Meetings lint") for r in table(name)]
+        ids = [r[0] for name in ("decide()", "Enforcement points", "Meetings", "Meetings lint", "Recall links")
+               for r in table(name)]
         self.assertEqual(len(ids), len(set(ids)))
 
 

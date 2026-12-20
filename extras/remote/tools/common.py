@@ -17,7 +17,7 @@ NO_HANDLE = "call_places_first"                                      # a call wi
 CHANGE_ZONE = "change_zone"                                          # a walled zone the connection holds, but not the one this chat works in (#908)
 OTHER_ZONE = "other_zone"                                            # a prepared change or a receipt of a chat in another zone
 NOT_THERE = "No such place. places() lists the projects and threads."      # the words Ask uses for a place that is not there
-NOT_GIVEN = "That id was not given to this connection."                    # and for an id that was never handed out; every chat of one connection shares its ids
+NOT_GIVEN = "That id was not given to this connection."                    # and for an id that was never handed out; the chats of one connection in one zone share its ids
 ASK_NOT_GIVEN = "That id was not given in this conversation."              # Ask's own words for it, which these tools say as NOT_GIVEN
 NO_ZONE = "No such zone."
 

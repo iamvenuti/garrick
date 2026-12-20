@@ -158,7 +158,7 @@ class Reads:
                         got = msg
                 result = got.get("result") or {}
                 text = str((result.get("content") or [{}])[0].get("text") or "")
-                text = common.NOT_GIVEN if text == common.ASK_NOT_GIVEN else text         # all chats of one connection share its ids
+                text = common.NOT_GIVEN if text == common.ASK_NOT_GIVEN else text         # the chats of one connection in one zone share its ids
                 bad = bool(result.get("isError")) or "error" in got
             except (OSError, subprocess.SubprocessError, ValueError, IndexError, AttributeError):
                 return "That did not work.", True

@@ -1078,6 +1078,7 @@ class TestLinksOpenAsChosen(StatusCase):
     OBSIDIAN_READERS = {
         "template/System/tools/check.py": "reads links: the wall check, and the warning about a live note",
         "template/System/tools/fade.py": "reads links, and points them at a page that faded",
+        "template/System/tools/recall.py": "takes the address out of a note before it reads the note's links",
         "template/System/tools/nurture.py": "reads the links check.py warns about, and writes each as a link to its file, on a yes",
         "update.py": "resolves a link when it sorts a finding, and rewrites the old ones once",
         "docs/enforced.md": "frozen: what the wall check reads",

@@ -6,7 +6,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ### Added
 
-- One remote connection can now read and write in every walled zone you turn on for it. You turn on each zone by name at the Mac, after its own notice, with Read and Write as separate choices. Each chat works in one walled zone at a time, and a call that names another one is refused. You no longer need a second connection, which Claude does not allow at the same address (#908).
+- One remote connection can now read and write in every walled zone you turn on for it. You turn on each zone by name at the Mac, after its own notice, with Read and Write as separate choices. Each chat works in one walled zone at a time. A call that names another one is refused until the chat changes zone, which the assistant can do when you ask. You no longer need a second connection, which Claude does not allow at the same address (#908).
 - When Garrick.app was updated but the old one still runs, Settings › About says so and offers *Restart* (#906).
 - Settings › About has *Update the band* when the Garrick band is older than this Garrick (#898).
 - `recall.py related <path or id>` lists the notes that a note links to and the ones that link to it, each with its zone. It follows wikilinks and the `project:`, `party:` and `parties:` lines. A link is kept only when both notes are in your scope (#870).

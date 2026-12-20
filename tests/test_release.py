@@ -790,7 +790,7 @@ class TestTheButtonsVerbs(ReleaseCase):
         """#898: the request carries nothing, so no path and no release; the reply is one plain sentence, and the step's own words beside it."""
         said = ["The kept Garrick was refreshed.", "To do: The Garrick band runs from a clone."]
         with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (0, json.dumps({"applied": True, "then": said}), "")}), \
-                mock.patch.object(self.pa, "band_still_older", lambda ws: False):
+                mock.patch.object(self.pa, "band_state", lambda ws: "current"):
             reply = self.pa.act(self.root, {"verb": "band-update"})
             self.assertEqual(" ".join(said), reply["detail"])
             self.assertEqual("The Garrick band is up to date. New Claude Code sessions show it.", reply["say"])
@@ -801,24 +801,50 @@ class TestTheButtonsVerbs(ReleaseCase):
                     self.pa.act(self.root, dict(more, verb="band-update"))
                 self.assertEqual([], self.calls)
 
-    def test_update_the_band_says_up_to_date_only_when_no_older_band_is_left(self):
-        """A step that left the copy alone (a clone, one with changes) ended well too: the check that warns is read again, and decides."""
-        left = "The Garrick band at /Users/dana/g was left as it is: its files differ from Garrick 0.15.1."
-        for lib, older in ((mock.Mock(stale_bands=lambda ws: ["older"]), True), (mock.Mock(stale_bands=lambda ws: []), False),
-                           (mock.Mock(spec=[]), True)):
-            with self.subTest(older=older), mock.patch.object(self.pa, "prefs", lambda lib=lib: mock.Mock(lib=lambda ws: lib)), \
-                    self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (0, json.dumps({"then": [left]}), "")}):
-                reply = self.pa.perform(self.root, {"verb": "band-update"}, via="page")[0]
+    def band_home(self, *bands, version="commit: 1234abcd\ndate: 2026-12-19\n"):
+        """A home whose assistant settings name `bands`, each in a Garrick folder; version None leaves the folders out, as when one is gone."""
+        home = Path(tempfile.mkdtemp(dir=self.root.parent))
+        self.addCleanup(shutil.rmtree, home, True)
+        dirs = [home / b / "extras" / "mods" / "garrick-band" for b in bands]
+        for d in dirs if version is not None else ():
+            d.mkdir(parents=True)
+            (d.parent.parent.parent / "VERSION").write_text(version, encoding="utf-8")
+        (home / ".claude").mkdir()
+        (home / ".claude" / "settings.json").write_text(json.dumps({"env": {"CLAUDE_CODE_PLUGIN_DIRS": ":".join(map(str, dirs))}}), encoding="utf-8")
+        return mock.patch.object(self.pa.Path, "home", lambda: home)
+
+    def band_answer(self, stale, home, run):
+        lib = mock.Mock(stale_bands=lambda ws: stale)
+        with home, mock.patch.object(self.pa, "prefs", lambda: mock.Mock(lib=lambda ws: lib)), \
+                self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): run}):
+            return self.pa.perform(self.root, {"verb": "band-update"}, via="page")[0]
+
+    def test_update_the_band_says_up_to_date_only_when_the_band_itself_shows_it(self):
+        """The steps end well too when they left a copy alone, or moved it and could not put it back: the band decides, not their words."""
+        words = "The Garrick band was not refreshed, and its old copy could not be put back: it is now at /Users/dana/g-1, not at /Users/dana/g."
+        run = (0, json.dumps({"then": [words]}), "")
+        for name, stale, home, want in (("current", [], self.band_home("g"), "up to date. New"), ("older", ["older"], self.band_home("g"), "left the band as it is"),
+                                        ("gone", [], self.band_home("g", version=None), "could not tell"),
+                                        ("names no commit", [], self.band_home("g", version="commit: $Format:%h$\n"), "could not tell"),
+                                        ("none is named", [], self.band_home(), "could not tell")):
+            with self.subTest(name):
+                reply = self.band_answer(stale, home, run)
                 self.assertTrue(reply["ok"], reply)
-                self.assertEqual(older, "left the band as it is" in reply["say"], reply)
-                self.assertEqual(not older, "up to date" in reply["say"], reply)
+                self.assertIn(want, reply["say"])
                 self.assertNotIn("/Users", reply["say"])
-                self.assertEqual(left, reply["detail"])
+                self.assertEqual(words, reply["detail"])
+
+    def test_a_run_that_stopped_after_the_band_was_updated_says_it_is_up_to_date(self):
+        stopped = (1, "", "The settings could not be written.\n")
+        self.assertIn("up to date. New", self.band_answer([], self.band_home("g"), stopped)["say"])
+        for stale, home in ((["older"], self.band_home("g")), ([], self.band_home("g", version=None))):
+            self.assertEqual("band-update", self.band_answer(stale, home, stopped)["failure"])
 
     def test_a_band_that_was_not_updated_gets_its_plain_row(self):
         """The line gives a reason a person can act on, and the tool's own words stay in `say`, for the "?"."""
         for err, code, words in (("The download failed: offline.\n", "band-download", "could not download"), ("Traceback\nKeyError: 'x'\n", "band-update", "Press ?")):
-            with self.subTest(code), self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", err)}):
+            with self.subTest(code), mock.patch.object(self.pa, "band_state", lambda ws: "older"), \
+                    self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", err)}):
                 out = self.pa.perform(self.root, {"verb": "band-update"}, via="page")[0]
                 out = self.pa.with_plain(out, {"verb": "band-update"}, None)
                 self.assertFalse(out["ok"])
@@ -828,7 +854,8 @@ class TestTheButtonsVerbs(ReleaseCase):
                 self.assertIn(err.strip().splitlines()[-1].rstrip("."), out["say"])
 
     def test_update_the_band_says_why_it_did_not(self):
-        with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", "The download failed: offline.\n")}):
+        with mock.patch.object(self.pa, "band_state", lambda ws: "older"), \
+                self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", "The download failed: offline.\n")}):
             with self.assertRaisesRegex(self.pa.Refused, "the band was not updated: The download failed: offline"):
                 self.pa.act(self.root, {"verb": "band-update"})
         with self.runner({("latest", "--json"): (0, self.state(running=""), "")}):

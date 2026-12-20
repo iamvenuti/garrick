@@ -1827,40 +1827,57 @@ def commit_held(ws: Path, held: list, version: str, *, wall: Optional[str]) -> l
     return made
 
 
+BAND_CURRENT = "The Garrick band is up to date. New Claude Code sessions show it."
+
+
 def band_update(ws: Path) -> dict:
     """Settings › About's Update the band (#898): the band's own steps of the update, run from a download of the release this workspace
-    runs. It commits nothing in the workspace. `say` is one plain sentence, and it says the band is up to date only when the check that
-    warns about an older band finds none now; `detail` is what each step said, word for word, with its folders, for the "?" of the row."""
+    runs. It commits nothing in the workspace. `say` is one plain sentence, and what it says of the band is read from the band itself
+    once the steps are done (band_state()), never from their words; `detail` is what each step said, word for word, with its folders,
+    for the "?" of the row."""
     try:
         running = str(release_state(ws).get("running") or "")
     except Refused as e:
         raise fails("band-update", str(e))
     if not re.fullmatch(r"\d+\.\d+\.\d+", running):
         raise fails("band-update", "this workspace does not record which Garrick it runs, so the band was not updated")
+    said, last = None, "release.py gave no report"
     try:
         r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
-    except Refused as e:
-        raise fails("band-update", str(e))
-    try:
         said = json.loads(r.stdout).get("then") if r.returncode == 0 else None
-    except (ValueError, AttributeError):
-        said = None
-    if not isinstance(said, list):
         why = (r.stderr or r.stdout).strip().splitlines()
-        last = why[-1].rstrip(".") if why else "release.py gave no report"
+        last = why[-1].rstrip(".") if why else last
+    except Refused as e:
+        last = str(e)
+    except (ValueError, AttributeError):
+        pass
+    state = band_state(ws)
+    if not isinstance(said, list):
+        if state == "current":                       # it stopped after the step that brings the band up to date
+            return {"say": BAND_CURRENT, "detail": last}
         raise fails("band-download" if last.startswith("The download failed") else "band-update", "the band was not updated: %s" % last)
-    detail = " ".join(str(x) for x in said)
-    if band_still_older(ws):
-        return {"say": "Garrick left the band as it is. Press ? for the reason, or ask your assistant to update it.", "detail": detail}
-    return {"say": "The Garrick band is up to date. New Claude Code sessions show it.", "detail": detail}
+    say = {"current": BAND_CURRENT,
+           "older": "Garrick left the band as it is. Press ? for the reason, or ask your assistant to update it."}.get(
+        state, "Garrick could not tell whether the band is up to date. Press ? for what was done, or ask your assistant.")
+    return {"say": say, "detail": " ".join(str(x) for x in said)}
 
 
-def band_still_older(ws: Path) -> bool:
-    """Whether About would still warn about an older band: the same check, read again. One that cannot be made is not "up to date"."""
+def band_state(ws: Path) -> str:
+    """"older" when About would still warn about a band; "current" when it would not, the assistant's settings name a band, and each one
+    named says which commit it is from; "" when that cannot be told: no band is named, or one is gone or names no commit."""
     try:
-        return bool(prefs().lib(ws).stale_bands(ws))
+        lib = prefs().lib(ws)
+        if lib.stale_bands(ws):
+            return "older"
+        value = json.loads((Path.home() / ".claude" / "settings.json").read_text(encoding="utf-8"))["env"]["CLAUDE_CODE_PLUGIN_DIRS"]
+        bands = [Path(os.path.expanduser(d)) for d in re.split(r"[:,]", value) if d.rstrip("/").endswith("garrick-band")]
+        for band in bands:
+            top = band.parent.parent.parent
+            if not band.is_dir() or not re.search(r"(?m)^commit:\s*[0-9a-fA-F]{4,40}\s*$", (top / "VERSION").read_text(encoding="utf-8")):
+                return ""
+        return "current" if bands else ""
     except Exception:
-        return True
+        return ""
 
 
 def release_update(ws: Path, held: Optional[str] = None) -> dict:

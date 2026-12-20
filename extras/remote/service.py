@@ -181,33 +181,6 @@ class Guard:
         await send({"type": "http.response.body", "body": body})
 
 
-class IssuerOnErrors:
-    """RFC 9207 (#730): an error that the SDK's authorize handler sends back to the client's redirect address names the issuer too. The handler is
-    the SDK's and is not changed: this wraps its answer. Only a redirect that carries `error` is touched. The redirect to the consent page, and
-    the answers that go to no redirect address, are not."""
-
-    def __init__(self, app, iss: Callable[[], str]):
-        self.app, self.iss = app, iss
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope.get("path") != "/authorize":
-            return await self.app(scope, receive, send)
-        provider = _sib("provider")
-
-        async def named(message):
-            if message["type"] == "http.response.start" and message.get("status") in (301, 302, 303, 307, 308):
-                headers = []
-                for key, value in message.get("headers", []):
-                    if key.lower() == b"location":
-                        where = value.decode("latin-1")
-                        if any(k == "error" for k, _ in parse_qsl(urlsplit(where).query, keep_blank_values=True)):
-                            value = provider.with_iss(where, self.iss()).encode("latin-1")
-                    headers.append((key, value))
-                message = dict(message, headers=headers)
-            await send(message)
-        return await self.app(scope, receive, named)
-
-
 class Built:
     """What `build` makes: the ASGI app, the pieces a test drives, and the address it was built for."""
 
@@ -218,6 +191,7 @@ class Built:
 def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.time) -> Built:
     """Make the service for a workspace. `tools` is the module whose `register(server, session_for)` adds the tools; where it is None the
     extra's own `tools/` is used, and where that is not there either, none are served. `fetch` gets a client's metadata document."""
+    from mcp.server.auth.handlers.authorize import AuthorizationHandler
     from mcp.server.auth.handlers.metadata import MetadataHandler
     from mcp.server.auth.middleware.auth_context import get_access_token
     from mcp.server.auth.routes import build_metadata, cors_middleware
@@ -416,7 +390,30 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     app.router.routes.insert(0, Route("/.well-known/oauth-authorization-server",
                                       endpoint=cors_middleware(MetadataHandler(metadata).handle, ["GET", "OPTIONS"]),
                                       methods=["GET", "OPTIONS"]))
-    app.add_middleware(IssuerOnErrors, iss=lambda: provider.iss)
+
+    # Guard limits the body before this route. Keep the SDK's own handler, including its PKCE and scope checks.
+    handler = AuthorizationHandler(provider)
+
+    async def authorize(request: Request) -> Response:
+        params = request.query_params if request.method == "GET" else await request.form()
+        # Check the literal address before the SDK normalises it. An omitted callback takes the document's sole address.
+        if len(params.getlist("client_id")) != 1 or len(params.getlist("redirect_uri")) > 1:
+            return consent.UNSUPPORTED
+        client_id = params.get("client_id")
+        if not isinstance(client_id, str):
+            return consent.UNSUPPORTED
+        callback = provider_mod.DOCUMENT_REDIRECTS.get(client_id)
+        if callback and params.get("redirect_uri", callback) != callback:
+            return consent.UNSUPPORTED
+        response = await handler.handle(request)
+        if response.status_code == 400:                   # no valid pair to redirect to: never echo the request in the page
+            return consent.UNSUPPORTED
+        where = response.headers.get("location")
+        if where and any(k == "error" for k, _ in parse_qsl(urlsplit(where).query, keep_blank_values=True)):
+            response.headers["location"] = provider_mod.with_iss(where, provider.iss)       # RFC 9207, including errors (#730)
+        return response
+
+    app.router.routes.insert(0, Route("/authorize", endpoint=authorize, methods=["GET", "POST"]))
     app.add_middleware(Guard, active=active, trust_forwarded=lambda: st.address()["trust_forwarded"], clock=clock,
                        mcp_body=lambda: st.limits()["body_kb"] * 1024)
     return Built(app=app, server=server, provider=provider, session_for=session_for, issuer=issuer, resource=resource, active=active,

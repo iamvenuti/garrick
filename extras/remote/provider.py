@@ -2,9 +2,9 @@
 """provider.py: the sign-in of remote access (preview): the service is its own authorization server, for one owner.
 
 Built on the MCP SDK's `OAuthAuthorizationServerProvider`. The SDK serves the routes, the metadata, PKCE and the check that a token
-was issued for this server. Four pieces are this module's, because the SDK leaves them to the provider:
+was issued for this server. These pieces are this module's, because the SDK leaves them to the provider:
 
-* the client ID metadata document fetch, in `get_client`: HTTPS only, a fixed list of hosts, at most 64 KB, five seconds;
+* the client ID metadata document fetch, in `get_client`: HTTPS only, a fixed list of URLs, at most 64 KB, five seconds;
 * the redirect allow-list, with loopback on any port, in `register_client` and `get_client`;
 * the list of grants and the owner's revoke (`store.py`, driven from Settings);
 * rate limits on the sign-in routes (`service.py`, with `limits.py`);
@@ -37,9 +37,14 @@ from mcp.shared.auth import InvalidRedirectUriError, OAuthClientInformationFull,
 
 sys.dont_write_bytecode = True
 
-ALLOWED_REDIRECTS = ("https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback")
+# Dynamic registration keeps its previous callbacks and loopback. ChatGPT must use its published document.
+REGISTRATION_REDIRECTS = ("https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback")
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
-CIMD_HOSTS = ("claude.ai", "claude.com")             # a client ID that is a web address is fetched only from these
+CLAUDE_DOCUMENT = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+DOCUMENT_REDIRECTS = {
+    CLAUDE_DOCUMENT: REGISTRATION_REDIRECTS[0],
+    "https://chatgpt.com/oauth/client.json": "https://chatgpt.com/connector_platform_oauth_redirect",
+}
 CIMD_MAX_BYTES = 64 * 1024
 CIMD_SECONDS = 5
 CIMD_KEEP = 3600
@@ -62,9 +67,9 @@ def loopback(uri: str) -> bool:
     return p.scheme == "http" and (p.hostname or "") in LOOPBACK_HOSTS and p.username is None and not p.fragment
 
 
-def redirect_ok(uri: str) -> bool:
-    """May the sign-in send a browser to this address? The assistant's two published callbacks, exactly, and loopback."""
-    return uri in ALLOWED_REDIRECTS or loopback(uri)
+def registration_ok(uri: str) -> bool:
+    """May the sign-in send a browser to this address? Claude's published callbacks, exactly, and loopback."""
+    return uri in REGISTRATION_REDIRECTS or loopback(uri)
 
 
 def same_loopback(registered: str, given: str) -> bool:
@@ -114,12 +119,18 @@ class GarrickClient(OAuthClientInformationFull):
 
     def validate_redirect_uri(self, redirect_uri):                           # type: ignore[override]
         registered = [str(u) for u in (self.redirect_uris or [])]
+        if self.client_id.startswith("https://"):
+            allowed = registered == [DOCUMENT_REDIRECTS.get(self.client_id)]
+        else:
+            allowed = all(registration_ok(r) for r in registered)
+        if not allowed:
+            raise InvalidRedirectUriError("That return address is not allowed for this client.")
         if redirect_uri is None:
-            if len(registered) == 1 and redirect_ok(registered[0]):
+            if len(registered) == 1:
                 return self.redirect_uris[0]                                  # type: ignore[index]
             raise InvalidRedirectUriError("redirect_uri must be given.")
         given = str(redirect_uri)
-        if redirect_ok(given) and any(given == r or same_loopback(r, given) for r in registered):
+        if any(given == r or same_loopback(r, given) for r in registered):
             return redirect_uri
         raise InvalidRedirectUriError("That return address is not allowed for this client.")
 
@@ -149,9 +160,9 @@ async def fetch_document(url: str) -> bytes:
 
 def document_client(url: str, raw: bytes) -> Optional[GarrickClient]:
     """Check a client ID metadata document and make the client from it, or None. The document must be small, say it is for this
-    very address, name only return addresses the allow-list holds, and ask for no secret. It may list grant types the service never offers;
+    very address, name its own return address, and support a public client. It may list grant types the service never offers;
     they are left out of the client."""
-    if len(raw) > CIMD_MAX_BYTES:
+    if url not in DOCUMENT_REDIRECTS or len(raw) > CIMD_MAX_BYTES:
         return None
     try:
         doc = json.loads(raw.decode("utf-8"))
@@ -160,9 +171,14 @@ def document_client(url: str, raw: bytes) -> Optional[GarrickClient]:
     if not isinstance(doc, dict) or doc.get("client_id") != url:
         return None
     uris = doc.get("redirect_uris")
-    if not isinstance(uris, list) or not uris or not all(isinstance(u, str) and redirect_ok(u) for u in uris):
+    if uris != [DOCUMENT_REDIRECTS[url]] or "client_secret" in doc:
         return None
-    if doc.get("token_endpoint_auth_method") not in (None, "none") or "client_secret" in doc:
+    # The plural field lists the methods the client offers. The singular one then says only which it prefers.
+    if "token_endpoint_auth_methods_supported" in doc:
+        methods = doc["token_endpoint_auth_methods_supported"]
+        if not isinstance(methods, list) or "none" not in methods or not all(isinstance(m, str) for m in methods):
+            return None
+    elif doc.get("token_endpoint_auth_method", "none" if url == CLAUDE_DOCUMENT else None) != "none":
         return None
     grants = doc.get("grant_types")      # a grant type the service does not offer is ignored: the client below gets GRANTS and no more (#821)
     if grants is not None and (not isinstance(grants, list) or "authorization_code" not in grants):
@@ -196,12 +212,10 @@ class Provider:
             client = GarrickClient.model_validate(info)
         except ValueError:
             return None
-        return client if all(redirect_ok(str(u)) for u in (client.redirect_uris or [])) else None
+        return client if all(registration_ok(str(u)) for u in (client.redirect_uris or [])) else None
 
     async def _document(self, url: str) -> Optional[GarrickClient]:
-        parts = urlsplit(url)
-        if parts.scheme != "https" or (parts.hostname or "") not in CIMD_HOSTS or parts.port not in (None, 443) \
-                or parts.username is not None or parts.fragment or not parts.path.strip("/"):
+        if url not in DOCUMENT_REDIRECTS:
             return None
         now = self.clock()
         hit = self._documents.get(url)
@@ -219,7 +233,7 @@ class Provider:
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         uris = [str(u) for u in (client_info.redirect_uris or [])]
-        if not uris or not all(redirect_ok(u) for u in uris):
+        if not uris or not all(registration_ok(u) for u in uris):
             raise RegistrationError("invalid_redirect_uri", "That return address is not allowed.")
         if not set(client_info.grant_types) <= set(GRANTS):
             raise RegistrationError("invalid_client_metadata", "That kind of sign-in is not offered.")

@@ -6,6 +6,8 @@ Remote access lets an assistant on your phone, or on another computer, work with
 
 It is separate from [phone access](phone-access.md), which uses your assistant provider's own remote features and gives the phone the same reach as the desktop session. Remote access is Garrick's own service, with its own sign-in and its own limits on what a phone may see.
 
+You can sign in from ChatGPT on the web, from Claude or from an app that returns the sign-in to this computer. What the connection reads goes to that assistant's provider. To keep a walled zone private, leave it off in Settings.
+
 ## What it does now
 
 A connected assistant gets five read tools: `places`, `thread_state`, `search`, `read` and `owed`. For changes it gets three tools that work together: `prepare`, `execute` and `status`. They serve seventeen actions: a note, the six Todo actions, park, wake, checkpoint and wrap, and six that check a name, make a project or a thread, rename, move and undo. Everything else is listed below with the release that plans it, so a partial service is never mistaken for a complete one. Of the verbs, 17 work now, 20 are done at the Mac only and never from a remote assistant, 4 wait for your approval (which does not exist yet, so they are refused), 6 are internal and 20 are planned for a later release. *At the Mac* means what it says: wall looks and allowances, the read guard, the computer's role, connected services, channel answers, settings, updates, starting a job, committing files, a project's layout, a new party, delete, and the verbs that open something on the Mac. A remote assistant that asks for one is told it is done at the Mac. No release plans to serve them.
@@ -268,7 +270,7 @@ If the Mac is off or asleep, you see the assistant's own error, not a sentence f
 - The relay adapter is not yet verified on a real Mac. It drives the Tailscale command line, the one inside its app or else `tailscale` on the path, and it has been tested against a stand-in only. Whether the address survives a restart and sleep through the real relay is open (A2). Whether the relay passes on the caller's address is treated as not known, so the sign-in limits cannot rely on it.
 - The "I already have an address" adapter is the tested path. Passing on the caller's address is off for it by default.
 - Using it by voice from a phone, with the approval taps counted, is open (A13). Both need a person.
-- There is no list of tested assistants yet. That comes with a later release.
+- The tests use the published sign-in documents for ChatGPT and Claude. Whether ChatGPT carries the handle between calls and whether a connection made on the web works in the phone app still need a live check.
 
 ## What is not in this release
 

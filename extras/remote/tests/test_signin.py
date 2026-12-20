@@ -895,6 +895,96 @@ class ClaudeDocument(ServiceCase):
         self.assertIsNotNone(p.document_client(self.URL, json.dumps(gone).encode()))
 
 
+class AssistantPairs(ServiceCase):
+    """#915. Only an exact document and its own return address. No network lookups."""
+    URL = "https://chatgpt.com/oauth/client.json"
+    CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
+    CHAT = (FIXTURES / "chatgpt-client-metadata.json").read_bytes()
+    CLAUDE = (FIXTURES / "claude-client-metadata.json").read_bytes()
+
+    def test_published_document_makes_a_public_client(self):
+        client = mod("provider").document_client(self.URL, self.CHAT)
+        self.assertIsNotNone(client)
+        self.assertEqual("none", client.token_endpoint_auth_method)
+        self.assertIsNone(client.client_secret)
+        self.assertIsNone(client.jwks_uri)
+        self.assertEqual(["authorization_code", "refresh_token"], client.grant_types)
+
+    def test_none_must_be_an_offered_method(self):
+        doc = json.loads(self.CHAT)
+        p = mod("provider")
+        field = "token_endpoint_auth_methods_supported"
+        self.assertIsNotNone(p.document_client(self.URL, self.CHAT))
+        for bad in ([], ["private_key_jwt"], "none", {"none": True}, None, [1, "none"]):
+            self.assertIsNone(p.document_client(self.URL, json.dumps(dict(doc, **{field: bad})).encode()), bad)
+        self.assertIsNone(p.document_client(self.URL, json.dumps(dict(doc, client_secret="x")).encode()))
+        del doc[field]
+        self.assertIsNone(p.document_client(self.URL, json.dumps(doc).encode()))
+        del doc["token_endpoint_auth_method"]
+        self.assertIsNone(p.document_client(self.URL, json.dumps(doc).encode()))
+        legacy = json.loads(self.CLAUDE)
+        del legacy["token_endpoint_auth_method"]
+        self.assertIsNotNone(p.document_client(ClaudeDocument.URL, json.dumps(legacy).encode()))
+
+    def test_document_names_its_own_return_only(self):
+        p = mod("provider")
+        for raw, other in ((self.CHAT, ClaudeDocument.CALLBACK), (self.CLAUDE, self.CALLBACK)):
+            doc = json.loads(raw)
+            for wrong in (other, "http://localhost:5000/cb", "https://chatgpt.com/connector/oauth/1",
+                          "https://claude.com/api/mcp/auth_callback", self.CALLBACK + "?x"):
+                for uris in ([wrong], doc["redirect_uris"] + [wrong]):
+                    self.assertIsNone(p.document_client(doc["client_id"], json.dumps(dict(doc, redirect_uris=uris)).encode()), uris)
+
+    def test_only_exact_client_addresses_are_fetched(self):
+        import asyncio
+        calls = []
+
+        async def fetch(url):
+            calls.append(url)
+            return self.CHAT
+
+        provider = mod("provider").Provider(self.store, "https://home.example.test", "https://home.example.test/mcp", lambda: True, fetch)
+        for url in (self.URL + "?x", self.URL + "#", self.URL.replace(".com", ".com.example.test"),
+                    self.URL.replace(".com", ".com:443"), "https://chatgpt.com/oauth/1/client.json", ClaudeDocument.URL + "/other"):
+            self.assertIsNone(asyncio.run(provider.get_client(url)))
+        self.assertEqual([], calls)
+        self.assertIsNotNone(asyncio.run(provider.get_client(self.URL)))
+        self.assertEqual([self.URL], calls)
+
+    def test_return_addresses_do_not_mix_even_at_sign_in(self):
+        async def fetch(url):
+            return {self.URL: self.CHAT, ClaudeDocument.URL: self.CLAUDE}[url]
+
+        with self.serve(Stub, fetch=fetch) as served:
+            raw = Raw(served, self)
+            for url, other in ((self.URL, ClaudeDocument.CALLBACK), (ClaudeDocument.URL, self.CALLBACK),
+                               (self.URL, self.CALLBACK.replace(".com/", ".com:443/"))):
+                response = raw.authorize(client_id=url, redirect=other)
+                self.assertEqual(400, response.status_code)
+                self.assertNotIn("location", response.headers)
+                self.assertIn("This assistant cannot sign in to Garrick yet", response.text)
+            self.assertEqual(400, raw.register(redirect_uris=[self.CALLBACK]).status_code)
+            self.assertFalse(self.store.peek()["pending"])
+
+    def test_the_refusal_page_never_names_the_client_or_its_address(self):
+        with self.serve(Stub) as served:
+            raw = Raw(served, self)
+            for response in (raw.authorize(client_id="https://other.example.test/hello", redirect="https://different.example.test/"),
+                             raw.http.post("/authorize", data={"client_id": "hello", "state": "example.test"})):
+                self.assertEqual(400, response.status_code)
+                self.assertIn("text/html", response.headers["content-type"])
+                self.assertIn("This assistant cannot sign in to Garrick yet", response.text)
+                self.assertNotIn("example.test", response.text)
+                self.assertNotIn("hello", response.text)
+                self.assertNotIn("location", response.headers)
+                self.assertEqual("no-store", response.headers["cache-control"])
+
+    def test_the_form_allows_the_published_destination(self):
+        sources = mod("consent").CSP.split("form-action ")[1].split(";")[0].split()
+        self.assertEqual({"'self'", "https://claude.ai", "https://claude.com", "https://chatgpt.com",
+                          "http://127.0.0.1:*", "http://localhost:*"}, set(sources))
+
+
 class Logs(Case):
     def test_no_token_code_or_text_reaches_the_log(self):
         tokens = self.raw.sign_in()

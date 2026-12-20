@@ -1,6 +1,6 @@
 """One connection, every walled zone it was given, one of them at a time in each chat (#908).
 
-    <runtime python> -m unittest test_zones        (from extras/remote/tests)
+    <runtime python> -m unittest test_several_zones        (from extras/remote/tests)
 
 A writing connection may hold several walled zones, each turned on by name at the Mac. `places` with a zone gives a handle that names that one zone, and
 every other tool works in the open zones and the zone its handle names. The seven ways to get it wrong have a class each. The workspace is the

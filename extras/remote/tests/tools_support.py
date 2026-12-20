@@ -37,7 +37,7 @@ class StubSession:
         self.grant_id = grant_id
         self.name = name                        # what Settings shows for the connection
         self.marks = tuple(marks)               # (zone, marker) of the walled zone the connection reaches: what makes its writes outside it say so
-        self.held, self.zone = (), ""           # the walled zones a connection holds and the one its chat works in (#908): the real Session's, in test_zones
+        self.held, self.zone = (), ""           # the walled zones a connection holds and the one its chat works in (#908): the real Session's, in test_several_zones
         self.kind = kind                        # "reader": a connection that only reads (#735)
         self.workspace = str(workspace)
         self.readable = frozenset(readable)

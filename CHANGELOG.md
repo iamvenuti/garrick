@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.100.0] - 2026-12-20
+
 ### Added
 
 - One remote connection can now read and write in every walled zone you turn on for it. You turn on each zone by name at the Mac, after its own notice, with Read and Write as separate choices. Each chat works in one walled zone at a time. A call that names another one is refused until the chat changes zone, which the assistant can do when you ask. You no longer need a second connection, which Claude does not allow at the same address (#908).

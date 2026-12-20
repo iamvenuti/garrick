@@ -41,6 +41,7 @@ A connected assistant gets five read tools: `places`, `thread_state`, `search`, 
 | `intake-answer` | verb | Owner approval | in a later release | Answers a question about where a filed item belongs. |
 | `outbox-drop` | verb | Owner approval | in a later release | Drops a queued action for good. |
 | `ask-desktop` | verb | At the Mac |  | Opens the desktop app with a question. It opens at the Mac. |
+| `band-update` | verb | At the Mac |  | Replaces software on this computer. It is done at the Mac. |
 | `channel-answers` | verb | At the Mac |  | Changes how a channel answers. It is changed at the Mac. |
 | `close` | verb | At the Mac |  | Closes a tab on this computer. It closes at the Mac. |
 | `commit-files` | verb | At the Mac |  | Commits files that the owner has not reviewed. It is done at the Mac. |

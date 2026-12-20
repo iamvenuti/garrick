@@ -149,6 +149,13 @@
    "reason": "Replaces the software that serves the request. It is done at the Mac."
   },
   {
+   "name": "band-update",
+   "kind": "verb",
+   "disposition": "at-the-mac",
+   "release": "none",
+   "reason": "Replaces software on this computer. It is done at the Mac."
+  },
+  {
    "name": "memory-preview",
    "kind": "verb",
    "disposition": "not-yet",

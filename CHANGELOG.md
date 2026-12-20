@@ -4,6 +4,25 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Added
+
+- One remote connection can now read and write in every walled zone you turn on for it. You turn on each zone by name at the Mac, after its own notice, with Read and Write as separate choices. Each chat works in one walled zone at a time, and a call that names another one is refused. You no longer need a second connection, which Claude does not allow at the same address (#908).
+- When Garrick.app was updated but the old one still runs, Settings › About says so and offers *Restart* (#906).
+- Settings › About has *Update the band* when the Garrick band is older than this Garrick (#898).
+- `recall.py related <path or id>` lists the notes that a note links to and the ones that link to it, each with its zone. It follows wikilinks and the `project:`, `party:` and `parties:` lines. A link is kept only when both notes are in your scope (#870).
+
+### Changed
+
+- The notice for a second walled zone says that a chat remembers what it read before a change of zone. It advises a new chat for each zone. The handle helps against honest mistakes; it is not a barrier (#908).
+- After an update builds Garrick.app again, it asks the open app to quit and opens the new one. If a question is open in Ask, or a dialog is open, the app stays and the report says what to do. The update never forces it to quit (#906).
+- `recall.py stats` also counts the links in your scope, and the ones it dropped, without naming them. The first search after the update builds the index again (#870).
+- Some sentences are plainer: what a remote connection signed in for, what each extra sends and to whom, why the number keys are off in the Context queue, and why a choice there is off after it failed. Settings calls the cmux way *Resume in cmux*, as the rows do.
+
+### Fixed
+
+- An update that changes remote access starts its running service again on the new files. A service that is paused or off stays so. Before, the phone kept the old release until you chose *Pause* and then *Resume* (#909).
+- An update no longer deletes an older copy of Garrick that holds your changes. It removes a copy it set aside only when every file equals the release it came from. It keeps any other copy and names it in the report (#907).
+
 ## [0.99.0] - 2026-12-19
 
 ### Added

@@ -65,7 +65,11 @@ class LinkCases(unittest.TestCase):
         """Every edge of the scope's index as (src, dst), after the index has been brought up to date."""
         self.assertIn("CREATE TABLE edges", recall.SCHEMA, "Recall's index holds no links between notes")
         if scope == "root":
-            return {(e.src, e.dst) for e in recall.all_edges(root, recall.ROOT)}
+            idx = recall.open_scope(root, recall.ROOT, garrick_lib.load_context(root), True, True)     # in memory: no file
+            recall.refresh_edges(idx, recall.Linker(root))
+            found = set(idx.con.execute("SELECT src, dst FROM edges"))
+            idx.close()
+            return found
         recall.build(root)
         con = sqlite3.connect(str(root / "Zones" / scope / recall.INDEX_NAME))
         try:

@@ -7,6 +7,7 @@ The wall stands at the store, not at the result (#341, #358, #398).
                                          [--zone Z] [--wiki W] [--sessions] [--archived] [--raw]
                                          [--limit N] [--json]
     python3 System/tools/recall.py read ID [--scope S]
+    python3 System/tools/recall.py related PATH_OR_ID [--scope S] [--limit N] [--json]
     python3 System/tools/recall.py stats [--scope S]
     python3 System/tools/recall.py eval FIXTURE.json [--json]
     python3 System/tools/recall.py eval --log [--json]
@@ -56,6 +57,16 @@ for one search. A wiki sets its own default in `Wikis/<Wiki>/schema.json`,
 are rows of the same scope index, so a search over them admits exactly what the
 page search admits, and read() reads them as it reads a page.
 
+The links between notes are kept beside the rows (#870): a wikilink, and the frontmatter
+keys `project:`, `party:` and `parties:`, make an edge when the link leads to one
+note and both notes are rows of the scope index. Any other link is dropped before
+it reaches the disk, whatever the reason: no name, no hash of one, no line about it.
+`stats` counts the dropped links, only those written in rows the scope holds. A name that fits
+two notes is dropped, in or out of the scope. `related` lists a note's edges, both ways. An
+edge goes with either of its rows; `build`, `related` and `stats` work the edges out again, so a
+note that appears, moves or goes changes them with no edit of the note that links it.
+A search neither reads nor ranks by them.
+
 Each `search` and `read` of a zone scope appends one line to the zone's
 search log, beside its index and named after it (`Zones/<Zone>/.recall.sqlite.log`),
 so the `.recall.sqlite*` line that keeps the index out of git keeps the log out
@@ -97,6 +108,7 @@ if str(HERE) not in sys.path:
 
 import fade  # noqa: E402
 from garrick_lib import (  # noqa: E402
+    MEETINGS_ENTITIES,
     NOT_LIVE_DIR_RE,
     RESUME_HEADING,
     SKIP_DIRS,
@@ -104,7 +116,9 @@ from garrick_lib import (  # noqa: E402
     may_flow,
     load_context,
     parse_frontmatter_text,
+    party_entities,
     resume_lines,
+    tag_list,
     workspace_root,
     zone_of,
 )
@@ -115,7 +129,7 @@ INDEX_NAME = ".recall.sqlite"
 SCOPE_ENV = "GARRICK_RECALL_SCOPE"      # a session started with its scope names it here; a folder cannot change it
 SESSIONS_DIR = ".sessions"
 TOKENIZER = "unicode61 remove_diacritics 2"
-SCHEMA_VERSION = "4"
+SCHEMA_VERSION = "5"
 CHUNK_CHARS = 4000
 RRF_K = 60
 RAW_WEIGHT = 0.5
@@ -138,6 +152,10 @@ LOG_DAYS = 90                  # a log line older than this goes when the next i
 LOG_TOP = 5                    # a read of one of the first five ids returned is a read of a top result
 LOG_FOLLOW_SECONDS = 1800      # a read counts for the search before it only this long after it
 EVAL_TOP = (5, 10)
+RELATED_LIMIT = 25             # neighbours shown each way, unless asked for more
+RELATED_MAX = 200
+MAX_PATH_SHOWN = 1000
+TITLE_CHARS = 120              # a neighbour's title is cut here: it is another note's text
 
 # False while `eval` runs: no index file is made, replaced or removed and no log line is written,
 # so an evaluation leaves the workspace as it found it. An index on disk is read into memory.
@@ -401,6 +419,8 @@ CREATE TABLE files(path TEXT PRIMARY KEY, mtime INTEGER, size INTEGER, attrs TEX
 CREATE TABLE docs(id INTEGER PRIMARY KEY, path TEXT, kind TEXT, src TEXT, home TEXT, label TEXT, title TEXT,
                   date TEXT, grade TEXT, superseded INTEGER, owner TEXT, body TEXT);
 CREATE TABLE claims(raw TEXT, page TEXT, PRIMARY KEY(raw, page));
+CREATE TABLE edges(src TEXT, dst TEXT, how TEXT, PRIMARY KEY(src, dst)) WITHOUT ROWID;
+CREATE INDEX edges_dst ON edges(dst);
 CREATE INDEX docs_path ON docs(path);
 CREATE INDEX docs_owner ON docs(owner);
 """
@@ -561,6 +581,7 @@ class Index:
         self.con.execute("DELETE FROM docs WHERE path=?", (path,))
         self.con.execute("DELETE FROM files WHERE path=?", (path,))
         self.con.execute("DELETE FROM claims WHERE page=?", (path,))
+        self.con.execute("DELETE FROM edges WHERE src=? OR dst=?", (path, path))     # never an edge to what is no row
 
     def add(self, path: str, kind: str, src: str, home: str, label: str, title: str, date: str, grade: str,
             superseded: bool, owner: str, bodies: List[str]) -> None:
@@ -992,6 +1013,109 @@ class Refresher:
         self.idx.add(rel, "chunk", "raw", wiki.lower(), wiki, title, date, grade_of(rel, wiki), bool(superseded),
                      page, chunks(text))
         return True
+
+
+# ---------------------------------------------------------------------------
+# The links between notes (#870)
+# ---------------------------------------------------------------------------
+
+
+class Linker:
+    """What the notes of a workspace link, and the one file each link leads to. The names are
+    resolved by `fade.Links`, against every note there is, walled ones included, so nothing it
+    says may leave `refresh_edges`, which keeps an edge only between two rows of the index. It is
+    held in memory for one run, and one `build` shares it between the scopes."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.links = fade.Links(root)
+        self.parties = party_entities(root)
+        self.read: Dict[str, Tuple[tuple, List[Tuple[str, str]]]] = {}
+
+    def state(self, path: Path) -> Optional[tuple]:
+        try:
+            return stamp(path) + (fingerprint(path),)
+        except OSError:
+            return None
+
+    def written(self, rel: str, state: tuple) -> Optional[List[Tuple[str, str]]]:
+        """The (how, name) of every link in a note, each once; `how` is "link" or the frontmatter key.
+        None when the note is no longer as the index read it (`state`): its row is out of date, so is its zone."""
+        held = self.read.get(rel)
+        if held is None or held[0] != state:
+            path = self.root / rel
+            if self.state(path) != state:
+                return None
+            text = read_text(path)
+            if text is None or self.state(path) != state:
+                return None
+            held = self.read[rel] = (state, links_written(text))
+        return held[1]
+
+    def land(self, how: str, name: str) -> str:
+        """The one file a link leads to, from the workspace's folder, or "" when it fits none or more than one."""
+        if how in ("party", "parties"):
+            hits = ["/".join(MEETINGS_ENTITIES) + "/%s.md" % rel for rel in self.parties.get(name, [])]
+        else:
+            hits = self.links.resolve(name)
+            if how == "project":
+                hubs = [h for h in hits if is_hub(h)]       # the key names a project: its hub, not a thread of the same name
+                hits = hubs or hits
+        return hits[0] if len(hits) == 1 else ""
+
+
+def is_hub(rel: str) -> bool:
+    parts = rel.split("/")
+    return len(parts) == 4 and parts[0] == "Zones" and parts[3] == parts[2] + ".md"
+
+
+def links_written(text: str) -> List[Tuple[str, str]]:
+    """The links a note's text holds, as `Linker.written` gives them: the wikilinks `fade.links_in` reads
+    (none in a code block or a code span; an `obsidian://` address is not a wikilink) and the frontmatter keys."""
+    found: Dict[str, str] = {}
+    if "[[" in text:
+        for _, name in fade.links_in(text.replace("obsidian://", "")):
+            if name.strip().rstrip("\\").strip():
+                found[name.strip().rstrip("\\").strip()] = "link"
+    fm = parse_frontmatter_text(text)
+    value = fm.get("project")
+    for one in value if isinstance(value, list) else [value]:
+        name = fade.link_target(one)
+        if name:
+            found[name] = "project"
+    out = [(how, name) for name, how in found.items()]
+    tags: Dict[str, str] = {}
+    for key in ("party", "parties"):
+        for tag in tag_list(fm.get(key)):
+            if tag != "none":
+                tags.setdefault(tag, key)
+    return out + [(key, tag) for tag, key in tags.items()]
+
+
+def refresh_edges(idx: Index, linker: Linker) -> int:
+    """Make the index's edges what its rows link now, and return how many links were dropped: those written in
+    a row of this index that lead to no one row of it, or to more than one note, with nothing said of which.
+    An edge is kept only when both its ends are rows, which the zone rule admitted. Only a note is read for links:
+    a raw record and a past session are the record of what was said."""
+    con = idx.con
+    rows = {r[0] for r in con.execute("SELECT DISTINCT path FROM docs")}
+    files = {r[0]: r[1:] for r in con.execute("SELECT path, mtime, size, attrs FROM files")}
+    want: Dict[Tuple[str, str], str] = {}
+    dropped = 0
+    for (src,) in con.execute("SELECT DISTINCT path FROM docs WHERE kind = 'note'").fetchall():
+        mtime, size, attrs = files[src]
+        for how, name in linker.written(src, (mtime, size, json.loads(attrs)[-1])) or ():
+            dst = linker.land(how, name)
+            if dst not in rows:
+                dropped += 1
+            elif dst != src:
+                if want.get((src, dst), "link") == "link":       # a key says more than a link to the same note
+                    want[(src, dst)] = how
+    have = {(r[0], r[1]): r[2] for r in con.execute("SELECT src, dst, how FROM edges")}
+    con.executemany("DELETE FROM edges WHERE src=? AND dst=?", [k for k in have if want.get(k) != have[k]])
+    con.executemany("INSERT INTO edges VALUES (?,?,?)", [k + (how,) for k, how in want.items() if have.get(k) != how])
+    con.commit()
+    return dropped
 
 
 def _rel(root: Path, p: Path) -> str:
@@ -1740,10 +1864,115 @@ def read(id: str, *, project: Optional[PathLike], root: Optional[PathLike] = Non
         idx.close()
 
 
+@dataclasses.dataclass(frozen=True)
+class Neighbour:
+    """A note that the asked one links ("out") or that links it ("in"). `zone` is the zone the note is in, "" for
+    Knowledge; `how` is "link", "project", "party" or "parties", as the link is written."""
+    id: str
+    path: str
+    title: str
+    date: str
+    source: str
+    zone: str
+    direction: str
+    how: str
+    grade: str = "working"
+    raw: bool = False
+    superseded: str = ""
+
+
+@dataclasses.dataclass(frozen=True)
+class Related:
+    """What `related()` answers: the note, how many neighbours it has each way in the scope, and the first of them."""
+    id: str
+    path: str
+    title: str
+    links_out: int
+    links_in: int
+    neighbours: List[Neighbour]
+
+
+def shown(text: str, size: int = TITLE_CHARS) -> str:
+    """Another note's title or path as one plain line: no control character, no line break, cut at `size`."""
+    line = " ".join("".join(c if unicodedata.category(c)[0] != "C" else " " for c in str(text)).split())
+    return line if len(line) <= size else line[:size - 1].rstrip() + "\u2026"
+
+
+def related(id: str, *, project: Optional[PathLike], root: Optional[PathLike] = None,
+            scope: Optional[Union[Scope, str]] = None, limit: int = RELATED_LIMIT) -> Optional[Related]:
+    """The notes that the note `id` links, and those that link it, in the scope's index. `id` is the id of a
+    result or a path from the workspace's folder. None when it is no row of the scope, whether there is no such
+    note or the scope may not read it, as `read()` answers. The scope is chosen as `search()` chooses it.
+    At most `limit` each way: the working notes first, then the newest. Nothing is logged."""
+    try:
+        base = Path(root) if root is not None else workspace_root(
+            project if project is not None and Path(project).is_absolute() else None)
+    except FileNotFoundError:
+        return None
+    base = base.resolve()
+    ctx = load_context(base)
+    held = resolve(base, ctx, project, scope)
+    if held is None or not isinstance(id, str):
+        return None
+    idx = open_scope(base, held, ctx, fts5_available(), trigram_available())
+    if idx is None:
+        return None
+    try:
+        con = idx.con
+        cols = "SELECT path, label, title, date, grade, superseded, src, owner FROM docs WHERE path = ? "
+        row = con.execute(cols + "LIMIT 1", (id,)).fetchone()
+        if row is None and ":" in id:
+            label, _, path = id.partition(":")
+            row = con.execute(cols + "AND label = ? LIMIT 1", (path, label)).fetchone()
+        if row is None:
+            return None
+        refresh_edges(idx, Linker(base))
+        zones = {p: json.loads(a)[0] for p, a in con.execute("SELECT path, attrs FROM files")}
+        counts, out = {}, []
+        room = max(0, min(int(limit), RELATED_MAX))
+        for way, here, there in (("out", "src", "dst"), ("in", "dst", "src")):
+            hows = dict(con.execute("SELECT %s, how FROM edges WHERE %s = ?" % (there, here), (row[0],)))
+            ends = [con.execute(cols + "LIMIT 1", (path,)).fetchone() for path in hows]
+            ends.sort(key=lambda r: r[0])
+            ends.sort(key=lambda r: r[3], reverse=True)
+            ends.sort(key=lambda r: fade.GRADES.index(r[4]))
+            counts[way] = len(ends)
+            for path, label, title, date, grade, superseded, src, owner in ends[:room]:
+                page = owner if src == "raw" else path          # a raw record is in the zone its page is in
+                out.append(Neighbour("%s:%s" % (label, path), path, shown(title), date, label, zones.get(page) or "", way,
+                                     hows[path], grade, src == "raw", shown(superseded_line(base, page)) if superseded else ""))
+        return Related("%s:%s" % (row[1], row[0]), row[0], shown(row[2]), counts["out"], counts["in"], out)
+    except sqlite3.Error:
+        return None
+    finally:
+        idx.close()
+
+
+def related_said(found: Related) -> str:
+    lines = ["%s  [%s]" % (found.title, shown(found.path, MAX_PATH_SHOWN))]
+    for way, count, said in (("out", found.links_out, "It links"), ("in", found.links_in, "Linked from")):
+        some = [n for n in found.neighbours if n.direction == way]
+        more = "; the first %d" % len(some) if len(some) < count else ""
+        lines.append("%s %d note%s%s%s" % (said, count, "" if count == 1 else "s", more, ":" if some else "."))
+        for n in some:
+            marks = [n.zone + " zone" if n.zone else n.source]
+            marks += [n.date] if n.date else []
+            marks += ["as its " + n.how if way == "out" else "by its " + n.how] if n.how != "link" else []
+            marks += [RAW_SAID] if n.raw else []
+            marks += ["from older notes" if n.grade == "dormant" else "archived"] if n.grade != "working" else []
+            lines.append("- %s  [%s]" % (n.title, ", ".join(marks)))
+            lines.append("   " + shown(n.path, MAX_PATH_SHOWN))
+            if n.superseded:
+                lines.append("   superseded: " + n.superseded)
+    return "\n".join(lines)
+
+
 def stats(project: Optional[PathLike] = None, root: Optional[PathLike] = None,
           scope: Optional[Union[Scope, str]] = None) -> List[dict]:
-    """One line for the scope's index: where it is and how many files it
-    holds. Rows behind a wall are not in it, so not counted."""
+    """One line for the scope's index: where it is, how many files it holds,
+    how many links between them, and how many links in them were dropped. Rows behind a wall are
+    not in it, so neither they nor the links in them are counted; a link that leads nowhere
+    and one the scope may not follow count the same."""
     base = (Path(root) if root is not None else workspace_root()).resolve()
     ctx = load_context(base)
     held = resolve(base, ctx, project, scope)
@@ -1754,8 +1983,13 @@ def stats(project: Optional[PathLike] = None, root: Optional[PathLike] = None,
         return []
     try:
         n = idx.con.execute("SELECT COUNT(DISTINCT path) FROM docs").fetchone()[0]
+        dropped = refresh_edges(idx, Linker(base))
+        links = idx.con.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
         return [{"index": held.label(), "file": idx.path.relative_to(base).as_posix(), "files": n,
-                 "fts": idx.fts, "trigram": idx.tri, "memory": not idx.path.exists()}]
+                 "links": links, "links_dropped": dropped, "fts": idx.fts, "trigram": idx.tri,
+                 "memory": not idx.path.exists()}]
+    except sqlite3.Error:
+        return []
     finally:
         idx.close()
 
@@ -1768,12 +2002,15 @@ def build(root: Optional[PathLike] = None, rebuild: bool = False) -> List[str]:
     purge_orphans(base, ctx)
     fts, tri = fts5_available(), trigram_available()
     done = []
+    linker: Optional[Linker] = None
     for sc in scopes_of(base, ctx):
         if sc.kind == "root" or not sc.file(base).parent.is_dir():
             continue
         idx = Index(base, sc, fts, tri, ctx)
         try:
             Refresher(idx).run(rebuild=rebuild)
+            linker = linker or Linker(base)
+            refresh_edges(idx, linker)
             done.append(sc.label())
         except sqlite3.Error:
             done.append("%s (failed)" % sc.label())
@@ -1989,7 +2226,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     r = sub.add_parser("read", help="the text of a search result, by its id")
     r.add_argument("id")
     r.add_argument("--scope")
-    t = sub.add_parser("stats", help="the scope's index, and how many files it holds")
+    k = sub.add_parser("related", help="the notes a note links, and those that link it")
+    k.add_argument("id", help="the id of a search result, or a note's path from the workspace's folder")
+    k.add_argument("--scope")
+    k.add_argument("--limit", type=int, default=RELATED_LIMIT, help="how many to show each way (at most %d)" % RELATED_MAX)
+    k.add_argument("--json", action="store_true")
+    t = sub.add_parser("stats", help="the scope's index: how many files and links it holds")
     t.add_argument("--scope")
     v = sub.add_parser("eval", help="the Recall test: a fixture's questions, or the search log (--log)")
     v.add_argument("fixture", nargs="?", help="a JSON file of questions, each with its scope and the notes that answer it")
@@ -2047,8 +2289,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "stats":
         if held is not None:
             for row in stats(None, root, scope=held):
-                print("%s: %d files%s (%s)" % (row["index"], row["files"], ", in memory" if row["memory"] else "",
-                                              "fts5" if row["fts"] else "plain text"))
+                print("%s: %d files, %d link%s, %d dropped%s (%s)" % (
+                    row["index"], row["files"], row["links"], "" if row["links"] == 1 else "s", row["links_dropped"],
+                    ", in memory" if row["memory"] else "", "fts5" if row["fts"] else "plain text"))
         else:
             print(problem, file=sys.stderr)
         return 0
@@ -2059,6 +2302,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("Not found in this scope: %s" % args.id, file=sys.stderr)
             return 1
         print(text)
+        return 0
+    if args.cmd == "related":
+        found = related(args.id, project=cwd_project(root), root=root, scope=held,
+                        limit=args.limit) if held is not None else None
+        if found is None:
+            print("Not found in this scope: %s" % args.id, file=sys.stderr)
+            return 1
+        print(json.dumps(dataclasses.asdict(found), indent=2) if args.json else related_said(found))
         return 0
     if held is None:
         print(problem, file=sys.stderr)

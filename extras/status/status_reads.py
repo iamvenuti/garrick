@@ -538,6 +538,25 @@ def todo_place(r: dict) -> Tuple[str, str]:
     return (r["label"] or ""), (zone if r["label"] else "")
 
 
+def explained_errors(C: Optional[dict]) -> Dict[str, List[dict]]:
+    """Only errors the check chip can explain, grouped by the file named in the kept check."""
+    flags: Dict[str, List[dict]] = {}
+    for f in (C or {}).get("findings") or []:
+        if not isinstance(f, dict) or f.get("severity") != "error":
+            continue
+        path = re.sub(r":\d+$", "", str(f.get("path") or ""))
+        said = explained(f)
+        if path and said:
+            flags.setdefault(path, []).append(dict(said, path=path, finding=f))
+    return flags
+
+
+def errors_in(flags: dict, here: str, hub_own: bool):
+    """A hub leaves its threads’ files to their own rows."""
+    for path in sorted(p for p in flags if p.startswith(here) and not (hub_own and p[len(here):].startswith("Threads/"))):
+        yield from flags[path]
+
+
 def thread_actions(T: Dict[str, dict], lists: List[dict], C: Optional[dict], ws: Path) -> None:
     """Hang what a thread owes on each of its rows: `actions`, its open task
     lines, the late ones first; `next`, the first of them; `late`, whether
@@ -554,14 +573,7 @@ def thread_actions(T: Dict[str, dict], lists: List[dict], C: Optional[dict], ws:
     either. A warning never marks a row, nor an error the page cannot say
     in plain words with its fix (#179): both stay on the Checks card and in
     Nurture, where the user goes to tidy up on purpose."""
-    flags: Dict[str, List[dict]] = {}
-    for f in (C or {}).get("findings") or []:
-        if f.get("severity") != "error":
-            continue
-        path = re.sub(r":\d+$", "", str(f.get("path") or ""))
-        said = explained(f)
-        if path and said:
-            flags.setdefault(path, []).append(dict(said, path=path, finding=f))
+    flags = explained_errors(C)
     per_zone = {z["zone"]: [r for _, rows in z["groups"] for r in rows] for z in lists}
     for zone, data in T.items():
         labels: Dict[str, List[dict]] = {}
@@ -584,11 +596,10 @@ def thread_actions(T: Dict[str, dict], lists: List[dict], C: Optional[dict], ws:
             r["late"] = any(a["late"] for a in mine)
             r["checks"] = []
             hub_own = r["note"] == r.get("hub")           # a hub's own row leaves its threads' files to their rows
-            for path in sorted(p for p in flags if p.startswith(here) and not (hub_own and p[len(here):].startswith("Threads/"))):
-                for x in flags[path]:
-                    if "fixed_by" not in x:
-                        x["fixed_by"] = nurture_fix(ws, x["finding"])
-                    r["checks"].append(dict(x, shown=path[len(here):]))
+            for x in errors_in(flags, here, hub_own):
+                if "fixed_by" not in x:
+                    x["fixed_by"] = nurture_fix(ws, x["finding"])
+                r["checks"].append(dict(x, shown=x["path"][len(here):]))
             r["flagged"] = len(r["checks"])
             r["urgent"] = bool(r["late"] or r["flagged"])
 

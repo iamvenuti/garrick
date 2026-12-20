@@ -1664,13 +1664,12 @@ struct AboutSettingsView: View {
 		let flags = m.dict("flags")
 		Fold(m, "preview", "Preview features") {
 			VStack(alignment: .leading, spacing: 4) {
-				Text("Not released yet. Ask your assistant to switch one on.").foregroundColor(PageMeasure.muted)
+				Text("Ask your assistant to turn a preview on or off.").foregroundColor(PageMeasure.muted)
 				if flags["effort"] != nil {
-					// Decision 6 (0.97.0): the figures are still recorded, and no view of the app shows them since the page went (it was the page's Threads card alone).
 					HStack(spacing: 8) { Text("Time and cost per thread").bold(); Text(flags["effort"] as? Bool == true ? "on" : "off").font(PageMeasure.font(PageMeasure.meta)) }
-						.help("How long the assistant worked on each thread, and what that would cost at list price. The figures are recorded and not shown.")
+						.help("The cost is an estimate at list price. Your bill may differ.")
 						.accessibilityIdentifier("set-preview-effort")
-					Text("The figures are recorded and not shown.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+					Text("Your work shows the last 30 days of recorded time and cost at list price. Click check on a row to see what needs attention.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
 						.accessibilityIdentifier("set-preview-effort-said")
 				}
 			}.padding(.top, 4)

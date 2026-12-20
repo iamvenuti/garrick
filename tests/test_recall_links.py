@@ -224,6 +224,27 @@ class WhatAChangeDoes(Links):
         self.assertEqual([], [e for e in idx.con.execute("SELECT src, dst FROM edges") if e[0] == A])
 
 
+    def test_a_row_another_process_drops_meanwhile_leaves_no_edge(self):
+        """Two sessions share one index file: what the other took out since the rows were read is no end of an edge."""
+        idx = recall.open_scope(self.root, recall.Scope("zone", "Work"), recall.load_context(self.root), True, True)
+        self.addCleanup(idx.close)
+        idx.con.execute("DELETE FROM edges")
+        idx.con.commit()
+        linker = recall.Linker(self.root)
+        real = linker.land
+
+        def land(how, name):
+            if name == "B":
+                con = sqlite3.connect(str(self.root / INDEX))
+                con.execute("DELETE FROM docs WHERE path = ?", (B,))
+                con.commit()
+                con.close()
+            return real(how, name)
+        with mock.patch.object(linker, "land", land):
+            recall.refresh_edges(idx, linker)
+        self.assertEqual([], [e for e in idx.con.execute("SELECT src, dst FROM edges") if B in e])
+
+
 class AnotherVersionsIndex(Links):
     def test_an_index_of_the_version_before_is_made_again_and_the_reverse(self):
         self.note(A, "[[B]]\n")

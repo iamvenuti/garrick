@@ -1019,7 +1019,6 @@ class Refresher:
 # The links between notes (#870)
 # ---------------------------------------------------------------------------
 
-
 class Linker:
     """What the notes of a workspace link, and the one file each link leads to. The names are
     resolved by `fade.Links`, against every note there is, walled ones included, so nothing it
@@ -1103,6 +1102,8 @@ def refresh_edges(idx: Index, linker: Linker) -> int:
     want: Dict[Tuple[str, str], str] = {}
     dropped = 0
     for (src,) in con.execute("SELECT DISTINCT path FROM docs WHERE kind = 'note'").fetchall():
+        if src not in files:
+            continue                    # another process is at work on this index
         mtime, size, attrs = files[src]
         for how, name in linker.written(src, (mtime, size, json.loads(attrs)[-1])) or ():
             dst = linker.land(how, name)
@@ -1113,7 +1114,10 @@ def refresh_edges(idx: Index, linker: Linker) -> int:
                     want[(src, dst)] = how
     have = {(r[0], r[1]): r[2] for r in con.execute("SELECT src, dst, how FROM edges")}
     con.executemany("DELETE FROM edges WHERE src=? AND dst=?", [k for k in have if want.get(k) != have[k]])
-    con.executemany("INSERT INTO edges VALUES (?,?,?)", [k + (how,) for k, how in want.items() if have.get(k) != how])
+    # Asked again of the index itself, in the step that writes: another process may have taken a row out since.
+    con.executemany("INSERT OR REPLACE INTO edges SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM docs WHERE path = ?) "
+                    "AND EXISTS (SELECT 1 FROM docs WHERE path = ?)",
+                    [k + (how,) + k for k, how in want.items() if have.get(k) != how])
     con.commit()
     return dropped
 
@@ -1932,7 +1936,7 @@ def related(id: str, *, project: Optional[PathLike], root: Optional[PathLike] = 
         room = max(0, min(int(limit), RELATED_MAX))
         for way, here, there in (("out", "src", "dst"), ("in", "dst", "src")):
             hows = dict(con.execute("SELECT %s, how FROM edges WHERE %s = ?" % (there, here), (row[0],)))
-            ends = [con.execute(cols + "LIMIT 1", (path,)).fetchone() for path in hows]
+            ends = [r for r in (con.execute(cols + "LIMIT 1", (path,)).fetchone() for path in hows) if r]
             ends.sort(key=lambda r: r[0])
             ends.sort(key=lambda r: r[3], reverse=True)
             ends.sort(key=lambda r: fade.GRADES.index(r[4]))

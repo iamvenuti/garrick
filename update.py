@@ -59,7 +59,8 @@ first: it rebuilds Garrick.app with the flags it was built with, removes the Obs
 each vault where it is as Garrick wrote it (the Garrick App is the page's only
 host; a plugin with changes of yours stays, and the report names it), and
 points a `desk` command linked
-to another copy at the workspace's. What it cannot do, it prints: a merge to
+to another copy at the workspace's. A remote access service that runs for
+this workspace starts again on its new files. What it cannot do, it prints: a merge to
 make first, or the zone guard and the Garrick band, which run from a Garrick
 kept outside the workspace.
 
@@ -2401,6 +2402,112 @@ def app_sources_missing(root):
     return [n for n in names if not (app / n).is_file()]
 
 
+# --------------------------------------------------------------------------- the remote access service (#909)
+
+REMOTE_FOLDER = "System/remote/"
+REMOTE_WAIT = 240                   # seconds the restart may take: launchd gives the old service time to stop, then the new one loads
+REMOTE_BY_HAND = "In Garrick, open Settings › Remote access, choose Pause, then Resume"
+# Run in a Python of its own, with the workspace's own remote access files as the update left them: `look` says whether a service of this
+# workspace runs, and `restart` starts it again the way Resume does (settings_actions.py). Nothing of it is kept here but the order.
+REMOTE_PROGRAM = r"""
+import importlib.util, json, plistlib, sys, time
+from pathlib import Path
+ws, mode = Path(sys.argv[1]), sys.argv[2]
+def out(state, say=""):
+    print(json.dumps({"state": state, "say": say}))
+    sys.exit(0)
+key = "garrick_remote_settings_actions"
+spec = importlib.util.spec_from_file_location(key, str(ws / "System" / "remote" / "settings_actions.py"))
+act = importlib.util.module_from_spec(spec)
+sys.modules[key] = act
+spec.loader.exec_module(act)
+st, la = act._sib("state"), act._sib("launchagent")
+if st.status() != "on":
+    out(st.status())
+named = ""
+if la.plist_path().is_file():
+    with open(str(la.plist_path()), "rb") as f:
+        args = plistlib.load(f).get("ProgramArguments") or []
+    named = args[args.index("--workspace") + 1] if "--workspace" in args[:-1] else ""
+elif la.written():
+    named = (st.home() / la.WORKSPACE_FILE).read_text(encoding="utf-8").strip()
+if not named or Path(named).resolve() != ws.resolve():
+    out("not-ours")
+if not la.running():
+    out("stopped")
+if mode == "look":
+    out("running")
+refusal = st.host_refusal(ws)
+if refusal:
+    out("failed", refusal)
+if not st.runtime_current():
+    out("setting-up" if act._setup_started(ws) else "failed", "The service software could not be set up here.")
+def size():
+    try:
+        return (st.home() / st.LOG_FILE).stat().st_size
+    except OSError:
+        return 0
+was, began = size(), int(time.time())       # its log names a start to the second, so a line that was added tells two in one second apart
+got = act.start_if_on(ws, restart=True)
+if not got.get("ok"):
+    out("failed", str(got.get("say") or ""))
+for _ in range(120):
+    now = st._last_start()
+    if now is not None and now >= began and size() != was and la.running():
+        out("restarted")
+    time.sleep(0.25)
+out("failed", "The service did not start again.")
+"""
+
+
+def remote_service(root, mode):
+    """What REMOTE_PROGRAM says: {"state", "say"}. An answer that does not come, or does not read, is a failure, never a traceback."""
+    failed = {"state": "failed", "say": ""}
+    try:
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", REMOTE_PROGRAM, str(root), mode], cwd=str(root), capture_output=True,
+                           text=True, stdin=subprocess.DEVNULL, timeout=REMOTE_WAIT)
+        said = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else failed
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return failed
+    return said if isinstance(said, dict) and isinstance(said.get("state"), str) else failed
+
+
+def remote_steps(root, p, written):
+    """The remote access service after its files changed (#909): one that runs, for this workspace, starts again on the new files. One that
+    is paused, off, stopped or another workspace's stays as it is, and nothing is said of it."""
+    if not any(path.startswith(REMOTE_FOLDER) for path in written) or not (root / REMOTE_FOLDER / "service.py").is_file():
+        return []
+    if install.fake_home() and not os.environ.get("GARRICK_REMOTE_LAUNCHCTL"):
+        return []                        # launchd knows the account and not HOME: a test's home never reaches this Mac's service
+    look = remote_service(root, "look")["state"]
+    if look == "failed":
+        return [("Remote access: the update could not tell whether its service runs. If you use it, %s" % (
+            REMOTE_BY_HAND[0].lower() + REMOTE_BY_HAND[1:]), None)]
+    if look != "running":
+        return []
+    waits = [path for kind in ("replace", "add", "merge") for path in p["actions"][kind]
+             if path.startswith(REMOTE_FOLDER) and path not in written]
+    if waits:
+        return [("Remote access: the service still runs the software from before the update, because not every file of it is new yet (%s). "
+                 "Merge or commit %s first. Then, in Garrick, open Settings › Remote access, choose Pause, then Resume" % (
+                     ", ".join(waits), "it" if len(waits) == 1 else "them"), None)]
+    return [("Restart the remote access service, which is running, so that it uses the new files. If it needs new service software, that is "
+             "set up first, in the background", lambda: remote_restart(root))]
+
+
+def remote_restart(root):
+    got = remote_service(root, "restart")
+    if got["state"] == "restarted":
+        return "Remote access: the service restarted on the new software."
+    if got["state"] == "setting-up":
+        return ("Remote access: the service needs new software, which is being set up in the background. That takes a few minutes and needs "
+                "the internet. Then the service restarts by itself. Settings › Remote access says when it is done.")
+    if got["state"] != "failed":
+        return ("Remote access: the service was not restarted, because it stopped or was paused during the update. Settings › Remote access "
+                "shows where it stands.")
+    return "Remote access: the service did not restart. %s%s." % (got["say"].strip() + " " if got["say"].strip() else "", REMOTE_BY_HAND)
+
+
 def next_steps(root, p, done=None):
     """What the extras need once their files are written: rebuild the Mac
     app (no page is built: 0.98.0), refresh the Obsidian
@@ -2435,6 +2542,8 @@ def next_steps(root, p, done=None):
             steps.append(("Rebuild Garrick.app in %s, with the flags it was built with%s" % (
                 app.parent, ": " + " ".join(args) if args else " (none)"), lambda cmd=cmd: say_make_app(cmd)))
             steps += finder_steps(root, app.parent)
+
+    steps += remote_steps(root, p, written)
 
     # The Obsidian plugin is gone (#508): the Garrick App is the page's only host. A copy in a vault that is
     # still as a released Garrick wrote it is removed; one with changes stays, and the report names it.

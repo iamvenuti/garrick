@@ -63,7 +63,10 @@ to another copy at the workspace's. What it cannot do, it prints: a merge to
 make first, or the zone guard and the Garrick band, which run from a Garrick
 kept outside the workspace.
 
-Nothing is written without `--apply`, and nothing is ever deleted, but the Obsidian plugin folder just described. Each
+Nothing is written without `--apply`, and nothing is ever deleted, but the Obsidian plugin folder just described and the
+older copies of Garrick that earlier updates set aside beside the one kept
+outside the workspace, and of those only a copy that is, file for file, the
+release it names. Any other copy stays, and the report says why. Each
 repository the update touches gets one commit of its own, holding only the
 files the update wrote, `.new` files included, so `git revert` undoes it.
 `System/context.md` and `System/names.md` are never read or written, but for two
@@ -108,6 +111,7 @@ import plistlib
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1904,7 +1908,9 @@ def hashes_after(mine, newer, old):
     between the tag and the main a person may have downloaded, and it is no change of theirs (#898). Anything else is False."""
     try:
         a, b = json.loads(mine), json.loads(newer)
-        if set(a) != {"releases", "paths", "zone"} or a["releases"][-1:] != ["v" + old] or not set(a["releases"]) <= set(b["releases"]):
+        if set(a) - {"trees"} != {"releases", "paths", "zone"} or a["releases"][-1:] != ["v" + old] or not set(a["releases"]) <= set(b["releases"]):
+            return False
+        if any(b.get("trees", {}).get(tag) != tree for tag, tree in a.get("trees", {}).items()):
             return False
         return all(set(have) <= set(b[kind].get(path, ())) for kind in ("paths", "zone") for path, have in a[kind].items())
     except (TypeError, ValueError, KeyError, AttributeError):
@@ -2040,9 +2046,159 @@ def older_asides(kept, keep):
             and not same_place(p, keep) and not same_place(p, REPO) and not inside(REPO, p)]
 
 
+class AsideKept(Exception):
+    """Why a copy moved aside is not removed, as the end of "Kept <folder>: "."""
+
+
+def blob(data):
+    """The name git gives this content, so that a copy on disk is compared with a release by what git already knows."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+VERSION_VALUES = re.compile(rb"(?m)^(commit|date):[ ]*(.*)$")
+VERSION_AS_WRITTEN = {"commit": "$Format:%h$", "date": "$Format:%cs$"}
+
+
+def version_parts(data):
+    """(VERSION without its two values, {"commit": ..., "date": ...}): git fills the values in when it makes a download."""
+    values = {m.group(1).decode(): m.group(2).decode("utf-8", "replace") for m in VERSION_VALUES.finditer(data)}
+    return VERSION_VALUES.sub(rb"\1:", data), values
+
+
+def tree_digest(blobs):
+    """One fingerprint of a whole Garrick: every path with its content's name, nothing left out."""
+    return digest("".join("%s\0%s\n" % (path, blobs[path]) for path in sorted(blobs)).encode("utf-8", "surrogateescape"))
+
+
+def release_trees():
+    """{tag: {"commit", "date", "files"}} of release-hashes.json: each release whole, as tree_digest() reads it. {} when it does not read."""
+    try:
+        trees = json.loads(RELEASE_HASHES.read_text(encoding="utf-8")).get("trees")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {tag: t for tag, t in trees.items() if isinstance(t, dict)} if isinstance(trees, dict) else {}
+
+
+def file_mark(st):
+    """What changes when a file is written, replaced or swapped."""
+    return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def system_file(name, folder, data, beside):
+    """Whether macOS or Python wrote this file by itself: Finder's .DS_Store, or the bytecode of a module that is there. It is told
+    by its content as well as its name, so a file of the person's that only has such a name is not taken for one."""
+    if name == ".DS_Store":
+        return data[:8] == b"\0\0\0\1Bud1"
+    m = re.match(r"^(.+)\.[A-Za-z]+-\d+(?:\.opt-\w+)?\.pyc$", name)
+    return bool(m) and folder == "__pycache__" and m.group(1) + ".py" in beside and len(data) >= 16 and data[2:4] == b"\r\n"
+
+
+def copy_seen(top, contents=True):
+    """Everything in the copy at `top`: ({path: blob}, {path: file_mark}, [folders, deepest first]). Files the system wrote are in the
+    marks and not in the blobs. Without `contents` nothing is read: the marks and folders alone. Raises AsideKept for a link, for what
+    is neither a file nor a folder, and for what cannot be read."""
+    blobs, marks, folders = {}, {}, []
+
+    def walk(folder, rel, beside):
+        names = sorted(os.listdir(str(folder)))
+        for name in names:
+            path, here = folder / name, rel + "/" + name if rel else name
+            st = os.lstat(str(path))
+            if stat.S_ISLNK(st.st_mode):
+                raise AsideKept("it holds a link, %s, which no release does" % here)
+            if stat.S_ISDIR(st.st_mode):
+                walk(path, here, names)
+                folders.append(here)
+            elif not stat.S_ISREG(st.st_mode):
+                raise AsideKept("it holds %s, which is not a plain file" % here)
+            else:
+                marks[here] = file_mark(st)
+                if contents:
+                    data = path.read_bytes()
+                    if not system_file(name, folder.name, data, beside):
+                        blobs[here] = blob(data)
+    try:
+        walk(Path(top), "", ())
+    except OSError as exc:
+        raise AsideKept("%s could not be read (%s), so Garrick cannot tell whether you changed it" % (
+            os.path.relpath(exc.filename, str(top)) if exc.filename else "a file in it", exc.strerror or exc))
+    return blobs, marks, folders
+
+
+ASIDE_TIME = re.compile(r"^\d{8}-\d{6}(?:-\d+)?$")
+CANNOT_TELL = "so Garrick cannot tell whether you changed it"
+
+
+def aside_unchanged(kept, aside, trees):
+    """The marks and folders of the copy at `aside` when it is, whole, the release it names: every file of that release as it was
+    shipped, and nothing else but what the system wrote. Anything else raises AsideKept with why (#907)."""
+    if ASIDE_TIME.match(aside.name[len(kept.name) + 1:]):
+        raise AsideKept("its name gives a time and no release, " + CANNOT_TELL)
+    blobs, marks, folders = copy_seen(aside)
+    raw = read(aside / "VERSION")
+    if raw is None or "VERSION" not in blobs:
+        raise AsideKept("it has no VERSION file, " + CANNOT_TELL)
+    rest, values = version_parts(raw)
+    if values == VERSION_AS_WRITTEN:                  # a copy of a clone: its release is the one its notes open with
+        tag = "v" + release_of(aside)
+        if tag not in trees:
+            raise AsideKept("it does not say which release it is, " + CANNOT_TELL)
+    else:
+        commit = version_commit(aside)
+        named = [t for t, r in trees.items() if len(commit) >= 7 and str(r.get("commit", "")).startswith(commit)]
+        if len(named) != 1:
+            raise AsideKept("it is not from a release Garrick knows%s, %s" % (" (commit %s)" % commit if commit else "", CANNOT_TELL))
+        tag = named[0]
+        if values != {"commit": commit, "date": trees[tag].get("date")}:
+            raise AsideKept("its VERSION file differs from Garrick %s, so it may hold changes of yours" % tag.lstrip("v"))
+    blobs["VERSION"] = blob(rest)
+    shipped_in = {"/".join(path.split("/")[:n]) for path in blobs for n in range(1, path.count("/") + 1)}
+    own = [f for f in folders if f not in shipped_in and f.rsplit("/", 1)[-1] != "__pycache__"]
+    if own or tree_digest(blobs) != trees[tag].get("files"):
+        raise AsideKept("its files differ from Garrick %s, so it may hold changes of yours" % tag.lstrip("v"))
+    return marks, folders
+
+
+def remove_aside(aside, marks, folders):
+    """Remove the copy at `aside`, which aside_unchanged() has just read, and nothing it has not read: the copy is looked at once more
+    before the first file goes, each file again right before it goes, and a folder goes only once it is empty. So what a person
+    saves there in the meantime stays. The files that make it a Garrick go last: an update that stopped halfway still names the rest."""
+    _, now, still = copy_seen(aside, contents=False)
+    if now != marks or still != folders:
+        raise AsideKept("it changed while Garrick compared it")
+    last = ("install.py", "update.py")
+    for rel in sorted(marks, key=lambda r: (r in last, r.startswith("/".join(install.BAND_IN_RELEASE) + "/"), r)):
+        path = aside / rel
+        if file_mark(os.lstat(str(path))) != marks[rel]:
+            raise AsideKept("%s changed while the copy was being removed, so the rest of it stays" % rel)
+        path.unlink()
+    for rel in folders + [""]:
+        os.rmdir(str(aside / rel))
+
+
+def clear_asides(kept, keep):
+    """Remove the copies earlier updates moved aside, but `keep`, that are still exactly the release they name; keep every other one, and
+    say which and why (#907). A list of sentences."""
+    gone, said, trees = 0, [], release_trees()
+    for older in older_asides(kept, keep):
+        try:
+            remove_aside(older, *aside_unchanged(kept, older, trees))
+            gone += 1
+        except AsideKept as why:
+            said.append("Kept the older copy at %s: %s." % (older, why))
+        except OSError as exc:
+            said.append("The older copy at %s could not be removed whole (%s); what is left of it is still there." % (
+                older, exc.strerror or exc))
+    if gone:
+        said.insert(0, "%d older cop%s put aside by earlier updates %s removed, still as Garrick shipped %s." % (
+            (gone,) + (("y", "was", "it") if gone == 1 else ("ies", "were", "them"))))
+    return said
+
+
 def refresh_kept(kept):
     """Move the kept copy aside and put a copy of this Garrick in its place, so every path that names it stays right. A copy
-    that cannot be made puts the old one back. Only the copy just moved aside is kept: older ones an earlier refresh left go (L4)."""
+    that cannot be made puts the old one back. The copy just moved aside is kept; older ones an earlier refresh left go only when
+    clear_asides() has shown that they hold nothing of the person's (L4, #907)."""
     aside = kept_aside(kept)
     try:
         os.rename(str(kept), str(aside))
@@ -2054,19 +2210,7 @@ def refresh_kept(kept):
             raise
     except (OSError, subprocess.SubprocessError) as exc:
         return "The Garrick kept at %s was not refreshed: %s." % (kept, getattr(exc, "strerror", None) or exc)
-    gone, left = 0, []
-    for older in older_asides(kept, aside):
-        try:
-            shutil.rmtree(str(older))
-            gone += 1
-        except OSError:
-            left.append(str(older))
-    said = "The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)
-    if gone:
-        said += " %d older cop%s put aside by earlier updates %s removed." % (gone, "y" if gone == 1 else "ies", "was" if gone == 1 else "were")
-    if left:
-        said += " Could not remove %s." % ", ".join(left)
-    return said
+    return " ".join(["The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)] + clear_asides(kept, aside))
 
 
 def band_step(root, first):
@@ -2203,7 +2347,8 @@ def outside_steps(root):
     stale = kept_stale(root) if band or side else None
     if stale:
         steps.append(("Refresh the Garrick kept at %s, which the band and the cmux sidebar run from: move it beside itself, "
-                      "remove any older copy an earlier update put there, and copy this Garrick in its place" % stale, lambda kept=stale: refresh_kept(kept)))
+                      "copy this Garrick in its place, and remove any older copy an earlier update put there that is still as Garrick "
+                      "shipped it" % stale, lambda kept=stale: refresh_kept(kept)))
     if band:
         state, why = install.band_line_state()
         first = "band" not in markers
@@ -2612,13 +2757,23 @@ def release_hashes(repo=REPO):
     (System/garrick-docs for docs, System/status for extras/status), for
     release-hashes.json, and the texts of each release's zone
     template, since a zone's own files hold the zone's name and can only be
-    recognised once it is filled in."""
+    recognised once it is filled in. `trees` has one fingerprint of each release
+    whole, its commit and its date, to know a copy moved aside as that release (#907)."""
     def run(*args):
         return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=True).stdout
     tags = sorted((t for t in run("tag", "-l", "v*").decode().split() if version_key(t)), key=version_key)
     zone = "template/" + "/".join(install.lib().ZONE_TEMPLATE) + "/"
-    paths, zone_texts = {}, {}
+    paths, zone_texts, trees = {}, {}, {}
     for tag in tags:
+        blobs = {}
+        for entry in run("ls-tree", "-r", "-z", tag).decode("utf-8", "surrogateescape").split("\0"):
+            if entry:
+                meta, path = entry.split("\t", 1)
+                blobs[path] = meta.split()[2]
+        if "VERSION" in blobs:
+            commit, date = run("log", "-1", "--format=%H %cs", tag).decode().split()
+            blobs["VERSION"] = blob(version_parts(run("show", tag + ":VERSION"))[0])
+            trees[tag] = {"commit": commit, "date": date, "files": tree_digest(blobs)}
         listed = run("ls-tree", "-r", "--name-only", tag).decode().splitlines()
         docs = set(install.shipped_docs([l[len("docs/"):] for l in listed if l.startswith("docs/")],
                                         lambda n: run("show", "%s:docs/%s" % (tag, n)).decode("utf-8", "replace")))
@@ -2651,7 +2806,8 @@ def release_hashes(repo=REPO):
                 texts = zone_texts.setdefault(line[len(zone_prefix):], [])
                 if text not in texts:
                     texts.append(text)
-    return {"releases": tags, "paths": dict(sorted(paths.items())), "zone": dict(sorted(zone_texts.items()))}
+    return {"releases": tags, "paths": dict(sorted(paths.items())), "zone": dict(sorted(zone_texts.items())),
+            "trees": trees}
 
 
 # --------------------------------------------------------------------------- main

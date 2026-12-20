@@ -367,41 +367,6 @@ class TestUpdateKeepsTheBandOn(Home):
         self.assertIn(str(asides[0]), said)
         self.assertEqual([], self.steps("Refresh the Garrick kept at"))
 
-    def fake_garrick(self, folder):
-        (folder / "extras" / "mods" / "garrick-band").mkdir(parents=True)
-        for name in ("install.py", "update.py"):
-            (folder / name).write_text("# an older Garrick\n")
-        return folder
-
-    def test_a_refresh_keeps_only_the_last_old_copy(self):
-        """L4: each update that changes VERSION used to leave one more whole Garrick beside the kept copy. Only the copy this refresh
-        moves aside is kept; older copies an earlier refresh put aside go. Anything else beside it stays: a folder named otherwise,
-        a link, a folder that is no Garrick."""
-        install.outside_parts(self.root)
-        (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
-        parent = self.kept.parent
-        older = [self.fake_garrick(parent / n) for n in ("garrick-0a1b2c3", "garrick-0.95.0", "garrick-20261201-101500", "garrick-0a1b2c3-2")]
-        mine = self.fake_garrick(parent / "garrick-mine")
-        not_garrick = parent / "garrick-1234abc"
-        not_garrick.mkdir()
-        (not_garrick / "notes.txt").write_text("mine\n")
-        target = self.fake_garrick(self.tmp / "elsewhere")
-        os.symlink(str(target), str(parent / "garrick-fedcba9"))
-        [(what, fn)] = self.steps("Refresh the Garrick kept at")
-        self.assertNotIn("never deleting", what)
-        said = fn()
-        left = sorted(p.name for p in parent.iterdir() if p.name.startswith("garrick-"))
-        new = [n for n in left if n not in ("garrick-mine", "garrick-1234abc", "garrick-fedcba9")]
-        self.assertEqual(1, len(new), left)
-        self.assertEqual("an older band\n", (parent / new[0] / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json").read_text())
-        for gone in older:
-            self.assertFalse(gone.exists(), gone)
-        self.assertTrue(install.is_garrick(mine))
-        self.assertTrue((not_garrick / "notes.txt").is_file())
-        self.assertTrue((parent / "garrick-fedcba9").is_symlink())
-        self.assertTrue(install.is_garrick(target))
-        self.assertIn("4 older copies", said)
-
     def test_a_refresh_that_times_out_puts_the_old_copy_back(self):
         """L3: a refresh whose git times out puts the old copy back and says so; the update does not end in a traceback."""
         install.outside_parts(self.root)
@@ -430,6 +395,215 @@ class TestUpdateKeepsTheBandOn(Home):
         install.outside_parts(self.root)
         (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
         self.assertEqual([], self.steps("download Garrick"))
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class TestACopySetAsideIsRemovedOnlyWhenItIsItsRelease(Home):
+    """#907: a later refresh removed every copy an earlier one had moved aside, by its folder's name, the person's changes with it. Now a
+    copy goes only when it is, file for file, the release it names. The releases here are made by git, in a repository of the test's own,
+    and each copy is unpacked from `git archive`, as a download is."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.tmp / "releases"
+        self.repo.mkdir()
+        self.git("init", "-q")
+        self.commits = {}
+        for version, word in (("0.97.0", "first"), ("0.98.0", "second")):
+            for rel, text in (("install.py", "# install\n"), ("update.py", "# update %s\n" % word), ("docs/guide.md", "# The guide\n"),
+                              ("CHANGELOG.md", "# Changelog\n\n## [%s] - 2026-12-01\n" % version), (".gitattributes", "VERSION export-subst\n"),
+                              ("VERSION", "# Which Garrick\ncommit: $Format:%h$\ndate: $Format:%cs$\n"),
+                              ("extras/mods/garrick-band/band.py", "BAND = '%s'\n" % word)):
+                (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+                (self.repo / rel).write_text(text)
+            self.git("add", "-A")
+            self.git("commit", "-q", "-m", version)
+            self.git("tag", "-a", "v" + version, "-m", version)
+            self.commits[version] = self.git("rev-parse", "--short", "HEAD")
+        hashes = self.tmp / "release-hashes.json"
+        hashes.write_text(json.dumps(update.release_hashes(self.repo)))
+        patch = mock.patch.object(update, "RELEASE_HASHES", hashes)
+        patch.start()
+        self.addCleanup(patch.stop)
+        install.outside_parts(self.root)
+        (self.band / ".claude-plugin" / "plugin.json").write_text("an older band\n")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.repo), "-c", "tag.gpgsign=false", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def copy(self, version="0.98.0", name=None, ref=None):
+        """A download of one release, where an earlier update put it aside."""
+        import io
+        import tarfile
+        there = self.kept.parent / (name or "garrick-" + self.commits[version])
+        data = subprocess.run(["git", "-C", str(self.repo), "archive", ref or "v" + version], check=True, capture_output=True).stdout
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            tar.extractall(str(there))
+        return there
+
+    def refresh(self):
+        [(what, fn)] = self.steps("Refresh the Garrick kept at")
+        return fn()
+
+    def kept_with(self, there, *words):
+        said = self.refresh()
+        self.assertTrue(there.is_dir(), "the copy set aside was removed, with what the person changed in it")
+        self.assertIn("Kept the older copy at %s: " % there, said)
+        for word in words:
+            self.assertIn(word, said)
+        self.assertNotIn("removed", said)
+        return said
+
+    def test_a_changed_copy_is_kept_and_named(self):
+        there = self.copy()
+        (there / "extras" / "mods" / "garrick-band" / "band.py").write_text("BAND = 'my own'\n")
+        self.kept_with(there, "its files differ from Garrick 0.98.0, so it may hold changes of yours")
+        self.assertEqual("BAND = 'my own'\n", (there / "extras" / "mods" / "garrick-band" / "band.py").read_text())
+
+    def test_the_steps_of_the_report(self):
+        """#907 as reported: a file changed in the kept copy, an update that moves it aside, a later update."""
+        shutil.rmtree(str(self.kept))
+        self.copy(name="garrick")
+        (self.band / "band.py").write_text("BAND = 'my own'\n")
+        self.refresh()
+        there = self.kept.parent / ("garrick-" + self.commits["0.98.0"])
+        self.assertEqual("BAND = 'my own'\n", (there / "extras" / "mods" / "garrick-band" / "band.py").read_text())
+        (self.band / ".claude-plugin" / "plugin.json").write_text("the next older band\n")
+        self.kept_with(there, "differ from Garrick 0.98.0")
+
+    def test_copies_still_as_shipped_go_and_the_one_just_moved_aside_stays(self):
+        older = [self.copy("0.97.0"), self.copy("0.98.0"), self.copy("0.98.0", name="garrick-%s-2" % self.commits["0.98.0"])]
+        said = self.refresh()
+        self.assertEqual([], [p for p in older if p.exists()])
+        self.assertIn("3 older copies put aside by earlier updates were removed, still as Garrick shipped them.", said)
+        [left] = [p for p in self.kept.parent.iterdir() if p.name.startswith("garrick-")]
+        self.assertEqual("an older band\n", (left / "extras" / "mods" / "garrick-band" / ".claude-plugin" / "plugin.json").read_text())
+
+    def test_a_copy_of_a_clone_at_its_release_goes_and_a_later_one_stays(self):
+        raw = "# Which Garrick\ncommit: $Format:%h$\ndate: $Format:%cs$\n"
+        same, later = self.copy(name="garrick-0.98.0"), self.copy(name="garrick-0.98.0-2")
+        (same / "VERSION").write_text(raw)
+        (later / "VERSION").write_text(raw)
+        (later / "update.py").write_text("# after the release\n")
+        self.kept_with_one_gone(same, later)
+
+    def kept_with_one_gone(self, gone, stays):
+        said = self.refresh()
+        self.assertFalse(gone.exists())
+        self.assertTrue(stays.is_dir())
+        self.assertIn("1 older copy put aside by earlier updates was removed, still as Garrick shipped it.", said)
+        self.assertIn("Kept the older copy at %s: " % stays, said)
+
+    def test_what_cannot_be_compared_is_kept(self):
+        (self.repo / "update.py").write_text("# between releases\n")
+        self.git("commit", "-q", "-am", "between")
+        between = self.git("rev-parse", "--short", "HEAD")
+        for label, name, change, word in (
+                ("a commit between releases", "garrick-" + between, None, "commit %s" % between),
+                ("no release known", "garrick-0a1b2c3", lambda t: (t / "VERSION").write_text("commit: 0a1b2c3\ndate: 2026-12-01\n"), "0a1b2c3"),
+                ("a time in its name", "garrick-20261201-101500", None, "gives a time"),
+                ("no VERSION", "garrick-0.98.0", lambda t: (t / "VERSION").unlink(), "no VERSION"),
+                ("a line added to VERSION", None, lambda t: (t / "VERSION").write_text((t / "VERSION").read_text() + "mine: 1\n"), "differ")):
+            with self.subTest(label):
+                there = self.copy(name=name, ref="HEAD" if "between" in label else None)
+                if change:
+                    change(there)
+                self.kept_with(there, word)
+                shutil.rmtree(str(there))
+                (self.band / ".claude-plugin" / "plugin.json").write_text("an older band, %s\n" % label)
+                for left in self.kept.parent.glob("garrick-*"):
+                    shutil.rmtree(str(left))
+
+    def test_nothing_extra_nothing_missing_no_link_and_no_unreadable_file(self):
+        outside = self.tmp / "my-notes"
+        outside.mkdir()
+        (outside / "notes.md").write_text("mine\n")
+        cases = (("an extra file", lambda t: (t / "docs" / "mine.md").write_text("mine\n")),
+                 ("an extra folder", lambda t: (t / "mine").mkdir()),
+                 ("a missing file", lambda t: (t / "docs" / "guide.md").unlink()),
+                 ("a link to a folder outside", lambda t: os.symlink(str(outside), str(t / "docs" / "notes"))),
+                 ("a link in a file's place", lambda t: ((t / "docs" / "guide.md").unlink(), os.symlink(str(outside / "notes.md"), str(t / "docs" / "guide.md")))),
+                 ("a pipe", lambda t: os.mkfifo(str(t / "docs" / "pipe"))),
+                 ("a file that cannot be read", lambda t: (t / "docs" / "guide.md").chmod(0)),
+                 ("a text named as Finder's file", lambda t: (t / "docs" / ".DS_Store").write_text("my words\n")),
+                 ("a text among the bytecode", lambda t: ((t / "__pycache__").mkdir(), (t / "__pycache__" / "notes.md").write_text("my words\n"))),
+                 ("a text named as bytecode", lambda t: ((t / "__pycache__").mkdir(), (t / "__pycache__" / "update.cpython-39.pyc").write_text("my own words, long enough\n"))),
+                 ("bytecode of no module here", lambda t: ((t / "__pycache__").mkdir(), (t / "__pycache__" / "mine.cpython-39.pyc").write_bytes(b"a\r\r\n" + b"\0" * 40))))
+        for label, change in cases:
+            with self.subTest(label):
+                shutil.rmtree(str(self.kept.parent / ("garrick-" + self.commits["0.98.0"])), True)
+                there = self.copy()
+                change(there)
+                self.kept_with(there)
+                self.assertEqual("mine\n", (outside / "notes.md").read_text())
+                (self.band / ".claude-plugin" / "plugin.json").write_text("an older band, %s\n" % label)
+                for left in self.kept.parent.glob("garrick-*"):
+                    shutil.rmtree(str(left))
+
+    def test_what_the_system_wrote_is_not_the_persons_change(self):
+        there = self.copy()
+        (there / "docs" / ".DS_Store").write_bytes(b"\0\0\0\1Bud1" + b"\0" * 40)
+        (there / "__pycache__").mkdir()
+        (there / "__pycache__" / "update.cpython-39.pyc").write_bytes(b"a\r\r\n" + b"\0" * 40)
+        self.assertIn("1 older copy", self.refresh())
+        self.assertFalse(there.exists())
+
+    def test_a_change_made_between_the_look_and_the_removal_is_kept(self):
+        """The copy is looked at again before the first file goes, and each file right before it goes."""
+        there = self.copy()
+        real, mine = update.aside_unchanged, there / "docs" / "guide.md"
+
+        def then_changed(*args):
+            out = real(*args)
+            mine.write_text("# My guide\n")
+            return out
+        with mock.patch.object(update, "aside_unchanged", then_changed):
+            self.kept_with(there, "changed while")
+        self.assertEqual("# My guide\n", mine.read_text())
+        self.assertTrue((there / "install.py").is_file())
+
+    def test_a_file_saved_while_the_copy_goes_stays(self):
+        there = self.copy()
+        real, seen = os.lstat, []
+
+        def lstat(path, *a, **k):
+            if str(path).endswith("docs/guide.md"):
+                seen.append(path)
+                if len(seen) == 3:                # the compare, the second look, then right before it goes
+                    (there / "docs" / "guide.md").write_text("# My guide\n")
+            return real(path, *a, **k)
+        with mock.patch.object(update.os, "lstat", lstat):
+            said = self.refresh()
+        self.assertEqual("# My guide\n", (there / "docs" / "guide.md").read_text())
+        self.assertIn("Kept the older copy at %s: docs/guide.md changed" % there, said)
+
+    def test_a_folder_that_is_not_an_aside_is_not_looked_at(self):
+        """A folder named otherwise, a link, and a folder that is no Garrick are the person's."""
+        parent = self.kept.parent
+        mine, target = self.copy(name="garrick-mine"), self.fake_garrick(self.tmp / "elsewhere")
+        (parent / "garrick-1234abc").mkdir()
+        (parent / "garrick-1234abc" / "notes.txt").write_text("mine\n")
+        os.symlink(str(target), str(parent / "garrick-fedcba9"))
+        said = self.refresh()
+        self.assertTrue(install.is_garrick(mine) and install.is_garrick(target) and (parent / "garrick-fedcba9").is_symlink())
+        self.assertTrue((parent / "garrick-1234abc" / "notes.txt").is_file())
+        self.assertNotIn("older cop", said)
+
+    def test_a_dry_run_removes_nothing(self):
+        there = self.copy()
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(0, update.main([str(self.root)]))
+        self.assertIn("Refresh the Garrick kept at", out.getvalue())
+        self.assertIn("remove any older copy an earlier update put there that is still as Garrick shipped it", out.getvalue())
+        self.assertTrue((there / "install.py").is_file())
+
+    def fake_garrick(self, folder):
+        (folder / "extras" / "mods" / "garrick-band").mkdir(parents=True)
+        for name in ("install.py", "update.py"):
+            (folder / name).write_text("# an older Garrick\n")
+        return folder
 
 
 class TestUpdateSaysPageChoicesWereNotCarried(Home):

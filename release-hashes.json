@@ -3174,5 +3174,662 @@
    "# {{ZONE}}: open actions\n\nOne line per action, Obsidian Tasks style. It opens with the thread it is for, `[[Thread]]: `, or with the project when the project is a single thread; an action that belongs to no thread opens with its party or person instead. The dates go last: `\ud83d\udcc5` when it is due, `\ud83d\udeeb` when it cannot start before, and for something you are waiting on, `#waiting` and `\u23f3` the day to chase. Tick a line when it is done.\n\n## Inbox\n\n- [ ] [[<Thread>]]: <action> \ud83d\udcc5 <YYYY-MM-DD>\n\n## Done\n",
    "# {{ZONE}}: open actions\n\nOne line per action, Obsidian Tasks style. It opens with the thread it is for, `[[Thread]]: `, or with the project when the project is a single thread; an action that belongs to no thread opens with its party or person instead. The dates go last: `\ud83d\udcc5` when it is due, `\ud83d\udeeb` when it cannot start before, and for something you are waiting on, `#waiting` and `\u23f3` the day to chase. Tick a line when it is done.\n\nThe line below is an example, there to show the shape. It is a task like any other, so the first real action takes it out: whoever writes that action deletes this line in the same edit. `System/tools/check.py` warns while both are here.\n\n## Inbox\n\n- [ ] [[<Thread>]]: <action> \ud83d\udcc5 <YYYY-MM-DD>\n\n## Done\n"
   ]
+ },
+ "trees": {
+  "v0.2.0": {
+   "commit": "06b81f119327abea966b6c59aa50e4fcb5adbee4",
+   "date": "2026-10-04",
+   "files": "bbf34fb7b478017afb9ed1213d47933e79b473718590824eda2a13dc026bece0"
+  },
+  "v0.3.0": {
+   "commit": "fa60db9023eb7d65322b0ec4ac5a4df0f49de6c3",
+   "date": "2026-10-04",
+   "files": "27c23045e97f801a85716c60b82ba557b65a77b1b9b65b492290d7cd92f86c1b"
+  },
+  "v0.3.1": {
+   "commit": "205ee7edbb7ec55b5080baa06466331a6e2be98e",
+   "date": "2026-10-04",
+   "files": "0506fc36e3f0dec3fbaa7a8400f7cdd5f7f58ab7829e578f331f635665a06437"
+  },
+  "v0.4.0": {
+   "commit": "86fae85f05cce59d9b9a9a23151f60d39465a529",
+   "date": "2026-10-04",
+   "files": "3f631e60027256a1c4d97fe606d483db8eeb00ffa72f6ae80a2297e1f7c71846"
+  },
+  "v0.5.0": {
+   "commit": "abfca811175269f1e24b63c8898706d60b44db79",
+   "date": "2026-10-05",
+   "files": "a4a5d4dbc4ea7c7c300ad5674396ffe43ce647cb9ec92ec2f343da688212f567"
+  },
+  "v0.6.0": {
+   "commit": "8ee8f948a5b39fdba9d522f7beeda4c18796f26c",
+   "date": "2026-10-05",
+   "files": "3741961ff3003ea0baf0d2c2cecc8fb4dd2fc51c4a18686026f6b9d699a93483"
+  },
+  "v0.6.1": {
+   "commit": "f68e6322a845acb88dc48309d70efc029ea455f4",
+   "date": "2026-10-05",
+   "files": "1909b6431707888ec651f90bfc43885d34334f297d373a0de0a131e0db118863"
+  },
+  "v0.7.0": {
+   "commit": "c43f03f6643b29ec8ddd7abeed7256dcf8b93da4",
+   "date": "2026-10-06",
+   "files": "efd90d4c578f6deac85174a9e5180868c9a50d57eb0d06fcffdc0d30936de647"
+  },
+  "v0.7.1": {
+   "commit": "6ae01a29a28ec5eb268f57ab07f17f058a238058",
+   "date": "2026-10-06",
+   "files": "fcaa2c55bf4f34b285f13903c75e1d94b82ebffc932dee060270bafd17e3320c"
+  },
+  "v0.7.2": {
+   "commit": "adac0e1827e3686a9a9a85cf9ebea0082708d29e",
+   "date": "2026-10-06",
+   "files": "33f0f9721e58c201b73370b68ba3b9a14e0c8e5ff4a2ac56a3f030c50691e7d1"
+  },
+  "v0.8.0": {
+   "commit": "e05eaec712a40d70fe0fed57efe1886c87fadba2",
+   "date": "2026-10-08",
+   "files": "d22ff64ef8c63e0a8692e2f413833bad92cb93e82b92b79187c9bcf721819c72"
+  },
+  "v0.8.1": {
+   "commit": "4e63443ab3b0f02074738c908f6a12f0dc32dba1",
+   "date": "2026-10-08",
+   "files": "2df8e712bad3512c5362fdb0746df46fd949d22e5af8db64af3db39c67300a25"
+  },
+  "v0.9.0": {
+   "commit": "afeb06414d777e3f330c365e48832d82218e0e46",
+   "date": "2026-10-08",
+   "files": "39747701908635b67ccc9a128e2299690af0340031206cc3afc775b4033cb696"
+  },
+  "v0.10.0": {
+   "commit": "be45703dc1f40f7d84f100ec8dec22cb42a68a0f",
+   "date": "2026-10-09",
+   "files": "e22388a8d1240d4b231e42681d213d62752476b5f2fbc74c97ac9efafeeaa784"
+  },
+  "v0.11.0": {
+   "commit": "37e2eded83be3a19d74eb4a4de1bc3d826c82444",
+   "date": "2026-10-09",
+   "files": "7ab9552de660b3aea47d7390138b4470c55e8998d861ab11c37e52d7a1176c8f"
+  },
+  "v0.11.1": {
+   "commit": "c5ae2a47d1a123797a1eb1227f12b414cb9e4f76",
+   "date": "2026-10-09",
+   "files": "3eb162143e3883d894ee02296a51c28c8719176e54843798c33bde78d0b07fb1"
+  },
+  "v0.11.2": {
+   "commit": "f4731581c23410bdae039b38b62124a0a9a3cd89",
+   "date": "2026-10-09",
+   "files": "09e2229c95e5829a05c59ef22ec90401ffac16bc95b4df069f8e698b7fe76a91"
+  },
+  "v0.12.0": {
+   "commit": "46867e558a8b8c7814e01d1423670e27dd6bebf4",
+   "date": "2026-10-09",
+   "files": "57820c33805c88a4177f2b70e0fd07ef6bf72a829f436d29c44ef3ec6ccf5ce1"
+  },
+  "v0.12.1": {
+   "commit": "9487d5c7c1c7451a0ef69e80e084c4f73c93676b",
+   "date": "2026-10-09",
+   "files": "c5d5d4c703b1d140d35185246fa2e575d805d5de69d02b48295730bedc912749"
+  },
+  "v0.13.0": {
+   "commit": "0399ed3b8b98286a5dc63a76b3d8dcc9a26cd418",
+   "date": "2026-10-10",
+   "files": "1e15b53d0164ef5363834d273b7c6624c6505bbee209138f91023fdf9c86c8f3"
+  },
+  "v0.14.0": {
+   "commit": "43fbcbe6d57450a66efd2577b65a07a0848f3986",
+   "date": "2026-10-10",
+   "files": "c2988bdfcd5c53a1afcaed869ce7dab4a56335b68aea433d585a0e08ce5dd114"
+  },
+  "v0.15.0": {
+   "commit": "f44452579d5c41d89bede751e6dca8a7df69d053",
+   "date": "2026-10-10",
+   "files": "159d9ba79d46a59544275360617f4603f7a9d4d494fdf53228b5929456414e27"
+  },
+  "v0.15.1": {
+   "commit": "ce4f5f40b4dfba602b32ff5ad32755ba9f219ae3",
+   "date": "2026-10-10",
+   "files": "57ba50469c380e981fdedde4068aa5855e4e4fbe11e7b636c2df81f72659bc2b"
+  },
+  "v0.15.2": {
+   "commit": "4407c68e2228b2ed8fbb3b2fc555fceaeb9c12ba",
+   "date": "2026-10-10",
+   "files": "297fc2cc9f6a3619666022328f00accba54ddf46d27aa4512a562d4a0358a100"
+  },
+  "v0.15.3": {
+   "commit": "8389b2adb108a7983f8dcccf8f58632df9bf8985",
+   "date": "2026-10-11",
+   "files": "5ad9196c7859a72d767d49897ccbd6e5c59959955903adf89a5d71b939831740"
+  },
+  "v0.15.4": {
+   "commit": "96b46cc434071d3667a7c4e8f6d5285a4bad833d",
+   "date": "2026-10-11",
+   "files": "1efe57da0f1307a45ed6c99dabb58e66a9b4b3d88f64da84c049dd8a352078ba"
+  },
+  "v0.15.5": {
+   "commit": "830dbd4e58ac3d0019b700d252ac2a1fee9f5641",
+   "date": "2026-10-11",
+   "files": "e3936a24e354eede00f3fe4a24f2eca94219817ae0861779ecc2130b05e91986"
+  },
+  "v0.16.0": {
+   "commit": "cfc1a995ac905ef5790a8a2eb51e33d786b22d1e",
+   "date": "2026-10-11",
+   "files": "fa85b0a114c067dd3ce5c0e8c8ac7b9a4f2f2f95df21e6fa80193e614bd74413"
+  },
+  "v0.16.1": {
+   "commit": "4a14bbcfc8d413f03bcfc95495cab9139a46b9ed",
+   "date": "2026-10-11",
+   "files": "0df2d8dae2e94044acffa00e237dae7591598a14858e55799980a89f97bf9a66"
+  },
+  "v0.17.0": {
+   "commit": "5ee8ef1fdddabbdb30a6122c54c6462cc80c4865",
+   "date": "2026-10-12",
+   "files": "c54def8812a2193e7aee1739dbba86db8647937178ce764f930a0deaa345828e"
+  },
+  "v0.18.0": {
+   "commit": "82f9c362714f6c34ee4da85dc29fa6895e321b23",
+   "date": "2026-10-12",
+   "files": "a186f5563cfd2b001643ad243d13acda8783aedad30dcda48d254a7bf2befcc8"
+  },
+  "v0.19.0": {
+   "commit": "50747ccfa59ea4b3922c478d61fb231b5ff09b5e",
+   "date": "2026-10-12",
+   "files": "c90ee615cf151cf868b7ec82e5349b30a65dec109e9831df986aa11fbf7c4b25"
+  },
+  "v0.20.0": {
+   "commit": "b69ead5668c4dd9bbf505914cac07947ad4a1f39",
+   "date": "2026-10-12",
+   "files": "87a2389291de8fa4452d32bc1ed7a9b001d8981a5bcfd943a73f6b71695905bf"
+  },
+  "v0.21.0": {
+   "commit": "973d9d9ef0d41e194d4eccf8ce97069422e8da3c",
+   "date": "2026-10-12",
+   "files": "60a6611cd84e9876d6616ace12694d8430476a7119e2292f9f306adc8ead3b32"
+  },
+  "v0.22.0": {
+   "commit": "a4189d418aa9a2733a9495ba7179cd4ce2d62300",
+   "date": "2026-10-12",
+   "files": "82a74d5c3bc471b2ff639b85758595de7da69f74dee68bc5815b4c98730a4232"
+  },
+  "v0.23.0": {
+   "commit": "9af577d47b174b1375d5fe2b9f3e0e84244c7b5c",
+   "date": "2026-10-13",
+   "files": "04e7980319828f40d1c3af076f6ae6958023bfeb11a5bdd59c7c0c9ac6f2625a"
+  },
+  "v0.24.0": {
+   "commit": "7f0ea8cee3110e72c7dfab79641bad1bf2c4d70e",
+   "date": "2026-10-13",
+   "files": "4abbbfcab8e34b6ff943ee2856671621da0fa3c11a80415ac65644b0ae228769"
+  },
+  "v0.25.0": {
+   "commit": "6c4f5f703bef6fbb8ad615975980b75bb36c9951",
+   "date": "2026-10-14",
+   "files": "e90f4787d69642a6bcb15111923ac27cd7c21437bd47841f318f98cbe28de925"
+  },
+  "v0.26.0": {
+   "commit": "ee0ebfd53ed248f4cf979fe6b4c75d0151293a7e",
+   "date": "2026-10-14",
+   "files": "98c11e563f7a43637cd56188002676b1332cdac79290f96f2b11ae5752b6e9d1"
+  },
+  "v0.27.0": {
+   "commit": "778fc9211df7ccd0a6bc4fafca1c2450bf8a5e84",
+   "date": "2026-10-14",
+   "files": "9339668e0990b5630039334565f472990365c4c948a2b5176318359cc9471c74"
+  },
+  "v0.28.0": {
+   "commit": "378c427c343f6c6cc704cb3e198fb99e3db8199d",
+   "date": "2026-10-15",
+   "files": "2ac2fbfaf8534ed327a782d5b04f3816a89cc5c9cb55efca6401bd6a5f7b5c12"
+  },
+  "v0.29.0": {
+   "commit": "553d4d2cd34be3dec9a8cb8f363e6192ef622ed7",
+   "date": "2026-10-15",
+   "files": "1d1bebc50dcec035f7f469dfa52a35a36685ed8bd8c927279bd6916c559c56a4"
+  },
+  "v0.30.0": {
+   "commit": "8ad5895bb57f5a6b58084fff6d8fe17f1e385300",
+   "date": "2026-10-15",
+   "files": "6d516f7a6ed18226e0401d54a50e64fc5063c7d89812e26ac8c648a5f323d1f6"
+  },
+  "v0.31.0": {
+   "commit": "4d688f57031bfa47903576eb27e434a8aa260a15",
+   "date": "2026-10-15",
+   "files": "a1a5964bd0fafbaad0e920b4bda671791e511cf11a4fa747adfef3c402480313"
+  },
+  "v0.32.0": {
+   "commit": "bbf1a790e20d90daa849ae83b5d9101f994a207d",
+   "date": "2026-10-16",
+   "files": "da9f8aae23e63787f9dffa850ea62612cda834023a455265ba939fe5dd3f003f"
+  },
+  "v0.33.0": {
+   "commit": "a07f81d6a49a9a05c846bc2f35d8a9b5d9b79870",
+   "date": "2026-10-16",
+   "files": "07ff1fe4f42068a08c71498942e07fa8e7bacd3b0c2a544a0e0c712d209cdf22"
+  },
+  "v0.34.0": {
+   "commit": "45830879b49129a4be7addcd220f111b8cba756a",
+   "date": "2026-10-17",
+   "files": "84433c5fbef4a53c37eaff8f2862ef692711e464996bc823de3f30f5e422b478"
+  },
+  "v0.35.0": {
+   "commit": "b94128a9798546e33ba7586244c2517b09a5c02c",
+   "date": "2026-10-18",
+   "files": "493025f551fdc839430fad2002853d82406782ff2579401294f406ed51787d3a"
+  },
+  "v0.36.0": {
+   "commit": "0aac5537970ca0d0055599c86d8e685dafce6cdc",
+   "date": "2026-10-19",
+   "files": "77d1bb29dcbddf10ebea1944cd71f443b5f3a16e4932696966bd022727dbf2f5"
+  },
+  "v0.37.0": {
+   "commit": "bae08ba6f4905c4c94194517e0c15d1b21cd6298",
+   "date": "2026-10-20",
+   "files": "12822a98a6236b808de697bf61b42e98acf0ee3c8c94af6d3804a318e595be44"
+  },
+  "v0.38.0": {
+   "commit": "fd786a1b7b9ba8acb3fe28ac019590ffdd0f13b7",
+   "date": "2026-10-21",
+   "files": "ebc4736700d4660618f9aa2f421c573e19dd0d6a5f16cc415a8a83021b5eb4c8"
+  },
+  "v0.39.0": {
+   "commit": "fce5c659268d87162882d350e52285c354f8500b",
+   "date": "2026-10-22",
+   "files": "c3c5b34590532dcfc7089fd961f714f9cd3420fddc4e3fc588882d14e43d126c"
+  },
+  "v0.40.0": {
+   "commit": "725c4f0c51440a899a3d5a6a674fc062a80e8676",
+   "date": "2026-10-23",
+   "files": "6cde16cdd933e000653d8722da7f27cb0d819d844d6e4bb98aa13659c51808ee"
+  },
+  "v0.40.1": {
+   "commit": "a19fc4006884cf587f1eefd50d0671fbd16d9af9",
+   "date": "2026-10-23",
+   "files": "8855a8c16a0b6eb5b4f3f8cd9b9468a9237e51b73652f7b452d8de4db9aea515"
+  },
+  "v0.41.0": {
+   "commit": "e09a99aa54ea4f3f06493df030af9a604b68cce7",
+   "date": "2026-10-23",
+   "files": "29dc3ba6f2350dd3139596cb47dca5dd766fa07d30e1421b447ce358620b4739"
+  },
+  "v0.42.0": {
+   "commit": "db4a287c247a5f69b5e8a9783a7ccfa2bc8fd664",
+   "date": "2026-10-25",
+   "files": "88dc644250f410c524c082cfa2312c12f3b9067b721db2463a59a4907dc5d369"
+  },
+  "v0.43.0": {
+   "commit": "fd7c508eef4a1d827a7f0fa596632aed54effe7d",
+   "date": "2026-10-25",
+   "files": "609f8a4e28d6c956b11c3e665f00823b59f92ca6cd267f5a8c7b104077246669"
+  },
+  "v0.44.0": {
+   "commit": "c5cb90a0441e81e50c970079e7464f3dcbcce7b4",
+   "date": "2026-10-26",
+   "files": "c4f4d233054f54a47cbf3445fc59229183c80f6466e9133dcc032db948369727"
+  },
+  "v0.45.0": {
+   "commit": "3d751237b8b187b0b178135909c21e1dffab2539",
+   "date": "2026-10-28",
+   "files": "25441a671cb2afdb1852bfb845ea4c1ecf35f133313d5a3fd3a20f0dedd1e867"
+  },
+  "v0.46.0": {
+   "commit": "ea83dbabd5458ca5d4b532d02dc10946e9b29064",
+   "date": "2026-10-28",
+   "files": "4f0294d9384afee4878bbaca2a6b03a658b9d958fd3df69c68112944995bbe68"
+  },
+  "v0.47.0": {
+   "commit": "1be879cc84df5c4e79b84f20c5db2fb255fcde27",
+   "date": "2026-10-30",
+   "files": "1edf7cb050dcf0c8ae6a1c7e42888142d1005efa37df164a9a795b75f926f7e6"
+  },
+  "v0.47.1": {
+   "commit": "565fa560c0009f974ed0a0606533677d83ceb195",
+   "date": "2026-10-30",
+   "files": "48c42347d7e5be2bc7fefffb6f2fe40636c391e23288dce500b97249ad5f8d16"
+  },
+  "v0.47.2": {
+   "commit": "a06a7a47782a1aae0e9e3c38b270a48ad845f5e1",
+   "date": "2026-10-30",
+   "files": "38d79dea2a6cb3800c2d2b325d7e738a3f666261034199bd157708bf1eb6c908"
+  },
+  "v0.48.0": {
+   "commit": "5c1674fb4b8df5aef72666e5ab341a8a19a34dd7",
+   "date": "2026-10-31",
+   "files": "f811b26d0bfc6018629ce7c86002b2b2939df95d1b2c130a498709e06a1d57e8"
+  },
+  "v0.49.0": {
+   "commit": "0d211800ffa9539cde7ea9da876e9bbafe009867",
+   "date": "2026-10-31",
+   "files": "76c2a9d1aa3c1e09fd2b8349b8cb1fd0f2da91cb557fe88d9bcaf0bc8c1f5b70"
+  },
+  "v0.49.1": {
+   "commit": "347b01cbcd311b6d5984ef33f6b40a8e167996fe",
+   "date": "2026-11-01",
+   "files": "147307e4552ba955586ad03195c98585110d5c71dcd32766b76e14b6cfd3285e"
+  },
+  "v0.50.0": {
+   "commit": "6966e217ffe09179da0b4fe5708d82c715a7db63",
+   "date": "2026-11-01",
+   "files": "d380507bf00e4dd44ce2c54295d114f44d4f97cc19b85171a40aad000f5e7e9b"
+  },
+  "v0.51.0": {
+   "commit": "3029d306fc882175522a74925a57cfd1b34b31c3",
+   "date": "2026-11-01",
+   "files": "0ebb876f87a81de755b366cfb59e4e307ba75f6f779eebeba062fe4ede5d7804"
+  },
+  "v0.52.0": {
+   "commit": "4a548eba28501cdbdd2e07b1d3a40d6dbb84ab28",
+   "date": "2026-11-02",
+   "files": "61f4743dde92e6139ceaf0c0b0d104ee99f9db16e7e4e9190c017bd4013745aa"
+  },
+  "v0.53.0": {
+   "commit": "11c9d570ca7845117aaa6814e045766f9999f773",
+   "date": "2026-11-04",
+   "files": "1fead6c5cafb836bd9d04105c844f5ebdd3cc4220500b260901931fd4669f056"
+  },
+  "v0.54.0": {
+   "commit": "f6cd4af7a23836b24ad0b13ab117ec9076908b31",
+   "date": "2026-11-04",
+   "files": "1f8af0b93a6d40fa5272eeb106f69d22f93ebad1aface83aadd9fe67173f247e"
+  },
+  "v0.55.0": {
+   "commit": "53f67460eb8c95efc2eff80686944d9275e4f7a4",
+   "date": "2026-11-05",
+   "files": "a7f3068cabf2d55f02bb507ed1bd46dfe48846406a9dc9abdce9a01eccccf43a"
+  },
+  "v0.56.0": {
+   "commit": "cbda7f16e142712f10e41969636c65536c4bb843",
+   "date": "2026-11-05",
+   "files": "87d2df9c2ad17238661fc344da0626e317ec898eac60222b1eac6679783dbab7"
+  },
+  "v0.57.0": {
+   "commit": "ed23abf958d91fd06fb3b5199413816401e25034",
+   "date": "2026-11-06",
+   "files": "ccbacd26fb0c91bf443ab9f9a8880ebb726cc61dc92c7b66a467d71732bb7030"
+  },
+  "v0.58.0": {
+   "commit": "d1a64b793a1497caf2e36e4c3471989f1c4c3942",
+   "date": "2026-11-07",
+   "files": "c93a85060d8c8fd104b352098f925c89e2ed275261f1c9ff95310ede1c208155"
+  },
+  "v0.58.1": {
+   "commit": "2b23b01d045b16533380df9044a299b7e227744a",
+   "date": "2026-11-07",
+   "files": "9ef3f27183e9529d426a6c7078df0721ece20cb731265967f3ac718fd12e3101"
+  },
+  "v0.59.0": {
+   "commit": "35409222822c52fc094c5b4d39b3e01c5f10deda",
+   "date": "2026-11-07",
+   "files": "3f65ac87c310f361424a456a52dc34ed725d3cc51e7a1e1bc19ee02f4bbd8227"
+  },
+  "v0.59.1": {
+   "commit": "5fbf9fb4456042fe5abe624721e8a6e92477940d",
+   "date": "2026-11-08",
+   "files": "4b8c36cc537c796700d3738dd027085146e669ed9798c8b06aba318659cf0ddf"
+  },
+  "v0.60.0": {
+   "commit": "56e642d8331beffe62800693435566104f501283",
+   "date": "2026-11-08",
+   "files": "943442f66b8499ef1c60bc88bdd1d9928b35a7b954dbb0d61d919d50cc8d4fec"
+  },
+  "v0.60.1": {
+   "commit": "b06f991f22d1e5b0e1ead4bfc22931d3c6a8b201",
+   "date": "2026-11-09",
+   "files": "d0fb1f76bf3f3f6fba3075147d093cd6f8134ff9cb13e3f4da6e8c04b36ae1f8"
+  },
+  "v0.61.0": {
+   "commit": "84013a56b81826041e7640f7d9c29d30fa596f28",
+   "date": "2026-11-10",
+   "files": "0a00346da46bdd0f281edacee7664bbc556f1409a7706e65626e8fa4eed758c8"
+  },
+  "v0.62.0": {
+   "commit": "e2076ec03a654fe61d3723f8b7c0c29f6f2a1d3e",
+   "date": "2026-11-10",
+   "files": "0527f816abc1566a949011cb287c5a2c4aa186caff3ef5548957357f154ee223"
+  },
+  "v0.63.0": {
+   "commit": "b3d1592417df876afc9d277c19c3904fad6564c8",
+   "date": "2026-11-10",
+   "files": "ac36e7a9df4de54ff93ff2194089b8ec26a011aca747da746a388792955c60d8"
+  },
+  "v0.63.1": {
+   "commit": "6654ee0b349e7fe61986a9592b39fad76f331bc0",
+   "date": "2026-11-10",
+   "files": "ed07080be28a80e4f3a775573ca00c4aae4a31d6729cf573c849fa4fe136f9d6"
+  },
+  "v0.64.0": {
+   "commit": "893739fe1db0e0eef98fd977636701381453ca6f",
+   "date": "2026-11-11",
+   "files": "90421191d313efaff1586f344c5cadc2e4427e90f3a137b5bbab6ae0812f1871"
+  },
+  "v0.65.0": {
+   "commit": "609483c2ac44ceccf15ff1c3d86954c438570444",
+   "date": "2026-11-12",
+   "files": "2472aa5247bf1636a6705f55178678bd994f6832bc5558a60033fbbdf6415b38"
+  },
+  "v0.65.1": {
+   "commit": "5418b2296a02948625f4098bde08dd8e8673de54",
+   "date": "2026-11-12",
+   "files": "8a8923b56bd087b36186f003f07e9b320de0996189bb0f4a214b68f9c73cd4f9"
+  },
+  "v0.65.2": {
+   "commit": "2c60879c91e4b52fe5eb2a4835106d5b866debf3",
+   "date": "2026-11-13",
+   "files": "5c6e52d0e9277fd01b7297b241e074e988c1e37c9360719d4ca5f9b995e9c0ff"
+  },
+  "v0.66.0": {
+   "commit": "ad009813c9a40d1ed138b2da67e55e4a04c4f5a7",
+   "date": "2026-11-13",
+   "files": "1a698b69fbd696855fcdcc8e3fa1009166d52f9302f1d519873383e9082d8b45"
+  },
+  "v0.67.0": {
+   "commit": "a28a8cc3a152179ba3b31631de4c3f42deb2ab8a",
+   "date": "2026-11-13",
+   "files": "0169d4ce039d781179e6167cbaa17b0f252fddc5e34633afc792cf2bf11131ce"
+  },
+  "v0.68.0": {
+   "commit": "c992ef0c8aa01f7fff37c5eb8cdc66072b3f53b3",
+   "date": "2026-11-14",
+   "files": "3e507baa1188c46726a7276642638c105992291321189fa6ee7f564881d99b13"
+  },
+  "v0.69.0": {
+   "commit": "f6d2456d7091456d69db7688e03c8b95723db962",
+   "date": "2026-11-14",
+   "files": "a58fb3ad3aa6dc71ce19abde23dc701ce09105fdc70ae0203b42588804e362d7"
+  },
+  "v0.69.1": {
+   "commit": "c286080159c83b46a11d14f5a9f6a4bda7dd6319",
+   "date": "2026-11-15",
+   "files": "0fd47925f58a36af9bccd33ba50985aa56b00c1a60a0a5a7e92375b402ba915a"
+  },
+  "v0.70.0": {
+   "commit": "bf251c99b03167aabfd2d620093ebc554590ea35",
+   "date": "2026-11-17",
+   "files": "d04d6d631f00fc6af234a8b657129e1d4e582739a8ecd1568b2964bb82956b5b"
+  },
+  "v0.71.0": {
+   "commit": "d8bef54d126f3dccb9dca2e61785c8102cb4ac83",
+   "date": "2026-11-21",
+   "files": "d46631f8230d0e3b8d8bbc2ccfb189e7fac348d4840d6fc808feba8a29b8b3bf"
+  },
+  "v0.72.0": {
+   "commit": "69aacc52f646cd67ef3e7c907453c1c146c4cea5",
+   "date": "2026-11-21",
+   "files": "ad7b29302323fa1671b4cee1c64a13090bfee50e2d952bad61e7587c6450192c"
+  },
+  "v0.73.0": {
+   "commit": "45a13a9a190d52d60d049833ec5f82ea3e6a3c97",
+   "date": "2026-11-21",
+   "files": "54ab825831d1932593375cf3d6e73da3d01e74001f22b17518f41d0c0f35f400"
+  },
+  "v0.74.0": {
+   "commit": "c07a934b393835447e22810468359b35c9fb69c8",
+   "date": "2026-11-22",
+   "files": "d9e53841d0806dea91ac6a22af368e0f813fa7da4b586d903b7c496e74660f28"
+  },
+  "v0.75.0": {
+   "commit": "0e135fe89e1a54a102c28bb032e290c6cfdd84ac",
+   "date": "2026-11-22",
+   "files": "6c16c2337c25b2d9a27ec21627fd0164dcd708647ae4aff6faace38b268fe1b9"
+  },
+  "v0.76.0": {
+   "commit": "409765045865d7c983be26273bc6a5436319e386",
+   "date": "2026-11-22",
+   "files": "057a7219211a7786cab062695a3d3b17abda8af67366242060d0e75f7e892827"
+  },
+  "v0.77.0": {
+   "commit": "cfe5f3e578752d3c052a3b2af59d61004cb14af2",
+   "date": "2026-11-22",
+   "files": "3184ff387e63b838f6d6606a90ffec413c2a2e09eaabe304250c090f560da4ad"
+  },
+  "v0.78.0": {
+   "commit": "d38dce379cf48423ae17802d0597c04569b90ab1",
+   "date": "2026-11-23",
+   "files": "39f27ac67fcbd150909dc3403985661dc4f413cd810518d0376240565524e6bc"
+  },
+  "v0.79.0": {
+   "commit": "53480b39213f80fb4c937e0f5c2c4efd9654a7f9",
+   "date": "2026-11-23",
+   "files": "25c9a2105b2fe46ffb864460c926ed575681b568b96b8ff04d90f680b9b17c14"
+  },
+  "v0.80.0": {
+   "commit": "c72fbf4ec3e3a2d1003ac018be84a94023482e23",
+   "date": "2026-11-24",
+   "files": "95a64e48ff8d6f8d4e8094cf9fce3aa81bdb5ad8703245aa6f4235edfa9158b9"
+  },
+  "v0.81.0": {
+   "commit": "881bb5e796195f19429dd6f45ea870af6d9058a4",
+   "date": "2026-11-24",
+   "files": "51a571ba14423d5156c21fbc26b3f2aca74fbfbafd0eedc591c473de74b83a3b"
+  },
+  "v0.82.0": {
+   "commit": "f4cfca209c0a5fec15ad3ea709bb2c49d5429709",
+   "date": "2026-11-27",
+   "files": "4fb1da404db4af02362b5fd5e68e1ac98c6899bad0cfd7713be0c360392b8907"
+  },
+  "v0.83.0": {
+   "commit": "68e1cc5e75f47b9b12372980d93a2641155e8914",
+   "date": "2026-11-27",
+   "files": "0ca944c11da72e3c664f96e65e38832a1b247813055f26b325823686a5899e4b"
+  },
+  "v0.84.0": {
+   "commit": "116d4d0288ecdcfd9e4d75daef6540e8f52c3da6",
+   "date": "2026-11-27",
+   "files": "ed6608aae534a023e842d8c5fd574f0fe384ff9ce5d64de12d15ae0707bb9f48"
+  },
+  "v0.85.0": {
+   "commit": "c6c3d88b21016830b288330b6d195109a8735f90",
+   "date": "2026-11-28",
+   "files": "1e50d8e33554ca9e29235980d73cca0019ddbeb9551d291e608fd9a171721ac3"
+  },
+  "v0.86.0": {
+   "commit": "ef3e90ecafc53b15a46345c8bccc3ad868de31c9",
+   "date": "2026-11-28",
+   "files": "e24378d2e037bbbbbcd8e3ec399514681f4d535761d58520bf335e6eaba5f8c0"
+  },
+  "v0.87.0": {
+   "commit": "92c6d4aa5219f568e19ba2674f636f7e224057bd",
+   "date": "2026-11-29",
+   "files": "062815b66d8fedd655521fca88d8b3bcf5d411391429ab94fe1ea2710ee19c17"
+  },
+  "v0.88.0": {
+   "commit": "fa38b09feca555b742ee5082b79620503bb78f25",
+   "date": "2026-12-01",
+   "files": "b82931d699a2eaab3ddfe72d149b7c9020cbb6e13adf6c7ddc385cc2ad113995"
+  },
+  "v0.89.0": {
+   "commit": "27d0c785af2411f3c376cd472b25855131ac56e5",
+   "date": "2026-12-02",
+   "files": "cc91550fcf6730f64861ba1a22dbdef736b58ffcf99403e238b000e8416925fd"
+  },
+  "v0.89.1": {
+   "commit": "420701f162bde594ff12e840f7025e622ff2317b",
+   "date": "2026-12-03",
+   "files": "ea6a3392be0df3652899df3bf47c4c2236033faded8d87a9db9b18ec62627a9a"
+  },
+  "v0.90.0": {
+   "commit": "2a19b08a150a8f44138beba2129160cb6e736c73",
+   "date": "2026-12-04",
+   "files": "0ba632c45403da6c6db0e8ab8c946d63e3395edeb4e226b8b59b22c8191d38ac"
+  },
+  "v0.90.1": {
+   "commit": "8cf37ea023ba95b1c071f7f888041a6c46e19912",
+   "date": "2026-12-04",
+   "files": "80ae6ab23aed5166378a330e7d09ee8985d69f75eba108ef7b72fd895584ab3b"
+  },
+  "v0.91.0": {
+   "commit": "45a819e7ffd77b396d5b066a2080262babc5fbe6",
+   "date": "2026-12-05",
+   "files": "9e11befecccb9cc4f12cf537d2afd932382c950bb71cc104e7d183349d03d566"
+  },
+  "v0.91.1": {
+   "commit": "409f6c6a5d0c627151b3620b4f94844f17844f42",
+   "date": "2026-12-06",
+   "files": "d5047a691bef13099322e3a1951737acf361f55f48a71f39fcb28c0dcf40990d"
+  },
+  "v0.91.2": {
+   "commit": "264465e34dce76e0d3a239403a58f82ad114accf",
+   "date": "2026-12-06",
+   "files": "04f748759c86d5df839534abeb3c2c1c13e66cc3c55852f5480dbc059d96482f"
+  },
+  "v0.92.0": {
+   "commit": "63407548a5fb5dbd051e2053a460d5dce0cbf393",
+   "date": "2026-12-10",
+   "files": "82f0cd60f2f06c987a953d4e2c033e115b6dbd4b43ae1beabfeff9f20c1237df"
+  },
+  "v0.92.1": {
+   "commit": "34c54ea47560d36f6ce004c127f0ff8cefcd4bce",
+   "date": "2026-12-11",
+   "files": "e4855fcc57c28db9c2902be11d700bd30d11a2e2625dc2ff46136d71ef459ddb"
+  },
+  "v0.92.2": {
+   "commit": "0b84b572a853d4446de8b8056cb61b37a90563de",
+   "date": "2026-12-11",
+   "files": "30a664201f21d8c7e9d4fcd5d55f567d713618918d43ea1e3267ec69d9dcdf52"
+  },
+  "v0.92.3": {
+   "commit": "6eba4077c75ec0677f94c8d2f100818024c1e298",
+   "date": "2026-12-12",
+   "files": "c8d3476986f4c0f38cc273c5802e719483eac8596baf6b9088574c53dc390b4d"
+  },
+  "v0.93.0": {
+   "commit": "e57146470e816720468f5a8d3aa624349149db44",
+   "date": "2026-12-12",
+   "files": "68a1b0ee077657288f0bbea9b864e14e4a9b4e5eb640e4f5c98fbf4f73fa3c42"
+  },
+  "v0.93.1": {
+   "commit": "8de9d033a7653dcf2a8b86d8ea627715f8aa43a2",
+   "date": "2026-12-13",
+   "files": "c0e7de11e0b05af0d46326946f9336786d8d89fbe02887e21caa8bae93751b64"
+  },
+  "v0.94.0": {
+   "commit": "f9488e328aa34a97981571e4c676f8811759bee1",
+   "date": "2026-12-14",
+   "files": "65bfb9a5cb0aee5df9572e6c499bc0eab16524eac9703755bf52df849e311ade"
+  },
+  "v0.95.0": {
+   "commit": "0cac04583e56735ac42db0ae90727ab9115acd7b",
+   "date": "2026-12-14",
+   "files": "2f6537bc0e4954ca61fcce109b57c05260f35e87e55461c4dce26f6117dbc931"
+  },
+  "v0.96.0": {
+   "commit": "5d349e6a2a982bfbea664f17b27f33024bf191ca",
+   "date": "2026-12-16",
+   "files": "de9ba8938abc29da051173ba353eafb3c42f8ccbc9454acce1254b4d861c6cb8"
+  },
+  "v0.97.0": {
+   "commit": "3f02c08153f00543a16a5b99fd960092bc9af24b",
+   "date": "2026-12-17",
+   "files": "a3071b6c28d9b76d5088054597858a362895ae3fc8752004e3479c4726cc6326"
+  },
+  "v0.98.0": {
+   "commit": "8a1aebcaa023ea21158f4dc0bd40d78ff2d3c92f",
+   "date": "2026-12-18",
+   "files": "625f3fac9a5ccbc9b3caa491857bc05a33b91045f297b4ce122ac6b8df061122"
+  },
+  "v0.99.0": {
+   "commit": "53cc68eec3bee1f422359825ca0cb3aa9086564d",
+   "date": "2026-12-19",
+   "files": "f592de6c8e37167967418174f53dc2c0678685c9139c0ccb3cb1198130a4d5fd"
+  }
  }
 }

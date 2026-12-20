@@ -61,6 +61,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1093,6 +1094,14 @@ def shutil_which(cmd):
     return shutil.which(cmd)
 
 
+def stopped_ends_cleanly() -> None:
+    """A stop (SIGTERM, or a closed terminal) ends the run through its `finally`, so the test build of Garrick.app goes with the temporary folder
+    (macOS lists every build it finds as an app). A hang-up that the caller ignores, as nohup does, stays ignored."""
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(s) == signal.SIG_DFL:
+            signal.signal(s, lambda num, frame: sys.exit(128 + num))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="The acceptance run: install, demo, file, brief, wrap, resume, correct, update, "
                                              "a refused save and the Ask set, on a release candidate.")
@@ -1112,6 +1121,7 @@ def main(argv=None):
         bad = [s for s in args.steps.split(",") if s not in STEPS]
         if bad:
             ap.error("not a step: %s" % ", ".join(bad))
+    stopped_ends_cleanly()
     run = Run(args)
     try:
         run.go()

@@ -107,7 +107,7 @@ TOUCH_MAP = {
     "extras/status/agents_working.py": ["test_agents_working"],
     "extras/status/app/": ["test_shared_state", "test_status_finder", "test_status_graph_flat", "test_status_more", "test_new_session"],
     "tests/shard.py": ["test_shard"],
-    "tests/acceptance/": ["test_acceptance"],
+    "tests/acceptance/": ["test_acceptance", "test_app_check"],
     "tests/shard-times.json": ["test_shard"],
     "docs/": ["test_docs", "test_docs_limits"],
     "template/System/skills/": ["test_skills", "test_docs"],
@@ -190,7 +190,8 @@ TOUCH_MAP["template/System/tools/scaffold.py"] = TOUCH_MAP.get("template/System/
 for _key in ("extras/status/page_action.py", "template/System/tools/operations.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_git_lock"]
 # reload-0860: the app cases, and the switch the app takes for them.
-for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tests/test_app_check.py"):
+for _key in ("extras/status/app/Garrick.swift", "extras/status/app/make-app.sh", "tools/app_check.py", "tools/app_compare.py", "tools/app_snapshot.py",
+             "tests/test_app_check.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_check"]
 # pending-0890 (#759): make-app.sh's fallback SDK, and the update's words for a failed rebuild.
 for _key in ("extras/status/app/make-app.sh", "tests/test_make_app_sdk.py"):

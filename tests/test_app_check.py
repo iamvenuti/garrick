@@ -11,9 +11,11 @@ is shut in any other build, and that it opens no port and asks for no permission
 """
 
 import importlib.util
+import os
 import plistlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -453,6 +455,63 @@ class TheComparisonOfTwoBuilds(unittest.TestCase):
         source = COMPARE.read_text(encoding="utf-8")
         for word in ("open -a", "Applications", "Chrome", "Safari", "launchctl", "http://", "https://"):
             self.assertNotIn(word, source)
+
+
+STOPPED = """
+import importlib.util, sys, tempfile, time
+from pathlib import Path
+tool, name = Path(sys.argv[1]), sys.argv[2]
+sys.path.insert(0, str(tool.parent))
+spec = importlib.util.spec_from_file_location("the_tool", tool); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+def left(*a, **k):                      # a build that is under way when the stop comes
+    folder = next(Path(tempfile.gettempdir()).glob("garrick-*")) / "app" / "Garrick.app"
+    folder.mkdir(parents=True); print("built", flush=True); time.sleep(60)
+if name == "app_check": mod.Fixture = left; args = []
+elif name == "app_compare": mod.archive_tree = left; args = ["--against", "v0", "."]
+elif name == "app_snapshot": mod.app_compare.archive_tree = left; args = ["--app-from", "v0", "."]
+else: mod.Run.go = left; args = []
+sys.exit(mod.main(args))
+"""
+
+
+@unittest.skipUnless(sys.platform == "darwin", "the tools run on a Mac")
+class AStoppedRunLeavesNoTestBuildBehind(unittest.TestCase):
+    """0.100.0 (D1): macOS lists every Garrick.app it finds, so a run that is stopped takes its temporary folder with it."""
+    TOOLS = {"app_check": TOOL, "app_compare": COMPARE, "app_snapshot": ROOT / "tools" / "app_snapshot.py", "acceptance": ROOT / "tests" / "acceptance" / "run.py"}
+
+    def stop(self, name, sig):
+        with tempfile.TemporaryDirectory() as tmp:
+            child = subprocess.Popen([sys.executable, "-B", "-c", STOPPED, str(self.TOOLS[name]), name], cwd=str(ROOT), stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, text=True, env=dict(os.environ, TMPDIR=tmp))
+            try:
+                self.assertEqual("built", child.stdout.readline().strip(), "the stand-in build never started")
+                self.assertEqual(1, len(list(Path(tmp).glob("garrick-*/app/Garrick.app"))))
+                child.send_signal(sig)
+                child.communicate(timeout=30)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.communicate()
+            return child.returncode, sorted(p.name for p in Path(tmp).glob("garrick-*"))
+
+    def test_a_stop_takes_the_test_build_with_it(self):
+        for name in self.TOOLS:
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                with self.subTest(tool=name, signal=sig.name):
+                    code, left = self.stop(name, sig)
+                    self.assertEqual([], left)
+                    self.assertEqual(128 + sig, code)
+
+    def test_a_hang_up_the_caller_ignores_stays_ignored(self):
+        mod, was = load(), signal.getsignal(signal.SIGHUP)
+        term = signal.getsignal(signal.SIGTERM)
+        try:
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+            mod.stopped_ends_cleanly()
+            self.assertEqual(signal.SIG_IGN, signal.getsignal(signal.SIGHUP))
+        finally:
+            signal.signal(signal.SIGHUP, was)
+            signal.signal(signal.SIGTERM, term)
 
 
 if __name__ == "__main__":

@@ -160,8 +160,8 @@ class TestTheList(unittest.TestCase):
         recall = (REPO / "template" / "System" / "tools" / "recall.py").read_text(encoding="utf-8")
         body = recall.split("def open_scope(", 1)[1].split("\ndef ", 1)[0]
         self.assertIn("Refresher(idx).run()\n    except sqlite3.Error:\n        idx.close()\n        return None", body)
-        self.assertEqual(3, recall.count("idx = open_scope("))
-        self.assertEqual(3, recall.count("if idx is None:\n        return"))
+        self.assertEqual(4, recall.count("idx = open_scope("))
+        self.assertEqual(4, recall.count("if idx is None:\n        return"))
         # the one other Index(...) is the index command, which refreshes and closes, and returns no rows
         others = [part for part in recall.split("Index(base, ")[1:]]
         self.assertEqual(1, len(others))

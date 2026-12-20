@@ -1,11 +1,15 @@
 """Recall's raw records and the walls (#478): a record is in a scope only when every page that names it is.
+And the links between notes (#870): the last table of `walls/cases.md`, row by row, against the scope indexes.
 
     cd tests && python3 -m unittest test_recall_walls
 """
 
 from __future__ import annotations
 
+import shutil
+import sqlite3
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,6 +18,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fixtures import write  # noqa: E402
 from test_recall import ACME, BIRCH, Base  # noqa: E402
+import zone_fixture  # noqa: E402
+
+import garrick_lib  # noqa: E402
+import recall  # noqa: E402
+
+CASES = Path(__file__).resolve().parent / "walls" / "cases.md"
+NOTE = "Zones/Work/Northwind/Threads/Pricing/CaseNote.md"
+NOWHERE = "Nothing is called this"
 
 
 class KnowledgeRecordTest(Base):
@@ -30,6 +42,122 @@ class KnowledgeRecordTest(Base):
         self.assertEqual(["Wikis/Knowledge/raw/k.txt"], self.paths("kwtoken", ACME))
         write(k / "a-mine.md", "---\ntitle: A\nraw: raw/k.txt\nzone: Personal\n---\n\n# A\n\nnothing\n")  # claims it again, later
         self.assertEqual([], self.paths("kwtoken", ACME))                  # the index that held it lets it go
+
+
+class LinkCases(unittest.TestCase):
+    """`## Recall links` of walls/cases.md. Each row writes its note in a fixture workspace of its own, builds, and reads
+    the edges the scope's index holds. A dropped row is also held against a twin workspace where the same note
+    links a name nothing has: the index's edges, `related` and `stats` must not differ."""
+
+    def workspace(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        return zone_fixture.build(Path(tmp).resolve() / "ws")
+
+    def flag(self, root, zone, walled):
+        path = root / "System" / "context.md"
+        text = path.read_text(encoding="utf-8")
+        lines = ["| %s | %s | %s |" % (zone, l.split("|")[2].strip(), "yes" if walled else "no")
+                 if l.startswith("| %s |" % zone) else l for l in text.splitlines()]
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def edges(self, root, scope):
+        """Every edge of the scope's index as (src, dst), after the index has been brought up to date."""
+        self.assertIn("CREATE TABLE edges", recall.SCHEMA, "Recall's index holds no links between notes")
+        if scope == "root":
+            return {(e.src, e.dst) for e in recall.all_edges(root, recall.ROOT)}
+        recall.build(root)
+        con = sqlite3.connect(str(root / "Zones" / scope / recall.INDEX_NAME))
+        try:
+            return set(con.execute("SELECT src, dst FROM edges"))
+        finally:
+            con.close()
+
+    # each: (where the note is, its text, what it names, steps taken after a first build, steps taken before it)
+    def rows(self):
+        garden, harbour = "Zones/Home/Garden/Threads/Beds/", "Zones/Work/Harbour/Threads/Sizing/"
+        orchard, src = "Zones/Ventures/Orchard/Threads/Drafts/", "Wikis/Meetings/wiki/sources/"
+        to = lambda target: "# N\n\nSee [[%s]].\n" % target
+        own = lambda rel, text: (lambda root: write(root / rel, text))
+        zone_key = lambda zone: "---\ntitle: Odd\nzone: %s\n---\n\n# Odd\n" % zone
+
+        def rezone(root):
+            page = root / (src + "260310-work-call.md")
+            page.write_text(page.read_text(encoding="utf-8").replace("zone: Work", "zone: Home"), encoding="utf-8")
+
+        def move(root):
+            (root / (harbour + "Movable.md")).rename(root / (garden + "Movable.md"))
+        return {
+            "r01": dict(text=to(harbour + "Notes"), dst=harbour + "Notes.md"),
+            "r02": dict(text=to(garden + "Notes"), dst=garden + "Notes.md"),
+            "r03": dict(text=to("Garden/Threads/Beds/Notes.md#Beds|the beds"), dst=garden + "Notes.md"),
+            "r04": dict(text=to(orchard + "Notes"), dst=orchard + "Notes.md"),
+            "r05": dict(note=orchard + "CaseNote.md", text=to("Zones/Work/Northwind/Threads/Pricing/Notes"),
+                        dst="Zones/Work/Northwind/Threads/Pricing/Notes.md"),
+            "r06": dict(text=to(garden + "Notes"), dst=garden + "Notes.md"),
+            "r07": dict(text=to(garden + "Notes"), dst=garden + "Notes.md"),
+            "r08": dict(text=to(orchard + "Notes"), dst=orchard + "Notes.md", after=lambda r: self.flag(r, "Ventures", True)),
+            "r09": dict(text=to(garden + "Notes"), dst=garden + "Notes.md", after=lambda r: self.flag(r, "Home", False)),
+            "r10": dict(text=to("Odd"), dst=garden + "Odd.md", before=own(garden + "Odd.md", zone_key("Work"))),
+            "r11": dict(text=to("Odd"), dst=harbour + "Odd.md", before=own(harbour + "Odd.md", zone_key("Home"))),
+            "r12": dict(text=to("260310-work-call"), dst=src + "260310-work-call.md", after=rezone),
+            "r13": dict(text=to("Movable"), dst=garden + "Movable.md", before=own(harbour + "Movable.md", "# M\n"), after=move),
+            "r14": dict(text=to("260310-work-call"), dst=src + "260310-work-call.md"),
+            "r15": dict(text=to("260311-home-call"), dst=src + "260311-home-call.md"),
+            "r16": dict(text=to("260313-unzoned-call"), dst=src + "260313-unzoned-call.md"),
+            "r17": dict(text=to("260314-two-zones-call"), dst=src + "260314-two-zones-call.md"),
+            "r18": dict(text=to("wiki/concepts/resilience"), dst="Wikis/Knowledge/wiki/concepts/resilience.md"),
+            "r19": dict(text=to("raw/260311-home-call"), dst="Wikis/Meetings/raw/260311-home-call.txt"),
+            "r20": dict(text=to("Twin"), dst=harbour + "Twin.md",
+                        before=lambda r: [write(r / (d + "Twin.md"), "# T\n") for d in (harbour, garden)]),
+            "r21": dict(text=to("Twin"), dst=harbour + "Twin.md",
+                        before=lambda r: [write(r / (d + "Twin.md"), "# T\n")
+                                          for d in (harbour, "Zones/Work/Northwind/Threads/Pricing/")]),
+            "r22": dict(text='---\nproject: "[[Garden]]"\n---\n\n# N\n', dst="Zones/Home/Garden/Garden.md"),
+            "r23": dict(text="---\nparty: acme\n---\n\n# N\n", dst="Wikis/Meetings/wiki/entities/acme-corp.md"),
+            "r24": dict(text="---\nparty: jo\n---\n\n# N\n", dst="Wikis/Meetings/wiki/entities/own-affairs.md",
+                        before=lambda r: [(r / "Wikis/Meetings/wiki/entities/party-only.md").unlink(),
+                                          write(r / "Wikis/Meetings/wiki/entities/own-affairs.md",
+                                                "---\ntitle: Own affairs\ntype: entity\nzone: Home\nparty: jo\n---\n\n# Own affairs\n")]),
+        }
+
+    def run_case(self, scope, case, text=None):
+        root, note = self.workspace(), case.get("note", NOTE)
+        case.get("before", lambda r: None)(root)
+        write(root / note, text or case["text"])
+        if "after" in case:
+            self.edges(root, scope)
+            case["after"](root)
+        found = self.edges(root, scope)
+        self.assertEqual([], [p for p in (root / "System").glob(".recall*")])
+        return root, note, found
+
+    def said(self, root, note, scope):
+        """What `related` and `stats` answer about the note in the scope."""
+        sc = recall.ROOT if scope == "root" else recall.Scope("zone", scope)
+        return recall.related(note, project=None, root=root, scope=sc), recall.stats(None, root, scope=sc)
+
+    def test_every_row_of_the_recall_table(self):
+        table = garrick_lib.wall_cases(CASES.read_text(encoding="utf-8")).get("Recall links", [])
+        rows = self.rows()
+        self.assertEqual(sorted(rows), sorted(r[0] for r in table))
+        for ident, scope, item, expect, source in table:
+            with self.subTest(case=ident, item=item):
+                case = rows[ident]
+                root, note, found = self.run_case(scope, case)
+                self.assertTrue((root / case["dst"]).is_file(), "the case names a note that is there")
+                if expect == "stored":
+                    self.assertIn((note, case["dst"]), found, source)
+                    continue
+                self.assertEqual([], [e for e in found if note in e], source)
+                blank = case["text"]
+                for name in ("jo", "[[Garden]]") if blank.startswith("---") else ():
+                    blank = blank.replace(name, "nobody" if name == "jo" else "[[%s]]" % NOWHERE)
+                if blank == case["text"]:
+                    blank = "# N\n\nSee [[%s]].\n" % NOWHERE
+                other, _, nothing = self.run_case(scope, case, blank)
+                self.assertEqual(nothing, found, "the index's edges tell the two apart")
+                self.assertEqual(self.said(other, note, scope), self.said(root, note, scope), "an answer tells the two apart")
 
 
 if __name__ == "__main__":

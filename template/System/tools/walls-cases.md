@@ -3,7 +3,8 @@
 One table of what each enforcement point must answer. `tests/test_decide.py`
 runs the first table against `garrick_lib.decide()` alone. `tests/test_walls_cases.py`
 builds a fixture workspace and runs the second and third tables against the
-pre-commit check and the Meetings lint, and `check.py --walls-cases` runs the
+pre-commit check and the Meetings lint, `tests/test_recall_walls.py` runs the last
+table against Recall's scope indexes, and `check.py --walls-cases` runs the
 first table against the Zones table of the workspace it is run in, with its
 zones in place of the fixture's roles.
 
@@ -157,3 +158,34 @@ Each row is a page of the fixture's Meetings wiki, and its zone as `zone_of()` r
 | l03 | a page with no `zone:` | a finding | every page has one zone |
 | l04 | a page with `zone: Work` and one source of Work | no finding | the page is whole |
 | l05 | a people page with no sources, `party:` of a party whose row says Home, no `zone:` | a finding that names Home | it takes the zone of its party's row |
+
+## Recall links
+
+Recall keeps the links between notes as edges in each scope index. A row is a note of the fixture and the scope whose index is read; `stored` is an edge in that index, `dropped` none. A dropped link is answered as a link to a note that does not exist: no name on disk, the same `related`, the same count in `stats`.
+
+| Id | Scope | Item | Expect | Source |
+|---|---|---|---|---|
+| r01 | Work | a Northwind note that links a Harbour note | stored | both notes are rows of the scope |
+| r02 | Work | a Northwind note that links a Garden note | dropped | an edge into a walled zone |
+| r03 | Work | a Northwind note that links a Garden note by its path, with a heading and an alias | dropped | the same link in another spelling |
+| r04 | Work | a Northwind note that links an Orchard note | stored | an open zone's note is a row of every scope |
+| r05 | Ventures | an Orchard note that links a Northwind note | dropped | an open scope holds no walled row |
+| r06 | Home | a Northwind note that links a Garden note | dropped | the note that links is no row of the scope |
+| r07 | root | a Northwind note that links a Garden note | stored | the root scope reads every zone, in memory |
+| r08 | Work | a Northwind note that links an Orchard note, and Ventures is walled afterwards | dropped | an edge into a zone that becomes walled |
+| r09 | Work | a Northwind note that links a Garden note, and Home is opened afterwards | stored | a walled zone that becomes open |
+| r10 | Work | a Northwind note that links a Garden note that says `zone: Work` | dropped | a misfiled note: the folder is its zone |
+| r11 | Work | a Northwind note that links a Harbour note that says `zone: Home` | stored | a misfiled note: the folder is its zone |
+| r12 | Work | a Northwind note that links a Meetings page whose `zone:` changes from Work to Home | dropped | a page takes the zone it names now |
+| r13 | Work | a Northwind note that links a Harbour note that moves to Garden | dropped | a note moved behind a wall |
+| r14 | Work | a Northwind note that links a Meetings page of Work | stored | a Meetings page of the scope's zone |
+| r15 | Work | a Northwind note that links a Meetings page of Home | dropped | a Meetings page of another walled zone |
+| r16 | Work | a Northwind note that links a Meetings page with no `zone:` | dropped | a page with no zone is in no scope |
+| r17 | Work | a Northwind note that links a Meetings page naming two zones | dropped | two zones, so none |
+| r18 | Work | a Northwind note that links a Knowledge page | stored | Knowledge is read by every zone |
+| r19 | Work | a Northwind note that links a raw record cited by a page of Home | dropped | a record is read where its page is |
+| r20 | Work | a Northwind note whose link fits a Harbour note and a Garden note | dropped | a name that fits two notes leads to neither |
+| r21 | Work | a Northwind note whose link fits two notes of Work | dropped | the same, with both in the scope |
+| r22 | Work | a Northwind note whose `project:` names Garden | dropped | a frontmatter key is a link like another |
+| r23 | Work | a Northwind note whose `party:` is the party of an entity page of Work | stored | the party's own page |
+| r24 | Work | a Northwind note whose `party:` is the party of an entity page of Home | dropped | a tag does not reach over a wall |

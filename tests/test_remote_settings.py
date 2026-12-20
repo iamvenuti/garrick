@@ -160,7 +160,10 @@ class SeveralZones(Case):
         phone, reader = [settings_remote._reach(next(g for g in v["grants"] if g["name"] == n), v["notice"]) for n in ("Phone", "Reader")]
         self.assertIn("Turning on Personal gives this connection one more walled zone.", phone)
         self.assertIn("Turning on Work lets a connected assistant see what this zone holds.", phone)
-        advice = "Each chat works in one walled zone at a time. Start a new chat for each zone."
+        advice = "Start a new chat for each zone. Each chat works in one walled zone at a time."
+        self.assertIn('<p class="hint">' + advice, phone)
+        self.assertIn("turn it on again", phone)
+        self.assertNotIn("before this version", phone)
         self.assertIn(advice, phone)
         self.assertNotIn(advice, reader)
         self.assertNotIn("one more walled zone", reader)

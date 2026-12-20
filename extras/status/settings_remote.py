@@ -20,7 +20,7 @@ E = _html.escape
 
 LEDE = "Preview. Lets an assistant on your phone work with this workspace, when you allow it."
 HELP = ("Nothing is served until you turn this on. Anything an assistant reads leaves this computer, and you set what each one may reach.")
-ONE_AT_A_TIME = "Each chat works in one walled zone at a time. Start a new chat for each zone."          # for a connection that writes; one that only reads has them all
+ONE_AT_A_TIME = "Start a new chat for each zone. Each chat works in one walled zone at a time."          # for a connection that writes; one that only reads has them all
 STATES = {"off": "Off", "on": "On", "paused": "Paused"}
 
 
@@ -55,13 +55,12 @@ def _reach(g: dict, notice: str) -> str:
                  '<p class="hint rnotice" hidden>%s</p></li>'
                  % (E(z["zone"]), E(g["id"]), E(z["zone"]), " checked" if z["read"] else "", " checked" if z["write"] else "",
                     "" if "write" in g["classes"] else " disabled", since,
-                    E((z.get("notice") or g.get("notice") or notice).replace("{zone}", z["zone"]))))
-    return ('<details class="rreachbox"><summary>What it may reach</summary><p class="hint">Walled zones are off until you turn them on '
-            'here, by name. Reads and writes are separate choices. A zone that was turned on before this version, or that was removed and made '
-            'again, stays off until you turn it on here again.%s</p><ul class="rreaches">%s</ul>'
+                    E((z.get("notice") or g.get("notice") or notice).replace("{zone}", z["zone"])).replace("\n\n", "<br><br>")))
+    return ('<details class="rreachbox"><summary>What it may reach</summary><p class="hint">%sWalled zones are off by default. Read and Write are separate permissions. '
+            'If you replace a zone folder or Garrick no longer recognises it after an update, turn it on again here.</p><ul class="rreaches">%s</ul>'
             '<div class="rconfirm" hidden><button class="act sm" type="button" data-rconfirm="1">Turn on</button> '
             '<button class="act sm" type="button" data-rcancel="1">Cancel</button></div></details>'
-            % ("" if g.get("kind") == "reader" else " " + ONE_AT_A_TIME, rows))
+            % ("" if g.get("kind") == "reader" else ONE_AT_A_TIME + " ", rows))
 
 
 def _writes(g: dict) -> str:

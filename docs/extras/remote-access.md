@@ -202,7 +202,15 @@ Settings shows this before it turns the first walled zone on for a connection:
 When the connection holds another walled zone already, Settings shows this one:
 
 <!-- notice-second -->
-> Turning on {zone} gives this connection one more walled zone. Each chat works in one walled zone at a time, and changes to another one when you ask. A chat remembers what it read before a change of zone, so start a new chat for each zone. This helps against honest mistakes. It is not a barrier: the assistant can change the zone without being asked. What it reads leaves this Mac. It goes through your address. A relay does not read it by design, but it controls the name of the address, so what protects it is the relay's conduct and the public certificate logs. A server of your own that forwards it can read it. Then it goes to the assistant's provider, where it becomes part of the chat. It stays in the chat history after you revoke access. Another connector in the same chat, such as mail, can carry it further. Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it. The commit check does not see a chat.
+> Start a new chat for each zone. A chat remembers what it read before you changed zones.
+>
+> Turning on {zone} gives this connection one more walled zone. Each chat works in one walled zone at a time. You can ask the assistant to switch zones. This helps against honest mistakes. It is not a barrier. The assistant can switch zones without being asked.
+>
+> What it reads leaves this Mac. It goes through your address. A relay does not read it by design, but it controls the name of the address, so what protects it is the relay's conduct and the public certificate logs. A server of your own that forwards it can read it.
+>
+> Then it goes to the assistant's provider, where it becomes part of the chat. It stays in the chat history after you revoke access.
+>
+> Another connector in the same chat, such as mail, can carry it further. Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it. The commit check does not see a chat.
 <!-- /notice-second -->
 
 For a connection that only reads, Settings shows this one instead, before it turns a walled zone on:
@@ -243,7 +251,7 @@ To tell two connections apart, give each a name of your own: on the sign-in page
 
 Each card also shows what Garrick knows:
 
-- what you signed in for: a site, such as `claude.ai`, or an app on a computer
+- which site or app uses the connection, such as `chatgpt.com`, `claude.ai` or an app on a computer
 - when it connected and when it was last used, with the time, to the minute
 - a short id of eight characters, made from the connection's id. It is not a token and opens nothing.
 

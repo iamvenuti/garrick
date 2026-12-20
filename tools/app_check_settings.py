@@ -1793,9 +1793,9 @@ def case_settings_remote_access_names_each_connection_and_revoke_asks_by_name(d,
         def check(items):
             assert (val(items, "set-remote-name-shown-g1"), val(items, "set-remote-client-g1")) == ("Claude, personal account", "Claude")
             assert (val(items, "set-remote-name-shown-g2"), val(items, "set-remote-client-g2")) == ("Claude, Acme account", "Claude 2")
-            assert val(items, "set-remote-facts-g1") == ("Can read and write. Connected 2026-12-01 09:12, last used 2026-12-09 18:40. You signed in for claude.ai. "
+            assert val(items, "set-remote-facts-g1") == ("Can read and write. Connected 2026-12-01 09:12, last used 2026-12-09 18:40. Used by claude.ai. "
                                                          "Connection 3f2a91c0."), val(items, "set-remote-facts-g1")
-            assert val(items, "set-remote-facts-g2") == ("Can read and write. Connected 2026-12-08 14:03, not used yet. You signed in for an app on a computer. "
+            assert val(items, "set-remote-facts-g2") == ("Can read and write. Connected 2026-12-08 14:03, not used yet. Used by an app on a computer. "
                                                          "Connection b81c04de."), val(items, "set-remote-facts-g2")
             assert val(items, "set-remote-name-shown-g3") == "Birch tablet" and "set-remote-client-g3" not in items, "a connection from before has two names"
             assert val(items, "set-remote-facts-g3") == "Can read and write. Connected 2026-11-20, last used 2026-12-02. Connection 77d0e5aa.", val(items, "set-remote-facts-g3")
@@ -1879,8 +1879,9 @@ def case_settings_remote_access_gives_one_connection_several_walled_zones(d, fx,
         press(d, "set-remote-g1-Personal-read")
         items = ax_wait(d, "set-remote-notice")
         text = val(items, "set-remote-notice")
-        assert text.startswith("Turning on Personal gives this connection one more walled zone."), text
-        assert "A chat remembers what it read before a change of zone, so start a new chat for each zone." in text and "{zone}" not in text, text
+        assert val(items, "set-remote-reach-advice-g1").startswith("Start a new chat for each zone."), "new chat advice is not first"
+        assert text.startswith("Start a new chat for each zone. A chat remembers what it read before you changed zones."), text
+        assert "Turning on Personal gives this connection one more walled zone." in text and "{zone}" not in text, text
         assert sent(d) == [], "a walled zone was turned on without its notice"
         for width in SIZES:
             for dark in (False, True):

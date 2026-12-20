@@ -1413,7 +1413,7 @@ struct RemoteSettingsView: View {
 		let place: String = g["returns"] as? String ?? ""
 		let short: String = g["short"] as? String ?? ""
 		let signed: String = place == "this computer" ? "an app on a computer" : place
-		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " You signed in for " + signed + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
+		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " Used by " + signed + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
 	}
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {
@@ -1436,9 +1436,10 @@ struct RemoteSettingsView: View {
 		let id = g["id"] as? String ?? ""
 		VStack(alignment: .leading, spacing: 4) {
 			let only: Bool = (g["kind"] as? String) == "reader"
-			Text("Walled zones are off until you turn them on here, by name. Reads and writes are separate choices. A zone that was turned on before this version, or that was removed and made again, stays off until you turn it on here again."
-				+ (only ? "" : " Each chat works in one walled zone at a time. Start a new chat for each zone."))
+			Text((only ? "" : "Start a new chat for each zone. Each chat works in one walled zone at a time. ")
+				+ "Walled zones are off by default. Read and Write are separate permissions. If you replace a zone folder or Garrick no longer recognises it after an update, turn it on again here.")
 				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+				.accessibilityIdentifier("set-remote-reach-advice-\(id)")
 			ForEach(Array((g["reach"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { _, z in
 				let zone = z["zone"] as? String ?? ""
 				let walled = z["walled"] as? Bool == true

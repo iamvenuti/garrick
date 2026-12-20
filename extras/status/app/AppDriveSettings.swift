@@ -11,6 +11,15 @@ extension StatusApp {
 		let n = nativeSettings
 		let m = n.model
 		switch op {
+		case "restart":
+			// What About says of the build on disk, what would hold a quit, and whether a case says Ask's window is open (a driven app never shows it).
+			if let open = command["askopen"] as? Bool { driveAskOpen = open }
+			if let turns = command["turns"] as? Int { askTurns = (0..<turns).map { AskTurn(request: "Question \($0)") } }
+			if let dialog = command["dialog"] as? Bool, let window {          // a sheet on the window, as a dialog of the app's is
+				if dialog { window.beginSheet(NSPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 80), styleMask: [.titled], backing: .buffered, defer: false)) } else { window.attachedSheet.map { window.endSheet($0) } }
+			}
+			driveSay(["id": id, "line": restartModel.line, "said": restartModel.said, "held": restartHeld() ?? "", "restarts": restartModel.restarts])
+			return true
 		case "settings":
 			var said = n.state()
 			said["id"] = id

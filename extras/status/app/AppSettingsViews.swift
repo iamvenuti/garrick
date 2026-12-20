@@ -612,7 +612,7 @@ struct LaunchersSettingsView: View {
 	@ObservedObject var m: SettingsModel
 	static let rows: [(String, String, String)] = [
 		("note", "Open the note", ""), ("preview", "Preview", "Reads a note on the page. Opens no app."), ("finder", "Reveal in Finder", ""),
-		("cmux", "Open in cmux", ""), ("codex", "Codex", "Opens a new session on the thread. You press Enter."),
+		("cmux", "Resume in cmux", ""), ("codex", "Codex", "Opens a new session on the thread. You press Enter."),
 		("claude", "Claude", "Opens a new session on the thread. You press Enter.")]
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
@@ -643,7 +643,8 @@ struct LaunchersSettingsView: View {
 						.frame(width: PageMeasure.swatchBox, alignment: .leading)
 				}
 				if k == "cmux", off == nil, let says = m.reach.flatMap({ cmuxSays[$0] }) {
-					SRow("cmux-reach", says) { Act(id: "cmux-how", title: "Show me how") { noticeModel.how() } }
+					// A fault and not a setting: the sign and the weight set it apart from the rows around it.
+					SRow("cmux-reach", says, strong: true, symbol: "exclamationmark.triangle.fill") { Act(id: "cmux-how", title: "Show me how") { noticeModel.how() } }
 				}
 				if k == "cmux" && off == nil && m.launchOn("cmux") {
 					SRow("desk-agent", "Assistant in a new cmux tab", hint: "A tab that is open keeps its own.") {
@@ -1584,10 +1585,15 @@ struct AboutSettingsView: View {
 			SecHead(title: "About")
 			Text(number.isEmpty ? (rel["installed"] as? String ?? "Garrick, version unknown: this workspace has no record of the copy it was installed from.") : "Garrick \(number)")
 				.accessibilityIdentifier("set-version")
+			RestartRow()                         // the build on disk is newer than the app that runs (#906): AppRestart.swift
 			// The band's warning in one line (#898); the path and the commits, as garrick_lib.stale_bands() says them, are under the "?".
 			let stale = rel["stale"] as? [String] ?? []
-			if !stale.isEmpty {
-				SRow("band", "The Garrick band is older than this Garrick", hint: "Ask your assistant to update the Garrick band.", help: stale.joined(separator: "\n")) { EmptyView() }
+			// *Update the band* runs the update's own step; its answer takes the hint's place, and stays once the band is no longer older.
+			if !stale.isEmpty || m.said["band"] != nil {
+				SRow("band", stale.isEmpty ? "The Garrick band" : "The Garrick band is older than this Garrick", hint: m.said["band"] ?? "The band is the line about your work in Claude Code.",
+				     help: stale.joined(separator: "\n"), bad: m.bad.contains("band")) {
+					if !stale.isEmpty { Act(id: "band-update", title: "Update the band", disabled: m.asking) { m.updateBand() } }
+				}
 			}
 			SRow("rel-on", "Check for updates", hint: m.said["release"] ?? rel["last"] as? String ?? "",
 			     help: "Garrick looks at its public release page. It sends nothing about your work, and it never updates without you.", bad: m.bad.contains("release")) {

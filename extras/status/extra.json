@@ -36,7 +36,7 @@
  "leaves_machine": {
   "routes": [
    {
-    "to": "your assistant's provider",
+    "to": "the company behind your assistant",
     "what": "A question asked in the Ask box, and what the assistant reads to answer it."
    }
   ]

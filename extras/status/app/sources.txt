@@ -23,6 +23,7 @@ AppMenuViews.swift
 AppOpen.swift
 AppPanel.swift
 AppPreferences.swift
+AppRestart.swift
 AppTodo.swift
 AppHead.swift
 AppOverview.swift

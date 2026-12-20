@@ -1131,7 +1131,7 @@ struct ContextQuestionView: View {
 			if m.saidFirst(q) { said }
 			if m.holdBack {
 				HStack(spacing: 8) {
-					Text("This question came up while you were typing, so the number keys and Return wait.").font(.callout).foregroundColor(.secondary)
+					Text("This question came up while you were typing, so the number keys and Return are off until you press Use the keys.").font(.callout).foregroundColor(.secondary)
 						.fixedSize(horizontal: false, vertical: true)
 					Button("Use the keys") { m.chosen() }.controlSize(.small)          // a click anywhere on the question does the same
 				}
@@ -1176,6 +1176,8 @@ struct ContextQuestionView: View {
 	}
 }
 
+let ctxTried = "You chose this just now and it did not work. Choose another answer."      // under a choice that is off
+
 struct ContextRowView: View {
 	@ObservedObject var m: ContextModel
 	var q: CtxQuestion
@@ -1215,7 +1217,7 @@ struct ContextRowView: View {
 				.padding(10).modifier(CtxOption(on: r.recommended))
 			} else {
 				Button(action: { m.press(q, answer: a.id) }) {
-					HStack(alignment: .top, spacing: 10) { badge; words(a.label, a.does) }
+					HStack(alignment: .top, spacing: 10) { badge; words(a.label, r.enabled ? a.does : ctxTried) }
 						.padding(10).modifier(CtxOption(on: r.recommended)).contentShape(Rectangle())
 				}
 				.buttonStyle(.plain).disabled(!r.enabled).opacity(r.enabled ? 1 : 0.55)

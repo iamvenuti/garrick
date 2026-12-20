@@ -72,6 +72,7 @@ LIST = {
     "release-check": ("Settings, Check for updates: status.py RELEASE_JS, page_action.py release-check", "TestThePanels"),
     "release-update": ("Settings, the update Check for updates starts: status.py RELEASE_JS, page_action.py release-update",
                        "TestThePanels"),
+    "band-update": ("Settings, About, Update the band: AppSettings.swift updateBand(), page_action.py band-update", "TestThePanels"),
     "count": ("Settings, Memory: what the changes would do, status.py MEMORY_JS, page_action.py memory-preview", "TestThePanels"),
     "note-read": ("Explore's Preview could not read the note: status.py NOTE_JS, page_action.py note-read", "TestThePanels"),
     "note-open": ("Open in default app did not open the note: status.py NOTE_JS, page_action.py note-open", "TestThePanels"),

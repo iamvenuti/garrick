@@ -2954,6 +2954,9 @@ app_check_rests.attach(globals())
 import app_check_threads099                # the cases of 0.99.0's app branch (T1 to T3, T7), in a file of their own
 
 app_check_threads099.attach(globals())
+import app_check_update                    # the cases of an update and the app that runs (0.100.0), in a file of their own
+
+app_check_update.attach(globals())
 
 
 if __name__ == "__main__":

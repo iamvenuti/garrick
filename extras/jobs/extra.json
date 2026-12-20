@@ -64,7 +64,7 @@
   {
    "kind": "file",
    "path": "System/jobs/headless-settings.json",
-   "what": "the profile that denies every send, share and delete is in place"
+   "what": "the settings that stop a scheduled job from sending, sharing or deleting anything are in place"
   }
  ],
  "setup_time": "About fifteen minutes a job: copy its plist, edit the paths, load it",
@@ -72,12 +72,12 @@
  "leaves_machine": {
   "routes": [
    {
-    "to": "your assistant's provider",
+    "to": "the company behind your assistant",
     "what": "An assistant job's prompt, and what the assistant reads in the workspace to do it."
    },
    {
-    "to": "each repository's own remote",
-    "what": "The backup job pushes every repository that has a remote, after the wall check."
+    "to": "your online backups",
+    "what": "The backup job sends the workspace, each zone and each wiki to the online copy of its history, where it has one, after the wall check."
    }
   ]
  }

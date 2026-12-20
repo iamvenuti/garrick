@@ -506,7 +506,7 @@ def sends(m: dict) -> List[dict]:
 
 # --------------------------------------------------------------------------- Settings' rows
 
-PUT_RIGHT = "Ask your assistant to put it right; Every extra, in the Guide, says where to look."
+PUT_RIGHT = "Ask your assistant to put it right. The page \u201cEvery extra\u201d in the Guide says where to look."
 CHECK_KEPT = ("System", "generated", "status.check.json")
 
 

@@ -639,7 +639,12 @@ class TestNoScheduledPathUpdates(unittest.TestCase):
     def test_only_the_buttons_verb_runs_release_py_update(self):
         text = PAGE_ACTION.read_text(encoding="utf-8")
         users = [m.start() for m in re.finditer(r'release_run\(ws, "update"', text)]
-        self.assertEqual(2, len(users))                                     # the plan and the apply, both here
+        self.assertEqual(3, len(users))                                     # the plan and the apply, and Update the band (#898), all here
+        band = text[text.index("def band_update("):text.index("def release_update(")]
+        self.assertEqual(1, band.count('release_run(ws, "update"'))         # the band's own run: only ever with --band, and from one caller
+        self.assertIn('"--tag", "v" + running, "--band", "--apply"', band)
+        self.assertEqual(1, len(re.findall(r"return band_update\(ws\)", text)))
+        self.assertIn("band-update", load("garrick_page_action_for_release_source", PAGE_ACTION).PAGE_ONLY)
         start, end = text.index("def plan_of("), text.index("def save_settings(")      # the plan's own helper, then release_update
         self.assertTrue(all(start < at < end for at in users))
         self.assertEqual(1, len(re.findall(r"release_update\(ws, req\.get\(\"held\"\)\)", text[:start] + text[end:])))   # one caller: act()
@@ -780,6 +785,36 @@ class TestTheButtonsVerbs(ReleaseCase):
             reply = self.pa.act(self.root, {"verb": "release-update"})
         self.assertEqual("failed", reply["release"]["state"])
         self.assertFalse(any("--apply" in c for c in self.calls))
+
+    def test_update_the_band_runs_the_bands_steps_of_the_running_release_and_gives_their_answer(self):
+        """#898: the request carries nothing, so no path and no release; the reply is the step's own words."""
+        said = ["The kept Garrick was refreshed.", "To do: The Garrick band runs from a clone."]
+        with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (0, json.dumps({"applied": True, "then": said}), "")}):
+            reply = self.pa.act(self.root, {"verb": "band-update"})
+            self.assertEqual(" ".join(said), reply["say"])
+            self.assertEqual(("update", "--tag", "v0.15.2", "--band", "--apply", "--json"), self.calls[-1])
+            for more in ({"path": "/tmp/x"}, {"tag": "v0.16.0"}, {"held": "rest"}):
+                del self.calls[:]
+                with self.subTest(more), self.assertRaises(self.pa.Refused):
+                    self.pa.act(self.root, dict(more, verb="band-update"))
+                self.assertEqual([], self.calls)
+
+    def test_update_the_band_says_why_it_did_not(self):
+        with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", "The download failed: offline.\n")}):
+            with self.assertRaisesRegex(self.pa.Refused, "the band was not updated: The download failed: offline"):
+                self.pa.act(self.root, {"verb": "band-update"})
+        with self.runner({("latest", "--json"): (0, self.state(running=""), "")}):
+            with self.assertRaisesRegex(self.pa.Refused, "does not record which Garrick it runs"):
+                self.pa.act(self.root, {"verb": "band-update"})
+
+    def test_update_the_band_is_the_apps_own_button(self):
+        """Ask, a session and a remote assistant are refused, and nothing is started."""
+        with self.runner({}):
+            for via in ("ask", "session", "remote", "outbox"):
+                with self.subTest(via):
+                    out = self.pa.perform(self.root, {"verb": "band-update"}, via=via)[0]
+                    self.assertFalse(out["ok"], out)
+        self.assertEqual([], self.calls)
 
     def test_settings_keep_the_switch_and_the_cadence(self):
         self.assertEqual("Settings saved", self.pa.act(self.root, {"verb": "settings", "release-notice": True, "release-notice-every": 7}))

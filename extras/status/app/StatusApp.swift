@@ -77,6 +77,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var askTurns: [AskTurn] = []      // the exchange: only New conversation and quit clear it
 	var askLayouts: [[String: Any]] = []    // --drive: the changes of layout Ask's box offered and a person chose (P2)
 	var askRunning: AskRequest?       // the request on its way, which Stop interrupts
+	var driveAskOpen = false          // --drive: a case says the Ask window is open, since a driven app never shows it (AppRestart.swift)
 	var askCutTo: CGFloat?            // the height a small screen cut the window to: never kept as the height a person chose (#894)
 	var askExpanded = false           // grown for an answer, a question back or a wall reset; compact again on New conversation
 	var askPreparing = false          // the session starting when the window opened: a request sent now waits for it once
@@ -151,7 +152,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		// The app starts as a regular one, in the Dock (the end of this file), so a launch you make goes
 		// straight to the window. Only macOS opening it at login, left in the menu bar, goes out of sight,
 		// and loses its Dock icon first thing: this is the first point a login launch can be told from yours.
-		let outOfSight = startHidden && launchedAtLogin()
+		// An update that opened the app again (#906) brings it back the same way.
+		let outOfSight = startHidden && (launchedAtLogin() || afterUpdate)
 		if outOfSight { NSApp.setActivationPolicy(.accessory) }
 		NSApp.mainMenu = menu()
 		// --check was the page's self-test; with no page it is retired (0.97.0, decision 7): the cases drive the app with --drive.
@@ -189,7 +191,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		// The duties a page build ran in passing keep its cadence with no build (0.97.0, P7a): at the helper's start, at Refresh, hourly, and the outbox
 		// when a zone's outbox folder changes (AppLive.swift).
 		hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveHourly() }
-		if !outOfSight { showWindow() }   // a launch you make always shows something
+		if !outOfSight { if afterUpdate { window.orderFront(nil) } else { showWindow() } }   // a launch you make always shows something; after an update it takes no keys
 		// The Ask session starts once the window is up, never before it: askCall() runs ask.py off
 		// the main queue, so the window waits for none of it (#261).
 		DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in

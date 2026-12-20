@@ -99,6 +99,9 @@ zone's repository, as the skills would:
                 with two buttons and posts release-update only on Update now (#557).
                 Says what it found and whether this workspace
                 may be updated. It changes no workspace file but the kept answer
+    band-update  Settings' Update the band: the update's own band steps, from
+                the release the workspace runs. It takes no field. Only the
+                app's bridge sends it (PAGE_ONLY).
     release-update  the update to the release the check found, after it:
                 release.py update --tag <that release> --apply (it never says yes
                 to the zone-walls step: while that waits nothing is installed and
@@ -364,7 +367,7 @@ VERBS = ("todo-done", "todo-undo", "todo-date", "todo-add", "park", "wake", "run
          "answer", "later", "question-answer", "question-later",
          "question-close", "question-decide", "question-open-sections", "question-work", "question-done", "continue", "ask-desktop", "example", "fix",
          "suggestion", "start", "stop-using", "bring-back", "files", "files-stop", "files-progress",
-         "work-file", "memory-preview", "note-read", "note-open", "release-check", "release-update",
+         "work-file", "memory-preview", "note-read", "note-open", "release-check", "release-update", "band-update",
          "walls-unallow", "walls-look", "walls-allow", "finding", "note-add",
          "commit-files",
          "todo-edit",
@@ -1822,6 +1825,23 @@ def commit_held(ws: Path, held: list, version: str, *, wall: Optional[str]) -> l
                 "" if not made else "; already committed: " + ", ".join(made)))
         made.append("%s: %d file%s" % (repo, n, "" if n == 1 else "s"))
     return made
+
+
+def band_update(ws: Path) -> dict:
+    """Settings › About's Update the band (#898): the band's own steps of the update, run from a download of the release this workspace
+    runs. It commits nothing in the workspace. The reply is what each step said, word for word."""
+    running = str(release_state(ws).get("running") or "")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", running):
+        raise Refused("this workspace does not record which Garrick it runs, so the band was not updated")
+    r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
+    try:
+        said = json.loads(r.stdout).get("then") if r.returncode == 0 else None
+    except (ValueError, AttributeError):
+        said = None
+    if not isinstance(said, list):
+        why = (r.stderr or r.stdout).strip().splitlines()
+        raise Refused("the band was not updated: %s" % (why[-1].rstrip(".") if why else "release.py gave no report"))
+    return {"say": " ".join(str(x) for x in said) or "The Garrick band is already from this Garrick."}
 
 
 def release_update(ws: Path, held: Optional[str] = None) -> dict:
@@ -6658,6 +6678,8 @@ def act(ws: Path, req, today=None, now=None):
         return release_check(ws)
     if req["verb"] == "release-update":
         return release_update(ws, req.get("held"))
+    if req["verb"] == "band-update":
+        return band_update(ws)
     if req["verb"] == "note-read":
         return note_read(ws, req)
     if req["verb"] == "session-url":
@@ -6745,6 +6767,7 @@ PAGE_ONLY = ("walls-look", "walls-allow",
          "connected-service", "channel-answers",
              "count-card",
              "session-url",
+             "band-update",
              "remote")
 
 
@@ -6919,6 +6942,7 @@ FAILURES = (
     ("release-check", "Garrick could not ask GitHub for the newest release. Nothing was changed.", "Try again", "retry",
      "Open Settings and choose Try again."),
     ("release-update", "The update did not finish.", "Show why", "why", "Open Settings and choose Show why."),
+    ("band-update", "The Garrick band was not updated.", "Show why", "why", "Open Settings and choose Show why."),
     ("count", "Garrick could not count what these changes would do. They are not saved yet.", "Try again", "retry",
      "Open Settings and choose Try again."),
     ("note-read", "This note could not be shown.", "Try again", "retry", "Open the preview and choose Try again."),

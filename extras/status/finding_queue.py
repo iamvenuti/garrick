@@ -216,7 +216,7 @@ HELD = re.compile(r"\(held: (.+)\)\s*$")
 # The plain words for why the run held a fix back, by what Nurture said; the full reason stays in Details.
 HELD_WORDS = (("mid-turn", "A session was working there when the fix came up."), ("mid-merge", "Its repository was in the middle of a merge."),
               ("not committed", "It has changes that are not committed yet."), ("could not be undone", "No single repository holds its files."),
-              ("two repositories", "Its files are in two repositories."), ("refused", "The commit was refused by the wall check."),
+              ("two repositories", "Its files are in two repositories."), ("refused", "The wall check did not let this fix be saved."),
               ("changed again", "The file changed again while the fix was being checked."))
 WHY = {"attribution": "Garrick cannot tell which of two ways is right, and a wrong guess could put material in the wrong project or on the wrong side of a wall.",
        "correction": "A value you corrected still stands in a file Garrick could not change on its own, so the old and the new value disagree.",

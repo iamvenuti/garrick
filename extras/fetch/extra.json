@@ -62,7 +62,7 @@
     ]
    },
    {
-    "to": "your assistant's provider",
+    "to": "the company behind your assistant",
     "what": "A request from the chat, and what the assistant reads to answer it."
    }
   ]

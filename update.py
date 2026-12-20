@@ -55,15 +55,20 @@ page in `System/status`, the scheduled jobs in `System/jobs`, and desk in
 `System/cmux` with its skill in `System/skills/desk`. Their files are sorted as
 the core's are, and the report names the extras it found. Once the files are
 written, the update does what an extra needs next, and the report says so
-first: it rebuilds Garrick.app with the flags it was built with, removes the Obsidian plugin from
+first: it rebuilds Garrick.app with the flags it was built with (one that is
+open is asked to quit, once every step is done, and the new one is opened), removes the Obsidian plugin from
 each vault where it is as Garrick wrote it (the Garrick App is the page's only
 host; a plugin with changes of yours stays, and the report names it), and
 points a `desk` command linked
-to another copy at the workspace's. What it cannot do, it prints: a merge to
+to another copy at the workspace's. A remote access service that runs for
+this workspace starts again on its new files. What it cannot do, it prints: a merge to
 make first, or the zone guard and the Garrick band, which run from a Garrick
 kept outside the workspace.
 
-Nothing is written without `--apply`, and nothing is ever deleted, but the Obsidian plugin folder just described. Each
+Nothing is written without `--apply`, and nothing is ever deleted, but the Obsidian plugin folder just described and the
+older copies of Garrick that earlier updates set aside beside the one kept
+outside the workspace, and of those only a copy that is, file for file, the
+release it names. Any other copy stays, and the report says why. Each
 repository the update touches gets one commit of its own, holding only the
 files the update wrote, `.new` files included, so `git revert` undoes it.
 `System/context.md` and `System/names.md` are never read or written, but for two
@@ -108,9 +113,11 @@ import plistlib
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -933,6 +940,7 @@ def apply(root, p, only=None, today=None):
     then = []
     for what, do in next_steps(root, p, done):
         then.append(do() if do else "To do: %s." % what)
+    then = [said for said in then if said]      # a step that found nothing to do says nothing
     return {"done": done, "skipped": skipped, "commits": commits, "hooks": hooks,
             "hooks_added": added, "tidied": tidied, "page_gone": page_gone, "app_gone": app_gone,
             "problems": problems, "stamped": stamped, "unstamped": unstamped, "then": then,
@@ -1532,8 +1540,9 @@ def make_app_env():
     """The environment make-app.sh runs in. Apple's /usr/bin/python3 is a shim that exports SDKROOT, set to the
     unversioned default (.../SDKs/MacOSX.sdk), to every child; make-app.sh reads a SDKROOT as the user's own
     choice and skips its older-SDK fallback (#847). That default is dropped here. A versioned SDKROOT, or one
-    outside a folder named SDKs, is the user's, and stays."""
-    env = dict(os.environ)
+    outside a folder named SDKs, is the user's, and stays. GARRICK_KEEP_RUNNING: the build leaves an app that runs alone, since
+    restart_app() asks it to quit after the build, once, and only when nothing is open in it (#906)."""
+    env = dict(os.environ, GARRICK_KEEP_RUNNING="1")
     root = env.get("SDKROOT", "")
     if root and os.path.basename(root.rstrip("/")) == "MacOSX.sdk" and os.path.basename(os.path.dirname(root.rstrip("/"))) == "SDKs":
         del env["SDKROOT"]
@@ -1904,7 +1913,9 @@ def hashes_after(mine, newer, old):
     between the tag and the main a person may have downloaded, and it is no change of theirs (#898). Anything else is False."""
     try:
         a, b = json.loads(mine), json.loads(newer)
-        if set(a) != {"releases", "paths", "zone"} or a["releases"][-1:] != ["v" + old] or not set(a["releases"]) <= set(b["releases"]):
+        if set(a) - {"trees"} != {"releases", "paths", "zone"} or a["releases"][-1:] != ["v" + old] or not set(a["releases"]) <= set(b["releases"]):
+            return False
+        if any(b.get("trees", {}).get(tag) != tree for tag, tree in a.get("trees", {}).items()):
             return False
         return all(set(have) <= set(b[kind].get(path, ())) for kind in ("paths", "zone") for path, have in a[kind].items())
     except (TypeError, ValueError, KeyError, AttributeError):
@@ -2040,9 +2051,159 @@ def older_asides(kept, keep):
             and not same_place(p, keep) and not same_place(p, REPO) and not inside(REPO, p)]
 
 
+class AsideKept(Exception):
+    """Why a copy moved aside is not removed, as the end of "Kept <folder>: "."""
+
+
+def blob(data):
+    """The name git gives this content, so that a copy on disk is compared with a release by what git already knows."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+VERSION_VALUES = re.compile(rb"(?m)^(commit|date):[ ]*(.*)$")
+VERSION_AS_WRITTEN = {"commit": "$Format:%h$", "date": "$Format:%cs$"}
+
+
+def version_parts(data):
+    """(VERSION without its two values, {"commit": ..., "date": ...}): git fills the values in when it makes a download."""
+    values = {m.group(1).decode(): m.group(2).decode("utf-8", "replace") for m in VERSION_VALUES.finditer(data)}
+    return VERSION_VALUES.sub(rb"\1:", data), values
+
+
+def tree_digest(blobs):
+    """One fingerprint of a whole Garrick: every path with its content's name, nothing left out."""
+    return digest("".join("%s\0%s\n" % (path, blobs[path]) for path in sorted(blobs)).encode("utf-8", "surrogateescape"))
+
+
+def release_trees():
+    """{tag: {"commit", "date", "files"}} of release-hashes.json: each release whole, as tree_digest() reads it. {} when it does not read."""
+    try:
+        trees = json.loads(RELEASE_HASHES.read_text(encoding="utf-8")).get("trees")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {tag: t for tag, t in trees.items() if isinstance(t, dict)} if isinstance(trees, dict) else {}
+
+
+def file_mark(st):
+    """What changes when a file is written, replaced or swapped."""
+    return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def system_file(name, folder, data, beside):
+    """Whether macOS or Python wrote this file by itself: Finder's .DS_Store, or the bytecode of a module that is there. It is told
+    by its content as well as its name, so a file of the person's that only has such a name is not taken for one."""
+    if name == ".DS_Store":
+        return data[:8] == b"\0\0\0\1Bud1"
+    m = re.match(r"^(.+)\.[A-Za-z]+-\d+(?:\.opt-\w+)?\.pyc$", name)
+    return bool(m) and folder == "__pycache__" and m.group(1) + ".py" in beside and len(data) >= 16 and data[2:4] == b"\r\n"
+
+
+def copy_seen(top, contents=True):
+    """Everything in the copy at `top`: ({path: blob}, {path: file_mark}, [folders, deepest first]). Files the system wrote are in the
+    marks and not in the blobs. Without `contents` nothing is read: the marks and folders alone. Raises AsideKept for a link, for what
+    is neither a file nor a folder, and for what cannot be read."""
+    blobs, marks, folders = {}, {}, []
+
+    def walk(folder, rel, beside):
+        names = sorted(os.listdir(str(folder)))
+        for name in names:
+            path, here = folder / name, rel + "/" + name if rel else name
+            st = os.lstat(str(path))
+            if stat.S_ISLNK(st.st_mode):
+                raise AsideKept("it holds a link, %s, which no release does" % here)
+            if stat.S_ISDIR(st.st_mode):
+                walk(path, here, names)
+                folders.append(here)
+            elif not stat.S_ISREG(st.st_mode):
+                raise AsideKept("it holds %s, which is not a plain file" % here)
+            else:
+                marks[here] = file_mark(st)
+                if contents:
+                    data = path.read_bytes()
+                    if not system_file(name, folder.name, data, beside):
+                        blobs[here] = blob(data)
+    try:
+        walk(Path(top), "", ())
+    except OSError as exc:
+        raise AsideKept("%s could not be read (%s), so Garrick cannot tell whether you changed it" % (
+            os.path.relpath(exc.filename, str(top)) if exc.filename else "a file in it", exc.strerror or exc))
+    return blobs, marks, folders
+
+
+ASIDE_TIME = re.compile(r"^\d{8}-\d{6}(?:-\d+)?$")
+CANNOT_TELL = "so Garrick cannot tell whether you changed it"
+
+
+def aside_unchanged(kept, aside, trees):
+    """The marks and folders of the copy at `aside` when it is, whole, the release it names: every file of that release as it was
+    shipped, and nothing else but what the system wrote. Anything else raises AsideKept with why (#907)."""
+    if ASIDE_TIME.match(aside.name[len(kept.name) + 1:]):
+        raise AsideKept("its name gives a time and no release, " + CANNOT_TELL)
+    blobs, marks, folders = copy_seen(aside)
+    raw = read(aside / "VERSION")
+    if raw is None or "VERSION" not in blobs:
+        raise AsideKept("it has no VERSION file, " + CANNOT_TELL)
+    rest, values = version_parts(raw)
+    if values == VERSION_AS_WRITTEN:                  # a copy of a clone: its release is the one its notes open with
+        tag = "v" + release_of(aside)
+        if tag not in trees:
+            raise AsideKept("it does not say which release it is, " + CANNOT_TELL)
+    else:
+        commit = version_commit(aside)
+        named = [t for t, r in trees.items() if len(commit) >= 7 and str(r.get("commit", "")).startswith(commit)]
+        if len(named) != 1:
+            raise AsideKept("it is not from a release Garrick knows%s, %s" % (" (commit %s)" % commit if commit else "", CANNOT_TELL))
+        tag = named[0]
+        if values != {"commit": commit, "date": trees[tag].get("date")}:
+            raise AsideKept("its VERSION file differs from Garrick %s, so it may hold changes of yours" % tag.lstrip("v"))
+    blobs["VERSION"] = blob(rest)
+    shipped_in = {"/".join(path.split("/")[:n]) for path in blobs for n in range(1, path.count("/") + 1)}
+    own = [f for f in folders if f not in shipped_in and f.rsplit("/", 1)[-1] != "__pycache__"]
+    if own or tree_digest(blobs) != trees[tag].get("files"):
+        raise AsideKept("its files differ from Garrick %s, so it may hold changes of yours" % tag.lstrip("v"))
+    return marks, folders
+
+
+def remove_aside(aside, marks, folders):
+    """Remove the copy at `aside`, which aside_unchanged() has just read, and nothing it has not read: the copy is looked at once more
+    before the first file goes, each file again right before it goes, and a folder goes only once it is empty. So what a person
+    saves there in the meantime stays. The files that make it a Garrick go last: an update that stopped halfway still names the rest."""
+    _, now, still = copy_seen(aside, contents=False)
+    if now != marks or still != folders:
+        raise AsideKept("it changed while Garrick compared it")
+    last = ("install.py", "update.py")
+    for rel in sorted(marks, key=lambda r: (r in last, r.startswith("/".join(install.BAND_IN_RELEASE) + "/"), r)):
+        path = aside / rel
+        if file_mark(os.lstat(str(path))) != marks[rel]:
+            raise AsideKept("%s changed while the copy was being removed, so the rest of it stays" % rel)
+        path.unlink()
+    for rel in folders + [""]:
+        os.rmdir(str(aside / rel))
+
+
+def clear_asides(kept, keep):
+    """Remove the copies earlier updates moved aside, but `keep`, that are still exactly the release they name; keep every other one, and
+    say which and why (#907). A list of sentences."""
+    gone, said, trees = 0, [], release_trees()
+    for older in older_asides(kept, keep):
+        try:
+            remove_aside(older, *aside_unchanged(kept, older, trees))
+            gone += 1
+        except AsideKept as why:
+            said.append("Kept the older copy at %s: %s." % (older, why))
+        except OSError as exc:
+            said.append("The older copy at %s could not be removed whole (%s); what is left of it is still there." % (
+                older, exc.strerror or exc))
+    if gone:
+        said.insert(0, "%d older cop%s put aside by earlier updates %s removed, still as Garrick shipped %s." % (
+            (gone,) + (("y", "was", "it") if gone == 1 else ("ies", "were", "them"))))
+    return said
+
+
 def refresh_kept(kept):
     """Move the kept copy aside and put a copy of this Garrick in its place, so every path that names it stays right. A copy
-    that cannot be made puts the old one back. Only the copy just moved aside is kept: older ones an earlier refresh left go (L4)."""
+    that cannot be made puts the old one back. The copy just moved aside is kept; older ones an earlier refresh left go only when
+    clear_asides() has shown that they hold nothing of the person's (L4, #907)."""
     aside = kept_aside(kept)
     try:
         os.rename(str(kept), str(aside))
@@ -2054,19 +2215,7 @@ def refresh_kept(kept):
             raise
     except (OSError, subprocess.SubprocessError) as exc:
         return "The Garrick kept at %s was not refreshed: %s." % (kept, getattr(exc, "strerror", None) or exc)
-    gone, left = 0, []
-    for older in older_asides(kept, aside):
-        try:
-            shutil.rmtree(str(older))
-            gone += 1
-        except OSError:
-            left.append(str(older))
-    said = "The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)
-    if gone:
-        said += " %d older cop%s put aside by earlier updates %s removed." % (gone, "y" if gone == 1 else "ies", "was" if gone == 1 else "were")
-    if left:
-        said += " Could not remove %s." % ", ".join(left)
-    return said
+    return " ".join(["The Garrick kept at %s is now this one; the old copy is at %s." % (kept, aside)] + clear_asides(kept, aside))
 
 
 def band_step(root, first):
@@ -2183,7 +2332,47 @@ def finder_kept():
             "on under Login Items & Extensions; the next rebuild would take this off for your own choice and leave it off.")
 
 
-def outside_steps(root):
+def kept_band(root, path):
+    """Whether the band at `path` is in the copy an install keeps, which outside_steps() replaces from this Garrick."""
+    return install.part_markers(root) is not None and \
+        same_place(install.kept_release().joinpath(*install.BAND_IN_RELEASE), path) and install.claude_installed() and \
+        (install.part_markers(root) or {}).get("band", True) and kept_refreshable(root)
+
+
+def outside_part_step(root, what, path, shown):
+    """The step of a guard or a band that runs from another Garrick than this one: a band in a download as it was released is refreshed;
+    anything else is the person's own, and the report says what to do."""
+    again = band_refresh(path, root) if what == "the Garrick band" else None
+    if again:
+        top, old, new = again
+        aside = top.with_name("%s-%s" % (top.name, version_commit(top)))
+        return ("Refresh the Garrick band kept at %s, a download of Garrick %s: download Garrick %s from GitHub, "
+                "move %s to %s, and put the new one in its place" % (top, old, new, top, aside),
+                lambda top=top, old=old, new=new: refresh_band(root, top, old, new))
+    line = ("%s runs from %s, which differs from this Garrick's. Point your assistant's settings at a newer "
+            "Garrick you keep outside the workspace" % (what[0].upper() + what[1:], shown))
+    if what == "the Garrick band":
+        line += ". " + BAND_BY_HAND % Path(path).parent.parent.parent
+    return line, None
+
+
+def band_steps(root):
+    """The band's own steps of an update and no other: what Settings › About's Update the band runs (--band, #898). The places come from the
+    assistant's settings and the kept copy, never from the caller."""
+    steps = [outside_part_step(root, what, path, shown) for what, path, shown in outside_found(root)
+             if what == "the Garrick band" and not kept_band(root, path)]
+    return steps + outside_steps(root, sidebar=False)
+
+
+def band_only(root, apply):
+    """{"then": [what each step said, or would do], "applied"}. Only from the release the workspace runs: another one's band would not match it."""
+    mine, theirs = release_of(REPO), install.lib().workspace_release(root)
+    if not mine or mine != theirs:
+        raise UpdateError("The band comes from Garrick %s, and this workspace runs %s. Nothing was changed." % (mine or "an unknown release", theirs or "an unknown release"))
+    return {"applied": bool(apply), "then": [(do() if do else "To do: %s." % what) if apply else what for what, do in band_steps(root)]}
+
+
+def outside_steps(root, sidebar=True):
     """The steps that turn on, or keep on, the parts outside the workspace (#860, #862): none for a part whose marker
     is false, or whose program this Mac lacks; none at all when System/garrick-settings.json does not read (an update
     never turns on what it cannot read). A part with no marker is turned on once, and the step says how to turn it off."""
@@ -2199,11 +2388,12 @@ def outside_steps(root):
         return []
     steps = []
     band = markers.get("band", True) and claude
-    side = markers.get("cmux-sidebar", True) and bool(cmux)
+    side = sidebar and markers.get("cmux-sidebar", True) and bool(cmux)
     stale = kept_stale(root) if band or side else None
     if stale:
         steps.append(("Refresh the Garrick kept at %s, which the band and the cmux sidebar run from: move it beside itself, "
-                      "remove any older copy an earlier update put there, and copy this Garrick in its place" % stale, lambda kept=stale: refresh_kept(kept)))
+                      "copy this Garrick in its place, and remove any older copy an earlier update put there that is still as Garrick "
+                      "shipped it" % stale, lambda kept=stale: refresh_kept(kept)))
     if band:
         state, why = install.band_line_state()
         first = "band" not in markers
@@ -2256,6 +2446,234 @@ def app_sources_missing(root):
     return [n for n in names if not (app / n).is_file()]
 
 
+# --------------------------------------------------------------------------- the app that runs, after a rebuild (#906)
+
+APP_QUIT_WAIT = 20                  # seconds the app may take to quit: it stops its own assistant session first
+APP_OPEN_WAIT = 15                  # seconds for the new one to be seen running
+# Asks one process to quit, the way its own Quit does, and only when it is the app at the path given. It never forces, and does not ask
+# while the app shows its Ask window or a dialog of the system's (window levels 3 and 8): an older Garrick cannot say so itself. A newer
+# one refuses by itself too (AppRestart.swift).
+APP_QUIT_SCRIPT = """
+ObjC.import('AppKit'); ObjC.import('CoreGraphics');
+function run(argv) {
+  const pid = Number(argv[0]), app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+  if (app.isNil()) return 'gone';
+  const real = p => ObjC.unwrap($(p).stringByResolvingSymlinksInPath);
+  if (app.bundleURL.isNil() || real(ObjC.unwrap(app.bundleURL.path)) !== real(argv[1])) return 'other';
+  const seen = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0))) || [];
+  if (seen.some(w => w.kCGWindowOwnerPID === pid && (w.kCGWindowLayer === 3 || w.kCGWindowLayer === 8))) return 'busy';
+  return app.terminate ? 'asked' : 'refused';
+}
+"""
+
+
+def mac_program(name, variable, real):
+    """The program that asks an app to quit, or opens one: the one `variable` names, else macOS's own. In a fake home only the one named:
+    macOS's `open` would start the app for the account, with the account's own settings, whatever HOME says."""
+    return os.environ.get(variable) or (None if install.fake_home() else real)
+
+
+def app_reachable(app):
+    """Whether this run may quit and open the app at `app`. In a fake home, only one inside that home: never the account's own Garrick."""
+    try:
+        return not install.fake_home() or Path.home().resolve() in Path(app).resolve().parents
+    except (OSError, RuntimeError):
+        return False
+
+
+def processes():
+    """{pid: (parent, command)} of this account's processes; {} when ps does not answer."""
+    try:
+        r = subprocess.run(["/bin/ps", "-x", "-U", str(os.getuid()), "-o", "pid=,ppid=,command="], capture_output=True, text=True,
+                           errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out = {}
+    for line in r.stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            out[int(parts[0])] = (int(parts[1]), parts[2])
+    return out
+
+
+def app_running(app, seen=None):
+    """The processes that are the app at `app`, by the path they were started from: never by its identifier, which a build in another
+    folder shares. `Garrick --remote-agent`, which answers one line and ends, is not the app."""
+    seen = processes() if seen is None else seen
+    programs = {str(top / "Contents" / "MacOS" / "Garrick") for top in (Path(app), Path(app).resolve())}
+    return [pid for pid, (_, command) in seen.items() for program in programs
+            if command == program or command.startswith(program + " ") and not command.startswith(program + " --remote-agent")]
+
+
+def started_by(pid, seen):
+    """Whether this update runs under `pid`: the person pressed Update now in the app itself."""
+    at, steps = os.getpid(), 0
+    while at in seen and steps < 64:
+        if at == pid:
+            return True
+        at, steps = seen[at][0], steps + 1
+    return at == pid
+
+
+def app_at_work(pid, seen):
+    """Whether the app has a request out: an Ask question, or a change a button asked for."""
+    return any(parent == pid and (re.search(r"/page_action\.py(?:\s|$)", command) or
+                                  re.search(r"/ask\.py(?:\s|$)", command) and not re.search(r"\s(?:keep|warm|stop)(?:\s|$)", command))
+               for parent, command in seen.values())
+
+
+def wait_until(ready, seconds):
+    until = time.monotonic() + seconds
+    while not ready():
+        if time.monotonic() >= until:
+            return False
+        time.sleep(0.25)
+    return True
+
+
+def new_version():
+    number = release_of(REPO)
+    return number if number else "the new version"
+
+
+def restart_app(app):
+    """The app at `app`, just rebuilt, when it runs: asked to quit, and the new one opened (#906). "" when it does not run: it is not opened
+    then. It is asked once and never forced: an app that stays is said, with the one thing to do."""
+    by_hand = "Quit Garrick and open it again to run %s." % new_version()
+    if not app_reachable(app):
+        return ""
+    seen = processes()
+    pids = app_running(app, seen)
+    if not pids:
+        return ""
+    if any(started_by(pid, seen) for pid in pids):
+        return "To do: " + by_hand          # quitting it here would take this report away with it; Settings › About offers Restart
+    quit_with = mac_program("osascript", "GARRICK_OSASCRIPT", "/usr/bin/osascript")
+    open_with = mac_program("open", "GARRICK_OPEN", "/usr/bin/open")
+    if not quit_with or not open_with or len(pids) != 1 or app_at_work(pids[0], seen):
+        return "To do: " + by_hand
+    try:
+        r = subprocess.run([quit_with, "-l", "JavaScript", "-e", APP_QUIT_SCRIPT, str(pids[0]), str(app)], capture_output=True, text=True, timeout=30)
+        asked = r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        asked = ""
+    if asked not in ("asked", "gone") or not wait_until(lambda: not app_running(app), APP_QUIT_WAIT):
+        return "To do: " + by_hand
+    try:
+        opened = subprocess.run([open_with, "-g", str(app), "--args", "--after-update"], capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        opened = False
+    if not opened or not wait_until(lambda: app_running(app), APP_OPEN_WAIT):
+        return "To do: Open Garrick to run %s: it quit for the update, and did not open again by itself." % new_version()
+    return "Garrick restarted and now runs %s." % new_version()
+
+
+# --------------------------------------------------------------------------- the remote access service (#909)
+
+REMOTE_FOLDER = "System/remote/"
+REMOTE_WAIT = 240                   # seconds the restart may take: launchd gives the old service time to stop, then the new one loads
+REMOTE_BY_HAND = "In Garrick, open Settings › Remote access, choose Pause, then Resume"
+# Run in a Python of its own, with the workspace's own remote access files as the update left them: `look` says whether a service of this
+# workspace runs, and `restart` starts it again the way Resume does (settings_actions.py). Nothing of it is kept here but the order.
+REMOTE_PROGRAM = r"""
+import importlib.util, json, plistlib, sys, time
+from pathlib import Path
+ws, mode = Path(sys.argv[1]), sys.argv[2]
+def out(state, say=""):
+    print(json.dumps({"state": state, "say": say}))
+    sys.exit(0)
+key = "garrick_remote_settings_actions"
+spec = importlib.util.spec_from_file_location(key, str(ws / "System" / "remote" / "settings_actions.py"))
+act = importlib.util.module_from_spec(spec)
+sys.modules[key] = act
+spec.loader.exec_module(act)
+st, la = act._sib("state"), act._sib("launchagent")
+if st.status() != "on":
+    out(st.status())
+named = ""
+if la.plist_path().is_file():
+    with open(str(la.plist_path()), "rb") as f:
+        args = plistlib.load(f).get("ProgramArguments") or []
+    named = args[args.index("--workspace") + 1] if "--workspace" in args[:-1] else ""
+elif la.written():
+    named = (st.home() / la.WORKSPACE_FILE).read_text(encoding="utf-8").strip()
+if not named or Path(named).resolve() != ws.resolve():
+    out("not-ours")
+if not la.running():
+    out("stopped")
+if mode == "look":
+    out("running")
+refusal = st.host_refusal(ws)
+if refusal:
+    out("failed", refusal)
+if not st.runtime_current():
+    out("setting-up" if act._setup_started(ws) else "failed", "The service software could not be set up here.")
+def size():
+    try:
+        return (st.home() / st.LOG_FILE).stat().st_size
+    except OSError:
+        return 0
+was, began = size(), int(time.time())       # its log names a start to the second, so a line that was added tells two in one second apart
+got = act.start_if_on(ws, restart=True)
+if not got.get("ok"):
+    out("failed", str(got.get("say") or ""))
+for _ in range(120):
+    now = st._last_start()
+    if now is not None and now >= began and size() != was and la.running():
+        out("restarted")
+    time.sleep(0.25)
+out("failed", "The service did not start again.")
+"""
+
+
+def remote_service(root, mode):
+    """What REMOTE_PROGRAM says: {"state", "say"}. An answer that does not come, or does not read, is a failure, never a traceback."""
+    failed = {"state": "failed", "say": ""}
+    try:
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", REMOTE_PROGRAM, str(root), mode], cwd=str(root), capture_output=True,
+                           text=True, stdin=subprocess.DEVNULL, timeout=REMOTE_WAIT)
+        said = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else failed
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return failed
+    return said if isinstance(said, dict) and isinstance(said.get("state"), str) else failed
+
+
+def remote_steps(root, p, written):
+    """The remote access service after its files changed (#909): one that runs, for this workspace, starts again on the new files. One that
+    is paused, off, stopped or another workspace's stays as it is, and nothing is said of it."""
+    if not any(path.startswith(REMOTE_FOLDER) for path in written) or not (root / REMOTE_FOLDER / "service.py").is_file():
+        return []
+    if install.fake_home() and not os.environ.get("GARRICK_REMOTE_LAUNCHCTL"):
+        return []                        # launchd knows the account and not HOME: a test's home never reaches this Mac's service
+    look = remote_service(root, "look")["state"]
+    if look == "failed":
+        return [("Remote access: the update could not tell whether its service runs. If you use it, %s" % (
+            REMOTE_BY_HAND[0].lower() + REMOTE_BY_HAND[1:]), None)]
+    if look != "running":
+        return []
+    waits = [path for kind in ("replace", "add", "merge") for path in p["actions"][kind]
+             if path.startswith(REMOTE_FOLDER) and path not in written]
+    if waits:
+        return [("Remote access: the service still runs the software from before the update, because not every file of it is new yet (%s). "
+                 "Merge or commit %s first. Then, in Garrick, open Settings › Remote access, choose Pause, then Resume" % (
+                     ", ".join(waits), "it" if len(waits) == 1 else "them"), None)]
+    return [("Restart the remote access service, which is running, so that it uses the new files. If it needs new service software, that is "
+             "set up first, in the background", lambda: remote_restart(root))]
+
+
+def remote_restart(root):
+    got = remote_service(root, "restart")
+    if got["state"] == "restarted":
+        return "Remote access: the service restarted on the new software."
+    if got["state"] == "setting-up":
+        return ("Remote access: the service needs new software, which is being set up in the background. That takes a few minutes and needs "
+                "the internet. Then the service restarts by itself. Settings › Remote access says when it is done.")
+    if got["state"] != "failed":
+        return ("Remote access: the service was not restarted, because it stopped or was paused during the update. Settings › Remote access "
+                "shows where it stands.")
+    return "Remote access: the service did not restart. %s%s." % (got["say"].strip() + " " if got["say"].strip() else "", REMOTE_BY_HAND)
+
+
 def next_steps(root, p, done=None):
     """What the extras need once their files are written: rebuild the Mac
     app (no page is built: 0.98.0), refresh the Obsidian
@@ -2270,7 +2688,7 @@ def next_steps(root, p, done=None):
         written = {path for kind in ("replace", "add", "restore") for path in done[kind]}
         merged = set(done["merge"])
     ours = written | set(p["current"])          # files that are, or will be, as this Garrick ships them
-    steps = []
+    steps, last, rebuilt = [], [], []           # last: the app restarts after every other step, so nothing of the update waits for it
     apps = garrick_apps(root) if any(path.startswith(STATUS_FOLDER) for path in written) else []
 
     if any(path.startswith(APP_SOURCES) for path in written):
@@ -2288,8 +2706,13 @@ def next_steps(root, p, done=None):
             cmd = ["/bin/bash", str(root / "System" / "status" / "app" / "make-app.sh"), "--workspace", str(root),
                    "--dest", str(app.parent), "--"] + args
             steps.append(("Rebuild Garrick.app in %s, with the flags it was built with%s" % (
-                app.parent, ": " + " ".join(args) if args else " (none)"), lambda cmd=cmd: say_make_app(cmd)))
+                app.parent, ": " + " ".join(args) if args else " (none)"), lambda cmd=cmd, app=app: say_make_app(cmd, rebuilt, app)))
             steps += finder_steps(root, app.parent)
+            last.append(("Restart Garrick.app in %s if it is open: ask it to quit, and open the new one. With an Ask exchange or a dialog "
+                         "open it stays, and the report says what to do" % app.parent,
+                         lambda app=app: restart_app(app) if app in rebuilt else ""))
+
+    steps += remote_steps(root, p, written)
 
     # The Obsidian plugin is gone (#508): the Garrick App is the page's only host. A copy in a vault that is
     # still as a released Garrick wrote it is removed; one with changes stays, and the report names it.
@@ -2334,23 +2757,9 @@ def next_steps(root, p, done=None):
                               "Garrick over them. Your settings are not changed" % (lines, shown_folder, ", ".join(names)),
                               lambda folder=folder, shown_folder=shown_folder: refresh_hooks(root, folder, shown_folder)))
             continue
-        if what == "the Garrick band" and install.part_markers(root) is not None and \
-                same_place(install.kept_release().joinpath(*install.BAND_IN_RELEASE), path) and install.claude_installed() and \
-                (install.part_markers(root) or {}).get("band", True) and kept_refreshable(root):
+        if what == "the Garrick band" and kept_band(root, path):
             continue                     # the kept copy: outside_steps() replaces it from this Garrick
-        again = band_refresh(path, root) if what == "the Garrick band" else None
-        if again:
-            top, old, new = again
-            aside = top.with_name("%s-%s" % (top.name, version_commit(top)))
-            steps.append(("Refresh the Garrick band kept at %s, a download of Garrick %s: download Garrick %s from GitHub, "
-                          "move %s to %s, and put the new one in its place" % (top, old, new, top, aside),
-                          lambda top=top, old=old, new=new: refresh_band(root, top, old, new)))
-            continue
-        line = ("%s runs from %s, which differs from this Garrick's. Point your assistant's settings at a newer "
-                "Garrick you keep outside the workspace" % (what[0].upper() + what[1:], shown))
-        if what == "the Garrick band":
-            line += ". " + BAND_BY_HAND % Path(path).parent.parent.parent
-        steps.append((line, None))
+        steps.append(outside_part_step(root, what, path, shown))
     steps.extend(outside_steps(root))
     for folder, (shown_folder, names) in kept.items():
         if folder not in said:           # both guards match, another hook file of the folder does not
@@ -2360,7 +2769,7 @@ def next_steps(root, p, done=None):
                           lambda folder=folder, shown_folder=shown_folder: refresh_hooks(root, folder, shown_folder)))
     if page_choices_lost(p):
         steps.append((PAGE_CHOICES[:-1], lambda: PAGE_CHOICES))
-    return steps
+    return steps + last
 
 
 # Decision 3 of 0.97.0: the app no longer reads the old status page's own storage once. 0.96.0's app read those choices into its
@@ -2521,8 +2930,10 @@ def move_before_quit(root, lines):
     return "Moved the before_quit commands into %s; commit it with %s." % (NIGHTLY_LOCAL, DESK_JSON)
 
 
-def say_make_app(cmd):
+def say_make_app(cmd, rebuilt=None, app=None):
     code, last = make_app(cmd)
+    if code == 0 and rebuilt is not None:
+        rebuilt.append(app)
     return "Rebuilt Garrick.app: %s." % last if code == 0 else "Garrick.app was not rebuilt: %s. Run %s by hand." % (
         last or "make-app.sh failed", " ".join(cmd[1:2]))
 
@@ -2612,13 +3023,23 @@ def release_hashes(repo=REPO):
     (System/garrick-docs for docs, System/status for extras/status), for
     release-hashes.json, and the texts of each release's zone
     template, since a zone's own files hold the zone's name and can only be
-    recognised once it is filled in."""
+    recognised once it is filled in. `trees` has one fingerprint of each release
+    whole, its commit and its date, to know a copy moved aside as that release (#907)."""
     def run(*args):
         return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=True).stdout
     tags = sorted((t for t in run("tag", "-l", "v*").decode().split() if version_key(t)), key=version_key)
     zone = "template/" + "/".join(install.lib().ZONE_TEMPLATE) + "/"
-    paths, zone_texts = {}, {}
+    paths, zone_texts, trees = {}, {}, {}
     for tag in tags:
+        blobs = {}
+        for entry in run("ls-tree", "-r", "-z", tag).decode("utf-8", "surrogateescape").split("\0"):
+            if entry:
+                meta, path = entry.split("\t", 1)
+                blobs[path] = meta.split()[2]
+        if "VERSION" in blobs:
+            commit, date = run("log", "-1", "--format=%H %cs", tag).decode().split()
+            blobs["VERSION"] = blob(version_parts(run("show", tag + ":VERSION"))[0])
+            trees[tag] = {"commit": commit, "date": date, "files": tree_digest(blobs)}
         listed = run("ls-tree", "-r", "--name-only", tag).decode().splitlines()
         docs = set(install.shipped_docs([l[len("docs/"):] for l in listed if l.startswith("docs/")],
                                         lambda n: run("show", "%s:docs/%s" % (tag, n)).decode("utf-8", "replace")))
@@ -2651,7 +3072,8 @@ def release_hashes(repo=REPO):
                 texts = zone_texts.setdefault(line[len(zone_prefix):], [])
                 if text not in texts:
                     texts.append(text)
-    return {"releases": tags, "paths": dict(sorted(paths.items())), "zone": dict(sorted(zone_texts.items()))}
+    return {"releases": tags, "paths": dict(sorted(paths.items())), "zone": dict(sorted(zone_texts.items())),
+            "trees": trees}
 
 
 # --------------------------------------------------------------------------- main
@@ -3700,6 +4122,8 @@ def main(argv=None):
     ap.add_argument("--refresh-hooks", action="store_true",
                     help="answer yes to copying this Garrick's hook files over the kept hooks folder the report names "
                          "(needs --apply)")
+    ap.add_argument("--band", action="store_true",
+                    help="only the Garrick band's own steps: bring the copy your assistant loads to this release, and nothing else (needs --apply)")
     ap.add_argument("--split", action="store_true",
                     help="move your own text out of Garrick's instruction files, into the local file beside each")
     ap.add_argument("--names", action="store_true",
@@ -3719,6 +4143,10 @@ def main(argv=None):
         REFRESH_HOOKS = bool(args.refresh_hooks and args.apply)       # without --apply nothing runs, the flag included
         install.check_git()
         root = find_workspace(args.workspace)
+        if args.band:
+            got = band_only(root, args.apply)
+            print(json.dumps(got, indent=2) if args.json else "\n".join(got["then"]) or "The Garrick band is up to date.")
+            return 0
         p = plan(root)
         only = [x.strip() for x in args.only.split(",") if x.strip()] or None
         if args.names:

@@ -539,8 +539,11 @@ class SettingsRows(unittest.TestCase):
         self.assertEqual(rows["remote"]["sends"], "Sends to a connected assistant: what its notice says.")
         self.assertEqual(rows["jobs"]["state"], "Off")                         # no job's plist in this home's launchd agents folder
         self.assertTrue(rows["jobs"]["sends"].startswith("Sends to the company behind your assistant: an assistant job's prompt"))
-        self.assertEqual({n: r["short"] for n, r in rows.items()}, {"status": "Sends to the company behind your assistant.", "remote": "Sends to a connected assistant.",
-                                                                    "jobs": "Sends to the company behind your assistant and your online backups."})
+        self.assertEqual({n: r["short"] for n, r in rows.items()}, {
+            "status": "Ask sends your question and context to the company behind your assistant.",
+            "remote": "Sends the work you allow to a connected assistant.",
+            "jobs": "Job requests to the company behind your assistant. Files to your online backups."})
+        self.assertIn("Chat", self.m.sends_short(raw("fetch")))
         for name in self.m.KNOWN:                                               # one line each, and it names every place the whole one does
             m = raw(name)
             short = self.m.sends_short(m)

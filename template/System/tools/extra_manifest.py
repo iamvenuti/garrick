@@ -552,10 +552,20 @@ def sends_line(m: dict) -> str:
 
 
 def sends_short(m: dict) -> str:
-    """The same in one short line, for a list read at a glance (#898): where it sends, without what. sends_line() has the rest."""
+    """A short description of the data and destinations. The full notice stays under the help button."""
     to = list(dict.fromkeys(r["to"] for r in sends(m)))
     if not to:
         return "Sends nothing off this Mac."
+    # Match the routes by name. A changed manifest must not put one route's description on another.
+    assistant = "the company behind your assistant"
+    summary = {
+        ("status", (assistant,)): "Ask sends your question and context to %s.",
+        ("jobs", (assistant, "your online backups")): "Job requests to %s. Files to %s.",
+        ("fetch", ("your mail server", "Telegram", assistant)): "Login: %s. Chat: %s and %s.",
+        ("remote", ("a connected assistant",)): "Sends the work you allow to %s.",
+    }.get((m.get("name"), tuple(to)))
+    if summary:
+        return summary % tuple(to)
     return "Sends to %s." % (to[0] if len(to) == 1 else ", ".join(to[:-1]) + " and " + to[-1])
 
 

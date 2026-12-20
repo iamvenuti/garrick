@@ -203,37 +203,24 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
     if known:
         store.prune_zones(gid, [z["zone"] for z in known])
         grant = store.get_grant(gid) or grant
-    if grant.get("kind") != "reader" and not grant.get("walled_zone") and grant.get("zones"):
-        live = ctx.live_zones(ws, grant)                         # a grant made before the zone was kept: pinned from what is live now (N1)
-        if len(live) == 1:
-            store.pin_zone(gid, live[0])
-        elif len(grant["zones"]) == 1:
-            store.pin_zone(gid, next(iter(grant["zones"])))
-        grant = store.get_grant(gid) or grant
+    held = ctx.live_zones(ws, grant)
     found = [z for z in known if z["zone"].casefold() == name.casefold()]
     if not found:
         return _no("That zone is not in this workspace.")
     zone = found[0]
     if not zone["walled"] and not (_flag(req.get("read")) or _flag(req.get("write"))) and (grant.get("zones") or {}).get(zone["zone"]):
-        store.set_zone(gid, zone["zone"], False, False)                      # an old entry for a zone that is open now: clear it
+        store.set_zone(gid, zone["zone"], False, False, held=held)           # an old entry for a zone that is open now: clear it
         return {"ok": True, "say": "%s is open, and its old setting for this connection is cleared." % zone["zone"]}
     if not zone["walled"]:
         return _no("%s is open, so every connection already reaches it." % zone["zone"])
     read, write = _flag(req.get("read")), _flag(req.get("write"))
     marker = ctx.zone_marker(ws, zone["zone"])
     stored = (grant.get("zones") or {}).get(zone["zone"], {})
-    now = stored if ctx.entry_holds(ws, zone["zone"], stored) else {}       # an entry from another folder, or from before markers, is off
+    now = stored if zone["zone"] in held else {}                            # an entry from another folder, or from before markers, is off
     turning_on = (read and not now.get("read")) or (write and not now.get("write"))
     reader = grant.get("kind") == "reader"
     if turning_on and reader and write:
         return _no(ctx.READS_ONLY % zone["zone"])
-    fixed = store.fixed_zone(grant)
-    unsure = not fixed and not reader and bool(grant.get("zones"))        # several entries and none live to pin: the owner revokes (fails closed)
-    if turning_on and (unsure or (fixed and fixed.casefold() != zone["zone"].casefold())):
-        return _no(ctx.ZONE_FIXED)                                           # a writing connection's walled zone is set once, for its life
-    others = [z for z in ctx.live_zones(ws, grant) if z != zone["zone"]]
-    if turning_on and others and not reader:
-        return _no(ctx.ONE_WALLED)
     if turning_on and not _flag(req.get("acknowledged")):
         return _no("Read the notice first. Nothing was changed.")
     if write and "write" not in grant["classes"]:
@@ -244,7 +231,7 @@ def _zone(ws: Path, req: Dict[str, Any]) -> Dict[str, Any]:
                        "again under the same name, so it was not turned on. Keep the zone on a disk that records it, such as the "
                        "Mac's own disk." % zone["zone"])
         return _no("%s could not be read, so it was not turned on." % zone["zone"])
-    if not store.set_zone(gid, zone["zone"], read, write, marker=marker):
+    if not store.set_zone(gid, zone["zone"], read, write, marker=marker, held=held):
         return _no("That connection is not active.")
     if not (read or write):
         return {"ok": True, "say": "%s is out of reach for this connection." % zone["zone"]}

@@ -11,7 +11,8 @@ or an id in a request is checked against the `Session`, and the check fails clos
 
 A handle is a signed note that says which grant and which reach an answer came from. It carries no secret and proves nothing
 about the chat: it keeps record ids and retries apart, and it stops working the moment the reach changes, so an old chat
-that carries on after the owner changed the reach is refused with the words "start a new chat".
+that carries on after the owner changed the reach is refused with the words "start a new chat". Where a writing connection holds several
+walled zones, the handle names the one its chat works in (#908). That is an aid against honest mistakes, not a boundary.
 
 Standard library only; runs on the Python that macOS ships (3.9) as well as on the extra's own runtime.
 """
@@ -180,54 +181,44 @@ def _live(ws: Path, grant: Dict[str, Any], known: Dict[str, bool]) -> Dict[str, 
     return out
 
 
+def _counts(ws: Path, grant: Dict[str, Any], known: Dict[str, bool]) -> Dict[str, Dict[str, Any]]:
+    """The walled zones a connection holds. For a connection that only reads they are the live ones. A writing connection holds every live zone that the
+    owner turned on since a connection may hold several (`several` in the entry). What an earlier Garrick stored counts as it counted it: one live zone
+    is held, and of more than one it reached none, so none is held until the owner turns it on again (#908)."""
+    live = _live(ws, grant, known)
+    if grant.get("kind") == "reader":
+        return live
+    before = [z for z, e in live.items() if e.get("several") is not True]
+    return {z: e for z, e in live.items() if e.get("several") is True or len(before) == 1}
+
+
 def live_zones(ws: Path, grant: Dict[str, Any]) -> List[str]:
-    """The names of the walled zones that count in a grant's reach now."""
-    return sorted(_live(ws, grant, {z["zone"]: z["walled"] for z in zones(ws)}))
+    """The names of the walled zones a connection holds now."""
+    return sorted(_counts(ws, grant, {z["zone"]: z["walled"] for z in zones(ws)}))
 
 
-def reach_of(ws: Path, grant: Dict[str, Any]) -> Dict[str, FrozenSet[str]]:
-    """The zones a grant may read and write now: the zones that are open today, plus the walled zones the owner turned on for
-    it, by name, that the workspace still has and that are still walled or open as named. A walled zone the owner turned on
-    stays in only while it exists."""
+def reach_of(ws: Path, grant: Dict[str, Any]) -> Dict[str, Any]:
+    """What a grant may reach now: the zones that are open today, plus the walled zones the owner turned on for it, by name, that the workspace still
+    has and that are still walled. A connection that only reads reaches all of its walled zones at once. A writing one reaches one of them at a
+    time: `readable` and `writable` are the open zones, and `held` is each walled zone it holds, as (zone, may read, may write, marker).
+    `Session.within` adds the one a chat works in."""
     known = {z["zone"]: z["walled"] for z in zones(ws)}
     classes = frozenset(c for c in grant.get("classes", ()) if c in ("read", "write"))
-    if grant.get("kind") == "reader":                                  # reads in every zone it is given, walled ones too, and never writes
-        live = _live(ws, grant, known)
-        readable = {z for z, walled in known.items() if not walled} | {z for z, e in live.items() if e.get("read")}
-        marks = tuple(sorted((z.casefold(), str(e.get("marker"))) for z, e in live.items() if e.get("read")))
-        return {"readable": frozenset(readable | {KNOWLEDGE, DOCS}), "writable": frozenset(), "classes": classes & frozenset(("read",)),
-                "marks": marks}
+    live = _counts(ws, grant, known)
     readable = {z for z, walled in known.items() if not walled}
-    writable = set(readable)
-    live = _live(ws, grant, known)
-    for zone, entry in live.items():
-        if entry.get("read"):
-            readable.add(zone)
-        if entry.get("write"):
-            writable.add(zone)
-    if len(live) > 1:                                                  # one connection reaches one walled zone: with two stored, none
-        readable = {z for z, walled in known.items() if not walled}
-        writable = set(readable)
-    readable |= {KNOWLEDGE, DOCS}
-    marks = tuple(sorted((z.casefold(), str(e.get("marker"))) for z, e in live.items())) if len(live) == 1 else ()
-    return {"readable": frozenset(readable), "writable": frozenset(writable), "classes": classes, "marks": marks}
+    if grant.get("kind") == "reader":                                  # reads in every zone it is given, walled ones too, and never writes
+        marks = tuple(sorted((z.casefold(), str(e.get("marker"))) for z, e in live.items() if e.get("read")))
+        readable |= {z for z, e in live.items() if e.get("read")}
+        return {"readable": frozenset(readable | {KNOWLEDGE, DOCS}), "writable": frozenset(), "classes": classes & frozenset(("read",)),
+                "marks": marks, "held": ()}
+    held = tuple(sorted((z, bool(e.get("read")), bool(e.get("write")), str(e.get("marker"))) for z, e in live.items()))
+    return {"readable": frozenset(readable | {KNOWLEDGE, DOCS}), "writable": frozenset(readable), "classes": classes, "marks": (), "held": held}
 
 
-ONE_WALLED = "One connection reaches one walled zone. Use another connection for the second zone."
 WRITE_TOOLS = ("prepare", "execute", "status")                     # the tools a connection that only reads does not list and is refused
 READ_ONLY_SAY = "This connection only reads. It has no way to save anything. The owner chooses that when the connection is made."
-ZONE_FIXED = ("A connection keeps the one walled zone it was given. To use another, revoke this connection in Settings, "
-              "and sign in again.")
 READS_ONLY = "This connection only reads, so it cannot write in %s."
-TOO_MANY = "This connection holds more than one walled zone, so it reaches none of them. Turn all but one off."
-
-
-def reach_note(ws: Path, grant: Dict[str, Any]) -> str:
-    """Why a grant's walled zones are all out of reach, or "" when they are not."""
-    if grant.get("kind") == "reader":
-        return ""
-    known = {z["zone"]: z["walled"] for z in zones(ws)}
-    return TOO_MANY if len(_live(ws, grant, known)) > 1 else ""
+READER_PLACES = "The projects and threads this connection may reach, with their status. Name a zone to list only that one."     # `places`, as a connection that only reads lists it
 
 
 def prune_absent(ws: Path, gid: str) -> None:
@@ -247,10 +238,10 @@ def reach_rows(ws: Path, gid: str) -> List[Dict[str, Any]]:
     if grant is None:
         return []
     out = []
-    for z in zones(ws):
-        entry = (grant.get("zones") or {}).get(z["zone"], {}) if z["walled"] else {}
-        if z["walled"] and not entry_holds(ws, z["zone"], entry):
-            entry = {}                                                    # an old entry, or another folder of that name: off until turned on again
+    now = zones(ws)
+    counts = _counts(ws, grant, {z["zone"]: z["walled"] for z in now})
+    for z in now:
+        entry = counts.get(z["zone"], {})                                 # an old entry, or another folder of that name: off until turned on again
         out.append({"zone": z["zone"], "walled": z["walled"],
                     "read": (not z["walled"]) or bool(entry.get("read")),
                     "write": ((not z["walled"]) and "write" in grant["classes"]) or bool(entry.get("write")),
@@ -258,27 +249,71 @@ def reach_rows(ws: Path, gid: str) -> List[Dict[str, Any]]:
     return out
 
 
+def zone_tag(zone: str) -> str:
+    """How a handle names a walled zone: twelve characters of a hash, so that a handle shows no name of a zone."""
+    return hashlib.sha256(str(zone).encode("utf-8")).hexdigest()[:12]
+
+
 @dataclasses.dataclass(frozen=True)
 class Session:
-    """What one grant may do, as the service holds it. The tools take it as it is: they never build one and never change one."""
+    """What one grant may do in one chat, as the service holds it. The tools take it as it is: they never build one. A writing connection may hold
+    several walled zones (`held`), and a Session reaches one of them at most (`zone`): the one the chat's handle names. That keeps zones apart in a chat
+    that goes on as it should. It is an aid against honest mistakes and not a boundary: an assistant can ask for a handle of another zone it holds."""
     grant_id: str
     workspace: Path
     classes: FrozenSet[str]
     readable: FrozenSet[str]
     writable: FrozenSet[str]
     secret: bytes = dataclasses.field(default=b"", repr=False, compare=False)
-    marks: tuple = ()                    # (zone, marker) of the walled zone that counts now: a zone made again is another reach
+    marks: tuple = ()                    # (zone, marker) of the walled zone this chat works in: a zone made again is another reach. A reader has one for each
     name: str = ""                       # the name the owner sees in Settings for this connection: what a remote write's mark carries (#734)
     kind: str = ""                       # "reader": reads in every zone it is given and has no write tool; "" for the writing kind (#735)
+    held: tuple = ()                     # every walled zone a writing connection holds: (zone, may read, may write, marker) (#908)
+    zone: str = ""                       # the one of them this chat works in, or ""
+
+    def holds(self, zone: Any) -> str:
+        """The name of the walled zone the connection holds under this name, whatever zone the chat works in, or ""."""
+        if not isinstance(zone, str) or not zone.strip():
+            return ""
+        return next((h[0] for h in self.held if h[0].casefold() == " ".join(zone.split()).casefold()), "")
+
+    def within(self, zone: str = "") -> "Session":
+        """This connection in a chat that works in `zone`, one of the zones it holds. With no zone: in the only one it holds, and in none where it holds
+        several. A name it does not hold raises: no zone is ever guessed. A connection that only reads has no such choice and stays as it is."""
+        if self.kind == "reader":
+            return self
+        want = zone or (self.held[0][0] if len(self.held) == 1 else "")
+        hit = [h for h in self.held if h[0] == want]
+        if want and len(hit) != 1:
+            raise ValueError("That zone is not held.")
+        walled = frozenset(h[0] for h in self.held)
+        readable, writable, marks = self.readable - walled, self.writable - walled, ()
+        for name, read, write, marker in hit:
+            readable = readable | {name} if read else readable
+            writable = writable | {name} if write else writable
+            marks = ((name.casefold(), marker),)
+        return dataclasses.replace(self, readable=readable, writable=writable, marks=marks, zone=want)
 
     def reach_id(self) -> str:
-        """A short fingerprint of the reach: the classes and the two zone sets. It changes when any of them does."""
-        text = json.dumps([sorted(self.classes), sorted(z.casefold() for z in self.readable),
-                           sorted(z.casefold() for z in self.writable), [list(m) for m in self.marks]])
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+        """A short fingerprint of what this chat reaches: the classes, the two zone sets and the marker of its walled zone. For a connection that holds
+        several it has all of them too, and the one the chat works in, so any change of the owner's at the Mac makes it another."""
+        parts = [sorted(self.classes), sorted(z.casefold() for z in self.readable),
+                 sorted(z.casefold() for z in self.writable), [list(m) for m in self.marks]]
+        if len(self.held) > 1:
+            parts += [self.zone, [list(h) for h in self.held]]
+        return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()[:16]
+
+    def ids_id(self) -> str:
+        """A short fingerprint of the whole connection, the same in each of its chats: what the record ids are kept under, so that two chats in two
+        zones keep their own (#908). "" for a connection that only reads, whose ids are kept as they were."""
+        if self.kind == "reader":
+            return ""
+        walled = frozenset(h[0] for h in self.held)
+        parts = [sorted(self.classes), sorted(self.readable - walled), sorted(self.writable - walled), [list(h) for h in self.held]]
+        return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()[:12]
 
     def zone_allowed(self, zone: Any, write: bool = False) -> bool:
-        """May this grant read (or write) this zone? Anything that is not a plain zone name, a zone the grant does not hold and a
+        """May this chat read (or write) this zone? Anything that is not a plain zone name, a zone it does not reach and a
         class the grant lacks all say no."""
         if not isinstance(zone, str) or not zone.strip():
             return False
@@ -291,15 +326,19 @@ class Session:
         return self.secret or _sib("store").handle_key()
 
     def new_handle(self) -> str:
-        """A handle for an answer, good for twelve hours and for as long as the reach stays as it is."""
+        """A handle for an answer, good for twelve hours and for as long as the reach stays as it is. It names the walled zone the chat works in where the
+        connection holds several; with one or none there is nothing to choose."""
         body = {"g": self.grant_id, "f": self.reach_id(), "e": int(_clock()) + HANDLE_SECONDS, "n": secrets.token_hex(4)}
+        if self.zone and len(self.held) > 1:
+            body["z"] = zone_tag(self.zone)
         raw = base64.urlsafe_b64encode(json.dumps(body, sort_keys=True).encode("utf-8")).decode("ascii").rstrip("=")
         sig = hmac.new(self._key(), raw.encode("ascii"), hashlib.sha256).hexdigest()[:32]
         return "h1.%s.%s" % (raw, sig)
 
-    def check_handle(self, handle: Any) -> None:
-        """Pass for a handle this grant made under this reach; otherwise raise HandleRefused with the words to start a new chat.
-        Made-up, out of date and changed-reach handles all say the same thing."""
+    def at(self, handle: Any) -> "Session":
+        """This connection in the chat a handle belongs to: the Session that works in the zone the handle names. It raises HandleRefused, with the words to
+        start a new chat, for a handle this grant did not make, one out of date, one from before a change of the reach, and one whose zone is
+        missing, not held any more, off, made again or open now. All of them say the same thing."""
         try:
             tag, raw, sig = str(handle).split(".")
             if tag != "h1" or len(sig) != 32:
@@ -308,15 +347,29 @@ class Session:
             if not hmac.compare_digest(good, sig):
                 raise ValueError("signature")
             body = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode("utf-8"))
-            if body.get("g") != self.grant_id or body.get("f") != self.reach_id() or int(body.get("e", 0)) <= _clock():
+            if body.get("g") != self.grant_id or int(body.get("e", 0)) <= _clock():
                 raise ValueError("stale")
+            zone = ""
+            if "z" in body:
+                named = [h[0] for h in self.held if zone_tag(h[0]) == body["z"]]
+                if len(named) != 1:
+                    raise ValueError("zone")
+                zone = named[0]
+            chat = self.within(zone)
+            if body.get("f") != chat.reach_id():                       # the fingerprint holds the zone too, so the two must fit each other
+                raise ValueError("stale")
+            return chat
         except Exception:
             raise HandleRefused(HANDLE_WORDS) from None
 
+    def check_handle(self, handle: Any) -> None:
+        """Pass for a handle of this connection as it stands now, in any of its zones; otherwise raise HandleRefused."""
+        self.at(handle)
+
 
 def session_for(ws: Path, gid: str, scopes=None) -> Session:
-    """The Session of a live grant, from the reach as it stands now. Raises HandleRefused-free ValueError for a grant that is
-    gone or revoked: the caller turns that into a refusal."""
+    """The Session of a live grant, from the reach as it stands now, in a chat that has named no zone: `Session.at` gives the one of a handle. Raises
+    ValueError for a grant that is gone or revoked: the caller turns that into a refusal."""
     grant = _grant(gid)
     if grant is None:
         raise ValueError("That connection is not active.")
@@ -324,12 +377,8 @@ def session_for(ws: Path, gid: str, scopes=None) -> Session:
     if known and any(z not in known for z in (grant.get("zones") or {})):
         _sib("store").prune_zones(gid, known)                          # a zone that left the workspace takes its entry with it
         grant = _grant(gid) or grant
-    if grant.get("kind") != "reader" and not grant.get("walled_zone") and grant.get("zones"):
-        live = live_zones(ws, grant)                             # pinned from what is live now, on the way every call goes through (N1)
-        if len(live) == 1:
-            _sib("store").pin_zone(gid, live[0])
     reach = reach_of(ws, grant)
     classes = reach["classes"] if scopes is None else reach["classes"] & frozenset(scopes)   # never wider than the token's own scopes
     return Session(grant_id=gid, workspace=Path(ws), classes=classes, readable=reach["readable"],
                    writable=reach["writable"], marks=reach["marks"], name=str(grant.get("name") or ""),
-                   kind="reader" if grant.get("kind") == "reader" else "")
+                   kind="reader" if grant.get("kind") == "reader" else "", held=reach["held"]).within()

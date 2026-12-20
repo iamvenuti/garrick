@@ -1411,7 +1411,8 @@ struct RemoteSettingsView: View {
 		let tail: String = used.isEmpty ? ", not used yet" : ", last used " + used
 		let place: String = g["returns"] as? String ?? ""
 		let short: String = g["short"] as? String ?? ""
-		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " Its sign-in returns to " + place + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
+		let signed: String = place == "this computer" ? "an app on a computer" : place
+		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " You signed in for " + signed + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
 	}
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {
@@ -1433,8 +1434,9 @@ struct RemoteSettingsView: View {
 	@ViewBuilder func reach(_ g: SetJSON, _ classes: [String]) -> some View {
 		let id = g["id"] as? String ?? ""
 		VStack(alignment: .leading, spacing: 4) {
-			if let why = g["reach_note"] as? String, !why.isEmpty { Note(id: "remote-reach-note", text: why, bad: true) }
-			Text("Walled zones are off until you turn them on here, by name. Reads and writes are separate choices. A zone that was turned on before this version, or that was removed and made again, stays off until you turn it on here again.")
+			let only: Bool = (g["kind"] as? String) == "reader"
+			Text("Walled zones are off until you turn them on here, by name. Reads and writes are separate choices. A zone that was turned on before this version, or that was removed and made again, stays off until you turn it on here again."
+				+ (only ? "" : " Each chat works in one walled zone at a time. Start a new chat for each zone."))
 				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 			ForEach(Array((g["reach"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { _, z in
 				let zone = z["zone"] as? String ?? ""
@@ -1453,7 +1455,8 @@ struct RemoteSettingsView: View {
 					}
 					if let p = m.zonePending, p["grant"] as? String == id, p["zone"] as? String == zone {
 						VStack(alignment: .leading, spacing: 4) {
-							Text(((g["notice"] as? String) ?? (m.dict("remote")["notice"] as? String) ?? "").replacingOccurrences(of: "{zone}", with: zone)).font(PageMeasure.font(PageMeasure.meta))
+							Text(((z["notice"] as? String) ?? (g["notice"] as? String) ?? (m.dict("remote")["notice"] as? String) ?? "").replacingOccurrences(of: "{zone}", with: zone)).font(PageMeasure.font(PageMeasure.meta))
+								.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-notice")
 							HStack(spacing: 8) {
 								Act(id: "remote-confirm", title: "Turn on") {
 									m.remote("zone", ["grant": id, "zone": zone, "read": p["read"] as? Bool ?? false, "write": p["write"] as? Bool ?? false, "acknowledged": true])

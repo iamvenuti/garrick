@@ -150,6 +150,7 @@ ADDED = ["P7b: the lists open work as Settings says, and Find has its names",
          # remote-0990 (0.99.0)
          "Settings, Remote access shows the address with /mcp and Copy copies exactly it",
          "Settings, Remote access names each connection and Revoke asks by name",
+         "Settings, Remote access gives one connection several walled zones, each after its notice",      # remote-01000 (#908)
          # app-0990 (0.99.0): tools/app_check_threads099.py, and the last in app_check_settings.py
          "the graph follows the zone opened on the Threads card while the setting is on",
          "the Threads card goes in by one step for each level",

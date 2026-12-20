@@ -6,7 +6,8 @@
 (`enable`, `pause`, `resume`, `off`, `pair`, `zone`, `revoke`), and the verb runs `System/remote/settings_actions.py` at the Mac.
 
 The section says **Preview** under its heading. Its words are plain: no path, key or command outside the *Details* fold. The notice that
-comes before a walled zone is turned on is the extra's own `notice.md`, with the zone's name put in. The buttons work in Garrick.app only.
+comes before a walled zone is turned on is the extra's own `notice.md`, with the zone's name put in, or `notice-second.md` when the
+connection holds another walled zone already, or `notice-reader.md` when it only reads. The buttons work in Garrick.app only.
 
 Standard library only.
 """
@@ -19,6 +20,7 @@ E = _html.escape
 
 LEDE = "Preview. Lets an assistant on your phone work with this workspace, when you allow it."
 HELP = ("Nothing is served until you turn this on. Anything an assistant reads leaves this computer, and you set what each one may reach.")
+ONE_AT_A_TIME = "Each chat works in one walled zone at a time. Start a new chat for each zone."          # for a connection that writes; one that only reads has them all
 STATES = {"off": "Off", "on": "On", "paused": "Paused"}
 
 
@@ -53,13 +55,13 @@ def _reach(g: dict, notice: str) -> str:
                  '<p class="hint rnotice" hidden>%s</p></li>'
                  % (E(z["zone"]), E(g["id"]), E(z["zone"]), " checked" if z["read"] else "", " checked" if z["write"] else "",
                     "" if "write" in g["classes"] else " disabled", since,
-                    E((g.get("notice") or notice).replace("{zone}", z["zone"]))))
-    why = '<p class="hint bad rwhy">%s</p>' % E(g["reach_note"]) if g.get("reach_note") else ""
-    return ('<details class="rreachbox"><summary>What it may reach</summary>%s<p class="hint">Walled zones are off until you turn them on '
+                    E((z.get("notice") or g.get("notice") or notice).replace("{zone}", z["zone"]))))
+    return ('<details class="rreachbox"><summary>What it may reach</summary><p class="hint">Walled zones are off until you turn them on '
             'here, by name. Reads and writes are separate choices. A zone that was turned on before this version, or that was removed and made '
-            'again, stays off until you turn it on here again.</p><ul class="rreaches">%s</ul>'
+            'again, stays off until you turn it on here again.%s</p><ul class="rreaches">%s</ul>'
             '<div class="rconfirm" hidden><button class="act sm" type="button" data-rconfirm="1">Turn on</button> '
-            '<button class="act sm" type="button" data-rcancel="1">Cancel</button></div></details>' % (why, rows))
+            '<button class="act sm" type="button" data-rcancel="1">Cancel</button></div></details>'
+            % ("" if g.get("kind") == "reader" else " " + ONE_AT_A_TIME, rows))
 
 
 def _writes(g: dict) -> str:

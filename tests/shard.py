@@ -348,6 +348,9 @@ for _key in ("extras/status/settings_remote.py", "template/System/tools/view_set
 TOUCH_MAP["extras/remote/"] = TOUCH_MAP["extras/remote/"] + ["test_remote_names", "test_remote_verb"]
 TOUCH_MAP["tests/test_remote_names.py"] = TOUCH_MAP.get("tests/test_remote_names.py", []) + ["test_remote_names", "test_remote_verb"]
 TOUCH_MAP["extras/status/app/AppSettingsViews.swift"] = TOUCH_MAP.get("extras/status/app/AppSettingsViews.swift", []) + ["test_remote_names", "test_remote_address"]
+# remote-01000 (Z1, Z2, #908): the words for several walled zones, in the docs and in the window.
+for _key in ("docs/extras/remote-access.md", "extras/status/app/AppSettingsViews.swift", "extras/status/settings_remote.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_remote_notice"]
 # remote-0931 (R4, #839): the docs give the operator command, and a test pins it.
 TOUCH_MAP["docs/extras/remote-access.md"] = TOUCH_MAP.get("docs/extras/remote-access.md", []) + ["test_remote_address", "test_remote_logs"]
 TOUCH_MAP["extras/status/page_action.py"] = TOUCH_MAP.get("extras/status/page_action.py", []) + ["test_remote_refresh"]

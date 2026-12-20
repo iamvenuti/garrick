@@ -25,6 +25,10 @@ TEXT = ("Turning on {zone} lets a connected assistant see what this zone holds. 
         "can carry it further. Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it. "
         "The commit check does not see a chat.")
 
+SECOND_TEXT = ("Turning on {zone} gives this connection one more walled zone. Each chat works in one walled zone at a time, and changes to another one "
+               "when you ask. A chat remembers what it read before a change of zone, so start a new chat for each zone. This helps against honest "
+               "mistakes. It is not a barrier: the assistant can change the zone without being asked. ") + TEXT[TEXT.index("What it reads leaves"):]
+SECOND = (NOTICE.parent / "notice-second.md")
 READER = (NOTICE.parent / "notice-reader.md")
 
 
@@ -68,6 +72,39 @@ class ReaderNotice(unittest.TestCase):
         self.assertIsNotNone(block, "the docs page has no notice block for a connection that only reads")
         shown = squash(re.sub(r"^>\s?", "", block.group(1), flags=re.M))
         self.assertEqual(shown, squash(READER.read_text(encoding="utf-8")))
+
+
+class SecondNotice(unittest.TestCase):
+    """#908: the notice before one more walled zone is turned on for a connection that writes."""
+
+    def test_it_says_what_a_chat_remembers_and_advises_a_new_chat_for_each_zone(self):
+        self.assertTrue(SECOND.is_file(), "a second walled zone has no notice of its own")
+        self.assertEqual(squash(SECOND.read_text(encoding="utf-8")), SECOND_TEXT)
+
+    def test_the_docs_carry_the_same_words(self):
+        page = DOCS.read_text(encoding="utf-8")
+        block = re.search(r"<!-- notice-second -->(.*?)<!-- /notice-second -->", page, re.S)
+        self.assertIsNotNone(block, "the docs page has no notice block for a second walled zone")
+        self.assertEqual(squash(re.sub(r"^>\s?", "", block.group(1), flags=re.M)), SECOND_TEXT)
+
+
+class NobodyIsSentToASecondConnection(unittest.TestCase):
+    """#908: Claude refuses a second connector with the same address, so no words may tell the owner to make one to reach another zone."""
+    GONE = ("another connection for the second zone", "keeps the one walled zone", "one connection reaches one walled zone", "keeps its walled zone for its whole life",
+            "revoke this connection in settings, and sign in again", "its sign-in returns to")
+
+    def test_the_docs_the_notices_and_settings_say_nothing_of_the_kind(self):
+        places = [DOCS, REPO / "extras" / "status" / "settings_remote.py", REPO / "extras" / "status" / "app" / "AppSettingsViews.swift"]
+        places += sorted(NOTICE.parent.glob("*.md")) + sorted(NOTICE.parent.glob("*.py")) + sorted((NOTICE.parent / "tools").glob("*.py"))
+        for path in places:
+            text = squash(path.read_text(encoding="utf-8")).lower()
+            for words in self.GONE:
+                self.assertNotIn(words, text, path.name)
+
+    def test_the_words_for_several_zones_promise_no_more_than_help_against_mistakes(self):
+        page = squash(DOCS.read_text(encoding="utf-8"))
+        for text in (SECOND_TEXT, page):
+            self.assertIn("This helps against honest mistakes. It is not a barrier", text)
 
 
 if __name__ == "__main__":

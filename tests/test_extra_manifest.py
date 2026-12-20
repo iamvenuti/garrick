@@ -101,7 +101,7 @@ class LeavesTheMachine(unittest.TestCase):
 
     def test_no_manifest_repeats_a_notice(self):
         m = loader()
-        notices = {"extras/remote/notice.md", "extras/remote/notice-reader.md", "extras/fetch/telegram_receiver.py#EXPOSURE"}
+        notices = {"extras/remote/notice.md", "extras/remote/notice-second.md", "extras/remote/notice-reader.md", "extras/fetch/telegram_receiver.py#EXPOSURE"}
         for name in SEVEN:
             for r in raw(name).get("leaves_machine", {}).get("routes", []):
                 notices |= set(r.get("notice", []))

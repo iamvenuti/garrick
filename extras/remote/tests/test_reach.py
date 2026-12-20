@@ -1,4 +1,4 @@
-"""One walled zone for a connection's life, a required handle, and a connection that only reads (#735, gate A6 and A16).
+"""One walled zone at a time in a chat, a required handle, and a connection that only reads (#735, gate A6 and A16).
 
     <runtime python> -m unittest test_reach        (from extras/remote/tests)
 
@@ -141,13 +141,17 @@ class TheReaderCannotWrite(RealSessions):
             self.assertEqual("read_only", said(made)["error"], name)
             self.assertIn("only reads", said(made)["say"], name)
 
-    def test_it_reads_a_second_walled_zone_that_a_writing_connection_cannot_hold(self):
+    def test_it_reads_two_walled_zones_at_once_and_a_writing_connection_never_does(self):
         gid = self.reader()
         self.assertTrue(self.act.run(self.root, {"action": "zone", "grant": gid, "zone": "Work", "read": True, "acknowledged": True})["ok"])
         self.assertTrue(self.session(gid).zone_allowed("Personal") and self.session(gid).zone_allowed("Work"))
+        path = self.root / "System" / "context.md"
+        path.write_text(path.read_text().replace("| Work | Client work | | open |", "| Work | Client work | | walled |"))
         writer = self.grant("Writer", zone="Personal", write=True)
-        out = self.act.run(self.root, {"action": "zone", "grant": writer, "zone": "Vault", "read": True, "acknowledged": True})
-        self.assertFalse(out["ok"])
+        self.assertTrue(self.act.run(self.root, {"action": "zone", "grant": writer, "zone": "Work", "read": True, "acknowledged": True})["ok"])
+        for zone in ("", "Work", "Personal"):
+            chat = self.session(writer).within(zone)
+            self.assertEqual([zone] if zone else [], [z for z in ("Personal", "Work") if chat.zone_allowed(z)])
 
     def test_the_writes_class_refuses_it_too_if_the_tool_were_reached(self):
         gid = self.reader()
@@ -198,6 +202,21 @@ class TheServiceListsToolsByKind(ServiceCase):
             self.assertTrue(result["isError"], name)
             self.assertEqual("read_only", json.loads(result["content"][0]["text"])["error"], name)
         self.assertFalse(self.called(token, "places")["isError"])
+
+    def test_a_reader_lists_places_in_the_words_it_always_had_and_a_writing_connection_in_the_new_ones(self):        # #908
+        class Real:
+            @staticmethod
+            def register(server, session_for):
+                from tools import registry
+                registry.register(server, session_for)
+        was = "The projects and threads this connection may reach, with their status. Name a zone to list only that one."       # as v0.99.0 lists it
+        with self.serve(Real) as served:
+            raw = Raw(served, self)
+            for more, same in (({"reader": True}, True), ({"write": True}, False)):
+                r = raw.mcp(raw.sign_in(**more)["access_token"])
+                got = {t["name"]: t["description"] for t in r.json()["result"]["tools"]}
+                self.assertEqual(same, got["places"] == was, got["places"])
+                self.assertEqual(not same, "one walled zone at a time" in got["places"])
 
     def test_ticking_both_boxes_is_refused_on_the_page_and_nothing_connects(self):
         self.raw.register()

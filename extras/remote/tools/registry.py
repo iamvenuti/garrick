@@ -44,7 +44,8 @@ class Runner:
     def __init__(self, session_for, on_read=None):
         self.session_for, self.on_read = session_for, on_read           # `on_read(grant, tool, zone, record, ms)`: the service's log of a read (#736)
 
-    async def run(self, ctx, name, handle, work, with_handle=True):
+    async def run(self, ctx, name, handle, work, with_handle=True, zone=None):
+        """`zone` is the one `places` was asked for: where the connection holds it, the answer's handle works in it (#908)."""
         started = time.monotonic()
         grant, outcome = "", "refused"
         try:
@@ -53,9 +54,11 @@ class Runner:
             except Exception:
                 return sent(common.refusal("not_signed_in", "This connection is not signed in. Add the connector again."))
             grant = str(getattr(session, "grant_id", ""))
-            bad = common.check_handle(session, handle, required=name != "places")
+            session, bad = common.opened(session, handle, required=name != "places")
             if bad is not None:
                 return sent(bad)
+            if zone and session.holds(zone):
+                session = session.within(session.holds(zone))
             if name in common.WRITE_TOOLS and getattr(session, "kind", "") == "reader":
                 return sent(common.refusal("read_only", common.READ_ONLY_SAY))
             try:
@@ -87,9 +90,11 @@ def register(server, session_for, on_read=None):
         return server.tool(name=name, description=description, annotations=annotations)
 
     if "places" in served:
-        @add("places", READ, "The projects and threads this connection may reach, with their status. Name a zone to list only that one.")
+        @add("places", READ, "The projects and threads this connection may reach, with their status. Name a zone to list only that one. "
+                             "A chat works in the open zones and in one walled zone at a time. To choose a walled zone, call this with its name: "
+                             "the handle it gives works in that zone. Change to another zone only when the owner asks for it.")
         async def places(ctx: Context, zone: str | None = None, handle: str | None = None) -> dict:
-            return await run(ctx, "places", handle, lambda s: reads.Reads(s).places(zone))
+            return await run(ctx, "places", handle, lambda s: reads.Reads(s).places(zone), zone=zone)
 
     if "thread_state" in served:
         @add("thread_state", READ, "Where a thread or a project stands: its Resume here block, the next action, who it waits on. "

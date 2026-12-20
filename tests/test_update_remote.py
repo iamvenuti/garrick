@@ -110,7 +110,6 @@ class Case(tu.Case):
                                             "GARRICK_REMOTE_APP": str(self.base / "no-app"), "GARRICK_REMOTE_RELAY_CLI": str(self.base / "no-relay")})
         more.start()
         self.addCleanup(more.stop)
-        self.addCleanup(self.stop_job)
         shutil.copytree(str(REPO / "extras" / "remote"), str(self.root / "System" / "remote"), ignore=shutil.ignore_patterns("tests", "__pycache__"))
         self.commit(self.root, "remote access")
         self.shipped = (self.root / SERVICE).read_text()
@@ -118,6 +117,10 @@ class Case(tu.Case):
         self.runtime()
         self.write_store("on")
         (self.store / "logs").mkdir()
+
+    def tearDown(self):
+        self.stop_job()                      # before the folder goes, and job.json with it: a service must not outlive its test
+        super().tearDown()
 
     def older(self, text):
         return text + OLD_LINE + "\n"
@@ -168,8 +171,14 @@ class Case(tu.Case):
 
     def stop_job(self):
         pid = self.pid()
-        if pid and self.alive(pid):
-            os.kill(pid, signal.SIGTERM)
+        if not pid or not self.alive(pid):
+            return
+        os.kill(pid, signal.SIGTERM)
+        until = time.time() + 5
+        while self.alive(pid) and time.time() < until:
+            time.sleep(0.05)
+        if self.alive(pid):
+            os.kill(pid, signal.SIGKILL)
 
     def ran(self):
         return (self.store / "ran.log").read_text().splitlines()

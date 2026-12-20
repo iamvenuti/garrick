@@ -50,12 +50,12 @@ def case_about_says_the_app_was_updated_and_restart_holds_for_an_open_question(d
         items = S.ax_wait(d, "set-restart")
         assert S.val(items, "set-label-restart") == "Garrick was updated. Restart to use 9.9.9.", S.val(items, "set-label-restart")
         S.each_view(d, "about", lambda items: S.val(items, "set-label-restart") or 1 / 0, shot="About, with Restart")
-        d.ask("restart", askopen=True, turns=1)
+        d.ask("restart", askopen=True, turn=True)
         S.press(d, "set-restart")
         items = S.ax_wait(d, "set-hint-restart")
         assert S.val(items, "set-hint-restart") == "Ask is open or working. Let it finish and close it, then restart.", S.val(items, "set-hint-restart")
         assert d.ask("restart")["restarts"] == 0, "Restart quit the app under an open question"
-        d.ask("restart", askopen=False, turns=0)
+        d.ask("restart", askopen=False)
         S.press(d, "set-restart")
         d.wait(lambda: d.ask("restart")["restarts"] == 1, 10, "Restart to go ahead")
         newer.back()
@@ -65,7 +65,7 @@ def case_about_says_the_app_was_updated_and_restart_holds_for_an_open_question(d
     finally:
         if newer:
             newer.back()
-        d.ask("restart", askopen=False, turns=0)
+        d.ask("restart", askopen=False)
         S.clean(d)
 
 
@@ -99,10 +99,10 @@ def case_an_update_asks_the_app_to_quit_and_it_stays_for_an_open_question_or_dia
         return json.loads(r.stdout.strip().splitlines()[-1])
 
     assert update(fx.base / "elsewhere" / "Garrick.app") == "", "an app in another folder was asked"
-    d.ask("restart", askopen=True, turns=1)
+    d.ask("restart", askopen=True, turn=True)
     said = update()
     assert said.startswith(STAYED) and d.proc.poll() is None, "with an exchange open: %s" % said
-    d.ask("restart", askopen=False, turns=0)
+    d.ask("restart", askopen=False)
     d.ask("restart", dialog=True)
     d.wait(lambda: d.ask("restart")["held"].startswith("A dialog is open"), 10, "the dialog")
     said = update()

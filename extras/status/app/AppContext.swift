@@ -1178,6 +1178,11 @@ struct ContextQuestionView: View {
 
 let ctxTried = "You chose this just now and it did not work. Choose another answer."      // under a choice that is off
 
+// A choice's own look, also when it is off: the plain style dims the whole label then, and with it the line that says why (words() dims the rest).
+struct CtxChoiceStyle: ButtonStyle {
+	func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.75 : 1) }
+}
+
 struct ContextRowView: View {
 	@ObservedObject var m: ContextModel
 	var q: CtxQuestion
@@ -1221,7 +1226,7 @@ struct ContextRowView: View {
 					HStack(alignment: .top, spacing: 10) { badge.opacity(r.enabled ? 1 : 0.55); words(a.label, r.enabled ? a.does : ctxTried, on: r.enabled) }
 						.padding(10).modifier(CtxOption(on: r.recommended)).contentShape(Rectangle())
 				}
-				.buttonStyle(.plain).disabled(!r.enabled)
+				.buttonStyle(CtxChoiceStyle()).disabled(!r.enabled)
 				.accessibilityIdentifier("ctx-answer-" + a.id)
 			}
 		case .fallback:

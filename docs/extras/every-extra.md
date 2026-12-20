@@ -6,12 +6,12 @@ Each extra says in its own manifest, `extras/<name>/extra.json`, what it needs, 
 
 | Extra | Needs | Setup | Cost | What leaves this Mac |
 |---|---|---|---|---|
-| [The Garrick App](status-page.md) | python3, Apple's command line tools | None: the installer puts it in place and builds the app, in about two minutes | Nothing. A question in the Ask box runs your assistant, which counts against its plan | To your assistant's provider: a question asked in the Ask box, and what the assistant reads to answer it |
-| [Scheduled jobs](scheduled-jobs.md) | python3, Claude Code or Codex | About fifteen minutes a job: copy its plist, edit the paths, load it | Nothing for a script. An assistant job counts against your assistant's plan, capped at 20 dollars a day | To your assistant's provider: an assistant job's prompt, and what the assistant reads in the workspace to do it; To each repository's own remote: the backup job pushes every repository that has a remote, after the wall check |
+| [The Garrick App](status-page.md) | python3, Apple's command line tools | None: the installer puts it in place and builds the app, in about two minutes | Nothing. A question in the Ask box runs your assistant, which counts against its plan | To the company behind your assistant: a question asked in the Ask box, and what the assistant reads to answer it |
+| [Scheduled jobs](scheduled-jobs.md) | python3, Claude Code or Codex | About fifteen minutes a job: copy its plist, edit the paths, load it | Nothing for a script. An assistant job counts against your assistant's plan, capped at 20 dollars a day | To the company behind your assistant: an assistant job's prompt, and what the assistant reads in the workspace to do it; To your online backups: the backup job sends the workspace, each zone and each wiki to the online copy of its history, where it has one, after the wall check |
 | [desk, for cmux](cmux.md) | cmux, python3 | About ten minutes, with cmux installed | Nothing from Garrick; cmux is a separate app | Nothing |
 | [The zone guard and the other hooks](../../extras/hooks/README.md) | python3, Claude Code or Codex | About five minutes: add the hooks to your assistant's settings | Nothing | Nothing |
 | [The Garrick band](../../extras/mods/README.md) | Claude Code | None: the install and the update turn it on | Nothing | Nothing |
-| [Mail and Telegram](ways-in.md) | the Garrick App, python3 | About fifteen minutes for mail, and ten for Telegram | Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan | To your mail server: the sign-in that fetches your mail. Nothing is sent from the mailbox; To Telegram: what its notice says, in `extras/fetch/telegram_receiver.py`, its `EXPOSURE`; To your assistant's provider: a request from the chat, and what the assistant reads to answer it |
+| [Mail and Telegram](ways-in.md) | the Garrick App, python3 | About fifteen minutes for mail, and ten for Telegram | Nothing from Garrick. A Telegram request runs your assistant, which counts against its plan | To your mail server: the sign-in that fetches your mail. Nothing is sent from the mailbox; To Telegram: what its notice says, in `extras/fetch/telegram_receiver.py`, its `EXPOSURE`; To the company behind your assistant: a request from the chat, and what the assistant reads to answer it |
 | [Remote access (preview)](remote-access.md) | the Garrick App, an address | About twenty minutes, in Settings › Remote access | Nothing from Garrick. A relay or a server of your own may charge | To a connected assistant: what its notice says, in `extras/remote/notice.md` and `extras/remote/manifest.json` |
 
 ## The Garrick App
@@ -22,7 +22,7 @@ The Mac app over your zones, projects and threads: what is open, what waits on y
 - **Needs** Apple's command line tools: make-app.sh builds the app with Swift.
 - **Setup:** None: the installer puts it in place and builds the app, in about two minutes.
 - **Cost:** Nothing. A question in the Ask box runs your assistant, which counts against its plan.
-- **Leaves this Mac:** to your assistant's provider: a question asked in the Ask box, and what the assistant reads to answer it.
+- **Leaves this Mac:** to the company behind your assistant: a question asked in the Ask box, and what the assistant reads to answer it.
 - **The check looks for:** the app is built in ~/Applications.
 
 ## Scheduled jobs
@@ -34,9 +34,9 @@ Runs the check, the backup and an assistant on a schedule through launchd, each 
 - **Setup:** About fifteen minutes a job: copy its plist, edit the paths, load it.
 - **Cost:** Nothing for a script. An assistant job counts against your assistant's plan, capped at 20 dollars a day.
 - **Secret:** The assistant's sign-in, on a Mac nobody logs in to, kept in the file GARRICK_ENV_FILE names, outside the workspace; otherwise the assistant's own login keychain.
-- **Leaves this Mac:** to your assistant's provider: an assistant job's prompt, and what the assistant reads in the workspace to do it.
-- **Leaves this Mac:** to each repository's own remote: the backup job pushes every repository that has a remote, after the wall check.
-- **The check looks for:** the profile that denies every send, share and delete is in place.
+- **Leaves this Mac:** to the company behind your assistant: an assistant job's prompt, and what the assistant reads in the workspace to do it.
+- **Leaves this Mac:** to your online backups: the backup job sends the workspace, each zone and each wiki to the online copy of its history, where it has one, after the wall check.
+- **The check looks for:** the settings that stop a scheduled job from sending, sharing or deleting anything are in place.
 
 ## desk, for cmux
 
@@ -83,7 +83,7 @@ The IMAP script that saves mail into a zone's inbox, and the Telegram receiver: 
 - **Secret:** The Telegram bot's token, kept in the macOS Keychain, service garrick-telegram, account bot.
 - **Leaves this Mac:** to your mail server: the sign-in that fetches your mail. Nothing is sent from the mailbox.
 - **Leaves this Mac:** to Telegram: what its notice says, in `extras/fetch/telegram_receiver.py`, its `EXPOSURE`.
-- **Leaves this Mac:** to your assistant's provider: a request from the chat, and what the assistant reads to answer it.
+- **Leaves this Mac:** to the company behind your assistant: a request from the chat, and what the assistant reads to answer it.
 - **The check looks for:** the Telegram receiver is loaded.
 
 ## Remote access (preview)

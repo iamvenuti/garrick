@@ -612,7 +612,7 @@ struct LaunchersSettingsView: View {
 	@ObservedObject var m: SettingsModel
 	static let rows: [(String, String, String)] = [
 		("note", "Open the note", ""), ("preview", "Preview", "Reads a note on the page. Opens no app."), ("finder", "Reveal in Finder", ""),
-		("cmux", "Open in cmux", ""), ("codex", "Codex", "Opens a new session on the thread. You press Enter."),
+		("cmux", "Resume in cmux", ""), ("codex", "Codex", "Opens a new session on the thread. You press Enter."),
 		("claude", "Claude", "Opens a new session on the thread. You press Enter.")]
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
@@ -643,7 +643,8 @@ struct LaunchersSettingsView: View {
 						.frame(width: PageMeasure.swatchBox, alignment: .leading)
 				}
 				if k == "cmux", off == nil, let says = m.reach.flatMap({ cmuxSays[$0] }) {
-					SRow("cmux-reach", says) { Act(id: "cmux-how", title: "Show me how") { noticeModel.how() } }
+					// A fault and not a setting: the sign and the weight set it apart from the rows around it.
+					SRow("cmux-reach", says, strong: true, symbol: "exclamationmark.triangle.fill") { Act(id: "cmux-how", title: "Show me how") { noticeModel.how() } }
 				}
 				if k == "cmux" && off == nil && m.launchOn("cmux") {
 					SRow("desk-agent", "Assistant in a new cmux tab", hint: "A tab that is open keeps its own.") {

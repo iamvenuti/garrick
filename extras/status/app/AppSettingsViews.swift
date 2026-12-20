@@ -1585,8 +1585,12 @@ struct AboutSettingsView: View {
 			RestartRow()                         // the build on disk is newer than the app that runs (#906): AppRestart.swift
 			// The band's warning in one line (#898); the path and the commits, as garrick_lib.stale_bands() says them, are under the "?".
 			let stale = rel["stale"] as? [String] ?? []
-			if !stale.isEmpty {
-				SRow("band", "The Garrick band is older than this Garrick", hint: "Ask your assistant to update the Garrick band.", help: stale.joined(separator: "\n")) { EmptyView() }
+			// *Update the band* runs the update's own step; its answer takes the hint's place, and stays once the band is no longer older.
+			if !stale.isEmpty || m.said["band"] != nil {
+				SRow("band", stale.isEmpty ? "The Garrick band" : "The Garrick band is older than this Garrick", hint: m.said["band"] ?? "The band is the line about your work in Claude Code.",
+				     help: stale.joined(separator: "\n"), bad: m.bad.contains("band")) {
+					if !stale.isEmpty { Act(id: "band-update", title: "Update the band", disabled: m.asking) { m.updateBand() } }
+				}
 			}
 			SRow("rel-on", "Check for updates", hint: m.said["release"] ?? rel["last"] as? String ?? "",
 			     help: "Garrick looks at its public release page. It sends nothing about your work, and it never updates without you.", bad: m.bad.contains("release")) {

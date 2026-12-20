@@ -1685,7 +1685,8 @@ def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_
 
         def check(items):
             assert val(items, "set-label-band") == "The Garrick band is older than this Garrick", val(items, "set-label-band")
-            assert val(items, "set-hint-band") == "Ask your assistant to update the Garrick band.", val(items, "set-hint-band")
+            assert val(items, "set-hint-band") == "The band is the line about your work in Claude Code.", val(items, "set-hint-band")
+            assert "set-band-update" in items, "the line has no Update the band"
             said = " ".join(txt(i) for i in items.values())
             assert "3b61b83" not in said and "garrick-release" not in said, "the path or a commit is in the section before the ? is pressed"
             assert [i for i in items if i.startswith("set-label-rel-")] == ["set-label-rel-on"], "Check for updates has more than one row: %s" % [i for i in items if "rel-" in i]
@@ -1696,6 +1697,22 @@ def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_
         press(d, "set-help-band")
         assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == stale, "the ? does not hold the path and the commits"
         press(d, "set-help-band")
+        # Update the band (0.100.0, U4): one request with nothing in it, the step's own answer under the line, a refusal in the failure's plain words.
+        press(d, "set-band-update")
+        assert sent(d) == [{"verb": "band-update"}], "Update the band sent %s" % sent(d, clear=False)
+        assert not ax(d)["set-band-update"]["enabled"], "Update the band is open while its answer is awaited"
+        d.ask("reply", request={"verb": "band-update"}, said={"ok": False, "say": "the band was not updated: offline", "plain": {"band": "The Garrick band was not updated."}})
+        assert val(ax_wait(d, "set-band-update"), "set-hint-band") == "The Garrick band was not updated."
+        sent(d)
+        press(d, "set-band-update")
+        said = "The Garrick kept at /Users/dana/kept is now from this Garrick."
+        d.ask("reply", request={"verb": "band-update"}, said={"ok": True, "say": said})
+        doc["release"].pop("stale")
+        feed(d, doc)
+        items = ax_wait(d, "set-hint-band")
+        assert (val(items, "set-label-band"), val(items, "set-hint-band")) == ("The Garrick band", said), "the step's answer went with the warning"
+        assert "set-band-update" not in items
+        sent(d)
         press(d, "set-rel-check")
         assert sent(d) == [{"verb": "release-check"}]
         d.ask("reply", request={"verb": "release-check"}, said=NEWER)

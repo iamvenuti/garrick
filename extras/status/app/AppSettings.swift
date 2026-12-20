@@ -532,6 +532,12 @@ final class SettingsModel: ObservableObject {
 		send(out)
 	}
 
+	func updateBand() {
+		asking = true
+		said["band"] = "Updating the band\u{2026} this downloads a Garrick and takes a minute."; bad.remove("band")
+		send(["verb": "band-update"])
+	}
+
 	// MARK: replies
 
 	// A reply to a request a control sent. A refusal puts the document back and says the one sentence that is the line a person sees.
@@ -540,10 +546,11 @@ final class SettingsModel: ObservableObject {
 		let ok = reply["ok"] as? Bool == true
 		let plain = (reply["plain"] as? SetJSON)?["band"] as? String
 		let line = ok ? (reply["say"] as? String ?? "") : (plain ?? reply["say"] as? String ?? "That did not work.")
-		if verb == "release-check" || verb == "release-update" { asking = false }
+		if verb == "release-check" || verb == "release-update" || verb == "band-update" { asking = false }
 		func tellPart(_ part: String) { said[part] = line; if ok { bad.remove(part) } else { bad.insert(part) } }
 		switch verb {
 		case "machine-role": tellPart("role")
+		case "band-update": tellPart("band")
 		case "read-guard", "connected-service": tellPart("guard")
 		case "release-check":
 			if ok, let r = reply["release"] as? SetJSON {
@@ -772,7 +779,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.replied(request, reply)
 		if request["verb"] as? String == "release-update" { restartModel.look() }
 		let verb = request["verb"] as? String ?? ""
-		if reply["ok"] as? Bool == true, ["machine-role", "read-guard", "remote"].contains(verb), request["action"] as? String != "waiting" {
+		if reply["ok"] as? Bool == true, ["machine-role", "read-guard", "remote", "band-update"].contains(verb), request["action"] as? String != "waiting" {
 			reread()
 		}
 		if reply["ok"] as? Bool == true, ["settings", "channel-answers", "connected-service"].contains(verb) { model.appv = app?.appState() ?? model.appv }

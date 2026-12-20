@@ -398,7 +398,7 @@ class TestUpdateKeepsTheBandOn(Home):
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")
-class TestACopySetAsideIsRemovedOnlyWhenItIsItsRelease(Home):
+class CopiesSetAside(Home):
     """#907: a later refresh removed every copy an earlier one had moved aside, by its folder's name, the person's changes with it. Now a
     copy goes only when it is, file for file, the release it names. The releases here are made by git, in a repository of the test's own,
     and each copy is unpacked from `git archive`, as a download is."""
@@ -454,6 +454,8 @@ class TestACopySetAsideIsRemovedOnlyWhenItIsItsRelease(Home):
         self.assertNotIn("removed", said)
         return said
 
+
+class TestACopySetAsideIsRemovedOnlyWhenItIsItsRelease(CopiesSetAside):
     def test_a_changed_copy_is_kept_and_named(self):
         there = self.copy()
         (there / "extras" / "mods" / "garrick-band" / "band.py").write_text("BAND = 'my own'\n")
@@ -604,6 +606,60 @@ class TestACopySetAsideIsRemovedOnlyWhenItIsItsRelease(Home):
         for name in ("install.py", "update.py"):
             (folder / name).write_text("# an older Garrick\n")
         return folder
+
+
+class TestTheBandAlone(CopiesSetAside):
+    """#898, *Update the band*: the band's own steps of the update, and no other, by the same rules for what is the person's."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(install.lib(), "workspace_release", lambda root: update.release_of(update.REPO))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def refresh(self):
+        return " ".join(update.band_only(self.root, True)["then"])
+
+    def test_it_brings_the_kept_copy_up_and_leaves_the_workspace(self):
+        head = subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+        said = self.refresh()
+        self.assertIn(str(self.kept), said)
+        self.assertEqual(PLUGIN.read_bytes(), (self.band / ".claude-plugin" / "plugin.json").read_bytes())
+        self.assertEqual(head, subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout)
+        self.assertEqual([], update.band_only(self.root, True)["then"])          # done: nothing left to say
+
+    def test_a_copy_set_aside_goes_only_when_it_is_its_release(self):
+        changed, whole = self.copy("0.97.0"), self.copy("0.98.0")
+        (changed / "docs" / "guide.md").write_text("# Mine\n")
+        said = self.refresh()
+        self.assertEqual((True, False), (changed.is_dir(), whole.is_dir()), said)
+        self.assertIn("Kept the older copy at %s: " % changed, said)
+
+    def test_without_apply_it_only_says(self):
+        then = update.band_only(self.root, False)["then"]
+        self.assertTrue(then)
+        self.assertEqual("an older band\n", (self.band / ".claude-plugin" / "plugin.json").read_text())
+
+    def test_a_band_of_the_persons_own_is_left_and_named(self):
+        mine = self.tmp / "my-garrick"
+        shutil.copytree(str(self.kept), str(mine))
+        (mine / ".git").mkdir()
+        band = mine / "extras" / "mods" / "garrick-band"
+        data = json.loads(self.settings.read_text())
+        data["env"]["CLAUDE_CODE_PLUGIN_DIRS"] = str(band)
+        self.settings.write_text(json.dumps(data))
+        said = self.refresh()
+        self.assertIn("To do: The Garrick band runs from %s" % band, said)
+        self.assertEqual("an older band\n", (band / ".claude-plugin" / "plugin.json").read_text())
+
+    def test_the_sidebar_is_not_its_business(self):
+        with mock.patch.object(install, "cmux_cli", return_value="/x/cmux"), mock.patch.object(update, "sidebar_needs", side_effect=AssertionError("asked")):
+            update.band_only(self.root, False)
+
+    def test_another_release_changes_nothing(self):
+        with mock.patch.object(install.lib(), "workspace_release", lambda root: "0.1.0"), self.assertRaises(update.UpdateError):
+            update.band_only(self.root, True)
+        self.assertEqual("an older band\n", (self.band / ".claude-plugin" / "plugin.json").read_text())
 
 
 class TestUpdateSaysPageChoicesWereNotCarried(Home):

@@ -287,7 +287,7 @@ def ahead_of_release(root: Path) -> bool:
 
 
 def update(root: Path, tag: str = "", apply: bool = False, only: str = "", as_json: bool = False,
-           split: bool = False, yes: bool = False, clean: tuple = (), refresh_hooks: bool = False) -> int:
+           split: bool = False, yes: bool = False, clean: tuple = (), refresh_hooks: bool = False, band: bool = False) -> int:
     """Download the release `tag`, the newest when empty, and run its update
     on this workspace, or with `split` its split of the instruction files.
     Returns the update's exit code. Never a release older than the workspace
@@ -302,7 +302,7 @@ def update(root: Path, tag: str = "", apply: bool = False, only: str = "", as_js
         if older or (same and ahead_of_release(root)):
             raise ReleaseError("This workspace runs %s%s, so %s would take it back. Update from a newer Garrick." % (
                 current, " and changes from main after it" if same else "", tag))
-        if same and not named and not split and not clean and not refresh_hooks:
+        if same and not named and not split and not clean and not refresh_hooks and not band:
             print("Up to date: Garrick %s is the newest release, and this workspace runs it." % current)
             return 0
     repo = release_repository(root)
@@ -327,6 +327,7 @@ def update(root: Path, tag: str = "", apply: bool = False, only: str = "", as_js
         cmd += ["--yes"] if yes else []
         cmd += [a for c in clean for a in ("--clean", c)]
         cmd += ["--refresh-hooks"] if refresh_hooks else []
+        cmd += ["--band"] if band else []
         return subprocess.run(cmd, cwd=str(tmp)).returncode
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -370,6 +371,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="answer yes to copying the new Garrick's hook files over the kept hooks folder the report names "
                          "(needs --apply)")
     up.add_argument("--json", action="store_true", help="the update's report as JSON")
+    up.add_argument("--band", action="store_true",
+                    help="only the Garrick band's own steps: bring the copy your assistant loads to this release (needs --apply)")
     up.add_argument("--split", action="store_true",
                     help="move your own text out of Garrick's instruction files, into the local file beside each")
     args = ap.parse_args(argv)
@@ -395,7 +398,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "update":
         try:
             return update(root, args.tag, args.apply, args.only, args.json, args.split, args.yes, tuple(args.clean),
-                          args.refresh_hooks)
+                          args.refresh_hooks, args.band)
         except ReleaseError as exc:
             print(exc, file=sys.stderr)
             return 1

@@ -2332,7 +2332,47 @@ def finder_kept():
             "on under Login Items & Extensions; the next rebuild would take this off for your own choice and leave it off.")
 
 
-def outside_steps(root):
+def kept_band(root, path):
+    """Whether the band at `path` is in the copy an install keeps, which outside_steps() replaces from this Garrick."""
+    return install.part_markers(root) is not None and \
+        same_place(install.kept_release().joinpath(*install.BAND_IN_RELEASE), path) and install.claude_installed() and \
+        (install.part_markers(root) or {}).get("band", True) and kept_refreshable(root)
+
+
+def outside_part_step(root, what, path, shown):
+    """The step of a guard or a band that runs from another Garrick than this one: a band in a download as it was released is refreshed;
+    anything else is the person's own, and the report says what to do."""
+    again = band_refresh(path, root) if what == "the Garrick band" else None
+    if again:
+        top, old, new = again
+        aside = top.with_name("%s-%s" % (top.name, version_commit(top)))
+        return ("Refresh the Garrick band kept at %s, a download of Garrick %s: download Garrick %s from GitHub, "
+                "move %s to %s, and put the new one in its place" % (top, old, new, top, aside),
+                lambda top=top, old=old, new=new: refresh_band(root, top, old, new))
+    line = ("%s runs from %s, which differs from this Garrick's. Point your assistant's settings at a newer "
+            "Garrick you keep outside the workspace" % (what[0].upper() + what[1:], shown))
+    if what == "the Garrick band":
+        line += ". " + BAND_BY_HAND % Path(path).parent.parent.parent
+    return line, None
+
+
+def band_steps(root):
+    """The band's own steps of an update and no other: what Settings › About's Update the band runs (--band, #898). The places come from the
+    assistant's settings and the kept copy, never from the caller."""
+    steps = [outside_part_step(root, what, path, shown) for what, path, shown in outside_found(root)
+             if what == "the Garrick band" and not kept_band(root, path)]
+    return steps + outside_steps(root, sidebar=False)
+
+
+def band_only(root, apply):
+    """{"then": [what each step said, or would do], "applied"}. Only from the release the workspace runs: another one's band would not match it."""
+    mine, theirs = release_of(REPO), install.lib().workspace_release(root)
+    if not mine or mine != theirs:
+        raise UpdateError("The band comes from Garrick %s, and this workspace runs %s. Nothing was changed." % (mine or "an unknown release", theirs or "an unknown release"))
+    return {"applied": bool(apply), "then": [(do() if do else "To do: %s." % what) if apply else what for what, do in band_steps(root)]}
+
+
+def outside_steps(root, sidebar=True):
     """The steps that turn on, or keep on, the parts outside the workspace (#860, #862): none for a part whose marker
     is false, or whose program this Mac lacks; none at all when System/garrick-settings.json does not read (an update
     never turns on what it cannot read). A part with no marker is turned on once, and the step says how to turn it off."""
@@ -2348,7 +2388,7 @@ def outside_steps(root):
         return []
     steps = []
     band = markers.get("band", True) and claude
-    side = markers.get("cmux-sidebar", True) and bool(cmux)
+    side = sidebar and markers.get("cmux-sidebar", True) and bool(cmux)
     stale = kept_stale(root) if band or side else None
     if stale:
         steps.append(("Refresh the Garrick kept at %s, which the band and the cmux sidebar run from: move it beside itself, "
@@ -2717,23 +2757,9 @@ def next_steps(root, p, done=None):
                               "Garrick over them. Your settings are not changed" % (lines, shown_folder, ", ".join(names)),
                               lambda folder=folder, shown_folder=shown_folder: refresh_hooks(root, folder, shown_folder)))
             continue
-        if what == "the Garrick band" and install.part_markers(root) is not None and \
-                same_place(install.kept_release().joinpath(*install.BAND_IN_RELEASE), path) and install.claude_installed() and \
-                (install.part_markers(root) or {}).get("band", True) and kept_refreshable(root):
+        if what == "the Garrick band" and kept_band(root, path):
             continue                     # the kept copy: outside_steps() replaces it from this Garrick
-        again = band_refresh(path, root) if what == "the Garrick band" else None
-        if again:
-            top, old, new = again
-            aside = top.with_name("%s-%s" % (top.name, version_commit(top)))
-            steps.append(("Refresh the Garrick band kept at %s, a download of Garrick %s: download Garrick %s from GitHub, "
-                          "move %s to %s, and put the new one in its place" % (top, old, new, top, aside),
-                          lambda top=top, old=old, new=new: refresh_band(root, top, old, new)))
-            continue
-        line = ("%s runs from %s, which differs from this Garrick's. Point your assistant's settings at a newer "
-                "Garrick you keep outside the workspace" % (what[0].upper() + what[1:], shown))
-        if what == "the Garrick band":
-            line += ". " + BAND_BY_HAND % Path(path).parent.parent.parent
-        steps.append((line, None))
+        steps.append(outside_part_step(root, what, path, shown))
     steps.extend(outside_steps(root))
     for folder, (shown_folder, names) in kept.items():
         if folder not in said:           # both guards match, another hook file of the folder does not
@@ -4096,6 +4122,8 @@ def main(argv=None):
     ap.add_argument("--refresh-hooks", action="store_true",
                     help="answer yes to copying this Garrick's hook files over the kept hooks folder the report names "
                          "(needs --apply)")
+    ap.add_argument("--band", action="store_true",
+                    help="only the Garrick band's own steps: bring the copy your assistant loads to this release, and nothing else (needs --apply)")
     ap.add_argument("--split", action="store_true",
                     help="move your own text out of Garrick's instruction files, into the local file beside each")
     ap.add_argument("--names", action="store_true",
@@ -4115,6 +4143,10 @@ def main(argv=None):
         REFRESH_HOOKS = bool(args.refresh_hooks and args.apply)       # without --apply nothing runs, the flag included
         install.check_git()
         root = find_workspace(args.workspace)
+        if args.band:
+            got = band_only(root, args.apply)
+            print(json.dumps(got, indent=2) if args.json else "\n".join(got["then"]) or "The Garrick band is up to date.")
+            return 0
         p = plan(root)
         only = [x.strip() for x in args.only.split(",") if x.strip()] or None
         if args.names:

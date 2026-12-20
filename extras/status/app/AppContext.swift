@@ -1190,9 +1190,10 @@ struct ContextRowView: View {
 			.foregroundColor(r.recommended ? .white : .secondary)
 	}
 
-	func words(_ label: String, _ does: String) -> some View {
+	// A choice that is off is faint, and the line that says why it is off is not: that line is there to be read.
+	func words(_ label: String, _ does: String, on: Bool = true) -> some View {
 		VStack(alignment: .leading, spacing: 2) {
-			Text(verbatim: label)
+			Text(verbatim: label).opacity(on ? 1 : 0.55)
 			Text(ctxMarked(r.recommended ? "Recommended. " : "", "", does)).font(.caption).foregroundColor(.secondary)
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
@@ -1217,10 +1218,10 @@ struct ContextRowView: View {
 				.padding(10).modifier(CtxOption(on: r.recommended))
 			} else {
 				Button(action: { m.press(q, answer: a.id) }) {
-					HStack(alignment: .top, spacing: 10) { badge; words(a.label, r.enabled ? a.does : ctxTried) }
+					HStack(alignment: .top, spacing: 10) { badge.opacity(r.enabled ? 1 : 0.55); words(a.label, r.enabled ? a.does : ctxTried, on: r.enabled) }
 						.padding(10).modifier(CtxOption(on: r.recommended)).contentShape(Rectangle())
 				}
-				.buttonStyle(.plain).disabled(!r.enabled).opacity(r.enabled ? 1 : 0.55)
+				.buttonStyle(.plain).disabled(!r.enabled)
 				.accessibilityIdentifier("ctx-answer-" + a.id)
 			}
 		case .fallback:

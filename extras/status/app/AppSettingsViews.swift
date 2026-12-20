@@ -1591,7 +1591,7 @@ struct AboutSettingsView: View {
 			// *Update the band* runs the update's own step; its answer takes the hint's place, and stays once the band is no longer older.
 			if !stale.isEmpty || m.said["band"] != nil {
 				SRow("band", stale.isEmpty ? "The Garrick band" : "The Garrick band is older than this Garrick", hint: m.said["band"] ?? "The band is the line about your work in Claude Code.",
-				     help: stale.joined(separator: "\n"), bad: m.bad.contains("band")) {
+				     help: ([m.detail["band"] ?? ""] + stale).filter { !$0.isEmpty }.joined(separator: "\n"), bad: m.bad.contains("band")) {
 					if !stale.isEmpty { Act(id: "band-update", title: "Update the band", disabled: m.asking) { m.updateBand() } }
 				}
 			}

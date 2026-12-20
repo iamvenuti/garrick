@@ -32,6 +32,7 @@ final class SettingsModel: ObservableObject {
 	@Published var appv: SetJSON = [:]               // what the app keeps for itself (StatusApp.appState())
 	@Published var said: [String: String] = [:]      // the last line a reply left for a part: "role", "guard", "remote", "release", "ask"
 	@Published var bad: Set<String> = []             // the parts whose line is a refusal
+	@Published var detail: [String: String] = [:]    // the tool's own words behind a part's line, with folders and commits: for its "?", never the line
 	@Published var rolePanel = false
 	@Published var pick = "solo"
 	@Published var pickName = ""
@@ -534,7 +535,7 @@ final class SettingsModel: ObservableObject {
 
 	func updateBand() {
 		asking = true
-		said["band"] = "Updating the band\u{2026} this downloads a Garrick and takes a minute."; bad.remove("band")
+		said["band"] = "Updating the band\u{2026} This downloads Garrick again and takes a minute."; bad.remove("band"); detail["band"] = nil
 		send(["verb": "band-update"])
 	}
 
@@ -550,7 +551,9 @@ final class SettingsModel: ObservableObject {
 		func tellPart(_ part: String) { said[part] = line; if ok { bad.remove(part) } else { bad.insert(part) } }
 		switch verb {
 		case "machine-role": tellPart("role")
-		case "band-update": tellPart("band")
+		case "band-update":
+			tellPart("band")
+			detail["band"] = reply[ok ? "detail" : "say"] as? String
 		case "read-guard", "connected-service": tellPart("guard")
 		case "release-check":
 			if ok, let r = reply["release"] as? SetJSON {

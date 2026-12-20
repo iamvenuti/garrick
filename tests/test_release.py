@@ -787,17 +787,45 @@ class TestTheButtonsVerbs(ReleaseCase):
         self.assertFalse(any("--apply" in c for c in self.calls))
 
     def test_update_the_band_runs_the_bands_steps_of_the_running_release_and_gives_their_answer(self):
-        """#898: the request carries nothing, so no path and no release; the reply is the step's own words."""
+        """#898: the request carries nothing, so no path and no release; the reply is one plain sentence, and the step's own words beside it."""
         said = ["The kept Garrick was refreshed.", "To do: The Garrick band runs from a clone."]
-        with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (0, json.dumps({"applied": True, "then": said}), "")}):
+        with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (0, json.dumps({"applied": True, "then": said}), "")}), \
+                mock.patch.object(self.pa, "band_still_older", lambda ws: False):
             reply = self.pa.act(self.root, {"verb": "band-update"})
-            self.assertEqual(" ".join(said), reply["say"])
+            self.assertEqual(" ".join(said), reply["detail"])
+            self.assertEqual("The Garrick band is up to date. New Claude Code sessions show it.", reply["say"])
             self.assertEqual(("update", "--tag", "v0.15.2", "--band", "--apply", "--json"), self.calls[-1])
             for more in ({"path": "/tmp/x"}, {"tag": "v0.16.0"}, {"held": "rest"}):
                 del self.calls[:]
                 with self.subTest(more), self.assertRaises(self.pa.Refused):
                     self.pa.act(self.root, dict(more, verb="band-update"))
                 self.assertEqual([], self.calls)
+
+    def test_update_the_band_says_up_to_date_only_when_no_older_band_is_left(self):
+        """A step that left the copy alone (a clone, one with changes) ended well too: the check that warns is read again, and decides."""
+        left = "The Garrick band at /Users/dana/g was left as it is: its files differ from Garrick 0.15.1."
+        for lib, older in ((mock.Mock(stale_bands=lambda ws: ["older"]), True), (mock.Mock(stale_bands=lambda ws: []), False),
+                           (mock.Mock(spec=[]), True)):
+            with self.subTest(older=older), mock.patch.object(self.pa, "prefs", lambda lib=lib: mock.Mock(lib=lambda ws: lib)), \
+                    self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (0, json.dumps({"then": [left]}), "")}):
+                reply = self.pa.perform(self.root, {"verb": "band-update"}, via="page")[0]
+                self.assertTrue(reply["ok"], reply)
+                self.assertEqual(older, "left the band as it is" in reply["say"], reply)
+                self.assertEqual(not older, "up to date" in reply["say"], reply)
+                self.assertNotIn("/Users", reply["say"])
+                self.assertEqual(left, reply["detail"])
+
+    def test_a_band_that_was_not_updated_gets_its_plain_row(self):
+        """The line gives a reason a person can act on, and the tool's own words stay in `say`, for the "?"."""
+        for err, code, words in (("The download failed: offline.\n", "band-download", "could not download"), ("Traceback\nKeyError: 'x'\n", "band-update", "Press ?")):
+            with self.subTest(code), self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", err)}):
+                out = self.pa.perform(self.root, {"verb": "band-update"}, via="page")[0]
+                out = self.pa.with_plain(out, {"verb": "band-update"}, None)
+                self.assertFalse(out["ok"])
+                self.assertEqual(code, out["plain"]["code"])
+                self.assertIn(words, out["plain"]["band"])
+                self.assertNotIn("KeyError", out["plain"]["band"])
+                self.assertIn(err.strip().splitlines()[-1].rstrip("."), out["say"])
 
     def test_update_the_band_says_why_it_did_not(self):
         with self.runner({("latest", "--json"): (0, self.state(), ""), ("update", "--band"): (1, "", "The download failed: offline.\n")}):

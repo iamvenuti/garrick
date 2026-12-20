@@ -1829,19 +1829,38 @@ def commit_held(ws: Path, held: list, version: str, *, wall: Optional[str]) -> l
 
 def band_update(ws: Path) -> dict:
     """Settings › About's Update the band (#898): the band's own steps of the update, run from a download of the release this workspace
-    runs. It commits nothing in the workspace. The reply is what each step said, word for word."""
-    running = str(release_state(ws).get("running") or "")
+    runs. It commits nothing in the workspace. `say` is one plain sentence, and it says the band is up to date only when the check that
+    warns about an older band finds none now; `detail` is what each step said, word for word, with its folders, for the "?" of the row."""
+    try:
+        running = str(release_state(ws).get("running") or "")
+    except Refused as e:
+        raise fails("band-update", str(e))
     if not re.fullmatch(r"\d+\.\d+\.\d+", running):
-        raise Refused("this workspace does not record which Garrick it runs, so the band was not updated")
-    r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
+        raise fails("band-update", "this workspace does not record which Garrick it runs, so the band was not updated")
+    try:
+        r = release_run(ws, "update", "--tag", "v" + running, "--band", "--apply", "--json", timeout=RELEASE_UPDATE_TIMEOUT)
+    except Refused as e:
+        raise fails("band-update", str(e))
     try:
         said = json.loads(r.stdout).get("then") if r.returncode == 0 else None
     except (ValueError, AttributeError):
         said = None
     if not isinstance(said, list):
         why = (r.stderr or r.stdout).strip().splitlines()
-        raise Refused("the band was not updated: %s" % (why[-1].rstrip(".") if why else "release.py gave no report"))
-    return {"say": " ".join(str(x) for x in said) or "The Garrick band is already from this Garrick."}
+        last = why[-1].rstrip(".") if why else "release.py gave no report"
+        raise fails("band-download" if last.startswith("The download failed") else "band-update", "the band was not updated: %s" % last)
+    detail = " ".join(str(x) for x in said)
+    if band_still_older(ws):
+        return {"say": "Garrick left the band as it is. Press ? for the reason, or ask your assistant to update it.", "detail": detail}
+    return {"say": "The Garrick band is up to date. New Claude Code sessions show it.", "detail": detail}
+
+
+def band_still_older(ws: Path) -> bool:
+    """Whether About would still warn about an older band: the same check, read again. One that cannot be made is not "up to date"."""
+    try:
+        return bool(prefs().lib(ws).stale_bands(ws))
+    except Exception:
+        return True
 
 
 def release_update(ws: Path, held: Optional[str] = None) -> dict:
@@ -6942,7 +6961,9 @@ FAILURES = (
     ("release-check", "Garrick could not ask GitHub for the newest release. Nothing was changed.", "Try again", "retry",
      "Open Settings and choose Try again."),
     ("release-update", "The update did not finish.", "Show why", "why", "Open Settings and choose Show why."),
-    ("band-update", "The Garrick band was not updated.", "Show why", "why", "Open Settings and choose Show why."),
+    ("band-update", "The Garrick band was not updated.", "Show why", "why", "Press ? for the reason, then try again or ask your assistant."),
+    ("band-download", "The Garrick band was not updated: Garrick could not download the release.", "Show why", "why",
+     "Check the internet connection, then press Update the band again."),
     ("count", "Garrick could not count what these changes would do. They are not saved yet.", "Try again", "retry",
      "Open Settings and choose Try again."),
     ("note-read", "This note could not be shown.", "Try again", "retry", "Open the preview and choose Try again."),

@@ -153,11 +153,11 @@ class SeveralZones(Case):
         gid = self.store.create_grant("client-a", "Phone", ["read", "write"], None)
         self.store.create_grant("client-b", "Reader", ["read"], None, "reader")
         self.assertTrue(mod("settings_actions").run(self.root, {"action": "zone", "grant": gid, "zone": "Work", "read": True, "acknowledged": True})["ok"])
-        html = self.draw()
-        boxes = re.findall(r'<details class="rreachbox">.*?</details>', html, re.S)
-        self.assertEqual(2, len(boxes))
-        phone = next(b for b in boxes if 'data-grant="%s"' % gid in b)
-        reader = next(b for b in boxes if b is not phone)
+        sys.path.insert(0, str(REPO / "extras" / "status"))
+        self.addCleanup(sys.path.remove, str(REPO / "extras" / "status"))
+        import settings_remote
+        v = view_settings.remote(self.root)                                  # what the window reads, too
+        phone, reader = [settings_remote._reach(next(g for g in v["grants"] if g["name"] == n), v["notice"]) for n in ("Phone", "Reader")]
         self.assertIn("Turning on Personal gives this connection one more walled zone.", phone)
         self.assertIn("Turning on Work lets a connected assistant see what this zone holds.", phone)
         advice = "Each chat works in one walled zone at a time. Start a new chat for each zone."

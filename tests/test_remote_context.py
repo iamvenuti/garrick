@@ -595,5 +595,28 @@ class TheReaderKind(Case):
             self.assertIn(must, text)
 
 
+class TheSecondNotice(Case):
+    """#908: Settings shows a writing connection's first walled zone the first notice, and every further one the second."""
+
+    def test_each_row_carries_the_notice_it_would_show(self):
+        second = (EXTRA / "notice-second.md").read_text(encoding="utf-8").strip()
+        gid = self.grant()
+        rows = lambda: {z["zone"]: z.get("notice", "") for z in self.state.view(self.ws)["grants"][0]["reach"]}
+        self.assertEqual({"Work": "", "Vault": "", "Home": "", "Garden": ""}, rows())
+        self.zone(gid, "Work", read=True)
+        self.assertEqual({"Work": "", "Vault": second, "Home": "", "Garden": ""}, rows())         # Write in the zone it holds alone is no second zone
+        self.zone(gid, "Vault", write=True)
+        self.assertEqual({"Work": second, "Vault": second, "Home": "", "Garden": ""}, rows())
+        self.zone(gid, "Work")
+        self.assertEqual({"Work": second, "Vault": "", "Home": "", "Garden": ""}, rows())
+
+    def test_a_connection_that_only_reads_keeps_its_own_notice_for_every_zone(self):
+        gid = self.grant(("read",), "Reader", "reader")
+        self.zone(gid, "Work", read=True)
+        row = self.state.view(self.ws)["grants"][0]
+        self.assertEqual((EXTRA / "notice-reader.md").read_text().strip(), row["notice"])
+        self.assertFalse([z for z in row["reach"] if "notice" in z])
+
+
 if __name__ == "__main__":
     unittest.main()

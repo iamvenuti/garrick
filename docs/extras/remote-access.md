@@ -145,9 +145,9 @@ A session at your desk reads what a remote connection wrote, and it acts with mo
 
 Park, wake, a tick, a new date, a rename, a move, a new project or thread and an undo have no words of the connection's own, so they have nothing to mark. The history record of the zone names the caller as remote for them.
 
-A connection that reaches a walled zone and writes into another zone, an open one, says that too. A note starts with a line that names the connection and says it also reaches a walled zone. A Todo line ends with `(remote: <name>, reaches a walled zone)`. The line in a block adds "This connection also reaches a walled zone. Check it at the Mac." The mark never names the walled zone. A connection that writes into its own walled zone carries the plain mark. Review what carries the walled mark at the Mac, before you rely on it.
+A connection that holds a walled zone and writes into another zone, an open one or a second walled one, says that too, whichever zone the chat works in. A note starts with a line that names the connection and says it also reaches a walled zone. A Todo line ends with `(remote: <name>, reaches a walled zone)`. The line in a block adds "This connection also reaches a walled zone. Check it at the Mac." The mark never names the walled zone. A connection that writes into the only walled zone it holds carries the plain mark. Review what carries the walled mark at the Mac, before you rely on it.
 
-A connection that reaches a walled zone never writes to Knowledge or to Garrick's docs. What it would write there, every other connection reads. The refusal is the one for any zone outside the reach, and it names nothing in the walled zone.
+A connection that holds a walled zone never writes to Knowledge or to Garrick's docs, from any of its chats. What it would write there, every other connection reads. The refusal is the one for any zone outside the reach, and it names nothing in the walled zone.
 
 The name in a mark is the client's own, as Settings shows it, and never the name you gave the connection. It is cut to letters, digits and a few marks, thirty characters at most. A client chooses its own name, so a name that holds the name of a zone or of a party, or a path, is replaced by "An assistant". Holding means anywhere in the name when the zone or party name has four letters or more ("Workphone" and "Network" both hold "Work"), and as a word when it has three. Some harmless names fall back, which is the safe side. A name that falls back carries four characters of its connection's id, "An assistant 3f2a", so that two of them do not read alike. When a live connection already has a name, a new one with the same name is given a number, "Test phone 2", so that two connections do not read alike in a mark. A mark never names a place behind a wall.
 
@@ -157,17 +157,21 @@ A mark is a label of where the words came from. It is not proof: anyone who can 
 
 Each connected assistant has a grant, and each grant has a reach: the zones it may read and the zones it may write, set at the Mac. By default the reach is the zones that are not walled, Knowledge and Garrick's own docs. A walled zone joins a grant only when you turn it on by name, in Settings, after the notice below. Reading and writing are separate choices, and Garrick records the date. A write can be on without a read.
 
-One connection reaches one walled zone. Turning on a second one is refused with "One connection reaches one walled zone. Use another connection for the second zone." If a connection somehow holds two, it reaches none of the walled zones, and Settings says so. Turn all but one off.
+One connection can hold several walled zones. You turn on each one by name, after its own notice, with Read and Write as separate choices. Each chat works in one of them at a time, beside the open zones, Knowledge and Garrick's docs. The assistant chooses the zone when it calls `places` with the zone's name, and the handle it gets back works in that zone. Two chats on one connection can be in two zones. With no zone named, `places` lists the open zones, names the walled zones this connection holds, and gives a handle that reaches none of them. If the connection holds only one walled zone, the handle is for that one.
 
-A connection keeps its walled zone for its whole life. The first walled zone you turn on for it, at the Mac, is the one it has. Asking for another is refused with "A connection keeps the one walled zone it was given. To use another, revoke this connection in Settings, and sign in again." Turning its own zone off does not free it to take another, and a zone that opens later does not either. A connection made before this release is held to the zone it holds now.
+To change zone, ask the assistant to change. A call that names another walled zone of the connection is refused with "This chat works in one walled zone at a time, and that is not the one. Nothing was changed. When the owner asks for that zone, call places with its name and use the handle it gives." The refusal tells nothing of what that zone holds. A project, a thread or a record id of the other zone, sent without the zone's name, is answered as one that is not there. A change that was prepared while a chat worked in one zone cannot be run or looked at from a chat in another: "That change was prepared for another zone, or before the owner changed what this connection may reach. Ask about it in a chat that works in its zone, or check at the Mac."
+
+This helps against honest mistakes. It is not a barrier. A chat remembers what it read before a change of zone, and an assistant can change the zone without being asked. Start a new chat for each zone.
+
+A connection made before this release keeps the walled zone it has, with no new sign-in, and gets another only when you turn it on. If its store holds two walled zones from an earlier release, it reaches neither, as before, until you turn one on again. If you go back to Garrick 0.99.0, a connection with two walled zones on reaches neither of them there.
 
 A connection can also be made to only read. On the sign-in page, a third box says "Instead, only read, in every zone I give it, and never save anything". Such a connection reads every zone you give it, walled ones too, one zone at a time and each after its own notice. It lists no write tool (`prepare`, `execute` and `status` are not offered), and a write tool it names anyway is refused with "This connection only reads. It has no way to save anything." It cannot be given a write for any zone. Because one chat can then hold material from several walled zones, Settings shows it a notice of its own, below. Choosing both the write box and this one is refused on the page.
 
-Zone names are not secret. A request that names a walled zone outside the reach gets one answer, "new context required", spoken as "outside what this connection may reach", and nothing is released. A name that is no zone at all gets "No such zone." A project, a thread or a record in a walled zone outside the reach is answered as a place that is not there. No count, title or path changes. An id that was never handed out to this connection is answered "That id was not given to this connection." All chats of one connection share its ids, so the sentence does not say "conversation".
+Zone names are not secret. A request that names a walled zone outside the reach gets one answer, "new context required", spoken as "outside what this connection may reach", and nothing is released. A name that is no zone at all gets "No such zone." A project, a thread or a record in a walled zone outside the reach is answered as a place that is not there. No count, title or path changes. An id that was never handed out to this connection is answered "That id was not given to this connection." Chats of one connection that work in the same zone share its ids, so the sentence does not say "conversation". An id from a chat in another walled zone gets the same sentence.
 
 A note's answer lists the actions it filed in the Todo list, in the list's own words, so the next request can name a line. An action already on the list is dated with the date verb, which names the line by a part of its words, and is never added again. A new to-do's answer says its date and its thread, for example "Added to This week, due Friday 18 December, for Mobile Voice: check the call counts."
 
-Each answer carries a handle. Handles last twelve hours. When you change a grant's reach at the Mac, its old handles stop working and the assistant is told to start a new chat. Every tool except `places` needs the handle of an earlier answer. Each tool's description says so. A call without one is refused with "Call places first, in this chat, then send the handle it gives.", so the assistant can carry on in the same chat. A made-up handle, one of another connection and one from before a change of reach get the sentence that says to start a new chat. Two chats of one connection may each hold a handle, and a change of reach ends both.
+Each answer carries a handle. Handles last twelve hours. When you change a grant's reach at the Mac, its old handles stop working and the assistant is told to start a new chat. Every tool except `places` needs the handle of an earlier answer. Each tool's description says so. A call without one is refused with "Call places first, in this chat, then send the handle it gives.", so the assistant can carry on in the same chat. A made-up handle, one of another connection and one from before a change of reach get the sentence that says to start a new chat. Two chats of one connection may each hold a handle, each for its own zone. A change of reach ends both, also when you change a zone that a chat does not work in.
 
 ## What leaves the Mac
 
@@ -186,11 +190,17 @@ Revoking access stops new calls. It removes nothing already returned.
 
 ## The notice before a walled zone
 
-Settings shows this before it turns a walled zone on, once for each zone:
+Settings shows this before it turns the first walled zone on for a connection:
 
 <!-- notice -->
 > Turning on {zone} lets a connected assistant see what this zone holds. What it reads leaves this Mac. It goes through your address. A relay does not read it by design, but it controls the name of the address, so what protects it is the relay's conduct and the public certificate logs. A server of your own that forwards it can read it. Then it goes to the assistant's provider, where it becomes part of the chat. It stays in the chat history after you revoke access. Another connector in the same chat, such as mail, can carry it further. Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it. The commit check does not see a chat.
 <!-- /notice -->
+
+When the connection holds another walled zone already, Settings shows this one:
+
+<!-- notice-second -->
+> Turning on {zone} gives this connection one more walled zone. Each chat works in one walled zone at a time, and changes to another one when you ask. A chat remembers what it read before a change of zone, so start a new chat for each zone. This helps against honest mistakes. It is not a barrier: the assistant can change the zone without being asked. What it reads leaves this Mac. It goes through your address. A relay does not read it by design, but it controls the name of the address, so what protects it is the relay's conduct and the public certificate logs. A server of your own that forwards it can read it. Then it goes to the assistant's provider, where it becomes part of the chat. It stays in the chat history after you revoke access. Another connector in the same chat, such as mail, can carry it further. Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it. The commit check does not see a chat.
+<!-- /notice-second -->
 
 For a connection that only reads, Settings shows this one instead, before it turns a walled zone on:
 
@@ -230,7 +240,7 @@ To tell two connections apart, give each a name of your own: on the sign-in page
 
 Each card also shows what Garrick knows:
 
-- where the sign-in returns to: a site, such as `claude.ai`, or this computer
+- what you signed in for: a site, such as `claude.ai`, or an app on a computer
 - when it connected and when it was last used, with the time, to the minute
 - a short id of eight characters, made from the connection's id. It is not a token and opens nothing.
 
@@ -246,7 +256,7 @@ In Settings:
 - *Revoke*, on a connected assistant, asks first, with the connection's name and short id. Then it removes that grant, and its next call is refused. Every device that used that sign-in stops. Your other connections go on working, one from the same assistant too.
 - *Turn off* removes the start-up agent and clears a code that is waiting. Your connected assistants stay listed, and none of them can get in.
 
-Each of them blocks the very next call. They do not take back what an assistant already read. Under *What it may reach*, each walled zone has *Read* and *Write* boxes. Ticking one shows the notice above, and the zone is turned on only when you choose *Turn on*.
+Each of them blocks the very next call. They do not take back what an assistant already read. Under *What it may reach*, each walled zone has *Read* and *Write* boxes. Ticking one shows its notice, as above, and the zone is turned on only when you choose *Turn on*.
 
 ## When the Mac cannot answer
 

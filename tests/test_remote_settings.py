@@ -142,6 +142,30 @@ class States(Case):
         (folder / (op + ".json")).write_text(json.dumps(rec), encoding="utf-8")
 
 
+class SeveralZones(Case):
+    """#908: what Settings draws for a connection that may hold several walled zones."""
+
+    def test_each_zone_is_drawn_with_the_notice_it_would_show_and_the_advice_for_chats(self):
+        self.install()
+        self.turn_on()
+        (self.root / "System" / "context.md").write_text("# Context\n\n## Zones\n\n| Zone | Holds | Walled |\n|---|---|---|\n| Work | Client work | yes |\n"
+                                                         "| Personal | Home | yes |\n", encoding="utf-8")
+        gid = self.store.create_grant("client-a", "Phone", ["read", "write"], None)
+        self.store.create_grant("client-b", "Reader", ["read"], None, "reader")
+        self.assertTrue(mod("settings_actions").run(self.root, {"action": "zone", "grant": gid, "zone": "Work", "read": True, "acknowledged": True})["ok"])
+        html = self.draw()
+        boxes = re.findall(r'<details class="rreachbox">.*?</details>', html, re.S)
+        self.assertEqual(2, len(boxes))
+        phone = next(b for b in boxes if 'data-grant="%s"' % gid in b)
+        reader = next(b for b in boxes if b is not phone)
+        self.assertIn("Turning on Personal gives this connection one more walled zone.", phone)
+        self.assertIn("Turning on Work lets a connected assistant see what this zone holds.", phone)
+        advice = "Each chat works in one walled zone at a time. Start a new chat for each zone."
+        self.assertIn(advice, phone)
+        self.assertNotIn(advice, reader)
+        self.assertNotIn("one more walled zone", reader)
+
+
 class Document(Case):
     def test_the_document_holds_the_remote_part_and_only_when_asked(self):
         self.install()

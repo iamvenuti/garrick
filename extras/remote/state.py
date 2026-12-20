@@ -396,6 +396,14 @@ def zone_rows(ws: Path) -> List[Dict[str, Any]]:
         return []
 
 
+def second_notice() -> str:
+    """What Settings shows before one more walled zone is turned on for a writing connection that holds one already (#908), or "" when it cannot be read."""
+    try:
+        return (Path(__file__).resolve().parent / "notice-second.md").read_text(encoding="utf-8").strip()
+    except Exception:
+        return ""
+
+
 def reader_notice() -> str:
     try:
         return (Path(__file__).resolve().parent / "notice-reader.md").read_text(encoding="utf-8").strip()
@@ -456,6 +464,11 @@ def view(ws: Path) -> Dict[str, Any]:
         row = dict(g, reach=reach, writes=last_writes(g["id"]))
         if g.get("kind") == "reader":                      # a connection that only reads shows its own notice before a walled zone is turned on (#735)
             row["notice"] = reader_notice()
+        else:                                              # and a writing one shows the second notice for each walled zone beside one it holds (#908)
+            on = {z["zone"] for z in reach if z.get("walled") and (z.get("read") or z.get("write"))}
+            second = second_notice()
+            if second:
+                row["reach"] = [dict(z, notice=second) if z.get("walled") and on - {z["zone"]} else z for z in reach]
         rows.append(row)
     return {"installed": True, "name": NAME, "label": PREVIEW, "status": cfg["status"], "port": cfg["port"],
             "address": dict(cfg["address"], connector=sibling("address").connector(cfg["address"]["url"])), "role": role(ws), "refusal": refusal, "can_enable": not refusal,

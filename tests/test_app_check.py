@@ -372,7 +372,7 @@ class TheMixedVersionsRunThroughAppFrom(unittest.TestCase):
         updated = cases["P7f: an update from the last release with the app rebuild left for later"]
         old_helper = cases["P7f: this app with the last release's helper draws without the new parts"]
         self.assertEqual(("overview", True), (old_app.seed, old_app.app_from))
-        self.assertEqual(("updated-v0.99.0", True), (updated.seed, updated.app_from))
+        self.assertEqual(("updated-v0.100.0", True), (updated.seed, updated.app_from))
         self.assertFalse(getattr(old_helper, "app_from", False))
         self.assertIsNone(getattr(old_helper, "seed", None))
 
@@ -385,7 +385,7 @@ class TheMixedVersionsRunThroughAppFrom(unittest.TestCase):
 
     def test_the_old_helper_is_the_last_releases_files_and_they_are_put_back(self):
         src = (ROOT / "tools" / "app_check_nopage.py").read_text(encoding="utf-8")
-        self.assertIn('LAST_TAG = "v0.99.0"', src)
+        self.assertIn('LAST_TAG = "v0.100.0"', src)
         self.assertIn('"System/status/status.py"', src[src.index("HELPER_FILES = "):].split("\n")[0])      # the last release's helper loads its status.py
         fn = src[src.index("def case_this_app_with_the_last_releases_helper_draws_without_the_new_parts"):]
         fn = fn[:fn.index("\n\n\n")]

@@ -55,7 +55,8 @@ page in `System/status`, the scheduled jobs in `System/jobs`, and desk in
 `System/cmux` with its skill in `System/skills/desk`. Their files are sorted as
 the core's are, and the report names the extras it found. Once the files are
 written, the update does what an extra needs next, and the report says so
-first: it rebuilds Garrick.app with the flags it was built with, removes the Obsidian plugin from
+first: it rebuilds Garrick.app with the flags it was built with (one that is
+open is asked to quit, once every step is done, and the new one is opened), removes the Obsidian plugin from
 each vault where it is as Garrick wrote it (the Garrick App is the page's only
 host; a plugin with changes of yours stays, and the report names it), and
 points a `desk` command linked
@@ -116,6 +117,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -938,6 +940,7 @@ def apply(root, p, only=None, today=None):
     then = []
     for what, do in next_steps(root, p, done):
         then.append(do() if do else "To do: %s." % what)
+    then = [said for said in then if said]      # a step that found nothing to do says nothing
     return {"done": done, "skipped": skipped, "commits": commits, "hooks": hooks,
             "hooks_added": added, "tidied": tidied, "page_gone": page_gone, "app_gone": app_gone,
             "problems": problems, "stamped": stamped, "unstamped": unstamped, "then": then,
@@ -1537,8 +1540,9 @@ def make_app_env():
     """The environment make-app.sh runs in. Apple's /usr/bin/python3 is a shim that exports SDKROOT, set to the
     unversioned default (.../SDKs/MacOSX.sdk), to every child; make-app.sh reads a SDKROOT as the user's own
     choice and skips its older-SDK fallback (#847). That default is dropped here. A versioned SDKROOT, or one
-    outside a folder named SDKs, is the user's, and stays."""
-    env = dict(os.environ)
+    outside a folder named SDKs, is the user's, and stays. GARRICK_KEEP_RUNNING: the build leaves an app that runs alone, since
+    restart_app() asks it to quit after the build, once, and only when nothing is open in it (#906)."""
+    env = dict(os.environ, GARRICK_KEEP_RUNNING="1")
     root = env.get("SDKROOT", "")
     if root and os.path.basename(root.rstrip("/")) == "MacOSX.sdk" and os.path.basename(os.path.dirname(root.rstrip("/"))) == "SDKs":
         del env["SDKROOT"]
@@ -2402,6 +2406,128 @@ def app_sources_missing(root):
     return [n for n in names if not (app / n).is_file()]
 
 
+# --------------------------------------------------------------------------- the app that runs, after a rebuild (#906)
+
+APP_QUIT_WAIT = 20                  # seconds the app may take to quit: it stops its own assistant session first
+APP_OPEN_WAIT = 15                  # seconds for the new one to be seen running
+# Asks one process to quit, the way its own Quit does, and only when it is the app at the path given. It never forces, and does not ask
+# while the app shows its Ask window or a dialog of the system's (window levels 3 and 8): an older Garrick cannot say so itself. A newer
+# one refuses by itself too (AppRestart.swift).
+APP_QUIT_SCRIPT = """
+ObjC.import('AppKit'); ObjC.import('CoreGraphics');
+function run(argv) {
+  const pid = Number(argv[0]), app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+  if (app.isNil()) return 'gone';
+  const real = p => ObjC.unwrap($(p).stringByResolvingSymlinksInPath);
+  if (app.bundleURL.isNil() || real(ObjC.unwrap(app.bundleURL.path)) !== real(argv[1])) return 'other';
+  const seen = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0))) || [];
+  if (seen.some(w => w.kCGWindowOwnerPID === pid && (w.kCGWindowLayer === 3 || w.kCGWindowLayer === 8))) return 'busy';
+  return app.terminate ? 'asked' : 'refused';
+}
+"""
+
+
+def mac_program(name, variable, real):
+    """The program that asks an app to quit, or opens one: the one `variable` names, else macOS's own. In a fake home only the one named:
+    macOS's `open` would start the app for the account, with the account's own settings, whatever HOME says."""
+    return os.environ.get(variable) or (None if install.fake_home() else real)
+
+
+def app_reachable(app):
+    """Whether this run may quit and open the app at `app`. In a fake home, only one inside that home: never the account's own Garrick."""
+    try:
+        return not install.fake_home() or Path.home().resolve() in Path(app).resolve().parents
+    except (OSError, RuntimeError):
+        return False
+
+
+def processes():
+    """{pid: (parent, command)} of this account's processes; {} when ps does not answer."""
+    try:
+        r = subprocess.run(["/bin/ps", "-x", "-U", str(os.getuid()), "-o", "pid=,ppid=,command="], capture_output=True, text=True,
+                           errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out = {}
+    for line in r.stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            out[int(parts[0])] = (int(parts[1]), parts[2])
+    return out
+
+
+def app_running(app, seen=None):
+    """The processes that are the app at `app`, by the path they were started from: never by its identifier, which a build in another
+    folder shares. `Garrick --remote-agent`, which answers one line and ends, is not the app."""
+    seen = processes() if seen is None else seen
+    programs = {str(top / "Contents" / "MacOS" / "Garrick") for top in (Path(app), Path(app).resolve())}
+    return [pid for pid, (_, command) in seen.items() for program in programs
+            if command == program or command.startswith(program + " ") and not command.startswith(program + " --remote-agent")]
+
+
+def started_by(pid, seen):
+    """Whether this update runs under `pid`: the person pressed Update now in the app itself."""
+    at, steps = os.getpid(), 0
+    while at in seen and steps < 64:
+        if at == pid:
+            return True
+        at, steps = seen[at][0], steps + 1
+    return at == pid
+
+
+def app_at_work(pid, seen):
+    """Whether the app has a request out: an Ask question, or a change a button asked for."""
+    return any(parent == pid and (re.search(r"/page_action\.py(?:\s|$)", command) or
+                                  re.search(r"/ask\.py(?:\s|$)", command) and not re.search(r"\s(?:keep|warm|stop)(?:\s|$)", command))
+               for parent, command in seen.values())
+
+
+def wait_until(ready, seconds):
+    until = time.monotonic() + seconds
+    while not ready():
+        if time.monotonic() >= until:
+            return False
+        time.sleep(0.25)
+    return True
+
+
+def new_version():
+    number = release_of(REPO)
+    return number if number else "the new version"
+
+
+def restart_app(app):
+    """The app at `app`, just rebuilt, when it runs: asked to quit, and the new one opened (#906). "" when it does not run: it is not opened
+    then. It is asked once and never forced: an app that stays is said, with the one thing to do."""
+    by_hand = "Quit Garrick and open it again to run %s." % new_version()
+    if not app_reachable(app):
+        return ""
+    seen = processes()
+    pids = app_running(app, seen)
+    if not pids:
+        return ""
+    if any(started_by(pid, seen) for pid in pids):
+        return "To do: " + by_hand          # quitting it here would take this report away with it; Settings › About offers Restart
+    quit_with = mac_program("osascript", "GARRICK_OSASCRIPT", "/usr/bin/osascript")
+    open_with = mac_program("open", "GARRICK_OPEN", "/usr/bin/open")
+    if not quit_with or not open_with or len(pids) != 1 or app_at_work(pids[0], seen):
+        return "To do: " + by_hand
+    try:
+        r = subprocess.run([quit_with, "-l", "JavaScript", "-e", APP_QUIT_SCRIPT, str(pids[0]), str(app)], capture_output=True, text=True, timeout=30)
+        asked = r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        asked = ""
+    if asked not in ("asked", "gone") or not wait_until(lambda: not app_running(app), APP_QUIT_WAIT):
+        return "To do: " + by_hand
+    try:
+        opened = subprocess.run([open_with, "-g", str(app), "--args", "--after-update"], capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        opened = False
+    if not opened or not wait_until(lambda: app_running(app), APP_OPEN_WAIT):
+        return "To do: Open Garrick to run %s: it quit for the update, and did not open again by itself." % new_version()
+    return "Garrick restarted and now runs %s." % new_version()
+
+
 # --------------------------------------------------------------------------- the remote access service (#909)
 
 REMOTE_FOLDER = "System/remote/"
@@ -2522,7 +2648,7 @@ def next_steps(root, p, done=None):
         written = {path for kind in ("replace", "add", "restore") for path in done[kind]}
         merged = set(done["merge"])
     ours = written | set(p["current"])          # files that are, or will be, as this Garrick ships them
-    steps = []
+    steps, last, rebuilt = [], [], []           # last: the app restarts after every other step, so nothing of the update waits for it
     apps = garrick_apps(root) if any(path.startswith(STATUS_FOLDER) for path in written) else []
 
     if any(path.startswith(APP_SOURCES) for path in written):
@@ -2540,8 +2666,11 @@ def next_steps(root, p, done=None):
             cmd = ["/bin/bash", str(root / "System" / "status" / "app" / "make-app.sh"), "--workspace", str(root),
                    "--dest", str(app.parent), "--"] + args
             steps.append(("Rebuild Garrick.app in %s, with the flags it was built with%s" % (
-                app.parent, ": " + " ".join(args) if args else " (none)"), lambda cmd=cmd: say_make_app(cmd)))
+                app.parent, ": " + " ".join(args) if args else " (none)"), lambda cmd=cmd, app=app: say_make_app(cmd, rebuilt, app)))
             steps += finder_steps(root, app.parent)
+            last.append(("Restart Garrick.app in %s if it is open: ask it to quit, and open the new one. With an Ask exchange or a dialog "
+                         "open it stays, and the report says what to do" % app.parent,
+                         lambda app=app: restart_app(app) if app in rebuilt else ""))
 
     steps += remote_steps(root, p, written)
 
@@ -2614,7 +2743,7 @@ def next_steps(root, p, done=None):
                           lambda folder=folder, shown_folder=shown_folder: refresh_hooks(root, folder, shown_folder)))
     if page_choices_lost(p):
         steps.append((PAGE_CHOICES[:-1], lambda: PAGE_CHOICES))
-    return steps
+    return steps + last
 
 
 # Decision 3 of 0.97.0: the app no longer reads the old status page's own storage once. 0.96.0's app read those choices into its
@@ -2775,8 +2904,10 @@ def move_before_quit(root, lines):
     return "Moved the before_quit commands into %s; commit it with %s." % (NIGHTLY_LOCAL, DESK_JSON)
 
 
-def say_make_app(cmd):
+def say_make_app(cmd, rebuilt=None, app=None):
     code, last = make_app(cmd)
+    if code == 0 and rebuilt is not None:
+        rebuilt.append(app)
     return "Rebuilt Garrick.app: %s." % last if code == 0 else "Garrick.app was not rebuilt: %s. Run %s by hand." % (
         last or "make-app.sh failed", " ".join(cmd[1:2]))
 

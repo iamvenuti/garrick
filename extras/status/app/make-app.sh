@@ -28,6 +28,9 @@
 # Only a --scratch build, or one whose HOME is not the account's own, takes it.
 # --cache-key prints the key and stops; --cache-check prints off, use or ignore.
 #
+# GARRICK_KEEP_RUNNING=1, which an update sets, leaves an app that runs from the folder open: the update asks it to
+# quit once the new one is in place, and opens that (#906). Without it, this script asks the app to quit itself.
+#
 # The workspace, the python3 that runs this and the flags go into the app's
 # Info.plist, so run this again after moving the workspace or changing them.
 set -euo pipefail
@@ -238,7 +241,13 @@ while i < len(given):                  # the flags gone in 0.51.0 (#318), and --
     if given[i] != "--no-obsidian" and not given[i].startswith("--obsidian="):
         args.append(given[i])
     i += 1
-import os
+import os, re, time
+# The release this build is of, from the workspace's copy of the release notes, and when it was built: About compares them with the app on disk (#906).
+try:
+    with open(ws + "/System/garrick-changelog.md", encoding="utf-8") as f:
+        version = re.search(r"^## \[v?(\d[^\]]*)\]", f.read(), re.M)
+except (OSError, ValueError):
+    version = None
 spec = importlib.util.spec_from_file_location("garrick_mark", os.path.join(os.path.dirname(status), "mark.py"))
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
@@ -252,6 +261,7 @@ with open(work + "/Garrick.app/Contents/Info.plist", "wb") as f:
         "LSApplicationCategoryType": "public.app-category.productivity", "NSHighResolutionCapable": True,
         "CFBundleURLTypes": [{"CFBundleURLName": "Garrick link", "CFBundleURLSchemes": ["garrick"]}], "GarrickLinkToken": token,
         "GarrickFinderState": state, "GarrickFinderId": ext_id, "GarrickWorkspace": ws, "GarrickStatusScript": status, "GarrickPython": py, "GarrickStatusArgs": args,
+        "GarrickVersion": version.group(1) if version else "", "GarrickBuilt": time.time(),
     }, f)
 # The Finder extension (#346): a Finder Sync extension, which macOS loads from Contents/PlugIns.
 # Its only entitlement is the App Sandbox. It holds the workspace's place, the token a link must
@@ -383,7 +393,8 @@ for N in "$NAME" "$OLDNAME"; do
   fi
   # Quit it only if it is the copy being replaced that is running, not an installed one elsewhere.
   # The match is anchored: the command line must begin with that path, not merely contain it.
-  if ps -axo command= | awk -v p="$DEST/$N/Contents/MacOS/" 'index($0, p) == 1 { found = 1 } END { exit !found }'; then
+  # An update asks by itself, after the build, so that an open question is never lost (GARRICK_KEEP_RUNNING, #906).
+  if [ "${GARRICK_KEEP_RUNNING:-}" != 1 ] && ps -axo command= | awk -v p="$DEST/$N/Contents/MacOS/" 'index($0, p) == 1 { found = 1 } END { exit !found }'; then
     osascript -e 'tell application id "'"$APP_ID"'" to quit' >/dev/null 2>&1 || true
     sleep 1
   fi

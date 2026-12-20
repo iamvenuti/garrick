@@ -507,6 +507,9 @@ for _key in ("install.py", "update.py", "examples/demo/build.py", "examples/exam
 # 0.100.0 (update-01000, U2): a running remote access service after an update.
 for _key in ("update.py", "extras/remote/settings_actions.py", "extras/remote/launchagent.py", "extras/remote/state.py", "tests/test_update.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_remote"]
+for _key in ("update.py", "extras/status/app/make-app.sh", "extras/status/app/AppRestart.swift", "tests/test_update.py"):      # 0.100.0 U1: the app that runs
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_update_app"]
+TOUCH_MAP["tools/app_check_update.py"] = TOUCH_MAP.get("tools/app_check_update.py", []) + ["test_app_check", "test_app_snapshot"]
 # 0.97.0 (T1): one install per module, copied for each test.
 TOUCH_MAP["tests/shared_install.py"] = TOUCH_MAP.get("tests/shared_install.py", []) + ["test_update", "test_shared_install", "test_split",
                                                                                     "test_names", "test_guard_update"]

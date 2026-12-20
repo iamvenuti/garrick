@@ -658,6 +658,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	}
 
 	func feed(_ doc: SetJSON) {
+		restartModel.look()
 		model.readable = doc["api"] as? Int == 1
 		if model.readable { model.unstick(); if model.busy { model.late = doc } else { model.doc = doc } }
 		model.appv = app?.appState() ?? model.appv
@@ -697,6 +698,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		guard enabled else { return }
 		if let section, settingsSections.contains(where: { $0.id == section }) { model.section = section }
 		scan()
+		restartModel.look()
 		model.appv = app?.appState() ?? model.appv
 		reread()
 		if window == nil {
@@ -741,6 +743,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 
 	// The window is the key window again and a shortcut field still has the keyboard: it records again, and the app's hot keys stay off while it does (N3).
 	func windowDidBecomeKey(_ notification: Notification) {
+		restartModel.look()
 		if model.reach != nil, model.reach != "ok" { askReach() }
 		if let w = window, w.firstResponder is RecorderField, app?.recording != true { appSet(["recording": true]) }
 	}
@@ -767,6 +770,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 	// What a reply means for the window: the document is read again where the file the verb saved is outside the workspace.
 	func replied(_ request: SetJSON, _ reply: SetJSON) {
 		model.replied(request, reply)
+		if request["verb"] as? String == "release-update" { restartModel.look() }
 		let verb = request["verb"] as? String ?? ""
 		if reply["ok"] as? Bool == true, ["machine-role", "read-guard", "remote"].contains(verb), request["action"] as? String != "waiting" {
 			reread()

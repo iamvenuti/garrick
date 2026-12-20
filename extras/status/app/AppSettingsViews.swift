@@ -1581,6 +1581,7 @@ struct AboutSettingsView: View {
 			SecHead(title: "About")
 			Text(number.isEmpty ? (rel["installed"] as? String ?? "Garrick, version unknown: this workspace has no record of the copy it was installed from.") : "Garrick \(number)")
 				.accessibilityIdentifier("set-version")
+			RestartRow()                         // the build on disk is newer than the app that runs (#906): AppRestart.swift
 			// The band's warning in one line (#898); the path and the commits, as garrick_lib.stale_bands() says them, are under the "?".
 			let stale = rel["stale"] as? [String] ?? []
 			if !stale.isEmpty {

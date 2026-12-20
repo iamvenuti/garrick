@@ -157,7 +157,10 @@ ADDED = ["P7b: the lists open work as Settings says, and Find has its names",
          "a cmux that refuses says what to do and the message stays",
          "the Ask window moves up to stay on its screen",
          "an Ask window too tall for its screen is cut and the exchange scrolls",
-         "Settings, About says in one line that the band is older and has one row for updates"]
+         "Settings, About says in one line that the band is older and has one row for updates",
+         # update-01000 (0.100.0): tools/app_check_update.py
+         "U1: About says the app was updated, and Restart holds for an open question",
+         "U1: an update asks the app to quit, and it stays for an open question or dialog"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

@@ -340,9 +340,15 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
         if method != "tools/list":
             return result
         name = lambda t: t.get("name") if isinstance(t, dict) else getattr(t, "name", "")
+
+        def shown(t):
+            """`places` as it is for this kind: it reads every zone it is given at once, so it has no zone to choose (#908)."""
+            if name(t) != "places":
+                return t
+            return dict(t, description=ctx.READER_PLACES) if isinstance(t, dict) else t.model_copy(update={"description": ctx.READER_PLACES})
         if isinstance(result, dict):
-            return dict(result, tools=[t for t in result.get("tools", []) if name(t) not in ctx.WRITE_TOOLS])
-        return result.model_copy(update={"tools": [t for t in result.tools if name(t) not in ctx.WRITE_TOOLS]})
+            return dict(result, tools=[shown(t) for t in result.get("tools", []) if name(t) not in ctx.WRITE_TOOLS])
+        return result.model_copy(update={"tools": [shown(t) for t in result.tools if name(t) not in ctx.WRITE_TOOLS]})
 
     server.middleware.append(reader_view)
 

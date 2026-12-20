@@ -14,6 +14,8 @@ sys.dont_write_bytecode = True
 NEW_REACH = "new_context_required"
 NEW_CHAT = "start_new_chat"
 NO_HANDLE = "call_places_first"                                      # a call with no handle: its own code, so it never reads as "start a new chat" (#831)
+CHANGE_ZONE = "change_zone"                                          # a walled zone the connection holds, but not the one this chat works in (#908)
+OTHER_ZONE = "other_zone"                                            # a prepared change or a receipt of a chat in another zone
 NOT_THERE = "No such place. places() lists the projects and threads."      # the words Ask uses for a place that is not there
 NOT_GIVEN = "That id was not given to this connection."                    # and for an id that was never handed out; every chat of one connection shares its ids
 ASK_NOT_GIVEN = "That id was not given in this conversation."              # Ask's own words for it, which these tools say as NOT_GIVEN
@@ -24,6 +26,10 @@ NO_ZONE = "No such zone."
 REACH_SAY = "That is outside what this connection may reach. The owner sets that at the Mac."
 NEW_CHAT_SAY = "That chat belongs to an earlier setting. Start a new chat."
 WRITE_REACH_SAY = REACH_SAY
+CHANGE_ZONE_SAY = ("This chat works in one walled zone at a time, and that is not the one. Nothing was changed. "
+                   "When the owner asks for that zone, call places with its name and use the handle it gives.")
+OTHER_ZONE_SAY = ("That change was prepared for another zone, or before the owner changed what this connection may reach. "
+                  "Ask about it in a chat that works in its zone, or check at the Mac.")
 
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 
@@ -95,24 +101,33 @@ def write_reach_refusal() -> dict:
     return refusal(NEW_REACH, WRITE_REACH_SAY)
 
 
+def change_zone_refusal() -> dict:
+    """For a call that names a walled zone the connection holds while the chat works in another, or in none. The same words whichever zone it is."""
+    return refusal(CHANGE_ZONE, CHANGE_ZONE_SAY)
+
+
+def elsewhere(session, zone) -> bool:
+    """Whether a name is a walled zone that the connection holds and this chat does not work in."""
+    return session.holds(zone) not in ("", session.zone)
+
+
 WRITE_TOOLS = ("prepare", "execute", "status")                     # context.py's, with its sentence: test_tools_reach_words
 READ_ONLY_SAY = "This connection only reads. It has no way to save anything. The owner chooses that when the connection is made."
 NO_HANDLE_SAY = "Call places first, in this chat, then send the handle it gives."
 NEEDS_HANDLE = " It needs the handle from an earlier answer: `places` gives the first."      # the end of every tool's description but places (#831)
 
 
-def check_handle(session, handle, required=False):
-    """None when the handle is fine; else the refusal. A call with no handle is served only where `required` is false, which is
-    `places` alone (#735): every other tool names the chat it belongs to. A handle is an aid, not the boundary: it stops an old chat
-    that carries on after the owner changed the reach."""
+def opened(session, handle, required=False):
+    """(the Session of the chat the handle belongs to, None), or (None, the refusal). A call with no handle is served only where `required` is
+    false, which is `places` alone (#735): every other tool names the chat it belongs to. A handle is an aid, not the boundary: it stops an
+    old chat that carries on after the owner changed the reach, and it keeps a chat to the one walled zone it works in (#908)."""
     if handle in (None, ""):
-        return refusal(NO_HANDLE, NO_HANDLE_SAY) if required else None
+        return (None, refusal(NO_HANDLE, NO_HANDLE_SAY)) if required else (session, None)
     try:
-        session.check_handle(str(handle)[:200])
+        return session.at(str(handle)[:200]), None
     except Exception as e:                      # HandleRefused, or anything a session raises: fail closed
         words = str(e)
-        return refusal(NEW_CHAT, words if "start a new chat" in words.lower() else NEW_CHAT_SAY)
-    return None
+        return None, refusal(NEW_CHAT, words if "start a new chat" in words.lower() else NEW_CHAT_SAY)
 
 
 def clean_zone_name(name) -> str:

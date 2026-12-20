@@ -453,13 +453,7 @@ def view(ws: Path) -> Dict[str, Any]:
             reach = sibling("context").reach_rows(ws, g["id"])
         except Exception:
             reach = []
-        note = ""
-        try:
-            sib = sibling("context")
-            note = sib.reach_note(ws, sibling("store").get_grant(g["id"]) or {})
-        except Exception:
-            note = ""
-        row = dict(g, reach=reach, reach_note=note, writes=last_writes(g["id"]))
+        row = dict(g, reach=reach, writes=last_writes(g["id"]))
         if g.get("kind") == "reader":                      # a connection that only reads shows its own notice before a walled zone is turned on (#735)
             row["notice"] = reader_notice()
         rows.append(row)

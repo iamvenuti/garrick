@@ -54,7 +54,7 @@ class TestTheToolList(unittest.TestCase):
     def test_every_tool_but_places_says_it_needs_the_handle_and_that_places_gives_the_first(self):   # #831
         for name, tool in self.listed.items():
             if name == "places":
-                self.assertNotIn("handle", tool.description.lower(), name)
+                self.assertNotIn("needs the handle", tool.description.lower(), name)         # it gives one, and says which zone it works in (#908)
                 continue
             text = tool.description
             self.assertIn("needs the handle from an earlier answer", text, name)

@@ -2557,8 +2557,12 @@ def restart_app(app):
         asked = r.stdout.strip() if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         asked = ""
-    if asked not in ("asked", "gone") or not wait_until(lambda: not app_running(app), APP_QUIT_WAIT):
+    if asked not in ("asked", "gone"):
         return "To do: " + by_hand
+    if not wait_until(lambda: not app_running(app), APP_QUIT_WAIT):
+        # It refused by itself, or it closes after this report: the words hold for both, since nothing opens it later
+        return ("To do: Garrick was asked to quit and has not closed yet. Open it again once it has closed, to run %s. "
+                "If it stays open, quit it first." % new_version())
     try:
         opened = subprocess.run([open_with, "-g", str(app), "--args", "--after-update"], capture_output=True, timeout=60).returncode == 0
     except (OSError, subprocess.SubprocessError):

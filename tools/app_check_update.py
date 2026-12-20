@@ -79,6 +79,10 @@ print(json.dumps(update.restart_app(Path(sys.argv[2]))))
 """
 
 
+# What the report says of an app that stays: one the script saw at work, and one that was asked and refused by itself
+STAYED = ("To do: Quit Garrick and open it again to run ", "To do: Garrick was asked to quit and has not closed yet.")
+
+
 def case_an_update_asks_the_app_to_quit_and_it_stays_for_an_open_question_or_dialog(d, fx, base):
     """U1, with macOS's own osascript on the scratch app: the update's one polite request. The app stays while Ask holds an exchange, and while a dialog is open; with
     nothing open it quits, and a stand-in for `open` gets the app's own folder. A second app elsewhere is not asked."""
@@ -97,12 +101,12 @@ def case_an_update_asks_the_app_to_quit_and_it_stays_for_an_open_question_or_dia
     assert update(fx.base / "elsewhere" / "Garrick.app") == "", "an app in another folder was asked"
     d.ask("restart", askopen=True, turns=1)
     said = update()
-    assert said.startswith("To do: Quit Garrick and open it again to run ") and d.proc.poll() is None, "with an exchange open: %s" % said
+    assert said.startswith(STAYED) and d.proc.poll() is None, "with an exchange open: %s" % said
     d.ask("restart", askopen=False, turns=0)
     d.ask("restart", dialog=True)
     d.wait(lambda: d.ask("restart")["held"].startswith("A dialog is open"), 10, "the dialog")
     said = update()
-    assert said.startswith("To do: Quit Garrick") and d.proc.poll() is None, "with a dialog open: %s" % said
+    assert said.startswith(STAYED) and d.proc.poll() is None, "with a dialog open: %s" % said
     d.ask("restart", dialog=False)
     d.wait(lambda: d.ask("restart")["held"] == "", 10, "the dialog to close")
     said = update()

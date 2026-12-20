@@ -116,6 +116,11 @@ class Case(tu.ExtrasCase):
     def by_hand(self):
         return "To do: Quit Garrick and open it again to run %s." % self.number
 
+    @property
+    def not_closed(self):
+        return ("To do: Garrick was asked to quit and has not closed yet. Open it again once it has closed, to run %s. "
+                "If it stays open, quit it first." % self.number)
+
     def reaped(self, p):
         """A process this test started stays a zombie until it is waited for, as no app of a user's does."""
         import threading
@@ -140,12 +145,12 @@ class TestTheRunningAppRestarts(Case):
 
     def test_one_that_stays_is_asked_once_and_never_stopped(self):
         """`busy`: Ask or a dialog is open. `stays`: the app refused by itself, or is still at it when the wait ends."""
-        for mode in ("busy", "stays", "refused", "other", "error"):
+        for mode in ("busy", "stays", "refused", "other", "error"):       # `stays` may still close after the report, so its words differ
             with self.subTest(mode):
                 self.mode(mode)
                 p = self.start()
                 began = time.monotonic()
-                self.assertEqual(self.by_hand, update.restart_app(self.app))
+                self.assertEqual(self.not_closed if mode == "stays" else self.by_hand, update.restart_app(self.app))
                 self.assertLess(time.monotonic() - began, 10)
                 self.assertIsNone(p.poll(), "the app was stopped")
                 self.assertEqual(1, len(self.log("asked.log")))

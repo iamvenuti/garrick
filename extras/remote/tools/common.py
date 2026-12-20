@@ -29,7 +29,7 @@ WRITE_REACH_SAY = REACH_SAY
 CHANGE_ZONE_SAY = ("This chat works in one walled zone at a time, and that is not the one. Nothing was changed. "
                    "When the owner asks for that zone, call places with its name and use the handle it gives.")
 OTHER_ZONE_SAY = ("That change was prepared for another zone, or before the owner changed what this connection may reach. "
-                  "Ask about it in a chat that works in its zone, or check at the Mac.")
+                  "Check it at the Mac, or ask in a chat that works in its zone, if this connection still has that zone.")
 
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 

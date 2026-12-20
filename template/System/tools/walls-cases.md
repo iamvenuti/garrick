@@ -183,7 +183,7 @@ Recall keeps the links between notes as edges in each scope index. A row is a no
 | r16 | Work | a Northwind note that links a Meetings page with no `zone:` | dropped | a page with no zone is in no scope |
 | r17 | Work | a Northwind note that links a Meetings page naming two zones | dropped | two zones, so none |
 | r18 | Work | a Northwind note that links a Knowledge page | stored | Knowledge is read by every zone |
-| r19 | Work | a Northwind note that links a raw record cited by a page of Home | dropped | a record is read where its page is |
+| r19 | Work | a Northwind note that links a raw record cited by a page of Home | dropped | a raw record is no note, so no end of an edge |
 | r20 | Work | a Northwind note whose link fits a Harbour note and a Garden note | stored | a note behind a wall takes no part: the link leads to the one note of the scope |
 | r21 | Work | a Northwind note whose link fits two notes of Work | dropped | a name that fits two notes of the scope leads to neither |
 | r22 | Work | a Northwind note whose `project:` names Garden | dropped | a frontmatter key is a link like another |
@@ -193,10 +193,11 @@ Recall keeps the links between notes as edges in each scope index. A row is a no
 | r26 | Work | a Northwind note whose link with a wiki's name in front fits a Meetings page of Work and a file in Garden | stored | r20, for a wiki's name |
 | r27 | Work | a Northwind note whose link fits a Meetings page of Work and a dormant one of Home | stored | r20, for two pages of a wiki |
 | r28 | Work | a Northwind note whose link fits a Harbour note and a Meetings page with no `zone:` | stored | r20, for a page in no scope |
-| r29 | Work | a Northwind note whose link fits a raw record cited by a page of Work and a file in Garden | stored | r20, for a raw record |
+| r29 | Work | a Northwind note whose link fits a raw record cited by a page of Work and a file in Garden | dropped | a raw record is no note, so no end of an edge |
 | r30 | Work | a Northwind note whose `project:` fits a project of Work and one of Home | stored | r20, for `project:` |
 | r31 | Work | a Northwind note whose `project:` fits a thread note of Work and a project of Home | stored | a hub behind a wall is not preferred |
 | r32 | Work | a Northwind note whose `party:` has an entity page of Work and one of Home | stored | r20, for `party:` |
 | r33 | Work | a Northwind note whose `parties:` has an entity page of Work and one of Home | stored | r20, for `parties:` |
 | r34 | Ventures | an Orchard note whose link fits an Orchard note and a Garden note | stored | r20, from an open zone |
 | r35 | Work | a Northwind note whose link fits a Harbour note and an Orchard note | dropped | an open zone's note is in the scope, so two notes fit |
+| r36 | Work | a Northwind note that links a raw record cited by a page of Work, and by a page of Home too | dropped | who else cites a record decides whether the scope holds it, so an edge to it would tell |

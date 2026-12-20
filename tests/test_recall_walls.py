@@ -91,6 +91,11 @@ class LinkCases(unittest.TestCase):
         second = "Wikis/Meetings/wiki/entities/acme-second.md"
         entity = "---\ntitle: Acme again\ntype: entity\nzone: Home\nparty: acme\n---\n\n# Acme again\n"
 
+        def record(root):
+            write(root / "Wikis/Meetings/raw/260318-own-call.txt", "Dana: the crew is early.\n")
+            write(root / (src + "260318-own.md"), meeting_page("Work", "[acme]", "Own").replace(
+                "people:", zone_fixture.cite("260318-own-call")))
+
         def rezone(root):
             page = root / (src + "260310-work-call.md")
             page.write_text(page.read_text(encoding="utf-8").replace("zone: Work", "zone: Home"), encoding="utf-8")
@@ -138,10 +143,7 @@ class LinkCases(unittest.TestCase):
                         before=lambda r: (twins(harbour)(r), write(r / (src + "Twin.md"), meeting_page(None, "[jo]", "T")))),
             "r29": dict(text=to("raw/260318-own-call"), dst="Wikis/Meetings/raw/260318-own-call.txt",
                         outside="Zones/Home/Garden/raw/260318-own-call.md",
-                        before=lambda r: (write(r / "Wikis/Meetings/raw/260318-own-call.txt", "Dana: the crew is early.\n"),
-                                          write(r / (src + "260318-own.md"), meeting_page("Work", "[acme]", "Own").replace(
-                                              "people:", zone_fixture.cite("260318-own-call"))),
-                                          write(r / "Zones/Home/Garden/raw/260318-own-call.md", "# T\n"))),
+                        before=lambda r: (record(r), write(r / "Zones/Home/Garden/raw/260318-own-call.md", "# T\n"))),
             "r30": dict(text='---\nproject: "[[Harbour]]"\n---\n\n# N\n', dst="Zones/Work/Harbour/Harbour.md",
                         outside="Zones/Home/Harbour/Harbour.md", before=own("Zones/Home/Harbour/Harbour.md", "# T\n")),
             "r31": dict(text='---\nproject: "[[Sizing]]"\n---\n\n# N\n', dst=harbour + "Sizing.md",
@@ -153,6 +155,9 @@ class LinkCases(unittest.TestCase):
             "r34": dict(note=orchard + "CaseNote.md", text=to("Twin"), dst=orchard + "Twin.md", outside=garden + "Twin.md",
                         before=twins(orchard, garden)),
             "r35": dict(text=to("Twin"), dst=harbour + "Twin.md", outside=None, before=twins(harbour, orchard)),
+            "r36": dict(text=to("raw/260318-own-call"), dst="Wikis/Meetings/raw/260318-own-call.txt", outside=src + "260319-home.md",
+                        before=lambda r: (record(r), write(r / (src + "260319-home.md"), meeting_page("Home", "[jo]", "H").replace(
+                            "people:", zone_fixture.cite("260318-own-call")))), files=False),
         }
 
     def run_case(self, scope, case, text=None):
@@ -171,28 +176,30 @@ class LinkCases(unittest.TestCase):
         sc = recall.ROOT if scope == "root" else recall.Scope("zone", scope)
         return recall.related(note, project=None, root=root, scope=sc), recall.stats(None, root, scope=sc)
 
-    def whole(self, root, note, scope, rebuild=False):
-        """Everything a scope can tell of its links: the edges table as it is on disk, `related` and `stats`."""
+    def whole(self, root, note, scope, rebuild=False, files=True):
+        """Everything a scope can tell of its links: the edges table as it is on disk, `related` and `stats`. Without
+        `files`, not the number of files: a raw record is a row only while every page that cites it is (#478)."""
         recall.build(root, rebuild=rebuild)
         con = sqlite3.connect(str(root / "Zones" / scope / recall.INDEX_NAME))
         try:
             edges = sorted(con.execute("SELECT src, dst, how FROM edges"))
         finally:
             con.close()
-        return (edges,) + self.said(root, note, scope)
+        near, counts = self.said(root, note, scope)
+        return edges, near, [{k: v for k, v in row.items() if files or k != "files"} for row in counts]
 
-    def there_or_not(self, root, note, scope, outside):
+    def there_or_not(self, root, note, scope, outside, files=True):
         """A file the scope may not read changes nothing, whether it is there, goes, was never there or appears."""
         if outside is None:
             return
         path = root / outside
         held = path.read_bytes()
-        there = self.whole(root, note, scope)
+        there = self.whole(root, note, scope, files=files)
         path.unlink()
         for when, rebuild in (("goes", False), ("was never there", True)):
-            self.assertEqual(there, self.whole(root, note, scope, rebuild), "the scope tells that the file %s" % when)
+            self.assertEqual(there, self.whole(root, note, scope, rebuild, files), "the scope tells that the file %s" % when)
         path.write_bytes(held)
-        self.assertEqual(there, self.whole(root, note, scope), "the scope tells that the file appears")
+        self.assertEqual(there, self.whole(root, note, scope, files=files), "the scope tells that the file appears")
 
     def test_every_row_with_a_note_behind_a_wall_is_read_without_it_too(self):
         table = garrick_lib.wall_cases(CASES.read_text(encoding="utf-8")).get("Recall links", [])
@@ -211,7 +218,8 @@ class LinkCases(unittest.TestCase):
                 case = rows[ident]
                 root, note, found = self.run_case(scope, case)
                 self.assertTrue((root / case["dst"]).is_file(), "the case names a note that is there")
-                self.there_or_not(root, note, scope, case.get("outside", case["dst"] if expect == "dropped" else None))
+                self.there_or_not(root, note, scope, case.get("outside", case["dst"] if expect == "dropped" else None),
+                                  case.get("files", True))
                 if expect == "stored":
                     self.assertIn((note, case["dst"]), found, source)
                     continue

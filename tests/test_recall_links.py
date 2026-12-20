@@ -86,14 +86,15 @@ class WhatMakesAnEdge(Links):
                 self.note(A, "# A\n\n%s\n" % text)
                 self.assertEqual(set(), self.ways(A))
 
-    def test_a_raw_record_and_a_past_session_are_read_for_no_link_but_a_record_can_be_linked(self):
+    def test_a_raw_record_and_a_past_session_are_no_end_of_an_edge(self):
         self.note(B, "# B\n")
         self.note("Wikis/Meetings/raw/260310-acme-kickoff.txt", "Dana: [[B]]\n")
         self.note("Zones/Work/.sessions/260901 - s1.md", "---\ntitle: S\n---\n\n[[B]]\n")
         self.note(A, "[[raw/260310-acme-kickoff]]\n")
         self.assertEqual(set(), self.ways(B))
-        one = [n for n in self.related(A).neighbours]
-        self.assertEqual([("Wikis/Meetings/raw/260310-acme-kickoff.txt", True, "Work")], [(n.path, n.raw, n.zone) for n in one])
+        self.assertEqual(set(), self.ways(A))
+        record = self.related("Wikis/Meetings/raw/260310-acme-kickoff.txt")          # a row, as `read` has it, with no link
+        self.assertEqual((0, 0, []), (record.links_out, record.links_in, record.neighbours))
 
     def test_the_frontmatter_keys(self):
         hub, page = ACME + "/Acme Review.md", "Wikis/Meetings/wiki/entities/acme-corp.md"

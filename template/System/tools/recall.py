@@ -61,8 +61,8 @@ The links between notes are kept beside the rows (#870): a wikilink, and the fro
 keys `project:`, `party:` and `parties:`, make an edge when the note that
 links is a row of the scope index and the link leads to one row of it. Any other link is dropped before
 it reaches the disk, whatever the reason: no name, no hash of one, no line about it.
-`stats` counts the dropped links, only those written in rows the scope holds. A name is
-resolved among the rows of the scope alone: one that fits two of them is dropped, and a note the
+`stats` counts the dropped links, only those written in rows the scope holds. A raw record
+is no end of an edge. A name is resolved among the notes of the scope alone: one that fits two of them is dropped, and a note the
 scope may not read changes nothing, whether it is there or not. `related` lists a note's edges, both ways. An
 edge goes with either of its rows; `build`, `related` and `stats` work the edges out again, so a
 note that appears, moves or goes changes them with no edit of the note that links it.
@@ -1097,14 +1097,15 @@ def links_written(text: str) -> List[Tuple[str, str]]:
 def refresh_edges(idx: Index, linker: Linker) -> int:
     """Make the index's edges what its rows link now, and return how many links were dropped: those written in
     a row of this index that lead to no row of it, or to more than one, with nothing said of which.
-    An edge is kept only when both its ends are rows, which the zone rule admitted. Only a note is read for links:
-    a raw record and a past session are the record of what was said."""
+    An edge is kept only when both its ends are notes of the index, which the zone rule admitted. A raw record or a
+    past session is no end of an edge: a record is a row only while every page that cites it is, so an
+    edge to one would tell of a page the scope may not read."""
     con = idx.con
-    rows = {r[0] for r in con.execute("SELECT DISTINCT path FROM docs")}
+    rows = {r[0] for r in con.execute("SELECT DISTINCT path FROM docs WHERE kind = 'note'")}
     files = {r[0]: r[1:] for r in con.execute("SELECT path, mtime, size, attrs FROM files")}
     want: Dict[Tuple[str, str], str] = {}
     dropped = 0
-    for (src,) in con.execute("SELECT DISTINCT path FROM docs WHERE kind = 'note'").fetchall():
+    for src in sorted(rows):
         if src not in files:
             continue                    # another process is at work on this index
         mtime, size, attrs = files[src]
@@ -1884,7 +1885,6 @@ class Neighbour:
     direction: str
     how: str
     grade: str = "working"
-    raw: bool = False
     superseded: str = ""
 
 
@@ -1926,7 +1926,7 @@ def related(id: str, *, project: Optional[PathLike], root: Optional[PathLike] = 
         return None
     try:
         con = idx.con
-        cols = "SELECT path, label, title, date, grade, superseded, src, owner FROM docs WHERE path = ? "
+        cols = "SELECT path, label, title, date, grade, superseded FROM docs WHERE path = ? "
         row = con.execute(cols + "LIMIT 1", (id,)).fetchone()
         if row is None and ":" in id:
             label, _, path = id.partition(":")
@@ -1944,10 +1944,9 @@ def related(id: str, *, project: Optional[PathLike], root: Optional[PathLike] = 
             ends.sort(key=lambda r: r[3], reverse=True)
             ends.sort(key=lambda r: fade.GRADES.index(r[4]))
             counts[way] = len(ends)
-            for path, label, title, date, grade, superseded, src, owner in ends[:room]:
-                page = owner if src == "raw" else path          # a raw record is in the zone its page is in
-                out.append(Neighbour("%s:%s" % (label, path), path, shown(title), date, label, zones.get(page) or "", way,
-                                     hows[path], grade, src == "raw", shown(superseded_line(base, page)) if superseded else ""))
+            for path, label, title, date, grade, superseded in ends[:room]:
+                out.append(Neighbour("%s:%s" % (label, path), path, shown(title), date, label, zones.get(path) or "", way,
+                                     hows[path], grade, shown(superseded_line(base, path)) if superseded else ""))
         return Related("%s:%s" % (row[1], row[0]), row[0], shown(row[2]), counts["out"], counts["in"], out)
     except sqlite3.Error:
         return None
@@ -1965,7 +1964,6 @@ def related_said(found: Related) -> str:
             marks = [n.zone + " zone" if n.zone else n.source]
             marks += [n.date] if n.date else []
             marks += ["as its " + n.how if way == "out" else "by its " + n.how] if n.how != "link" else []
-            marks += [RAW_SAID] if n.raw else []
             marks += ["from older notes" if n.grade == "dormant" else "archived"] if n.grade != "working" else []
             lines.append("- %s  [%s]" % (n.title, ", ".join(marks)))
             lines.append("   " + shown(n.path, MAX_PATH_SHOWN))

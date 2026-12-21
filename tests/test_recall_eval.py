@@ -291,6 +291,119 @@ class EvalTest(Base):
         self.assertEqual(2, code)
 
 
+class OnOpen(Base):
+    thread = ACME + "/Threads/Pallet Forecast/Pallet Forecast.md"
+
+    def setUp(self):
+        super().setUp()
+        self.set_flags()
+        write(self.root / self.thread, "# Pallet Forecast\n\n[[Rates]]\n")
+
+    def line(self, *args, cwd=ACME, env=None, path=None):
+        code, out, err = self.cli(self.root / cwd, "related", path or self.thread, "--on-open", *args, env=env)
+        self.assertEqual((0, ""), (code, err))
+        return out
+
+    def test_links_both_ways_and_a_search_with_each_zone_and_no_writes(self):
+        write(self.root / ACME / "Rates.md", "# Freight rates\n")
+        write(self.root / ACME / "Calendar.md", "# Calendar\n\n[[Pallet Forecast]]\n")
+        write(self.root / "Wikis/Knowledge/wiki/sources/ship.md", "# Shipping\n\nPallet forecast for June.\n")
+        before = tree(self.root)
+        out = self.line()
+        self.assertEqual(1, len(out.splitlines()))
+        for name in ("Freight rates (Work)", "Calendar (Work)", "Shipping (Knowledge)"):
+            self.assertIn(name, out)
+        self.assertEqual("Three related notes, want them?\n", self.line("--voice"))
+        self.assertEqual(before, tree(self.root))
+        recall.build(self.root)
+        before = tree(self.root)
+        self.assertEqual(out, self.line())
+        self.assertEqual(before, tree(self.root))
+
+    def test_the_thread_zone_applies_even_at_the_root_and_when_a_wall_changes(self):
+        before = self.line()
+        self.assertEqual("", before)
+        write(self.root / BIRCH / "Rates.md", "# Freight rates\nPallet forecast\n")
+        self.assertEqual(before, self.line())
+        self.assertEqual("", self.line("--voice"))
+        self.assertEqual("", self.line(cwd="", env=self.at_root))
+        self.assertEqual("", self.line(cwd=BIRCH))
+        self.assertEqual("", self.line(cwd="", env=dict(self.at_root, GARRICK_RECALL_SCOPE="personal")))
+        self.set_flags(personal=False)
+        recall.build(self.root)
+        self.assertIn("Freight rates (Personal)", self.line())
+        self.assertEqual("One related note, want it?\n", self.line("--voice"))
+        self.set_flags()
+        snapshot = tree(self.root)
+        self.assertEqual("", self.line(cwd="", env=self.at_root))
+        self.assertEqual("", self.line("--voice"))
+        self.assertEqual(snapshot, tree(self.root))
+
+    def test_voice_offer_rechecks_the_wall_and_switch_before_naming_notes(self):
+        write(self.root / ACME / "Rates.md", "# Rates\n")
+        write(self.root / BIRCH / "Private.md", "# Private rates\nPallet forecast\n")
+        write(self.root / ACME / "Shipping.md", "# Shipping\nPallet forecast\n")
+        self.set_flags(personal=False)
+        self.assertEqual("Three related notes, want them?\n", self.line("--voice"))
+        self.set_flags()  # A yes arrives after the wall changed.
+        self.assertIn("Rates (Work)", self.line())
+        self.assertNotIn("Private", self.line())
+        self.assertEqual("Two related notes, want them?\n", self.line("--voice"))
+        write(self.root / "System/garrick-settings.json", '{"memory":{"related":false}}')
+        self.assertEqual("", self.line())
+        self.assertEqual("", self.line("--voice"))
+
+    def test_command_line_voice_and_written_forms_read_the_same_switch(self):
+        write(self.root / ACME / "Rates.md", "# Rates\n")
+        command = [sys.executable, "-B", str(REPO / "template/System/tools/recall.py"),
+                   "related", self.thread, "--on-open"]
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root / ACME))
+        env.pop("GARRICK_RECALL_SCOPE", None)
+        for enabled in (False, True):
+            write(self.root / "System/garrick-settings.json", json.dumps({"memory": {"related": enabled}}))
+            before = tree(self.root)
+            for flags, line in ((["--voice"], "One related note, want it?\n"), ([], "Related notes: Rates (Work)\n")):
+                run = subprocess.run(command + flags, cwd=self.root / ACME, env=env, capture_output=True, text=True)
+                self.assertEqual((0, line if enabled else "", ""), (run.returncode, run.stdout, run.stderr))
+            self.assertEqual(before, tree(self.root))
+
+    def test_one_offer_per_note_at_most_three(self):
+        write(self.root / ACME / "Rates.md", "# Rates\n[[Pallet Forecast]]\n")
+        self.assertEqual("Related notes: Rates (Work)\n", self.line())
+        for n in range(6):
+            write(self.root / ACME / ("plan%d.md" % n), "# Plan %d\nPallet forecast\n" % n)
+        self.assertEqual(3, self.line().count("(Work)"))
+        self.assertEqual(1, self.line().count("Rates (Work)"))
+
+    def test_no_guess_from_a_partial_match_or_a_missing_thread(self):
+        write(self.root / "Zones/Work/Todo.md", "# Work to do\n[[Pallet Forecast]]\n")
+        write(self.root / ACME / "Health.md", "# Weather forecast\n")
+        write(self.root / ACME / "Old.md", "---\nsuperseded: Later\n---\n# Pallet forecast\n")
+        write(self.root / ACME / "archive/Past.md", "# Pallet forecast\n")
+        self.assertEqual("", self.line())
+        self.assertEqual("", self.line("--voice"))
+        self.assertEqual("", self.line(path=self.thread.replace("Pallet", "Missing")))
+        self.assertEqual("", self.line(path=ACME + "/Health.md"))
+
+    def test_no_line_with_the_setting_off_or_the_gate_unreadable(self):
+        write(self.root / ACME / "Rates.md", "# Rates\n")
+        self.assertTrue(self.line())
+        for value in (None, float("nan"), 0, "0"):
+            with mock.patch.object(recall, "OPEN_GATE", value):
+                self.assertEqual("", self.line())
+        cfg = self.root / "System/garrick-settings.json"
+        for text in ('{"memory":{"related":false}}', '{"memory":{"related":"yes"}}', "{"):
+            write(cfg, text)
+            with mock.patch.object(recall, "Index", side_effect=AssertionError("read while off")):
+                self.assertEqual("", self.line())
+                self.assertEqual("", self.line("--voice"))
+
+    def test_the_skill_offers_before_reading_and_saves_nothing(self):
+        skill = (REPO / "template/System/skills/threads/reference/open.md").read_text(encoding="utf-8")
+        for words in ("--on-open", "--voice", "on a yes", "Never save"):
+            self.assertIn(words, skill)
+
+
 class DemoFixtureTest(unittest.TestCase):
     """The twenty questions on the demo workspace, and the keyword-only baseline they were first run at."""
 
@@ -304,6 +417,13 @@ class DemoFixtureTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(str(cls.tmp), ignore_errors=True)
+
+    def test_on_open_uses_the_demo_answers_as_its_score_gate(self):
+        # The last first answer in the demo still counts. The next rank does not.
+        ranks = [row["rank"] for row in self.report["questions"]]
+        self.assertTrue(all(ranks))
+        self.assertTrue(hasattr(recall, "OPEN_GATE"))
+        self.assertEqual(1.0 / (recall.RRF_K + max(ranks) + 1), recall.OPEN_GATE)
 
     def test_twenty_questions_each_with_a_scope_and_answers_that_exist(self):
         qs = self.fixture["questions"]

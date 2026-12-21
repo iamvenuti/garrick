@@ -115,7 +115,7 @@ from garrick_lib import (  # noqa: E402
     own_repo_env,
     knowledge_schema,
     parse_frontmatter_text,
-    read_settings,
+    SETTINGS,
     strip_tag,
     workspace_root,
 )
@@ -157,6 +157,7 @@ DEFAULTS = {
     "pins": {"thread": True, "project": True, "todo": True, "pinned": True},
     "wake": True,
     "reach": "dormant",
+    "related": True,
     "nightly": {"on": True, "min": 10},
 }
 REACH = ("working", "dormant")
@@ -199,7 +200,7 @@ def _months(value) -> Tuple[bool, Optional[int]]:
 def merged(over, base: Optional[dict] = None) -> dict:
     """`over` laid on `base` (DEFAULTS when none), key by key. Anything that
     does not read keeps the value beneath it, so a hand-edited file never
-    empties a setting."""
+    empties a setting. An invalid related-notes switch stays off."""
     out = copy.deepcopy(base if base is not None else DEFAULTS)
     if not isinstance(over, dict):
         return out
@@ -235,6 +236,8 @@ def merged(over, base: Optional[dict] = None) -> dict:
                 out["kinds"][name] = kind
     if isinstance(over.get("wake"), bool):
         out["wake"] = over["wake"]
+    if "related" in over:
+        out["related"] = over["related"] is True
     if over.get("reach") in REACH:
         out["reach"] = over["reach"]
     nightly = over.get("nightly")
@@ -249,7 +252,16 @@ def merged(over, base: Optional[dict] = None) -> dict:
 
 def settings(root: Path) -> dict:
     """The stored `"memory"` settings merged over the defaults."""
-    return merged(read_settings(root).get(SETTINGS_KEY))
+    # read_settings returns {} for both absent and unreadable settings.
+    # A missing switch defaults to on. An unreadable one might have been off.
+    try:
+        stored = json.loads(Path(root).joinpath(*SETTINGS).read_text(encoding="utf-8"))
+        memory = stored.get(SETTINGS_KEY, {}) if isinstance(stored, dict) else None
+    except FileNotFoundError:
+        memory = {}
+    except (OSError, ValueError):
+        memory = None
+    return merged(memory if isinstance(memory, dict) else {"related": False})
 
 
 # ---------------------------------------------------------------------------

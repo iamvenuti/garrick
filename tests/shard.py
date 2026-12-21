@@ -539,6 +539,9 @@ for _key in ("template/System/skills/recall/SKILL.md", "template/System/skills/m
 for _key in ("tests/walls/cases.md", "template/System/tools/walls-cases.md"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_recall_walls"]
 TOUCH_MAP["tests/test_recall.py"] += ["test_recall_links"]
+# Related notes use the same memory setting in the app and on the command line.
+for _key in ("template/System/skills/threads/reference/open.md", "template/System/tools/recall.py", "template/System/tools/fade.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_recall_eval"]
 # 0.98.0 (rests-0980): the cases of the confirmation's Low findings (A1 to A3), counted by test_app_check and test_app_snapshot.
 TOUCH_MAP["tools/app_check_rests.py"] = TOUCH_MAP.get("tools/app_check_rests.py", []) + ["test_app_check", "test_app_snapshot"]
 # 0.98.0 (builder-0980, P7i): the readers out of the page builder. status.py runs each of them in its own namespace, and live.py and

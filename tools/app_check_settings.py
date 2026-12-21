@@ -483,6 +483,8 @@ def case_settings_click_shortcuts(d, fx, base):
             saved = scratch_default(key) or ""
             assert code in saved and all(mod in saved for mod in mods), (field, saved)
             assert code[-1] in val(ax(d), field), field
+            if field != "set-menu-dictkey":       # the Ask and Dictation fields share a section: give the keyboard back before the next row
+                d.ask("settingsact", do="leave")
         # L1: the last field still has the keyboard; the section changes with no `leave`, and the app's hot keys come back
         assert state(d)["app"]["recording"], "the last field should still be recording"
         view(d, "walls")

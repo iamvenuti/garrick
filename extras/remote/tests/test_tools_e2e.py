@@ -111,6 +111,8 @@ class RealTools(ServiceCase):
         self.assertEqual("chatgpt.com", self.state.view(self.ws)["grants"][0]["returns"])
         token = raw.token(params["code"][0])
         self.assertEqual(200, token.status_code)
+        token = raw.refresh(token.json()["refresh_token"])
+        self.assertEqual(200, token.status_code)
 
         @asynccontextmanager
         async def transport():
@@ -185,6 +187,9 @@ class RealTools(ServiceCase):
 
     def test_chatgpt_signs_in_and_calls_every_tool(self):
         self.check("legacy", chatgpt=True)
+
+    def test_chatgpt_signs_in_and_calls_every_tool_on_2026_07_28(self):
+        self.check("2026-07-28", chatgpt=True)
 
     def check(self, mode, chatgpt=False):
         out = self.drive(mode, chatgpt)

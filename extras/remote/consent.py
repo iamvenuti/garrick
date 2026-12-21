@@ -79,8 +79,8 @@ def age(row, now: float) -> int:
     return int(now - float(row.get("made") or now))
 
 
-UNSUPPORTED = page("<h1>This assistant cannot sign in to Garrick yet</h1>"
-                   "<p>Close this page. You can connect from ChatGPT, Claude or a compatible app on this computer.</p>", 400)
+UNSUPPORTED = page("<h1>Garrick could not start this sign-in</h1>"
+                   "<p>Close this page and start again from your assistant.</p>", 400)      # every cause, so it names none and repeats nothing (M2)
 
 
 GONE = page('<h1>This link has run out</h1><p>Start again from your assistant.</p>', 400)

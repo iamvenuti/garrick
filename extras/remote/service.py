@@ -394,20 +394,31 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     # Guard limits the body before this route. Keep the SDK's own handler, including its PKCE and scope checks.
     handler = AuthorizationHandler(provider)
 
+    def refused(cause: str) -> Response:
+        """One page for every cause, with nothing of the request in it (M2). The log gets the cause as a fixed word, for the owner."""
+        try:
+            logs.write("authorize:" + cause, "-", "refused")
+        except Exception:
+            pass                                            # a log that cannot be written never stops an answer
+        return consent.UNSUPPORTED
+
     async def authorize(request: Request) -> Response:
-        params = request.query_params if request.method == "GET" else await request.form()
+        try:
+            params = request.query_params if request.method == "GET" else await request.form()
+        except Exception:
+            return refused("request")                      # a body that does not parse gets the same page, never the framework's own error
         # Check the literal address before the SDK normalises it. An omitted callback takes the document's sole address.
         if len(params.getlist("client_id")) != 1 or len(params.getlist("redirect_uri")) > 1:
-            return consent.UNSUPPORTED
+            return refused("request")
         client_id = params.get("client_id")
         if not isinstance(client_id, str):
-            return consent.UNSUPPORTED
-        callback = provider_mod.DOCUMENT_REDIRECTS.get(client_id)
+            return refused("request")
+        callback = provider_mod.EXACT_DOCUMENTS.get(client_id)
         if callback and params.get("redirect_uri", callback) != callback:
-            return consent.UNSUPPORTED
+            return refused("address")
         response = await handler.handle(request)
         if response.status_code == 400:                   # no valid pair to redirect to: never echo the request in the page
-            return consent.UNSUPPORTED
+            return refused("client")
         where = response.headers.get("location")
         if where and any(k == "error" for k, _ in parse_qsl(urlsplit(where).query, keep_blank_values=True)):
             response.headers["location"] = provider_mod.with_iss(where, provider.iss)       # RFC 9207, including errors (#730)

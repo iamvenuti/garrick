@@ -211,8 +211,20 @@ def changed(before, after):
     return sorted(key for key, spec in before.items() if after.get(key) != spec)
 
 
+def only_adds_choices(before, after):
+    """True when the two specs differ only in that `after` accepts more choices: every old invocation still works."""
+    found = [re.search(r"choices=([(\[][^)\]]*[)\]])", spec or "") for spec in (before, after)]
+    if not all(found):
+        return False
+    if before[:found[0].start()] + before[found[0].end():] != after[:found[1].start()] + after[found[1].end():]:
+        return False
+    old, new = (ast.literal_eval(m.group(1)) for m in found)
+    return set(old) <= set(new)
+
+
 def unannounced(previous, candidate):
-    return [key for key in changed(previous["items"], candidate["items"]) if key not in previous["deprecations"]]
+    return [key for key in changed(previous["items"], candidate["items"]) if key not in previous["deprecations"]
+            and not only_adds_choices(previous["items"][key], candidate["items"].get(key))]
 
 
 def bad_notices(saved, docs):
@@ -286,6 +298,15 @@ class PublicSurface(unittest.TestCase):
         items = inventory()
         self.assertEqual("choices=('haiku', 'sonnet', 'opus') default='sonnet'", items["cli work_in.py --tier"])
         self.assertIn("choices=('claude', 'codex')", items["cli desk open --agent"])
+
+    def test_an_added_choice_passes_and_a_removed_choice_or_a_new_default_needs_a_notice(self):
+        key = "cli tool.py --tier"
+        old = {"items": {key: "choices=('a', 'b') default='a'"}, "deprecations": {}}
+        now = lambda spec: {"items": {key: spec}, "deprecations": {}}
+        self.assertEqual([], unannounced(old, now("choices=('a', 'b', 'c') default='a'")))
+        for spec in ("choices=('a',) default='a'", "choices=('a', 'b', 'c') default='b'", "choices=('b', 'c') default='a'",
+                     "choices=('a', 'b')", "default='a'"):
+            self.assertEqual([key], unannounced(old, now(spec)), spec)
 
     def test_a_warning_and_the_old_interface_must_ship_together(self):
         key = "cli tool.py --old"

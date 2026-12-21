@@ -1114,7 +1114,7 @@ class AssistantPairs(ServiceCase):
                     ("authorize:request", lambda: raw.http.get("/authorize", params=list(dict(base, client_id=raw.client_id).items())
                                                                 + [("client_id", raw.client_id)])),
                     ("authorize:request", lambda: raw.http.post("/authorize", headers={"Content-Type": "multipart/form-data"}, content=b"x"))):
-                now[0] += 61                                                     # past the minute in which a word is written once
+                now[0] += 3601                                                   # past the hour in which a word is written once
                 with self.subTest(word):
                     if log.exists():
                         log.unlink()
@@ -1123,8 +1123,8 @@ class AssistantPairs(ServiceCase):
                     said = [json.loads(x)["tool"] for x in log.read_text().splitlines()] if log.exists() else []
                     self.assertEqual([word], [w for w in said if w.startswith("authorize:")])
 
-    def test_a_flood_of_refusals_writes_one_line_per_cause_a_minute(self):
-        """Fix round M2: refused sign-ins cannot push the read audit out of the log. Over HTTP: five refusals in a minute, one line."""
+    def test_a_flood_of_refusals_writes_one_line_per_cause_an_hour(self):
+        """Fix round M2, L7: refused sign-ins cannot push the read audit out of the log. Over HTTP: refusals over most of an hour, one line."""
         log = self.state.home() / "service.log"
         now = [time.time()]
         with self.serve(Stub, clock=lambda: now[0]) as served:
@@ -1132,10 +1132,22 @@ class AssistantPairs(ServiceCase):
             refusals = lambda: [x for x in log.read_text().splitlines() if '"authorize:' in x] if log.exists() else []
             for _ in range(5):
                 self.assertEqual(400, raw.authorize(client_id="no-such-client").status_code)
-            self.assertEqual(1, len(refusals()))
-            now[0] += 61
+                now[0] += 600
+            self.assertEqual(1, len(refusals()))                              # five refusals over fifty minutes
+            now[0] += 601
             self.assertEqual(400, raw.authorize(client_id="no-such-client").status_code)
             self.assertEqual(2, len(refusals()))
+
+    def test_the_refusal_lines_are_bounded_at_four_words_an_hour(self):
+        """L7: a day of refusals, one a second across every word, writes at most one line per word an hour."""
+        lines, now = [], [0.0]
+        once = mod("service").OncePerHour(lines.append, lambda: now[0])
+        for i in range(86_400):
+            now[0] += 1
+            once(("client", "fetch", "address", "request")[i % 4])
+        self.assertLessEqual(len(lines), 4 * 24)
+        text = (Path(__file__).resolve().parents[3] / "docs" / "extras" / "remote-access.md").read_text()
+        self.assertIn("at most one line an hour for each kind of cause", text)
 
     def test_an_earlier_read_line_survives_a_flood_of_refusals(self):
         """Fix round M2: thirty thousand refusals, one a second, by the service's own rule, and the read line written before them is
@@ -1144,7 +1156,7 @@ class AssistantPairs(ServiceCase):
         record = "0123456789ab~note-1"
         logs.write("read", "g-0123456789ab", "ok", 3, zone="Work", record=record)
         now = [1_000_000.0]
-        once = service.OncePerMinute(lambda word: logs.write("authorize:" + word, "-", "refused"), lambda: now[0])
+        once = service.OncePerHour(lambda word: logs.write("authorize:" + word, "-", "refused"), lambda: now[0])
         for i in range(30_000):
             now[0] += 1
             once(("client", "fetch", "address", "request")[i % 4])

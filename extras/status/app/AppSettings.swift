@@ -375,8 +375,10 @@ final class SettingsModel: ObservableObject {
 
 	// On by default; a value that is not true shows off, as the helper reads it.
 	// An older helper's document has no such key and refuses it: the row is drawn off its switch and nothing is sent.
-	var relatedKnown: Bool { part("memory", "settings")["related"] != nil }
-	var relatedNotesOn: Bool { part("memory", "settings")["related"].map { ($0 as? Bool) == true } ?? true }
+	// A settings file the helper cannot read has no such key either, and says so: it is off, and nothing is sent.
+	var relatedUnreadable: Bool { (value(["memory", "unreadable"]) as? Bool) == true }
+	var relatedKnown: Bool { !relatedUnreadable && part("memory", "settings")["related"] != nil }
+	var relatedNotesOn: Bool { relatedUnreadable ? false : part("memory", "settings")["related"].map { ($0 as? Bool) == true } ?? true }
 
 	func saveMemory(_ edit: () -> Void) {
 		let back = doc
@@ -602,6 +604,17 @@ final class SettingsModel: ObservableObject {
 
 // MARK: the window
 
+// A click anywhere else ends a shortcut field's recording: the window's blank space takes no keyboard of its own, so the field would keep it (K2).
+final class SettingsWindow: NSWindow {
+	override func sendEvent(_ event: NSEvent) {
+		if event.type == .leftMouseDown, let field = firstResponder as? RecorderField, let content = contentView,
+		   content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) !== field {
+			makeFirstResponder(nil)
+		}
+		super.sendEvent(event)
+	}
+}
+
 final class NativeSettings: NSObject, NSWindowDelegate {
 	let model = SettingsModel()
 	var window: NSWindow?
@@ -721,7 +734,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.appv = app?.appState() ?? model.appv
 		reread()
 		if window == nil {
-			let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+			let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620), styleMask: [.titled, .closable, .miniaturizable, .resizable],
 			                 backing: .buffered, defer: false)
 			w.title = "Settings"
 			w.identifier = NSUserInterfaceItemIdentifier("app-settings")

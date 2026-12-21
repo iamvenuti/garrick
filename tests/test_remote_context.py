@@ -353,6 +353,18 @@ class ZoneMadeAgain(Case):
         self.assertIn("stays off until you turn it on here again", text)
         self.assertIn("Garrick 0.82.0 or earlier has no marker", (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text())
 
+    def test_the_docs_say_chatgpt_is_tested_against_a_stand_in_and_name_the_hand_check(self):
+        """M1: the docs claim for ChatGPT only what the tests prove, and say how to check the real one."""
+        text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text()
+        self.assertNotIn("You can sign in from ChatGPT", text)
+        self.assertIn("has not yet been tried with the real ChatGPT", text)
+        self.assertIn("ChatGPT's sign-in is tested against a stand-in only", text)
+        for unproved in ("fetch the document from chatgpt.com", "signs in without a secret", "the browser goes back to chatgpt.com",
+                         "carries the handle between calls", "works in the phone app", "the scope ChatGPT asks for",
+                         "after an hour", "use it again the next day"):
+            self.assertIn(unproved, text)
+        self.assertIn("The hand check for ChatGPT:", text)
+
     def test_the_docs_say_what_the_sign_in_number_proves_and_what_it_does_not(self):
         text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text()
         self.assertIn("shows which row in Settings belongs to which sign-in page", text)
@@ -609,6 +621,29 @@ class TheSecondNotice(Case):
         self.assertEqual({"Work": second, "Vault": second, "Home": "", "Garden": ""}, rows())
         self.zone(gid, "Work")
         self.assertEqual({"Work": second, "Vault": "", "Home": "", "Garden": ""}, rows())
+
+    def test_what_it_says_a_second_zone_does_is_what_it_does(self):
+        """M4: the notice names the two things a second walled zone changes at once, and both happen: a chat that was open is told to start
+        again, and a chat that names no zone reaches neither walled zone."""
+        second = (EXTRA / "notice-second.md").read_text(encoding="utf-8")
+        self.assertIn("Chats already open on this connection lose their handle, and the assistant is told to start a new chat. It can ask for a new handle in the same chat, so start a new chat yourself.", second)
+        self.assertNotIn(" stop", second)                                  # a handle stops; the chat does not (fix round M1)
+        self.assertIn("A chat must now name a zone to reach any walled zone.", second)
+        self.assertIn("Each chat works in one walled zone at a time. This helps against honest mistakes.", second)       # "This" is the one-zone rule
+        self.assertNotIn("before you changed zones", second)
+        gid = self.grant()
+        self.zone(gid, "Work", read=True)
+        before = self.session(gid)
+        self.assertTrue(before.zone_allowed("Work"))                       # one walled zone: a chat that names none works in it
+        handle = before.new_handle()
+        self.zone(gid, "Vault", read=True)
+        after = self.session(gid)
+        with self.assertRaises(self.ctx.HandleRefused) as caught:
+            after.check_handle(handle)
+        self.assertIn("new chat", str(caught.exception).lower())
+        self.assertFalse(after.zone_allowed("Work") or after.zone_allowed("Vault"))
+        self.assertTrue(after.within("Work").zone_allowed("Work") and after.within("Vault").zone_allowed("Vault"))
+        after.check_handle(after.within("Work").new_handle())             # the same chat can ask for a new handle: why the owner starts a new chat
 
     def test_a_connection_that_only_reads_keeps_its_own_notice_for_every_zone(self):
         gid = self.grant(("read",), "Reader", "reader")

@@ -6,6 +6,8 @@ Remote access lets an assistant on your phone, or on another computer, work with
 
 It is separate from [phone access](phone-access.md), which uses your assistant provider's own remote features and gives the phone the same reach as the desktop session. Remote access is Garrick's own service, with its own sign-in and its own limits on what a phone may see.
 
+You can sign in from Claude or from an app that returns the sign-in to this computer. ChatGPT on the web is new in this release and has not yet been tried with the real ChatGPT: the tests use a stand-in with a saved copy of ChatGPT's published sign-in document. Do the [hand check](#what-is-not-verified-yet) before you rely on it. What the connection reads goes to that assistant's provider. To keep a walled zone private, leave it off in Settings.
+
 ## What it does now
 
 A connected assistant gets five read tools: `places`, `thread_state`, `search`, `read` and `owed`. For changes it gets three tools that work together: `prepare`, `execute` and `status`. They serve seventeen actions: a note, the six Todo actions, park, wake, checkpoint and wrap, and six that check a name, make a project or a thread, rename, move and undo. Everything else is listed below with the release that plans it, so a partial service is never mistaken for a complete one. Of the verbs, 17 work now, 20 are done at the Mac only and never from a remote assistant, 4 wait for your approval (which does not exist yet, so they are refused), 6 are internal and 20 are planned for a later release. *At the Mac* means what it says: wall looks and allowances, the read guard, the computer's role, connected services, channel answers, settings, updates, starting a job, committing files, a project's layout, a new party, delete, and the verbs that open something on the Mac. A remote assistant that asks for one is told it is done at the Mac. No release plans to serve them.
@@ -200,7 +202,17 @@ Settings shows this before it turns the first walled zone on for a connection:
 When the connection holds another walled zone already, Settings shows this one:
 
 <!-- notice-second -->
-> Turning on {zone} gives this connection one more walled zone. Each chat works in one walled zone at a time, and changes to another one when you ask. A chat remembers what it read before a change of zone, so start a new chat for each zone. This helps against honest mistakes. It is not a barrier: the assistant can change the zone without being asked. What it reads leaves this Mac. It goes through your address. A relay does not read it by design, but it controls the name of the address, so what protects it is the relay's conduct and the public certificate logs. A server of your own that forwards it can read it. Then it goes to the assistant's provider, where it becomes part of the chat. It stays in the chat history after you revoke access. Another connector in the same chat, such as mail, can carry it further. Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it. The commit check does not see a chat.
+> Start a new chat for each zone. A chat remembers what it read before a change of zone.
+>
+> Turning on {zone} gives this connection one more walled zone. Chats already open on this connection lose their handle, and the assistant is told to start a new chat. It can ask for a new handle in the same chat, so start a new chat yourself. A chat must now name a zone to reach any walled zone.
+>
+> Each chat works in one walled zone at a time. This helps against honest mistakes. It is not a barrier. You can ask the assistant to switch zones. It can also switch without being asked.
+>
+> What it reads leaves this Mac. It goes through your address. A relay does not read it by design, but it controls the name of the address, so what protects it is the relay's conduct and the public certificate logs. A server of your own that forwards it can read it.
+>
+> Then it goes to the assistant's provider, where it becomes part of the chat. It stays in the chat history after you revoke access.
+>
+> Another connector in the same chat, such as mail, can carry it further. Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it. The commit check does not see a chat.
 <!-- /notice-second -->
 
 For a connection that only reads, Settings shows this one instead, before it turns a walled zone on:
@@ -241,7 +253,7 @@ To tell two connections apart, give each a name of your own: on the sign-in page
 
 Each card also shows what Garrick knows:
 
-- what you signed in for: a site, such as `claude.ai`, or an app on a computer
+- where the sign-in returned, such as `chatgpt.com`, `claude.ai` or an app on a computer
 - when it connected and when it was last used, with the time, to the minute
 - a short id of eight characters, made from the connection's id. It is not a token and opens nothing.
 
@@ -268,7 +280,8 @@ If the Mac is off or asleep, you see the assistant's own error, not a sentence f
 - The relay adapter is not yet verified on a real Mac. It drives the Tailscale command line, the one inside its app or else `tailscale` on the path, and it has been tested against a stand-in only. Whether the address survives a restart and sleep through the real relay is open (A2). Whether the relay passes on the caller's address is treated as not known, so the sign-in limits cannot rely on it.
 - The "I already have an address" adapter is the tested path. Passing on the caller's address is off for it by default.
 - Using it by voice from a phone, with the approval taps counted, is open (A13). Both need a person.
-- There is no list of tested assistants yet. That comes with a later release.
+- ChatGPT's sign-in is tested against a stand-in only. The tests use saved copies of the published sign-in documents for ChatGPT and Claude, and a test client on this Mac; no test reaches chatgpt.com. The tests show that Garrick accepts only ChatGPT's published document with its one return address, makes it a public client with no secret, and sends the code back to that address. Not yet tried with the real ChatGPT: that this Mac can fetch the document from chatgpt.com and gets the same one, that ChatGPT signs in without a secret, that the browser goes back to chatgpt.com after you type the code, that the scope ChatGPT asks for is one Garrick serves (anything outside read and write is refused), that a connection still works after an hour, when each refresh needs ChatGPT's document again, that ChatGPT carries the handle between calls, and that a connection made on the web works in the phone app.
+- The hand check for ChatGPT: in ChatGPT on the web, add Garrick as a connector with your address and start the sign-in. Type the code that Settings shows, and check that the browser goes back to ChatGPT. Turn on one walled zone in Settings, then ask ChatGPT to read a thread and to save a note, in the same chat. Then use the same connection from the phone app, and use it again the next day.
 
 ## What is not in this release
 

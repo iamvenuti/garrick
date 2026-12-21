@@ -181,31 +181,22 @@ class Guard:
         await send({"type": "http.response.body", "body": body})
 
 
-class IssuerOnErrors:
-    """RFC 9207 (#730): an error that the SDK's authorize handler sends back to the client's redirect address names the issuer too. The handler is
-    the SDK's and is not changed: this wraps its answer. Only a redirect that carries `error` is touched. The redirect to the consent page, and
-    the answers that go to no redirect address, are not."""
+class OncePerMinute:
+    """At most one log line per word a minute (fix round M2): an anonymous caller who is refused again and again cannot push the read audit
+    out of the log. The words are a fixed few, so the table stays small."""
 
-    def __init__(self, app, iss: Callable[[], str]):
-        self.app, self.iss = app, iss
+    def __init__(self, write: Callable[[str], None], clock: Callable[[], float], every: float = 60.0):
+        self.write, self.clock, self.every, self.due = write, clock, every, {}
 
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope.get("path") != "/authorize":
-            return await self.app(scope, receive, send)
-        provider = _sib("provider")
-
-        async def named(message):
-            if message["type"] == "http.response.start" and message.get("status") in (301, 302, 303, 307, 308):
-                headers = []
-                for key, value in message.get("headers", []):
-                    if key.lower() == b"location":
-                        where = value.decode("latin-1")
-                        if any(k == "error" for k, _ in parse_qsl(urlsplit(where).query, keep_blank_values=True)):
-                            value = provider.with_iss(where, self.iss()).encode("latin-1")
-                    headers.append((key, value))
-                message = dict(message, headers=headers)
-            await send(message)
-        return await self.app(scope, receive, named)
+    def __call__(self, word: str) -> None:
+        now = self.clock()
+        if now < self.due.get(word, float("-inf")):
+            return
+        self.due[word] = now + self.every
+        try:
+            self.write(word)
+        except Exception:
+            pass                                            # a log that cannot be written never stops an answer
 
 
 class Built:
@@ -218,6 +209,7 @@ class Built:
 def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.time) -> Built:
     """Make the service for a workspace. `tools` is the module whose `register(server, session_for)` adds the tools; where it is None the
     extra's own `tools/` is used, and where that is not there either, none are served. `fetch` gets a client's metadata document."""
+    from mcp.server.auth.handlers.authorize import AuthorizationHandler
     from mcp.server.auth.handlers.metadata import MetadataHandler
     from mcp.server.auth.middleware.auth_context import get_access_token
     from mcp.server.auth.routes import build_metadata, cors_middleware
@@ -416,7 +408,41 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     app.router.routes.insert(0, Route("/.well-known/oauth-authorization-server",
                                       endpoint=cors_middleware(MetadataHandler(metadata).handle, ["GET", "OPTIONS"]),
                                       methods=["GET", "OPTIONS"]))
-    app.add_middleware(IssuerOnErrors, iss=lambda: provider.iss)
+
+    # Guard limits the body before this route. Keep the SDK's own handler, including its PKCE and scope checks.
+    handler = AuthorizationHandler(provider)
+
+    said_refused = OncePerMinute(lambda cause: logs.write("authorize:" + cause, "-", "refused"), clock)
+
+    def refused(cause: str) -> Response:
+        """One page for every cause, with nothing of the request in it (M2). The log gets the cause as a fixed word, for the owner, at most
+        once a minute for each word."""
+        said_refused(cause)
+        return consent.UNSUPPORTED
+
+    async def authorize(request: Request) -> Response:
+        try:
+            params = request.query_params if request.method == "GET" else await request.form()
+        except Exception:
+            return refused("request")                      # a body that does not parse gets the same page, never the framework's own error
+        # Check the literal address before the SDK normalises it. An omitted callback takes the document's sole address.
+        if len(params.getlist("client_id")) != 1 or len(params.getlist("redirect_uri")) > 1:
+            return refused("request")
+        client_id = params.get("client_id")
+        if not isinstance(client_id, str):
+            return refused("request")
+        callback = provider_mod.EXACT_DOCUMENTS.get(client_id)
+        if callback and params.get("redirect_uri", callback) != callback:
+            return refused("address")
+        response = await handler.handle(request)
+        if response.status_code == 400:                   # no valid pair to redirect to: never echo the request in the page
+            return refused("fetch" if provider.fetch_failed(client_id) else "client")
+        where = response.headers.get("location")
+        if where and any(k == "error" for k, _ in parse_qsl(urlsplit(where).query, keep_blank_values=True)):
+            response.headers["location"] = provider_mod.with_iss(where, provider.iss)       # RFC 9207, including errors (#730)
+        return response
+
+    app.router.routes.insert(0, Route("/authorize", endpoint=authorize, methods=["GET", "POST"]))
     app.add_middleware(Guard, active=active, trust_forwarded=lambda: st.address()["trust_forwarded"], clock=clock,
                        mcp_body=lambda: st.limits()["body_kb"] * 1024)
     return Built(app=app, server=server, provider=provider, session_for=session_for, issuer=issuer, resource=resource, active=active,

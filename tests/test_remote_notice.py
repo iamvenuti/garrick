@@ -25,9 +25,12 @@ TEXT = ("Turning on {zone} lets a connected assistant see what this zone holds. 
         "can carry it further. Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it. "
         "The commit check does not see a chat.")
 
-SECOND_TEXT = ("Turning on {zone} gives this connection one more walled zone. Each chat works in one walled zone at a time, and changes to another one "
-               "when you ask. A chat remembers what it read before a change of zone, so start a new chat for each zone. This helps against honest "
-               "mistakes. It is not a barrier: the assistant can change the zone without being asked. ") + TEXT[TEXT.index("What it reads leaves"):]
+SECOND_TEXT = ("Start a new chat for each zone. A chat remembers what it read before a change of zone. "
+               "Turning on {zone} gives this connection one more walled zone. Chats already open on this connection lose their handle, and the "
+               "assistant is told to start a new chat. It can ask for a new handle in the same chat, so start a new chat yourself. "
+               "A chat must now name a zone to reach any walled zone. "
+               "Each chat works in one walled zone at a time. This helps against honest mistakes. It is not a barrier. "
+               "You can ask the assistant to switch zones. It can also switch without being asked. ") + TEXT[TEXT.index("What it reads leaves"):]
 SECOND = (NOTICE.parent / "notice-second.md")
 READER = (NOTICE.parent / "notice-reader.md")
 
@@ -79,7 +82,9 @@ class SecondNotice(unittest.TestCase):
 
     def test_it_says_what_a_chat_remembers_and_advises_a_new_chat_for_each_zone(self):
         self.assertTrue(SECOND.is_file(), "a second walled zone has no notice of its own")
-        self.assertEqual(squash(SECOND.read_text(encoding="utf-8")), SECOND_TEXT)
+        notice = SECOND.read_text(encoding="utf-8").strip()
+        self.assertEqual(squash(notice), SECOND_TEXT)
+        self.assertGreaterEqual(len(notice.split("\n\n")), 4)
 
     def test_the_docs_carry_the_same_words(self):
         page = DOCS.read_text(encoding="utf-8")

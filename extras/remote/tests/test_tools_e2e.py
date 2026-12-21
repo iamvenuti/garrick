@@ -86,13 +86,57 @@ class RealTools(ServiceCase):
             git(z, "add", "-A")
             git(z, "commit", "-q", "-m", "start")
 
-    def drive(self, mode):
+    def chatgpt(self, served, mode):
+        """A stand-in signs in with the published document and hands its token to the SDK. No redirect is followed off loopback."""
+        from contextlib import asynccontextmanager
+        from urllib.parse import parse_qs, urlsplit
+        import httpx2
+        from mcp.client import Client
+        from mcp.client.streamable_http import streamable_http_client
+        from service_fixture import Raw
+        raw = Raw(served, self, redirect="https://chatgpt.com/connector_platform_oauth_redirect")
+        raw.client_id = "https://chatgpt.com/oauth/client.json"
+        auth = raw.authorize()
+        self.assertEqual(302, auth.status_code)
+        self.assertTrue(auth.headers["location"].startswith(served.url + "/consent?p="))
+        page = raw.http.get(auth.headers["location"])
+        self.assertIn("ChatGPT asks to connect", page.text)
+        self.assertIn("https://chatgpt.com", page.headers["content-security-policy"])
+        done = raw.consent(auth, write=True)
+        self.assertEqual(302, done.status_code)
+        self.assertTrue(done.headers["location"].startswith(raw.redirect + "?"))
+        params = parse_qs(urlsplit(done.headers["location"]).query)
+        self.assertEqual([served.url + "/"], params["iss"])
+        self.assertEqual(["st1"], params["state"])
+        self.assertEqual("chatgpt.com", self.state.view(self.ws)["grants"][0]["returns"])
+        token = raw.token(params["code"][0])
+        self.assertEqual(200, token.status_code)
+        token = raw.refresh(token.json()["refresh_token"])
+        self.assertEqual(200, token.status_code)
+
+        @asynccontextmanager
+        async def transport():
+            async with httpx2.AsyncClient(headers={"Authorization": "Bearer " + token.json()["access_token"]}, timeout=30) as http:
+                async with streamable_http_client(served.mcp_url, http_client=http) as streams:
+                    yield streams
+
+        return Client(transport(), mode=mode)
+
+    def drive(self, mode, chatgpt=False):
         act = mod("settings_actions")
         storage = Memory()
-        served = self.serve(None)                                     # the extra's own tools
+
+        async def fetch(url):
+            self.assertEqual("https://chatgpt.com/oauth/client.json", url)
+            return (HERE / "fixtures" / "chatgpt-client-metadata.json").read_bytes()
+
+        served = self.serve(None, fetch=fetch if chatgpt else None)
         out = {}
         with served:
-            client, _ = sdk_client(served, self.ws, act, storage, writes=True, mode=mode)
+            if chatgpt:
+                client = self.chatgpt(served, mode)
+            else:
+                client, _ = sdk_client(served, self.ws, act, storage, writes=True, mode=mode)
 
             kept = {"handle": None}
 
@@ -109,6 +153,8 @@ class RealTools(ServiceCase):
                 async with client:
                     out["names"] = sorted(t.name for t in (await client.list_tools()).tools)
                     out["places"] = await call("places", {})
+                    if chatgpt:
+                        out["owed"] = await call("owed", {})
                     out["state"] = await call("thread_state", {"place": "Kitchen"})
                     out["search"] = await call("search", {"words": "tiles"})
                     ids = re.findall(r"\[([0-9a-f]{12}~[^\]]+)\]", out["search"].get("text", ""))
@@ -139,8 +185,16 @@ class RealTools(ServiceCase):
             asyncio.run(go())
         return out
 
-    def check(self, mode):
-        out = self.drive(mode)
+    def test_chatgpt_signs_in_and_calls_every_tool(self):
+        self.check("legacy", chatgpt=True)
+
+    def test_chatgpt_signs_in_and_calls_every_tool_on_2026_07_28(self):
+        self.check("2026-07-28", chatgpt=True)
+
+    def check(self, mode, chatgpt=False):
+        out = self.drive(mode, chatgpt)
+        if chatgpt:
+            self.assertIn("plumber", out["owed"]["text"])
         self.assertEqual(sorted(READS + WRITES), out["names"])
         self.assertEqual(sorted(READS), sorted(manifest.served_tools(manifest.load())))
         self.assertIn("Cedar", out["places"]["text"])

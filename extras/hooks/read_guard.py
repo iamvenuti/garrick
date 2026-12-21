@@ -1013,7 +1013,7 @@ def answer(event):
 # which under Watch leaves time to answer and write the log line inside the second. A settings file that is there and does
 # not read, or one not read in time, counts as On: the guard waits the longer time rather than let a call through early.
 DEADLINE = {"watch": 1.0, "enforce": 4.0}
-GIVE_UP = {"watch": 0.8, "enforce": 4.0}
+GIVE_UP = {"watch": DEADLINE["watch"] - 0.2, "enforce": DEADLINE["enforce"]}
 HARNESS = 5.0                   # the time limit the registration gives the hook: past it, nobody waits for an answer
 LOG_WAIT = 0.15                 # the most the timed-out line may hold the answer, on a disk that does not answer
 TIMED_OUT = "timed out"

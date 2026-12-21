@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -624,6 +625,23 @@ class Deadline(GuardCase):
             os.kill(pid, 9)
             self.fail("the slow work ran on past the assistant's limit")
         self.assertLess(time.monotonic() - start, 6.5)
+
+    def test_the_timed_out_line_goes_where_the_library_puts_the_log(self):
+        sys.path.insert(0, str(REPO / "template" / "System" / "tools"))
+        sys.path.insert(0, str(GUARD.parent))
+        try:
+            import garrick_lib
+            import read_guard
+        finally:
+            sys.path.remove(str(REPO / "template" / "System" / "tools"))
+            sys.path.remove(str(GUARD.parent))
+        for jobs in (None, "/x/jobs", "/x/jobs/", "~/jobs", "jobs", "/"):
+            with self.subTest(jobs=jobs):
+                env = {k: v for k, v in os.environ.items() if k != "GARRICK_JOBS_DIR"}
+                if jobs is not None:
+                    env["GARRICK_JOBS_DIR"] = jobs
+                with mock.patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(str(garrick_lib.read_guard_dir()), read_guard.guard_dir_plain())
 
     def test_a_guard_on_time_still_refuses_under_on(self):
         self.mode(True)

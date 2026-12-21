@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.102.0] - 2026-12-21
+
 ### Fixed
 
 - A click on a shortcut field in Settings now starts recording. You can set the shortcut for the menu (*Opening work*), the Ask box and the dictation app (*Ask*). Before, a click did nothing, so no shortcut could be set (#921).

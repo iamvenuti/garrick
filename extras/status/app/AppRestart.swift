@@ -32,7 +32,7 @@ final class RestartModel: ObservableObject {
 	func look() {
 		let disk = AppBuild.onDisk(), now = AppBuild.running
 		let new = disk.built > now.built && now.built > 0
-		let text = !new ? "" : "Garrick was updated. Restart to use \(disk.version.isEmpty || disk.version == now.version ? "the new build" : disk.version)."
+		let text = !new ? "" : "The older app is still running. Restart to use \(disk.version.isEmpty || disk.version == now.version ? "the new build" : disk.version)."
 		if text != line { line = text; said = "" }
 	}
 

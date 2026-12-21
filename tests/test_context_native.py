@@ -268,6 +268,12 @@ class TestTheQueuesRules(unittest.TestCase):
 class TestTheCardsWords(unittest.TestCase):
     """The design round of 0.99.0: what a person reads before the choices, and a list that is seen to go on."""
 
+    def test_the_queue_distinguishes_the_failed_choice_and_the_keyboard_button(self):
+        text = (APP / "AppContext.swift").read_text(encoding="utf-8")
+        self.assertTrue('This answer did not work. Choose another answer or try with your assistant.' in text)
+        self.assertTrue('press “Use the keys”' in text)
+        self.assertTrue('Button("Use the keys")' in text)
+
     def test_why_a_wall_finding_stays_is_said_above_its_choices(self):
         text = (APP / "AppContext.swift").read_text(encoding="utf-8")
         view = text.split("struct ContextQuestionView: View {", 1)[1].split("var body: some View {", 1)[1]

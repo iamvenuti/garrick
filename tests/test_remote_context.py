@@ -353,6 +353,17 @@ class ZoneMadeAgain(Case):
         self.assertIn("stays off until you turn it on here again", text)
         self.assertIn("Garrick 0.82.0 or earlier has no marker", (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text())
 
+    def test_the_docs_say_chatgpt_is_tested_against_a_stand_in_and_name_the_hand_check(self):
+        """M1: the docs claim for ChatGPT only what the tests prove, and say how to check the real one."""
+        text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text()
+        self.assertNotIn("You can sign in from ChatGPT", text)
+        self.assertIn("has not yet been tried with the real ChatGPT", text)
+        self.assertIn("ChatGPT's sign-in is tested against a stand-in only", text)
+        for unproved in ("fetch the document from chatgpt.com", "signs in without a secret", "the browser goes back to chatgpt.com",
+                         "carries the handle between calls", "works in the phone app"):
+            self.assertIn(unproved, text)
+        self.assertIn("The hand check for ChatGPT:", text)
+
     def test_the_docs_say_what_the_sign_in_number_proves_and_what_it_does_not(self):
         text = (EXTRA.parent.parent / "docs" / "extras" / "remote-access.md").read_text()
         self.assertIn("shows which row in Settings belongs to which sign-in page", text)

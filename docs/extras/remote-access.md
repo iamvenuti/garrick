@@ -6,7 +6,7 @@ Remote access lets an assistant on your phone, or on another computer, work with
 
 It is separate from [phone access](phone-access.md), which uses your assistant provider's own remote features and gives the phone the same reach as the desktop session. Remote access is Garrick's own service, with its own sign-in and its own limits on what a phone may see.
 
-You can sign in from ChatGPT on the web, from Claude or from an app that returns the sign-in to this computer. What the connection reads goes to that assistant's provider. To keep a walled zone private, leave it off in Settings.
+You can sign in from Claude or from an app that returns the sign-in to this computer. ChatGPT on the web is new in this release and has not yet been tried with the real ChatGPT: the tests use a stand-in with a saved copy of ChatGPT's published sign-in document. Do the [hand check](#what-is-not-verified-yet) before you rely on it. What the connection reads goes to that assistant's provider. To keep a walled zone private, leave it off in Settings.
 
 ## What it does now
 
@@ -280,7 +280,8 @@ If the Mac is off or asleep, you see the assistant's own error, not a sentence f
 - The relay adapter is not yet verified on a real Mac. It drives the Tailscale command line, the one inside its app or else `tailscale` on the path, and it has been tested against a stand-in only. Whether the address survives a restart and sleep through the real relay is open (A2). Whether the relay passes on the caller's address is treated as not known, so the sign-in limits cannot rely on it.
 - The "I already have an address" adapter is the tested path. Passing on the caller's address is off for it by default.
 - Using it by voice from a phone, with the approval taps counted, is open (A13). Both need a person.
-- The tests use the published sign-in documents for ChatGPT and Claude. Whether ChatGPT carries the handle between calls and whether a connection made on the web works in the phone app still need a live check.
+- ChatGPT's sign-in is tested against a stand-in only. The tests use saved copies of the published sign-in documents for ChatGPT and Claude, and a test client on this Mac; no test reaches chatgpt.com. The tests show that Garrick accepts only ChatGPT's published document with its one return address, makes it a public client with no secret, and sends the code back to that address. Not yet tried with the real ChatGPT: that this Mac can fetch the document from chatgpt.com and gets the same one, that ChatGPT signs in without a secret, that the browser goes back to chatgpt.com after you type the code, that ChatGPT carries the handle between calls, and that a connection made on the web works in the phone app.
+- The hand check for ChatGPT: in ChatGPT on the web, add Garrick as a connector with your address and start the sign-in. Type the code that Settings shows, and check that the browser goes back to ChatGPT. Turn on one walled zone in Settings, then ask ChatGPT to read a thread and to save a note, in the same chat. Then use the same connection from the phone app.
 
 ## What is not in this release
 

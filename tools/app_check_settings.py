@@ -720,6 +720,24 @@ def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx
         clean(d)
 
 
+def open_more(d):
+    """More choices open, whatever state the fold was left in (a fold the last view kept open is not pressed shut and open again)."""
+    items = ax_wait(d, "set-fold-memory-more")
+    if val(items, "set-fold-memory-more") != "1":
+        press(d, "set-fold-memory-more")
+    return ax_wait(d, "set-m-related")
+
+
+def shut_more(d):
+    """The fold shut again, so the cases after this one find it as a section opens."""
+    try:
+        items = ax(d)
+        if items.get("set-fold-memory-more") is not None and val(items, "set-fold-memory-more") == "1":
+            press(d, "set-fold-memory-more")
+    except Exception:
+        pass
+
+
 def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_request(d, fx, base):
     """Older pages, More choices: *Suggest related notes when I open a thread* is on when the document says true, off for any other value, and a press sends the memory
     request through the settings verb with `related` set the other way. A document with no such key (an older helper, which refuses it) draws the switch disabled with one
@@ -734,8 +752,7 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
                 cfg["related"] = stored
             feed(d, doc)
             view(d, "memory")
-            fold(d, "memory-more", "set-m-related")
-            items = ax_wait(d, "set-m-related")
+            items = open_more(d)
             assert "Suggest related notes when I open a thread" in " ".join(txt(i) for i in items.values()), "the row is not drawn"
             assert on(items, "set-m-related") is shows, "related %r shows %s" % (stored, not shows)
             assert ("set-m-related-old" in items) is (then is None), "the one line is drawn only without the key"
@@ -752,7 +769,7 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
                 continue
             press(d, "set-m-related")
             got = sent(d)
-            assert len(got) == 1 and got[0]["verb"] == "settings" and list(got[0]) == ["verb", "memory"], got
+            assert len(got) == 1 and got[0]["verb"] == "settings" and set(got[0]) == {"verb", "memory"}, got
             assert got[0]["memory"].get("related") is then, "pressed from %r, sent %r" % (stored, got[0]["memory"].get("related"))
             assert got[0]["memory"] == page_memory_request(d, dict(cfg, related=then)), got[0]
         if SHOTS["dir"]:                  # the picture seeds: the row inside More choices, at the least width and at 1280, light and dark
@@ -760,12 +777,10 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
             for width in SIZES:
                 for dark in (False, True):
                     view(d, "memory", width, 800, dark)
-                    ax_wait(d, "set-fold-memory-more")
-                    press(d, "set-fold-memory-more")
-                    ax_wait(d, "set-m-related")
+                    open_more(d)
                     shoot(d, "L2 related notes", dark, width)
-                    press(d, "set-fold-memory-more")
     finally:
+        shut_more(d)
         clean(d)
 
 

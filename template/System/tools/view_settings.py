@@ -338,7 +338,7 @@ def fade_lib(root: Path):
 def memory(root: Path, wikis: Iterable[str] = ("Meetings", "Knowledge")) -> Optional[dict]:
     """How older material fades: fade.py's settings and counts for each wiki, its two sentences (`age_said`, `wake_said`),
     and each wiki's full list where the last review wrote one. `error` names the kind of fault when fade.py gave no
-    settings. None where fade.py is not there."""
+    settings; `unreadable` is there, and True, when the settings file cannot be read. None where fade.py is not there."""
     lib = fade_lib(root)
     if lib is None:
         return None
@@ -350,6 +350,7 @@ def memory(root: Path, wikis: Iterable[str] = ("Meetings", "Knowledge")) -> Opti
             readable = getattr(lib, "settings_readable", None)
             if callable(readable) and not readable(root):
                 out["settings"].pop("related", None)     # not a choice: Settings must not save it back
+                out["unreadable"] = True                 # and Settings says the file cannot be read, not that the helper is older
             out["counts"] = lib.counts(root)
         cfg = out["settings"]
         cfg["wikis"], cfg["kinds"], cfg["pins"]          # the keys the section reads

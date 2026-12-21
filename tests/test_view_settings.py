@@ -119,8 +119,11 @@ class TestTheDocument(Fixtures):
     def test_an_unreadable_settings_file_sends_no_related_switch(self):
         self.rich()
         self.assertIs(self.doc(only=("memory",))["memory"]["settings"]["related"], True)
+        self.assertNotIn("unreadable", self.doc(only=("memory",))["memory"])
         (self.root / "System" / "garrick-settings.json").write_text("{", encoding="utf-8")
         self.assertNotIn("related", self.doc(only=("memory",))["memory"]["settings"])
+        # a missing switch alone also reads as an older helper's: the document says which it is
+        self.assertIs(self.doc(only=("memory",))["memory"].get("unreadable"), True)
 
     def test_a_part_not_asked_for_is_not_read(self):
         doc = self.doc(only=("desk",))

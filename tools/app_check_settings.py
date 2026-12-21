@@ -795,6 +795,25 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
             assert len(got) == 1 and got[0]["verb"] == "settings" and set(got[0]) == {"verb", "memory"}, got
             assert got[0]["memory"].get("related") is then, "pressed from %r, sent %r" % (stored, got[0]["memory"].get("related"))
             assert got[0]["memory"] == page_memory_request(d, dict(cfg, related=then)), got[0]
+        # P1: a settings file the helper cannot read: it says so, under the switch, and the switch is off and sends nothing
+        broken = seed(fx)
+        broken["memory"]["settings"].pop("related", None)
+        broken["memory"]["unreadable"] = True
+        older = seed(fx)
+        older["memory"]["settings"].pop("related", None)
+        for doc, ident, words in ((broken, "set-m-related-unreadable", "Garrick cannot read your settings file."), (older, "set-m-related-old", "Update this workspace to change this.")):
+            feed(d, doc)
+            view(d, "memory")
+            items = open_more(d)
+            assert ident in items and txt(items[ident]) == words, "no %r: %s" % (words, sorted(i for i in items if i.startswith("set-m-related")))
+            assert items[ident]["y"] >= items["set-m-related"]["y"] + items["set-m-related"]["h"] - 1, "the reason is beside the switch, not under it: %s %s" % (items["set-m-related"], items[ident])
+            assert items["set-m-related"]["enabled"] is False
+            if ident == "set-m-related-unreadable":
+                assert not on(items, "set-m-related") and "set-m-related-old" not in items, items["set-m-related"]
+                sent(d)
+                d.ask("settingspress", ident="set-m-related")
+                time.sleep(0.3)
+                assert sent(d) == [], "a press on the switch of an unreadable file sent a request"
         if SHOTS["dir"]:                  # the picture seeds: the row inside More choices, at the least width and at 1280, light and dark
             feed(d, seed(fx))
             for width in SIZES:
@@ -802,6 +821,13 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
                     view(d, "memory", width, 800, dark)
                     open_more(d)
                     shoot(d, "L2 related notes", dark, width)
+            for doc, name in ((broken, "P1 related notes unreadable"), (older, "P1 related notes older helper")):
+                feed(d, doc)
+                for width in SIZES:
+                    for dark in (False, True):
+                        view(d, "memory", width, 800, dark)
+                        open_more(d)
+                        shoot(d, name, dark, width)
     finally:
         shut_more(d)
         clean(d)

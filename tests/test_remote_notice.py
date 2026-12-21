@@ -26,8 +26,8 @@ TEXT = ("Turning on {zone} lets a connected assistant see what this zone holds. 
         "The commit check does not see a chat.")
 
 SECOND_TEXT = ("Start a new chat for each zone. A chat remembers what it read before a change of zone. "
-               "Turning on {zone} gives this connection one more walled zone. Chats already open on this connection lose their handle, and the "
-               "assistant is told to start a new chat. It can ask for a new handle in the same chat, so start a new chat yourself. "
+               "Turning on {zone} gives this connection one more walled zone. Chats already open on this connection are refused at their next "
+               "request, and the assistant is told to begin again. It can do that inside the same chat, which still remembers what it read, so close those chats yourself. "
                "A chat must now name a zone to reach any walled zone. "
                "Each chat works in one walled zone at a time. This helps against honest mistakes. It is not a barrier. "
                "You can ask the assistant to switch zones. It can also switch without being asked. ") + TEXT[TEXT.index("What it reads leaves"):]
@@ -85,6 +85,8 @@ class SecondNotice(unittest.TestCase):
         notice = SECOND.read_text(encoding="utf-8").strip()
         self.assertEqual(squash(notice), SECOND_TEXT)
         self.assertGreaterEqual(len(notice.split("\n\n")), 4)
+        self.assertEqual(1, notice.lower().count("start a new chat"), "the advice is said once")        # 0.103.0 (P1)
+        self.assertNotIn("handle", notice.lower())                                                      # a word the page uses nowhere else
 
     def test_the_docs_carry_the_same_words(self):
         page = DOCS.read_text(encoding="utf-8")

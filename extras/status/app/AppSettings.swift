@@ -375,8 +375,10 @@ final class SettingsModel: ObservableObject {
 
 	// On by default; a value that is not true shows off, as the helper reads it.
 	// An older helper's document has no such key and refuses it: the row is drawn off its switch and nothing is sent.
-	var relatedKnown: Bool { part("memory", "settings")["related"] != nil }
-	var relatedNotesOn: Bool { part("memory", "settings")["related"].map { ($0 as? Bool) == true } ?? true }
+	// A settings file the helper cannot read has no such key either, and says so: it is off, and nothing is sent.
+	var relatedUnreadable: Bool { (value(["memory", "unreadable"]) as? Bool) == true }
+	var relatedKnown: Bool { !relatedUnreadable && part("memory", "settings")["related"] != nil }
+	var relatedNotesOn: Bool { relatedUnreadable ? false : part("memory", "settings")["related"].map { ($0 as? Bool) == true } ?? true }
 
 	func saveMemory(_ edit: () -> Void) {
 		let back = doc

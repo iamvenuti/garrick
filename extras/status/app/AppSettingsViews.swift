@@ -213,11 +213,12 @@ struct BoxButton: View {
 	let tap: () -> Void
 	var body: some View {
 		Button(action: tap) {
+			// A disabled box keeps its edge and its tick in the muted ink at full strength, as a disabled radio's ring does: dimmed, the tick was lost in dark.
 			ZStack {
-				RoundedRectangle(cornerRadius: 4).fill(on ? Color.accentColor : Color(NSColor.controlBackgroundColor))
-				RoundedRectangle(cornerRadius: 4).stroke(on ? Color.accentColor : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
-				if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundColor(.white) }
-			}.frame(width: PageMeasure.box, height: PageMeasure.box).opacity(disabled ? 0.6 : 1).contentShape(Rectangle())
+				RoundedRectangle(cornerRadius: 4).fill(on && !disabled ? Color.accentColor : Color(NSColor.controlBackgroundColor))
+				RoundedRectangle(cornerRadius: 4).stroke(disabled ? PageMeasure.muted : on ? Color.accentColor : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
+				if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundColor(disabled ? PageMeasure.muted : .white) }
+			}.frame(width: PageMeasure.box, height: PageMeasure.box).contentShape(Rectangle())
 		}.buttonStyle(.plain).disabled(disabled)
 	}
 }
@@ -1004,9 +1005,13 @@ struct MemorySettingsView: View {
 					Check(id: "m-wake", label: "Suggest bringing a page back when new work links to it", on: m.bool(["memory", "settings", "wake"], true)) { m.setWake($0) }
 				}
 				SRow("m-related", "Suggest related notes when I open a thread", help: "Garrick offers up to three notes that link to the thread or share its name. It saves nothing.") {
-					HStack(spacing: 6) {
+					VStack(alignment: .leading, spacing: 3) {
 						Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn, disabled: !m.relatedKnown) { m.setRelated($0) }
-						if !m.relatedKnown { Text("Update this workspace to change this.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-m-related-old") }
+						if !m.relatedKnown {
+							Text(m.relatedUnreadable ? "Garrick cannot read your settings file." : "Update this workspace to change this.")
+								.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+								.accessibilityIdentifier(m.relatedUnreadable ? "set-m-related-unreadable" : "set-m-related-old")
+						}
 					}
 				}
 				SRow("m-reach", "A search also reads dormant pages", help: "On, answers also use dormant pages. Off, answers are quicker and stay on recent work.") {

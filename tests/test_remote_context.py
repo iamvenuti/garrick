@@ -626,7 +626,8 @@ class TheSecondNotice(Case):
         """M4: the notice names the two things a second walled zone changes at once, and both happen: a chat that was open is told to start
         again, and a chat that names no zone reaches neither walled zone."""
         second = (EXTRA / "notice-second.md").read_text(encoding="utf-8")
-        self.assertIn("Chats already open on this connection stop, and the assistant is told to start a new chat.", second)
+        self.assertIn("Chats already open on this connection lose their handle, and the assistant is told to start a new chat. It can ask for a new handle in the same chat, so start a new chat yourself.", second)
+        self.assertNotIn(" stop", second)                                  # a handle stops; the chat does not (fix round M1)
         self.assertIn("A chat must now name a zone to reach any walled zone.", second)
         self.assertIn("Each chat works in one walled zone at a time. This helps against honest mistakes.", second)       # "This" is the one-zone rule
         self.assertNotIn("before you changed zones", second)
@@ -642,6 +643,7 @@ class TheSecondNotice(Case):
         self.assertIn("new chat", str(caught.exception).lower())
         self.assertFalse(after.zone_allowed("Work") or after.zone_allowed("Vault"))
         self.assertTrue(after.within("Work").zone_allowed("Work") and after.within("Vault").zone_allowed("Vault"))
+        after.check_handle(after.within("Work").new_handle())             # the same chat can ask for a new handle: why the owner starts a new chat
 
     def test_a_connection_that_only_reads_keeps_its_own_notice_for_every_zone(self):
         gid = self.grant(("read",), "Reader", "reader")

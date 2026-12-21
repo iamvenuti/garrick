@@ -276,10 +276,10 @@ def held_inside(items, width):
     assert not out, "elements outside the window at %d: %s" % (width, out[:8])
 
 
-def shoot(d, name, dark):
+def shoot(d, name, dark, width=1280):
     folder = Path(SHOTS["dir"])
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / ("Settings, %s - %s - 1280.png" % (name, "dark" if dark else "light"))
+    path = folder / ("Settings, %s - %s - %d.png" % (name, "dark" if dark else "light", width))
     got = d.ask("settingsshot", path=str(path))
     assert got.get("ok"), "no picture of %s: %s" % (name, got)
 
@@ -489,6 +489,20 @@ def case_settings_click_shortcuts(d, fx, base):
                     break
                 time.sleep(0.25)
         assert sent(d) == [], "a shortcut was sent to the helper"
+        if SHOTS["dir"]:                  # the picture seeds: each field idle and recording, at the least width and at 1280, light and dark
+            for section, field, name in (("launchers", "set-menu-hotkey", "menu shortcut"), ("ask", "set-menu-askkey", "Ask shortcut"), ("ask", "set-menu-dictkey", "Dictation shortcut")):
+                for width in SIZES:
+                    for dark in (False, True):
+                        view(d, section, width, 800, dark)
+                        if field == "set-menu-dictkey":
+                            pick(d, "menu-dictation", "My dictation app")
+                        ax_wait(d, field)
+                        shoot(d, "K1 %s idle" % name, dark, width)
+                        d.ask("settingsact", do="clickfield", ident=field)
+                        time.sleep(0.4)
+                        shoot(d, "K1 %s recording" % name, dark, width)
+                        d.ask("settingsact", do="leave")
+                        time.sleep(0.3)
     finally:
         subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
         clean(d)
@@ -646,9 +660,12 @@ def page_memory_request(d, cfg):
     for k, v in cfg["kinds"].items():
         kinds[k] = {"wiki": v.get("wiki"), "types": v.get("types"), "domains": v.get("domains"), "dormant": v["dormant"],
                     "archived": None if v["archived"] is None else max(v["dormant"], v["archived"])}
-    return {"wikis": {k: bool(v) for k, v in cfg["wikis"].items()}, "kinds": kinds, "pins": {k: bool(v) for k, v in cfg["pins"].items()},
-            "wake": bool(cfg["wake"]), "reach": "dormant" if cfg["reach"] != "working" else "working",
-            "nightly": {"on": bool(cfg["nightly"]["on"]), "min": cfg["nightly"]["min"]}}
+    out = {"wikis": {k: bool(v) for k, v in cfg["wikis"].items()}, "kinds": kinds, "pins": {k: bool(v) for k, v in cfg["pins"].items()},
+           "wake": bool(cfg["wake"]), "reach": "dormant" if cfg["reach"] != "working" else "working",
+           "nightly": {"on": bool(cfg["nightly"]["on"]), "min": cfg["nightly"]["min"]}}
+    if "related" in cfg:                  # the related-notes switch (L2), sent only when the helper's document has it
+        out["related"] = cfg["related"] is True
+    return out
 
 
 def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx, base):
@@ -694,6 +711,46 @@ def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx
         assert got[-1] == {"verb": "settings", "memory": want}, "the request is %s, the page's is %s" % (got[-1], want)
         press(d, "set-mem-review-Knowledge")
         assert state(d)["handed"][-1:] == ["what would fade in Knowledge"], state(d)["handed"]
+    finally:
+        clean(d)
+
+
+def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_request(d, fx, base):
+    """Older pages, More choices: *Suggest related notes when I open a thread* is on when the document says true or says nothing, off for any other value, and a press
+    sends the memory request through the settings verb with `related` set the other way. A document with no such key sends none (an older helper refuses it). L2 (#871)."""
+    need_screen()
+    try:
+        for stored, shows, then in ((True, True, False), ("yes", False, True), (None, True, None)):
+            doc = seed(fx)
+            cfg = doc["memory"]["settings"]
+            cfg.pop("related", None)
+            if stored is not None:
+                cfg["related"] = stored
+            feed(d, doc)
+            view(d, "memory")
+            fold(d, "memory-more", "set-m-related")
+            items = ax_wait(d, "set-m-related")
+            assert "Suggest related notes when I open a thread" in " ".join(txt(i) for i in items.values()), "the row is not drawn"
+            assert on(items, "set-m-related") is shows, "related %r shows %s" % (stored, not shows)
+            sent(d)
+            press(d, "set-m-related")
+            got = sent(d)
+            assert len(got) == 1 and got[0]["verb"] == "settings" and list(got[0]) == ["verb", "memory"], got
+            if then is None:
+                assert "related" not in got[0]["memory"], "a document without the key sent it: %s" % got[0]["memory"]
+            else:
+                assert got[0]["memory"].get("related") is then, "pressed from %r, sent %r" % (stored, got[0]["memory"].get("related"))
+            assert got[0]["memory"] == page_memory_request(d, dict(cfg, **({} if then is None else {"related": then}))), got[0]
+        if SHOTS["dir"]:                  # the picture seeds: the row inside More choices, at the least width and at 1280, light and dark
+            feed(d, seed(fx))
+            for width in SIZES:
+                for dark in (False, True):
+                    view(d, "memory", width, 800, dark)
+                    ax_wait(d, "set-fold-memory-more")
+                    press(d, "set-fold-memory-more")
+                    ax_wait(d, "set-m-related")
+                    shoot(d, "L2 related notes", dark, width)
+                    press(d, "set-fold-memory-more")
     finally:
         clean(d)
 
@@ -1440,6 +1497,7 @@ CASES = [
     ("Settings, Ask, is read from the document and sends the page's request", case_settings_ask_reads_the_document_and_sends_the_pages_request),
     ("Settings, Notifications, are read from the document and send the page's request", case_settings_notifications_read_the_document_and_send_the_pages_request),
     ("Settings, Older pages, are read from the document and send the page's request", case_settings_older_pages_read_the_document_and_send_the_pages_request),
+    ("L2: Older pages has a switch for related notes that sends `related` through the settings verb", case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_request),
     ("Settings, Walls, is read from the document and sends the page's request", case_settings_walls_reads_the_document_and_sends_the_pages_request),
     ("Settings, Remote access, draws the extra's state and sends the seven requests", case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_requests),
     ("Settings, Look, is read from the document and sends the page's request", case_settings_look_reads_the_document_and_sends_the_pages_request),

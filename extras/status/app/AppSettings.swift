@@ -365,10 +365,16 @@ final class SettingsModel: ObservableObject {
 			               "dormant": dormant, "archived": archived] as SetJSON
 		}
 		let nightly = cfg["nightly"] as? SetJSON ?? [:]
-		return ["wikis": wikis, "kinds": kinds, "pins": pins, "wake": (cfg["wake"] as? Bool) != false,
+		var out: SetJSON = ["wikis": wikis, "kinds": kinds, "pins": pins, "wake": (cfg["wake"] as? Bool) != false,
 		        "reach": (cfg["reach"] as? String) == "working" ? "working" : "dormant",
 		        "nightly": ["on": (nightly["on"] as? Bool) != false, "min": max(1, min(1000, (nightly["min"] as? NSNumber)?.intValue ?? 10))] as SetJSON]
+		// The related-notes switch is sent only when the helper's document carries it: an older helper refuses a memory setting it does not know.
+		if cfg["related"] != nil { out["related"] = relatedNotesOn }
+		return out
 	}
+
+	// On by default; a value that is not true shows off, as the helper reads it.
+	var relatedNotesOn: Bool { part("memory", "settings")["related"].map { ($0 as? Bool) == true } ?? true }
 
 	func saveMemory(_ edit: () -> Void) {
 		let back = doc
@@ -386,6 +392,7 @@ final class SettingsModel: ObservableObject {
 	}
 	func setPin(_ p: String, _ on: Bool) { saveMemory { put(["memory", "settings", "pins", p], on) } }
 	func setWake(_ on: Bool) { saveMemory { put(["memory", "settings", "wake"], on) } }
+	func setRelated(_ on: Bool) { saveMemory { put(["memory", "settings", "related"], on) } }
 	func setReach(_ on: Bool) { saveMemory { put(["memory", "settings", "reach"], on ? "dormant" : "working") } }
 	func setNightly(_ on: Bool) { saveMemory { put(["memory", "settings", "nightly", "on"], on) } }
 	func setNightlyMin(_ n: Int) { saveMemory { put(["memory", "settings", "nightly", "min"], max(1, min(1000, n))) } }

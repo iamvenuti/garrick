@@ -57,7 +57,7 @@ def _reach(g: dict, notice: str) -> str:
                     "" if "write" in g["classes"] else " disabled", since,
                     E((z.get("notice") or g.get("notice") or notice).replace("{zone}", z["zone"])).replace("\n\n", "<br><br>")))
     return ('<details class="rreachbox"><summary>What it may reach</summary><p class="hint">%sWalled zones are off by default. Read and Write are separate permissions. '
-            'If you replace a zone folder or Garrick no longer recognises it after an update, turn it on again here.</p><ul class="rreaches">%s</ul>'
+            'If Garrick no longer recognises a zone after an update, a new folder or a change of disk, the zone stays off until you turn it on here again.</p><ul class="rreaches">%s</ul>'
             '<div class="rconfirm" hidden><button class="act sm" type="button" data-rconfirm="1">Turn on</button> '
             '<button class="act sm" type="button" data-rcancel="1">Cancel</button></div></details>'
             % ("" if g.get("kind") == "reader" else ONE_AT_A_TIME + " ", rows))

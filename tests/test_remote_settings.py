@@ -162,7 +162,8 @@ class SeveralZones(Case):
         self.assertIn("Turning on Work lets a connected assistant see what this zone holds.", phone)
         advice = "Start a new chat for each zone. Each chat works in one walled zone at a time."
         self.assertIn('<p class="hint">' + advice, phone)
-        self.assertIn("turn it on again", phone)
+        self.assertIn("stays off until you turn it on here again", phone)
+        self.assertIn("disk", phone)
         self.assertNotIn("before this version", phone)
         self.assertIn(advice, phone)
         self.assertNotIn(advice, reader)

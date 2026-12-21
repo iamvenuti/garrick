@@ -1,6 +1,8 @@
-Start a new chat for each zone. A chat remembers what it read before you changed zones.
+Start a new chat for each zone. A chat remembers what it read before a change of zone.
 
-Turning on {zone} gives this connection one more walled zone. Each chat works in one walled zone at a time. You can ask the assistant to switch zones. This helps against honest mistakes. It is not a barrier. The assistant can switch zones without being asked.
+Turning on {zone} gives this connection one more walled zone. Existing chats on this connection lose access. Start new chats. A chat must now name a zone to reach any walled zone.
+
+Each chat works in one walled zone at a time. This helps against honest mistakes. It is not a barrier. You can ask the assistant to switch zones. It can also switch without being asked.
 
 What it reads leaves this Mac. It goes through your address. A relay does not read it by design, but it controls the name of the address, so what protects it is the relay's conduct and the public certificate logs. A server of your own that forwards it can read it.
 

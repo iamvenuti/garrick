@@ -25,10 +25,11 @@ TEXT = ("Turning on {zone} lets a connected assistant see what this zone holds. 
         "can carry it further. Two connectors switched on in one chat can also carry material between their zones, and Garrick cannot see it. "
         "The commit check does not see a chat.")
 
-SECOND_TEXT = ("Start a new chat for each zone. A chat remembers what it read before you changed zones. "
-               "Turning on {zone} gives this connection one more walled zone. Each chat works in one walled zone at a time. "
-               "You can ask the assistant to switch zones. This helps against honest mistakes. It is not a barrier. "
-               "The assistant can switch zones without being asked. ") + TEXT[TEXT.index("What it reads leaves"):]
+SECOND_TEXT = ("Start a new chat for each zone. A chat remembers what it read before a change of zone. "
+               "Turning on {zone} gives this connection one more walled zone. Existing chats on this connection lose access. Start new chats. "
+               "A chat must now name a zone to reach any walled zone. "
+               "Each chat works in one walled zone at a time. This helps against honest mistakes. It is not a barrier. "
+               "You can ask the assistant to switch zones. It can also switch without being asked. ") + TEXT[TEXT.index("What it reads leaves"):]
 SECOND = (NOTICE.parent / "notice-second.md")
 READER = (NOTICE.parent / "notice-reader.md")
 

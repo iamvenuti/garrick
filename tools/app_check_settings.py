@@ -818,14 +818,14 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
             feed(d, seed(fx))
             for width in SIZES:
                 for dark in (False, True):
-                    view(d, "memory", width, 800, dark)
+                    view(d, "memory", width, 1500, dark)          # tall, so the row under More choices is in the picture
                     open_more(d)
                     shoot(d, "L2 related notes", dark, width)
             for doc, name in ((broken, "P1 related notes unreadable"), (older, "P1 related notes older helper")):
                 feed(d, doc)
                 for width in SIZES:
                     for dark in (False, True):
-                        view(d, "memory", width, 800, dark)
+                        view(d, "memory", width, 1500, dark)
                         open_more(d)
                         shoot(d, name, dark, width)
     finally:

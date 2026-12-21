@@ -6,7 +6,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ### Fixed
 
-- The nightly answers step no longer starts a call it has no time to finish. A call starts only when the time left is at least 240 seconds and at least as long as the longest call of that night. Otherwise the answer waits for the next night. The summary says how many went in and how many wait, and the job ends without an error or an alert. A call stopped at the limit counts towards "too long" only when it had the step's full time. The step now has 600 seconds, taken from nurture's, so two ordinary answers fit, and the night as a whole takes no longer (#926).
+- The nightly answers step no longer starts a call it has no time to finish. A call starts only when it would get at least 240 seconds, and at least as long as the longest call of that night. Otherwise the answer waits for the next night. The summary says how many went in and how many wait, and the job ends without an error or an alert. A call stopped at the limit counts towards "too long" only when it had the step's full time. The step now has 600 seconds, taken from nurture's, so two ordinary answers fit, and the night as a whole takes no longer (#926).
 - A shortcut field in Settings now shows that it is recording: it reads "Press keys…" inside an accent ring. Escape or a click elsewhere puts the stored shortcut back. An empty field reads "Click, then press keys".
 - Related notes never hold up the opening of a thread. If the search index is missing or out of date, the open ends with no related notes, and they come back once the index is rebuilt. A note that changed since the last build is left out.
 

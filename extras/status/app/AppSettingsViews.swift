@@ -419,13 +419,16 @@ final class RecorderField: NSTextField {
 
 	override var acceptsFirstResponder: Bool { true }
 
+	var held = false          // this field has the keyboard, so the app's hot keys are off
+
 	override func becomeFirstResponder() -> Bool {
 		let ok = super.becomeFirstResponder()
-		if ok { recording(true) }
+		if ok { held = true; recording(true) }
 		return ok
 	}
 
 	override func resignFirstResponder() -> Bool {
+		held = false
 		recording(false)
 		return super.resignFirstResponder()
 	}
@@ -503,6 +506,14 @@ struct KeyField: NSViewRepresentable {
 		f.captured = captured
 		f.refuse = refuse
 		f.setAccessibilityValue(label)
+	}
+
+	// A field that goes away while it has the keyboard (the section changed, or the dictation menu left My dictation app) gives the app's hot keys back (L1).
+	static func dismantleNSView(_ f: RecorderField, coordinator: ()) {
+		guard f.held else { return }
+		f.held = false
+		f.recording(false)
+		if f.window?.firstResponder === f { f.window?.makeFirstResponder(nil) }
 	}
 
 	// It takes the width it is given, as the page's select and text field take the column of fields: 100 per cent.
@@ -971,7 +982,10 @@ struct MemorySettingsView: View {
 					Check(id: "m-wake", label: "Suggest bringing a page back when new work links to it", on: m.bool(["memory", "settings", "wake"], true)) { m.setWake($0) }
 				}
 				SRow("m-related", "Suggest related notes when I open a thread", help: "Garrick offers up to three notes that link to the thread or share its name. It saves nothing.") {
-					Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn) { m.setRelated($0) }
+					HStack(spacing: 6) {
+						Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn, disabled: !m.relatedKnown) { m.setRelated($0) }
+						if !m.relatedKnown { Text("Update this workspace to change this.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-m-related-old") }
+					}
 				}
 				SRow("m-reach", "A search also reads dormant pages", help: "On, answers also use dormant pages. Off, answers are quicker and stay on recent work.") {
 					Check(id: "m-reach", label: "A search also reads dormant pages", on: m.str(["memory", "settings", "reach"], "dormant") != "working") { m.setReach($0) }

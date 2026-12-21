@@ -374,6 +374,8 @@ final class SettingsModel: ObservableObject {
 	}
 
 	// On by default; a value that is not true shows off, as the helper reads it.
+	// An older helper's document has no such key and refuses it: the row is drawn off its switch and nothing is sent.
+	var relatedKnown: Bool { part("memory", "settings")["related"] != nil }
 	var relatedNotesOn: Bool { part("memory", "settings")["related"].map { ($0 as? Bool) == true } ?? true }
 
 	func saveMemory(_ edit: () -> Void) {
@@ -392,7 +394,7 @@ final class SettingsModel: ObservableObject {
 	}
 	func setPin(_ p: String, _ on: Bool) { saveMemory { put(["memory", "settings", "pins", p], on) } }
 	func setWake(_ on: Bool) { saveMemory { put(["memory", "settings", "wake"], on) } }
-	func setRelated(_ on: Bool) { saveMemory { put(["memory", "settings", "related"], on) } }
+	func setRelated(_ on: Bool) { guard relatedKnown else { return }; saveMemory { put(["memory", "settings", "related"], on) } }
 	func setReach(_ on: Bool) { saveMemory { put(["memory", "settings", "reach"], on ? "dormant" : "working") } }
 	func setNightly(_ on: Bool) { saveMemory { put(["memory", "settings", "nightly", "on"], on) } }
 	func setNightlyMin(_ n: Int) { saveMemory { put(["memory", "settings", "nightly", "min"], max(1, min(1000, n))) } }

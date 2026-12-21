@@ -483,11 +483,14 @@ def case_settings_click_shortcuts(d, fx, base):
             saved = scratch_default(key) or ""
             assert code in saved and all(mod in saved for mod in mods), (field, saved)
             assert code[-1] in val(ax(d), field), field
-            d.ask("settingsact", do="leave")           # Return or a click elsewhere: the field gives the keys back before the next section
-            for _ in range(20):
-                if state(d)["app"]["recording"] is False:
-                    break
-                time.sleep(0.25)
+        # L1: the last field still has the keyboard; the section changes with no `leave`, and the app's hot keys come back
+        assert state(d)["app"]["recording"], "the last field should still be recording"
+        view(d, "walls")
+        for _ in range(20):
+            if state(d)["app"]["recording"] is False:
+                break
+            time.sleep(0.25)
+        assert state(d)["app"]["recording"] is False, "a section change left the shortcut recording on"
         assert sent(d) == [], "a shortcut was sent to the helper"
         if SHOTS["dir"]:                  # the picture seeds: each field idle and recording, at the least width and at 1280, light and dark
             for section, field, name in (("launchers", "set-menu-hotkey", "menu shortcut"), ("ask", "set-menu-askkey", "Ask shortcut"), ("ask", "set-menu-dictkey", "Dictation shortcut")):
@@ -716,8 +719,9 @@ def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx
 
 
 def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_request(d, fx, base):
-    """Older pages, More choices: *Suggest related notes when I open a thread* is on when the document says true or says nothing, off for any other value, and a press
-    sends the memory request through the settings verb with `related` set the other way. A document with no such key sends none (an older helper refuses it). L2 (#871)."""
+    """Older pages, More choices: *Suggest related notes when I open a thread* is on when the document says true, off for any other value, and a press sends the memory
+    request through the settings verb with `related` set the other way. A document with no such key (an older helper, which refuses it) draws the switch disabled with one
+    line, a press sends nothing, and a change to another memory choice never carries `related`. L2 (#871)."""
     need_screen()
     try:
         for stored, shows, then in ((True, True, False), ("yes", False, True), (None, True, None)):
@@ -732,15 +736,23 @@ def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_r
             items = ax_wait(d, "set-m-related")
             assert "Suggest related notes when I open a thread" in " ".join(txt(i) for i in items.values()), "the row is not drawn"
             assert on(items, "set-m-related") is shows, "related %r shows %s" % (stored, not shows)
+            assert ("set-m-related-old" in items) is (then is None), "the one line is drawn only without the key"
+            assert items["set-m-related"]["enabled"] is (then is not None), "the switch is enabled only when the document has the key"
             sent(d)
+            if then is None:
+                got = d.ask("settingspress", ident="set-m-related")          # a disabled switch takes no press; whatever it answers, nothing is sent
+                time.sleep(0.3)
+                assert sent(d) == [], "a press on the switch of a document without the key sent a request"
+                press(d, "set-m-wake")
+                got = sent(d)
+                assert len(got) == 1 and got[0]["verb"] == "settings" and "related" not in got[0]["memory"], "another memory choice carried related: %s" % got
+                assert got[0]["memory"] == page_memory_request(d, dict(cfg, wake=not cfg["wake"])), got[0]
+                continue
             press(d, "set-m-related")
             got = sent(d)
             assert len(got) == 1 and got[0]["verb"] == "settings" and list(got[0]) == ["verb", "memory"], got
-            if then is None:
-                assert "related" not in got[0]["memory"], "a document without the key sent it: %s" % got[0]["memory"]
-            else:
-                assert got[0]["memory"].get("related") is then, "pressed from %r, sent %r" % (stored, got[0]["memory"].get("related"))
-            assert got[0]["memory"] == page_memory_request(d, dict(cfg, **({} if then is None else {"related": then}))), got[0]
+            assert got[0]["memory"].get("related") is then, "pressed from %r, sent %r" % (stored, got[0]["memory"].get("related"))
+            assert got[0]["memory"] == page_memory_request(d, dict(cfg, related=then)), got[0]
         if SHOTS["dir"]:                  # the picture seeds: the row inside More choices, at the least width and at 1280, light and dark
             feed(d, seed(fx))
             for width in SIZES:

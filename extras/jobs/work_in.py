@@ -71,6 +71,7 @@ ALLOW = ["Read", "Grep", "Glob", "Edit", "Write",
          "Bash(python3 System/status/page_action.py question-work:*)",
          "Bash(python3 System/status/page_action.py question-done:*)"]
 MIN_CALL = 240       # seconds: start no call that would have less than this to run, nor less than the run's longest call took (#926)
+FULL = 0.9           # a call with at least this share of the step's allowance had it in full: its stop is a strike
 MARGIN = 20          # seconds kept back from the limit for the commit and the restore
 
 
@@ -404,7 +405,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 why, worked = "wait", 0               # only time: nothing failed, so the card is not asked
             else:
                 stopped_before = len(STOPPED)
-                full = not CALLS                      # only the run's first call has the step's whole allowance
+                # the step's full allowance, or nearly: judged by what the call gets, not by its place in the run
+                full = deadline is None or deadline - time.time() - MARGIN >= FULL * (args.limit - MARGIN)
                 why, worked = work_place(ws, scope, place, wiki, rel, args.tier, deadline)
                 if len(STOPPED) > stopped_before:     # this question's call was stopped while it ran
                     if full:                          # a shorter allowance says nothing about how long the question takes (#926)

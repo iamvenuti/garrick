@@ -425,7 +425,7 @@ class TestWhatTheNightCouldNotWorkInIsAskedOnTheCard(unittest.TestCase):
 
 class TestNoCallItCannotFinish(TestOneCallForEachAnswer):
     """#926: a call starts only when its allowance covers the longest call of this run, and at least 240 s; a stop counts towards
-    "too long" only when the call had the step's full allowance, which is the first call of the run."""
+    "too long" only when the call had at least nine tenths of the step's allowance."""
 
     TWO = [("Zones/Work", "Work", 2)]
 
@@ -467,10 +467,20 @@ class TestNoCallItCannotFinish(TestOneCallForEachAnswer):
 
     def test_a_later_call_stopped_with_less_than_the_full_allowance_gets_no_strike(self):
         runs = [(0, DONE, "Wikis/Meetings/wiki/a1.md"), (agent.EXIT_TIMEOUT, "", None)]
-        code, calls, said = self.timed([10, 440], runs, places=self.TWO)
+        code, calls, said = self.timed([200, 250], runs, places=self.TWO)
         self.assertEqual(agent.EXIT_TIMEOUT, code)                       # it was stopped, so the step still says so
         self.assertEqual(2, len(calls))
         self.assertEqual({}, self.stops())
+
+    def test_a_long_question_behind_a_fast_failing_one_is_still_held_as_too_long(self):
+        """The second call had nearly the whole allowance: its stop is a strike."""
+        runs = [(1, "", None), (agent.EXIT_TIMEOUT, "", None)]
+        self.timed([10, 440], runs, places=self.TWO)
+        self.timed([10, 440], runs, places=self.TWO)
+        self.assertEqual([2], [v["n"] for v in self.stops().values()])
+        code, calls, said = self.timed([10], [(1, "", None)], places=self.TWO)
+        self.assertEqual(1, len(calls))                                  # the long one is skipped now
+        self.assertIn("(assistant)", said)
 
 
 class TestAQuestionStoppedTwice(TestOneCallForEachAnswer):

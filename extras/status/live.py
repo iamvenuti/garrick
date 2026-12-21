@@ -538,15 +538,20 @@ class Builder:
         try:
             effort = beside("effort")
             figures = effort.recorded(self.jobs / effort.STORE, today)
-        except (ImportError, OSError, AttributeError, ValueError, OverflowError):
-            figures = {}
+            singles = effort.single_threads(self.ws) if figures else {}
+        except Exception:
+            say("recorded time and cost could not be read")
+            figures, singles = {}, {}
         try:
             status = self.reads()
             errors = status.explained_errors(kept_result(status, self.ws, self.clock.now()))
-        except (ImportError, OSError, AttributeError, ValueError, TypeError):
+        except Exception:
+            say("the last check's findings could not be read")
             errors = {}
         for row in doc["rows"]:
-            label = figures.get((row["zone"], row["project"], row["thread"]))
+            project = (row["zone"], row["project"])
+            thread = singles.get(project, "") if row["note"] == row.get("hub") else row["thread"]
+            label = figures.get((*project, thread))
             if label:
                 row["effort"] = label
             if errors:

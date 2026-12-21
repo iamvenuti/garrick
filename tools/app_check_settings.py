@@ -873,6 +873,16 @@ def case_settings_about_reads_the_document_and_sends_the_pages_request(d, fx, ba
         ax_wait(d, "set-role-no")
         press(d, "set-role-no")
         assert sent(d) == [] and "set-role-yes" not in ax(d), "Cancel left the choices or sent a request"
+        for flags, want in (({}, "off"), ({"effort": False}, "off"), ({"effort": True}, "on")):
+            feed(d, seed(fx, flags=flags))
+            view(d, "about", 1280, 1300, False)
+            if val(ax_wait(d, "set-fold-preview"), "set-fold-preview") == "0":
+                press(d, "set-fold-preview")
+            items = ax_wait(d, "set-preview-effort-state")
+            assert val(items, "set-preview-effort-state") == want, items
+            assert val(items, "set-preview-effort-said").startswith("When on,")
+        press(d, "set-fold-preview")
+
     finally:
         clean(d)
 

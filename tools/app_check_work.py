@@ -761,8 +761,11 @@ def case_thread_figures(d, fx, base):
                 assert any("1 h 15 min · $2.50 at list price" in line and "todo 2" in line and "check" in line for line in rows) == on, rows
                 assert any("5 min · price unknown" in line for line in rows) == on, rows
                 marks = ["effort-pw-plan", "effort-pw-launch", "check-pw-plan"]
-                frames(d, present=["todo-chip-pw-plan"] + (marks if on else []),
+                visible = frames(d, present=["todo-chip-pw-plan"] + (marks if on else []),
                        absent=["effort-pw-survey", "check-pw-launch"] + ([] if on else marks))
+                if on:
+                    todo, check = visible["todo-chip-pw-plan"], visible["check-pw-plan"]
+                    assert todo["left"] + todo["width"] <= check["left"] + 1, (todo, check)
     finally:
         d.ask("size", width=1200, height=800, dark=False)
 

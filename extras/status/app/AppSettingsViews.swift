@@ -1682,13 +1682,15 @@ struct AboutSettingsView: View {
 		Fold(m, "preview", "Preview features") {
 			VStack(alignment: .leading, spacing: 4) {
 				Text("Ask your assistant to turn a preview on or off.").foregroundColor(PageMeasure.muted)
-				if flags["effort"] != nil {
-					HStack(spacing: 8) { Text("Time and cost per thread").bold(); Text(flags["effort"] as? Bool == true ? "on" : "off").font(PageMeasure.font(PageMeasure.meta)) }
-						.help("The cost is an estimate at list price. Your bill may differ.")
-						.accessibilityIdentifier("set-preview-effort")
-					Text("Your work shows the last 30 days of recorded time and cost at list price. Click check on a row to see what needs attention.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
-						.accessibilityIdentifier("set-preview-effort-said")
+				HStack(spacing: 8) {
+					Text("Time and cost per thread").bold()
+					Text(flags["effort"] as? Bool == true ? "on" : "off").font(PageMeasure.font(PageMeasure.meta))
+						.accessibilityIdentifier("set-preview-effort-state")
 				}
+				.help("The cost is an estimate at list price. Your bill may differ.")
+				.accessibilityIdentifier("set-preview-effort")
+				Text("When on, Your work shows the last 30 days of recorded time and cost at list price. Click check on a row to see what needs attention.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+					.accessibilityIdentifier("set-preview-effort-said")
 			}.padding(.top, 4)
 		}
 	}

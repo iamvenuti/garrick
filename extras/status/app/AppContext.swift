@@ -1178,7 +1178,7 @@ struct ContextQuestionView: View {
 
 // Do not suggest a handoff when the refused choice offers none.
 func ctxTried(_ refusal: String?) -> String {
-	refusal?.isEmpty == false ? "This answer did not work. You can ask your assistant for help." : "This answer did not work. Choose another answer."
+	refusal?.isEmpty == false ? "This answer did not work. Choose another answer or try with your assistant." : "This answer did not work. Choose another answer."
 }
 
 // A choice's own look, also when it is off: the plain style dims the whole label then, and with it the line that says why (words() dims the rest).

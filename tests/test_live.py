@@ -23,6 +23,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -378,6 +379,32 @@ class TestWorkFigures(Case):
                     self.assertEqual("15 min · <$0.01 at list price", rows["Work", "Harbour", "Harbour"].get("effort"))
                 else:
                     self.assertFalse(any("effort" in r for r in rows.values()))
+
+    def test_hub_and_same_named_thread_have_separate_figures(self):
+        project = self.ws / "Zones/Work/Cedar"
+        hub = project / "Cedar.md"
+        write(hub, project_hub("Work", "Cedar", threads=("Fence", "Pricing", "Cedar"))
+              + "\n## State of play\n\n### Resume here\n\n**Where it stands.** Drafting.\n")
+        thread = project / "Threads/Cedar/Cedar.md"
+        write(thread, thread_note("Cedar", "Cedar"))
+        write(self.flags, '{"effort": true}')
+        base = dict(zone="Work", project="Cedar", day="2026-11-22", seconds=600, cost=1.0)
+        write(self.store, "\n".join(map(json.dumps, [dict(base, thread=""), dict(base, thread="Cedar", cost=2.0)])))
+        rows = {r["note"]: r for r in self.builder.build("work")["rows"]}
+        self.assertEqual("10 min · $1.00 at list price", rows[hub.relative_to(self.ws).as_posix()].get("effort"))
+        self.assertEqual("10 min · $2.00 at list price", rows[thread.relative_to(self.ws).as_posix()].get("effort"))
+
+    def test_broken_optional_reader_does_not_stop_work(self):
+        write(self.flags, '{"effort": true}')
+        original = live.beside
+        def broken(name):
+            if name == "effort":
+                raise SyntaxError("unfinished file")
+            return original(name)
+        with mock.patch.object(live, "beside", side_effect=broken):
+            rows = self.rows()
+        self.assertIn(("Work", "Cedar", "Fence"), rows)
+        self.assertFalse(any("effort" in r for r in rows.values()))
 
     def test_no_record_or_damaged_record_does_not_invent_zero(self):
         write(self.flags, '{"effort": true}')

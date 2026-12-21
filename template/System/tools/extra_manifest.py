@@ -561,7 +561,7 @@ def sends_short(m: dict) -> str:
     summary = {
         ("status", (assistant,)): "Ask sends your question and context to %s.",
         ("jobs", (assistant, "your online backups")): "Job requests to %s. Files to %s.",
-        ("fetch", ("your mail server", "Telegram", assistant)): "Login: %s. Chat: %s and %s.",
+        ("fetch", ("your mail server", "Telegram", assistant)): "Sign-in: %s. Chat: %s and %s.",
         ("remote", ("a connected assistant",)): "Sends the work you allow to %s.",
     }.get((m.get("name"), tuple(to)))
     if summary:

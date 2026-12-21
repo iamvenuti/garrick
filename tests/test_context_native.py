@@ -270,7 +270,7 @@ class TestTheCardsWords(unittest.TestCase):
 
     def test_the_queue_distinguishes_the_failed_choice_and_the_keyboard_button(self):
         text = (APP / "AppContext.swift").read_text(encoding="utf-8")
-        self.assertTrue('This answer did not work. You can ask your assistant for help.' in text)
+        self.assertTrue('This answer did not work. Choose another answer or try with your assistant.' in text)
         self.assertTrue('press “Use the keys”' in text)
         self.assertTrue('Button("Use the keys")' in text)
 

@@ -543,7 +543,7 @@ class SettingsRows(unittest.TestCase):
             "status": "Ask sends your question and context to the company behind your assistant.",
             "remote": "Sends the work you allow to a connected assistant.",
             "jobs": "Job requests to the company behind your assistant. Files to your online backups."})
-        self.assertIn("Chat", self.m.sends_short(raw("fetch")))
+        self.assertEqual("Sign-in: your mail server. Chat: Telegram and the company behind your assistant.", self.m.sends_short(raw("fetch")))
         for name in self.m.KNOWN:                                               # one line each, and it names every place the whole one does
             m = raw(name)
             short = self.m.sends_short(m)

@@ -26,7 +26,7 @@ SYSTEM = ROOT / "template/System"
 LIST = ROOT / "tests/public_surface.json"
 
 
-def commands(tree, tool, items):
+def commands(tree, tool, items, shared):
     """Read parser declarations, never run a tool. Follow the short loops
     which declare several commands or put one flag on several parsers."""
     constants = {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign)
@@ -35,6 +35,9 @@ def commands(tree, tool, items):
     def spelling(node):
         if isinstance(node, ast.Call) and ast.unparse(node) == "sorted(CLI_FIELDS)":
             return repr(sorted(key.value for key in constants["CLI_FIELDS"].keys))
+        name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+        if name and name not in constants and name in shared:      # agent.TIERS: the values, not the name
+            return shared[name]
         if isinstance(node, ast.Name) and node.id in constants:
             if node.id in ("PERIOD_KEYS", "EVENT_NAMES"):
                 rows = constants[{"PERIOD_KEYS": "PERIODS", "EVENT_NAMES": "EVENTS"}[node.id]]
@@ -134,14 +137,29 @@ def keys(tree):
                     yield from fields
 
 
+def shared_constants(trees):
+    """The literal constants a parser may name from another module, by name. A name with two values is left out."""
+    found = {}
+    for tree in trees:
+        for n in tree.body:
+            if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name):
+                try:
+                    found.setdefault(n.targets[0].id, set()).add(repr(ast.literal_eval(n.value)))
+                except ValueError:
+                    pass
+    return {name: next(iter(values)) for name, values in found.items() if len(values) == 1}
+
+
 def inventory():
     items = {}
     files = [ROOT / "install.py", ROOT / "update.py", *SYSTEM.glob("tools/*.py"), *SYSTEM.glob("skills/*/*.py")]
     files += list((ROOT / "extras").glob("*/*.py"))
+    trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in files}
+    shared = shared_constants(trees.values())
     for path in files:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = trees[path]
         tool = path.name if path.name != "update.py" else "install.py --update"
-        commands(tree, tool, items)
+        commands(tree, tool, items, shared)
         for key in keys(tree):
             items["frontmatter " + tool + " " + key] = "key"
         if path.name == "recall.py":
@@ -263,6 +281,11 @@ class PublicSurface(unittest.TestCase):
             self.assertNotIn(key, items)
         self.assertNotIn("'serve'", items["cli ask.py op"])
         self.assertIn("'ask'", items["cli ask.py op"])
+
+    def test_choices_are_read_as_their_values(self):
+        items = inventory()
+        self.assertEqual("choices=('haiku', 'sonnet', 'opus') default='sonnet'", items["cli work_in.py --tier"])
+        self.assertIn("choices=('claude', 'codex')", items["cli desk open --agent"])
 
     def test_a_warning_and_the_old_interface_must_ship_together(self):
         key = "cli tool.py --old"

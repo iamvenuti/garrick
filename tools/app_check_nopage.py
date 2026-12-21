@@ -692,7 +692,7 @@ def case_the_lists_open_work_as_settings_says_and_find_has_its_names(d, fx, base
 # rebuilt by hand. This app with the last release's helper: a workspace not yet updated under a newer app. An update from that release
 # whose app rebuild is left for later: the last release's app on a workspace this tree's update.py brought up, with its builder still run.
 
-LAST_TAG = "v0.100.0"        # the last release, the one this tree updates from: each release moves it on, or the mixed cases say nothing about the update people get
+LAST_TAG = "v0.101.0"        # the last release, the one this tree updates from: each release moves it on, or the mixed cases say nothing about the update people get
 HELPER_FILES = ("System/status/live.py", "System/status/status.py", "System/status/duties.py", "System/status/finding_queue.py", "System/tools/view_context.py")
 
 

@@ -1,6 +1,6 @@
-Start a new chat for each zone. A chat remembers what it read before a change of zone.
+Use a separate chat for each zone. A chat remembers what it read before a change of zone.
 
-Turning on {zone} gives this connection one more walled zone. Chats already open on this connection are refused at their next request, and the assistant is told to begin again. It can do that inside the same chat, which still remembers what it read, so close those chats yourself. A chat must now name a zone to reach any walled zone.
+Turning on {zone} gives this connection one more walled zone. Chats already open on this connection are refused at their next request, and the assistant is told: "Start a new chat." It can still carry on inside the same chat, which remembers what it read, so close those chats yourself. A chat must now name a zone to reach any walled zone.
 
 Each chat works in one walled zone at a time. This helps against honest mistakes. It is not a barrier. You can ask the assistant to switch zones. It can also switch without being asked.
 

@@ -18,7 +18,7 @@ What changed in each release. Dates are when the release was tagged. The format 
 - Claude signs in from the same documents and return addresses as in 0.100.0, apps on this computer included.
 - When Garrick refuses a sign-in, the browser shows a short page in plain words instead of a line of JSON. The service log records one fixed word for the cause, at most once a minute per cause.
 - The notice for a second walled zone says that chats already open lose their handle. The assistant can ask for a new one in the same chat, so start a new chat yourself.
-- A connection's card in Settings says where its sign-in returned, such as "Signed in from chatgpt.com". It no longer says "Used by".
+- A connection's card in Settings says where its sign-in returned, such as "Signed in from chatgpt.com". It no longer says "You signed in for".
 
 ## [0.101.0] - 2026-12-21
 

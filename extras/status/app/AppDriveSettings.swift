@@ -84,10 +84,10 @@ extension StatusApp {
 				guard let w = n.window, let field = driveField(w.contentView, command["ident"] as? String ?? "") else { driveSay(["id": id, "error": "no such field"]); return true }
 				w.makeFirstResponder(field)
 			case "resign":
-				// The window stops being the key window: what its delegate does then (a shortcut field gives the app's hot keys back).
+				// The window stops being the key window: what its delegate does then (a shortcut field stops recording and the app's hot keys come back).
 				if let w = n.window { n.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: w)) }
 			case "becomekey":
-				// The window becomes the key window again: what its delegate does then (a shortcut field that still has the keyboard records again).
+				// The window becomes the key window again: what its delegate does then (no shortcut field records again by itself).
 				if let w = n.window { n.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: w)) }
 			case "clickfield":
 				// Send the click only to this scratch window. Its hit test decides who gets it.

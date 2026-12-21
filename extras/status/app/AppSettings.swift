@@ -768,16 +768,16 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		return true
 	}
 
-	// A shortcut field keeps the app's own hot keys off only while the window is the one being typed in.
+	// A shortcut field records only in the window being typed in: it lets go when the window stops being the key window (a click in another window or app), and
+	// shows its stored shortcut again (L8). The app's hot keys come back with it.
 	func windowDidResignKey(_ notification: Notification) {
+		if let w = window, w.firstResponder is RecorderField { w.makeFirstResponder(nil) }
 		if app?.recording == true { appSet(["recording": false]) }
 	}
 
-	// The window is the key window again and a shortcut field still has the keyboard: it records again, and the app's hot keys stay off while it does (N3).
 	func windowDidBecomeKey(_ notification: Notification) {
 		restartModel.look()
 		if model.reach != nil, model.reach != "ok" { askReach() }
-		if let w = window, w.firstResponder is RecorderField, app?.recording != true { appSet(["recording": true]) }
 	}
 
 	func windowWillClose(_ notification: Notification) {

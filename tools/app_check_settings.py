@@ -2063,7 +2063,7 @@ def case_settings_remote_access_gives_one_connection_several_walled_zones(d, fx,
         assert val(items, "set-remote-reach-advice-g1").startswith("Start a new chat for each zone."), "new chat advice is not first"
         assert "stays off until you turn it on here again" in val(items, "set-remote-reach-advice-g1")
         assert "A chat must now name a zone to reach any walled zone." in text
-        assert text.startswith("Start a new chat for each zone. A chat remembers what it read before a change of zone."), text
+        assert text.startswith("Use a separate chat for each zone. A chat remembers what it read before a change of zone."), text
         assert "Turning on Personal gives this connection one more walled zone." in text and "{zone}" not in text, text
         assert sent(d) == [], "a walled zone was turned on without its notice"
         for width in SIZES:

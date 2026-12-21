@@ -202,7 +202,7 @@ Settings shows this before it turns the first walled zone on for a connection:
 When the connection holds another walled zone already, Settings shows this one:
 
 <!-- notice-second -->
-> Start a new chat for each zone. A chat remembers what it read before a change of zone.
+> Use a separate chat for each zone. A chat remembers what it read before a change of zone.
 >
 > Turning on {zone} gives this connection one more walled zone. Chats already open on this connection are refused at their next request, and the assistant is told: "Start a new chat." It can still carry on inside the same chat, which remembers what it read, so close those chats yourself. A chat must now name a zone to reach any walled zone.
 >

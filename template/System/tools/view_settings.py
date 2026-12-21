@@ -347,6 +347,9 @@ def memory(root: Path, wikis: Iterable[str] = ("Meetings", "Knowledge")) -> Opti
     try:
         with _tools_path(root):
             out["settings"] = lib.settings(root)
+            readable = getattr(lib, "settings_readable", None)
+            if callable(readable) and not readable(root):
+                out["settings"].pop("related", None)     # not a choice: Settings must not save it back
             out["counts"] = lib.counts(root)
         cfg = out["settings"]
         cfg["wikis"], cfg["kinds"], cfg["pins"]          # the keys the section reads

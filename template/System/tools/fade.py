@@ -250,18 +250,30 @@ def merged(over, base: Optional[dict] = None) -> dict:
     return out
 
 
-def settings(root: Path) -> dict:
-    """The stored `"memory"` settings merged over the defaults."""
-    # read_settings returns {} for both absent and unreadable settings.
-    # A missing switch defaults to on. An unreadable one might have been off.
+def _stored_memory(root: Path):
+    """The stored `"memory"` settings: a dict, {} when the file or the key is absent, None when the
+    file cannot be read or is not the shape it should be."""
     try:
         stored = json.loads(Path(root).joinpath(*SETTINGS).read_text(encoding="utf-8"))
         memory = stored.get(SETTINGS_KEY, {}) if isinstance(stored, dict) else None
     except FileNotFoundError:
-        memory = {}
+        return {}
     except (OSError, ValueError):
-        memory = None
-    return merged(memory if isinstance(memory, dict) else {"related": False})
+        return None
+    return memory if isinstance(memory, dict) else None
+
+
+def settings_readable(root: Path) -> bool:
+    """False when the stored settings cannot be read. Their related-notes switch then reads off, but
+    it is not a choice anyone made, so nothing may save it."""
+    return _stored_memory(root) is not None
+
+
+def settings(root: Path) -> dict:
+    """The stored `"memory"` settings merged over the defaults. A missing switch defaults to on;
+    an unreadable file might have held it off, so it reads off."""
+    memory = _stored_memory(root)
+    return merged(memory if memory is not None else {"related": False})
 
 
 # ---------------------------------------------------------------------------

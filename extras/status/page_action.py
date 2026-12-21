@@ -1596,6 +1596,16 @@ def fade_lib(ws: Path):
     return _FADE[key]
 
 
+def settings_file_reads(ws: Path) -> bool:
+    """False when System/garrick-settings.json is there and cannot be read as an object."""
+    try:
+        return isinstance(json.loads((Path(ws) / "System" / "garrick-settings.json").read_text(encoding="utf-8")), dict)
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def clean_memory(value) -> dict:
     """Settings › Memory as the page sends it, checked: the keys fade.py
     keeps and nothing else, each of its shape. Refused with the reason."""
@@ -2076,6 +2086,8 @@ def save_settings(ws: Path, req: dict) -> str:
         memory = saved.get("memory")
         if isinstance(memory, dict) and "related" in memory:
             new["memory"]["related"] = memory["related"] is True
+    if "memory" in new and not settings_file_reads(ws):
+        new["memory"].pop("related", None)      # an unreadable file reads off; that is no choice to keep
     was = saved.get("zones")
     before = was if isinstance(was, dict) else {}
     if "desk-agent" in req:             # first: a desk that refuses leaves every other choice unsaved

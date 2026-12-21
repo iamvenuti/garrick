@@ -336,10 +336,10 @@ class PublicSurface(unittest.TestCase):
     def test_the_update_skills_one_notice_and_the_promise(self):
         skill = (SYSTEM / "skills/update/SKILL.md").read_text(encoding="utf-8")
         promise = (ROOT / "docs/updating.md").read_text(encoding="utf-8")
-        for words in ("What changed for you", "once", "garrick-changelog.md", "rely on", '"what changed for me?"'):
-            self.assertIn(words, skill)
-        for words in ("one full release", "public_surface.json", "warning"):
-            self.assertIn(words, promise)
+        for words in ("**What changed for you.** After a successful update, say this once with the result.",
+                      "what the user is known to rely on", "`System/garrick-changelog.md`", 'asks "what changed for me?"'):
+            self.assertIn(words, " ".join(skill.split()))
+        self.assertIn("the old form keeps working for at least one full release, and a warning here says what to use instead", promise)
 
 
 if __name__ == "__main__":

@@ -885,40 +885,6 @@ def case_settings_walls_reads_the_document_and_sends_the_pages_request(d, fx, ba
         clean(d)
 
 
-def case_settings_walls_counts_the_reads_the_guard_gave_up_on(d, fx, base):
-    """K3: under Watch, one line says how many reads the guard let through because it was slow, only when the helper's document counts them and the count is above zero."""
-    need_screen()
-    try:
-        for count, mode, line in ((3, "warn", "gave up on 3 reads"), (1, "warn", "gave up on 1 read "), (0, "warn", None), (None, "warn", None), (3, "enforce", None)):
-            doc = seed(fx)
-            st = doc["read_guard"]["state"]
-            st["mode"] = mode
-            st.pop("timed_out_7d", None)
-            if count is not None:
-                st["timed_out_7d"] = count
-            feed(d, doc)
-            view(d, "walls")
-            items = ax_wait(d, "set-rg-mode-" + mode)
-            if line is None:
-                assert "set-rg-slow" not in items, "count %r under %s draws a line: %s" % (count, mode, items.get("set-rg-slow"))
-                continue
-            assert "set-rg-slow" in items, "count %r draws no line" % count
-            text = txt(items["set-rg-slow"])
-            assert text.startswith("In the last 7 days the guard ") and line in text and text.endswith("because it was slow."), text
-        if SHOTS["dir"]:                  # the picture seeds: the section with and without the line, at the least width and at 1280, light and dark
-            for count, name in ((3, "K3 read guard with timeouts"), (0, "K3 read guard without")):
-                doc = seed(fx)
-                doc["read_guard"]["state"]["timed_out_7d"] = count
-                feed(d, doc)
-                for width in SIZES:
-                    for dark in (False, True):
-                        view(d, "walls", width, 800, dark)
-                        ax_wait(d, "set-rg-mode-warn")
-                        shoot(d, name, dark, width)
-    finally:
-        clean(d)
-
-
 # ---- Remote access ------------------------------------------------------------------------------------------------------
 
 def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_requests(d, fx, base):
@@ -1617,7 +1583,6 @@ CASES = [
     ("Settings, the app keeps its own choices in its own domain", case_settings_the_app_keeps_its_own_choices_in_its_own_domain),
     ("Settings closed while a field is typed in keeps what was typed", case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed),
     ("K1: clicking each shortcut field starts recording and saves the next keys", case_settings_click_shortcuts),
-    ("K3: Walls counts the reads the guard gave up on, under Watch and only above zero", case_settings_walls_counts_the_reads_the_guard_gave_up_on),
     ("Settings, Opening work's menu rows and shortcuts are the app's own and keep in its own domain", case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain),
     ("Settings, Update now draws the held files, the three answers and the report", case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report),
     ("Settings, Remote access with an address of its own sends that way and never a relay", case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_relay),

@@ -1125,11 +1125,6 @@ struct WallsSettingsView: View {
 					}
 				} else { countLine }
 			}.padding(.top, PageMeasure.groupGap - 6)
-			// The reads the guard let through because it was slow, when the helper's document counts them (K3).
-			if let n = (st["timed_out_7d"] as? NSNumber)?.intValue, n > 0 {
-				Text("In the last 7 days the guard gave up on " + (n == 1 ? "1 read" : String(n) + " reads") + " because it was slow.")
-					.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 2).accessibilityIdentifier("set-rg-slow")
-			}
 			if hasList && m.folds.contains("rg-list") {
 			VStack(alignment: .leading, spacing: 6) {
 			ForEach(shown(), id: \.zone) { z in

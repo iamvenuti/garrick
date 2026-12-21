@@ -420,15 +420,35 @@ final class RecorderField: NSTextField {
 	override var acceptsFirstResponder: Bool { true }
 
 	var held = false          // this field has the keyboard, so the app's hot keys are off
+	var stored = ""           // the saved shortcut, shown while the field does not have the keyboard
+	static let prompt = "Press keys\u{2026}"
+
+	// While the field has the keyboard it says so, in words, and has a ring of its own (K2). The saved shortcut comes back when it lets go.
+	func show() {
+		let text = held ? RecorderField.prompt : stored
+		stringValue = text
+		setAccessibilityValue(text)
+		needsDisplay = true
+	}
+
+	override func draw(_ dirty: NSRect) {
+		super.draw(dirty)
+		guard held else { return }
+		let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5)
+		ring.lineWidth = 2
+		NSColor.controlAccentColor.setStroke()
+		ring.stroke()
+	}
 
 	override func becomeFirstResponder() -> Bool {
 		let ok = super.becomeFirstResponder()
-		if ok { held = true; recording(true) }
+		if ok { held = true; show(); recording(true) }
 		return ok
 	}
 
 	override func resignFirstResponder() -> Bool {
 		held = false
+		show()
 		recording(false)
 		return super.resignFirstResponder()
 	}
@@ -447,7 +467,7 @@ final class RecorderField: NSTextField {
 		if e.keyCode == UInt16(kVK_Tab) { window?.selectNextKeyView(nil); return }
 		if e.keyCode == UInt16(kVK_Escape) { window?.makeFirstResponder(nil); return }
 		let plain = !e.modifierFlags.contains(.command) && !e.modifierFlags.contains(.control) && !e.modifierFlags.contains(.option)
-		if (e.keyCode == UInt16(kVK_Delete) || e.keyCode == UInt16(kVK_ForwardDelete)) && plain { captured(nil); return }
+		if (e.keyCode == UInt16(kVK_Delete) || e.keyCode == UInt16(kVK_ForwardDelete)) && plain { captured(nil); window?.makeFirstResponder(nil); return }
 		guard let code = keyCodes.first(where: { $0.value == Int(e.keyCode) })?.key else { return }
 		let name = RecorderField.name(code)
 		if plain && !code.hasPrefix("F") { refuse("Use \u{2318}, \u{2303} or \u{2325} with the key."); return }
@@ -461,6 +481,7 @@ final class RecorderField: NSTextField {
 		if e.modifierFlags.contains(.shift) { mods.append("shift"); label += "\u{21E7}" }
 		if e.modifierFlags.contains(.command) { mods.append("cmd"); label += "\u{2318}" }
 		captured(["code": code, "mods": mods, "label": label + name])
+		window?.makeFirstResponder(nil)          // taken: the field lets go of the keyboard and shows it
 	}
 
 	static func name(_ code: String) -> String {
@@ -494,18 +515,19 @@ struct KeyField: NSViewRepresentable {
 		f.alignment = .center
 		f.setAccessibilityIdentifier("set-" + id)
 		f.setAccessibilityLabel(name.isEmpty ? id : name)
+		f.focusRingType = .none                          // the field draws its own ring, one only
 		f.setContentHuggingPriority(.defaultLow, for: .horizontal)
 		f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 		return f
 	}
 
 	func updateNSView(_ f: RecorderField, context: Context) {
-		f.stringValue = label
+		f.stored = label
 		f.dictation = dictation
 		f.recording = recording
 		f.captured = captured
 		f.refuse = refuse
-		f.setAccessibilityValue(label)
+		f.show()
 	}
 
 	// A field that goes away while it has the keyboard (the section changed, or the dictation menu left My dictation app) gives the app's hot keys back (L1).
@@ -730,7 +752,7 @@ struct AskSettingsView: View {
 			if m.has("askhotkey") {
 				SRow("menu-askkey", "Shortcut", hint: m.said["key-askhotkey"] ?? (m.appSaid("askhotkey").isEmpty ? (m.appBool("askdefault") ? "\u{2318}G until you set another." : "Opens the Ask box from any app.") : m.appSaid("askhotkey")),
 				     bad: m.said["key-askhotkey"] != nil) {
-					ShortcutField(id: "menu-askkey", label: m.appStr("askhotkey"), name: "Ask box shortcut", placeholder: "None", recording: { m.recorder($0) },
+					ShortcutField(id: "menu-askkey", label: m.appStr("askhotkey"), name: "Ask box shortcut", recording: { m.recorder($0) },
 					              captured: { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": m.spec($0)]) }, refuse: { m.said["key-askhotkey"] = $0 },
 					              clear: { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": NSNull()]) })
 				}

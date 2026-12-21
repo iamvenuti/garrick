@@ -602,6 +602,17 @@ final class SettingsModel: ObservableObject {
 
 // MARK: the window
 
+// A click anywhere else ends a shortcut field's recording: the window's blank space takes no keyboard of its own, so the field would keep it (K2).
+final class SettingsWindow: NSWindow {
+	override func sendEvent(_ event: NSEvent) {
+		if event.type == .leftMouseDown, let field = firstResponder as? RecorderField, let content = contentView,
+		   content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) !== field {
+			makeFirstResponder(nil)
+		}
+		super.sendEvent(event)
+	}
+}
+
 final class NativeSettings: NSObject, NSWindowDelegate {
 	let model = SettingsModel()
 	var window: NSWindow?
@@ -721,7 +732,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.appv = app?.appState() ?? model.appv
 		reread()
 		if window == nil {
-			let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+			let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620), styleMask: [.titled, .closable, .miniaturizable, .resizable],
 			                 backing: .buffered, defer: false)
 			w.title = "Settings"
 			w.identifier = NSUserInterfaceItemIdentifier("app-settings")

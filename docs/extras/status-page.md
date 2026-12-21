@@ -57,7 +57,7 @@ With the [cmux extra](cmux.md) installed and *Resume in cmux* switched on, a row
 
 After the cards' rows, in the Mac app only, come the menu's rows: *Show the menu*, *Shows as*, *Open at login*, the shortcut that opens the menu or the panel, and *Finder menu*. They are described under [In the menu bar](#in-the-menu-bar) and [Finder](#finder).
 
-To set a shortcut, click *Shortcut* in *Opening work* for the menu or in *Ask* for the Ask box, then press the keys. For a dictation app, choose *My dictation app* in *Ask* and click *Dictation shortcut* before pressing the keys.
+To set a shortcut, click *Shortcut* in *Opening work* for the menu or in *Ask* for the Ask box, then press the keys. For a dictation app, choose *My dictation app* in *Ask* and click *Dictation shortcut* before pressing the keys. While the field waits for the keys it shows *Press keys…* with a ring around it; a shortcut you press is kept and shown, and Escape or a click elsewhere puts the old one back. An empty field reads *Click, then press keys*.
 
 **Ask**, in the Mac app only, is one section for the [Ask box](#the-ask-box) and a [Telegram chat](telegram.md): the Ask box's rows first (whether it answers, its shortcut, how it closes, and the dictation it starts), then its model size, effort and how far it may go, then a sub-heading *Telegram* with Telegram's own. Telegram's status line shows only when something is wrong: "Telegram is not connected. Ask your assistant to connect it."; while the receiver runs there is none. *Waiting for your yes*, with the actions held for your yes, shows only when one waits: with nothing waiting there is no heading and no sentence.
 

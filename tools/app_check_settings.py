@@ -460,9 +460,11 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
 
 
 def case_settings_click_shortcuts(d, fx, base):
-    """Send a click to the scratch window and let it route the next key without giving the field focus by hand."""
+    """Send a click to the scratch window and let it route the next key without giving the field focus by hand. While a field has the keyboard it shows "Press keys..." in place
+    of the stored shortcut (K2); Escape, a click elsewhere and a taken shortcut each put the stored one back."""
     need_screen()
     subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+    prompt = "Press keys\u2026"
     try:
         feed(d, seed(fx))
         sent(d)
@@ -482,11 +484,25 @@ def case_settings_click_shortcuts(d, fx, base):
             time.sleep(0.5)
             saved = scratch_default(key) or ""
             assert code in saved and all(mod in saved for mod in mods), (field, saved)
-            assert code[-1] in val(ax(d), field), field
-            if field != "set-menu-dictkey":       # the Ask and Dictation fields share a section: give the keyboard back before the next row
-                d.ask("settingsact", do="leave")
-        # L1: the last field still has the keyboard; the section changes with no `leave`, and the app's hot keys come back
-        assert state(d)["app"]["recording"], "the last field should still be recording"
+            stored = val(ax(d), field)
+            assert code[-1] in stored, (field, stored)
+            for how in ("escape", "clickaway"):
+                click = d.ask("settingsact", do="clickfield", ident=field)
+                assert click.get("focused") and state(d)["app"]["recording"], "%s did not record on a second click: %s" % (field, click)
+                time.sleep(0.3)
+                got = val(ax(d), field)
+                assert got == prompt, "%s shows %r while it records, not %r (stored %r)" % (field, got, prompt, stored)
+                if how == "escape":
+                    d.ask("settingsact", do="windowkey", code="Escape", mods=[])
+                else:
+                    d.ask("settingsact", do="clickaway")
+                time.sleep(0.3)
+                assert state(d)["app"]["recording"] is False, "%s still records after %s" % (field, how)
+                assert val(ax(d), field) == stored, "%s shows %r after %s, not %r" % (field, val(ax(d), field), how, stored)
+                assert scratch_default(key) == saved, "%s changed the saved shortcut of %s" % (how, field)
+        # L1: the last field has the keyboard; the section changes with no `leave`, and the app's hot keys come back
+        d.ask("settingsact", do="clickfield", ident="set-menu-dictkey")
+        assert state(d)["app"]["recording"], "the last field should be recording"
         view(d, "walls")
         for _ in range(20):
             if state(d)["app"]["recording"] is False:
@@ -494,7 +510,7 @@ def case_settings_click_shortcuts(d, fx, base):
             time.sleep(0.25)
         assert state(d)["app"]["recording"] is False, "a section change left the shortcut recording on"
         assert sent(d) == [], "a shortcut was sent to the helper"
-        if SHOTS["dir"]:                  # the picture seeds: each field idle and recording, at the least width and at 1280, light and dark
+        if SHOTS["dir"]:                  # the picture seeds: each field idle with its shortcut, recording and empty, at the least width and at 1280, light and dark
             for section, field, name in (("launchers", "set-menu-hotkey", "menu shortcut"), ("ask", "set-menu-askkey", "Ask shortcut"), ("ask", "set-menu-dictkey", "Dictation shortcut")):
                 for width in SIZES:
                     for dark in (False, True):
@@ -508,6 +524,13 @@ def case_settings_click_shortcuts(d, fx, base):
                         shoot(d, "K1 %s recording" % name, dark, width)
                         d.ask("settingsact", do="leave")
                         time.sleep(0.3)
+                press(d, field + "-clear")            # the empty field, idle
+                time.sleep(0.4)
+                for width in SIZES:
+                    for dark in (False, True):
+                        view(d, section, width, 800, dark)
+                        ax_wait(d, field)
+                        shoot(d, "K2 %s empty" % name, dark, width)
     finally:
         subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
         clean(d)

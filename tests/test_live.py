@@ -23,6 +23,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -347,6 +348,90 @@ class TestProtocol(Case):
         self.assertEqual(b"", h.raw)
 
 
+class TestWorkFigures(Case):
+    def setUp(self):
+        super().setUp()
+        self.builder = live.Builder(self.ws, self.jobs, live.Readers(self.ws), live.Inputs(), live.Clock(lc.NOW))
+        self.flags = self.ws / "System" / "garrick-flags.json"
+        self.store = self.jobs / "effort.jsonl"
+        self.check = self.ws / "System" / "generated" / "status.check.json"
+
+    def rows(self):
+        return {(r["zone"], r["project"], r["thread"]): r for r in self.builder.build("work")["rows"]}
+
+    def test_only_the_recorded_days_of_this_thread_no_transcripts_or_writes(self):
+        base = dict(zone="Work", project="Cedar", thread="Fence", day="2026-11-22", seconds=900, cost=1.5)
+        lines = [base, dict(base, day="2026-10-24", seconds=3600, cost=1),
+                 dict(base, zone="Home"), dict(base, project="Birch"), dict(base, thread=""),
+                 dict(base, day="2026-10-23"), dict(base, day="2026-11-23"),
+                 dict(base, thread="Pricing", unpriced=1), dict(base, project="Harbour", thread="Harbour", cost=0.001)]
+        write(self.store, "bad line\n" + "\n".join(map(json.dumps, lines)))
+        for flag in (None, False, 1, "true", True):
+            with self.subTest(flag=flag):
+                if flag is not None:
+                    write(self.flags, json.dumps({"effort": flag}))
+                before = lc.listing(self.ws, self.jobs)
+                rows = self.rows()
+                self.assertEqual(before, lc.listing(self.ws, self.jobs))
+                if flag is True:
+                    self.assertEqual("1 h 15 min · $2.50 at list price", rows["Work", "Cedar", "Fence"].get("effort"))
+                    self.assertEqual("15 min · price unknown", rows["Work", "Cedar", "Pricing"].get("effort"))
+                    self.assertEqual("15 min · <$0.01 at list price", rows["Work", "Harbour", "Harbour"].get("effort"))
+                else:
+                    self.assertFalse(any("effort" in r for r in rows.values()))
+
+    def test_hub_and_same_named_thread_have_separate_figures(self):
+        project = self.ws / "Zones/Work/Cedar"
+        hub = project / "Cedar.md"
+        write(hub, project_hub("Work", "Cedar", threads=("Fence", "Pricing", "Cedar"))
+              + "\n## State of play\n\n### Resume here\n\n**Where it stands.** Drafting.\n")
+        thread = project / "Threads/Cedar/Cedar.md"
+        write(thread, thread_note("Cedar", "Cedar"))
+        write(self.flags, '{"effort": true}')
+        base = dict(zone="Work", project="Cedar", day="2026-11-22", seconds=600, cost=1.0)
+        write(self.store, "\n".join(map(json.dumps, [dict(base, thread=""), dict(base, thread="Cedar", cost=2.0)])))
+        rows = {r["note"]: r for r in self.builder.build("work")["rows"]}
+        self.assertEqual("10 min · $1.00 at list price", rows[hub.relative_to(self.ws).as_posix()].get("effort"))
+        self.assertEqual("10 min · $2.00 at list price", rows[thread.relative_to(self.ws).as_posix()].get("effort"))
+
+    def test_broken_optional_reader_does_not_stop_work(self):
+        write(self.flags, '{"effort": true}')
+        original = live.beside
+        def broken(name):
+            if name == "effort":
+                raise SyntaxError("unfinished file")
+            return original(name)
+        with mock.patch.object(live, "beside", side_effect=broken):
+            rows = self.rows()
+        self.assertIn(("Work", "Cedar", "Fence"), rows)
+        self.assertFalse(any("effort" in r for r in rows.values()))
+
+    def test_no_record_or_damaged_record_does_not_invent_zero(self):
+        write(self.flags, '{"effort": true}')
+        self.assertFalse(any("effort" in r for r in self.rows().values()))
+        for cost in (None, -1, "1", float("inf"), float("nan")):
+            write(self.store, json.dumps(dict(zone="Work", project="Cedar", thread="Fence", day="2026-11-22", seconds=60, cost=cost)))
+            self.assertFalse(any("effort" in r for r in self.rows().values()))
+
+    def test_only_explained_errors_of_this_folder_and_this_workspace_when_on(self):
+        error = dict(path="Zones/Work/Cedar/Threads/Fence/Fence.md:3", severity="error", check="walls", message="private")
+        items = [error, dict(error, severity="warning"), dict(error, check="unknown"),
+                 dict(error, path="Zones/Work/Cedar/Threads/Fencepost/Fencepost.md")]
+        for flag, workspace in ((False, self.ws), (True, self.home), (True, self.ws)):
+            write(self.flags, json.dumps({"effort": flag}))
+            write(self.check, json.dumps(dict(workspace=str(workspace), at=1, result=dict(findings=items))))
+            rows = self.rows()
+            marks = {key: row["checks"] for key, row in rows.items() if "checks" in row}
+            if flag and workspace == self.ws:
+                self.assertEqual([("Work", "Cedar", "Fence")], list(marks))
+                words = marks["Work", "Cedar", "Fence"]
+                self.assertEqual(1, len(words))
+                self.assertIn("wall", words[0])
+                self.assertNotIn("private", words[0])
+            else:
+                self.assertEqual({}, marks)
+
+
 class TestDocuments(Case):
     def test_the_menu_and_the_todo_are_what_the_core_readers_give(self):
         docs = self.start().first_docs()
@@ -585,12 +670,13 @@ class TestWatchers(unittest.TestCase):
             self.assertEqual(notes, c.kinds(str(ws / "Zones" / "Work" / "Todo.md")))
             self.assertEqual(notes, c.kinds(str(ws / "Wikis" / "Meetings" / "raw" / "inbox" / "a.txt")))
             self.assertEqual(notes | {"settings"}, c.kinds(str(ws / "System" / "garrick-checks.json")))      # 0.93.0: a path under System/ also builds Settings
-            self.assertEqual({"check", "menu", "context", "tabs", "waiting", "settings"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))     # the check's errors are a row (P6a)
+            self.assertEqual({"check", "menu", "context", "tabs", "waiting", "settings", "work"}, c.kinds(str(ws / "System" / "generated" / "status.check.json")))     # the check's errors are a row (P6a)
             for name in ("status-later.json", "status-answers.json", "status-tidy.json", "nurture/2026-11-22.json"):      # what the Context queue is made of (0.92.0)
                 self.assertEqual({"context"}, c.kinds(str(ws / "System" / "generated" / name)), name)
             self.assertEqual({"inbox", "waiting"}, c.kinds(str(ws / "System" / "generated" / "status-inbox.json")))
             self.assertEqual(set(), c.kinds(str(ws / "System" / "generated" / "status.html")))
             self.assertEqual({"jobs", "menu", "inbox", "waiting"}, c.kinds(str(jobs / "gr-a.log")))
+            self.assertEqual({"jobs", "menu", "inbox", "waiting", "work"}, c.kinds(str(jobs / "effort.jsonl")))
             self.assertEqual(set(), c.kinds(str(ws / "README.md")))
 
     @unittest.skipUnless(sys.platform == "darwin", "file events through CoreServices are the Mac's")

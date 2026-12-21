@@ -4,6 +4,14 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Added
+
+- Ask your assistant to turn on *Time and cost per thread* to see recorded work over the last 30 days and its cost at list price on each row of *Your work*. The row also shows any findings from its last check (#877).
+
+### Changed
+
+- About explains when the older app is still running, why an update left a modified band alone, and what each extra sends. The Context queue makes the other answers and the keys easier to find.
+
 ## [0.100.0] - 2026-12-20
 
 ### Added

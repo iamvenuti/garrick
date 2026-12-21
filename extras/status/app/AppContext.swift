@@ -1131,7 +1131,7 @@ struct ContextQuestionView: View {
 			if m.saidFirst(q) { said }
 			if m.holdBack {
 				HStack(spacing: 8) {
-					Text("This question came up while you were typing, so the number keys and Return are off until you press Use the keys.").font(.callout).foregroundColor(.secondary)
+					Text("You were typing. To turn on the number keys and Return, press “Use the keys”.").font(.callout).foregroundColor(.secondary)
 						.fixedSize(horizontal: false, vertical: true)
 					Button("Use the keys") { m.chosen() }.controlSize(.small)          // a click anywhere on the question does the same
 				}
@@ -1176,7 +1176,10 @@ struct ContextQuestionView: View {
 	}
 }
 
-let ctxTried = "You chose this just now and it did not work. Choose another answer."      // under a choice that is off
+// Do not suggest a handoff when the refused choice offers none.
+func ctxTried(_ refusal: String?) -> String {
+	refusal?.isEmpty == false ? "This answer did not work. Choose another answer or try with your assistant." : "This answer did not work. Choose another answer."
+}
 
 // A choice's own look, also when it is off: the plain style dims the whole label then, and with it the line that says why (words() dims the rest).
 struct CtxChoiceStyle: ButtonStyle {
@@ -1223,7 +1226,7 @@ struct ContextRowView: View {
 				.padding(10).modifier(CtxOption(on: r.recommended))
 			} else {
 				Button(action: { m.press(q, answer: a.id) }) {
-					HStack(alignment: .top, spacing: 10) { badge.opacity(r.enabled ? 1 : 0.55); words(a.label, r.enabled ? a.does : ctxTried, on: r.enabled) }
+					HStack(alignment: .top, spacing: 10) { badge.opacity(r.enabled ? 1 : 0.55); words(a.label, r.enabled ? a.does : ctxTried(m.refused[q.gk]?.phrase), on: r.enabled) }
 						.padding(10).modifier(CtxOption(on: r.recommended)).contentShape(Rectangle())
 				}
 				.buttonStyle(CtxChoiceStyle()).disabled(!r.enabled)

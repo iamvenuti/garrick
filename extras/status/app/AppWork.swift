@@ -105,6 +105,11 @@ struct WorkRow: Identifiable, Equatable {
 	var next: String?, said: String?, whyText = "", waiting: String?, mine = false, ask = "", moved: String?, example = false
 	var chipN = 0, chipLate = 0, chipTip = ""
 	var actions: [WorkAction] = []
+	var effort: String?, checks: [String] = []
+	var checkLabel: String {
+		let count = checks.count
+		return count > 99 ? "99+ errors" : "\(count) error" + (count == 1 ? "" : "s")
+	}
 
 	// The name column as the page's work_name_lines has it: the thread in bold with the zone and project under; a piece of one
 	// thread has the project in bold and the zone alone below.
@@ -161,7 +166,8 @@ final class WorkModel: ObservableObject {
 			               said: r["said"] as? String, whyText: r["why"] as? String ?? "",
 			               waiting: r["waiting"] as? String, mine: r["mine"] as? Bool == true, ask: r["ask"] as? String ?? "",
 			               moved: r["moved"] as? String, example: r["example"] as? Bool == true,
-			               chipN: chip?["n"] as? Int ?? 0, chipLate: chip?["late"] as? Int ?? 0, chipTip: chip?["tip"] as? String ?? "", actions: actions)
+			               chipN: chip?["n"] as? Int ?? 0, chipLate: chip?["late"] as? Int ?? 0, chipTip: chip?["tip"] as? String ?? "", actions: actions,
+			               effort: r["effort"] as? String, checks: r["checks"] as? [String] ?? [])
 		}
 	}
 
@@ -191,7 +197,9 @@ final class WorkModel: ObservableObject {
 		var out = ["work: \(rows.count) piece\(rows.count == 1 ? "" : "s"), most recent first"]
 		for r in shown {
 			let p = r.place
-			let chip = r.chipN > 0 ? "todo \(r.chipN)" : ""
+			var chip = r.chipN > 0 ? "todo \(r.chipN)" : ""
+			if !r.checks.isEmpty { chip += " | " + r.checkLabel }
+			if let effort = r.effort { chip += " | " + effort }
 			out.append("  row: " + p.name + " | " + p.below + " | " + (r.said ?? r.next ?? "No next step written yet") + " | "
 			           + workTouched(r.moved, today: today) + " | " + (r.state == "good" ? "" : r.stateWord) + " | " + r.why + " | " + chip)
 		}
@@ -279,6 +287,32 @@ struct WorkCard: ViewModifier {
 	}
 }
 
+// The last check's plain explanations only. Editing a note stays in the Context queue.
+struct WorkCheckChip: View {
+	var row: WorkRow
+	@State private var shown = false
+
+	var body: some View {
+		Button(action: { shown.toggle() }) {
+			Text(row.checkLabel).font(.caption.weight(.semibold)).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 1)
+				.background(Capsule().fill(Color.red.opacity(0.15))).foregroundColor(.red).contentShape(Capsule())
+		}
+		.buttonStyle(.plain).help("See what the last check found")
+		.accessibilityLabel("Show \(row.checks.count) check errors for " + row.place.name)
+		.accessibilityIdentifier("check-" + row.id).reportFrame("check-" + row.id)
+		.popover(isPresented: $shown, arrowEdge: .bottom) {
+			ScrollView {
+				VStack(alignment: .leading, spacing: 10) {
+					Text(row.place.name).bold()
+					ForEach(row.checks.indices, id: \.self) { i in
+						Text(row.checks[i]).fixedSize(horizontal: false, vertical: true)
+					}
+				}.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+			}.frame(width: 320, height: 180)
+		}
+	}
+}
+
 struct WorkRowView: View {
 	@ObservedObject var m: WorkModel
 	var row: WorkRow
@@ -288,6 +322,12 @@ struct WorkRowView: View {
 			VStack(alignment: .leading, spacing: 2) {
 				Text(p.name).fontWeight(.semibold)
 				Text(p.below).font(.caption).foregroundColor(.secondary)
+				if let effort = row.effort {
+					Text(effort).font(.caption).monospacedDigit().foregroundColor(.secondary)
+						.fixedSize(horizontal: false, vertical: true)
+						.help("Recorded active time and estimated cost over the last 30 days")
+						.accessibilityIdentifier("effort-" + row.id).reportFrame("effort-" + row.id)
+				}
 			}.frame(width: 190, alignment: .leading)
 			VStack(alignment: .leading, spacing: 2) {
 				if let n = row.said ?? row.next { Text(n).foregroundColor(.primary.opacity(0.85)) }
@@ -301,6 +341,7 @@ struct WorkRowView: View {
 							.background(Capsule().fill(tint(row.state).opacity(0.16))).foregroundColor(tint(row.state))
 					}
 					if row.chipN > 0 { TodoChip(m: m, n: row.chipN, late: row.chipLate, tip: row.chipTip, actions: row.actions, scope: row.id) }
+					if !row.checks.isEmpty { WorkCheckChip(row: row) }
 				}
 				if !row.why.isEmpty { Text(row.why).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail) }
 			}.frame(width: 190, alignment: .leading)

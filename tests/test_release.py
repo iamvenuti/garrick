@@ -834,6 +834,14 @@ class TestTheButtonsVerbs(ReleaseCase):
                 self.assertNotIn("/Users", reply["say"])
                 self.assertEqual(words, reply["detail"])
 
+    def test_a_changed_copy_is_explained_without_manual_install_instructions(self):
+        words = ("The Garrick band at /Users/dana/g was left as it is: its files differ from Garrick 0.93.0, which it says it is. "
+                 "Get a newer Garrick: for a download, unpack the release from a folder.")
+        run = (0, json.dumps({"then": [words]}), "")
+        reply = self.band_answer(["older"], self.band_home("g"), run)
+        self.assertIn("left the band as it is", reply["say"])
+        self.assertEqual("Some files in /Users/dana/g differ from Garrick 0.93.0. Garrick kept them to protect your changes.", reply["detail"])
+
     def test_a_run_that_stopped_after_the_band_was_updated_says_it_is_up_to_date(self):
         stopped = (1, "", "The settings could not be written.\n")
         self.assertIn("up to date. New", self.band_answer([], self.band_home("g"), stopped)["say"])

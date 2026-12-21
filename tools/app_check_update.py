@@ -48,7 +48,7 @@ def case_about_says_the_app_was_updated_and_restart_holds_for_an_open_question(d
         newer = NewerOnDisk(d.app)
         S.feed(d, S.seed(fx))
         items = S.ax_wait(d, "set-restart")
-        assert S.val(items, "set-label-restart") == "Garrick was updated. Restart to use 9.9.9.", S.val(items, "set-label-restart")
+        assert S.val(items, "set-label-restart") == "The older app is still running. Restart to use 9.9.9.", S.val(items, "set-label-restart")
         S.each_view(d, "about", lambda items: S.val(items, "set-label-restart") or 1 / 0, shot="About, with Restart")
         d.ask("restart", askopen=True, turn=True)
         S.press(d, "set-restart")

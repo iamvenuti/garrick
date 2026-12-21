@@ -125,7 +125,9 @@ MOVED = [
 ]
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
-ADDED = ["T1: Your work shows recorded time, list price and a check on the right thread",
+ADDED = ["K1: clicking each shortcut field starts recording and saves the next keys",
+         "L2: Older pages has a switch for related notes that sends `related` through the settings verb",
+         "T1: Your work shows recorded time, list price and a check on the right thread",
          "P7b: the lists open work as Settings says, and Find has its names",
          "M1: with no Todo list the other tabs are drawn",          # the 0.97.0 review
          "P7c: Tidied for you is drawn and its Undo is answered",   # the 0.97.0 design gate

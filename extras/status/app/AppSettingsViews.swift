@@ -435,6 +435,9 @@ final class RecorderField: NSTextField {
 		return super.performKeyEquivalent(with: event)
 	}
 
+	// A click gives the field the keyboard, so the next keys are recorded (#921). Nothing else about the field changes.
+	override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+
 	override func keyDown(with event: NSEvent) { record(event) }
 
 	func record(_ e: NSEvent) {
@@ -966,6 +969,9 @@ struct MemorySettingsView: View {
 				}
 				SRow("m-wake", "Suggest bringing a page back when new work links to it", help: "Garrick suggests it and waits for your yes. An archived page comes back only when you pin it.") {
 					Check(id: "m-wake", label: "Suggest bringing a page back when new work links to it", on: m.bool(["memory", "settings", "wake"], true)) { m.setWake($0) }
+				}
+				SRow("m-related", "Suggest related notes when I open a thread", help: "Garrick offers up to three notes that link to the thread or share its name. It saves nothing.") {
+					Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn) { m.setRelated($0) }
 				}
 				SRow("m-reach", "A search also reads dormant pages", help: "On, answers also use dormant pages. Off, answers are quicker and stay on recent work.") {
 					Check(id: "m-reach", label: "A search also reads dormant pages", on: m.str(["memory", "settings", "reach"], "dormant") != "working") { m.setReach($0) }

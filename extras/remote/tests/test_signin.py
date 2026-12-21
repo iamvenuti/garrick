@@ -998,6 +998,23 @@ class AssistantPairs(ServiceCase):
                      {"client_secret": "x"}):
             self.assertFalse(verdict("https://claude.ai/oauth/other", **over), over)
 
+    def test_a_chatgpt_client_with_any_other_address_beside_its_own_is_refused_whole(self):
+        """Fix round L1: the guard in GarrickClient.validate_redirect_uri itself, on a client document_client() would never make."""
+        p = mod("provider")
+        client = p.GarrickClient.model_validate({
+            "client_id": self.URL, "client_name": "ChatGPT", "redirect_uris": [self.CALLBACK, "http://localhost:1/cb"],
+            "token_endpoint_auth_method": "none", "grant_types": p.GRANTS, "response_types": ["code"], "scope": "read write"})
+        for given in ("http://localhost:1/cb", self.CALLBACK, None):
+            with self.assertRaises(p.InvalidRedirectUriError, msg=given):
+                client.validate_redirect_uri(given)
+
+    def test_a_claude_host_document_keeps_v0_100_0s_method_rule(self):
+        """Fix round L4: a Claude-host document that prefers another method is refused, even when it also lists none, as in v0.100.0."""
+        p = mod("provider")
+        doc = dict(json.loads(self.CLAUDE), token_endpoint_auth_method="private_key_jwt", token_endpoint_auth_methods_supported=["none", "private_key_jwt"])
+        self.assertIsNone(p.document_client(ClaudeDocument.URL, json.dumps(doc).encode()))
+        self.assertIsNotNone(p.document_client(ClaudeDocument.URL, json.dumps(dict(doc, token_endpoint_auth_method="none")).encode()))
+
     def test_the_client_itself_refuses_the_other_assistants_return(self):
         p = mod("provider")
         for url, raw, other in ((self.URL, self.CHAT, ClaudeDocument.CALLBACK), (ClaudeDocument.URL, self.CLAUDE, self.CALLBACK)):
@@ -1033,6 +1050,11 @@ class AssistantPairs(ServiceCase):
         async def fetch(url):
             raise OSError("down")
 
+        log = self.state.home() / "service.log"
+
+        def words():
+            return [json.loads(x)["tool"] for x in log.read_text().splitlines()] if log.exists() else []
+
         with self.serve(Stub, fetch=fetch) as served:
             raw = Raw(served, self)
             q = {"response_type": "code", "client_id": "hello-client", "redirect_uri": "http://127.0.0.1:1/cb", "state": "secret-state",
@@ -1046,6 +1068,12 @@ class AssistantPairs(ServiceCase):
                 "no boundary": raw.http.post("/authorize", headers={"Content-Type": "multipart/form-data"}, content=b"hello-body"),
                 "bad boundary": raw.http.post("/authorize", headers={"Content-Type": "multipart/form-data; boundary=x"}, content=b"--y\r\nhello"),
             }
+            doubled = [[("redirect_uri", self.CALLBACK), ("redirect_uri", self.CALLBACK.replace(".com/", ".com:443/"))]]
+            doubled.append(list(reversed(doubled[0])))
+            for pair in doubled:
+                ask = [(k, v) for k, v in q.items() if k != "redirect_uri"] + [("client_id", self.URL)] + pair
+                ask = [(k, v) for k, v in ask if (k, v) != ("client_id", "hello-client")]
+                causes["doubled return, " + pair[0][1]] = raw.http.get("/authorize", params=ask)
             page = mod("consent").UNSUPPORTED.body
             for cause, response in causes.items():
                 with self.subTest(cause):
@@ -1058,12 +1086,71 @@ class AssistantPairs(ServiceCase):
             self.assertIn("start again from your assistant", text)
             for word in ("cannot sign in", "ChatGPT", "Claude", "yet"):
                 self.assertNotIn(word, text)
-            log = (self.state.home() / "service.log").read_text()
-            said = [json.loads(line) for line in log.splitlines()]
-            refused = [row["tool"] for row in said if row["outcome"] == "refused"]
-            self.assertEqual({"authorize:client", "authorize:address", "authorize:request"}, set(refused))
+            text = log.read_text()
             for secret in ("hello", "secret-state", "chatgpt", "claude", "127.0.0.1"):
-                self.assertNotIn(secret, log)
+                self.assertNotIn(secret, text)
+
+    def test_each_refusal_cause_writes_its_own_word(self):
+        """Fix round L2, L5: each cause, one at a time, and the word it leaves. A failed fetch has a word of its own."""
+        async def fetch(url):
+            raise OSError("down")
+
+        log = self.state.home() / "service.log"
+        now = [time.time()]
+        with self.serve(Stub, fetch=fetch, clock=lambda: now[0]) as served:
+            raw = Raw(served, self)
+            raw.register()
+            near = self.CALLBACK.replace(".com/", ".com:443/")
+            base = {"response_type": "code", "state": "s", "code_challenge": raw.challenge, "code_challenge_method": "S256"}
+            for word, send in (
+                    ("authorize:fetch", lambda: raw.authorize(client_id=self.URL, redirect=self.CALLBACK)),
+                    ("authorize:client", lambda: raw.authorize(client_id="no-such-client")),
+                    ("authorize:client", lambda: raw.authorize(redirect="https://example.test/cb")),
+                    ("authorize:address", lambda: raw.authorize(client_id=self.URL, redirect=near)),
+                    ("authorize:request", lambda: raw.http.get("/authorize", params=list(dict(base, client_id=self.URL).items())
+                                                                + [("redirect_uri", self.CALLBACK), ("redirect_uri", near)])),
+                    ("authorize:request", lambda: raw.http.get("/authorize", params=list(dict(base, client_id=self.URL).items())
+                                                                + [("redirect_uri", near), ("redirect_uri", self.CALLBACK)])),
+                    ("authorize:request", lambda: raw.http.get("/authorize", params=list(dict(base, client_id=raw.client_id).items())
+                                                                + [("client_id", raw.client_id)])),
+                    ("authorize:request", lambda: raw.http.post("/authorize", headers={"Content-Type": "multipart/form-data"}, content=b"x"))):
+                now[0] += 61                                                     # past the minute in which a word is written once
+                with self.subTest(word):
+                    if log.exists():
+                        log.unlink()
+                    served.built.provider._documents.clear()
+                    self.assertEqual(400, send().status_code)
+                    said = [json.loads(x)["tool"] for x in log.read_text().splitlines()] if log.exists() else []
+                    self.assertEqual([word], [w for w in said if w.startswith("authorize:")])
+
+    def test_a_flood_of_refusals_writes_one_line_per_cause_a_minute(self):
+        """Fix round M2: refused sign-ins cannot push the read audit out of the log. Over HTTP: five refusals in a minute, one line."""
+        log = self.state.home() / "service.log"
+        now = [time.time()]
+        with self.serve(Stub, clock=lambda: now[0]) as served:
+            raw = Raw(served, self)
+            refusals = lambda: [x for x in log.read_text().splitlines() if '"authorize:' in x] if log.exists() else []
+            for _ in range(5):
+                self.assertEqual(400, raw.authorize(client_id="no-such-client").status_code)
+            self.assertEqual(1, len(refusals()))
+            now[0] += 61
+            self.assertEqual(400, raw.authorize(client_id="no-such-client").status_code)
+            self.assertEqual(2, len(refusals()))
+
+    def test_an_earlier_read_line_survives_a_flood_of_refusals(self):
+        """Fix round M2: thirty thousand refusals, one a second, by the service's own rule, and the read line written before them is
+        still in the log or its one older file."""
+        logs, service = mod("logs"), mod("service")
+        record = "0123456789ab~note-1"
+        logs.write("read", "g-0123456789ab", "ok", 3, zone="Work", record=record)
+        now = [1_000_000.0]
+        once = service.OncePerMinute(lambda word: logs.write("authorize:" + word, "-", "refused"), lambda: now[0])
+        for i in range(30_000):
+            now[0] += 1
+            once(("client", "fetch", "address", "request")[i % 4])
+        home = self.state.home()
+        kept = "".join(f.read_text() for f in (home / "service.log", home / "service.log.1") if f.exists())
+        self.assertIn(record, kept)
 
     def test_return_addresses_do_not_mix_even_at_sign_in(self):
         async def fetch(url):

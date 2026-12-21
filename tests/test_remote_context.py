@@ -360,7 +360,8 @@ class ZoneMadeAgain(Case):
         self.assertIn("has not yet been tried with the real ChatGPT", text)
         self.assertIn("ChatGPT's sign-in is tested against a stand-in only", text)
         for unproved in ("fetch the document from chatgpt.com", "signs in without a secret", "the browser goes back to chatgpt.com",
-                         "carries the handle between calls", "works in the phone app"):
+                         "carries the handle between calls", "works in the phone app", "the scope ChatGPT asks for",
+                         "after an hour", "use it again the next day"):
             self.assertIn(unproved, text)
         self.assertIn("The hand check for ChatGPT:", text)
 

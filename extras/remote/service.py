@@ -181,6 +181,24 @@ class Guard:
         await send({"type": "http.response.body", "body": body})
 
 
+class OncePerMinute:
+    """At most one log line per word a minute (fix round M2): an anonymous caller who is refused again and again cannot push the read audit
+    out of the log. The words are a fixed few, so the table stays small."""
+
+    def __init__(self, write: Callable[[str], None], clock: Callable[[], float], every: float = 60.0):
+        self.write, self.clock, self.every, self.due = write, clock, every, {}
+
+    def __call__(self, word: str) -> None:
+        now = self.clock()
+        if now < self.due.get(word, float("-inf")):
+            return
+        self.due[word] = now + self.every
+        try:
+            self.write(word)
+        except Exception:
+            pass                                            # a log that cannot be written never stops an answer
+
+
 class Built:
     """What `build` makes: the ASGI app, the pieces a test drives, and the address it was built for."""
 
@@ -394,12 +412,12 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
     # Guard limits the body before this route. Keep the SDK's own handler, including its PKCE and scope checks.
     handler = AuthorizationHandler(provider)
 
+    said_refused = OncePerMinute(lambda cause: logs.write("authorize:" + cause, "-", "refused"), clock)
+
     def refused(cause: str) -> Response:
-        """One page for every cause, with nothing of the request in it (M2). The log gets the cause as a fixed word, for the owner."""
-        try:
-            logs.write("authorize:" + cause, "-", "refused")
-        except Exception:
-            pass                                            # a log that cannot be written never stops an answer
+        """One page for every cause, with nothing of the request in it (M2). The log gets the cause as a fixed word, for the owner, at most
+        once a minute for each word."""
+        said_refused(cause)
         return consent.UNSUPPORTED
 
     async def authorize(request: Request) -> Response:
@@ -418,7 +436,7 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
             return refused("address")
         response = await handler.handle(request)
         if response.status_code == 400:                   # no valid pair to redirect to: never echo the request in the page
-            return refused("client")
+            return refused("fetch" if provider.fetch_failed(client_id) else "client")
         where = response.headers.get("location")
         if where and any(k == "error" for k, _ in parse_qsl(urlsplit(where).query, keep_blank_values=True)):
             response.headers["location"] = provider_mod.with_iss(where, provider.iss)       # RFC 9207, including errors (#730)

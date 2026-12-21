@@ -203,7 +203,7 @@ def document_client(url: str, raw: bytes) -> Optional[GarrickClient]:
                 return None
         elif doc.get("token_endpoint_auth_method") != "none":
             return None
-    elif doc.get("token_endpoint_auth_method") not in (None, "none") and not offers_none:     # Claude: absent, null or none, as in v0.100.0
+    elif doc.get("token_endpoint_auth_method") not in (None, "none"):     # Claude: absent, null or none, exactly as in v0.100.0
         return None
     grants = doc.get("grant_types")      # a grant type the service does not offer is ignored: the client below gets GRANTS and no more (#821)
     if grants is not None and (not isinstance(grants, list) or "authorization_code" not in grants):
@@ -246,15 +246,24 @@ class Provider:
         hit = self._documents.get(url)
         if hit and hit[0] > now:
             return hit[1]
+        failed = False
         try:
             raw = await self.fetch(url)
-            client = document_client(url, raw)
+        except Exception:
+            raw, failed = b"", True
+        try:
+            client = None if failed else document_client(url, raw)
         except Exception:
             client = None
-        self._documents[url] = (now + (CIMD_KEEP if client else 60), client)
+        self._documents[url] = (now + (CIMD_KEEP if client else 60), client, failed)
         if len(self._documents) > 64:
             self._documents.pop(next(iter(self._documents)))
         return client
+
+    def fetch_failed(self, url: str) -> bool:
+        """Did the last fetch of this document fail, within the minute it is kept? Only the fact, for a fixed word in the log."""
+        hit = self._documents.get(url) if isinstance(url, str) else None
+        return bool(hit and hit[0] > self.clock() and len(hit) > 2 and hit[2])
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         uris = [str(u) for u in (client_info.redirect_uris or [])]

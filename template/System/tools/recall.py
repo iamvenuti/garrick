@@ -431,7 +431,8 @@ class Index:
     """One scope's index file. It holds the rows its scope may read and no
     others: a refresh admits a file through the zone rule or leaves it out."""
 
-    def __init__(self, root: Path, scope: Scope, fts: bool, tri: bool, ctx: dict):
+    def __init__(self, root: Path, scope: Scope, fts: bool, tri: bool, ctx: dict, *, readonly: bool = False):
+        self.readonly = readonly or not _WRITES
         self.root, self.scope, self.ctx = root, scope, ctx
         self.fts = fts
         self.tri = bool(tri and fts)
@@ -449,7 +450,7 @@ class Index:
         folder = self.path.parent
         if not folder.is_dir() or self.scope.kind == "root":
             return self._memory()       # the root scope holds every zone's rows: never a file on disk
-        if not _WRITES:
+        if self.readonly:
             return self._copy()
         if synced(folder) or not safe_to_write(self.path):
             return self._memory()
@@ -517,7 +518,7 @@ class Index:
         except sqlite3.Error:
             pass
         try:
-            self.con = self._replace() if _WRITES and self.path.parent.is_dir() \
+            self.con = self._replace() if not self.readonly and self.path.parent.is_dir() \
                 and not synced(self.path.parent) and safe_to_write(self.path) else self._memory()
         except (sqlite3.Error, OSError):
             self.con = self._memory()
@@ -1954,6 +1955,86 @@ def related(id: str, *, project: Optional[PathLike], root: Optional[PathLike] = 
         idx.close()
 
 
+# The lowest first answer in the Recall demo came fifth. Its reciprocal
+# rank clears this floor, the sixth does not (test_recall_eval).
+OPEN_GATE = 1.0 / (RRF_K + 6)
+
+
+def suggestions(idx: Index, path: str, subject: str) -> List[str]:
+    """Two votes, from explicit links either way and a search on the thread
+    name. A project or party key alone would always suggest the same hub.
+    Count a link once even if both notes link each other. Use the same
+    reciprocal rank as search, without letting age turn a weak hit into a tip."""
+    con = idx.con
+    if not con.execute("SELECT 1 FROM docs WHERE path=? AND kind='note' AND grade='working' AND NOT superseded",
+                       (path,)).fetchone():
+        return []
+    refresh_edges(idx, Linker(idx.root))
+    linked = con.execute("SELECT dst FROM edges WHERE src=? AND how='link' "
+                         "UNION SELECT src FROM edges WHERE dst=? AND how='link'", (path, path))
+    scores = {p: 1.0 / (RRF_K + 1) for p, in linked}
+    words = query_words(plain(subject))
+    if words:
+        hits = candidates(idx, [[w] for w in words], "note", ["working"], None, False, None)
+        for rank, hit in enumerate(hits, 1):
+            score = 1.0 / (RRF_K + rank)
+            if score <= OPEN_GATE:
+                break
+            if hit.path == path or hit.superseded:
+                continue
+            if len(words) == 1:      # one common word in a body is no tip: its title, or a link
+                if words[0] in tokens(hit.title):
+                    scores[hit.path] = scores.get(hit.path, 0) + score
+                continue
+            body, = con.execute("SELECT body FROM docs WHERE id=?", (hit.rowid,)).fetchone()
+            if set(words).issubset(tokens(hit.title + " " + body)):
+                scores[hit.path] = scores.get(hit.path, 0) + score
+    rows = []
+    for rel, score in scores.items():
+        if score <= OPEN_GATE or is_hub(rel) or (rel.startswith("Zones/") and rel.count("/") == 2):
+            continue
+        row = con.execute("SELECT d.title, d.date, f.attrs FROM docs d JOIN files f ON d.path=f.path "
+                          "WHERE d.path=? AND d.kind='note' AND d.grade='working' AND NOT d.superseded", (rel,)).fetchone()
+        if row:
+            title, date, attrs = row
+            zone = json.loads(attrs)[0] or "Knowledge"
+            rows.append((score, date, "%s (%s)" % (shown(title, 60), shown(zone))))
+    return [text for _, _, text in sorted(rows, reverse=True)[:3]]
+
+
+def on_open(root: Path, held: Optional[Scope], path: str, voice: bool) -> str:
+    """The thread's zone even when called from the root. A missing note,
+    no scope, a failed read and no good match all have the same answer."""
+    parts = path.split("/")
+    if (held is None or len(parts) != 6 or parts[0] != "Zones" or parts[3] != "Threads"
+            or parts[5] != parts[4] + ".md"
+            or not isinstance(OPEN_GATE, float) or not 0 < OPEN_GATE < 1):
+        return ""
+    scope = Scope("zone", parts[1])
+    if held.kind != "root" and held != scope:
+        return ""
+    try:
+        if fade.settings(root).get("related") is not True:
+            return ""
+        ctx = load_context(root)
+        if scope.zone not in zone_names(root) or scope.zone not in ctx["zone_walled"]:
+            return ""
+        idx = Index(root, scope, fts5_available(), trigram_available(), ctx, readonly=True)
+        try:
+            Refresher(idx).run()
+            notes = suggestions(idx, path, parts[4])
+        finally:
+            idx.close()
+    except (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError, sqlite3.Error):
+        return ""
+    if not notes:
+        return ""
+    if voice:
+        return ("One related note, want it?", "Two related notes, want them?",
+                "Three related notes, want them?")[len(notes) - 1]
+    return "Related notes: " + "; ".join(notes)
+
+
 def related_said(found: Related) -> str:
     lines = ["%s  [%s]" % (found.title, shown(found.path, MAX_PATH_SHOWN))]
     for way, count, said in (("out", found.links_out, "It links"), ("in", found.links_in, "Linked from")):
@@ -2234,6 +2315,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     k = sub.add_parser("related", help="the notes a note links, and those that link it")
     k.add_argument("id", help="the id of a search result, or a note's path from the workspace's folder")
     k.add_argument("--scope")
+    k.add_argument("--on-open", action="store_true", help="one line for a thread path, only with a strong match")
+    k.add_argument("--voice", action="store_true", help="with --on-open, offer first without naming the notes")
     k.add_argument("--limit", type=int, default=RELATED_LIMIT, help="how many to show each way (at most %d)" % RELATED_MAX)
     k.add_argument("--json", action="store_true")
     t = sub.add_parser("stats", help="the scope's index: how many files and links it holds")
@@ -2254,6 +2337,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     except FileNotFoundError as why:
         print(str(why), file=sys.stderr)
         return 2
+    if args.cmd == "related" and (args.on_open or args.voice):
+        if not args.on_open or args.json:
+            ap.error("use --on-open with a thread path and optionally --voice")
+        held, _ = cli_scope(root, args.scope)
+        line = on_open(root, held, args.id, args.voice)
+        if line:
+            print(line)
+        return 0
     if not fts5_available():
         print(FTS_MISSING_SAID)
     if args.cmd == "build":

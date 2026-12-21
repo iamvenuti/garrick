@@ -4,6 +4,22 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Fixed
+
+- A click on a shortcut field in Settings now starts recording. You can set the shortcut for the menu (*Opening work*), the Ask box and the dictation app (*Ask*). Before, a click did nothing, so no shortcut could be set (#921).
+
+### Added
+
+- ChatGPT on the web can sign in to remote access with the pairing code, as Claude does. Garrick accepts only ChatGPT's published sign-in document with its one return address, as a public client with no secret. The tests use a stand-in; nobody has tried it with the real ChatGPT yet. The Remote access page lists what is not verified and gives a hand check to do first (#915).
+- When you open a thread, your assistant can end with up to three related notes, each with its zone or Knowledge. By voice it gives the count first and reads the titles only if you say yes. It writes nothing into a note. It is on by default. To switch it off, clear *Suggest related notes when I open a thread* in Settings › Older pages › More choices, or set `"related": false` under `"memory"` in `System/garrick-settings.json` (#871).
+
+### Changed
+
+- Claude signs in from the same documents and return addresses as in 0.100.0, apps on this computer included.
+- When Garrick refuses a sign-in, the browser shows a short page in plain words instead of a line of JSON. The service log records one fixed word for the cause, at most once an hour per cause.
+- The notice for a second walled zone says that chats already open lose their handle. The assistant can ask for a new one in the same chat, so start a new chat yourself.
+- A connection's card in Settings says where its sign-in returned, such as "Signed in from chatgpt.com". It no longer says "You signed in for".
+
 ## [0.101.0] - 2026-12-21
 
 ### Added

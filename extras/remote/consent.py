@@ -27,7 +27,7 @@ HEADERS = {"Cache-Control": "no-store", "Pragma": "no-cache", "X-Frame-Options":
            "X-Content-Type-Options": "nosniff"}
 PAGE_HEADERS = dict(HEADERS, **{"Referrer-Policy": "same-origin"})       # the page and its form: a browser posts the page's own origin, never "null" (#825)
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; "
-       "form-action 'self' https://claude.ai https://claude.com http://127.0.0.1:* http://localhost:*")
+       "form-action 'self' https://claude.ai https://claude.com https://chatgpt.com http://127.0.0.1:* http://localhost:*")
 LOOK = ("body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}"
         "@media(prefers-color-scheme:dark){body{color:#eee;background:#161616}input,button{color:#eee;background:#222;border-color:#666}}"
         "h1{font-size:1.3rem}label{display:block;margin:.5rem 0}input[type=text]{font-size:1.4rem;letter-spacing:.3em;width:8em;"
@@ -57,7 +57,7 @@ def form(pid: str, name: str, say: str = "", ago: int = 0, rid: str = "", label:
             '<label><input type="checkbox" name="write" value="1"> Save notes and actions in them</label>'
             '<label><input type="checkbox" name="reader" value="1"> Instead, only read, in every zone I give it, and never save anything</label>'
             '<p><label for="label">A name for this connection, if you want one, so that you know it in Settings later</label>'
-            '<input type="text" class="name" id="label" name="label" maxlength="60" autocomplete="off" placeholder="For example: Claude, personal account" value="%s"></p>'
+            '<input type="text" class="name" id="label" name="label" maxlength="60" autocomplete="off" placeholder="For example: My personal account" value="%s"></p>'
             '<p class="muted">A connection is one sign-in. Every device that uses this sign-in shares it.</p>'
             '<p>Type the six-digit code that Settings shows on your Mac.</p>'
             '<p><input type="text" name="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" '
@@ -77,6 +77,10 @@ def ago_words(seconds: int) -> str:
 
 def age(row, now: float) -> int:
     return int(now - float(row.get("made") or now))
+
+
+UNSUPPORTED = page("<h1>Garrick could not start this sign-in</h1>"
+                   "<p>Close this page and start again from your assistant.</p>", 400)      # every cause, so it names none and repeats nothing (M2)
 
 
 GONE = page('<h1>This link has run out</h1><p>Start again from your assistant.</p>', 400)

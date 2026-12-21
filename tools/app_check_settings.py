@@ -276,10 +276,10 @@ def held_inside(items, width):
     assert not out, "elements outside the window at %d: %s" % (width, out[:8])
 
 
-def shoot(d, name, dark):
+def shoot(d, name, dark, width=1280):
     folder = Path(SHOTS["dir"])
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / ("Settings, %s - %s - 1280.png" % (name, "dark" if dark else "light"))
+    path = folder / ("Settings, %s - %s - %d.png" % (name, "dark" if dark else "light", width))
     got = d.ask("settingsshot", path=str(path))
     assert got.get("ok"), "no picture of %s: %s" % (name, got)
 
@@ -459,6 +459,60 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
         clean(d)
 
 
+def case_settings_click_shortcuts(d, fx, base):
+    """Send a click to the scratch window and let it route the next key without giving the field focus by hand."""
+    need_screen()
+    subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+    try:
+        feed(d, seed(fx))
+        sent(d)
+        for section, field, key, code, mods in (
+            ("launchers", "set-menu-hotkey", "hotkey", "KeyK", ["cmd", "shift"]),
+            ("ask", "set-menu-askkey", "askHotkey", "KeyJ", ["ctrl", "cmd"]),
+            ("ask", "set-menu-dictkey", "askDictationKey", "KeyD", ["alt"]),
+        ):
+            view(d, section)
+            if field == "set-menu-dictkey":
+                pick(d, "menu-dictation", "My dictation app")
+            ax_wait(d, field)
+            assert state(d)["app"]["recording"] is False, field
+            click = d.ask("settingsact", do="clickfield", ident=field)
+            assert click.get("focused") and state(d)["app"]["recording"], "%s did not record on click: %s" % (field, click)
+            d.ask("settingsact", do="windowkey", code=code, mods=mods)
+            time.sleep(0.5)
+            saved = scratch_default(key) or ""
+            assert code in saved and all(mod in saved for mod in mods), (field, saved)
+            assert code[-1] in val(ax(d), field), field
+            if field != "set-menu-dictkey":       # the Ask and Dictation fields share a section: give the keyboard back before the next row
+                d.ask("settingsact", do="leave")
+        # L1: the last field still has the keyboard; the section changes with no `leave`, and the app's hot keys come back
+        assert state(d)["app"]["recording"], "the last field should still be recording"
+        view(d, "walls")
+        for _ in range(20):
+            if state(d)["app"]["recording"] is False:
+                break
+            time.sleep(0.25)
+        assert state(d)["app"]["recording"] is False, "a section change left the shortcut recording on"
+        assert sent(d) == [], "a shortcut was sent to the helper"
+        if SHOTS["dir"]:                  # the picture seeds: each field idle and recording, at the least width and at 1280, light and dark
+            for section, field, name in (("launchers", "set-menu-hotkey", "menu shortcut"), ("ask", "set-menu-askkey", "Ask shortcut"), ("ask", "set-menu-dictkey", "Dictation shortcut")):
+                for width in SIZES:
+                    for dark in (False, True):
+                        view(d, section, width, 800, dark)
+                        if field == "set-menu-dictkey":
+                            pick(d, "menu-dictation", "My dictation app")
+                        ax_wait(d, field)
+                        shoot(d, "K1 %s idle" % name, dark, width)
+                        d.ask("settingsact", do="clickfield", ident=field)
+                        time.sleep(0.4)
+                        shoot(d, "K1 %s recording" % name, dark, width)
+                        d.ask("settingsact", do="leave")
+                        time.sleep(0.3)
+    finally:
+        subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+        clean(d)
+
+
 def case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain(d, fx, base):
     """The menu's rows on Opening work and the Ask box's shortcut: Show the menu, its shortcut and Clear, the Finder button, and the Ask box's shortcut with Clear are
     pressed and typed as a person does (a shortcut by a key sent to its field), and each is kept in the scratch app's own settings, never sent to page_action.py. The app
@@ -611,9 +665,12 @@ def page_memory_request(d, cfg):
     for k, v in cfg["kinds"].items():
         kinds[k] = {"wiki": v.get("wiki"), "types": v.get("types"), "domains": v.get("domains"), "dormant": v["dormant"],
                     "archived": None if v["archived"] is None else max(v["dormant"], v["archived"])}
-    return {"wikis": {k: bool(v) for k, v in cfg["wikis"].items()}, "kinds": kinds, "pins": {k: bool(v) for k, v in cfg["pins"].items()},
-            "wake": bool(cfg["wake"]), "reach": "dormant" if cfg["reach"] != "working" else "working",
-            "nightly": {"on": bool(cfg["nightly"]["on"]), "min": cfg["nightly"]["min"]}}
+    out = {"wikis": {k: bool(v) for k, v in cfg["wikis"].items()}, "kinds": kinds, "pins": {k: bool(v) for k, v in cfg["pins"].items()},
+           "wake": bool(cfg["wake"]), "reach": "dormant" if cfg["reach"] != "working" else "working",
+           "nightly": {"on": bool(cfg["nightly"]["on"]), "min": cfg["nightly"]["min"]}}
+    if "related" in cfg:                  # the related-notes switch (L2), sent only when the helper's document has it
+        out["related"] = cfg["related"] is True
+    return out
 
 
 def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx, base):
@@ -660,6 +717,70 @@ def case_settings_older_pages_read_the_document_and_send_the_pages_request(d, fx
         press(d, "set-mem-review-Knowledge")
         assert state(d)["handed"][-1:] == ["what would fade in Knowledge"], state(d)["handed"]
     finally:
+        clean(d)
+
+
+def open_more(d):
+    """More choices open, whatever state the fold was left in (a fold the last view kept open is not pressed shut and open again)."""
+    items = ax_wait(d, "set-fold-memory-more")
+    if val(items, "set-fold-memory-more") != "1":
+        press(d, "set-fold-memory-more")
+    return ax_wait(d, "set-m-related")
+
+
+def shut_more(d):
+    """The fold shut again, so the cases after this one find it as a section opens."""
+    try:
+        items = ax(d)
+        if items.get("set-fold-memory-more") is not None and val(items, "set-fold-memory-more") == "1":
+            press(d, "set-fold-memory-more")
+    except Exception:
+        pass
+
+
+def case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_request(d, fx, base):
+    """Older pages, More choices: *Suggest related notes when I open a thread* is on when the document says true, off for any other value, and a press sends the memory
+    request through the settings verb with `related` set the other way. A document with no such key (an older helper, which refuses it) draws the switch disabled with one
+    line, a press sends nothing, and a change to another memory choice never carries `related`. L2 (#871)."""
+    need_screen()
+    try:
+        for stored, shows, then in ((True, True, False), ("yes", False, True), (None, True, None)):
+            doc = seed(fx)
+            cfg = doc["memory"]["settings"]
+            cfg.pop("related", None)
+            if stored is not None:
+                cfg["related"] = stored
+            feed(d, doc)
+            view(d, "memory")
+            items = open_more(d)
+            assert "Suggest related notes when I open a thread" in " ".join(txt(i) for i in items.values()), "the row is not drawn"
+            assert on(items, "set-m-related") is shows, "related %r shows %s" % (stored, not shows)
+            assert ("set-m-related-old" in items) is (then is None), "the one line is drawn only without the key"
+            assert items["set-m-related"]["enabled"] is (then is not None), "the switch is enabled only when the document has the key"
+            sent(d)
+            if then is None:
+                got = d.ask("settingspress", ident="set-m-related")          # a disabled switch takes no press; whatever it answers, nothing is sent
+                time.sleep(0.3)
+                assert sent(d) == [], "a press on the switch of a document without the key sent a request"
+                press(d, "set-m-wake")
+                got = sent(d)
+                assert len(got) == 1 and got[0]["verb"] == "settings" and "related" not in got[0]["memory"], "another memory choice carried related: %s" % got
+                assert got[0]["memory"] == page_memory_request(d, dict(cfg, wake=not cfg["wake"])), got[0]
+                continue
+            press(d, "set-m-related")
+            got = sent(d)
+            assert len(got) == 1 and got[0]["verb"] == "settings" and set(got[0]) == {"verb", "memory"}, got
+            assert got[0]["memory"].get("related") is then, "pressed from %r, sent %r" % (stored, got[0]["memory"].get("related"))
+            assert got[0]["memory"] == page_memory_request(d, dict(cfg, related=then)), got[0]
+        if SHOTS["dir"]:                  # the picture seeds: the row inside More choices, at the least width and at 1280, light and dark
+            feed(d, seed(fx))
+            for width in SIZES:
+                for dark in (False, True):
+                    view(d, "memory", width, 800, dark)
+                    open_more(d)
+                    shoot(d, "L2 related notes", dark, width)
+    finally:
+        shut_more(d)
         clean(d)
 
 
@@ -1405,12 +1526,14 @@ CASES = [
     ("Settings, Ask, is read from the document and sends the page's request", case_settings_ask_reads_the_document_and_sends_the_pages_request),
     ("Settings, Notifications, are read from the document and send the page's request", case_settings_notifications_read_the_document_and_send_the_pages_request),
     ("Settings, Older pages, are read from the document and send the page's request", case_settings_older_pages_read_the_document_and_send_the_pages_request),
+    ("L2: Older pages has a switch for related notes that sends `related` through the settings verb", case_settings_related_notes_switch_reads_the_document_and_sends_the_memory_request),
     ("Settings, Walls, is read from the document and sends the page's request", case_settings_walls_reads_the_document_and_sends_the_pages_request),
     ("Settings, Remote access, draws the extra's state and sends the seven requests", case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_requests),
     ("Settings, Look, is read from the document and sends the page's request", case_settings_look_reads_the_document_and_sends_the_pages_request),
     ("Settings, About, is read from the document and sends the page's request", case_settings_about_reads_the_document_and_sends_the_pages_request),
     ("Settings, the app keeps its own choices in its own domain", case_settings_the_app_keeps_its_own_choices_in_its_own_domain),
     ("Settings closed while a field is typed in keeps what was typed", case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed),
+    ("K1: clicking each shortcut field starts recording and saves the next keys", case_settings_click_shortcuts),
     ("Settings, Opening work's menu rows and shortcuts are the app's own and keep in its own domain", case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain),
     ("Settings, Update now draws the held files, the three answers and the report", case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report),
     ("Settings, Remote access with an address of its own sends that way and never a relay", case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_relay),
@@ -1804,9 +1927,9 @@ def case_settings_remote_access_names_each_connection_and_revoke_asks_by_name(d,
         def check(items):
             assert (val(items, "set-remote-name-shown-g1"), val(items, "set-remote-client-g1")) == ("Claude, personal account", "Claude")
             assert (val(items, "set-remote-name-shown-g2"), val(items, "set-remote-client-g2")) == ("Claude, Acme account", "Claude 2")
-            assert val(items, "set-remote-facts-g1") == ("Can read and write. Connected 2026-12-01 09:12, last used 2026-12-09 18:40. You signed in for claude.ai. "
+            assert val(items, "set-remote-facts-g1") == ("Can read and write. Connected 2026-12-01 09:12, last used 2026-12-09 18:40. Signed in from claude.ai. "
                                                          "Connection 3f2a91c0."), val(items, "set-remote-facts-g1")
-            assert val(items, "set-remote-facts-g2") == ("Can read and write. Connected 2026-12-08 14:03, not used yet. You signed in for an app on a computer. "
+            assert val(items, "set-remote-facts-g2") == ("Can read and write. Connected 2026-12-08 14:03, not used yet. Signed in from an app on a computer. "
                                                          "Connection b81c04de."), val(items, "set-remote-facts-g2")
             assert val(items, "set-remote-name-shown-g3") == "Birch tablet" and "set-remote-client-g3" not in items, "a connection from before has two names"
             assert val(items, "set-remote-facts-g3") == "Can read and write. Connected 2026-11-20, last used 2026-12-02. Connection 77d0e5aa.", val(items, "set-remote-facts-g3")
@@ -1890,8 +2013,11 @@ def case_settings_remote_access_gives_one_connection_several_walled_zones(d, fx,
         press(d, "set-remote-g1-Personal-read")
         items = ax_wait(d, "set-remote-notice")
         text = val(items, "set-remote-notice")
-        assert text.startswith("Turning on Personal gives this connection one more walled zone."), text
-        assert "A chat remembers what it read before a change of zone, so start a new chat for each zone." in text and "{zone}" not in text, text
+        assert val(items, "set-remote-reach-advice-g1").startswith("Start a new chat for each zone."), "new chat advice is not first"
+        assert "stays off until you turn it on here again" in val(items, "set-remote-reach-advice-g1")
+        assert "A chat must now name a zone to reach any walled zone." in text
+        assert text.startswith("Start a new chat for each zone. A chat remembers what it read before a change of zone."), text
+        assert "Turning on Personal gives this connection one more walled zone." in text and "{zone}" not in text, text
         assert sent(d) == [], "a walled zone was turned on without its notice"
         for width in SIZES:
             for dark in (False, True):

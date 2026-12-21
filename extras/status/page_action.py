@@ -1596,12 +1596,22 @@ def fade_lib(ws: Path):
     return _FADE[key]
 
 
+def settings_file_reads(ws: Path) -> bool:
+    """False when System/garrick-settings.json is there and cannot be read as an object."""
+    try:
+        return isinstance(json.loads((Path(ws) / "System" / "garrick-settings.json").read_text(encoding="utf-8")), dict)
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def clean_memory(value) -> dict:
     """Settings › Memory as the page sends it, checked: the keys fade.py
     keeps and nothing else, each of its shape. Refused with the reason."""
     if not isinstance(value, dict):
         raise Refused("Memory's settings are not an object")
-    known = ("wikis", "kinds", "pins", "wake", "reach", "nightly")
+    known = ("wikis", "kinds", "pins", "wake", "reach", "related", "nightly")
     unknown = sorted(set(value) - set(known))
     if unknown:
         raise Refused("Memory has no setting called %s" % ", ".join(repr(k) for k in unknown))
@@ -1648,6 +1658,10 @@ def clean_memory(value) -> dict:
         if not flag(value["wake"]):
             raise Refused("whether use wakes a page is on or off")
         out["wake"] = value["wake"]
+    if "related" in value:
+        if not flag(value["related"]):
+            raise Refused("related notes are on or off")
+        out["related"] = value["related"]
     if "reach" in value:
         if value["reach"] not in MEMORY_REACH:
             raise Refused("search reaches working pages, or working and dormant ones")
@@ -2066,7 +2080,15 @@ def save_settings(ws: Path, req: dict) -> str:
         new["memory"] = clean_memory(req["memory"])
     keep = prefs()
     keep.migrate(ws)             # a choice an older Garrick left in System/generated/ comes first
-    was = keep.read(ws).get("zones")
+    saved = keep.read(ws)
+    # A running older app can still save the other memory choices.
+    if "memory" in new and "related" not in new["memory"]:
+        memory = saved.get("memory")
+        if isinstance(memory, dict) and "related" in memory:
+            new["memory"]["related"] = memory["related"] is True
+    if "memory" in new and not settings_file_reads(ws):
+        new["memory"].pop("related", None)      # an unreadable file reads off; that is no choice to keep
+    was = saved.get("zones")
     before = was if isinstance(was, dict) else {}
     if "desk-agent" in req:             # first: a desk that refuses leaves every other choice unsaved
         run_desk(ws, "agent", req["desk-agent"], timeout=20)

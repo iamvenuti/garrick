@@ -51,6 +51,28 @@ def meeting(title: str, date: str, parties: str = "[acme]", body: str = "Decisio
 
 
 class SettingsTest(unittest.TestCase):
+    def test_related_notes_default_on_and_can_be_switched_off(self):
+        self.assertIs(fade.merged({}).get("related"), True)
+        self.assertIs(fade.merged({"related": False}).get("related"), False)
+        self.assertIs(fade.merged({"related": "yes"}).get("related"), False)
+
+    def test_unreadable_memory_keeps_related_notes_off_in_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIs(fade.settings(root).get("related"), True)
+            for raw in ("{", "[]", '{"memory":null}', '{"memory":{"related":1}}'):
+                write(root / "System/garrick-settings.json", raw)
+                self.assertIs(fade.settings(root).get("related"), False, raw)
+
+    def test_an_unreadable_file_is_not_a_readable_choice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertTrue(fade.settings_readable(root))
+            write(root / "System/garrick-settings.json", '{"memory":{"related":false}}')
+            self.assertTrue(fade.settings_readable(root))
+            write(root / "System/garrick-settings.json", "{")
+            self.assertFalse(fade.settings_readable(root))
+
     def test_the_defaults_are_the_issues(self):
         d = fade.DEFAULTS
         self.assertEqual((6, 18), (d["kinds"]["meetings"]["dormant"], d["kinds"]["meetings"]["archived"]))

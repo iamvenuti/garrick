@@ -895,6 +895,309 @@ class ClaudeDocument(ServiceCase):
         self.assertIsNotNone(p.document_client(self.URL, json.dumps(gone).encode()))
 
 
+class AssistantPairs(ServiceCase):
+    """#915. The ChatGPT fixture is the document published at https://chatgpt.com/oauth/client.json, saved on 20 December 2026 (L5).
+    No test fetches it: every fetch here is a stand-in."""
+    URL = "https://chatgpt.com/oauth/client.json"
+    CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
+    CHAT = (FIXTURES / "chatgpt-client-metadata.json").read_bytes()
+    CLAUDE = (FIXTURES / "claude-client-metadata.json").read_bytes()
+
+    def test_published_document_makes_a_public_client(self):
+        client = mod("provider").document_client(self.URL, self.CHAT)
+        self.assertIsNotNone(client)
+        self.assertEqual("none", client.token_endpoint_auth_method)
+        self.assertIsNone(client.client_secret)
+        self.assertIsNone(client.jwks_uri)
+        self.assertEqual(["authorization_code", "refresh_token"], client.grant_types)
+
+    def test_none_must_be_an_offered_method(self):
+        doc = json.loads(self.CHAT)
+        p = mod("provider")
+        field = "token_endpoint_auth_methods_supported"
+        self.assertIsNotNone(p.document_client(self.URL, self.CHAT))
+        for bad in ([], ["private_key_jwt"], "none", {"none": True}, None, [1, "none"]):
+            self.assertIsNone(p.document_client(self.URL, json.dumps(dict(doc, **{field: bad})).encode()), bad)
+        self.assertIsNone(p.document_client(self.URL, json.dumps(dict(doc, client_secret="x")).encode()))
+        del doc[field]
+        self.assertIsNone(p.document_client(self.URL, json.dumps(doc).encode()))
+        del doc["token_endpoint_auth_method"]
+        self.assertIsNone(p.document_client(self.URL, json.dumps(doc).encode()))
+        legacy = json.loads(self.CLAUDE)
+        del legacy["token_endpoint_auth_method"]
+        self.assertIsNotNone(p.document_client(ClaudeDocument.URL, json.dumps(legacy).encode()))
+
+    def test_document_names_its_own_return_only(self):
+        p = mod("provider")
+        for raw, other in ((self.CHAT, ClaudeDocument.CALLBACK), (self.CLAUDE, self.CALLBACK)):
+            doc = json.loads(raw)
+            wrong_addresses = [other, "https://chatgpt.com/connector/oauth/1", self.CALLBACK + "?x"]
+            if raw == self.CHAT:
+                wrong_addresses.extend(["http://localhost:5000/cb", "https://claude.com/api/mcp/auth_callback"])
+            for wrong in wrong_addresses:
+                for uris in ([wrong], doc["redirect_uris"] + [wrong]):
+                    self.assertIsNone(p.document_client(doc["client_id"], json.dumps(dict(doc, redirect_uris=uris)).encode()), uris)
+
+    def test_only_the_exact_chatgpt_address_is_fetched(self):
+        import asyncio
+        calls = []
+
+        async def fetch(url):
+            calls.append(url)
+            return self.CHAT
+
+        provider = mod("provider").Provider(self.store, "https://home.example.test", "https://home.example.test/mcp", lambda: True, fetch)
+        for url in (self.URL + "?x", self.URL + "#", self.URL.replace(".com", ".com.example.test"),
+                    self.URL.replace(".com", ".com:443"), "https://chatgpt.com/oauth/1/client.json", "https://claude.ai:invalid/other"):
+            self.assertIsNone(asyncio.run(provider.get_client(url)))
+        self.assertEqual([], calls)
+        self.assertIsNotNone(asyncio.run(provider.get_client(self.URL)))
+        self.assertEqual([self.URL], calls)
+
+    def test_claude_keeps_its_document_hosts_callbacks_and_refresh(self):
+        callbacks = [ClaudeDocument.CALLBACK, "https://claude.com/api/mcp/auth_callback", "http://localhost:5000/cb"]
+
+        async def fetch(url):
+            return json.dumps(dict(json.loads(self.CLAUDE), client_id=url, redirect_uris=callbacks, token_endpoint_auth_method=None)).encode()
+
+        with self.serve(Stub, fetch=fetch) as served:
+            for host, redirect in (("claude.ai", callbacks[1]), ("claude.com", "http://localhost:5100/cb")):
+                raw = Raw(served, self, redirect=redirect)
+                raw.client_id = "https://" + host + "/other"
+                auth = raw.authorize()
+                self.assertEqual(302, auth.status_code)
+                done = raw.consent(auth)
+                self.assertTrue(done.headers["location"].startswith(redirect + "?"))
+                token = raw.token(parse_qs(urlsplit(done.headers["location"]).query)["code"][0])
+                self.assertEqual(200, token.status_code)
+                self.assertEqual(200, raw.refresh(token.json()["refresh_token"]).status_code)
+
+    def test_claude_documents_are_taken_as_in_v0_100_0(self):
+        """M3: Claude's document path is not narrower than v0.100.0's: any path on claude.ai or claude.com, Claude's callbacks and loopback,
+        and no method, null or none. What v0.100.0 refused stays refused, and Claude's document never takes ChatGPT's return."""
+        import asyncio
+        base = {k: v for k, v in json.loads(self.CLAUDE).items() if k not in ("token_endpoint_auth_method", "token_endpoint_auth_methods_supported")}
+        p = mod("provider")
+
+        def verdict(url, **over):
+            async def fetch(asked):
+                return json.dumps(dict(base, client_id=url, **over)).encode()
+            provider = p.Provider(self.store, "https://home.example.test", "https://home.example.test/mcp", lambda: True, fetch)
+            return asyncio.run(provider.get_client(url)) is not None
+
+        both = list(p.REGISTRATION_REDIRECTS)
+        for url in ("https://claude.ai/oauth/other", "https://claude.com/x", "https://claude.ai:443/y", "https://CLAUDE.ai/z"):
+            for uris in (both, both[1:], ["http://localhost:5000/cb"], both + ["http://127.0.0.1:9/cb"]):
+                for method in ({}, {"token_endpoint_auth_method": None}, {"token_endpoint_auth_method": "none"}):
+                    self.assertTrue(verdict(url, redirect_uris=uris, **method), (url, uris, method))
+        for url in ("https://claude.ai/", "http://claude.ai/x", "https://claude.ai:8443/x", "https://u@claude.ai/x", "https://claude.ai/x#f",
+                    "https://claude.ai.example.test/x", "https://example.test/claude.ai/x", "https://claude.ai:bad/x"):
+            self.assertFalse(verdict(url), url)
+        for over in ({"redirect_uris": [self.CALLBACK]}, {"redirect_uris": both + [self.CALLBACK]}, {"redirect_uris": []},
+                     {"redirect_uris": ["https://claude.ai/other_callback"]}, {"token_endpoint_auth_method": "client_secret_basic"},
+                     {"client_secret": "x"}):
+            self.assertFalse(verdict("https://claude.ai/oauth/other", **over), over)
+
+    def test_a_chatgpt_client_with_any_other_address_beside_its_own_is_refused_whole(self):
+        """Fix round L1: the guard in GarrickClient.validate_redirect_uri itself, on a client document_client() would never make."""
+        p = mod("provider")
+        client = p.GarrickClient.model_validate({
+            "client_id": self.URL, "client_name": "ChatGPT", "redirect_uris": [self.CALLBACK, "http://localhost:1/cb"],
+            "token_endpoint_auth_method": "none", "grant_types": p.GRANTS, "response_types": ["code"], "scope": "read write"})
+        for given in ("http://localhost:1/cb", self.CALLBACK, None):
+            with self.assertRaises(p.InvalidRedirectUriError, msg=given):
+                client.validate_redirect_uri(given)
+
+    def test_a_claude_host_document_keeps_v0_100_0s_method_rule(self):
+        """Fix round L4: a Claude-host document that prefers another method is refused, even when it also lists none, as in v0.100.0."""
+        p = mod("provider")
+        doc = dict(json.loads(self.CLAUDE), token_endpoint_auth_method="private_key_jwt", token_endpoint_auth_methods_supported=["none", "private_key_jwt"])
+        self.assertIsNone(p.document_client(ClaudeDocument.URL, json.dumps(doc).encode()))
+        self.assertIsNotNone(p.document_client(ClaudeDocument.URL, json.dumps(dict(doc, token_endpoint_auth_method="none")).encode()))
+
+    def test_the_client_itself_refuses_the_other_assistants_return(self):
+        p = mod("provider")
+        for url, raw, other in ((self.URL, self.CHAT, ClaudeDocument.CALLBACK), (ClaudeDocument.URL, self.CLAUDE, self.CALLBACK)):
+            client = p.document_client(url, raw)
+            self.assertIsNotNone(client)
+            with self.assertRaises(p.InvalidRedirectUriError):
+                client.validate_redirect_uri(other)
+
+    def test_fetch_failure_and_malformed_form_have_the_same_private_page(self):
+        calls = []
+
+        async def fetch(url):
+            calls.append(url)
+            raise OSError("down")
+
+        with self.serve(Stub, fetch=fetch) as served:
+            raw = Raw(served, self)
+            down = raw.authorize(client_id=self.URL, redirect=self.CALLBACK)
+            malformed = raw.http.post("/authorize", headers={"Content-Type": "multipart/form-data"}, content=b"hello")
+            self.assertEqual([self.URL], calls)
+            for response in (down, malformed):
+                with self.subTest(body=response.headers.get("content-type")):
+                    self.assertEqual(400, response.status_code)
+                    self.assertIn("Garrick could not start this sign-in", response.text)
+                    self.assertNotIn("hello", response.text)
+                    self.assertNotIn("location", response.headers)
+                    self.assertEqual("no-store", response.headers["cache-control"])
+            self.assertEqual(down.content, malformed.content)
+
+    def test_every_refusal_cause_gets_one_page_and_the_log_a_fixed_word(self):
+        """M2: a failed fetch, an unknown client, a crossed or near address, a doubled field and a body that does not parse all show the
+        same page, which repeats nothing of the request. The log says which kind of cause, in a fixed word, and nothing else."""
+        async def fetch(url):
+            raise OSError("down")
+
+        log = self.state.home() / "service.log"
+
+        def words():
+            return [json.loads(x)["tool"] for x in log.read_text().splitlines()] if log.exists() else []
+
+        with self.serve(Stub, fetch=fetch) as served:
+            raw = Raw(served, self)
+            q = {"response_type": "code", "client_id": "hello-client", "redirect_uri": "http://127.0.0.1:1/cb", "state": "secret-state",
+                 "code_challenge": raw.challenge, "code_challenge_method": "S256"}
+            causes = {
+                "fetch fails": raw.authorize(client_id=self.URL, redirect=self.CALLBACK),
+                "claude fetch fails": raw.authorize(client_id=ClaudeDocument.URL, redirect=ClaudeDocument.CALLBACK),
+                "unknown client": raw.http.get("/authorize", params=q),
+                "near address": raw.authorize(client_id=self.URL, redirect=self.CALLBACK.replace(".com/", ".com:443/")),
+                "doubled field": raw.http.get("/authorize", params=list(q.items()) + [("client_id", "hello-again")]),
+                "no boundary": raw.http.post("/authorize", headers={"Content-Type": "multipart/form-data"}, content=b"hello-body"),
+                "bad boundary": raw.http.post("/authorize", headers={"Content-Type": "multipart/form-data; boundary=x"}, content=b"--y\r\nhello"),
+            }
+            doubled = [[("redirect_uri", self.CALLBACK), ("redirect_uri", self.CALLBACK.replace(".com/", ".com:443/"))]]
+            doubled.append(list(reversed(doubled[0])))
+            for pair in doubled:
+                ask = [(k, v) for k, v in q.items() if k != "redirect_uri"] + [("client_id", self.URL)] + pair
+                ask = [(k, v) for k, v in ask if (k, v) != ("client_id", "hello-client")]
+                causes["doubled return, " + pair[0][1]] = raw.http.get("/authorize", params=ask)
+            page = mod("consent").UNSUPPORTED.body
+            for cause, response in causes.items():
+                with self.subTest(cause):
+                    self.assertEqual(400, response.status_code)
+                    self.assertEqual(page, response.content)
+                    self.assertNotIn("location", response.headers)
+                    self.assertEqual("no-store", response.headers["cache-control"])
+            text = page.decode()
+            self.assertIn("Garrick could not start this sign-in", text)
+            self.assertIn("start again from your assistant", text)
+            for word in ("cannot sign in", "ChatGPT", "Claude", "yet"):
+                self.assertNotIn(word, text)
+            text = log.read_text()
+            for secret in ("hello", "secret-state", "chatgpt", "claude", "127.0.0.1"):
+                self.assertNotIn(secret, text)
+
+    def test_each_refusal_cause_writes_its_own_word(self):
+        """Fix round L2, L5: each cause, one at a time, and the word it leaves. A failed fetch has a word of its own."""
+        async def fetch(url):
+            raise OSError("down")
+
+        log = self.state.home() / "service.log"
+        now = [time.time()]
+        with self.serve(Stub, fetch=fetch, clock=lambda: now[0]) as served:
+            raw = Raw(served, self)
+            raw.register()
+            near = self.CALLBACK.replace(".com/", ".com:443/")
+            base = {"response_type": "code", "state": "s", "code_challenge": raw.challenge, "code_challenge_method": "S256"}
+            for word, send in (
+                    ("authorize:fetch", lambda: raw.authorize(client_id=self.URL, redirect=self.CALLBACK)),
+                    ("authorize:client", lambda: raw.authorize(client_id="no-such-client")),
+                    ("authorize:client", lambda: raw.authorize(redirect="https://example.test/cb")),
+                    ("authorize:address", lambda: raw.authorize(client_id=self.URL, redirect=near)),
+                    ("authorize:request", lambda: raw.http.get("/authorize", params=list(dict(base, client_id=self.URL).items())
+                                                                + [("redirect_uri", self.CALLBACK), ("redirect_uri", near)])),
+                    ("authorize:request", lambda: raw.http.get("/authorize", params=list(dict(base, client_id=self.URL).items())
+                                                                + [("redirect_uri", near), ("redirect_uri", self.CALLBACK)])),
+                    ("authorize:request", lambda: raw.http.get("/authorize", params=list(dict(base, client_id=raw.client_id).items())
+                                                                + [("client_id", raw.client_id)])),
+                    ("authorize:request", lambda: raw.http.post("/authorize", headers={"Content-Type": "multipart/form-data"}, content=b"x"))):
+                now[0] += 3601                                                   # past the hour in which a word is written once
+                with self.subTest(word):
+                    if log.exists():
+                        log.unlink()
+                    served.built.provider._documents.clear()
+                    self.assertEqual(400, send().status_code)
+                    said = [json.loads(x)["tool"] for x in log.read_text().splitlines()] if log.exists() else []
+                    self.assertEqual([word], [w for w in said if w.startswith("authorize:")])
+
+    def test_a_flood_of_refusals_writes_one_line_per_cause_an_hour(self):
+        """Fix round M2, L7: refused sign-ins cannot push the read audit out of the log. Over HTTP: refusals over most of an hour, one line."""
+        log = self.state.home() / "service.log"
+        now = [time.time()]
+        with self.serve(Stub, clock=lambda: now[0]) as served:
+            raw = Raw(served, self)
+            refusals = lambda: [x for x in log.read_text().splitlines() if '"authorize:' in x] if log.exists() else []
+            for _ in range(5):
+                self.assertEqual(400, raw.authorize(client_id="no-such-client").status_code)
+                now[0] += 600
+            self.assertEqual(1, len(refusals()))                              # five refusals over fifty minutes
+            now[0] += 601
+            self.assertEqual(400, raw.authorize(client_id="no-such-client").status_code)
+            self.assertEqual(2, len(refusals()))
+
+    def test_the_refusal_lines_are_bounded_at_four_words_an_hour(self):
+        """L7: a day of refusals, one a second across every word, writes at most one line per word an hour."""
+        lines, now = [], [0.0]
+        once = mod("service").OncePerHour(lines.append, lambda: now[0])
+        for i in range(86_400):
+            now[0] += 1
+            once(("client", "fetch", "address", "request")[i % 4])
+        self.assertLessEqual(len(lines), 4 * 24)
+        text = (Path(__file__).resolve().parents[3] / "docs" / "extras" / "remote-access.md").read_text()
+        self.assertIn("at most one line an hour for each kind of cause", text)
+
+    def test_an_earlier_read_line_survives_a_flood_of_refusals(self):
+        """Fix round M2: thirty thousand refusals, one a second, by the service's own rule, and the read line written before them is
+        still in the log or its one older file."""
+        logs, service = mod("logs"), mod("service")
+        record = "0123456789ab~note-1"
+        logs.write("read", "g-0123456789ab", "ok", 3, zone="Work", record=record)
+        now = [1_000_000.0]
+        once = service.OncePerHour(lambda word: logs.write("authorize:" + word, "-", "refused"), lambda: now[0])
+        for i in range(30_000):
+            now[0] += 1
+            once(("client", "fetch", "address", "request")[i % 4])
+        home = self.state.home()
+        kept = "".join(f.read_text() for f in (home / "service.log", home / "service.log.1") if f.exists())
+        self.assertIn(record, kept)
+
+    def test_return_addresses_do_not_mix_even_at_sign_in(self):
+        async def fetch(url):
+            return {self.URL: self.CHAT, ClaudeDocument.URL: self.CLAUDE}[url]
+
+        with self.serve(Stub, fetch=fetch) as served:
+            raw = Raw(served, self)
+            for url, other in ((self.URL, ClaudeDocument.CALLBACK), (ClaudeDocument.URL, self.CALLBACK),
+                               (self.URL, self.CALLBACK.replace(".com/", ".com:443/"))):
+                response = raw.authorize(client_id=url, redirect=other)
+                self.assertEqual(400, response.status_code)
+                self.assertNotIn("location", response.headers)
+                self.assertIn("Garrick could not start this sign-in", response.text)
+            self.assertEqual(400, raw.register(redirect_uris=[self.CALLBACK]).status_code)
+            self.assertFalse(self.store.peek()["pending"])
+
+    def test_the_refusal_page_never_names_the_client_or_its_address(self):
+        with self.serve(Stub) as served:
+            raw = Raw(served, self)
+            for response in (raw.authorize(client_id="https://other.example.test/hello", redirect="https://different.example.test/"),
+                             raw.http.post("/authorize", data={"client_id": "hello", "state": "example.test"})):
+                self.assertEqual(400, response.status_code)
+                self.assertIn("text/html", response.headers["content-type"])
+                self.assertIn("Garrick could not start this sign-in", response.text)
+                self.assertNotIn("example.test", response.text)
+                self.assertNotIn("hello", response.text)
+                self.assertNotIn("location", response.headers)
+                self.assertEqual("no-store", response.headers["cache-control"])
+
+    def test_the_form_allows_the_published_destination(self):
+        sources = mod("consent").CSP.split("form-action ")[1].split(";")[0].split()
+        self.assertEqual({"'self'", "https://claude.ai", "https://claude.com", "https://chatgpt.com",
+                          "http://127.0.0.1:*", "http://localhost:*"}, set(sources))
+
+
 class Logs(Case):
     def test_no_token_code_or_text_reaches_the_log(self):
         tokens = self.raw.sign_in()

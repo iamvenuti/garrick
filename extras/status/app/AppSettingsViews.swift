@@ -419,13 +419,16 @@ final class RecorderField: NSTextField {
 
 	override var acceptsFirstResponder: Bool { true }
 
+	var held = false          // this field has the keyboard, so the app's hot keys are off
+
 	override func becomeFirstResponder() -> Bool {
 		let ok = super.becomeFirstResponder()
-		if ok { recording(true) }
+		if ok { held = true; recording(true) }
 		return ok
 	}
 
 	override func resignFirstResponder() -> Bool {
+		held = false
 		recording(false)
 		return super.resignFirstResponder()
 	}
@@ -434,6 +437,9 @@ final class RecorderField: NSTextField {
 		if window?.firstResponder === self || (currentEditor() != nil && window?.firstResponder === currentEditor()) { record(event); return true }
 		return super.performKeyEquivalent(with: event)
 	}
+
+	// A click gives the field the keyboard, so the next keys are recorded (#921). Nothing else about the field changes.
+	override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
 
 	override func keyDown(with event: NSEvent) { record(event) }
 
@@ -500,6 +506,14 @@ struct KeyField: NSViewRepresentable {
 		f.captured = captured
 		f.refuse = refuse
 		f.setAccessibilityValue(label)
+	}
+
+	// A field that goes away while it has the keyboard (the section changed, or the dictation menu left My dictation app) gives the app's hot keys back (L1).
+	static func dismantleNSView(_ f: RecorderField, coordinator: ()) {
+		guard f.held else { return }
+		f.held = false
+		f.recording(false)
+		if f.window?.firstResponder === f { f.window?.makeFirstResponder(nil) }
 	}
 
 	// It takes the width it is given, as the page's select and text field take the column of fields: 100 per cent.
@@ -967,6 +981,12 @@ struct MemorySettingsView: View {
 				SRow("m-wake", "Suggest bringing a page back when new work links to it", help: "Garrick suggests it and waits for your yes. An archived page comes back only when you pin it.") {
 					Check(id: "m-wake", label: "Suggest bringing a page back when new work links to it", on: m.bool(["memory", "settings", "wake"], true)) { m.setWake($0) }
 				}
+				SRow("m-related", "Suggest related notes when I open a thread", help: "Garrick offers up to three notes that link to the thread or share its name. It saves nothing.") {
+					HStack(spacing: 6) {
+						Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn, disabled: !m.relatedKnown) { m.setRelated($0) }
+						if !m.relatedKnown { Text("Update this workspace to change this.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-m-related-old") }
+					}
+				}
 				SRow("m-reach", "A search also reads dormant pages", help: "On, answers also use dormant pages. Off, answers are quicker and stay on recent work.") {
 					Check(id: "m-reach", label: "A search also reads dormant pages", on: m.str(["memory", "settings", "reach"], "dormant") != "working") { m.setReach($0) }
 				}
@@ -1413,7 +1433,7 @@ struct RemoteSettingsView: View {
 		let place: String = g["returns"] as? String ?? ""
 		let short: String = g["short"] as? String ?? ""
 		let signed: String = place == "this computer" ? "an app on a computer" : place
-		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " You signed in for " + signed + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
+		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " Signed in from " + signed + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
 	}
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {
@@ -1436,9 +1456,10 @@ struct RemoteSettingsView: View {
 		let id = g["id"] as? String ?? ""
 		VStack(alignment: .leading, spacing: 4) {
 			let only: Bool = (g["kind"] as? String) == "reader"
-			Text("Walled zones are off until you turn them on here, by name. Reads and writes are separate choices. A zone that was turned on before this version, or that was removed and made again, stays off until you turn it on here again."
-				+ (only ? "" : " Each chat works in one walled zone at a time. Start a new chat for each zone."))
+			Text((only ? "" : "Start a new chat for each zone. Each chat works in one walled zone at a time. ")
+				+ "Walled zones are off by default. Read and Write are separate permissions. If Garrick no longer recognises a zone after an update, a new folder or a change of disk, the zone stays off until you turn it on here again.")
 				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+				.accessibilityIdentifier("set-remote-reach-advice-\(id)")
 			ForEach(Array((g["reach"] as? [SetJSON] ?? []).enumerated()), id: \.offset) { _, z in
 				let zone = z["zone"] as? String ?? ""
 				let walled = z["walled"] as? Bool == true

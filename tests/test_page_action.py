@@ -925,6 +925,26 @@ class TestMemorySettings(ActionCase):
     def path(self):
         return self.root / "System" / "garrick-settings.json"
 
+    def test_related_notes_are_a_switch_and_an_older_request_keeps_it(self):
+        try:
+            self.assertFalse(pa.clean_memory(dict(self.MEMORY, related=False))["related"])
+        except pa.Refused as why:
+            self.fail(str(why))
+        for bad in (1, "off", None):
+            with self.assertRaises(pa.Refused):
+                pa.clean_memory({"related": bad})
+        self.act(verb="settings", memory=dict(self.MEMORY, related=False))
+        self.act(verb="settings", memory=self.MEMORY)
+        self.assertIs(json.loads(self.path().read_text())["memory"]["related"], False)
+        self.act(verb="settings", memory=dict(self.MEMORY, related=True))
+        self.assertIs(json.loads(self.path().read_text())["memory"]["related"], True)
+
+    def test_an_unreadable_file_reading_off_is_never_saved_as_off(self):
+        self.path().parent.mkdir(parents=True, exist_ok=True)
+        self.path().write_text('{"memory": {"related": ', encoding="utf-8")
+        self.act(verb="settings", memory=dict(self.MEMORY, related=False))
+        self.assertNotIn("related", json.loads(self.path().read_text()).get("memory", {}))
+
     def test_saved_checked_and_beside_the_rest(self):
         self.act(verb="settings", launchers=["note", "cmux"], default="cmux")
         self.assertEqual("Settings saved", self.act(verb="settings", memory=self.MEMORY))

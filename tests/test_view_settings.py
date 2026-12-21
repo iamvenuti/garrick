@@ -116,6 +116,12 @@ class TestTheDocument(Fixtures):
         self.assertIn("Work", doc["read_guard"]["state"]["would"])
         self.assertIn("todo-summary", doc["notifications"]["own_way"])
 
+    def test_an_unreadable_settings_file_sends_no_related_switch(self):
+        self.rich()
+        self.assertIs(self.doc(only=("memory",))["memory"]["settings"]["related"], True)
+        (self.root / "System" / "garrick-settings.json").write_text("{", encoding="utf-8")
+        self.assertNotIn("related", self.doc(only=("memory",))["memory"]["settings"])
+
     def test_a_part_not_asked_for_is_not_read(self):
         doc = self.doc(only=("desk",))
         self.assertEqual({"api": 1, "desk_agent": "claude"}, doc)

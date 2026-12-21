@@ -340,6 +340,8 @@ class PublicSurface(unittest.TestCase):
                       "what the user is known to rely on", "`System/garrick-changelog.md`", 'asks "what changed for me?"'):
             self.assertIn(words, " ".join(skill.split()))
         self.assertIn("the old form keeps working for at least one full release, and a warning here says what to use instead", promise)
+        self.assertIn("`tests/public_surface.json`", promise)
+        self.assertNotIn("](../tests/public_surface.json)", promise)
 
 
 if __name__ == "__main__":

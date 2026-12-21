@@ -758,7 +758,7 @@ def case_thread_figures(d, fx, base):
             for on in (True, False):
                 feed(d, rows=effort_rows(on))
                 rows = d.ask("worklist", rows=True)["rows"]
-                assert any("1 h 15 min · $2.50 at list price" in line and "todo 2" in line and "check" in line for line in rows) == on, rows
+                assert any("1 h 15 min · $2.50 at list price" in line and "todo 2" in line and "1 error" in line for line in rows) == on, rows
                 assert any("5 min · price unknown" in line for line in rows) == on, rows
                 marks = ["effort-pw-plan", "effort-pw-launch", "check-pw-plan"]
                 visible = frames(d, present=["todo-chip-pw-plan"] + (marks if on else []),
@@ -766,6 +766,13 @@ def case_thread_figures(d, fx, base):
                 if on:
                     todo, check = visible["todo-chip-pw-plan"], visible["check-pw-plan"]
                     assert todo["left"] + todo["width"] <= check["left"] + 1, (todo, check)
+            # The longest ordinary state and two-digit action count must also fit with the check.
+            crowded = effort_rows(True)
+            crowded[0].update(state="look", chip=chip(12))
+            feed(d, rows=crowded)
+            visible = frames(d, present=["todo-chip-pw-plan", "check-pw-plan"])
+            todo, check = visible["todo-chip-pw-plan"], visible["check-pw-plan"]
+            assert todo["left"] + todo["width"] <= check["left"] + 1 and check["width"] >= 32, (todo, check)
     finally:
         d.ask("size", width=1200, height=800, dark=False)
 

@@ -106,6 +106,10 @@ struct WorkRow: Identifiable, Equatable {
 	var chipN = 0, chipLate = 0, chipTip = ""
 	var actions: [WorkAction] = []
 	var effort: String?, checks: [String] = []
+	var checkLabel: String {
+		let count = checks.count
+		return count > 99 ? "99+ errors" : "\(count) error" + (count == 1 ? "" : "s")
+	}
 
 	// The name column as the page's work_name_lines has it: the thread in bold with the zone and project under; a piece of one
 	// thread has the project in bold and the zone alone below.
@@ -194,7 +198,7 @@ final class WorkModel: ObservableObject {
 		for r in shown {
 			let p = r.place
 			var chip = r.chipN > 0 ? "todo \(r.chipN)" : ""
-			if !r.checks.isEmpty { chip += " | check" }
+			if !r.checks.isEmpty { chip += " | " + r.checkLabel }
 			if let effort = r.effort { chip += " | " + effort }
 			out.append("  row: " + p.name + " | " + p.below + " | " + (r.said ?? r.next ?? "No next step written yet") + " | "
 			           + workTouched(r.moved, today: today) + " | " + (r.state == "good" ? "" : r.stateWord) + " | " + r.why + " | " + chip)
@@ -290,11 +294,11 @@ struct WorkCheckChip: View {
 
 	var body: some View {
 		Button(action: { shown.toggle() }) {
-			Text("check").font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 1)
+			Text(row.checkLabel).font(.caption.weight(.semibold)).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 1)
 				.background(Capsule().fill(Color.red.opacity(0.15))).foregroundColor(.red).contentShape(Capsule())
 		}
 		.buttonStyle(.plain).help("See what the last check found")
-		.accessibilityLabel("Check " + row.place.name)
+		.accessibilityLabel("Show \(row.checks.count) check errors for " + row.place.name)
 		.accessibilityIdentifier("check-" + row.id).reportFrame("check-" + row.id)
 		.popover(isPresented: $shown, arrowEdge: .bottom) {
 			ScrollView {

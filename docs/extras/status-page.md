@@ -277,16 +277,16 @@ The pages wait as text at the end of the page and are laid out only when the tab
 {"effort": true}
 ```
 
-On Overview, *Your work* shows each thread's recorded time and estimated cost for the last 30 days under its name. For example, *1 h 15 min · $2.50 at list price*. Your bill may differ. If any call has no known price, the row says *price unknown*. A thread with no record has no figures. Work recorded without a thread appears on the project's own row if it has one. Figures cover work recorded on this Mac.
+On Overview, *Your work* shows each thread's recorded time and estimated cost for the last 30 days under its name. For example, *1 h 15 min · $2.50 at list price*. Your bill may differ. If any call has no known price, the row says *price unknown*. A thread with no record has no figures. Work recorded without a thread appears on the project's own row if it has one. Figures cover work recorded on this Mac. If a single-thread project gains its first separate thread, earlier project figures may be missing from the row until they age out of the 30-day window.
 
-When the last workspace check found an error Garrick can explain in the thread's folder, the same row shows *check*. Click it to see the problem and how to put it right. Set `effort` to `false` to hide both the figures and the check on these rows.
+When the last workspace check found an error Garrick can explain in the thread's folder, the same row shows the number of errors. Click it to see the problem and how to put it right. Set `effort` to `false` to hide both the figures and the check on these rows.
 
 - *Which thread.* The folder a session ran in gives the zone and project; a thread's own folder gives the thread. Otherwise the thread is the one whose `Threads/<X>/` notes the session wrote or edited most, and a project with no thread notes is its own thread. Anything left counts as the project's own work rather than a guess. A session started above the zones is placed by the notes it wrote.
 - *Time* is active time: the gaps between messages, with any gap over five minutes left out as idle.
-- *Cost* is the list price of the tokens, the measure *Assistant calls* uses. It comes out a little under Claude Code's own count, which also prices small background calls the transcripts do not record. Cache reads dominate the raw token counts, The row shows time and cost.
+- *Cost* is the list price of the tokens, the measure *Assistant calls* uses. It comes out a little under Claude Code's own count, which also prices small background calls the transcripts do not record. Cache reads dominate the raw token counts. The row shows time and cost.
 - *Scheduled jobs* are left out: a headless run is already in *Assistant calls*.
 - *History.* The [nightly job](scheduled-jobs.md#the-nightly-job) runs `effort.py --record` and saves each day's totals in `effort.jsonl` beside the jobs ledger. Without the scheduled jobs extra, run `python3 System/status/effort.py --workspace <your workspace> --record` yourself. The app reads these totals. It shows new work after the next recording.
-- *Moved and renamed folders.* On the recording command, `--also OLD` includes work from a previous workspace folder and `--moved OLD=NEW` counts a renamed folder under its present name. You can give each option more than once. The figures use recorded names. If you reuse a name in 30 days, its older figures may still appear.
+- *Moved and renamed folders.* On the recording command, `--also OLD` includes work from a previous workspace folder and `--moved OLD=NEW` counts a renamed folder under its present name. You can give each option more than once. The figures use recorded names. If you reuse a name within 30 days, its older figures may still appear.
 - The recorder counts Claude Code sessions. It cannot yet read Codex sessions.
 
 A preview feature may still change. When one is released it is switched on for everyone and its flag goes away. The [Todo tab](#the-todo-tab), its buttons and the [menu bar](#in-the-menu-bar) went that way, so `todo-list`, `page-actions` and `menu-bar` left in the file change nothing.

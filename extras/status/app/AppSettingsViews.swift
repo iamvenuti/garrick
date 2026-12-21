@@ -1688,8 +1688,8 @@ struct AboutSettingsView: View {
 						.accessibilityIdentifier("set-preview-effort-state")
 				}
 				.help("The cost is an estimate at list price. Your bill may differ.")
-				.accessibilityIdentifier("set-preview-effort")
-				Text("When on, Your work shows the last 30 days of recorded time and cost at list price. Click check on a row to see what needs attention.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+				.accessibilityElement(children: .contain).accessibilityIdentifier("set-preview-effort")
+				Text("When on, Your work shows the last 30 days of recorded time and cost at list price. Click the error count on a row to see what needs attention.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
 					.accessibilityIdentifier("set-preview-effort-said")
 			}.padding(.top, 4)
 		}

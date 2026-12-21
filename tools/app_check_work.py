@@ -740,7 +740,38 @@ def case_one_click_on_a_rows_chip_acts_while_its_card_is_open(d, fx, base):
 
 case_one_click_on_a_rows_chip_acts_while_its_card_is_open.seed = "overview"
 
-CASES = [("a project's threads fold under its row and the fold is kept", case_a_projects_threads_fold_under_its_row_and_the_fold_is_kept),
+def effort_rows(on):
+    rows = chip_rows()
+    if on:
+        rows[0].update(effort="1 h 15 min · $2.50 at list price", checks=["It has no Resume here block. Wrap the thread."])
+        rows[1].update(effort="5 min · price unknown")
+    rows.append(work_row("Survey", "Birch Fence", "Survey", said="Book the visit"))
+    return rows
+
+
+def case_thread_figures(d, fx, base):
+    """The preview is optional, even on a row with an open action. A refresh with no figures clears both additions."""
+    ready(d)
+    try:
+        for width in (A.WIDTH_LEAST, 1280):
+            d.ask("size", width=width, height=800, dark=False)
+            for on in (True, False):
+                feed(d, rows=effort_rows(on))
+                rows = d.ask("worklist", rows=True)["rows"]
+                assert any("1 h 15 min · $2.50 at list price" in line and "todo 2" in line and "check" in line for line in rows) == on, rows
+                assert any("5 min · price unknown" in line for line in rows) == on, rows
+                marks = ["effort-pw-plan", "effort-pw-launch", "check-pw-plan"]
+                frames(d, present=["todo-chip-pw-plan"] + (marks if on else []),
+                       absent=["effort-pw-survey", "check-pw-launch"] + ([] if on else marks))
+    finally:
+        d.ask("size", width=1200, height=800, dark=False)
+
+
+case_thread_figures.seed = "overview"
+
+
+CASES = [("T1: Your work shows recorded time, list price and a check on the right thread", case_thread_figures),
+         ("a project's threads fold under its row and the fold is kept", case_a_projects_threads_fold_under_its_row_and_the_fold_is_kept),
          ("the todo chip is a button that lists its lines and ticks them", case_the_todo_chip_is_a_button_that_lists_its_lines_and_ticks_them),
          ("a click opens a row's card and hover only lights it", case_a_click_opens_a_rows_card_and_hover_only_lights_it),
          ("one click on a row's chip acts while its card is open", case_one_click_on_a_rows_chip_acts_while_its_card_is_open),

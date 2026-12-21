@@ -1585,13 +1585,13 @@ struct AboutSettingsView: View {
 			SecHead(title: "About")
 			Text(number.isEmpty ? (rel["installed"] as? String ?? "Garrick, version unknown: this workspace has no record of the copy it was installed from.") : "Garrick \(number)")
 				.accessibilityIdentifier("set-version")
-			RestartRow()                         // the build on disk is newer than the app that runs (#906): AppRestart.swift
+			RestartRow().padding(.top, 4)        // the build on disk is newer than the app that runs (#906): AppRestart.swift
 			// The band's warning in one line (#898); the path and the commits, as garrick_lib.stale_bands() says them, are under the "?".
 			let stale = rel["stale"] as? [String] ?? []
 			// *Update the band* runs the update's own step; its answer takes the hint's place, and stays once the band is no longer older.
 			if !stale.isEmpty || m.said["band"] != nil {
 				SRow("band", stale.isEmpty ? "The Garrick band" : "The Garrick band is older than this Garrick", hint: m.said["band"] ?? "The band is the line about your work in Claude Code.",
-				     help: ([m.detail["band"] ?? ""] + stale).filter { !$0.isEmpty }.joined(separator: "\n"), bad: m.bad.contains("band")) {
+				     help: bandHelp(stale), bad: m.bad.contains("band")) {
 					if !stale.isEmpty { Act(id: "band-update", title: "Update the band", disabled: m.asking) { m.updateBand() } }
 				}
 			}
@@ -1624,6 +1624,23 @@ struct AboutSettingsView: View {
 			AboutLinks(m: m, number: number)
 			preview
 		}
+	}
+
+	// The button runs the update. Keep the older copy's location here, without the command for updating by hand.
+	func bandHelp(_ stale: [String]) -> String {
+		let command = " Run `python3 update.py` from the newer Garrick, or see Updating."
+		let copies = stale.map { $0.hasSuffix(command) ? String($0.dropLast(command.count)) : $0 }
+		var reason = m.detail["band"] ?? ""
+		if m.bad.contains("band"), !reason.isEmpty {
+			let prefix = "the band was not updated: "
+			if reason.hasPrefix(prefix) { reason.removeFirst(prefix.count) }
+			if reason.hasPrefix("The download is not a ZIP archive:") {
+				reason = "Garrick could not open the downloaded file. Download it again with Update the band."
+			} else {
+				reason = "Reason: " + reason
+			}
+		}
+		return ([reason] + copies).filter { !$0.isEmpty }.joined(separator: "\n\n")
 	}
 
 	@ViewBuilder var machine: some View {
@@ -1664,13 +1681,12 @@ struct AboutSettingsView: View {
 		let flags = m.dict("flags")
 		Fold(m, "preview", "Preview features") {
 			VStack(alignment: .leading, spacing: 4) {
-				Text("Not released yet. Ask your assistant to switch one on.").foregroundColor(PageMeasure.muted)
+				Text("Ask your assistant to turn a preview on or off.").foregroundColor(PageMeasure.muted)
 				if flags["effort"] != nil {
-					// Decision 6 (0.97.0): the figures are still recorded, and no view of the app shows them since the page went (it was the page's Threads card alone).
 					HStack(spacing: 8) { Text("Time and cost per thread").bold(); Text(flags["effort"] as? Bool == true ? "on" : "off").font(PageMeasure.font(PageMeasure.meta)) }
-						.help("How long the assistant worked on each thread, and what that would cost at list price. The figures are recorded and not shown.")
+						.help("The cost is an estimate at list price. Your bill may differ.")
 						.accessibilityIdentifier("set-preview-effort")
-					Text("The figures are recorded and not shown.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+					Text("Your work shows the last 30 days of recorded time and cost at list price. Click check on a row to see what needs attention.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
 						.accessibilityIdentifier("set-preview-effort-said")
 				}
 			}.padding(.top, 4)

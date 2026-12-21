@@ -1695,8 +1695,9 @@ def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_
             assert "set-rel-check" in items and "set-rel-every" in items
         ax_wait(d, "set-label-band")
         each_view(d, "about", check, shot="About, an older band")
+        band_info = stale.split(" Run `python3 update.py`")[0]
         press(d, "set-help-band")
-        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == stale, "the ? does not hold the path and the commits"
+        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == band_info, "the ? does not hold the path and the commits"
         press(d, "set-help-band")
         # Update the band (0.100.0, U4): one request with nothing in it, one plain sentence under the line, and the tool's own words only under the "?".
         press(d, "set-band-update")
@@ -1705,7 +1706,7 @@ def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_
         d.ask("reply", request={"verb": "band-update"}, said={"ok": False, "say": "the band was not updated: offline", "plain": {"band": BAND_DOWNLOAD}})
         assert val(ax_wait(d, "set-band-update"), "set-hint-band") == BAND_DOWNLOAD
         press(d, "set-help-band")
-        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == "the band was not updated: offline\n" + stale, "the ? does not hold the reason"
+        assert txt(ax_wait(d, "set-help-text-band")["set-help-text-band"]) == "Reason: offline\n\n" + band_info, "the ? does not hold the reason"
         press(d, "set-help-band")
         sent(d)
         press(d, "set-band-update")

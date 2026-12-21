@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.101.0] - 2026-12-21
+
 ### Added
 
 - Ask your assistant to turn on *Time and cost per thread* to see recorded work over the last 30 days and its cost at list price on each row of *Your work*. The row also shows any findings from its last check (#877).

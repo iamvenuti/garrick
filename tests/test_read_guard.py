@@ -659,7 +659,7 @@ class Deadline(GuardCase):
                                           "cwd": str(self.acme), "tool_input": {"file_path": str(self.birch / "Notes/secret.md")}},
                                          project_dir=self.acme)
         self.assertIsNone(reply)
-        self.assertLess(seconds, 1.5 + 0.5)
+        self.assertLess(seconds, self.WATCH_MOST)
         self.assertEqual("timed out", self.log_lines()[-1]["decision"])
 
 

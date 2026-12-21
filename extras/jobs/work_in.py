@@ -10,6 +10,8 @@ names that one question and its place only ("work in the answer in Work"), so no
 the skills themselves leave out every page that is not in the question's own zone. Each answer is committed when its own
 call ends, so a call stopped at the step's limit loses only its own question's changes and every answer worked in before
 it stays; what is left waits for the next night, in the same order (#629). A place with no answer waiting costs no call.
+A call starts only when its allowance is at least 240 s and at least what the longest call of this run took, so the step
+starts no call it cannot finish; an answer that does not fit waits, with exit 0 (#926).
 
 The call is made through agent.py, so the scheduled jobs' own caps and deny profile hold it: nothing is added. The call
 writes pages and commits nothing. This script commits what changed in that wiki's repository, by name, through the
@@ -56,6 +58,7 @@ SENTINEL = "END OF WORK-IN"
 COUNTS = re.compile(r"^WORKED (\d+) HELD (\d+)\s*$", re.M)
 EXIT_NO_PANEL = 64
 STOPPED: List[str] = []      # the places whose call was stopped at its time limit, in this run
+CALLS: List[float] = []      # the seconds each assistant call of this run took
 LEFT_DIRTY: Dict[str, int] = {}       # how many listed pages were already changed before the call and not by it, by place (#640)
 LEFT_ALONE: Dict[str, int] = {}      # how many other changed paths in the wiki the commits left as they were, by place (W6)
 KNOWLEDGE = "Wikis/Knowledge"
@@ -67,7 +70,7 @@ STOP_LIMIT = 2       # a question whose call was stopped at the limit on this ma
 ALLOW = ["Read", "Grep", "Glob", "Edit", "Write",
          "Bash(python3 System/status/page_action.py question-work:*)",
          "Bash(python3 System/status/page_action.py question-done:*)"]
-MIN_LEFT = 60        # seconds: start no place with less than this left of the step's limit
+MIN_CALL = 240       # seconds: start no call that would have less than this to run, nor less than the run's longest call took (#926)
 MARGIN = 20          # seconds kept back from the limit for the commit and the restore
 
 
@@ -330,7 +333,9 @@ def work_place(ws: Path, scope: str, place: str, wiki: str, rel: str, tier: str,
     listed = listed_paths(ws, wiki, rel, repo)
     seen = digest(repo, [p for p in before if listed is not None and p in listed])      # what the listed pages that were dirty held
     extra = {} if deadline is None else {"timeout": max(1.0, deadline - time.time() - MARGIN)}
+    began = time.time()
     code, text = agent.run(tier, prompt_for(scope, place, wiki, rel), cwd=ws, allow=ALLOW, **extra)
+    CALLS.append(time.time() - began)
     if code == agent.EXIT_TIMEOUT:
         STOPPED.append(place)
     if listed is None:
@@ -382,6 +387,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             del stops[key]                            # held a week, or the question changed since: tried again (C8)
     total = 0
     del STOPPED[:]
+    del CALLS[:]
     LEFT_ALONE.clear()
     LEFT_DIRTY.clear()
     deadline = time.time() + args.limit if args.limit else None
@@ -393,16 +399,18 @@ def main(argv: Optional[List[str]] = None) -> int:
             key = question_key(scope, wiki, rel)
             if stops.get(key, {}).get("n", 0) >= STOP_LIMIT:
                 why, worked = "long", 0                # stopped at the limit on two runs: held for the card, the others go on (#629)
-            elif cut or (deadline is not None and deadline - time.time() < MIN_LEFT):
-                cut = True                            # the limit is reached between answers: what is left waits for the night after
+            elif cut or (deadline is not None and deadline - time.time() - MARGIN < max([MIN_CALL] + CALLS)):
+                cut = True                            # no call could finish in what is left: it waits for the night after
                 why, worked = "cap", 0
             else:
                 stopped_before = len(STOPPED)
+                full = not CALLS                      # only the run's first call has the step's whole allowance
                 why, worked = work_place(ws, scope, place, wiki, rel, args.tier, deadline)
                 if len(STOPPED) > stopped_before:     # this question's call was stopped while it ran
-                    stops[key] = {"n": stops.get(key, {}).get("n", 0) + 1, "day": today.isoformat(), "h": now_hash.get(key, "")}
-                    if stops[key]["n"] >= STOP_LIMIT:
-                        why = "long"
+                    if full:                          # a shorter allowance says nothing about how long the question takes (#926)
+                        stops[key] = {"n": stops.get(key, {}).get("n", 0) + 1, "day": today.isoformat(), "h": now_hash.get(key, "")}
+                        if stops[key]["n"] >= STOP_LIMIT:
+                            why = "long"
                 elif why in (None, "held"):
                     stops.pop(key, None)              # it ran to its end: the count starts again
             total += worked

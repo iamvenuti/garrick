@@ -122,6 +122,8 @@ extension StatusApp {
 				let vk = UInt16(code == "Escape" ? 53 : keyCodes[code] ?? 40)          // 53: kVK_Escape, which keyCodes has no name for
 				if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
 				                            context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: vk) { w.sendEvent(e) }
+				// What the field named by `shows` reads at once after the key, before the window has drawn again (L9).
+				if let shown = command["shows"] as? String { driveSay(["id": id, "ok": true, "shows": driveField(w.contentView, shown)?.stringValue ?? NSNull()]); return true }
 			case "set":
 			// A menu is chosen and a field is typed in through the control itself, as a person does: the model is not called.
 			guard let w = n.window else { driveSay(["id": id, "error": "no window"]); return true }

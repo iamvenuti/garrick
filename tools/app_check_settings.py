@@ -480,7 +480,8 @@ def case_settings_click_shortcuts(d, fx, base):
             assert state(d)["app"]["recording"] is False, field
             click = d.ask("settingsact", do="clickfield", ident=field)
             assert click.get("focused") and state(d)["app"]["recording"], "%s did not record on click: %s" % (field, click)
-            d.ask("settingsact", do="windowkey", code=code, mods=mods)
+            took = d.ask("settingsact", do="windowkey", code=code, mods=mods, shows=field)
+            assert (took.get("shows") or "").endswith(code[-1]), "%s reads %r at once after the shortcut was taken, not the new one" % (field, took.get("shows"))
             time.sleep(0.5)
             saved = scratch_default(key) or ""
             assert code in saved and all(mod in saved for mod in mods), (field, saved)

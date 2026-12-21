@@ -367,6 +367,40 @@ class OnOpen(Base):
                 self.assertEqual((0, line if enabled else "", ""), (run.returncode, run.stdout, run.stderr))
             self.assertEqual(before, tree(self.root))
 
+    def test_a_one_word_thread_name_needs_the_word_in_a_title_or_a_link(self):
+        notes = ACME + "/Threads/Notes/Notes.md"
+        write(self.root / notes, "# Notes\n")
+        for n in range(6):
+            write(self.root / ACME / ("Minutes %d.md" % n), "# Minutes %d\nSome notes for the week\n" % n)
+        self.assertEqual("", self.line(path=notes))
+        self.assertEqual("", self.line("--voice", path=notes))
+        write(self.root / ACME / "Notes on rates.md", "# Notes on rates\n")
+        self.assertEqual("Related notes: Notes on rates (Work)\n", self.line(path=notes))
+        write(self.root / notes, "# Notes\n\n[[Minutes 3]]\n")
+        self.assertEqual("Related notes: Minutes 3 (Work); Notes on rates (Work)\n", self.line(path=notes))
+
+    def test_titles_are_joined_with_semicolons(self):
+        write(self.root / ACME / "Freight rates.md", "# Freight rates\nPallet forecast\n")
+        write(self.root / ACME / "Shipping plan.md", "# Shipping plan\nPallet forecast\n")
+        out = self.line()
+        self.assertEqual(1, out.count("; "))
+        self.assertNotIn(", ", out)
+
+    def test_a_meeting_of_another_walled_zone_linked_from_the_thread_is_never_named_or_counted(self):
+        write(self.root / "Wikis/Meetings/wiki/sources/261201-birch-sync.md",
+              "---\ntitle: Birch sync\nzone: Personal\n---\n\n# Birch sync\nPallet forecast\n")
+        write(self.root / self.thread, "# Pallet Forecast\n\n[[Rates]] [[Birch sync]] [[Meetings/wiki/sources/261201-birch-sync]]\n")
+        write(self.root / ACME / "Rates.md", "# Rates\n")
+        for flags in ([], ["--voice"]):
+            out = self.line(*flags)
+            self.assertNotIn("Birch", out)
+            self.assertIn("Rates (Work)" if not flags else "One related note, want it?", out)
+        self.set_flags(personal=False)
+        recall.build(self.root)
+        self.assertIn("Birch sync", self.line())
+        self.set_flags()
+        self.assertNotIn("Birch", self.line())
+
     def test_one_offer_per_note_at_most_three(self):
         write(self.root / ACME / "Rates.md", "# Rates\n[[Pallet Forecast]]\n")
         self.assertEqual("Related notes: Rates (Work)\n", self.line())

@@ -64,6 +64,15 @@ class SettingsTest(unittest.TestCase):
                 write(root / "System/garrick-settings.json", raw)
                 self.assertIs(fade.settings(root).get("related"), False, raw)
 
+    def test_an_unreadable_file_is_not_a_readable_choice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertTrue(fade.settings_readable(root))
+            write(root / "System/garrick-settings.json", '{"memory":{"related":false}}')
+            self.assertTrue(fade.settings_readable(root))
+            write(root / "System/garrick-settings.json", "{")
+            self.assertFalse(fade.settings_readable(root))
+
     def test_the_defaults_are_the_issues(self):
         d = fade.DEFAULTS
         self.assertEqual((6, 18), (d["kinds"]["meetings"]["dormant"], d["kinds"]["meetings"]["archived"]))

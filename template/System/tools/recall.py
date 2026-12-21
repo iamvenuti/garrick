@@ -1982,6 +1982,10 @@ def suggestions(idx: Index, path: str, subject: str) -> List[str]:
                 break
             if hit.path == path or hit.superseded:
                 continue
+            if len(words) == 1:      # one common word in a body is no tip: its title, or a link
+                if words[0] in tokens(hit.title):
+                    scores[hit.path] = scores.get(hit.path, 0) + score
+                continue
             body, = con.execute("SELECT body FROM docs WHERE id=?", (hit.rowid,)).fetchone()
             if set(words).issubset(tokens(hit.title + " " + body)):
                 scores[hit.path] = scores.get(hit.path, 0) + score
@@ -2028,7 +2032,7 @@ def on_open(root: Path, held: Optional[Scope], path: str, voice: bool) -> str:
     if voice:
         return ("One related note, want it?", "Two related notes, want them?",
                 "Three related notes, want them?")[len(notes) - 1]
-    return "Related notes: " + ", ".join(notes)
+    return "Related notes: " + "; ".join(notes)
 
 
 def related_said(found: Related) -> str:

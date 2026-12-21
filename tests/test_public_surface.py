@@ -1,0 +1,291 @@
+"""Public names (#873). Regenerate with python3 tests/test_public_surface.py --write.
+
+The regular suite compares the list to the code, including in an archive. CI
+also runs --check-release with tags present. A change to the list itself then
+needs a warning in the *previous release*, while the old item still worked.
+
+To retire an item, use its exact key in deprecations. Give it "warning"
+(the sentence in docs/updating.md with its replacement) and "test"
+(test_module.Class.test_method exercising the old form and the warning).
+Keep the old form and its test for that release. Only a later release can
+drop the old form and its notice together. Review keys that the tools read
+indirectly when adding a parser, a field list or a skill.
+"""
+
+import ast
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+SYSTEM = ROOT / "template/System"
+LIST = ROOT / "tests/public_surface.json"
+
+
+def commands(tree, tool, items):
+    """Read parser declarations, never run a tool. Follow the short loops
+    which declare several commands or put one flag on several parsers."""
+    constants = {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign)
+                 and isinstance(n.targets[0], ast.Name)}
+
+    def spelling(node):
+        if isinstance(node, ast.Call) and ast.unparse(node) == "sorted(CLI_FIELDS)":
+            return repr(sorted(key.value for key in constants["CLI_FIELDS"].keys))
+        if isinstance(node, ast.Name) and node.id in constants:
+            if node.id in ("PERIOD_KEYS", "EVENT_NAMES"):
+                rows = constants[{"PERIOD_KEYS": "PERIODS", "EVENT_NAMES": "EVENTS"}[node.id]]
+                return repr(tuple(row[0] for row in ast.literal_eval(rows)))
+            node = constants[node.id]
+        return ast.unparse(node)
+
+    def visit(body, names):
+        for line in body:
+            if (isinstance(line, ast.For) and isinstance(line.iter, ast.Tuple)
+                    and any(isinstance(n, ast.Attribute) and n.attr in ("add_argument", "add_parser")
+                            for n in ast.walk(line))):
+                for part in line.iter.elts:
+                    local = dict(names)
+                    if isinstance(line.target, ast.Tuple):
+                        local.update((k.id, v.value) for k, v in zip(line.target.elts, part.elts))
+                    elif isinstance(part, ast.Subscript):  # sub.choices["flush"]
+                        local[line.target.id] = names[part.value.value.id] + " " + part.slice.value
+                    else:
+                        local[line.target.id] = names[part.id] if isinstance(part, ast.Name) else part.value
+                    visit(line.body, local)
+            elif isinstance(line, ast.If) and isinstance(line.test, ast.Compare):
+                # history.py adds --commit only on apply.
+                test = line.test
+                if isinstance(test.left, ast.Name) and test.left.id in names and isinstance(test.ops[0], ast.Eq):
+                    if names[test.left.id] == test.comparators[0].value:
+                        visit(line.body, names)
+            if not isinstance(line, (ast.Assign, ast.Expr)):
+                continue
+            call = line.value
+            if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+                continue
+            method = call.func.attr
+            if method == "ArgumentParser":
+                command = next((kw.value.value for kw in call.keywords if kw.arg == "prog"), tool)
+            elif method in ("add_subparsers", "add_mutually_exclusive_group", "add_parser", "add_argument"):
+                command = names[call.func.value.id]
+                if method == "add_parser":
+                    arg = call.args[0]
+                    command += " " + (names[arg.id] if isinstance(arg, ast.Name) else arg.value)
+                elif method == "add_argument":
+                    spec = sorted(kw.arg + "=" + spelling(kw.value) for kw in call.keywords
+                                  if kw.arg in ("type", "required", "action", "nargs", "choices", "default", "const"))
+                    for arg in call.args:
+                        if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add):
+                            flag = arg.left.value + names[arg.right.id]
+                        else:
+                            flag = names[arg.id] if isinstance(arg, ast.Name) else arg.value
+                        items["cli " + command + " " + flag] = " ".join(spec) or "value"
+                        if not flag.startswith("-") or "required=True" in spec:
+                            # A new required argument or reordered positional
+                            # arguments change old invocations, too.
+                            items["cli " + command] += " " + flag
+                    continue
+            else:
+                continue
+            items.setdefault("cli " + command, "command")
+            if isinstance(line, ast.Assign):
+                names[line.targets[0].id] = command
+
+    for fn in tree.body:
+        if isinstance(fn, ast.FunctionDef) and any(isinstance(n, ast.Attribute) and n.attr == "ArgumentParser"
+                                                  for n in ast.walk(fn)):
+            visit(fn.body, {})
+
+
+def keys(tree):
+    """Frontmatter read by name or via one of the shared field lists."""
+    for node in ast.walk(tree):
+        loops = [node] if isinstance(node, ast.For) else getattr(node, "generators", [])
+        for loop in loops:
+            if isinstance(loop.iter, ast.Tuple) and isinstance(loop.target, ast.Name):
+                if any(isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                       and ast.unparse(c.func) == "fm.get" and c.args and isinstance(c.args[0], ast.Name)
+                       and c.args[0].id == loop.target.id for c in ast.walk(node)):
+                    yield from ast.literal_eval(loop.iter)
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "get" and node.args and isinstance(node.args[0], ast.Constant)):
+            owner = node.func.value
+            if ((isinstance(owner, ast.Name) and (owner.id.endswith("fm") or owner.id == "front"))
+                    or (isinstance(owner, ast.Attribute) and owner.attr == "fm")
+                    or (isinstance(owner, ast.Call) and "parse_frontmatter" in ast.unparse(owner.func))):
+                yield node.args[0].value
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_has_key":
+            if len(node.args) == 2 and isinstance(node.args[1], ast.Constant):
+                yield node.args[1].value
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            name = node.targets[0].id
+            if name == "MEMORY_METADATA":
+                yield ast.literal_eval(node.value)
+            if name in ("RAW_FIELDS", "ORIGIN_KEYS", "REVIEW_COUNTS"):
+                yield from ast.literal_eval(node.value)
+            if name == "DATE_FIELDS":
+                for fields in ast.literal_eval(node.value).values():
+                    yield from fields
+
+
+def inventory():
+    items = {}
+    files = [ROOT / "install.py", ROOT / "update.py", *SYSTEM.glob("tools/*.py"), *SYSTEM.glob("skills/*/*.py")]
+    files += list((ROOT / "extras").glob("*/*.py"))
+    for path in files:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tool = path.name if path.name != "update.py" else "install.py --update"
+        commands(tree, tool, items)
+        for key in keys(tree):
+            items["frontmatter " + tool + " " + key] = "key"
+        if path.name == "recall.py":
+            for cls in tree.body:
+                if isinstance(cls, ast.ClassDef) and cls.name in ("Result", "Neighbour", "Related"):
+                    for field in cls.body:
+                        if isinstance(field, ast.AnnAssign):
+                            items["recall " + cls.name + " " + field.target.id] = ast.unparse(field.annotation)
+    for path in SYSTEM.glob("skills/*/SKILL.md"):
+        header = " ".join(path.read_text(encoding="utf-8").split("---", 2)[1].split())
+        for phrase in re.findall(r'"([^"]+)"', header):
+            items["trigger " + path.parent.name + " " + phrase] = "phrase"
+    remote = ROOT / "extras/remote"
+    data = json.loads((remote / "manifest.json").read_text(encoding="utf-8"))
+    for row in data["rows"]:
+        if row["disposition"] == "served" and row["kind"] in ("read-tool", "verb"):
+            items[row["kind"] + " " + row["name"]] = "served"
+    for path in (remote / "tools").glob("*registry.py"):
+        for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(fn, ast.AsyncFunctionDef):
+                for call in fn.decorator_list:
+                    if isinstance(call, ast.Call) and ast.unparse(call.func) in ("add", "tool"):
+                        command = "remote " + call.args[0].value
+                        params = fn.args.args
+                        defaults = [None] * (len(params) - len(fn.args.defaults)) + list(fn.args.defaults)
+                        required = []
+                        for param, default in zip(params, defaults):
+                            if param.arg == "ctx":  # supplied by the server, not a tool parameter
+                                continue
+                            spec = ast.unparse(param.annotation)
+                            if default is not None:
+                                spec += " = " + ast.unparse(default)
+                            else:
+                                required.append(param.arg)
+                            items[command + " " + param.arg] = spec
+                        items[command] = "required: " + ", ".join(sorted(required))
+    return items
+
+
+def changed(before, after):
+    return sorted(key for key, spec in before.items() if after.get(key) != spec)
+
+
+def unannounced(previous, candidate):
+    return [key for key in changed(previous["items"], candidate["items"]) if key not in previous["deprecations"]]
+
+
+def bad_notices(saved, docs):
+    """A warning ships beside the old spelling, its replacement and a test
+    that exercises the old spelling and checks the warning."""
+    bad = []
+    for key, notice in saved["deprecations"].items():
+        warning = notice.get("warning", "").strip()
+        match = re.fullmatch(r"(test_\w+)\.(\w+)\.(test_\w+)", notice.get("test", ""))
+        if key not in saved["items"] or not warning or warning not in docs or not match:
+            bad.append(key)
+            continue
+        module, cls, method = match.groups()
+        path = ROOT / "tests" / (module + ".py")
+        if not path.is_file() or not any(isinstance(c, ast.ClassDef) and c.name == cls
+                                         and any(isinstance(f, ast.FunctionDef) and f.name == method for f in c.body)
+                                         for c in ast.parse(path.read_text(encoding="utf-8")).body):
+            bad.append(key)
+    return bad
+
+
+def check_release():
+    """Only in the CI plan job. Its checkout has tags, unlike the shards."""
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+    saved = json.loads(LIST.read_text(encoding="utf-8"))
+    actual = inventory()
+    mismatch = changed(saved["items"], actual) + changed(actual, saved["items"])
+    mismatch += bad_notices(saved, (ROOT / "docs/updating.md").read_text(encoding="utf-8"))
+    if mismatch:
+        raise SystemExit("Check public_surface.json and its notices:\n" + "\n".join(sorted(set(mismatch))))
+    tag = git("describe", "--tags", "--match", "v[0-9]*", "--abbrev=0")
+    if tag == "v0.102.0":  # last release before the promise
+        return
+    previous = json.loads(git("show", tag + ":tests/public_surface.json"))
+    problems = unannounced(previous, saved)
+    if problems:
+        raise SystemExit("No notice in %s for these changes:\n%s" % (tag, "\n".join(problems)))
+
+
+class PublicSurface(unittest.TestCase):
+    def test_inventory_matches_the_code(self):
+        self.assertTrue(LIST.is_file(), "No checked list of public names")
+        saved = json.loads(LIST.read_text(encoding="utf-8"))
+        actual = inventory()
+        self.assertEqual([], changed(saved["items"], actual) + changed(actual, saved["items"]),
+                         "Run python3 tests/test_public_surface.py --write and check the difference")
+        self.assertEqual([], bad_notices(saved, (ROOT / "docs/updating.md").read_text(encoding="utf-8")))
+
+    def test_each_family_has_a_real_example(self):
+        items = inventory()
+        for key in ("cli install.py --update --apply", "cli check.py allow --remove",
+                    "cli scaffold.py park --thread", "cli scaffold.py move --plan",
+                    "cli recall.py related --on-open", "frontmatter recall.py superseded",
+                    "trigger threads open X", "recall Result score", "remote search",
+                    "verb park", "remote prepare operation_id"):
+            self.assertIn(key, items)
+        self.assertNotIn("cli history.py dry-run --commit", items)
+        self.assertIn("cli history.py apply --commit", items)
+
+    def test_a_warning_and_the_old_interface_must_ship_together(self):
+        key = "cli tool.py --old"
+        original = {"items": {key: "type=int"}, "deprecations": {}}
+        notice = {"warning": "Use --new instead.", "test": "test_tool.Tool.test_old_still_runs"}
+        warned = {"items": dict(original["items"]), "deprecations": {key: notice}}
+        removed = {"items": {}, "deprecations": {}}
+        rewritten = {"items": {key: "type=str"}, "deprecations": {}}
+        self.assertEqual([], unannounced(original, warned))
+        for candidate in (removed, rewritten, dict(removed, deprecations=warned["deprecations"])):
+            self.assertEqual([key], unannounced(original, candidate))
+            self.assertEqual([], unannounced(warned, candidate))
+        self.assertTrue(bad_notices(warned, "No warning here."))
+        self.assertTrue(bad_notices(warned, notice["warning"]))  # no compatibility test
+        self.assertTrue(bad_notices(dict(removed, deprecations=warned["deprecations"]), notice["warning"]))
+
+    def test_editing_the_list_alongside_the_code_cannot_hide_a_removal(self):
+        old = {"items": {"cli tool.py --old": "value"}, "deprecations": {}}
+        with mock.patch.object(subprocess, "check_output", side_effect=["v0.103.0", json.dumps(old)]):
+            with self.assertRaisesRegex(SystemExit, "cli tool.py --old"):
+                check_release()
+        with mock.patch.object(subprocess, "check_output", side_effect=["v0.102.0"]):
+            check_release()  # the release before the list existed
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.assertIn("python3 tests/test_public_surface.py --check-release", workflow)
+
+    def test_the_update_skills_one_notice_and_the_promise(self):
+        skill = (SYSTEM / "skills/update/SKILL.md").read_text(encoding="utf-8")
+        promise = (ROOT / "docs/updating.md").read_text(encoding="utf-8")
+        for words in ("What changed for you", "once", "garrick-changelog.md", "rely on", '"what changed for me?"'):
+            self.assertIn(words, skill)
+        for words in ("one full release", "public_surface.json", "warning"):
+            self.assertIn(words, promise)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--write"]:
+        notices = json.loads(LIST.read_text(encoding="utf-8"))["deprecations"] if LIST.exists() else {}
+        LIST.write_text(json.dumps({"items": inventory(), "deprecations": notices},
+                                   indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+    elif sys.argv[1:] == ["--check-release"]:
+        check_release()
+    else:
+        unittest.main()

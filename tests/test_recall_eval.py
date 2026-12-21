@@ -299,7 +299,10 @@ class OnOpen(Base):
         self.set_flags()
         write(self.root / self.thread, "# Pallet Forecast\n\n[[Rates]]\n")
 
-    def line(self, *args, cwd=ACME, env=None, path=None):
+    def line(self, *args, cwd=ACME, env=None, path=None, build=True):
+        """What the command prints. The check reads the index as it was built and builds none (R1), so one is built here first."""
+        if build:
+            recall.build(self.root)
         code, out, err = self.cli(self.root / cwd, "related", path or self.thread, "--on-open", *args, env=env)
         self.assertEqual((0, ""), (code, err))
         return out
@@ -308,16 +311,13 @@ class OnOpen(Base):
         write(self.root / ACME / "Rates.md", "# Freight rates\n")
         write(self.root / ACME / "Calendar.md", "# Calendar\n\n[[Pallet Forecast]]\n")
         write(self.root / "Wikis/Knowledge/wiki/sources/ship.md", "# Shipping\n\nPallet forecast for June.\n")
+        recall.build(self.root)
         before = tree(self.root)
-        out = self.line()
+        out = self.line(build=False)
         self.assertEqual(1, len(out.splitlines()))
         for name in ("Freight rates (Work)", "Calendar (Work)", "Shipping (Knowledge)"):
             self.assertIn(name, out)
-        self.assertEqual("Three related notes, want them?\n", self.line("--voice"))
-        self.assertEqual(before, tree(self.root))
-        recall.build(self.root)
-        before = tree(self.root)
-        self.assertEqual(out, self.line())
+        self.assertEqual("Three related notes, want them?\n", self.line("--voice", build=False))
         self.assertEqual(before, tree(self.root))
 
     def test_the_thread_zone_applies_even_at_the_root_and_when_a_wall_changes(self):
@@ -334,9 +334,10 @@ class OnOpen(Base):
         self.assertIn("Freight rates (Personal)", self.line())
         self.assertEqual("One related note, want it?\n", self.line("--voice"))
         self.set_flags()
+        recall.build(self.root)
         snapshot = tree(self.root)
-        self.assertEqual("", self.line(cwd="", env=self.at_root))
-        self.assertEqual("", self.line("--voice"))
+        self.assertEqual("", self.line(cwd="", env=self.at_root, build=False))
+        self.assertEqual("", self.line("--voice", build=False))
         self.assertEqual(snapshot, tree(self.root))
 
     def test_voice_offer_rechecks_the_wall_and_switch_before_naming_notes(self):
@@ -361,6 +362,7 @@ class OnOpen(Base):
         env.pop("GARRICK_RECALL_SCOPE", None)
         for enabled in (False, True):
             write(self.root / "System/garrick-settings.json", json.dumps({"memory": {"related": enabled}}))
+            recall.build(self.root)
             before = tree(self.root)
             for flags, line in ((["--voice"], "One related note, want it?\n"), ([], "Related notes: Rates (Work)\n")):
                 run = subprocess.run(command + flags, cwd=self.root / ACME, env=env, capture_output=True, text=True)
@@ -429,8 +431,45 @@ class OnOpen(Base):
         for text in ('{"memory":{"related":false}}', '{"memory":{"related":"yes"}}', "{"):
             write(cfg, text)
             with mock.patch.object(recall, "Index", side_effect=AssertionError("read while off")):
-                self.assertEqual("", self.line())
-                self.assertEqual("", self.line("--voice"))
+                self.assertEqual("", self.line(build=False))
+                self.assertEqual("", self.line("--voice", build=False))
+
+    def opened(self):
+        """on_open() itself, with every refresh of an index counted."""
+        runs = []
+        real = recall.Refresher.run
+
+        def counted(refresher, *args, **kwargs):
+            runs.append(refresher.scope.key)
+            return real(refresher, *args, **kwargs)
+        with mock.patch.object(recall.Refresher, "run", counted):
+            said = recall.on_open(self.root, recall.Scope("zone", "Work"), self.thread, False)
+        return said, len(runs)
+
+    def test_a_stale_index_gives_no_line_and_is_not_rebuilt(self):
+        write(self.root / ACME / "Rates.md", "# Rates\n")
+        recall.build(self.root)
+        self.assertEqual(("Related notes: Rates (Work)", 0), self.opened())
+        self.set_flags(personal=False)                  # the walls changed: the index is stale
+        self.assertEqual(("", 0), self.opened())
+
+    def test_no_index_gives_no_line_and_none_is_built(self):
+        write(self.root / ACME / "Rates.md", "# Rates\n")
+        before = tree(self.root)
+        self.assertEqual(("", 0), self.opened())
+        self.assertEqual(before, tree(self.root))
+
+    def test_a_note_changed_since_the_build_is_left_out_without_a_refresh(self):
+        """The index's row says what the note was. A note that moved to another zone since is never named from it."""
+        page = self.root / "Wikis/Meetings/wiki/sources/261201-acme-sync.md"
+        write(page, "---\ntitle: Acme sync\nzone: Work\n---\n\n# Acme sync\nPallet forecast\n")
+        write(self.root / ACME / "Rates.md", "# Rates\n")
+        recall.build(self.root)
+        self.assertIn("Acme sync", self.opened()[0])
+        write(page, "---\ntitle: Acme sync\nzone: Personal\n---\n\n# Acme sync\nPallet forecast\n")
+        self.assertEqual(("Related notes: Rates (Work)", 0), self.opened())
+        (self.root / ACME / "Rates.md").unlink()
+        self.assertEqual(("", 0), self.opened())
 
     def test_the_skill_offers_before_reading_and_saves_nothing(self):
         skill = (REPO / "template/System/skills/threads/reference/open.md").read_text(encoding="utf-8")

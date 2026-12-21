@@ -7,7 +7,7 @@ description: >
   instruction files into the local file beside each. Use when the user says
   "update Garrick", "update the workspace", "what would an update change?",
   "is my Garrick up to date?", "is there a newer Garrick?", "tell me when a
-  new Garrick is out", "merge the update", "finish the update", or "split my
+  new Garrick is out", "what changed for me?", "merge the update", "finish the update", or "split my
   rules", and when `System/tools/check.py` or the status page says a newer
   Garrick is out, an update waits to be merged, or an instruction file
   differs from what Garrick shipped.
@@ -143,6 +143,17 @@ the same line.
    in it, one line per rule, from `git show --format= <the commit it printed>
    -- System/rules.md` in the repository that holds it: it is how the
    assistant behaves.
+   **What changed for you.** After a successful update, say this once with
+   the result. Check the entries in `System/garrick-changelog.md` between
+   the previous version and the one just installed, and any warning under
+   *What stays working* in `System/garrick-docs/updating.md`. Match the
+   changes to what the user is known to rely on, from this session, their
+   setup and the settings they switched on. For each match, say in plain
+   words what changed and what to do next. For a replacement, give both
+   names and how long the old one still works. Leave out what did not
+   change or was skipped. If nothing applies, say nothing about it. Do not
+   say it on a check, a preview or a merge of files this update left. If the
+   user asks "what changed for me?", answer the same way.
 4. **Merge the `.new` files**, next section, now or whenever the user wants.
 5. **Split the instruction files** the report listed under *Split*, in the
    section after that, now or whenever the user wants.

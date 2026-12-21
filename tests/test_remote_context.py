@@ -621,6 +621,27 @@ class TheSecondNotice(Case):
         self.zone(gid, "Work")
         self.assertEqual({"Work": second, "Vault": "", "Home": "", "Garden": ""}, rows())
 
+    def test_what_it_says_a_second_zone_does_is_what_it_does(self):
+        """M4: the notice names the two things a second walled zone changes at once, and both happen: a chat that was open is told to start
+        again, and a chat that names no zone reaches neither walled zone."""
+        second = (EXTRA / "notice-second.md").read_text(encoding="utf-8")
+        self.assertIn("Chats already open on this connection stop, and the assistant is told to start a new chat.", second)
+        self.assertIn("A chat must now name a zone to reach any walled zone.", second)
+        self.assertIn("Each chat works in one walled zone at a time. This helps against honest mistakes.", second)       # "This" is the one-zone rule
+        self.assertNotIn("before you changed zones", second)
+        gid = self.grant()
+        self.zone(gid, "Work", read=True)
+        before = self.session(gid)
+        self.assertTrue(before.zone_allowed("Work"))                       # one walled zone: a chat that names none works in it
+        handle = before.new_handle()
+        self.zone(gid, "Vault", read=True)
+        after = self.session(gid)
+        with self.assertRaises(self.ctx.HandleRefused) as caught:
+            after.check_handle(handle)
+        self.assertIn("new chat", str(caught.exception).lower())
+        self.assertFalse(after.zone_allowed("Work") or after.zone_allowed("Vault"))
+        self.assertTrue(after.within("Work").zone_allowed("Work") and after.within("Vault").zone_allowed("Vault"))
+
     def test_a_connection_that_only_reads_keeps_its_own_notice_for_every_zone(self):
         gid = self.grant(("read",), "Reader", "reader")
         self.zone(gid, "Work", read=True)

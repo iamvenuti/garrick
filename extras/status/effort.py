@@ -56,6 +56,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -389,6 +390,39 @@ def read_store(path: Optional[Path]) -> Dict[tuple, dict]:
         except (ValueError, KeyError, TypeError):
             continue
     return out
+
+
+def recorded(store: Path, today: dt.date) -> Dict[tuple, str]:
+    """The last 30 calendar days of the saved totals, for Your work. Never open a transcript or write a cache."""
+    try:
+        days = read_store(store)
+    except OSError:
+        return {}
+    first = today - dt.timedelta(days=29)
+    totals, incomplete = {}, set()
+    for (day, zone, project, thread), row in days.items():
+        key = zone, project, thread
+        try:
+            if not first <= dt.date.fromisoformat(day) <= today:
+                continue
+        except ValueError:
+            continue
+        seconds, cost, unknown = row.get("seconds"), row.get("cost"), row.get("unpriced", 0)
+        if (type(seconds) is not int or seconds < 0 or type(unknown) is not int or unknown < 0
+                or type(cost) not in (int, float) or not 0 <= cost < math.inf):
+            incomplete.add(key)
+            continue
+        secs, usd, missing = totals.get(key, (0, 0.0, False))
+        totals[key] = secs + seconds, usd + cost, missing or bool(unknown)
+    labels = {}
+    for key, (seconds, cost, unknown) in totals.items():
+        if key in incomplete or not math.isfinite(cost):
+            continue
+        hours, minutes = divmod((seconds + 30) // 60, 60)
+        duration = " ".join(part for part in (f"{hours} h" if hours else "", f"{minutes} min" if minutes else "") if part)
+        price = "<$0.01" if 0 < cost < 0.01 else f"${cost:,.2f}"
+        labels[key] = (duration or f"{seconds} s") + " · " + ("price unknown" if unknown else price + " at list price")
+    return labels
 
 
 def merged(fresh: Dict[tuple, dict], stored: Dict[tuple, dict]) -> Dict[tuple, dict]:

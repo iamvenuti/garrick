@@ -1833,7 +1833,7 @@ BAND_CURRENT = "The Garrick band is up to date. New Claude Code sessions show it
 def band_update(ws: Path) -> dict:
     """Settings › About's Update the band (#898): the band's own steps of the update, run from a download of the release this workspace
     runs. It commits nothing in the workspace. `say` is one plain sentence, and what it says of the band is read from the band itself
-    once the steps are done (band_state()), never from their words; `detail` is what each step said, word for word, with its folders,
+    once the steps are done (band_state()), never from their words; `detail` keeps the folders and the reason a step left a copy alone,
     for the "?" of the row."""
     try:
         running = str(release_state(ws).get("running") or "")
@@ -1859,7 +1859,16 @@ def band_update(ws: Path) -> dict:
     say = {"current": BAND_CURRENT,
            "older": "Garrick left the band as it is. Press ? for the reason, or ask your assistant to update it."}.get(
         state, "Garrick could not tell whether the band is up to date. Press ? for what was done, or ask your assistant.")
-    return {"say": say, "detail": " ".join(str(x) for x in said)}
+    return {"say": say, "detail": " ".join(band_detail(str(x)) for x in said)}
+
+
+def band_detail(step: str) -> str:
+    """The command-line updater also gives instructions for doing the job by hand. About already has a button."""
+    changed = re.fullmatch(r"The Garrick band at (.+) was left as it is: its files differ from Garrick ([0-9.]+), "
+                           r"which it says it is\. Get a newer Garrick: for a download, .+", step)
+    if changed:
+        return "Some files in %s differ from Garrick %s. Garrick kept them to protect your changes." % changed.groups()
+    return step
 
 
 def band_state(ws: Path) -> str:

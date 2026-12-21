@@ -95,7 +95,7 @@ again at the next trigger.
 | `todo` | The Todo tab's document: `api`, `today`, `zones`; each record with the fields of `view_todo.FIELDS` | `view_todo.tab(root, today)`, `today` from the helper's clock |
 | `jobs` | `{"api":1,"files":[[name,size,mtime]...],"beats":[BEAT...],"locks":{"<job>":LOCK},"warning":WARNING}`: the jobs folder's files, the heartbeats and the lock of each job, as `view_jobs` reads them, and the Status warning by `view_status.verdict` (`null` when it could not be judged) | `view.jobs_reader()`, `view.status_reader()` |
 | `check` | `{"api":1,"kept":null}` or `{"api":1,"kept":{"workspace":"...","at":...,"result":{...}}}`: the check's kept result as written | `view.app_reader().kept_check(System/generated/status.check.json)` |
-| `work` | Your work and the threads by zone (0.90.0): `api`, `today`, `rows`, `zones`, `left`; each record with the fields of `view_work.FIELDS` | `view_work.document(root, today, sessions, drive)` |
+| `work` | Your work and the threads by zone (0.90.0): `api`, `today`, `rows`, `zones`, `left`; each record with the fields of `view_work.FIELDS`, plus optional `effort` and `checks` on live rows with the preview on | `view_work.document(root, today, sessions, drive)` |
 | `sessions` | Which sessions are open, and on which row (0.90.0): `api`, `cmux`, `desk`, `open`, `rows` | `view_sessions.document(root, sessions, drive)` |
 | `launchers` | Which apps a row can be opened in, and why one cannot (0.90.0): `api`, `installed`, `launchers` | `view_launchers.document(inputs.launchers, inputs.why)` |
 | `inbox` | The inbox rows (0.90.0): `api`, `count`, `places`, `text`, `zones`, `act`, `button`, `phrase`, `said`, `run` | `view_inbox.document(root, now, jobs)` |
@@ -134,9 +134,9 @@ So a late older document is dropped, a document of an earlier start is dropped, 
 | Notes, `Todo.md`, settings | File events on `Zones/`, `Wikis/` and `System/`, except `System/generated/` and git's `objects` folders | `menu`, `todo`, `work`, `sessions`, `inbox`, `waiting`, `context`, `tabs`, and `settings` for a path under `System/` |
 | The queue's own files (0.92.0) | `System/generated/status-later.json`, `status-answers.json`, `status-tidy.json`, watched by name, and the Nurture records in `System/generated/nurture/`, watched as a folder | `context` |
 | The inbox run's kept state | `System/generated/status-inbox.json`, watched by that name | `inbox`, `waiting` |
-| The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context`, `tabs`, `waiting`, `settings` |
+| The check's kept result | `System/generated/status.check.json`, watched by that name | `check`, `menu`, `context`, `tabs`, `waiting`, `settings`, `work` |
 | Explore's page | `System/generated/explore.html`, watched by that name | `explore` |
-| Jobs, their runs | The jobs folder, outside the workspace | `jobs`, `menu`, `inbox`, `waiting` |
+| Jobs, their runs | The jobs folder, outside the workspace | `jobs`, `menu`, `inbox`, `waiting`, plus `work` for `effort.jsonl` |
 | Sessions, launchers, desk, warning | `inputs` from the app, which knows what is installed and what is open (0.90.0: no file event stands for them) | `menu`, and `work` and `sessions` for sessions and desk, `launchers` for launchers, `waiting` for the minute watch's rows |
 | What is late | Midnight, by the helper's own timer in local time | everything, sent if changed |
 | The Mac woke | `wake` from the app | everything, always sent |
@@ -528,7 +528,38 @@ class Builder:
 
     def _work(self) -> dict:
         i = self.inputs
-        return self.readers.work.document(self.ws, today=self.clock.today(), sessions=i.sessions, desk=self.drive())
+        today = self.clock.today()
+        doc = self.readers.work.document(self.ws, today=today, sessions=i.sessions, desk=self.drive())
+        try:
+            if not self.readers.view.settings(self.ws, only=("flags",))["flags"].get("effort"):
+                return doc
+        except (AttributeError, KeyError, TypeError):     # an older core with no preview flags
+            return doc
+        try:
+            effort = beside("effort")
+            figures = effort.recorded(self.jobs / effort.STORE, today)
+            singles = effort.single_threads(self.ws) if figures else {}
+        except Exception:
+            say("recorded time and cost could not be read")
+            figures, singles = {}, {}
+        try:
+            status = self.reads()
+            errors = status.explained_errors(kept_result(status, self.ws, self.clock.now()))
+        except Exception:
+            say("the last check's findings could not be read")
+            errors = {}
+        for row in doc["rows"]:
+            project = (row["zone"], row["project"])
+            thread = singles.get(project, "") if row["note"] == row.get("hub") else row["thread"]
+            label = figures.get((*project, thread))
+            if label:
+                row["effort"] = label
+            if errors:
+                folder = Path(row["note"]).parent.as_posix() + "/"
+                checks = [e["what"] + " " + e["fix"] for e in status.errors_in(errors, folder, row["note"] == row.get("hub"))]
+                if checks:
+                    row["checks"] = checks
+        return doc
 
     def _sessions(self) -> dict:
         i = self.inputs
@@ -875,7 +906,7 @@ class Classifier:
         p = Path(os.path.realpath(path)) if not os.path.isabs(path) else Path(path)
         try:
             rel_jobs = p.relative_to(self.jobs)
-            return {"jobs", "menu", "inbox", "waiting"} if rel_jobs is not None else set()
+            return {"jobs", "menu", "inbox", "waiting"} | ({"work"} if rel_jobs.parts == ("effort.jsonl",) else set())
         except ValueError:
             pass
         try:
@@ -885,7 +916,7 @@ class Classifier:
         if not rel or rel[0] not in WATCHED or ignored(rel):
             return set()
         if rel == CHECK_NAME:
-            return {"check", "menu", "context", "tabs", "waiting", "settings"}   # the check's errors are a row of Waiting on you now (0.96.0, P6a); Settings' extras rows read it
+            return {"check", "menu", "context", "tabs", "waiting", "settings", "work"}   # the check's errors are a row of Waiting on you now (0.96.0, P6a); Settings' extras rows read it
         if rel == INBOX_NAME:
             return {"inbox", "waiting"}
         if rel == EXPLORE_NAME:
@@ -1331,7 +1362,7 @@ class Helper:
                 event = None
             if event and event[0] == "fs":
                 self.mark(event[1])
-                if "work" in event[1] and self.builder is not None:        # a note changed: Explore's page may now be older than its notes (P6f)
+                if "todo" in event[1] and self.builder is not None:        # a note changed: Explore's page may now be older than its notes (P6f)
                     self.builder.notes_at = time.time_ns()
                     self.mark(["explore"])
             elif event and event[0] == "input":

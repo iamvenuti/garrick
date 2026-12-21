@@ -76,6 +76,8 @@ def commands(tree, tool, items):
                     arg = call.args[0]
                     command += " " + (names[arg.id] if isinstance(arg, ast.Name) else arg.value)
                 elif method == "add_argument":
+                    if any(kw.arg == "help" and ast.unparse(kw.value) == "argparse.SUPPRESS" for kw in call.keywords):
+                        continue    # a flag the help hides is Garrick's own, not a promise
                     spec = sorted(kw.arg + "=" + spelling(kw.value) for kw in call.keywords
                                   if kw.arg in ("type", "required", "action", "nargs", "choices", "default", "const"))
                     for arg in call.args:
@@ -176,7 +178,15 @@ def inventory():
                                 required.append(param.arg)
                             items[command + " " + param.arg] = spec
                         items[command] = "required: " + ", ".join(sorted(required))
-    return items
+    return public(items)
+
+
+def public(items):
+    """Without the servers Garrick starts itself. A `serve` mode is started by another part of Garrick, never typed by a
+    person: it is left out of a command's choices, and a tool that is nothing but `serve` is left out whole."""
+    internal = {key.split()[1] for key, spec in items.items() if key.startswith("cli ") and "choices=('serve',)" in spec}
+    return {key: spec.replace(", 'serve'", "") for key, spec in items.items()
+            if not (key.startswith("cli ") and key.split()[1] in internal)}
 
 
 def changed(before, after):
@@ -245,6 +255,14 @@ class PublicSurface(unittest.TestCase):
             self.assertIn(key, items)
         self.assertNotIn("cli history.py dry-run --commit", items)
         self.assertIn("cli history.py apply --commit", items)
+
+    def test_hidden_flags_and_servers_garrick_starts_itself_are_not_public(self):
+        items = inventory()
+        for key in ("cli work_in.py --today", "cli nightly.py --install-hooks-step", "cli status.py --reuse-check",
+                    "cli scaffold.py layout --papers", "cli ask_tools.py", "cli ask_tools.py op"):
+            self.assertNotIn(key, items)
+        self.assertNotIn("'serve'", items["cli ask.py op"])
+        self.assertIn("'ask'", items["cli ask.py op"])
 
     def test_a_warning_and_the_old_interface_must_ship_together(self):
         key = "cli tool.py --old"

@@ -339,6 +339,34 @@ class OnOpen(Base):
         self.assertEqual("", self.line("--voice"))
         self.assertEqual(snapshot, tree(self.root))
 
+    def test_voice_offer_rechecks_the_wall_and_switch_before_naming_notes(self):
+        write(self.root / ACME / "Rates.md", "# Rates\n")
+        write(self.root / BIRCH / "Private.md", "# Private rates\nPallet forecast\n")
+        write(self.root / ACME / "Shipping.md", "# Shipping\nPallet forecast\n")
+        self.set_flags(personal=False)
+        self.assertEqual("Three related notes, want them?\n", self.line("--voice"))
+        self.set_flags()  # A yes arrives after the wall changed.
+        self.assertIn("Rates (Work)", self.line())
+        self.assertNotIn("Private", self.line())
+        self.assertEqual("Two related notes, want them?\n", self.line("--voice"))
+        write(self.root / "System/garrick-settings.json", '{"memory":{"related":false}}')
+        self.assertEqual("", self.line())
+        self.assertEqual("", self.line("--voice"))
+
+    def test_command_line_voice_and_written_forms_read_the_same_switch(self):
+        write(self.root / ACME / "Rates.md", "# Rates\n")
+        command = [sys.executable, "-B", str(REPO / "template/System/tools/recall.py"),
+                   "related", self.thread, "--on-open"]
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root / ACME))
+        env.pop("GARRICK_RECALL_SCOPE", None)
+        for enabled in (False, True):
+            write(self.root / "System/garrick-settings.json", json.dumps({"memory": {"related": enabled}}))
+            before = tree(self.root)
+            for flags, line in ((["--voice"], "One related note, want it?\n"), ([], "Related notes: Rates (Work)\n")):
+                run = subprocess.run(command + flags, cwd=self.root / ACME, env=env, capture_output=True, text=True)
+                self.assertEqual((0, line if enabled else "", ""), (run.returncode, run.stdout, run.stderr))
+            self.assertEqual(before, tree(self.root))
+
     def test_one_offer_per_note_at_most_three(self):
         write(self.root / ACME / "Rates.md", "# Rates\n[[Pallet Forecast]]\n")
         self.assertEqual("Related notes: Rates (Work)\n", self.line())

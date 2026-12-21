@@ -1960,17 +1960,6 @@ def related(id: str, *, project: Optional[PathLike], root: Optional[PathLike] = 
 OPEN_GATE = 1.0 / (RRF_K + 6)
 
 
-def offers_enabled(root: Path) -> bool:
-    """On by default. An unreadable switch might have been off."""
-    try:
-        cfg = json.loads((root / "System/garrick-settings.json").read_text(encoding="utf-8"))
-        return cfg.get("memory", {}).get("related", True) is True
-    except FileNotFoundError:
-        return True
-    except (OSError, ValueError, AttributeError):
-        return False
-
-
 def suggestions(idx: Index, path: str, subject: str) -> List[str]:
     """Two votes, from explicit links either way and a search on the thread
     name. A project or party key alone would always suggest the same hub.
@@ -2014,13 +2003,15 @@ def on_open(root: Path, held: Optional[Scope], path: str, voice: bool) -> str:
     no scope, a failed read and no good match all have the same answer."""
     parts = path.split("/")
     if (held is None or len(parts) != 6 or parts[0] != "Zones" or parts[3] != "Threads"
-            or parts[5] != parts[4] + ".md" or not offers_enabled(root)
+            or parts[5] != parts[4] + ".md"
             or not isinstance(OPEN_GATE, float) or not 0 < OPEN_GATE < 1):
         return ""
     scope = Scope("zone", parts[1])
     if held.kind != "root" and held != scope:
         return ""
     try:
+        if fade.settings(root).get("related") is not True:
+            return ""
         ctx = load_context(root)
         if scope.zone not in zone_names(root) or scope.zone not in ctx["zone_walled"]:
             return ""
@@ -2030,7 +2021,7 @@ def on_open(root: Path, held: Optional[Scope], path: str, voice: bool) -> str:
             notes = suggestions(idx, path, parts[4])
         finally:
             idx.close()
-    except (OSError, ValueError, KeyError, TypeError, IndexError, sqlite3.Error):
+    except (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError, sqlite3.Error):
         return ""
     if not notes:
         return ""

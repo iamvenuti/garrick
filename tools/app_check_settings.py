@@ -459,6 +459,41 @@ def case_settings_opening_work_reads_the_document_and_sends_the_pages_request(d,
         clean(d)
 
 
+def case_settings_click_shortcuts(d, fx, base):
+    """Send a click to the scratch window and let it route the next key without giving the field focus by hand."""
+    need_screen()
+    subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+    try:
+        feed(d, seed(fx))
+        sent(d)
+        for section, field, key, code, mods in (
+            ("launchers", "set-menu-hotkey", "hotkey", "KeyK", ["cmd", "shift"]),
+            ("ask", "set-menu-askkey", "askHotkey", "KeyJ", ["ctrl", "cmd"]),
+            ("ask", "set-menu-dictkey", "askDictationKey", "KeyD", ["alt"]),
+        ):
+            view(d, section)
+            if field == "set-menu-dictkey":
+                pick(d, "menu-dictation", "My dictation app")
+            ax_wait(d, field)
+            assert state(d)["app"]["recording"] is False, field
+            click = d.ask("settingsact", do="clickfield", ident=field)
+            assert click.get("focused") and state(d)["app"]["recording"], "%s did not record on click: %s" % (field, click)
+            d.ask("settingsact", do="windowkey", code=code, mods=mods)
+            time.sleep(0.5)
+            saved = scratch_default(key) or ""
+            assert code in saved and all(mod in saved for mod in mods), (field, saved)
+            assert code[-1] in val(ax(d), field), field
+            d.ask("settingsact", do="leave")           # Return or a click elsewhere: the field gives the keys back before the next section
+            for _ in range(20):
+                if state(d)["app"]["recording"] is False:
+                    break
+                time.sleep(0.25)
+        assert sent(d) == [], "a shortcut was sent to the helper"
+    finally:
+        subprocess.run(["defaults", "delete", SCRATCH], capture_output=True)
+        clean(d)
+
+
 def case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain(d, fx, base):
     """The menu's rows on Opening work and the Ask box's shortcut: Show the menu, its shortcut and Clear, the Finder button, and the Ask box's shortcut with Clear are
     pressed and typed as a person does (a shortcut by a key sent to its field), and each is kept in the scratch app's own settings, never sent to page_action.py. The app
@@ -1411,6 +1446,7 @@ CASES = [
     ("Settings, About, is read from the document and sends the page's request", case_settings_about_reads_the_document_and_sends_the_pages_request),
     ("Settings, the app keeps its own choices in its own domain", case_settings_the_app_keeps_its_own_choices_in_its_own_domain),
     ("Settings closed while a field is typed in keeps what was typed", case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed),
+    ("K1: clicking each shortcut field starts recording and saves the next keys", case_settings_click_shortcuts),
     ("Settings, Opening work's menu rows and shortcuts are the app's own and keep in its own domain", case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain),
     ("Settings, Update now draws the held files, the three answers and the report", case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report),
     ("Settings, Remote access with an address of its own sends that way and never a relay", case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_relay),

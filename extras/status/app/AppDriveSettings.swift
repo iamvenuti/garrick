@@ -89,10 +89,24 @@ extension StatusApp {
 			case "becomekey":
 				// The window becomes the key window again: what its delegate does then (a shortcut field that still has the keyboard records again).
 				if let w = n.window { n.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: w)) }
-			case "keyevent":
-				// A real key to the recorder field in focus: its code and modifiers (cmd, ctrl, alt, shift).
+			case "clickfield":
+				// Send the click only to this scratch window. Its hit test decides who gets it.
 				guard let w = n.window, let field = driveField(w.contentView, command["ident"] as? String ?? "") else { driveSay(["id": id, "error": "no such field"]); return true }
-				w.makeFirstResponder(field)
+				field.scrollToVisible(field.bounds)
+				w.contentView?.layoutSubtreeIfNeeded()
+				let at = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
+				for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+					if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+					                              context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) { w.sendEvent(e) }
+				}
+				driveSay(["id": id, "focused": w.firstResponder === field]); return true
+			case "keyevent", "windowkey":
+				// keyevent targets a field directly. windowkey leaves focus where the click put it.
+				guard let w = n.window else { driveSay(["id": id, "error": "no window"]); return true }
+				if command["do"] as? String == "keyevent" {
+					guard let field = driveField(w.contentView, command["ident"] as? String ?? "") else { driveSay(["id": id, "error": "no such field"]); return true }
+					w.makeFirstResponder(field)
+				}
 				let code = command["code"] as? String ?? "KeyK"
 				var flags: NSEvent.ModifierFlags = []
 				for mod in command["mods"] as? [String] ?? [] {

@@ -435,6 +435,9 @@ final class RecorderField: NSTextField {
 		return super.performKeyEquivalent(with: event)
 	}
 
+	// A click gives the field the keyboard, so the next keys are recorded (#921). Nothing else about the field changes.
+	override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+
 	override func keyDown(with event: NSEvent) { record(event) }
 
 	func record(_ e: NSEvent) {

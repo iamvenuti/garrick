@@ -71,6 +71,7 @@ ALLOW = ["Read", "Grep", "Glob", "Edit", "Write",
          "Bash(python3 System/status/page_action.py question-work:*)",
          "Bash(python3 System/status/page_action.py question-done:*)"]
 MIN_CALL = 240       # seconds: start no call that would have less than this to run, nor less than the run's longest call took (#926)
+FULL = 0.9           # a call with at least this share of the step's allowance had it in full: its stop is a strike
 MARGIN = 20          # seconds kept back from the limit for the commit and the restore
 
 
@@ -362,7 +363,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Work in the answers still waiting, one answer at a time.")
     ap.add_argument("--workspace", required=True)
     ap.add_argument("--tier", default="sonnet", choices=agent.TIERS)
-    ap.add_argument("--limit", type=float, help="seconds the whole step may take; no answer is started near the end of it")
+    ap.add_argument("--limit", type=float, help="seconds the whole step may take; an answer is started only when what "
+                                                 "is left, less 20 s, is at least 240 s and at least the longest call of this run")
     ap.add_argument("--today", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     ws = Path(args.workspace).expanduser().resolve()
@@ -401,10 +403,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 why, worked = "long", 0                # stopped at the limit on two runs: held for the card, the others go on (#629)
             elif cut or (deadline is not None and deadline - time.time() - MARGIN < max([MIN_CALL] + CALLS)):
                 cut = True                            # no call could finish in what is left: it waits for the night after
-                why, worked = "cap", 0
+                why, worked = "wait", 0               # only time: nothing failed, so the card is not asked
             else:
                 stopped_before = len(STOPPED)
-                full = not CALLS                      # only the run's first call has the step's whole allowance
+                # the step's full allowance, or nearly: judged by what the call gets, not by its place in the run
+                full = deadline is None or deadline - time.time() - MARGIN >= FULL * (args.limit - MARGIN)
                 why, worked = work_place(ws, scope, place, wiki, rel, args.tier, deadline)
                 if len(STOPPED) > stopped_before:     # this question's call was stopped while it ran
                     if full:                          # a shorter allowance says nothing about how long the question takes (#926)
@@ -416,7 +419,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             total += worked
             if why is None:
                 worked_in += 1
-            else:
+            elif why != "wait":
                 reason = reason or why
         n_left = len(group) - worked_in
         print("work_in: %s: %d worked in, %d left%s%s%s%s" % (

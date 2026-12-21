@@ -26,7 +26,7 @@ SYSTEM = ROOT / "template/System"
 LIST = ROOT / "tests/public_surface.json"
 
 
-def commands(tree, tool, items):
+def commands(tree, tool, items, shared):
     """Read parser declarations, never run a tool. Follow the short loops
     which declare several commands or put one flag on several parsers."""
     constants = {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign)
@@ -35,6 +35,9 @@ def commands(tree, tool, items):
     def spelling(node):
         if isinstance(node, ast.Call) and ast.unparse(node) == "sorted(CLI_FIELDS)":
             return repr(sorted(key.value for key in constants["CLI_FIELDS"].keys))
+        name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+        if name and name not in constants and name in shared:      # agent.TIERS: the values, not the name
+            return shared[name]
         if isinstance(node, ast.Name) and node.id in constants:
             if node.id in ("PERIOD_KEYS", "EVENT_NAMES"):
                 rows = constants[{"PERIOD_KEYS": "PERIODS", "EVENT_NAMES": "EVENTS"}[node.id]]
@@ -76,6 +79,8 @@ def commands(tree, tool, items):
                     arg = call.args[0]
                     command += " " + (names[arg.id] if isinstance(arg, ast.Name) else arg.value)
                 elif method == "add_argument":
+                    if any(kw.arg == "help" and ast.unparse(kw.value) == "argparse.SUPPRESS" for kw in call.keywords):
+                        continue    # a flag the help hides is Garrick's own, not a promise
                     spec = sorted(kw.arg + "=" + spelling(kw.value) for kw in call.keywords
                                   if kw.arg in ("type", "required", "action", "nargs", "choices", "default", "const"))
                     for arg in call.args:
@@ -132,14 +137,29 @@ def keys(tree):
                     yield from fields
 
 
+def shared_constants(trees):
+    """The literal constants a parser may name from another module, by name. A name with two values is left out."""
+    found = {}
+    for tree in trees:
+        for n in tree.body:
+            if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name):
+                try:
+                    found.setdefault(n.targets[0].id, set()).add(repr(ast.literal_eval(n.value)))
+                except ValueError:
+                    pass
+    return {name: next(iter(values)) for name, values in found.items() if len(values) == 1}
+
+
 def inventory():
     items = {}
     files = [ROOT / "install.py", ROOT / "update.py", *SYSTEM.glob("tools/*.py"), *SYSTEM.glob("skills/*/*.py")]
     files += list((ROOT / "extras").glob("*/*.py"))
+    trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in files}
+    shared = shared_constants(trees.values())
     for path in files:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = trees[path]
         tool = path.name if path.name != "update.py" else "install.py --update"
-        commands(tree, tool, items)
+        commands(tree, tool, items, shared)
         for key in keys(tree):
             items["frontmatter " + tool + " " + key] = "key"
         if path.name == "recall.py":
@@ -176,15 +196,35 @@ def inventory():
                                 required.append(param.arg)
                             items[command + " " + param.arg] = spec
                         items[command] = "required: " + ", ".join(sorted(required))
-    return items
+    return public(items)
+
+
+def public(items):
+    """Without the servers Garrick starts itself. A `serve` mode is started by another part of Garrick, never typed by a
+    person: it is left out of a command's choices, and a tool that is nothing but `serve` is left out whole."""
+    internal = {key.split()[1] for key, spec in items.items() if key.startswith("cli ") and "choices=('serve',)" in spec}
+    return {key: spec.replace(", 'serve'", "") for key, spec in items.items()
+            if not (key.startswith("cli ") and key.split()[1] in internal)}
 
 
 def changed(before, after):
     return sorted(key for key, spec in before.items() if after.get(key) != spec)
 
 
+def only_adds_choices(before, after):
+    """True when the two specs differ only in that `after` accepts more choices: every old invocation still works."""
+    found = [re.search(r"choices=([(\[][^)\]]*[)\]])", spec or "") for spec in (before, after)]
+    if not all(found):
+        return False
+    if before[:found[0].start()] + before[found[0].end():] != after[:found[1].start()] + after[found[1].end():]:
+        return False
+    old, new = (ast.literal_eval(m.group(1)) for m in found)
+    return set(old) <= set(new)
+
+
 def unannounced(previous, candidate):
-    return [key for key in changed(previous["items"], candidate["items"]) if key not in previous["deprecations"]]
+    return [key for key in changed(previous["items"], candidate["items"]) if key not in previous["deprecations"]
+            and not only_adds_choices(previous["items"][key], candidate["items"].get(key))]
 
 
 def bad_notices(saved, docs):
@@ -246,6 +286,28 @@ class PublicSurface(unittest.TestCase):
         self.assertNotIn("cli history.py dry-run --commit", items)
         self.assertIn("cli history.py apply --commit", items)
 
+    def test_hidden_flags_and_servers_garrick_starts_itself_are_not_public(self):
+        items = inventory()
+        for key in ("cli work_in.py --today", "cli nightly.py --install-hooks-step", "cli status.py --reuse-check",
+                    "cli scaffold.py layout --papers", "cli ask_tools.py", "cli ask_tools.py op"):
+            self.assertNotIn(key, items)
+        self.assertNotIn("'serve'", items["cli ask.py op"])
+        self.assertIn("'ask'", items["cli ask.py op"])
+
+    def test_choices_are_read_as_their_values(self):
+        items = inventory()
+        self.assertEqual("choices=('haiku', 'sonnet', 'opus') default='sonnet'", items["cli work_in.py --tier"])
+        self.assertIn("choices=('claude', 'codex')", items["cli desk open --agent"])
+
+    def test_an_added_choice_passes_and_a_removed_choice_or_a_new_default_needs_a_notice(self):
+        key = "cli tool.py --tier"
+        old = {"items": {key: "choices=('a', 'b') default='a'"}, "deprecations": {}}
+        now = lambda spec: {"items": {key: spec}, "deprecations": {}}
+        self.assertEqual([], unannounced(old, now("choices=('a', 'b', 'c') default='a'")))
+        for spec in ("choices=('a',) default='a'", "choices=('a', 'b', 'c') default='b'", "choices=('b', 'c') default='a'",
+                     "choices=('a', 'b')", "default='a'"):
+            self.assertEqual([key], unannounced(old, now(spec)), spec)
+
     def test_a_warning_and_the_old_interface_must_ship_together(self):
         key = "cli tool.py --old"
         original = {"items": {key: "type=int"}, "deprecations": {}}
@@ -274,10 +336,12 @@ class PublicSurface(unittest.TestCase):
     def test_the_update_skills_one_notice_and_the_promise(self):
         skill = (SYSTEM / "skills/update/SKILL.md").read_text(encoding="utf-8")
         promise = (ROOT / "docs/updating.md").read_text(encoding="utf-8")
-        for words in ("What changed for you", "once", "garrick-changelog.md", "rely on", '"what changed for me?"'):
-            self.assertIn(words, skill)
-        for words in ("one full release", "public_surface.json", "warning"):
-            self.assertIn(words, promise)
+        for words in ("**What changed for you.** After a successful update, say this once with the result.",
+                      "what the user is known to rely on", "`System/garrick-changelog.md`", 'asks "what changed for me?"'):
+            self.assertIn(words, " ".join(skill.split()))
+        self.assertIn("the old form keeps working for at least one full release, and a warning here says what to use instead", promise)
+        self.assertIn("`tests/public_surface.json`", promise)
+        self.assertNotIn("](../tests/public_surface.json)", promise)
 
 
 if __name__ == "__main__":

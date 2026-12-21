@@ -4,6 +4,21 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Fixed
+
+- The nightly answers step no longer starts a call it has no time to finish. A call starts only when the time left is at least 240 seconds and at least as long as the longest call of that night. Otherwise the answer waits for the next night. The summary says how many went in and how many wait, and the job ends without an error or an alert. A call stopped at the limit counts towards "too long" only when it had the step's full time. The step now has 600 seconds, taken from nurture's, so two ordinary answers fit, and the night as a whole takes no longer (#926).
+- A shortcut field in Settings now shows that it is recording: it reads "Press keys…" inside an accent ring. Escape or a click elsewhere puts the stored shortcut back. An empty field reads "Click, then press keys".
+- Related notes never hold up the opening of a thread. If the search index is missing or out of date, the open ends with no related notes, and they come back once the index is rebuilt. A note that changed since the last build is left out.
+
+### Added
+
+- Garrick now keeps a list of what it promises not to break without notice: tool commands and flags, the frontmatter keys the tools read, the skills' trigger phrases, the shape of Recall's results and the remote tools. A test fails when an item disappears or changes without a deprecation entry, and a deprecated item keeps working, with a warning, for at least one release. After an update, ask your assistant "what changed for me?" and it names the items you rely on that changed. `docs/updating.md` states the promise (#873).
+
+### Changed
+
+- When Garrick cannot read `System/garrick-settings.json`, the related-notes row in Settings says so, instead of asking you to update the workspace. The reason for a switch now sits under the switch, and a dimmed tick is easier to read in dark mode.
+- The notice for a second walled zone says "start a new chat" once.
+
 ## [0.102.0] - 2026-12-21
 
 ### Fixed

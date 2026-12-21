@@ -363,7 +363,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Work in the answers still waiting, one answer at a time.")
     ap.add_argument("--workspace", required=True)
     ap.add_argument("--tier", default="sonnet", choices=agent.TIERS)
-    ap.add_argument("--limit", type=float, help="seconds the whole step may take; no answer is started near the end of it")
+    ap.add_argument("--limit", type=float, help="seconds the whole step may take; an answer is started only when what "
+                                                 "is left, less 20 s, is at least 240 s and at least the longest call of this run")
     ap.add_argument("--today", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     ws = Path(args.workspace).expanduser().resolve()

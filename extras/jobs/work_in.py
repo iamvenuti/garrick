@@ -401,7 +401,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 why, worked = "long", 0                # stopped at the limit on two runs: held for the card, the others go on (#629)
             elif cut or (deadline is not None and deadline - time.time() - MARGIN < max([MIN_CALL] + CALLS)):
                 cut = True                            # no call could finish in what is left: it waits for the night after
-                why, worked = "cap", 0
+                why, worked = "wait", 0               # only time: nothing failed, so the card is not asked
             else:
                 stopped_before = len(STOPPED)
                 full = not CALLS                      # only the run's first call has the step's whole allowance
@@ -416,7 +416,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             total += worked
             if why is None:
                 worked_in += 1
-            else:
+            elif why != "wait":
                 reason = reason or why
         n_left = len(group) - worked_in
         print("work_in: %s: %d worked in, %d left%s%s%s%s" % (

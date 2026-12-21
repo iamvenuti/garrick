@@ -626,7 +626,7 @@ class TheSecondNotice(Case):
         """M4: the notice names the two things a second walled zone changes at once, and both happen: a chat that was open is told to start
         again, and a chat that names no zone reaches neither walled zone."""
         second = (EXTRA / "notice-second.md").read_text(encoding="utf-8")
-        self.assertIn("Chats already open on this connection are refused at their next request, and the assistant is told to begin again. It can do that inside the same chat, which still remembers what it read, so close those chats yourself.", second)
+        self.assertIn("Chats already open on this connection are refused at their next request, and the assistant is told: \"Start a new chat.\" It can still carry on inside the same chat, which remembers what it read, so close those chats yourself.", second)
         self.assertNotIn(" stop", second)                                  # a handle stops; the chat does not (fix round M1)
         self.assertIn("A chat must now name a zone to reach any walled zone.", second)
         self.assertIn("Each chat works in one walled zone at a time. This helps against honest mistakes.", second)       # "This" is the one-zone rule

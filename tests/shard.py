@@ -563,6 +563,13 @@ TOUCH_MAP["tools/app_check_threads099.py"] = TOUCH_MAP.get("tools/app_check_thre
 TOUCH_MAP["extras/status/app/AppNotice.swift"] = TOUCH_MAP.get("extras/status/app/AppNotice.swift", []) + ["test_cmux", "test_failures_plain", "test_failure_words"]      # the message that stays says page_action's rows
 
 
+# 0.103.0 (core-01030, S1): where the public names are (#873). It adds a module to a run and maps no file by itself, so a file with
+# nothing else in TOUCH_MAP still runs the full suite.
+PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "docs/updating.md",
+                  "tests/public_surface.json")
+TOUCH_MAP["tests/public_surface.json"] = TOUCH_MAP.get("tests/public_surface.json", []) + ["test_public_surface"]
+
+
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""
     names = modules() if names is None else list(names)
@@ -590,6 +597,8 @@ def touched(files, names=None):
                 known = True
         if not known:
             return None
+        if f.startswith(PUBLIC_SURFACE):
+            run.add("test_public_surface")      # a renamed command or key is told on the branch, not at the release
     return sorted(n for n in run if n in names)
 
 

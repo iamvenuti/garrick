@@ -4,6 +4,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-22
+
 ### Fixed
 
 - The nightly answers step no longer starts a call it has no time to finish. A call starts only when it would get at least 240 seconds, and at least as long as the longest call of that night. Otherwise the answer waits for the next night. The summary says how many went in and how many wait, and the job ends without an error or an alert. A call stopped at the limit counts towards "too long" only when it had the step's full time. The step now has 600 seconds, taken from nurture's, so two ordinary answers fit, and the night as a whole takes no longer (#926).

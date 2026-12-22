@@ -1105,6 +1105,14 @@ struct WallsSettingsView: View {
 		}
 	}
 
+	// The reads the guard let through because it was slow, in the last 7 days, when the helper's document counts them (#919). Nothing at 0.
+	@ViewBuilder func slowLine(_ st: SetJSON) -> some View {
+		if let n = (st["timed_out"] as? NSNumber)?.intValue, n > 0 {
+			Text("In the last 7 days the guard gave up on " + (n == 1 ? "1 read" : String(n) + " reads") + " because it was slow.")
+				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-slow")
+		}
+	}
+
 	@ViewBuilder var guardBlock: some View {
 		let st = m.part("read_guard", "state")
 		let mode = st["mode"] as? String ?? "off"
@@ -1123,6 +1131,7 @@ struct WallsSettingsView: View {
 			// The count line is set apart from the choices above it, and *Show* follows it on the same line (the page's own line); under it only where the row is too narrow.
 			let countLine = VStack(alignment: .leading, spacing: 2) {
 				ForEach(would(), id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true) }
+				slowLine(st)          // inside the count's own stack, so *Show* never comes between them
 			}.accessibilityIdentifier("set-rg-seen")
 			let showButton = Act(id: "rg-show", title: "Show") { if m.folds.contains("rg-list") { m.folds.remove("rg-list") } else { m.folds.insert("rg-list") } }
 			Group {
@@ -1150,6 +1159,7 @@ struct WallsSettingsView: View {
 			if let p = st["problem"] as? String, !p.isEmpty {
 				Note(id: "rg-cannot", text: (WallsSettingsView.cannot[p] ?? WallsSettingsView.cannot["parties"]!) + (WallsSettingsView.cannotNext[mode] ?? ""), bad: true)
 			}
+			if mode == "enforce" { slowLine(st).padding(.top, PageMeasure.groupGap - 6) }
 			if mode == "enforce" {
 				Text("Across a wall").font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.top, 8)
 				let cross = st["cross"] as? String ?? "deny"

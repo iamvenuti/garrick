@@ -210,7 +210,7 @@ HOOK_NAME = re.compile(r".*(?:zone_guard|read_guard|waiting_hook)\.py", re.S)
 # `tests/test_settings_actions.py` fails when a release changes a hook file and leaves its digest here behind.
 RELEASE_HOOKS = {
     "zone_guard.py": "c78a9f7a3a602dc7aaefc46d448397323897629ce2b6a9374c0cffc1563ef799",
-    "read_guard.py": "c895ec83fb8aa58be8f7243144a47eeb2b682b93edd2a3ff8fe9142c819842cb",
+    "read_guard.py": "94da4773e53eae7e971c79e85aa4b83383bc2bc24febd0adf7b719999df22bbe",
 }
 
 

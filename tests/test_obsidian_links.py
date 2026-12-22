@@ -169,6 +169,16 @@ class TestItsOwnMessage(Links):
         self.assertTrue(messages)
         self.assertEqual([], self.on(self.report(messages)))
 
+    def test_the_same_note_with_the_old_form_gives_one_finding_a_line(self):
+        """The control: the note is read, and a message in the form before 0.104.0 is flagged on each line that quotes it."""
+        old = [(f.path, f.message.replace("`obsidian://`", "obsidian://")) for f in self.findings()]
+        self.assertTrue(old)
+        report = self.report(old)
+        quoted = [n for n, line in enumerate(report.read_text().splitlines(), 1) if "obsidian://" in line]
+        self.assertEqual(len(old), len(quoted))
+        found = self.on(report)
+        self.assertEqual(sorted("%s:%d" % (self.rel(report), n) for n in quoted), sorted(f.path for f in found))
+
     def test_the_message_holds_the_link_text_in_a_code_span(self):
         for f in self.findings():
             self.assertIn("`obsidian://`", f.message)

@@ -193,6 +193,9 @@ DESIGN_PINS = [
     ("AppSettingsViews.swift", "symbol: look?.symbol, slot: true)"),
     ("AppSettingsViews.swift", "image.isTemplate = !coloured"),
     ("AppTodo.swift", 'accessibilityIdentifier("todo-group-" + name)'),
+    # K2: an empty shortcut field says the same in the Ask section as elsewhere, and the field has one ring of its own
+    ("AppSettingsViews.swift", 'name: "Ask box shortcut", current: { m.appStr("askhotkey") }, recording:'),
+    ("AppSettingsViews.swift", "f.focusRingType = .none"),
 ]
 
 

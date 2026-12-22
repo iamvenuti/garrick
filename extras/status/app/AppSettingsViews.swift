@@ -213,11 +213,12 @@ struct BoxButton: View {
 	let tap: () -> Void
 	var body: some View {
 		Button(action: tap) {
+			// A disabled box keeps its edge and its tick in the muted ink at full strength, as a disabled radio's ring does: dimmed, the tick was lost in dark.
 			ZStack {
-				RoundedRectangle(cornerRadius: 4).fill(on ? Color.accentColor : Color(NSColor.controlBackgroundColor))
-				RoundedRectangle(cornerRadius: 4).stroke(on ? Color.accentColor : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
-				if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundColor(.white) }
-			}.frame(width: PageMeasure.box, height: PageMeasure.box).opacity(disabled ? 0.6 : 1).contentShape(Rectangle())
+				RoundedRectangle(cornerRadius: 4).fill(on && !disabled ? Color.accentColor : Color(NSColor.controlBackgroundColor))
+				RoundedRectangle(cornerRadius: 4).stroke(disabled ? PageMeasure.muted : on ? Color.accentColor : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
+				if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundColor(disabled ? PageMeasure.muted : .white) }
+			}.frame(width: PageMeasure.box, height: PageMeasure.box).contentShape(Rectangle())
 		}.buttonStyle(.plain).disabled(disabled)
 	}
 }
@@ -420,15 +421,36 @@ final class RecorderField: NSTextField {
 	override var acceptsFirstResponder: Bool { true }
 
 	var held = false          // this field has the keyboard, so the app's hot keys are off
+	var stored = ""           // the saved shortcut, shown while the field does not have the keyboard
+	var current: () -> String = { "" }          // the saved shortcut as the app holds it now, ahead of the next redraw
+	static let prompt = "Press keys\u{2026}"
+
+	// While the field has the keyboard it says so, in words, and has a ring of its own (K2). The saved shortcut comes back when it lets go.
+	func show() {
+		let text = held ? RecorderField.prompt : stored
+		stringValue = text
+		setAccessibilityValue(text)
+		needsDisplay = true
+	}
+
+	override func draw(_ dirty: NSRect) {
+		super.draw(dirty)
+		guard held else { return }
+		let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5)
+		ring.lineWidth = 2
+		NSColor.controlAccentColor.setStroke()
+		ring.stroke()
+	}
 
 	override func becomeFirstResponder() -> Bool {
 		let ok = super.becomeFirstResponder()
-		if ok { held = true; recording(true) }
+		if ok { held = true; show(); recording(true) }
 		return ok
 	}
 
 	override func resignFirstResponder() -> Bool {
 		held = false
+		show()
 		recording(false)
 		return super.resignFirstResponder()
 	}
@@ -447,7 +469,7 @@ final class RecorderField: NSTextField {
 		if e.keyCode == UInt16(kVK_Tab) { window?.selectNextKeyView(nil); return }
 		if e.keyCode == UInt16(kVK_Escape) { window?.makeFirstResponder(nil); return }
 		let plain = !e.modifierFlags.contains(.command) && !e.modifierFlags.contains(.control) && !e.modifierFlags.contains(.option)
-		if (e.keyCode == UInt16(kVK_Delete) || e.keyCode == UInt16(kVK_ForwardDelete)) && plain { captured(nil); return }
+		if (e.keyCode == UInt16(kVK_Delete) || e.keyCode == UInt16(kVK_ForwardDelete)) && plain { captured(nil); stored = current(); window?.makeFirstResponder(nil); return }
 		guard let code = keyCodes.first(where: { $0.value == Int(e.keyCode) })?.key else { return }
 		let name = RecorderField.name(code)
 		if plain && !code.hasPrefix("F") { refuse("Use \u{2318}, \u{2303} or \u{2325} with the key."); return }
@@ -461,6 +483,8 @@ final class RecorderField: NSTextField {
 		if e.modifierFlags.contains(.shift) { mods.append("shift"); label += "\u{21E7}" }
 		if e.modifierFlags.contains(.command) { mods.append("cmd"); label += "\u{2318}" }
 		captured(["code": code, "mods": mods, "label": label + name])
+		stored = current()                       // read now, so the old shortcut is never shown for a moment (a refused one reads as the old)
+		window?.makeFirstResponder(nil)          // taken: the field lets go of the keyboard and shows it
 	}
 
 	static func name(_ code: String) -> String {
@@ -478,6 +502,7 @@ struct KeyField: NSViewRepresentable {
 	var name = ""              // what a screen reader calls the field: the row's name (the page's `aria-label`)
 	var placeholder = "Click, then press keys"
 	var dictation = false
+	var current: () -> String = { "" }
 	let recording: (Bool) -> Void
 	let captured: (SetJSON?) -> Void
 	let refuse: (String) -> Void
@@ -494,18 +519,20 @@ struct KeyField: NSViewRepresentable {
 		f.alignment = .center
 		f.setAccessibilityIdentifier("set-" + id)
 		f.setAccessibilityLabel(name.isEmpty ? id : name)
+		f.focusRingType = .none                          // the field draws its own ring, one only
 		f.setContentHuggingPriority(.defaultLow, for: .horizontal)
 		f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 		return f
 	}
 
 	func updateNSView(_ f: RecorderField, context: Context) {
-		f.stringValue = label
+		f.stored = label
+		f.current = current
 		f.dictation = dictation
 		f.recording = recording
 		f.captured = captured
 		f.refuse = refuse
-		f.setAccessibilityValue(label)
+		f.show()
 	}
 
 	// A field that goes away while it has the keyboard (the section changed, or the dictation menu left My dictation app) gives the app's hot keys back (L1).
@@ -532,13 +559,14 @@ struct ShortcutField: View {
 	var name = ""
 	var placeholder = "Click, then press keys"
 	var dictation = false
+	var current: () -> String = { "" }
 	let recording: (Bool) -> Void
 	let captured: (SetJSON?) -> Void
 	let refuse: (String) -> Void
 	let clear: () -> Void
 	var body: some View {
 		ZStack(alignment: .trailing) {
-			KeyField(id: id, label: label, name: name, placeholder: placeholder, dictation: dictation, recording: recording, captured: captured, refuse: refuse)
+			KeyField(id: id, label: label, name: name, placeholder: placeholder, dictation: dictation, current: current, recording: recording, captured: captured, refuse: refuse)
 			if !label.isEmpty {
 				Button { endTyping(); clear() } label: {
 					Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundColor(PageMeasure.muted).frame(width: 20, height: 20).contentShape(Circle())
@@ -694,7 +722,7 @@ struct MenuRowsView: View {
 				}
 				SRow("menu-hotkey", "Shortcut", hint: m.said["key-hotkey"] ?? (m.appSaid("hotkey").isEmpty ? "Opens the menu from any app." : m.appSaid("hotkey")),
 				     bad: m.said["key-hotkey"] != nil) {
-					ShortcutField(id: "menu-hotkey", label: m.appStr("hotkey"), name: "Shortcut", recording: { m.recorder($0) },
+					ShortcutField(id: "menu-hotkey", label: m.appStr("hotkey"), name: "Shortcut", current: { m.appStr("hotkey") }, recording: { m.recorder($0) },
 					              captured: { m.said["key-hotkey"] = nil; m.tell(["hotkey": m.spec($0)]) }, refuse: { m.said["key-hotkey"] = $0 },
 					              clear: { m.said["key-hotkey"] = nil; m.tell(["hotkey": NSNull()]) })
 				}
@@ -730,7 +758,7 @@ struct AskSettingsView: View {
 			if m.has("askhotkey") {
 				SRow("menu-askkey", "Shortcut", hint: m.said["key-askhotkey"] ?? (m.appSaid("askhotkey").isEmpty ? (m.appBool("askdefault") ? "\u{2318}G until you set another." : "Opens the Ask box from any app.") : m.appSaid("askhotkey")),
 				     bad: m.said["key-askhotkey"] != nil) {
-					ShortcutField(id: "menu-askkey", label: m.appStr("askhotkey"), name: "Ask box shortcut", placeholder: "None", recording: { m.recorder($0) },
+					ShortcutField(id: "menu-askkey", label: m.appStr("askhotkey"), name: "Ask box shortcut", current: { m.appStr("askhotkey") }, recording: { m.recorder($0) },
 					              captured: { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": m.spec($0)]) }, refuse: { m.said["key-askhotkey"] = $0 },
 					              clear: { m.said["key-askhotkey"] = nil; m.tell(["askhotkey": NSNull()]) })
 				}
@@ -763,7 +791,7 @@ struct AskSettingsView: View {
 				if mode == "key" {
 					SRow("menu-dictkey", "Dictation shortcut", hint: m.said["key-dictationkey"] ?? m.appSaid("dictationkey"), help: "Press the shortcut that starts your dictation app. If the app takes the keys, pause it first.",
 					     bad: m.said["key-dictationkey"] != nil) {
-						ShortcutField(id: "menu-dictkey", label: m.appStr("dictationkey"), name: "Dictation shortcut", dictation: true, recording: { m.recorder($0) },
+						ShortcutField(id: "menu-dictkey", label: m.appStr("dictationkey"), name: "Dictation shortcut", dictation: true, current: { m.appStr("dictationkey") }, recording: { m.recorder($0) },
 						              captured: { m.said["key-dictationkey"] = nil; m.tell(["dictationkey": m.spec($0)]) }, refuse: { m.said["key-dictationkey"] = $0 },
 						              clear: { m.said["key-dictationkey"] = nil; m.tell(["dictationkey": NSNull()]) })
 					}
@@ -982,9 +1010,13 @@ struct MemorySettingsView: View {
 					Check(id: "m-wake", label: "Suggest bringing a page back when new work links to it", on: m.bool(["memory", "settings", "wake"], true)) { m.setWake($0) }
 				}
 				SRow("m-related", "Suggest related notes when I open a thread", help: "Garrick offers up to three notes that link to the thread or share its name. It saves nothing.") {
-					HStack(spacing: 6) {
+					VStack(alignment: .leading, spacing: 3) {
 						Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn, disabled: !m.relatedKnown) { m.setRelated($0) }
-						if !m.relatedKnown { Text("Update this workspace to change this.").font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).accessibilityIdentifier("set-m-related-old") }
+						if !m.relatedKnown {
+							Text(m.relatedUnreadable ? "Garrick cannot read your settings file." : "Update this workspace to change this.")
+								.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+								.accessibilityIdentifier(m.relatedUnreadable ? "set-m-related-unreadable" : "set-m-related-old")
+						}
 					}
 				}
 				SRow("m-reach", "A search also reads dormant pages", help: "On, answers also use dormant pages. Off, answers are quicker and stay on recent work.") {

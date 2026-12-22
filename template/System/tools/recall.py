@@ -2004,7 +2004,10 @@ def suggestions(idx: Index, path: str, subject: str) -> List[str]:
 
 def on_open(root: Path, held: Optional[Scope], path: str, voice: bool) -> str:
     """The thread's zone even when called from the root. A missing note,
-    no scope, a failed read and no good match all have the same answer."""
+    no scope, a failed read and no good match all have the same answer. It reads
+    the index as it was last built and never waits to build one (R1): an index
+    that is missing or stale holds no row here, and a note changed or gone since
+    is left out, since its row may no longer say which zone it is in."""
     parts = path.split("/")
     if (held is None or len(parts) != 6 or parts[0] != "Zones" or parts[3] != "Threads"
             or parts[5] != parts[4] + ".md"
@@ -2021,7 +2024,12 @@ def on_open(root: Path, held: Optional[Scope], path: str, voice: bool) -> str:
             return ""
         idx = Index(root, scope, fts5_available(), trigram_available(), ctx, readonly=True)
         try:
-            Refresher(idx).run()
+            now = Linker(root)
+            for rel, m, size, attrs in idx.con.execute("SELECT path, mtime, size, attrs FROM files WHERE path IN "
+                                                       "(SELECT path FROM docs WHERE kind='note') AND path != ?",
+                                                       (path,)).fetchall():
+                if now.state(root / rel) != (m, size, json.loads(attrs)[-1]):
+                    idx.drop(rel)
             notes = suggestions(idx, path, parts[4])
         finally:
             idx.close()

@@ -29,6 +29,14 @@ python3 ~/Downloads/garrick/install.py --update . --apply    # do it
 
 A workspace from before `release.py` has to take that way once.
 
+## What stays working
+
+If you use a command in a script, you need time to change it. When Garrick is going to remove or change a command or flag, the old form keeps working for at least one full release, and a warning here says what to use instead. The same promise covers the frontmatter keys Garrick's tools read, the phrases that start a skill, the fields in Recall results and the remote tools.
+
+The list in `tests/public_surface.json` names what this covers. Each change to Garrick is checked against it, and a change to an item on the list is accepted only when the release before it carried a warning, with a test that the old form still works.
+
+After an update, your assistant tells you once what changed for you. If a command you use has a new name, for example, you hear both names and when to switch.
+
 ## Being told a newer Garrick is out
 
 Off until you switch it on, because it is the only call Garrick makes on its own. The easiest way is *Settings* in the [Garrick App](extras/status-page.md#settings): under *About*, set *Check for updates* to *Daily* or *Weekly*. That writes two keys to `System/garrick-settings.json`; you can write them yourself and commit the file:

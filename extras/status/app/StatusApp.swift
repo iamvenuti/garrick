@@ -181,13 +181,14 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		window.acceptsMouseMovedEvents = true   // so the panel's edge is felt with this window in front too
 		window.center()
 		window.setFrameAutosaveName("GarrickStatus")   // the name it had as Garrick, so the window keeps its place
-		if driving { startDriving(); startLive(); return }      // the cases (--drive): the app's tabs come from the helper, as in every start
+		if driving { startDriving(); startLive(); checkAppBuild(); return }      // the cases (--drive): the app's tabs come from the helper, as in every start
 		menuState = savedMenu()
 		present()
 		applyHotKeys()    // the menu's, and the Ask box's with Ask on
 		if resident && defaults.bool(forKey: kAwakeWorking) { setAwake(.whileWorking) }
 		if resident { startWaitingWatch() }
 		startLive()
+		checkAppBuild()       // older than its code? (#933)
 		// The duties a page build ran in passing keep its cadence with no build (0.97.0, P7a): at the helper's start, at Refresh, hourly, and the outbox
 		// when a zone's outbox folder changes (AppLive.swift).
 		hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveHourly() }

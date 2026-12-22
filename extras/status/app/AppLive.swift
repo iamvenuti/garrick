@@ -376,6 +376,7 @@ extension StatusApp {
 	// Refresh (0.97.0, P7a, decision 4): the head's button and View › Refresh. The helper reads everything again and the duties run, the tidy-ups
 	// with them where a person asked. No page is built. A helper that is not running starts afresh and its start asks for them.
 	func refresh(asked: Bool = false) {
+		if asked { checkAppBuild() }          // and whether this app is older than its code (#933)
 		if helper.running {
 			liveSend(["type": "reread"])
 			liveDuties(check: true, tidy: asked, asked: asked && driving)

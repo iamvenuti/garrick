@@ -14,11 +14,13 @@ let cmuxSteps = "guide-extras-cmux--the-socket-password"         // docs/extras/
 
 final class NoticeModel: ObservableObject {
 	@Published var code = ""                             // the row of FAILURES it says; "" while there is none
-	var sentence: String { cmuxSays[code] ?? "" }
+	@Published var behind = ""                           // the app is older than its code (#933, AppBehind.swift); "" while it is not
+	var sentence: String { cmuxSays[code] ?? behind }
 	var changed: () -> Void = {}
 	var how: () -> Void = {}
 	func show(_ code: String) { guard cmuxSays[code] != nil else { return }; self.code = code; changed() }
-	func close() { code = ""; changed() }
+	func older(_ line: String) { behind = line; changed() }
+	func close() { if code.isEmpty { behind = "" } else { code = "" }; changed() }
 }
 let noticeModel = NoticeModel()
 
@@ -27,8 +29,8 @@ struct NoticeView: View {
 	var body: some View {
 		HStack(spacing: 10) {
 			Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).accessibilityHidden(true)
-			Text(m.sentence).font(.callout).lineLimit(2).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("notice-text")
-			Button("Show me how") { m.how() }.controlSize(.small).accessibilityIdentifier("notice-how")
+			Text(m.sentence).font(.callout).lineLimit(2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("notice-text")
+			if !m.code.isEmpty { Button("Show me how") { m.how() }.controlSize(.small).accessibilityIdentifier("notice-how") }
 			Spacer(minLength: 8)
 			Button(action: { m.close() }) { Image(systemName: "xmark").frame(width: 22, height: 22).contentShape(Rectangle()) }
 				.buttonStyle(.plain).help("Close").accessibilityLabel("Close this message").accessibilityIdentifier("notice-close")

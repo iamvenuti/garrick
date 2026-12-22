@@ -969,8 +969,8 @@ final class NativeTodo {
 		notice.isHidden = true
 		noticeModel.how = { [weak app] in app?.showCmuxSteps() }
 		noticeModel.changed = { [weak self] in
-			self?.notice.isHidden = noticeModel.code.isEmpty
-			self?.noticeConstraint?.constant = noticeModel.code.isEmpty ? 0 : noticeHeight
+			self?.notice.isHidden = noticeModel.sentence.isEmpty
+			self?.noticeConstraint?.constant = noticeModel.sentence.isEmpty ? 0 : noticeHeight
 		}
 		cannot = NSHostingView(rootView: CannotReadView(m: cannotModel))
 		cannot.isHidden = true
@@ -1000,7 +1000,7 @@ final class NativeTodo {
 		context.heightConstraint.priority = .defaultHigh
 		context.heightConstraint.isActive = true
 		headConstraint = head.heightAnchor.constraint(equalToConstant: 0)
-		noticeConstraint = notice.heightAnchor.constraint(equalToConstant: noticeModel.code.isEmpty ? 0 : noticeHeight)
+		noticeConstraint = notice.heightAnchor.constraint(equalToConstant: noticeModel.sentence.isEmpty ? 0 : noticeHeight)
 		NSLayoutConstraint.activate([
 			bar.topAnchor.constraint(equalTo: root.topAnchor), bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
 			bar.trailingAnchor.constraint(equalTo: root.trailingAnchor), barHeight,

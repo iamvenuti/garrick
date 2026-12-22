@@ -1155,8 +1155,9 @@ def stamp(root, p, done, today=None):
     via = new.get("from", "")
     if old.get("from") == "adopted":
         new["from"] = "adopted"     # laid out by hand, not installed: an update does not change how it began
+    app = install.app_hash(root)        # what this Garrick put in System/status/app (#933), by app_hash.py
     if (new.get("commit") == old.get("commit") and files == p["recorded"]
-            and left == sorted(old.get("left") or [])):
+            and left == sorted(old.get("left") or []) and app == (old.get("app_hash") or "")):
         return False
     history = list(old.get("updates") or [])
     entry = {"from": old.get("commit", ""), "to": new.get("commit", ""),
@@ -1165,6 +1166,8 @@ def stamp(root, p, done, today=None):
         history.append(entry)       # an update between two copies with no commit to tell them apart counts too
     new["files"] = dict(sorted(files.items()))
     new["updates"] = history
+    if app:
+        new["app_hash"] = app
     if isinstance(old.get("offers"), dict):
         new["offers"] = old["offers"]       # what an update offered once, and the answer: never asked again
     if left:

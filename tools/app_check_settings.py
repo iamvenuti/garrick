@@ -891,8 +891,8 @@ def case_settings_walls_counts_the_reads_the_guard_gave_up_on(d, fx, base):
     counts them (`read_guard.state.timed_out`) and the count is above zero."""
     need_screen()
     try:
-        for count, mode, line in ((3, "warn", "gave up on 3 reads"), (1, "warn", "gave up on 1 read "), (0, "warn", None), (None, "warn", None),
-                                  (3, "enforce", "gave up on 3 reads"), (0, "enforce", None), (3, "off", None)):
+        for count, mode, line in ((3, "warn", "gave up on 3 calls"), (1, "warn", "gave up on 1 call "), (0, "warn", None), (None, "warn", None),
+                                  (3, "enforce", "gave up on 3 calls"), (0, "enforce", None), (3, "off", None)):
             doc = seed(fx)
             st = doc["read_guard"]["state"]
             st["mode"] = mode
@@ -1976,6 +1976,13 @@ def case_settings_the_dictation_key_message_names_the_pane_of_the_version_and_op
         assert got["opened"] == ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"], "the Ask box's button opened %s" % got["opened"]
         S = seed(fx)
         feed(d, S)
+        for width in SIZES:               # the button is in the row's control column, under the Dictation menu: it takes no line of its own
+            view(d, "ask", width)
+            items = ax_wait(d, "set-dictation-pane")
+            menu, button = items["set-menu-dictation"], items["set-dictation-pane"]
+            assert abs(button["x"] - menu["x"]) <= 8, "%d: the button's left edge is at %s, the menu's at %s" % (width, button["x"], menu["x"])
+            assert -4 <= button["y"] - (menu["y"] + menu["h"]) <= 16, "%d: the button is not directly under the menu: %s, %s" % (width, button, menu)
+        assert "System Settings ›" not in d.ask("dictation", version="27.3")["allow"], "the row's 27.3 message still names System Settings, as its button does"
         view(d, "ask")
         ax_wait(d, "set-dictation-pane")
         press(d, "set-dictation-pane")

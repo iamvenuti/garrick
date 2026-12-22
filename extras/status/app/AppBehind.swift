@@ -16,11 +16,15 @@ extension StatusApp {
 		if checking && !(driving && ProcessInfo.processInfo.environment["GARRICK_APP_BEHIND"] == "1") { return }
 		guard !behindBusy, FileManager.default.fileExists(atPath: appHashScript.path) else { return }
 		behindBusy = true
-		let ask = [appHashScript.path, "state", "--root", workspace.path, "--built", AppBuild.running.hash, "--app", Bundle.main.bundlePath, "--"] + flags
+		let ask = ["-I", "-B", appHashScript.path, "state", "--root", workspace.path, "--built", AppBuild.running.hash, "--app", Bundle.main.bundlePath, "--"] + flags
 		behindRun(python, ask) { [weak self] ok, out in
 			guard let self else { return }
 			let said = (try? JSONSerialization.jsonObject(with: out)) as? [String: Any]
-			switch ok ? said?["state"] as? String ?? "" : "" {
+			let disk = said?["hash"] as? String ?? ""
+			let word = ok ? said?["state"] as? String ?? "" : ""
+			// Built already, and the restart is held or not yet made: nothing is compiled again, the restart alone is offered.
+			if (word == "rebuild" || word == "wait") && !disk.isEmpty && AppBuild.onDisk().hash == disk { behindBusy = false; return self.startNewBuild() }
+			switch word {
 			case "rebuild": self.buildAgain(said?["hash"] as? String ?? "", say: said?["say"] as? String ?? "")
 			case "wait": behindBusy = false; noticeModel.older(said?["say"] as? String ?? "")
 			default: behindBusy = false; if said != nil { noticeModel.older("") }
@@ -41,11 +45,16 @@ extension StatusApp {
 			behindBusy = false
 			// Only a build that says it was made from what was asked is started: anything else is said, so no restart can repeat itself.
 			guard ok, AppBuild.onDisk().hash == expected else { return noticeModel.older(say) }
-			noticeModel.older("")
-			restartModel.look()
-			if self.restartHeld() == nil && !self.typingNow { restartModel.restart(quietly: true) }
-			else { noticeModel.older("A new build of Garrick is ready. Quit Garrick and open it again to use it.") }
+			self.startNewBuild()
 		}
+	}
+
+	// The build on disk is the folder's: it is started, or, while a restart is held, said.
+	private func startNewBuild() {
+		noticeModel.older("")
+		restartModel.look()
+		if restartHeld() == nil && !typingNow { restartModel.restart(quietly: true) }
+		else { noticeModel.older("A new build of Garrick is ready. Quit Garrick and open it again to use it.") }
 	}
 
 	private func behindRun(_ program: String, _ arguments: [String], _ env: [String: String]? = nil, _ done: @escaping (Bool, Data) -> Void) {

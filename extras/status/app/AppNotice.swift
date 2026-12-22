@@ -16,6 +16,7 @@ final class NoticeModel: ObservableObject {
 	@Published var code = ""                             // the row of FAILURES it says; "" while there is none
 	@Published var behind = ""                           // the app is older than its code (#933, AppBehind.swift); "" while it is not
 	var sentence: String { cmuxSays[code] ?? behind }
+	var height: CGFloat { sentence.isEmpty ? 0 : code.isEmpty ? noticeTall : noticeHeight }    // the behind line holds a command: it wraps, never cut
 	var changed: () -> Void = {}
 	var how: () -> Void = {}
 	func show(_ code: String) { guard cmuxSays[code] != nil else { return }; self.code = code; changed() }
@@ -29,18 +30,19 @@ struct NoticeView: View {
 	var body: some View {
 		HStack(spacing: 10) {
 			Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).accessibilityHidden(true)
-			Text(m.sentence).font(.callout).lineLimit(2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("notice-text")
+			Text(m.sentence).font(.callout).lineLimit(m.code.isEmpty ? 4 : 2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("notice-text")
 			if !m.code.isEmpty { Button("Show me how") { m.how() }.controlSize(.small).accessibilityIdentifier("notice-how") }
 			Spacer(minLength: 8)
 			Button(action: { m.close() }) { Image(systemName: "xmark").frame(width: 22, height: 22).contentShape(Rectangle()) }
 				.buttonStyle(.plain).help("Close").accessibilityLabel("Close this message").accessibilityIdentifier("notice-close")
 		}
-		.padding(.horizontal, 20).frame(maxWidth: .infinity, minHeight: noticeHeight, maxHeight: noticeHeight)
+		.padding(.horizontal, 20).frame(maxWidth: .infinity, minHeight: m.height, maxHeight: m.height)
 		.background(Color.orange.opacity(0.12)).overlay(Divider(), alignment: .bottom)
 		.accessibilityElement(children: .contain).accessibilityIdentifier("app-notice")
 	}
 }
 let noticeHeight: CGFloat = 46
+let noticeTall: CGFloat = 76          // four lines of the command at the window's least width
 
 extension StatusApp {
 	// Whether cmux lets this app in: "ok", a row of `cmuxSays`, or nil where nobody can tell (no extra, an older desk, cmux not running or not answering).

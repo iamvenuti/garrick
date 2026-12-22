@@ -80,6 +80,26 @@ class TestHash(unittest.TestCase):
                 f.write("\n// more\n")
             self.assertNotEqual(first, self.hash(), name)
 
+    def test_each_file_of_the_agent_the_build_copies_changes_it(self):
+        agent = self.ws / "System" / "remote" / "agent"
+        agent.mkdir(parents=True)
+        for name in ("garrick.remote.plist", "garrick-remote"):
+            first = self.hash()
+            (agent / name).write_text("one\n")
+            there = self.hash()
+            self.assertNotEqual(first, there, name)
+            (agent / name).write_text("two\n")
+            self.assertNotEqual(there, self.hash(), name)
+
+    def test_an_agent_unlike_the_record_waits(self):
+        agent = self.ws / "System" / "remote" / "agent"
+        agent.mkdir(parents=True)
+        (agent / "garrick-remote").write_text("as the update left it\n")
+        (self.ws / "System" / "garrick-version.json").write_text(json.dumps({"app_hash": self.hash()}))
+        self.assertEqual("rebuild", app_hash.state(self.ws, "old")["state"])
+        (agent / "garrick-remote").write_text("half synced\n")
+        self.assertEqual("wait", app_hash.state(self.ws, "old")["state"])
+
     def test_a_half_written_folder_has_none(self):
         (self.app / "B.swift").unlink()
         self.assertEqual("", self.hash())
@@ -158,10 +178,19 @@ class TestTheCommand(unittest.TestCase):
         self.assertEqual(64, run("state", "--built", "x").returncode)
 
 
+class TestTheAppStartsIt(unittest.TestCase):
+    def test_isolated_and_writing_no_cache(self):
+        behind = (REPO / "extras" / "status" / "app" / "AppBehind.swift").read_text(encoding="utf-8")
+        self.assertIn('["-I", "-B", appHashScript.path, "state"', behind)
+
+
 class TestTheRecord(tu.Case):
     def shipped(self):
+        """The hash of what this Garrick ships, with the agent's files only where the workspace has them."""
         need()
-        return app_hash.source_hash(REPO / "extras" / "status" / "app")
+        has = (self.root / "System" / "remote" / "agent").is_dir()
+        agent = [REPO / "extras" / "remote" / "agent" / n for n in app_hash.AGENT] if has else []
+        return app_hash.source_hash(REPO / "extras" / "status" / "app", agent)
 
     def older(self):
         stamp = self.stamp()

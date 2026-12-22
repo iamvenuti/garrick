@@ -24,7 +24,10 @@ func controlPaneName(_ v: OperatingSystemVersion = paneVersion) -> String {
 func dictationMissing() -> String {
 	"Garrick cannot press your dictation key. The permission may belong to an earlier build of Garrick. In System Settings › Privacy & Security › \(controlPaneName()), remove Garrick with the minus button, then allow it again."
 }
-func dictationAllow() -> String { "Allow Garrick in System Settings › Privacy & Security › \(controlPaneName()), so it can press the key." }
+func dictationAllow() -> String {          // the row's button names System Settings, so the long 27.3 name is said without it and the line stays short
+	let pane = controlPaneName()
+	return "Allow Garrick in \(pane == "Accessibility" ? "System Settings › " : "")Privacy & Security › \(pane), so it can press the key."
+}
 
 // The pane of that permission: the anchor macOS has had since it was Accessibility, under the pane's old identifier, which macOS 13 on still answers.
 let controlPaneURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"

@@ -188,7 +188,9 @@ def app_hash(root):
         return ""
     lib()                                   # puts template/System/tools on the path
     import app_hash as hashes
-    return hashes.source_hash(REPO / "extras" / "status" / "app")
+    # The agent's files as this Garrick ships them, where the workspace has them: without remote access the app carries none.
+    agent = [REPO / "extras" / "remote" / "agent" / n for n in hashes.AGENT if (Path(root) / "System" / "remote" / "agent" / n).is_file()]
+    return hashes.source_hash(REPO / "extras" / "status" / "app", agent)
 
 
 # --------------------------------------------------------------------------- config

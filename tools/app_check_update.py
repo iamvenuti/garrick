@@ -4,6 +4,7 @@ tools/app_check.py attaches them: `attach(names)` hands this file its helpers an
 disk is changed by the case and put back, and what opens an app is a stand-in. Nothing here posts a pointer or a key, or brings an app to the front.
 """
 import json
+import os
 import plistlib
 import shutil
 import subprocess
@@ -183,6 +184,31 @@ def case_an_older_app_builds_itself_after_one_refresh(d, fx, base):
         shutil.rmtree(fx.base / "behind", ignore_errors=True)
 
 
+def case_an_app_built_already_offers_the_restart_and_builds_nothing(d, fx, base):
+    """#933: the build on disk is already the folder's and the restart has not been made. A Refresh asks the restart and compiles nothing:
+    a mark written into the build's Info.plist is still there."""
+    newer, d2 = None, None
+    try:
+        d2 = behind_app(d, fx)
+        A.native_ready(d2)
+        newer = NewerSources(fx, recorded=True)
+        plist = d2.app / "Contents" / "Info.plist"
+        info = plistlib.loads(plist.read_bytes())
+        info.update(GarrickAppHash=newer.hash, CaseMark="kept")
+        plist.write_bytes(plistlib.dumps(info))
+        d2.ask("headact", do="refresh")
+        d2.wait(lambda: d2.ask("restart")["restarts"] == 1 or plistlib.loads(plist.read_bytes()).get("CaseMark") != "kept", 420, "the restart or a build")
+        time.sleep(3)
+        assert plistlib.loads(plist.read_bytes()).get("CaseMark") == "kept", "it built again what was built already"
+        assert d2.ask("restart")["restarts"] == 1, "no restart was asked"
+    finally:
+        if d2:
+            d2.close()
+        if newer:
+            newer.back()
+        shutil.rmtree(fx.base / "behind", ignore_errors=True)
+
+
 def case_an_older_app_says_the_command_where_the_folder_is_not_what_was_recorded(d, fx, base):
     """#933: the folder is newer and no update recorded it, as with a sync that has not finished. One Refresh: one line with the command, no
     build and no relaunch."""
@@ -197,7 +223,11 @@ def case_an_older_app_says_the_command_where_the_folder_is_not_what_was_recorded
         d2.wait(lambda: d2.ask("notice")["sentence"] != "", 30, "the line with the command")
         said = d2.ask("notice")
         assert "older than its code" in said["sentence"] and "make-app.sh" in said["sentence"] and said["shown"], said
-        d2.wait(lambda: d2.ask("notice")["height"] > 0, 10, "the line's room")
+        d2.wait(lambda: d2.ask("notice")["height"] >= 70, 10, "room for the whole command, which wraps")
+        if os.environ.get("APP_CHECK_BEHIND_SHOT"):          # the line at the window's least width
+            d2.ask("drag", width=200)
+            time.sleep(1)
+            d2.ask("snapshot", path=os.environ["APP_CHECK_BEHIND_SHOT"])
         time.sleep(5)
         assert app_built_from(d2.app) == was and d2.ask("restart")["restarts"] == 0, "it built from a folder that no update recorded"
     finally:
@@ -212,5 +242,6 @@ CASES = [
     ("U1: About says the app was updated, and Restart holds for an open question", case_about_says_the_app_was_updated_and_restart_holds_for_an_open_question),
     ("U1: an update asks the app to quit, and it stays for an open question or dialog", case_an_update_asks_the_app_to_quit_and_it_stays_for_an_open_question_or_dialog),
     ("A1: an app older than a folder the update recorded builds itself after one Refresh and asks its relaunch", case_an_older_app_builds_itself_after_one_refresh),
+    ("A1: an app already built from the folder offers the restart and builds nothing", case_an_app_built_already_offers_the_restart_and_builds_nothing),
     ("A1: an app older than a folder no update recorded says the command and builds nothing", case_an_older_app_says_the_command_where_the_folder_is_not_what_was_recorded),
 ]

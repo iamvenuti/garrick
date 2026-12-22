@@ -970,7 +970,7 @@ final class NativeTodo {
 		noticeModel.how = { [weak app] in app?.showCmuxSteps() }
 		noticeModel.changed = { [weak self] in
 			self?.notice.isHidden = noticeModel.sentence.isEmpty
-			self?.noticeConstraint?.constant = noticeModel.sentence.isEmpty ? 0 : noticeHeight
+			self?.noticeConstraint?.constant = noticeModel.height
 		}
 		cannot = NSHostingView(rootView: CannotReadView(m: cannotModel))
 		cannot.isHidden = true

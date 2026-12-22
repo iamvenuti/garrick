@@ -24,7 +24,7 @@ Instructions for any assistant working on this repository. This is the source of
 | `docs/` | The user documentation. `docs/extras/` covers the extras |
 | `presentation/` | The introduction deck, one HTML file |
 | `tools/` | Development tools for this repository. Not shipped. `render.py` takes look-check screenshots of an HTML page, at several widths and themes, with a headless shell |
-| `tests/` | `python3 -m unittest discover -s tests`. CI runs it in four shards per Python on `main` and on `release-*` pull requests, and only the modules a branch pull request touches (`TOUCH_MAP` in `tests/shard.py`) on the system Python; `python3 tests/shard.py 2/4 --jobs 3` runs one as CI does, by the times in `tests/shard-times.json` |
+| `tests/` | `python3 -m unittest discover -s tests`. CI runs it on `main` and on `release-*` pull requests in four Linux shards per Python, plus one macOS job per Python for the modules in `MACOS_ONLY` (`tests/shard.py`), and only the modules a branch pull request touches (`TOUCH_MAP`) on the system Python, split the same way; `.github/workflows/rerun.yml` reruns a job that got no runner, up to three times; `python3 tests/shard.py 2/4 --jobs 3` runs one as CI does, by the times in `tests/shard-times.json` |
 
 ## Placeholders
 
@@ -39,7 +39,7 @@ With the notes for the new version written in `CHANGELOG.md` and the work on `ma
 
 A change to how the wall check reads a token is released only when `python3 tests/wall_diff.py <last tag>` shows no row going from refused to passed. That diff is the gate for the token reading: no round of review can reach a fixed edge. A form the last release also lets through is a factor for the next release, not a blocker. CI runs it on a pull request that changes `check.py` or `garrick_lib.py` (`.github/workflows/wall-diff.yml`), and `tests/walls/forms/` keeps the reviewers' cases.
 
-Before the tag, refresh the shard times from the release pull request's last full CI run, so every module has a time and the shards stay level: save each shard job's log (`gh run view <run> --log --job <job> > shard-<job>.log`, one per shard job of both Pythons), then run `python3 tests/shard.py --merge-times shard-*.log` and commit `tests/shard-times.json`. A module with no time runs first in its shard, counted at the median, and each shard says how many it has.
+Before the tag, refresh the shard times from the release pull request's last full CI run, so every module has a time and the shards stay level: save each shard job's log (`gh run view <run> --log --job <job> > shard-<job>.log`, one per test job of both Pythons, Linux shards and macOS jobs), then run `python3 tests/shard.py --merge-times shard-*.log` and commit `tests/shard-times.json`. A module with no time runs first in its shard, counted at the median, and each shard says how many it has.
 
 Then, from a clone:
 

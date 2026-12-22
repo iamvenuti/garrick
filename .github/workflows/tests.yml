@@ -116,7 +116,7 @@ jobs:
           "$py" tests/shard.py --run $MODULES --jobs 3
 
   test:
-    name: ${{ matrix.label }}, Python ${{ matrix.python }}, ${{ matrix.part }}
+    name: ${{ matrix.label }}, Python ${{ matrix.python }}, ${{ matrix.part || format('shard {0}', matrix.shard) }}
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ${{ matrix.runner }}
@@ -132,7 +132,8 @@ jobs:
         shard: [1, 2, 3, 4]
         os: [linux]
         label: [Linux]
-        runner: [ubuntu-latest]
+        # Not ubuntu-latest: Ubuntu 26.04 has no Python 3.9 for setup-python.
+        runner: [ubuntu-24.04]
         include:
           - {python: "system", shard: macos, os: macos, label: macOS, runner: macos-latest, part: macOS modules}
           - {python: "3.13", shard: macos, os: macos, label: macOS, runner: macos-latest, part: macOS modules}

@@ -77,13 +77,13 @@ class EveryModuleOnce(unittest.TestCase):
     def test_the_full_run_has_eight_linux_jobs_and_one_macos_job_for_each_python(self):
         body = WORKFLOW.read_text().split("\n  test:\n")[1].split("\n  remote:\n")[0]
         self.assertIn('python: ["system", "3.13"]', body)
-        self.assertIn("runner: [ubuntu-latest]", body)
+        self.assertIn("runner: [ubuntu-24.04]", body)
         self.assertEqual(re.findall(r'\{python: "([^"]+)", shard: macos, os: macos', body), ["system", "3.13"])
 
     def test_a_branch_run_splits_the_touched_modules_the_same_way(self):
         jobs = shard.branch_matrix(["test_shard", "test_update"])["include"]
         self.assertEqual([(j["runner"], j["modules"]) for j in jobs],
-                         [("ubuntu-latest", "test_shard"), ("macos-latest", "test_update")])
+                         [("ubuntu-24.04", "test_shard"), ("macos-latest", "test_update")])
         self.assertEqual([j["os"] for j in shard.branch_matrix(["test_shard"])["include"]], ["linux"])
         swift = shard.branch_matrix(["test_shard"], swift=True)["include"]
         self.assertEqual([(j["os"], j["modules"]) for j in swift], [("linux", "test_shard"), ("macos", "")])

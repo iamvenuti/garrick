@@ -790,7 +790,7 @@ def branch_matrix(picked, swift=False):
     it has modules to run; the macOS one also when the change touches the app's Swift, to type-check it.
     None when there is nothing to run at all, so that the run falls back to the full suite."""
     jobs = []
-    for os_name, label, runner in (("linux", "Linux", "ubuntu-latest"), ("macos", "macOS", "macos-latest")):
+    for os_name, label, runner in (("linux", "Linux", "ubuntu-24.04"), ("macos", "macOS", "macos-latest")):
         mods = on_os(picked, os_name)
         if mods or (swift and os_name == "macos"):
             jobs.append({"os": os_name, "label": label, "runner": runner, "modules": " ".join(mods)})

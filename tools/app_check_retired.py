@@ -171,7 +171,9 @@ ADDED = ["K1: clicking each shortcut field starts recording and saves the next k
          "A1: an app older than a folder no update recorded says the command and builds nothing",
          # app-01040 (#946): tools/app_check_settings.py
          "Settings, the dictation key message names the pane of the version and opens it",
-         "K3: Walls counts the reads the guard gave up on, under Watch and On and only above zero"]
+         "K3: Walls counts the reads the guard gave up on, under Watch and On and only above zero",
+         # guide (#936): tools/app_check_shell.py
+         "every page of the Guide opens from its contents"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

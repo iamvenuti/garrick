@@ -7,6 +7,7 @@ so what it shows can only come from the helper. Each case reads what the app say
 the accessibility tree (the drive's `axtree`, the app reading its own tree through the AX API). No pointer and no key is posted: a case that would need one
 is not here.
 """
+import json
 import os
 import re
 import time
@@ -338,6 +339,48 @@ def guide_pages(fx):
 
 
 @no_page
+def case_every_page_of_the_guide_opens_from_its_contents(d, fx, base):
+    """Each page in the Guide's contents is clicked, and it and no other is then in view. Back returns to the page before, at the place the
+    reader left; Forward goes on; a heading's link opens its page at the heading; the search finds a word that is in the text only.
+    Fails on v0.102.0, where a click in the Guide's own window opened no page but the first."""
+    d.ask("guideact", do="open")
+    d.wait(lambda: d.ask("guide").get("ready"), 60, "the Guide's window to load its page")
+
+    def js(code):
+        got = d.ask("guideact", do="js", js=code)
+        assert not got.get("error"), got
+        return got["result"]
+    shown = "[].filter.call(document.querySelectorAll('.gd-page'),function(p){return !p.hidden}).map(function(p){return p.id}).join()"
+    ids = json.loads(js("JSON.stringify([].map.call(document.querySelectorAll('.gd-it'),function(l){return l.dataset.p}))"))
+    assert len(ids) > 20, ids
+    stuck = [i for i in ids if js("(function(){document.querySelector('.gd-it[data-p=\"%s\"]>a').click();return %s})()" % (i, shown)) != i]
+    assert not stuck, "these pages did not open: %s" % stuck
+    js("window.scrollTo({top:300,behavior:'instant'})")
+    left = js("window.scrollY")
+    head = js("(function(){var a=document.querySelector('.gd-it[data-p=\"%s\"] .gd-hs a');a.click();return a.getAttribute('href').slice(1)})()" % ids[1])
+    assert js(shown) == ids[1], js(shown)
+    top = js("document.getElementById('%s').getBoundingClientRect().top" % head)
+    high = js("window.innerHeight")
+    assert -2 <= top < high, "the heading is not in view: %s of %s" % (top, high)
+    js("document.querySelector('.gd-back').click()")
+    assert js(shown) == ids[-1] and abs(js("window.scrollY") - left) < 2, "Back did not return to the place left"
+    js("document.querySelector('.gd-fwd').click()")
+    assert js(shown) == ids[1], "Forward did not go on"
+    # In a window too narrow for two columns the contents stand above the page: a click must bring the page into view, not the contents' top.
+    js("(function(){var g=document.querySelector('.gd');g.style.gridTemplateColumns='1fr';document.querySelector('.gd-side').style.cssText='position:static;max-height:none'})()")
+    js("document.querySelector('.gd-it[data-p=\"%s\"]>a').click()" % ids[2])
+    top = js("document.getElementById('%s').getBoundingClientRect().top" % ids[2])
+    assert -2 <= top < high / 2, "in one column the page opened out of view: %s of %s" % (top, high)
+    js("(function(){var q=document.querySelector('.gd-q');q.value='zzqx no such words';q.dispatchEvent(new Event('input'))})()")
+    assert js("document.querySelector('.gd-none').hidden") is False, "a search with no match says nothing"
+    # A word of a page's text that is in no title and no heading of the Guide.
+    word = js("(function(){var t=[].map.call(document.querySelectorAll('.gd-toc a'),function(a){return a.textContent}).join(' ').toLowerCase();"
+              "var p=document.querySelector('.gd-page p').textContent.toLowerCase().match(/[a-z]{7,}/g)||[];return p.filter(function(w){return t.indexOf(w)<0})[0]||''})()")
+    assert word, "no word to search for"
+    js("(function(){var q=document.querySelector('.gd-q');q.value='%s';q.dispatchEvent(new Event('input'))})()" % word)
+    assert js("document.querySelector('.gd-none').hidden") is True, "the search did not read the text: %s" % word
+
+
 def case_the_guide_opens_in_a_window_of_its_own_with_no_page(d, fx, base):
     """P4: with no page, the Guide tab opens the Guide in a window of its own, written by guide.py to a page of its own, and the tab in view stays.
     The window holds every page the status page's tab holds, and nothing more; a link out of the Guide is handed to the app, never followed in
@@ -745,6 +788,7 @@ CASES = [
     ("Waiting on you now reads the helper's document, with no page", case_waiting_on_you_now_reads_the_helpers_document_with_no_page),
     ("Explore follows its own page from the helper, with no page", case_explore_follows_its_own_page_from_the_helper_with_no_page),
     ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
+    ("every page of the Guide opens from its contents", case_every_page_of_the_guide_opens_from_its_contents),
     ("the desk and the sessions come from the helper, with no page", case_the_desk_and_the_sessions_come_from_the_helper_with_no_page),
     ("Waiting on you now is whole from the helper, with no page", case_waiting_on_you_now_is_whole_from_the_helper_with_no_page),
     ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),

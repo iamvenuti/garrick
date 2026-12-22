@@ -1,4 +1,4 @@
-# Extra: the Garrick App
+# The Garrick App in detail
 
 One window that answers two questions before you open anything: is anything wrong, and where do things stand? The Garrick App is the control panel over your zones, projects and threads, and not where the work happens: it opens a piece of work in the app you work in. The [Mac app](#a-mac-app) is its one frontend, and draws every card itself. Its code keeps the name it had when it was a web page, the status page: it is in `extras/status/`, copied into a workspace's `System/status/`. It needs no server, no account and no network, and it works whether or not you use Obsidian or cmux: it checks which of them this machine has and offers only what will work.
 
@@ -266,9 +266,9 @@ On a roaming machine (see [One workspace on more than one machine](../machines.m
 
 The *Guide* tab holds Garrick's own docs, these pages among them, so you can read them without leaving the page. They are the copy in `System/garrick-docs/`, which the installer puts in the workspace and every update replaces, so they describe the release the workspace runs rather than the newest one. The tab reads the copy in the workspace. In the Mac app the Guide has a window of its own, as Explore has: the *Guide* tab and *View › Guide* open it, and the tab you were on stays. The window shows the same pages, contents and search as the tab, from a page of its own, `System/generated/guide.html`, written again each time you open it. It only reads: a link to another Guide page stays in the window, and a link out of Garrick opens in your browser.
 
-- **The contents** sit on the left, in reading order, in five sections: *Start here*, *Understand*, *Do*, *Extras* and *Look up*, each page with its headings under it. One page shows at a time, and the window remembers the last one you read.
-- **Search the Guide**, above the contents, keeps the pages and headings whose titles hold every word you type, ignoring case. It looks at titles and headings, not at the text of a page. `Esc` clears it.
-- **Links.** A link from one page to another, or to a heading on it, stays in the tab and lands on that heading. A link into Garrick's own files outside the docs, such as `System/rules.md`, opens on GitHub at the release the workspace runs, or at `main` for a workspace that follows it, in your browser. Images are carried in the page.
+- **The contents** sit on the left, in reading order, in five sections: *Start here*, *Every day*, *Understand*, *Extras* and *Look up*, each page with its headings under it. One page shows at a time, and the window remembers the last one you read.
+- **Search the Guide**, above the contents, keeps the pages and headings that hold every word you type, in the title or in the text under it, ignoring case. `Return` opens the first one, and `Esc` clears the search.
+- **Links.** A link from one page to another, or to a heading on it, stays in the window and lands on that heading. *Back* and *Forward*, or `⌘[` and `⌘]`, return to where you were, and each page ends with links to the one before and the one after. A link into Garrick's own files outside the docs, such as `System/rules.md`, opens on GitHub at the release the workspace runs, or at `main` for a workspace that follows it, in your browser. Images are carried in the page.
 
 The pages wait as text at the end of the page and are laid out only when the tab first opens, so the other tabs cost no more for having them. A workspace with no `System/garrick-docs/` shows one line instead, saying that an update brings them. Your assistant answers questions about Garrick from the same copy: see [Where a question goes](../../template/AGENTS.md#where-a-question-goes).
 

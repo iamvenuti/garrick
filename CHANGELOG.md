@@ -4,6 +4,12 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Changed
+
+- The README opens with *Why Garrick*: one list of all your work, notes you can read and correct, and a record that is yours. It no longer compares Garrick with your assistant's memory, and it says what Garrick asks of you. *Who it's for* comes before the ways to start.
+- The introduction deck describes *Resume*, the Garrick app, Ask and the wall check as they work now.
+- The adoption ladder puts the Garrick App at level 1, where setup offers it, and names remote access at level 4. The picture of two graphs and a tree no longer promises that you never set up the same context twice.
+
 ## [0.102.0] - 2026-12-21
 
 ### Fixed

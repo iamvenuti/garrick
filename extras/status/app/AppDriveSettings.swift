@@ -34,6 +34,18 @@ extension StatusApp {
 				nativeSettings.model.appv = appState()
 			}
 			if command["press"] as? Bool == true { (askPermitRow?.arrangedSubviews.last as? NSButton)?.performClick(nil) }
+			// The design gate's picture of the Ask box's line: the box, never shown, drawn into a PNG at the width named, light or dark.
+			if let path = command["shot"] as? String, let p = askPanel, let content = p.contentView {
+				p.appearance = NSAppearance(named: command["dark"] as? Bool == true ? .darkAqua : .aqua)
+				askWidthHeld.constant = CGFloat(command["width"] as? Double ?? 640)
+				p.setContentSize(NSSize(width: askWidthHeld.constant, height: content.fittingSize.height))
+				askFit()
+				content.layoutSubtreeIfNeeded()
+				if let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+					content.cacheDisplay(in: content.bounds, to: rep)
+					try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+				}
+			}
 			driveSay(["id": id, "pane": controlPaneName(), "missing": dictationMissing(), "allow": dictationAllow(), "opened": panesOpened,
 			          "line": askPermitRow?.isHidden == false ? askPermitText.stringValue : ""])
 			return true

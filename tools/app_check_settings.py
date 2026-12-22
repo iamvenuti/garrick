@@ -1959,6 +1959,19 @@ def case_settings_the_dictation_key_message_names_the_pane_of_the_version_and_op
                 assert "Privacy & Security › %s," % name in got[key], "%s, %s: %s" % (version, key, got[key])
         got = d.ask("dictation", version="27.3", clear=True, missing=True)
         assert got["line"] == got["missing"] and new in got["line"], "the Ask box says %r" % got["line"]
+        if SHOTS["dir"]:                  # the picture seeds: the Ask box's line and Settings' row, both names, at both widths, light and dark
+            folder = Path(SHOTS["dir"])
+            folder.mkdir(parents=True, exist_ok=True)
+            for version in ("27.3", "26.1"):
+                d.ask("dictation", version=version, missing=True)
+                for width in SIZES:
+                    for dark in (False, True):
+                        d.ask("dictation", shot=str(folder / ("Ask, permission %s - %s - %d.png" % (version, "dark" if dark else "light", width))), width=width, dark=dark)
+                        feed(d, seed(fx))
+                        view(d, "ask", width, 800, dark)
+                        ax_wait(d, "set-dictation-pane")
+                        shoot(d, "A10 dictation row %s" % version, dark, width)
+            d.ask("dictation", version="27.3", missing=True)
         got = d.ask("dictation", press=True)
         assert got["opened"] == ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"], "the Ask box's button opened %s" % got["opened"]
         S = seed(fx)

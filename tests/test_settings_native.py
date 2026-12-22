@@ -173,6 +173,10 @@ if __name__ == "__main__":
 # The design fixes of 0.93.1 (#842, #844 and the design gate): what an app case cannot measure, held in the source. Each pin is (file, text it holds); `missing_in(ref)` below reads the same list
 # against an older tree, to show each pin fails there.
 DESIGN_PINS = [
+    # 0.104.0, the design notes of 0.103.0: an unreadable settings file's box is grey, and the new-chat advice has one phrasing
+    ("AppSettingsViews.swift", "greyed: m.relatedUnreadable"),
+    ("AppSettingsViews.swift", "greyed && disabled ? Color.gray.opacity(0.35)"),
+    ("AppSettingsViews.swift", '"Use a separate chat for each zone. Each chat works in one walled zone at a time. "'),
     # remote access: the pill above the button, and the button's words never cut
     ("AppSettingsViews.swift", 'SRow("remote-missing", "Remote access", hint: "Not installed. Your assistant can add it.", tall: true) {\n\t\t\t\t\tVStack(alignment: .leading, spacing: 6)'),
     ("AppSettingsViews.swift", 'Act(id: "remote-add", title: "Ask my assistant to add it", whole: true)'),

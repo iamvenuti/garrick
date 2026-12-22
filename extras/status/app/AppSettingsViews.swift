@@ -198,9 +198,10 @@ struct Check: View {
 	let label: String
 	let on: Bool
 	var disabled = false
+	var greyed = false      // a disabled box with no tick is filled grey too, so it does not read as one to press
 	let set: (Bool) -> Void
 	var body: some View {
-		BoxButton(on: on, disabled: disabled) { endTyping(); set(!on) }
+		BoxButton(on: on, disabled: disabled, greyed: greyed) { endTyping(); set(!on) }
 			.accessibilityLabel(label).accessibilityIdentifier("set-" + id).accessibilityValue(on ? "1" : "0")
 			.accessibilityAddTraits(.isButton)
 	}
@@ -210,12 +211,13 @@ struct Check: View {
 struct BoxButton: View {
 	let on: Bool
 	var disabled = false
+	var greyed = false
 	let tap: () -> Void
 	var body: some View {
 		Button(action: tap) {
 			// A disabled box keeps its edge and its tick in the muted ink at full strength, as a disabled radio's ring does: dimmed, the tick was lost in dark.
 			ZStack {
-				RoundedRectangle(cornerRadius: 4).fill(on && !disabled ? Color.accentColor : Color(NSColor.controlBackgroundColor))
+				RoundedRectangle(cornerRadius: 4).fill(on && !disabled ? Color.accentColor : greyed && disabled ? Color.gray.opacity(0.35) : Color(NSColor.controlBackgroundColor))
 				RoundedRectangle(cornerRadius: 4).stroke(disabled ? PageMeasure.muted : on ? Color.accentColor : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
 				if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundColor(disabled ? PageMeasure.muted : .white) }
 			}.frame(width: PageMeasure.box, height: PageMeasure.box).contentShape(Rectangle())
@@ -1014,7 +1016,7 @@ struct MemorySettingsView: View {
 				}
 				SRow("m-related", "Suggest related notes when I open a thread", help: "Garrick offers up to three notes that link to the thread or share its name. It saves nothing.") {
 					VStack(alignment: .leading, spacing: 3) {
-						Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn, disabled: !m.relatedKnown) { m.setRelated($0) }
+						Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn, disabled: !m.relatedKnown, greyed: m.relatedUnreadable) { m.setRelated($0) }
 						if !m.relatedKnown {
 							Text(m.relatedUnreadable ? "Garrick cannot read your settings file." : "Update this workspace to change this.")
 								.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
@@ -1501,7 +1503,7 @@ struct RemoteSettingsView: View {
 		let id = g["id"] as? String ?? ""
 		VStack(alignment: .leading, spacing: 4) {
 			let only: Bool = (g["kind"] as? String) == "reader"
-			Text((only ? "" : "Start a new chat for each zone. Each chat works in one walled zone at a time. ")
+			Text((only ? "" : "Use a separate chat for each zone. Each chat works in one walled zone at a time. ")
 				+ "Walled zones are off by default. Read and Write are separate permissions. If Garrick no longer recognises a zone after an update, a new folder or a change of disk, the zone stays off until you turn it on here again.")
 				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 				.accessibilityIdentifier("set-remote-reach-advice-\(id)")

@@ -2109,7 +2109,7 @@ def several_view():
 
 def case_settings_remote_access_gives_one_connection_several_walled_zones(d, fx, base):
     """#908: one connection shows three walled zones on and a fourth off. Turning the fourth on shows the notice of a second walled zone, which says what a chat remembers and
-    advises a new chat for each zone, and sends nothing until the yes. Another connection's first walled zone shows the first notice."""
+    advises a separate chat for each zone, and sends nothing until the yes. Another connection's first walled zone shows the first notice."""
     need_screen()
     try:
         shut_folds(d)
@@ -2123,7 +2123,7 @@ def case_settings_remote_access_gives_one_connection_several_walled_zones(d, fx,
         press(d, "set-remote-g1-Personal-read")
         items = ax_wait(d, "set-remote-notice")
         text = val(items, "set-remote-notice")
-        assert val(items, "set-remote-reach-advice-g1").startswith("Start a new chat for each zone."), "new chat advice is not first"
+        assert val(items, "set-remote-reach-advice-g1").startswith("Use a separate chat for each zone."), "new chat advice is not first"
         assert "stays off until you turn it on here again" in val(items, "set-remote-reach-advice-g1")
         assert "A chat must now name a zone to reach any walled zone." in text
         assert text.startswith("Use a separate chat for each zone. A chat remembers what it read before a change of zone."), text

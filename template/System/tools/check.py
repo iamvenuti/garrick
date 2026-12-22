@@ -2585,6 +2585,39 @@ def _bare_path(token: str, line: str, spans: List[Tuple[int, int]]) -> bool:
     return not any(folded in text[a:b] for a, b in spans)
 
 
+# A path on another machine (#945): `name:` written right before it, with no `/` before the colon, as a sync tool names a
+# remote (`team-share:Shared Projects/...`). A drive letter (one letter), a web address (`//` after the colon) and a path
+# that starts at `/` or `~` or climbs with `..` are not taken for one: they may still lead into this workspace.
+_REMOTE_RE = re.compile(r"(?<![\w.~%/:\\-])[A-Za-z][\w.-]+:(?=[^\s/~:\\])")
+
+
+def _remote_blanked(line: str) -> str:
+    """`line` with each remote path (_REMOTE_RE) written over by spaces, offsets kept. Inside a marked span the path runs
+    to the span's end, so a folder name with a space stays one path; in prose it ends at the first space."""
+    spans = _marked_spans(line)
+    out = line
+    for m in _REMOTE_RE.finditer(line):
+        inside = [(a, b) for a, b in spans if a <= m.start() < b]
+        end = (min(b for _, b in inside) - 1) if inside else (re.compile(r"\s|$").search(line, m.end()).start())
+        path = line[m.end():end].replace("\\", "/")
+        if end <= m.end() or ".." in path.split("/"):
+            continue
+        out = out[:m.start()] + " " * (end - m.start()) + out[end:]
+    return out
+
+
+def _tail_of_a_part(line: str, start: int, spans: List[Tuple[int, int]]) -> bool:
+    """Whether the text at `start` is the end of a longer path part: inside a marked span, after other words of the
+    same folder name (`Shared Projects/` for a zone called Projects, #945). In prose the words before a path are prose,
+    and the path stands."""
+    for a, b in spans:
+        if a < start < b:
+            head = re.split(r"[/\\:]", line[a:start])[-1].lstrip("`[](<")      # a part starts after a slash or a colon
+            if head.strip():
+                return True
+    return False
+
+
 def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[str],
                      local: int = 0) -> List[str]:
     """The paths in `lines`, backticked or not, that land in a zone other than
@@ -2596,7 +2629,9 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     `..` or with every link resolved, it lands in another zone or not. Zones
     never reference each other unless asked (#340). A bare word in prose, not
     marked as a path and with no extension, counts only when the path it names
-    is there in the other zone ("work/life balance" is not a path)."""
+    is there in the other zone ("work/life balance" is not a path). A path after a
+    remote's `name:` is on another machine, and a zone's name at the end of a
+    longer folder name in a marked path is that folder, not the zone (#945)."""
     try:
         mine = next((z.resolve() for z in ws.zones if z.resolve() in note.resolve().parents), None)
         others = [_folded(z.resolve().parts) for z in ws.zones if z.resolve() != mine]
@@ -2625,8 +2660,12 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     names = [z.name for z in ws.zones if z.resolve() != mine]
     out = []
     for line in lines:
+        line = _remote_blanked(line)
         spans = _marked_spans(line)
         for path in path_tokens(line):
+            at = [i for i in range(len(line)) if line.startswith(path, i)]
+            if at and all(_tail_of_a_part(line, i, spans) for i in at):
+                continue
             if path not in out and crosses([path], _bare_path(path, line, spans)) \
                     and not any(same_path_text(path, o) for o in out):
                 out.append(path)
@@ -2641,6 +2680,8 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
             spelled = re.escape(unicodedata.normalize("NFC", name)).replace("\\ ", r"\s+").replace("'", "['’]")
             # The name followed by `/`, or a whole path part after a `/`.
             for m in re.finditer(r"(?:(?<=/)%s(?![\w])|%s/)" % (spelled, spelled), plain, re.I):
+                if plain == line and _tail_of_a_part(line, m.start(), spans):
+                    continue
                 before = re.search(r"[\w.~%/-]*$", plain[:m.start()]).group(0)
                 rest = re.split(r"[`()\[\]<>\"|\n]", plain[m.end():], 1)[0]
                 full = _PATH_TAIL_RE.sub("", before + name + ("/" if m.group(0).endswith("/") else "") + rest)
@@ -3788,7 +3829,7 @@ def check_obsidian_links(ws: Workspace) -> List[Finding]:
                 fence = not fence
             elif not fence and "obsidian://" in CODE_RE.sub("", line):
                 out.append(Finding(WARNING, "links", "%s:%d" % (r, n),
-                                   "line %d writes an obsidian:// link, which opens Obsidian whatever app you chose; "
+                                   "line %d writes an `obsidian://` link, which opens Obsidian whatever app you chose; "
                                    "write a link to the file instead" % n,
                                    "A note has a link that opens Obsidian"))
     return out
@@ -7146,7 +7187,7 @@ def check_connector_tools(ws: Workspace) -> List[Finding]:
 # and leaves its digest here behind.
 GUARD_RELEASE = {
     "zone_guard.py": "c78a9f7a3a602dc7aaefc46d448397323897629ce2b6a9374c0cffc1563ef799",
-    "read_guard.py": "6ef6c9d5bd54e6701e86fdf22e85980b4f28d8a47a72408f76633da026b00eae",
+    "read_guard.py": "c895ec83fb8aa58be8f7243144a47eeb2b682b93edd2a3ff8fe9142c819842cb",
 }
 GUARD_NAMES = {"zone_guard.py": "the zone guard", "read_guard.py": "the read guard"}
 GUARD_SETTINGS = (".claude/settings.json", ".codex/hooks.json")
@@ -7469,8 +7510,28 @@ def check_extras(ws: Workspace) -> List[Finding]:
     return out
 
 
+APP_FOLDERS: Optional[List[Path]] = None       # where Garrick.app is looked for; None is the two Applications folders. Tests set it
+
+
+def check_app_behind(ws: Workspace) -> List[Finding]:
+    """A warning when an installed Garrick.app of this workspace is older than the code in System/status/app/ (#933),
+    such as on a second computer that got the files by a sync tool. app_hash.py holds the one definition of the hash
+    and of the mismatch; this check only reports its line, with the command to run."""
+    if not ws.root.joinpath("System", "status", "app", "make-app.sh").is_file():
+        return []
+    try:
+        import app_hash
+        said = app_hash.app_behind(ws.root, APP_FOLDERS)
+    except Exception:
+        return []
+    if not said:
+        return []
+    return [Finding(WARNING, "extras", "System/status/app", said, "Garrick.app is older than its code")]
+
+
 CHECKS.insert([c for c, _ in CHECKS].index("home"), ("extras", "Extras"))
 ALL_CHECKS.insert(ALL_CHECKS.index(check_home_setting), check_extras)
+ALL_CHECKS.insert(ALL_CHECKS.index(check_home_setting), check_app_behind)
 EAR_GROUP["extras"] = "{n} extras are not working as their manifests say"
 
 

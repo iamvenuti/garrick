@@ -301,6 +301,49 @@ class TheLimits(Workspace):
         self.fire("no such thing anywhere", self.where("Zones", "Work"))
         self.assertLess(time.time() - start, 4.0)
 
+    def loads_the_library(self, prompt, cwd):
+        """Whether one run of the hook, as the harness runs it, imported garrick_lib (#942)."""
+        seen = self.base / "seen.txt"
+        wrapper = self.base / "wrapper.py"
+        wrapper.write_text("import sys\nsys.path.insert(0, %r)\nimport parked_hint\nparked_hint.main()\n"
+                           "open(%r, 'w').write(str('garrick_lib' in sys.modules))\n" % (str(HOOK.parent), str(seen)))
+        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR",)}
+        env["HOME"] = str(self.home)
+        done = subprocess.run([sys.executable, str(wrapper)], input=json.dumps({"hook_event_name": "UserPromptSubmit",
+                              "prompt": prompt, "cwd": str(cwd)}), capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return seen.read_text() == "True", done.stdout
+
+    def test_the_library_loads_only_to_rebuild_the_cache(self):
+        work = self.where("Zones", "Work")
+        loaded, out = self.loads_the_library("liveness pricing", work)          # no cache yet: it is built
+        self.assertTrue(loaded)
+        self.assertIn("Liveness Pricing", out)
+        loaded, out = self.loads_the_library("liveness pricing", work)          # the cache stands
+        self.assertFalse(loaded)
+        self.assertIn("Liveness Pricing", out)
+        (self.root / "System" / "garrick-checks.json").write_text("{}")
+        self.assertEqual((False, ""), self.loads_the_library("liveness pricing", work))     # memory off
+
+    def test_it_reads_the_memory_setting_as_the_library_does(self):
+        sys.path.insert(0, str(HOOK.parent))
+        sys.path.insert(0, str(TOOLS))
+        try:
+            import garrick_lib
+            import parked_hint
+        finally:
+            sys.path.remove(str(HOOK.parent))
+            sys.path.remove(str(TOOLS))
+        path = self.root / "System" / "garrick-checks.json"
+        for given in (None, b"{}", b"not json", b"\xff\xfe", b"[1, 2]", b'{"memory": ""}', b'{"memory": "  "}', b'{"memory": "mem"}',
+                      b'{"memory": ["", " "]}', b'{"memory": ["", "mem"]}', b'{"memory": 5}', b'{"memory": [5]}', b'{"memory": null}'):
+            with self.subTest(given=given):
+                if given is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(given)
+                self.assertEqual(bool(garrick_lib.memory_folders(self.root)), parked_hint.memory_on(str(self.root)))
+
     def test_the_hook_is_registered_in_the_readme_beside_the_waiting_hook(self):
         text = (REPO / "extras" / "hooks" / "README.md").read_text()
         self.assertIn("parked_hint.py", text)

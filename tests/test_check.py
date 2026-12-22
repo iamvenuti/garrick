@@ -768,6 +768,62 @@ class TestResume(CheckCase):
         self.assertClean("resume")
 
 
+
+class TestZonePathsInResume(CheckCase):
+    """A Resume here block that names a path in another zone is an error (#340); a remote share path that only holds a
+    zone's name is not one (#945). The workspace gets a third walled zone, `Projects`, with a project in it."""
+
+    def setUp(self):
+        super().setUp()
+        ctx = self.root / "System" / "context.md"
+        ctx.write_text(ctx.read_text().replace("| Personal | Everything else | | walled |",
+                                               "| Personal | Everything else | | walled |\n| Projects | Own ventures | | walled |"))
+        projects = self.root / "Zones" / "Projects"
+        (projects / ".git").mkdir(parents=True)
+        write(projects / "AGENTS.md", "# Projects zone\n")
+        write(projects / "Todo.md", "# Projects: open actions\n\n## Inbox\n\n## Done\n")
+        write(projects / "Acme" / "Acme.md", "# Acme\n")
+        write(projects / "Acme" / "261215 - Acme - Review.pptx", "x")
+
+    def resume(self, text):
+        note = self.acme / "Threads" / "Pricing" / "Pricing.md"
+        note.write_text(note.read_text().replace("Drafting.", "Drafting. %s" % text, 1))
+
+    def fresh(self):
+        note = self.acme / "Threads" / "Pricing" / "Pricing.md"
+        note.write_text(thread_note("Acme Review", "Pricing", "acme"))
+
+    def crossings(self):
+        return [f.message for f in self.findings("links", "error") if "a path in another zone" in f.message]
+
+    def test_a_path_in_another_walled_zone_is_still_reported(self):
+        self.resume("The deck: `Projects/Acme/261215 - Acme - Review.pptx`.")
+        self.assertTrue(self.crossings(), self.findings())
+
+    def test_a_bare_path_into_another_zone_is_still_reported(self):
+        self.resume("The deck: Projects/Acme/Acme.md and ../../Projects/Acme/Acme.md")
+        self.assertTrue(self.crossings(), self.findings())
+
+    def test_a_zone_name_at_the_end_of_a_longer_folder_name_is_no_zone_path(self):
+        self.resume("The master: `Shared Projects/Acme/261215 - Acme - Review.pptx`.")
+        self.assertEqual([], self.crossings())
+
+    def test_a_path_after_a_remote_prefix_is_no_workspace_path(self):
+        for text in ("`team-share:Shared Projects/Acme/261215 - Acme - Review.pptx`", "`team-share:Projects/Acme/261215 - Acme - Review.pptx`",
+                     "team-share:Projects/Acme/Acme.md"):
+            with self.subTest(text=text):
+                self.fresh()
+                self.resume("The master: %s." % text)
+                self.assertEqual([], self.crossings())
+
+    def test_a_prefix_that_is_not_a_remote_leaves_the_path_reported(self):
+        for text in ("`team-share:../../Projects/Acme/Acme.md`", "Resume: Projects/Acme/Acme.md",
+                     "`C:Projects/Acme/Acme.md`", "`Shared Projects/Acme/x.pptx` and `Projects/Acme/Acme.md`"):
+            with self.subTest(text=text):
+                self.fresh()
+                self.resume("The master: %s." % text)
+                self.assertTrue(self.crossings(), text)
+
 class TestGenerated(CheckCase):
     def page(self):
         write(self.root / "System" / "generated" / "status.html", "<p>Workspace status</p>\n")
@@ -1453,3 +1509,56 @@ class TestTextReport(CheckCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAppBehind(CheckCase):
+    """A1's line (#933): the check reports an installed Garrick.app older than System/status/app/, with app_hash.py's
+    line and command, and is silent when the app's stamp matches. It looks only in the folders the test gives."""
+
+    def setUp(self):
+        super().setUp()
+        import app_hash
+        import plistlib
+        self.app_hash, self.plistlib = app_hash, plistlib
+        folder = self.root / "System" / "status" / "app"
+        for name in app_hash.ALWAYS:                    # sources.txt, the build script, the finder: what the hash reads
+            write(folder / name, "// %s\n" % name)
+        write(folder / "sources.txt", "Main.swift\n")
+        write(folder / "Main.swift", "// main\n")
+        self.apps = Path(self._tmp.name).resolve() / "Applications"
+        patch = mock.patch.object(check, "APP_FOLDERS", [self.apps])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def app(self, built):
+        info = self.apps / "Garrick.app" / "Contents" / "Info.plist"
+        info.parent.mkdir(parents=True, exist_ok=True)
+        info.write_bytes(self.plistlib.dumps({"CFBundleIdentifier": "local.garrick.status", "GarrickWorkspace": str(self.root),
+                                              "GarrickAppHash": built}))
+
+    def behind(self):
+        return [f for f in self.findings("extras") if f.path == "System/status/app"]
+
+    def test_an_app_built_from_older_code_is_reported_with_the_command(self):
+        self.app("0" * 64)
+        found = self.behind()
+        self.assertEqual(1, len(found))
+        self.assertEqual("warning", found[0].severity)
+        self.assertIn("Garrick.app is older than its code", found[0].message)
+        self.assertIn(self.app_hash.ALWAYS[1], found[0].message)           # the command builds the app again
+
+    def test_an_app_whose_stamp_matches_is_silent(self):
+        self.app(self.app_hash.source_hash(self.root / "System" / "status" / "app"))
+        self.assertEqual([], self.behind())
+
+    def test_no_app_installed_is_silent_and_the_real_folders_are_never_read(self):
+        seen = []
+        real = self.app_hash.installed_apps
+
+        def spy(root, folders=None):
+            seen.append(folders)
+            return real(root, folders)
+
+        with mock.patch.object(self.app_hash, "installed_apps", spy):
+            self.assertEqual([], self.behind())
+        self.assertEqual([[self.apps]], seen)

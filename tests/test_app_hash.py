@@ -208,6 +208,20 @@ class TestTheRecord(tu.Case):
         self.assertEqual(self.shipped(), self.stamp().get("app_hash"))
         self.assertEqual("rebuild", app_hash.state(self.root, "old")["state"])
 
+    def test_an_update_where_remote_access_is_installed_records_the_agent_too(self):
+        # The branch of install.app_hash that takes the agent's files: never run by the other cases, whose workspaces have none.
+        need()
+        agent = self.root / "System" / "remote" / "agent"
+        agent.mkdir(parents=True, exist_ok=True)
+        for name in app_hash.AGENT:
+            shutil.copy2(REPO / "extras" / "remote" / "agent" / name, agent / name)
+        self.older()
+        self.apply()
+        self.assertNotEqual(app_hash.source_hash(REPO / "extras" / "status" / "app", []), self.shipped())
+        self.assertEqual(self.shipped(), self.stamp().get("app_hash"))
+        self.assertEqual(self.shipped(), app_hash.source_hash(self.root / "System" / "status" / "app"))
+        self.assertEqual("rebuild", app_hash.state(self.root, "old")["state"])
+
     def test_a_source_of_yours_leaves_the_folder_unlike_the_record(self):
         path = "System/status/app/AppNotice.swift"
         self.as_if_older(path, "// as an older Garrick wrote it\n", user_text="// and changed by me\n")

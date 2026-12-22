@@ -614,6 +614,7 @@ for _key in ("template/System/tools/app_hash.py", "tests/test_app_hash.py", "ext
              "extras/remote/agent/garrick.remote.plist", "extras/remote/agent/garrick-remote", "extras/status/app/AppBehind.swift",
              "extras/status/app/AppNotice.swift"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_hash"]
+TOUCH_MAP["template/System/tools/app_hash.py"] = TOUCH_MAP.get("template/System/tools/app_hash.py", []) + ["test_make_app_sdk"]
 TOUCH_MAP["tests/public_surface.json"] = TOUCH_MAP.get("tests/public_surface.json", []) + ["test_public_surface"]
 
 

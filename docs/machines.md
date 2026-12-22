@@ -33,6 +33,16 @@ A shared library under a zone's `.shared/` may be reachable from one computer on
 - The `threads` skill's Wrap records the `published.md` row, as it does everywhere, and adds a line to the zone's `Todo.md` to copy the file from the computer that reaches the share. A copy to a share is a send, so it asks first when it is made.
 - On the computer that reaches the share, run `python3 System/tools/drift.py --save`. On a laptop copy this does not write `System/generated/drift.json`. It writes what it found, one zone at a time, to `Zones/<Zone>/Inbox/.machines/drift-<name>.json`, a drop folder. On the home server, `drift.py --save` reads those files, if they are less than two weeks old, and the status page shows the rows. A link they cover is no longer reported as not reachable.
 
+### After an update on the home server
+
+The update rebuilds `Garrick.app` on the computer where it runs. The laptop copy receives the new files by the sync and no update runs there, so its app has to notice by itself. At launch, and when you choose *Refresh*, the app compares the code it was built from with `System/status/app/`.
+
+- If the folder holds exactly what the last update recorded, the app rebuilds itself with the settings it was built with and restarts. Press *Refresh* once after the sync finishes.
+- If not (the sync is still running, or you changed a file there), it builds nothing and shows one line with the command to run.
+- With Ask open or a change still being saved, it builds, and tells you to quit and open it again.
+
+Building needs Apple's command line tools (`xcode-select --install`). An app built before version 0.104.0 cannot notice this: build it once by hand, with `System/status/app/make-app.sh`.
+
 ## A tick on the laptop
 
 ![A tick on the laptop. You tick a line on the laptop's status page. The page writes a request in the Todo outbox, a drop folder, and the row says it waits for the server. The sync tool carries the request home. The home server's next page build applies it: it ticks the line in Todo.md and commits. The sync tool carries the new Todo.md back to the laptop, the laptop copy refreshes, and the row shows ticked. If the line changed on the server in between, the request is held, nothing is applied, and the Todo tab asks: Show me the line, or Drop it.](assets/a-tick-on-the-laptop.png)

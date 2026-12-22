@@ -20,7 +20,7 @@ E = _html.escape
 
 LEDE = "Preview. Lets an assistant on your phone work with this workspace, when you allow it."
 HELP = ("Nothing is served until you turn this on. Anything an assistant reads leaves this computer, and you set what each one may reach.")
-ONE_AT_A_TIME = "Start a new chat for each zone. Each chat works in one walled zone at a time."          # for a connection that writes; one that only reads has them all
+ONE_AT_A_TIME = "Use a separate chat for each zone. Each chat works in one walled zone at a time."          # for a connection that writes; one that only reads has them all
 STATES = {"off": "Off", "on": "On", "paused": "Paused"}
 
 

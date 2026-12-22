@@ -126,6 +126,14 @@ EXT_ID="local.garrick.status.finder"
 # matches the installed app's permissions), and it can run beside the installed app.
 if [ "$SCRATCH" = 1 ]; then APP_ID="$APP_ID.scratch"; EXT_ID="$EXT_ID.scratch"; FINDER_STATE="$DEST/.finder-state"; fi
 TOKEN="$("$PY" -I -c 'import secrets; print(secrets.token_hex(16))')"
+# What the app is built from, in Info.plist: the app and check.py compare it with the folder on disk (#933). app_hash.py is the one
+# definition. It sits in the workspace's System/tools. Where it cannot be had, the key is empty and the app looks no further.
+APPHASH=""
+for TOOL in "$HERE/../../tools/app_hash.py" "$WS/System/tools/app_hash.py"; do
+  [ -f "$TOOL" ] || continue
+  APPHASH="$("$PY" -I -B "$TOOL" hash "$HERE" 2>/dev/null || true)"
+  break
+done
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -230,9 +238,9 @@ fi
 # The bundle identifier is the one the app had as Garrick's Status, so its
 # settings carry over. The plist is written by plistlib, so no path or flag
 # can break it.
-"$PY" -I - "$STATUS" "$WORK" "$WS" "$PY" "$TOKEN" "$APP_ID" "$EXT_ID" "$FINDER_STATE" "${ARGS[@]+"${ARGS[@]}"}" <<'PY'
+"$PY" -I - "$STATUS" "$WORK" "$WS" "$PY" "$TOKEN" "$APP_ID" "$EXT_ID" "$FINDER_STATE" "$APPHASH" "${ARGS[@]+"${ARGS[@]}"}" <<'PY'
 import importlib.util, plistlib, sys
-status, work, ws, py, token, app_id, ext_id, state, given = sys.argv[1:9] + [sys.argv[9:]]
+status, work, ws, py, token, app_id, ext_id, state, app_hash, given = sys.argv[1:10] + [sys.argv[10:]]
 args, i = [], 0
 while i < len(given):                  # the flags gone in 0.51.0 (#318), and --obsidian's vault with it
     if given[i] == "--obsidian":
@@ -261,7 +269,7 @@ with open(work + "/Garrick.app/Contents/Info.plist", "wb") as f:
         "LSApplicationCategoryType": "public.app-category.productivity", "NSHighResolutionCapable": True,
         "CFBundleURLTypes": [{"CFBundleURLName": "Garrick link", "CFBundleURLSchemes": ["garrick"]}], "GarrickLinkToken": token,
         "GarrickFinderState": state, "GarrickFinderId": ext_id, "GarrickWorkspace": ws, "GarrickStatusScript": status, "GarrickPython": py, "GarrickStatusArgs": args,
-        "GarrickVersion": version.group(1) if version else "", "GarrickBuilt": time.time(),
+        "GarrickVersion": version.group(1) if version else "", "GarrickBuilt": time.time(), "GarrickAppHash": app_hash,
     }, f)
 # The Finder extension (#346): a Finder Sync extension, which macOS loads from Contents/PlugIns.
 # Its only entitlement is the App Sandbox. It holds the workspace's place, the token a link must

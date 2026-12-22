@@ -1,0 +1,38 @@
+name: Rerun
+
+# A job that got no runner ("not acquired by Runner") reruns, up to three times. A test failure never does.
+# A run cannot rerun itself ("This workflow is already running"), so this workflow starts beside the Tests
+# run, on the same events, waits for it to end, and asks GitHub to rerun its failed jobs. It reads each
+# failed or cancelled job's annotations (tests/shard.py, watch) and does nothing when in doubt: a run that
+# was cancelled, a newer push among them, is never rerun. The same pushes cancel this run too.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rerun-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rerun:
+    name: Rerun a lost runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Watch the Tests run and rerun its lost runners
+        run: python3 tests/shard.py --watch-rerun "$REPO" "$SHA" "$EVENT"

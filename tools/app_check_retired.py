@@ -164,7 +164,13 @@ ADDED = ["K1: clicking each shortcut field starts recording and saves the next k
          "Settings, About says in one line that the band is older and has one row for updates",
          # update-01000 (0.100.0): tools/app_check_update.py
          "U1: About says the app was updated, and Restart holds for an open question",
-         "U1: an update asks the app to quit, and it stays for an open question or dialog"]
+         "U1: an update asks the app to quit, and it stays for an open question or dialog",
+         # app-01040 (#933): tools/app_check_update.py
+         "A1: an app older than a folder the update recorded builds itself after one Refresh and asks its relaunch",
+         "A1: an app older than a folder no update recorded says the command and builds nothing",
+         # app-01040 (#946): tools/app_check_settings.py
+         "Settings, the dictation key message names the pane of the version and opens it",
+         "K3: Walls counts the reads the guard gave up on, under Watch and On and only above zero"]
 
 # Every case that read the page when P7e started, by its name then: each is retired above, moved under a new name, or kept under its name
 # with the page taken out of it (the pins test holds each to one of the three).

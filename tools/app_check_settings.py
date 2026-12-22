@@ -886,6 +886,42 @@ def case_settings_walls_reads_the_document_and_sends_the_pages_request(d, fx, ba
         clean(d)
 
 
+def case_settings_walls_counts_the_reads_the_guard_gave_up_on(d, fx, base):
+    """K3 (#919): under Watch and under On, one line says how many reads the guard let through because it was slow, only when the helper's document
+    counts them (`read_guard.state.timed_out`) and the count is above zero."""
+    need_screen()
+    try:
+        for count, mode, line in ((3, "warn", "gave up on 3 reads"), (1, "warn", "gave up on 1 read "), (0, "warn", None), (None, "warn", None),
+                                  (3, "enforce", "gave up on 3 reads"), (0, "enforce", None), (3, "off", None)):
+            doc = seed(fx)
+            st = doc["read_guard"]["state"]
+            st["mode"] = mode
+            st.pop("timed_out", None)
+            if count is not None:
+                st["timed_out"] = count
+            feed(d, doc)
+            view(d, "walls")
+            items = ax_wait(d, "set-rg-mode-" + mode)
+            if line is None:
+                assert "set-rg-slow" not in items, "count %r under %s draws a line: %s" % (count, mode, items.get("set-rg-slow"))
+                continue
+            assert "set-rg-slow" in items, "count %r under %s draws no line" % (count, mode)
+            text = txt(items["set-rg-slow"])
+            assert text.startswith("In the last 7 days the guard ") and line in text and text.endswith("because it was slow."), text
+        if SHOTS["dir"]:                  # the picture seeds: the section with and without the line, at the least width and at 1280, light and dark
+            for count, mode, name in ((3, "warn", "K3 watch with timeouts"), (3, "enforce", "K3 on with timeouts"), (0, "warn", "K3 watch without")):
+                doc = seed(fx)
+                doc["read_guard"]["state"].update(mode=mode, timed_out=count)
+                feed(d, doc)
+                for width in SIZES:
+                    for dark in (False, True):
+                        view(d, "walls", width, 800, dark)
+                        ax_wait(d, "set-rg-mode-" + mode)
+                        shoot(d, name, dark, width)
+    finally:
+        clean(d)
+
+
 # ---- Remote access ------------------------------------------------------------------------------------------------------
 
 def case_settings_remote_access_draws_the_extras_state_and_sends_the_seven_requests(d, fx, base):
@@ -1581,6 +1617,7 @@ CASES = [
     ("Settings, the app keeps its own choices in its own domain", case_settings_the_app_keeps_its_own_choices_in_its_own_domain),
     ("Settings closed while a field is typed in keeps what was typed", case_closing_settings_while_a_field_is_typed_in_keeps_what_was_typed),
     ("K1: clicking each shortcut field starts recording and saves the next keys", case_settings_click_shortcuts),
+    ("K3: Walls counts the reads the guard gave up on, under Watch and On and only above zero", case_settings_walls_counts_the_reads_the_guard_gave_up_on),
     ("Settings, Opening work's menu rows and shortcuts are the app's own and keep in its own domain", case_settings_the_menus_rows_and_shortcuts_are_the_apps_own_and_keep_in_its_own_domain),
     ("Settings, Update now draws the held files, the three answers and the report", case_settings_update_now_draws_the_held_files_and_the_three_answers_and_the_report),
     ("Settings, Remote access with an address of its own sends that way and never a relay", case_settings_remote_access_with_its_own_address_sends_that_way_and_never_a_relay),
@@ -1909,6 +1946,45 @@ def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_
         clean(d)
 
 
+def case_settings_the_dictation_key_message_names_the_pane_of_the_version_and_opens_it(d, fx, base):
+    """#946: the two messages name the permission as the version calls it (the case feeds the version, never this Mac's), 27.3 the new name and every
+    other the old. The line in the Ask box and the one under Settings' Dictation row each have a button that opens the pane, which the drive only records."""
+    need_screen()
+    new, old = "System & App Protection Override", "Accessibility"
+    try:
+        for version, name in (("27.3", new), ("27.3.1", new), ("27.4", old), ("27.2", old), ("26.1", old), ("15.6", old)):
+            got = d.ask("dictation", version=version)
+            assert got.get("pane") == name, "%s is called %r, not %s" % (version, got.get("pane"), name)
+            for key in ("missing", "allow"):
+                assert "Privacy & Security › %s," % name in got[key], "%s, %s: %s" % (version, key, got[key])
+        got = d.ask("dictation", version="27.3", clear=True, missing=True)
+        assert got["line"] == got["missing"] and new in got["line"], "the Ask box says %r" % got["line"]
+        if SHOTS["dir"]:                  # the picture seeds: the Ask box's line and Settings' row, both names, at both widths, light and dark
+            folder = Path(SHOTS["dir"])
+            folder.mkdir(parents=True, exist_ok=True)
+            for version in ("27.3", "26.1"):
+                d.ask("dictation", version=version, missing=True)
+                for width in SIZES:
+                    for dark in (False, True):
+                        d.ask("dictation", shot=str(folder / ("Ask, permission %s - %s - %d.png" % (version, "dark" if dark else "light", width))), width=width, dark=dark)
+                        feed(d, seed(fx))
+                        view(d, "ask", width, 800, dark)
+                        ax_wait(d, "set-dictation-pane")
+                        shoot(d, "A10 dictation row %s" % version, dark, width)
+            d.ask("dictation", version="27.3", missing=True)
+        got = d.ask("dictation", press=True)
+        assert got["opened"] == ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"], "the Ask box's button opened %s" % got["opened"]
+        S = seed(fx)
+        feed(d, S)
+        view(d, "ask")
+        ax_wait(d, "set-dictation-pane")
+        press(d, "set-dictation-pane")
+        assert len(d.ask("dictation")["opened"]) == 2, "Settings' button opened nothing"
+    finally:
+        d.ask("dictation", clear=True)
+        clean(d)
+
+
 CASES_EXTRAS_0980 = [
     ("Settings, About says in one line that the band is older and has one row for updates", case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_for_updates),
     ("G3: Settings, About draws each extra installed, healthy and what it sends", case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends),
@@ -2046,7 +2122,7 @@ def several_view():
 
 def case_settings_remote_access_gives_one_connection_several_walled_zones(d, fx, base):
     """#908: one connection shows three walled zones on and a fourth off. Turning the fourth on shows the notice of a second walled zone, which says what a chat remembers and
-    advises a new chat for each zone, and sends nothing until the yes. Another connection's first walled zone shows the first notice."""
+    advises a separate chat for each zone, and sends nothing until the yes. Another connection's first walled zone shows the first notice."""
     need_screen()
     try:
         shut_folds(d)
@@ -2060,7 +2136,7 @@ def case_settings_remote_access_gives_one_connection_several_walled_zones(d, fx,
         press(d, "set-remote-g1-Personal-read")
         items = ax_wait(d, "set-remote-notice")
         text = val(items, "set-remote-notice")
-        assert val(items, "set-remote-reach-advice-g1").startswith("Start a new chat for each zone."), "new chat advice is not first"
+        assert val(items, "set-remote-reach-advice-g1").startswith("Use a separate chat for each zone."), "new chat advice is not first"
         assert "stays off until you turn it on here again" in val(items, "set-remote-reach-advice-g1")
         assert "A chat must now name a zone to reach any walled zone." in text
         assert text.startswith("Use a separate chat for each zone. A chat remembers what it read before a change of zone."), text
@@ -2092,4 +2168,5 @@ CASES_REMOTE_0990 = [
     ("Settings, Remote access shows the address with /mcp and Copy copies exactly it", case_settings_remote_access_shows_the_address_with_mcp_and_copy_copies_exactly_it),
 ]
 CASES.extend(CASES_REMOTE_0990)
+CASES.append(("Settings, the dictation key message names the pane of the version and opens it", case_settings_the_dictation_key_message_names_the_pane_of_the_version_and_opens_it))
 CASES.append(("Settings, Remote access gives one connection several walled zones, each after its notice", case_settings_remote_access_gives_one_connection_several_walled_zones))

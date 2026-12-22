@@ -164,7 +164,7 @@ One connection can hold several walled zones. You turn on each one by name, afte
 
 To change zone, ask the assistant to change. A call that names another walled zone of the connection is refused with "This chat works in one walled zone at a time, and that is not the one. Nothing was changed. When the owner asks for that zone, call places with its name and use the handle it gives." The refusal tells nothing of what that zone holds. A project, a thread or a record id of the other zone, sent without the zone's name, is answered as one that is not there. A change that was prepared while a chat worked in one zone cannot be run or looked at from a chat in another: "That change was prepared for another zone, or before the owner changed what this connection may reach. Check it at the Mac, or ask in a chat that works in its zone, if this connection still has that zone."
 
-This helps against honest mistakes. It is not a barrier. A chat remembers what it read before a change of zone, and an assistant can change the zone without being asked. Start a new chat for each zone.
+This helps against honest mistakes. It is not a barrier. A chat remembers what it read before a change of zone, and an assistant can change the zone without being asked. Use a separate chat for each zone.
 
 A connection made before this release keeps the walled zone it has, with no new sign-in, and gets another only when you turn it on. If its store holds two walled zones from an earlier release, it reaches neither, as before, until you turn one on again. If you go back to Garrick 0.99.0, a connection with two walled zones on reaches neither of them there.
 

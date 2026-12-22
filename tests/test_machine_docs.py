@@ -139,9 +139,10 @@ class SettingsRouteDocs(unittest.TestCase):
             for bad in ("solo", "roaming", "Roaming", "Enforce", "warn", "Mar" + "co", "Tha" + "les"):
                 self.assertNotIn(bad, labels, (name, bad))
 
-    def test_the_guide_lists_both_pages_under_understand(self):
+    def test_the_guide_lists_both_pages(self):
         guide = text("extras/status/guide.py")
-        self.assertIn('"enforced", "read-guard", "machines", "harnesses"', guide)
+        self.assertIn('"enforced", "read-guard", "harnesses"', guide)                       # Understand
+        self.assertIn('"extras/status-page", "commands", "updating", "machines"', guide)    # Every day
 
     def test_the_setup_skill_leads_with_settings_and_says_the_plain_names(self):
         skill = text("template/System/skills/setup/SKILL.md")

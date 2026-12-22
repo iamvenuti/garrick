@@ -4,6 +4,11 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ## [Unreleased]
 
+### Fixed
+
+- Every page of the Guide opens again. Since 0.95.0, when the Guide moved to a window of its own, a click on a page or a heading in its contents did nothing, and only the page it opened on could be read. The Guide also has *Back* and *Forward* now (`⌘[` and `⌘]`), links to the page before and the page after, and a search that reads the text as well as the titles.
+- The Guide's contents have a section *Every day*, second in the list, with the Garrick App's own page, the commands, updating and using more than one Mac. The App's page was the twelfth under *Extras*.
+
 ## [0.103.0] - 2026-12-22
 
 ### Fixed

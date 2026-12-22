@@ -71,7 +71,7 @@ final class GuideWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
 	func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
 		guard !place.isEmpty, let name = try? String(data: JSONSerialization.data(withJSONObject: [place]), encoding: .utf8) else { ready = true; return }
 		place = ""
-		web.evaluateJavaScript("(function(a){var el=window.GarrickGuide&&GarrickGuide.reveal(a[0]);if(el)el.scrollIntoView({block:'start'});return el?a[0]:''})(\(name))") { [weak self] said, _ in
+		web.evaluateJavaScript("(function(a){var el=window.GarrickGuide&&GarrickGuide.go(a[0]);return el?a[0]:''})(\(name))") { [weak self] said, _ in
 			self?.at = said as? String ?? ""
 			self?.ready = true
 		}

@@ -1521,9 +1521,9 @@ class TestAppBehind(CheckCase):
         import plistlib
         self.app_hash, self.plistlib = app_hash, plistlib
         folder = self.root / "System" / "status" / "app"
+        for name in app_hash.ALWAYS:                    # sources.txt, the build script, the finder: what the hash reads
+            write(folder / name, "// %s\n" % name)
         write(folder / "sources.txt", "Main.swift\n")
-        write(folder / "make-app.sh", "#!/bin/sh\n")
-        write(folder / "GarrickFinder.swift", "// finder\n")
         write(folder / "Main.swift", "// main\n")
         self.apps = Path(self._tmp.name).resolve() / "Applications"
         patch = mock.patch.object(check, "APP_FOLDERS", [self.apps])
@@ -1545,7 +1545,7 @@ class TestAppBehind(CheckCase):
         self.assertEqual(1, len(found))
         self.assertEqual("warning", found[0].severity)
         self.assertIn("Garrick.app is older than its code", found[0].message)
-        self.assertIn("make-app.sh", found[0].message)
+        self.assertIn(self.app_hash.ALWAYS[1], found[0].message)           # the command builds the app again
 
     def test_an_app_whose_stamp_matches_is_silent(self):
         self.app(self.app_hash.source_hash(self.root / "System" / "status" / "app"))

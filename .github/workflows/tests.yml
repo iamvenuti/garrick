@@ -13,8 +13,10 @@ permissions:
   contents: read
 
 # A branch pull request runs only the test modules its files touch (tests/shard.py,
-# TOUCH_MAP), on the system Python, in one job. A pull request from a release-* branch,
-# and every push to main, runs the full matrix: both Pythons, four shards each.
+# TOUCH_MAP), on Python 3.9, in one Linux job and, when it needs one, one macOS job. A pull
+# request from a release-* branch, and every push to main, runs the full matrix on both Pythons: four
+# Linux shards each, and one macOS job each for the modules that need a Mac
+# (tests/shard.py, MACOS_ONLY). Linux runners are plentiful; macOS ones are not.
 # A push to a pull request cancels the run it supersedes. Runs on main are never
 # cancelled: each one is the record of what main held.
 concurrency:
@@ -27,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.pick.outputs.full }}
-      modules: ${{ steps.pick.outputs.modules }}
+      branch: ${{ steps.pick.outputs.branch }}
       remote: ${{ steps.pick.outputs.remote }}
     steps:
       - uses: actions/checkout@v5
@@ -43,12 +45,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           full=true
-          modules=
+          branch='{"include":[]}'
           if [ "$EVENT" = pull_request ] && [ "${HEAD_REF#release-}" = "$HEAD_REF" ]; then
             picked=$(python3 tests/shard.py --touched-from "$BASE_SHA" "$HEAD_SHA") || picked=ALL
             if [ "$picked" != ALL ]; then
-              full=false
-              modules=$(echo "$picked" | tr '\n' ' ')
+              swift=
+              if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -qE '\.swift$|^extras/status/app/'; then swift=1; fi
+              if json=$(python3 tests/shard.py --branch-matrix "$BASE_SHA" "$HEAD_SHA" ${swift:+--swift}); then
+                full=false
+                branch=$json
+              fi
             fi
           fi
           # The remote access extra has a job of its own: it runs on its own runtime, from its own lock.
@@ -57,21 +63,37 @@ jobs:
             remote=true
           fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
-          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
           echo "remote=$remote" >> "$GITHUB_OUTPUT"
-          echo "full=$full modules=$modules remote=$remote"
+          echo "full=$full branch=$branch remote=$remote"
 
   branch:
-    name: macOS, touched modules
+    name: ${{ matrix.label }}, touched modules
     needs: plan
     if: needs.plan.outputs.full == 'false'
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.branch) }}
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        if: matrix.os == 'linux'
+        with:
+          python-version: "3.9"
+      - name: A git identity, as a Mac user's git has one of its own
+        # In git's system file, so a test that points HOME at a temporary folder still has it.
+        if: matrix.os == 'linux'
+        run: |
+          sudo git config --system user.name "CI"
+          sudo git config --system user.email "ci@example.invalid"
+          sudo git config --system init.defaultBranch main
       - name: Install Claude Code, for the mod's checks
+        # The version extras/mods/README.md names as tested.
         run: npm install -g @anthropic-ai/claude-code@2.1.295
       - name: Type-check the Mac app
+        if: matrix.os == 'macos'
         run: |
           if xcrun --find swiftc >/dev/null 2>&1; then
             T=$(mktemp -d)
@@ -84,47 +106,64 @@ jobs:
             echo "No Swift compiler on this runner: the app is not type-checked."
           fi
       - name: Run the touched modules
+        if: matrix.modules != ''
         env:
-          MODULES: ${{ needs.plan.outputs.modules }}
+          MODULES: ${{ matrix.modules }}
+          # Comma-separated real names that must never appear. Empty on forks: the test skips.
           GARRICK_CLEANROOM_NAMES: ${{ secrets.GARRICK_CLEANROOM_NAMES }}
-        run: /usr/bin/python3 tests/shard.py --run $MODULES --jobs 3
+        run: |
+          if [ "${{ matrix.os }}" = macos ]; then py=/usr/bin/python3; else py=python; fi
+          "$py" tests/shard.py --run $MODULES --jobs 3
 
   test:
-    name: macOS, Python ${{ matrix.python }}, shard ${{ matrix.shard }}
+    name: ${{ matrix.label }}, Python ${{ matrix.python }}, ${{ matrix.part || format('shard {0}', matrix.shard) }}
     needs: plan
     if: needs.plan.outputs.full == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        # "system" is /usr/bin/python3 from the Command Line Tools: 3.9, what most users have.
+        # "system" is Python 3.9 on Linux and /usr/bin/python3 on a Mac: 3.9 too, what most users have.
         python: ["system", "3.13"]
-        # tests/shard.py deals the test modules into four shards by their times in
-        # tests/shard-times.json. Change the count here and in the run step together.
-        # GitHub runs at most five macOS jobs at once, so each shard also runs three
-        # modules at a time (--jobs 3), one per core of the runner.
+        # tests/shard.py deals the modules that run on Linux into four shards by their times in
+        # tests/shard-times.json. Change the count here and in "of" together. The modules that need
+        # a Mac (MACOS_ONLY) run in one macOS job for each Python, below.
         shard: [1, 2, 3, 4]
+        os: [linux]
+        label: [Linux]
+        # Not ubuntu-latest: Ubuntu 26.04 has no Python 3.9 for setup-python.
+        runner: [ubuntu-24.04]
+        include:
+          - {python: "system", shard: macos, os: macos, label: macOS, runner: macos-latest, part: macOS modules}
+          - {python: "3.13", shard: macos, os: macos, label: macOS, runner: macos-latest, part: macOS modules}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
-        if: matrix.python != 'system'
+        if: matrix.python != 'system' || matrix.os == 'linux'
         with:
-          python-version: ${{ matrix.python }}
+          python-version: ${{ matrix.python == 'system' && '3.9' || matrix.python }}
       - name: Pick the interpreter
         run: |
-          if [ "${{ matrix.python }}" = system ]; then py=/usr/bin/python3; else py=python; fi
+          if [ "${{ matrix.os }}-${{ matrix.python }}" = macos-system ]; then py=/usr/bin/python3; else py=python; fi
           echo "PY=$py" >> "$GITHUB_ENV"
           "$py" --version
+      - name: A git identity, as a Mac user's git has one of its own
+        # In git's system file, so a test that points HOME at a temporary folder still has it.
+        if: matrix.os == 'linux'
+        run: |
+          sudo git config --system user.name "CI"
+          sudo git config --system user.email "ci@example.invalid"
+          sudo git config --system init.defaultBranch main
       - name: Install Claude Code, for the mod's checks
         # The version extras/mods/README.md names as tested.
         run: npm install -g @anthropic-ai/claude-code@2.1.295
       - name: Type-check the Mac app
         # As make-app.sh compiles them: the app is every file of extras/status/app/sources.txt, Garrick.swift as main.swift,
         # the Finder extension is GarrickFinder.swift plus GarrickShared.swift as a library. The SDK's own
-        # frameworks, no other flags. Once per run, since neither the Python nor the shard changes it;
+        # frameworks, no other flags. Once per run, since the Python does not change it;
         # skipped with no Swift compiler.
-        if: matrix.python == 'system' && matrix.shard == 1
+        if: matrix.os == 'macos' && matrix.python == 'system'
         run: |
           if xcrun --find swiftc >/dev/null 2>&1; then
             T=$(mktemp -d)
@@ -140,7 +179,9 @@ jobs:
         env:
           # Comma-separated real names that must never appear. Empty on forks: the test skips.
           GARRICK_CLEANROOM_NAMES: ${{ secrets.GARRICK_CLEANROOM_NAMES }}
-        run: $PY tests/shard.py ${{ matrix.shard }}/4 --jobs 3
+        run: |
+          if [ "${{ matrix.os }}" = macos ]; then $PY tests/shard.py 1/1 --os macos --jobs 3
+          else $PY tests/shard.py ${{ matrix.shard }}/4 --os linux --jobs 3; fi
 
   remote:
     # Remote access (preview), an extra with its own runtime: a pinned interpreter and packages from a lock with hashes. The job makes the runtime
@@ -204,40 +245,3 @@ jobs:
           done
           if [ "$branch" != success ] && [ "$test" != success ]; then echo "Nothing ran."; exit 1; fi
           echo "Everything that ran passed."
-
-  rerun:
-    # A job that got no runner ("not acquired by Runner") reruns once. A test failure never does.
-    name: Rerun a lost runner
-    needs: [branch, test, remote]
-    if: failure()
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      contents: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v5
-      - name: Rerun the failed jobs when every failure is a lost runner
-        run: |
-          gh api "/repos/$REPO/actions/runs/${{ github.run_id }}/jobs?per_page=100" --jq '.jobs' > jobs.json
-          # Each failed job's message: its check-run annotations, where GitHub writes the reason.
-          for id in $(jq -r '.[] | select(.conclusion == "failure") | .id' jobs.json); do
-            gh api "/repos/$REPO/check-runs/$id/annotations" --jq '[.[].message] | join(" ")' > "msg-$id" || echo > "msg-$id"
-          done
-          python3 - <<'PY'
-          import json, glob
-          jobs = json.load(open("jobs.json"))
-          for j in jobs:
-              try:
-                  j["message"] = open(f"msg-{j['id']}").read()
-              except OSError:
-                  pass
-          json.dump(jobs, open("jobs-msg.json", "w"))
-          PY
-          if python3 tests/shard.py --should-rerun jobs-msg.json "${{ github.run_attempt }}"; then
-            gh run rerun "${{ github.run_id }}" --failed -R "$REPO"
-          else
-            echo "Not rerun: a failure is not a lost runner, or this is not the first attempt."
-          fi

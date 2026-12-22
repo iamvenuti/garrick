@@ -14,9 +14,11 @@ import datetime as dt
 import json
 import re
 import sys
+import types
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -181,6 +183,39 @@ class TestAMailTextIsNeverAFile(GuardCase):
             self.assertNotIn("file", l)
             self.assertNotIn("outside", l)
         self.assertNotIn("secret.md", self.log_text())
+
+
+class TestTheTimeoutCount(GuardCase):
+    """How many calls of the last 7 days the guard gave up on because it was slow (#919): `timed_out` in the helper's state,
+    always there, 0 when none. Settings draws its line only above 0."""
+
+    def state_now(self, now):
+        lib = types.SimpleNamespace(read_guard_dir=lambda: self.state)       # the rest is missing, and read_state() says so quietly
+        with mock.patch.object(sg, "guard_module", return_value=None):
+            return sg.read_state(self.root, lib, home=self.home, now=now)
+
+    def test_a_late_call_is_counted_and_a_decision_is_not(self):
+        self.settings(**{"read-guard": "warn"})
+        self.read(self.birch / "Notes" / "secret.md")                         # on time: a decision, not counted
+        self.assertEqual(0, self.state_now(dt.datetime.now())["timed_out"])
+        self.slow_lib("decide")
+        self.read(self.birch / "Notes" / "secret.md")
+        self.assertEqual(["deny", "timed out"], [l["decision"] for l in self.log_lines()])
+        self.assertEqual(1, self.state_now(dt.datetime.now())["timed_out"])
+
+    def test_only_the_last_seven_days_count(self):
+        put_lines = [line(60 * 24 * 8, decision="timed out"), line(60 * 24 * 6, decision="timed out"), line(5, decision="timed out"),
+                     line(5, decision="deny"), line(5, decision="error")]
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "read-guard.log").write_text("".join(json.dumps({k: v for k, v in l.items() if k != "when"}) + "\n" for l in put_lines))
+        state = self.state_now(NOW)
+        self.assertEqual(2, state["timed_out"])
+        self.assertEqual(["Work"], list(state["would"]))                        # the list is as before: a timeout is no stop
+        self.assertEqual(1, len(state["would"]["Work"]))
+
+    def test_with_no_log_the_count_is_there_and_0(self):
+        self.assertEqual(0, self.state_now(NOW)["timed_out"])
+        self.assertEqual(0, sg.timed_out([]))
 
 
 class TestTheList(unittest.TestCase):

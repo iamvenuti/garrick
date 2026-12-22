@@ -73,7 +73,21 @@ The read guard narrows a gap. It does not close it, so do not rely on it for mor
 - **Codex.** It is checked on its shell commands only, not on mail and calendar results, and it cannot ask you: it refuses once. It also skips a hook until you trust it in `/hooks`, and again after any change to it.
 - **Services that are not checked.** Only the services on **Check it** are filtered. A service that is *Not decided* is not.
 - **What a name says.** A client's name typed into a note of another zone is not caught. The guard decides by where a file is, not by what it says.
-- **A broken guard.** An error while it checks a read lets that read through, and the log says so. An error while it filters a mail result removes the result when the guard is On, even when Garrick's own tools cannot be loaded: it then reads the setting from the settings file itself. A settings file that is there and does not read counts as On for the mail and calendar check, and Settings shows On with a line that says the file does not read. Two limits remain. The assistant stops a hook that runs past its time limit, and the result then goes through. And when no workspace is found from the folder the session was opened in, the guard cannot tell what to protect, so the result goes through.
+- **A broken guard.** An error while it checks a read lets that read through, and the log says so. An error while it filters a mail result removes the result when the guard is On, even when Garrick's own tools cannot be loaded: it then reads the setting from the settings file itself. A settings file that is there and does not read counts as On for the mail and calendar check, and Settings shows On with a line that says the file does not read. Two limits remain. When the computer is so busy that Python takes longer than the assistant's own time limit to start the guard, the assistant stops it and the result goes through. And when no workspace is found from the folder the session was opened in, the guard cannot tell what to protect, so the result goes through.
 - **Scheduled jobs.** They are logged and never refused, since nobody is there to ask.
+- **A slow guard.** Under **On**, a read the guard has not decided within four seconds goes through, and the log says it timed out. [When the guard is slow](#when-the-guard-is-slow) says more.
 
 [What is enforced](enforced.md#the-read-guard) has the technical detail.
+
+## When the guard is slow
+
+The guard has a time limit of its own, shorter than the five seconds your assistant gives it. When it runs out of time, it stops checking, and the log notes that call as timed out, with no decision.
+
+| Choice | Time limit | What happens at the limit |
+|---|---|---|
+| **Watch** | 1 second | The read, the mail result or the start of the session goes on, as it would with no guard. The list misses that call. |
+| **On** | 4 seconds | A read goes on, as it does when your assistant stops a slow hook. A mail or calendar result is taken out, and your assistant gets the wall sentence in its place. |
+
+The time counts from the moment Python starts the guard. If the computer is so busy that Python itself takes long to start, a call can still wait longer, up to the assistant's own five seconds.
+
+Under **Watch**, Settings shows how many calls the guard gave up on in the last seven days, and only when there were some. A few on a busy morning are normal. Many on most days mean the computer is too busy for the guard to keep up, and those calls were not checked.

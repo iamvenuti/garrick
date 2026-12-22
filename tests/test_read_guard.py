@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -487,6 +488,179 @@ class GuardFolder(GuardCase):
                     inside_it = os.path.join(folder, "sessions", "s1.json")
                     outside_it = folder + "-not"
                     self.assertEqual([inside_it], zg.read_guard_edits([inside_it, outside_it, base]))
+
+
+class Deadline(GuardCase):
+    """The guard's own deadline (#919). A garrick_lib that takes 20 s stands for a loaded Mac. Under Watch the call goes on
+    within a second of Python starting; under On, at 4 s, under the harness's 5: a read then goes through, as it does today
+    when the harness stops the hook, and a mail or calendar result is removed. The log says `timed out`, never a decision.
+    Each run is timed from the moment the test starts the hook, so Python's own start-up is counted too."""
+
+    WATCH_MOST = 2.5            # the deadline is 1 s after Python starts; the rest is a loaded test machine's start-up
+    ENFORCE_LEAST = 4.0         # under On nothing goes through before the deadline
+    MOST = 10.0                 # the old guard took the full 20 s
+
+    def setUp(self):
+        super().setUp()
+        self.pids = self.root.parent / "slow-pids"
+        self.extra_env = {"ACME_SLOW_PIDS": str(self.pids)}
+
+    def mode(self, on):
+        self.settings(**{"read-guard": "enforce" if on else "warn", "connector-tools": ["mcp__fakemail__*"]})
+
+    def timed_out(self, seconds, on):
+        self.assertLess(seconds, self.MOST)
+        if on:
+            self.assertGreaterEqual(seconds, self.ENFORCE_LEAST)
+        else:
+            self.assertLess(seconds, self.WATCH_MOST)
+        lines = self.log_lines()
+        self.assertTrue(lines, "nothing was logged")
+        self.assertEqual("timed out", lines[-1]["decision"])
+        self.assertEqual("", lines[-1]["zone"])
+        self.assertEqual(1, sum(1 for l in lines if l["decision"] == "timed out"))
+        self.slow_one_is_gone()
+        return lines[-1]
+
+    def slow_one_is_gone(self):
+        """The work the guard gave up on does not run on behind it."""
+        pids = [int(p) for p in self.pids.read_text().split()] if self.pids.is_file() else []
+        self.assertTrue(pids, "the slow point was never reached")
+        for pid in pids:
+            for _ in range(50):
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.02)
+            else:
+                self.fail("the slow work is still running")
+
+    def read_late(self, on):
+        self.mode(on)
+        self.slow_lib("decide")
+        reply, seconds = self.timed_hook({"session_id": self.session, "hook_event_name": "PreToolUse", "tool_name": "Read",
+                                          "cwd": str(self.acme), "tool_input": {"file_path": str(self.birch / "Notes/secret.md")}},
+                                         project_dir=self.acme)
+        self.assertIsNone(reply)            # the call goes on, and the guard says nothing: no allow that skips a prompt
+        line = self.timed_out(seconds, on)
+        self.assertEqual("Read", line["tool"])
+        self.assertNotIn("secret", json.dumps(line))
+        self.assertNotIn("Birch", json.dumps(line))
+
+    def test_a_late_read_goes_through_within_a_second_under_watch(self):
+        self.read_late(False)
+
+    def test_a_late_read_goes_through_at_four_seconds_under_on(self):
+        self.read_late(True)
+
+    def result_late(self, on):
+        self.mode(on)
+        self.slow_lib("decide")
+        result = [{"type": "text", "text": json.dumps({"threads": [{"id": "t2", "from": "theo@birch.example", "subject": "Birch pricing"},
+                                                                   {"id": "t1", "from": "dana@acme.example", "subject": "Pallets"}]})}]
+        reply, seconds = self.timed_hook({"session_id": "c1", "hook_event_name": "PostToolUse", "tool_name": "mcp__fakemail__search",
+                                          "cwd": str(self.acme), "tool_input": {}, "tool_response": result}, project_dir=self.acme)
+        line = self.timed_out(seconds, on)
+        self.assertNotIn("birch", json.dumps(line).lower())
+        return reply
+
+    def test_a_late_mail_result_goes_through_under_watch(self):
+        self.assertIsNone(self.result_late(False))
+
+    def test_a_late_mail_result_is_removed_under_on(self):
+        reply = self.result_late(True)
+        self.assertEqual({"hookSpecificOutput": {"hookEventName": "PostToolUse",
+                                                 "updatedMCPToolOutput": [{"type": "text", "text": SENTENCE}]}}, reply)
+
+    def start_late(self, on):
+        self.mode(on)
+        self.slow_lib("parse_frontmatter")
+        reply, seconds = self.timed_hook({"session_id": self.session, "hook_event_name": "SessionStart", "cwd": str(self.acme),
+                                          "source": "startup"}, project_dir=self.acme)
+        self.assertIsNone(reply)
+        self.assertEqual("SessionStart", self.timed_out(seconds, on)["tool"])
+
+    def test_a_late_session_start_goes_on_within_a_second_under_watch(self):
+        self.start_late(False)
+
+    def test_a_late_session_start_goes_on_at_four_seconds_under_on(self):
+        self.start_late(True)
+
+    def test_the_deadline_counts_the_import_of_the_workspaces_library(self):
+        self.mode(False)
+        self.slow_lib("import")
+        self.extra_env = {}
+        reply, seconds = self.timed_hook({"session_id": self.session, "hook_event_name": "PreToolUse", "tool_name": "Read",
+                                          "cwd": str(self.acme), "tool_input": {"file_path": str(self.acme / "Acme.md")}},
+                                         project_dir=self.acme)
+        self.assertIsNone(reply)
+        self.assertLess(seconds, self.WATCH_MOST)
+        self.assertEqual("timed out", self.log_lines()[-1]["decision"])
+
+    def test_the_slow_work_ends_by_the_assistants_limit_even_when_the_hook_itself_is_stopped_first(self):
+        self.mode(True)
+        self.slow_lib("decide")
+        event = {"session_id": self.session, "hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": str(self.acme),
+                 "tool_input": {"file_path": str(self.birch / "Notes/secret.md")}}
+        start = time.monotonic()
+        hook = subprocess.Popen([sys.executable, str(GUARD)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, env=self.env(self.acme))
+        hook.stdin.write(json.dumps(event).encode())
+        hook.stdin.close()
+        for _ in range(200):
+            if self.pids.is_file() and self.pids.read_text().strip():
+                break
+            time.sleep(0.02)
+        hook.kill()                         # as an assistant that stops the hook before its deadline would
+        hook.wait()
+        pid = int(self.pids.read_text().split()[0])
+        while time.monotonic() - start < 8:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            os.kill(pid, 9)
+            self.fail("the slow work ran on past the assistant's limit")
+        self.assertLess(time.monotonic() - start, 6.5)
+
+    def test_the_timed_out_line_goes_where_the_library_puts_the_log(self):
+        sys.path.insert(0, str(REPO / "template" / "System" / "tools"))
+        sys.path.insert(0, str(GUARD.parent))
+        try:
+            import garrick_lib
+            import read_guard
+        finally:
+            sys.path.remove(str(REPO / "template" / "System" / "tools"))
+            sys.path.remove(str(GUARD.parent))
+        for jobs in (None, "/x/jobs", "/x/jobs/", "~/jobs", "jobs", "/"):
+            with self.subTest(jobs=jobs):
+                env = {k: v for k, v in os.environ.items() if k != "GARRICK_JOBS_DIR"}
+                if jobs is not None:
+                    env["GARRICK_JOBS_DIR"] = jobs
+                with mock.patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(str(garrick_lib.read_guard_dir()), read_guard.guard_dir_plain())
+
+    def test_a_guard_on_time_still_refuses_under_on(self):
+        self.mode(True)
+        self.slow_lib("decide", seconds=0.5)
+        reply, seconds = self.timed_hook({"session_id": self.session, "hook_event_name": "PreToolUse", "tool_name": "Read",
+                                          "cwd": str(self.acme), "tool_input": {"file_path": str(self.birch / "Notes/secret.md")}},
+                                         project_dir=self.acme)
+        self.assertEqual("deny", reply["hookSpecificOutput"]["permissionDecision"])
+        self.assertEqual("deny", self.log_lines()[-1]["decision"])
+
+    def test_a_slow_answer_under_watch_is_not_waited_for_past_the_deadline(self):
+        self.mode(False)
+        self.slow_lib("decide", seconds=1.5)
+        reply, seconds = self.timed_hook({"session_id": self.session, "hook_event_name": "PreToolUse", "tool_name": "Read",
+                                          "cwd": str(self.acme), "tool_input": {"file_path": str(self.birch / "Notes/secret.md")}},
+                                         project_dir=self.acme)
+        self.assertIsNone(reply)
+        self.assertLess(seconds, self.WATCH_MOST)
+        self.assertEqual("timed out", self.log_lines()[-1]["decision"])
 
 
 class Cost(GuardCase):

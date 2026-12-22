@@ -8,6 +8,7 @@ fails with it too, the next one builds.
 """
 
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -78,6 +79,40 @@ class FakeTools(unittest.TestCase):
     def tried(self):
         f = self.tools / "tried"
         return f.read_text().split() if f.exists() else []
+
+
+@unittest.skipUnless(sys.platform == "darwin", "make-app.sh is for macOS")
+class TheStampWhereTheFilesChangeMidBuild(FakeTools):
+    """#933: the hash is read again after the compile. A file that changed in between leaves the app with no hash."""
+
+    def build(self, change):
+        app = self.ws / "System" / "status" / "app"
+        shutil.copytree(APP, app)
+        for name in ("status.py", "mark.py"):
+            shutil.copy(APP.parent / name, app.parent / name)
+        (self.ws / "System" / "tools").mkdir()
+        shutil.copy(APP.parents[2] / "template" / "System" / "tools" / "app_hash.py", self.ws / "System" / "tools")
+        self.behave(**{"MacOSX.sdk": "ok"})
+        if change:                                  # the first compile writes to a source, as a sync landing then does
+            fake = self.tools / "swiftc"
+            fake.write_text(fake.read_text().replace("#!/bin/bash\n", '#!/bin/bash\necho "// later" >> "%s"\n' % (app / "AppNotice.swift"), 1))
+        env = {k: v for k, v in os.environ.items() if k not in ("SDKROOT", "GARRICK_WORKSPACE", "GARRICK_SWIFT_CACHE")}
+        env.update(PATH="%s:%s" % (self.bin, env["PATH"]), HOME=str(self.home), FAKE_TOOLS=str(self.tools))
+        done = subprocess.run(["/bin/bash", str(app / "make-app.sh"), "--scratch", "--workspace", str(self.ws), "--dest", str(self.tmp / "dest")],
+                              capture_output=True, text=True, env=env, timeout=300)
+        self.assertEqual(0, done.returncode, done.stderr)
+        info = plistlib.loads((self.tmp / "dest" / "Garrick.app" / "Contents" / "Info.plist").read_bytes())
+        return info.get("GarrickAppHash"), done.stderr
+
+    def test_left_alone_the_app_is_stamped(self):
+        stamp, said = self.build(change=False)
+        self.assertEqual(64, len(stamp or ""), said)
+        self.assertNotIn("changed while it was built", said)
+
+    def test_changed_mid_build_it_is_not(self):
+        stamp, said = self.build(change=True)
+        self.assertEqual("", stamp)
+        self.assertIn("changed while it was built", said)
 
 
 @unittest.skipUnless(sys.platform == "darwin", "make-app.sh is for macOS")

@@ -9,6 +9,8 @@ compare that with the folder on disk. This file is the one definition of the has
 The hash is of the files the build reads, and nothing else: sources.txt,
 make-app.sh, GarrickFinder.swift and every file sources.txt names (which holds
 GarrickShared.swift), in name order, each as its name, its length and its bytes.
+The same for the two files of remote access's launch agent, which make-app.sh
+copies into the app, where the workspace has them.
 Build output, .DS_Store, a `.new` file an update left beside one of yours, a
 sync tool's conflict copy and every time stamp are therefore left out. A folder
 that lacks a file sources.txt names has no hash: it is half written.
@@ -34,10 +36,12 @@ RECORD_KEY = "app_hash"                     # in the version stamp: what the las
 PLIST_KEY = "GarrickAppHash"                # in the app's Info.plist: what it was built from
 APP_ID = "local.garrick.status"             # make-app.sh's identifier of an installed app; a scratch build is never looked at here
 ALWAYS = ("sources.txt", "make-app.sh", "GarrickFinder.swift")
+AGENT = ("garrick.remote.plist", "garrick-remote")      # copied into the bundle from ../../remote/agent, where remote access is there
 
 
-def source_hash(folder):
-    """The SHA-256 of the files the app is built from, in `folder`; "" when one of them cannot be read."""
+def source_hash(folder, agent=None):
+    """The SHA-256 of the files the app is built from: `folder`'s, and the remote access agent's where they are there (`agent`,
+    the files to take, in place of the ones beside `folder`). "" when one of them cannot be read."""
     folder = Path(folder)
     try:
         listed = [n.strip() for n in (folder / "sources.txt").read_text(encoding="utf-8").splitlines() if n.strip()]
@@ -45,6 +49,13 @@ def source_hash(folder):
         for name in sorted(set(ALWAYS) | set(listed)):
             data = (folder / name).read_bytes()
             h.update(b"file %s %d\n" % (name.encode("utf-8"), len(data)))
+            h.update(data)
+        if agent is None:
+            beside = (folder.resolve() / ".." / ".." / "remote" / "agent").resolve()
+            agent = [beside / n for n in AGENT if (beside / n).is_file()]
+        for path in sorted(agent, key=lambda p: Path(p).name):
+            data = Path(path).read_bytes()
+            h.update(b"agent %s %d\n" % (Path(path).name.encode("utf-8"), len(data)))
             h.update(data)
     except (OSError, UnicodeError, ValueError):
         return ""

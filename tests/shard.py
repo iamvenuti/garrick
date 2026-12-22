@@ -334,7 +334,7 @@ MACOS_ONLY = {
 # A module whose source names something of the Mac, and yet runs the same on Linux: the same tests, none more skipped.
 # test_shard holds that a module with such a name is in one of the two, so a new one is a decision, not an accident.
 RUNS_ON_LINUX = {
-    "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
+    "test_app_hash", "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",
     "test_jobs", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
     "test_overview_head", "test_overview_layout", "test_overview_native", "test_overview_surface", "test_release",

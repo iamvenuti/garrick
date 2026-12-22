@@ -714,7 +714,12 @@ def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print):
                 say(f"Attempt {handled} is not rerun: a failure is not a lost runner, or it had {RERUNS} reruns.")
                 return 0
             say(f"Attempt {handled} lost its runners only: rerun {handled} of {RERUNS}.")
-            api("run", "rerun", str(run["id"]), "--failed", "-R", repo)
+            try:
+                api("run", "rerun", str(run["id"]), "--failed", "-R", repo)
+            except subprocess.CalledProcessError as error:
+                # A fork's token only reads, so GitHub refuses (403): this attempt is done with, so stop.
+                say(f"GitHub refused the rerun ({error}): stopping.")
+                return 1
             sleep(60)
         except (subprocess.CalledProcessError, ValueError, KeyError) as error:
             errors += 1

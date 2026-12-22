@@ -787,11 +787,13 @@ struct AskSettingsView: View {
 			if m.has("dictation") {
 				let mode = m.appStr("dictation").isEmpty ? "off" : m.appStr("dictation")
 				SRow("menu-dictation", "Dictation", hint: m.appSaid("dictation").isEmpty ? (AskSettingsView.dict[mode] ?? "Needs the \(controlPaneName()) permission.") : m.appSaid("dictation")) {
-					Menu1(id: "menu-dictation", label: "Dictation", value: mode,
-					      options: [("off", "Off"), ("macos", "macOS Dictation"), ("fn", "Press Fn"), ("fn2", "Press Fn twice"), ("key", "My dictation app")]) { m.tell(["dictation": $0]) }
-				}
-				if !m.appSaid("dictation").isEmpty {          // the permission is missing: the button opens its pane (#946)
-					HStack { Spacer(minLength: 0); Act(id: "dictation-pane", title: "Open System Settings", small: true) { openControlPane() } }
+					VStack(alignment: .leading, spacing: 4) {
+						Menu1(id: "menu-dictation", label: "Dictation", value: mode,
+						      options: [("off", "Off"), ("macos", "macOS Dictation"), ("fn", "Press Fn"), ("fn2", "Press Fn twice"), ("key", "My dictation app")]) { m.tell(["dictation": $0]) }
+						if !m.appSaid("dictation").isEmpty {          // the permission is missing: the button opens its pane (#946)
+							Act(id: "dictation-pane", title: "Open System Settings", small: true) { openControlPane() }
+						}
+					}
 				}
 				if mode == "key" {
 					SRow("menu-dictkey", "Dictation shortcut", hint: m.said["key-dictationkey"] ?? m.appSaid("dictationkey"), help: "Press the shortcut that starts your dictation app. If the app takes the keys, pause it first.",
@@ -1107,10 +1109,10 @@ struct WallsSettingsView: View {
 		}
 	}
 
-	// The reads the guard let through because it was slow, in the last 7 days, when the helper's document counts them (#919). Nothing at 0.
+	// The calls (reads, session starts, mail results) the guard gave up on because it was slow, in the last 7 days, when the helper's document counts them (#919). Nothing at 0.
 	@ViewBuilder func slowLine(_ st: SetJSON) -> some View {
 		if let n = (st["timed_out"] as? NSNumber)?.intValue, n > 0 {
-			Text("In the last 7 days the guard gave up on " + (n == 1 ? "1 read" : String(n) + " reads") + " because it was slow.")
+			Text("In the last 7 days the guard gave up on " + (n == 1 ? "1 call" : String(n) + " calls") + " because it was slow.")
 				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-slow")
 		}
 	}

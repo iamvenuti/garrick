@@ -498,6 +498,7 @@ class Deadline(GuardCase):
 
     WATCH_MOST = 2.5            # the deadline is 1 s after Python starts; the rest is a loaded test machine's start-up
     ENFORCE_LEAST = 4.0         # under On nothing goes through before the deadline
+    ENFORCE_MOST = 5.0          # and the answer is out before the assistant's own five seconds (T1)
     MOST = 10.0                 # the old guard took the full 20 s
 
     def setUp(self):
@@ -512,6 +513,7 @@ class Deadline(GuardCase):
         self.assertLess(seconds, self.MOST)
         if on:
             self.assertGreaterEqual(seconds, self.ENFORCE_LEAST)
+            self.assertLess(seconds, self.ENFORCE_MOST)
         else:
             self.assertLess(seconds, self.WATCH_MOST)
         lines = self.log_lines()
@@ -615,6 +617,7 @@ class Deadline(GuardCase):
         hook.kill()                         # as an assistant that stops the hook before its deadline would
         hook.wait()
         pid = int(self.pids.read_text().split()[0])
+        self.assertNotEqual(pid, hook.pid)  # the slow work runs in a process of its own, not in the hook
         while time.monotonic() - start < 8:
             try:
                 os.kill(pid, 0)
@@ -661,6 +664,99 @@ class Deadline(GuardCase):
         self.assertIsNone(reply)
         self.assertLess(seconds, self.WATCH_MOST)
         self.assertEqual("timed out", self.log_lines()[-1]["decision"])
+
+
+class DeadlineFixes(GuardCase):
+    """The review round of the guard's deadline (#919): a late result under Watch is never replaced (M1); under On the
+    removal is out before the log line (M2); an answer already in the pipe at the deadline is taken (L1); a scope record
+    cut off mid-write leaves the old one whole (L2); Settings loads the guard with its standard modules first (L4)."""
+
+    def guard_module(self):
+        sys.path.insert(0, str(GUARD.parent))
+        try:
+            import read_guard
+        finally:
+            sys.path.remove(str(GUARD.parent))
+        return read_guard
+
+    def test_a_late_mail_result_under_watch_is_never_replaced_whatever_the_moment_the_guard_gives_up(self):
+        rg = self.guard_module()
+        event = {"hook_event_name": "PostToolUse", "tool_name": "mcp__fakemail__search", "tool_response": [{"type": "text", "text": "x"}]}
+        cases = (("watch", False, None), ("watch", True, None), (None, False, rg.removal_reply()), ("enforce", False, rg.removal_reply()))
+        for mode, done, want in cases:
+            with self.subTest(mode=mode, done=done):
+                plain = rg.Plain(event)
+                plain.mode, plain.done = mode, done
+                if done:
+                    plain.late = rg.removal_reply()       # what a stale answer could say: under Watch it is never used
+                self.assertEqual(want, plain.late_reply())
+
+    def test_under_on_the_removal_is_written_before_the_log_line(self):
+        self.settings(**{"read-guard": "enforce", "connector-tools": ["mcp__fakemail__*"]})
+        self.slow_lib("decide")
+        wrapper = self.root.parent / "wrapper.py"
+        put(wrapper, "import sys\nsys.path.insert(0, %r)\nimport read_guard\n"
+                     "def late(event, decision):\n    sys.stdout.write('LOGGED\\n')\n    sys.stdout.flush()\n"
+                     "read_guard.log_late = late\nsys.exit(read_guard.main())\n" % str(GUARD.parent))
+        event = {"session_id": "c1", "hook_event_name": "PostToolUse", "tool_name": "mcp__fakemail__search", "cwd": str(self.acme),
+                 "tool_input": {}, "tool_response": [{"type": "text", "text": "{}"}]}
+        start = time.monotonic()
+        done = subprocess.run([sys.executable, str(wrapper)], input=json.dumps(event), capture_output=True, text=True,
+                              env=self.env(self.acme), timeout=60)
+        self.assertLess(time.monotonic() - start, 5.0)
+        lines = done.stdout.splitlines()
+        self.assertEqual(2, len(lines), done.stdout + done.stderr)
+        self.assertEqual("LOGGED", lines[1])
+        self.assertEqual("PostToolUse", json.loads(lines[0])["hookSpecificOutput"]["hookEventName"])
+
+    def test_an_answer_already_in_the_pipe_at_the_deadline_is_taken(self):
+        rg = self.guard_module()
+
+        class Late:
+            def give_up(self):
+                return -1.0                     # the deadline is already past
+
+        for closed, want in ((True, b"=null"), (False, None)):
+            with self.subTest(closed=closed):
+                read_end, write_end = os.pipe()
+                try:
+                    os.write(write_end, b"=null")
+                    if closed:
+                        os.close(write_end)
+                    self.assertEqual(want, rg.collect(read_end, Late()))
+                finally:
+                    os.close(read_end)
+                    if not closed:
+                        os.close(write_end)
+
+    def test_a_scope_record_cut_off_mid_write_leaves_the_old_one_whole(self):
+        rg = self.guard_module()
+        folder = self.root.parent / "guard"
+        event = {"session_id": "s9", "cwd": str(self.acme)}
+        record = Path(rg.record_path(str(folder), event))
+        old = json.dumps({"zone": "Work", "time": 1})
+        put(record, old)
+
+        def cut_off(obj, fh, **kwargs):
+            fh.write('{"zo')
+            raise RuntimeError("stopped mid-write")
+
+        with mock.patch.object(rg, "derive", return_value={"kind": "zone", "zone": "Work"}), \
+                mock.patch.object(rg.json, "dump", side_effect=cut_off):
+            with self.assertRaises(RuntimeError):
+                rg.record_scope(None, str(self.root), event, str(folder))
+        self.assertEqual(old, record.read_text())
+        self.assertEqual([record.name], os.listdir(record.parent))
+
+    def test_settings_loads_the_guard_with_select_signal_and_threading_already_imported(self):
+        folder = self.root.parent / "hooks"
+        put(folder / "read_guard.py", "import sys\nSEEN = [m for m in ('select', 'signal', 'threading') if m in sys.modules]\n")
+        script = ("import sys\nsys.path.insert(0, %r)\nfrom pathlib import Path\nimport settings_guard\n"
+                  "print(' '.join(settings_guard.load_hook(Path(%r), 'probe')[0].SEEN))\n"
+                  % (str(REPO / "extras" / "status"), str(folder)))
+        done = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual("select signal threading", done.stdout.strip())
 
 
 class Cost(GuardCase):

@@ -233,8 +233,16 @@ def record_scope(lib, root, event, folder):
     scope["root"] = root
     scope["time"] = int(time.time())
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(scope, fh)
+    temporary = "%s.%d.tmp" % (path, os.getpid())     # a child stopped mid-write leaves the old record whole, never half a new one
+    try:
+        with open(temporary, "w", encoding="utf-8") as fh:
+            json.dump(scope, fh)
+        os.replace(temporary, path)
+    finally:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
     prune(os.path.dirname(path))
 
 
@@ -1074,8 +1082,11 @@ class Plain(threading.Thread):
 
     def late_reply(self):
         """What a call the guard gave up on gets: nothing for a read or a session start, which go on as when the assistant
-        stops a hook; for a mail or calendar result, the removal under On. Not known in time: removed, as under On."""
+        stops a hook; for a mail or calendar result, the removal under On. Not known in time: removed, as under On. Under
+        Watch nothing is ever removed, whatever moment the guard gave up at."""
         event = self.event
+        if self.mode == "watch":
+            return None
         if event.get("hook_event_name") != "PostToolUse" or os.environ.get("GARRICK_HEADLESS") == "1":
             return None
         if not str(event.get("tool_name") or "").startswith("mcp__") or event.get("tool_response") is None:
@@ -1125,12 +1136,13 @@ def child_answer(event, write_end):
 
 
 def collect(read_end, plain):
-    """The child's bytes, or None when the deadline came first."""
+    """The child's bytes, or None when the deadline came first. At the deadline the pipe is read once more without waiting,
+    so an answer already written is taken, not dropped."""
     chunks = []
     while True:
         left = STARTED + plain.give_up() - time.monotonic()
         if left <= 0:
-            return None
+            return drain(read_end, chunks)
         try:
             ready, _, _ = select.select([read_end], [], [], min(left, 0.05))
         except InterruptedError:
@@ -1142,16 +1154,33 @@ def collect(read_end, plain):
             chunks.append(chunk)
 
 
+def drain(read_end, chunks):
+    """What is already in the pipe, without waiting: the whole answer when the child has written it and closed its end,
+    else None."""
+    while True:
+        try:
+            ready, _, _ = select.select([read_end], [], [], 0)
+        except InterruptedError:
+            continue
+        if not ready:
+            return None
+        chunk = os.read(read_end, 65536)
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+
+
 def within_deadline(event):
-    """answer(event), in a child process the guard stops at the deadline. Where a child cannot be started, the work runs
-    here with no deadline, as it did before."""
+    """(reply, after): answer(event), from a child process the guard stops at the deadline, and what is left to do once the
+    reply is out, the line for a call the guard gave up on, or None. Where a child cannot be started, the work runs here
+    with no deadline, as it did before."""
     if not hasattr(os, "fork"):
-        return answer(event)
+        return answer(event), None
     try:
         read_end, write_end = os.pipe()
         pid = os.fork()
     except OSError:
-        return answer(event)
+        return answer(event), None
     if pid == 0:
         os.close(read_end)
         child_answer(event, write_end)
@@ -1168,22 +1197,19 @@ def within_deadline(event):
             os.waitpid(pid, os.WNOHANG)
         except OSError:
             pass
-        reply = plain.late_reply()
-        log_late(event, TIMED_OUT)
-        return reply
+        return plain.late_reply(), lambda: log_late(event, TIMED_OUT)
     try:
         os.waitpid(pid, 0)
     except OSError:
         pass
     if got.startswith(b"="):
         try:
-            return json.loads(got[1:].decode("utf-8"))
+            return json.loads(got[1:].decode("utf-8")), None
         except ValueError:
             pass
     # The child ended with no answer: as for any error, a read goes through and a connector result is judged by the file alone.
     plain.join(max(0.0, STARTED + plain.give_up() - time.monotonic()))
-    log_late(event, "error")
-    return plain.late_reply()
+    return plain.late_reply(), lambda: log_late(event, "error")
 
 
 def main():
@@ -1195,10 +1221,12 @@ def main():
         return 0
     if not isinstance(event, dict):
         event = {}
-    reply = within_deadline(event)
-    if reply:
+    reply, after = within_deadline(event)
+    if reply:                   # the reply goes out first, so a slow log line never holds a removal past the assistant's limit
         print(json.dumps(reply, ensure_ascii=False))
         sys.stdout.flush()
+    if after:
+        after()
     return 0
 
 

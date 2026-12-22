@@ -1509,3 +1509,56 @@ class TestTextReport(CheckCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAppBehind(CheckCase):
+    """A1's line (#933): the check reports an installed Garrick.app older than System/status/app/, with app_hash.py's
+    line and command, and is silent when the app's stamp matches. It looks only in the folders the test gives."""
+
+    def setUp(self):
+        super().setUp()
+        import app_hash
+        import plistlib
+        self.app_hash, self.plistlib = app_hash, plistlib
+        folder = self.root / "System" / "status" / "app"
+        write(folder / "sources.txt", "Main.swift\n")
+        write(folder / "make-app.sh", "#!/bin/sh\n")
+        write(folder / "GarrickFinder.swift", "// finder\n")
+        write(folder / "Main.swift", "// main\n")
+        self.apps = Path(self._tmp.name).resolve() / "Applications"
+        patch = mock.patch.object(check, "APP_FOLDERS", [self.apps])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def app(self, built):
+        info = self.apps / "Garrick.app" / "Contents" / "Info.plist"
+        info.parent.mkdir(parents=True, exist_ok=True)
+        info.write_bytes(self.plistlib.dumps({"CFBundleIdentifier": "local.garrick.status", "GarrickWorkspace": str(self.root),
+                                              "GarrickAppHash": built}))
+
+    def behind(self):
+        return [f for f in self.findings("extras") if f.path == "System/status/app"]
+
+    def test_an_app_built_from_older_code_is_reported_with_the_command(self):
+        self.app("0" * 64)
+        found = self.behind()
+        self.assertEqual(1, len(found))
+        self.assertEqual("warning", found[0].severity)
+        self.assertIn("Garrick.app is older than its code", found[0].message)
+        self.assertIn("make-app.sh", found[0].message)
+
+    def test_an_app_whose_stamp_matches_is_silent(self):
+        self.app(self.app_hash.source_hash(self.root / "System" / "status" / "app"))
+        self.assertEqual([], self.behind())
+
+    def test_no_app_installed_is_silent_and_the_real_folders_are_never_read(self):
+        seen = []
+        real = self.app_hash.installed_apps
+
+        def spy(root, folders=None):
+            seen.append(folders)
+            return real(root, folders)
+
+        with mock.patch.object(self.app_hash, "installed_apps", spy):
+            self.assertEqual([], self.behind())
+        self.assertEqual([[self.apps]], seen)

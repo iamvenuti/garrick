@@ -72,6 +72,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var askSaid: NSTextField!
 	var askStopButton: NSButton!
 	var askReply: NSTextField!        // the last reply, while the window is compact
+	var askPermitRow: NSStackView!    // the permission to press the dictation key is missing: its sentence and *Open System Settings* (#946)
+	var askPermitText: NSTextField!
 	var askFoot: NSStackView!
 	var askNewButton: NSButton!
 	var askTurns: [AskTurn] = []      // the exchange: only New conversation and quit clear it

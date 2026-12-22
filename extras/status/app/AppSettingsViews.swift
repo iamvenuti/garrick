@@ -784,9 +784,12 @@ struct AskSettingsView: View {
 			}
 			if m.has("dictation") {
 				let mode = m.appStr("dictation").isEmpty ? "off" : m.appStr("dictation")
-				SRow("menu-dictation", "Dictation", hint: m.appSaid("dictation").isEmpty ? (AskSettingsView.dict[mode] ?? "Needs the Accessibility permission.") : m.appSaid("dictation")) {
+				SRow("menu-dictation", "Dictation", hint: m.appSaid("dictation").isEmpty ? (AskSettingsView.dict[mode] ?? "Needs the \(controlPaneName()) permission.") : m.appSaid("dictation")) {
 					Menu1(id: "menu-dictation", label: "Dictation", value: mode,
 					      options: [("off", "Off"), ("macos", "macOS Dictation"), ("fn", "Press Fn"), ("fn2", "Press Fn twice"), ("key", "My dictation app")]) { m.tell(["dictation": $0]) }
+				}
+				if !m.appSaid("dictation").isEmpty {          // the permission is missing: the button opens its pane (#946)
+					HStack { Spacer(minLength: 0); Act(id: "dictation-pane", title: "Open System Settings", small: true) { openControlPane() } }
 				}
 				if mode == "key" {
 					SRow("menu-dictkey", "Dictation shortcut", hint: m.said["key-dictationkey"] ?? m.appSaid("dictationkey"), help: "Press the shortcut that starts your dictation app. If the app takes the keys, pause it first.",

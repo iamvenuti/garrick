@@ -1909,6 +1909,32 @@ def case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_
         clean(d)
 
 
+def case_settings_the_dictation_key_message_names_the_pane_of_the_version_and_opens_it(d, fx, base):
+    """#946: the two messages name the permission as the version calls it (the case feeds the version, never this Mac's), 27.3 the new name and every
+    other the old. The line in the Ask box and the one under Settings' Dictation row each have a button that opens the pane, which the drive only records."""
+    need_screen()
+    new, old = "System & App Protection Override", "Accessibility"
+    try:
+        for version, name in (("27.3", new), ("27.3.1", new), ("27.4", old), ("27.2", old), ("26.1", old), ("15.6", old)):
+            got = d.ask("dictation", version=version)
+            assert got.get("pane") == name, "%s is called %r, not %s" % (version, got.get("pane"), name)
+            for key in ("missing", "allow"):
+                assert "Privacy & Security › %s," % name in got[key], "%s, %s: %s" % (version, key, got[key])
+        got = d.ask("dictation", version="27.3", clear=True, missing=True)
+        assert got["line"] == got["missing"] and new in got["line"], "the Ask box says %r" % got["line"]
+        got = d.ask("dictation", press=True)
+        assert got["opened"] == ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"], "the Ask box's button opened %s" % got["opened"]
+        S = seed(fx)
+        feed(d, S)
+        view(d, "ask")
+        ax_wait(d, "set-dictation-pane")
+        press(d, "set-dictation-pane")
+        assert len(d.ask("dictation")["opened"]) == 2, "Settings' button opened nothing"
+    finally:
+        d.ask("dictation", clear=True)
+        clean(d)
+
+
 CASES_EXTRAS_0980 = [
     ("Settings, About says in one line that the band is older and has one row for updates", case_settings_about_says_in_one_line_that_the_band_is_older_and_has_one_row_for_updates),
     ("G3: Settings, About draws each extra installed, healthy and what it sends", case_settings_about_draws_each_extra_installed_healthy_and_what_it_sends),
@@ -2092,4 +2118,5 @@ CASES_REMOTE_0990 = [
     ("Settings, Remote access shows the address with /mcp and Copy copies exactly it", case_settings_remote_access_shows_the_address_with_mcp_and_copy_copies_exactly_it),
 ]
 CASES.extend(CASES_REMOTE_0990)
+CASES.append(("Settings, the dictation key message names the pane of the version and opens it", case_settings_the_dictation_key_message_names_the_pane_of_the_version_and_opens_it))
 CASES.append(("Settings, Remote access gives one connection several walled zones, each after its notice", case_settings_remote_access_gives_one_connection_several_walled_zones))

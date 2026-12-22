@@ -11,6 +11,8 @@ What changed in each release. Dates are when the release was tagged. The format 
 - The read guard has its own deadline, so a slow guard no longer holds up your reads. In watch mode a call waits at most about one second, and then goes through. With the guard on, a read goes through at four seconds, and a mail or calendar result is removed. Either way the log says `timed out`. Settings › Walls shows how many calls the guard gave up on in the last seven days, when there were any (#919).
 - `check.py`'s warning about an `obsidian://` link now puts the link text in a code span, so a note that quotes the warning, such as a saved health report, is no longer flagged for it. Reports saved before this release keep the old wording: move them to an `archive/` folder, or put the text in code quotes. Nurture still rewrites the link from a report in either form (#937).
 - The message about the dictation key names the permission as your macOS names it: *System & App Protection Override* on macOS 27.3, *Accessibility* on other versions, until someone checks them. The message has a button that opens System Settings at the right pane (#946).
+- Every page of the Guide opens again. Since 0.95.0, when the Guide moved to a window of its own, a click on a page or a heading in its contents did nothing, and only the page it opened on could be read. The Guide also has *Back* and *Forward* now (`⌘[` and `⌘]`), links to the page before and the page after, and a search that reads the text as well as the titles.
+- The Guide's contents have a section *Every day*, second in the list, with the Garrick App's own page, the commands, updating and using more than one Mac. The App's page was the twelfth under *Extras*.
 
 ### Changed
 

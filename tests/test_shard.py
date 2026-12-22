@@ -319,6 +319,20 @@ class Watch(unittest.TestCase):
             raise subprocess.CalledProcessError(1, "gh")
         self.assertEqual(self.watch(down), 1)
 
+    def test_a_refused_rerun_ends_the_watch_after_one_poll(self):
+        # A fork's pull request has a token that only reads: the rerun is refused (403).
+        answers = self.github([[("cancelled", Rerun.LOST)]])
+        polls = []
+
+        def api(*args):
+            if args[0] == "run":
+                raise subprocess.CalledProcessError(1, "gh")
+            if "/runs?" in args[1]:
+                polls.append(args[1])
+            return answers(*args)
+        self.assertEqual(self.watch(api), 1)
+        self.assertEqual(len(polls), 1)
+
     def test_the_rerun_workflow_watches_from_outside_the_run(self):
         # A job of the run itself cannot rerun it: GitHub refuses while the run is going (#943).
         self.assertNotIn("gh run rerun", WORKFLOW.read_text())

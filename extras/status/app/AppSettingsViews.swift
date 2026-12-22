@@ -1132,9 +1132,12 @@ struct WallsSettingsView: View {
 			let hasList = !(m.value(["read_guard", "state", "would"]) as? [String: Any] ?? [:]).isEmpty
 			// The count line is set apart from the choices above it, and *Show* follows it on the same line (the page's own line); under it only where the row is too narrow.
 			let countLine = VStack(alignment: .leading, spacing: 2) {
-				ForEach(would(), id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true) }
+				// The count's name stays on its own lines: a name on the whole stack would take over the slow line's.
+				VStack(alignment: .leading, spacing: 2) {
+					ForEach(would(), id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true) }
+				}.accessibilityIdentifier("set-rg-seen")
 				slowLine(st)          // inside the count's own stack, so *Show* never comes between them
-			}.accessibilityIdentifier("set-rg-seen")
+			}
 			let showButton = Act(id: "rg-show", title: "Show") { if m.folds.contains("rg-list") { m.folds.remove("rg-list") } else { m.folds.insert("rg-list") } }
 			Group {
 				if hasList {

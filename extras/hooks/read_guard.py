@@ -1221,7 +1221,16 @@ def main():
         return 0
     if not isinstance(event, dict):
         event = {}
-    reply, after = within_deadline(event)
+    try:
+        reply, after = within_deadline(event)
+    except Exception:
+        # The deadline's own machinery failed (a thread, the pipe, the wait): the answer any error gets, with the standard
+        # library only, so under On a mail or calendar result is removed and a read goes through, as before the deadline.
+        try:
+            reply = failed_closed_plain(event)
+        except Exception:
+            reply = None
+        after = lambda: log_late(event, "error")
     if reply:                   # the reply goes out first, so a slow log line never holds a removal past the assistant's limit
         print(json.dumps(reply, ensure_ascii=False))
         sys.stdout.flush()

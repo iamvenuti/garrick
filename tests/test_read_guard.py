@@ -724,6 +724,22 @@ class DeadlineFixes(GuardCase):
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertEqual("PostToolUse", json.loads(done.stdout)["hookSpecificOutput"]["hookEventName"])
 
+    def test_a_failure_of_the_deadlines_own_machinery_gives_the_answer_any_error_gets(self):
+        """Release review L1: Plain.start() raising, under On, still removes a mail result and exits 0, with no traceback."""
+        self.settings(**{"read-guard": "enforce", "connector-tools": ["mcp__fakemail__*"]})
+        wrapper = self.root.parent / "wrapper.py"
+        put(wrapper, "import sys\nsys.path.insert(0, %r)\nimport read_guard\n"
+                     "def broken(self):\n    raise RuntimeError('cannot start a thread')\n"
+                     "read_guard.Plain.start = broken\nsys.exit(read_guard.main())\n" % str(GUARD.parent))
+        event = {"session_id": "c1", "hook_event_name": "PostToolUse", "tool_name": "mcp__fakemail__search", "cwd": str(self.acme),
+                 "tool_input": {}, "tool_response": [{"type": "text", "text": json.dumps({"threads": [{"from": "theo@birch.example"}]})}]}
+        done = subprocess.run([sys.executable, str(wrapper)], input=json.dumps(event), capture_output=True, text=True,
+                              env=self.env(self.acme), timeout=60)
+        self.assertEqual("", done.stderr)
+        self.assertEqual(0, done.returncode)
+        self.assertEqual({"hookSpecificOutput": {"hookEventName": "PostToolUse",
+                                                 "updatedMCPToolOutput": [{"type": "text", "text": SENTENCE}]}}, json.loads(done.stdout))
+
     def test_an_answer_already_in_the_pipe_at_the_deadline_is_taken(self):
         rg = self.guard_module()
 

@@ -684,7 +684,8 @@ class DeadlineFixes(GuardCase):
         event = {"hook_event_name": "PostToolUse", "tool_name": "mcp__fakemail__search", "tool_response": [{"type": "text", "text": "x"}]}
         cases = (("watch", False, None), ("watch", True, None), (None, False, rg.removal_reply()), ("enforce", False, rg.removal_reply()))
         for mode, done, want in cases:
-            with self.subTest(mode=mode, done=done):
+            with self.subTest(mode=mode, done=done), mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("GARRICK_HEADLESS", None)          # a test never reads this Mac's environment
                 plain = rg.Plain(event)
                 plain.mode, plain.done = mode, done
                 if done:
@@ -708,6 +709,20 @@ class DeadlineFixes(GuardCase):
         self.assertEqual(2, len(lines), done.stdout + done.stderr)
         self.assertEqual("LOGGED", lines[1])
         self.assertEqual("PostToolUse", json.loads(lines[0])["hookSpecificOutput"]["hookEventName"])
+
+    def test_a_log_line_that_fails_after_the_reply_still_exits_0(self):
+        self.settings(**{"read-guard": "enforce", "connector-tools": ["mcp__fakemail__*"]})
+        self.slow_lib("decide")
+        wrapper = self.root.parent / "wrapper.py"
+        put(wrapper, "import sys\nsys.path.insert(0, %r)\nimport read_guard\n"
+                     "def late(event, decision):\n    raise OSError('the disk is gone')\n"
+                     "read_guard.log_late = late\nsys.exit(read_guard.main())\n" % str(GUARD.parent))
+        event = {"session_id": "c1", "hook_event_name": "PostToolUse", "tool_name": "mcp__fakemail__search", "cwd": str(self.acme),
+                 "tool_input": {}, "tool_response": [{"type": "text", "text": "{}"}]}
+        done = subprocess.run([sys.executable, str(wrapper)], input=json.dumps(event), capture_output=True, text=True,
+                              env=self.env(self.acme), timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual("PostToolUse", json.loads(done.stdout)["hookSpecificOutput"]["hookEventName"])
 
     def test_an_answer_already_in_the_pipe_at_the_deadline_is_taken(self):
         rg = self.guard_module()

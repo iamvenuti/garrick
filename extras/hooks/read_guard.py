@@ -1023,7 +1023,7 @@ def answer(event):
 DEADLINE = {"watch": 1.0, "enforce": 4.0}
 GIVE_UP = {"watch": DEADLINE["watch"] - 0.2, "enforce": DEADLINE["enforce"]}
 HARNESS = 5.0                   # the time limit the registration gives the hook: past it, nobody waits for an answer
-LOG_WAIT = 0.15                 # the most the timed-out line may hold the answer, on a disk that does not answer
+LOG_WAIT = 0.15                 # the most the timed-out line may hold the hook's end, on a disk that does not answer: the reply is already out
 TIMED_OUT = "timed out"
 
 
@@ -1226,7 +1226,10 @@ def main():
         print(json.dumps(reply, ensure_ascii=False))
         sys.stdout.flush()
     if after:
-        after()
+        try:
+            after()
+        except Exception:
+            pass                # the reply is out: a log line that fails never changes the exit
     return 0
 
 

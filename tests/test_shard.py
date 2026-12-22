@@ -60,9 +60,34 @@ class EveryModuleOnce(unittest.TestCase):
         listed = re.search(r"shard: \[([\d, ]+)\]", text)
         self.assertIsNotNone(listed, "tests.yml has no shard matrix")
         numbers = [int(n) for n in listed.group(1).split(",")]
-        call = re.search(r"tests/shard\.py \$\{\{ matrix\.shard \}\}/(\d+)", text)
-        self.assertIsNotNone(call, "tests.yml does not run tests/shard.py per shard")
+        call = re.search(r"tests/shard\.py \$\{\{ matrix\.shard \}\}/(\d+) --os linux", text)
+        self.assertIsNotNone(call, "tests.yml does not run tests/shard.py per Linux shard")
         self.assertEqual(numbers, list(range(1, int(call.group(1)) + 1)))
+        mac = re.findall(r"tests/shard\.py (\d+)/(\d+) --os macos", text)
+        self.assertEqual(mac, [("1", "1")], "tests.yml runs the macOS modules in one shard")
+
+    def test_the_linux_shards_and_the_macos_list_cover_every_module_exactly_once(self):
+        # C2 (0.104.0, #943): what the two kinds of job run, as tests.yml calls them.
+        count = int(re.search(r"matrix\.shard \}\}/(\d+) --os linux", WORKFLOW.read_text()).group(1))
+        linux = [n for k in range(1, count + 1) for n in shard.shard(f"{k}/{count}", os="linux")]
+        mac = shard.shard("1/1", os="macos")
+        self.assertEqual(sorted(linux + mac), shard.modules(), "a module is missing or runs twice")
+        self.assertEqual(set(mac), shard.MACOS_ONLY)
+
+    def test_the_full_run_has_eight_linux_jobs_and_one_macos_job_for_each_python(self):
+        body = WORKFLOW.read_text().split("\n  test:\n")[1].split("\n  remote:\n")[0]
+        self.assertIn('python: ["system", "3.13"]', body)
+        self.assertIn("runner: [ubuntu-latest]", body)
+        self.assertEqual(re.findall(r'\{python: "([^"]+)", shard: macos, os: macos', body), ["system", "3.13"])
+
+    def test_a_branch_run_splits_the_touched_modules_the_same_way(self):
+        jobs = shard.branch_matrix(["test_shard", "test_update"])["include"]
+        self.assertEqual([(j["runner"], j["modules"]) for j in jobs],
+                         [("ubuntu-latest", "test_shard"), ("macos-latest", "test_update")])
+        self.assertEqual([j["os"] for j in shard.branch_matrix(["test_shard"])["include"]], ["linux"])
+        swift = shard.branch_matrix(["test_shard"], swift=True)["include"]
+        self.assertEqual([(j["os"], j["modules"]) for j in swift], [("linux", "test_shard"), ("macos", "")])
+        self.assertIsNone(shard.branch_matrix([]))
 
     def test_a_module_with_no_time_still_runs_in_the_lightest_shard(self):
         times = {"test_slow": 300.0, "test_mid": 200.0, "test_quick": 50.0}
@@ -163,6 +188,37 @@ class Touched(unittest.TestCase):
         text = WORKFLOW.read_text()
         self.assertIn('"${HEAD_REF#release-}"', text)
         self.assertIn("name: Tests", text)
+
+
+class MacOnly(unittest.TestCase):
+    """C2: a module that needs a Mac is on MACOS_ONLY, or it would skip or fail on the Linux shards."""
+
+    def source(self, name):
+        return (shard.HERE / f"{name}.py").read_text(encoding="utf-8")
+
+    def test_the_lists_name_modules_that_are_there_and_no_module_twice(self):
+        names = set(shard.modules())
+        self.assertEqual(sorted((shard.MACOS_ONLY | shard.RUNS_ON_LINUX) - names), [])
+        self.assertEqual(sorted(shard.MACOS_ONLY & shard.RUNS_ON_LINUX), [])
+
+    def test_a_module_that_names_the_mac_is_placed(self):
+        unplaced = [n for n in shard.modules() if n not in shard.MACOS_ONLY | shard.RUNS_ON_LINUX
+                    and shard.MAC_SIGNS.search(self.source(n))]
+        self.assertEqual(unplaced, [], "add each to MACOS_ONLY, or to RUNS_ON_LINUX if a Linux run "
+                                       "has the same tests and no more skipped")
+
+    def test_a_module_that_needs_the_mac_runs_nowhere_else(self):
+        # test_shard names the patterns themselves, so it is left out.
+        needs = [n for n in shard.modules() if n != "test_shard" and shard.NEEDS_MAC.search(self.source(n))]
+        self.assertIn("test_app_actions", needs)
+        self.assertEqual(sorted(set(needs) - shard.MACOS_ONLY), [])
+
+    def test_the_signs_catch_what_they_are_for(self):
+        for text in ('@unittest.skipUnless(sys.platform == "darwin", "x")', 'shutil.which("xcrun")',
+                     'subprocess.run(["launchctl", "list"])'):
+            self.assertTrue(shard.NEEDS_MAC.search(text), text)
+        for text in ("import AppKit", 'run(["sw_vers"])', "from app_check import cases", "make-app.sh"):
+            self.assertTrue(shard.MAC_SIGNS.search(text), text)
 
 
 class Rerun(unittest.TestCase):

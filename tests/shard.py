@@ -15,10 +15,16 @@ a full CI run's logs with --merge-times when that number grows.
     python3 tests/shard.py 2/4 --jobs 3   the same, three modules at a time, each in a process
                                           of its own, as CI runs it
     python3 tests/shard.py --list 2/4     name the modules in shard 2 of 4
+    python3 tests/shard.py 2/4 --os linux   the second Linux shard of four: CI runs the modules that need
+                                          macOS (MACOS_ONLY) apart, with --os macos; --os also splits
+                                          a --touched list
     python3 tests/shard.py --touched FILE...
                                           print the modules a pull request that changes FILE... runs, or ALL
     python3 tests/shard.py --touched-from BASE HEAD
                                           the same, for the files git diff BASE...HEAD names
+    python3 tests/shard.py --branch-matrix BASE HEAD [--swift]
+                                          the jobs of a branch pull request from BASE to HEAD, as tests.yml
+                                          takes them
     python3 tests/shard.py --run MODULE... --jobs 3
                                           run just those modules
     python3 tests/shard.py --should-rerun JOBS.json ATTEMPT
@@ -313,6 +319,35 @@ FULL_ONLY = {
     "test_pathspec_commit", "test_reading", "test_refusals",
     "test_staged_paths", "test_walls_cases", "test_wiki_answers", "test_wrap",
 }
+# The modules that need macOS (C2, #943): a full run gives these to the macOS jobs and every other module to the Linux shards.
+# Found by running all of them on ubuntu and comparing test and skip counts with a macOS run. A module belongs here when it
+# skips or branches on Linux (the Swift compiler, the app, launchd, CoreServices, a disk that does not tell capitals apart) or
+# fails there (file birth time, bytes a Mac's disk refuses, wall and channel tests that answer differently).
+MACOS_ONLY = {
+    "test_app_actions", "test_app_check", "test_app_live", "test_ask", "test_channels", "test_check_conventions",
+    "test_dialogs_identity", "test_failure_words", "test_fake_cmux", "test_install", "test_live", "test_machine_guard",
+    "test_make_app_sdk", "test_new_session", "test_page_action", "test_read_guard", "test_remote_app_agent",
+    "test_remote_context", "test_remote_settings", "test_settings_destinations", "test_skills", "test_status",
+    "test_status_finder", "test_status_graph_flat", "test_status_graph_ignored", "test_status_more", "test_todo_identity",
+    "test_update", "test_wall_runs", "test_walls_cases", "test_wrap", "test_zone_guard",
+}
+# A module whose source names something of the Mac, and yet runs the same on Linux: the same tests, none more skipped.
+# test_shard holds that a module with such a name is in one of the two, so a new one is a decision, not an accident.
+RUNS_ON_LINUX = {
+    "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
+    "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",
+    "test_jobs", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
+    "test_overview_head", "test_overview_layout", "test_overview_native", "test_overview_surface", "test_release",
+    "test_remote_address", "test_remote_launchagent", "test_remote_state", "test_settings_native", "test_setup",
+    "test_shard", "test_shared_state", "test_shell_native", "test_status_native", "test_status_no_page",
+    "test_status_readers", "test_status_work", "test_todo_threaded", "test_update_app", "test_update_remote",
+    "test_wall_paths", "test_work_rows",
+}
+# What names the Mac in a module's source. A skip or a call that needs the Mac itself (NEEDS_MAC) admits no exception.
+MAC_SIGNS = re.compile(
+    r"""[Dd]arwin|\b(?:swiftc|xcrun|launchctl|pluginkit|lsregister|osascript|sw_vers|ioreg|codesign|ditto|plutil|AppKit|Quartz|CoreServices)\b|app_check|app_snapshot|make-app\.sh|/Applications/|["']defaults["' ]""")
+NEEDS_MAC = re.compile(
+    r"""skip\w*\([^\n]*(?:darwin|xcrun|swiftc)|which\(["'](?:xcrun|swiftc)["']\)|\[["'](?:/usr/bin/)?(?:xcrun|swiftc|launchctl|osascript|codesign)["'],""")
 # A change here can break anything: the full suite runs.
 ALWAYS_FULL = (".github/", "tests/fixtures.py")
 ALWAYS_FULL_NAMES = {"garrick_lib.py"}
@@ -743,10 +778,29 @@ def say_untimed(names, times, stream=None):
     return missing
 
 
-def shard(spec, names=None, times=None):
-    """The module names in shard spec, written "2/4": the second of four."""
+def on_os(names, os=None):
+    """The names a macOS job runs (os "macos"), a Linux shard runs (os "linux"), or all of them."""
+    if os is None:
+        return list(names)
+    return [n for n in names if (n in MACOS_ONLY) == (os == "macos")]
+
+
+def branch_matrix(picked, swift=False):
+    """The jobs of a branch pull request, as tests.yml's matrix: a Linux one and a macOS one, each when
+    it has modules to run; the macOS one also when the change touches the app's Swift, to type-check it.
+    None when there is nothing to run at all, so that the run falls back to the full suite."""
+    jobs = []
+    for os_name, label, runner in (("linux", "Linux", "ubuntu-latest"), ("macos", "macOS", "macos-latest")):
+        mods = on_os(picked, os_name)
+        if mods or (swift and os_name == "macos"):
+            jobs.append({"os": os_name, "label": label, "runner": runner, "modules": " ".join(mods)})
+    return {"include": jobs} if picked and jobs else None
+
+
+def shard(spec, names=None, times=None, os=None):
+    """The module names in shard spec, written "2/4": the second of four, of os's modules."""
     index, count = parse(spec)
-    names = modules() if names is None else names
+    names = on_os(modules() if names is None else names, os)
     times = load_times() if times is None else times
     return plan(names, times, count)[index - 1]
 
@@ -855,9 +909,14 @@ def main(argv=None):
     parser.add_argument("--list", action="store_true", help="name the shard's modules, run nothing")
     parser.add_argument("--jobs", type=int, default=1, metavar="N",
                         help="run N modules at a time, each in a process of its own")
+    parser.add_argument("--os", choices=("linux", "macos"),
+                        help="only the modules that job's system runs (MACOS_ONLY), for a shard or a touched list")
     parser.add_argument("--touched", nargs="*", metavar="FILE", help="the modules these changed files run")
     parser.add_argument("--touched-from", nargs=2, metavar=("BASE", "HEAD"),
                         help="the modules the files changed from BASE to HEAD run")
+    parser.add_argument("--branch-matrix", nargs=2, metavar=("BASE", "HEAD"),
+                        help="the jobs of a branch pull request, as JSON; exit 1 to run the full suite")
+    parser.add_argument("--swift", action="store_true", help="with --branch-matrix: the app's Swift changed")
     parser.add_argument("--should-rerun", nargs=2, metavar=("JOBS_JSON", "ATTEMPT"),
                         help="exit 0 when every failed job is a runner not acquired, on attempts 1 to 3")
     parser.add_argument("--watch-rerun", nargs=3, metavar=("REPO", "SHA", "EVENT"),
@@ -871,7 +930,14 @@ def main(argv=None):
     if args.touched is not None or args.touched_from:
         files = args.touched if args.touched is not None else changed_files(*args.touched_from)
         picked = touched(files)
-        print("ALL" if picked is None else "\n".join(picked))
+        print("ALL" if picked is None else "\n".join(on_os(picked, args.os)))
+        return 0
+    if args.branch_matrix:
+        picked = touched(changed_files(*args.branch_matrix))
+        matrix = None if picked is None else branch_matrix(picked, args.swift)
+        if matrix is None:
+            return 1
+        print(json.dumps(matrix, separators=(",", ":")))
         return 0
     if args.should_rerun:
         jobs = json.loads(Path(args.should_rerun[0]).read_text())
@@ -893,7 +959,7 @@ def main(argv=None):
     if not args.shard:
         parser.error("name a shard, such as 2/4")
     try:
-        names = shard(args.shard)
+        names = shard(args.shard, os=args.os)
     except argparse.ArgumentTypeError as exc:
         parser.error(str(exc))
     if args.list:

@@ -375,8 +375,10 @@ final class SettingsModel: ObservableObject {
 
 	// On by default; a value that is not true shows off, as the helper reads it.
 	// An older helper's document has no such key and refuses it: the row is drawn off its switch and nothing is sent.
-	var relatedKnown: Bool { part("memory", "settings")["related"] != nil }
-	var relatedNotesOn: Bool { part("memory", "settings")["related"].map { ($0 as? Bool) == true } ?? true }
+	// A settings file the helper cannot read has no such key either, and says so: it is off, and nothing is sent.
+	var relatedUnreadable: Bool { (value(["memory", "unreadable"]) as? Bool) == true }
+	var relatedKnown: Bool { !relatedUnreadable && part("memory", "settings")["related"] != nil }
+	var relatedNotesOn: Bool { relatedUnreadable ? false : part("memory", "settings")["related"].map { ($0 as? Bool) == true } ?? true }
 
 	func saveMemory(_ edit: () -> Void) {
 		let back = doc
@@ -602,6 +604,17 @@ final class SettingsModel: ObservableObject {
 
 // MARK: the window
 
+// A click anywhere else ends a shortcut field's recording: the window's blank space takes no keyboard of its own, so the field would keep it (K2).
+final class SettingsWindow: NSWindow {
+	override func sendEvent(_ event: NSEvent) {
+		if event.type == .leftMouseDown, let field = firstResponder as? RecorderField, let content = contentView,
+		   content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) !== field {
+			makeFirstResponder(nil)
+		}
+		super.sendEvent(event)
+	}
+}
+
 final class NativeSettings: NSObject, NSWindowDelegate {
 	let model = SettingsModel()
 	var window: NSWindow?
@@ -721,7 +734,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.appv = app?.appState() ?? model.appv
 		reread()
 		if window == nil {
-			let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+			let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620), styleMask: [.titled, .closable, .miniaturizable, .resizable],
 			                 backing: .buffered, defer: false)
 			w.title = "Settings"
 			w.identifier = NSUserInterfaceItemIdentifier("app-settings")
@@ -755,16 +768,16 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		return true
 	}
 
-	// A shortcut field keeps the app's own hot keys off only while the window is the one being typed in.
+	// A shortcut field records only in the window being typed in: it lets go when the window stops being the key window (a click in another window or app), and
+	// shows its stored shortcut again (L8). The app's hot keys come back with it.
 	func windowDidResignKey(_ notification: Notification) {
+		if let w = window, w.firstResponder is RecorderField { w.makeFirstResponder(nil) }
 		if app?.recording == true { appSet(["recording": false]) }
 	}
 
-	// The window is the key window again and a shortcut field still has the keyboard: it records again, and the app's hot keys stay off while it does (N3).
 	func windowDidBecomeKey(_ notification: Notification) {
 		restartModel.look()
 		if model.reach != nil, model.reach != "ok" { askReach() }
-		if let w = window, w.firstResponder is RecorderField, app?.recording != true { appSet(["recording": true]) }
 	}
 
 	func windowWillClose(_ notification: Notification) {

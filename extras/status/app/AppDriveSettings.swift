@@ -84,10 +84,10 @@ extension StatusApp {
 				guard let w = n.window, let field = driveField(w.contentView, command["ident"] as? String ?? "") else { driveSay(["id": id, "error": "no such field"]); return true }
 				w.makeFirstResponder(field)
 			case "resign":
-				// The window stops being the key window: what its delegate does then (a shortcut field gives the app's hot keys back).
+				// The window stops being the key window: what its delegate does then (a shortcut field stops recording and the app's hot keys come back).
 				if let w = n.window { n.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: w)) }
 			case "becomekey":
-				// The window becomes the key window again: what its delegate does then (a shortcut field that still has the keyboard records again).
+				// The window becomes the key window again: what its delegate does then (no shortcut field records again by itself).
 				if let w = n.window { n.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: w)) }
 			case "clickfield":
 				// Send the click only to this scratch window. Its hit test decides who gets it.
@@ -100,6 +100,13 @@ extension StatusApp {
 					                              context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) { w.sendEvent(e) }
 				}
 				driveSay(["id": id, "focused": w.firstResponder === field]); return true
+			case "clickaway":
+				// A click on the window's blank space, at the foot of the sidebar, sent only to this scratch window.
+				guard let w = n.window else { driveSay(["id": id, "error": "no window"]); return true }
+				for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+					if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: 60, y: 30), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+					                              context: nil, eventNumber: 2, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) { w.sendEvent(e) }
+				}
 			case "keyevent", "windowkey":
 				// keyevent targets a field directly. windowkey leaves focus where the click put it.
 				guard let w = n.window else { driveSay(["id": id, "error": "no window"]); return true }
@@ -112,9 +119,11 @@ extension StatusApp {
 				for mod in command["mods"] as? [String] ?? [] {
 					switch mod { case "cmd": flags.insert(.command); case "ctrl": flags.insert(.control); case "alt": flags.insert(.option); case "shift": flags.insert(.shift); default: break }
 				}
-				let vk = UInt16(keyCodes[code] ?? 40)
+				let vk = UInt16(code == "Escape" ? 53 : keyCodes[code] ?? 40)          // 53: kVK_Escape, which keyCodes has no name for
 				if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
 				                            context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: vk) { w.sendEvent(e) }
+				// What the field named by `shows` reads at once after the key, before the window has drawn again (L9).
+				if let shown = command["shows"] as? String { driveSay(["id": id, "ok": true, "shows": driveField(w.contentView, shown)?.stringValue ?? NSNull()]); return true }
 			case "set":
 			// A menu is chosen and a field is typed in through the control itself, as a person does: the model is not called.
 			guard let w = n.window else { driveSay(["id": id, "error": "no window"]); return true }

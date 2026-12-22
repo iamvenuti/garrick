@@ -258,16 +258,16 @@ class TestOneCallForEachAnswer(Case):
 
     def test_the_limit_reached_between_two_answers_reports_what_was_worked_in_and_what_is_left_and_exits_0(self):
         runs = [(0, DONE, "Wikis/Meetings/wiki/a1.md"), (0, DONE, "Wikis/Meetings/wiki/a2.md"), (0, DONE, "Wikis/Meetings/wiki/a3.md")]
-        code, calls, said = self.timed([230, 230, 10], runs)
+        code, calls, said = self.timed([100, 140, 10], runs)
         self.assertEqual(0, code)                                        # not exit 124: no call was stopped
         self.assertEqual(2, len(calls))
-        self.assertIn("work_in: Work: 2 worked in, 2 left (cap)", said)
+        self.assertIn("work_in: Work: 2 worked in, 2 left\n", said)
         self.assertNotIn("124", said)
-        self.assertEqual({"Zones/Work": {"why": "cap", "day": "2026-11-13"}}, self.held())
+        self.assertEqual({}, self.held())
 
     def test_the_next_night_works_in_the_rest_and_no_answer_is_redone(self):
         runs = [(0, DONE, "Wikis/Meetings/wiki/a%d.md" % i) for i in (1, 2)]
-        self.timed([230, 230], runs)                                     # the first night: two of four
+        self.timed([100, 140], runs)                                     # the first night: two of four
         code, calls, said = self.timed([100, 100], [(0, DONE, "Wikis/Meetings/wiki/a3.md"), (0, DONE, "Wikis/Meetings/wiki/a4.md")],
                                        places=[("Zones/Work", "Work", 2)])
         self.assertEqual(0, code)
@@ -371,20 +371,20 @@ class TestAFailedCallLeavesNothingBehind(Case):
         self.assertNotIn("0 questions", git(self.ws / "Wikis", "log", "--format=%s"))
         self.assertEqual({"Zones/Work": {"why": "incomplete", "day": "2026-11-13"}}, self.held())
 
-    def test_with_a_short_deadline_the_second_place_is_not_started_and_is_held(self):
+    def test_with_a_short_deadline_the_second_place_is_not_started_and_waits(self):
         calls, now = [], [1000.0]
 
         def fake(tier, prompt, allow=(), cwd=None, **kw):
             calls.append(kw)
-            now[0] += 90                                  # the first call uses most of the 100 seconds
+            now[0] += 150                                 # the first call leaves 230 s of the 400, less than a call needs
             return 0, DONE
         with mock.patch.object(work_in, "answers", return_value=expand(TWO_PLACES)), mock.patch.object(agent, "run", fake), \
                 mock.patch.object(work_in.time, "time", lambda: now[0]):
-            work_in.main(["--workspace", str(self.ws), "--limit", "100", "--today", DAY.isoformat()])
+            work_in.main(["--workspace", str(self.ws), "--limit", "400", "--today", DAY.isoformat()])
         self.assertEqual(1, len(calls))
         self.assertIn("timeout", calls[0])
-        self.assertLess(calls[0]["timeout"], 100)
-        self.assertEqual({"Wikis/Knowledge": {"why": "cap", "day": "2026-11-13"}}, self.held())
+        self.assertLess(calls[0]["timeout"], 400)
+        self.assertEqual({}, self.held())
 
 
 class TestWhatTheNightCouldNotWorkInIsAskedOnTheCard(unittest.TestCase):
@@ -421,6 +421,66 @@ class TestWhatTheNightCouldNotWorkInIsAskedOnTheCard(unittest.TestCase):
     def test_not_now_is_a_valid_finding_answer(self):
         self.assertEqual(("later",), fq.VERB_ANSWERS["answers-held"])
 
+
+
+class TestNoCallItCannotFinish(TestOneCallForEachAnswer):
+    """#926: a call starts only when its allowance covers the longest call of this run, and at least 240 s; a stop counts towards
+    "too long" only when the call had at least nine tenths of the step's allowance."""
+
+    TWO = [("Zones/Work", "Work", 2)]
+
+    def stops(self):
+        path = self.ws.joinpath(*work_in.HELD_FILE)
+        return json.loads(path.read_text()).get("stopped", {}) if path.exists() else {}
+
+    def test_a_second_answer_that_cannot_finish_waits_with_no_stop_and_no_strike(self):
+        runs = [(0, DONE, "Wikis/Meetings/wiki/a1.md"), (agent.EXIT_TIMEOUT, "", None)]
+        code, calls, said = self.timed([252, 205], runs, places=self.TWO)
+        self.assertEqual(0, code)
+        self.assertEqual(1, len(calls))
+        self.assertIn("work_in: Work: 1 worked in, 1 left\n", said)
+        self.assertEqual({}, self.stops())
+
+    def test_an_answer_that_only_waits_for_time_is_not_a_question_for_the_card(self):
+        runs = [(0, DONE, "Wikis/Meetings/wiki/a1.md")]
+        code, calls, said = self.timed([252], runs, places=self.TWO)
+        self.assertIn("work_in: Work: 1 worked in, 1 left\n", said)
+        self.assertEqual({}, self.held())
+        self.assertEqual({}, fq.held_answers(self.ws, {"Zones/Work": "Work"}, {"Zones/Work": 1}, set()))
+
+    def test_the_longest_call_of_the_run_sets_what_the_next_one_needs(self):
+        runs = [(0, DONE, "Wikis/Meetings/wiki/a%d.md" % i) for i in (1, 2, 3)]
+        code, calls, said = self.timed([280, 10, 10], runs, places=[("Zones/Work", "Work", 3)], limit="600")
+        self.assertEqual(3, len(calls))                                  # 320 s left after the first, 300 to give: the 280 s call fits
+        code, calls, said = self.timed([300, 10], runs[:2], places=self.TWO, limit="600")
+        self.assertEqual(1, len(calls))                                  # 300 s left, 280 to give: less than the longest call
+
+    def test_no_call_starts_with_less_than_240_s_to_give(self):
+        runs = [(0, DONE, "Wikis/Meetings/wiki/a%d.md" % i) for i in (1, 2)]
+        self.assertEqual(2, len(self.timed([220, 10], runs, places=self.TWO)[1]))       # 260 s left, 240 to give: it starts
+        self.assertEqual(1, len(self.timed([221, 10], runs, places=self.TWO)[1]))
+
+    def test_a_first_call_stopped_with_the_full_allowance_gets_the_strike(self):
+        code, calls, said = self.timed([460], [(agent.EXIT_TIMEOUT, "", None)], places=[("Zones/Work", "Work", 1)])
+        self.assertEqual(agent.EXIT_TIMEOUT, code)
+        self.assertEqual([1], [v["n"] for v in self.stops().values()])
+
+    def test_a_later_call_stopped_with_less_than_the_full_allowance_gets_no_strike(self):
+        runs = [(0, DONE, "Wikis/Meetings/wiki/a1.md"), (agent.EXIT_TIMEOUT, "", None)]
+        code, calls, said = self.timed([200, 250], runs, places=self.TWO)
+        self.assertEqual(agent.EXIT_TIMEOUT, code)                       # it was stopped, so the step still says so
+        self.assertEqual(2, len(calls))
+        self.assertEqual({}, self.stops())
+
+    def test_a_long_question_behind_a_fast_failing_one_is_still_held_as_too_long(self):
+        """The second call had nearly the whole allowance: its stop is a strike."""
+        runs = [(1, "", None), (agent.EXIT_TIMEOUT, "", None)]
+        self.timed([10, 440], runs, places=self.TWO)
+        self.timed([10, 440], runs, places=self.TWO)
+        self.assertEqual([2], [v["n"] for v in self.stops().values()])
+        code, calls, said = self.timed([10], [(1, "", None)], places=self.TWO)
+        self.assertEqual(1, len(calls))                                  # the long one is skipped now
+        self.assertIn("(assistant)", said)
 
 
 class TestAQuestionStoppedTwice(TestOneCallForEachAnswer):

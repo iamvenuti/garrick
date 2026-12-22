@@ -609,6 +609,9 @@ TOUCH_MAP["extras/status/app/AppNotice.swift"] = TOUCH_MAP.get("extras/status/ap
 # nothing else in TOUCH_MAP still runs the full suite.
 PUBLIC_SURFACE = ("template/System/tools/", "template/System/skills/", "extras/", "install.py", "update.py", "docs/updating.md",
                   "tests/public_surface.json")
+# app-01040 (#933): the hash of the app's sources, and what an install and an update record of it.
+for _key in ("template/System/tools/app_hash.py", "tests/test_app_hash.py", "extras/status/app/make-app.sh", "install.py", "update.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_app_hash"]
 TOUCH_MAP["tests/public_surface.json"] = TOUCH_MAP.get("tests/public_surface.json", []) + ["test_public_surface"]
 
 

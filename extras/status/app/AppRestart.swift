@@ -9,8 +9,9 @@ import SwiftUI
 
 // What make-app.sh writes in Info.plist about a build: the release it was built from, and when.
 struct AppBuild {
-	var version = "", built = 0.0
+	var version = "", built = 0.0, hash = ""
 	init(_ plist: [String: Any]) {
+		hash = plist["GarrickAppHash"] as? String ?? ""      // what it was built from (#933): AppBehind.swift
 		version = plist["GarrickVersion"] as? String ?? ""
 		built = (plist["GarrickBuilt"] as? NSNumber)?.doubleValue ?? 0
 	}
@@ -36,7 +37,8 @@ final class RestartModel: ObservableObject {
 		if text != line { line = text; said = "" }
 	}
 
-	func restart() {
+	// `quietly` opens the new one as an update does (--after-update), for a restart nobody pressed (#933).
+	func restart(quietly: Bool = false) {
 		guard let app = NSApp.delegate as? StatusApp else { return }
 		if let held = app.restartHeld() { said = held; return }
 		said = ""
@@ -44,8 +46,8 @@ final class RestartModel: ObservableObject {
 		// A shell of its own waits until this app is gone, a minute at most, then opens the one on disk. Nothing is opened while this one still runs.
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: "/bin/sh")
-		p.arguments = ["-c", "n=0; while /bin/ps -p \"$1\" >/dev/null 2>&1; do n=$((n+1)); [ $n -gt 240 ] && exit 1; sleep 0.25; done; exec /usr/bin/open \"$2\"",
-		               "garrick-restart", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+		p.arguments = ["-c", "n=0; while /bin/ps -p \"$1\" >/dev/null 2>&1; do n=$((n+1)); [ $n -gt 240 ] && exit 1; sleep 0.25; done; if [ -n \"$3\" ]; then exec /usr/bin/open -g \"$2\" --args --after-update; fi; exec /usr/bin/open \"$2\"",
+		               "garrick-restart", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath, quietly ? "1" : ""]
 		p.standardInput = FileHandle.nullDevice
 		p.standardOutput = FileHandle.nullDevice
 		p.standardError = FileHandle.nullDevice

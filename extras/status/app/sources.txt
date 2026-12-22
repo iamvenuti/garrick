@@ -24,6 +24,7 @@ AppOpen.swift
 AppPanel.swift
 AppPreferences.swift
 AppRestart.swift
+AppBehind.swift
 AppTodo.swift
 AppHead.swift
 AppOverview.swift

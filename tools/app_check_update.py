@@ -5,8 +5,10 @@ disk is changed by the case and put back, and what opens an app is a stand-in. N
 """
 import json
 import plistlib
+import shutil
 import subprocess
 import sys
+import time
 
 import app_check_nopage as N
 import app_check_settings as S
@@ -116,7 +118,99 @@ def case_an_update_asks_the_app_to_quit_and_it_stays_for_an_open_question_or_dia
     assert said.startswith("To do: Open Garrick to run "), said          # the stand-in opens nothing, and the report says so
 
 
+def app_built_from(app):
+    return plistlib.loads((app / "Contents" / "Info.plist").read_bytes()).get("GarrickAppHash", "")
+
+
+class NewerSources:
+    """The workspace's app folder as a sync from the server leaves it: a later source, and, with `recorded`, the version stamp the
+    update there wrote for it. Put back at the end."""
+
+    def __init__(self, fx, recorded):
+        sys.path.insert(0, str(A.ROOT / "template" / "System" / "tools"))
+        import app_hash
+        folder = fx.ws / "System" / "status" / "app"
+        self.paths = [folder / "AppNotice.swift", fx.ws / "System" / "garrick-version.json"]
+        self.was = [p.read_bytes() for p in self.paths]
+        with self.paths[0].open("a", encoding="utf-8") as f:
+            f.write("// a later release\n")
+        self.hash = app_hash.source_hash(folder)
+        if recorded:
+            stamp = json.loads(self.was[1])
+            stamp["app_hash"] = self.hash
+            self.paths[1].write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
+
+    def back(self):
+        for path, data in zip(self.paths, self.was):
+            path.write_bytes(data)
+
+
+def behind_app(d, fx):
+    """A copy of the scratch app, which the case may have built again, started asking whether it is older than its code."""
+    folder = fx.base / "behind"
+    shutil.rmtree(folder, ignore_errors=True)
+    shutil.copytree(d.app, folder / "Garrick.app", symlinks=True)
+    env = dict(fx.env)
+    fx.env.update(GARRICK_APP_BEHIND="1", GARRICK_SWIFT_OPT="-Onone")
+    try:
+        d2 = A.Drive(folder / "Garrick.app", fx, fx.base / "behind.log", live=True)
+    finally:
+        fx.env.clear()
+        fx.env.update(env)
+    return d2
+
+
+def case_an_older_app_builds_itself_after_one_refresh(d, fx, base):
+    """#933: the folder is newer and is what the last update recorded. One Refresh, and the app has built itself from it, with no update run here,
+    and asks #906's relaunch once. A stand-in for the relaunch is the drive's count, so nothing is opened."""
+    newer, d2 = None, None
+    try:
+        d2 = behind_app(d, fx)
+        A.native_ready(d2)
+        was = app_built_from(d2.app)
+        assert was, "the build does not say what it was built from"
+        newer = NewerSources(fx, recorded=True)
+        assert newer.hash != was
+        d2.ask("headact", do="refresh")
+        d2.wait(lambda: app_built_from(d2.app) == newer.hash, 420, "the app to build itself from the newer folder")
+        d2.wait(lambda: d2.ask("restart")["restarts"] == 1, 30, "the app to ask for its relaunch")
+        assert d2.ask("notice")["sentence"] == "", "a line stayed after the build: %r" % d2.ask("notice")["sentence"]
+    finally:
+        if d2:
+            d2.close()
+        if newer:
+            newer.back()
+        shutil.rmtree(fx.base / "behind", ignore_errors=True)
+
+
+def case_an_older_app_says_the_command_where_the_folder_is_not_what_was_recorded(d, fx, base):
+    """#933: the folder is newer and no update recorded it, as with a sync that has not finished. One Refresh: one line with the command, no
+    build and no relaunch."""
+    newer, d2 = None, None
+    try:
+        d2 = behind_app(d, fx)
+        A.native_ready(d2)
+        was = app_built_from(d2.app)
+        assert d2.ask("notice")["sentence"] == "", "a line is shown though the app is built from the folder: %r" % d2.ask("notice")["sentence"]
+        newer = NewerSources(fx, recorded=False)
+        d2.ask("headact", do="refresh")
+        d2.wait(lambda: d2.ask("notice")["sentence"] != "", 30, "the line with the command")
+        said = d2.ask("notice")
+        assert "older than its code" in said["sentence"] and "make-app.sh" in said["sentence"] and said["shown"], said
+        d2.wait(lambda: d2.ask("notice")["height"] > 0, 10, "the line's room")
+        time.sleep(5)
+        assert app_built_from(d2.app) == was and d2.ask("restart")["restarts"] == 0, "it built from a folder that no update recorded"
+    finally:
+        if d2:
+            d2.close()
+        if newer:
+            newer.back()
+        shutil.rmtree(fx.base / "behind", ignore_errors=True)
+
+
 CASES = [
     ("U1: About says the app was updated, and Restart holds for an open question", case_about_says_the_app_was_updated_and_restart_holds_for_an_open_question),
     ("U1: an update asks the app to quit, and it stays for an open question or dialog", case_an_update_asks_the_app_to_quit_and_it_stays_for_an_open_question_or_dialog),
+    ("A1: an app older than a folder the update recorded builds itself after one Refresh and asks its relaunch", case_an_older_app_builds_itself_after_one_refresh),
+    ("A1: an app older than a folder no update recorded says the command and builds nothing", case_an_older_app_says_the_command_where_the_folder_is_not_what_was_recorded),
 ]

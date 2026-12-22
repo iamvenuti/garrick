@@ -23,6 +23,9 @@ a full CI run's logs with --merge-times when that number grows.
                                           run just those modules
     python3 tests/shard.py --should-rerun JOBS.json ATTEMPT
                                           exit 0 when the run's only failures are runners not acquired
+    python3 tests/shard.py --watch-rerun REPO SHA EVENT
+                                          wait for the Tests run of SHA and rerun its lost runners
+                                          (.github/workflows/rerun.yml)
     python3 tests/shard.py --merge-times LOG...
                                           write the times a run printed into shard-times.json
 
@@ -314,6 +317,10 @@ FULL_ONLY = {
 ALWAYS_FULL = (".github/", "tests/fixtures.py")
 ALWAYS_FULL_NAMES = {"garrick_lib.py"}
 RUNNER_LOST = "not acquired by runner"
+# GitHub's note on a job it cancels because a newer push took over the concurrency group.
+SUPERSEDED = "canceling since a higher priority"
+# A lost runner is rerun on attempts 1 to 3, so a run has at most four attempts.
+RERUNS = 3
 # The jobs of tests.yml that run no tests.
 NOT_TEST_JOBS = {"Plan", "Tests", "Rerun a lost runner"}
 # viewmodel-0810 (#650): the jobs folder and the launchd agents have a reader in the core.
@@ -608,22 +615,77 @@ def changed_files(base, head):
     return out.split("\n")
 
 
-def should_rerun(jobs, attempt):
-    """True when the run's failures are all runners that were not acquired, on the first attempt.
+def lost(job):
+    """True when this job never got a runner: GitHub's message says so and no step of it ran."""
+    message = str(job.get("message", "")).lower()
+    return RUNNER_LOST in message and SUPERSEDED not in message and not job.get("steps")
 
-    jobs is the "jobs" list of the API's run-jobs answer. A job counts as a runner failure when
-    its "message" says so. The workflow adds that message to each failed job from its check-run
-    annotations. A test failure is never rerun.
+
+def should_rerun(jobs, attempt):
+    """True when the run's failures are all runners that were not acquired, on attempt 1, 2 or 3.
+
+    jobs is the "jobs" list of the API's run-jobs answer, each with a "message" made of its
+    check-run annotations. A job that never got a runner ends "cancelled", with no step. A test
+    failure is never rerun, and nothing is rerun when in doubt.
     """
-    if int(attempt) != 1:
+    if not 1 <= int(attempt) <= RERUNS:
         return False
-    # The plan, the gate and this job itself fail only because a test job did: they say nothing of
-    # why, so they are left out, and the test jobs alone decide.
+    # The plan, the gate and the old rerun job fail only because a test job did: they say nothing
+    # of why, so they are left out, and the test jobs alone decide.
     failed = [j for j in jobs if j.get("conclusion") in ("failure", "timed_out", "cancelled")
               and j.get("name") not in NOT_TEST_JOBS]
-    if not failed:
-        return False
-    return all(RUNNER_LOST in str(j.get("message", "")).lower() for j in failed)
+    return bool(failed) and all(lost(j) for j in failed)
+
+
+def gh(*args):
+    return subprocess.run(["gh", *args], stdout=subprocess.PIPE, text=True, check=True).stdout
+
+
+def run_jobs(repo, run, api):
+    """The jobs of the run's latest attempt, each failed one with its annotations as "message"."""
+    jobs = json.loads(api("api", f"/repos/{repo}/actions/runs/{run}/jobs?per_page=100"))["jobs"]
+    for job in jobs:
+        if job.get("conclusion") in ("failure", "timed_out", "cancelled"):
+            notes = json.loads(api("api", f"/repos/{repo}/check-runs/{job['id']}/annotations"))
+            job["message"] = " ".join(str(n.get("message", "")) for n in notes)
+    return jobs
+
+
+def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print):
+    """Wait for the Tests run of this commit and event, and rerun it while only runners are lost.
+
+    A job cannot rerun its own run (GitHub: "This workflow is already running"), so this runs in
+    a workflow of its own. It stops at anything it cannot read, at a run that was cancelled (a
+    newer push, or a person), and after RERUNS reruns. Each poll is a minute.
+    """
+    handled, errors = 0, 0
+    for _ in range(polls):
+        try:
+            runs = json.loads(api("api", f"/repos/{repo}/actions/workflows/tests.yml/runs"
+                                  f"?head_sha={sha}&event={event}&per_page=1"))["workflow_runs"]
+            run = runs[0] if runs else None
+            errors = 0
+            if not run or run["status"] != "completed" or run["run_attempt"] <= handled:
+                sleep(60)
+                continue
+            if run["conclusion"] != "failure":
+                say(f"The run ended {run['conclusion']}: nothing to rerun.")
+                return 0
+            handled = run["run_attempt"]
+            if not should_rerun(run_jobs(repo, run["id"], api), handled):
+                say(f"Attempt {handled} is not rerun: a failure is not a lost runner, or it had {RERUNS} reruns.")
+                return 0
+            say(f"Attempt {handled} lost its runners only: rerun {handled} of {RERUNS}.")
+            api("run", "rerun", str(run["id"]), "--failed", "-R", repo)
+            sleep(60)
+        except (subprocess.CalledProcessError, ValueError, KeyError) as error:
+            errors += 1
+            say(f"GitHub did not answer ({error}).")
+            if errors >= 5:
+                return 1
+            sleep(60)
+    say("Gave up waiting for the run.")
+    return 0
 
 
 def modules(folder=HERE):
@@ -797,7 +859,9 @@ def main(argv=None):
     parser.add_argument("--touched-from", nargs=2, metavar=("BASE", "HEAD"),
                         help="the modules the files changed from BASE to HEAD run")
     parser.add_argument("--should-rerun", nargs=2, metavar=("JOBS_JSON", "ATTEMPT"),
-                        help="exit 0 when every failed job is a runner not acquired, on attempt 1")
+                        help="exit 0 when every failed job is a runner not acquired, on attempts 1 to 3")
+    parser.add_argument("--watch-rerun", nargs=3, metavar=("REPO", "SHA", "EVENT"),
+                        help="wait for the Tests run of SHA and rerun its lost runners")
     parser.add_argument("--run", nargs="+", metavar="MODULE",
                         help="run just these modules, --jobs at a time (a branch pull request)")
     parser.add_argument("--only", nargs="+", metavar="MODULE", help=argparse.SUPPRESS)
@@ -812,6 +876,8 @@ def main(argv=None):
     if args.should_rerun:
         jobs = json.loads(Path(args.should_rerun[0]).read_text())
         return 0 if should_rerun(jobs, args.should_rerun[1]) else 1
+    if args.watch_rerun:
+        return watch(*args.watch_rerun)
     if args.merge_times:
         seen = merge_times(args.merge_times)
         print(f"{len(seen)} module times read into {TIMES.name}.")

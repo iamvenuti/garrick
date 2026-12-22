@@ -5,9 +5,11 @@
 
 import contextlib
 import io
+import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +18,7 @@ from unittest import mock
 import shard
 
 WORKFLOW = shard.HERE.parent / ".github" / "workflows" / "tests.yml"
+RERUN = WORKFLOW.with_name("rerun.yml")
 
 
 def discovered():
@@ -160,7 +163,6 @@ class Touched(unittest.TestCase):
         text = WORKFLOW.read_text()
         self.assertIn('"${HEAD_REF#release-}"', text)
         self.assertIn("name: Tests", text)
-        self.assertIn("--should-rerun", text)
 
 
 class Rerun(unittest.TestCase):
@@ -177,8 +179,31 @@ class Rerun(unittest.TestCase):
         jobs = [self.job("failure", self.LOST), self.job("failure", "Process completed with exit code 1.")]
         self.assertFalse(shard.should_rerun(jobs, 1))
 
-    def test_a_second_attempt_never_reruns(self):
-        self.assertFalse(shard.should_rerun([self.job("failure", self.LOST)], 2))
+    def test_a_cancelled_lost_runner_reruns_on_attempts_one_to_three_only(self):
+        # GitHub ends a job that never got a runner "cancelled", with no step (#943).
+        jobs = [self.job("success"), self.job("cancelled", self.LOST), self.job("failure", self.LOST)]
+        self.assertEqual([shard.should_rerun(jobs, n) for n in (1, 2, 3, 4)], [True, True, True, False])
+
+    def test_a_real_failure_beside_a_lost_runner_never_reruns(self):
+        lost = self.job("cancelled", self.LOST)
+        real = self.job("failure", "Process completed with exit code 1.")
+        for n in (1, 2, 3):
+            self.assertTrue(shard.should_rerun([lost], n), n)
+            self.assertFalse(shard.should_rerun([lost, real], n), n)
+
+    def test_a_job_that_ran_steps_is_no_lost_runner(self):
+        # A problem matcher can turn a test's own output into an annotation with the words in it.
+        ran = dict(self.job("failure", self.LOST), steps=[{"name": "Run the shard"}])
+        self.assertTrue(shard.should_rerun([dict(ran, steps=[])], 2))
+        self.assertFalse(shard.should_rerun([ran], 2))
+
+    def test_a_job_cancelled_by_a_newer_push_is_no_lost_runner(self):
+        note = "Canceling since a higher priority waiting request for tests-1 exists"
+        self.assertTrue(shard.should_rerun([self.job("cancelled", self.LOST)], 2))
+        self.assertFalse(shard.should_rerun([self.job("cancelled", note)], 2))
+        self.assertFalse(shard.should_rerun([self.job("cancelled", self.LOST + " " + note)], 2))
+        self.assertFalse(shard.should_rerun([self.job("cancelled", self.LOST), self.job("cancelled", note)], 2))
+        self.assertFalse(shard.should_rerun([self.job("cancelled")], 2))
 
     def test_no_failed_job_reruns_nothing(self):
         self.assertFalse(shard.should_rerun([self.job("success")], 1))
@@ -189,7 +214,62 @@ class Rerun(unittest.TestCase):
         f = tmp / "jobs.json"
         f.write_text('[{"conclusion": "failure", "message": "%s"}]' % self.LOST)
         self.assertEqual(shard.main(["--should-rerun", str(f), "1"]), 0)
-        self.assertEqual(shard.main(["--should-rerun", str(f), "2"]), 1)
+        self.assertEqual(shard.main(["--should-rerun", str(f), "4"]), 1)
+
+
+class Watch(unittest.TestCase):
+    """The watcher of rerun.yml, against a scripted GitHub."""
+
+    def github(self, attempts, conclusion="failure"):
+        """attempts: the jobs of attempt 1, 2, ...; the run is completed at each."""
+        self.reruns = []
+
+        def api(*args):
+            if args[0] == "run":
+                self.reruns.append(args[2])
+                return ""
+            path = args[1]
+            number = min(len(self.reruns), len(attempts) - 1)
+            if "/runs?" in path:
+                run = {"id": 7, "status": "completed", "conclusion": conclusion, "run_attempt": len(self.reruns) + 1}
+                return json.dumps({"workflow_runs": [run]})
+            if path.endswith("/jobs?per_page=100"):
+                return json.dumps({"jobs": [{"id": i, "name": "shard", "conclusion": c, "steps": []}
+                                            for i, (c, _) in enumerate(attempts[number])]})
+            job = int(path.split("/check-runs/")[1].split("/")[0])
+            return json.dumps([{"message": attempts[number][job][1]}])
+        return api
+
+    def watch(self, api):
+        return shard.watch("o/r", "abc", "pull_request", api=api, sleep=lambda s: None, polls=20, say=lambda s: None)
+
+    def test_a_lost_runner_is_rerun_three_times_and_no_more(self):
+        lost = [("cancelled", Rerun.LOST)]
+        self.assertEqual(self.watch(self.github([lost])), 0)
+        self.assertEqual(self.reruns, ["7"] * 3)
+
+    def test_a_real_failure_on_the_second_attempt_stops_it(self):
+        lost = [("cancelled", Rerun.LOST)]
+        real = [("cancelled", Rerun.LOST), ("failure", "Process completed with exit code 1.")]
+        self.watch(self.github([lost, real]))
+        self.assertEqual(self.reruns, ["7"])
+
+    def test_a_cancelled_run_is_never_rerun(self):
+        self.watch(self.github([[("cancelled", Rerun.LOST)]], conclusion="cancelled"))
+        self.assertEqual(self.reruns, [])
+
+    def test_a_github_that_does_not_answer_gives_up_without_a_rerun(self):
+        def down(*args):
+            raise subprocess.CalledProcessError(1, "gh")
+        self.assertEqual(self.watch(down), 1)
+
+    def test_the_rerun_workflow_watches_from_outside_the_run(self):
+        # A job of the run itself cannot rerun it: GitHub refuses while the run is going (#943).
+        self.assertNotIn("gh run rerun", WORKFLOW.read_text())
+        text = RERUN.read_text()
+        self.assertIn("tests/shard.py --watch-rerun", text)
+        self.assertIn("actions: write", text)
+        self.assertIn("cancel-in-progress", text)
 
 
 class Parallel(unittest.TestCase):

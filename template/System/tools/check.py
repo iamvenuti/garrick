@@ -2585,6 +2585,39 @@ def _bare_path(token: str, line: str, spans: List[Tuple[int, int]]) -> bool:
     return not any(folded in text[a:b] for a, b in spans)
 
 
+# A path on another machine (#945): `name:` written right before it, with no `/` before the colon, as a sync tool names a
+# remote (`team-share:Shared Projects/...`). A drive letter (one letter), a web address (`//` after the colon) and a path
+# that starts at `/` or `~` or climbs with `..` are not taken for one: they may still lead into this workspace.
+_REMOTE_RE = re.compile(r"(?<![\w.~%/:\\-])[A-Za-z][\w.-]+:(?=[^\s/~:\\])")
+
+
+def _remote_blanked(line: str) -> str:
+    """`line` with each remote path (_REMOTE_RE) written over by spaces, offsets kept. Inside a marked span the path runs
+    to the span's end, so a folder name with a space stays one path; in prose it ends at the first space."""
+    spans = _marked_spans(line)
+    out = line
+    for m in _REMOTE_RE.finditer(line):
+        inside = [(a, b) for a, b in spans if a <= m.start() < b]
+        end = (min(b for _, b in inside) - 1) if inside else (re.compile(r"\s|$").search(line, m.end()).start())
+        path = line[m.end():end].replace("\\", "/")
+        if end <= m.end() or ".." in path.split("/"):
+            continue
+        out = out[:m.start()] + " " * (end - m.start()) + out[end:]
+    return out
+
+
+def _tail_of_a_part(line: str, start: int, spans: List[Tuple[int, int]]) -> bool:
+    """Whether the text at `start` is the end of a longer path part: inside a marked span, after other words of the
+    same folder name (`Shared Projects/` for a zone called Projects, #945). In prose the words before a path are prose,
+    and the path stands."""
+    for a, b in spans:
+        if a < start < b:
+            head = re.split(r"[/\\:]", line[a:start])[-1].lstrip("`[](<")      # a part starts after a slash or a colon
+            if head.strip():
+                return True
+    return False
+
+
 def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[str],
                      local: int = 0) -> List[str]:
     """The paths in `lines`, backticked or not, that land in a zone other than
@@ -2596,7 +2629,9 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     `..` or with every link resolved, it lands in another zone or not. Zones
     never reference each other unless asked (#340). A bare word in prose, not
     marked as a path and with no extension, counts only when the path it names
-    is there in the other zone ("work/life balance" is not a path)."""
+    is there in the other zone ("work/life balance" is not a path). A path after a
+    remote's `name:` is on another machine, and a zone's name at the end of a
+    longer folder name in a marked path is that folder, not the zone (#945)."""
     try:
         mine = next((z.resolve() for z in ws.zones if z.resolve() in note.resolve().parents), None)
         others = [_folded(z.resolve().parts) for z in ws.zones if z.resolve() != mine]
@@ -2625,8 +2660,12 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
     names = [z.name for z in ws.zones if z.resolve() != mine]
     out = []
     for line in lines:
+        line = _remote_blanked(line)
         spans = _marked_spans(line)
         for path in path_tokens(line):
+            at = [i for i in range(len(line)) if line.startswith(path, i)]
+            if at and all(_tail_of_a_part(line, i, spans) for i in at):
+                continue
             if path not in out and crosses([path], _bare_path(path, line, spans)) \
                     and not any(same_path_text(path, o) for o in out):
                 out.append(path)
@@ -2641,6 +2680,8 @@ def other_zone_paths(ws: Workspace, note: Path, bases: List[Path], lines: List[s
             spelled = re.escape(unicodedata.normalize("NFC", name)).replace("\\ ", r"\s+").replace("'", "['’]")
             # The name followed by `/`, or a whole path part after a `/`.
             for m in re.finditer(r"(?:(?<=/)%s(?![\w])|%s/)" % (spelled, spelled), plain, re.I):
+                if plain == line and _tail_of_a_part(line, m.start(), spans):
+                    continue
                 before = re.search(r"[\w.~%/-]*$", plain[:m.start()]).group(0)
                 rest = re.split(r"[`()\[\]<>\"|\n]", plain[m.end():], 1)[0]
                 full = _PATH_TAIL_RE.sub("", before + name + ("/" if m.group(0).endswith("/") else "") + rest)

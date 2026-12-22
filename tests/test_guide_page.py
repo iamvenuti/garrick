@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import shutil
 import signal
 import time
@@ -49,6 +50,32 @@ class TheGuidesOwnPage(unittest.TestCase):
         self.assertIn('<body data-tab="guide">', page)          # GUIDE_JS puts the pages in at once
         rest = page.replace(held, "").replace(self.gd.GUIDE_JS, "").replace(self.gd.GUIDE_CSS, "").replace(self.gd.PAGE_CSS, "")
         self.assertNotIn("gd-page", rest)                         # no page but the tab's
+
+    def test_a_link_in_the_guide_is_answered_by_the_pages_own_script(self):
+        """The page has no script but GUIDE_JS, so GUIDE_JS answers a click on a link to a hidden page (0.95.0 to 0.102.0 answered none)."""
+        self.assertIn("addEventListener('click'", self.gd.GUIDE_JS)
+        self.assertIn("""a[href^="#guide-"]""", self.gd.GUIDE_JS)
+
+    def test_every_link_inside_the_guide_has_a_place_to_go(self):
+        page = self.gd.page(self.ws)
+        ids = set(re.findall(r' id="([^"]+)"', page))
+        self.assertEqual([], sorted({h for h in re.findall(r'href="#([^"]+)"', page) if h not in ids}))
+
+    def test_the_contents_hold_every_page_once_and_no_pointer(self):
+        """The App's own page is under *Every day*, not at the end of *Extras*; a page that only points to another has no line."""
+        docs = self.ws.joinpath(*self.gd.DOCS)
+        pages = self.gd.doc_pages(docs)
+        order = self.gd.contents(docs, pages)
+        self.assertIn("extras/status-page.md", dict(order)["Every day"])
+        listed = [p for _, names in order for p in names]
+        self.assertEqual(len(listed), len(set(listed)))
+        self.assertEqual(sorted(set(pages) - set(self.gd.POINTERS)), sorted(listed))
+
+    def test_next_and_previous_walk_the_whole_guide(self):
+        page = self.gd.page(self.ws)
+        order = re.findall(r'<li class="gd-it" data-p="([^"]+)"', page)
+        self.assertEqual(order[1:], re.findall(r'<a class="gd-next" href="#([^"]+)"', page))
+        self.assertEqual(order[:-1], re.findall(r'<a class="gd-prev" href="#([^"]+)"', page))
 
     def test_it_has_no_way_to_ask_the_app_for_anything(self):
         page = self.gd.page(self.ws)

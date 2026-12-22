@@ -57,10 +57,11 @@ PREFIX = "guide-"
 # Extras when it is in docs/extras/, and at the end of Look up otherwise; the
 # extras pages follow docs/extras/index.md, in the order it links them.
 SECTIONS = (("Start here", ("using-the-app", "try-it-safely", "first-steps", "terminal-setup", "first-session", "guided-session")),
-            ("Understand", ("principles", "concepts", "architecture", "context", "enforced", "read-guard", "machines", "harnesses")),
-            ("Do", ("updating",)),
+            ("Every day", ("extras/status-page", "commands", "updating", "machines")),
+            ("Understand", ("principles", "concepts", "context", "enforced", "read-guard", "harnesses")),
             ("Extras", ("extras/index",)),
-            ("Look up", ("commands",)))
+            ("Look up", ("architecture", "example")))
+POINTERS = ("getting-started.md",)      # a page kept for old links, which only says where its text went: no line in the contents
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
                ".webp": "image/webp", ".svg": "image/svg+xml"}
 OUTSIDE = ("http://", "https://", "mailto:")
@@ -409,13 +410,14 @@ def contents(docs: Path, pages: List[str]) -> List[Tuple[str, List[str]]]:
         text = index.read_text(encoding="utf-8")
     except OSError:
         text = ""
+    elsewhere = {p for title, names in listed.items() if title != "Extras" for p in names}
     for m in LINK.finditer(text):
         target = posixpath.normpath(posixpath.join("extras", m.group(2).split("#", 1)[0]))
-        if target in pages and target.startswith("extras/") and target not in listed["Extras"]:
+        if target in pages and target.startswith("extras/") and target not in listed["Extras"] and target not in elsewhere:
             listed["Extras"].append(target)
     placed = {p for names in listed.values() for p in names}
     for p in pages:
-        if p not in placed:
+        if p not in placed and p not in POINTERS:
             listed["Extras" if p.startswith("extras/") else "Look up"].append(p)
     return [(title, listed[title]) for title, _ in SECTIONS if listed[title]]
 
@@ -499,7 +501,19 @@ def guide(docs: Optional[Path], ref: str = "main") -> Tuple[str, str]:
     d = Docs(docs, ref)
     rendered = {p: d.render(p) for p in pages}
     toc, articles = [], []
-    for title, names in contents(docs, pages):
+    order = contents(docs, pages)
+    line = [p for _, names in order for p in names]
+
+    def beside(p: str) -> str:
+        """The links to the page before and the page after, at a page's foot."""
+        k = line.index(p)
+        out = ""
+        if k:
+            out += '<a class="gd-prev" href="#%s"><span>Previous</span>%s</a>' % (E(page_id(line[k - 1])), E(rendered[line[k - 1]][0]))
+        if k + 1 < len(line):
+            out += '<a class="gd-next" href="#%s"><span>Next</span>%s</a>' % (E(page_id(line[k + 1])), E(rendered[line[k + 1]][0]))
+        return '<nav class="gd-foot" aria-label="Pages beside this one">%s</nav>' % out if out else ""
+    for title, names in order:
         items = []
         for p in names:
             name, body, heads = rendered[p]
@@ -507,11 +521,12 @@ def guide(docs: Optional[Path], ref: str = "main") -> Tuple[str, str]:
                            for level, hid, text in heads if level in (2, 3))
             items.append('<li class="gd-it" data-p="%s"><a href="#%s">%s</a>%s</li>'
                          % (E(page_id(p)), E(page_id(p)), E(name), '<ul class="gd-hs">%s</ul>' % subs if subs else ""))
-            articles.append('<article class="gd-page" id="%s" hidden>%s</article>' % (E(page_id(p)), body))
+            articles.append('<article class="gd-page" id="%s" hidden>%s%s</article>' % (E(page_id(p)), body, beside(p)))
         toc.append('<div class="gd-sec"><h3>%s</h3><ul>%s</ul></div>' % (E(title), "".join(items)))
-    side = ('<div class="gd-side"><input class="gd-q" type="search" placeholder="Search the Guide" autocomplete="off" '
-            'aria-label="Search the Guide\'s titles and headings"><div class="gd-toc" role="navigation" aria-label="Guide contents">'
-            '%s</div><p class="gd-none muted" hidden>No title or heading in the Guide matches.</p></div>' % "".join(toc))
+    side = ('<div class="gd-side"><div class="gd-nav"><button type="button" class="gd-back" aria-label="Back" title="Back (⌘[)" disabled>‹ Back</button>'
+            '<button type="button" class="gd-fwd" aria-label="Forward" title="Forward (⌘])" disabled>Forward ›</button></div><input class="gd-q" type="search" placeholder="Search the Guide" autocomplete="off" '
+            'aria-label="Search the Guide\'s titles, headings and text"><div class="gd-toc" role="navigation" aria-label="Guide contents">'
+            '%s</div><p class="gd-none muted" hidden>Nothing in the Guide matches.</p></div>' % "".join(toc))
     held = '%s<div class="gd-main">%s</div>' % (side, "".join(articles))
     # Every character of the docs is escaped, so nothing in them can end the script early; this is the belt to that.
     held = re.sub(r"</(script)", r"&lt;/\1", held, flags=re.I)
@@ -520,7 +535,7 @@ def guide(docs: Optional[Path], ref: str = "main") -> Tuple[str, str]:
 
 GUIDE_CSS = r"""
 .gd{display:grid;grid-template-columns:230px minmax(0,1fr);gap:32px;align-items:start}
-.gd-side{position:sticky;top:76px;max-height:calc(100vh - 96px);overflow:auto;padding:2px 4px 12px 2px}
+.gd-side{position:sticky;top:20px;max-height:calc(100vh - 40px);overflow:auto;padding:2px 4px 12px 2px}
 .gd-q{width:100%;font:inherit;font-size:var(--fs-meta);padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);margin-bottom:12px}
 .gd-q:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .gd-sec h3{margin:14px 0 4px;font-size:var(--fs-meta);letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
@@ -529,6 +544,11 @@ GUIDE_CSS = r"""
 .gd-hs{display:none;margin:2px 0 6px 10px!important;border-left:1px solid var(--line)}.gd-hs a{font-size:var(--fs-meta);padding:2px 8px}
 .gd-it.on>.gd-hs,.gd-toc.q .gd-hs{display:block}.gd-toc:not(.q) .gd-hs>li[data-l="3"]{display:none}.gd-hs>li[data-l="3"] a{padding-left:18px}
 .gd-main{min-width:0}
+.gd-nav{display:flex;gap:8px;margin-bottom:10px}.gd-nav button{flex:1;font:inherit;font-size:var(--fs-meta);min-height:28px;border-radius:8px;border:1px solid var(--line);background:var(--raise);color:var(--ink);cursor:pointer}
+.gd-nav button:disabled{color:var(--muted);opacity:.6;cursor:default}.gd-nav button:focus-visible,.gd-toc a:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+.gd-foot{display:flex;justify-content:space-between;gap:16px;margin-top:36px;padding-top:16px;border-top:1px solid var(--grid)}.gd-foot a{max-width:48%}.gd-foot .gd-next{margin-left:auto;text-align:right}
+.gd-foot span{display:block;font-size:var(--fs-meta);color:var(--muted)}
+.gd-page :is(h1,h2,h3)[id]{scroll-margin-top:16px}
 .gd-page{max-width:820px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:6px 34px 30px;line-height:1.6;font-size:var(--fs-body)}
 .gd-page :is(h1,h2,h3,h4,h5,h6){line-height:1.25}
 .gd-page h1{font:700 var(--fs-h1)/1.2 var(--sans);margin:22px 0 14px}.gd-page h2{font:700 var(--fs-h2)/1.25 var(--sans);margin:30px 0 10px;padding-top:14px;border-top:1px solid var(--grid)}
@@ -543,38 +563,50 @@ GUIDE_CSS = r"""
 .gd-table{overflow-x:auto;margin:12px 0}.gd-table table{border-collapse:collapse;font-size:var(--fs-meta);line-height:1.45}
 .gd-table th,.gd-table td{border:1px solid var(--grid);padding:6px 10px;vertical-align:top;text-align:left}.gd-table th{background:var(--raise)}
 .gd-cmd{margin:10px 0}.gd-cmd>summary{cursor:pointer;color:var(--muted);font-size:var(--fs-meta);min-height:24px}.gd-empty{max-width:620px}.gd-empty h2{font:700 var(--fs-h2)/1.25 var(--sans)}
-@media (max-width:820px){.gd{grid-template-columns:1fr;gap:16px}.gd-side{position:static;max-height:none}.gd-page{padding:4px 18px 22px}}
+@media (max-width:680px){.gd{grid-template-columns:1fr;gap:16px}.gd-side{position:static;max-height:none}.gd-page{padding:4px 18px 22px}}
 """
 
-# The Guide's script. Its pages sit as text at the end of the page until the
-# tab first opens, or a link leads into it: JS's anchor handler asks
-# GarrickGuide.reveal() for an id it cannot find, and StatusTab mounts the
-# Guide when it opens the tab. This runs before that text is read, so a window
-# that reopens on the Guide, or a link into it, waits for DOMContentLoaded.
-# One page shows at a time, and the last one read is remembered in this window.
+# The Guide's script. Its pages sit as text at the end of the page until the Guide opens. One page shows at a time, and the last one read is
+# remembered in this window. A link to another page is an anchor on this one, and the page it names is hidden, so the browser alone would go
+# nowhere: `go()` shows the page first. It answers a click. `step()` is Back and Forward, which return to where the reader was; the buttons and ⌘[ and ⌘] call it.
+# The search reads titles, headings and the text under each heading; a heading listed for its text is a link to that place.
 GUIDE_JS = r"""
-(function(){var box=document.getElementById('guide'),KEY='garrick-guide-page',ready=false,pages=[],items=[];
+(function(){var box=document.getElementById('guide'),KEY='garrick-guide-page',ready=false,pages=[],items=[],texts=null,at=[],now=0,spot=[];
 function get(){try{return localStorage.getItem(KEY)}catch(e){return null}}
 function put(v){try{localStorage.setItem(KEY,v)}catch(e){}}
 function show(id){var hit=null;pages.forEach(function(p){if(p.id===id)hit=p});if(!hit)hit=pages[0];
-pages.forEach(function(p){p.hidden=p!==hit});items.forEach(function(li){li.classList.toggle('on',!!hit&&li.dataset.p===hit.id)});if(hit)put(hit.id);return hit}
+pages.forEach(function(p){p.hidden=p!==hit});items.forEach(function(li){var on=!!hit&&li.dataset.p===hit.id;li.classList.toggle('on',on);
+if(on)li.firstElementChild.setAttribute('aria-current','page');else li.firstElementChild.removeAttribute('aria-current')});if(hit)put(hit.id);return hit}
 function words(s){return s.toLowerCase().split(/\s+/).filter(Boolean)}
 function has(t,w){t=t.toLowerCase();return w.every(function(x){return t.indexOf(x)>=0})}
-function find(s){var w=words(s),toc=box.querySelector('.gd-toc'),any=false;toc.classList.toggle('q',w.length>0);
-items.forEach(function(li){var n=0,t=!w.length||has(li.firstElementChild.textContent,w);
-li.querySelectorAll('.gd-hs>li').forEach(function(h){var m=w.length>0&&has(h.textContent,w);h.hidden=w.length>0&&!m;if(m)n++});
-li.hidden=!(t||n);if(!li.hidden)any=true});
+function read(){if(texts)return texts;texts={};pages.forEach(function(p){var id=p.id;texts[id]='';
+[].forEach.call(p.children,function(el){if(el.tagName==='NAV')return;if(/^H[1-3]$/.test(el.tagName)&&el.id)id=el.tagName==='H1'?p.id:el.id;texts[id]=(texts[id]||'')+' '+el.textContent})});return texts}
+function find(s){var w=words(s),toc=box.querySelector('.gd-toc'),any=false,t=w.length?read():{};toc.classList.toggle('q',w.length>0);
+items.forEach(function(li){var n=0,own=!w.length||has(li.firstElementChild.textContent,w)||has(t[li.dataset.p]||'',w);
+li.querySelectorAll('.gd-hs>li').forEach(function(h){var a=h.firstElementChild,m=w.length>0&&(has(a.textContent,w)||has(t[a.getAttribute('href').slice(1)]||'',w));
+h.hidden=w.length>0&&!m;if(m)n++});
+li.hidden=!(own||n);if(!li.hidden)any=true});
 box.querySelectorAll('.gd-sec').forEach(function(s){s.hidden=!s.querySelector('.gd-it:not([hidden])')});
 box.querySelector('.gd-none').hidden=any}
+function jump(el){if(el.classList.contains('gd-page')&&getComputedStyle(box.querySelector('.gd-side')).position==='sticky')window.scrollTo({top:0,behavior:'instant'});else el.scrollIntoView({block:'start',behavior:'instant'})}
+function open(id){var el=reveal(id);if(!el)return null;jump(el);var li=box.querySelector('.gd-it.on'),side=box.querySelector('.gd-side');
+if(li&&side){var a=li.getBoundingClientRect(),b=side.getBoundingClientRect();if(a.top<b.top||a.top>b.bottom-40)side.scrollTop+=a.top-b.top-60}return el}
+function buttons(){var b=box.querySelector('.gd-back'),f=box.querySelector('.gd-fwd');if(b)b.disabled=now<=0;if(f)f.disabled=now>=at.length-1}
+function go(id){var el=open(id);if(el&&id!==at[now]){at=at.slice(0,now+1);at.push(id);spot.length=at.length;now=at.length-1}buttons();return el}
+function step(n){var to=now+n;if(to<0||to>=at.length)return;spot[now]=window.scrollY;now=to;open(at[now]);if(spot[now]!=null)window.scrollTo({top:spot[now],behavior:'instant'});buttons()}
 function mount(){var src=document.getElementById('guide-src');if(ready||!box||!src)return;ready=true;box.insertAdjacentHTML('beforeend',src.textContent);src.remove();
 pages=[].slice.call(box.querySelectorAll('.gd-page'));items=[].slice.call(box.querySelectorAll('.gd-it'));
 var q=box.querySelector('.gd-q');if(q){q.addEventListener('input',function(){find(q.value)});
-q.addEventListener('keydown',function(e){if(e.key==='Escape'&&q.value){q.value='';find('');e.stopPropagation()}})}show(get())}
+q.addEventListener('keydown',function(e){if(e.key==='Escape'&&q.value){q.value='';find('');e.stopPropagation()}
+if(e.key==='Enter'&&q.value){var a=[].filter.call(box.querySelectorAll('.gd-toc a'),function(x){return x.offsetParent})[0];if(a)a.click()}})}
+box.addEventListener('click',function(e){var b=e.target.closest('.gd-back,.gd-fwd');if(b){step(b.classList.contains('gd-back')?-1:1);return}
+var a=e.target.closest('a[href^="#guide-"]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();spot[now]=window.scrollY;go(decodeURIComponent(a.getAttribute('href').slice(1)))});
+var first=show(get());at=[first?first.id:''];now=0;buttons()}
 function reveal(id){if(!id||id.indexOf('guide-')!==0)return null;mount();var el=document.getElementById(id);if(!el)return null;
 var p=el.closest('.gd-page');if(p)show(p.id);return el}
-window.GarrickGuide={mount:mount,reveal:reveal};
-function opened(){if(document.body.dataset.tab==='guide')mount();
-if(location.hash.indexOf('#guide-')===0){var el=reveal(location.hash.slice(1));if(el&&window.StatusTab){StatusTab('guide');el.scrollIntoView({block:'start'})}}}
+window.GarrickGuide={mount:mount,reveal:reveal,go:go,step:step};
+document.addEventListener('keydown',function(e){if(!e.metaKey||e.altKey||e.ctrlKey||e.shiftKey)return;if(e.key==='['){step(-1);e.preventDefault()}if(e.key===']'){step(1);e.preventDefault()}});
+function opened(){mount();if(location.hash.indexOf('#guide-')===0)go(location.hash.slice(1))}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',opened);else opened();
 })();
 """
@@ -597,7 +629,7 @@ PAGE_CSS = r"""
 *{box-sizing:border-box}html{scroll-behavior:smooth}input{font-family:inherit}
 body{margin:0;background:var(--page);color:var(--ink);font:var(--fs-body)/1.55 var(--sans);-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:2px}
-.gd-wrap{padding:20px 28px 40px}.gd-side{top:20px;max-height:calc(100vh - 40px)}
+.gd-wrap{padding:20px 28px 40px}
 """
 
 

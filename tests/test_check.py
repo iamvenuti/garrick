@@ -1451,10 +1451,6 @@ class TestTextReport(CheckCase):
         self.assertTrue(text.startswith("Two problems and two warnings."), text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestAppBehind(CheckCase):
     """A1's line (#933): the check reports an installed Garrick.app older than System/status/app/, with app_hash.py's
     line and command, and is silent when the app's stamp matches. It looks only in the folders the test gives."""
@@ -1506,3 +1502,7 @@ class TestAppBehind(CheckCase):
         with mock.patch.object(self.app_hash, "installed_apps", spy):
             self.assertEqual([], self.behind())
         self.assertEqual([[self.apps]], seen)
+
+
+if __name__ == "__main__":
+    unittest.main()

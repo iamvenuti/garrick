@@ -3788,7 +3788,7 @@ def check_obsidian_links(ws: Workspace) -> List[Finding]:
                 fence = not fence
             elif not fence and "obsidian://" in CODE_RE.sub("", line):
                 out.append(Finding(WARNING, "links", "%s:%d" % (r, n),
-                                   "line %d writes an obsidian:// link, which opens Obsidian whatever app you chose; "
+                                   "line %d writes an `obsidian://` link, which opens Obsidian whatever app you chose; "
                                    "write a link to the file instead" % n,
                                    "A note has a link that opens Obsidian"))
     return out

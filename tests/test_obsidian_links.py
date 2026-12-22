@@ -128,7 +128,7 @@ class TestWarning(Links):
     def test_a_warning_never_an_error_and_it_says_the_line(self):
         for f in self.findings():
             self.assertEqual("warning", f.severity)
-            self.assertRegex(f.message, r"^line \d+ writes an obsidian:// link")
+            self.assertRegex(f.message, r"^line \d+ writes an `obsidian://` link")
             self.assertTrue(f.path.endswith(":" + f.message.split()[1]), f.path)
 
     def test_the_record_what_was_put_away_and_received_files_are_not_read(self):
@@ -145,6 +145,58 @@ class TestWarning(Links):
         for f in (self.hub, self.thread, self.todo, self.notes, self.page, self.across):
             f.write_text(f.read_text().replace("obsidian://", "https://acme.example/"))
         self.assertEqual([], self.findings())
+
+
+OLD_FORM = "line %d writes an obsidian:// link, which opens Obsidian whatever app you chose; write a link to the file instead"
+NEW_FORM = "line %d writes an `obsidian://` link, which opens Obsidian whatever app you chose; write a link to the file instead"
+
+
+class TestItsOwnMessage(Links):
+    """A note that keeps a check's output, such as a saved health report, quotes its findings (#937). A check that searches
+    notes for text gives no finding on its own message written into a live note."""
+
+    def report(self, messages, folder="Notes"):
+        path = self.acme / folder / "Health report.md"
+        write(path, "---\nparent: \"[[Acme Review]]\"\n---\n# Health report\n\n"
+              + "".join("- warning links %s: %s\n" % (where, message) for where, message in messages))
+        return path
+
+    def on(self, path):
+        return [f for f in check.run_checks(self.root) if f.path.split(":")[0] == self.rel(path)]
+
+    def test_the_obsidian_warning_quoted_in_a_live_note_gives_no_finding(self):
+        messages = [(f.path, f.message) for f in self.findings()]
+        self.assertTrue(messages)
+        self.assertEqual([], self.on(self.report(messages)))
+
+    def test_the_message_holds_the_link_text_in_a_code_span(self):
+        for f in self.findings():
+            self.assertIn("`obsidian://`", f.message)
+            self.assertNotIn("obsidian://", check.CODE_RE.sub("", f.message))
+
+    def test_each_check_that_searches_notes_for_text_is_quiet_on_its_own_message(self):
+        """The findings of the checks that read a note's words for what they write: the obsidian link, an unfilled
+        placeholder, a cloud folder's full path, a missing or broken `parent:`. Quoted together in a live note."""
+        write(self.root / "System" / "garrick-checks.json", json.dumps({"parent-links": ["Work"]}))
+        write(self.acme / "Notes" / "Loose.md", "# Loose\n\n{{ZONE}} and ~/Library/CloudStorage/OneDrive-Acme/Shared/x.md\n")
+        write(self.acme / "Notes" / "Stray.md", "---\nparent: \"[[Nowhere Thread]]\"\n---\n# Stray\n")
+        messages = [(f.path, f.message) for f in check.run_checks(self.root) if f.check in ("links", "placeholders")]
+        kinds = {m.split()[0] if not m.startswith("line ") else "line" for _, m in messages}
+        self.assertTrue({"line", "unfilled", "writes", "no", "`parent:"} <= kinds, kinds)
+        self.assertEqual([], self.on(self.report(messages)))
+
+
+class TestNurtureReadsBothForms(Links):
+    """A report saved before 0.104.0 says `obsidian://` bare; one after, in a code span. Nurture's rewrite takes either."""
+
+    def test_the_rewrite_runs_on_a_finding_in_the_old_form_and_in_the_new(self):
+        number = 1 + self.hub.read_text().splitlines().index(next(l for l in self.hub.read_text().splitlines() if "Kick-off:" in l))
+        for form in (OLD_FORM, NEW_FORM):
+            with self.subTest(form=form[:40]):
+                item = nurture.Item("check", "links", self.rel(self.hub), form % number)
+                self.assertTrue(nurture.claim_mechanical(nurture.Ctx(self.root), item))
+                self.assertEqual({"op": "obsidian-link", "line": number, "links": 1}, item.fix)
+                self.assertEqual(str(number), nurture.OBSIDIAN_LINE.match(item.message).group(1))
 
 
 class TestNurture(Links):

@@ -953,7 +953,7 @@ def parent_fix(ctx: Ctx, item: Item) -> Optional[dict]:
 # resolved as the wall check resolves a link (check.link_references). A link that leads nowhere, to more than one file,
 # or across a wall from the note is left as it is and reported: never guessed. A wiki's raw/, an archive/ folder and a
 # project's Sources/ and Deliverables/ are never written (check.held_note).
-OBSIDIAN_LINE = re.compile(r"^line (\d+) writes an obsidian:// link")
+OBSIDIAN_LINE = re.compile(r"^line (\d+) writes an (`?)obsidian://\2 link")      # the form before 0.104.0 and the one in a code span (#937)
 OBSIDIAN_MD = re.compile(r'\[([^\[\]\n]*)\]\(\s*<?(obsidian://[^()\s<>]*)>?(\s+"[^"\n]*")?\s*\)')
 OBSIDIAN_REF = re.compile(r'^(\s{0,3}\[[^\[\]\n]+\]:\s*)<?(obsidian://[^\s<>]*)>?(\s+"[^"\n]*")?(\s*)$')
 OBSIDIAN_BARE = re.compile(r"<?(obsidian://[^\s)\]>\"'`]+)>?")

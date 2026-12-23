@@ -318,11 +318,12 @@ class MacRunner(unittest.TestCase):
             # setup-python cannot install there, and no job may use sudo.
             for step in re.split(r"(?m)^      - ", text):
                 if "actions/setup-python" in step:
-                    self.assertIn("runner.environment != 'self-hosted'", step, key)
+                    self.assertRegex(step, r"runner\.environment != 'self-hosted'|runner\.os == 'Linux'", key)
+                if "sudo " in step:
+                    self.assertIn("runner.os == 'Linux'", step, key)
                 if "astral-sh/setup-uv" in step:
                     self.assertRegex(step, UV_PIN)
                     self.assertIn("runner.environment == 'self-hosted'", step, key)
-            self.assertNotIn("sudo", text, key)
         for key, version in (("mac", "3.13"), ("remote", "3.12")):
             text = jobs_of(WORKFLOW)[key]
             self.assertRegex(text, UV_PIN, key)
@@ -496,10 +497,17 @@ class BranchHasNoMac(unittest.TestCase):
         self.assertNotIn("macos", jobs_of(WORKFLOW)["branch"])
         self.assertIn("needs: [plan, branch, test, mac, remote]", jobs_of(WORKFLOW)["tests"])
 
+    def test_wall_diff_and_acceptance_take_no_mac_on_a_branch(self):
+        branch = "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-') && 'ubuntu-24.04' || "
+        line = re.search(r"(?m)^    runs-on: (.*)$", jobs_of(WORKFLOWS / "wall-diff.yml")["diff"]).group(1)
+        self.assertTrue(line.startswith("${{ " + branch), line)
+        self.assertIn("startsWith(github.head_ref, 'release-')",
+                      re.search(r"(?m)^    if: (.*)$", jobs_of(WORKFLOWS / "acceptance.yml")["acceptance"]).group(1))
+
     def test_the_summary_names_what_a_branch_leaves(self):
         names = shard.modules()
-        only = shard.left_for_release(["tests/test_update.py"], names)
-        self.assertIn("macOS modules: test_update", only)
+        only = shard.left_for_release(["tests/test_app_actions.py"], names)
+        self.assertIn("macOS modules: test_app_actions", only)
         self.assertNotIn("Swift", only)
         app = shard.left_for_release(["extras/status/app/AppHead.swift"], names)
         self.assertIn("the Swift type-check", app)

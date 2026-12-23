@@ -174,5 +174,6 @@ def register(server, session_for, on_read=None):
 
     from . import writes_registry
     state["names"] += writes_registry.register(server, run, data)
-    # B2 adds its entry here: a module of its own with the same `register(server, run, data)`.
+    from . import session_registry
+    state["names"] += session_registry.register(server, run, data)
     return state["names"]

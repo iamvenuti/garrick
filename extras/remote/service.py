@@ -344,6 +344,21 @@ def build(ws: Path, fetch=None, tools=None, clock: Callable[[], float] = time.ti
 
     server.middleware.append(reader_view)
 
+    async def session_view(call_ctx, call_next):
+        """The tools for a Claude Code session (#952) are listed only for a connection the owner turned them on for. One that is called all the
+        same answers for itself: a start is refused there, and the list and the end go on working for a session that is open."""
+        result = await call_next(call_ctx)
+        tok = get_access_token() if getattr(call_ctx, "method", "") == "tools/list" else None
+        if tok is None:
+            return result
+        out = _sib("tools/session_start").unlisted(tok.subject, st.home())
+        name = lambda t: t.get("name") if isinstance(t, dict) else getattr(t, "name", "")
+        if isinstance(result, dict):
+            return dict(result, tools=[t for t in result.get("tools", []) if name(t) not in out])
+        return result.model_copy(update={"tools": [t for t in result.tools if name(t) not in out]})
+
+    server.middleware.append(session_view)
+
     budget = _sib("limits").Budget(st.limits, clock)
 
     async def within_limits(call_ctx, call_next):

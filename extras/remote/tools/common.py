@@ -111,7 +111,7 @@ def elsewhere(session, zone) -> bool:
     return session.holds(zone) not in ("", session.zone)
 
 
-WRITE_TOOLS = ("save", "check_name", "prepare", "execute", "status")                     # context.py's, with its sentence: test_tools_reach_words
+WRITE_TOOLS = ("save", "check_name", "prepare", "execute", "status", "session_preview", "session_start", "session_list", "session_end")                     # context.py's, with its sentence: test_tools_reach_words
 READ_ONLY_SAY = "This connection only reads. It has no way to save anything. The owner chooses that when the connection is made."
 NO_ROLE_SAY = "The role of this computer cannot be read, so nothing was started."
 NO_HANDLE_SAY = "Call places first, in this chat, then send the handle it gives."

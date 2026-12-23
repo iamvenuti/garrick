@@ -37,7 +37,7 @@ sys.path.insert(0, str(EXTRA))
 from tools import manifest  # noqa: E402
 
 READS = ["places", "thread_state", "search", "read", "owed", "list_files", "read_file"]
-WRITES = ["save", "check_name", "prepare", "execute", "status"]
+WRITES = ["save", "check_name", "prepare", "execute", "status", "session_preview", "session_start", "session_list", "session_end"]
 
 
 def data_of(result):
@@ -209,7 +209,7 @@ class RealTools(ServiceCase):
         out = self.drive(mode, chatgpt)
         if chatgpt:
             self.assertIn("plumber", out["owed"]["text"])
-        self.assertEqual(sorted(READS + WRITES), out["names"])
+        self.assertEqual(sorted(READS + WRITES[:5]), out["names"])                                         # the four of a session are off (#952)
         self.assertEqual(sorted(READS), sorted(manifest.served_tools(manifest.load())))
         self.assertIn("Cedar", out["places"]["text"])
         self.assertNotIn("Birch", out["places"]["text"])
@@ -374,6 +374,123 @@ class RealTools(ServiceCase):
 
     def test_the_whole_flow_on_2026_07_28(self):
         self.check("2026-07-28")
+
+
+class ASession(RealTools):
+    """#952, through the whole service: sign-in, handle, preview, start, list and end, with a stand-in for `claude`. Home is open and Work is walled."""
+
+    NAMES = ["session_end", "session_list", "session_preview", "session_start"]
+
+    test_chatgpt_signs_in_and_calls_every_tool = test_chatgpt_signs_in_and_calls_every_tool_on_2026_07_28 = None      # RealTools' own runs, not again here
+
+    def setUp(self):
+        super().setUp()
+        import os
+        from unittest import mock
+        import test_tools_sessions as stand
+        self.home = Path(self.ws).resolve().parent / "claude-home"
+        self.home.mkdir()
+        exe = self.home / "claude"
+        exe.write_text(stand.STAND_IN)
+        exe.chmod(0o755)
+        (self.home / ".claude.json").write_text(json.dumps({"remoteDialogSeen": True, "projects": {str(Path(self.ws).resolve()): {"hasTrustDialogAccepted": True}}}))
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home), "GARRICK_CLAUDE": str(exe), "GARRICK_REMOTE_SECRET": "must-not-reach-it"})
+        env.start()
+        self.addCleanup(env.stop)
+        served = self.serve(None)
+        served.__enter__()
+        self.addCleanup(lambda: served.__exit__(None, None, None))
+        self.addCleanup(self.leave)
+        self.served, self.handles = served, {}
+
+    def leave(self):
+        start = mod("tools/session_start")
+        (self.home / "leave").touch()
+        end = time.time() + 15
+        while time.time() < end and any(start.alive(p.stem, self.state.home()) for p in (self.state.home() / "sessions").glob("*.run")):
+            time.sleep(0.05)
+
+    def sign_in(self, **how):
+        """(token, grant id) of a new connection, with the handle of its first `places`."""
+        from service_fixture import Raw
+        self.raw, before = Raw(self.served, self), {g["id"] for g in self.store.listing()}
+        token = self.raw.sign_in(**how)["access_token"]
+        gid = next(g["id"] for g in self.store.listing() if g["id"] not in before)
+        self.call(token, "places")
+        return token, gid
+
+    def listed(self, token):
+        return sorted(t["name"] for t in self.raw.mcp(token).json()["result"]["tools"] if t["name"].startswith("session_"))
+
+    def call(self, token, name, **args):
+        if name != "places":
+            args["handle"] = self.handles[token]
+        r = self.raw.mcp(token, body={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": args}}).json()["result"]
+        got = json.loads(r["content"][0]["text"])
+        self.handles[token] = got.get("handle") or self.handles.get(token)
+        return dict(got, refused=bool(r.get("isError")))
+
+    def switch(self, gid, on):
+        return mod("settings_actions").run(self.ws, {"action": "sessions", "grant": gid, "on": on})
+
+    def calls(self):
+        f = self.home / "calls"
+        return [json.loads(line) for line in f.read_text().splitlines()] if f.exists() else []
+
+    def test_from_the_sign_in_to_the_end_of_a_session(self):
+        token, gid = self.sign_in(write=True)
+        self.assertEqual([], self.listed(token))                                    # off: none is listed, and a start is refused
+        for name in ("session_preview", "session_start"):
+            self.assertEqual((True, "sessions_off"), (lambda g: (g["refused"], g["error"]))(self.call(token, name, zone="Home")))
+        self.assertTrue(self.switch(gid, True)["ok"])
+        self.assertEqual(self.NAMES, self.listed(token))
+        shown = self.call(token, "session_preview", zone="Home", project="Cedar", thread="Kitchen")
+        self.assertEqual((False, "preview", "Home, Kitchen"), (shown["refused"], shown.get("state"), shown.get("name")), shown)
+        self.assertEqual("needs_confirmation", self.call(token, "session_start", zone="Home", project="Cedar", thread="Kitchen")["error"])
+        self.assertEqual([], self.calls())
+        on = self.call(token, "session_start", zone="Home", project="Cedar", thread="Kitchen", confirmation=shown["confirmation"])
+        self.assertEqual((False, "started", "Open Kitchen in Cedar"), (on["refused"], on.get("state"), on.get("first")), on)
+        one, = self.calls()
+        self.assertEqual((["--permission-mode", "manual", "--remote-control", "Home, Kitchen"], str(Path(self.ws).resolve() / "Zones" / "Home")), (one["argv"], one["cwd"]))
+        self.assertNotIn("must-not-reach-it", json.dumps(one["env"]))
+        self.assertTrue(self.switch(gid, False)["ok"])                              # off again: what is open can still be listed and ended
+        self.assertEqual(["session_end", "session_list"], self.listed(token))
+        row, = self.call(token, "session_list")["sessions"]
+        self.assertEqual((on["session"], on["link"]), (row["session"], row["link"]))
+        self.assertEqual("ended", self.call(token, "session_end", session=on["session"])["state"])
+        self.assertEqual([], self.listed(token))
+        self.assertEqual("no_session", self.call(token, "session_end", session=on["session"])["error"])
+        text = (self.state.home() / self.state.LOG_FILE).read_text()
+        log = [l for l in map(json.loads, text.splitlines()) if l["tool"].startswith("session_")]
+        self.assertEqual([("session_preview", "sessions_off"), ("session_start", "sessions_off"), ("session_preview", None), ("session_start", "needs_confirmation"),
+                          ("session_start", None), ("session_list", None), ("session_end", None), ("session_end", "no_session")],
+                         [(l["tool"], l.get("reason")) for l in log])
+        for l in log:
+            self.assertEqual({"t", "tool", "grant", "outcome", "ms"}, set(l) - {"reason"})        # no zone on any of them
+        for secret in ("Home", "Kitchen", "Cedar", on["link"].rsplit("/", 1)[1], on["session"], shown["confirmation"]):
+            self.assertNotIn(secret, json.dumps(log))
+
+    def test_a_connection_that_only_reads_and_a_zone_outside_the_handle(self):
+        token, gid = self.sign_in(reader=True)
+        self.assertFalse(self.switch(gid, True)["ok"])
+        mod("tools/session_start").allow(gid, True, self.state.home())             # even with the switch forced on in the file
+        self.assertEqual([], self.listed(token))
+        for name, args in (("session_preview", {"zone": "Home"}), ("session_start", {"zone": "Home", "confirmation": "0" * 20}), ("session_list", {}),
+                           ("session_end", {"session": "0" * 16})):
+            self.assertEqual("read_only", self.call(token, name, **args)["error"], name)
+        token, gid = self.sign_in(write=True)
+        self.assertTrue(self.switch(gid, True)["ok"])
+        for name, more in (("session_preview", {}), ("session_start", {"confirmation": "0" * 20})):
+            got = self.call(token, name, zone="Work", project="Birch", **more)
+            self.assertEqual("new_context_required", got["error"])
+            self.assertNotIn("Birch", json.dumps(got))
+        self.assertEqual([], self.calls())
+
+    def test_what_cannot_be_read_lists_none_of_the_four(self):
+        token, gid = self.sign_in(write=True)
+        self.switch(gid, True)
+        (self.state.home() / "sessions" / "allowed.json").write_text("{broken")
+        self.assertEqual([], self.listed(token))
 
 
 if __name__ == "__main__":

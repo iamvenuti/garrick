@@ -16,21 +16,41 @@ file, a log or the status page, and `Bot` scrubs it from every error it raises. 
 **Delivery is tracked apart from the work.** A send that fails or times out is recorded as `uncertain`, and the work that
 made the reply is never run again for it: Garrick records the uncertainty rather than promising exactly-once delivery.
 
+**When nobody is at the Mac (#966).** `away` sends one message for a session that waits for the user, with a link that
+starts a Claude voice conversation on an iPhone. agents_working.py starts it once a minute, in a process of its own, only
+while *Settings › Notifications* has the choice on and a session waits. The Mac's own notice went out before it and does
+not depend on it. The rule is in `away()`: the wait is at least a minute old and still open, the Mac is locked or has had
+no input for five minutes, it is not quiet hours, and this wait was not told before. What cannot be read counts against
+sending. What was told is written before the message goes, so a crash between the two loses the message and never repeats
+it.
+
+    python3 telegram_delivery.py away --workspace PATH      agents_working.py's rows on standard input
+
 Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
 
+import argparse
+import datetime as dt
+import errno
+import fcntl
+import importlib.util
 import json
+import os
+import plistlib
 import re
+import shutil
+import socket
 import ssl
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+import xml.parsers.expat
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 sys.dont_write_bytecode = True
 
@@ -41,6 +61,15 @@ API = "https://api.telegram.org"
 KEYCHAIN = ("garrick-telegram", "bot")
 CHUNK = 3800                    # characters of one message; Telegram's own limit is 4096
 TIMEOUT = 40                    # seconds a call waits (a long poll adds its own wait)
+# The page that opens the iPhone shortcut named Garrick. It carries nothing about the workspace, and nothing is ever added to it.
+VOICE_LINK = "https://iamvenuti.github.io/garrick/voice/"
+IDLE = 5 * 60                   # seconds with no keyboard or pointer input before the user counts as away
+SETTLED = 60                    # seconds a wait has been open before it goes further than the Mac: one answered at once never does
+APART = 15 * 60                 # seconds between two messages: waits that begin in between are told together in the next
+TRIES = 3                       # how often a wait is tried when the message certainly did not go
+NAMED = 3                       # how many waits one message names
+AWAY_DAYS = 2                   # days a told wait is remembered; agents_working.py lists none older than one
+AWAY_FILE = "away.json"
 
 
 class Refused(Exception):
@@ -48,12 +77,21 @@ class Refused(Exception):
 
 
 class ApiError(Exception):
-    """The Bot API said no, or could not be reached. Never carries the token."""
+    """The Bot API said no, or could not be reached. Never carries the token. `unsent` is True when the request certainly
+    did nothing: it was refused, or no connection was made."""
 
-    def __init__(self, message: str, code: Optional[int] = None, certificate: bool = False):
+    def __init__(self, message: str, code: Optional[int] = None, certificate: bool = False, unsent: bool = False):
         super().__init__(message)
         self.code = code
         self.certificate = certificate
+        self.unsent = unsent or certificate or (code is not None and 400 <= code < 500)
+
+
+def never_connected(error: BaseException) -> bool:
+    """True when the failure came before a connection: no such name, no network, or nobody listening."""
+    why = getattr(error, "reason", None) or error
+    return isinstance(why, (socket.gaierror, ConnectionRefusedError)) \
+        or getattr(why, "errno", None) in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN)
 
 
 CERTIFICATE_LINE = ("This Python cannot verify Telegram's certificate. Run setup with /usr/bin/python3, which uses the macOS "
@@ -110,7 +148,7 @@ class Bot:
                 raise ApiError(CERTIFICATE_LINE, certificate=True) from None
             why = getattr(e, "reason", None) or e
             why = self.scrub(why) or type(e).__name__
-            raise ApiError("the Bot API could not be reached for %s (%s)" % (method, why)) from None
+            raise ApiError("the Bot API could not be reached for %s (%s)" % (method, why), unsent=never_connected(e)) from None
         if not isinstance(body, dict) or not body.get("ok"):
             code = body.get("error_code") if isinstance(body, dict) else None
             raise ApiError("the Bot API refused %s" % method, code)
@@ -170,5 +208,171 @@ def deliver(bot: Bot, paired_chat: int, chat_id: int, exchange: Optional[dict], 
             if link and mid:
                 link(mid)
     except ApiError as e:
-        return {"state": "uncertain", "ids": ids, "why": bot.scrub(str(e))}
+        return {"state": "uncertain", "ids": ids, "why": bot.scrub(str(e)), "unsent": e.unsent and not ids}
     return {"state": "sent", "ids": ids}
+
+
+# --------------------------------------------------------------------------- when nobody is at the Mac (#966)
+
+def pairing(ws: Path, config: Optional[Path] = None) -> Optional[dict]:
+    """{"chat", "base"} of the private chat paired with this workspace, from the config telegram_receiver.py's setup
+    writes, or None: no config, no chat, a group (its id is negative), or another workspace's."""
+    path = config or Path(os.environ.get("GARRICK_TELEGRAM_CONFIG") or Path.home() / ".config" / "garrick" / "telegram.json")
+    try:
+        cfg = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
+        chat, named = cfg.get("chat_id"), cfg.get("workspace")
+        if isinstance(chat, bool) or not isinstance(chat, int) or chat <= 0 or not isinstance(named, str) or not named:
+            return None
+        if Path(named).expanduser().resolve() != Path(ws).resolve():
+            return None
+        return {"chat": chat, "base": str(cfg.get("api_base") or API)}
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def presence() -> Optional[Tuple[float, bool]]:
+    """(seconds since the last keyboard or pointer input, whether the screen is locked), or None when either cannot be
+    read. Both come from the IO registry, which a background job may read with no permission."""
+    tool = shutil.which("ioreg") or "/usr/sbin/ioreg"
+    try:
+        idle = subprocess.run([tool, "-c", "IOHIDSystem", "-r", "-d", "1", "-k", "HIDIdleTime"], capture_output=True, text=True,
+                              timeout=10, stdin=subprocess.DEVNULL)
+        root = subprocess.run([tool, "-n", "Root", "-d1", "-a"], capture_output=True, timeout=10, stdin=subprocess.DEVNULL)
+        found = [int(x) for x in re.findall(r'"HIDIdleTime" = (\d+)', idle.stdout)] if idle.returncode == 0 else []
+        top = plistlib.loads(root.stdout) if root.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError, plistlib.InvalidFileException, xml.parsers.expat.ExpatError):
+        return None
+    if not found or not isinstance(top, dict) or not isinstance(top.get("IOConsoleLocked"), bool):
+        return None
+    users = top.get("IOConsoleUsers") if isinstance(top.get("IOConsoleUsers"), list) else []
+    mine = [u for u in users if isinstance(u, dict) and u.get("kCGSSessionUserIDKey") == os.getuid()]
+    return min(found) / 1e9, top["IOConsoleLocked"] or any(u.get("CGSSessionScreenIsLocked") is True for u in mine)
+
+
+def is_away(seen: Optional[Tuple[float, bool]]) -> bool:
+    return seen is not None and (seen[1] or seen[0] >= IDLE)
+
+
+def notices(ws: Path):
+    """The workspace's notifications.py, else the one a clone has; None when it is older than this file."""
+    for src in (Path(ws) / "System" / "tools" / "notifications.py", HERE.parent.parent / "template" / "System" / "tools" / "notifications.py"):
+        if src.is_file():
+            spec = importlib.util.spec_from_file_location("garrick_away_notices", str(src))
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = mod
+            spec.loader.exec_module(mod)
+            return mod if callable(getattr(mod, "wait_said", None)) else None
+    return None
+
+
+def away_text(lib, ws: Path, rows: List[dict]) -> str:
+    """The message for these waits: what the Mac's notice says of each, and the link. A session outside the workspace is
+    not named: its folder is no thread of the user's."""
+    said = []
+    for r in rows:
+        name, what = lib.wait_said(r)
+        said.append("%s, for %s" % (name if lib.place(Path(ws), str(r.get("folder") or "")) else "A session outside your workspace", what))
+    if len(said) == 1:
+        lines = ["Waiting on you: %s." % said[0]]
+    else:
+        lines = ["%d sessions are waiting on you:" % len(said)] + ["- " + s for s in said[:NAMED]]
+        if len(said) > NAMED:
+            lines.append("- and %d more" % (len(said) - NAMED))
+    return "\n".join(lines + ["", "Talk to Claude: " + VOICE_LINK])
+
+
+def away(rows, ws: Path, now: Optional[float] = None, seen: Callable[[], Optional[Tuple[float, bool]]] = presence,
+         token: Callable[[], Optional[str]] = keychain_token, env=None) -> str:
+    """Send the one message, or say in a word why not. Every reading that fails answers a word and sends nothing."""
+    env = os.environ if env is None else env
+    now = time.time() if now is None else now
+    ws = Path(ws)
+    lib = notices(ws)
+    if lib is None or env.get("GARRICK_HEADLESS") == "1" or lib.background(env) or lib.override(env):
+        return "not here"
+    cfg = lib.settings(ws)
+    if not cfg.get("phone") or not lib.wanted(cfg, "waiting"):
+        return "off"
+    if lib.is_quiet(cfg, dt.datetime.fromtimestamp(now)):
+        return "quiet"
+    pair = pairing(ws)
+    if pair is None:
+        return "not paired"
+    folder = lib.state_dir(ws)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        lock = open(str(folder / "away.lock"), "w")
+    except OSError:
+        return "no record"
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return "busy"                       # the minute before is still sending
+        try:
+            kept = json.loads((folder / AWAY_FILE).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            kept = {}
+        except (OSError, ValueError):
+            kept = None
+        if not isinstance(kept, dict):          # a record that is there and does not read may hold this very wait: nothing goes
+            return "no record"
+        told = {k: v for k, v in kept.items()
+                if isinstance(v, dict) and isinstance(v.get("at"), (int, float)) and now - v["at"] < AWAY_DAYS * 86400}
+        due = {}
+        for r in rows if isinstance(rows, list) else []:
+            if not isinstance(r, dict) or r.get("state") != "waiting" or not r.get("id"):
+                continue
+            began = lib._since(r.get("since"))
+            if began is None or now - began < SETTLED:
+                continue
+            key = "%s %s" % (r["id"], r["since"])
+            was = told.get(key)
+            if was is None or (was.get("state") == "unsent" and int(was.get("tries") or 0) < TRIES):
+                due[key] = r
+        if not due:
+            return "nothing new"
+        if any(v.get("state") != "unsent" and 0 <= now - v["at"] < APART for v in told.values()):
+            return "too soon"
+        if not is_away(seen()):
+            return "here"
+        for key in due:                         # written first: a crash from here on loses the message, and never sends it twice
+            told[key] = {"state": "sending", "at": now, "tries": int((told.get(key) or {}).get("tries") or 0) + 1}
+        try:
+            lib._write_json(folder / AWAY_FILE, told)
+        except OSError:
+            return "no record"
+        out = {"state": "uncertain", "unsent": True}
+        try:
+            secret = token()
+            if secret:
+                out = deliver(Bot(secret, pair["base"]), pair["chat"], pair["chat"], None,
+                              away_text(lib, ws, sorted(due.values(), key=lambda r: str(r.get("since")))))
+        except (ApiError, Refused):
+            pass
+        state = "sent" if out["state"] == "sent" else "unsent" if out.get("unsent") else "uncertain"
+        for key in due:
+            told[key]["state"] = state
+        try:
+            lib._write_json(folder / AWAY_FILE, told)
+        except OSError:
+            pass                                # it stays "sending", which is never sent again
+        return state
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description="Tell the paired chat that a session waits, when nobody is at the Mac.")
+    ap.add_argument("op", choices=("away",))
+    ap.add_argument("--workspace", required=True)
+    args = ap.parse_args(argv)
+    try:
+        data = json.loads(sys.stdin.read() or "{}")
+        print(away(data.get("sessions") if isinstance(data, dict) else None, Path(args.workspace)))
+    except Exception as e:
+        print("failed: %s" % type(e).__name__)  # a name only: an error's text could carry the address the token is in
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

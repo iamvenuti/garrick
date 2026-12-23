@@ -20,6 +20,10 @@ Claude Code Remote Control can connect a local terminal session to Claude on you
 
 Keep the computer and the local session running. Use typing or mobile dictation for prompts; do not assume that remote access also supplies the same live voice experience as Codex.
 
+## A message when something waits for you
+
+Garrick can send one Telegram message when a session needs you and nobody is at the Mac. The message has a link that starts a Claude voice conversation on your iPhone, with one tap. It needs a paired Telegram chat and a small iPhone shortcut named `Garrick`, whose one action is Claude's **Start Voice Conversation**. It is off until you turn it on in Settings, under Notifications. [A message when you are away](telegram.md#a-message-when-you-are-away) says how to make the shortcut and when a message comes.
+
 ## Test before leaving home
 
 1. On the computer, wrap a thread with a recognisable next action.

@@ -153,7 +153,7 @@ final class SettingsModel: ObservableObject {
 			if keys.contains("memory") { return "memory" }
 			if !keys.isDisjoint(with: ["release-notice", "release-notice-every", "usage-counts"]) { return "about" }
 			return "look"
-		case "channel-answers": return "ask"
+		case "channel-answers": return r["away"] == nil ? "ask" : "notify"
 		case "read-guard", "connected-service": return "walls"
 		case "remote": return "remote"
 		case "machine-role": return "about"
@@ -340,6 +340,10 @@ final class SettingsModel: ObservableObject {
 	}
 
 	func setNotify(_ e: String, _ on: Bool) { saveNotify { put(["notifications", "settings", "tell", e], on) } }
+	// The phone choice (#966) has a verb of its own: only the app may send it, and the other notices' request leaves it as it is saved.
+	func setPhone(_ on: Bool) {
+		save(["verb": "channel-answers", "channel": "telegram", "away": on]) { put(["notifications", "settings", "phone"], on) }
+	}
 	func setAfter(_ n: Int) { saveNotify { put(["notifications", "settings", "after"], max(0, min(240, n))) } }
 	func setQuiet(_ on: Bool) { saveNotify { put(["notifications", "settings", "quiet", "on"], on) } }
 	func setQuietTime(_ key: String, _ text: String) {

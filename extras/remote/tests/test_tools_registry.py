@@ -18,9 +18,9 @@ from mcp.server.mcpserver import MCPServer  # noqa: E402
 from tools import common, manifest, register  # noqa: E402
 
 READ_TOOLS = ["places", "thread_state", "search", "read", "owed", "list_files", "read_file"]
-WRITE_TOOLS = ["save", "check_name", "prepare", "execute", "status"]
+WRITE_TOOLS = ["save", "check_name", "prepare", "execute", "status", "session_preview", "session_start", "session_list", "session_end"]
 # What each tool does to the workspace. A new tool is listed here before anything passes, and one that changes something is never marked read-only.
-CHANGES = {"save", "prepare", "execute"}
+CHANGES = {"save", "prepare", "execute", "session_preview", "session_start", "session_end"}
 
 
 def build(session_for):
@@ -77,10 +77,10 @@ class TestTheToolList(unittest.TestCase):
             self.assertNotIn(name, self.listed)
 
     def test_the_read_tools_are_marked_read_only_and_the_rest_are_not_marked_so_by_accident(self):
-        self.assertEqual({"status", "check_name"}, set(WRITE_TOOLS) - CHANGES)
+        self.assertEqual({"status", "check_name", "session_list"}, set(WRITE_TOOLS) - CHANGES)
         for name, tool in self.listed.items():
             self.assertIs(tool.annotations.read_only_hint, name not in CHANGES, name)
-            self.assertFalse(tool.annotations.destructive_hint, name)
+            self.assertEqual(name == "session_end", tool.annotations.destructive_hint, name)          # it stops work, and says so
 
     def test_no_tool_changes_a_reach_a_grant_or_a_setting(self):
         for name, tool in self.listed.items():
@@ -170,7 +170,8 @@ class TestARefusalIsAnError(support.ToolsCase):
     ARGS = {"places": {}, "thread_state": {"place": "Pricing"}, "search": {"words": "pallet"}, "read": {"id": "x"}, "owed": {}, "list_files": {"place": "Pricing"}, "read_file": {"id": "x"},
             "save": {"zone": "Work", "operation_id": "a-save-01", "changes": [{"verb": "todo-add", "text": "x"}]}, "check_name": {"zone": "Work", "kind": "project", "name": "Gamma"},
             "prepare": {"verb": "todo-add", "zone": "Work", "text": "x"}, "execute": {"operation_id": "0" * 16},
-            "status": {"operation_id": "0" * 16}}
+            "status": {"operation_id": "0" * 16},
+            "session_preview": {"zone": "Work"}, "session_start": {"zone": "Work"}, "session_list": {}, "session_end": {"session": "0" * 16}}
 
     def handle(self):
         return said(result(self.server, "places", {}))["handle"]
@@ -219,7 +220,7 @@ class TestARefusalIsAnError(support.ToolsCase):
                 ran.append(name)
                 result(self.server, name, dict(self.ARGS[name], handle=handle))
         self.assertEqual(before, tree())
-        self.assertEqual(set(READ_TOOLS) | {"status", "check_name"}, set(ran))
+        self.assertEqual(set(READ_TOOLS) | {"status", "check_name", "session_list"}, set(ran))
 
     def test_check_name_gives_the_answer_of_the_verb(self):
         handle = self.handle()

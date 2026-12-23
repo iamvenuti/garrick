@@ -828,7 +828,8 @@ class TestWhatIsSentAndKept(WritesCase):
         from tools import register
         server = MCPServer("t")
         names = register(server, lambda ctx: self.s)
-        self.assertEqual(["places", "thread_state", "search", "read", "owed", "list_files", "read_file", "save", "check_name", "prepare", "execute", "status"], names)
+        self.assertEqual(["places", "thread_state", "search", "read", "owed", "list_files", "read_file", "save", "check_name", "prepare", "execute", "status",
+                          "session_preview", "session_start", "session_list", "session_end"], names)
         listed = {t.name: t for t in asyncio.run(server.list_tools())}
         self.assertFalse(listed["prepare"].annotations.read_only_hint)
         self.assertFalse(listed["execute"].annotations.read_only_hint)

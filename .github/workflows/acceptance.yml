@@ -20,12 +20,15 @@ jobs:
   acceptance:
     name: Acceptance run, macOS
     if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-')
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-'))) && vars.MAC_RUNNER || 'macos-latest' }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
+      - name: What a hosted runner has and the Mac's own runner does not
+        if: runner.environment == 'self-hosted'
+        run: bash tools/ci-runner/job-env.sh
       - name: Fetch the tags
         run: git fetch --tags --force
       - name: Run the acceptance run on this commit
@@ -41,7 +44,7 @@ jobs:
           exit "$status"
       - name: Keep the report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: acceptance-report
           path: acceptance-report.md

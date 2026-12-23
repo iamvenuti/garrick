@@ -85,6 +85,9 @@ MINUTE, DAY = 60.0, 86400.0
 CALLS_SAY = "That is more requests than this connection may make in a minute. Wait a minute, then ask again."
 RECORDS_SAY = ("This connection has read as many records as it may in one day. Ask again later, "
                "or ask the owner to raise the limit at the Mac.")
+READ_TOOLS = ("read", "thread_state", "search", "owed")      # each call counts as one record (a search or an owed call may answer many: X1)
+
+
 LIST_SAY = "That list holds more changes than this connection may make in a minute. Nothing was saved. Send fewer at once."
 MOST_CHANGES = 10                # the most changes one `save` takes: saves.MOST, held equal by a test
 
@@ -97,9 +100,6 @@ def weight(name: str, arguments: Any) -> int:
     if isinstance(changes, dict):
         return 1
     return max(1, min(MOST_CHANGES, len(changes))) if isinstance(changes, list) else MOST_CHANGES
-
-
-READ_TOOLS = ("read", "thread_state", "search", "owed")      # each call counts as one record (a search or an owed call may answer many: X1)
 
 
 def clean_limits(given: Any) -> Dict[str, int]:

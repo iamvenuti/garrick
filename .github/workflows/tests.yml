@@ -12,11 +12,13 @@ on:
 permissions:
   contents: read
 
-# A branch pull request runs only the test modules its files touch (tests/shard.py,
-# TOUCH_MAP), on Python 3.9, in one Linux job and, when it needs one, one macOS job. A pull
-# request from a release-* branch, and every push to main, runs the full matrix on both Pythons: four
-# Linux shards each, and one macOS job each for the modules that need a Mac
-# (tests/shard.py, MACOS_ONLY). Linux runners are plentiful; macOS ones are not.
+# A branch pull request runs on Linux only: the test modules its files touch (tests/shard.py,
+# TOUCH_MAP) on Python 3.9, or the Linux shards of the full suite when it touches a file that needs
+# that. The modules that need a Mac (MACOS_ONLY), the Swift type-check and the remote extra's job wait
+# for the release pull request, and the plan's summary names what was left. A pull request from a
+# release-* branch, and every push to main, runs the full matrix on both Pythons: four Linux shards
+# each, and one macOS job each for the modules that need a Mac. Linux runners are plentiful; macOS
+# ones are not. The macOS jobs of those two can run on the maintainer's own Mac (tools/ci-runner/).
 # A push to a pull request cancels the run it supersedes. Runs on main are never
 # cancelled: each one is the record of what main held.
 concurrency:
@@ -30,9 +32,9 @@ jobs:
     outputs:
       full: ${{ steps.pick.outputs.full }}
       branch: ${{ steps.pick.outputs.branch }}
-      remote: ${{ steps.pick.outputs.remote }}
+      mac: ${{ steps.pick.outputs.mac }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
       - name: Check public names against the previous release
@@ -45,27 +47,25 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           full=true
+          mac=true
           branch='{"include":[]}'
           if [ "$EVENT" = pull_request ] && [ "${HEAD_REF#release-}" = "$HEAD_REF" ]; then
+            # A branch pull request runs no macOS job: what needs a Mac is named in the summary.
+            mac=false
             picked=$(python3 tests/shard.py --touched-from "$BASE_SHA" "$HEAD_SHA") || picked=ALL
             if [ "$picked" != ALL ]; then
-              swift=
-              if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -qE '\.swift$|^extras/status/app/'; then swift=1; fi
-              if json=$(python3 tests/shard.py --branch-matrix "$BASE_SHA" "$HEAD_SHA" ${swift:+--swift}); then
+              if json=$(python3 tests/shard.py --branch-matrix "$BASE_SHA" "$HEAD_SHA"); then
                 full=false
                 branch=$json
               fi
             fi
-          fi
-          # The remote access extra has a job of its own: it runs on its own runtime, from its own lock.
-          remote=false
-          if [ "$EVENT" = pull_request ] && git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -qE '^(extras/remote/|extras/status/page_action\.py|extras/status/ask_tools\.py|template/System/tools/operations\.py|template/System/tools/scaffold\.py)'; then
-            remote=true
+            left=$(python3 tests/shard.py --left-for-release "$BASE_SHA" "$HEAD_SHA")
+            printf '%s\n' "$left" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
-          echo "remote=$remote" >> "$GITHUB_OUTPUT"
-          echo "full=$full branch=$branch remote=$remote"
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+          echo "full=$full mac=$mac branch=$branch"
 
   branch:
     name: ${{ matrix.label }}, touched modules
@@ -77,14 +77,12 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.branch) }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        if: matrix.os == 'linux'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.9"
       - name: A git identity, as a Mac user's git has one of its own
         # In git's system file, so a test that points HOME at a temporary folder still has it.
-        if: matrix.os == 'linux'
         run: |
           sudo git config --system user.name "CI"
           sudo git config --system user.email "ci@example.invalid"
@@ -92,19 +90,6 @@ jobs:
       - name: Install Claude Code, for the mod's checks
         # The version extras/mods/README.md names as tested.
         run: npm install -g @anthropic-ai/claude-code@2.1.295
-      - name: Type-check the Mac app
-        if: matrix.os == 'macos'
-        run: |
-          if xcrun --find swiftc >/dev/null 2>&1; then
-            T=$(mktemp -d)
-            cp extras/status/app/Garrick.swift "$T/main.swift"
-            REST=$(grep -v '^Garrick.swift$' extras/status/app/sources.txt | sed 's#^#extras/status/app/#')
-            xcrun swiftc -typecheck -warnings-as-errors "$T/main.swift" $REST
-            xcrun swiftc -typecheck -warnings-as-errors -application-extension -parse-as-library -module-name GarrickFinder \
-              extras/status/app/GarrickFinder.swift extras/status/app/GarrickShared.swift
-          else
-            echo "No Swift compiler on this runner: the app is not type-checked."
-          fi
       - name: Run the touched modules
         if: matrix.modules != ''
         env:
@@ -112,8 +97,7 @@ jobs:
           # Comma-separated real names that must never appear. Empty on forks: the test skips.
           GARRICK_CLEANROOM_NAMES: ${{ secrets.GARRICK_CLEANROOM_NAMES }}
         run: |
-          if [ "${{ matrix.os }}" = macos ]; then py=/usr/bin/python3; else py=python; fi
-          "$py" tests/shard.py --run $MODULES --jobs 3
+          python tests/shard.py --run $MODULES --jobs 3
 
   test:
     name: ${{ matrix.label }}, Python ${{ matrix.python }}, ${{ matrix.part || format('shard {0}', matrix.shard) }}
@@ -134,27 +118,66 @@ jobs:
         label: [Linux]
         # Not ubuntu-latest: Ubuntu 26.04 has no Python 3.9 for setup-python.
         runner: [ubuntu-24.04]
-        include:
-          - {python: "system", shard: macos, os: macos, label: macOS, runner: macos-latest, part: macOS modules}
-          - {python: "3.13", shard: macos, os: macos, label: macOS, runner: macos-latest, part: macOS modules}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        if: matrix.python != 'system' || matrix.os == 'linux'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: ${{ matrix.python == 'system' && '3.9' || matrix.python }}
       - name: Pick the interpreter
         run: |
-          if [ "${{ matrix.os }}-${{ matrix.python }}" = macos-system ]; then py=/usr/bin/python3; else py=python; fi
-          echo "PY=$py" >> "$GITHUB_ENV"
-          "$py" --version
+          echo "PY=python" >> "$GITHUB_ENV"
+          python --version
       - name: A git identity, as a Mac user's git has one of its own
         # In git's system file, so a test that points HOME at a temporary folder still has it.
-        if: matrix.os == 'linux'
         run: |
           sudo git config --system user.name "CI"
           sudo git config --system user.email "ci@example.invalid"
           sudo git config --system init.defaultBranch main
+      - name: Install Claude Code, for the mod's checks
+        # The version extras/mods/README.md names as tested.
+        run: npm install -g @anthropic-ai/claude-code@2.1.295
+      - name: Run the shard
+        env:
+          # Comma-separated real names that must never appear. Empty on forks: the test skips.
+          GARRICK_CLEANROOM_NAMES: ${{ secrets.GARRICK_CLEANROOM_NAMES }}
+        run: |
+          $PY tests/shard.py ${{ matrix.shard }}/4 --os linux --jobs 3
+
+  mac:
+    # The modules that need a Mac (tests/shard.py, MACOS_ONLY), one job for each Python, on a release pull request,
+    # a push to main or a manual run. A branch pull request has none: the plan's summary says what is left for the release.
+    name: macOS, Python ${{ matrix.python }}, macOS modules
+    needs: plan
+    if: needs.plan.outputs.full == 'true' && needs.plan.outputs.mac == 'true'
+    runs-on: ${{ vars.MAC_RUNNER != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-'))) && vars.MAC_RUNNER || 'macos-latest' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["system", "3.13"]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        if: matrix.python != 'system' && runner.environment != 'self-hosted'
+        with:
+          python-version: ${{ matrix.python }}
+      - name: What a hosted runner has and the Mac's own runner does not
+        if: runner.environment == 'self-hosted'
+        run: bash tools/ci-runner/job-env.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: runner.environment == 'self-hosted' && matrix.python != 'system'
+        with:
+          version: "0.14.0"
+          enable-cache: false
+          add-problem-matchers: false
+      - name: Python 3.13 from uv, on the Mac's own runner
+        if: runner.environment == 'self-hosted' && matrix.python != 'system'
+        run: bash tools/ci-runner/python-from-uv.sh 3.13
+      - name: Pick the interpreter
+        run: |
+          if [ "${{ matrix.python }}" = system ]; then py=/usr/bin/python3; else py=python; fi
+          echo "PY=$py" >> "$GITHUB_ENV"
+          "$py" --version
       - name: Install Claude Code, for the mod's checks
         # The version extras/mods/README.md names as tested.
         run: npm install -g @anthropic-ai/claude-code@2.1.295
@@ -163,7 +186,7 @@ jobs:
         # the Finder extension is GarrickFinder.swift plus GarrickShared.swift as a library. The SDK's own
         # frameworks, no other flags. Once per run, since the Python does not change it;
         # skipped with no Swift compiler.
-        if: matrix.os == 'macos' && matrix.python == 'system'
+        if: matrix.python == 'system'
         run: |
           if xcrun --find swiftc >/dev/null 2>&1; then
             T=$(mktemp -d)
@@ -179,9 +202,7 @@ jobs:
         env:
           # Comma-separated real names that must never appear. Empty on forks: the test skips.
           GARRICK_CLEANROOM_NAMES: ${{ secrets.GARRICK_CLEANROOM_NAMES }}
-        run: |
-          if [ "${{ matrix.os }}" = macos ]; then $PY tests/shard.py 1/1 --os macos --jobs 3
-          else $PY tests/shard.py ${{ matrix.shard }}/4 --os linux --jobs 3; fi
+        run: $PY tests/shard.py 1/1 --os macos --jobs 3
 
   remote:
     # Remote access (preview), an extra with its own runtime: a pinned interpreter and packages from a lock with hashes. The job makes the runtime
@@ -189,14 +210,27 @@ jobs:
     # (the SDK's own OAuth client on loopback, against a fixture workspace). Nothing here reaches a relay or opens a public address.
     name: Remote access extra, macOS
     needs: plan
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.remote == 'true'
-    runs-on: macos-latest
+    if: needs.plan.outputs.mac == 'true'
+    runs-on: ${{ vars.MAC_RUNNER != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-'))) && vars.MAC_RUNNER || 'macos-latest' }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        if: runner.environment != 'self-hosted'
         with:
           python-version: "3.12"
+      - name: What a hosted runner has and the Mac's own runner does not
+        if: runner.environment == 'self-hosted'
+        run: bash tools/ci-runner/job-env.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: runner.environment == 'self-hosted'
+        with:
+          version: "0.14.0"
+          enable-cache: false
+          add-problem-matchers: false
+      - name: Python 3.12 from uv, on the Mac's own runner
+        if: runner.environment == 'self-hosted'
+        run: bash tools/ci-runner/python-from-uv.sh 3.12
       - name: Make the runtime from the lock
         run: |
           python -m venv "$RUNNER_TEMP/runtime"
@@ -230,18 +264,28 @@ jobs:
     # branch job or any shard did, and passes when one of them ran and the other was skipped.
     # The concept check is not here: it is "Concept check", in concept.yml.
     name: Tests
-    needs: [plan, branch, test, remote]
+    needs: [plan, branch, test, mac, remote]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Everything that ran passed
+        # The head ref is the pull request author's text: it reaches the script as a variable, never as script.
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          FULL: ${{ needs.plan.outputs.full }}
         run: |
           plan="${{ needs.plan.result }}"; branch="${{ needs.branch.result }}"; test="${{ needs.test.result }}"
-          remote="${{ needs.remote.result }}"
-          echo "plan=$plan branch=$branch shards=$test remote=$remote"
+          mac="${{ needs.mac.result }}"; remote="${{ needs.remote.result }}"
+          echo "plan=$plan branch=$branch shards=$test mac=$mac remote=$remote"
           if [ "$plan" != success ]; then echo "The plan failed."; exit 1; fi
-          for r in "$branch" "$test" "$remote"; do
+          for r in "$branch" "$test" "$mac" "$remote"; do
             case "$r" in success|skipped) ;; *) echo "A job did not pass: $r."; exit 1 ;; esac
           done
           if [ "$branch" != success ] && [ "$test" != success ]; then echo "Nothing ran."; exit 1; fi
+          if [ "$FULL" = true ] && [ "$test" != success ]; then echo "The full suite was asked for and its shards did not run."; exit 1; fi
+          # A release pull request, a push to main and a manual run take the Mac jobs: skipped is not passed there.
+          if [ "$EVENT" != pull_request ] || [ "${HEAD_REF#release-}" != "$HEAD_REF" ]; then
+            if [ "$mac" != success ] || [ "$remote" != success ]; then echo "A macOS job did not run: mac=$mac remote=$remote."; exit 1; fi
+          fi
           echo "Everything that ran passed."

@@ -22,15 +22,18 @@ a full CI run's logs with --merge-times when that number grows.
                                           print the modules a pull request that changes FILE... runs, or ALL
     python3 tests/shard.py --touched-from BASE HEAD
                                           the same, for the files git diff BASE...HEAD names
-    python3 tests/shard.py --branch-matrix BASE HEAD [--swift]
+    python3 tests/shard.py --branch-matrix BASE HEAD
                                           the jobs of a branch pull request from BASE to HEAD, as tests.yml
-                                          takes them
+                                          takes them: Linux only
+    python3 tests/shard.py --left-for-release BASE HEAD
+                                          what that pull request leaves for the release one: what needs a Mac
     python3 tests/shard.py --run MODULE... --jobs 3
                                           run just those modules
     python3 tests/shard.py --should-rerun JOBS.json ATTEMPT
                                           exit 0 when the run's only failures are runners not acquired
     python3 tests/shard.py --watch-rerun REPO SHA EVENT
-                                          wait for the Tests run of SHA and rerun its lost runners
+                                          wait for the Tests, Acceptance and Wall diff runs of SHA and rerun
+                                          their lost runners
                                           (.github/workflows/rerun.yml)
     python3 tests/shard.py --merge-times LOG...
                                           write the times a run printed into shard-times.json
@@ -48,6 +51,7 @@ import threading
 import time
 import traceback
 import unittest
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -356,6 +360,9 @@ RUNNER_LOST = "not acquired by runner"
 SUPERSEDED = "canceling since a higher priority"
 # A lost runner is rerun on attempts 1 to 3, so a run has at most four attempts.
 RERUNS = 3
+# The workflows whose runs one watcher follows (C5, 0.105.0), and the polls after which one with no run did not start.
+WATCHED = ("tests.yml", "acceptance.yml", "wall-diff.yml")
+ABSENT_AFTER = 10
 # The jobs of tests.yml that run no tests.
 NOT_TEST_JOBS = {"Plan", "Tests", "Rerun a lost runner"}
 # viewmodel-0810 (#650): the jobs folder and the launchd agents have a reader in the core.
@@ -618,6 +625,9 @@ TOUCH_MAP["extras/status/app/make-app.sh"] = TOUCH_MAP.get("extras/status/app/ma
 TOUCH_MAP["template/System/tools/app_hash.py"] = TOUCH_MAP.get("template/System/tools/app_hash.py", []) + ["test_make_app_sdk"]
 TOUCH_MAP["tests/public_surface.json"] = TOUCH_MAP.get("tests/public_surface.json", []) + ["test_public_surface"]
 
+# 0.105.0 (ci-01050, #954): the Mac's own runner, its scripts and its page.
+TOUCH_MAP["tools/ci-runner/"] = ["test_shard", "test_docs"]
+
 
 def touched(files, names=None):
     """The modules to run for the changed files, sorted; or None for the full suite."""
@@ -693,45 +703,61 @@ def run_jobs(repo, run, api):
     return jobs
 
 
-def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print):
-    """Wait for the Tests run of this commit and event, and rerun it while only runners are lost.
+def watch(repo, sha, event, api=gh, sleep=time.sleep, polls=330, say=print, branch=None):
+    """Wait for the runs of this commit and event in each of WATCHED, and rerun one while only runners are lost.
 
     A job cannot rerun its own run (GitHub: "This workflow is already running"), so this runs in
-    a workflow of its own. It stops at anything it cannot read, at a run that was cancelled (a
-    newer push, or a person), and after RERUNS reruns. Each poll is a minute.
+    a workflow of its own. It stops watching a run that ended any way but "failure" (a newer push or a
+    person cancelled it), one with a failure that is not a lost runner (a job the runner's check refused
+    ran a step, so it is one), one with RERUNS reruns behind it, and a workflow that has no run after
+    ABSENT_AFTER polls: Wall diff starts only for its paths. Each poll is a minute.
     """
-    handled, errors = 0, 0
-    for _ in range(polls):
+    handled, waiting, started, errors = {}, list(WATCHED), set(), 0
+    # The branch too: two pull requests can have the same head commit, and each watcher follows its own runs.
+    of_branch = f"&branch={urllib.parse.quote(branch, safe='')}" if branch else ""
+    for poll in range(polls):
         try:
-            runs = json.loads(api("api", f"/repos/{repo}/actions/workflows/tests.yml/runs"
-                                  f"?head_sha={sha}&event={event}&per_page=1"))["workflow_runs"]
-            run = runs[0] if runs else None
+            for workflow in list(waiting):
+                runs = json.loads(api("api", f"/repos/{repo}/actions/workflows/{workflow}/runs"
+                                      f"?head_sha={sha}&event={event}{of_branch}&per_page=1"))["workflow_runs"]
+                if not runs:
+                    if workflow not in started and poll >= ABSENT_AFTER:
+                        say(f"{workflow} did not start for this commit.")
+                        waiting.remove(workflow)
+                    continue
+                started.add(workflow)
+                run = runs[0]
+                if run["status"] != "completed" or run["run_attempt"] <= handled.get(workflow, 0):
+                    continue
+                if run["conclusion"] != "failure":
+                    say(f"{workflow} ended {run['conclusion']}: nothing to rerun.")
+                    waiting.remove(workflow)
+                    continue
+                attempt = run["run_attempt"]
+                jobs = run_jobs(repo, run["id"], api)
+                handled[workflow] = attempt        # only once its jobs were read: an error there is tried again
+                if not should_rerun(jobs, attempt):
+                    say(f"{workflow} attempt {attempt} is not rerun: a failure is not a lost runner, "
+                        f"or it had {RERUNS} reruns.")
+                    waiting.remove(workflow)
+                    continue
+                say(f"{workflow} attempt {attempt} lost its runners only: rerun {attempt} of {RERUNS}.")
+                try:
+                    api("run", "rerun", str(run["id"]), "--failed", "-R", repo)
+                except subprocess.CalledProcessError as error:
+                    # A fork's token only reads, so GitHub refuses (403): this attempt is done with, so stop.
+                    say(f"GitHub refused the rerun ({error}): stopping.")
+                    return 1
             errors = 0
-            if not run or run["status"] != "completed" or run["run_attempt"] <= handled:
-                sleep(60)
-                continue
-            if run["conclusion"] != "failure":
-                say(f"The run ended {run['conclusion']}: nothing to rerun.")
-                return 0
-            handled = run["run_attempt"]
-            if not should_rerun(run_jobs(repo, run["id"], api), handled):
-                say(f"Attempt {handled} is not rerun: a failure is not a lost runner, or it had {RERUNS} reruns.")
-                return 0
-            say(f"Attempt {handled} lost its runners only: rerun {handled} of {RERUNS}.")
-            try:
-                api("run", "rerun", str(run["id"]), "--failed", "-R", repo)
-            except subprocess.CalledProcessError as error:
-                # A fork's token only reads, so GitHub refuses (403): this attempt is done with, so stop.
-                say(f"GitHub refused the rerun ({error}): stopping.")
-                return 1
-            sleep(60)
         except (subprocess.CalledProcessError, ValueError, KeyError) as error:
             errors += 1
             say(f"GitHub did not answer ({error}).")
             if errors >= 5:
                 return 1
-            sleep(60)
-    say("Gave up waiting for the run.")
+        if not waiting:
+            return 0
+        sleep(60)
+    say("Gave up waiting for the runs.")
     return 0
 
 
@@ -797,16 +823,38 @@ def on_os(names, os=None):
     return [n for n in names if (n in MACOS_ONLY) == (os == "macos")]
 
 
-def branch_matrix(picked, swift=False):
-    """The jobs of a branch pull request, as tests.yml's matrix: a Linux one and a macOS one, each when
-    it has modules to run; the macOS one also when the change touches the app's Swift, to type-check it.
-    None when there is nothing to run at all, so that the run falls back to the full suite."""
-    jobs = []
-    for os_name, label, runner in (("linux", "Linux", "ubuntu-24.04"), ("macos", "macOS", "macos-latest")):
-        mods = on_os(picked, os_name)
-        if mods or (swift and os_name == "macos"):
-            jobs.append({"os": os_name, "label": label, "runner": runner, "modules": " ".join(mods)})
-    return {"include": jobs} if picked and jobs else None
+def branch_matrix(picked):
+    """The jobs of a branch pull request, as tests.yml's matrix: one, on Linux. The modules that need a Mac
+    wait for the release pull request (left_for_release names them), so the job is there with no module to
+    run too, and the run ends with a result. None when nothing was picked, so that the run falls back to
+    the full suite."""
+    if not picked:
+        return None
+    return {"include": [{"os": "linux", "label": "Linux", "runner": "ubuntu-24.04",
+                         "modules": " ".join(on_os(picked, "linux"))}]}
+
+
+# What the remote access extra's job tests: a change here is one the branch leaves for the release pull request.
+REMOTE_PATHS = re.compile(r"(extras/remote/|extras/status/page_action\.py|extras/status/ask_tools\.py|"
+                          r"template/System/tools/operations\.py|template/System/tools/scaffold\.py)")
+
+
+def left_for_release(files, names=None):
+    """The run summary of a branch pull request: what needs a Mac and so runs on the release pull request."""
+    files = [f.strip() for f in files if f.strip()]
+    names = modules() if names is None else list(names)
+    picked = touched(files, names)
+    mac = sorted(MACOS_ONLY.intersection(names if picked is None else picked))
+    lines = []
+    if mac:
+        every = " (every one: the branch runs the whole suite)" if picked is None else ""
+        lines.append("- macOS modules%s: %s" % (every, ", ".join(mac)))
+    if any(f.endswith(".swift") or f.startswith("extras/status/app/") for f in files):
+        lines.append("- the Swift type-check of the Mac app")
+    if any(REMOTE_PATHS.match(f) for f in files):
+        lines.append("- the remote access extra's job")
+    head = "### Left for the release pull request\n\nThese need a Mac, and a branch pull request runs none:\n"
+    return head + "\n".join(lines) if lines else "Nothing this branch touches needs a Mac."
 
 
 def shard(spec, names=None, times=None, os=None):
@@ -928,11 +976,13 @@ def main(argv=None):
                         help="the modules the files changed from BASE to HEAD run")
     parser.add_argument("--branch-matrix", nargs=2, metavar=("BASE", "HEAD"),
                         help="the jobs of a branch pull request, as JSON; exit 1 to run the full suite")
-    parser.add_argument("--swift", action="store_true", help="with --branch-matrix: the app's Swift changed")
+    parser.add_argument("--left-for-release", nargs=2, metavar=("BASE", "HEAD"),
+                        help="what a branch pull request leaves for the release pull request, as markdown")
     parser.add_argument("--should-rerun", nargs=2, metavar=("JOBS_JSON", "ATTEMPT"),
                         help="exit 0 when every failed job is a runner not acquired, on attempts 1 to 3")
     parser.add_argument("--watch-rerun", nargs=3, metavar=("REPO", "SHA", "EVENT"),
-                        help="wait for the Tests run of SHA and rerun its lost runners")
+                        help="wait for the Tests, Acceptance and Wall diff runs of SHA and rerun their lost runners")
+    parser.add_argument("--branch", help="with --watch-rerun: the head branch whose runs are followed")
     parser.add_argument("--run", nargs="+", metavar="MODULE",
                         help="run just these modules, --jobs at a time (a branch pull request)")
     parser.add_argument("--only", nargs="+", metavar="MODULE", help=argparse.SUPPRESS)
@@ -946,16 +996,19 @@ def main(argv=None):
         return 0
     if args.branch_matrix:
         picked = touched(changed_files(*args.branch_matrix))
-        matrix = None if picked is None else branch_matrix(picked, args.swift)
+        matrix = None if picked is None else branch_matrix(picked)
         if matrix is None:
             return 1
         print(json.dumps(matrix, separators=(",", ":")))
+        return 0
+    if args.left_for_release:
+        print(left_for_release(changed_files(*args.left_for_release)))
         return 0
     if args.should_rerun:
         jobs = json.loads(Path(args.should_rerun[0]).read_text())
         return 0 if should_rerun(jobs, args.should_rerun[1]) else 1
     if args.watch_rerun:
-        return watch(*args.watch_rerun)
+        return watch(*args.watch_rerun, branch=args.branch)
     if args.merge_times:
         seen = merge_times(args.merge_times)
         print(f"{len(seen)} module times read into {TIMES.name}.")

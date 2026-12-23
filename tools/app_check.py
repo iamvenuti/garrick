@@ -86,6 +86,15 @@ class Fixture:
         run([sys.executable, str(ROOT / "install.py"), "--config", str(ROOT / "examples" / "acme.json"), "--example",
              "--target", str(self.ws)], self.env)
         self.page.unlink(missing_ok=True)
+        self.close_start_here()
+
+    def close_start_here(self):
+        """The Start here card (#959) closed in this workspace, as its cross leaves it. The worked example counts for no step, so
+        a fixture with only the example is a new workspace and would carry the card above every other: the cases that measure
+        the other cards keep the Overview they were written for, and the card's own cases use the `new-` seeds."""
+        record = self.ws / "System" / "generated" / "first-steps.json"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text('{"closed": true}\n', encoding="utf-8")
 
     def install_seed(self, name="overview"):
         """A workspace of a seed of this repository's own (tools/app_seed_overview.py) in place of the example. `updated-REF`: the workspace
@@ -98,11 +107,18 @@ class Fixture:
                  "--target", str(self.ws)], self.env)
             run([sys.executable, str(ROOT / "update.py"), str(self.ws), "--apply", "--yes"], self.env, cwd=str(self.base))
             self.page.unlink(missing_ok=True)
+            self.close_start_here()
+            return
+        if name.startswith("new-"):
+            # A new workspace, with no example and no project: the Start here card's (#959). Each name is a workspace of its own.
+            run([sys.executable, str(ROOT / "install.py"), "--config", str(ROOT / "examples" / "acme.json"), "--target", str(self.ws)], self.env)
+            self.page.unlink(missing_ok=True)
             return
         if name != "overview":
             raise Cannot("no seed named %s" % name)
         import app_seed_overview
         app_seed_overview.make(self.ws, self.env)
+        self.close_start_here()
 
     @property
     def page(self) -> Path:

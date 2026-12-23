@@ -14,6 +14,8 @@ For a first look at one person's ordinary work instead, one employer and no wall
 
 To start from an empty workspace instead, with only the demo's parties and walls filled in (this one is a real install, so read *What is written outside the folder* below), run `python3 install.py --config examples/acme.json --target ~/Garrick-empty` and follow [Your first project](commands.md#your-first-project).
 
+<a id="nothing-in-your-home-config-is-written"></a>
+
 ## What is written outside the folder
 
 The demo and example builders above write only inside the folder you name. Your own install, `python3 install.py`, writes your workspace into the folder you give it, and it also turns on a few parts that live outside that folder, for the tools this Mac has. It does this when you install, and again at each update. If Claude Code and cmux are not on this Mac, nothing outside the folder is changed.
@@ -37,11 +39,15 @@ An update turns the parts on again unless you set `GARRICK_NO_OUTSIDE=1` for the
 
 The install does not build the Garrick App. Setup offers to build it, or you can ask your assistant later. Building it puts `Garrick.app` in your Applications folder and switches on its entry in Finder's right-click menu (`"finder": false` keeps that off). Add-ons you turn on later, such as scheduled jobs or the read guard, each say what they change on their own page.
 
+<a id="your-existing-setup-is-untouched"></a>
+
 ## Your existing setup
 
 Your projects, your notes, your skills and your assistant's other settings are not moved or changed. The only changes to your own settings are the ones in the table above, and a demo or example build makes none of them. A demo workspace at `~/Garrick-demo` and a real one at `~/Garrick` (or wherever you choose) sit side by side. They share only what your assistant loads in every folder: its version, and your own settings, instructions and connectors.
 
 The installer checks every path before it writes into the folder you gave it. It also refuses some folders outright: your home folder or any folder above it; anywhere under `~/Documents`, `~/Desktop`, `~/Downloads` or `~/Library`, because macOS blocks scheduled jobs from reading those; and the folder Garrick came in, anywhere inside it, or a folder that holds it, so your workspace and the download never mix.
+
+<a id="remove-it-by-deleting-the-folder"></a>
 
 ## Remove it
 

@@ -369,6 +369,8 @@ class Renderer:
         return i
 
 
+OLD_NAME = re.compile(r"<p>&lt;a id=&quot;([a-z0-9-]+)&quot;&gt;&lt;/a&gt;</p>")
+
 def blocks(text: str, link: Resolve = None, image: Resolve = None, shift: int = 0) -> str:
     """Markdown as HTML, with no anchors on its headings."""
     return Renderer(link, image, shift).render(text)
@@ -489,6 +491,8 @@ class Docs:
         r = Renderer(lambda h: self.resolve(page, h), lambda s: self.image(page, s), anchor=anchor)
         text = self.docs.joinpath(*page.split("/")).read_text(encoding="utf-8")
         body = r.render(text)
+        # A heading's old name, kept as `<a id="slug"></a>` on a line of its own: a link to it still arrives, as on GitHub.
+        body = OLD_NAME.sub(lambda m: '<a id="%s"></a>' % E(page_id(page, m.group(1))), body)
         title = next((t for level, _, t in r.headings if level == 1), page_key(page))
         return title, body, r.headings
 

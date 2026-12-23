@@ -95,6 +95,7 @@ A connected assistant gets five read tools: `places`, `thread_state`, `search`, 
 | `count-card` | verb | Internal |  | Counts a card the status page showed. It has no meaning for a remote assistant. |
 | `files-progress` | verb | Internal |  | The service reports the progress of long work itself, in a later release. |
 | `files-stop` | verb | Internal |  | The service cancels long work itself, in a later release. |
+| `first-steps` | verb | Internal |  | Records what the App's Start here card did. It has no meaning for a remote assistant. |
 | `note-read` | verb | Internal |  | It reads a path without asking which zone the path is in. The read tools replace it. |
 | `operations` | verb | Internal |  | The service reads the record of operations itself, to answer a status call. |
 | `remote` | verb | Internal |  | changes only at the Mac |

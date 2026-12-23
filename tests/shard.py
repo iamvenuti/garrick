@@ -336,7 +336,7 @@ MACOS_ONLY = {
 RUNS_ON_LINUX = {
     "test_app_hash", "test_app_snapshot", "test_check_extras", "test_cmux_sidebar", "test_context_native", "test_contract_launchers",
     "test_contract_settings", "test_dialogs_native", "test_explore_card", "test_extra_manifest", "test_graph_place",
-    "test_jobs", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
+    "test_first_steps", "test_jobs", "test_needs_card_buttons", "test_notifications", "test_outside_home", "test_outside_parts",
     "test_overview_head", "test_overview_layout", "test_overview_native", "test_overview_surface", "test_release",
     "test_remote_address", "test_remote_launchagent", "test_remote_state", "test_settings_native", "test_setup",
     "test_shard", "test_shared_state", "test_shell_native", "test_status_native", "test_status_no_page",
@@ -628,6 +628,11 @@ TOUCH_MAP["docs/when-something-fails.md"] = TOUCH_MAP.get("docs/when-something-f
 # docs-01050 (D1, #958): the safety page is held to outside_parts().
 for _key in ("docs/try-it-safely.md", "docs/", "install.py", "tests/test_safety_page.py"):
     TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_safety_page"]
+
+# docs-01050 (D5, #959): the first steps card, from the view model and the verb to the words the Guide repeats.
+for _key in ("template/System/tools/view.py", "template/System/tools/operations.py", "extras/status/page_action.py", "extras/status/live.py",
+             "extras/status/app/AppOverview.swift", "docs/first-session.md", "tests/test_first_steps.py"):
+    TOUCH_MAP[_key] = TOUCH_MAP.get(_key, []) + ["test_first_steps"]
 
 
 def touched(files, names=None):

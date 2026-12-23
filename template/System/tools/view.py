@@ -539,6 +539,65 @@ def _zone_work(root: Path, zone: Path) -> dict:
             "open_links": links, "work": rows + parked + finished + hubs}
 
 
+# ---- the first steps (#959): what the workspace holds of each, for the Overview's Start here card.
+STEPS_FILE = ("System", "generated", "first-steps.json")     # what page_action.py's `first-steps` wrote: resumed, closed
+
+
+def first_steps(root) -> dict:
+    """The four first steps as the workspace shows them: `project` (a project exists), `meeting` (Meetings holds a
+    page), `wrapped` (a piece of work has a resume point of its own, not the template's), `resumed` (*Resume* was pressed
+    once) and `closed` (the card was closed), each True, False, or None where it cannot be read; and `example`, the
+    worked example's zone or "". The worked example counts for no step. Reads; never writes."""
+    root = Path(root)
+    example = example_zone(root)
+
+    def seen(look):
+        try:
+            return look()
+        except OSError:
+            return None
+
+    def pieces():
+        reader = _work()
+        return [p for z in reader.zones(root) if z.name != example for p in reader.pieces(root, zone=z.name)]
+
+    def wrapped():
+        unread = False
+        for p in pieces():
+            try:
+                p.note.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                unread = True
+                continue
+            read = resume_read(p.note)
+            if read["where"] or any(read["rows"].values()):
+                return True
+        return None if unread else False
+
+    def meeting():
+        folder = root / "Wikis" / "Meetings" / "wiki" / "sources"
+        if not folder.is_dir():
+            return False
+        for page in folder.iterdir():
+            if page.suffix != ".md" or page.name.startswith((".", "_")):
+                continue
+            zone = (_lib().parse_frontmatter(page) or {}).get("zone")
+            if example is None or as_text(zone).strip() != example:
+                return True
+        return False
+
+    out = {"project": seen(lambda: bool(pieces())), "meeting": seen(meeting), "wrapped": seen(wrapped),
+           "resumed": False, "closed": False, "example": example or ""}
+    try:
+        kept = json.loads(root.joinpath(*STEPS_FILE).read_text(encoding="utf-8"))
+        out.update({k: kept.get(k) is True for k in ("resumed", "closed")})
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, AttributeError):
+        out.update({"resumed": None, "closed": None})
+    return out
+
+
 def _visible_dirs(folder: Path) -> List[Path]:
     if not folder.is_dir():
         return []

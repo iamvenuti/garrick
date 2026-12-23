@@ -422,6 +422,9 @@ DECLARED: Dict[str, Op] = {
     # System/garrick-usage.json. Only the app's bridge. It commits nothing and keeps no record here, as it is no
     # operation on the work; the settings say whether it counts at all.
     "count-card": _op(("card",), ("card",), "workspace", False, "safe"),
+    # What the Start here card records (#959): *Resume* pressed once, or the card closed, in System/generated/first-steps.json.
+    # Only the app's bridge. It commits nothing and keeps no record here.
+    "first-steps": _op(("done",), ("done",), "workspace", False, "safe"),
     # Remote access (preview): Settings' own switch, pairing code, reach and revoke, which change only at the Mac. The page
     # sends it and nothing else does (page_action.py's PAGE_ONLY); the handler is the extra's own System/remote/
     # settings_actions.py, and without the extra the verb is refused in a sentence. `action` is one of page_action.REMOTE_ACTIONS.

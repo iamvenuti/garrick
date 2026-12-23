@@ -134,6 +134,14 @@ class TheGuidesOwnPage(unittest.TestCase):
         shutil.rmtree(self.ws.joinpath(*self.gd.DOCS))
         self.assertIn("has no copy of Garrick&#x27;s docs yet", self.gd.page(self.ws))
 
+    def test_a_headings_old_name_still_arrives(self):
+        # try-it-safely's headings were renamed (#958): a link to an old name keeps its place in the window, as on GitHub.
+        g = load()
+        body = g.Docs(REPO / "docs").render("try-it-safely.md")[1]
+        for old in ("nothing-in-your-home-config-is-written", "your-existing-setup-is-untouched", "remove-it-by-deleting-the-folder"):
+            self.assertIn('<a id="%s"></a>' % g.page_id("try-it-safely.md", old), body)
+        self.assertNotIn("&lt;a id", body)
+
 
 class AKilledOrSlowWrite(unittest.TestCase):
     """L7: a run that is stopped leaves no `.guide-….html` in System/generated, and one a hard kill left behind is cleared by the next."""

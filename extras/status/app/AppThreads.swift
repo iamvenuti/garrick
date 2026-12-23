@@ -554,8 +554,9 @@ final class ThreadsModel: ObservableObject {
 	}
 
 	// *Resume* or *Open* on a row: the way its button has (RowOpenButton). --drive records it and opens nothing.
-	func press(_ unit: ThreadUnit, _ way: OpenWay?) { press(request(unit), way) }
-	func press(_ r: ThreadRow, _ way: OpenWay?) { press(request(r), way) }
+	var resumed: ((String) -> Void)?                    // as WorkModel.resumed: a Resume pressed here counts too (#959)
+	func press(_ unit: ThreadUnit, _ way: OpenWay?) { if way?.resumes == true { resumed?(unit.zone) }; press(request(unit), way) }
+	func press(_ r: ThreadRow, _ way: OpenWay?) { if way?.resumes == true { resumed?(r.zone) }; press(request(r), way) }
 	func press(_ request: [String: Any], _ way: OpenWay?) {
 		guard let way else { return }
 		opened.append(request.compactMapValues { $0 as? String }.merging(["with": way.k]) { $1 })

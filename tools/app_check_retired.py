@@ -134,6 +134,9 @@ ADDED = ["K1: clicking each shortcut field starts recording and saves the next k
          "the Guide opens in two parts, with Advanced folded",      # docs-01050 (D2, #957)
          "a search of the Guide covers both parts and lists Use Garrick first",
          "a link to a pointer page opens it in the Guide's window",
+         "Start here ticks each step and goes when all four are done",     # docs-01050 (D5, #959)
+         "closing Start here is kept in the workspace",
+         "a workspace with a wrapped piece of work never shows Start here",
          # P7f: the three mixed-version states, each through --app-from (the first and the third run only under it)
          "P7f: the last release's app with this tree's helper and page_action",
          "P7f: this app with the last release's helper draws without the new parts",

@@ -39,7 +39,7 @@ class TheHeadIsTheAppsAndTheOnlyOne(unittest.TestCase):
         self.assertIn("head.topAnchor.constraint(equalTo: bar.bottomAnchor)", TODO)
         # a message that stays (0.99.0, #901) sits right under the head, with no height while there is none, and every tab under it
         self.assertIn("notice.topAnchor.constraint(equalTo: head.bottomAnchor)", TODO)
-        self.assertIn("notice.heightAnchor.constraint(equalToConstant: noticeModel.code.isEmpty ? 0 : noticeHeight)", TODO)
+        self.assertIn("notice.heightAnchor.constraint(equalToConstant: noticeModel.sentence.isEmpty ? 0 : noticeHeight)", TODO)
         for tab in ("pane", "list", "ctx", "status"):
             self.assertIn("%s.topAnchor.constraint(equalTo: notice.bottomAnchor)" % tab, TODO)
         self.assertIn('setAccessibilityIdentifier("app-head")', TODO)

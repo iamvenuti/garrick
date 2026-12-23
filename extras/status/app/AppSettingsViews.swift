@@ -198,9 +198,10 @@ struct Check: View {
 	let label: String
 	let on: Bool
 	var disabled = false
+	var greyed = false      // a disabled box with no tick is filled grey too, so it does not read as one to press
 	let set: (Bool) -> Void
 	var body: some View {
-		BoxButton(on: on, disabled: disabled) { endTyping(); set(!on) }
+		BoxButton(on: on, disabled: disabled, greyed: greyed) { endTyping(); set(!on) }
 			.accessibilityLabel(label).accessibilityIdentifier("set-" + id).accessibilityValue(on ? "1" : "0")
 			.accessibilityAddTraits(.isButton)
 	}
@@ -210,12 +211,13 @@ struct Check: View {
 struct BoxButton: View {
 	let on: Bool
 	var disabled = false
+	var greyed = false
 	let tap: () -> Void
 	var body: some View {
 		Button(action: tap) {
 			// A disabled box keeps its edge and its tick in the muted ink at full strength, as a disabled radio's ring does: dimmed, the tick was lost in dark.
 			ZStack {
-				RoundedRectangle(cornerRadius: 4).fill(on && !disabled ? Color.accentColor : Color(NSColor.controlBackgroundColor))
+				RoundedRectangle(cornerRadius: 4).fill(on && !disabled ? Color.accentColor : greyed && disabled ? Color.gray.opacity(0.35) : Color(NSColor.controlBackgroundColor))
 				RoundedRectangle(cornerRadius: 4).stroke(disabled ? PageMeasure.muted : on ? Color.accentColor : Color(NSColor.tertiaryLabelColor), lineWidth: 1)
 				if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundColor(disabled ? PageMeasure.muted : .white) }
 			}.frame(width: PageMeasure.box, height: PageMeasure.box).contentShape(Rectangle())
@@ -784,9 +786,14 @@ struct AskSettingsView: View {
 			}
 			if m.has("dictation") {
 				let mode = m.appStr("dictation").isEmpty ? "off" : m.appStr("dictation")
-				SRow("menu-dictation", "Dictation", hint: m.appSaid("dictation").isEmpty ? (AskSettingsView.dict[mode] ?? "Needs the Accessibility permission.") : m.appSaid("dictation")) {
-					Menu1(id: "menu-dictation", label: "Dictation", value: mode,
-					      options: [("off", "Off"), ("macos", "macOS Dictation"), ("fn", "Press Fn"), ("fn2", "Press Fn twice"), ("key", "My dictation app")]) { m.tell(["dictation": $0]) }
+				SRow("menu-dictation", "Dictation", hint: m.appSaid("dictation").isEmpty ? (AskSettingsView.dict[mode] ?? "Needs the \(controlPaneName()) permission.") : m.appSaid("dictation")) {
+					VStack(alignment: .leading, spacing: 4) {
+						Menu1(id: "menu-dictation", label: "Dictation", value: mode,
+						      options: [("off", "Off"), ("macos", "macOS Dictation"), ("fn", "Press Fn"), ("fn2", "Press Fn twice"), ("key", "My dictation app")]) { m.tell(["dictation": $0]) }
+						if !m.appSaid("dictation").isEmpty {          // the permission is missing: the button opens its pane (#946)
+							Act(id: "dictation-pane", title: "Open System Settings", small: true) { openControlPane() }
+						}
+					}
 				}
 				if mode == "key" {
 					SRow("menu-dictkey", "Dictation shortcut", hint: m.said["key-dictationkey"] ?? m.appSaid("dictationkey"), help: "Press the shortcut that starts your dictation app. If the app takes the keys, pause it first.",
@@ -1011,7 +1018,7 @@ struct MemorySettingsView: View {
 				}
 				SRow("m-related", "Suggest related notes when I open a thread", help: "Garrick offers up to three notes that link to the thread or share its name. It saves nothing.") {
 					VStack(alignment: .leading, spacing: 3) {
-						Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn, disabled: !m.relatedKnown) { m.setRelated($0) }
+						Check(id: "m-related", label: "Suggest related notes when I open a thread", on: m.relatedNotesOn, disabled: !m.relatedKnown, greyed: m.relatedUnreadable) { m.setRelated($0) }
 						if !m.relatedKnown {
 							Text(m.relatedUnreadable ? "Garrick cannot read your settings file." : "Update this workspace to change this.")
 								.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
@@ -1102,6 +1109,14 @@ struct WallsSettingsView: View {
 		}
 	}
 
+	// The calls (reads, session starts, mail results) the guard gave up on because it was slow, in the last 7 days, when the helper's document counts them (#919). Nothing at 0.
+	@ViewBuilder func slowLine(_ st: SetJSON) -> some View {
+		if let n = (st["timed_out"] as? NSNumber)?.intValue, n > 0 {
+			Text("In the last 7 days the guard gave up on " + (n == 1 ? "1 call" : String(n) + " calls") + " because it was slow.")
+				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-rg-slow")
+		}
+	}
+
 	@ViewBuilder var guardBlock: some View {
 		let st = m.part("read_guard", "state")
 		let mode = st["mode"] as? String ?? "off"
@@ -1119,8 +1134,12 @@ struct WallsSettingsView: View {
 			let hasList = !(m.value(["read_guard", "state", "would"]) as? [String: Any] ?? [:]).isEmpty
 			// The count line is set apart from the choices above it, and *Show* follows it on the same line (the page's own line); under it only where the row is too narrow.
 			let countLine = VStack(alignment: .leading, spacing: 2) {
-				ForEach(would(), id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true) }
-			}.accessibilityIdentifier("set-rg-seen")
+				// The count's name stays on its own lines: a name on the whole stack would take over the slow line's.
+				VStack(alignment: .leading, spacing: 2) {
+					ForEach(would(), id: \.self) { Text($0).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true) }
+				}.accessibilityIdentifier("set-rg-seen")
+				slowLine(st)          // inside the count's own stack, so *Show* never comes between them
+			}
 			let showButton = Act(id: "rg-show", title: "Show") { if m.folds.contains("rg-list") { m.folds.remove("rg-list") } else { m.folds.insert("rg-list") } }
 			Group {
 				if hasList {
@@ -1147,6 +1166,7 @@ struct WallsSettingsView: View {
 			if let p = st["problem"] as? String, !p.isEmpty {
 				Note(id: "rg-cannot", text: (WallsSettingsView.cannot[p] ?? WallsSettingsView.cannot["parties"]!) + (WallsSettingsView.cannotNext[mode] ?? ""), bad: true)
 			}
+			if mode == "enforce" { slowLine(st).padding(.top, PageMeasure.groupGap - 6) }
 			if mode == "enforce" {
 				Text("Across a wall").font(PageMeasure.font(PageMeasure.meta, .semibold)).padding(.top, 8)
 				let cross = st["cross"] as? String ?? "deny"
@@ -1488,7 +1508,7 @@ struct RemoteSettingsView: View {
 		let id = g["id"] as? String ?? ""
 		VStack(alignment: .leading, spacing: 4) {
 			let only: Bool = (g["kind"] as? String) == "reader"
-			Text((only ? "" : "Start a new chat for each zone. Each chat works in one walled zone at a time. ")
+			Text((only ? "" : "Use a separate chat for each zone. Each chat works in one walled zone at a time. ")
 				+ "Walled zones are off by default. Read and Write are separate permissions. If Garrick no longer recognises a zone after an update, a new folder or a change of disk, the zone stays off until you turn it on here again.")
 				.font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
 				.accessibilityIdentifier("set-remote-reach-advice-\(id)")

@@ -40,16 +40,28 @@ work. A scheduled job (GARRICK_HEADLESS=1) is logged and never refused.
     python3 read_guard.py --check
 
 says whether the guard is registered, and changes nothing.
+
+The guard has its own deadline (#919): under Watch a call goes on within a second of Python starting, under On within four,
+under the five the assistant allows a hook. The work runs in a child process the hook stops at the deadline, so nothing it
+does, an import of the workspace's library included, can hold the call longer. A late read goes through, as when the
+assistant stops a hook; a late mail or calendar result is removed under On. The log says `timed out` in place of a decision.
+A deadline inside the hook cannot bound Python's own start-up.
 """
-import hashlib
-import json
-import os
-import re
-import shlex
-import shutil
-import sys
 import time
-import types
+
+STARTED = time.monotonic()      # the deadline counts from here, before every other import
+
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+import select  # noqa: E402
+import shlex  # noqa: E402
+import shutil  # noqa: E402
+import signal  # noqa: E402
+import sys  # noqa: E402
+import threading  # noqa: E402
+import types  # noqa: E402
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -221,8 +233,16 @@ def record_scope(lib, root, event, folder):
     scope["root"] = root
     scope["time"] = int(time.time())
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(scope, fh)
+    temporary = "%s.%d.tmp" % (path, os.getpid())     # a child stopped mid-write leaves the old record whole, never half a new one
+    try:
+        with open(temporary, "w", encoding="utf-8") as fh:
+            json.dump(scope, fh)
+        os.replace(temporary, path)
+    finally:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
     prune(os.path.dirname(path))
 
 
@@ -974,15 +994,10 @@ def handle(event):
     return pre(event, lib, root, lib.load_context(root), scope, folder)
 
 
-def main():
-    if sys.argv[1:] == ["--check"]:
-        return check()
+def answer(event):
+    """The guard's reply to one event, or None: what handle() says, and on any error what the error path says."""
     try:
-        event = json.load(sys.stdin)
-    except Exception:
-        return 0
-    try:
-        reply = handle(event)
+        return handle(event)
     except Exception:
         # A broken guard must not stop work: the call goes through, and the log says so.
         try:
@@ -991,17 +1006,239 @@ def main():
         except Exception:
             pass
         try:
-            reply = failed_closed(event)
+            return failed_closed(event)
         except Exception:
             try:
-                reply = failed_closed_plain(event)
+                return failed_closed_plain(event)
             except Exception:
-                reply = None
-        if reply:
-            print(json.dumps(reply, ensure_ascii=False))
+                return None
+
+
+# ------------------------------------------------------------------ the deadline (#919)
+
+# How long a call may wait for the guard, in seconds from STARTED: under Watch the guard only logs, so a call never waits
+# more than a second; under On it waits up to four, under the assistant's five. GIVE_UP is when the guard stops waiting,
+# which under Watch leaves time to answer and write the log line inside the second. A settings file that is there and does
+# not read, or one not read in time, counts as On: the guard waits the longer time rather than let a call through early.
+DEADLINE = {"watch": 1.0, "enforce": 4.0}
+GIVE_UP = {"watch": DEADLINE["watch"] - 0.2, "enforce": DEADLINE["enforce"]}
+HARNESS = 5.0                   # the time limit the registration gives the hook: past it, nobody waits for an answer
+LOG_WAIT = 0.15                 # the most the timed-out line may hold the hook's end, on a disk that does not answer: the reply is already out
+TIMED_OUT = "timed out"
+
+
+def guard_dir_plain():
+    """garrick_lib.read_guard_dir(), with the standard library only: the timed-out path never imports the workspace's library."""
+    jobs = os.environ.get("GARRICK_JOBS_DIR")
+    if jobs:
+        return os.path.join(os.path.dirname(os.path.expanduser(jobs).rstrip(os.sep) or os.sep), "garrick-read-guard")
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~"), "Library", "Logs", "garrick-read-guard")
+    return os.path.join(os.path.expanduser("~"), ".local", "state", "garrick-read-guard")
+
+
+def mode_plain(event):
+    """`watch` or `enforce` for the deadline, from the settings file read as plain JSON. `enforce` when the file says so, or is
+    there and does not read; `watch` for a scheduled job, which is never refused, and where no workspace is found."""
+    if os.environ.get("GARRICK_HEADLESS") == "1":
+        return "watch"
+    home = home_of(event)
+    root = zg.workspace_root(home) if home else None
+    if root is None:
+        return "watch"
+    try:
+        with open(os.path.join(root, "System", "garrick-settings.json"), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return "watch"
+    except (OSError, ValueError):
+        return "enforce"
+    if not isinstance(data, dict):
+        return "enforce"
+    return "enforce" if data.get("read-guard") == "enforce" else "watch"
+
+
+class Plain(threading.Thread):
+    """Beside the child, with the standard library only: the mode, for which deadline applies, and the answer a late
+    connector result gets, `failed_closed_plain()`'s. Either may not come in time on a disk that does not answer."""
+
+    def __init__(self, event):
+        super().__init__(daemon=True)
+        self.event, self.mode, self.late, self.done = event, None, None, False
+
+    def run(self):
+        try:
+            self.mode = mode_plain(self.event)
+        except Exception:
+            self.mode = "enforce"
+        try:
+            self.late = failed_closed_plain(self.event)
+        except Exception:
+            self.late = None
+        self.done = True
+
+    def give_up(self):
+        return GIVE_UP["watch" if self.mode == "watch" else "enforce"]
+
+    def late_reply(self):
+        """What a call the guard gave up on gets: nothing for a read or a session start, which go on as when the assistant
+        stops a hook; for a mail or calendar result, the removal under On. Not known in time: removed, as under On. Under
+        Watch nothing is ever removed, whatever moment the guard gave up at."""
+        event = self.event
+        if self.mode == "watch":
+            return None
+        if event.get("hook_event_name") != "PostToolUse" or os.environ.get("GARRICK_HEADLESS") == "1":
+            return None
+        if not str(event.get("tool_name") or "").startswith("mcp__") or event.get("tool_response") is None:
+            return None
+        if self.done:
+            return self.late
+        return removal_reply()
+
+
+def log_late(event, decision):
+    """The line for a call the guard gave up on, from what the event holds: no zone, no path, no workspace library, and at
+    most LOG_WAIT spent on a disk that does not answer."""
+    def write():
+        LOGCTX.clear()
+        LOGCTX.update(session=digest(event.get("session_id")) if event.get("session_id") else "")
+        what = event.get("tool_name") or event.get("hook_event_name")
+        log(guard_dir_plain(), what, decision, "", what)
+    writer = threading.Thread(target=write, daemon=True)
+    writer.start()
+    writer.join(LOG_WAIT)
+
+
+def child_answer(event, write_end):
+    """In the child: work out the reply and hand it to the parent, then leave without running anything of the parent's."""
+    status = 1
+    try:
+        # Should the parent be stopped before it stops this child, the child ends itself at the assistant's own limit:
+        # SIGALRM's default action ends the process even in the middle of a slow call, with no Python handler to wait for.
+        left = STARTED + HARNESS - time.monotonic()
+        if left <= 0:
+            os._exit(1)
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        signal.setitimer(signal.ITIMER_REAL, left)
+        quiet = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):                          # the assistant waits for the hook's output to close: only the parent holds it
+            os.dup2(quiet, fd)
+        reply = answer(event)
+        data = b"=" + json.dumps(reply, ensure_ascii=False).encode("utf-8")
+        view = memoryview(data)
+        while view:
+            view = view[os.write(write_end, view):]
+        status = 0
+    except BaseException:
+        pass
+    finally:
+        os._exit(status)
+
+
+def collect(read_end, plain):
+    """The child's bytes, or None when the deadline came first. At the deadline the pipe is read once more without waiting,
+    so an answer already written is taken, not dropped."""
+    chunks = []
+    while True:
+        left = STARTED + plain.give_up() - time.monotonic()
+        if left <= 0:
+            return drain(read_end, chunks)
+        try:
+            ready, _, _ = select.select([read_end], [], [], min(left, 0.05))
+        except InterruptedError:
+            continue
+        if ready:
+            chunk = os.read(read_end, 65536)
+            if not chunk:
+                return b"".join(chunks)
+            chunks.append(chunk)
+
+
+def drain(read_end, chunks):
+    """What is already in the pipe, without waiting: the whole answer when the child has written it and closed its end,
+    else None."""
+    while True:
+        try:
+            ready, _, _ = select.select([read_end], [], [], 0)
+        except InterruptedError:
+            continue
+        if not ready:
+            return None
+        chunk = os.read(read_end, 65536)
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+
+
+def within_deadline(event):
+    """(reply, after): answer(event), from a child process the guard stops at the deadline, and what is left to do once the
+    reply is out, the line for a call the guard gave up on, or None. Where a child cannot be started, the work runs here
+    with no deadline, as it did before."""
+    if not hasattr(os, "fork"):
+        return answer(event), None
+    try:
+        read_end, write_end = os.pipe()
+        pid = os.fork()
+    except OSError:
+        return answer(event), None
+    if pid == 0:
+        os.close(read_end)
+        child_answer(event, write_end)
+    os.close(write_end)
+    plain = Plain(event)
+    plain.start()
+    got = collect(read_end, plain)
+    if got is None:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            os.waitpid(pid, os.WNOHANG)
+        except OSError:
+            pass
+        return plain.late_reply(), lambda: log_late(event, TIMED_OUT)
+    try:
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
+    if got.startswith(b"="):
+        try:
+            return json.loads(got[1:].decode("utf-8")), None
+        except ValueError:
+            pass
+    # The child ended with no answer: as for any error, a read goes through and a connector result is judged by the file alone.
+    plain.join(max(0.0, STARTED + plain.give_up() - time.monotonic()))
+    return plain.late_reply(), lambda: log_late(event, "error")
+
+
+def main():
+    if sys.argv[1:] == ["--check"]:
+        return check()
+    try:
+        event = json.load(sys.stdin)
+    except Exception:
         return 0
-    if reply:
+    if not isinstance(event, dict):
+        event = {}
+    try:
+        reply, after = within_deadline(event)
+    except Exception:
+        # The deadline's own machinery failed (a thread, the pipe, the wait): the answer any error gets, with the standard
+        # library only, so under On a mail or calendar result is removed and a read goes through, as before the deadline.
+        try:
+            reply = failed_closed_plain(event)
+        except Exception:
+            reply = None
+        after = lambda: log_late(event, "error")
+    if reply:                   # the reply goes out first, so a slow log line never holds a removal past the assistant's limit
         print(json.dumps(reply, ensure_ascii=False))
+        sys.stdout.flush()
+    if after:
+        try:
+            after()
+        except Exception:
+            pass                # the reply is out: a log line that fails never changes the exit
     return 0
 
 

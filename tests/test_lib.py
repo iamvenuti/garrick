@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -676,3 +678,34 @@ class TestKeptChoices(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMailModulesLoadLate(unittest.TestCase):
+    """The `email` modules load in the mail functions only (#942): every hook and tool that loads the library and reads
+    no mail is spared them. The mail functions answer as before."""
+
+    TOOLS = Path(__file__).resolve().parent.parent / "template" / "System" / "tools"
+    MAIL = (b"From: Dana Whitlock <dana@acme.example>\r\nTo: jo@home.example\r\nSubject: Pallets\r\n"
+            b"Date: Tue, 10 Mar 2026 09:00:00 +0100\r\n\r\nThe pallets ship Friday.\r\n")
+
+    def probe(self, code):
+        done = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, %r); import garrick_lib\n%s"
+                               % (str(self.TOOLS), code)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return done.stdout.split()
+
+    def test_importing_the_library_loads_no_email_module(self):
+        loaded = self.probe("print(' '.join(m for m in sys.modules if m == 'email' or m.startswith('email.')) or '-')")
+        self.assertEqual(["-"], loaded)
+
+    def test_the_mail_functions_load_them_and_answer_as_before(self):
+        mail = lib.parse_mail_bytes(self.MAIL)
+        self.assertEqual("2026-03-10", mail["date"])
+        self.assertEqual("Pallets", mail["subject"])
+        self.assertEqual("dana@acme.example", mail["from"][0][1])
+        self.assertEqual("2026-03-10", lib.mail_date("Tue, 10 Mar 2026 09:00:00 +0100"))
+        self.assertNotIn(b"jo@home.example", lib.strip_recipients(self.MAIL))
+        self.assertEqual(["acme"], lib.stamped_parties(lib.stamp_parties(self.MAIL, ["acme"])))
+        self.assertEqual([], lib.mail_attachments(self.MAIL))
+        self.assertEqual(["2026-03-10", "Pallets"], self.probe(
+            "m = garrick_lib.parse_mail_bytes(%r); print(m['date'], m['subject'])" % self.MAIL))

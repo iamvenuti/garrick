@@ -14,6 +14,29 @@ enum Dictation: String { case off, macos, fn, fn2, key }
 
 func savedDictation() -> Dictation { defaults.string(forKey: kDictation).flatMap(Dictation.init) ?? .off }
 
+// The permission to press a key, named as the running macOS names it (#946). macOS 27.3 calls it System & App Protection Override and keeps
+// Accessibility for another list (https://support.apple.com/en-us/149699). A version nobody has checked keeps Accessibility, and the button
+// opens the pane whatever its name is.
+var paneVersion = ProcessInfo.processInfo.operatingSystemVersion        // --drive sets it, for the cases
+func controlPaneName(_ v: OperatingSystemVersion = paneVersion) -> String {
+	v.majorVersion == 27 && v.minorVersion == 3 ? "System & App Protection Override" : "Accessibility"
+}
+func dictationMissing() -> String {
+	"Garrick cannot press your dictation key. The permission may belong to an earlier build of Garrick. In System Settings › Privacy & Security › \(controlPaneName()), remove Garrick with the minus button, then allow it again."
+}
+func dictationAllow() -> String {          // the row's button names System Settings, so the long 27.3 name is said without it and the line stays short
+	let pane = controlPaneName()
+	return "Allow Garrick in \(pane == "Accessibility" ? "System Settings › " : "")Privacy & Security › \(pane), so it can press the key."
+}
+
+// The pane of that permission: the anchor macOS has had since it was Accessibility, under the pane's old identifier, which macOS 13 on still answers.
+let controlPaneURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+var panesOpened: [String] = []          // --drive: what a press would have opened
+func openControlPane() {
+	if driving { panesOpened.append(controlPaneURL); return }
+	if let url = URL(string: controlPaneURL) { NSWorkspace.shared.open(url) }
+}
+
 // Fn as the keyboard sends it: not a key going down and up, but the Fn flag set
 // on key code 63 and cleared 80 ms later. Posted at the HID tap, so a tool that
 // watches the keyboard sees it as it sees the real key.
@@ -59,10 +82,12 @@ extension StatusApp {
 	// a tool that pastes with ⌘V reaches the field through Edit › Paste.
 	func startDictation() {
 		let mode = savedDictation()
+		askPermit("")
 		guard mode != .off else { return }
 		if checking { return heard.append("dictation:" + mode.rawValue) }
 		if mode != .macos && !AXIsProcessTrusted() {
-			return toast("Garrick cannot press your dictation key. The permission may belong to an earlier build of Garrick. In System Settings › Privacy & Security › Accessibility, remove Garrick with the minus button, then allow it again.")
+			askPermit(dictationMissing())          // in the box too, where you are looking, with the button
+			return toast(dictationMissing())
 		}
 		DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
 			guard self?.askPanel?.isKeyWindow == true else { return }   // closed meanwhile: the words would go elsewhere
@@ -76,6 +101,16 @@ extension StatusApp {
 		}
 	}
 
+	// The line in the Ask box that says the permission is missing, with the button that opens its pane; "" takes it away.
+	func askPermit(_ text: String) {
+		guard askPermitRow != nil else { return }
+		askPermitText.stringValue = text
+		askPermitRow.isHidden = text.isEmpty
+		askFit()
+	}
+
+	@objc func openPanePressed(_ sender: Any?) { openControlPane() }
+
 	// A choice from Settings: kept, and for a key, the permission asked for at
 	// once, so macOS's prompt comes while you are looking at the setting.
 	func setDictation(_ mode: Dictation) {
@@ -86,7 +121,7 @@ extension StatusApp {
 		case .macos: toast("The Ask box starts macOS Dictation when it opens.")
 		case .fn, .fn2, .key:
 			let trusted = driving || AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)   // --drive never raises the permission prompt
-			if !trusted { keySaid["dictation"] = "Allow Garrick in System Settings › Privacy & Security › Accessibility, so it can press the key." }
+			if !trusted { keySaid["dictation"] = dictationAllow() }
 			toast(keySaid["dictation"] ?? "The Ask box presses your dictation key when it opens.")
 		}
 	}

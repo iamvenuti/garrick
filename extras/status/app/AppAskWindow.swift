@@ -125,20 +125,35 @@ extension StatusApp {
 			askReply.font = .systemFont(ofSize: askText())
 			askReply.isSelectable = true
 
+			askPermitText = NSTextField(wrappingLabelWithString: "")
+			askPermitText.textColor = .systemOrange
+			askPermitText.font = .systemFont(ofSize: askText())
+			askPermitText.isSelectable = true
+			let open = NSButton(title: "Open System Settings", target: self, action: #selector(openPanePressed(_:)))
+			open.controlSize = .small
+			open.bezelStyle = .rounded
+			open.identifier = NSUserInterfaceItemIdentifier("ask-pane")
+			open.setContentCompressionResistancePriority(.required, for: .horizontal)
+			askPermitRow = NSStackView(views: [askPermitText, open])
+			askPermitRow.orientation = .horizontal
+			askPermitRow.alignment = .centerY
+			askPermitRow.spacing = 8
+			askPermitRow.isHidden = true
+
 			askNewButton = NSButton(title: "New conversation", target: self, action: #selector(askNew(_:)))
 			askNewButton.controlSize = .small
 			askNewButton.bezelStyle = .rounded
 			askFoot = NSStackView(views: [NSView(), askNewButton])
 			askFoot.orientation = .horizontal
 
-			let stack = NSStackView(views: [askLogBox, entry, askChoices, askWorking, askReply, askFoot])
+			let stack = NSStackView(views: [askLogBox, entry, askChoices, askWorking, askReply, askPermitRow, askFoot])
 			stack.orientation = .vertical
 			stack.alignment = .leading
 			// The exchange takes whatever height the window has (#309); everything else keeps its own.
 			stack.distribution = .fill
 			askLogBox.setContentHuggingPriority(.init(1), for: .vertical)
 			askLogBox.setContentCompressionResistancePriority(.init(1), for: .vertical)
-			for v in [askWorking, askReply, askFoot, askChoices] as [NSView] {
+			for v in [askWorking, askReply, askPermitRow, askFoot, askChoices] as [NSView] {
 				v.setContentHuggingPriority(.defaultHigh, for: .vertical)
 				v.setContentCompressionResistancePriority(.required, for: .vertical)
 			}
@@ -165,7 +180,7 @@ extension StatusApp {
 				askLogLeast,
 				askInputHeight,
 			])
-			for v in [askLogBox, entry, askChoices, askWorking, askReply, askFoot] as [NSView] {
+			for v in [askLogBox, entry, askChoices, askWorking, askReply, askPermitRow, askFoot] as [NSView] {
 				v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
 			}
 			askPanel = p

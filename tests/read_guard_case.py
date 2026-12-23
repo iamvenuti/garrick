@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -62,6 +63,36 @@ My addresses: jo@home.example
 """
 
 
+# A garrick_lib that is the real one, slow at one point: slow_lib() writes it into a test's workspace.
+SLOW_LIB = '''"""The real garrick_lib, slow in %(where)s: a test fixture."""
+import importlib.util as _util
+import sys as _sys
+import time as _time
+
+if "%(where)s" == "import":
+    _time.sleep(%(seconds)s)
+_spec = _util.spec_from_file_location("garrick_lib_real_for_a_test", "%(real)s")
+_real = _util.module_from_spec(_spec)
+_sys.modules[_spec.name] = _real
+_spec.loader.exec_module(_real)
+for _name in dir(_real):
+    if not _name.startswith("__"):
+        globals()[_name] = getattr(_real, _name)
+if "%(where)s" != "import":
+    _fast = getattr(_real, "%(where)s")
+
+    def _slow(*args, **kwargs):
+        import os as _os
+        if _os.environ.get("ACME_SLOW_PIDS"):
+            with open(_os.environ["ACME_SLOW_PIDS"], "a") as _fh:
+                _fh.write("%%d\\n" %% _os.getpid())
+        _time.sleep(%(seconds)s)
+        return _fast(*args, **kwargs)
+
+    globals()["%(where)s"] = _slow
+'''
+
+
 def put(path: Path, text: str = "") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -77,6 +108,7 @@ def page(zone, title):
 
 class GuardCase(unittest.TestCase):
     session = "s1"
+    extra_env: dict = {}
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -126,8 +158,28 @@ class GuardCase(unittest.TestCase):
             env["CLAUDE_PROJECT_DIR"] = str(project_dir)
         if headless:
             env["GARRICK_HEADLESS"] = "1"
+        env.update(self.extra_env)
         env.update(more)
         return env
+
+    def slow_lib(self, where="decide", seconds=20):
+        """The workspace's own garrick_lib made slow, as on a loaded Mac (#919): System/tools becomes a folder of links to the
+        real tools, but for a garrick_lib.py that loads the real one and sleeps `seconds` in the function `where` names, or
+        while it is imported when `where` is "import". Everything else is the real library."""
+        tools = self.root / "System" / "tools"
+        tools.unlink()
+        tools.mkdir()
+        real = REPO / "template" / "System" / "tools"
+        for item in real.iterdir():
+            if item.name != "garrick_lib.py" and item.name != "__pycache__":
+                (tools / item.name).symlink_to(item)
+        put(tools / "garrick_lib.py", SLOW_LIB % {"real": str(real / "garrick_lib.py"), "where": where, "seconds": seconds})
+
+    def timed_hook(self, event, project_dir=None, headless=False):
+        """(reply, seconds) for one run of the hook, as the harness runs it: a new Python, the event on stdin."""
+        start = time.monotonic()
+        reply = self.run_hook(event, project_dir=project_dir, headless=headless)
+        return reply, time.monotonic() - start
 
     def run_hook(self, event, project_dir=None, headless=False, raw=None):
         done = subprocess.run([sys.executable, str(GUARD)], input=raw if raw is not None else json.dumps(event),

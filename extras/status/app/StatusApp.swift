@@ -72,6 +72,8 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 	var askSaid: NSTextField!
 	var askStopButton: NSButton!
 	var askReply: NSTextField!        // the last reply, while the window is compact
+	var askPermitRow: NSStackView!    // the permission to press the dictation key is missing: its sentence and *Open System Settings* (#946)
+	var askPermitText: NSTextField!
 	var askFoot: NSStackView!
 	var askNewButton: NSButton!
 	var askTurns: [AskTurn] = []      // the exchange: only New conversation and quit clear it
@@ -181,6 +183,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		window.acceptsMouseMovedEvents = true   // so the panel's edge is felt with this window in front too
 		window.center()
 		window.setFrameAutosaveName("GarrickStatus")   // the name it had as Garrick, so the window keeps its place
+		if driving { checkAppBuild() }          // only where a case asks (#933)
 		if driving { startDriving(); startLive(); return }      // the cases (--drive): the app's tabs come from the helper, as in every start
 		menuState = savedMenu()
 		present()
@@ -188,6 +191,7 @@ final class StatusApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 		if resident && defaults.bool(forKey: kAwakeWorking) { setAwake(.whileWorking) }
 		if resident { startWaitingWatch() }
 		startLive()
+		checkAppBuild()       // older than its code? (#933)
 		// The duties a page build ran in passing keep its cadence with no build (0.97.0, P7a): at the helper's start, at Refresh, hourly, and the outbox
 		// when a zone's outbox folder changes (AppLive.swift).
 		hourly = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.liveHourly() }

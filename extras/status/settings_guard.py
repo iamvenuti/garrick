@@ -210,7 +210,7 @@ HOOK_NAME = re.compile(r".*(?:zone_guard|read_guard|waiting_hook)\.py", re.S)
 # `tests/test_settings_actions.py` fails when a release changes a hook file and leaves its digest here behind.
 RELEASE_HOOKS = {
     "zone_guard.py": "c78a9f7a3a602dc7aaefc46d448397323897629ce2b6a9374c0cffc1563ef799",
-    "read_guard.py": "6ef6c9d5bd54e6701e86fdf22e85980b4f28d8a47a72408f76633da026b00eae",
+    "read_guard.py": "94da4773e53eae7e971c79e85aa4b83383bc2bc24febd0adf7b719999df22bbe",
 }
 
 
@@ -391,7 +391,7 @@ def other_version(home: Optional[str] = None) -> bool:
 def load_hook(folder: Path, name: str):
     """read_guard.py from a folder `hook_folders()` returned, or an exception. The standard modules it imports are loaded
     first, so a file beside it cannot stand in for one; the folder goes last on the path, not first."""
-    import hashlib, json, os, re, shlex, shutil, sys, tempfile, time, types  # noqa: F401,E401
+    import hashlib, json, os, re, select, shlex, shutil, signal, sys, tempfile, threading, time, types  # noqa: F401,E401
     src = folder / "read_guard.py"
     spec = importlib.util.spec_from_file_location(name, str(src))
     mod = importlib.util.module_from_spec(spec)
@@ -447,6 +447,12 @@ def would_have_stopped(lines: List[dict]) -> Dict[str, List[dict]]:
     return dict(sorted(out.items(), key=lambda kv: kv[0].casefold()))
 
 
+def timed_out(lines: List[dict]) -> int:
+    """How many calls the guard gave up on because it was slow (#919): its lines that say `timed out` in place of a decision,
+    from every session, since the count says nothing about what was read or which zone holds it."""
+    return sum(1 for item in lines if item.get("decision") == "timed out")
+
+
 HARNESS_FOLDERS = {"Claude Code": ".claude", "Codex": ".codex"}
 
 
@@ -467,10 +473,11 @@ def installed_harness(line: str, home: Path) -> bool:
 
 def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.datetime] = None) -> dict:
     """What Settings shows of the read guard: whether its hook is registered, its mode and cross-wall choice, both lists,
-    whether the connector filter can run, and what the log holds. Reads only; never raises."""
+    whether the connector filter can run, what the log holds, and how many calls of the last 7 days the guard gave up on
+    because it was slow (`timed_out`). Reads only; never raises."""
     home = Path(home) if home is not None else Path.home()
     state = {"registered": False, "mode": "off", "cross": "deny", "tools": [], "skip": [], "problem": "", "would": {}, "unreadable": False,
-             "services": None}
+             "services": None, "timed_out": 0}
     try:
         state["cross"] = lib.read_guard_cross(ws)
         state["tools"] = list(lib.connector_patterns(ws))
@@ -499,7 +506,9 @@ def read_state(ws: Path, lib, home: Optional[Path] = None, now: Optional[dt.date
     except Exception:
         pass
     try:
-        state["would"] = would_have_stopped(log_lines(lib.read_guard_dir(), now or dt.datetime.now()))
+        lines = log_lines(lib.read_guard_dir(), now or dt.datetime.now())
+        state["timed_out"] = timed_out(lines)               # always there, 0 when none: Settings draws the line only above 0
+        state["would"] = would_have_stopped(lines)
         name_of = getattr(lib, "service_name", None)
         if callable(name_of):               # a mail or calendar result is shown by its service's name, never the tool's (#683)
             for items in state["would"].values():

@@ -3788,7 +3788,7 @@ def check_obsidian_links(ws: Workspace) -> List[Finding]:
                 fence = not fence
             elif not fence and "obsidian://" in CODE_RE.sub("", line):
                 out.append(Finding(WARNING, "links", "%s:%d" % (r, n),
-                                   "line %d writes an obsidian:// link, which opens Obsidian whatever app you chose; "
+                                   "line %d writes an `obsidian://` link, which opens Obsidian whatever app you chose; "
                                    "write a link to the file instead" % n,
                                    "A note has a link that opens Obsidian"))
     return out
@@ -7146,7 +7146,7 @@ def check_connector_tools(ws: Workspace) -> List[Finding]:
 # and leaves its digest here behind.
 GUARD_RELEASE = {
     "zone_guard.py": "c78a9f7a3a602dc7aaefc46d448397323897629ce2b6a9374c0cffc1563ef799",
-    "read_guard.py": "6ef6c9d5bd54e6701e86fdf22e85980b4f28d8a47a72408f76633da026b00eae",
+    "read_guard.py": "94da4773e53eae7e971c79e85aa4b83383bc2bc24febd0adf7b719999df22bbe",
 }
 GUARD_NAMES = {"zone_guard.py": "the zone guard", "read_guard.py": "the read guard"}
 GUARD_SETTINGS = (".claude/settings.json", ".codex/hooks.json")
@@ -7469,8 +7469,28 @@ def check_extras(ws: Workspace) -> List[Finding]:
     return out
 
 
+APP_FOLDERS: Optional[List[Path]] = None       # where Garrick.app is looked for; None is the two Applications folders. Tests set it
+
+
+def check_app_behind(ws: Workspace) -> List[Finding]:
+    """A warning when an installed Garrick.app of this workspace is older than the code in System/status/app/ (#933),
+    such as on a second computer that got the files by a sync tool. app_hash.py holds the one definition of the hash
+    and of the mismatch; this check only reports its line, with the command to run."""
+    if not ws.root.joinpath("System", "status", "app", "make-app.sh").is_file():
+        return []
+    try:
+        import app_hash
+        said = app_hash.app_behind(ws.root, APP_FOLDERS)
+    except Exception:
+        return []
+    if not said:
+        return []
+    return [Finding(WARNING, "extras", "System/status/app", said, "Garrick.app is older than its code")]
+
+
 CHECKS.insert([c for c, _ in CHECKS].index("home"), ("extras", "Extras"))
 ALL_CHECKS.insert(ALL_CHECKS.index(check_home_setting), check_extras)
+ALL_CHECKS.insert(ALL_CHECKS.index(check_home_setting), check_app_behind)
 EAR_GROUP["extras"] = "{n} extras are not working as their manifests say"
 
 

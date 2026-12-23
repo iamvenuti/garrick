@@ -56,9 +56,6 @@ functions below keep their signatures:
 from __future__ import annotations
 
 import datetime
-import email
-import email.parser
-import email.policy
 import errno
 import hashlib
 import json
@@ -71,7 +68,6 @@ import subprocess
 import sys
 import unicodedata
 import urllib.parse
-from email.utils import getaddresses, parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple, Union
@@ -4466,6 +4462,7 @@ _MONTH_RE = "(%s)" % "|".join(sorted(_MONTHS, key=len, reverse=True))
 
 def mail_date(value: str) -> Optional[str]:
     """YYYY-MM-DD from a Date header as mail programs write it, or None."""
+    from email.utils import parsedate_to_datetime       # the mail modules load in the mail functions only (#942)
     value = (value or "").strip()
     if not value:
         return None
@@ -4497,6 +4494,7 @@ def mail_date(value: str) -> Optional[str]:
 def _addresses(values: List[str]) -> List[Tuple[str, str]]:
     """(name, address) pairs, address lower-cased; entries without an @ dropped.
     Outlook's `;` between addresses and its `<a@x<mailto:a@x>>` are read too."""
+    from email.utils import getaddresses
     out = []
     values = [re.sub(r"<mailto:[^>]*>", "", v).replace(";", ",") for v in values if v]
     for name, addr in getaddresses(values):
@@ -4675,6 +4673,9 @@ def strip_recipients(data: bytes, suffix: str = ".eml", own: Iterable[str] = ())
     own = [a.lower() for a in own if "@" in a]
     if suffix.lower() != ".eml":
         return _strip_text_recipients(data.decode("utf-8", errors="replace"), own).encode("utf-8")
+    import email
+    import email.policy
+    from email.utils import getaddresses
     m = email.message_from_bytes(data, policy=email.policy.default)
     fields = [str(v) for h in RECIPIENT_HEADERS[:-1] for v in (m.get_all(h) or [])]
     addresses = sorted({a.lower() for _, a in getaddresses(fields) if "@" in a} | set(own), key=len, reverse=True)
@@ -4698,6 +4699,8 @@ def strip_recipients(data: bytes, suffix: str = ".eml", own: Iterable[str] = ())
 def mail_attachments(data: bytes) -> List[Tuple[str, str, bytes]]:
     """(name, type, contents) of every attachment in a saved `.eml` message, in
     the order the message lists them. Nothing is written anywhere."""
+    import email
+    import email.policy
     msg = email.message_from_bytes(data, policy=email.policy.default)
     return [(name, ctype, payload) for _, name, ctype, payload in _attachment_parts(msg)]
 
@@ -4719,6 +4722,7 @@ def stamped_parties(data: bytes) -> List[str]:
     """The party tags a mail saved as material names in its first
     `X-Garrick-Parties` header, or [] when it has none."""
     try:
+        import email.parser
         value = email.parser.BytesHeaderParser().parsebytes(data).get(MATERIAL_HEADER)
     except Exception:  # an unreadable message names nobody
         return []
@@ -4726,6 +4730,9 @@ def stamped_parties(data: bytes) -> List[str]:
 
 
 def _parse_eml(data: bytes) -> dict:
+    import email
+    import email.policy
+    from email.utils import parsedate_to_datetime
     msg = email.message_from_bytes(data, policy=email.policy.default)
     out = _empty_mail()
     out["date"] = mail_date(str(msg.get("Date", "") or ""))

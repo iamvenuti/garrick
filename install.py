@@ -181,6 +181,18 @@ def lib():
     return garrick_lib
 
 
+def app_hash(root):
+    """What System/status/app holds in `root` as this Garrick ships it, for the version stamp (#933): the app rebuilds itself only
+    from a folder that matches it. "" where the workspace has no such folder. app_hash.py defines the hash."""
+    if not (Path(root) / "System" / "status" / "app").is_dir():
+        return ""
+    lib()                                   # puts template/System/tools on the path
+    import app_hash as hashes
+    # The agent's files as this Garrick ships them, where the workspace has them: without remote access the app carries none.
+    agent = [REPO / "extras" / "remote" / "agent" / n for n in hashes.AGENT if (Path(root) / "System" / "remote" / "agent" / n).is_file()]
+    return hashes.source_hash(REPO / "extras" / "status" / "app", agent)
+
+
 # --------------------------------------------------------------------------- config
 
 
@@ -824,6 +836,8 @@ def install(cfg, target, force=False, quiet=False):
     # update can tell a file still as installed from one the user has changed.
     stamp = source_version()
     stamp["files"] = pl.fingerprints(root, w.written)
+    if app_hash(root):
+        stamp["app_hash"] = app_hash(root)
     w.write(root.joinpath(*pl.VERSION_STAMP), json.dumps(stamp, indent=2) + "\n")
     # Only what Garrick wrote: with --force the folder may hold the user's own files.
     init_repo(root, "Garrick: workspace created", cfg["owner"]["name"], local_identity,

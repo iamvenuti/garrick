@@ -22,7 +22,8 @@ that one exists: no count, no hint that some are hidden. The cache keeps names, 
 System/generated/parked-hints.json, which git leaves out; what the session is told is filtered after it is read.
 
 The cost. It lists the hub and thread notes by name and reads their frontmatter only when a note's modification
-time has changed since the cache was written. It writes nothing of the prompt anywhere: not in the cache, not in a
+time has changed since the cache was written. It reads the memory setting itself, and loads the workspace's library
+only to rebuild the cache. It writes nothing of the prompt anywhere: not in the cache, not in a
 log, not in an error. It ends well inside the 5 seconds the registration allows.
 
 Register it for Claude Code in the `hooks` block of ~/.claude/settings.json (extras/hooks/README.md has the block).
@@ -42,6 +43,7 @@ if HERE not in sys.path:
 zg = None     # zone_guard, imported inside main()'s try: a hook that cannot load it adds nothing
 
 CACHE = ("System", "generated", "parked-hints.json")
+SETTINGS = ("System", "garrick-checks.json")    # garrick_lib.CHECK_SETTINGS; "memory" is its MEMORY_SETTING
 CACHE_VERSION = 1
 MOST = 2                      # names in one line
 # A word that never matches alone: too common in a thread's name to say what a request is about.
@@ -161,8 +163,31 @@ def build(root, lib):
     return {"entries": entries, "walled": walled}
 
 
-def load(root, lib, rebuild=False):
-    """The cache, rebuilt when a note's time changed, when it does not read as a cache, or when `rebuild` is set."""
+def memory_on(root):
+    """Whether the workspace names a memory folder, as garrick_lib.memory_folders() reads the setting, with the standard
+    library only: a prompt in a workspace with no memory setting never loads the library (#942)."""
+    try:
+        with open(os.path.join(root, *SETTINGS), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return False
+    value = data.get("memory") if isinstance(data, dict) else None
+    values = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+    return any(isinstance(v, str) and v.strip() for v in values)
+
+
+def library(root):
+    """The workspace's garrick_lib, loaded only when the cache must be built."""
+    tools = os.path.join(root, "System", "tools")
+    if tools not in sys.path:
+        sys.path.insert(1, tools)
+    import garrick_lib
+    return garrick_lib
+
+
+def load(root, rebuild=False):
+    """The cache, rebuilt when a note's time changed, when it does not read as a cache, or when `rebuild` is set. Only a
+    rebuild loads the workspace's library."""
     notes = note_paths(root)
     sig = signature(root, notes)
     path = os.path.join(root, *CACHE)
@@ -175,7 +200,7 @@ def load(root, lib, rebuild=False):
             return have
     except (OSError, ValueError, AttributeError, TypeError):
         pass
-    have = dict(build(root, lib), version=CACHE_VERSION, signature=sig)
+    have = dict(build(root, library(root)), version=CACHE_VERSION, signature=sig)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".ph-", dir=os.path.dirname(path))
@@ -247,17 +272,13 @@ def run(event):
     root = zg.workspace_root(home)
     if root is None:
         return None
-    tools = os.path.join(root, "System", "tools")
-    if tools not in sys.path:
-        sys.path.insert(1, tools)
-    import garrick_lib as lib
-    if not lib.memory_folders(root):                    # no memory setting: no pointer ever left an index
+    if not memory_on(root):                             # no memory setting: no pointer ever left an index
         return None
     try:
-        have = load(root, lib)
+        have = load(root)
         line = hint(prompt, have["entries"], zones_told(root, home, have["walled"]))
     except (AttributeError, TypeError, KeyError):         # a cache that read but does not fit: made again
-        have = load(root, lib, rebuild=True)
+        have = load(root, rebuild=True)
         line = hint(prompt, have["entries"], zones_told(root, home, have["walled"]))
     if not line:
         return None

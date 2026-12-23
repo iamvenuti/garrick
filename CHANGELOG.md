@@ -6,8 +6,19 @@ What changed in each release. Dates are when the release was tagged. The format 
 
 ### Fixed
 
+- A second computer no longer keeps running an old Garrick.app after an update on the other one. The app now records which version of its code it was built from. When you start it or press *Refresh*, it compares that record with the code in `System/status/app/`. If the code is newer and the last update recorded that same code (so the sync has finished), the app rebuilds itself and reopens. If the sync has not finished, or the app cannot build, it shows one line with the command to run. `check.py` reports the same mismatch. `docs/machines.md` says what the laptop does after an update on the server (#933).
+- A CI job that never got a runner is now rerun automatically. The old rerun job never fired, because GitHub marks such a job cancelled, not failed. A separate workflow now watches each test run and reruns it up to three times, and only when every job that failed or was cancelled never got a runner (#943).
+- The read guard has its own deadline, so a slow guard no longer holds up your reads. In watch mode a call waits at most about one second, and then goes through. With the guard on, a read goes through at four seconds, and a mail or calendar result is removed. Either way the log says `timed out`. Settings › Walls shows how many calls the guard gave up on in the last seven days, when there were any (#919).
+- `check.py`'s warning about an `obsidian://` link now puts the link text in a code span, so a note that quotes the warning, such as a saved health report, is no longer flagged for it. Reports saved before this release keep the old wording: move them to an `archive/` folder, or put the text in code quotes. Nurture still rewrites the link from a report in either form (#937).
+- The message about the dictation key names the permission as your macOS names it: *System & App Protection Override* on macOS 27.3, *Accessibility* on other versions, until someone checks them. The message has a button that opens System Settings at the right pane (#946).
 - Every page of the Guide opens again. Since 0.95.0, when the Guide moved to a window of its own, a click on a page or a heading in its contents did nothing, and only the page it opened on could be read. The Guide also has *Back* and *Forward* now (`⌘[` and `⌘]`), links to the page before and the page after, and a search that reads the text as well as the titles.
 - The Guide's contents have a section *Every day*, second in the list, with the Garrick App's own page, the commands, updating and using more than one Mac. The App's page was the twelfth under *Extras*.
+
+### Changed
+
+- Most of the test suite now runs on Linux in CI, and only the modules that need a Mac run on macOS. A full run asks for four macOS runners instead of ten. Every module still runs on every full run, and the required checks keep their names (#943).
+- The read guard and the parked-thread hint start faster. The library loads its mail modules only when it reads mail, and the hint loads the library only when it has to rebuild its cache (#942).
+- In Settings, the related-notes switch is drawn grey when Garrick cannot read your settings file, so it no longer looks like you can turn it on. The Remote access section and its page say "Use a separate chat for each zone." as the notice for a second zone does.
 
 ## [0.103.0] - 2026-12-22
 

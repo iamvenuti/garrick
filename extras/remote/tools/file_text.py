@@ -269,8 +269,12 @@ def no_doctype(data: bytes) -> None:
         p.Parse(data, True)
     except Done:
         pass
-    except expat.ExpatError:
+    except (expat.ExpatError, ValueError, LookupError):         # the last two: an encoding this reader does not have
         raise Say(DAMAGED)
+
+
+# What some XML reader could take for XML, in any encoding a reader finds by itself: a tag after white space, zero bytes and byte order marks, or EBCDIC.
+OPENS_A_TAG = re.compile(rb"[\x00 \t\r\n\xef\xbb\xbf\xfe\xff]*<|\x4c\x6f\xa7\x94")
 
 
 def package(data: bytes) -> zipfile.ZipFile:
@@ -409,6 +413,11 @@ def one_slide(data: bytes, ex, number: int, to) -> None:
                 body, name = z.read(info), info.filename.lower()
                 if name.endswith((".xml", ".rels", ".vml")):
                     no_doctype(body)
+                elif OPENS_A_TAG.match(body):                              # the list of content types can call a part of any name XML
+                    try:
+                        no_doctype(body)
+                    except Say:
+                        raise Say(NO_PICTURE)
                 if info.filename == main:
                     body = text.encode("utf-8")
                 elif name.endswith(".rels"):

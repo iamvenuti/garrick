@@ -11,10 +11,12 @@ import contextvars
 import hashlib
 import json
 import os
+import re
 import sys
 import threading
 import time
 import unittest
+import unittest.mock
 import uuid
 from pathlib import Path
 
@@ -86,6 +88,15 @@ class SavesCase(WritesCase):
     def tree(self):
         return {str(p.relative_to(self.root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(self.root.rglob("*"))
                 if p.is_file() and ".git/" not in str(p) and ".recall.sqlite" not in p.name} | {"head": git(self.work, "rev-parse", "HEAD")}
+
+
+    def as_first(self, again):
+        """The answer to a repeat, checked for what makes it one, without that: what is left is the first answer."""
+        self.assertIs(True, again.get("repeated"), again)
+        words = re.search(r" This is the receipt of the earlier save with this id, made on \d{4}-\d\d-\d\d at \d\d:\d\d\. "
+                          r"Nothing was saved again\. A new request needs a new id\.$", again["say"])
+        self.assertTrue(words, again["say"])
+        return dict({k: v for k, v in again.items() if k not in ("handle", "repeated")}, say=again["say"][:words.start()])
 
 
 class TestOneCall(SavesCase):
@@ -266,8 +277,7 @@ class TestHalfway(SavesCase):
         first = self.saved(self.LIST, operation_id="halfway-01")
         before = self.tree()
         again = self.call("save", zone="Work", changes=self.LIST, operation_id="halfway-01")
-        first.pop("handle"), again.pop("handle")
-        self.assertEqual(first, again)
+        self.assertEqual(self.as_first(again), {k: v for k, v in first.items() if k != "handle"})
         self.assertEqual(before, self.tree())
 
     def test_a_restart_halfway_ends_the_list_and_a_repeat_runs_nothing(self):
@@ -302,7 +312,7 @@ class TestHalfway(SavesCase):
         self.assertIn("The service stopped", got["say"])
         before = self.tree()
         again = saves.Saves(fresh).save("Work", FOUR, "restart-01")
-        self.assertEqual(got, again)
+        self.assertEqual(got, self.as_first(again))
         self.assertEqual(before, self.tree())
         self.assertEqual(1, self.count("SAVEMARK"))
         for p in Path(self.w.store.root).rglob("*.json"):
@@ -349,7 +359,7 @@ class TestTheId(SavesCase):
         first = self.saved(FOUR[:2], operation_id="restarted-1")
         again = saves.Saves(writes.Writes(self.s)).save("Work", FOUR[:2], "restarted-1")
         first.pop("handle")
-        self.assertEqual(first, again)
+        self.assertEqual({k: v for k, v in first.items() if k != "handle"}, self.as_first(again))
         self.assertEqual((1, 1), (self.count("SAVEMARK"), self.count("ADDMARK")))
 
     def test_two_calls_at_once_with_one_id_save_once(self):
@@ -394,6 +404,66 @@ class TestTheId(SavesCase):
         w.store.write("ab" * 8, rec)
         self.assertEqual("not_found", w.execute("ab" * 8)["error"])
         self.assertNotEqual("ab" * 8, w.prepare("todo-add", "Work", text="HELDMARK")["operation_id"])
+
+
+    def test_a_new_request_under_an_old_id_is_told_that_nothing_was_saved_now(self):
+        first = self.saved(FOUR[1], operation_id="same-id-01")
+        self.assertNotIn("repeated", first)
+        self.assertNotIn("earlier save", first["say"])
+        self.assertEqual("saved", self.saved({"verb": "todo-retire", "line": "ADDMARK", "reason": "x"})["state"])
+        again = self.saved(FOUR[1], operation_id="same-id-01")
+        self.assertEqual({k: v for k, v in first.items() if k != "handle"}, self.as_first(again))
+        self.assertNotIn("ADDMARK", (self.work / "Todo.md").read_text())
+        tool = next(t for t in asyncio.run(self.server.list_tools()) if t.name == "save")
+        self.assertIn("An answer with `repeated` is the receipt of the earlier save with that id: nothing was saved again, and a new request needs a new id.", tool.description)
+        self.assertNotIn("repeated", self.call("status", operation_id="same-id-01"))
+
+    def test_the_words_of_the_tools_carry_the_todo_skills_rule_for_a_line(self):
+        rule = "A line is something only the user can do, or something a named person is waiting for."
+        skill = Path(__file__).resolve().parents[3] / "template" / "System" / "skills" / "todo" / "reference" / "distil.md"
+        self.assertIn(rule, " ".join(skill.read_text(encoding="utf-8").replace("**", "").split()))
+        for tool in asyncio.run(self.server.list_tools()):
+            if tool.name in ("save", "prepare"):
+                self.assertIn(rule, tool.description, tool.name)
+
+
+class TestTheLookForALine(SavesCase):
+    def test_a_look_that_hangs_holds_no_other_prepare(self):
+        began, go = threading.Event(), threading.Event()
+        real = writes.Writes.lines_refused
+
+        def slow(self_, zone, changes):
+            if changes[0][0] == "todo-done":
+                began.set()
+                go.wait(30)
+            return real(self_, zone, changes)
+        out = {}
+        with unittest.mock.patch.object(writes.Writes, "lines_refused", slow):
+            hung = [threading.Thread(target=lambda n=n: out.update({n: writes.Writes(self.s).prepare("todo-done", "Work", line="Invoice for September")})) for n in (1, 2)]
+            for t in hung:
+                t.start()
+            self.addCleanup(go.set)
+            self.assertTrue(began.wait(20))
+            other = threading.Thread(target=lambda: out.update(other=writes.Writes(self.s).prepare("todo-add", "Work", text="Another chat's line")), daemon=True)
+            other.start()
+            other.join(10)
+            held = other.is_alive()
+            go.set()
+            for t in hung + [other]:
+                t.join(60)
+        self.assertFalse(held, "a prepare waited for another one's look at the list")
+        self.assertEqual("prepared", out["other"].get("state"), out)
+        self.assertEqual(out[1]["operation_id"], out[2]["operation_id"])                # and two of one request are still one operation
+
+    def test_a_line_that_goes_between_the_look_and_the_run_is_refused_when_it_runs(self):
+        made = self.call("prepare", zone="Work", verb="todo-done", line="Invoice for September")
+        self.assertEqual("saved", self.saved({"verb": "todo-retire", "line": "Invoice for September", "reason": "x"})["state"])
+        before = self.tree()
+        self.call("execute", operation_id=made["operation_id"])
+        got = self.ended(made["operation_id"])
+        self.assertEqual("refused", got["state"], got)
+        self.assertIn("no open line says that", got["say"])
+        self.assertEqual(before, self.tree())
 
 
 class TestChangesThatDependOnEachOther(SavesCase):

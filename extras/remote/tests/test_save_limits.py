@@ -32,7 +32,9 @@ class AListCountsItsChanges(ServiceCase):
         clock.now += 61
         self.assertIsNone(b.call("g", 10))
         few = lim.Budget(lambda: {"calls_per_minute": 5}, clock)
-        self.assertEqual(("too_many", lim.LIST_SAY, 0), few.call("g", 6))
+        self.assertEqual(("list_too_long", lim.LIST_SAY, 0), few.call("g", 6))
+        self.assertNotIn("list_too_long", mod("logs").REFUSAL_REASON)               # `too_many` is the code of the sessions, and theirs alone
+        self.assertIn("too_many", mod("logs").REFUSAL_REASON)
         self.assertIsNone(few.call("g", 5))
 
     def test_the_seconds_to_wait(self):

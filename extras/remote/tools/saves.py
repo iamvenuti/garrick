@@ -11,7 +11,7 @@ checks, the worker, the commit and the receipt are those. What is here is the li
 **The operation id.** The assistant makes one up, so that it can send the same save again when an answer did not arrive. The save is kept
 under a hash of the grant and that id, so no other connection's id is ever this one's. The id of the change in place n is a hash of that and
 n: it is the same however often the save is sent, and the zone's history carries it. The record of the save is written before its first change
-runs, and a call that finds it runs nothing: the same content gets the first result, and other content is refused. Two calls at once wait for
+runs, and a call that finds it runs nothing: the same content gets the first result, with a word that it is the earlier save's, and other content is refused. Two calls at once wait for
 one lock, so one of them makes the record and the other finds it. A list that stopped, by a change that was not saved or by a restart of the
 service, is not taken up again by a repeat: the answer says what was saved, and the rest is a new save with a new id.
 
@@ -51,6 +51,7 @@ ONE_ZONE = "it names another zone. All the changes of a save are in one zone."
 TWICE = "it is the same as change %d."
 AFTER_CHECKPOINT = "it comes after a checkpoint on the same note, which waits there for the next wrap. Leave one of the two out."
 PARKED = "it is a checkpoint on a thread that this save parks first, and a parked thread takes none. Leave one of the two out."
+EARLIER = "This is the receipt of the earlier save with this id, made on %s. Nothing was saved again. A new request needs a new id."
 NOT_RUN = "Not run. Nothing was changed."
 ENDED = "The service stopped, or this connection's access changed, before the rest."
 
@@ -110,7 +111,7 @@ class Saves:
             if rec is not None:
                 if self.w.of_another_zone(rec):
                     return writes.say(common.OTHER_ZONE, common.OTHER_ZONE_SAY)
-                return self.view(self.settle(rec)) if rec.get("hash") == digest else writes.say("changed", OTHER_CONTENT)
+                return self.found(self.settle(rec)) if rec.get("hash") == digest else writes.say("changed", OTHER_CONTENT)
             if self.store.exists(key):                      # a record that cannot be read may be of a save that ran
                 return writes.say("not_saved", "That operation id cannot be used. Nothing was saved. Use a new one.")
             for n, why in enumerate(self.refusals(ready), 1):
@@ -266,6 +267,15 @@ class Saves:
             state = "saved" if whole else "stopped" if done else stop["state"] if stop else "not_run"
             words = "All %d changes were saved." % len(receipts) if whole else self.halfway(receipts, done, stop)
         return {"operation_id": rec["name"], "zone": rec["zone"], "state": state, "saved": state == "saved", "say": words, "receipts": receipts}
+
+    def found(self, rec):
+        """The answer to a save whose id has a record. One that has ended says so, in words and in `repeated`: an assistant that used an old id
+        for a new request would else read "saved" of something that was not saved now."""
+        out = self.view(rec)
+        if not rec.get("finished"):
+            return out
+        made = time.strftime("%Y-%m-%d at %H:%M", time.localtime(float(rec.get("created") or 0)))
+        return dict(out, repeated=True, say="%s %s" % (out["say"], EARLIER % made))
 
     @staticmethod
     def halfway(receipts, done, stop):

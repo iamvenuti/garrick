@@ -467,6 +467,9 @@ def main(argv: Optional[list] = None) -> int:
     quiet()
     import uvicorn
     built = build(ws)
+    files = sys.modules.get("garrick_remote_tools.files")
+    if files is not None:
+        files.clear_left_over()                             # what a service that was stopped while it read a file left behind
     logs.write("service", "-", "started", 0)
     uvicorn.run(built.app, host=HOST, port=built.port, log_level="critical", log_config=None, access_log=False, server_header=False,
                 date_header=False, proxy_headers=False)

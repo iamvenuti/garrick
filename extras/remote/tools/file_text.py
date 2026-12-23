@@ -13,6 +13,7 @@ read. It writes only in the folder it is given for a picture, which files.py mak
 from __future__ import annotations
 
 import base64
+import contextlib
 import datetime
 import io
 import json
@@ -35,6 +36,7 @@ PLAIN_LIMIT = 4 * MB                # and a table of plain text; a note's is Ask
 PART_LIMIT = 24 * MB                # the most one part of an Office file may unpack to
 PARTS_LIMIT = 64 * MB               # and all the parts that are read, together
 UNPACKED_LIMIT = 512 * MB           # what the whole file says it unpacks to
+COPY_LIMIT = 96 * MB                # and for a picture, which needs a copy of all of it
 ENTRIES = 10000                     # parts in one Office file
 CPU = 30                            # seconds of work
 PDF_WAIT, DRAW_WAIT = 25, 25        # seconds a PDF's text and a slide's picture may take
@@ -49,6 +51,7 @@ DAMAGED = "That file is damaged, or it is not the kind of file its name says."
 LOCKED = "That file is protected by a password, so its text cannot be read here."
 EMPTY = "(The file has no text that can be read. It may hold only pictures.)"
 NO_SLIDE = "A picture can be made of a slide of a PowerPoint file only. Give the number of a slide it has."
+LARGE_PICTURE = "That presentation is too large for a picture of a slide. Its text can still be read."
 NO_PICTURE = "No picture of that slide could be made here. Its text can still be read."
 PDF_SCRIPT = """
 ObjC.import('Foundation'); ObjC.import('PDFKit');
@@ -64,8 +67,16 @@ function run() {
   return JSON.stringify({pages: pages, all: n});
 }
 """
-# No network and no file written while a PDF is read.
-PDF_BOX = "(version 1)(allow default)(deny network*)(deny file-write*)"
+JPEG_SCRIPT = """
+ObjC.import('Foundation'); ObjC.import('AppKit');
+function run() {
+  var rep = $.NSBitmapImageRep.imageRepWithData($.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile);
+  if (rep.isNil()) return '';
+  return ObjC.unwrap(rep.representationUsingTypeProperties(3, $({NSImageCompressionFactor: 0.75})).base64EncodedStringWithOptions(0));
+}
+"""
+# No network and no file written while a file somebody sent is read.
+BOX = "(version 1)(allow default)(deny network*)(deny file-write*)"
 
 
 class Gone(Exception):
@@ -212,8 +223,8 @@ class Walk:
         out = self.ignored(f[0] for f in found)
         return [f for f in found if f[0] not in out]
 
-    def read(self, parts, limit_of) -> tuple:
-        """(the file's bytes, its fstat), from the one file that was opened and checked."""
+    def read(self, parts, limit_of, may) -> tuple:
+        """(the file's bytes, its fstat), from the one file that was opened and checked. `may` is asked before anything is said of the file."""
         parts = tuple(parts)
         if not parts or any(hidden(p) for p in parts) or (len(self.place) == 1 and parts[0].casefold() == "threads"):
             raise Gone()
@@ -229,7 +240,7 @@ class Walk:
             os.close(f)
             raise Gone()
         with os.fdopen(f, "rb") as fh:
-            if not self.in_zone(parts) or self.ignored([parts]):
+            if not self.in_zone(parts) or self.ignored([parts]) or not may():
                 raise Gone()
             limit = limit_of(parts[-1])
             if st.st_size > limit:
@@ -276,10 +287,11 @@ def package(data: bytes) -> zipfile.ZipFile:
     return z
 
 
-def office(ex, kind: str, data: bytes) -> str:
-    """The text by extract.py's own readers, with a limit on all the parts they read and no document type in any."""
-    z, own, used = package(data), ex.part, [0]
-    ex.PART_LIMIT = min(ex.PART_LIMIT, PART_LIMIT)
+@contextlib.contextmanager
+def guarded(ex):
+    """extract.py's one way to a part of an Office file, with a limit on all the parts that are read and no document type in any. Both the
+    text and the picture read inside it, so that no reader opens a part that was not looked at."""
+    own, most, used = ex.part, ex.PART_LIMIT, [0]
 
     def part(z, name, needed=True):
         try:
@@ -291,29 +303,41 @@ def office(ex, kind: str, data: bytes) -> str:
             raise Say(TOO_LARGE)
         no_doctype(z.read(info))
         return own(z, name, needed)
-    ex.part = part
+    ex.part, ex.PART_LIMIT = part, min(most, PART_LIMIT)
     try:
-        return ex.READERS[kind](z)
-    except Say:
+        yield
+    except (Say, Gone):
         raise
     except MemoryError:
         raise Say(TOO_LARGE)
     except Exception:
         raise Say(DAMAGED)
     finally:
-        ex.part = own
+        ex.part, ex.PART_LIMIT = own, most
+
+
+def office(ex, kind: str, data: bytes) -> str:
+    """The text by extract.py's own readers."""
+    z = package(data)
+    with guarded(ex):
+        return ex.READERS[kind](z)
+
+
+def boxed(script: str, data: bytes, wait: int) -> str:
+    """What one of the Mac's own frameworks says of a file, by a script in a sandbox with no network and no file written. It opens no window."""
+    if not all(os.access(p, os.X_OK) for p in ("/usr/bin/osascript", "/usr/bin/sandbox-exec")):
+        raise Say(NOT_TEXT)
+    done = subprocess.run(["/usr/bin/sandbox-exec", "-p", BOX, "/usr/bin/osascript", "-l", "JavaScript", "-e", script],
+                          input=data, capture_output=True, timeout=wait)
+    return done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else ""
 
 
 def pdf(data: bytes) -> str:
     """The text of a PDF by the Mac's own PDF code, page by page. It needs no window and no app."""
-    if not os.access("/usr/bin/osascript", os.X_OK) or not os.access("/usr/bin/sandbox-exec", os.X_OK):
-        raise Say(NOT_TEXT)
     if b"%PDF-" not in data[:1024]:
         raise Say(DAMAGED)
     try:
-        done = subprocess.run(["/usr/bin/sandbox-exec", "-p", PDF_BOX, "/usr/bin/osascript", "-l", "JavaScript", "-e", PDF_SCRIPT],
-                              input=data, capture_output=True, timeout=PDF_WAIT)
-        got = json.loads(done.stdout.decode("utf-8", "replace")) if done.returncode == 0 else {"bad": "damaged"}
+        got = json.loads(boxed(PDF_SCRIPT, data, PDF_WAIT) or '{"bad": "damaged"}')
     except subprocess.TimeoutExpired:
         raise Say(TOO_LARGE)
     except (OSError, ValueError):
@@ -338,10 +362,8 @@ def table(data: bytes) -> str:
         return data.decode("cp1252", "replace")
 
 
-def note(conv, sc, lib, rel: str, data: bytes, plain: bool) -> str:
-    """A note's text as `read` gives it: only a record Ask would describe, and never its frontmatter."""
-    if conv.describe(rel) is None:
-        raise Gone()
+def note(sc, lib, data: bytes, plain: bool) -> str:
+    """A note's text as `read` gives it, never its frontmatter."""
     text = data.decode("utf-8", "replace")
     return text if plain or not lib.parse_frontmatter_text(text) else sc._body(text)
 
@@ -352,68 +374,64 @@ OUTSIDE = re.compile(r"\s*(?:[A-Za-z][A-Za-z0-9+.-]*:|//|\\\\)")
 
 
 def inside_only(ex, body: bytes) -> bytes:
-    """A part's list of links without those that lead out of the file."""
-    no_doctype(body)
-    ex.ET.register_namespace("", ex.PR[1:-1])
+    """A part's list of links, made again with only those that stay in the file. Nothing else that stood in it is kept."""
     root = ex.ET.fromstring(body)
-    for link in list(root):
-        if (link.get("TargetMode") or "Internal") != "Internal" or OUTSIDE.match(link.get("Target") or ""):
-            root.remove(link)
-    return ex.ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    if root.tag != ex.PR + "Relationships":
+        raise Say(DAMAGED)
+    ex.ET.register_namespace("", ex.PR[1:-1])
+    out = ex.ET.Element(root.tag)
+    for link in root:
+        if link.tag != ex.PR + "Relationship" or (link.get("TargetMode") or "Internal") != "Internal" or OUTSIDE.match(link.get("Target") or ""):
+            continue
+        ex.ET.SubElement(out, link.tag, {k: link.get(k) for k in ("Id", "Type", "Target") if link.get(k) is not None})
+    return ex.ET.tostring(out, encoding="utf-8", xml_declaration=True)
 
 
-def one_slide(data: bytes, ex, number: int) -> bytes:
-    """The same presentation with one slide in its list, so that the first slide drawn is the one asked for. Every link to something
-    outside the file is taken out, so that drawing it asks nobody for anything."""
+def one_slide(data: bytes, ex, number: int, to) -> None:
+    """Writes to `to`, a file or a path, the same presentation with one slide in its list, so that the first slide drawn is the one asked for.
+    Every link to something outside the file is taken out, and no part with a document type is handed on."""
     z = package(data)
-    if sum(i.file_size for i in z.infolist()) > UNPACKED_LIMIT // 2:
-        raise Say(TOO_LARGE)
-    try:
+    if sum(i.file_size for i in z.infolist()) > COPY_LIMIT:
+        raise Say(LARGE_PICTURE)
+    with guarded(ex):
         main = ex.main_part(z, "ppt/presentation.xml")
         found = ex.rels(z, main)
-        raw = z.read(main)
-        no_doctype(raw)
-        text = raw.decode("utf-8")
+        ex.part(z, main)
+        text = z.read(main).decode("utf-8")
         lst = re.search(r"<((?:\w+:)?)sldIdLst\b[^>]*>(.*?)</\1sldIdLst>", text, re.S)
         ids = re.findall(r"<(?:\w+:)?sldId\b(?:[^>]*/>|[^>]*>.*?</(?:\w+:)?sldId>)", lst.group(2), re.S) if lst else []
         if not 1 <= number <= len(ids):
             raise Say(NO_SLIDE)
         text = text[:lst.start(2)] + ids[number - 1] + text[lst.end(2):]
         slide = next((found[r][1] for r in re.findall(r'\b\w+:id="([^"]+)"', ids[number - 1]) if r in found), "")
-        out = io.BytesIO()
-        with zipfile.ZipFile(out, "w") as new:
+        with zipfile.ZipFile(to, "w") as new:
             for info in z.infolist():
-                body = z.read(info)
+                body, name = z.read(info), info.filename.lower()
+                if name.endswith((".xml", ".rels", ".vml")):
+                    no_doctype(body)
                 if info.filename == main:
                     body = text.encode("utf-8")
-                elif info.filename.lower().endswith(".rels"):
+                elif name.endswith(".rels"):
                     body = inside_only(ex, body)
                 elif info.filename == slide:                            # a hidden slide is drawn too
                     body = re.sub(rb"(<(?:\w+:)?sld\b[^>]*?)\sshow=\"(?:0|false)\"", rb"\1", body, count=1)
                 new.writestr(info.filename, body)
-        return out.getvalue()
-    except Say:
-        raise
-    except Exception:
-        raise Say(DAMAGED)
 
 
 def picture(data: bytes, ex, number: int, work: Path) -> tuple:
-    """(the picture's type, its bytes), drawn by Quick Look, which opens no window and needs no PowerPoint."""
+    """(the picture's type, its bytes), drawn by Quick Look, which opens no window and needs no PowerPoint. qlmanage makes a sandbox of its own
+    and does not start inside another, so it is the one program here that BOX does not hold."""
     if not os.access("/usr/bin/qlmanage", os.X_OK):
         raise Say(NO_PICTURE)
     src = work / "slide.pptx"
-    src.write_bytes(one_slide(data, ex, number))
+    one_slide(data, ex, number, str(src))
     quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     try:
         subprocess.run(["/usr/bin/qlmanage", "-t", "-s", str(PIXELS), "-o", str(work), str(src)], timeout=DRAW_WAIT, **quiet)
-        png = work / "slide.pptx.png"
-        body, kind = png.read_bytes(), "image/png"
+        body, kind = (work / "slide.pptx.png").read_bytes(), "image/png"
         if len(body) > PICTURE:
-            jpg = work / "slide.jpg"
-            subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "75", str(png), "--out", str(jpg)], timeout=DRAW_WAIT, **quiet)
-            body, kind = jpg.read_bytes(), "image/jpeg"
-    except (OSError, subprocess.SubprocessError):
+            body, kind = base64.b64decode(boxed(JPEG_SCRIPT, body, DRAW_WAIT)), "image/jpeg"
+    except (OSError, ValueError, subprocess.SubprocessError):
         raise Say(NO_PICTURE)
     if not body or len(body) > TOP_PICTURE:
         raise Say(NO_PICTURE)
@@ -461,7 +479,13 @@ def answer(ask: dict) -> dict:
 
     def limit_of(_):
         return sc.MAX_FILE if suffix in NOTE_KINDS else PLAIN_LIMIT if suffix in TABLE_KINDS else FILE_LIMIT
-    data, st = walk.read(parts, limit_of)
+
+    conv = ask_tools.Conversation(ws, Path(ask["state"]), ask["zone"])
+
+    def may():
+        """A note is shown only where Ask's `read` would show it. Any other gets the words of an id that was never given, whatever its size."""
+        return suffix not in NOTE_KINDS or conv.describe("/".join(("Zones", ask["zone"]) + walk.place + parts)) is not None
+    data, st = walk.read(parts, limit_of, may)
     head = {"name": shown(ask_tools.inert, parts), "kind": called(ex, name), "size": st.st_size, "day": day(st.st_mtime)}
     if ask.get("slide") is not None:
         number = ask["slide"]
@@ -469,10 +493,8 @@ def answer(ask: dict) -> dict:
             raise Say(NO_SLIDE)
         kind, body = picture(data, ex, number, Path(ask["work"]))
         return dict(head, picture=base64.b64encode(body).decode("ascii"), type=kind)
-    conv = ask_tools.Conversation(ws, Path(ask["state"]), ask["zone"])
     if suffix in NOTE_KINDS:
-        rel = "/".join(("Zones", ask["zone"]) + walk.place + parts)
-        text = note(conv, sc, lib, rel, data, suffix != ".md")
+        text = note(sc, lib, data, suffix != ".md")
     elif suffix in TABLE_KINDS:
         text = table(data)
     elif suffix in ex.KINDS:

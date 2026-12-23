@@ -23,6 +23,17 @@ def links(*items, more=""):
         '<Relationship Id="%s" Type="%s/%s" Target="%s"/>' % (i, R, t, g) for i, t, g in items) + more + "</Relationships>"
 
 
+def with_parts(data: bytes, **parts) -> bytes:
+    """The same package with the parts given (by name) written over."""
+    old, buf = zipfile.ZipFile(io.BytesIO(data)), io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as new:
+        for name in old.namelist():
+            new.writestr(name, parts.pop(name, None) or old.read(name))
+        for name, body in parts.items():
+            new.writestr(name, body)
+    return buf.getvalue()
+
+
 def deck(hidden=(), more="") -> bytes:
     """Three slides, each filled with its own colour, with the parts a drawing program asks for. `more` goes in each slide's links."""
     n = len(COLOURS)

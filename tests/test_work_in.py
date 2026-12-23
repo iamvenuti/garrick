@@ -112,7 +112,8 @@ class TestTheRequestNamesTheTools(unittest.TestCase):
         self.assertEqual(["Edit", "Glob", "Grep", "Read", "Write"], sorted(a for a in work_in.ALLOW if not a.startswith("Bash(")))
         text = work_in.prompt_for("Zones/Work", "Work", "Meetings", "questions/q1.md")
         for skill in ("meetings", "knowledge"):
-            body = (REPO / "template" / "System" / "skills" / skill / "SKILL.md").read_text()
+            folder = REPO / "template" / "System" / "skills" / skill          # a split skill (#941): the core and its references
+            body = "\n".join(f.read_text() for f in [folder / "SKILL.md"] + sorted((folder / "reference").glob("*.md")))
             note = body[body.index("**Run unattended.**"):]
             note = note[:note.index("\n\n")]
             for verb in verbs:

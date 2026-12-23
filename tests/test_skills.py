@@ -53,6 +53,15 @@ def flat(text: str) -> str:
     return " ".join(text.split())
 
 
+def meetings_files() -> list:
+    """The meetings skill: its core, then one reference per request (#941)."""
+    return [SKILLS / "meetings" / "SKILL.md"] + sorted((SKILLS / "meetings" / "reference").glob("*.md"))
+
+
+def meetings_all() -> str:
+    return "\n".join(f.read_text(encoding="utf-8") for f in meetings_files())
+
+
 THREADS = SKILLS / "threads"
 
 
@@ -77,8 +86,13 @@ def threads_rules() -> str:
 
 
 def skill_text(name: str) -> str:
-    """A skill's text; the threads skill's is its dispatcher and its references together."""
-    return threads_all() if name == "threads" else (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
+    """A skill's text; a split skill's is its core and its references together."""
+    if name == "meetings":
+        return meetings_all()
+    if name == "threads":
+        return threads_all()
+    files = [SKILLS / name / "SKILL.md"] + sorted((SKILLS / name / "reference").glob("*.md"))     # a split skill (#941)
+    return "\n".join(f.read_text(encoding="utf-8") for f in files)
 
 
 def listing_snippet() -> str:
@@ -127,7 +141,7 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("read this", triggers(SKILLS / "knowledge"))
 
     def test_intake_procedure_points_at_the_rules_and_the_two_memories(self):
-        text = flat((SKILLS / "intake" / "SKILL.md").read_text(encoding="utf-8"))
+        text = flat(skill_text("intake"))
         for needle in ("*Ways in*", "`meetings`", "`knowledge`", "file-reading", "file-to-project",
                        "extract-attachment",
                        "A wall holds some material back from this project, so I have not used it. "
@@ -162,7 +176,7 @@ class SkillsTest(unittest.TestCase):
         """The first session pastes notes of a call; the skill saves them as a transcript and files them."""
         for phrase in ("file these notes", "file these as notes of a conversation", "file this transcript"):
             self.assertIn(phrase, triggers(SKILLS / "meetings"), phrase)
-        text = (SKILLS / "meetings" / "SKILL.md").read_text(encoding="utf-8")
+        text = meetings_all()
         pasted = flat(section(text, "## Notes pasted in"))
         for needle in ("**Save what was pasted, unedited**", "`Wikis/Meetings/raw/inbox/<YYMMDD-slug>.txt`",
                        "not the request around them", "**Confirm date, zone and parties**",
@@ -177,7 +191,7 @@ class SkillsTest(unittest.TestCase):
     def test_prep_is_read_only_until_asked_to_save(self):
         """The first session asks for the brief to be saved: prep writes it to Deliverables, dated, and commits it."""
         self.assertIn("prepare a brief for x", triggers(SKILLS / "meetings"))
-        text = (SKILLS / "meetings" / "SKILL.md").read_text(encoding="utf-8")
+        text = meetings_all()
         prep = flat(section(text, '## Prep: "prep me for X", "brief me for X", "prepare a brief for X"'))
         for needle in ("Read-only by default", "**Save it only when asked**",
                        "`Zones/<Zone>/<Project>/Deliverables/YYMMDD - <name>.md`", "*Files* in `System/rules.md`",
@@ -195,7 +209,7 @@ class SkillsTest(unittest.TestCase):
         """A brief made for a project ends with one question offering it a home (#117);
         a yes saves it as step 7 always did and points the thread in focus at it in the
         same commit; a no writes nothing; the unfiltered record offers nothing."""
-        text = (SKILLS / "meetings" / "SKILL.md").read_text(encoding="utf-8")
+        text = meetings_all()
         prep = flat(section(text, '## Prep: "prep me for X", "brief me for X", "prepare a brief for X"'))
         for needle in ("A brief made for a project ends with one question, the offer to save it: "
                        "\"Save it in Supplier Review's deliverables?\" A yes runs step 7.",
@@ -251,7 +265,7 @@ class SkillsTest(unittest.TestCase):
         self.assertIn('**"Fade the meetings"**, **"fade the library"** or **"what would fade"**', rules)
         self.assertIn('**"Keep X"** keeps a wiki page in working memory for good', rules)
         for skill in ("meetings", "knowledge"):
-            said = flat((SKILLS / skill / "SKILL.md").read_text(encoding="utf-8"))
+            said = flat(meetings_all() if skill == "meetings" else (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8"))
             self.assertIn("search the archive", said, skill)
             self.assertIn("python3 System/tools/fade.py settings", said, skill)
 
@@ -304,7 +318,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_meetings_assumes_no_zones_and_no_recorder(self):
         """Zones are the user's to name, and the template ships no recorder skill."""
-        text = flat((SKILLS / "meetings" / "SKILL.md").read_text(encoding="utf-8"))
+        text = flat(meetings_all())
         self.assertNotIn("Work or Personal", text)
         self.assertIn('Spoken: "Which zone?"', text)
         self.assertNotIn("plaud", text.lower())
@@ -313,7 +327,7 @@ class SkillsTest(unittest.TestCase):
     def test_mail_filed_as_reading_loses_its_recipients(self):
         """intake.py file-reading strips a mail's recipients before freezing it, so
         neither skill may say the mail goes into Knowledge untouched."""
-        intake = flat((SKILLS / "intake" / "SKILL.md").read_text(encoding="utf-8"))
+        intake = flat(skill_text("intake"))
         knowledge = flat((SKILLS / "knowledge" / "SKILL.md").read_text(encoding="utf-8"))
         self.assertIn("a mail with its recipients taken out first", intake)
         self.assertIn("`you@removed.invalid`", intake)
@@ -375,7 +389,8 @@ class SkillsTest(unittest.TestCase):
         writers = [REPO / "template" / "System" / "templates" / "zone" / "Todo.md"] + [
             SKILLS / name / "SKILL.md" for name in ("threads", "meetings", "interview")]
         for path in writers:
-            text = flat(skill_text("threads") if path.parent.name == "threads" else path.read_text(encoding="utf-8"))
+            whole = {"threads": lambda: skill_text("threads"), "meetings": meetings_all}.get(path.parent.name)
+            text = flat(whole() if whole else path.read_text(encoding="utf-8"))
             lines = re.findall(r"- \[ \] \[\[<Thread>\]\]: <action>[^`\n]*?<YYYY-MM-DD>", text)
             self.assertTrue(lines, path)
             # the thread first, the date last as Obsidian Tasks reads it; a meeting adds its page as the source
@@ -441,7 +456,7 @@ class SkillsTest(unittest.TestCase):
         self.assertIn("`Todo.md`", route[0])
         self.assertNotIn("Wikis/Meetings", route[0])
         self.assertIn("what was agreed at the time, not what is still open", route[0])
-        text = (SKILLS / "meetings" / "SKILL.md").read_text(encoding="utf-8")
+        text = meetings_all()
         prep = flat(section(text, '## Prep: "prep me for X", "brief me for X", "prepare a brief for X"'))
         for needle in ("from the `Todo.md` of the project's zone", "A `Todo.md` line of another walled zone",
                        "what is still open (the `Todo.md` lines)"):
@@ -516,8 +531,9 @@ class SkillsTest(unittest.TestCase):
             self.assertNotIn(gone, offer, gone)
 
     def test_no_dashes_in_the_new_prose(self):
-        for path in (SKILLS / "intake" / "SKILL.md", SKILLS / "interview" / "SKILL.md",
-                     SKILLS / "knowledge" / "SKILL.md", SKILLS / "meetings" / "SKILL.md",
+        for path in (SKILLS / "intake" / "SKILL.md", *sorted((SKILLS / "intake" / "reference").glob("*.md")),
+                     SKILLS / "interview" / "SKILL.md",
+                     SKILLS / "knowledge" / "SKILL.md", *meetings_files(),
                      *threads_files(), SKILLS / "setup" / "SKILL.md", SKILLS / "update" / "SKILL.md",
                      REPO / "template" / "System" / "rules.md",
                      REPO / "template" / "AGENTS.md", REPO / "template" / "System" / "templates" / "zone" / "Todo.md",

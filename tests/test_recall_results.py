@@ -196,7 +196,7 @@ class SkillTest(unittest.TestCase):
             self.assertIn(said, text)
 
     def test_the_meetings_brief_says_the_gap(self):
-        text = (SKILLS / "meetings" / "SKILL.md").read_text(encoding="utf-8")
+        text = (SKILLS / "meetings" / "reference" / "prep.md").read_text(encoding="utf-8")
         prep = text[text.index("## Prep:"):]
         self.assertIn("older than the question implies", prep[:prep.index("\n## ", 5)])
 

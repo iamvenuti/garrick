@@ -414,8 +414,8 @@ class TestTheRun(RunCase):
         for sub in ("learn", "person", "move-to-zone", "file-note", "process-notes", "split"):
             self.assertNotIn(".py %s:" % sub, text)
         # and the skill's unattended section lists exactly the subcommands the rules allow
-        skill = (REPO / "template" / "System" / "skills" / "intake" / "SKILL.md").read_text()
-        section = skill.split("## Running unattended")[1].split("## A note to yourself")[0]
+        skill = (REPO / "template" / "System" / "skills" / "intake" / "reference" / "unattended.md").read_text()
+        section = skill.split("## Running unattended")[1]
         for sub in ir.INTAKE_SUBS + ir.INGEST_SUBS:
             self.assertIn("`%s`" % sub, section)
         for sub in ("learn", "person", "move-to-zone"):

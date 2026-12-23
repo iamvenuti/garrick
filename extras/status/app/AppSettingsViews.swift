@@ -1300,7 +1300,7 @@ struct RemoteSettingsView: View {
 		VStack(alignment: .leading, spacing: 4) {
 			address(addr)
 			if state == "on" { requests(v) }
-		}.padding(.top, RemoteSettingsView.groupGap)
+		}.padding(.top, RemoteSettingsView.groupGap - (state == "off" ? 0 : 6))      // the pill's row is taller than its line: the room under it is made even with the next groups'
 		VStack(alignment: .leading, spacing: 4) {
 		HStack(spacing: 8) {
 			if state == "off" { Act(id: "remote-enable", title: "Turn on") { enable(v) } }

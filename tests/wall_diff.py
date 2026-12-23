@@ -277,5 +277,3 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-
-# temporary: makes the Wall diff workflow start on this pull request; reverted by the next commit

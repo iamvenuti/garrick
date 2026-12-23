@@ -778,6 +778,72 @@ def case_commit_them_commits_its_own_zone_when_two_zones_say_the_same(d, fx, bas
 case_commit_them_commits_its_own_zone_when_two_zones_say_the_same.live = True        # the commit reaches page_action.py (--worklive)
 
 
+def guide_js(d):
+    def js(code):
+        got = d.ask("guideact", do="js", js=code)
+        assert not got.get("error"), got
+        return got["result"]
+    return js
+
+
+def open_guide_fresh(d):
+    """The Guide's window, on its first page, whatever an earlier case left it on."""
+    d.ask("guideact", do="open")
+    d.wait(lambda: d.ask("guide").get("ready"), 60, "the Guide's window to load its page")
+    js = guide_js(d)
+    loads = d.ask("guide")["loads"]
+    js("GarrickGuide.go('guide-using-the-app');0")          # the page the window remembers is one of Use Garrick's
+    d.ask("guideact", do="open")
+    d.wait(lambda: d.ask("guide")["loads"] > loads and d.ask("guide").get("ready"), 60, "the Guide's page to load again")
+    return js
+
+
+GUIDE_SHOWN = "[].filter.call(document.querySelectorAll('.gd-page'),function(p){return !p.hidden}).map(function(p){return p.id}).join()"
+
+
+@no_page
+def case_the_guide_opens_in_two_parts_with_advanced_folded(d, fx, base):
+    """#957: Use Garrick is open and comes first, Advanced is folded, and opening a page of Advanced unfolds it. Fails on v0.104.0,
+    whose contents are five open groups."""
+    js = open_guide_fresh(d)
+    assert js("[].map.call(document.querySelectorAll('.gd-part>h2,.gd-adv>summary'),function(h){return h.textContent}).join()") == "Use Garrick,Advanced"
+    assert js("document.querySelector('.gd-adv').open") is False, "Advanced is not folded"
+    assert js("document.querySelector('.gd-adv .gd-it>a').checkVisibility()") is False, "a page of Advanced shows while it is folded"
+    assert js("document.querySelector('.gd-it>a').checkVisibility()") is True, "Use Garrick is not open"
+    js("document.querySelector('.gd-adv>summary').click();0")
+    assert js("document.querySelector('.gd-adv').open") is True
+    js("document.querySelector('.gd-adv>summary').click();0")
+    js("GarrickGuide.go('guide-commands');0")
+    assert js(GUIDE_SHOWN) == "guide-commands" and js("document.querySelector('.gd-adv').open") is True, "the page in view is folded away"
+
+
+@no_page
+def case_a_search_of_the_guide_covers_both_parts_and_lists_use_garrick_first(d, fx, base):
+    """#957: a search opens Advanced, its results come after Use Garrick's, and clearing it folds Advanced again. Fails on v0.104.0, which
+    has no parts."""
+    js = open_guide_fresh(d)
+    search = "(function(){var q=document.querySelector('.gd-q');q.value='%s';q.dispatchEvent(new Event('input'))})()"
+    js(search % "walls")
+    assert js("document.querySelector('.gd-adv').open") is True, "a search did not open Advanced"
+    seen = "[].filter.call(document.querySelectorAll('.gd-it'),function(l){return l.checkVisibility()}).map(function(l){return l.closest('.gd-adv')?1:0}).join('')"
+    got = js(seen)
+    assert "0" in got and "1" in got, "the search did not find pages in both parts: %s" % got
+    assert got == "".join(sorted(got)), "an Advanced page is listed above a Use Garrick page: %s" % got
+    js(search % "")
+    assert js("document.querySelector('.gd-adv').open") is False, "Advanced stayed open after the search was cleared"
+
+
+@no_page
+def case_a_link_to_a_pointer_page_opens_it_in_the_guides_window(d, fx, base):
+    """#957: a page that only says where its text went has no line in the contents, and a link to it opens it in the window. Fails on
+    v0.104.0, where the link opened the first page."""
+    js = open_guide_fresh(d)
+    js("(function(){var a=document.createElement('a');a.href='#guide-getting-started';a.id='probe';a.textContent='probe';"
+       "[].filter.call(document.querySelectorAll('.gd-page'),function(p){return !p.hidden})[0].appendChild(a);a.click()})()")
+    assert js(GUIDE_SHOWN) == "guide-getting-started", "the pointer page did not open: %s" % js(GUIDE_SHOWN)
+    assert not d.ask("guide")["opened"], "the link was handed to the app: %s" % d.ask("guide")["opened"]
+
+
 CASES = [
     ("the tab row turns on with no page", case_the_tab_row_turns_on_with_no_page),
     ("an Overview row to the repositories opens Status at that card", case_an_overview_row_to_the_repositories_opens_status_at_that_card),
@@ -789,6 +855,9 @@ CASES = [
     ("Explore follows its own page from the helper, with no page", case_explore_follows_its_own_page_from_the_helper_with_no_page),
     ("the Guide opens in a window of its own, with no page", case_the_guide_opens_in_a_window_of_its_own_with_no_page),
     ("every page of the Guide opens from its contents", case_every_page_of_the_guide_opens_from_its_contents),
+    ("the Guide opens in two parts, with Advanced folded", case_the_guide_opens_in_two_parts_with_advanced_folded),
+    ("a search of the Guide covers both parts and lists Use Garrick first", case_a_search_of_the_guide_covers_both_parts_and_lists_use_garrick_first),
+    ("a link to a pointer page opens it in the Guide's window", case_a_link_to_a_pointer_page_opens_it_in_the_guides_window),
     ("the desk and the sessions come from the helper, with no page", case_the_desk_and_the_sessions_come_from_the_helper_with_no_page),
     ("Waiting on you now is whole from the helper, with no page", case_waiting_on_you_now_is_whole_from_the_helper_with_no_page),
     ("each tab's badge comes from the helper, with no page", case_each_tabs_badge_comes_from_the_helper_with_no_page),

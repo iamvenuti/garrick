@@ -53,15 +53,19 @@ E = html.escape
 PROJECT = "https://github.com/iamvenuti/garrick"
 DOCS = ("System", "garrick-docs")
 PREFIX = "guide-"
-# The contents, in reading order. A page this does not list goes at the end of
-# Extras when it is in docs/extras/, and at the end of Look up otherwise; the
-# extras pages follow docs/extras/index.md, in the order it links them.
-SECTIONS = (("Start here", ("using-the-app", "try-it-safely", "first-steps", "terminal-setup", "first-session", "guided-session")),
-            ("Every day", ("extras/status-page", "commands", "updating", "machines")),
-            ("Understand", ("principles", "concepts", "context", "enforced", "read-guard", "harnesses")),
-            ("Extras", ("extras/index",)),
-            ("Look up", ("architecture", "example")))
-POINTERS = ("getting-started.md",)      # a page kept for old links, which only says where its text went: no line in the contents
+# The contents, in two parts (#957): *Use Garrick*, open, and *Advanced*, folded. Each part holds its groups in reading order. A page this
+# does not list goes at the end of Add-ons when it is in docs/extras/, and at the end of How it works otherwise; the extras pages follow
+# docs/extras/index.md, in the order it links them.
+USE, ADVANCED = "Use Garrick", "Advanced"
+ADDONS, HOW = "Add-ons", "How it works"
+PARTS = ((USE, (("Start here", ("using-the-app", "first-session", "example")),
+                ("The Garrick App", ("extras/status-page",)),
+                ("Your workspace", ("concepts", "context", "principles", "updating", "try-it-safely")))),
+         (ADVANCED, ((ADDONS, ("extras/index",)),
+                     ("Set up and command line", ("first-steps", "terminal-setup", "guided-session", "commands", "machines", "harnesses")),
+                     (HOW, ("architecture", "enforced", "read-guard")))))
+SECTIONS = tuple(group for _, groups in PARTS for group in groups)
+POINTERS = ("getting-started.md",)      # a page kept for old links, which only says where its text went: no line in the contents, and a link to it opens it
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
                ".webp": "image/webp", ".svg": "image/svg+xml"}
 OUTSIDE = ("http://", "https://", "mailto:")
@@ -410,15 +414,15 @@ def contents(docs: Path, pages: List[str]) -> List[Tuple[str, List[str]]]:
         text = index.read_text(encoding="utf-8")
     except OSError:
         text = ""
-    elsewhere = {p for title, names in listed.items() if title != "Extras" for p in names}
+    elsewhere = {p for title, names in listed.items() if title != ADDONS for p in names}
     for m in LINK.finditer(text):
         target = posixpath.normpath(posixpath.join("extras", m.group(2).split("#", 1)[0]))
-        if target in pages and target.startswith("extras/") and target not in listed["Extras"] and target not in elsewhere:
-            listed["Extras"].append(target)
+        if target in pages and target.startswith("extras/") and target not in listed[ADDONS] and target not in elsewhere:
+            listed[ADDONS].append(target)
     placed = {p for names in listed.values() for p in names}
     for p in pages:
         if p not in placed and p not in POINTERS:
-            listed["Extras" if p.startswith("extras/") else "Look up"].append(p)
+            listed[ADDONS if p.startswith("extras/") else HOW].append(p)
     return [(title, listed[title]) for title, _ in SECTIONS if listed[title]]
 
 
@@ -505,7 +509,9 @@ def guide(docs: Optional[Path], ref: str = "main") -> Tuple[str, str]:
     line = [p for _, names in order for p in names]
 
     def beside(p: str) -> str:
-        """The links to the page before and the page after, at a page's foot."""
+        """The links to the page before and the page after, at a page's foot. A pointer page has no place in the line, so it has none."""
+        if p not in line:
+            return ""
         k = line.index(p)
         out = ""
         if k:
@@ -513,6 +519,11 @@ def guide(docs: Optional[Path], ref: str = "main") -> Tuple[str, str]:
         if k + 1 < len(line):
             out += '<a class="gd-next" href="#%s"><span>Next</span>%s</a>' % (E(page_id(line[k + 1])), E(rendered[line[k + 1]][0]))
         return '<nav class="gd-foot" aria-label="Pages beside this one">%s</nav>' % out if out else ""
+
+    def article(p: str) -> str:
+        return '<article class="gd-page" id="%s" hidden>%s%s</article>' % (E(page_id(p)), rendered[p][1], beside(p))
+    part_of = {title: part for part, groups in PARTS for title, _ in groups}
+    groups_of: Dict[str, List[str]] = {}
     for title, names in order:
         items = []
         for p in names:
@@ -521,8 +532,18 @@ def guide(docs: Optional[Path], ref: str = "main") -> Tuple[str, str]:
                            for level, hid, text in heads if level in (2, 3))
             items.append('<li class="gd-it" data-p="%s"><a href="#%s">%s</a>%s</li>'
                          % (E(page_id(p)), E(page_id(p)), E(name), '<ul class="gd-hs">%s</ul>' % subs if subs else ""))
-            articles.append('<article class="gd-page" id="%s" hidden>%s%s</article>' % (E(page_id(p)), body, beside(p)))
-        toc.append('<div class="gd-sec"><h3>%s</h3><ul>%s</ul></div>' % (E(title), "".join(items)))
+            articles.append(article(p))
+        groups_of.setdefault(part_of[title], []).append('<div class="gd-sec"><h3>%s</h3><ul>%s</ul></div>' % (E(title), "".join(items)))
+    for p in POINTERS:                           # not listed, so a link to one still opens it (#957)
+        if p in rendered:
+            articles.append(article(p))
+    for part, _ in PARTS:
+        if part not in groups_of:
+            continue
+        if part == ADVANCED:
+            toc.append('<details class="gd-part gd-adv"><summary>%s</summary>%s</details>' % (E(part), "".join(groups_of[part])))
+        else:
+            toc.append('<div class="gd-part"><h2>%s</h2>%s</div>' % (E(part), "".join(groups_of[part])))
     side = ('<div class="gd-side"><div class="gd-nav"><button type="button" class="gd-back" aria-label="Back" title="Back (⌘[)" disabled>‹ Back</button>'
             '<button type="button" class="gd-fwd" aria-label="Forward" title="Forward (⌘])" disabled>Forward ›</button></div><input class="gd-q" type="search" placeholder="Search the Guide" autocomplete="off" '
             'aria-label="Search the Guide\'s titles, headings and text"><div class="gd-toc" role="navigation" aria-label="Guide contents">'
@@ -538,6 +559,9 @@ GUIDE_CSS = r"""
 .gd-side{position:sticky;top:20px;max-height:calc(100vh - 40px);overflow:auto;padding:2px 4px 12px 2px}
 .gd-q{width:100%;font:inherit;font-size:var(--fs-meta);padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);margin-bottom:12px}
 .gd-q:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.gd-part>h2,.gd-adv>summary{font:700 var(--fs-sub)/1.3 var(--sans);color:var(--ink);margin:6px 0 2px;padding:4px 0;border:0}
+.gd-adv{margin-top:18px;border-top:1px solid var(--line);padding-top:4px}.gd-adv>summary{cursor:pointer;min-height:28px;border-radius:6px}
+.gd-adv>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
 .gd-sec h3{margin:14px 0 4px;font-size:var(--fs-meta);letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
 .gd-toc ul{list-style:none;margin:0;padding:0}.gd-toc a{display:block;padding:3px 8px;border-radius:6px;font-size:var(--fs-meta);color:var(--ink2)}
 .gd-toc a:hover{background:var(--wash);color:var(--ink);text-decoration:none}.gd-it.on>a{background:var(--wash);color:var(--ink);font-weight:560}
@@ -571,22 +595,24 @@ GUIDE_CSS = r"""
 # nowhere: `go()` shows the page first. It answers a click. `step()` is Back and Forward, which return to where the reader was; the buttons and ⌘[ and ⌘] call it.
 # The search reads titles, headings and the text under each heading; a heading listed for its text is a link to that place.
 GUIDE_JS = r"""
-(function(){var box=document.getElementById('guide'),KEY='garrick-guide-page',ready=false,pages=[],items=[],texts=null,at=[],now=0,spot=[];
+(function(){var box=document.getElementById('guide'),KEY='garrick-guide-page',ready=false,pages=[],items=[],texts=null,at=[],now=0,spot=[],shut=null;
 function get(){try{return localStorage.getItem(KEY)}catch(e){return null}}
 function put(v){try{localStorage.setItem(KEY,v)}catch(e){}}
 function show(id){var hit=null;pages.forEach(function(p){if(p.id===id)hit=p});if(!hit)hit=pages[0];
-pages.forEach(function(p){p.hidden=p!==hit});items.forEach(function(li){var on=!!hit&&li.dataset.p===hit.id;li.classList.toggle('on',on);
+pages.forEach(function(p){p.hidden=p!==hit});items.forEach(function(li){var on=!!hit&&li.dataset.p===hit.id;li.classList.toggle('on',on);if(on){var d=li.closest('details');if(d)d.open=true}
 if(on)li.firstElementChild.setAttribute('aria-current','page');else li.firstElementChild.removeAttribute('aria-current')});if(hit)put(hit.id);return hit}
+function fold(searching){var d=box.querySelector('.gd-adv');if(!d)return;
+if(searching){if(shut===null)shut=!d.open;d.open=true}else if(shut!==null){if(shut&&!d.querySelector('.gd-it.on'))d.open=false;shut=null}}
 function words(s){return s.toLowerCase().split(/\s+/).filter(Boolean)}
 function has(t,w){t=t.toLowerCase();return w.every(function(x){return t.indexOf(x)>=0})}
 function read(){if(texts)return texts;texts={};pages.forEach(function(p){var id=p.id;texts[id]='';
 [].forEach.call(p.children,function(el){if(el.tagName==='NAV')return;if(/^H[1-3]$/.test(el.tagName)&&el.id)id=el.tagName==='H1'?p.id:el.id;texts[id]=(texts[id]||'')+' '+el.textContent})});return texts}
-function find(s){var w=words(s),toc=box.querySelector('.gd-toc'),any=false,t=w.length?read():{};toc.classList.toggle('q',w.length>0);
+function find(s){var w=words(s),toc=box.querySelector('.gd-toc'),any=false,t=w.length?read():{};toc.classList.toggle('q',w.length>0);fold(w.length>0);
 items.forEach(function(li){var n=0,own=!w.length||has(li.firstElementChild.textContent,w)||has(t[li.dataset.p]||'',w);
 li.querySelectorAll('.gd-hs>li').forEach(function(h){var a=h.firstElementChild,m=w.length>0&&(has(a.textContent,w)||has(t[a.getAttribute('href').slice(1)]||'',w));
 h.hidden=w.length>0&&!m;if(m)n++});
 li.hidden=!(own||n);if(!li.hidden)any=true});
-box.querySelectorAll('.gd-sec').forEach(function(s){s.hidden=!s.querySelector('.gd-it:not([hidden])')});
+box.querySelectorAll('.gd-sec,.gd-part').forEach(function(s){s.hidden=!s.querySelector('.gd-it:not([hidden])')});
 box.querySelector('.gd-none').hidden=any}
 function jump(el){if(el.classList.contains('gd-page')&&getComputedStyle(box.querySelector('.gd-side')).position==='sticky')window.scrollTo({top:0,behavior:'instant'});else el.scrollIntoView({block:'start',behavior:'instant'})}
 function open(id){var el=reveal(id);if(!el)return null;jump(el);var li=box.querySelector('.gd-it.on'),side=box.querySelector('.gd-side');

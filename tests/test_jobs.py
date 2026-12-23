@@ -1939,6 +1939,18 @@ class WhatsOpenTest(FakeAssistants):
         self.assertNotIn("--allowedTools", call)
         self.assertEqual("sonnet", call[call.index("--model") + 1])
 
+    def test_the_call_runs_in_an_empty_folder(self):
+        """Release review Low 1: Claude Code reads inside its folder unasked, so the folder holds no file of the workspace."""
+        seen = []
+        def run(tier, prompt, allow=(), cwd=None, **kw):
+            seen.append((Path(cwd).resolve(), sorted(Path(cwd).iterdir())))
+            return 0, "brief\n" + whats_open.SENTINEL + "\n"
+        with mock.patch.object(whats_open.agent, "run", side_effect=run):
+            self.assertEqual(0, whats_open.main(["--workspace", str(self.ws), "--zone", "Work", "--out", str(self.out)]))
+        (where, held), = seen
+        self.assertNotIn(self.ws.resolve(), [where, *where.parents])
+        self.assertEqual([], held)
+
     def test_an_empty_zone_costs_no_call(self):
         for note in (self.ws / "Zones" / "Personal").rglob("Roof Repair.md"):
             note.unlink()

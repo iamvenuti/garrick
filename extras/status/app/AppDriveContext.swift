@@ -24,6 +24,7 @@ extension StatusApp {
 			if command["forced"] as? Bool == false { n.forcedOff = false }
 			if let none = command["noAssistant"] as? Bool { n.driveNoAssistant = none }
 			if let wait = command["unreadableWait"] as? Double { n.model.unreadableWait = wait }
+			if let wait = command["notReadWait"] as? Double { n.notReadWait = wait }
 			if command["off"] as? Bool == true { let held = n.frozen; n.frozen = false; n.gone(); n.frozen = held }
 			else if command["helperGone"] as? Bool == true { let held = n.frozen; n.frozen = false; nativeTodo?.helperGone(); n.frozen = held }
 			else if let doc = command["doc"] as? [String: Any] { n.feed(doc) }

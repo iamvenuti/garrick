@@ -380,12 +380,13 @@ class SweepJobTest(unittest.TestCase):
         self.assertIn("archive/Todo-2026.md", self.git("show", "--stat", "--format=", "HEAD"))
         self.assertGreaterEqual(changed, 3)
 
-    def test_an_incomplete_answer_leaves_the_list_as_it_was(self):
+    def test_an_incomplete_answer_adds_no_line(self):
         self.page("261005-a.md")
         with self.fake("I got halfway."):
             code, changed, said = self.job.sweep_zone(self.root, self.zone, "sonnet", "2026-10-12")
         self.assertEqual(self.job.EXIT_INCOMPLETE, code)
-        self.assertEqual(LIST, self.text())
+        self.assertNotIn("call Dana back", self.text())
+        self.assertIn("no line added", said)
         self.assertEqual("", self.git("status", "--porcelain").strip())
 
     def next_rows(self, project, thread, action, status="active"):
@@ -476,6 +477,58 @@ class SweepJobTest(unittest.TestCase):
         self.assertIn("Use Read and Edit only; there is no shell.", prompt)
         for word in ("HOMEWORD", "261005-home", "OUTSIDE-THE-TABLE", "AFTER-THE-TABLE", "SKILL.md", "Next action"):
             self.assertNotIn(word, prompt, word)
+
+    def test_a_page_with_its_actions_under_another_heading_hands_them_over(self):
+        """Release review M1: the digest hides nothing the sweep did not read."""
+        sources = self.root / "Wikis" / "Meetings" / "wiki" / "sources"
+        front = "---\ntitle: %s\ndate: 2026-10-05\nzone: Work\n---\n\n# %s\n\n"
+        write(sources / "261005-three.md", front % ("A", "A") + "### Actions\n\nTHIRDLEVEL send the volumes\n\n### Open\n\nAFTER\n")
+        write(sources / "261005-items.md", front % ("B", "B") + "## Action items\n\nITEMSWORD sign the order\n")
+        write(sources / "261005-none.md", front % ("C", "C") + "## Next\n\nBODYWORD Dana sends the sheet\n")
+        write(sources / "261005-home.md", (front % ("H", "H")).replace("zone: Work", "zone: Personal") + "## Next\n\nHOMEWORD\n")
+        self.sweep()
+        prompt = self.prompts[0]
+        for word in ("THIRDLEVEL", "ITEMSWORD", "BODYWORD"):
+            self.assertIn(word, prompt)
+        for word in ("AFTER", "HOMEWORD", "(no actions table)", "zone: Work"):
+            self.assertNotIn(word, prompt)
+
+    def test_a_page_too_long_to_hand_over_whole_stays_out_of_the_digest(self):
+        sources = self.root / "Wikis" / "Meetings" / "wiki" / "sources"
+        write(sources / "261005-long.md", "---\ntitle: L\ndate: 2026-10-05\nzone: Work\n---\n\n" + "said again\n" * 4000)
+        self.assertIn("too long", self.sweep()[1])
+        self.assertEqual(1, self.sweep()[2], "what was cut was not read, so the page stays new")
+
+    def test_one_sweep_sends_so_much_and_leaves_the_rest_for_the_next(self):
+        """Release review Low 2: a command line has a limit, and a first sweep holds 30 days of pages."""
+        for n in range(12):
+            self.page("261005-%02d.md" % n, row="| ROW%02d %s | Dana | |" % (n, "x" * 18000))
+        self.sweep()
+        first = self.prompts[0]
+        self.assertLess(len(first.encode("utf-8")), 200000)
+        self.assertIn("ROW00", first)
+        self.assertNotIn("ROW11", first)
+        self.sweep()
+        self.assertIn("ROW11", self.prompts[0])
+        self.assertNotIn("ROW00", self.prompts[0])
+        self.assertEqual(0, self.sweep()[2])
+
+    def test_the_list_is_tidied_even_when_the_call_fails(self):
+        self.page("261005-a.md")
+        write(self.zone / "Todo.md", self.text().replace("## Inbox\n\n", "## Inbox\n\n- [x] [[Pricing]]: filed the sheet \u2705 2026-10-10\n", 1))
+        self.git("commit", "-qam", "ticked")
+        self.assertEqual(self.job.EXIT_INCOMPLETE, self.sweep(answer="I got halfway.")[0])
+        self.assertNotIn("filed the sheet", self.text())
+        self.assertNotIn("call Dana back", self.text())
+        self.assertEqual("", self.git("status", "--porcelain").strip())
+
+    def test_two_zones_whose_names_clean_alike_keep_a_digest_each(self):
+        """Release review Low 6."""
+        self.job.write_digests(self.root, "A B", {"one": "1"})
+        self.job.write_digests(self.root, "A-B", {"two": "2"})
+        self.assertEqual({"one": "1"}, self.job.read_digests(self.root, "A B"))
+        self.assertEqual({"two": "2"}, self.job.read_digests(self.root, "A-B"))
+        self.assertEqual("Work.json", self.job.seen_file(self.root, "Work").name)
 
     def test_the_prompt_follows_the_chase_days(self):
         self.assertIn("7 days from today when the source gives none", self.job.prompt_for("Work", "2026-10-12"))

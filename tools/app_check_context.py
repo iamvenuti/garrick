@@ -480,10 +480,12 @@ def case_the_helper_is_asked_for_the_context_document(d, fx, base):
 
 # ---- why there is a list, or none (#969) --------------------------------------------------------------------------
 
-def state_doc(vc, state, missing=(), look="", queue=None):
+def state_doc(vc, state, missing=(), look="", queue=None, lines=()):
     """The helper's document in one state: `queue` holds the questions of a list, else there is none. As the core's reader hands it on."""
     body = dict(queue) if queue else {"api": 1, "today": TODAY, "readable": state == "whole", "scopes": [], "left": []}
     body.update(state=state, missing=list(missing), look=look)
+    if lines:
+        body["lines"] = list(lines)
     return vc.normalise(body, TODAY)
 
 
@@ -495,11 +497,28 @@ def states(fq, seeds, vc):
              "Garrick has not looked at Personal and the Knowledge wiki yet, so it cannot say whether anything needs you.", "Look now", False),
             ("partial with questions", state_doc(vc, "partial", ["Personal"], queue=queue), "Garrick has not looked at Personal yet.", "Look now", True),
             ("fault", vc.unreadable(TODAY), "Garrick could not read the list.", "Try again", False),
-            ("empty", state_doc(vc, "whole"), "Nothing needs you.", "Look now", False),
+            ("empty", state_doc(vc, "whole", lines=["Context debt 3 \u00b7 Last nurture Thu 03 Dec"]), "Nothing needs you. Garrick last looked on Thu 03 Dec.", "Look again", False),
             ("with questions", state_doc(vc, "whole", queue=queue), "", "", True),
             ("looking", state_doc(vc, "none", look="running"),
              "Garrick is looking through your whole workspace now. The list appears here when it is done.", "Look now", False),
-            ("failed", state_doc(vc, "none", look="failed"), "Garrick could not finish looking through your workspace.", "Look now", False)]
+            ("failed", state_doc(vc, "none", look="failed"), "Garrick could not finish looking through your workspace.", "Look again", False)]
+
+
+NOT_READ = "Garrick has not read the list yet. Try again in a moment."
+
+
+def on_screen(d, sentence, button):
+    """What an assistive client finds drawn: the sentence and the button, each with a size and inside the window. A hidden pane has neither,
+    whatever the app's state says it would say."""
+    items = d.ask("axtree")["items"]
+    win = [i for i in items if i["role"] == "AXWindow"][0]
+    def drawn(i):
+        return i["w"] > 0 and i["h"] > 0 and i["x"] >= win["x"] and i["y"] >= win["y"] and i["y"] + i["h"] <= win["y"] + win["h"]
+    said = [i["value"] or i["label"] for i in items if i["ident"] in ("ctx-why", "ctx-not-read") and i["role"] == "AXStaticText" and drawn(i)]
+    assert said == ([sentence] if sentence else []), "on screen the pane says %s, not %r" % (said, sentence)
+    buttons = [i for i in items if i["ident"] == "ctx-why-button" and i["role"] == "AXButton" and drawn(i)]
+    assert [i["label"] for i in buttons] == ([button] if button else []), "on screen the pane has the buttons %s, not %r" % ([i["label"] for i in buttons], button)
+    return items
 
 
 def one_state(name):
@@ -516,8 +535,19 @@ def one_state(name):
             assert st.get("pane") == sentence, "the pane says %r, not %r" % (st.get("pane"), sentence)
             assert st.get("button") == button, "the button is %r, not %r" % (st.get("button"), button)
             assert bool(st["scopes"]) == listed, "a list is %s: %s" % ("drawn" if st["scopes"] else "not drawn", st["scopes"])
-            drawn = [i["label"] for i in d.ask("axtree")["items"] if i["role"] == "AXButton" and i["ident"] == "ctx-why-button"]
-            assert drawn == ([button] if button else []), "the pane draws the buttons %s" % drawn
+            items = on_screen(d, sentence, button)
+            idents = [i["ident"] for i in items]
+            assert ("ctx-why-mark" in idents) == (name in ("fault", "failed")), "the warning mark is %s" % ("there" if "ctx-why-mark" in idents else "missing")
+            assert ("ctx-why-progress" in idents) == (name == "looking"), "the progress indicator is %s" % ("there" if "ctx-why-progress" in idents else "missing")
+            if name == "looking":
+                acts(d)
+                d.ask("axtree", press={"role": "AXButton", "label": button})
+                time.sleep(1)
+                assert acts(d) == [], "the button sends a request while Garrick is looking"
+            if name == "partial with questions":
+                why = [i for i in items if i["ident"] == "ctx-why"][0]
+                rows = [i for i in items if i["ident"].startswith("ctx-open-")]
+                assert rows and all(i["y"] < why["y"] for i in rows), "the places not looked at stand before the questions"
             if not listed:
                 assert not st.get("countShown"), "a count stands with no list under it"
         finally:
@@ -527,14 +557,17 @@ def one_state(name):
 
 
 def case_a_pane_that_has_not_read_the_list_says_so_and_offers_to_try_again(d, fx, base):
-    """#969: with no document yet (the helper gone) the pane says so, with one button."""
+    """#969: with no document read, after the time a first read takes, the pane says so on screen, with one button; before that it shows nothing."""
     try:
         A.native_ready(d)
-        d.ask("contextfeed", frozen=True, forced=False, off=True)
+        d.ask("contextfeed", frozen=True, forced=False, off=True, notReadWait=3)
         d.ask("todoact", do="tab", tab="questions")
-        st = state(d)
-        assert st.get("pane") == "Not read yet. Try again in a moment." and st.get("button") == "Try again", "the pane says %r, %r" % (st.get("pane"), st.get("button"))
+        assert not state(d)["paneShown"], "the sentence shows before the first read has had its time"
+        d.wait(lambda: state(d)["paneShown"], 20, "the Context tab to say that the list is not read")
+        on_screen(d, NOT_READ, "Try again")
+        shots(d, "context-not-loaded")
     finally:
+        d.ask("contextfeed", notReadWait=10)
         clean(d)
 
 
@@ -546,6 +579,7 @@ def case_look_now_sends_one_request_with_no_field_and_try_again_reads_again(d, f
         A.native_ready(d)
         feed(d, state_doc(vc, "none"))
         d.ask("todoact", do="tab", tab="questions")
+        on_screen(d, "Garrick has not looked through your whole workspace yet, so it cannot list what needs you.", "Look now")
         acts(d)
         got = d.ask("axtree", press={"role": "AXButton", "label": "Look now"})
         assert got.get("pressed") == 0, "Look now cannot be pressed: %s" % got
@@ -553,6 +587,7 @@ def case_look_now_sends_one_request_with_no_field_and_try_again_reads_again(d, f
         sent = acts(d)
         assert sent == [{"verb": "look-now"}], "Look now sent %s" % sent
         feed(d, vc.unreadable(TODAY))
+        on_screen(d, "Garrick could not read the list.", "Try again")
         d.ask("bridge", clear=True)
         assert d.ask("axtree", press={"role": "AXButton", "label": "Try again"}).get("pressed") == 0
         assert {"reread": "context"} in state(d).get("sent", []), "Try again asks for nothing: %s" % state(d).get("sent")
@@ -577,6 +612,7 @@ def case_after_look_now_the_list_appears_without_a_restart(d, fx, base):
         d.ask("contextfeed", frozen=False, forced=False)
         d.ask("todoact", do="tab", tab="questions")
         d.wait(lambda: state(d).get("coverage") == "none", 60, "the helper's document with no record")
+        on_screen(d, "Garrick has not looked through your whole workspace yet, so it cannot list what needs you.", "Look now")
         assert d.ask("axtree", press={"role": "AXButton", "label": "Look now"}).get("pressed") == 0
         d.wait(lambda: state(d).get("coverage") == "whole", 180, "the run to end and the list to be read again")
         assert "has not looked" not in state(d).get("pane", ""), state(d).get("pane")

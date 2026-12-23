@@ -322,6 +322,7 @@ def todo_ticks_after(text: str, job: dict, today: datetime.date) -> str:
 
 
 THREAD_LINK = re.compile(r"^(?:- \[ \] )?\[\[([^\]]*)\]\]:")
+PARTY_LINE = re.compile(r"^(?:- \[ \] )?([^:\[\]]{1,60}):(?= )")
 
 
 def add_todo_lines(root: Path, zone: Path, job: dict, today: datetime.date, todo) -> List[str]:
@@ -331,16 +332,28 @@ def add_todo_lines(root: Path, zone: Path, job: dict, today: datetime.date, todo
         return []
     if not any(l.strip() == "## Inbox" for l in (zone / "Todo.md").read_text(encoding="utf-8").split("\n")):
         raise failed("Todo.md has no Inbox section to add a line to")
-    groups: Dict[str, List[str]] = {}
+    older = "System/skills/todo/todo.py is older than this wrap, so its lines were not added and nothing was saved: merge the " \
+            "todo.py.new beside it (ask your assistant to merge the update), then wrap again"
+    if todo is None or not callable(getattr(todo, "distil", None)):
+        raise failed(older)
+    groups: Dict[Tuple[str, str], List[str]] = {}
     for want in job["add"]:
         m = THREAD_LINK.match(want)
-        groups.setdefault(m.group(1) if m else "", []).append(want)
+        who = None if m else PARTY_LINE.match(want)
+        groups.setdefault((m.group(1) if m else "", who.group(1) if who else ""), []).append(want)
     notes: List[str] = []
-    for label, lines in groups.items():
-        plan = {"new": [{"line": l} for l in lines]}
+    for (label, party), lines in groups.items():
+        # "line" is the line as written; "text" is its words after the thread or the party, the one form an older todo.py reads.
+        plan = {"new": [{"line": l, "text": (THREAD_LINK if label else PARTY_LINE).sub("", l, count=1).strip() if label or party else l}
+                        for l in lines]}
         if label:
             plan["thread"] = label
-        notes += todo.distil(root, zone, plan, today)["notes"]
+        elif party:
+            plan["party"] = party
+        got = todo.distil(root, zone, plan, today)
+        if got["counts"]["added"] + got["counts"]["merged"] < len(lines):    # nothing is half written: transact puts it all back
+            raise failed(older)
+        notes += got["notes"]
     return notes
 
 

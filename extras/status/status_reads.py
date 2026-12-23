@@ -762,6 +762,12 @@ def coverage(ws: Path, today: dt.date) -> dict:
     history, _ = debt_history(ws, today)
     if history:
         out.update(state="whole", day=history[-1][0], debt=history[-1][1])
+    try:
+        mark = json.loads((ws / "System" / "generated" / "nurture" / "look.state").read_text(encoding="utf-8")).get("state")
+    except (OSError, ValueError, AttributeError):
+        mark = ""
+    if mark == "failed":          # *Look now* was refused: this nurture.py cannot look (page_action.look_now)
+        out.update(state="partial", look="failed")
     return out
 
 

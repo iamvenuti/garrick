@@ -95,6 +95,11 @@ class TestTheApp(unittest.TestCase):
         self.assertRegex(self.swift, r'let liveDraws = \[[^\]]*"context"')
         self.assertIn('if name == "context", let doc = helper.docs["context"] { nativeTodo?.context.document(doc) }', self.swift)
 
+    def test_the_sentence_of_a_pane_with_no_list_is_in_the_lede_s_ink(self):
+        view = self.context.split("struct ContextWhyView: View {")[1].split("struct ContextSession")[0]
+        self.assertIn(".foregroundColor(PageMeasure.soft)", view)
+        self.assertNotIn(".secondary", view)
+
     def test_a_request_leaves_through_the_one_owner_of_what_is_in_flight(self):
         self.assertIn("workActions.act(request, say: \"\", lines: nil)", self.context)
         for forbidden in ("app?.act(", "app.act(", "Process()", "page_action"):

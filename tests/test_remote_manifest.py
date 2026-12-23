@@ -101,7 +101,7 @@ class TestTheCounts(unittest.TestCase):
     def test_the_counts_are_the_ones_the_issue_gives_and_one_internal_more(self):
         # 0.85.0 serves the six lifecycle verbs (#724) and wrap (#723): check-name, new-project, new-thread, rename, move and undo
         # 0.87.0 (#738) moves the verbs that are never served remotely out of "owner-approval", "not-yet" and "internal" to "at-the-mac"
-        self.assertEqual({"served": 17, "owner-approval": 4, "at-the-mac": 22, "internal": 7, "not-yet": 20}, manifest.counts(self.m))
+        self.assertEqual({"served": 17, "owner-approval": 4, "at-the-mac": 22, "internal": 8, "not-yet": 20}, manifest.counts(self.m))
         self.assertEqual(len(operations.DECLARED), sum(manifest.counts(self.m).values()))
 
     def test_the_served_verbs(self):
@@ -140,7 +140,7 @@ class TestTheCounts(unittest.TestCase):
 
     def test_internal_verbs_have_no_tool(self):
         internal = {r["name"] for r in manifest.rows(self.m, "verb") if r["disposition"] == "internal"}
-        self.assertEqual({"operations", "files-progress", "files-stop", "count-card", "first-steps", "note-read", "remote"}, internal)
+        self.assertEqual({"operations", "files-progress", "files-stop", "count-card", "first-steps", "note-read", "remote", "look-now"}, internal)
         self.assertEqual("changes only at the Mac", next(r for r in self.m["rows"] if r["name"] == "remote")["reason"])
 
     def test_note_read_is_never_served(self):

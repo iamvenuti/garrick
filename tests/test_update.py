@@ -1552,9 +1552,24 @@ class TestTheShortReport(Case):
         self.worktree(copy)
         (said,) = self.skipped()
         self.assertIn(update.NO_CHECK_COPY + ": Zones/Work/Cedar Review/code-copy.", said)
-        self.assertEqual([self.now, "- A copy of a repository kept outside the workspace has no wall check. Ask your assistant to look at it."],
+        self.assertEqual([self.now, "- A copy of a repository has no wall check. Ask your assistant to look at it."],
                          self.lines(self.run_update("--apply").stdout))
         self.assertFalse(self.refused_walled(copy))                      # what the line says is so
+
+    def test_the_worktree_line_is_true_for_a_main_repository_in_the_workspace(self):
+        """N3 of the confirmation: one with a commit hook of the user's own runs no wall check, and nothing in the report says it is elsewhere."""
+        project = self.project()
+        main = self.worktree(project / "code-copy", main=project / "code")
+        hook = main / ".git/hooks/pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\n# my own lint\nexit 0\n")
+        hook.chmod(0o755)
+        (said,) = [x for x in self.skipped() if update.NO_CHECK_COPY in x]
+        self.assertNotIn("outside", said)
+        lines = self.lines(self.run_update("--apply").stdout)
+        self.assertIn("- A copy of a repository has no wall check. Ask your assistant to look at it.", lines)
+        self.assertNotIn("outside", " ".join(lines))
+        self.assertFalse(self.refused_walled(project / "code-copy"))
 
     def test_a_worktree_is_quiet_only_while_its_hook_really_runs(self):
         """The hook has to be Garrick's, has to run, has to be the one git uses, and has to find this workspace."""
@@ -1889,6 +1904,76 @@ class TestACleanMerge(Case):
     def test_an_update_that_merged_nothing_says_no_such_line(self):
         self.as_if_older("System/tools/scaffold.py", "# older\n")
         self.assertEqual([], [x for x in self.apply()["then"] if "Merged" in x])
+
+    def test_an_update_taken_back_by_hand_beside_another_change_is_no_base(self):
+        """N1 of the confirmation: a line the file had already, a blank one above all, does not show that the update was kept."""
+        base = "one\n\ntwo\n\nthree\nsame\nfour\nsame\n\nfive\n\nsix\n"
+        own = lambda text: text.replace("three\n", "three\nmy own line\n")
+        cases = {"a paragraph, with its blank line": base.replace("two\n", "two\n\nTWO-HELPER defined here\n"),
+                 "one of two equal lines taken out": base.replace("four\nsame\n", "four\n"),
+                 "blank lines alone": base.replace("two\n", "two\n\n"),
+                 "a line said once more": base.replace("two\n", "two\nsame\n"),
+                 "a line changed": base.replace("two\n", "two, newer\n"),
+                 "a line taken out": base.replace("two\n", ""),
+                 "lines in another order": base.replace("four\nsame\n", "same\nfour\n")}
+        for name, n1 in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(base, n1)
+                self.grew(self.DOC, base, base, n1)
+                self.assertEqual([self.DOC], self.apply()["done"]["replace"])
+                mine = own(base) + "\nand a note, with a blank line\n"
+                (self.root / self.DOC).write_text(mine)
+                self.commit(self.root, "took that update back, and a note of mine")
+                self.ship(self.DOC, n1.replace("one\n", "one\nthis line needs the last update\n"))
+                self.waits(self.DOC, mine, "an earlier update of it was taken back")
+                self.tearDown()
+                self.setUp()
+
+    def test_an_update_put_back_with_its_lines_reworded_waits(self):
+        """The helper is gone and the old line is back in the user's own words: none of the update's lines is there, so it is no base."""
+        base = "one\ntwo\nthree\nfour\nfive\n"
+        n1 = base.replace("two\n", "two calls HELPER\nHELPER is here\n")
+        self.grew(self.DOC, base, base, n1)
+        self.apply()
+        mine = base.replace("two\n", "two, as I say it\n")
+        (self.root / self.DOC).write_text(mine)
+        self.commit(self.root, "mine")
+        self.ship(self.DOC, n1.replace("five\n", "five needs HELPER\n"))
+        self.waits(self.DOC, mine, "taken back")
+
+    def test_an_update_that_was_kept_is_still_a_base(self):
+        """The other side of N1: with the update's lines there, or no change since, the next one merges or goes in."""
+        base = "one\n\ntwo\n\nthree\nfour\nfive\n"
+        for name, n1 in (("a paragraph", base.replace("two\n", "two\n\nTWO\n")), ("a line taken out", base.replace("two\n", ""))):
+            with self.subTest(name):
+                self.grew(self.DOC, base, base, n1)
+                self.apply()
+                (self.root / self.DOC).write_text(n1.replace("four\n", "four\nmine\n"))
+                self.commit(self.root, "mine")
+                self.ship(self.DOC, n1.replace("one\n", "one, newer\n"))
+                self.assertEqual([self.DOC], self.apply()["done"]["merged"])
+                self.assertEqual(n1.replace("four\n", "four\nmine\n").replace("one\n", "one, newer\n"), self.text(self.DOC))
+                self.tearDown()
+                self.setUp()
+
+    def test_a_mode_the_user_chose_stays_through_two_merges(self):
+        """N2 of the confirmation: after a merge the file has the user's mode, so what Garrick's was is read from the `.new` that merge took in.
+        A new mode of Garrick's at the second merge still counts where the user kept the old one."""
+        path = "System/tools/made-up.sh"
+        base = "echo 1\necho 2\necho 3\necho 4\necho 5\n"
+        for garricks, mine, last, want in ((0o644, 0o755, 0o644, 0o755), (0o755, 0o644, 0o755, 0o644), (0o644, 0o644, 0o755, 0o755), (0o755, 0o755, 0o644, 0o644)):
+            with self.subTest([oct(x) for x in (garricks, mine, last)]):
+                n1 = base.replace("echo 5", "echo five")
+                self.grew(path, base, "echo mine\n" + base, n1, mode=garricks)
+                (self.root / path).chmod(mine)
+                self.commit(self.root, "its mode")
+                for text, mode, now in ((n1, garricks, mine), (n1.replace("echo 3", "echo three"), last, want)):
+                    self.ship(path, text, mode)
+                    self.assertEqual([path], self.apply()["done"]["merged"])
+                    self.assertEqual(oct(now), oct((self.root / path).stat().st_mode & 0o777))
+                    self.assertEqual("100755" if now & 0o100 else "100644", self.git(self.root, "ls-files", "-s", path).split()[0])
+                self.tearDown()
+                self.setUp()
 
     def test_a_version_the_user_turned_down_is_not_slipped_in_later(self):
         self.grew(self.DOC, self.BASE, self.MINE, self.NEW.replace("two\n", "TWO\n"))

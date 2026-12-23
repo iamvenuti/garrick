@@ -93,7 +93,7 @@ A file you changed that Garrick hasn't changed stays as you left it and isn't li
 
 ### The wall check in your repositories
 
-After `--apply` writes the files, the update installs the wall check in every repository that lacks it: each zone, `Wikis/` and each repository inside a project, with the four hooks `check.py --install-hooks` writes. You are not asked. A hook of your own in the place of one of Garrick's is never replaced; the update names it, and the Context card asks what to do about it. A git worktree inside a zone uses the hooks of its main repository, so it needs none of its own when that repository is in the workspace. When the main repository is somewhere else, nothing checks a commit made in the worktree, and the update says so in one line: "A copy of a repository kept outside the workspace has no wall check." Commit there from the main repository, or move the main repository into the workspace and update again. A dry run, a report-only run, and an update that waits for your yes on the zone flags install nothing.
+After `--apply` writes the files, the update installs the wall check in every repository that lacks it: each zone, `Wikis/` and each repository inside a project, with the four hooks `check.py --install-hooks` writes. You are not asked. A hook of your own in the place of one of Garrick's is never replaced; the update names it, and the Context card asks what to do about it. A git worktree inside a zone uses the hooks of its main repository, so it needs none of its own. When those hooks do not run this workspace's wall check, nothing checks a commit made in the worktree, and the update says so in one line: "A copy of a repository has no wall check." That is so for most main repositories outside the workspace: move the repository into a project here and update again. It is also so for one in the workspace with a commit hook of your own in the check's place: the check has to go into that hook. A dry run, a report-only run, and an update that waits for your yes on the zone flags install nothing.
 
 ## Zone flags
 
@@ -217,7 +217,7 @@ A `.new` stays when there is something to decide, and the details say why:
 - It has changes not committed, a symbolic link stands on the way to it, or it is not plain text.
 - The version of Garrick's it came from is not in the history.
 - You took back an update or a merge of it, or turned down a version, before. Removing a `.new` in a commit of your own counts as turning it down.
-- The merged file would no longer read as Python, a shell script, JSON or a property list, the workspace's check finds an error in it, or the wall check refuses the commit.
+- The merged file would no longer read as a shell script, JSON or a property list, the workspace's check finds an error in it, or the wall check refuses the commit.
 
 A merge can read well and still be wrong, for example when Garrick renames something your own lines use. If a tool misbehaves after an update, `git log --grep="^Merged Garrick's update into"` lists the merges to look at first.
 

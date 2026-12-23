@@ -827,7 +827,7 @@ final class NativeSettings: NSObject, NSWindowDelegate {
 		model.replied(request, reply)
 		if request["verb"] as? String == "release-update" { restartModel.look() }
 		let verb = request["verb"] as? String ?? ""
-		if reply["ok"] as? Bool == true, ["machine-role", "read-guard", "remote", "band-update", "hooks-refresh"].contains(verb), request["action"] as? String != "waiting" {
+		if reply["ok"] as? Bool == true, ["machine-role", "read-guard", "remote", "band-update", "hooks-refresh", "release-update"].contains(verb), request["action"] as? String != "waiting" {
 			reread()
 		}
 		if reply["ok"] as? Bool == true, ["settings", "channel-answers", "connected-service"].contains(verb) { model.appv = app?.appState() ?? model.appv }

@@ -1700,6 +1700,13 @@ struct AboutSettingsView: View {
 					}
 					}
 					if let r = m.report { UpdateReport(m: m, r: r) }
+			// The full report as the update kept it, every line: there whenever About opens, after a restart too (R1 of the 0.105.0 review).
+			if let kept = rel["report"] as? String, !kept.isEmpty {
+				Fold(m, "update-kept", "Full report of the last update") {
+					Text(kept).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted).fixedSize(horizontal: false, vertical: true)
+						.textSelection(.enabled).accessibilityIdentifier("set-update-kept")
+				}
+			}
 			SRow("usage-on", "Count which cards I open", help: "Counts which cards you open, on this computer only. No name or text is kept, and nothing is sent.") {
 				Check(id: "usage-on", label: "Count which cards I open", on: m.bool(["usage_counts"], true)) { m.setUsage($0) }
 			}

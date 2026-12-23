@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import json
 import re
 import shutil
 import signal
@@ -30,6 +31,34 @@ def load():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+# A window of two parts, one page each: `use` says apple, `adv` says pear. Each step gives [Advanced is open, Use Garrick is hidden, Advanced is hidden].
+FOLD_HARNESS = r"""
+var src=JSON.parse(process.argv[1]),typed,location={hash:''},window={scrollY:0,scrollTo:function(){}},localStorage={getItem:function(){return null},setItem:function(){}};
+function cls(){var has={};return{toggle:function(n,on){has[n]=!!on},contains:function(n){return !!has[n]},add:function(n){has[n]=true}}}
+function part(name,word){var p={id:'guide-'+name,tagName:'ARTICLE',hidden:false,children:[{tagName:'P',textContent:word}]};
+var a={textContent:name,setAttribute:function(){},removeAttribute:function(){}};
+var li={dataset:{p:p.id},hidden:false,classList:cls(),firstElementChild:a,querySelectorAll:function(){return[]},closest:function(){return li.details}};
+var sec={hidden:false,querySelector:function(){return li.hidden?null:li}};return{page:p,li:li,sec:sec}}
+var use=part('use','apple'),adv=part('adv','pear'),toc={classList:cls()},none={hidden:true};
+var details={open:false,querySelector:function(){return adv.li.classList.contains('on')?adv.li:null}};use.li.details=null;adv.li.details=details;
+var q={value:'',addEventListener:function(n,f){if(n==='input')typed=f}};
+var box={insertAdjacentHTML:function(){},addEventListener:function(){},
+querySelector:function(s){return{'.gd-adv':details,'.gd-toc':toc,'.gd-none':none,'.gd-q':q,'.gd-side':{},'.gd-it.on':null}[s]||null},
+querySelectorAll:function(s){return{'.gd-page':[use.page,adv.page],'.gd-it':[use.li,adv.li],'.gd-sec,.gd-part':[use.sec,adv.sec]}[s]||[]}};
+var document={readyState:'complete',addEventListener:function(){},getElementById:function(id){
+if(id==='guide')return box;if(id==='guide-src')return{textContent:'',remove:function(){}};
+var p=[use.page,adv.page].filter(function(x){return x.id===id})[0];if(!p)return null;
+p.closest=function(){return p};p.classList={contains:function(){return false}};p.scrollIntoView=function(){};return p}};
+function getComputedStyle(){return{position:''}}
+eval(src);
+function now(){return[details.open,use.sec.hidden,adv.sec.hidden]}
+var out={};window.GarrickGuide.mount();out.start=now();
+q.value='apple';typed();out.searched=now();q.value='';typed();out.cleared=now();
+window.GarrickGuide.go('guide-adv');out.opened=details.open;
+process.stdout.write(JSON.stringify(out));
+"""
 
 
 class TheGuidesOwnPage(unittest.TestCase):
@@ -98,6 +127,14 @@ class TheGuidesOwnPage(unittest.TestCase):
         """The search reads both parts and, while it has words, opens *Advanced*; Use Garrick stays first in the page's order."""
         self.assertIn("fold(w.length>0)", self.gd.GUIDE_JS)
         self.assertIn(".gd-adv", self.gd.GUIDE_JS)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is not installed")
+    def test_advanced_opens_for_a_search_and_for_its_own_page_and_a_part_with_no_hit_is_hidden(self):
+        """#957, the script itself, run over a stand-in for the window: what a search and opening a page do to the two parts."""
+        done = subprocess.run(["node", "-e", FOLD_HARNESS, json.dumps(self.gd.GUIDE_JS)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual({"start": [False, False, False], "searched": [True, False, True], "cleared": [False, False, False], "opened": True},
+                         json.loads(done.stdout))
 
     def test_a_link_to_a_pointer_page_has_a_page_to_open(self):
         """#957: a page that only says where its text went has no line in the contents, and a link to it opens it in the window."""

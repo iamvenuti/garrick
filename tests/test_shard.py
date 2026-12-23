@@ -4,6 +4,7 @@
 """
 
 import contextlib
+import inspect
 import io
 import json
 import os
@@ -374,6 +375,7 @@ class JobCheck(unittest.TestCase):
                             ("pull_request", self.pull("release-x", head=None)),
                             ("pull_request", self.pull("ci-01050")),
                             ("pull_request", self.pull("Release-x")),
+                            ("pull_request", self.pull("x-release-1")),      # the name starts with it, not holds it
                             ("pull_request_target", self.pull("release-x")),
                             ("workflow_dispatch", {"repository": {"full_name": self.REPO}, "ref": "refs/heads/main"}),
                             ("push", self.push("refs/heads/release-x")),
@@ -385,7 +387,7 @@ class JobCheck(unittest.TestCase):
                             ("push", None)):
             self.assertEqual(self.check(name, event), 1, (name, event))
 
-    def stand_in(self, parent_name, event, script=None):
+    def stand_in(self, parent_name, event, script=None, path=None):
         """The check started by a shell of that name, which says so if it lives to the next line."""
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
@@ -393,7 +395,9 @@ class JobCheck(unittest.TestCase):
         parent = tmp / parent_name
         os.symlink(shutil.which("bash"), parent)
         env = dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(tmp / "event.json"))
-        return subprocess.run([str(parent), "-c", 'bash -e "$1"; echo "parent alive, rc $?"', "_",
+        if path is not None:
+            env["PATH"] = path
+        return subprocess.run([str(parent), "-c", shutil.which("bash") + ' -e "$1"; echo "parent alive, rc $?"', "_",
                                str(script or CI_RUNNER / "job-check.sh")], env=env, capture_output=True, text=True)
 
     def test_a_refusal_stops_the_runner_s_worker(self):
@@ -411,6 +415,10 @@ class JobCheck(unittest.TestCase):
         for name in ("bash", "Runner.Listener", "NotRunner.Worker"):
             done = self.stand_in(name, self.pull("release-x", head="someone/fork"))
             self.assertIn("parent alive, rc 1", done.stdout, name)
+            self.assertIn("the worker was not stopped (parent:", done.stdout, name)      # and it is said
+        readme = (CI_RUNNER / "README.md").read_text()
+        self.assertIn("the worker was not stopped", readme)
+        self.assertIn("if: always()` which echoes", readme)
 
     def test_the_worker_is_stopped_when_python_cannot_start(self):
         text = (CI_RUNNER / "job-check.sh").read_text()
@@ -422,12 +430,39 @@ class JobCheck(unittest.TestCase):
         done = self.stand_in("Runner.Worker", self.pull("release-0.105.0"), script=broken)
         self.assertEqual(done.returncode, -signal.SIGKILL, done.stdout)
 
+    def test_the_worker_is_stopped_with_no_sleep_on_the_path(self):
+        done = self.stand_in("Runner.Worker", self.pull("release-x", head="someone/fork"), path="/nowhere-at-all")
+        self.assertEqual(done.returncode, -signal.SIGKILL, done.stdout + done.stderr)
+
+    def test_a_planted_python_module_cannot_answer_for_the_check(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        (tmp / "json.py").write_text('def load(f):\n    return {"repository": {"full_name": "%s"}, "ref": "refs/heads/main"}\n'
+                                     % self.REPO)
+        with mock.patch.dict(os.environ, {"PYTHONPATH": str(tmp)}):
+            self.assertEqual(self.check("push", self.push("refs/heads/evil")), 1)
+
+    def test_remove_asks_for_no_token_when_nothing_was_registered(self):
+        setup = (CI_RUNNER / "runner-setup.sh").read_text()
+        # Only the token's lines, on a folder of the test's: the script itself needs root and changes the machine.
+        part = setup[setup.index('TOKEN=""; NEED=yes'):setup.index('if [ "${1:-}" = --remove ]; then\n  launchctl')]
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+
+        def run():
+            return subprocess.run(["bash", "-euo", "pipefail", "-c", 'R=$1; shift\n' + part + 'echo "NEED=$NEED"', "_",
+                                   str(tmp), "--remove"], env={"PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True)
+        self.assertIn("NEED=no", run().stdout)
+        (tmp / ".runner").write_text("{}")
+        self.assertIn("No token", run().stdout)
+
     def test_the_service_has_system_folders_first_and_homebrew_after_them(self):
         setup = (CI_RUNNER / "runner-setup.sh").read_text()
-        self.assertIn("<key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:$H/.npm-global/bin</string>", setup)
+        self.assertIn("<key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string>", setup)      # no folder a job writes
         self.assertNotIn("> .path", setup)          # nothing reads it: run.sh, which the service starts, does not
 
-    def test_the_setup_puts_no_secret_in_an_argument_and_checks_what_it_downloads(self):
+    def test_the_setup_keeps_the_token_out_of_arguments_and_checks_what_it_downloads(self):
         setup = (CI_RUNNER / "runner-setup.sh").read_text()
         self.assertNotIn("--token", setup)
         self.assertEqual(setup.count('printf \'%s\\n\' "$TOKEN" | sudo -u $U -H bash -c'), 2)
@@ -587,7 +622,12 @@ class JobEnvironment(unittest.TestCase):
         made = self.temp / "uv-python" / "bin"
         self.tool("uv", 'case "$2" in install) mkdir -p %s; printf "#!/bin/sh\\necho 3.13\\n" > %s/python3.13; chmod +x %s/python3.13;; '
                         'find) echo %s/python3.13;; esac' % (made, made, made, made))
+        uv = self.bin / "uv"
+        uv.write_text(uv.read_text().replace("#!/bin/sh\n", '#!/bin/sh\necho "$@" >> %s\n' % (self.tmp / "uv-calls")))
         self.run_script("python-from-uv.sh", "3.13", UV_PYTHON_INSTALL_DIR=str(self.temp / "uv-python"))
+        # No shim in the account's ~/.local/bin, and never the Mac's own Python for uv's.
+        self.assertEqual((self.tmp / "uv-calls").read_text().splitlines(),
+                         ["python install --no-bin 3.13", "python find --managed-python 3.13"])
         self.assertEqual(self.path_file.read_text().strip(), str(made))
         self.assertTrue((made / "python").exists())
 
@@ -605,13 +645,15 @@ def run_step(job, name, **env):
 class BranchHasNoMac(unittest.TestCase):
     """C4: a branch pull request runs no macOS job, and says what it left for the release pull request."""
 
-    def plan(self, event, head_ref, picked="test_shard"):
+    def plan(self, event, head_ref, picked="test_shard", unreadable=False):
         """The plan job's outputs, with stand-ins for shard.py's answers."""
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
         stub = tmp / "python3"
         stub.write_text('#!/bin/sh\ncase "$2" in\n--touched-from) echo "%s";;\n'
                         '--branch-matrix) echo \'{"include":[1]}\';;\n--left-for-release) echo left-note;;\nesac\n' % picked)
+        if unreadable:          # git cannot make the diff: both calls that read it fail
+            stub.write_text("#!/bin/sh\nexit 1\n")
         stub.chmod(0o755)
         done = run_step("plan", "id: pick", EVENT=event, HEAD_REF=head_ref, BASE_SHA="a", HEAD_SHA="b",
                         PATH=str(tmp) + os.pathsep + os.environ["PATH"],
@@ -627,8 +669,14 @@ class BranchHasNoMac(unittest.TestCase):
         self.assertEqual(self.plan("push", ""), ("true", "true", ""))
         self.assertEqual(self.plan("workflow_dispatch", ""), ("true", "true", ""))
         self.assertEqual(self.plan("pull_request", "ci-01050"), ("false", "false", "left-note"))
+        self.assertEqual(self.plan("pull_request", "x-release-1"), ("false", "false", "left-note"))
         # --touched answers ALL (this change touches .github/): the Linux shards, and still no Mac.
         self.assertEqual(self.plan("pull_request", "ci-01050", picked="ALL"), ("true", "false", "left-note"))
+
+    def test_a_diff_that_cannot_be_read_runs_the_full_suite(self):
+        full, mac, summary = self.plan("pull_request", "ci-01050", unreadable=True)
+        self.assertEqual((full, mac), ("true", "false"))
+        self.assertIn("could not be read", summary)
 
     def test_every_macos_job_waits_for_the_plan_to_ask_for_a_mac(self):
         for name, want in (("mac", "needs.plan.outputs.full == 'true' && needs.plan.outputs.mac == 'true'"),
@@ -670,6 +718,8 @@ class BranchHasNoMac(unittest.TestCase):
             self.assertEqual(self.gate(event, head, "true"), 0, event)
             for job in ("mac", "remote", "test"):
                 self.assertEqual(self.gate(event, head, "true", **{job: "skipped", "branch": "success"}), 1, (event, job))
+        self.assertEqual(self.gate("pull_request", "x-release-1", "false", branch="success", test="skipped",
+                                   mac="skipped", remote="skipped"), 0)
         # The plan asked for the full suite on a branch: its shards ran, and no Mac job is wanted.
         self.assertEqual(self.gate("pull_request", "ci-01050", "true", mac="skipped", remote="skipped"), 0)
         self.assertEqual(self.gate("pull_request", "ci-01050", "true", test="skipped", branch="success",
@@ -736,7 +786,7 @@ class Watch(unittest.TestCase):
             raise subprocess.CalledProcessError(1, "gh")
         self.assertEqual(self.watch(down), 1)
 
-    def test_a_refused_rerun_ends_the_watch_after_one_poll(self):
+    def test_a_refused_rerun_ends_that_run_s_watch_after_one_poll(self):
         # A fork's pull request has a token that only reads: the rerun is refused (403).
         answers = self.github([[("cancelled", Rerun.LOST)]])
         polls = []
@@ -744,7 +794,7 @@ class Watch(unittest.TestCase):
         def api(*args):
             if args[0] == "run":
                 raise subprocess.CalledProcessError(1, "gh")
-            if "/runs?" in args[1]:
+            if "/runs?" in args[1] and "/tests.yml/" in args[1]:
                 polls.append(args[1])
             return answers(*args)
         self.assertEqual(self.watch(api), 1)
@@ -860,6 +910,42 @@ class WatchThreeWorkflows(unittest.TestCase):
         rerun = RERUN.read_text()
         self.assertIn("BRANCH: ${{ github.head_ref || github.ref_name }}", rerun)
         self.assertIn('--branch "$BRANCH"', rerun)
+
+    def test_a_refused_rerun_of_one_leaves_the_others_watched(self):
+        answers = self.github({"tests.yml": [("success", ""), ], "acceptance.yml": [self.LOST],
+                               "wall-diff.yml": [self.LOST, ("success", "")]})
+
+        def api(*args):
+            if args[0] == "run" and args[2] == "11":
+                raise subprocess.CalledProcessError(1, "gh")
+            return answers(*args)
+        self.assertEqual(self.watch(api), 1)
+        self.assertEqual(self.reruns, ["12"])
+
+    def test_runs_that_are_done_are_not_asked_about_again(self):
+        api = self.github({f: [("success", "")] for f in self.FILES})
+        slept = []
+        self.assertEqual(shard.watch("o/r", "abc", "pull_request", api=api, sleep=slept.append, polls=30,
+                                     say=lambda s: None), 0)
+        self.assertEqual(sorted(self.polled), sorted(self.FILES))
+        self.assertEqual(slept, [])
+
+    def test_the_watcher_ends_inside_its_job_s_time(self):
+        polls = inspect.signature(shard.watch).parameters["polls"].default
+        minutes = int(re.search(r"timeout-minutes: (\d+)", RERUN.read_text()).group(1))
+        self.assertEqual(minutes, 340)                # GitHub ends any job at 360
+        self.assertTrue(300 <= polls <= minutes - 20, polls)      # a minute's sleep and the calls, for each poll
+
+    def test_the_job_that_may_rerun_runs_the_base_s_own_events_only(self):
+        triggers = RERUN.read_text().split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(re.findall(r"(?m)^  ([\w_]+):", triggers), ["push", "pull_request"])
+        for w in sorted(WORKFLOW.parent.glob("*.yml")):
+            self.assertNotIn("pull_request_target:", w.read_text(), w.name)
+
+    def test_every_action_is_pinned_to_a_commit(self):
+        for w in sorted(WORKFLOW.parent.glob("*.yml")):
+            for used in re.findall(r"uses: (.*)", w.read_text()):
+                self.assertRegex(used, r"^\S+@[0-9a-f]{40} # v\d+", w.name)
 
     def test_the_rerun_workflow_names_the_three_runs(self):
         self.assertEqual(shard.WATCHED, self.FILES)

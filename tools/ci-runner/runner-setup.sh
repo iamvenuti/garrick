@@ -25,6 +25,7 @@ PLIST=/Library/LaunchDaemons/com.github.actions.garrick-ci.plist
 # with), so nothing has to pass through su's or sudo's own standard input. It is never printed or written to a file.
 TOKEN=""; NEED=yes
 [ "${1:-}" != --remove ] && [ -f "$R/.runner" ] && NEED=no      # registered already: no token is needed
+[ "${1:-}" = --remove ] && [ ! -f "$R/.runner" ] && NEED=no     # never registered: nothing to unregister
 if [ $NEED = yes ] && [ ! -t 0 ]; then read -r TOKEN || true; fi
 if [ $NEED = yes ] && [ -z "$TOKEN" ] && [ -n "${GH_AS:-}" ]; then
   KIND=registration-token; [ "${1:-}" = --remove ] && KIND=remove-token
@@ -95,7 +96,7 @@ cat > "$PLIST" <<PL
   <key>UserName</key><string>$U</string>
   <key>WorkingDirectory</key><string>$R</string>
   <key>ProgramArguments</key><array><string>$R/run.sh</string></array>
-  <key>EnvironmentVariables</key><dict><key>HOME</key><string>$H</string><key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:$H/.npm-global/bin</string></dict>
+  <key>EnvironmentVariables</key><dict><key>HOME</key><string>$H</string><key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ProcessType</key><string>Interactive</string>

@@ -107,12 +107,11 @@ class EveryModuleOnce(unittest.TestCase):
         self.assertIn("macOS, Python ${{ matrix.python }}, macOS modules", mac)
 
     def test_a_branch_run_splits_the_touched_modules_the_same_way(self):
+        # C4 (0.105.0, #954): one Linux job; a module that needs a Mac is not run on the branch.
         jobs = shard.branch_matrix(["test_shard", "test_update"])["include"]
-        self.assertEqual([(j["runner"], j["modules"]) for j in jobs],
-                         [("ubuntu-24.04", "test_shard"), ("macos-latest", "test_update")])
-        self.assertEqual([j["os"] for j in shard.branch_matrix(["test_shard"])["include"]], ["linux"])
-        swift = shard.branch_matrix(["test_shard"], swift=True)["include"]
-        self.assertEqual([(j["os"], j["modules"]) for j in swift], [("linux", "test_shard"), ("macos", "")])
+        self.assertEqual([(j["runner"], j["modules"]) for j in jobs], [("ubuntu-24.04", "test_shard")])
+        only_mac = shard.branch_matrix(["test_update"])["include"]
+        self.assertEqual([(j["os"], j["modules"]) for j in only_mac], [("linux", "")])
         self.assertIsNone(shard.branch_matrix([]))
 
     def test_a_module_with_no_time_still_runs_in_the_lightest_shard(self):
@@ -449,6 +448,77 @@ class JobEnvironment(unittest.TestCase):
         self.run_script("python-from-uv.sh", "3.13", UV_PYTHON_INSTALL_DIR=str(self.temp / "uv-python"))
         self.assertEqual(self.path_file.read_text().strip(), str(made))
         self.assertTrue((made / "python").exists())
+
+
+def run_step(job, name, **env):
+    """The shell of the step with this id or name in tests.yml, as Actions would run it (bash -e)."""
+    step = next(s for s in re.split(r"(?m)^      - ", jobs_of(WORKFLOW)[job]) if s.startswith(name))
+    script = step.split("        run: |\n", 1)[1]
+    script = "\n".join(l[10:] for l in script.splitlines())
+    for key, value in env.pop("expressions", {}).items():
+        script = script.replace("${{ %s }}" % key, value)
+    return subprocess.run(["bash", "-e", "-c", script], env=dict(os.environ, **env), capture_output=True, text=True)
+
+
+class BranchHasNoMac(unittest.TestCase):
+    """C4: a branch pull request runs no macOS job, and says what it left for the release pull request."""
+
+    def plan(self, event, head_ref, picked="test_shard"):
+        """The plan job's outputs, with stand-ins for shard.py's answers."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        stub = tmp / "python3"
+        stub.write_text('#!/bin/sh\ncase "$2" in\n--touched-from) echo "%s";;\n'
+                        '--branch-matrix) echo \'{"include":[1]}\';;\n--left-for-release) echo left-note;;\nesac\n' % picked)
+        stub.chmod(0o755)
+        done = run_step("plan", "id: pick", EVENT=event, HEAD_REF=head_ref, BASE_SHA="a", HEAD_SHA="b",
+                        PATH=str(tmp) + os.pathsep + os.environ["PATH"],
+                        GITHUB_OUTPUT=str(tmp / "out"), GITHUB_STEP_SUMMARY=str(tmp / "summary"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = dict(l.split("=", 1) for l in (tmp / "out").read_text().splitlines())
+        self.assertIn("mac", out, "the plan does not say whether this run takes a Mac")
+        summary = (tmp / "summary").read_text() if (tmp / "summary").exists() else ""
+        return out["full"], out["mac"], summary.strip()
+
+    def test_only_the_release_events_and_a_manual_run_take_a_mac(self):
+        self.assertEqual(self.plan("pull_request", "release-0.105.0"), ("true", "true", ""))
+        self.assertEqual(self.plan("push", ""), ("true", "true", ""))
+        self.assertEqual(self.plan("workflow_dispatch", ""), ("true", "true", ""))
+        self.assertEqual(self.plan("pull_request", "ci-01050"), ("false", "false", "left-note"))
+        # --touched answers ALL (this change touches .github/): the Linux shards, and still no Mac.
+        self.assertEqual(self.plan("pull_request", "ci-01050", picked="ALL"), ("true", "false", "left-note"))
+
+    def test_every_macos_job_waits_for_the_plan_to_ask_for_a_mac(self):
+        for name in ("mac", "remote"):
+            self.assertIn(name, jobs_of(WORKFLOW))
+            condition = re.search(r"(?m)^    if: (.*)$", jobs_of(WORKFLOW)[name]).group(1)
+            self.assertIn("needs.plan.outputs.mac == 'true'", condition, name)
+        self.assertNotIn("macos", jobs_of(WORKFLOW)["branch"])
+        self.assertIn("needs: [plan, branch, test, mac, remote]", jobs_of(WORKFLOW)["tests"])
+
+    def test_the_summary_names_what_a_branch_leaves(self):
+        names = shard.modules()
+        only = shard.left_for_release(["tests/test_update.py"], names)
+        self.assertIn("macOS modules: test_update", only)
+        self.assertNotIn("Swift", only)
+        app = shard.left_for_release(["extras/status/app/AppHead.swift"], names)
+        self.assertIn("the Swift type-check", app)
+        self.assertIn("the remote access extra's job", shard.left_for_release(["extras/remote/state.py"], names))
+        every = shard.left_for_release([".github/workflows/tests.yml"], names)
+        for module in shard.MACOS_ONLY:
+            self.assertIn(module, every)
+        self.assertNotIn("Swift", every)
+        self.assertEqual(shard.left_for_release(["tests/test_shard.py"], names), "Nothing this branch touches needs a Mac.")
+
+    def test_a_branch_touching_only_a_mac_module_ends_green(self):
+        done = run_step("tests", "name: Everything that ran passed", expressions={
+            "needs.plan.result": "success", "needs.branch.result": "success", "needs.test.result": "skipped",
+            "needs.mac.result": "skipped", "needs.remote.result": "skipped"})
+        self.assertEqual(done.returncode, 0, done.stdout)
+        done = run_step("tests", "name: Everything that ran passed", expressions={
+            "needs.plan.result": "success", "needs.branch.result": "skipped", "needs.test.result": "success",
+            "needs.mac.result": "failure", "needs.remote.result": "skipped"})
+        self.assertEqual(done.returncode, 1, done.stdout)
 
 
 class Watch(unittest.TestCase):

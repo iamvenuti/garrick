@@ -22,9 +22,11 @@ a full CI run's logs with --merge-times when that number grows.
                                           print the modules a pull request that changes FILE... runs, or ALL
     python3 tests/shard.py --touched-from BASE HEAD
                                           the same, for the files git diff BASE...HEAD names
-    python3 tests/shard.py --branch-matrix BASE HEAD [--swift]
+    python3 tests/shard.py --branch-matrix BASE HEAD
                                           the jobs of a branch pull request from BASE to HEAD, as tests.yml
-                                          takes them
+                                          takes them: Linux only
+    python3 tests/shard.py --left-for-release BASE HEAD
+                                          what that pull request leaves for the release one: what needs a Mac
     python3 tests/shard.py --run MODULE... --jobs 3
                                           run just those modules
     python3 tests/shard.py --should-rerun JOBS.json ATTEMPT
@@ -800,16 +802,38 @@ def on_os(names, os=None):
     return [n for n in names if (n in MACOS_ONLY) == (os == "macos")]
 
 
-def branch_matrix(picked, swift=False):
-    """The jobs of a branch pull request, as tests.yml's matrix: a Linux one and a macOS one, each when
-    it has modules to run; the macOS one also when the change touches the app's Swift, to type-check it.
-    None when there is nothing to run at all, so that the run falls back to the full suite."""
-    jobs = []
-    for os_name, label, runner in (("linux", "Linux", "ubuntu-24.04"), ("macos", "macOS", "macos-latest")):
-        mods = on_os(picked, os_name)
-        if mods or (swift and os_name == "macos"):
-            jobs.append({"os": os_name, "label": label, "runner": runner, "modules": " ".join(mods)})
-    return {"include": jobs} if picked and jobs else None
+def branch_matrix(picked):
+    """The jobs of a branch pull request, as tests.yml's matrix: one, on Linux. The modules that need a Mac
+    wait for the release pull request (left_for_release names them), so the job is there with no module to
+    run too, and the run ends with a result. None when nothing was picked, so that the run falls back to
+    the full suite."""
+    if not picked:
+        return None
+    return {"include": [{"os": "linux", "label": "Linux", "runner": "ubuntu-24.04",
+                         "modules": " ".join(on_os(picked, "linux"))}]}
+
+
+# What the remote access extra's job tests: a change here is one the branch leaves for the release pull request.
+REMOTE_PATHS = re.compile(r"(extras/remote/|extras/status/page_action\.py|extras/status/ask_tools\.py|"
+                          r"template/System/tools/operations\.py|template/System/tools/scaffold\.py)")
+
+
+def left_for_release(files, names=None):
+    """The run summary of a branch pull request: what needs a Mac and so runs on the release pull request."""
+    files = [f.strip() for f in files if f.strip()]
+    names = modules() if names is None else list(names)
+    picked = touched(files, names)
+    mac = sorted(MACOS_ONLY.intersection(names if picked is None else picked))
+    lines = []
+    if mac:
+        every = " (every one: the branch runs the whole suite)" if picked is None else ""
+        lines.append("- macOS modules%s: %s" % (every, ", ".join(mac)))
+    if any(f.endswith(".swift") or f.startswith("extras/status/app/") for f in files):
+        lines.append("- the Swift type-check of the Mac app")
+    if any(REMOTE_PATHS.match(f) for f in files):
+        lines.append("- the remote access extra's job")
+    head = "### Left for the release pull request\n\nThese need a Mac, and a branch pull request runs none:\n"
+    return head + "\n".join(lines) if lines else "Nothing this branch touches needs a Mac."
 
 
 def shard(spec, names=None, times=None, os=None):
@@ -931,7 +955,8 @@ def main(argv=None):
                         help="the modules the files changed from BASE to HEAD run")
     parser.add_argument("--branch-matrix", nargs=2, metavar=("BASE", "HEAD"),
                         help="the jobs of a branch pull request, as JSON; exit 1 to run the full suite")
-    parser.add_argument("--swift", action="store_true", help="with --branch-matrix: the app's Swift changed")
+    parser.add_argument("--left-for-release", nargs=2, metavar=("BASE", "HEAD"),
+                        help="what a branch pull request leaves for the release pull request, as markdown")
     parser.add_argument("--should-rerun", nargs=2, metavar=("JOBS_JSON", "ATTEMPT"),
                         help="exit 0 when every failed job is a runner not acquired, on attempts 1 to 3")
     parser.add_argument("--watch-rerun", nargs=3, metavar=("REPO", "SHA", "EVENT"),
@@ -949,10 +974,13 @@ def main(argv=None):
         return 0
     if args.branch_matrix:
         picked = touched(changed_files(*args.branch_matrix))
-        matrix = None if picked is None else branch_matrix(picked, args.swift)
+        matrix = None if picked is None else branch_matrix(picked)
         if matrix is None:
             return 1
         print(json.dumps(matrix, separators=(",", ":")))
+        return 0
+    if args.left_for_release:
+        print(left_for_release(changed_files(*args.left_for_release)))
         return 0
     if args.should_rerun:
         jobs = json.loads(Path(args.should_rerun[0]).read_text())

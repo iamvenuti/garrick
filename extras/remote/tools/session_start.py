@@ -421,10 +421,10 @@ def unlisted(grant_id, root) -> tuple:
         return STARTS + ENDS
 
 
-def forget(op) -> None:
+def forget(op, root=None) -> None:
     for end in (".json", ".run", ".end"):
         try:
-            (folder() / (op + end)).unlink()
+            (folder(root) / (op + end)).unlink()
         except OSError:
             pass
 

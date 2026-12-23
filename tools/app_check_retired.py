@@ -126,6 +126,7 @@ MOVED = [
 
 # The cases P7e adds: what only the page told the app, now told by the helper (P7b's two findings while the cases were moved).
 ADDED = ["Settings, Tell my phone is off until a chat is paired and sends its own verb",      # away-01060 (#966)
+         "Settings, Remote access lets a connection start a session only when it is turned on",      # away-01060 (#952)
          "Settings, an update with nothing left to do says All good and nothing more",      # update-01050 (#955)
          "Settings, an update with one thing to do shows one line and its button",
          "Settings, an update's Details hold every line of the report",

@@ -2383,3 +2383,68 @@ def case_settings_tell_my_phone_is_off_until_a_chat_is_paired_and_sends_its_own_
 
 
 CASES.append(("Settings, Tell my phone is off until a chat is paired and sends its own verb", case_settings_tell_my_phone_is_off_until_a_chat_is_paired_and_sends_its_own_verb))
+
+
+def sessions_view():
+    """Remote access on with the switch for a Claude Code session (#952) off, on, and not to be turned on; the third card is an extra's from before, with none."""
+    v = named_view()
+    v["grants"] = [dict(v["grants"][0], sessions={"on": False, "cannot": ""}), dict(v["grants"][1], sessions={"on": True, "cannot": ""}),
+                   dict(v["grants"][2], kind="reader", classes=["read"], sessions={"on": False, "cannot": "This connection only reads, so it cannot start a session."}),
+                   dict(v["grants"][2], id="g4", short="90ab12cd")]
+    return v
+
+
+def case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_is_turned_on(d, fx, base):
+    """B2 (#952): each card has its own switch, off until pressed; a press sends that card's id and what was asked. One that cannot be turned on is greyed out and says why;
+    one that is on with a reason against it can still be turned off, and a card of an older extra has no switch."""
+    need_screen()
+    try:
+        shut_folds(d)
+        feed(d, seed(fx, remote=sessions_view()))
+
+        def check(items):
+            assert not on(items, "set-remote-sessions-g1") and items["set-remote-sessions-g1"]["enabled"], "the switch is not off and open"
+            assert on(items, "set-remote-sessions-g2"), "a switch that is on is drawn off"
+            assert val(items, "set-remote-sessions-hint-g1").startswith("A session can run commands and change files."), val(items, "set-remote-sessions-hint-g1")
+            assert "does not keep it inside that zone" in val(items, "set-remote-sessions-hint-g1")
+            assert not on(items, "set-remote-sessions-g3") and not items["set-remote-sessions-g3"]["enabled"], "one that cannot be turned on is open"
+            assert val(items, "set-remote-sessions-hint-g3") == "This connection only reads, so it cannot start a session."
+            assert "set-remote-sessions-g4" not in items, "an older extra's card has the switch"
+        for width in SIZES:
+            for dark in (False, True):
+                view(d, "remote", width, 1500, dark)
+                items = ax_wait(d, "set-remote-sessions-g1")
+                check(items)
+                held_inside(items, width)
+                if SHOTS["dir"]:
+                    shoot(d, "Remote access, a session at %d" % width, dark)
+        if SHOTS["dir"]:                      # the picture seed of the one that cannot be turned on: its card first
+            shut = sessions_view()
+            shut["grants"] = shut["grants"][2:3] + shut["grants"][:2]
+            feed(d, seed(fx, remote=shut))
+            for width in SIZES:
+                for dark in (False, True):
+                    view(d, "remote", width, 1500, dark)
+                    ax_wait(d, "set-remote-sessions-g3")
+                    shoot(d, "Remote access, a session that cannot be turned on at %d" % width, dark)
+            feed(d, seed(fx, remote=sessions_view()))
+            view(d, "remote", 1280, 1500, False)
+        sent(d)
+        press(d, "set-remote-sessions-g1")
+        assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g1", "on": True}]
+        press(d, "set-remote-sessions-g2")
+        assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g2", "on": False}]
+        gone = sessions_view()
+        gone["grants"][1]["sessions"]["cannot"] = "Claude Code is not on this Mac."
+        feed(d, seed(fx, remote=gone))
+        time.sleep(0.5)
+        assert ax_wait(d, "set-remote-sessions-g2")["set-remote-sessions-g2"]["enabled"], "one that is on cannot be turned off"
+        press(d, "set-remote-sessions-g2")
+        assert sent(d) == [{"verb": "remote", "action": "sessions", "grant": "g2", "on": False}]
+    finally:
+        shut_folds(d)
+        clean(d)
+
+
+CASES.append(("Settings, Remote access lets a connection start a session only when it is turned on",
+              case_settings_remote_access_lets_a_connection_start_a_session_only_when_it_is_turned_on))

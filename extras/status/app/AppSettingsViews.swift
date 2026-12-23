@@ -1448,6 +1448,7 @@ struct RemoteSettingsView: View {
 							           typing: { m.typing = $0 }) { m.remote("rename", ["grant": id, "name": $0]) }
 						}
 					}
+					sessions(g, id)
 					writes(g)
 					Fold(m, "reach-" + id, "What it may reach") { reach(g, classes) }
 				}.padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.3)))
@@ -1496,6 +1497,27 @@ struct RemoteSettingsView: View {
 		let signed: String = place == "this computer" ? "an app on a computer" : place
 		return what + ". Connected " + made + tail + "." + (place.isEmpty ? "" : " Signed in from " + signed + ".") + (short.isEmpty ? "" : " Connection " + short + ".")
 	}
+
+	// May this connection start a Claude Code session here (#952)? The helper says why it cannot be turned on; one that is on can always be turned off.
+	@ViewBuilder func sessions(_ g: SetJSON, _ id: String) -> some View {
+		if let s = g["sessions"] as? SetJSON {       // an extra from before has no such switch: no row for one
+			let on: Bool = s["on"] as? Bool == true
+			let cannot: String = s["cannot"] as? String ?? ""
+			let shut: Bool = !on && !cannot.isEmpty
+			HStack(alignment: .top, spacing: 8) {
+				Check(id: "remote-sessions-" + id, label: "It may start a Claude Code session on this Mac", on: on, disabled: shut, greyed: shut) {
+					m.remote("sessions", ["grant": id, "on": $0])
+				}
+				VStack(alignment: .leading, spacing: 2) {
+					Text("It may start a Claude Code session on this Mac").font(PageMeasure.font(PageMeasure.meta)).fixedSize(horizontal: false, vertical: true)
+					Text(verbatim: shut ? cannot : RemoteSettingsView.sessionsHint).font(PageMeasure.font(PageMeasure.meta)).foregroundColor(PageMeasure.muted)
+						.fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("set-remote-sessions-hint-" + id)
+				}
+			}
+		}
+	}
+
+	static let sessionsHint = "A session can run commands and change files. You use it in the Claude app, and it asks you there first. It starts in one zone's folder, which does not keep it inside that zone."
 
 	@ViewBuilder func writes(_ g: SetJSON) -> some View {
 		if let rows = g["writes"] as? [SetJSON] {

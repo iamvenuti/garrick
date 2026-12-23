@@ -6,7 +6,7 @@ Each extra says in its own manifest, `extras/<name>/extra.json`, what it needs, 
 
 | Extra | Needs | Setup | Cost | What leaves this Mac |
 |---|---|---|---|---|
-| [The Garrick App](status-page.md) | python3, Apple's command line tools | None: the installer puts it in place and builds the app, in about two minutes | Nothing. A question in the Ask box runs your assistant, which counts against its plan | To the company behind your assistant: a question asked in the Ask box, and what the assistant reads to answer it |
+| [The Garrick App](status-page.md) | python3, Apple's command line tools | About two minutes: the installer puts it in place, and setup, or your assistant later, builds the app | Nothing. A question in the Ask box runs your assistant, which counts against its plan | To the company behind your assistant: a question asked in the Ask box, and what the assistant reads to answer it |
 | [Scheduled jobs](scheduled-jobs.md) | python3, Claude Code or Codex | About fifteen minutes a job: copy its plist, edit the paths, load it | Nothing for a script. An assistant job counts against your assistant's plan, capped at 20 dollars a day | To the company behind your assistant: an assistant job's prompt, and what the assistant reads in the workspace to do it; To your online backups: the backup job sends the workspace, each zone and each wiki to the online copy of its history, where it has one, after the wall check |
 | [desk, for cmux](cmux.md) | cmux, python3 | About ten minutes, with cmux installed | Nothing from Garrick; cmux is a separate app | Nothing |
 | [The zone guard and the other hooks](../../extras/hooks/README.md) | python3, Claude Code or Codex | About five minutes: add the hooks to your assistant's settings | Nothing | Nothing |
@@ -20,7 +20,7 @@ The Mac app over your zones, projects and threads: what is open, what waits on y
 
 - **Needs** python3: runs the helper the app reads and the actions it takes.
 - **Needs** Apple's command line tools: make-app.sh builds the app with Swift.
-- **Setup:** None: the installer puts it in place and builds the app, in about two minutes.
+- **Setup:** About two minutes: the installer puts it in place, and setup, or your assistant later, builds the app.
 - **Cost:** Nothing. A question in the Ask box runs your assistant, which counts against its plan.
 - **Leaves this Mac:** to the company behind your assistant: a question asked in the Ask box, and what the assistant reads to answer it.
 - **The check looks for:** the app is built in ~/Applications.

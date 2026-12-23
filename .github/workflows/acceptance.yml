@@ -20,12 +20,15 @@ jobs:
   acceptance:
     name: Acceptance run, macOS
     if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-')
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-'))) && vars.MAC_RUNNER || 'macos-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - name: What a hosted runner has and the Mac's own runner does not
+        if: runner.environment == 'self-hosted'
+        run: bash tools/ci-runner/job-env.sh
       - name: Fetch the tags
         run: git fetch --tags --force
       - name: Run the acceptance run on this commit

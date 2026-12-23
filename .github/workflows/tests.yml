@@ -134,27 +134,66 @@ jobs:
         label: [Linux]
         # Not ubuntu-latest: Ubuntu 26.04 has no Python 3.9 for setup-python.
         runner: [ubuntu-24.04]
-        include:
-          - {python: "system", shard: macos, os: macos, label: macOS, runner: macos-latest, part: macOS modules}
-          - {python: "3.13", shard: macos, os: macos, label: macOS, runner: macos-latest, part: macOS modules}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
-        if: matrix.python != 'system' || matrix.os == 'linux'
         with:
           python-version: ${{ matrix.python == 'system' && '3.9' || matrix.python }}
       - name: Pick the interpreter
         run: |
-          if [ "${{ matrix.os }}-${{ matrix.python }}" = macos-system ]; then py=/usr/bin/python3; else py=python; fi
-          echo "PY=$py" >> "$GITHUB_ENV"
-          "$py" --version
+          echo "PY=python" >> "$GITHUB_ENV"
+          python --version
       - name: A git identity, as a Mac user's git has one of its own
         # In git's system file, so a test that points HOME at a temporary folder still has it.
-        if: matrix.os == 'linux'
         run: |
           sudo git config --system user.name "CI"
           sudo git config --system user.email "ci@example.invalid"
           sudo git config --system init.defaultBranch main
+      - name: Install Claude Code, for the mod's checks
+        # The version extras/mods/README.md names as tested.
+        run: npm install -g @anthropic-ai/claude-code@2.1.295
+      - name: Run the shard
+        env:
+          # Comma-separated real names that must never appear. Empty on forks: the test skips.
+          GARRICK_CLEANROOM_NAMES: ${{ secrets.GARRICK_CLEANROOM_NAMES }}
+        run: |
+          $PY tests/shard.py ${{ matrix.shard }}/4 --os linux --jobs 3
+
+  mac:
+    # The modules that need a Mac (tests/shard.py, MACOS_ONLY), one job for each Python, on a release pull request,
+    # a push to main or a manual run. A branch pull request has none: the plan's summary says what is left for the release.
+    name: macOS, Python ${{ matrix.python }}, macOS modules
+    needs: plan
+    if: needs.plan.outputs.full == 'true'
+    runs-on: ${{ vars.MAC_RUNNER != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-'))) && vars.MAC_RUNNER || 'macos-latest' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["system", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        if: matrix.python != 'system' && runner.environment != 'self-hosted'
+        with:
+          python-version: ${{ matrix.python }}
+      - name: What a hosted runner has and the Mac's own runner does not
+        if: runner.environment == 'self-hosted'
+        run: bash tools/ci-runner/job-env.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: runner.environment == 'self-hosted' && matrix.python != 'system'
+        with:
+          version: "0.14.0"
+          enable-cache: false
+          add-problem-matchers: false
+      - name: Python 3.13 from uv, on the Mac's own runner
+        if: runner.environment == 'self-hosted' && matrix.python != 'system'
+        run: bash tools/ci-runner/python-from-uv.sh 3.13
+      - name: Pick the interpreter
+        run: |
+          if [ "${{ matrix.python }}" = system ]; then py=/usr/bin/python3; else py=python; fi
+          echo "PY=$py" >> "$GITHUB_ENV"
+          "$py" --version
       - name: Install Claude Code, for the mod's checks
         # The version extras/mods/README.md names as tested.
         run: npm install -g @anthropic-ai/claude-code@2.1.295
@@ -163,7 +202,7 @@ jobs:
         # the Finder extension is GarrickFinder.swift plus GarrickShared.swift as a library. The SDK's own
         # frameworks, no other flags. Once per run, since the Python does not change it;
         # skipped with no Swift compiler.
-        if: matrix.os == 'macos' && matrix.python == 'system'
+        if: matrix.python == 'system'
         run: |
           if xcrun --find swiftc >/dev/null 2>&1; then
             T=$(mktemp -d)
@@ -179,9 +218,7 @@ jobs:
         env:
           # Comma-separated real names that must never appear. Empty on forks: the test skips.
           GARRICK_CLEANROOM_NAMES: ${{ secrets.GARRICK_CLEANROOM_NAMES }}
-        run: |
-          if [ "${{ matrix.os }}" = macos ]; then $PY tests/shard.py 1/1 --os macos --jobs 3
-          else $PY tests/shard.py ${{ matrix.shard }}/4 --os linux --jobs 3; fi
+        run: $PY tests/shard.py 1/1 --os macos --jobs 3
 
   remote:
     # Remote access (preview), an extra with its own runtime: a pinned interpreter and packages from a lock with hashes. The job makes the runtime
@@ -190,13 +227,26 @@ jobs:
     name: Remote access extra, macOS
     needs: plan
     if: needs.plan.outputs.full == 'true' || needs.plan.outputs.remote == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ vars.MAC_RUNNER != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-'))) && vars.MAC_RUNNER || 'macos-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
+        if: runner.environment != 'self-hosted'
         with:
           python-version: "3.12"
+      - name: What a hosted runner has and the Mac's own runner does not
+        if: runner.environment == 'self-hosted'
+        run: bash tools/ci-runner/job-env.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: runner.environment == 'self-hosted'
+        with:
+          version: "0.14.0"
+          enable-cache: false
+          add-problem-matchers: false
+      - name: Python 3.12 from uv, on the Mac's own runner
+        if: runner.environment == 'self-hosted'
+        run: bash tools/ci-runner/python-from-uv.sh 3.12
       - name: Make the runtime from the lock
         run: |
           python -m venv "$RUNNER_TEMP/runtime"
@@ -230,17 +280,17 @@ jobs:
     # branch job or any shard did, and passes when one of them ran and the other was skipped.
     # The concept check is not here: it is "Concept check", in concept.yml.
     name: Tests
-    needs: [plan, branch, test, remote]
+    needs: [plan, branch, test, mac, remote]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Everything that ran passed
         run: |
           plan="${{ needs.plan.result }}"; branch="${{ needs.branch.result }}"; test="${{ needs.test.result }}"
-          remote="${{ needs.remote.result }}"
-          echo "plan=$plan branch=$branch shards=$test remote=$remote"
+          mac="${{ needs.mac.result }}"; remote="${{ needs.remote.result }}"
+          echo "plan=$plan branch=$branch shards=$test mac=$mac remote=$remote"
           if [ "$plan" != success ]; then echo "The plan failed."; exit 1; fi
-          for r in "$branch" "$test" "$remote"; do
+          for r in "$branch" "$test" "$mac" "$remote"; do
             case "$r" in success|skipped) ;; *) echo "A job did not pass: $r."; exit 1 ;; esac
           done
           if [ "$branch" != success ] && [ "$test" != success ]; then echo "Nothing ran."; exit 1; fi

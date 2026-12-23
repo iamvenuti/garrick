@@ -21,6 +21,28 @@ WORKFLOW = shard.HERE.parent / ".github" / "workflows" / "tests.yml"
 RERUN = WORKFLOW.with_name("rerun.yml")
 
 
+# C3 (0.105.0, #954): where a macOS job runs. The check on the runner is the barrier, not this expression.
+MAC_RUNS_ON = ("vars.MAC_RUNNER != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || "
+               "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository "
+               "&& startsWith(github.head_ref, 'release-'))) && vars.MAC_RUNNER || 'macos-latest'")
+WORKFLOWS = WORKFLOW.parent
+CI_RUNNER = shard.HERE.parent / "tools" / "ci-runner"
+UV_PIN = re.compile(r"uses: astral-sh/setup-uv@[0-9a-f]{40} # v\d+")
+
+
+def jobs_of(workflow):
+    """{job id: its text} of a workflow, without a YAML library."""
+    body = workflow.read_text().split("\njobs:\n", 1)[1]
+    parts = re.split(r"(?m)^  ([\w-]+):\n", body)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def mac_jobs():
+    """{(file, job id): text} of every job that can run on a Mac."""
+    return {(w.name, name): text for w in sorted(WORKFLOWS.glob("*.yml")) for name, text in jobs_of(w).items()
+            if re.search(r"(?m)^\s*(?:runs-on|runner):.*macos", text)}
+
+
 def discovered():
     """The modules unittest discover itself finds in tests/, by name."""
     names = set()
@@ -75,10 +97,14 @@ class EveryModuleOnce(unittest.TestCase):
         self.assertEqual(set(mac), shard.MACOS_ONLY)
 
     def test_the_full_run_has_eight_linux_jobs_and_one_macos_job_for_each_python(self):
-        body = WORKFLOW.read_text().split("\n  test:\n")[1].split("\n  remote:\n")[0]
-        self.assertIn('python: ["system", "3.13"]', body)
-        self.assertIn("runner: [ubuntu-24.04]", body)
-        self.assertEqual(re.findall(r'\{python: "([^"]+)", shard: macos, os: macos', body), ["system", "3.13"])
+        linux = jobs_of(WORKFLOW)["test"]
+        self.assertIn('python: ["system", "3.13"]', linux)
+        self.assertIn("shard: [1, 2, 3, 4]", linux)
+        self.assertIn("runner: [ubuntu-24.04]", linux)
+        self.assertNotIn("macos", linux.split("steps:")[0].split("strategy:")[1])
+        mac = jobs_of(WORKFLOW)["mac"]
+        self.assertIn('python: ["system", "3.13"]', mac)
+        self.assertIn("macOS, Python ${{ matrix.python }}, macOS modules", mac)
 
     def test_a_branch_run_splits_the_touched_modules_the_same_way(self):
         jobs = shard.branch_matrix(["test_shard", "test_update"])["include"]
@@ -271,6 +297,158 @@ class Rerun(unittest.TestCase):
         f.write_text('[{"conclusion": "failure", "message": "%s"}]' % self.LOST)
         self.assertEqual(shard.main(["--should-rerun", str(f), "1"]), 0)
         self.assertEqual(shard.main(["--should-rerun", str(f), "4"]), 1)
+
+
+class MacRunner(unittest.TestCase):
+    """C3: the release's macOS jobs run on the Mac's own runner when MAC_RUNNER says so."""
+
+    def test_every_macos_job_uses_the_one_expression(self):
+        jobs = mac_jobs()
+        self.assertEqual(sorted(jobs), [("acceptance.yml", "acceptance"), ("tests.yml", "mac"),
+                                        ("tests.yml", "remote"), ("wall-diff.yml", "diff")])
+        for key, text in jobs.items():
+            line = re.search(r"(?m)^    runs-on: (.*)$", text).group(1)
+            self.assertIn(MAC_RUNS_ON, line, key)
+        for w in sorted(WORKFLOWS.glob("*.yml")):
+            code = "\n".join(l for l in w.read_text().splitlines() if not l.lstrip().startswith("#"))
+            self.assertNotIn("macos-latest", code.replace(MAC_RUNS_ON, ""), w.name)
+
+    def test_each_macos_job_makes_what_the_mac_s_runner_lacks(self):
+        for key, text in mac_jobs().items():
+            self.assertIn("if: runner.environment == 'self-hosted'\n        run: bash tools/ci-runner/job-env.sh", text, key)
+            # setup-python cannot install there, and no job may use sudo.
+            for step in re.split(r"(?m)^      - ", text):
+                if "actions/setup-python" in step:
+                    self.assertIn("runner.environment != 'self-hosted'", step, key)
+                if "astral-sh/setup-uv" in step:
+                    self.assertRegex(step, UV_PIN)
+                    self.assertIn("runner.environment == 'self-hosted'", step, key)
+            self.assertNotIn("sudo", text, key)
+        for key, version in (("mac", "3.13"), ("remote", "3.12")):
+            text = jobs_of(WORKFLOW)[key]
+            self.assertRegex(text, UV_PIN, key)
+            self.assertIn("bash tools/ci-runner/python-from-uv.sh %s\n" % version, text, key)
+
+
+class JobCheck(unittest.TestCase):
+    """The check the runner starts before every job (tools/ci-runner/job-check.sh), on sample events."""
+
+    REPO = "iamvenuti/garrick"
+
+    def check(self, name, event):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        path = tmp / "event.json"
+        if event is not None:
+            path.write_text(event if isinstance(event, str) else json.dumps(event))
+        env = dict(os.environ, GITHUB_EVENT_NAME=name, GITHUB_EVENT_PATH=str(path))
+        return subprocess.run(["bash", str(CI_RUNNER / "job-check.sh")], env=env, capture_output=True, text=True).returncode
+
+    def pull(self, ref, head=REPO):
+        return {"repository": {"full_name": self.REPO},
+                "pull_request": {"head": {"ref": ref, "repo": {"full_name": head} if head else None}}}
+
+    def push(self, ref):
+        return {"repository": {"full_name": self.REPO}, "ref": ref}
+
+    def test_it_lets_the_two_release_events_through(self):
+        self.assertEqual(self.check("pull_request", self.pull("release-0.105.0")), 0)
+        self.assertEqual(self.check("push", self.push("refs/heads/main")), 0)
+
+    def test_it_refuses_everything_else(self):
+        other = dict(self.push("refs/heads/main"), repository={"full_name": "someone/fork"})
+        for name, event in (("pull_request", self.pull("release-x", head="someone/fork")),
+                            ("pull_request", self.pull("release-x", head=None)),
+                            ("pull_request", self.pull("ci-01050")),
+                            ("pull_request", self.pull("Release-x")),
+                            ("pull_request_target", self.pull("release-x")),
+                            ("workflow_dispatch", {"repository": {"full_name": self.REPO}, "ref": "refs/heads/main"}),
+                            ("push", self.push("refs/heads/release-x")),
+                            ("push", self.push("refs/tags/v1")),
+                            ("push", other),
+                            ("push", "not json"),
+                            ("push", ""),
+                            ("push", {}),
+                            ("push", None)):
+            self.assertEqual(self.check(name, event), 1, (name, event))
+
+    def test_the_setup_installs_this_check(self):
+        setup = (CI_RUNNER / "runner-setup.sh").read_text()
+        self.assertIn('HERE=$(cd "$(dirname "$0")" && pwd)', setup)
+        self.assertIn('install -o root -g wheel -m 755 "$HERE/job-check.sh" "$HOOKS/job-check.sh"', setup)
+        self.assertIn('ACTIONS_RUNNER_HOOK_JOB_STARTED=%s', setup)
+        self.assertIn('"$HOOKS/job-check.sh" "$HOOKS/job-done.sh"', setup)
+        # The public copy names no account or home folder of the maintainer's.
+        self.assertNotIn("/Users/marco", setup)
+
+
+class JobEnvironment(unittest.TestCase):
+    """What a job on the Mac's own runner makes for itself, run with stand-ins for Apple's tools."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.temp = self.tmp / "temp"
+        self.temp.mkdir()
+        self.sdks = self.tmp / "SDKs"
+        for name in ("MacOSX26.5.sdk", "MacOSX27.3.sdk"):
+            (self.sdks / name).mkdir(parents=True)
+        os.symlink("MacOSX26.5.sdk", self.sdks / "MacOSX26.sdk")
+        self.tool("getconf", "echo %s/darwin/" % self.tmp)
+
+    def tool(self, name, body):
+        path = self.bin / name
+        path.write_text("#!/bin/sh\n%s\n" % body)
+        path.chmod(0o755)
+
+    def run_script(self, script, *args, **env):
+        self.env_file, self.path_file = self.tmp / "env", self.tmp / "path"
+        base = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"], RUNNER_TEMP=str(self.temp),
+                    GITHUB_ENV=str(self.env_file), GITHUB_PATH=str(self.path_file), CI_SDKS_DIR=str(self.sdks), **env)
+        base.pop("SDKROOT", None)
+        done = subprocess.run(["bash", str(CI_RUNNER / script), *args], env=base, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done
+
+    def named(self):
+        return dict(line.split("=", 1) for line in self.env_file.read_text().splitlines())
+
+    def test_it_names_a_git_identity_a_locale_and_folders_under_the_job_s_temp(self):
+        self.tool("xcrun", "exit 0")
+        self.run_script("job-env.sh")
+        env = self.named()
+        self.assertEqual(env["GIT_CONFIG_SYSTEM"], str(self.temp / "gitconfig-system"))
+        for key, want in (("user.name", "CI"), ("user.email", "ci@example.invalid"), ("init.defaultBranch", "main")):
+            got = subprocess.run(["git", "config", "--file", env["GIT_CONFIG_SYSTEM"], key],
+                                 capture_output=True, text=True).stdout.strip()
+            self.assertEqual(got, want, key)
+        self.assertEqual(env["TMPDIR"], str(self.tmp) + "/darwin/")
+        self.assertEqual(env["LANG"], "en_US.UTF-8")
+        for key in ("PIP_CACHE_DIR", "UV_PYTHON_INSTALL_DIR"):
+            self.assertTrue(env[key].startswith(str(self.temp)), key)
+        self.assertNotIn("SDKROOT", env)          # the default SDK builds: nothing is named
+
+    def test_an_sdk_that_cannot_build_swiftui_gives_way_to_the_newest_that_can(self):
+        # Compiles only with an SDKROOT that is 26.5; --find succeeds.
+        self.tool("xcrun", 'case "$1" in --find) exit 0;; esac\ncase "$SDKROOT" in */MacOSX26.5.sdk) exit 0;; esac\nexit 1')
+        self.run_script("job-env.sh")
+        self.assertEqual(self.named()["SDKROOT"], str(self.sdks / "MacOSX26.5.sdk"))
+
+    def test_no_compiler_names_no_sdk_and_does_not_fail(self):
+        self.tool("xcrun", "exit 1")
+        self.run_script("job-env.sh")
+        self.assertNotIn("SDKROOT", self.named())
+
+    def test_python_from_uv_puts_that_interpreter_first_on_the_path(self):
+        # A stand-in uv that "installs" an interpreter which answers 3.13 and has no plain `python` name.
+        made = self.temp / "uv-python" / "bin"
+        self.tool("uv", 'case "$2" in install) mkdir -p %s; printf "#!/bin/sh\\necho 3.13\\n" > %s/python3.13; chmod +x %s/python3.13;; '
+                        'find) echo %s/python3.13;; esac' % (made, made, made, made))
+        self.run_script("python-from-uv.sh", "3.13", UV_PYTHON_INSTALL_DIR=str(self.temp / "uv-python"))
+        self.assertEqual(self.path_file.read_text().strip(), str(made))
+        self.assertTrue((made / "python").exists())
 
 
 class Watch(unittest.TestCase):

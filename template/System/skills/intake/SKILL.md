@@ -201,3 +201,12 @@ subject, not the file. Never retry with other parties to get round it.
   The question is one short line and each answer a short label and what it does. It names nothing from a walled zone
   other than the item's own: for a transcript or a mail across two walled zones it asks only which zone files it. The
   helper refuses a question that names another walled zone's party or person.
+
+- **An item that is in the Meetings inbox or the workspace's own `Inbox/`, and whose zone the rules do not settle, gets no
+  question file**, because no zone may hold it. Leave it where it is and go on; the page then says it needs the user.
+
+### From A note to yourself, in `reference/note.md`
+
+- **A destination in two zones** is refused: a note is about one place.
+
+- **A note waiting in a zone's inbox** is filed only in that zone.

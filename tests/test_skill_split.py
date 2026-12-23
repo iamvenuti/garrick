@@ -11,7 +11,8 @@ SKILLS = Path(__file__).resolve().parent.parent / "template" / "System" / "skill
 SPLIT = ("intake", "meetings", "todo")
 
 # What makes a paragraph a wall rule.
-WALL = re.compile(r"\bwall(s|ed)?\b|--no-verify|\bguess\w*\s+(a|the|which)\s+zone|only\s+if\s+it\s+sits\s+in\s+this\s+zone|in\s+this\s+zone\s+only|never\s+two\s+in\s+one\s+pass|only\s+the\s+zones|another\s+zone|inside\s+this\s+zone",
+WALL = re.compile(r"\bwall(s|ed)?\b|--no-verify|\bguess\w*\s+(a|the|which)\s+zone|only\s+if\s+it\s+sits\s+in\s+this\s+zone|in\s+this\s+zone\s+only|never\s+two\s+in\s+one\s+pass|only\s+the\s+zones|another\s+zone|inside\s+this\s+zone"
+                  r"|never\s+copied\s+into|several\s+parties|one\s+party\s+at\s+a\s+time|unfiltered\s+record|page's\s+`zone:`|destination\s+in\s+two\s+zones|only\s+in\s+that\s+zone|no\s+zone\s+may",
                   re.I)
 ITEM = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
 

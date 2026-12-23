@@ -72,9 +72,9 @@ Read this file, then only the reference that carries out the request.
 
 | Request | Reference |
 |---|---|
-| "ingest this transcript", "file this transcript", "file these notes", "file these as notes of a conversation", "import the meeting with X", "log this call", a mail exchange to file | `reference/file.md` |
-| "prep me for X", "brief me for X", "prepare a brief for X", "who am I meeting with", a question older notes may answer | `reference/prep.md` |
-| A question to write for the user (*A question for the user*), "work in the questions", "work in the answers", "work it in" (*Answers, and working them in*) | `reference/questions.md` |
+| "ingest this transcript", "file this transcript", "file these notes", "file these as notes of a conversation", "import the meeting with X", "log this call", a mail exchange to file (*Ingest a transcript*, *File a mail*) | `reference/file.md` |
+| "prep me for X", "brief me for X", "prepare a brief for X", "who am I meeting with", a question older notes may answer (*Older notes*), nothing on the wiki yet for X (*Nothing there yet*) | `reference/prep.md` |
+| A question to write for the user (*A question for the user*), "work in the questions", "work in the answers", "work it in" (*Answers, and working them in*), a decision a later page changed | `reference/questions.md` |
 | "compact the meetings" | `reference/compact.md` |
 | "lint the meetings", "lint the wikis" | `reference/lint.md` |
 
@@ -305,6 +305,18 @@ question, a learned domain, a wall, or a failed commit.
   refusal through once (`python3 System/tools/check.py allow <path>
   <id>`) and stop: only the user writes an allowance, in a terminal.
 
+7. **Save it only when asked**: on a yes to the offer that ends a brief
+   made for a project (below), or when the user asks unprompted ("save the
+   brief in this project's Deliverables"). Never on your own initiative,
+   and never the unfiltered record of step 2, which has no project to hold
+   it. A no writes nothing.
+
+A brief made for a project ends with one question, the offer to save it:
+"Save it in Supplier Review's deliverables?" A yes runs step 7. A brief
+the request already asked to save has nothing left to offer, and the
+unfiltered record of step 2 has no project to hold it, so it offers
+nothing.
+
 ### From Nothing there yet: from an ordinary request to a saved brief, in `reference/prep.md`
 
 Nobody is asked for a tag, a thread name, a mail domain, a person's row, a
@@ -375,6 +387,9 @@ may be used exactly as before: every wall check in *Prep* and in the
    as in every other step: a page is rewritten alone, and nothing from one
    page goes into another.
 
+5. **Never touch** `raw/`, a page's `zone:` or `parties:`, a question file, an
+   entity or person page, or a page with `pinned: true` unless the user asked.
+
 ### From Lint: "lint the meetings", "lint the wikis", in `reference/lint.md`
 
 5. **Open sections.** The script's list ends with every line under an
@@ -392,3 +407,20 @@ may be used exactly as before: every wall check in *Prep* and in the
    finish it first. A line a question already asks is not proposed again,
    whatever that question's status. Nothing is removed from the page; the
    line stays until its question is answered and worked in.
+
+2. Read the index and a sample of the last three months' pages, one party
+   at a time, for: **contradictions** (two pages about one party stating
+   incompatible facts, such as a figure or a date agreed); **missing
+   pages** (a person named on three or more pages with no person page);
+   **unfinished pages** (no zone, which `check.py` lists too);
+   and **stale positions** (a page's decision a later page about the same
+   party reversed, with nothing on the earlier one saying so).
+
+3. Write the report as `wiki/lint/<YYYY-MM-DD>.md`, a finding per line
+   with both pages linked and a suggested fix. It stays in this wiki:
+   never copied into a project, never into Knowledge, since it lines up
+   what several parties said.
+
+4. **A finding only the user can settle**, such as a contradiction the
+   records do not decide, is also a question file, as *A question for the
+   user* says, for one party at a time. The report line links it.
